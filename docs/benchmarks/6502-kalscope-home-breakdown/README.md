@@ -83,9 +83,17 @@ cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --locked --lib \
   integer_card_output_matches_rom_at_decimal_boundaries -- --nocapture
 ```
 
+## Full-sample VM regression
+
+The VM regression runs the original demo from its entry on ActionCart and standalone. It checks every byte of the 4 KiB framebuffer at the first `GenE` entry and after it returns, along with all 129 row addresses and 256 shift-table values. A host reference computes the pixels set by the initial plotting loop and cleared by the first erase. The same checks pass with the compiler from before the four-byte elision. The headless CIO bridge opens the keyboard channel as queued input. The test stops before the demo reads that channel. [Full-sample VM test](../../../tools/vm-runtime-tests/tests/kalscope.rs)
+
+```sh
+cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --locked --test kalscope
+```
+
 ## Reproducing the default measurements
 
-The source selects origin `$5000`. The cart XEX is **3,114 bytes**, SHA-256 `cc00530b4702f13bc48c5cd6ab1eee846cb87649cc78c072a678deba4b3202d1`. Standalone is **4,035 bytes**, SHA-256 `bd3944c1d4c768ead06ab71045b2003cd03f5663166c563de9a3e44e49e2dcb4`. Each image saves 101 bytes over the inline baseline. Before the four-byte elision, a headless comparison at the first entry to `GenE` matched all 129 row addresses, all 256 shift-table values, and the baseline 4 KiB framebuffer on both runtimes. That comparison used filename storage at `$0500` and a returning test handler. The VM fixture covers the direct A/X capture pattern on both runtimes. [VM fixture](../../../fixtures/runtime/kalscope_codegen_patterns.act)
+The source selects origin `$5000`. The cart XEX is **3,114 bytes**, SHA-256 `cc00530b4702f13bc48c5cd6ab1eee846cb87649cc78c072a678deba4b3202d1`. Standalone is **4,035 bytes**, SHA-256 `bd3944c1d4c768ead06ab71045b2003cd03f5663166c563de9a3e44e49e2dcb4`. Each image saves 101 bytes over the inline baseline.
 
 Run from the repository root using a fresh trace directory for each runtime.
 
