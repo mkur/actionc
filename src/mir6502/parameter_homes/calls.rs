@@ -345,20 +345,7 @@ impl<'a> ResidenceCalls<'a> {
                 return Err("SYS wrapper workspace may overlap the image");
             }
             let (_, fixed) = self.cio_handler_accesses(caller, call)?;
-            // CIO can write OS state and the IOCB. Only its upper-ZP
-            // preservation is available to the source-home allocator.
-            let mut writes = MirKnownMemoryWrites::Pointee {
-                fixed,
-                numeric: workspace.iter().map(|&(start, end)| (start, end - start + 1)).collect(),
-                formals: BTreeSet::new(),
-                ordinary: false,
-                caller_dependent: false,
-                opaque_preserves: Some(crate::callee6502::sys_cio::APPLICATION_ZP.collect()),
-            };
-            for &byte in transfer.scratch.iter().chain(transfer.successful_result) {
-                writes.record(MirMem::FixedZeroPage(MirFixedZpSlot(byte)));
-            }
-            return Ok(writes);
+            return Ok(library::cio_home_writes(&transfer, workspace, fixed));
         }
         if library::has_cio_entry(self.program, call) {
             return Err(if error::fixed_default_call(call) {

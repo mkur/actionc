@@ -8,7 +8,7 @@ pub(super) mod buffers;
 pub(super) mod library;
 mod native_decimal;
 pub(super) use library::library_invocation;
-pub(super) use invocation::{invocation, helper_invocation};
+pub(super) use invocation::{entry_invocation, invocation, helper_invocation};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 

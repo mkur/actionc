@@ -50,7 +50,10 @@ pub(in crate::mir6502) fn graphics_cio_boundary(program: &MirProgram, op: &MirOp
 }
 
 mod cio;
-pub(in crate::mir6502) use cio::{cio_runtime, cio_entry_workspace, cio_buffer_observations, has_cio_entry, reviewed_cio_transfer};
+pub(in crate::mir6502) use cio::{
+    cio_buffer_observations, cio_entry_workspace, cio_home_writes, cio_runtime, has_cio_entry,
+    plot_source_home_transfer, reviewed_cio_transfer,
+};
 
 pub(in crate::mir6502) fn library_invocation(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
     library_invocation_with_values(program, op, None, None)

@@ -7,6 +7,7 @@ use crate::callee6502::sys_cio::{
 };
 use crate::callee6502::sys_formatted::FormattedOutput;
 use crate::callee6502::sys_graphics::GraphicsRoutine;
+use crate::mir6502::analysis::known_callees::MirKnownMemoryWrites;
 use crate::runtime::Runtime;
 
 const BYTE: MirDirectParamAbi = MirDirectParamAbi::Scalar(MirAbiIntegerWidth::Byte);
@@ -121,6 +122,45 @@ pub(in crate::mir6502) fn reviewed_cio_transfer(
 ) -> Option<CioTransfer> {
     let (review, runtime, _) = checked_entry(program, op)?;
     cio_transfer(review, runtime)
+}
+
+/// The acyclic source-home analysis can carry this call without a
+/// caller-specific error-vector proof. The exiting handler has no return path.
+pub(in crate::mir6502) fn plot_source_home_transfer(
+    program: &MirProgram,
+    op: &MirOp,
+) -> Option<CioTransfer> {
+    if !super::super::error::fixed_default_call(op) {
+        return None;
+    }
+    let (review @ SysReview::Graphics(GraphicsRoutine::Plot), runtime, _) =
+        checked_entry(program, op)?
+    else {
+        return None;
+    };
+    let transfer = cio_transfer(review, runtime)?;
+    transfer.reviewed_return_workspace()?.is_empty().then_some(transfer)
+}
+
+/// CIO may change OS state and the IOCB. The wrapper, validated workspace and
+/// returning handler can further restrict the application ZP guarantee.
+pub(in crate::mir6502) fn cio_home_writes(
+    transfer: &CioTransfer,
+    workspace: &[(u16, u16)],
+    handler_writes: Vec<MirMem>,
+) -> MirKnownMemoryWrites {
+    let mut writes = MirKnownMemoryWrites::Pointee {
+        fixed: handler_writes,
+        numeric: workspace.iter().map(|&(start, end)| (start, end - start + 1)).collect(),
+        formals: BTreeSet::new(),
+        ordinary: false,
+        caller_dependent: false,
+        opaque_preserves: Some(crate::callee6502::sys_cio::APPLICATION_ZP.collect()),
+    };
+    for &byte in transfer.scratch.iter().chain(transfer.successful_result) {
+        writes.record(MirMem::FixedZeroPage(MirFixedZpSlot(byte)));
+    }
+    writes
 }
 
 fn cio_transfer(review: SysReview, runtime: Runtime) -> Option<CioTransfer> {

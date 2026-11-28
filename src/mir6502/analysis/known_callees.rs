@@ -904,6 +904,12 @@ fn summarize_routine_writes(
                 } else {
                     writes.merge(&invocation.normal_writes(program, op, Some((buffer_values.as_ref().unwrap_or(values), MirSite::Op { block: block.id, op_index }))));
                 }
+            } else if callees.native_pointer_writes && callees.fixed_storage.image_above_zp()
+                && let Some(transfer) = crate::mir6502::runtime_contracts::library::plot_source_home_transfer(program, op)
+            {
+                writes.merge(&crate::mir6502::runtime_contracts::library::cio_home_writes(
+                    &transfer, &[], Vec::new(),
+                ));
             } else if let MirOp::Call { target, .. } = op
                 && callees.native_pointer_writes && let Some(child) = callees.for_target(target)
                 && child.needs_write_arguments() {

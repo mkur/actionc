@@ -9,6 +9,7 @@ use crate::mir6502::analysis::{
 use crate::mir6502::ir::{
     MirDef, MirFlag, MirParamLane, MirRoutineAbi, MirValue, MirWidth,
 };
+use crate::mir6502::runtime_contracts::entry_invocation;
 use std::sync::Arc;
 
 mod acyclic;
@@ -75,6 +76,8 @@ impl MirCalleeEntryFact {
         let routine = program.routines.iter().find(|r| r.id == target)?;
         let review = super::reviewed_contract(program, routine);
         if routine.effects.opaque && review.is_none() { return None; }
+        let source_homes = stage == MirCalleeEntryStage::ActualEntry
+            && dependencies.is_some() && ordinary_globals_above_zp;
         if routine.effects.may_call_os {
             // Explain the aggregate flag through current returning boundary
             // contracts. An unexplained OS effect remains an entry barrier.
@@ -88,7 +91,7 @@ impl MirCalleeEntryFact {
                 };
                 if !effects.may_call_os { continue; }
                 let returning = matches!(op, MirOp::MachineBlock { .. }) && review.is_some()
-                    || crate::mir6502::runtime_contracts::invocation(program, routine, op).is_some()
+                    || entry_invocation(program, routine, op, source_homes).is_some()
                     || matches!(op, MirOp::Call { target: MirCallTarget::Routine(id), .. }
                         if dependencies.as_ref().is_some_and(|d| d.contains_key(id)));
                 if !returning { return None; }
@@ -109,15 +112,13 @@ impl MirCalleeEntryFact {
             })
             .map(|id| program.machine_blocks.iter().find(|m| m.id == id).cloned())
             .collect::<Option<_>>()?;
-        let capture = if stage == MirCalleeEntryStage::ActualEntry
-            && dependencies.is_some() && ordinary_globals_above_zp
-        {
+        let capture = if source_homes {
             super::literal_capture_view(program, routine)
         } else {
             None
         };
         let (inputs, defined_results, home_results) = if let Some(body) = &capture {
-            scalar_inputs(program, body, stage, dependencies.as_ref())?
+            scalar_inputs(program, body, stage, dependencies.as_ref(), source_homes)?
         } else if !machines.is_empty() {
             // Only the acyclic home analysis supplies a dependency map.
             let home_placement = dependencies.is_some();
@@ -164,7 +165,7 @@ impl MirCalleeEntryFact {
             results.slots.extend(&defined_results);
             (inputs, defined_results, results)
         } else {
-            scalar_inputs(program, routine, stage, dependencies.as_ref())?
+            scalar_inputs(program, routine, stage, dependencies.as_ref(), source_homes)?
         };
         Some(Self {
             source: Arc::new(routine.clone()),
@@ -240,6 +241,7 @@ fn scalar_inputs(
     routine: &MirRoutine,
     stage: MirCalleeEntryStage,
     dependencies: Option<&BTreeMap<RoutineId, Arc<MirCalleeEntryFact>>>,
+    source_homes: bool,
 ) -> Option<(MirEntryRequirements, BTreeSet<u8>, HomeResults)> {
     // An observable native entry still uses the Action ABI. Its actual body
     // can supply a contract without granting permission to invent capture or
@@ -340,8 +342,8 @@ fn scalar_inputs(
     for block in &routine.blocks {
         let mut ops = Vec::new();
         for op in &block.ops {
-            if let Some(invocation) = crate::mir6502::runtime_contracts::invocation(program, routine, op) {
-                ops.push(invocation.home_transfer());
+            if let Some(invocation) = entry_invocation(program, routine, op, source_homes) {
+                ops.push(invocation.homes);
                 continue;
             }
             if let MirOp::Call { target: MirCallTarget::Routine(target), args, .. } = op {
@@ -418,8 +420,8 @@ fn scalar_inputs(
     };
     let homes = MirHomeLiveness::analyze_transfers(routine, &cfg, transfers);
     let live = MirMachineLiveness::entry_inputs_with_calls(routine, &cfg, &|op| {
-        if let Some(invocation) = crate::mir6502::runtime_contracts::invocation(program, routine, op) {
-            return Some(invocation.machine_transfer());
+        if let Some(invocation) = entry_invocation(program, routine, op, source_homes) {
+            return Some(invocation.machine);
         }
         let MirOp::Call { target: MirCallTarget::Routine(target), args, .. } = op else { return None; };
         let fact = &dependencies?[target];

@@ -243,6 +243,13 @@ by native MIR. The analysis composes the register reads and fixed-address
 writes with the rest of the routine. Each store preserves flags and the stack.
 Emission and storage-observation checks use the original machine block.
 
+The acyclic source-home analysis can also compose a reviewed SYS `Plot`
+call with the default exiting error vector. Entry analysis reserves its
+workspace and tracks the A, X and Y arguments. Return analysis combines the
+CIO application ZP guarantee with the wrapper's possible writes and the
+enclosing routine's own footprint. `Plot` contributes no definite result
+definitions. An unresolved error vector keeps this composition unavailable.
+
 **TN acceptance case.** `Print` passes the value of `s(i)` to `Putchar`.
 Neither the address of the loop index nor the address of the cell holding
 the string pointer is passed. `CalcAdr` defines the screen pointer at

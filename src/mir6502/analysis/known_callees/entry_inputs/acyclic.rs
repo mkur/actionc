@@ -74,7 +74,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
         for (site, op) in routine.blocks.iter().flat_map(|b| b.ops.iter().enumerate()
             .map(|(op_index, op)| (MirSite::Op { block: b.id, op_index }, op))) {
             match op {
-                _ if crate::mir6502::runtime_contracts::invocation(self.program, routine, op).is_some() => {},
+                _ if entry_invocation(self.program, routine, op, self.ordinary_globals_above_zp).is_some() => {},
                 MirOp::MachineBlock { .. } if literal_capture => {},
                 MirOp::Call { target: MirCallTarget::Routine(id), args, .. } => {
                     let callee = self.routines.get(id)?;

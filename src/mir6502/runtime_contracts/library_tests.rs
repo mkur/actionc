@@ -1017,6 +1017,60 @@ fn plot_has_a_character_return_contract_and_locate_keeps_its_open_boundary() {
 }
 
 #[test]
+fn source_home_analysis_composes_plot_through_native_wrappers() {
+    use crate::codegen::CodegenSymbolScope;
+    use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
+    use crate::runtime::Runtime;
+
+    let nir = checked_nir(
+        "CARD result=$0680 BYTE marker=$E8
+         PROC Pixel(CARD column BYTE row) Plot(column,row) marker=1 RETURN
+         CARD FUNC Hold(CARD keep) Pixel(keep,42) keep==+1 RETURN(keep)
+         PROC Main() result=Hold(309) RETURN",
+    );
+    let origin = 0x3000;
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for default_error_vector in [false, true] {
+            let config = Mir6502Config {
+                default_error_vector,
+                enable_small_leaf_inlining: false,
+                ..Mir6502Config::optimized()
+            };
+            let program = crate::mir6502::materialize_program_with_origin_and_runtime(
+                crate::mir6502::lower_program(&nir).unwrap(), &config, origin, runtime,
+            ).unwrap();
+            let pixel = program.routines.iter().find(|r| r.name == "Pixel").unwrap();
+            let entry = MirAcyclicEntryAnalysis::at_origin(&program, origin).analyze(pixel.id);
+            assert_eq!(entry.is_some(), default_error_vector, "{runtime:?}");
+            if let Some(entry) = entry {
+                assert!(entry.inputs.registers.a && entry.inputs.registers.x && entry.inputs.registers.y);
+                assert!(entry.inputs.fixed.contains(&0xa1));
+                assert!(entry.defined_results.is_empty());
+                assert!(MirAcyclicEntryAnalysis::new(&program).analyze(pixel.id).is_none());
+            }
+
+            let summaries = MirKnownCalleeSummaries::analyze_for_source_homes(&program, origin);
+            let writes = summaries.get(pixel.id).unwrap().writes();
+            let preserves = |addr| writes.preserves_private_fixed_byte(
+                MirFixedZpSlot(addr), summaries.fixed_storage(),
+            );
+            assert_eq!(preserves(0xef), default_error_vector, "{runtime:?}: {writes:?}");
+            for addr in [0x60, 0xa0, 0xa1, 0xa4, 0xe8] {
+                assert!(!preserves(addr), "{runtime:?}: ${addr:02x} {writes:?}");
+            }
+
+            let output = generate_output_with_config_and_runtime(&nir, origin, &config, runtime)
+                .unwrap();
+            let keep = output.map.storage_symbols.iter().find(|symbol| {
+                symbol.name == "keep"
+                    && symbol.scope == CodegenSymbolScope::Routine("Hold".to_owned())
+            }).unwrap();
+            assert_eq!(keep.address < 0x100, default_error_vector, "{runtime:?}: {keep:?}");
+        }
+    }
+}
+
+#[test]
 fn draw_and_fill_share_grio_without_sharing_command_identity() {
     let source = "PROC Main() DrawTo(12,22) Fill(14,24) RETURN";
     for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {

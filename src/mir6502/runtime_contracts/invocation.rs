@@ -59,6 +59,41 @@ pub(in crate::mir6502) fn invocation(program: &MirProgram, routine: &MirRoutine,
     helper_invocation(program, op).or_else(|| super::library_invocation(program, op))
 }
 
+pub(in crate::mir6502) struct InvocationEntry {
+    pub homes: MirHomeTransfer,
+    pub machine: (MirMachineLiveSet, MirMachineLiveSet),
+}
+
+/// Entry composition can also use the narrower source-home proof of a CIO call.
+pub(in crate::mir6502) fn entry_invocation(
+    program: &MirProgram, routine: &MirRoutine, op: &MirOp, source_homes: bool,
+) -> Option<InvocationEntry> {
+    if source_homes && let Some(transfer) = super::library::plot_source_home_transfer(program, op) {
+        return Some(InvocationEntry {
+            homes: MirHomeTransfer {
+                // Reserve the same workspace as the direct call. Plot has no
+                // ABI result or definite definitions to publish to liveness.
+                reads: transfer.scratch.iter().map(|&byte| {
+                    MirHomeByte::FixedZeroPage(MirFixedZpSlot(byte))
+                }).collect(),
+                ..Default::default()
+            },
+            machine: (
+                MirMachineLiveSet {
+                    registers: MirRegisterSet { a: true, x: true, y: true, ..Default::default() },
+                    ..Default::default()
+                },
+                MirMachineLiveSet::default(),
+            ),
+        });
+    }
+    let invocation = invocation(program, routine, op)?;
+    Some(InvocationEntry {
+        homes: invocation.home_transfer(),
+        machine: invocation.machine_transfer(),
+    })
+}
+
 pub(in crate::mir6502) fn helper_invocation(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
     let MirOp::RuntimeHelper { helper, args, result, additional_results, effects } = op else { return None; };
     if !matches!(helper, MirRuntimeHelper::MulByte | MirRuntimeHelper::Mul | MirRuntimeHelper::Lsh | MirRuntimeHelper::Rsh
