@@ -159,6 +159,7 @@ enum Origin {
     Constant(u8),
     DataCell(MirMem),
     DataByte { preparation: MirSite, offset: u16 },
+    TableByte(split_tables::TableByte),
     Input(u16),
     Address(MirMem, u8),
 }
@@ -278,6 +279,16 @@ fn origin(
                         offset,
                     },
                 ) if r == dst => return loaded_byte(routine, known, b, index, *consumer, *offset),
+                (
+                    Lane::Reg(r),
+                    MirOp::Load {
+                        dst: MirDef::Reg(dst),
+                        src: src @ (MirAddr::AbsoluteIndexedX { .. } | MirAddr::AbsoluteIndexedY { .. }),
+                        width: MirWidth::Byte,
+                    },
+                ) if r == dst && purpose == TracePurpose::Preservation => {
+                    return split_tables::TableByte::read(src, block, index).map(Origin::TableByte);
+                }
                 (
                     Lane::Cell(cell),
                     MirOp::Store {
@@ -857,6 +868,12 @@ fn store_base(
             Base::Numeric(u16::from_le_bytes([l, h]))
         }
         _ if reviewed_pointer(program, routine, known, site, lo) => Base::Object,
+        _ if purpose == TracePurpose::Preservation
+            && matches!(op, MirOp::Store { dst: MirAddr::FixedIndirectIndexedY { .. }, width: MirWidth::Byte, .. })
+            && split_tables::is_program_word(program, routine, known, site, [lo, hi]) =>
+        {
+            Base::Object
+        }
         _ => paired_origin(
             purpose,
             program,
@@ -924,6 +941,7 @@ pub(super) fn store(
 }
 
 mod formal_origins;
+mod split_tables;
 pub(super) use formal_origins::formal_origins;
 use formal_origins::{EntryByte, ExcludedBases};
 mod observations;

@@ -388,7 +388,7 @@ fn selected_machine_ids(
         .collect()
 }
 
-fn visit_op_storage(
+pub(super) fn visit_op_storage(
     op: &MirOp,
     globals: &mut BTreeSet<SymbolId>,
     statics: &mut BTreeSet<SymbolId>,
@@ -547,7 +547,7 @@ fn visit_value_storage(
     }
 }
 
-fn visit_terminator_storage(
+pub(super) fn visit_terminator_storage(
     terminator: &MirTerminator,
     globals: &mut BTreeSet<SymbolId>,
     statics: &mut BTreeSet<SymbolId>,
@@ -615,7 +615,7 @@ fn visit_effect_storage(
     }
 }
 
-fn visit_storage_init_storage(init: &MirStorageInit, globals: &mut BTreeSet<SymbolId>, statics: &mut BTreeSet<SymbolId>) {
+pub(super) fn visit_storage_init_storage(init: &MirStorageInit, globals: &mut BTreeSet<SymbolId>, statics: &mut BTreeSet<SymbolId>) {
     match init {
         MirStorageInit::Bytes { image, .. }
         | MirStorageInit::Descriptor {
@@ -626,7 +626,7 @@ fn visit_storage_init_storage(init: &MirStorageInit, globals: &mut BTreeSet<Symb
     }
 }
 
-fn visit_global_init_storage(init: &MirGlobalInit, globals: &mut BTreeSet<SymbolId>, statics: &mut BTreeSet<SymbolId>) {
+pub(super) fn visit_global_init_storage(init: &MirGlobalInit, globals: &mut BTreeSet<SymbolId>, statics: &mut BTreeSet<SymbolId>) {
     match init {
         MirGlobalInit::Bytes { image, .. } => visit_data_image_storage(image, globals, statics),
         MirGlobalInit::Descriptor { backing, .. } => {
@@ -639,7 +639,7 @@ fn visit_global_init_storage(init: &MirGlobalInit, globals: &mut BTreeSet<Symbol
     }
 }
 
-fn visit_data_image_storage(image: &MirDataImage, globals: &mut BTreeSet<SymbolId>, statics: &mut BTreeSet<SymbolId>) {
+pub(super) fn visit_data_image_storage(image: &MirDataImage, globals: &mut BTreeSet<SymbolId>, statics: &mut BTreeSet<SymbolId>) {
     for relocation in &image.relocations {
         if let MirDataRelocationTarget::Static(id) = relocation.target { statics.insert(id); }
         if let MirDataRelocationTarget::Global(id) = relocation.target {

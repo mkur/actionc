@@ -133,6 +133,58 @@ fn kalscope_places_cio_homes_with_the_selected_formatter() {
 }
 
 #[test]
+fn split_row_tables_preserve_the_plot_callers_private_word() {
+    use actionc::codegen::CodegenSymbolScope;
+    use actionc::runtime::Runtime;
+    let source = include_str!("../samples/toolkit/modern/KALSCOPE.DEM").replace("\r\n", "\n");
+    let capture = "[$85 $A0 $86 $A1]";
+    assert_eq!(source.matches(capture).count(), 2);
+    // Use native capture in the probe so that the raw-entry proof cannot
+    // mask the write analysis of the rest of the pixel routine.
+    let native = source.replace(capture, "plotArgX=x\n  plotArgY=y");
+    let config = mir6502::Mir6502Config {
+        default_error_vector: true,
+        ..mir6502::Mir6502Config::optimized()
+    };
+    let is_zero_page = |source: &str, runtime| {
+        let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
+        let model = actionc::semantic::analyze_with_options(
+            &ast,
+            actionc::semantic::SemanticOptions::modern(),
+        )
+        .unwrap();
+        let nir =
+            nir::optimize_program(&nir::lower_program(&ir::lower_program(&ast, &model))).unwrap();
+        let output =
+            mir6502::generate_output_with_config_and_runtime(&nir, 0x5000, &config, runtime)
+                .unwrap();
+        let i = output
+            .map
+            .storage_symbols
+            .iter()
+            .find(|slot| {
+                slot.scope == CodegenSymbolScope::Routine("Kal3".into()) && slot.name == "i"
+            })
+            .unwrap();
+        assert_eq!(i.size, 2);
+        i.address <= 0xFE
+    };
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        assert!(is_zero_page(&native, runtime), "{runtime:?}");
+    }
+    for (original, replacement) in [
+        ("yLocH(plotArgY)", "yLocH(plotArgY+1)"),
+        ("next=ytop", "next=$00E4"),
+    ] {
+        assert!(native.contains(original));
+        assert!(
+            !is_zero_page(&native.replace(original, replacement), Runtime::ActionCart),
+            "{replacement}"
+        );
+    }
+}
+
+#[test]
 fn literal_abi_capture_drops_homes_only_when_they_are_unobserved() {
     use actionc::codegen::CodegenSymbolScope;
     use actionc::runtime::Runtime;

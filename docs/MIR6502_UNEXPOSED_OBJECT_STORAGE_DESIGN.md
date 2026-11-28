@@ -228,6 +228,14 @@ layouts even when the pointer store occurs in a descendant. The general memory
 query still reports a possible write through the pointer. Only the private-home
 query can use the caller object's address-control proof.
 
+An indirect byte store can also use a program-data word held in two ordinary
+byte arrays. A native producer must fill both lanes at the same index from one
+declared word. The consumer must read both lanes at the same index without
+intervening writes to the arrays or index. Independent writers, exposed table
+addresses and literal address definitions in the producer keep the write
+footprint unknown. This proof applies to private homes. The indirect store
+retains its general memory effects.
+
 **TN acceptance case.** `Print` passes the value of `s(i)` to `Putchar`.
 Neither the address of the loop index nor the address of the cell holding
 the string pointer is passed. `CalcAdr` defines the screen pointer at
