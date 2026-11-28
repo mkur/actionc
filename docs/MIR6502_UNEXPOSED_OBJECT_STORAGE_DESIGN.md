@@ -250,6 +250,15 @@ CIO application ZP guarantee with the wrapper's possible writes and the
 enclosing routine's own footprint. `Plot` contributes no definite result
 definitions. An unresolved error vector keeps this composition unavailable.
 
+A paged-Y byte store can carry a pending write to an ordinary image array
+indexed by a coherent incoming ABI word. The same-block address preparation
+must still own the pointer pair and Y at the store. The caller must supply a
+constant or the same word tested on the carry-set edge of an unsigned upper
+bound. Writes between that test and argument staging invalidate the bound.
+The maximum index must fall inside the declared image storage above zero
+page. Final residence verification repeats these checks on the selected
+instructions.
+
 **TN acceptance case.** `Print` passes the value of `s(i)` to `Putchar`.
 Neither the address of the loop index nor the address of the cell holding
 the string pointer is passed. `CalcAdr` defines the screen pointer at

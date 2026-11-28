@@ -109,6 +109,10 @@ impl MirKnownMemoryWrites {
         matches!(self, Self::Pointee { formals, .. } if !formals.is_empty())
     }
 
+    pub(in crate::mir6502) fn has_indexed_formal_writes(&self) -> bool {
+        matches!(self, Self::Pointee { formals, .. } if formals.iter().any(|write| write.indexed_global.is_some()))
+    }
+
     fn exact() -> Self {
         Self::Exact(Vec::new())
     }
@@ -319,6 +323,15 @@ pub(in crate::mir6502) struct MirKnownCalleeSummaries {
 impl MirKnownCalleeSummaries {
     pub(in crate::mir6502) fn fixed_storage(&self) -> &Arc<MirFixedStorage> {
         &self.fixed_storage
+    }
+
+    fn source_home_plot_writes(&self, program: &MirProgram, op: &MirOp) -> Option<MirKnownMemoryWrites> {
+        use crate::mir6502::runtime_contracts::library::{cio_home_writes, plot_source_home_transfer};
+        if !self.native_pointer_writes || !self.fixed_storage.image_above_zp() {
+            return None;
+        }
+        let transfer = plot_source_home_transfer(program, op)?;
+        Some(cio_home_writes(&transfer, &[], Vec::new()))
     }
 
     pub(in crate::mir6502) fn analyze(program: &MirProgram) -> Self {
@@ -904,12 +917,8 @@ fn summarize_routine_writes(
                 } else {
                     writes.merge(&invocation.normal_writes(program, op, Some((buffer_values.as_ref().unwrap_or(values), MirSite::Op { block: block.id, op_index }))));
                 }
-            } else if callees.native_pointer_writes && callees.fixed_storage.image_above_zp()
-                && let Some(transfer) = crate::mir6502::runtime_contracts::library::plot_source_home_transfer(program, op)
-            {
-                writes.merge(&crate::mir6502::runtime_contracts::library::cio_home_writes(
-                    &transfer, &[], Vec::new(),
-                ));
+            } else if let Some(plot_writes) = callees.source_home_plot_writes(program, op) {
+                writes.merge(&plot_writes);
             } else if let MirOp::Call { target, .. } = op
                 && callees.native_pointer_writes && let Some(child) = callees.for_target(target)
                 && child.needs_write_arguments() {
@@ -918,7 +927,7 @@ fn summarize_routine_writes(
             } else if callees.native_pointer_writes && super::effects::writes_ordinary_pointee(op) {
                 let site = MirSite::Op { block: block.id, op_index };
                 let Some(store) = native_writes::store(program, routine, callees, values, site, op,
-                    || formal_origins.get(&site).copied()) else {
+                    |site| formal_origins.get(&site).copied()) else {
                     return MirKnownMemoryWrites::Unknown;
                 };
                 writes.merge(&store);

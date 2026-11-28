@@ -403,6 +403,23 @@ impl<'a> ResidenceCalls<'a> {
         let projected;
         let writes = if self.acyclic.is_some() && summary.needs_write_arguments() {
             let (routine, site) = site.ok_or("unresolved residence pointer argument")?;
+            // Discovery also visits retained calls, where the guard and
+            // argument staging may still be unexpanded. Associate a unique
+            // call with the selected body. Final verification proves its own
+            // selected sites, without carrying evidence over from discovery.
+            let (routine, site, call) = if summary.writes().has_indexed_formal_writes()
+                && let Some(actual) = self.program.routines.iter().find(|r| r.id == routine.id)
+                && !std::ptr::eq(actual, routine)
+            {
+                let (original_site, original) = unique_call(routine, *target)
+                    .ok_or("unresolved indexed write call site")?;
+                if original_site != site || !std::ptr::eq(original, call) {
+                    return Err("unresolved indexed write call site");
+                }
+                let (site, call) = unique_call(actual, *target)
+                    .ok_or("unresolved indexed write call site")?;
+                (actual, site, call)
+            } else { (routine, site, call) };
             let values = crate::mir6502::runtime_contracts::buffers::argument_values(self.program, routine)
                 .ok_or("unresolved residence pointer argument")?;
             projected = self.known.writes_at_site(self.program, routine, call, &values, site);
@@ -417,6 +434,17 @@ impl<'a> ResidenceCalls<'a> {
         }
         Ok(footprint)
     }
+}
+
+fn unique_call(routine: &MirRoutine, target: RoutineId) -> Option<(MirSite, &MirOp)> {
+    let mut sites = routine.blocks.iter().flat_map(|block| {
+        block.ops.iter().enumerate().filter_map(move |(op_index, op)| {
+            matches!(op, MirOp::Call { target: MirCallTarget::Routine(id), .. } if *id == target)
+                .then_some((MirSite::Op { block: block.id, op_index }, op))
+        })
+    });
+    let call = sites.next()?;
+    sites.next().is_none().then_some(call)
 }
 
 #[cfg(test)]

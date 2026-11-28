@@ -134,8 +134,10 @@ impl FormalOrigins<'_> {
                 .get(&Lane::Cell(MirMem::FixedZeroPage(MirFixedZpSlot(slot))))
                 .copied()
         };
-        let mut start = byte(lo)?;
-        let high = byte(lo.wrapping_add(1))?;
+        self.word_argument(byte(lo)?, byte(lo.wrapping_add(1))?)
+    }
+
+    fn word_argument(&self, mut start: EntryByte, high: EntryByte) -> Option<EntryByte> {
         start.excluded.union(high.excluded);
         if high.index != start.index.checked_add(1)? {
             return None;
@@ -148,6 +150,24 @@ impl FormalOrigins<'_> {
             offset += param.width().bytes();
         }
         None
+    }
+
+    fn index_argument(&self, op: &MirOp, state: &Origins) -> Option<EntryByte> {
+        let MirOp::MaterializeIndexedAddress {
+            consumer: MirAddressConsumer::PagedIndirectIndexedY(_),
+            index: MirValue::Word { lo, hi },
+            scale: 1,
+            ..
+        } = op else { return None; };
+        let byte = |value: &MirValue| {
+            let lane = match value {
+                MirValue::PointerCell(mem @ (MirMem::Param { .. } | MirMem::FixedZeroPage(_))) => self.cell(mem)?,
+                MirValue::Def(MirDef::Reg(reg)) => Lane::Reg(*reg),
+                _ => return None,
+            };
+            state.get(&lane).copied()
+        };
+        self.word_argument(byte(lo)?, byte(hi)?)
     }
 
     fn walk(
@@ -168,6 +188,11 @@ impl FormalOrigins<'_> {
                     },
                     arg,
                 );
+            }
+            if self.purpose == TracePurpose::Preservation
+                && let Some(arg) = self.index_argument(op, &state)
+            {
+                store(MirSite::Op { block: block.id, op_index }, arg);
             }
             if matches!(op, MirOp::SArgsCapture { .. }) {
                 let mut next = Origins::new();
@@ -193,11 +218,16 @@ impl FormalOrigins<'_> {
                 .and_then(|(dst, src)| Some((dst, *state.get(&src)?)));
             let effects = classify_op(op);
             let mut writes = MirKnownMemoryWrites::exact();
-            if matches!(op, MirOp::Call { target, .. } if self.known.for_target(target).is_none()) {
+            if let Some(plot_writes) = self.known.source_home_plot_writes(self.program, op) {
+                writes = plot_writes;
+            } else if matches!(op, MirOp::Call { target, .. } if self.known.for_target(target).is_none()) {
                 writes.make_unknown();
             } else {
                 summarize_op_writes(op, self.routine, self.known, &mut writes);
             }
+            let writes_into_image = self.purpose == TracePurpose::Preservation
+                && matches!(&writes, MirKnownMemoryWrites::Exact(bytes) if bytes.iter().any(|mem|
+                    self.known.fixed_storage.address(mem).is_some_and(|address| address >= 0x100)));
             state.retain(|lane, origin| match lane {
                 Lane::Reg(r) => !effects.may_clobber_reg_compat(*r),
                 // A possible numeric observation survives a call in the
@@ -225,7 +255,11 @@ impl FormalOrigins<'_> {
                     }
                     false
                 }
-                Lane::Cell(mem) => !writes.may_write_mem(mem, &self.known.fixed_storage),
+                // Before layout a numeric write above page zero can name an
+                // inline capture even when their MIR identities differ.
+                Lane::Cell(mem) => !(writes_into_image && matches!(mem,
+                    MirMem::Local { .. } | MirMem::Param { .. } | MirMem::Spill { .. } | MirMem::Static { .. }))
+                    && !writes.may_write_mem(mem, &self.known.fixed_storage),
             });
             if let Some((dst, origin)) = copied {
                 state.insert(dst, origin);

@@ -82,6 +82,8 @@ pub(in crate::mir6502) struct FormalWrite {
     argument: u16,
     offset: u16,
     bytes: u16,
+    /// When present, the argument is an unscaled index into this image object.
+    pub(super) indexed_global: Option<crate::nir::SymbolId>,
     carrier: Option<u8>,
     excluded_bases: ExcludedBases,
     // Count and implementation scratch travel with a forwarded copy destination.
@@ -103,7 +105,7 @@ impl FormalWrite {
             BufferExtent::Count { argument_byte } => (u16::MAX, Some((argument_byte, CountWidth::Word))),
             _ => return None,
         };
-        Some(Self { argument: buffer.pointer_byte, offset: 0, bytes, carrier: None, excluded_bases: Default::default(),
+        Some(Self { argument: buffer.pointer_byte, offset: 0, bytes, indexed_global: None, carrier: None, excluded_bases: Default::default(),
             count, reviewed_copy: (bytes > 1).then_some(owner) })
     }
 
@@ -675,6 +677,17 @@ impl MirKnownCalleeSummaries {
             return Some(writes);
         };
         for write in std::mem::take(formals) {
+            if let Some(global) = write.indexed_global {
+                let callee = program.routines.iter().find(|r| r.id == *id)?;
+                let max = paged_index::argument_upper_bound(
+                    program, routine, callee, self, call, values, site, write.argument,
+                )?;
+                if !self.fixed_storage.is_ordinary_image_byte(&MirMem::Global { id: global, offset: max }) {
+                    return None;
+                }
+                *ordinary = true;
+                continue;
+            }
             let write = write.at_call(program, routine, call, self, values, site);
             if write.bytes == 0 { continue; }
             let base = self.call_base(
@@ -835,7 +848,7 @@ fn store_base(
                 } else { return None };
             return Some((base, FormalWrite { argument: 0, offset: index.unwrap_or(0),
                 bytes: crate::mir6502::abi::action_arg_width_bytes(*width) + if index.is_none() { 255 } else { 0 },
-                carrier: None, excluded_bases: Default::default(), count: None, reviewed_copy: None }));
+                indexed_global: None, carrier: None, excluded_bases: Default::default(), count: None, reviewed_copy: None }));
         }
     }
     let (pair, mut offset, mut bytes, indexed) = destination(op)?;
@@ -895,6 +908,7 @@ fn store_base(
             argument: 0,
             offset,
             bytes,
+            indexed_global: None,
             carrier: Some(lo),
             excluded_bases,
             count: None, reviewed_copy: None,
@@ -909,21 +923,32 @@ pub(super) fn store(
     values: &MirMachineValueAvailability,
     site: MirSite,
     op: &MirOp,
-    formal: impl FnOnce() -> Option<EntryByte>,
+    formal: impl FnOnce(MirSite) -> Option<EntryByte>,
 ) -> Option<MirKnownMemoryWrites> {
-    let (base, write) = store_base(
-        TracePurpose::Preservation,
-        program,
-        routine,
-        known,
-        values,
-        site,
-        op,
-        formal,
-    )?;
     let mut numeric = Vec::new();
     let mut formals = BTreeSet::new();
-    record_base(program, base, write, &mut numeric, &mut formals)?;
+    if let MirOp::StoreIndirect { consumer: consumer @ MirAddressConsumer::PagedIndirectIndexedY(_), offset: 0, .. } = op {
+        let (global, setup) = paged_index::setup(routine, known, site, *consumer)?;
+        let argument = formal(setup)?;
+        if argument.excluded != ExcludedBases::default() {
+            return None;
+        }
+        formals.insert(FormalWrite {
+            argument: argument.index,
+            offset: 0,
+            bytes: 1,
+            indexed_global: Some(global),
+            carrier: None,
+            excluded_bases: Default::default(),
+            count: None,
+            reviewed_copy: None,
+        });
+    } else {
+        let (base, write) = store_base(
+            TracePurpose::Preservation, program, routine, known, values, site, op, || formal(site),
+        )?;
+        record_base(program, base, write, &mut numeric, &mut formals)?;
+    }
     let effects = classify_op(op);
     if effects.memory.opaque || !effects.logical.temp_defs.is_empty() {
         return None;
@@ -941,6 +966,7 @@ pub(super) fn store(
 }
 
 mod formal_origins;
+mod paged_index;
 mod split_tables;
 pub(super) use formal_origins::formal_origins;
 use formal_origins::{EntryByte, ExcludedBases};

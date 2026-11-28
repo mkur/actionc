@@ -74,7 +74,7 @@ pub(in crate::mir6502) fn native_numeric_observations(
                     let lanes = crate::mir6502::abi::argument_lanes(supplied).unwrap();
                     let fixed = crate::mir6502::runtime_contracts::library::cio_buffer_observations(
                         program, op, values.map(|v| (v, site)), |argument, bytes, descriptor| {
-                            let access = FormalWrite { argument, offset: 0, bytes, carrier: None,
+                            let access = FormalWrite { argument, offset: 0, bytes, indexed_global: None, carrier: None,
                                 excluded_bases: Default::default(), count: None, reviewed_copy: None };
                             if let Some(base) = values.and_then(|values| known.call_argument_base(
                                 TracePurpose::NumericObservation, program, routine, op, values, site, access, &lanes)) {
@@ -97,6 +97,7 @@ pub(in crate::mir6502) fn native_numeric_observations(
                         argument: 0,
                         offset: *offset,
                         bytes: crate::mir6502::abi::action_arg_width_bytes(*width),
+                        indexed_global: None,
                         carrier: None,
                         excluded_bases: Default::default(),
                         count: None, reviewed_copy: None,

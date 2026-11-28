@@ -8,6 +8,52 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
 }
 
 #[test]
+fn paged_byte_store_uses_the_outgoing_word_bound() {
+    use actionc::codegen::CodegenSymbolScope;
+
+    let sample = include_str!("../samples/graphics/unknown-pleasures/PLEASURE.ACT").replace(
+        "INCLUDE \"UPDATA.ACT\"",
+        include_str!("../samples/graphics/unknown-pleasures/UPDATA.ACT"),
+    );
+    let out_of_bounds = sample.replace("FOR x=10 TO 309", "FOR x=10 TO 320");
+    let changed_argument = sample.replace(
+        "DrawColumn(x,previous,y)",
+        "x==+11\n      DrawColumn(x,previous,y)",
+    );
+    let changed_index = sample.replace(
+        "IF top<limit THEN horizon(x)=top FI",
+        "x==+11\n  IF top<limit THEN horizon(x)=top FI",
+    );
+    let config = Mir6502Config {
+        default_error_vector: true,
+        ..Mir6502Config::optimized()
+    };
+    for (description, source, safe) in [
+        ("bounded", sample, true),
+        ("above the extent", out_of_bounds, false),
+        ("outgoing word changed after the guard", changed_argument, false),
+        ("different index in the callee", changed_index, false),
+    ] {
+        let program = nir(&source);
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let output =
+                mir6502::generate_output_with_config_and_runtime(&program, 0x2c00, &config, runtime)
+                    .unwrap();
+            for name in ["index", "x"] {
+                let home = output.map.storage_symbols.iter().find(|slot| {
+                    slot.scope == CodegenSymbolScope::Routine("DrawPulses".into()) && slot.name == name
+                }).unwrap();
+                assert_eq!(
+                    u32::from(home.address) + u32::from(home.size) <= 256,
+                    safe,
+                    "{runtime:?} {description} {name}: {home:?}",
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn acyclic_call_homes_coordinate_one_profitable_batch() {
     let source = include_str!("../fixtures/runtime/acyclic_call_homes.act").replace("\r\n", "\n");
     for observable in [false, true] {
