@@ -11,6 +11,8 @@ pub(crate) enum BackendSetting {
 
 #[derive(Debug, Default)]
 pub(crate) struct SourceSettings {
+    /// Root program guarantees the stock exiting vector throughout execution.
+    pub default_error_vector: bool,
     pub profile: Option<CodegenProfile>,
     pub backend: Option<BackendSetting>,
     pub target: Option<TargetId>,
@@ -18,8 +20,11 @@ pub(crate) struct SourceSettings {
 impl SourceSettings {
     pub fn parse(source: &str) -> Self {
         let mut settings = Self::default();
+        let mut in_header = true;
         for line in source.lines() {
-            let Some(annotation) = line.trim_start().strip_prefix(";@actionc") else {
+            let line = line.trim_start();
+            in_header &= line.is_empty() || line.starts_with(';');
+            let Some(annotation) = line.strip_prefix(";@actionc") else {
                 continue;
             };
             let words: Vec<_> = annotation
@@ -30,6 +35,7 @@ impl SourceSettings {
                 continue;
             };
             match (key.as_str(), value.as_str()) {
+                ("error-vector", "default") if in_header => settings.default_error_vector = true,
                 ("profile", "modern") => settings.profile = Some(CodegenProfile::Modern),
                 ("backend", "classic") => {
                     settings.backend = Some(BackendSetting::Atari(Backend::Classic))

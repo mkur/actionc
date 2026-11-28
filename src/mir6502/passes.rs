@@ -1,5 +1,11 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mir6502Config {
+    /// The loader-supplied Error dispatch exits the application until replaced.
+    pub initial_error_handler_exits: bool,
+    /// The program always uses the stock exiting vector, including after opaque calls.
+    pub default_error_vector: bool,
+    /// Use the compiler-owned integer formatter for SYS.PrintC and SYS.PrintCE.
+    pub integer_card_output: bool,
     /// Choose leaf parameter homes before capture, with final executable costing.
     pub enable_parameter_home_selection: bool,
     /// Extend selected parameter placement through one terminal call setup.
@@ -120,6 +126,9 @@ pub enum MirPeepholeReportMode {
 impl Default for Mir6502Config {
     fn default() -> Self {
         Self {
+            initial_error_handler_exits: false,
+            default_error_vector: false,
+            integer_card_output: false,
             enable_parameter_home_selection: false,
             enable_parameter_argument_handoff: false,
             enable_cross_call_home_selection: false,

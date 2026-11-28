@@ -592,6 +592,32 @@ fn record_base(
 }
 
 impl MirKnownCalleeSummaries {
+    /// Recover a symbolic address when both register arguments reach the
+    /// call as the low and high bytes of the same relocation.
+    pub(in crate::mir6502) fn staged_register_relocation(
+        &self,
+        program: &MirProgram,
+        routine: &MirRoutine,
+        site: MirSite,
+        lo: MirReg,
+        hi: MirReg,
+    ) -> Option<MirMem> {
+        let source = |reg| {
+            origin(
+                TracePurpose::Preservation,
+                program,
+                routine,
+                self,
+                site,
+                Lane::Reg(reg),
+            )
+        };
+        match (source(lo)?, source(hi)?) {
+            (Origin::Address(lo, 0), Origin::Address(hi, 1)) if lo == hi => Some(lo),
+            _ => None,
+        }
+    }
+
     pub(in crate::mir6502) fn writes_at_site(
         &self,
         program: &MirProgram,
@@ -676,6 +702,14 @@ impl MirKnownCalleeSummaries {
         let lanes = crate::mir6502::abi::canonical_call_lanes(callee, args).ok()?;
         crate::mir6502::abi::validate_direct_call_result(callee, call).ok()?;
 
+        self.call_argument_base(purpose, program, routine, call, values, site, write, &lanes)
+    }
+
+    fn call_argument_base(
+        &self, purpose: TracePurpose, program: &MirProgram, routine: &MirRoutine, call: &MirOp,
+        values: &MirMachineValueAvailability, site: MirSite, write: FormalWrite, lanes: &[MirParamLane],
+    ) -> Option<Base> {
+        let MirOp::Call { args, .. } = call else { return None };
         let n = usize::from(write.argument);
         let mut start = 0;
         let arg = args.iter().find(|arg| {

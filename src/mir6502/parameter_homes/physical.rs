@@ -33,6 +33,7 @@ pub(super) fn needs_observation_proof(p: &MirProgram, r: &MirRoutine) -> bool {
         for op in r.blocks.iter().flat_map(|b| &b.ops) {
             use super::super::runtime_contracts::library;
             if writes_ordinary_pointee(op) || library::may_write_buffer(op)
+                || library::has_cio_entry(p, op)
                 || library::reviewed_memory_routine(p, op).is_some()
                 || library::reviewed_string_routine(p, op).is_some()
                 || library::reviewed_decimal_routine(p, op).is_some()

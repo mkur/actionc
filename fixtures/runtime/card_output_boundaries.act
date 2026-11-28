@@ -1,0 +1,27 @@
+BYTE done=$06FF
+
+PROC Main()
+  PrintC(0) Put('|)
+  PrintCE(1)
+  PrintC(9) Put('|)
+  PrintCE(10)
+  PrintC(11) Put('|)
+  PrintCE(99)
+  PrintC(100) Put('|)
+  PrintCE(101)
+  PrintC(255) Put('|)
+  PrintCE(256)
+  PrintC(999) Put('|)
+  PrintCE(1000)
+  PrintC(1001) Put('|)
+  PrintCE(9999)
+  PrintC(10000) Put('|)
+  PrintCE(10001)
+  PrintC(10010) Put('|)
+  PrintCE(32767)
+  PrintC(32768) Put('|)
+  PrintCE(60000)
+  PrintC(65535) Put('|)
+  done=1
+  DO OD
+RETURN

@@ -44,15 +44,18 @@ merge interface signatures: `Peek` and `PeekC` remain distinct.
 | Locate | Word column in A/X, byte row in Y / BYTE at `$A0` on success | Unknown across CIO | Reviewed `Position` call and channel 6 `GetD`. An open error continuation prevents a guaranteed result definition. |
 | DrawTo, Fill | Word column in A/X, byte row in Y / void | Unknown across CIO | Shared `GrIO` setup reads COLOR and writes `$02FB`. The reviewed entries reach XIO `$11` and `$12` respectively. |
 | Graphics | Byte mode in A / void | Unknown across CIO | Reviewed editor and screen close/open sequence. For S:, mode supplies AUX2 and `(mode & $30) XOR $1C` supplies AUX1. |
-| PutD, GetD | Channel in A, put character in X / GetD character at `$A0` on success | Unknown across CIO | Shared `CCIO` sets a zero IOCB length and commands `$0B` and `$07`. It stages the accumulator in `$A0` before status handling. |
-| Put, PutE, PutDE | Put takes the character in A. Put and PutE use the current channel. PutDE takes the channel in A. | Unknown across CIO | Shared `CCIO` sends a single byte with command `$0B`. PutE and PutDE supply `$9B`. |
-| Print, PrintD | Counted string. Print uses the current channel. PrintD takes an explicit channel. | Unknown across CIO | `Output` sends the payload with command `$0B` and skips dispatch for an empty string. |
-| PrintE, PrintDE | Same arguments as Print and PrintD, respectively. | Unknown across CIO | `Prt` uses command `$09` for the counted payload. If `XIOstr` returns with Z set, including when the payload is empty, it dispatches `$0B` with `$9B` in A. |
-| PrintB, PrintC, PrintI and their E, D, DE variants | Value on the current channel, or channel in A followed by the value / void | Unknown across CIO | `CToStr` stages a counted unsigned magnitude at `$0550`. Negative INT values send `-` first on a separate character transfer. The E variants send a separate `$9B` after the digits return. The character and counted payload transfers use `$0B`. |
-| Close, Open | Channel in A / void. Open also takes a counted filename in X/Y and mode and auxiliary bytes in `$A3/$A4`. | Unknown across CIO | Commands `$0C` and `$03`. Open copies the filename through the pointer at `$9B/$9C` on cartridge and into `$0500` on standalone. Cartridge Graphics calls the internal open entry. |
+| PutD, GetD | Channel in A, put character in X / GetD character at `$A0` on success | Wrapper scratch and any returning error handler | Shared `CCIO` sets a zero IOCB length and commands `$0B` and `$07`. It stages the accumulator in `$A0` before status handling. |
+| Put, PutE, PutDE | Put takes the character in A. Put and PutE use the current channel. PutDE takes the channel in A. | Wrapper scratch and any returning error handler | Shared `CCIO` sends a single byte with command `$0B`. PutE and PutDE supply `$9B`. |
+| Print, PrintD | Counted string. Print uses the current channel. PrintD takes an explicit channel. | `$A3`, `$A5`, `$A6`, plus `$A1` for Print and any returning handler writes | `Output` reads the count and sends the payload with command `$0B`. An empty string skips CIO. |
+| PrintE, PrintDE | Same arguments as Print and PrintD, respectively. | `$A3`, `$A5`, `$A6`, plus `$A1` for PrintE and any returning handler writes | `Prt` uses command `$09` for the counted payload. If `XIOstr` returns with Z set, including when the payload is empty, it dispatches `$0B` with `$9B` in A. Status is checked after the last transfer. |
+| PrintC, PrintCE | CARD in A/X on the current channel / void | Wrapper scratch, selected formatter workspace, and writes by any returning error handler | The default `CToStr` uses IFP and FASC and reserves `$D4–$FF`. With `--integer-card-output`, the MIR6502 formatter uses packed BCD doubling in `$A0–$A4`. Both write counted digits at `$0550`. `PrintCE` sends a separate EOL via `PutE`. [FPP workspace audit](Action_2027/ATARI_FPP_ORACLE.md#sys-integer-string-formatting) |
+| PrintB, PrintI and their E, D, DE variants, PrintCD, PrintCDE | Value on the current channel, or channel in A followed by the value / void | Unknown across CIO | `CToStr` stages a counted unsigned magnitude at `$0550`. Negative INT values send `-` first on a separate character transfer. The E variants send a separate `$9B` after the digits return. The character and counted payload transfers use `$0B`. |
+| Close | Channel in A / void | Wrapper scratch `$A3`, `$A5`, `$A6`, plus returning handler writes | Command `$0C` uses the IOCB descriptor. [VM fixture](../fixtures/runtime/resident_close_homes.act) |
+| PrintH, PrintF | Word in A/X, or a format pointer followed by up to five words / void | Unknown across CIO | PrintH emits hexadecimal digits. PrintF copies the incoming ZP argument window at `$A3–$AF`; a `%S` argument can name a counted string. |
+| Open | Channel in A, counted filename in X/Y, mode and auxiliary bytes in `$A3/$A4` / void | Unknown across CIO | Command `$03`. Open copies the filename through the pointer at `$9B/$9C` on cartridge and into `$0500` on standalone. Cartridge Graphics calls the internal open entry. |
 | XIO | Command in Y, AUX bytes in `$A3/$A4`, counted string pointer in `$A5/$A6` / void | Unknown across CIO | A zero AUX1 keeps the IOCB auxiliary bytes. A zero string length skips CIOV. DrawTo and Fill reach this path with commands `$11` and `$12`. |
 | InputD, InputMD, InputSD, InputS | Counted destination and channel. InputMD also takes a byte maximum. InputS reads the current channel. | Unknown across CIO | GET RECORD `$05` targets the payload at destination plus one. The maximum comes from the destination header, the `InputMD` argument, or 255 for `InputSD` and `InputS`. A zero maximum skips CIOV. `InS` saves the low returned count minus one, with zero kept as zero, before status handling. |
-| InputB, InputC, InputI, InputBD, InputCD, InputID | Current channel or explicit channel in A. BYTE result at `$A0`, CARD and INT results at `$A0/$A1` on success. | Unknown across CIO | A 19-byte GET RECORD through `InputD` starts at `$0551`. The wrapper passes the counted buffer at `$0550` to the shared decimal parser after `InputD` returns. The linked aliases pass the original argument registers through without inline parameter stores. |
+| InputB, InputC, InputI, InputBD, InputCD, InputID | Current channel or explicit channel in A. BYTE result at `$A0`, CARD and INT results at `$A0/$A1` on success. | `$A0–$A6`, the record at `$0550–$0563`, temporary stack bytes, and writes by any returning handler | A GET RECORD through `InputD` requests up to 19 bytes at `$0551`. After status handling, the parser reloads the fixed pointer at `$0550` and can read a 256-byte window. The linked aliases pass the original argument registers through without inline parameter stores. |
 | Note, Point | Channel in A. Note takes pointers to a CARD sector and a BYTE offset. Point takes those values directly. | Unknown across CIO | `Note` (`$26`) copies AUX5 to the byte destination, then AUX3/AUX4 to the word destination after successful status handling. `Point` (`$25`) fills AUX3–AUX5 before dispatch. |
 | Paddle, Stick, STrig | Port in A / byte in A and `$A0` | `$A0` | Reads paddle shadow bytes, PIA ports or GTIA triggers respectively. Hardware reads retain their ordering. |
 | PTrig | Proven port 0–7 in A / byte in A and `$A0` | `$A0` | PIA read and indexed read of the in-body mask table. Unproven ports retain conservative effects because high bytes can index past the table. |
@@ -66,6 +69,31 @@ These assembly entries consume the public ABI directly, including fifth/sixth
 argument bytes. They do not acquire a synthesized SArgs prologue. An unknown
 buffer extent stays uncertain independently of the finite scratch set. A
 consumer without a combined representation retains an unknown footprint.
+
+For named ZP homes, MIR6502 admits the 36 reviewed SYS CIO entries, the five
+CIO-backed graphics calls, and `PrintF` and `PrintH` after checking the selected
+provider, public signature, outgoing lanes and result. The allocator reserves
+fixed entry bytes, including the cartridge filename pointer at `$9B/$9C` for
+`Open` and the incoming editor AUX2 at `$A4` for `Graphics`. Explicit numeric
+buffer ranges participate in the old and proposed home checks, including
+addresses forwarded through an Action routine. A `PrintF` word can be consumed
+by `%S`, so a numeric argument can exclude a 256-byte counted-string span.
+A CIO buffer that can change cartridge banks or redirect a later descriptor
+access keeps placement conservative. The Atari CIO device preserves application zero page (`$80–$FF`) on return.
+Across a single-character transfer, `Close` or the counted-string output
+wrappers, source homes may use those bytes outside the wrapper scratch and the
+inputs and writes of a returning error handler. An exiting inherited handler
+contributes no returning writes. A root declaration of
+`;@actionc error-vector default` supplies that fact across opaque code.
+Generic XEX builds can inherit a returning handler from their loader. A value initialized after the call can occupy other ZP bytes.
+[Entry contracts](../src/mir6502/runtime_contracts/library/cio.rs) · [Open and PutE fixture](../fixtures/runtime/resident_cio_homes.act) · [Graphics fixture](../fixtures/runtime/resident_graphics_modes.act)
+
+A direct `Error` or `Break` inherits the selected handler's return behavior.
+MIR6502 can prove an exiting launch handler still applies, or resolve a
+program-installed `@routine` and project its bounded ZP reads and writes onto
+the caller's private homes. `Panic` always stops after dispatch. Unknown
+vector writes keep the error-handler effects open.
+[Error handler contract](ATARI_RUNTIME_ERRORS.md#error-handlers-and-zero-page-homes)
 
 A focused MIR6502 caller keeps a live byte in ZP across `Sound` with a
 proven voice. The dynamic and out-of-range controls use inline storage.
@@ -207,12 +235,10 @@ shared `PutD`, `GetD`, `Close`, `Open` and `XIO` dependencies.
 | InputR, InputRD | The channel, record length and subsequent REAL conversion are checked on both providers. Returning CIO device and error-handler effects stay unknown. |
 | Peek, PeekC, Poke, PokeC with computed addresses | A numeric address proof at the call site. |
 | Sound with an unproven voice | Effects of a returning error handler. |
-| Plot, Locate, DrawTo, Fill, Graphics, PutD, GetD, Open, Close, XIO | Transitive device and returning error-handler effects. The reviews bind the provider's wrapper through the CIO setup and status path. |
+| Plot, Locate, DrawTo, Fill, Graphics, Open, XIO | Transitive wrapper and returning error-handler effects. The reviews bind the provider's wrapper through the CIO setup and status path. |
 | InputD, InputMD, InputSD, InputS, Note, Point | Returning CIO device and error-handler guarantees. Note's write-back also needs ordinary destination and pointer-scratch alias checks. |
-| Put, PutE, PutDE, Print, PrintE, PrintD, PrintDE | Returning CIO device and error-handler guarantees. |
-| InputB, InputC, InputI, InputBD, InputCD, InputID | Returning CIO device and error-handler guarantees. The parser runs after a returning error handler. |
-| PrintB, PrintC, PrintI and their E, D, DE variants | The PrintIE and PrintIDE paths after a failed minus-sign write are checked on both providers. Subsequent transfers can depend on scratch and device state, so returning device and error-handler effects remain unknown. |
-| Break, Error, Panic | Program-stop behavior is accepted where a supported helper includes it. No public returning preservation claim. |
+| PrintB, PrintI and their E, D, DE variants, PrintCD, PrintCDE | The PrintIE and PrintIDE paths after a failed minus-sign write are checked on both providers. Subsequent transfers can depend on scratch and device state, so returning device and error-handler effects remain unknown. |
+| Break, Error, Panic | Unknown installations keep returning effects open. A stable program-installed handler can supply exact reads and writes. The verified Panic guard always stops. |
 
 Ordinary Action wrappers use the existing acyclic analysis when all their
 boundaries are supported. The inventory grants no blanket contract to a name,

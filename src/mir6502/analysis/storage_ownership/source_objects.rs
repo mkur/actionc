@@ -1,9 +1,11 @@
 //! Logical source-object exposure, independent of working-home placement.
 //! Physical observations remain separate obligations against actual layout.
 use super::*;
+use crate::nir::LocalId;
 
 pub(in crate::mir6502) struct ObjectAddressControl<'a> {
     source: &'a MirProgram,
+    unbounded_alias: bool,
     exposed: BTreeMap<RoutineId, Vec<MirMem>>,
     machine_owners: BTreeSet<RoutineId>,
 }
@@ -20,12 +22,11 @@ impl<'a> ObjectAddressControl<'a> {
     fn collect(source: &'a MirProgram, relocate_frame: bool) -> Self {
         let mut exposed: BTreeMap<RoutineId, Vec<MirMem>> = BTreeMap::new();
         let mut machine_owners = BTreeSet::new();
+        let mut unbounded_alias = false;
         for r in &source.routines {
             let cells = exposed.entry(r.id).or_default();
-            for slot in &r.frame.locals {
-                if let MirStorageBase::LocalAlias { target, .. } = slot.base {
-                    cells.push(MirMem::Local { id: target, offset: 0 });
-                }
+            if !visit_local_alias_storage(&r.frame, |id| cells.push(MirMem::Local { id, offset: 0 })) {
+                unbounded_alias = true;
             }
             for block in &r.blocks {
                 cells.extend(classify_terminator(&block.terminator).memory.address_references);
@@ -73,7 +74,7 @@ impl<'a> ObjectAddressControl<'a> {
                 _ => {}
             }
         }
-        Self { source, exposed, machine_owners }
+        Self { source, unbounded_alias, exposed, machine_owners }
     }
 
     pub fn is_current(&self, source: &MirProgram) -> bool {
@@ -95,11 +96,51 @@ impl<'a> ObjectAddressControl<'a> {
         };
         let mut slots = r.frame.params.iter().chain(&r.frame.locals).filter(|s| s.base == base);
         let Some(slot) = slots.next() else { return false; };
-        slots.next().is_none() && slot.offset == 0 && offset < slot.storage_size
+        !self.unbounded_alias && slots.next().is_none() && slot.offset == 0 && offset < slot.storage_size
             && matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry)
             && !self.machine_owners.contains(&owner)
             && !self.exposed.get(&owner).is_some_and(|cells| cells.iter().any(|m| same_object(m, object)))
     }
+}
+
+/// Walk the original declaration order even when checking a proposed binding.
+/// Removing any slot between the anchor and the end of a view can change which
+/// byte an alias observes, including slots skipped by a positive alias offset.
+fn visit_local_alias_storage(frame: &MirFrame, mut expose: impl FnMut(LocalId)) -> bool {
+    if !frame.locals.iter().any(|s| matches!(s.base, MirStorageBase::LocalAlias { .. })) {
+        return true;
+    }
+    let mut roots = BTreeMap::new();
+    for (index, slot) in frame.locals.iter().enumerate() {
+        match slot.base {
+            MirStorageBase::Local(id) => { roots.insert(id, (index, 0u16)); }
+            MirStorageBase::LocalAlias { id, target } => {
+                let Some(&(root, target_offset)) = roots.get(&target) else { return false };
+                let Some(offset) = target_offset.checked_add(slot.offset) else { return false };
+                roots.insert(id, (root, offset));
+                let mut extent = u32::from(offset) + u32::from(slot.logical_size(slot.storage_size));
+                for (n, backing) in frame.locals[root..].iter().enumerate() {
+                    let MirStorageBase::Local(local) = backing.base else { continue };
+                    expose(local);
+                    // A deferred array may be absent from the inline sequence.
+                    // Its own logical bytes still back aliases rooted there.
+                    if backing.is_deferred_array() && n != 0 { continue; }
+                    extent = extent.saturating_sub(u32::from(backing.logical_size(backing.storage_size)));
+                    if extent == 0 { break; }
+                    if backing.is_deferred_array() { return false; }
+                }
+                if extent != 0 { return false; }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+/// An alias extending outside known local storage can observe another frame
+/// or compiler spill. A home-placement trial may move either one.
+pub(in crate::mir6502) fn local_aliases_bounded(program: &MirProgram) -> bool {
+    program.routines.iter().all(|r| visit_local_alias_storage(&r.frame, |_| {}))
 }
 
 fn same_object(a: &MirMem, b: &MirMem) -> bool {

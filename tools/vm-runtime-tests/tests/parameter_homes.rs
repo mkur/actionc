@@ -22,6 +22,43 @@ impl VmRunHooks for Observe {
 }
 
 #[test]
+fn word_alias_over_byte_locals_survives_home_selection() {
+    let source = "BYTE out=$680, seed=$681, flag=$682, sum=$683
+        PROC Main()
+          BYTE lo,hi,cursor
+          CARD both=lo
+          hi=seed
+          IF flag THEN both=$1234 FI
+          out=hi
+          cursor=seed
+          sum=0
+          WHILE cursor DO sum==+cursor cursor==-1 OD
+        RETURN";
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
+    let model = actionc::semantic::analyze(&ast).unwrap();
+    let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
+        &actionc::semantic::ir::lower_program(&ast, &model))).unwrap();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let output = mir6502::generate_output_with_config_and_runtime(
+            &nir, 0x3000, &Mir6502Config::optimized(), runtime).unwrap();
+        let home = |name| output.map.storage_symbols.iter().find(|s| s.name == name).unwrap().address;
+        assert!(home("lo") >= 0x100);
+        assert_eq!(home("both"), home("lo"));
+        assert_eq!(home("hi"), home("lo") + 1);
+        assert!(home("cursor") < 0x100);
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output)).unwrap();
+        for (flag, expected) in [(1, 0x12), (0, 0x37)] {
+            vm.bus_mut().ram_mut().write(0x681, 0x37);
+            vm.bus_mut().ram_mut().write(0x682, flag);
+            vm = machine::call(vm, &mut Observe, output.run_address, &[]);
+            assert_eq!(machine::bytes(&vm, 0x680, 1), [expected]);
+            assert_eq!(machine::bytes(&vm, 0x683, 1), [(55 * 56 / 2) as u8]);
+        }
+    }
+}
+
+#[test]
 fn scalar_pointer_and_exposed_parameters_follow_the_action_abi() {
     let lf = include_str!("../../../fixtures/runtime/parameter_homes.act").replace("\r\n", "\n");
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {

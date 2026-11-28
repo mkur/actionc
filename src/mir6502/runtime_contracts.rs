@@ -3,6 +3,7 @@
 use super::ir::*;
 pub(super) mod signatures;
 mod invocation;
+pub(super) mod error;
 pub(super) mod buffers;
 pub(super) mod library;
 mod native_decimal;

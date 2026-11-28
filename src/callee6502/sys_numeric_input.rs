@@ -21,6 +21,12 @@ pub(crate) enum NumericInput {
 impl NumericInput {
     pub(crate) const BUFFER: u16 = 0x0550;
     pub(crate) const MAXIMUM: u8 = 19;
+    // InputD writes the payload and its counted header. ValI reads that
+    // buffer and can use a temporary stack byte while accumulating digits.
+    pub(super) const RETURN_WORKSPACE: [(u16, u16); 2] = [
+        (Self::BUFFER, Self::BUFFER + Self::MAXIMUM as u16),
+        (0x0100, 0x01ff),
+    ];
     // This is also the order of the linked fallthrough entries.
     const ENTRY_CHAIN: [Self; 6] = [
         Self::InputB,

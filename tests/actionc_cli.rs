@@ -1725,3 +1725,195 @@ fn failed_compilation_does_not_create_outputs() {
     assert!(!object.exists());
     assert!(!listing.exists());
 }
+
+#[test]
+fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
+    use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+    let dir = TestDir::new();
+    let source = dir.path().join("root.act");
+    let include = dir.path().join("settings.act");
+    // The pointer write makes an initial-vector-only proof insufficient.
+    // This program's root declares that the destination is disjoint from the vector.
+    let body = "INCLUDE \"settings.act\"\nBYTE after=$0680 BYTE POINTER dest=$0682\n\
+                PROC Main() dest^=1 Error(130,0,130) after=42 RETURN\n";
+    let declaration = ";@actionc error-vector default\n";
+    for (runtime, name, newline) in [
+        (Runtime::ActionCart, "cart", "\n"),
+        (Runtime::Standalone, "standalone", "\r\n"),
+    ] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
+        let store = |p: &Path, text: &str| fs::write(p, text.replace('\n', newline)).unwrap();
+        let emit = || {
+            let out = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+                .args([
+                    "--profile",
+                    "modern",
+                    "--backend",
+                    "mir6502",
+                    "--runtime",
+                    name,
+                    "--emit-load",
+                ])
+                .arg(&source)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            out.stdout
+        };
+        store(&include, "BYTE unused=$0684\n");
+        store(&source, &format!("{declaration}{body}"));
+        let fixed = compile_file(&source, &options)
+            .unwrap()
+            .object_bytes()
+            .to_vec();
+        assert_eq!(emit(), fixed);
+        let dynamic = compile_file(
+            &source,
+            &options.clone().with_initial_error_handler_exits(false),
+        )
+        .unwrap()
+        .object_bytes()
+        .to_vec();
+        assert_ne!(fixed, dynamic, "{runtime:?}");
+        store(
+            &source,
+            &format!("{declaration}{}", body.replace("after=42 ", "")),
+        );
+        assert_eq!(
+            compile_file(&source, &options).unwrap().object_bytes(),
+            fixed
+        );
+        // A library cannot declare the launch contract on behalf of the root.
+        store(&include, &format!("{declaration}BYTE unused=$0684\n"));
+        store(&source, body);
+        assert_eq!(
+            compile_file(&source, &options).unwrap().object_bytes(),
+            dynamic
+        );
+        assert_eq!(emit(), dynamic);
+    }
+}
+
+#[test]
+fn integer_card_output_links_only_the_requested_entries() {
+    let dir = TestDir::new();
+    let source = dir.path().join("card_output.act");
+    for runtime in ["cart", "standalone"] {
+        for (body, enabled, owns_print, owns_line) in [
+            ("RETURN", true, false, false),
+            ("PrintCE(65535) RETURN", false, false, false),
+            ("PrintC(65535) RETURN", true, true, false),
+            ("PrintCE(65535) RETURN", true, true, true),
+        ] {
+            fs::write(&source, format!("PROC Main() {body}")).unwrap();
+            let mut command = Command::new(env!("CARGO_BIN_EXE_actionc-emit"));
+            command.args([
+                "--profile", "modern", "--backend", "mir6502", "--runtime", runtime, "--emit-map",
+            ]);
+            if enabled {
+                command.arg("--integer-card-output");
+            }
+            let output = command.arg(&source).output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let map = String::from_utf8(output.stdout).unwrap();
+            let has = |name: &str| map.lines().any(|line| line.ends_with(name));
+            assert_eq!(has(" ACTION.RUNTIME.ACTIONC::PrintC"), owns_print, "{map}");
+            assert_eq!(has(" ACTION.RUNTIME.ACTIONC::PrintCE"), owns_line, "{map}");
+            assert_eq!(
+                has(" ACTION.RUNTIME.RESIDENT::CToStr"),
+                runtime == "standalone" && !enabled,
+                "{map}"
+            );
+        }
+    }
+}
+
+#[test]
+fn kalscope_reports_card_output_clobbers_with_its_default_error_vector() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/toolkit/modern/KALSCOPE.DEM");
+    let dir = TestDir::new();
+    for runtime in ["cart", "standalone"] {
+        let trace = dir.path().join(runtime);
+        let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+            .args([
+                "--runtime",
+                runtime,
+                "--emit-map",
+                "--trace-routine",
+                "GetParam",
+                "--trace-mir6502",
+            ])
+            .arg(&trace)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let events = fs::read_to_string(trace.join("events.jsonl")).unwrap();
+        let mut saw_home_analysis = false;
+        let mut formatters = Vec::new();
+        let sargs_pool = serde_json::json!((0xe0..=0xef).collect::<Vec<_>>());
+        for line in events.lines() {
+            let event: serde_json::Value = serde_json::from_str(line).unwrap();
+            let data = &event["data"];
+            if data["routine"] != "GetParam" {
+                continue;
+            }
+            match event["kind"].as_str() {
+                Some(
+                    "cross-call-candidate" | "cross-call-home-ineligible" | "cross-call-dependency",
+                ) => {
+                    saw_home_analysis = true;
+                    assert_ne!(
+                        data["reason"], "unresolved installed error handler",
+                        "{runtime}: {data}"
+                    );
+                    assert_ne!(
+                        data["reason"], "unknown returning launch error handler",
+                        "{runtime}: {data}"
+                    );
+                    if event["kind"] == "cross-call-dependency" {
+                        let entry = data["entry"].as_str().unwrap_or("");
+                        assert!(
+                            !entry.contains("Character(Fixed(155))")
+                                && !entry.contains("StringOutput")
+                                && !entry.contains("RecordInput")
+                                && !entry.contains("IntegerOutput"),
+                            "{runtime}: {data}"
+                        );
+                    }
+                }
+                Some("cross-call-footprint")
+                    if data["entry"]
+                        .as_str()
+                        .is_some_and(|entry| entry.contains("CToStr formatter workspace")) =>
+                {
+                    assert_eq!(data["sargs_pool_writes"], sargs_pool, "{runtime}: {data}");
+                    formatters.push(data["callee"].as_str().unwrap().to_owned());
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            saw_home_analysis,
+            "{runtime}: missing GetParam home analysis"
+        );
+        assert_eq!(formatters.len(), 2, "{runtime}: {formatters:?}");
+        assert!(
+            formatters[0].contains("PrintC") && !formatters[0].contains("PrintCE"),
+            "{formatters:?}"
+        );
+        assert!(formatters[1].contains("PrintCE"), "{formatters:?}");
+    }
+}

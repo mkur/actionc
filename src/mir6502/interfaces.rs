@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::runtime::Runtime;
+use crate::callee6502::sys_cio::CioRoutine;
 use crate::callee6502::sys_review::SysReview;
 use crate::runtime_bindings::{BindingTarget, binding_key, parse_bindings};
 use crate::runtime_source::{RuntimeImage, RuntimeUnit, resolve_runtime_unit};
@@ -24,6 +25,8 @@ const RESIDENT_LINK_MODULE: &str = "ACTION_RUNTIME_RESIDENT";
 pub(super) fn resolve_interfaces(
     program: &mut MirProgram,
     runtime: Runtime,
+    error_vector: super::ir::ErrorVectorContract,
+    integer_card_output: bool,
 ) -> Result<(), Vec<MirDiagnostic>> {
     let external = program
         .routines
@@ -39,6 +42,7 @@ pub(super) fn resolve_interfaces(
     let bindings = parse_bindings(runtime).map_err(frontend_diagnostics)?;
     let mut resolved = BTreeMap::new();
     let mut sys_reviews = BTreeMap::new();
+    let mut integer_cards = BTreeMap::new();
 
     let interface_signatures = sys_interface_signatures()?;
     let mut external_roots = BTreeMap::<RoutineId, (RuntimeUnit, String)>::new();
@@ -47,6 +51,13 @@ pub(super) fn resolve_interfaces(
         let Some(binding) = bindings.get(&binding_key(name)) else {
             return Err(missing_binding(name, runtime));
         };
+        if integer_card_output {
+            match binding_key(name).as_str() {
+                "SYS.PRINTC" => { integer_cards.insert(*id, false); continue; }
+                "SYS.PRINTCE" => { integer_cards.insert(*id, true); continue; }
+                _ => {}
+            }
+        }
         match binding {
             BindingTarget::Absolute(address) if runtime == Runtime::ActionCart => {
                 resolved.insert(*id, ResolvedTarget::Absolute(*address));
@@ -66,8 +77,30 @@ pub(super) fn resolve_interfaces(
         }
     }
 
-    if !external_roots.is_empty() {
-        let roots_by_unit = external_roots.values().fold(
+    let mut output_dependencies = Vec::new();
+    if !integer_cards.is_empty() {
+        output_dependencies.push(CioRoutine::Print);
+        if integer_cards.values().any(|&end_line| end_line) {
+            output_dependencies.push(CioRoutine::PutE);
+        }
+    }
+    let mut output_targets = Vec::new();
+    let standalone_output = (runtime == Runtime::Standalone && !output_dependencies.is_empty())
+        .then(|| resolve_runtime_unit("SYSIO"))
+        .transpose()
+        .map_err(frontend_diagnostics)?;
+    if runtime == Runtime::ActionCart {
+        for dependency in &output_dependencies {
+            let address = dependency.address();
+            if !dependency.matches_cart(address) {
+                return Err(diagnostic(format!("integer CARD output requires reviewed SYS.{}", dependency.name())));
+            }
+            output_targets.push(MirInlineAsmTarget::Absolute(address));
+        }
+    }
+
+    if !external_roots.is_empty() || standalone_output.is_some() {
+        let mut roots_by_unit = external_roots.values().fold(
             BTreeMap::<RuntimeUnit, BTreeSet<String>>::new(),
             |mut roots, (unit, routine)| {
                 roots
@@ -77,6 +110,10 @@ pub(super) fn resolve_interfaces(
                 roots
             },
         );
+        if let Some(unit) = &standalone_output {
+            roots_by_unit.entry(unit.clone()).or_default()
+                .extend(output_dependencies.iter().map(|dep| dep.name().to_owned()));
+        }
         let selected_runtime = crate::runtime_source::select_runtime_image(&roots_by_unit)
             .map_err(frontend_diagnostics)?;
         let mut runtime_program = super::standalone::lower_runtime_image(&selected_runtime.image)?;
@@ -151,6 +188,29 @@ pub(super) fn resolve_interfaces(
                 ResolvedTarget::Routine(rebase[&implementation]),
             );
         }
+        if let Some(unit) = standalone_output {
+            for dependency in output_dependencies {
+                let name = dependency.name();
+                if !dependency.matches_linked(&selected_runtime.image, &unit.name, name) {
+                    return Err(diagnostic(format!("integer CARD output requires reviewed SYS.{name}")));
+                }
+                let id = find_runtime_routine(&runtime_program, RESIDENT_LINK_MODULE, name)?;
+                output_targets.push(MirInlineAsmTarget::Routine(rebase[&id]));
+            }
+        }
+    }
+
+    if let Some((&sample, _)) = integer_cards.first_key_value() {
+        let interface = program.routines.iter().find(|r| r.id == sample).unwrap().clone();
+        let mut targets = output_targets.into_iter();
+        let (print_card, print_card_eol) = super::card_output::append(
+            program, &interface, targets.next().expect("reviewed SYS.Print"), targets.next(),
+        );
+        for (id, end_line) in integer_cards {
+            let entry = if end_line { print_card_eol.expect("linked SYS.PutE") } else { print_card };
+            resolved.insert(id, ResolvedTarget::Routine(entry));
+            sys_reviews.insert(id, SysReview::IntegerCardOutput { end_line });
+        }
     }
 
     // Preserve declaration identity before references become physical targets.
@@ -161,7 +221,7 @@ pub(super) fn resolve_interfaces(
             ResolvedTarget::Absolute(a) => super::ir::MirRuntimeHelperTarget::KnownAbsolute(*a),
             ResolvedTarget::Routine(id) => super::ir::MirRuntimeHelperTarget::Routine(*id),
         };
-        (*id, super::runtime_contracts::library::bind(program, interface, target, sys_reviews.get(id).copied()))
+        (*id, super::runtime_contracts::library::bind(program, interface, target, runtime, error_vector, sys_reviews.get(id).copied()))
     }).collect();
     for op in program.routines.iter_mut().flat_map(|r| &mut r.blocks).flat_map(|b| &mut b.ops) {
         if let MirOp::Call { target: MirCallTarget::Routine(id), abi, .. } = op

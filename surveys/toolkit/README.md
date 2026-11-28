@@ -54,6 +54,10 @@ The current object-size comparison across the original compiler,
 `legacy-classic`, `modern-classic`, and `modern-mir6502` is tracked in
 `TOOLKIT_SIZE_ANALYSIS.md`.
 
+The KALSCOPE zero-page report lists parameter and local placements, fixed
+screen and ABI addresses, and the calls that block further placement on both
+runtimes. [KALSCOPE zero-page homes](../../docs/benchmarks/6502-kalscope-home-breakdown/README.md)
+
 The current final-listing audit and ranked optimization backlog for the
 modernized ALLOCATE implementation are in
 `MIR6502_ALLOCATE_LISTING_REANALYSIS_2026-07-26.md`.

@@ -50,10 +50,13 @@ impl MirFixedStorage {
         }
     }
 
+    pub(in crate::mir6502) fn is_ordinary_image_byte(&self, mem: &MirMem) -> bool {
+        matches!(mem, MirMem::Global { id, offset }
+            if self.above_zp_sizes.get(id).is_some_and(|size| offset < size))
+    }
+
     pub(super) fn may_overlap_zp(&self, mem: &MirMem, slot: MirFixedZpSlot) -> bool {
-        if let MirMem::Global { id, offset } = mem
-            && self.above_zp_sizes.get(id).is_some_and(|size| offset < size)
-        {
+        if self.is_ordinary_image_byte(mem) {
             return false;
         }
         self.may_overlap(mem, &MirMem::FixedZeroPage(slot))

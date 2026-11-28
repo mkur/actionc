@@ -15,7 +15,11 @@ unknown returning writes can exclude every pool byte for a crossing value.
 
 1. Establish address control from verified IR before placement. Taking
    `@mem`, fixing the address, or exposing an alias to the cell uses the
-   existing addressable-storage rules. Passing or dereferencing a pointer
+   existing addressable-storage rules. A local alias pins the inline slots from
+   its anchor through its last byte, including gaps introduced by offsets.
+   The verifier checks an access against the width of the declaration used
+   by the operand. If an alias extends beyond provable local storage, home
+   selection keeps the baseline layout. Passing or dereferencing a pointer
    held in `mem` keeps the cell private. [Address-control analysis](../src/mir6502/analysis/storage_ownership/source_objects.rs)
 2. Start with the pool for the selected target and runtime. Honor fixed
    program storage and permanent runtime reservations. For each candidate,

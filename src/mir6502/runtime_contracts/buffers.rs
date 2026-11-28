@@ -144,6 +144,14 @@ pub(in crate::mir6502) fn argument_byte_value(program: &MirProgram, call: &MirOp
     None
 }
 
+pub(in crate::mir6502) fn fixed_pointer_at(values: &MirMachineValueAvailability, site: MirSite, address: u16) -> Option<u16> {
+    let byte = |address| {
+        let slot = MirFixedZpSlot(u8::try_from(address).ok()?);
+        known_byte(values, site, values.fixed_zero_page_value_at(site, slot).ok()?)
+    };
+    Some(u16::from_le_bytes([byte(address)?, byte(address.checked_add(1)?)?]))
+}
+
 fn known_byte(values: &MirMachineValueAvailability, site: MirSite,
     mut value: Option<MirMachineValue>,
 ) -> Option<u8> {

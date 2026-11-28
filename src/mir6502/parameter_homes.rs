@@ -45,6 +45,10 @@ pub(super) fn select_output(
         trace.skipped("parameter-homes", "no-current-checkpoint");
         return baseline;
     };
+    if !super::analysis::storage_ownership::local_aliases_bounded(&resume.core.checkpoint.input.program) {
+        trace.skipped("parameter-homes", "local-alias-extent-unresolved");
+        return baseline;
+    }
     let mut selected = SelectedPlacement {
         input: Arc::new(resume.core.checkpoint.input.program.clone()),
         executable: baseline,

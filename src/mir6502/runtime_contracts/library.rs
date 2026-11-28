@@ -13,7 +13,7 @@ use crate::mir6502::analysis::sites::MirSite;
 
 pub(in crate::mir6502) fn bind(
     program: &MirProgram, interface: &MirRoutine, target: MirRuntimeHelperTarget,
-    sys_review: Option<SysReview>,
+    runtime: crate::runtime::Runtime, error_vector: ErrorVectorContract, sys_review: Option<SysReview>,
 ) -> Arc<MirLibraryBinding> {
     let kind = match crate::runtime_bindings::binding_key(&interface.name).as_str() {
         "SYS.SCOMPARE" => Some(MirLibraryRoutine::SCompare),
@@ -25,12 +25,12 @@ pub(in crate::mir6502) fn bind(
     };
     let backward_branch = sys_review.and_then(SysReview::linked_backward_branch);
     Arc::new(MirLibraryBinding {
-        interface: Arc::new(interface.clone()), kind, sys_review,
+        interface: Arc::new(interface.clone()), kind, runtime, error_vector, sys_review,
         implementation: MirRuntimeImplementation::capture(program, &target, None, backward_branch),
     })
 }
 
-fn current_binding<'a>(program: &MirProgram, op: &'a MirOp) -> Option<&'a MirLibraryBinding> {
+pub(super) fn current_binding<'a>(program: &MirProgram, op: &'a MirOp) -> Option<&'a MirLibraryBinding> {
     let MirOp::Call { target, abi, .. } = op else { return None; };
     let binding = abi.library.as_ref()?;
     let implementation = binding.implementation.as_ref()?;
@@ -49,20 +49,8 @@ pub(in crate::mir6502) fn graphics_cio_boundary(program: &MirProgram, op: &MirOp
     graphics.cio_boundary()
 }
 
-pub(in crate::mir6502) fn reviewed_cio_transfer(program: &MirProgram, op: &MirOp) -> Option<CioTransfer> {
-    let binding = current_binding(program, op)?;
-    let SysReview::Cio(routine) = binding.sys_review? else { return None; };
-    let MirOp::Call { abi, args, .. } = op else { return None; };
-    if !abi.params.iter().eq(args.iter().map(|arg| &arg.home)) { return None; }
-    crate::mir6502::abi::canonical_call_lanes(&binding.interface, args).ok()?;
-    crate::mir6502::abi::validate_direct_call_result(&binding.interface, op).ok()?;
-    let runtime = match binding.implementation.as_ref()?.target {
-        MirRuntimeHelperTarget::KnownAbsolute(_) => crate::runtime::Runtime::ActionCart,
-        MirRuntimeHelperTarget::Routine(_) => crate::runtime::Runtime::Standalone,
-        MirRuntimeHelperTarget::Deferred => return None,
-    };
-    Some(routine.transfer(runtime))
-}
+mod cio;
+pub(in crate::mir6502) use cio::{cio_runtime, cio_entry_workspace, cio_buffer_observations, has_cio_entry, reviewed_cio_transfer};
 
 pub(in crate::mir6502) fn library_invocation(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
     library_invocation_with_values(program, op, None, None)
@@ -188,7 +176,7 @@ fn library_invocation_with_values(
             SysReview::Decimal(decimal) => (
                 vec![scalar(decimal.integer()), MirDirectParamAbi::Pointer], MirDirectResultAbi::Void,
             ),
-            SysReview::Cio(_) | SysReview::WideDecimal(_) | SysReview::RealDecimal(_) => return None,
+            SysReview::Error(_) | SysReview::Cio(_) | SysReview::IntegerCardOutput { .. } | SysReview::Formatted(_) | SysReview::WideDecimal(_) | SysReview::RealDecimal(_) => return None,
         };
         if interface.frame.direct_parameter_abi.as_ref() != Some(&parameters)
             || interface.direct_result_abi != Some(result)

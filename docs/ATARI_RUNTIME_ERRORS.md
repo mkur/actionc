@@ -15,10 +15,11 @@ hardware stack, sets carry, and loops forever. It never resumes subsequent
 source statements. The handler must preserve the hardware return stack as
 required by the normal calling convention.
 
-Cartridge Error reports the code and enters the monitor. Standalone Error
+The stock cartridge handler reports the code and enters the monitor. Standalone Error
 transfers through DOSVEC and does not promise a printed diagnostic. Panic does
-not add screen setup, recovery, or rollback. Calls retain conservative memory
-effects; the compiler does not infer terminal control flow from the API name.
+not add screen setup, recovery, or rollback. MIR6502 checks the selected shim
+before removing code after a call to `Panic`. It retains the call and its
+reporting effects.
 
 | Code | Reason | Reported by |
 | --- | --- | --- |
@@ -89,6 +90,50 @@ explicitly describes that behavior. No message formatting is performed there.
 Both standalone linking paths omit the four bytes following the jump. The
 resident runtime adapter declares the raw A/X/Y entry so the DOS handler
 receives all three register arguments directly.
+
+### Error handlers and zero-page homes
+
+The cartridge entry at `$04CB` is a writable three-byte jump. The standalone
+entry reads DOSVEC at `$000A–$000B`. Neither dispatcher uses upper zero page.
+`Break` records the stack pointer at `$04C1`, sets A and Y to `$80`, and
+transfers to the same handler. For CIO status `$80`, the status wrapper also
+writes 1 to BRKKEY at `$11`. The standalone wrapper reaches `Break1` through
+a relocated jump, so the linker retains this path at any origin.
+
+Use `--mode mir6502 --initial-error-handler-exits` when the launch environment
+guarantees its handler exits whenever the inherited vector is used. MIR6502 can discard the
+continuation of a direct `Error` or `Break` once it proves the program still
+has that handler. The stock cartridge reporter uses floating-point workspace
+before entering the monitor. Those writes cannot clobber a value on a later
+normal return. A generic XEX can inherit a returning handler from its loader.
+
+A program that uses the stock exiting handler throughout its run can declare
+`;@actionc error-vector default` in the comment header of its root source.
+This supplies the whole-program guarantee across calls, machine code, and
+indirect accesses. A resolved direct MIR store to the vector or its operand
+selects installation analysis instead. A library or textual include cannot
+set the root's guarantee. An API client that supplies a potentially returning
+launch handler can override it with `with_initial_error_handler_exits(false)`.
+[KALSCOPE example](../samples/toolkit/modern/KALSCOPE.DEM#L8)
+
+MIR6502 also recognizes a complete installation of `@routine` at program
+entry. On cartridge that includes establishing the JMP opcode at `$04CB`
+and writing the address at `$04CC`. On standalone it takes a word store to
+DOSVEC. For a stable target with bounded reads and writes, the allocator
+reserves the handler's ZP inputs and checks its writes against each live
+caller value. A later unknown vector write, an indirect call or an unbounded
+handler keeps the footprint unknown. Atari CIO preserves application ZP on
+return. For character transfers, `Close`, reviewed output and integer input,
+the allocator combines wrapper writes with the returning handler’s footprint.
+The CARD output wrappers also write the selected formatter’s workspace. Their
+installation proof requires that workspace to lie below the loaded image.
+For counted-string output, a string literal or a fixed buffer outside the
+cartridge bank controls allows the installation proof to continue.
+Integer input resumes at the decimal parser after a returning handler. The
+wrapper reloads the record pointer at `$0550` and parses the buffer as it then
+stands.
+[Implementation](../src/mir6502/runtime_contracts/error.rs) ·
+[Emitted-program tests](../tools/vm-runtime-tests/tests/action_error.rs)
 
 There is **no historical divide-by-zero-specific code to reproduce**. actionc
 now uses **101**, replacing its earlier generic-100 fallback.

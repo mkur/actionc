@@ -1108,8 +1108,9 @@ impl MirVerifier<'_> {
             let memory = super::analysis::effects::classify_op(op).memory;
             for range in memory.direct_reads.iter().chain(&memory.direct_writes) {
                 if let MirMem::Local { id, offset } = range.base
-                    && routine.frame.locals.iter().find(|s| s.base == MirStorageBase::Local(id))
-                        .is_none_or(|s| offset.checked_add(range.bytes).is_none_or(|end| end > s.storage_size))
+                    && local_slot(&routine.frame, id).is_none_or(|slot| {
+                        offset.checked_add(range.bytes).is_none_or(|end| end > slot.logical_size(slot.storage_size))
+                    })
                 {
                     self.diagnostics.push(MirDiagnostic::block(&routine.name, block,
                         "bound local memory access exceeds its declared width"));
@@ -3095,7 +3096,7 @@ impl MirVerifier<'_> {
             MirMem::Global { id, .. } => {
                 self.require_symbol(routine, block, global_ids, *id, "global")
             }
-            MirMem::Local { id, .. } if !has_local_slot(frame, *id) => {
+            MirMem::Local { id, .. } if local_slot(frame, *id).is_none() => {
                 self.diagnostics.push(MirDiagnostic::block(
                     &routine.name,
                     block,
@@ -3249,12 +3250,9 @@ fn has_param_slot(frame: &MirFrame, id: crate::nir::ParamId) -> bool {
         .any(|slot| matches!(slot.base, MirStorageBase::Param(param) if param == id))
 }
 
-fn has_local_slot(frame: &MirFrame, id: crate::nir::LocalId) -> bool {
-    frame.locals.iter().any(|slot| match slot.base {
-        MirStorageBase::Local(local) => local == id,
-        MirStorageBase::LocalAlias { id: alias, .. } => alias == id,
-        _ => false,
-    })
+fn local_slot(frame: &MirFrame, id: crate::nir::LocalId) -> Option<&MirStorageSlot> {
+    frame.locals.iter().find(|slot| matches!(slot.base,
+        MirStorageBase::Local(local) | MirStorageBase::LocalAlias { id: local, .. } if local == id))
 }
 
 #[cfg(test)]

@@ -604,7 +604,7 @@ fn place_materialize_slot(
             storage.locals.push((
                 id,
                 address.saturating_add(slot.offset),
-                storage_slot_logical_size(slot),
+                slot.logical_size(slot.storage_size),
                 slot.scalar_width,
             ));
         }
@@ -659,21 +659,6 @@ fn storage_slot_size(slot: &MirStorageSlot) -> u16 {
     slot.init.as_ref().map_or(slot.storage_size, |init| {
         storage_init_object_size(init, slot.storage_size)
     })
-}
-
-fn storage_slot_logical_size(slot: &MirStorageSlot) -> u16 {
-    slot.init
-        .as_ref()
-        .and_then(|init| match init {
-            MirStorageInit::Descriptor {
-                descriptor_size, ..
-            }
-            | MirStorageInit::RoutineAddress {
-                descriptor_size, ..
-            } => Some(*descriptor_size),
-            _ => None,
-        })
-        .unwrap_or(slot.storage_size)
 }
 
 fn storage_init_object_size(init: &MirStorageInit, storage_size: u16) -> u16 {

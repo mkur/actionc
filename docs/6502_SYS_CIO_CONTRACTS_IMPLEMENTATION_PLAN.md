@@ -13,14 +13,19 @@ independent facts. Match the selected implementation and its verified local
 dependencies from checked-in bytes and linked operands. Keep the device
 dispatch at CIOV and the returning error continuation explicit.
 
-An IOCB number identifies a channel. The currently installed handler and its
-effects require separate evidence. Replaceable device and error handlers can
-observe or overwrite compiler-private ZP. A full normal-return footprint
-therefore requires evidence for both dispatches. Until a caller can establish
-it, use the known wrapper facts and keep transitive reads, writes, entry and
-result definitions conservative. A successful result staged in `$A0` gives
-no result guarantee for an unreviewed error return. Existing TN review
-annotations describe TN's own implementations and installed callback.
+An IOCB number identifies a channel. Standard Atari CIO preserves application
+zero page on return. Explicit buffer writes, wrapper scratch and a returning
+application error handler contribute their own effects.
+
+Resolve the error handler for the selected program and runtime. If the default
+handler exits the program and no reachable code replaces it, its writes contribute
+nothing to caller liveness after the call. The stock cartridge handler enters the
+monitor. Standalone dispatches through DOSVEC, whose initial target comes from the
+loader or DOS. Account for writes to the vector through aliases or assembly. If a
+replacement can return, include its writes and check which result bytes the
+wrapper defines on that path. An unresolved target keeps those effects unknown.
+Existing TN review annotations describe TN's own implementations and installed callback.
+[Runtime error dispatch](ATARI_RUNTIME_ERRORS.md#verified-legacy-contract) ·
 [TN CIO implementations](../samples/tn/modern/LIB.ACT) ·
 [Runtime coverage](MIR6502_RUNTIME_LIBRARY_CONTRACT_COVERAGE.md)
 
@@ -72,7 +77,16 @@ both providers. The cartridge mode-setting sequence uses the internal open
 entry and bypasses the public filename-copy wrapper. The reviewed XIO setup
 reads the counted string's length and skips CIOV when it is zero. The VM
 fixtures exercise the screen and editor transitions, character I/O, and a
-returning error handler that writes into the ZP pool. Full caller preservation
-remains open at the device dispatch and the returning status/error path.
+returning error handler that writes into the ZP pool. Character transfers,
+`Close` and counted-string output use the OS preservation rule together with
+the selected error-handler contract. Counted output also accounts for reads
+through the string pointer. For `PrintE` and `PrintDE`, the contract covers the
+record write and conditional EOL dispatch before status handling.
+The returning footprint for `PrintC` and `PrintCE` includes the fixed
+`CToStr` workspace as well. Its FPP zero-page range covers the SArgs home
+pool. The provider review for `PrintCE` includes the separate `PutE` transfer.
+The six integer input entries use `InputD` to read a record into fixed page-five
+storage. Their return contract accounts for the record writes, the parser's
+scratch and read window, and a returning handler's effects before parsing.
 [Direct CIO fixture](../fixtures/runtime/resident_cio_contracts.act) ·
 [Coverage inventory](MIR6502_RUNTIME_LIBRARY_CONTRACT_COVERAGE.md)

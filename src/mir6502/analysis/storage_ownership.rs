@@ -10,7 +10,7 @@ use crate::mir6502::ir::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod source_objects;
-pub(in crate::mir6502) use source_objects::ObjectAddressControl;
+pub(in crate::mir6502) use source_objects::{ObjectAddressControl, local_aliases_bounded};
 
 pub(in crate::mir6502) const POINTER_SCRATCH_LO: u8 = 0xAC;
 pub(in crate::mir6502) const POINTER_SCRATCH_HI: u8 = 0xAD;

@@ -698,11 +698,108 @@ fn cio_open_and_close_bind_the_selected_filename_and_command_paths() {
         };
         assert_eq!(calls[0].1.buffer, CioBuffer::FilenameCopy { argument: 1, destination });
         assert!(calls.iter().all(|(call, _)| library_invocation(&p, call).is_none()));
+        let mut open_workspace = BTreeSet::from([0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6]);
+        if runtime == Runtime::ActionCart { open_workspace.extend([0x9b, 0x9c]); }
+        assert_eq!(super::library::cio_entry_workspace(&p, calls[0].0), Some(open_workspace));
+        let close = calls[1].0;
+        assert_eq!(super::library::cio_entry_workspace(&p, close), Some(BTreeSet::from([0xa3, 0xa5, 0xa6])));
+        let mut invalid = close.clone();
+        let MirOp::Call { abi, args, .. } = &mut invalid else { unreachable!() };
+        args[0].home = MirArgHome::Reg(MirReg::X);
+        abi.params[0] = args[0].home.clone();
+        assert!(super::library::cio_entry_workspace(&p, &invalid).is_none());
         if runtime == Runtime::Standalone {
             let mut changed = p.clone();
             let xiostr = changed.routines.iter_mut().find(|r| r.name.ends_with("::XIOstr")).unwrap();
             xiostr.blocks.clear();
             assert!(calls.iter().all(|(call, _)| reviewed_cio_transfer(&changed, call).is_none()));
+            assert!(super::library::cio_entry_workspace(&changed, close).is_none());
+        }
+    }
+    let shadow = program("PROC Close(BYTE channel) RETURN PROC Main() Close(7) RETURN", Runtime::ActionCart);
+    assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
+        .all(|op| super::library::cio_entry_workspace(&shadow, op).is_none()));
+}
+
+#[test]
+fn cio_home_entries_account_for_numeric_buffers_and_both_result_lanes() {
+    use super::library::{cio_entry_workspace, cio_buffer_observations};
+    use crate::mir6502::analysis::sites::MirSite;
+    use crate::runtime::Runtime;
+    let source = "MODULE APP USE SYS CARD answer=$0620 PROC Main()
+        SYS.InputMD(3,$00E8,2) SYS.Note(3,$0630,$0640)
+        SYS.XIO(3,0,37,1,2,$0700) answer=SYS.InputC()
+        SYS.PrintH(27) SYS.PrintF(\"%S\",$0840) RETURN ENDMODULE";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let p = program(source, runtime);
+        let main = p.routines.iter().find(|r| r.abi == MirRoutineAbi::ProgramEntry).unwrap();
+        let values = buffers::argument_values(&p, main).unwrap();
+        let mut seen = Vec::new();
+        for block in &main.blocks {
+            for (op_index, op) in block.ops.iter().enumerate() {
+                let MirOp::Call { abi, .. } = op else { continue };
+                let name = &abi.library.as_ref().unwrap().interface.name;
+                let workspace = cio_entry_workspace(&p, op).unwrap_or_else(|| panic!("{runtime:?} {name}"));
+                let site = MirSite::Op { block: block.id, op_index };
+                let mut observations = Vec::new();
+                let state = Some((&values, site));
+                let fixed = cio_buffer_observations(&p, op, state, |offset, bytes, _| {
+                    observations.extend(buffers::argument_word(&p, op, offset, state).map(|a| (a, bytes)));
+                });
+                observations.extend(fixed);
+                match name.as_str() {
+                    "SYS.InputMD" => assert_eq!(observations, [(0xe8, 3)]),
+                    "SYS.Note" => assert_eq!(observations, [(0x630, 2), (0x640, 1)]),
+                    "SYS.XIO" => {
+                        assert!((0xa3..=0xa6).all(|b| workspace.contains(&b)));
+                        assert_eq!(observations, [(0x700, 256)]);
+                    }
+                    "SYS.InputC" => {
+                        assert!(workspace.contains(&0xa0) && workspace.contains(&0xa1));
+                        assert_eq!(observations, [(0x0550, 256)]);
+                        let mut bad = op.clone();
+                        let MirOp::Call { abi, .. } = &mut bad else { unreachable!() };
+                        abi.result = Some(MirResultHome::ReturnSlot { offset: 1 });
+                        assert!(cio_entry_workspace(&p, &bad).is_none());
+                    }
+                    "SYS.PrintH" => assert!(observations.is_empty()),
+                    "SYS.PrintF" => {
+                        assert!((0xa3..=0xaf).all(|b| workspace.contains(&b)));
+                        assert!(observations.contains(&(0x840, 256)));
+                        if runtime == Runtime::Standalone {
+                            let mut stale = p.clone();
+                            stale.routines.iter_mut().find(|r| r.name.ends_with("::PF2")).unwrap().blocks.clear();
+                            assert!(cio_entry_workspace(&stale, op).is_none());
+                        }
+                    }
+                    _ => panic!("unexpected {name}"),
+                }
+                assert!(library_invocation(&p, op).is_none());
+                seen.push(name.as_str());
+            }
+        }
+        assert_eq!(seen, ["SYS.InputMD","SYS.Note","SYS.XIO","SYS.InputC","SYS.PrintH","SYS.PrintF"]);
+    }
+}
+
+#[test]
+fn forwarded_cio_buffer_addresses_protect_the_caller_home() {
+    use crate::mir6502::analysis::known_callees::native_numeric_observations;
+    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+        for (address, expected) in [("$00E7", (0xe7, 2)), ("$00A3", (0, u16::MAX)), ("$D4FF", (0, u16::MAX))] {
+            let source = format!("MODULE APP USE SYS
+                PROC ReadInto(STRING buffer) SYS.InputMD(7,buffer,1) RETURN
+                PROC Main() ReadInto({address}) RETURN ENDMODULE");
+            let expanded = program(&source, runtime);
+            let ranges = native_numeric_observations(&expanded);
+            assert!(ranges.contains(&expected), "{runtime:?} {address} {ranges:?}");
+        }
+        for print in ["PrintD", "PrintDE"] {
+            let source = format!("MODULE APP USE SYS
+                PROC Send(STRING buffer) SYS.{print}(3,buffer) RETURN
+                PROC Main() Send($00E7) RETURN ENDMODULE");
+            let ranges = native_numeric_observations(&program(&source, runtime));
+            assert!(ranges.contains(&(0xe7, 256)), "{runtime:?} {print} {ranges:?}");
         }
     }
 }
@@ -829,7 +926,7 @@ fn cio_integer_print_reviews_bind_all_entries_and_keep_the_device_open() {
                 assert_eq!(transfer.device, device);
                 assert_eq!(transfer.command, CioCommand::Fixed(0x0b));
                 assert_eq!(transfer.buffer, CioBuffer::IntegerOutput {
-                    staging: 0x0550, integer,
+                    staging: 0x0550, integer, uses_fpp: true,
                     negative_prefix: (integer == FundType::Int).then_some(b'-'),
                     end: end.then_some(0x9b),
                 });
@@ -888,6 +985,7 @@ fn plot_and_locate_reviews_keep_the_cio_boundary_open() {
         assert_eq!(graphics_cio_boundary(&p, calls[0]), Some("PutD on S: (reads COLOR at $02FD)"));
         assert_eq!(graphics_cio_boundary(&p, calls[1]), Some("GetD on S: (successful pixel result at $A0)"));
         assert!(calls.iter().all(|call| library_invocation(&p, call).is_none()));
+        assert!(calls.iter().all(|call| super::library::has_cio_entry(&p, call)));
         if runtime == crate::runtime::Runtime::Standalone {
             let mut changed = p.clone();
             let position = changed.routines.iter_mut().find(|r| r.name.ends_with("::Pos1")).unwrap();
@@ -908,6 +1006,7 @@ fn draw_and_fill_share_grio_without_sharing_command_identity() {
         assert_eq!(graphics_cio_boundary(&p, calls[0]), Some("XIO $11 on S: (reads COLOR and writes $02FB)"));
         assert_eq!(graphics_cio_boundary(&p, calls[1]), Some("XIO $12 on S: (reads COLOR and writes $02FB)"));
         assert!(calls.iter().all(|call| library_invocation(&p, call).is_none()));
+        assert!(calls.iter().all(|call| super::library::has_cio_entry(&p, call)));
         if runtime == crate::runtime::Runtime::Standalone {
             let mut changed = p.clone();
             let grio = changed.routines.iter_mut().find(|r| r.name.ends_with("::GrIO")).unwrap();
@@ -919,6 +1018,7 @@ fn draw_and_fill_share_grio_without_sharing_command_identity() {
 
 #[test]
 fn graphics_reports_the_mode_change_boundary_without_preservation() {
+    use super::library::cio_entry_workspace;
     let source = "MODULE CLIENT USE SYS PROC Main() SYS.Graphics($18) RETURN ENDMODULE";
     for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
         let p = program(source, runtime);
@@ -929,18 +1029,61 @@ fn graphics_reports_the_mode_change_boundary_without_preservation() {
         assert_eq!(graphics_cio_boundary(&p, call),
             Some("Close/Open on E: and S: (screen mode in AUX2, derived access in AUX1)"));
         assert!(library_invocation(&p, call).is_none());
+        assert_eq!(cio_entry_workspace(&p, call), Some((0xa0..=0xa6).collect()));
+        let mut invalid = call.clone();
+        let MirOp::Call { abi, args, .. } = &mut invalid else { unreachable!() };
+        args[0].home = MirArgHome::Reg(MirReg::X);
+        abi.params[0] = args[0].home.clone();
+        assert!(cio_entry_workspace(&p, &invalid).is_none());
         if runtime == crate::runtime::Runtime::Standalone {
             let mut changed = p.clone();
             let open = changed.routines.iter_mut().find(|r| r.name.ends_with("::Open")).unwrap();
             open.blocks.clear();
             assert!(graphics_cio_boundary(&changed, call).is_none());
+            assert!(cio_entry_workspace(&changed, call).is_none());
         }
     }
 
     let shadow = program("PROC Graphics(BYTE mode) RETURN PROC Main() Graphics(8) RETURN",
         crate::runtime::Runtime::ActionCart);
     assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
-        .all(|op| graphics_cio_boundary(&shadow, op).is_none()));
+        .all(|op| graphics_cio_boundary(&shadow, op).is_none() && cio_entry_workspace(&shadow, op).is_none()));
+}
+
+#[test]
+fn graphics_checks_zero_page_residence_at_the_mode_change() {
+    let nir = checked_nir(include_str!("../../../fixtures/runtime/resident_graphics_modes.act"));
+    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+        let output = crate::mir6502::generate_output_with_config_and_runtime(
+            &nir, 0x3000, &crate::mir6502::Mir6502Config::optimized(), runtime,
+        ).unwrap();
+        let home = |name| output.map.storage_symbols.iter().find(|symbol|
+            symbol.name == name && symbol.scope == crate::codegen::CodegenSymbolScope::Routine("Main".into())
+        ).unwrap().address;
+        assert!(home("across") >= 256, "{runtime:?}");
+        assert!(home("after") < 255, "{runtime:?}");
+    }
+}
+
+#[test]
+fn cio_admits_a_local_defined_after_the_call_and_protects_a_live_word() {
+    for source in [
+        include_str!("../../../fixtures/runtime/resident_close_homes.act"),
+        include_str!("../../../fixtures/runtime/resident_cio_homes.act"),
+    ] {
+        let nir = checked_nir(source);
+        for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+            let output = crate::mir6502::generate_output_with_config_and_runtime(
+                &nir, 0x3000, &crate::mir6502::Mir6502Config::optimized(), runtime,
+            ).unwrap();
+            let home = |name| output.map.storage_symbols.iter().find(|s|
+                s.name == name && s.scope == crate::codegen::CodegenSymbolScope::Routine("Count".into())
+            ).unwrap().address;
+            assert!(home("across") >= 256, "{runtime:?}");
+            let after = home("after");
+            assert!(after < 255 && !(after..=after+1).any(|a| matches!(a, 0xa3 | 0xa5 | 0xa6)), "{runtime:?} ${after:04X}");
+        }
+    }
 }
 
 #[test]
@@ -1165,5 +1308,455 @@ fn prelude_identity_and_numeric_scratch_collision_remain_explicit() {
             .find(|(_,_,o)| library_invocation(&p,o).is_some()).unwrap();
         let contract = library_invocation(&p,call).unwrap();
         assert_eq!(contract.normal_writes(&p,call,Some((&values,crate::mir6502::analysis::sites::MirSite::Op {block,op_index}))), MirKnownMemoryWrites::Unknown);
+    }
+}
+
+#[test]
+fn sys_error_continuations_follow_the_selected_vector_and_panic_guard() {
+    use crate::mir6502::{
+        Mir6502Config, lower_program, materialize_program_with_origin_and_runtime,
+    };
+    use crate::runtime::Runtime;
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let vector = if runtime == Runtime::ActionCart {
+            0x04cb
+        } else {
+            0x000a
+        };
+        let install = format!("CARD vector=${vector:04x} PROC Install() vector=$0770 RETURN");
+        let cases = [
+            ("", "", "Error(130,0,130)", true, true),
+            ("", "", "Error(130)", true, true),
+            ("", "", "Error()", true, true),
+            ("", "", "Break()", true, true),
+            ("", "", "Error(130,0,130)", false, false),
+            ("", "", "Break()", false, false),
+            ("", "", "Panic(130)", false, true),
+            ("", "", "Panic()", false, true),
+            (
+                install.as_str(),
+                "Install()",
+                "Error(130,0,130)",
+                true,
+                false,
+            ),
+            (install.as_str(), "Install()", "Panic(130)", true, true),
+            (
+                "BYTE POINTER destination",
+                "destination^=1",
+                "Break()",
+                true,
+                false,
+            ),
+            (
+                "CARD vbi=$0224 PROC Hook() RETURN",
+                "vbi=@Hook",
+                "Break()",
+                true,
+                false,
+            ),
+            (
+                "PROC Error(BYTE a,x,y) RETURN",
+                "",
+                "Error(130,0,130)",
+                true,
+                false,
+            ),
+        ];
+        for (declarations, setup, call, initial, stops) in cases {
+            let source = format!(
+                "BYTE after=$0680 {declarations} PROC Main() {setup} {call} after=42 RETURN"
+            );
+            let program = materialize_program_with_origin_and_runtime(
+                lower_program(&checked_nir(&source)).unwrap(),
+                &Mir6502Config {
+                    initial_error_handler_exits: initial,
+                    enable_small_leaf_inlining: false,
+                    ..Mir6502Config::optimized()
+                },
+                0x3000,
+                runtime,
+            )
+            .unwrap();
+            let main = program
+                .routines
+                .iter()
+                .find(|r| r.abi == MirRoutineAbi::ProgramEntry)
+                .unwrap();
+            let terminal = main
+                .blocks
+                .iter()
+                .any(|b| b.terminator == MirTerminator::Unreachable);
+            assert_eq!(
+                terminal, stops,
+                "{runtime:?} {source} initial={initial}: {main:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn returning_error_handler_footprint_governs_private_homes() {
+    use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
+    use crate::runtime::Runtime;
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (pointer, opcode) = match runtime {
+            Runtime::ActionCart => ("$04CC", "jump=$4C"),
+            Runtime::Standalone => ("$000A", ""),
+        };
+        for (body, after_install, known) in [
+            ("scratch==+1", "", true),
+            ("scratch==+1 hits==+1", "", true),
+            ("scratch==+1 CopyByte()", "", true),
+            ("scratch==+1", "errorVec=other", false),
+            ("unknown^=42", "", false),
+        ] {
+            let source = format!("BYTE scratch=$E0, jump=$04CB, out=$0680, hits, fromByte=$E1, toByte=$E2
+                CARD errorVec={pointer}, other=$0682 BYTE POINTER unknown
+                PROC CopyByte() toByte=fromByte RETURN
+                PROC Callback() {body} RETURN
+                BYTE FUNC Across(BYTE keep)
+                  Error(130,0,130) keep==+1 RETURN(keep)
+                PROC Main() out=0 {opcode} errorVec=@Callback {after_install} out=Across(23) RETURN");
+            let nir = checked_nir(&source);
+            let p = crate::mir6502::materialize_program_with_origin_and_runtime(
+                crate::mir6502::lower_program(&nir).unwrap(),
+                &Mir6502Config {
+                    enable_small_leaf_inlining: false,
+                    ..Mir6502Config::optimized()
+                },
+                0x3000,
+                runtime,
+            )
+            .unwrap();
+            let summaries = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
+            let selected =
+                super::error::ErrorVector::analyze(&p, runtime, 0x3000, Some(&summaries));
+            let handler = selected.and_then(|proof| proof.handler);
+            assert_eq!(
+                handler.is_some(),
+                known,
+                "{runtime:?} {source}\n{}",
+                crate::mir6502::format_program(&p)
+            );
+            if let Some(id) = handler {
+                let (reads, writes) = super::error::exact_accesses(&summaries, id).unwrap();
+                let addresses = |cells: &[MirMem]| {
+                    cells
+                        .iter()
+                        .filter_map(|cell| {
+                            super::error::handler_zp_byte(&summaries, cell, 0x3000).unwrap()
+                        })
+                        .collect::<BTreeSet<_>>()
+                };
+                let copies = body.contains("CopyByte");
+                assert_eq!(
+                    addresses(reads),
+                    if copies {
+                        BTreeSet::from([0xe0, 0xe1])
+                    } else {
+                        BTreeSet::from([0xe0])
+                    }
+                );
+                assert_eq!(
+                    addresses(writes),
+                    if copies {
+                        BTreeSet::from([0xe0, 0xe2])
+                    } else {
+                        BTreeSet::from([0xe0])
+                    }
+                );
+            }
+            let out = generate_output_with_config_and_runtime(
+                &nir,
+                0x3000,
+                &Mir6502Config::optimized(),
+                runtime,
+            )
+            .unwrap();
+            let home = out
+                .map
+                .storage_symbols
+                .iter()
+                .find(|s| {
+                    s.name == "keep"
+                        && s.scope == crate::codegen::CodegenSymbolScope::Routine("Across".into())
+                })
+                .unwrap();
+            assert_eq!(home.address < 256, known, "{runtime:?} {source} {home:?}");
+            assert_ne!(home.address, 0xe0);
+            if body.contains("CopyByte") {
+                assert!(!(0xe0..=0xe2).contains(&home.address));
+            }
+        }
+    }
+}
+
+#[test]
+fn cio_preserves_application_zp_outside_wrapper_and_handler_writes() {
+    use crate::callee6502::sys_cio::CioBuffer;
+    use crate::mir6502::analysis::{known_callees::MirCalleeEntryStage, sites::MirSite};
+    use crate::mir6502::parameter_homes::ResidenceCalls;
+    use crate::runtime::Runtime;
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (addr, opcode) = match runtime {
+            Runtime::ActionCart => ("$04CC", "jump=$4C"),
+            Runtime::Standalone => ("$000A", ""),
+        };
+        let source = format!(
+            "BYTE scratch=$EC, jump=$04CB CARD vec={addr}
+            CARD number=$0680
+            PROC Callback() scratch==+1 RETURN
+            PROC Main() {opcode} vec=@Callback
+                PutE() Print(\"\") PrintD(3,\"abc\") PrintE(\"\") PrintDE(3,\"record\")
+                number=InputC() number=InputCD(3)
+            RETURN"
+        );
+        let p = program(&source, runtime);
+        let main = p
+            .routines
+            .iter()
+            .find(|r| r.abi == MirRoutineAbi::ProgramEntry)
+            .unwrap();
+        let block = &main.blocks[0];
+        let mut facts = ResidenceCalls::at_origin(&p, MirCalleeEntryStage::ActualEntry, 0x3000);
+        let calls: Vec<_> = block
+            .ops
+            .iter()
+            .enumerate()
+            .filter_map(|(index, op)| Some((index, op, reviewed_cio_transfer(&p, op)?)))
+            .collect();
+        assert_eq!(calls.len(), 7);
+        for ((op_index, call, transfer), scratch) in calls.into_iter().zip([
+            &[0xa0, 0xa1, 0xa4][..],
+            &[0xa1, 0xa3, 0xa5, 0xa6],
+            &[0xa3, 0xa5, 0xa6],
+            &[0xa1, 0xa3, 0xa5, 0xa6],
+            &[0xa3, 0xa5, 0xa6],
+            &[0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6],
+            &[0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6],
+        ]) {
+            let writes = facts
+                .home_writes_at(
+                    main,
+                    MirSite::Op {
+                        block: block.id,
+                        op_index,
+                    },
+                    call,
+                )
+                .unwrap();
+            if matches!(transfer.buffer, CioBuffer::RecordInput { .. }) {
+                let MirKnownMemoryWrites::Pointee { numeric, .. } = &writes else {
+                    panic!("missing numeric input workspace: {writes:?}");
+                };
+                assert_eq!(numeric, &[(0x0550, 20), (0x0100, 256)]);
+            }
+            for byte in 0..=u8::MAX {
+                assert_eq!(
+                    writes
+                        .preserves_private_fixed_byte(MirFixedZpSlot(byte), &facts.fixed_storage()),
+                    byte >= 0x80 && byte != 0xec && !scratch.contains(&byte),
+                    "{runtime:?} byte ${byte:02X} scratch {scratch:?}"
+                );
+            }
+            let description = facts.entry_description(call).unwrap();
+            assert!(
+                description.contains("handler Callback, ZP reads {EC}, writes {EC}"),
+                "{description}"
+            );
+        }
+        // Keep the vector proof conservative even outside home placement:
+        // an output span starting here can read the cartridge bank controls.
+        let bank_read = program(
+            &source.replace("PrintDE(3,\"record\")", "PrintDE(3,$D4FF)"),
+            runtime,
+        );
+        let known = MirKnownCalleeSummaries::analyze_for_source_homes(&bank_read, 0x3000);
+        assert!(error::ErrorVector::analyze(&bank_read, runtime, 0x3000, Some(&known)).is_none());
+    }
+}
+
+#[test]
+fn cio_card_output_accounts_for_formatter_workspace_and_returning_handler() {
+    use crate::mir6502::analysis::{known_callees::MirCalleeEntryStage, sites::MirSite};
+    use crate::mir6502::parameter_homes::ResidenceCalls;
+    use crate::runtime::Runtime;
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (addr, opcode) = match runtime {
+            Runtime::ActionCart => ("$04CC", "jump=$4C"),
+            Runtime::Standalone => ("$000A", ""),
+        };
+        let source = format!(
+            "BYTE touched=$C8, jump=$04CB CARD vec={addr}
+             PROC Callback() touched==+1 RETURN
+             PROC Main() {opcode} vec=@Callback PrintC(65535) PrintCE(42) RETURN"
+        );
+        for integer_formatter in [false, true] {
+            let p = crate::mir6502::materialize_program_with_origin_and_runtime(
+                crate::mir6502::lower_program(&checked_nir(&source)).unwrap(),
+                &crate::mir6502::Mir6502Config {
+                    integer_card_output: integer_formatter,
+                    ..crate::mir6502::Mir6502Config::optimized()
+                },
+                0x3000,
+                runtime,
+            )
+            .unwrap();
+            let main = p
+                .routines
+                .iter()
+                .find(|r| r.abi == MirRoutineAbi::ProgramEntry)
+                .unwrap();
+            let block = &main.blocks[0];
+            let mut facts = ResidenceCalls::at_origin(&p, MirCalleeEntryStage::ActualEntry, 0x3000);
+            let mut checked = 0;
+            for (op_index, call) in block.ops.iter().enumerate() {
+                let Some(transfer) = reviewed_cio_transfer(&p, call) else {
+                    continue;
+                };
+                let site = MirSite::Op {
+                    block: block.id,
+                    op_index,
+                };
+                let writes = facts.home_writes_at(main, site, call).unwrap();
+                let MirKnownMemoryWrites::Pointee { numeric, .. } = &writes else {
+                    panic!("{runtime:?}: {writes:?}");
+                };
+                assert!(numeric.contains(&(0x0550, 6)), "{runtime:?}: {writes:?}");
+                assert_eq!(
+                    numeric.contains(&(0x057e, 0x82)),
+                    !integer_formatter,
+                    "{runtime:?}: {writes:?}"
+                );
+                for byte in 0..=u8::MAX {
+                    let expected = byte >= 0x80
+                        && (integer_formatter || byte < 0xd4)
+                        && byte != 0xc8
+                        && !transfer.scratch.contains(&byte);
+                    assert_eq!(
+                        writes.preserves_private_fixed_byte(
+                            MirFixedZpSlot(byte),
+                            &facts.fixed_storage()
+                        ),
+                        expected,
+                        "{runtime:?} byte ${byte:02X}"
+                    );
+                }
+                assert!(
+                    facts
+                        .entry_description(call)
+                        .unwrap()
+                        .contains("handler Callback, ZP reads {C8}, writes {C8}")
+                );
+                checked += 1;
+            }
+            assert_eq!(checked, 2, "{runtime:?}");
+        }
+    }
+}
+
+#[test]
+fn integer_card_output_allows_a_live_zero_page_home() {
+    use crate::codegen::CodegenSymbolScope;
+    use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
+    use crate::runtime::Runtime;
+
+    let nir = checked_nir(
+        "BYTE result=$0680
+         BYTE FUNC Across(BYTE keep) PrintCE(9999) keep==+1 RETURN(keep)
+         PROC Main() result=Across(23) RETURN",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for integer_card_output in [false, true] {
+            let config = Mir6502Config {
+                integer_card_output,
+                default_error_vector: true,
+                ..Mir6502Config::optimized()
+            };
+            let output = generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
+                .unwrap();
+            let keep = output.map.storage_symbols.iter().find(|symbol| {
+                symbol.name == "keep"
+                    && symbol.scope == CodegenSymbolScope::Routine("Across".into())
+            }).unwrap();
+            assert_eq!(
+                (0xe0..=0xef).contains(&keep.address),
+                integer_card_output,
+                "{runtime:?}: {keep:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_live_byte_can_use_zero_page_across_reviewed_atari_io() {
+    use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
+    use crate::runtime::Runtime;
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (vec, opcode) = match runtime {
+            Runtime::ActionCart => ("$04CC", "jump=$4C"),
+            Runtime::Standalone => ("$000A", ""),
+        };
+        let install = format!("{opcode} vec=@Handler");
+        for (setup, call, initial_exits, safe) in [
+            ("", "PutE()", true, true),
+            ("", "PutE()", false, false),
+            ("", "PutD(0,65)", true, true),
+            ("", "Close(1)", true, true),
+            (install.as_str(), "PutE()", false, true),
+            ("", "Print(\"abc\")", true, true),
+            ("", "PrintD(3,\"\")", true, true),
+            ("", "Print(\"abc\")", false, false),
+            (install.as_str(), "PrintD(3,$0610)", false, true),
+            (install.as_str(), "Print(\"abc\")", false, true),
+            (install.as_str(), "PrintD(3,$D4FF)", false, false),
+            ("", "PrintE(\"record\")", true, true),
+            ("", "PrintE(\"record\")", false, false),
+            (install.as_str(), "PrintDE(3,\"\")", false, true),
+            (install.as_str(), "PrintDE(3,$D4FF)", false, false),
+            ("", "number=InputC()", true, true),
+            ("", "number=InputC()", false, false),
+            (install.as_str(), "number=InputCD(3)", false, true),
+            ("", "Print($0080)", true, false),
+            ("", "Print($3000)", true, false),
+            ("vec=replacement", "PutE()", true, false),
+        ] {
+            let src = format!(
+                "BYTE scratch=$E0, seen=$E1, jump=$04CB, result=$0680
+                CARD vec={vec}, replacement=$0682, number=$0684
+                PROC Handler() scratch=seen RETURN
+                BYTE FUNC Across(BYTE keep) {call} keep==+1 RETURN(keep)
+                PROC Main() {setup} result=Across(23) RETURN"
+            );
+            let config = Mir6502Config {
+                initial_error_handler_exits: initial_exits,
+                ..Mir6502Config::optimized()
+            };
+            let output = generate_output_with_config_and_runtime(
+                &checked_nir(&src),
+                0x3000,
+                &config,
+                runtime,
+            )
+            .unwrap();
+            let keep = output
+                .map
+                .storage_symbols
+                .iter()
+                .find(|s| {
+                    s.name == "keep"
+                        && s.scope == crate::codegen::CodegenSymbolScope::Routine("Across".into())
+                })
+                .unwrap();
+            assert_eq!(
+                keep.address < 256,
+                safe,
+                "{runtime:?} {setup} {call} {initial_exits}: {keep:?}"
+            );
+            if !setup.is_empty() && safe {
+                assert!(![0xe0, 0xe1].contains(&keep.address));
+            }
+        }
     }
 }

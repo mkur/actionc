@@ -100,7 +100,7 @@ pub(crate) fn compile_runtime_unit(
     let source = EmbeddedSourceProvider
         .runtime_source(file_name)
         .ok_or_else(|| diagnostic(format!("embedded runtime source `{file_name}` is missing")))?;
-    let text = trim_runtime_error_tail(&crate::source::decode_source(source.bytes));
+    let text = apply_error_dispatch_errata(&crate::source::decode_source(source.bytes));
     let text = make_internal_named_module(&text, module_name, file_name)?;
     let origin = SourceOrigin::embedded(
         format!("runtime/internal/{file_name}"),
@@ -651,12 +651,16 @@ fn collect_var_names(var: &VarDecl, output: &mut BTreeSet<String>) {
     output.extend(var.entries.iter().map(|entry| entry.name.clone()));
 }
 
-/// The historical bytes after the jump to DOSVEC have no entry point.
-fn trim_runtime_error_tail(source: &str) -> String {
+/// The SYSLIB tail after JMP (DOSVEC) has no entry. SYSIO's relative BEQ
+/// to Break1 assumed cartridge layout. Branch over an explicit JMP instead,
+/// so both linkers retain Break1 and can place it anywhere in the image.
+fn apply_error_dispatch_errata(source: &str) -> String {
     source.replace(
         "PROC Error(BYTE err)[$6C$A$0$1113$8301]",
         "PROC Error(BYTE err)[$6C$A$0]",
     )
+    .replace("[$1610$88C0$8F0", "[$1910$88C0$BF0")
+    .replace("$98$80C0$11F0", "$98$80C0$3D0$4C Break1")
 }
 
 /// Correct verified interface defects in the historical standalone source
@@ -674,7 +678,7 @@ fn trim_runtime_error_tail(source: &str) -> String {
 /// the original compiler's global STRING representation; materialize explicit
 /// pointer arrays so the modern frontend preserves that machine-code contract.
 fn apply_runtime_source_errata(source: &str) -> String {
-    trim_runtime_error_tail(source)
+    apply_error_dispatch_errata(source)
         .replace("PROC PrintBDE=*(BYTE n)", "PROC PrintBDE=*(BYTE d,n)")
         .replace("PROC Error(BYTE err)", "PROC Error=*(BYTE err,x,y)")
         .replace("$A485$A586$4A9$A685$24A9", "$A285$A386$4A9$A685$24A9")

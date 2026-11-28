@@ -643,6 +643,25 @@ pub enum MirStoragePurpose {
 }
 
 impl MirStorageSlot {
+    /// The declared view starts at the descriptor when the allocation includes backing data.
+    pub(super) fn logical_size(&self, object_size: u16) -> u16 {
+        match &self.init {
+            Some(MirStorageInit::Descriptor { descriptor_size, .. }
+                | MirStorageInit::RoutineAddress { descriptor_size, .. }) => *descriptor_size,
+            _ => object_size,
+        }
+    }
+
+    pub(super) fn is_deferred_array(&self) -> bool {
+        self.storage == MirStorageClass::Array && match &self.init {
+            Some(MirStorageInit::ZeroFill { .. }) => true,
+            Some(MirStorageInit::Bytes { image, zero_fill, .. }) => {
+                image.bytes.is_empty() && *zero_fill > 0 && self.storage_size.max(*zero_fill) > 0x0100
+            }
+            _ => false,
+        }
+    }
+
     /// Scalar ABI extent. A four-byte scalar is legalized into two word lanes;
     /// it does not require a new machine-operation width. Aggregate slots are
     /// not accepted merely because their byte extent happens to be four.
@@ -1462,8 +1481,17 @@ impl MirAtariFppService {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MirLibraryRoutine { SCompare, SCopy, Zero, SetBlock, MoveBlock }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ErrorVectorContract {
+    Dynamic,
+    InitiallyExits,
+    FixedDefault,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct MirLibraryBinding {
+    pub(crate) error_vector: ErrorVectorContract,
+    pub(crate) runtime: crate::runtime::Runtime,
     pub(crate) interface: std::sync::Arc<MirRoutine>,
     pub(crate) kind: Option<MirLibraryRoutine>,
     pub(crate) sys_review: Option<crate::callee6502::sys_review::SysReview>,

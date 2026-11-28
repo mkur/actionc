@@ -1,7 +1,9 @@
 //! Dispatch reviewed SYS facts after resolving the typed public binding.
 use super::CallFacts;
+use super::sys_error::ErrorEntry;
 use super::sys_cio::CioRoutine;
 use super::sys_decimal::DecimalRoutine;
+use super::sys_formatted::FormattedOutput;
 use super::sys_graphics::GraphicsRoutine;
 use super::sys_hardware::HardwareRoutine;
 use super::sys_memory::MemoryRoutine;
@@ -15,6 +17,9 @@ use crate::semantic::ir::SemRoutineSignature;
 pub(crate) enum SysReview {
     Graphics(GraphicsRoutine),
     Cio(CioRoutine),
+    IntegerCardOutput { end_line: bool },
+    Error(ErrorEntry),
+    Formatted(FormattedOutput),
     Hardware(HardwareRoutine),
     Memory(MemoryRoutine),
     Strings(StringRoutine),
@@ -25,6 +30,14 @@ pub(crate) enum SysReview {
 
 impl SysReview {
     pub(crate) fn for_interface(name: &str) -> Option<Self> {
+        match crate::runtime_bindings::binding_key(name).as_str() {
+            "SYS.ERROR" => return Some(Self::Error(ErrorEntry::Error)),
+            "SYS.BREAK" => return Some(Self::Error(ErrorEntry::Break)),
+            "SYS.PANIC" => return Some(Self::Error(ErrorEntry::Panic)),
+            "SYS.PRINTF" => return Some(Self::Formatted(FormattedOutput::PrintF)),
+            "SYS.PRINTH" => return Some(Self::Formatted(FormattedOutput::PrintH)),
+            _ => {}
+        }
         GraphicsRoutine::for_interface(name)
             .map(Self::Graphics)
             .or_else(|| CioRoutine::for_interface(name).map(Self::Cio))
@@ -39,7 +52,10 @@ impl SysReview {
     pub(crate) fn matches_signature(self, signature: &SemRoutineSignature) -> bool {
         match self {
             Self::Graphics(routine) => routine.matches_signature(signature),
+            Self::Error(entry) => entry.matches_signature(signature),
             Self::Cio(routine) => routine.matches_signature(signature),
+            Self::IntegerCardOutput { .. } => super::sys_numeric_print::NumericPrint::PrintC.matches_signature(signature),
+            Self::Formatted(routine) => routine.matches_signature(signature),
             Self::Hardware(routine) => routine.matches_signature(signature),
             Self::Memory(routine) => routine.matches_signature(signature),
             Self::Strings(routine) => routine.matches_signature(signature),
@@ -65,12 +81,14 @@ impl SysReview {
                             .all(|dep| dep.matches_cart(dep.address())),
                     }
             }
+            Self::Error(entry) => entry.matches_cart(address),
             Self::Cio(routine) => routine.matches_cart(address),
+            Self::Formatted(routine) => routine.matches_cart(address),
             Self::Hardware(routine) => routine.matches_cart(address),
             Self::Memory(routine) => routine.matches_cart(address),
             Self::Strings(routine) => routine.matches_cart(address),
             Self::Decimal(routine) => routine.matches_cart(address),
-            Self::WideDecimal(_) | Self::RealDecimal(_) => false,
+            Self::WideDecimal(_) | Self::RealDecimal(_) | Self::IntegerCardOutput { .. } => false,
         }
     }
 
@@ -82,13 +100,16 @@ impl SysReview {
                         .iter()
                         .all(|dep| dep.matches_linked(image, "SYSIO", dep.name()))
             }
+            Self::Error(entry) => entry.matches_linked(image, unit, name),
             Self::Cio(routine) => routine.matches_linked(image, unit, name),
+            Self::Formatted(routine) => routine.matches_linked(image, unit, name),
             Self::Hardware(routine) => routine.matches_linked(image, unit, name),
             Self::Memory(routine) => routine.matches_linked(image, unit, name),
             Self::Strings(routine) => routine.matches_linked(image, unit, name),
             Self::Decimal(routine) => routine.matches_linked(image, unit, name),
             Self::WideDecimal(routine) => routine.matches_linked(image, unit, name),
             Self::RealDecimal(routine) => routine.matches_linked(image, unit, name),
+            Self::IntegerCardOutput { .. } => false,
         }
     }
 
@@ -100,7 +121,7 @@ impl SysReview {
         let mut byte = || argument(0).and_then(|value| u8::try_from(value).ok());
         match self {
             Self::Graphics(routine) => routine.facts(byte()),
-            Self::Cio(_) => CallFacts::default(),
+            Self::Error(_) | Self::Cio(_) | Self::IntegerCardOutput { .. } | Self::Formatted(_) => CallFacts::default(),
             Self::Hardware(routine) => routine.facts(byte()),
             Self::Memory(routine) => routine.facts(argument(0), origin),
             Self::Strings(routine) => routine.facts(StringArguments::from_arguments(argument), origin),
@@ -113,6 +134,8 @@ impl SysReview {
     pub(crate) fn linked_backward_branch(self) -> Option<(&'static str, &'static str)> {
         match self {
             Self::Cio(routine) => routine.linked_backward_branch(),
+            // PF2 branches back to the RTS immediately preceding PrintF.
+            Self::Formatted(FormattedOutput::PrintF) => Some(("PRINTF", "PRINTH")),
             Self::Decimal(DecimalRoutine::StrI) => Some(("STRI", "STRC")),
             _ => None,
         }

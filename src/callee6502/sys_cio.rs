@@ -1,5 +1,4 @@
-//! Reviewed SYS entry-to-CIOV paths. CIOV's selected device and the
-//! returning error continuation are independent of this implementation.
+//! Reviewed SYS entry-to-CIOV paths and the Atari CIO preservation convention.
 use super::sys_graphics::{cart_matches, matches_items, short_name};
 use super::sys_numeric_input::NumericInput;
 use super::sys_numeric_print::NumericPrint;
@@ -78,6 +77,7 @@ pub(crate) enum CioBuffer {
     IntegerOutput {
         staging: u16,
         integer: FundType,
+        uses_fpp: bool,
         negative_prefix: Option<u8>,
         end: Option<u8>,
     },
@@ -132,6 +132,66 @@ pub(crate) struct CioTransfer {
     /// Public result slots after a successful transfer and wrapper return.
     pub successful_result: &'static [u8],
     pub position: Option<CioPosition>,
+}
+
+/// Atari CIO preserves application zero page on return. Explicit transfer
+/// buffers, Action! wrapper scratch, and the program's error handler are separate.
+pub(crate) const APPLICATION_ZP: std::ops::RangeInclusive<u8> = 0x80..=0xff;
+
+pub(crate) fn accesses_bank_controls(base: u16, bytes: u16) -> bool {
+    bytes != 0 && ((0xd500..=0xd5ff).contains(&base) || 0xd500u16.wrapping_sub(base) < bytes)
+}
+
+impl CioTransfer {
+    pub(crate) fn integer_card_output(end_line: bool) -> Self {
+        Self {
+            device: CioDevice::Current,
+            command: CioCommand::Fixed(0x0b),
+            buffer: CioBuffer::IntegerOutput {
+                staging: super::sys_decimal::FORMAT_STAGING,
+                integer: FundType::Card,
+                uses_fpp: false,
+                negative_prefix: None,
+                end: end_line.then_some(0x9b),
+            },
+            scratch: &[0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6],
+            conditional_aux: None,
+            successful_result: &[],
+            position: None,
+        }
+    }
+
+    /// Additional fixed workspace for wrappers whose returning writes can
+    /// be bounded. CIO, wrapper scratch, result slots and the selected error
+    /// handler contribute their own effects.
+    pub(crate) fn reviewed_return_workspace(&self) -> Option<&'static [(u16, u16)]> {
+        match self.buffer {
+            // Prt's conditional EOL changes the IOCB command and re-enters CIO.
+            // The string stays read-only, and ChkErr runs after the final transfer.
+            CioBuffer::Character(_)
+            | CioBuffer::CloseDescriptor
+            | CioBuffer::StringOutput { .. } => Some(&[]),
+            CioBuffer::RecordInput {
+                destination: InputDestination::Fixed(NumericInput::BUFFER),
+                maximum: InputMaximum::Fixed(NumericInput::MAXIMUM),
+            } => Some(&NumericInput::RETURN_WORKSPACE),
+            // PrintC and PrintCE format into the fixed CToStr buffer.
+            CioBuffer::IntegerOutput {
+                integer: FundType::Card,
+                uses_fpp: false,
+                ..
+            } => Some(&[(
+                super::sys_decimal::FORMAT_STAGING,
+                super::sys_decimal::FORMAT_STAGING + 5,
+            )]),
+            CioBuffer::IntegerOutput {
+                integer: FundType::Card,
+                uses_fpp: true,
+                ..
+            } if self.device == CioDevice::Current => Some(&super::sys_decimal::FORMAT_WORKSPACE),
+            _ => None,
+        }
+    }
 }
 
 impl CioRoutine {
@@ -261,6 +321,7 @@ impl CioRoutine {
             Self::NumericPrint(print) => (Fixed(0x0b), CioBuffer::IntegerOutput {
                 staging: super::sys_decimal::FORMAT_STAGING,
                 integer: print.integer(),
+                uses_fpp: true,
                 negative_prefix: (print.integer() == FundType::Int).then_some(b'-'),
                 end: print.ends_line().then_some(Self::EOL),
             }, &[0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6], None),
@@ -616,8 +677,8 @@ fn linked_open_matches(image: &RuntimeImage, body: &crate::semantic::ir::SemRout
             matches!(item, SemItem::Define(define)
                 if short_name(&define.symbol.qualified_name).eq_ignore_ascii_case(name) && define.value == *value)))
 }
-fn cart_status_matches() -> bool {
-    cart_matches(
+pub(super) fn cart_status_matches() -> bool {
+    super::sys_error::ErrorEntry::Break.matches_cart(0xa7da) && cart_matches(
         0xa3a5,
         &[
             0x10, 0x16, 0xc0, 0x88, 0xf0, 0x08, 0x98, 0xc0, 0x80, 0xf0, 0x11, 0x4c, 0xcb, 0x04,
@@ -632,8 +693,10 @@ fn linked_status_matches(image: &RuntimeImage) -> bool {
         image,
         "SYSIO",
         "CHKERR",
-        "1610 88c0 8f0 98 80c0 11f0 4c @ERROR 8a 4a4a 4a4a 98aa 9d @EOF 60",
-    ) && linked_body_matches(image, "SYSLIB", "ERROR", "6c a 0")
+        "1910 88c0 bf0 98 80c0 3d0 4c @BREAK1 4c @ERROR 8a 4a4a 4a4a 98aa 9d @EOF 60",
+    ) && super::sys_error::ErrorEntry::Error.matches_linked(image, "SYSLIB", "ERROR")
+        && linked_body_matches(image, "SYSIO", "BREAK1", "1a2 1186 48 20 @BREAK 68 a8 60")
+        && super::sys_error::ErrorEntry::Break.matches_linked(image, "SYSLIB", "BREAK")
 }
 
 pub(super) fn linked_routine<'a>(

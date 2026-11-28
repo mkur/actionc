@@ -1,0 +1,21 @@
+BYTE channel=$0600
+CARD input=$0602, acrossResult=$0604, afterResult=$0606
+
+PROC Count()
+  CARD across, after
+  across=input
+  PutE()
+  Open(channel,"D:OUTPUT.TXT",8,0)
+  after=input
+  after==+3
+  afterResult=after
+  across==+1
+  acrossResult=across
+RETURN
+
+PROC Main()
+  channel=7
+  input=$1234
+  Count()
+  DO OD
+RETURN

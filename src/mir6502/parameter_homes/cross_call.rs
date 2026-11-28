@@ -139,6 +139,8 @@ pub(super) fn propose_configured(
                 && matches!(call, MirOp::Call { .. })
                 && MirAtariFppService::from_canonical_call(call).is_none()
                 && super::super::runtime_contracts::library_invocation(selected, call).is_none()
+                && super::super::runtime_contracts::error::entry(selected, call).is_none()
+                && !super::super::runtime_contracts::library::has_cio_entry(selected, call)
                 && !super::super::runtime_contracts::library::requires_argument_proof(selected, call)
             {
                 let MirOp::Call { target: MirCallTarget::Routine(target), .. } = call else {
@@ -167,11 +169,24 @@ pub(super) fn propose_configured(
             // ownership-aware binding selectors. Explicit ranges remain here.
             let writes = facts.home_writes_at(routine, *site, call)
                 .and_then(|writes| pool_writes(call, writes));
-            if acyclic && writes.is_err() {
-                trace.event("cross-call-dependency", || serde_json::json!({
-                    "routine": routine.name, "site": format!("{site:?}"),
-                    "reason": writes.as_ref().err(), "entry": facts.entry_description(call),
-                }));
+            if acyclic && trace.enabled() {
+                match &writes {
+                    Err(reason) => {
+                        trace.event("cross-call-dependency", || serde_json::json!({
+                            "routine": routine.name, "site": format!("{site:?}"),
+                            "reason": reason, "entry": facts.entry_description(call),
+                        }));
+                    }
+                    Ok(bytes) if SARGS_HOME_POOL.clone().all(|byte| bytes.contains(&byte)) => {
+                        trace.event("cross-call-footprint", || serde_json::json!({
+                            "routine": routine.name, "site": format!("{site:?}"),
+                            "callee": call_name(selected, call),
+                            "entry": facts.entry_description(call),
+                            "sargs_pool_writes": SARGS_HOME_POOL.collect::<Vec<_>>(),
+                        }));
+                    }
+                    Ok(_) => {}
+                }
             }
             if !lifetimes && let Err(reason) = writes {
                 trace.event("cross-call-candidate", || serde_json::json!({

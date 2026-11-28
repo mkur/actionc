@@ -1497,6 +1497,57 @@ mod tests {
     }
 
     #[test]
+    fn integer_card_output_matches_rom_at_decimal_boundaries() {
+        let values = [
+            0u16, 1, 9, 10, 11, 99, 100, 101, 255, 256, 999, 1000, 1001, 9999, 10000, 10001, 10010,
+            32767, 32768, 60000, 65535,
+        ];
+        let mut expected = Vec::new();
+        for (index, value) in values.into_iter().enumerate() {
+            expected.extend(value.to_string().bytes());
+            expected.push(if index % 2 == 0 { b'|' } else { 0x9b });
+        }
+        let fixture = runtime_fixture("card_output_boundaries.act");
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for integer_formatter in [false, true] {
+                let image = compile_file(
+                    &fixture,
+                    &CompileOptions::for_mode(CompileMode::Mir6502)
+                        .with_runtime(runtime)
+                        .with_integer_card_output(integer_formatter),
+                )
+                .unwrap();
+                let mut vm = load_runtime_object(image.object_bytes(), runtime, true);
+                let start = vm.cpu().cycles();
+                for _ in 0..150_000 {
+                    if integer_formatter {
+                        assert!(![0xd9aa, 0xd8e6].contains(&vm.cpu().registers().pc));
+                    }
+                    vm.step_cpu().unwrap();
+                    if vm.bus().ram().read(0x06ff) == 1 {
+                        break;
+                    }
+                }
+                assert_eq!(
+                    vm.bus().ram().read(0x06ff),
+                    1,
+                    "{runtime:?} {integer_formatter}"
+                );
+                assert_eq!(
+                    vm.bus().cio_channel0_output(),
+                    expected,
+                    "{runtime:?} {integer_formatter}"
+                );
+                println!(
+                    "{runtime:?} integer formatter {integer_formatter}, {} XEX bytes, {} CPU cycles",
+                    image.object_bytes().len(),
+                    vm.cpu().cycles() - start,
+                );
+            }
+        }
+    }
+
+    #[test]
     fn resident_numeric_output_matches_under_both_runtimes_and_backends() {
         let max_steps = 150_000;
         let integer_output = [
@@ -1799,6 +1850,7 @@ mod tests {
 
     enum FailedCioRequest {
         Command(u8),
+        Break(u8),
         CharacterWrite(u8),
         PartialRead {
             expected_buffer: Option<u16>,
@@ -1814,7 +1866,7 @@ mod tests {
     impl FailedCioRequest {
         fn command(&self) -> u8 {
             match self {
-                Self::Command(command) | Self::BufferedWrite { command, .. } => *command,
+                Self::Command(command) | Self::Break(command) | Self::BufferedWrite { command, .. } => *command,
                 Self::PartialRead { .. } => actionc_vm::CIO_COMMAND_GETREC,
                 Self::CharacterWrite(_) => actionc_vm::CIO_COMMAND_PUTCHR,
             }
@@ -1847,7 +1899,7 @@ mod tests {
                 let buffer = ram.read_word(actionc_vm::IOCB_BUFFER_BASE + iocb);
                 let length = actionc_vm::IOCB_LENGTH_BASE + iocb;
                 match &self.request {
-                    FailedCioRequest::Command(_) => {}
+                    FailedCioRequest::Command(_) | FailedCioRequest::Break(_) => {}
                     FailedCioRequest::CharacterWrite(byte) => {
                         assert_eq!(ram.read_word(length), 0, "single-character CIO write");
                         assert_eq!(registers.a, *byte, "character rejected by CIO");
@@ -1915,22 +1967,66 @@ mod tests {
                 let calls = outcome.vm.bus().cio_observations().iter()
                     .map(|observation| (observation.channel, observation.command))
                     .collect::<Vec<_>>();
-                assert_eq!(calls, [(Some(0), 12), (Some(0), 3), (Some(6), 12), (Some(6), 3)].repeat(2),
+                assert_eq!(calls, [(Some(0), 12), (Some(0), 3), (Some(6), 12), (Some(6), 3)].repeat(3),
                     "{runtime:?}/{mode:?}");
+                let editor_open = outcome.vm.bus().cio_observations().iter()
+                    .find(|observation| observation.channel == Some(0) && observation.command == 3).unwrap();
+                assert_eq!(editor_open.aux2, 0x53, "{runtime:?}/{mode:?}");
                 let screen_opens = outcome.vm.bus().cio_observations().iter()
                     .filter(|observation| observation.channel == Some(6) && observation.command == 3)
                     .map(|observation| (observation.aux1, observation.aux2))
                     .collect::<Vec<_>>();
-                assert_eq!(screen_opens, [(0x1c, 0), (0x0c, 0x18)], "{runtime:?}/{mode:?}");
+                assert_eq!(screen_opens, [(0x1c, 0), (0x0c, 0x18), (0x0c, 17)], "{runtime:?}/{mode:?}");
 
                 let vm = load_runtime_fixture(fixture, mode, runtime, true);
                 let failure = run_failed_cio(vm, mode, runtime, 6, FailedCioRequest::Command(3), CLOBBER_ZP, &[0x82]);
                 assert_eq!(failure.vm.bus().graphics_mode(), Some(0x0c), "{runtime:?}/{mode:?}");
+                for result in [&outcome, &failure] {
+                    let ram = result.memory();
+                    assert_eq!([ram.read(0x0602), ram.read(0x0603)], [0x35, 0x12], "{runtime:?}/{mode:?}");
+                    assert_eq!([ram.read(0x0604), ram.read(0x0605)], [0x37, 0x12], "{runtime:?}/{mode:?}");
+                }
             }
         }
     }
 
     const CLOBBER_ZP: &[u8] = &[0xe6, 0xec, 0x60]; // INC $EC / RTS
+
+    #[test]
+    fn cio_break_dispatches_once_and_resumes_through_a_returning_handler() {
+        for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
+            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                let mut vm = load_runtime_fixture("resident_close_homes.act", mode, runtime, true);
+                vm.bus_mut().add_host_output("OUTPUT.TXT");
+                vm.bus_mut().ram_mut().write(0x11, 0x7e);
+                let outcome = run_failed_cio(vm, mode, runtime, 7, FailedCioRequest::Break(0x0c),
+                    CLOBBER_ZP, &[0x80]);
+                assert_eq!(outcome.memory().read(0x11), 1, "{mode:?}/{runtime:?}");
+                assert_eq!(outcome.memory().read(0xec), 0x3a, "{mode:?}/{runtime:?}");
+                assert_eq!(outcome.memory().read_word(0x0604), 0x1235);
+            }
+        }
+    }
+
+    #[test]
+    fn cio_homes_survive_success_and_a_returning_error_handler() {
+        let mode = CompileMode::Mir6502;
+        for (fixture, command) in [("resident_close_homes.act", 0x0c), ("resident_cio_homes.act", 0x03)] {
+            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                let open_file = |vm: &mut CompilerVm| { vm.bus_mut().add_host_output("OUTPUT.TXT"); };
+                let success = run_runtime_fixture_with_setup(fixture, mode, runtime, true, 100_000, open_file);
+                assert!(success.vm.bus().cio_observations().iter().any(|c|
+                    c.channel == Some(7) && c.command == command && c.result_y == Some(1)), "{runtime:?}");
+                let mut vm = load_runtime_fixture(fixture, mode, runtime, true);
+                open_file(&mut vm);
+                let failure = run_failed_cio(vm, mode, runtime, 7, FailedCioRequest::Command(command), CLOBBER_ZP, &[0x82]);
+                for outcome in [&success, &failure] {
+                    assert_eq!(outcome.memory().read_word(0x0604), 0x1235, "{runtime:?}");
+                    assert_eq!(outcome.memory().read_word(0x0606), 0x1237, "{runtime:?}");
+                }
+            }
+        }
+    }
 
     fn run_failed_cio(
         mut vm: CompilerVm,
@@ -1944,7 +2040,8 @@ mod tests {
         let max_steps = 100_000;
         let ram = vm.bus_mut().ram_mut();
         // Return the injected CIO failure in A and Y.
-        ram.map(0x0760, &[0xa9, 0x31, 0xa0, 0x82, 0x60]).unwrap();
+        let status = if matches!(request, FailedCioRequest::Break(_)) { 0x80 } else { 0x82 };
+        ram.map(0x0760, &[0xa9, 0x31, 0xa0, status, 0x60]).unwrap();
         if runtime == Runtime::ActionCart {
             ram.map(0x04cb, &[0x4c, 0x70, 0x07]).unwrap(); // JMP $0770
         } else {

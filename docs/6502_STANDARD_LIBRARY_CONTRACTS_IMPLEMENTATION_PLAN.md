@@ -131,8 +131,9 @@ and modes, including a failing open, and keep screen and OS state changes
 observable. [Resident graphics source](../corpora/action-runtime/extracted/SYSGR.ACT) ·
 [TN CIO reviews](../samples/tn/modern/LIB.ACT)
 
-The VM checks confirm the channel 0 and channel 6 close/open order and the
-mode bytes for `Graphics(0)` and `Graphics($18)` in both backends and
+The VM checks confirm the channel 0 and channel 6 close/open order, the
+incoming editor AUX2 byte and the mode bytes for `Graphics(0)`,
+`Graphics($18)` and `Graphics(17)` in both backends and
 runtimes. An injected failed screen open or pixel read reaches a returning
 handler that overwrites `$EC`. The five CIO-backed reviews retain unknown
 transitive writes. [Mode fixture](../fixtures/runtime/resident_graphics_modes.act) ·

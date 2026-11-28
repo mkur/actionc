@@ -1,6 +1,19 @@
+CARD input=$0600, acrossResult=$0602, afterResult=$0604
+BYTE aux2=$A4
+
 PROC Main()
+  CARD across, after
+  input=$1234
+  across=input
+  aux2=$53
   Graphics(0)
   Graphics($18)
+  Graphics(17)
+  after=input
+  after==+3
+  afterResult=after
+  across==+1
+  acrossResult=across
   DO
   OD
 RETURN

@@ -284,6 +284,71 @@ fn invalid_or_observable_local_bindings_are_rejected() {
 }
 
 #[test]
+fn bound_local_alias_checks_its_own_width_and_protects_neighboring_storage() {
+    let mut p = source("BYTE sink PROC Main() BYTE lo,hi CARD both=lo hi=1 both=$1234 sink=hi RETURN");
+    bind(&mut p, 0, 0xe4);
+    let r = &mut p.routines[0];
+    let bindings = r.frame.local_homes.as_mut().unwrap();
+    let high = bindings[1].local;
+    for binding in bindings { binding.home = MirLocalHome::Inline; }
+    mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
+
+    let mut split = p.clone();
+    split.routines[0].frame.local_homes.as_mut().unwrap()[1].home =
+        MirLocalHome::ZeroPage(MirFixedZpSlot(0xe5));
+    assert!(mir6502::verify_program(&split, MirPhase::PreMaterialization).unwrap_err()
+        .iter().any(|d| d.message.contains("exposed, aliased or nonordinary local")));
+
+    let r = &mut p.routines[0];
+    let MirStorageBase::LocalAlias { id: alias, .. } = r.frame.locals[2].base else { panic!() };
+    for (id, offset) in [(alias, 1), (alias, u16::MAX), (high, 0)] {
+        r.blocks[0].ops.push(MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Local { id, offset }),
+            src: MirValue::ConstU16(0), width: MirWidth::Word,
+        });
+    }
+    let errors = mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap_err();
+    assert_eq!(errors.iter().filter(|d| d.message.contains("exceeds its declared width")).count(), 3);
+}
+
+#[test]
+fn chained_local_alias_offsets_pin_the_span_from_the_anchor() {
+    let mut p = source("PROC Main() BYTE a,b,c,d,e BYTE view=a CARD pair=view RETURN");
+    let frame = &mut p.routines[0].frame;
+    frame.locals[5].offset = 1;
+    frame.locals[6].offset = 1;
+    // pair starts at c and ends at d. Moving b would shift both bytes.
+    let addresses = ObjectAddressControl::new(&p);
+    let r = &p.routines[0];
+    for (index, slot) in r.frame.locals[..5].iter().enumerate() {
+        let MirStorageBase::Local(id) = slot.base else { panic!() };
+        assert_eq!(addresses.compiler_controls_address(r.id, &MirMem::Local { id, offset: 0 }), index == 4);
+    }
+
+    p.routines[0].frame.locals[6].offset = 3;
+    assert!(!mir6502::analysis::storage_ownership::local_aliases_bounded(&p));
+}
+
+#[test]
+fn wide_alias_preserves_a_neighbor_past_a_deferred_array() {
+    let mut p = source("PROC Main() BYTE lo,payload,hi,free CARD both=lo RETURN");
+    let frame = &mut p.routines[0].frame;
+    // In an inline image the word overlaps payload. In a deferred image the
+    // same high byte overlaps hi. Both layouts must keep their original view.
+    let payload = &mut frame.locals[1];
+    payload.storage = MirStorageClass::Array;
+    payload.storage_size = 260;
+    payload.scalar_width = None;
+    payload.init = Some(MirStorageInit::ZeroFill { bytes: 260, mutable: true, section: "local".into() });
+    let addresses = ObjectAddressControl::for_home_placement(&p);
+    let r = &p.routines[0];
+    for (index, slot) in r.frame.locals[..4].iter().enumerate() {
+        let MirStorageBase::Local(id) = slot.base else { panic!() };
+        assert_eq!(addresses.compiler_controls_address(r.id, &MirMem::Local { id, offset: 0 }), index == 3);
+    }
+}
+
+#[test]
 fn object_storage_native_pointees_keep_lifetime_and_physical_obligations() {
     use crate::mir6502::analysis::{effects::writes_ordinary_pointee,
         known_callees::MirKnownMemoryWrites, storage_ownership::ObjectAddressControl};

@@ -110,6 +110,12 @@ pub(super) fn canonical_call_lanes(
     callee: &super::ir::MirRoutine, args: &[super::ir::MirCallArg],
 ) -> Result<Vec<super::ir::MirParamLane>, &'static str> {
     let signature = callee.frame.direct_parameter_abi.as_ref().ok_or("unknown residence ABI")?;
+    canonical_argument_lanes(signature, args)
+}
+
+pub(super) fn canonical_argument_lanes(
+    signature: &[super::ir::MirDirectParamAbi], args: &[super::ir::MirCallArg],
+) -> Result<Vec<super::ir::MirParamLane>, &'static str> {
     let expected = argument_lanes(parameter_bytes(signature).ok_or("unsupported residence ABI")?)
         .ok_or("unsupported residence ABI")?;
     let supplied: Option<Vec<_>> = args.iter().map(|arg| physical_lanes(&arg.home, arg.width)).collect();

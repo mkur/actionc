@@ -6,6 +6,7 @@ use crate::mir6502::analysis::known_callees::{
 };
 use crate::mir6502::analysis::sites::MirSite;
 use std::collections::BTreeMap;
+use crate::mir6502::runtime_contracts::error::{self, ErrorVector};
 
 pub(in crate::mir6502) struct ResidenceCalls<'a> {
     program: &'a MirProgram,
@@ -13,6 +14,7 @@ pub(in crate::mir6502) struct ResidenceCalls<'a> {
     entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     reviewed_fingerprints: BTreeMap<RoutineId, Option<u64>>,
     acyclic: Option<MirAcyclicEntryAnalysis<'a>>,
+    error_vectors: std::collections::HashMap<crate::runtime::Runtime, Option<ErrorVector>>,
     origin: Option<u16>,
     stage: MirCalleeEntryStage,
 }
@@ -28,6 +30,7 @@ impl<'a> ResidenceCalls<'a> {
             known: if let Some(origin) = origin { MirKnownCalleeSummaries::analyze_for_source_homes(program, origin) }
                 else { MirKnownCalleeSummaries::analyze_for_residence(program) },
             entries: BTreeMap::new(),
+            error_vectors: Default::default(),
             reviewed_fingerprints: BTreeMap::new(),
             acyclic: origin.map(|origin| MirAcyclicEntryAnalysis::at_origin(program, origin)),
             origin,
@@ -63,11 +66,47 @@ impl<'a> ResidenceCalls<'a> {
 
     /// Diagnostics read already established facts; tracing does not run analysis.
     pub fn entry_description(&self, call: &MirOp) -> Option<String> {
-        if let Some(transfer) = crate::mir6502::runtime_contracts::library::reviewed_cio_transfer(self.program, call) {
-            return Some(format!("reviewed SYS CIO transfer {transfer:?} with open device/status continuation"));
-        }
-        if let Some(boundary) = crate::mir6502::runtime_contracts::library::graphics_cio_boundary(self.program, call) {
-            return Some(format!("reviewed graphics wrapper, open CIO boundary: {boundary}"));
+        use crate::mir6502::runtime_contracts::library;
+        let runtime = error::entry(self.program, call).map(|(_, rt)| rt)
+            .or_else(|| library::cio_runtime(self.program, call));
+        if let Some(runtime) = runtime {
+            let proof = self.error_vectors.get(&runtime).and_then(Option::as_ref);
+            let handler = match proof {
+                _ if error::fixed_default_call(call) => "default error vector exits".to_owned(),
+                Some(proof) if proof.handler.is_none() => "inherited error vector, terminal with an exiting launch handler".to_owned(),
+                Some(proof) => {
+                    let id = proof.handler?;
+                    let name = &self.program.routines.iter().find(|r| r.id == id)?.name;
+                    if let Some((reads, writes)) = error::exact_accesses(&self.known, id) {
+                        let zp = |cells: &[MirMem]| -> Option<BTreeSet<u8>> {
+                            let origin = self.origin?;
+                            let mut bytes = BTreeSet::new();
+                            for mem in cells {
+                                bytes.extend(error::handler_zp_byte(&self.known, mem, origin).ok()?);
+                            }
+                            Some(bytes)
+                        };
+                        match (zp(reads), zp(writes)) {
+                            (Some(r), Some(w)) => format!("handler {name}, ZP reads {r:02X?}, writes {w:02X?}"),
+                            _ => format!("handler {name}, unresolved physical footprint"),
+                        }
+                    } else { format!("handler {name}, unbounded ZP effects") }
+                }
+                None => "unresolved error vector".to_owned(),
+            };
+            if let Some(transfer) = library::reviewed_cio_transfer(self.program, call) {
+                use crate::callee6502::sys_cio::CioBuffer;
+                let formatter = match transfer.buffer {
+                    CioBuffer::IntegerOutput { uses_fpp: true, .. } => "CToStr formatter workspace, ",
+                    CioBuffer::IntegerOutput { uses_fpp: false, .. } => "integer CARD formatter workspace, ",
+                    _ => "",
+                };
+                return Some(format!("reviewed SYS CIO transfer {transfer:?}, CIO preserves application ZP, {formatter}{handler}"));
+            }
+            if let Some(boundary) = library::graphics_cio_boundary(self.program, call) {
+                return Some(format!("reviewed graphics wrapper, CIO boundary {boundary}, {handler}"));
+            }
+            return Some(handler);
         }
         if let Some([ifp, fasc]) = crate::mir6502::runtime_contracts::library::reviewed_decimal_routine(self.program, call)
             .and_then(|routine| routine.fpp_services())
@@ -91,6 +130,72 @@ impl<'a> ResidenceCalls<'a> {
         self.entries.get(target)?.as_ref().map(|f| format!("{}: {:?}", f.source.name, f.inputs))
     }
 
+    fn selected_error_handler(&mut self, caller: &MirRoutine, runtime: crate::runtime::Runtime)
+        -> Result<Option<RoutineId>, &'static str> {
+        let origin = self.origin.ok_or("unknown handler image origin")?;
+        let proof = self.error_vectors.entry(runtime).or_insert_with(||
+            ErrorVector::analyze(self.program, runtime, origin, Some(&self.known)));
+        proof.as_ref().filter(|p| p.reachable.contains(&caller.id)).map(|p| p.handler)
+            .ok_or("unresolved installed error handler")
+    }
+
+    fn callback_accesses(&mut self, caller: &MirRoutine, handler: RoutineId, supplied: &[MirParamLane], returns: bool)
+        -> Result<(BTreeSet<u8>, Vec<MirMem>), &'static str> {
+        if handler == caller.id { return Err("recursive error handler"); }
+        let fact = self.entry(handler).ok_or("unknown error handler inputs")?;
+        handoff::register_inputs_supplied(&fact, supplied)?;
+        let origin = self.origin.ok_or("unknown handler image origin")?;
+        let (reads, writes) = error::exact_accesses(&self.known, handler).ok_or("unbounded error handler footprint")?;
+        let mut inputs = fact.inputs.fixed.clone();
+        for mem in reads { inputs.extend(error::handler_zp_byte(&self.known, mem, origin)?); }
+        let writes = if returns { writes } else { &[] };
+        for mem in writes { error::handler_zp_byte(&self.known, mem, origin)?; }
+        Ok((inputs, writes.to_vec()))
+    }
+
+    fn handler_accesses(&mut self, caller: &MirRoutine, call: &MirOp)
+        -> Result<(BTreeSet<u8>, MirKnownMemoryWrites), &'static str> {
+        use crate::callee6502::sys_error::ErrorEntry;
+        let (kind, runtime) = error::entry(self.program, call).ok_or("unreviewed error dispatcher")?;
+        if error::fixed_default_call(call) {
+            // A terminal reporter can observe ZP before exiting. There are no
+            // writes on a path back to the caller.
+            return Ok(((0..=u8::MAX).collect(), MirKnownMemoryWrites::Exact(vec![])));
+        }
+        let handler = self.selected_error_handler(caller, runtime)?.ok_or("unresolved installed error handler")?;
+        let MirOp::Call { args, .. } = call else { return Err("unreviewed error dispatcher"); };
+        let supplied = if kind == ErrorEntry::Error {
+            let mut lanes = Vec::new();
+            for arg in args {
+                lanes.extend(super::super::abi::physical_lanes(&arg.home, arg.width).ok_or("invalid error argument")?);
+            }
+            lanes
+        } else {
+            [MirReg::A, MirReg::X, MirReg::Y].map(MirParamLane::Reg).to_vec()
+        };
+        let (mut inputs, mut writes) = self.callback_accesses(caller, handler, &supplied, kind != ErrorEntry::Panic)?;
+        if runtime == crate::runtime::Runtime::Standalone { inputs.extend([0x0a, 0x0b]); }
+        if kind == ErrorEntry::Break { writes.push(MirMem::Absolute(0x04c1)); }
+        Ok((inputs, MirKnownMemoryWrites::Exact(writes)))
+    }
+
+    // ChkErr supplies the status registers to the handler on error. A stock
+    // exiting handler contributes no writes on a path back to the caller.
+    fn cio_handler_accesses(&mut self, caller: &MirRoutine, call: &MirOp)
+        -> Result<(BTreeSet<u8>, Vec<MirMem>), &'static str> {
+        let MirOp::Call { abi, .. } = call else { return Err("unreviewed CIO entry"); };
+        let binding = abi.library.as_ref().ok_or("unreviewed CIO entry")?;
+        if binding.error_vector == ErrorVectorContract::FixedDefault {
+            return Ok((BTreeSet::new(), vec![]));
+        }
+        match self.selected_error_handler(caller, binding.runtime)? {
+            Some(handler) => self.callback_accesses(caller, handler,
+                &[MirReg::A, MirReg::X, MirReg::Y].map(MirParamLane::Reg), true),
+            None if binding.error_vector == ErrorVectorContract::InitiallyExits => Ok((BTreeSet::new(), vec![])),
+            None => Err("unknown returning launch error handler"),
+        }
+    }
+
     /// Validate the ordinary call boundary even when no resident value survives
     /// invocation. This grants no preservation or entry facts to other consumers.
     pub fn inputs(&mut self, call: &MirOp) -> Result<BTreeSet<u8>, &'static str> {
@@ -100,10 +205,24 @@ impl<'a> ResidenceCalls<'a> {
     pub(super) fn inputs_at(
         &mut self, routine: &MirRoutine, site: MirSite, call: &MirOp,
     ) -> Result<BTreeSet<u8>, &'static str> {
-        if self.stage == MirCalleeEntryStage::ActualEntry
-            && crate::mir6502::runtime_contracts::library::library_invocation_at(self.program, routine, site, call, self.origin).is_some()
-        {
-            return Ok(BTreeSet::new());
+        use crate::mir6502::runtime_contracts::library;
+        if self.stage == MirCalleeEntryStage::ActualEntry {
+            if error::entry(self.program, call).is_some() {
+                return self.handler_accesses(routine, call).map(|(inputs, _)| inputs);
+            }
+            if let Some(mut workspace) = library::cio_entry_workspace(self.program, call) {
+                if library::reviewed_cio_transfer(self.program, call)
+                    .and_then(|t| t.reviewed_return_workspace())
+                    .is_some()
+                    && let Ok((inputs, _)) = self.cio_handler_accesses(routine, call)
+                {
+                    workspace.extend(inputs);
+                }
+                return Ok(workspace);
+            }
+            if library::library_invocation_at(self.program, routine, site, call, self.origin).is_some() {
+                return Ok(BTreeSet::new());
+            }
         }
         self.inputs(call)
     }
@@ -212,6 +331,41 @@ impl<'a> ResidenceCalls<'a> {
     ) -> Result<MirKnownMemoryWrites, &'static str> {
         if self.stage != MirCalleeEntryStage::ActualEntry {
             return Err("residence writes require expanded callee facts");
+        }
+        if error::entry(self.program, call).is_some() {
+            let (caller, _) = site.ok_or("missing error call site")?;
+            return self.handler_accesses(caller, call).map(|(_, writes)| writes);
+        }
+        use crate::mir6502::runtime_contracts::library;
+        if let Some(transfer) = library::reviewed_cio_transfer(self.program, call)
+            && let Some(workspace) = transfer.reviewed_return_workspace()
+        {
+            let (caller, _) = site.ok_or("missing CIO call site")?;
+            if workspace.iter().any(|&(_, end)| self.origin.is_none_or(|origin| end >= origin)) {
+                return Err("SYS wrapper workspace may overlap the image");
+            }
+            let (_, fixed) = self.cio_handler_accesses(caller, call)?;
+            // CIO can write OS state and the IOCB. Only its upper-ZP
+            // preservation is available to the source-home allocator.
+            let mut writes = MirKnownMemoryWrites::Pointee {
+                fixed,
+                numeric: workspace.iter().map(|&(start, end)| (start, end - start + 1)).collect(),
+                formals: BTreeSet::new(),
+                ordinary: false,
+                caller_dependent: false,
+                opaque_preserves: Some(crate::callee6502::sys_cio::APPLICATION_ZP.collect()),
+            };
+            for &byte in transfer.scratch.iter().chain(transfer.successful_result) {
+                writes.record(MirMem::FixedZeroPage(MirFixedZpSlot(byte)));
+            }
+            return Ok(writes);
+        }
+        if library::has_cio_entry(self.program, call) {
+            return Err(if error::fixed_default_call(call) {
+                "unreviewed SYS wrapper return footprint"
+            } else {
+                "unbounded SYS wrapper or error handler writes"
+            });
         }
         if MirAtariFppService::from_canonical_call(call).is_some() {
             return Ok(MirKnownMemoryWrites::Exact(MirAtariFppService::workspace()

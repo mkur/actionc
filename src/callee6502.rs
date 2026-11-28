@@ -4,6 +4,8 @@ use crate::codegen::{AddressingMode, decode_6502_opcode};
 pub(crate) mod installed_callbacks;
 pub(crate) mod sys_cio;
 pub(crate) mod sys_decimal;
+pub(crate) mod sys_error;
+pub(crate) mod sys_formatted;
 pub(crate) mod sys_graphics;
 pub(crate) mod sys_hardware;
 pub(crate) mod sys_memory;

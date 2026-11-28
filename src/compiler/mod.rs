@@ -57,6 +57,8 @@ pub(crate) struct CompileRequest {
     pub(crate) backend_explicit: bool,
     pub(crate) runtime: Runtime,
     pub(crate) runtime_explicit: bool,
+    pub(crate) initial_error_handler_exits: Option<bool>,
+    pub(crate) integer_card_output: bool,
     pub(crate) codegen_source: CodegenSource,
     pub(crate) origin: Option<u16>,
     pub(crate) project_root: Option<PathBuf>,
@@ -74,6 +76,8 @@ impl Default for CompileRequest {
             backend_explicit: false,
             runtime: Runtime::ActionCart,
             runtime_explicit: false,
+            initial_error_handler_exits: None,
+            integer_card_output: false,
             codegen_source: CodegenSource::Ast,
             origin: None,
             project_root: None,
@@ -86,9 +90,12 @@ impl Default for CompileRequest {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ResolvedCompileRequest {
+    default_error_vector: bool,
     profile: CodegenProfile,
     backend: Backend,
     runtime: Runtime,
+    initial_error_handler_exits: bool,
+    integer_card_output: bool,
     codegen_source: CodegenSource,
     origin: Option<u16>,
     target: TargetId,
@@ -101,6 +108,8 @@ pub struct CompileOptions {
     project_root: Option<PathBuf>,
     module_paths: Vec<PathBuf>,
     runtime: Runtime,
+    initial_error_handler_exits: Option<bool>,
+    integer_card_output: bool,
     target: TargetId,
 }
 
@@ -112,8 +121,23 @@ impl CompileOptions {
             project_root: None,
             module_paths: Vec::new(),
             runtime: Runtime::ActionCart,
+            initial_error_handler_exits: None,
+            integer_card_output: false,
             target: TargetId::Atari6502,
         }
+    }
+
+    /// Whether the loader-supplied Error handler exits until the vector is replaced.
+    /// Passing false also overrides a root declaration of the stock exiting vector.
+    pub fn with_initial_error_handler_exits(mut self, exits: bool) -> Self {
+        self.initial_error_handler_exits = Some(exits);
+        self
+    }
+
+    /// Use a compiler-owned integer formatter for Atari MIR6502 CARD output.
+    pub fn with_integer_card_output(mut self, enabled: bool) -> Self {
+        self.integer_card_output = enabled;
+        self
     }
 
     pub fn with_origin(mut self, origin: u16) -> Self {
@@ -270,7 +294,7 @@ pub(crate) fn compile_file_with_request_and_link_policy(
     })?;
     let program = &loaded.root_module().program;
 
-    let request = resolve_request(&loaded.source, request)?;
+    let request = resolve_request(&loaded.source, loaded.root_source(), request)?;
     let semantic_options = if request.profile == CodegenProfile::Modern {
         SemanticOptions::modern()
     } else {
@@ -455,6 +479,8 @@ fn compile_request_from_options(options: &CompileOptions) -> CompileRequest {
         project_root: options.project_root.clone(),
         module_paths: options.module_paths.clone(),
         runtime: options.runtime,
+        initial_error_handler_exits: options.initial_error_handler_exits,
+        integer_card_output: options.integer_card_output,
         runtime_explicit: options.runtime != Runtime::ActionCart,
         target: options.target,
         target_explicit: options.target != TargetId::Atari6502,
@@ -571,11 +597,14 @@ fn compile_mir6502(
         .unwrap_or_else(|| program_default_origin_from_semir(semir, CODE_ORIGIN));
     let nir = nir::lower_program(semir);
     let nir = nir::optimize_program(&nir).map_err(CompileError::from_nir_diagnostics)?;
-    let config = if request.profile == CodegenProfile::Modern {
+    let mut config = if request.profile == CodegenProfile::Modern {
         mir6502::Mir6502Config::optimized()
     } else {
         mir6502::Mir6502Config::default()
     };
+    config.initial_error_handler_exits = request.initial_error_handler_exits;
+    config.default_error_vector = request.default_error_vector;
+    config.integer_card_output = request.integer_card_output;
     mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, request.runtime)
         .map_err(CompileError::from_mir6502_diagnostics)
 }
@@ -630,6 +659,7 @@ fn sem_const_u16(expr: &ir::SemExpr) -> Option<u16> {
 
 fn resolve_request(
     source: &str,
+    root_source: &str,
     request: &CompileRequest,
 ) -> Result<ResolvedCompileRequest, CompileError> {
     let mut profile = request.profile;
@@ -660,7 +690,17 @@ fn resolve_request(
         ));
     }
 
+    if request.initial_error_handler_exits == Some(true) && (target != TargetId::Atari6502 || backend != Backend::Mir6502) {
+        return Err(CompileError::configuration("--initial-error-handler-exits requires Atari MIR6502"));
+    }
+    if request.integer_card_output && (target != TargetId::Atari6502 || backend != Backend::Mir6502) {
+        return Err(CompileError::configuration("--integer-card-output requires Atari MIR6502"));
+    }
     Ok(ResolvedCompileRequest {
+        integer_card_output: request.integer_card_output,
+        default_error_vector: request.initial_error_handler_exits != Some(false)
+            && settings::SourceSettings::parse(root_source).default_error_vector,
+        initial_error_handler_exits: request.initial_error_handler_exits.unwrap_or(false),
         profile,
         backend,
         runtime: request.runtime,
@@ -758,6 +798,8 @@ mod relocation_tests {
                 backend_explicit: true,
                 runtime: Runtime::ActionCart,
                 runtime_explicit: false,
+                initial_error_handler_exits: None,
+                integer_card_output: false,
                 codegen_source: CodegenSource::SemIr,
                 origin: Some(origin),
                 project_root: None,

@@ -1478,7 +1478,7 @@ fn place_routine_slot(
             {
                 MirStoragePlacement::Absolute {
                     address: address.saturating_add(slot.offset),
-                    size: logical_slot_size(slot, slot.storage_size),
+                    size: slot.logical_size(slot.storage_size),
                     output_relative: placement_is_output_relative(target),
                 }
             } else {
@@ -1487,7 +1487,7 @@ fn place_routine_slot(
         }
         MirStorageBase::Param(_) | MirStorageBase::Local(_) => {
             let size = slot_size(slot);
-            let storage_address = if defer_large_slots && is_deferred_local_array_slot(slot, size) {
+            let storage_address = if defer_large_slots && slot.is_deferred_array() {
                 let address = *deferred_cursor;
                 *deferred_cursor = deferred_cursor.saturating_add(size);
                 plan.push(MirSegmentKind::DeferredData, address, size);
@@ -1505,7 +1505,7 @@ fn place_routine_slot(
             };
             MirStoragePlacement::Absolute {
                 address: logical_slot_address(slot, storage_address),
-                size: logical_slot_size(slot, size),
+                size: slot.logical_size(size),
                 output_relative: true,
             }
         }
@@ -1621,13 +1621,6 @@ fn logical_slot_address(slot: &MirStorageSlot, storage_address: u16) -> u16 {
         })
 }
 
-fn logical_slot_size(slot: &MirStorageSlot, object_size: u16) -> u16 {
-    slot.init
-        .as_ref()
-        .and_then(slot_descriptor_size)
-        .unwrap_or(object_size)
-}
-
 fn global_descriptor_backing_size(init: &MirGlobalInit) -> Option<u16> {
     match init {
         MirGlobalInit::Descriptor { backing, .. } => {
@@ -1642,18 +1635,6 @@ fn slot_descriptor_backing_size(init: &MirStorageInit) -> Option<u16> {
         MirStorageInit::Descriptor { backing, .. } => {
             Some((backing.image.bytes.len() as u16).saturating_add(backing.zero_fill))
         }
-        _ => None,
-    }
-}
-
-fn slot_descriptor_size(init: &MirStorageInit) -> Option<u16> {
-    match init {
-        MirStorageInit::Descriptor {
-            descriptor_size, ..
-        }
-        | MirStorageInit::RoutineAddress {
-            descriptor_size, ..
-        } => Some(*descriptor_size),
         _ => None,
     }
 }
@@ -1680,19 +1661,6 @@ fn fixed_machine_alias(slot: &MirStorageSlot) -> Option<u16> {
             Some(u16::from_le_bytes([image.bytes[0], image.bytes[1]]))
         }
         Some(MirWidth::Word) | None => None,
-    }
-}
-
-fn is_deferred_local_array_slot(slot: &MirStorageSlot, size: u16) -> bool {
-    if slot.storage != MirStorageClass::Array {
-        return false;
-    }
-    match &slot.init {
-        Some(MirStorageInit::ZeroFill { .. }) => true,
-        Some(MirStorageInit::Bytes {
-            image, zero_fill, ..
-        }) => size > 0x0100 && image.bytes.is_empty() && *zero_fill > 0,
-        _ => false,
     }
 }
 

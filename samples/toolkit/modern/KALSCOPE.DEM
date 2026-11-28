@@ -5,7 +5,7 @@
 ;
 ;@actionc profile modern
 ;@actionc backend mir6502
-;
+;@actionc error-vector default
 ; Modernization notes for actionc modern/MIR6502:
 ; - Use a BYTE POINTER display-list cursor instead of the old CARD ARRAY cursor
 ;   that mixed byte and card stores through dl^.

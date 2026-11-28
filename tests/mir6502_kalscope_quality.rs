@@ -77,3 +77,48 @@ fn kalscope_exposes_the_expected_codegen_baseline() {
         output.bytes.len()
     );
 }
+
+#[test]
+fn kalscope_places_cio_homes_with_the_selected_formatter() {
+    use actionc::codegen::CodegenSymbolScope;
+    use actionc::runtime::Runtime;
+    let nir = optimized_kalscope();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for integer_card_output in [false, true] {
+            let config = mir6502::Mir6502Config {
+                // The sample's root header declares this for CLI builds.
+                default_error_vector: true,
+                integer_card_output,
+                ..mir6502::Mir6502Config::optimized()
+            };
+            let output =
+                mir6502::generate_output_with_config_and_runtime(&nir, 0x5000, &config, runtime)
+                    .unwrap();
+            let in_zp = |routine: &str, name: &str| {
+                let scope = CodegenSymbolScope::Routine(routine.to_owned());
+                let slot = output
+                    .map
+                    .storage_symbols
+                    .iter()
+                    .find(|slot| slot.scope == scope && slot.name == name)
+                    .unwrap();
+                u32::from(slot.address) + u32::from(slot.size) <= 256
+            };
+            for (routine, name) in [
+                ("InitGr8", "dl"),
+                ("GetParam", "resultC"),
+                ("Kal3", "init"),
+                ("Kal3", "c"),
+            ] {
+                assert!(in_zp(routine, name), "{runtime:?} {routine}.{name}");
+            }
+            for name in ["param", "cur", "initial"] {
+                assert_eq!(
+                    in_zp("GetParam", name),
+                    integer_card_output,
+                    "{runtime:?} GetParam.{name}"
+                );
+            }
+        }
+    }
+}

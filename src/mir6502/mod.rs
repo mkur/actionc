@@ -5,6 +5,7 @@ mod classify;
 mod diagnostics;
 mod emit;
 mod interfaces;
+mod card_output;
 mod ir;
 mod lower;
 mod late_cleanup;
@@ -175,10 +176,12 @@ fn materialize_program_with_origin_and_runtime_preserving(
     let mut program = program;
     let inline_census = (config.enable_peepholes && config.enable_small_leaf_inlining)
         .then(|| analysis::leaf_routines::analyze(&program));
-    interfaces::resolve_interfaces(&mut program, runtime)
+    let error_vector = runtime_contracts::error::contract(&program, runtime, config);
+    interfaces::resolve_interfaces(&mut program, runtime, error_vector, config.integer_card_output)
         .map_err(|diagnostics| phase_diagnostics("runtime interface resolution", diagnostics))?;
     verify::verify_program(&program, MirPhase::PreMaterialization)
         .map_err(|diagnostics| phase_diagnostics("resolved pre-materialization", diagnostics))?;
+    runtime_contracts::error::apply(&mut program, runtime, origin, error_vector);
     trace.snapshot("resolved-interfaces", &program);
     let mut materialize_config = config.clone();
     materialize_config.enable_parameter_home_selection &= selected_core.is_some();

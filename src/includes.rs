@@ -50,6 +50,15 @@ pub struct LoadedCompilation {
 }
 
 impl LoadedCompilation {
+    /// Original root file, excluding included text and imported modules.
+    pub(crate) fn root_source(&self) -> &str {
+        let id = self.root_module().root_source_id;
+        &self.source_map.files.iter()
+            .find(|file| file.id == id)
+            .expect("loaded root has a source file")
+            .source
+    }
+
     pub fn root_module(&self) -> &LoadedModule {
         &self.modules[self.root.0 as usize]
     }

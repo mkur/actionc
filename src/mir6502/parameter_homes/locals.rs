@@ -20,11 +20,6 @@ pub(super) fn ordinary(addresses: &ObjectAddressControl<'_>, routine: &MirRoutin
             (slot.scalar_width, slot.storage_size),
             (Some(MirWidth::Byte), 1) | (Some(MirWidth::Word), 2)
         )
-        && !routine
-            .frame
-            .locals
-            .iter()
-            .any(|s| matches!(s.base, MirStorageBase::LocalAlias { target, .. } if target == id))
         && addresses.compiler_controls_address(routine.id, &MirMem::Local { id, offset: 0 })
 }
 

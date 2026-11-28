@@ -3692,7 +3692,7 @@ fn is_source_actionc_annotation(text: &str) -> bool {
         .to_ascii_uppercase();
     matches!(
         normalized.as_str(),
-        "PROFILE MODERN" | "BACKEND CLASSIC" | "BACKEND MIR6502" | "BACKEND MIR68K"
+        "PROFILE MODERN" | "BACKEND CLASSIC" | "BACKEND MIR6502" | "BACKEND MIR68K" | "ERROR-VECTOR DEFAULT"
     )
         || normalized.strip_prefix("TARGET ").is_some_and(|name| name.parse::<crate::target::TargetId>().is_ok())
 }

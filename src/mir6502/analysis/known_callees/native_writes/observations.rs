@@ -1,5 +1,23 @@
 use super::*;
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum BufferUse {
+    Ordinary,
+    Cio,
+    CioDescriptorWrite,
+}
+
+impl BufferUse {
+    fn can_redirect(self, base: u16, bytes: u16) -> bool {
+        // Accessing the cartridge bank controls can replace the code of the
+        // selected wrapper during execution. Record input and NOTE can also
+        // redirect later accesses by overwriting their own pointer bytes.
+        self != Self::Ordinary && crate::callee6502::sys_cio::accesses_bank_controls(base, bytes)
+            || self == Self::CioDescriptorWrite && (0xa1u16..=0xa6).any(|a| a.wrapping_sub(base) < bytes)
+    }
+}
+
+
 /// Collect explicit destinations independently of complete exit summaries.
 /// Even a routine containing another, opaque operation can contain an explicit
 /// address that a relocation must preserve. Each formal is visited once per
@@ -31,7 +49,7 @@ pub(in crate::mir6502) fn native_numeric_observations(
                 buffers
                     .iter()
                     .filter_map(|b| FormalWrite::from_reviewed(b, routine.id))
-                    .map(|w| (routine.id, w)),
+                    .map(|w| (routine.id, w, BufferUse::Ordinary)),
             );
         }
         for b in &routine.blocks {
@@ -46,6 +64,28 @@ pub(in crate::mir6502) fn native_numeric_observations(
                 } = op
                 {
                     calls.entry(*id).or_default().push((routine, site, op));
+                }
+                if crate::mir6502::runtime_contracts::library::has_cio_entry(program, op) {
+                    let values = trackers.entry(routine.id).or_insert_with(||
+                        crate::mir6502::runtime_contracts::buffers::argument_values(program, routine)).as_ref();
+                    let MirOp::Call { args, .. } = op else { unreachable!() };
+                    let supplied = args.iter().map(|a| crate::mir6502::abi::action_arg_width_bytes(a.width)).sum();
+                    // The entry contract has already checked the actual argument lanes.
+                    let lanes = crate::mir6502::abi::argument_lanes(supplied).unwrap();
+                    let fixed = crate::mir6502::runtime_contracts::library::cio_buffer_observations(
+                        program, op, values.map(|v| (v, site)), |argument, bytes, descriptor| {
+                            let access = FormalWrite { argument, offset: 0, bytes, carrier: None,
+                                excluded_bases: Default::default(), count: None, reviewed_copy: None };
+                            if let Some(base) = values.and_then(|values| known.call_argument_base(
+                                TracePurpose::NumericObservation, program, routine, op, values, site, access, &lanes)) {
+                                let usage = if descriptor { BufferUse::CioDescriptorWrite } else { BufferUse::Cio };
+                                observe(base, access, routine.id, usage, &mut pending, &mut ranges);
+                            }
+                        });
+                    for (base, bytes) in fixed {
+                        if BufferUse::Cio.can_redirect(base, bytes) { ranges.extend([(0, u16::MAX), (u16::MAX, 1)]); }
+                        else { ranges.insert((base, bytes)); }
+                    }
                 }
                 let destination = if let MirOp::Store {
                     dst: MirAddr::Deref { ptr, offset },
@@ -87,13 +127,13 @@ pub(in crate::mir6502) fn native_numeric_observations(
                     None
                 };
                 if let Some((base, write)) = destination {
-                    observe(base, write, routine.id, &mut pending, &mut ranges);
+                    observe(base, write, routine.id, BufferUse::Ordinary, &mut pending, &mut ranges);
                 }
             }
         }
     }
-    while let Some((id, write)) = pending.pop() {
-        if !seen.insert((id, write)) {
+    while let Some((id, write, usage)) = pending.pop() {
+        if !seen.insert((id, write, usage)) {
             continue;
         }
         for &(routine, site, call) in calls.get(&id).into_iter().flatten() {
@@ -117,7 +157,7 @@ pub(in crate::mir6502) fn native_numeric_observations(
                 site,
                 write,
             ) {
-                observe(base, write, routine.id, &mut pending, &mut ranges);
+                observe(base, write, routine.id, usage, &mut pending, &mut ranges);
             }
         }
     }
@@ -128,14 +168,21 @@ fn observe(
     base: Base,
     write: FormalWrite,
     owner: RoutineId,
-    pending: &mut Vec<(RoutineId, FormalWrite)>,
+    usage: BufferUse,
+    pending: &mut Vec<(RoutineId, FormalWrite, BufferUse)>,
     ranges: &mut BTreeSet<(u16, u16)>,
 ) {
     match base {
         Base::Numeric(n) => {
-            ranges.insert((n.wrapping_add(write.offset), write.bytes));
+            let start = n.wrapping_add(write.offset);
+            if usage.can_redirect(start, write.bytes) {
+                // A later iteration can reload the overwritten pointer and reach any address.
+                ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
+            } else {
+                ranges.insert((start, write.bytes));
+            }
         }
-        Base::Formal(argument) => pending.push((owner, FormalWrite { argument, ..write })),
+        Base::Formal(argument) => pending.push((owner, FormalWrite { argument, ..write }, usage)),
         Base::Image | Base::Object => {}
     }
 }

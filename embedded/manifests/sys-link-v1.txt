@@ -220,6 +220,7 @@ edge	routine	CARTVALLC	routine	SYSPARSELONG	direct-call
 edge	routine	CARTVALLI	routine	CARTLONGERROR	direct-call
 edge	routine	CARTVALLI	routine	SYSPARSELONG	direct-call
 edge	routine	CCIO	routine	CHKERR	machine-relocation
+edge	routine	CHKERR	routine	BREAK1	machine-relocation
 edge	routine	CHKERR	routine	ERROR	machine-relocation
 edge	routine	CLOS	routine	OUTPUT	machine-fallthrough
 edge	routine	CLOSE	routine	CHKERR	machine-relocation
@@ -295,6 +296,7 @@ edge	routine	PRINTDE	routine	CHKERR	machine-relocation
 edge	routine	PRINTDE	routine	PRT	machine-relocation
 edge	routine	PRINTE	routine	PRINTDE	machine-fallthrough
 edge	routine	PRINTF	routine	PF2	machine-fallthrough
+edge	routine	PRINTF	routine	PRINTH	required-prefix
 edge	routine	PRINTH	routine	PUT	machine-relocation
 edge	routine	PRINTI	routine	PRINTID	machine-fallthrough
 edge	routine	PRINTID	routine	PRINTCD	machine-relocation
