@@ -1525,6 +1525,21 @@ fn flatten_literal_machine_items(items: &[MirMachineItem]) -> Option<Vec<Machine
     Some(bytes)
 }
 
+/// Prove that the entire block falls through and only stores registers to
+/// literal zero-page addresses. Relocations and indexed stores require a
+/// separate address proof.
+pub(in crate::mir6502) fn is_literal_zero_page_register_capture(machine: &MirMachineBlock) -> bool {
+    let Some(bytes) = flatten_literal_machine_items(&machine.items) else {
+        return false;
+    };
+    !bytes.is_empty()
+        && machine_instruction_starts(&bytes).is_some_and(|starts| {
+            starts.into_iter().all(|index| {
+                matches!(bytes[index].value, Some(0x84 | 0x85 | 0x86))
+            })
+        })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::mir6502) enum MachineBlockFallthrough {
     Stops,

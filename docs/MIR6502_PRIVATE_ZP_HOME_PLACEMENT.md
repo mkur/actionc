@@ -47,6 +47,14 @@ so that a caller supplying a numeric address reserves the corresponding bytes.
 Account for writes that can overwrite a copy routine's own pointer and redirect
 subsequent writes.
 
+Current-location entries with direct ABI arguments can omit their inline
+parameter bytes when every machine block decodes to direct register stores to
+literal zero-page addresses. MIR must contain no uses of the parameter storage
+or escapes of the frame address. The placement trial checks the original
+parameter addresses against explicit observations and declarations in the
+linked program. It keeps the original layout if that check fails or the
+trial does not reduce the load image.
+
 For a native call, use typed MIR to compose the pool bytes used by argument
 setup, the callee and its descendants. A live value needs a home that
 survives the call. A value that dies before the call can release its byte

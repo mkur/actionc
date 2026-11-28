@@ -6,6 +6,7 @@ use super::preparation::{Executable, Resume, SelectedPlacement};
 use super::{diagnostics::MirDiagnostic, ir::*};
 use std::collections::BTreeSet;
 use std::sync::Arc;
+mod abi_only;
 mod admission;
 mod lifetimes;
 mod logical;
@@ -75,6 +76,12 @@ pub(super) fn select_output(
         } else {
             trace.skipped("parameter-argument-handoff", "no-candidates");
         }
+    }
+    if let Some(proposal) = abi_only::propose(&selected.input, origin) {
+        selected = try_proposal(
+            nir, selected, &resume, proposal, "abi-only-parameter-homes", config, origin, runtime,
+            trace,
+        );
     }
     if config.enable_cross_call_home_selection {
         if let Some(proposal) = cross_call::propose_configured(&selected.input, &selected.executable.program,
@@ -303,7 +310,12 @@ fn select_trial_result(
         Ok(candidate)
     });
     let accepted = trial.as_ref().is_ok_and(|p| p.improves(baseline));
-    child.event(match stage { "parameter-homes" => "parameter-home-result", "cross-call-homes" => "cross-call-home-result", _ => "parameter-argument-handoff-result" }, || serde_json::json!({
+    child.event(match stage {
+        "parameter-homes" => "parameter-home-result",
+        "cross-call-homes" => "cross-call-home-result",
+        "abi-only-parameter-homes" => "abi-only-parameter-home-result",
+        _ => "parameter-argument-handoff-result",
+    }, || serde_json::json!({
         "accepted": accepted,
         "routine_cost_changes": trial.as_ref().ok().map(|p| p.program.routines.iter().filter_map(|r| {
             let before = baseline.costs.get(&r.id)?;

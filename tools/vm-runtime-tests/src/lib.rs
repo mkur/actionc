@@ -2555,7 +2555,7 @@ mod tests {
 
     #[test]
     fn kalscope_codegen_patterns_execute_through_the_vm_library() {
-        let results = hex_bytes("11 22 33 44 af 45 af 45 82 84 1f");
+        let results = hex_bytes("11 22 33 44 af 45 af 45 82 84 1f 44 5f");
         assert_both_cartridge_backends(
             "KALSCOPE codegen patterns",
             "kalscope_codegen_patterns.act",
@@ -2571,6 +2571,17 @@ mod tests {
                 },
             ],
         );
+        let max_steps = 40_000;
+        let standalone = run_standalone_fixture(
+            "kalscope_codegen_patterns.act",
+            CompileMode::Mir6502,
+            max_steps,
+        );
+        assert_eq!(standalone.stop_reason(), StopReason::StepLimit { max_steps });
+        for (offset, byte) in results.into_iter().enumerate() {
+            assert_eq!(standalone.memory().read(RESULT_START + offset as u16), byte);
+        }
+        assert_eq!(standalone.memory().read(0x0610), 0xA5);
     }
 
     #[test]

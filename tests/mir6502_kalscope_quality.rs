@@ -94,6 +94,15 @@ fn kalscope_places_cio_homes_with_the_selected_formatter() {
             let output =
                 mir6502::generate_output_with_config_and_runtime(&nir, 0x5000, &config, runtime)
                     .unwrap();
+            for routine in ["Plot8", "Erase8"] {
+                let scope = CodegenSymbolScope::Routine(routine.to_owned());
+                assert!(
+                    output.map.storage_symbols.iter().all(|slot| {
+                        slot.scope != scope || !matches!(slot.name.as_str(), "x" | "y")
+                    }),
+                    "{runtime:?} integer_card_output={integer_card_output} {routine}"
+                );
+            }
             let in_zp = |routine: &str, name: &str| {
                 let scope = CodegenSymbolScope::Routine(routine.to_owned());
                 let slot = output
@@ -121,4 +130,64 @@ fn kalscope_places_cio_homes_with_the_selected_formatter() {
             }
         }
     }
+}
+
+#[test]
+fn literal_abi_capture_drops_homes_only_when_they_are_unobserved() {
+    use actionc::codegen::CodegenSymbolScope;
+    use actionc::runtime::Runtime;
+
+    let compile = |machine: &str, value: &str, observer: &str, select: bool| {
+        let source = format!(
+            "BYTE savedA=$A0,savedX=$A1,result=$0600\n\
+             PROC Save=*(BYTE a,b)\n\
+               [{machine}]\n\
+               result={value}\n\
+             RETURN\n\
+             PROC Main()\n\
+               Save(17,29)\n\
+               {observer}\n\
+             RETURN\n"
+        );
+        let program = actionc::parser::parse(&actionc::lexer::tokenize(&source).unwrap()).unwrap();
+        let model = actionc::semantic::analyze_with_options(
+            &program,
+            actionc::semantic::SemanticOptions::modern(),
+        )
+        .unwrap();
+        let program =
+            nir::optimize_program(&nir::lower_program(&ir::lower_program(&program, &model)))
+                .unwrap();
+        let config = mir6502::Mir6502Config {
+            enable_parameter_home_selection: select,
+            ..mir6502::Mir6502Config::optimized()
+        };
+        mir6502::generate_output_with_config_and_runtime(
+            &program,
+            CODE_ORIGIN,
+            &config,
+            Runtime::ActionCart,
+        )
+        .unwrap()
+    };
+    let parameter_address = |output: &actionc::codegen::CodegenOutput| {
+        output
+            .map
+            .storage_symbols
+            .iter()
+            .find(|s| s.scope == CodegenSymbolScope::Routine("Save".into()) && s.name == "a")
+            .map(|s| s.address)
+    };
+    let capture = "$85 $A0 $86 $A1";
+    let baseline = compile(capture, "savedA+savedX", "", false);
+    let optimized = compile(capture, "savedA+savedX", "", true);
+    assert_eq!(parameter_address(&optimized), None);
+    assert_eq!(baseline.bytes.len() - optimized.bytes.len(), 2);
+    assert!(parameter_address(&compile(capture, "a+savedX", "", true)).is_some());
+    assert!(parameter_address(&compile("$95 $A0 $86 $A1", "savedA+savedX", "", true)).is_some());
+
+    let address = parameter_address(&baseline).unwrap();
+    let observer = format!("[$AD ${address:04X}]");
+    let protected = compile(capture, "savedA+savedX", &observer, true);
+    assert_eq!(parameter_address(&protected), Some(address));
 }

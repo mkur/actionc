@@ -9,11 +9,18 @@ BYTE signature=$0610
 CARD feedbackValue,
      feedbackStep
 
-BYTE x0,y0,x1,y1
+BYTE x0,y0,x1,y1,
+     savedA=$A0,savedX=$A1
 
 PROC Capture(BYTE x,y)
   output(8)=x
   output(9)=y
+RETURN
+
+PROC CaptureRegisters=*(BYTE x,y)
+  [$85 $A0 $86 $A1]
+  output(11)=savedA
+  output(12)=savedX
 RETURN
 
 PROC Exercise()
@@ -47,6 +54,7 @@ PROC Exercise()
   x1=8
   y1=3
   Capture(127+x0+y0,127+x1-y1)
+  CaptureRegisters(62+x1-y0,91+x0+y1)
 
   FOR j=0 TO 255
     DO

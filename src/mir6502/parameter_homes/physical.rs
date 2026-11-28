@@ -143,14 +143,18 @@ pub(super) fn verify_relocation(
 ) -> Result<(), Vec<MirDiagnostic>> {
     verify_handoff_buffer_addresses(old, new, old_input, new_input)?;
     let objects = records(&new.program, &new.memory)?;
-    if objects.is_empty() {
+    let removed = removed_inline_parameters(old_input, new_input, &old.memory)?;
+    if objects.is_empty() && removed.is_empty() {
         return Ok(());
     }
     // Retained inputs are resolved only in the executable produced from them.
     let sources = [(old_input, &old.memory), (new_input, &new.memory),
         (&old.program, &old.memory), (&new.program, &new.memory)];
-    let addresses: Vec<_> = sources.iter().map(|(p, _)| ObjectAddressControl::for_home_placement(p)).collect();
     let observations = resolve_sources(&sources)?;
+    for object in removed {
+        check(object, &old.memory, &observations)?;
+    }
+    let addresses: Vec<_> = sources.iter().map(|(p, _)| ObjectAddressControl::for_home_placement(p)).collect();
     for object in objects {
         let previous = old
             .memory
@@ -184,6 +188,31 @@ pub(super) fn verify_relocation(
         check(object, &new.memory, &observations)?;
     }
     Ok(())
+}
+
+fn removed_inline_parameters<'a>(
+    old: &MirProgram,
+    new: &MirProgram,
+    memory: &'a MirPhysicalMemory,
+) -> Result<Vec<&'a SourceStorage>, Vec<MirDiagnostic>> {
+    let mut removed = Vec::new();
+    for routine in &new.routines {
+        for slot in &routine.frame.params {
+            let MirStorageBase::ParamAbiOnly(id) = slot.base else { continue };
+            let base = MirStorageBase::Param(id);
+            if !old.routines.iter().any(|r| {
+                r.id == routine.id && r.frame.params.iter().any(|s| s.base == base)
+            }) {
+                continue;
+            }
+            let object = SourceObject::Routine { owner: routine.id, slot: slot.id, base };
+            let previous = memory.source_storage()
+                .and_then(|storage| storage.iter().find(|s| s.object == object))
+                .ok_or_else(|| error("missing inline placement for ABI-only parameter"))?;
+            removed.push(previous);
+        }
+    }
+    Ok(removed)
 }
 
 // Handoff lanes are consumed before the callee uses its ABI scratch. Explicit

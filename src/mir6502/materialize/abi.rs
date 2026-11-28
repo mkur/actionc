@@ -611,7 +611,7 @@ fn store_targets_any_param(op: &MirOp, ids: &BTreeSet<ParamId>) -> bool {
     )
 }
 
-fn routine_references_param_storage(routine: &crate::mir6502::ir::MirRoutine) -> bool {
+pub(in crate::mir6502) fn routine_references_param_storage(routine: &MirRoutine) -> bool {
     routine.blocks.iter().any(block_references_param_storage)
 }
 

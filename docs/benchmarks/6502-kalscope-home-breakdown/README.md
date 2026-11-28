@@ -1,6 +1,6 @@
 # KALSCOPE zero-page homes
 
-With the default CARD formatter, optimized MIR6502 places six locals from `InitGr8`, `GetParam` and `Kal3` in zero page (ZP). Their lifetimes reuse five physical bytes on both ActionCart and standalone. The nine routines in `KALSCOPE.DEM` declare 7 parameters and 16 locals. The 7 parameters and 5 inline locals occupy **17 load-image bytes**. Five local aliases share existing storage. [KALSCOPE source](../../../samples/toolkit/modern/KALSCOPE.DEM) · [Default address inventory for both runtimes](homes.csv)
+With the default CARD formatter, optimized MIR6502 places six locals from `InitGr8`, `GetParam` and `Kal3` in zero page (ZP). Their lifetimes reuse five physical bytes on both ActionCart and standalone. The nine routines in `KALSCOPE.DEM` declare 7 parameters and 16 locals. The 3 inline parameters and 5 inline locals occupy **13 load-image bytes**. Four parameters use only the calling convention, and five local aliases share existing storage. [KALSCOPE source](../../../samples/toolkit/modern/KALSCOPE.DEM) · [Default address inventory for both runtimes](homes.csv)
 
 ## Placement by routine
 
@@ -10,14 +10,14 @@ The byte column counts inline storage allocated to the named parameters and loca
 | --- | --- | --- | ---: | --- |
 | `InitP` | — | — | 0 | — |
 | `InitGr8` | `low`, `high`, `K32` | `next` overlays local `low` and `high` | 4 | 11 at `$E5–$EF` |
-| `Plot8` | Parameters `x`, `y` | — | 2 | 2 at `$E0–$E1` |
-| `Erase8` | Parameters `x`, `y` | — | 2 | 2 at `$E0–$E1` |
+| `Plot8` | — | — | 0 | 2 at `$E0–$E1` |
+| `Erase8` | — | — | 0 | 2 at `$E0–$E1` |
 | `GenP` | — | `x`, `y` are the high bytes of globals `aX`, `aY` | 0 | 4 at `$E0–$E3` |
 | `GenE` | — | `x`, `y` are the high bytes of globals `xA`, `yA` | 0 | 4 at `$E0–$E3` |
 | `GetParam` | Parameters `param`, `cur`, `initial` | — | 6 | 4 at `$E2–$E5` |
 | `Params` | — | — | 0 | — |
 | `Kal3` | `s`, `i` | — | 3 | — |
-| **Total** | **7 parameters, 5 locals** | **5 locals** | **17** | **27 slots reusing 16 physical bytes** |
+| **Total** | **3 parameters, 5 locals** | **5 locals** | **13** | **27 slots reusing 16 physical bytes** |
 
 `InitGr8` has four one-byte spills in ordinary memory, at `$52C7–$52CA` on cart and `$52D9–$52DC` on standalone. The middle two, `spill92` and `spill93`, hold `ystart` across the multiply in `next=ystart + 111*K32`. [Display-list calculation](../../../samples/toolkit/modern/KALSCOPE.DEM#L136)
 
@@ -51,7 +51,7 @@ KALSCOPE declares the default exiting error vector in its root source. On both r
 
 The word `next` shares both bytes with `low` and `high`. The allocator keeps these bytes adjacent in ordinary memory. The verifier checks accesses through `next` against its declared word width, so the other three locals can use ZP. [Alias declaration](../../../samples/toolkit/modern/KALSCOPE.DEM#L101) · [Address control](../../../src/mir6502/analysis/storage_ownership/source_objects.rs) · [Local-width check](../../../src/mir6502/verify.rs)
 
-**The clearest storage-only opportunity is four bytes in `Plot8` and `Erase8`.** Both entries begin with `STA $A0` and `STX $A1`. Neither listing references the four inline `x` and `y` slots from executable instructions. The generic parameter-elision pass skips routines containing machine blocks, and the reviewed-entry path requires proof that the frame is unobservable. Such a proof could remove four data bytes while preserving the register captures. [Pixel entries](../../../samples/toolkit/modern/KALSCOPE.DEM#L171-L196) · [Parameter-home elision](../../../src/mir6502/materialize/abi.rs)
+MIR6502 automatically omits all four inline `x` and `y` bytes from `Plot8` and `Erase8`. It decodes each entry's `STA $A0` and `STX $A1`, checks that the rest of the routine leaves the frame unexposed, and checks the original slot addresses against the final layouts. Both entries still receive `x` in A and `y` in X and store them in `$A0/$A1`. [Pixel entries](../../../samples/toolkit/modern/KALSCOPE.DEM#L171-L196) · [Parameter-home elision](../../../src/mir6502/parameter_homes/abi_only.rs)
 
 The trace reports `no candidate source objects` for `GenP`, `GenE` and `Params`. The generators' coordinate aliases have no independent frame storage, and `Params` has no parameters or locals.
 
@@ -75,8 +75,8 @@ completion. The KALSCOPE columns cover the complete XEX on each runtime.
 
 | Runtime | Boundary fixture XEX, default → integer | Boundary fixture cycles, default → integer | KALSCOPE XEX, default → integer |
 | --- | ---: | ---: | ---: |
-| ActionCart | 222 → 332 bytes | 27,524 → 23,311 | 3,118 → 3,176 bytes |
-| Standalone | 466 → 537 bytes | 27,167 → 23,017 | 4,039 → 4,040 bytes |
+| ActionCart | 222 → 332 bytes | 27,524 → 23,311 | 3,114 → 3,172 bytes |
+| Standalone | 466 → 537 bytes | 27,167 → 23,017 | 4,035 → 4,036 bytes |
 
 ```sh
 cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --locked --lib \
@@ -85,7 +85,7 @@ cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --locked --lib \
 
 ## Reproducing the default measurements
 
-The source selects origin `$5000`. The cart XEX is **3,118 bytes**, SHA-256 `65fcdc1b210fce4b812064c4f7341429a6bb52f9277610ac27f33a71278d85a7`. Standalone is **4,039 bytes**, SHA-256 `a8e127d079b290414e17a03f9998cb118aaf198d7d5c719420f71e478e34cc1e`. Each image saves 97 bytes over the inline baseline. At the first entry to `GenE`, both runtimes reproduce all 129 row addresses, all 256 shift-table values, and the baseline 4 KiB framebuffer. That earlier headless comparison used filename storage at `$0500` and a returning test handler. Builds with the declared default vector produce the same image hashes.
+The source selects origin `$5000`. The cart XEX is **3,114 bytes**, SHA-256 `cc00530b4702f13bc48c5cd6ab1eee846cb87649cc78c072a678deba4b3202d1`. Standalone is **4,035 bytes**, SHA-256 `bd3944c1d4c768ead06ab71045b2003cd03f5663166c563de9a3e44e49e2dcb4`. Each image saves 101 bytes over the inline baseline. Before the four-byte elision, a headless comparison at the first entry to `GenE` matched all 129 row addresses, all 256 shift-table values, and the baseline 4 KiB framebuffer on both runtimes. That comparison used filename storage at `$0500` and a returning test handler. The VM fixture covers the direct A/X capture pattern on both runtimes. [VM fixture](../../../fixtures/runtime/kalscope_codegen_patterns.act)
 
 Run from the repository root using a fresh trace directory for each runtime.
 
@@ -97,11 +97,11 @@ emit() {
   target/debug/actionc-emit --profile modern --backend mir6502 --runtime "$rt" "$@" "$src"
 }
 for rt in cart standalone; do
-  emit --emit-map --trace-mir6502 "$out/$rt.trace" --trace-max-bytes 30000000 > "$out/$rt.map"
+  emit --emit-map --trace-mir6502 "$out/$rt.trace" --trace-max-bytes 50000000 > "$out/$rt.map"
   emit --emit-optimized-nir > "$out/$rt.nir"
   emit --emit-listing > "$out/$rt.asm"
   emit --emit-load > "$out/$rt.xex"
 done
 ```
 
-For each completed trace, `manifest.json` identifies the `final_layout` event in `events.jsonl`. Join its `storage_symbols` to the optimized NIR parameters and locals by routine, role and name. Resolve global aliases through their NIR base and offset. In the CSV, `layout_bytes` is the declared width and `home_bytes` is the additional storage the declaration occupies. The `final-home` events for `virtual-zp` and `spill` give the physical addresses of compiler temporaries.
+For each completed trace, `manifest.json` identifies the `final_layout` event in `events.jsonl`. Join its `storage_symbols` to the optimized NIR parameters and locals by routine, role and name. Resolve global aliases through their NIR base and offset. The `abi-only-parameter-home-result` event records the accepted pixel parameter elision. In the CSV, `layout_bytes` is the declared width and `home_bytes` is the additional storage the declaration occupies. The `final-home` events for `virtual-zp` and `spill` give the physical addresses of compiler temporaries.

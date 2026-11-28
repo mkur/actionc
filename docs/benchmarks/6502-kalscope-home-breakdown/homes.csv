@@ -6,19 +6,19 @@ KALSCOPE.DEM,97,InitGr8,local,next,Local alias,2,0,$52C3,$52D5,Word overlays loc
 KALSCOPE.DEM,97,InitGr8,local,K32,Inline,2,2,$52C5,$52D7,Initialized to 32
 KALSCOPE.DEM,97,InitGr8,local,j,ZP,2,2,$00E1,$00E1,
 KALSCOPE.DEM,97,InitGr8,local,dl,ZP,2,2,$00E3,$00E3,
-KALSCOPE.DEM,171,Plot8,parameter,x,Inline,1,1,$52CB,$52DD,Entry copies A and X to fixed globals
-KALSCOPE.DEM,171,Plot8,parameter,y,Inline,1,1,$52CC,$52DE,Entry copies A and X to fixed globals
-KALSCOPE.DEM,188,Erase8,parameter,x,Inline,1,1,$52CD,$52DF,Entry copies A and X to fixed globals
-KALSCOPE.DEM,188,Erase8,parameter,y,Inline,1,1,$52CE,$52E0,Entry copies A and X to fixed globals
+KALSCOPE.DEM,171,Plot8,parameter,x,ABI only,1,0,,,Entry stores A to $A0
+KALSCOPE.DEM,171,Plot8,parameter,y,ABI only,1,0,,,Entry stores X to $A1
+KALSCOPE.DEM,188,Erase8,parameter,x,ABI only,1,0,,,Entry stores A to $A0
+KALSCOPE.DEM,188,Erase8,parameter,y,ABI only,1,0,,,Entry stores X to $A1
 KALSCOPE.DEM,203,GenP,local,x,Global alias,1,0,$5010,$5010,High byte of aX
 KALSCOPE.DEM,203,GenP,local,y,Global alias,1,0,$5012,$5012,High byte of aY
 KALSCOPE.DEM,237,GenE,local,x,Global alias,1,0,$501C,$501C,High byte of xA
 KALSCOPE.DEM,237,GenE,local,y,Global alias,1,0,$501E,$501E,High byte of yA
-KALSCOPE.DEM,268,GetParam,parameter,param,Inline,2,2,$52CF,$52E1,Part of the six-byte SArgs frame
-KALSCOPE.DEM,268,GetParam,parameter,cur,Inline,2,2,$52D1,$52E3,Part of the six-byte SArgs frame
-KALSCOPE.DEM,268,GetParam,parameter,initial,Inline,2,2,$52D3,$52E5,Part of the six-byte SArgs frame
+KALSCOPE.DEM,268,GetParam,parameter,param,Inline,2,2,$52CB,$52DD,Part of the six-byte SArgs frame
+KALSCOPE.DEM,268,GetParam,parameter,cur,Inline,2,2,$52CD,$52DF,Part of the six-byte SArgs frame
+KALSCOPE.DEM,268,GetParam,parameter,initial,Inline,2,2,$52CF,$52E1,Part of the six-byte SArgs frame
 KALSCOPE.DEM,268,GetParam,local,resultC,ZP,2,2,$00E0,$00E0,
 KALSCOPE.DEM,322,Kal3,local,init,ZP,1,1,$00E0,$00E0,
 KALSCOPE.DEM,322,Kal3,local,c,ZP,1,1,$00E1,$00E1,
-KALSCOPE.DEM,322,Kal3,local,s,Inline,1,1,$52D5,$52E7,
-KALSCOPE.DEM,322,Kal3,local,i,Inline,2,2,$52D6,$52E8,
+KALSCOPE.DEM,322,Kal3,local,s,Inline,1,1,$52D1,$52E3,
+KALSCOPE.DEM,322,Kal3,local,i,Inline,2,2,$52D2,$52E4,

@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::ir::MirZpSlot;
 
 mod abi;
+pub(super) use abi::routine_references_param_storage;
 #[cfg(test)]
 mod address_consumer_tests;
 pub(super) mod address_values;
