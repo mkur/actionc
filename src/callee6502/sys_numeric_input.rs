@@ -93,6 +93,7 @@ impl NumericInput {
             && match self.device() {
                 CioDevice::Current => signature.params.is_empty(),
                 CioDevice::Argument(_) => signature.params == [scalar(FundType::Byte)],
+                CioDevice::Fixed(_) => false,
             }
     }
 

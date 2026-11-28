@@ -123,7 +123,7 @@ fn reviewed_cio_output_preserves_a_live_value_across_returning_errors() {
              PROC Handler() hits==+1 IF hits=$3E THEN channel=4 FI RETURN
              BYTE FUNC Across(BYTE keep)
                PutE() Print(\"\") PrintD(7,\"\") Print(\"abc\") PrintD(3,\"XY\")
-               PrintC(65535) PrintCE(42)
+               PrintC(65535) PrintCE(42) Plot(309,42)
                keep==+1 RETURN(keep)
              PROC Main() {install_opcode} vec=@Handler channel=2 result=Across(23) DO OD"
         ));
@@ -137,6 +137,7 @@ fn reviewed_cio_output_preserves_a_live_value_across_returning_errors() {
             (2, b"65535"),
             (2, b"42"),
             (2, b"\x9b"),
+            (6, b"\x37"),
         ];
         for integer_formatter in [false, true] {
             let image = compile_file(
@@ -163,6 +164,7 @@ fn reviewed_cio_output_preserves_a_live_value_across_returning_errors() {
                 let ram = vm.bus_mut().ram_mut();
                 ram.write(0xc8, 0x39);
                 ram.write(0x0680, 0);
+                ram.write(0x02fd, 0x37);
                 // Supply a device result at CIOV. The real SYS wrapper handles
                 // the status and dispatches Error through the selected vector.
                 ram.map(0x0780, &[0xa0, status, 0x60]).unwrap();
@@ -177,6 +179,10 @@ fn reviewed_cio_output_preserves_a_live_value_across_returning_errors() {
                         let &(channel, payload) = expected
                             .get(transfers)
                             .unwrap_or_else(|| panic!("{runtime:?} unexpected CIO transfer"));
+                        if channel == 6 {
+                            assert_eq!(ram.read(0x54), 42);
+                            assert_eq!(ram.read_word(0x55), 309);
+                        }
                         let channel = if status == 0x82 && transfers == 5 {
                             4
                         } else {

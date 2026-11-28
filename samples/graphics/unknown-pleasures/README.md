@@ -57,6 +57,10 @@ cargo run --bin actionc -- --mode compatibility --runtime standalone --origin '$
 
 Use `--runtime cart` when running with the Action! cartridge attached. Both
 runtimes are also supported with `--mode optimized` and `--mode mir6502`.
+The sample uses the stock exiting error handler. In MIR6502 mode its
+`error-vector default` declaration lets `DrawColumn` keep its column and
+four local bytes in zero page across `Plot`.
+[Error-vector contract](../../../docs/ATARI_RUNTIME_ERRORS.md#error-handlers-and-zero-page-homes)
 
 ## Data and memory layout
 

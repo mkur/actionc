@@ -974,7 +974,8 @@ fn xio_reviews_the_public_command_lane_and_counted_string_without_a_device_proof
 }
 
 #[test]
-fn plot_and_locate_reviews_keep_the_cio_boundary_open() {
+fn plot_has_a_character_return_contract_and_locate_keeps_its_open_boundary() {
+    use crate::callee6502::sys_cio::{CioBuffer, CioCharacter, CioCommand, CioDevice};
     let source = "BYTE colorResult=$0600 PROC Main()
                   Plot(10,20) colorResult=Locate(10,20) RETURN";
     for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
@@ -986,11 +987,31 @@ fn plot_and_locate_reviews_keep_the_cio_boundary_open() {
         assert_eq!(graphics_cio_boundary(&p, calls[1]), Some("GetD on S: (successful pixel result at $A0)"));
         assert!(calls.iter().all(|call| library_invocation(&p, call).is_none()));
         assert!(calls.iter().all(|call| super::library::has_cio_entry(&p, call)));
+        let plot = reviewed_cio_transfer(&p, calls[0]).unwrap();
+        assert_eq!(plot.device, CioDevice::Fixed(6));
+        assert_eq!(plot.command, CioCommand::Fixed(0x0b));
+        assert_eq!(plot.buffer, CioBuffer::Character(CioCharacter::Memory(0x02fd)));
+        assert_eq!(plot.scratch, [0x54, 0x55, 0x56, 0xa0, 0xa1, 0xa4]);
+        assert_eq!(plot.reviewed_return_workspace(), Some(&[][..]));
+        assert_eq!(
+            super::library::cio_entry_workspace(&p, calls[0]).unwrap(),
+            plot.scratch.iter().copied().collect()
+        );
+        let observations = super::library::cio_buffer_observations(&p, calls[0], None, |_, _, _| {
+            panic!("Plot has no buffer address argument")
+        });
+        assert_eq!(observations, [(0x02fd, 1)]);
+        assert!(reviewed_cio_transfer(&p, calls[1]).is_none());
         if runtime == crate::runtime::Runtime::Standalone {
-            let mut changed = p.clone();
-            let position = changed.routines.iter_mut().find(|r| r.name.ends_with("::Pos1")).unwrap();
-            position.blocks.clear();
-            assert!(calls.iter().all(|call| graphics_cio_boundary(&changed, call).is_none()));
+            for dependency in ["::Pos1", "::PutD1"] {
+                let mut changed = p.clone();
+                changed.routines.iter_mut().find(|r| r.name.ends_with(dependency)).unwrap().blocks.clear();
+                assert!(graphics_cio_boundary(&changed, calls[0]).is_none());
+                assert!(reviewed_cio_transfer(&changed, calls[0]).is_none());
+                if dependency == "::Pos1" {
+                    assert!(graphics_cio_boundary(&changed, calls[1]).is_none());
+                }
+            }
         }
     }
 }
@@ -1703,6 +1724,9 @@ fn a_live_byte_can_use_zero_page_across_reviewed_atari_io() {
             ("", "PutE()", true, true),
             ("", "PutE()", false, false),
             ("", "PutD(0,65)", true, true),
+            ("", "Plot(309,42)", true, true),
+            ("", "Plot(309,42)", false, false),
+            (install.as_str(), "Plot(309,42)", false, true),
             ("", "Close(1)", true, true),
             (install.as_str(), "PutE()", false, true),
             ("", "Print(\"abc\")", true, true),

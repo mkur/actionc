@@ -2,7 +2,8 @@
 //! device or error handler with unknown returning writes.
 use super::*;
 use crate::callee6502::sys_cio::{
-    CioBuffer, CioDevice, CioPosition, CioRoutine, FilenameBuffer, InputDestination, InputMaximum,
+    CioBuffer, CioCharacter, CioDevice, CioPosition, CioRoutine, FilenameBuffer, InputDestination,
+    InputMaximum,
 };
 use crate::callee6502::sys_formatted::FormattedOutput;
 use crate::callee6502::sys_graphics::GraphicsRoutine;
@@ -126,6 +127,12 @@ fn cio_transfer(review: SysReview, runtime: Runtime) -> Option<CioTransfer> {
     match review {
         SysReview::Cio(kind) => Some(kind.transfer(runtime)),
         SysReview::IntegerCardOutput { end_line } => Some(CioTransfer::integer_card_output(end_line)),
+        SysReview::Graphics(GraphicsRoutine::Plot) => Some(CioTransfer {
+            device: CioDevice::Fixed(6),
+            buffer: CioBuffer::Character(CioCharacter::Memory(0x02fd)),
+            scratch: &[0x54, 0x55, 0x56, 0xa0, 0xa1, 0xa4],
+            ..CioRoutine::PutD.transfer(runtime)
+        }),
         _ => None,
     }
 }
@@ -170,8 +177,7 @@ pub(in crate::mir6502) fn cio_entry_workspace(
             // The editor open can read AUX2 before the screen open writes it.
             GraphicsRoutine::Graphics => bytes.extend(0xa0..=0xa6),
             GraphicsRoutine::Plot => {
-                bytes.extend(0x54..=0x56);
-                bytes.extend(CioRoutine::PutD.transfer(runtime).scratch);
+                bytes.extend(cio_transfer(review, runtime)?.scratch);
             }
             GraphicsRoutine::Locate => {
                 bytes.extend(0x54..=0x56);
@@ -283,6 +289,7 @@ pub(in crate::mir6502) fn cio_buffer_observations(
             ..
         } => ranges.push((a, DecimalRoutine::PARSER_READ_BYTES)),
         CioBuffer::IntegerOutput { staging, .. } => ranges.push((staging, 6)),
+        CioBuffer::Character(CioCharacter::Memory(address)) => ranges.push((address, 1)),
         CioBuffer::NoTransfer | CioBuffer::Character(_) | CioBuffer::CloseDescriptor => {}
     }
     if let Some(CioPosition::ReadBack {

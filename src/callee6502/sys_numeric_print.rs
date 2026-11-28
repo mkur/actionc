@@ -92,6 +92,7 @@ impl NumericPrint {
             && match self.device() {
                 CioDevice::Current => signature.params == [integer],
                 CioDevice::Argument(_) => signature.params == [scalar(FundType::Byte), integer],
+                CioDevice::Fixed(_) => false,
             }
     }
 

@@ -41,6 +41,7 @@ pub(crate) enum CioCommand {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CioDevice {
     Argument(u8),
+    Fixed(u8),
     Current,
 }
 
@@ -49,6 +50,7 @@ pub(crate) enum CioCharacter {
     Read,
     Argument(u8),
     Fixed(u8),
+    Memory(u16),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

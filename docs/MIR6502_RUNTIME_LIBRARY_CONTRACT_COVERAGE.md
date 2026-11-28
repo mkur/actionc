@@ -40,7 +40,7 @@ merge interface signatures: `Peek` and `PeekC` remain distinct.
 | MoveBlock | Destination/source pointers, word count / void | `$A0–$A3`, `$A5` | Reads source and writes destination, dynamic extent; forward copy. |
 | Position | Word column in A/X, byte row in Y / void | `$54–$56`, `$5A–$5C` | Includes the `Pos1` fallthrough. |
 | SetColor | Register, hue, luminance in A/X/Y / void | For proven register 0–4, `$A0`, `$A2`, selected color shadow and hardware register | Y survives. Other register values retain conservative writes. |
-| Plot | Word column in A/X, byte row in Y / void | Unknown across CIO | Reviewed coordinate setup and volatile COLOR read, then channel 6 `PutD`. |
+| Plot | Word column in A/X, byte row in Y / void | Coordinate bytes `$54–$56`, wrapper scratch `$A0/$A1/$A4`, plus any returning error-handler writes | Reads COLOR at `$02FD` and sends it as a single byte through `PutD` on channel 6. |
 | Locate | Word column in A/X, byte row in Y / BYTE at `$A0` on success | Unknown across CIO | Reviewed `Position` call and channel 6 `GetD`. An open error continuation prevents a guaranteed result definition. |
 | DrawTo, Fill | Word column in A/X, byte row in Y / void | Unknown across CIO | Shared `GrIO` setup reads COLOR and writes `$02FB`. The reviewed entries reach XIO `$11` and `$12` respectively. |
 | Graphics | Byte mode in A / void | Unknown across CIO | Reviewed editor and screen close/open sequence. For S:, mode supplies AUX2 and `(mode & $30) XOR $1C` supplies AUX1. |
@@ -235,7 +235,7 @@ shared `PutD`, `GetD`, `Close`, `Open` and `XIO` dependencies.
 | InputR, InputRD | The channel, record length and subsequent REAL conversion are checked on both providers. Returning CIO device and error-handler effects stay unknown. |
 | Peek, PeekC, Poke, PokeC with computed addresses | A numeric address proof at the call site. |
 | Sound with an unproven voice | Effects of a returning error handler. |
-| Plot, Locate, DrawTo, Fill, Graphics, Open, XIO | Transitive wrapper and returning error-handler effects. The reviews bind the provider's wrapper through the CIO setup and status path. |
+| Locate, DrawTo, Fill, Graphics, Open, XIO | Transitive wrapper and returning error-handler effects. The reviews bind the provider's wrapper through the CIO setup and status path. |
 | InputD, InputMD, InputSD, InputS, Note, Point | Returning CIO device and error-handler guarantees. Note's write-back also needs ordinary destination and pointer-scratch alias checks. |
 | PrintB, PrintI and their E, D, DE variants, PrintCD, PrintCDE | The PrintIE and PrintIDE paths after a failed minus-sign write are checked on both providers. Subsequent transfers can depend on scratch and device state, so returning device and error-handler effects remain unknown. |
 | Break, Error, Panic | Unknown installations keep returning effects open. A stable program-installed handler can supply exact reads and writes. The verified Panic guard always stops. |

@@ -3,6 +3,7 @@
 ; Each stored height has 4 added to it, to avoid negative numbers.
 
 ; Compile at $2C00; see README.md for the cartridge and actionc commands.
+;@actionc error-vector default
 
 BYTE CH=$02FC,ATRACT=$004D
 BYTE ARRAY horizon(320)
