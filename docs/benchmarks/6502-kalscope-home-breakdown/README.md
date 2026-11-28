@@ -1,6 +1,6 @@
 # KALSCOPE zero-page homes
 
-With the default CARD formatter, optimized MIR6502 places six locals from `InitGr8`, `GetParam` and `Kal3` in zero page (ZP). Their lifetimes reuse five physical bytes on both ActionCart and standalone. The nine routines in `KALSCOPE.DEM` declare 7 parameters and 16 locals. The 3 inline parameters and 5 inline locals occupy **13 load-image bytes**. Four parameters use only the calling convention, and five local aliases share existing storage. [KALSCOPE source](../../../samples/toolkit/modern/KALSCOPE.DEM) · [Default address inventory for both runtimes](homes.csv)
+With the default CARD formatter, optimized MIR6502 places eight locals from `InitGr8`, `GetParam` and `Kal3` in zero page (ZP). Their lifetimes reuse seven physical bytes on both ActionCart and standalone. The nine routines in `KALSCOPE.DEM` declare 7 parameters and 16 locals. The 3 inline parameters and 3 inline locals occupy **10 load-image bytes**. Four parameters use only the calling convention, and five local aliases share existing storage. [KALSCOPE source](../../../samples/toolkit/modern/KALSCOPE.DEM) · [Default address inventory for both runtimes](homes.csv)
 
 ## Placement by routine
 
@@ -16,8 +16,8 @@ The byte column counts inline storage allocated to the named parameters and loca
 | `GenE` | — | `x`, `y` are the high bytes of globals `xA`, `yA` | 0 | 4 at `$E0–$E3` |
 | `GetParam` | Parameters `param`, `cur`, `initial` | — | 6 | 4 at `$E2–$E5` |
 | `Params` | — | — | 0 | — |
-| `Kal3` | `s`, `i` | — | 3 | — |
-| **Total** | **3 parameters, 5 locals** | **5 locals** | **13** | **27 slots reusing 16 physical bytes** |
+| `Kal3` | — | — | 0 | — |
+| **Total** | **3 parameters, 3 locals** | **5 locals** | **10** | **27 slots reusing 16 physical bytes** |
 
 `InitGr8` has four one-byte spills in ordinary memory, at `$52C7–$52CA` on cart and `$52D9–$52DC` on standalone. The middle two, `spill92` and `spill93`, hold `ystart` across the multiply in `next=ystart + 111*K32`. [Display-list calculation](../../../samples/toolkit/modern/KALSCOPE.DEM#L136)
 
@@ -45,13 +45,19 @@ Atari's 400/800 memory map assigns upper ZP to language or cartridge use and res
 | --- | --- | --- |
 | `InitGr8` | `Graphics(17)`, first of 5 calls, unknown returning writes | `dl` is first assigned after `Graphics`, both `SetColor` calls and `Zero`. Its lifetime across the later `MultI` passes the placement check. The allocator places `i` at `$E0`, `j` at `$E1–$E2` and `dl` at `$E3–$E4` on both runtimes. [Source](../../../samples/toolkit/modern/KALSCOPE.DEM#L108-L143) |
 | `GetParam` | `PrintC(cur^)` and `PrintCE(initial^)` exclude `$E0–$EF` with the default formatter. | All three pointer parameters occupy the six-byte inline SArgs frame. `resultC` starts at the return from `InputC()` and takes `$E0–$E1`. [Source](../../../samples/toolkit/modern/KALSCOPE.DEM#L268-L297) |
-| `Kal3` | `Close(7)` and `Open(7,keyboardDevice,4,0)` precede all four local initializations | `init` and `c` take `$E0` and `$E1`. The values of `s` and `i` cross `GenP`, whose entry effects are unresolved for those homes. [Source](../../../samples/toolkit/modern/KALSCOPE.DEM#L328-L353) |
+| `Kal3` | `s` and `i` stay live across `GenP` | The allocator places `init` and `c` at `$E0` and `$E1`, `s` at `$E4`, and `i` at `$E5–$E6`. `GenP` and `Plot8` use `$E0–$E3` for their own temporaries. [Source](../../../samples/toolkit/modern/KALSCOPE.DEM#L328-L353) |
 
 KALSCOPE declares the default exiting error vector in its root source. On both runtimes, the counted-string output calls and `InputC()` preserve the SArgs pool across a return. `InputC()` reads a record into the counted buffer at `$0550` and reloads its pointer for the decimal parser after status handling. By default, `PrintC(cur^)` and `PrintCE(initial^)` convert a CARD with IFP and FASC. Those calls rule out every byte in the `$E0–$EF` SArgs pool because the formatter's workspace covers `$D4–$FF`. [Error dispatch](../../ATARI_RUNTIME_ERRORS.md#verified-legacy-contract) · [Numeric input](../../../src/callee6502/sys_numeric_input.rs) · [FPP workspace audit](../../Action_2027/ATARI_FPP_ORACLE.md#sys-integer-string-formatting)
 
 The word `next` shares both bytes with `low` and `high`. The allocator keeps these bytes adjacent in ordinary memory. The verifier checks accesses through `next` against its declared word width, so the other three locals can use ZP. [Alias declaration](../../../samples/toolkit/modern/KALSCOPE.DEM#L101) · [Address control](../../../src/mir6502/analysis/storage_ownership/source_objects.rs) · [Local-width check](../../../src/mir6502/verify.rs)
 
 MIR6502 automatically omits all four inline `x` and `y` bytes from `Plot8` and `Erase8`. It decodes each entry's `STA $A0` and `STX $A1`, checks that the rest of the routine leaves the frame unexposed, and checks the original slot addresses against the final layouts. Both entries still receive `x` in A and `y` in X and store them in `$A0/$A1`. [Pixel entries](../../../samples/toolkit/modern/KALSCOPE.DEM#L171-L196) · [Parameter-home elision](../../../src/mir6502/parameter_homes/abi_only.rs)
+
+The acyclic call analysis composes the two register stores with the native
+pixel code. The paired row tables establish an ordinary program pointer for
+the indirect write. Together these facts let `Kal3` keep `s` and `i` in zero
+page across `GenP`, saving three inline bytes and ten instruction bytes.
+[Write and home proofs](../../MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#ordinary-pointer-writes-across-calls)
 
 The trace reports `no candidate source objects` for `GenP`, `GenE` and `Params`. The generators' coordinate aliases have no independent frame storage, and `Params` has no parameters or locals.
 
@@ -75,8 +81,8 @@ completion. The KALSCOPE columns cover the complete XEX on each runtime.
 
 | Runtime | Boundary fixture XEX, default → integer | Boundary fixture cycles, default → integer | KALSCOPE XEX, default → integer |
 | --- | ---: | ---: | ---: |
-| ActionCart | 222 → 332 bytes | 27,524 → 23,311 | 3,114 → 3,172 bytes |
-| Standalone | 466 → 537 bytes | 27,167 → 23,017 | 4,035 → 4,036 bytes |
+| ActionCart | 222 → 332 bytes | 27,524 → 23,311 | 3,101 → 3,159 bytes |
+| Standalone | 466 → 537 bytes | 27,167 → 23,017 | 4,022 → 4,023 bytes |
 
 ```sh
 cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --locked --lib \
@@ -85,7 +91,7 @@ cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --locked --lib \
 
 ## Full-sample VM regression
 
-The VM regression runs the original demo from its entry on ActionCart and standalone. It checks every byte of the 4 KiB framebuffer at the first `GenE` entry and after it returns, along with all 129 row addresses and 256 shift-table values. A host reference computes the pixels set by the initial plotting loop and cleared by the first erase. The same checks pass with the compiler from before the four-byte elision. The headless CIO bridge opens the keyboard channel as queued input. The test stops before the demo reads that channel. [Full-sample VM test](../../../tools/vm-runtime-tests/tests/kalscope.rs)
+The VM regression runs the original demo from its entry on ActionCart and standalone. It checks every byte of the 4 KiB framebuffer at the first `GenE` entry and after it returns, along with all 129 row addresses and 256 shift-table values. A host reference computes the pixels set by the initial plotting loop and cleared by the first erase. The test then checks that the joystick increases and decreases persistence by exactly one point in separate iterations. The headless CIO bridge opens the keyboard channel as queued input. The test stops before the demo reads that channel. [Full-sample VM test](../../../tools/vm-runtime-tests/tests/kalscope.rs)
 
 ```sh
 cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --locked --test kalscope
@@ -93,7 +99,7 @@ cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --locked --test kal
 
 ## Reproducing the default measurements
 
-The source selects origin `$5000`. The cart XEX is **3,114 bytes**, SHA-256 `cc00530b4702f13bc48c5cd6ab1eee846cb87649cc78c072a678deba4b3202d1`. Standalone is **4,035 bytes**, SHA-256 `bd3944c1d4c768ead06ab71045b2003cd03f5663166c563de9a3e44e49e2dcb4`. Each image saves 101 bytes over the inline baseline.
+The source selects origin `$5000`. The cart XEX is **3,101 bytes**, SHA-256 `d6e7702e7902e1f7647e9172dbc275316104106513d5a3669d7170d5da22aa04`. Standalone is **4,022 bytes**, SHA-256 `21699f1af675f7c9f38ca699613430b866c46c3e92df5f5d22c0a180c38afc36`. Each image saves 114 bytes over the inline baseline.
 
 Run from the repository root using a fresh trace directory for each runtime.
 

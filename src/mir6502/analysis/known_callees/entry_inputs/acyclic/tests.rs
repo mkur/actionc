@@ -87,6 +87,97 @@ mod results;
 mod assembly;
 
 #[test]
+fn literal_capture_composes_with_the_native_entry_and_exit() {
+    use crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries;
+
+    let mut p = program();
+    let id = MirMachineBlockId(0);
+    p.machine_blocks.push(MirMachineBlock {
+        id,
+        source_span: None,
+        items: vec![
+            MirMachineItem::Word(0xe485), // STA $E4
+            MirMachineItem::Byte(0x86),
+            MirMachineItem::Byte(0xe5),   // STX $E5
+            MirMachineItem::Word(0xe684), // STY $E6
+        ],
+    });
+    p.routines[0].blocks[0].ops = vec![
+        MirOp::MachineBlock {
+            id,
+            effects: MirEffects {
+                opaque: true,
+                ..Default::default()
+            },
+        },
+        read(0xe5),
+        MirOp::Binary {
+            op: MirBinaryOp::Add,
+            dst: MirDef::Reg(MirReg::A),
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(0),
+            width: MirWidth::Byte,
+            carry_in: Some(MirCarryIn::FromPrevious),
+            carry_out: MirCarryOut::Produce,
+        },
+        store(0xa0),
+    ];
+    let target = RoutineId(0);
+    let origin = 0x3000;
+    let fact = MirAcyclicEntryAnalysis::at_origin(&p, origin)
+        .analyze(target)
+        .unwrap();
+    assert!(fact.inputs.registers.a && fact.inputs.registers.x && fact.inputs.registers.y);
+    assert!(fact.inputs.flags.c, "the capture preserves incoming carry");
+    assert!(
+        fact.inputs.fixed.is_empty(),
+        "STX defines the byte read by the body"
+    );
+    assert_eq!(fact.defined_results, BTreeSet::from([0xa0]));
+    assert!(fact.is_current_for_layout(&p, MirCalleeEntryStage::ActualEntry, true));
+    let exits = MirKnownCalleeSummaries::analyze_for_source_homes(&p, origin);
+    let writes = exits.get(target).unwrap().writes();
+    for slot in [0xa0, 0xe4, 0xe5, 0xe6] {
+        assert!(!writes.preserves_fixed_byte(MirFixedZpSlot(slot), exits.fixed_storage()));
+    }
+    assert!(writes.preserves_fixed_byte(MirFixedZpSlot(0xe7), exits.fixed_storage()));
+    assert!(
+        MirAcyclicEntryAnalysis::at_origin(&p, 0)
+            .analyze(target)
+            .is_none()
+    );
+
+    for items in [
+        vec![MirMachineItem::Word(0xe495)], // indexed STA
+        vec![MirMachineItem::Byte(0x85)],   // truncated STA
+        vec![MirMachineItem::Byte(0x60)],   // RTS before the native body
+    ] {
+        let mut changed = p.clone();
+        changed.machine_blocks[0].items = items;
+        assert!(!fact.is_current_for_layout(&changed, MirCalleeEntryStage::ActualEntry, true));
+        assert!(
+            MirAcyclicEntryAnalysis::at_origin(&changed, origin)
+                .analyze(target)
+                .is_none()
+        );
+        let exits = MirKnownCalleeSummaries::analyze_for_source_homes(&changed, origin);
+        assert!(
+            !exits
+                .get(target)
+                .unwrap()
+                .writes()
+                .preserves_fixed_byte(MirFixedZpSlot(0xe7), exits.fixed_storage())
+        );
+    }
+    p.routines[0].frame.contains_source_asm = true;
+    assert!(
+        MirAcyclicEntryAnalysis::at_origin(&p, origin)
+            .analyze(target)
+            .is_none()
+    );
+}
+
+#[test]
 fn acyclic_entry_requirements_follow_setup_on_every_path() {
     let mut p = program();
     let adc = |carry_in| MirOp::Binary { op: MirBinaryOp::Add, dst: MirDef::Reg(MirReg::A),

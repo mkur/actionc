@@ -25,10 +25,10 @@ use crate::mir6502::analysis::effects::{MirHomeByte, classify_op};
 use crate::mir6502::analysis::machine_values::{MirMachineValue, MirMachineValueAvailability};
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{
-    MirAddr, MirCallTarget, MirFixedZpSlot, MirGlobalBacking, MirMachineAtom, MirMachineBlock,
+    MirAddr, MirCallTarget, MirDef, MirFixedZpSlot, MirGlobalBacking, MirMachineAtom, MirMachineBlock,
     MirMachineByteSelector, MirMachineItem, MirMem, MirMemoryEffect, MirMemoryRegion,
     MirMemoryRegionKind, MirOp,
-    MirProgram, MirReg, MirRegisterSet, MirRoutine, MirStorageBase, MirTerminator, RoutineId,
+    MirProgram, MirReg, MirRegisterSet, MirRoutine, MirStorageBase, MirTerminator, MirValue, MirWidth, RoutineId,
 };
 
 /// Prove incoming flags dead before any observation, including a nested call.
@@ -363,6 +363,13 @@ impl MirKnownCalleeSummaries {
                 summarize_machine_routine(routine, program, source_home_origin.is_some()).map(|summary| (routine.id, summary))
             })
             .collect::<BTreeMap<_, _>>();
+        let capture_views: BTreeMap<_, _> = if source_home_origin.is_some_and(|origin| origin >= 0x100) {
+            program.routines.iter().filter_map(|routine| {
+                literal_capture_view(program, routine).map(|view| (routine.id, view))
+            }).collect()
+        } else {
+            BTreeMap::new()
+        };
         let mut summaries = Self {
             mutable_return_flags,
             native_pointer_writes: source_home_origin.is_some(),
@@ -399,7 +406,8 @@ impl MirKnownCalleeSummaries {
                 if machine_summaries.contains_key(&routine.id) {
                     continue;
                 }
-                let mut summary = summarize_mir_routine(routine, &previous, normal, program);
+                let view = capture_views.get(&routine.id).unwrap_or(routine);
+                let mut summary = summarize_mir_routine(view, &previous, normal, program);
                 if !mutable_return_flags {
                     summary.zn = None;
                 }
@@ -1529,15 +1537,59 @@ fn flatten_literal_machine_items(items: &[MirMachineItem]) -> Option<Vec<Machine
 /// literal zero-page addresses. Relocations and indexed stores require a
 /// separate address proof.
 pub(in crate::mir6502) fn is_literal_zero_page_register_capture(machine: &MirMachineBlock) -> bool {
-    let Some(bytes) = flatten_literal_machine_items(&machine.items) else {
-        return false;
+    literal_zero_page_register_stores(machine).is_some()
+}
+
+fn literal_zero_page_register_stores(machine: &MirMachineBlock) -> Option<Vec<(MirReg, u8)>> {
+    let bytes = flatten_literal_machine_items(&machine.items)?;
+    let stores = bytes.chunks_exact(2);
+    if bytes.is_empty() || !stores.remainder().is_empty() {
+        return None;
+    }
+    stores.map(|instruction| {
+        let register = match instruction[0].value? {
+            0x84 => MirReg::Y,
+            0x85 => MirReg::A,
+            0x86 => MirReg::X,
+            _ => return None,
+        };
+        Some((register, instruction[1].value?))
+    }).collect()
+}
+
+/// Decode a fallthrough literal capture at the entry to native MIR. Consumers
+/// must establish an image above ZP before composing these writes.
+fn literal_entry_capture(program: &MirProgram, routine: &MirRoutine) -> Option<Vec<(MirReg, u8)>> {
+    if routine.effects.opaque || routine.frame.contains_source_asm || routine.frame.callee_review.is_some()
+        || routine.frame.abi_inputs_only_review.is_some()
+    {
+        return None;
+    }
+    let entry = routine.blocks.first()?;
+    let [MirOp::MachineBlock { id, .. }, rest @ ..] = entry.ops.as_slice() else {
+        return None;
     };
-    !bytes.is_empty()
-        && machine_instruction_starts(&bytes).is_some_and(|starts| {
-            starts.into_iter().all(|index| {
-                matches!(bytes[index].value, Some(0x84 | 0x85 | 0x86))
-            })
-        })
+    if routine.blocks.iter().any(|block| matches!(block.terminator, MirTerminator::Unreachable))
+        || rest.iter().chain(routine.blocks[1..].iter().flat_map(|block| &block.ops))
+            .any(|op| matches!(op, MirOp::MachineBlock { .. }))
+    {
+        return None;
+    }
+    let machine = program.machine_blocks.iter().find(|machine| machine.id == *id)?;
+    literal_zero_page_register_stores(machine)
+}
+
+/// Use an analysis-only view. The executable keeps its machine bytes for
+/// emission, explicit storage observations and entry-fact freshness.
+fn literal_capture_view(program: &MirProgram, routine: &MirRoutine) -> Option<MirRoutine> {
+    let stores = literal_entry_capture(program, routine)?;
+    let mut view = routine.clone();
+    view.blocks[0].ops.splice(..1, stores.into_iter().map(|(register, byte)| MirOp::Store {
+        dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(byte))),
+        src: MirValue::Def(MirDef::Reg(register)),
+        width: MirWidth::Byte,
+    }));
+    Some(view)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -236,6 +236,13 @@ addresses and literal address definitions in the producer keep the write
 footprint unknown. This proof applies to private homes. The indirect store
 retains its general memory effects.
 
+A literal register-capture prefix can supply exact effects to the acyclic
+call analysis when the image is above zero page. The decoder requires a
+complete sequence of direct `STA`, `STX` or `STY` zero-page stores followed
+by native MIR. The analysis composes the register reads and fixed-address
+writes with the rest of the routine. Each store preserves flags and the stack.
+Emission and storage-observation checks use the original machine block.
+
 **TN acceptance case.** `Print` passes the value of `s(i)` to `Putchar`.
 Neither the address of the loop index nor the address of the cell holding
 the string pointer is passed. `CalcAdr` defines the screen pointer at

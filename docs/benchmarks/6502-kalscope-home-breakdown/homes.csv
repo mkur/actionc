@@ -20,5 +20,5 @@ KALSCOPE.DEM,268,GetParam,parameter,initial,Inline,2,2,$52CF,$52E1,Part of the s
 KALSCOPE.DEM,268,GetParam,local,resultC,ZP,2,2,$00E0,$00E0,
 KALSCOPE.DEM,322,Kal3,local,init,ZP,1,1,$00E0,$00E0,
 KALSCOPE.DEM,322,Kal3,local,c,ZP,1,1,$00E1,$00E1,
-KALSCOPE.DEM,322,Kal3,local,s,Inline,1,1,$52D1,$52E3,
-KALSCOPE.DEM,322,Kal3,local,i,Inline,2,2,$52D2,$52E4,
+KALSCOPE.DEM,322,Kal3,local,s,ZP,1,1,$00E4,$00E4,Live across GenP on joystick adjustment
+KALSCOPE.DEM,322,Kal3,local,i,ZP,2,2,$00E5,$00E5,Live across GenP in the initial drawing loop

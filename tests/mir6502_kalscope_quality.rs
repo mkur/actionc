@@ -118,6 +118,8 @@ fn kalscope_places_cio_homes_with_the_selected_formatter() {
                 ("GetParam", "resultC"),
                 ("Kal3", "init"),
                 ("Kal3", "c"),
+                ("Kal3", "s"),
+                ("Kal3", "i"),
             ] {
                 assert!(in_zp(routine, name), "{runtime:?} {routine}.{name}");
             }

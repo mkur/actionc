@@ -109,7 +109,16 @@ impl MirCalleeEntryFact {
             })
             .map(|id| program.machine_blocks.iter().find(|m| m.id == id).cloned())
             .collect::<Option<_>>()?;
-        let (inputs, defined_results, home_results) = if !machines.is_empty() {
+        let capture = if stage == MirCalleeEntryStage::ActualEntry
+            && dependencies.is_some() && ordinary_globals_above_zp
+        {
+            super::literal_capture_view(program, routine)
+        } else {
+            None
+        };
+        let (inputs, defined_results, home_results) = if let Some(body) = &capture {
+            scalar_inputs(program, body, stage, dependencies.as_ref())?
+        } else if !machines.is_empty() {
             // Only the acyclic home analysis supplies a dependency map.
             let home_placement = dependencies.is_some();
             let mut results = HomeResults::default();

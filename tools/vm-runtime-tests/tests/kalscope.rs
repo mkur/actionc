@@ -33,7 +33,9 @@ fn kalscope_matches_the_row_tables_and_framebuffer_through_the_first_erase() {
         )
         .unwrap_or_else(|error| panic!("compile KALSCOPE for {runtime:?}: {error}"));
         let listing = compiled.source_listing();
+        let gen_p = symbols::routine_address(&listing, "GenP");
         let gen_e = symbols::routine_address(&listing, "GenE");
+        let npts = symbols::global_address(&listing, "npts");
         let y_loc_l = symbols::global_address(&listing, "yLocL");
         let y_loc_h = symbols::global_address(&listing, "yLocH");
         let rsh3 = symbols::global_address(&listing, "rsh3");
@@ -50,12 +52,7 @@ fn kalscope_matches_the_row_tables_and_framebuffer_through_the_first_erase() {
 
         run_to(&mut vm, gen_e, runtime);
         let sp = vm.cpu().registers().sp;
-        let ram = vm.bus().ram();
-        let return_pc = u16::from_le_bytes([
-            ram.read(0x0100 | u16::from(sp.wrapping_add(1))),
-            ram.read(0x0100 | u16::from(sp.wrapping_add(2))),
-        ])
-        .wrapping_add(1);
+        let return_pc = return_address(&vm);
         assert_screen(&vm, &plotted, runtime, "at the first GenE entry");
 
         run_to(&mut vm, return_pc, runtime);
@@ -69,7 +66,35 @@ fn kalscope_matches_the_row_tables_and_framebuffer_through_the_first_erase() {
         for x in 0..256 {
             assert_eq!(ram.read(rsh3 + x), (x / 8) as u8, "{runtime:?} rsh3[{x}]");
         }
+
+        // Increasing persistence calls GenP while the joystick value is live.
+        // The same iteration must preserve it for the decrease test afterward.
+        vm.bus_mut().write(0xD300, 7);
+        vm.bus_mut().write(0xD010, 1);
+        run_to(&mut vm, gen_p, runtime);
+        assert_eq!(vm.bus().ram().read_word(npts), 2501, "{runtime:?}");
+        let return_pc = return_address(&vm);
+        run_to(&mut vm, return_pc, runtime);
+
+        vm.bus_mut().write(0xD300, 11);
+        run_to(&mut vm, gen_p, runtime);
+        assert_eq!(vm.bus().ram().read_word(npts), 2501, "{runtime:?}");
+        run_to(&mut vm, gen_e, runtime);
+        let return_pc = return_address(&vm);
+        run_to(&mut vm, return_pc, runtime);
+        run_to(&mut vm, gen_e, runtime);
+        assert_eq!(vm.bus().ram().read_word(npts), 2500, "{runtime:?}");
     }
+}
+
+fn return_address(vm: &CompilerVm) -> u16 {
+    let sp = vm.cpu().registers().sp;
+    let ram = vm.bus().ram();
+    u16::from_le_bytes([
+        ram.read(0x0100 | u16::from(sp.wrapping_add(1))),
+        ram.read(0x0100 | u16::from(sp.wrapping_add(2))),
+    ])
+    .wrapping_add(1)
 }
 
 fn run_to(vm: &mut CompilerVm, target: u16, runtime: Runtime) {
