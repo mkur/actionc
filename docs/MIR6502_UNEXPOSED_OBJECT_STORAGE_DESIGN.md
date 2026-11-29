@@ -274,6 +274,63 @@ Check the stored byte and the surviving caller value on cartridge and
 standalone. Include an address-taken local, an explicit numeric destination
 passed through the wrapper, and an opaque descendant as rejection controls.
 
+### Indexed writes through mutable pointer cells
+
+Extend the native normal-return write summary to cover a selected store at
+`load_word(cell) + index * scale + offset`. Keep the typed identity of the
+pointer cell, the reaching value of both pointer bytes, the index or its
+incoming ABI word, the scale, the store offset and the write width. A single
+address preparation may feed multiple stores. Each store contributes its own
+byte span only while it still uses that preparation. The existing paged-Y
+proof starts from the address of a named image array. A pointer cell instead
+supplies its contents to the address preparation, and its own placement gives
+no bound on the pointee. [Selected store analysis](../src/mir6502/analysis/known_callees/native_writes.rs#L999) ·
+[Paged-Y setup proof](../src/mir6502/analysis/known_callees/native_writes/paged_index.rs#L11)
+
+Resolve the pointer binding and index bounds on the paths reaching each
+store. Derive the facts from native code and substitute actual argument
+values at direct calls. Join possible destinations across the paths and
+callees that can return. A bound on an argument used as an array length
+supplies an index bound only when the program establishes the relationship
+at the store. A known image object with an in-bounds access or a bounded
+physical span can supply disjointness. Apply the selected 6502 addressing
+semantics, including scaling, every lane of a word write and 16-bit wrap.
+A wider span suffices when it still proves disjointness.
+
+Follow writes in execution order when validating the destination facts.
+A definition of either pointer lane, an index update or a write through an
+alias can invalidate later uses of an earlier proof. A reload after such a
+write needs its own reaching value. Keep the footprint open wherever a
+reachable store lacks a sound bound, including a store following an opaque
+clobber of its address inputs. Entry requirements and general memory effects
+continue to use their existing queries.
+
+The residence query accounts for ABI writes, selected scratch and callee
+homes alongside projected pointee writes. Candidate selection and expanded
+verification use the same destination proof, and layout replay checks
+physical observations against both the previous inline location and the
+proposed home. Revalidate the preparation, call dependencies and bounds on
+the selected body and layout. [Residence checks](../src/mir6502/parameter_homes/calls.rs) ·
+[Layout replay](../src/mir6502/parameter_homes/physical.rs#L149)
+
+**SORT qualification.** `BSwap` stores one byte through `BArray` at each of
+two indices and reloads the pointer after its first store. For the DM1 call
+`SortB(d,500,…)`, a proof that the binding still names `d` and both indices
+are in `0..499` also excludes an overwrite of the pointer cell between the
+stores. The same transfer covers the two-byte writes in `CSwap` and
+`ISwap`. Compose all feasible branches of `Swap` when checking live
+`Partition` homes. A branch can be omitted when a current `SortKind` fact
+excludes it at that invocation. [Sort and swap routines](../samples/toolkit/modern/SORT.ACT#L130) ·
+[DM1](../samples/toolkit/modern/SORT.DM1) · [DM2](../samples/toolkit/modern/SORT.DM2)
+
+Qualify a native writer directly and through a wrapper. Check a disjoint
+ordinary array, a numeric ZP destination that overlaps a live home, a word
+whose second byte overlaps, and a wrapped address. Include a first store
+that changes the pointer before a second store reloads it. In SORT, verify
+sorted data and stack balance on both runtimes, record the selected
+`Partition` homes, and measure cycles inside the sort calls separately from
+printing and directory I/O. [SORT runtime fixture](../fixtures/runtime/sort_runtime.act)
+
 ## Placement and verification
 
 Replace the indirect-write veto in both

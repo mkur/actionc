@@ -1,5 +1,8 @@
 # MIR6502 implementation plan for ordinary pointer writes across calls
 
+The [indexed pointer-cell extension](#indexed-writes-through-mutable-pointer-cells)
+below covers the native swaps used by Toolkit SORT.
+
 Let a caller keep a live, unexposed object in ZP across a native pointer
 write when the candidate bytes survive the call. TN's `Print.i` and the
 two-byte cell holding `Print.s` are the acceptance case. `Putchar` receives
@@ -135,3 +138,35 @@ The callee-summary suite passed 91 tests. The parameter-home suite passed 85,
 with the same pre-existing carry assertion documented above. Both VM targets
 passed all 22 tests. The cross-call integration target also passed its
 separately invoked MADS reconstruction and relocation check with LF and CRLF.
+
+## Indexed writes through mutable pointer cells
+
+Build on the [indexed pointer-cell design](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#indexed-writes-through-mutable-pointer-cells).
+Commit each slice with its focused checks. Use native effects from the selected
+MIR6502 body and keep the general invocation memory query conservative.
+
+1. Recognize a selected byte or word store from the preparation of its
+   indirect address. Retain the coherent pointer-cell load, index, scale,
+   offset, width and physical carrier. Start with locally provable pointer
+   values and exact indices. Check separately for an intervening write to
+   either address byte, and use the actual 16-bit arithmetic. A first store
+   that can change a pointer or index needed by a later store must invalidate
+   that later proof. [Native write analysis](../src/mir6502/analysis/known_callees/native_writes.rs)
+2. Resolve the same write at direct calls and through acyclic wrappers. Bind
+   the pointer and index to evidence at the selected call, join the possible
+   writes, and reserve the actual ABI, frame and scratch bytes. Cover a
+   bounded ordinary object, distinct call-site index values, a ZP overlap
+   and a second store after a possible alias. Keep unresolved branches and
+   clobbers conservative. [Call-site residence](../src/mir6502/parameter_homes/calls.rs)
+3. Replay physical observations for the original and final layouts. Use
+   executed controls for a surviving caller value, a one-byte overlap of a
+   word, address wrap, and a first write that changes a subsequent address.
+   Check both providers and verify that explicit numeric accesses to an
+   original inline home still protect it. [Layout verification](../src/mir6502/parameter_homes/physical.rs)
+4. Qualify Toolkit SORT in both demos at `$3000` on cartridge and standalone.
+   Check each branch of `Swap`, identify the current pointer and index
+   evidence at `Partition`, and record the final home decisions. Verify
+   sorted output and stack balance in the sort routines and report the XEX
+   sizes and sort-only cycles. Record any missing bound at its proof site.
+   [SORT implementation](../samples/toolkit/modern/SORT.ACT#L130) ·
+   [SORT runtime oracle](../fixtures/runtime/sort_runtime.act)
