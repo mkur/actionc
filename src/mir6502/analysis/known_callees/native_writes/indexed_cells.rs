@@ -1,9 +1,9 @@
-//! Selected indexed stores whose base is loaded from a mutable pointer cell.
+//! Selected indexed accesses whose base is loaded from a mutable pointer cell.
 use super::*;
 
 mod calls;
 pub(in crate::mir6502::analysis::known_callees) use calls::{
-    dependent_routines, invocation_writes,
+    dependent_routines, invocation_observations, invocation_writes, observation_targets,
 };
 
 #[derive(Clone)]
@@ -28,6 +28,10 @@ struct Span {
 }
 
 impl Span {
+    fn numeric(&self, fixed: &MirFixedStorage) -> Option<(u16, u16)> {
+        Some((fixed.address(&self.base)?, self.bytes))
+    }
+
     fn may_change(&self, program: &MirProgram, cell: &MirMem, fixed: &MirFixedStorage) -> bool {
         match (fixed.address(&self.base), fixed.address(cell)) {
             (Some(start), Some(address)) => address.wrapping_sub(start) < self.bytes,
@@ -87,15 +91,54 @@ impl IndexedWrites {
         op: &MirOp,
         entry: &Entry<'_>,
     ) -> Option<MirKnownMemoryWrites> {
-        let span = self.project(program, routine, known, site, op, entry)?;
+        let span = self.project(
+            program,
+            routine,
+            known,
+            site,
+            indexed_destination(op)?,
+            entry,
+            true,
+        )?;
         let writes = span.footprint(&known.fixed_storage);
         self.writes.insert(site, span);
         Some(writes)
     }
 
     pub(super) fn numeric(&self, site: MirSite, fixed: &MirFixedStorage) -> Option<(u16, u16)> {
-        let span = self.writes.get(&site)?;
-        Some((fixed.address(&span.base)?, span.bytes))
+        self.writes.get(&site)?.numeric(fixed)
+    }
+
+    pub(super) fn numeric_read(
+        &self,
+        program: &MirProgram,
+        routine: &MirRoutine,
+        known: &MirKnownCalleeSummaries,
+        site: MirSite,
+        op: &MirOp,
+    ) -> Option<(u16, u16)> {
+        self.read_with_entry(program, routine, known, site, op, &|_| None)
+    }
+
+    fn read_with_entry(
+        &self,
+        program: &MirProgram,
+        routine: &MirRoutine,
+        known: &MirKnownCalleeSummaries,
+        site: MirSite,
+        op: &MirOp,
+        entry: &Entry<'_>,
+    ) -> Option<(u16, u16)> {
+        self.project(
+            program,
+            routine,
+            known,
+            site,
+            indexed_source(op)?,
+            entry,
+            false,
+        )?
+        .numeric(&known.fixed_storage)
     }
 
     fn project(
@@ -104,10 +147,11 @@ impl IndexedWrites {
         routine: &MirRoutine,
         known: &MirKnownCalleeSummaries,
         site: MirSite,
-        op: &MirOp,
+        access: IndirectAccess,
         entry: &Entry<'_>,
+        write: bool,
     ) -> Option<Span> {
-        let (pair, offset, bytes, false) = destination(op)? else {
+        let (pair, offset, bytes, false) = access else {
             return None;
         };
         if offset.checked_add(bytes)? > 256 {
@@ -160,7 +204,9 @@ impl IndexedWrites {
                     let contains = |byte: u16| byte.wrapping_sub(start) < bytes;
                     if (0x100..0x200).any(contains)
                         || crate::callee6502::sys_cio::accesses_bank_controls(start, bytes)
-                        || width > 1 && carrier.into_iter().any(|byte| contains(u16::from(byte)))
+                        || write
+                            && width > 1
+                            && carrier.into_iter().any(|byte| contains(u16::from(byte)))
                     {
                         return None;
                     }
@@ -277,6 +323,50 @@ impl IndexedWrites {
             },
         )
     }
+}
+
+fn indexed_destination(op: &MirOp) -> Option<IndirectAccess> {
+    // These stores preserve their prepared pair except through the pointee.
+    match op {
+        MirOp::StoreIndirect { .. }
+        | MirOp::CopyIndirectWord { .. }
+        | MirOp::CopyDirectWordToIndirect { .. } => destination(op),
+        _ => None,
+    }
+}
+
+fn indexed_source(op: &MirOp) -> Option<IndirectAccess> {
+    let (source, offset, bytes) = match op {
+        MirOp::LoadIndirect {
+            consumer, offset, ..
+        } => (consumer, offset, 1),
+        MirOp::CopyIndirectWord {
+            source,
+            source_offset,
+            ..
+        } => (source, source_offset, 2),
+        _ => return None,
+    };
+    let MirAddressConsumer::IndirectIndexedY(pair) = source else {
+        return None;
+    };
+    Some((*pair, *offset, bytes, false))
+}
+
+fn pointer_cell_preparation(op: &MirOp) -> Option<MirPointerPair> {
+    let MirOp::MaterializeIndexedAddress {
+        consumer: MirAddressConsumer::IndirectIndexedY(pair),
+        base: MirValue::Word { lo, hi },
+        scale: 1 | 2,
+        ..
+    } = op
+    else {
+        return None;
+    };
+    [lo, hi]
+        .into_iter()
+        .any(|v| matches!(v.as_ref(), MirValue::PointerCell(_)))
+        .then_some(*pair)
 }
 
 fn canonical_image_byte(program: &MirProgram, mem: &MirMem) -> Option<MirMem> {

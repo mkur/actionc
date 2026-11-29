@@ -116,7 +116,17 @@ fn indexed_pointer_cell_writes_bind_native_caller_values() {
           ptr=$00E0
           Guarded(i)
         RETURN
-        PROC Main() Ordinary() Numeric() Wrap() WithGuard(0) RETURN",
+        BYTE ARRAY unchecked
+        BYTE observed=$0700
+        PROC ReadThenOpen(CARD i,j)
+          observed=ptr(i)
+          unchecked(j)=42
+        RETURN
+        PROC Observe()
+          ptr=$7100
+          ReadThenOpen(3,7)
+        RETURN
+        PROC Main() Ordinary() Numeric() Wrap() WithGuard(0) Observe() RETURN",
     )).unwrap();
     let p = crate::mir6502::materialize_program(
         crate::mir6502::lower_program(&nir).unwrap(),
@@ -135,6 +145,8 @@ fn indexed_pointer_cell_writes_bind_native_caller_values() {
     let mut layout = crate::mir6502::analysis::record_bases::MirPhysicalMemory::default();
     layout.program_image = Some(0x3000..0x4000);
     let observed = native_numeric_observations_with_layout(&p, Some(&layout));
+    assert_eq!(writes("Observe"), &MirKnownMemoryWrites::Unknown);
+    assert!(observed.contains(&(0x7103, 1)), "{observed:?}");
     for (name, start, size) in [("Numeric", 0x00e3, 1), ("Wrap", 1, 1), ("WithGuard", 0x00e0, 8)] {
         let footprint = writes(name);
         assert!(matches!(footprint, MirKnownMemoryWrites::Pointee { numeric, .. }

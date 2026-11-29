@@ -127,6 +127,229 @@ fn reviewed_pm_move_keeps_zp_homes_and_rotates_player_and_missile_buffers() {
 }
 
 #[test]
+fn indexed_pointer_cell_writes_preserve_live_homes_and_reject_overlap() {
+    use actionc::codegen::{CodegenOutput, CodegenSymbolScope};
+
+    let source = |base: &str| {
+        format!(
+            r#"
+CARD ARRAY data(300), ptr
+BYTE seen=$0900, next=$0901, last=$0902
+PROC Write(CARD i)
+  ptr(i)=$432A
+RETURN
+PROC Relay(CARD i)
+  Write(i)
+RETURN
+PROC Runner(BYTE keep)
+  ptr={base}
+  Relay(128)
+  seen=keep next=keep+1 last=keep+2
+RETURN
+PROC Main() Runner(31) RETURN"#
+        )
+    };
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let cfg = Mir6502Config {
+            enable_parameter_argument_handoff: false,
+            ..config()
+        };
+        let build = |src: &str, cfg: &Mir6502Config| {
+            mir6502::generate_output_with_config_and_runtime(&nir(src), 0x3000, cfg, runtime)
+                .unwrap()
+        };
+        let home = |out: &CodegenOutput| {
+            out.map
+                .storage_symbols
+                .iter()
+                .find(|s| {
+                    s.scope == CodegenSymbolScope::Routine("Runner".into()) && s.name == "keep"
+                })
+                .unwrap()
+                .address
+        };
+        let check = |output: &CodegenOutput, result: &[u8]| {
+            let entry = output
+                .routine_addresses
+                .iter()
+                .find(|r| r.name == "Runner")
+                .unwrap()
+                .address;
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(
+                profile,
+                &actionc::codegen::format_load_file(output),
+            )
+            .unwrap();
+            let vm = machine::call(vm, &mut Observe, entry, &[31]);
+            assert_eq!(machine::bytes(&vm, 0x0900, 3), result, "{runtime:?}");
+            vm
+        };
+
+        let ordinary = build(&source("data"), &cfg);
+        let resident = assert_zp(&ordinary, "Runner", "keep");
+        let data = ordinary
+            .map
+            .storage_symbols
+            .iter()
+            .find(|s| s.name == "data")
+            .unwrap()
+            .address;
+        let vm = check(&ordinary, &[31, 32, 33]);
+        assert_eq!(machine::bytes(&vm, data + 256, 2), [0x2a, 0x43]);
+
+        // The low lane is disjoint from the original candidate. The high lane
+        // must still exclude it from placement.
+        let base = resident.wrapping_sub(257);
+        let overlap = build(&source(&format!("${base:04X}")), &cfg);
+        assert!(
+            !(resident - 1..=resident).contains(&home(&overlap)),
+            "{runtime:?}"
+        );
+        let vm = check(&overlap, &[31, 32, 33]);
+        assert_eq!(machine::bytes(&vm, resident - 1, 2), [0x2a, 0x43]);
+
+        let wrapped = build(&source("$FEFF"), &cfg);
+        let vm = check(&wrapped, &[31, 32, 33]);
+        assert_eq!(machine::bytes(&vm, 0, 1), [0x43]);
+
+        let baseline = Mir6502Config {
+            enable_cross_call_home_selection: false,
+            ..cfg.clone()
+        };
+        let inline = home(&build(&source("$3000"), &baseline));
+        let base = inline.wrapping_sub(257);
+        let observed = source(&format!("${base:04X}"));
+        let old = build(&observed, &baseline);
+        let new = build(&observed, &cfg);
+        assert_eq!(home(&old), inline);
+        assert_eq!(home(&new), inline, "{runtime:?}");
+        check(&new, &[0x43, 0x44, 0x45]);
+    }
+}
+
+#[test]
+fn indexed_pointer_read_protects_the_original_inline_home() {
+    use actionc::codegen::CodegenOutput;
+
+    let source = |base: u16| {
+        format!(
+            r#"
+BYTE ARRAY ptr
+BYTE observed=$0900, seen=$0901, next=$0902, last=$0903
+CARD POINTER savedI=$0904, savedJ=$0906
+PROC ReadWrite(CARD i,j)
+  savedI=@i savedJ=@j
+  observed=ptr(i)
+  ptr(j)=$2A
+RETURN
+PROC Runner(BYTE keep)
+  ptr=${base:04X}
+  ReadWrite(0,$4000)
+  seen=keep next=keep+1 last=keep+2
+RETURN
+PROC Main() Runner(31) RETURN"#
+        )
+    };
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let cfg = Mir6502Config {
+            enable_parameter_argument_handoff: false,
+            ..config()
+        };
+        let baseline = Mir6502Config {
+            enable_cross_call_home_selection: false,
+            ..cfg.clone()
+        };
+        let build = |base, cfg: &Mir6502Config| {
+            mir6502::generate_output_with_config_and_runtime(
+                &nir(&source(base)),
+                0x3000,
+                cfg,
+                runtime,
+            )
+            .unwrap()
+        };
+        let home = |out: &CodegenOutput| {
+            out.map
+                .storage_symbols
+                .iter()
+                .find(|s| s.name == "keep")
+                .unwrap()
+                .address
+        };
+        assert_zp(&build(0x3000, &cfg), "Runner", "keep");
+        let inline = home(&build(0x3000, &baseline));
+        assert_eq!(home(&build(inline, &baseline)), inline);
+        let selected = build(inline, &cfg);
+        assert_eq!(home(&selected), inline, "{runtime:?}");
+        let entry = selected
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "Runner")
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&selected))
+            .unwrap();
+        let vm = machine::call(vm, &mut Observe, entry, &[31]);
+        assert_eq!(
+            machine::bytes(&vm, 0x0900, 4),
+            [31, 31, 32, 33],
+            "{runtime:?}"
+        );
+        assert_eq!(
+            machine::bytes(&vm, inline + 0x4000, 1),
+            [0x2a],
+            "{runtime:?}"
+        );
+    }
+}
+
+#[test]
+fn indexed_store_reloads_the_pointer_after_an_aliasing_write() {
+    let program = nir("BYTE POINTER ptr=$0700
+BYTE seen=$0900, next=$0901, last=$0902
+PROC Write(CARD i,j)
+  ptr(i)=$20
+  ptr(j)=$55
+RETURN
+PROC Runner(BYTE keep)
+  ptr=$0700
+  Write(0,1)
+  seen=keep next=keep+1 last=keep+2
+RETURN
+PROC Main() Runner(31) RETURN");
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let cfg = Mir6502Config {
+            enable_parameter_argument_handoff: false,
+            ..config()
+        };
+        let out = mir6502::generate_output_with_config_and_runtime(&program, 0x3000, &cfg, runtime)
+            .unwrap();
+        let keep = out
+            .map
+            .storage_symbols
+            .iter()
+            .find(|s| s.name == "keep")
+            .unwrap();
+        assert!(keep.address >= 256, "{runtime:?}");
+        let entry = out
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "Runner")
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
+            .unwrap();
+        let vm = machine::call(vm, &mut Observe, entry, &[31]);
+        assert_eq!(machine::bytes(&vm, 0x0700, 2), [0x20, 0x07], "{runtime:?}");
+        assert_eq!(machine::bytes(&vm, 0x0721, 1), [0x55], "{runtime:?}");
+        assert_eq!(machine::bytes(&vm, 0x0900, 3), [31, 32, 33], "{runtime:?}");
+    }
+}
+
+#[test]
 fn caller_keeps_a_live_home_across_reviewed_inline_buffer_writes() {
     let source = "BYTE ticks=$0900, seen=$0901, plusOne=$0902, plusTwo=$0903
 CARD input=$0710

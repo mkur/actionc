@@ -310,6 +310,14 @@ fn origin_with_writes(
         }
         let b = &routine.blocks[cfg.block_index(block)?];
         for (index, op) in b.ops.get(..op_index)?.iter().enumerate().rev() {
+            // Absolute address inputs outside ordinary RAM may read hardware
+            // registers or a banked ROM instead of the last byte stored there.
+            if purpose == TracePurpose::IndexedCell
+                && let Lane::Cell(mem) = &lane
+                && known.fixed_storage.address(mem).is_some_and(|a| a >= 0x8000)
+            {
+                return None;
+            }
             let value = match (&lane, op) {
                 (
                     Lane::Cell(cell),

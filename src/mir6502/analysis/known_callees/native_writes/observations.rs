@@ -1,4 +1,5 @@
 use super::*;
+use super::indexed_cells::{invocation_observations, observation_targets};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum BufferUse {
@@ -40,9 +41,9 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
     let known = MirKnownCalleeSummaries {
         fixed_storage: Arc::new(MirFixedStorage::at_origin(program,
             layout.and_then(|m| m.program_image.as_ref()).map_or(0, |r| r.start))),
-        indexed_cell_writers: indexed_cell_writers(program),
         ..Default::default()
     };
+    let indexed_targets = observation_targets(program);
     let mut ranges = BTreeSet::new();
     let mut pending = Vec::new();
     let mut seen = BTreeSet::new();
@@ -79,17 +80,9 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                 } = op
                 {
                     calls.entry(*id).or_default().push((routine, site, op));
-                    if known.has_indexed_cell_writes(op)
-                        && let Some(MirKnownMemoryWrites::Pointee { numeric, .. }) =
-                            invocation_writes(program, &known, routine, op, site)
-                    {
-                        for (base, bytes) in numeric {
-                            if layout.is_some_and(|m| reviewed_write_aliases_image(m, base, bytes)) {
-                                ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
-                            } else {
-                                ranges.insert((base, bytes));
-                            }
-                        }
+                    if indexed_targets.contains(id) {
+                        invocation_observations(program, &known, routine, op, site, &indexed, &indexed_targets,
+                            &mut |base, bytes, write| record_indexed(&mut ranges, layout, base, bytes, write));
                     }
                 }
                 if crate::mir6502::runtime_contracts::library::has_cio_entry(program, op) {
@@ -159,13 +152,12 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                         }
                     }
                 }
+                if let Some((base, bytes)) = indexed.numeric_read(program, routine, &known, site, op) {
+                    record_indexed(&mut ranges, layout, base, bytes, false);
+                }
                 if indexed.record(program, routine, &known, site, op).is_some() {
                     if let Some((base, bytes)) = indexed.numeric(site, &known.fixed_storage) {
-                        if layout.is_some_and(|m| reviewed_write_aliases_image(m, base, bytes)) {
-                            ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
-                        } else {
-                            ranges.insert((base, bytes));
-                        }
+                        record_indexed(&mut ranges, layout, base, bytes, true);
                     }
                     continue;
                 }
@@ -250,6 +242,20 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
         }
     }
     ranges
+}
+
+fn record_indexed(
+    ranges: &mut BTreeSet<(u16, u16)>,
+    layout: Option<&super::super::super::record_bases::MirPhysicalMemory>,
+    base: u16,
+    bytes: u16,
+    write: bool,
+) {
+    if write && layout.is_some_and(|memory| reviewed_write_aliases_image(memory, base, bytes)) {
+        ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
+    } else {
+        ranges.insert((base, bytes));
+    }
 }
 
 fn reviewed_write_aliases_image(

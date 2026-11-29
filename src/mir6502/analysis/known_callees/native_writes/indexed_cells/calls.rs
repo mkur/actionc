@@ -1,9 +1,20 @@
 //! Instantiate indexed effects in the selected native invocation.
 use super::*;
+use crate::mir6502::ir::MirBlockId;
 
 pub(in crate::mir6502::analysis::known_callees) fn dependent_routines(
     program: &MirProgram,
 ) -> BTreeSet<RoutineId> {
+    dependent_accesses(program, false)
+}
+
+pub(in crate::mir6502::analysis::known_callees) fn observation_targets(
+    program: &MirProgram,
+) -> BTreeSet<RoutineId> {
+    dependent_accesses(program, true)
+}
+
+fn dependent_accesses(program: &MirProgram, include_reads: bool) -> BTreeSet<RoutineId> {
     let mut parents = BTreeMap::<_, Vec<_>>::new();
     let mut pending = Vec::new();
     for routine in &program.routines {
@@ -17,24 +28,17 @@ pub(in crate::mir6502::analysis::known_callees) fn dependent_routines(
                     } => {
                         parents.entry(*target).or_default().push(routine.id);
                     }
-                    MirOp::MaterializeIndexedAddress {
-                        consumer: MirAddressConsumer::IndirectIndexedY(pair),
-                        base: MirValue::Word { lo, hi },
-                        scale: 1 | 2,
-                        ..
-                    } if [lo, hi]
-                        .into_iter()
-                        .any(|v| matches!(v.as_ref(), MirValue::PointerCell(_))) =>
-                    {
-                        preparations.push(*pair);
-                    }
-                    _ if destination(op).is_some_and(|(pair, _, _, live_y)| {
-                        !live_y && preparations.contains(&pair)
-                    }) =>
+                    _ if [
+                        indexed_destination(op),
+                        include_reads.then(|| indexed_source(op)).flatten(),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|(pair, _, _, live_y)| !live_y && preparations.contains(&pair)) =>
                     {
                         pending.push(routine.id)
                     }
-                    _ => {}
+                    _ => preparations.extend(pointer_cell_preparation(op)),
                 }
             }
         }
@@ -59,14 +63,40 @@ pub(in crate::mir6502::analysis::known_callees) fn invocation_writes(
         program,
         known,
         active: vec![caller.id],
+        observations: None,
     }
     .call(caller, call, site, &IndexedWrites::default(), &|_| None)
+}
+
+pub(in crate::mir6502::analysis::known_callees) fn invocation_observations(
+    program: &MirProgram,
+    known: &MirKnownCalleeSummaries,
+    caller: &MirRoutine,
+    call: &MirOp,
+    site: MirSite,
+    indexed: &IndexedWrites,
+    targets: &BTreeSet<RoutineId>,
+    record: &mut dyn FnMut(u16, u16, bool),
+) {
+    IndexedInvocation {
+        program,
+        known,
+        active: vec![caller.id],
+        observations: Some(Observations { targets, record }),
+    }
+    .call(caller, call, site, indexed, &|_| None);
+}
+
+struct Observations<'a> {
+    targets: &'a BTreeSet<RoutineId>,
+    record: &'a mut dyn FnMut(u16, u16, bool),
 }
 
 struct IndexedInvocation<'a> {
     program: &'a MirProgram,
     known: &'a MirKnownCalleeSummaries,
     active: Vec<RoutineId>,
+    observations: Option<Observations<'a>>,
 }
 
 impl IndexedInvocation<'_> {
@@ -87,6 +117,13 @@ impl IndexedInvocation<'_> {
             return None;
         };
         if self.active.contains(target) || args.iter().any(|a| a.width != MirWidth::Byte) {
+            return None;
+        }
+        if self
+            .observations
+            .as_ref()
+            .is_some_and(|o| !o.targets.contains(target))
+        {
             return None;
         }
         let program = self.program;
@@ -163,18 +200,11 @@ impl IndexedInvocation<'_> {
 
     fn body(&mut self, routine: &MirRoutine, entry: &Entry<'_>) -> Option<MirKnownMemoryWrites> {
         let cfg = MirCfg::from_routine(routine).ok()?;
-        let mut pending: Vec<_> = routine
-            .blocks
-            .iter()
-            .filter_map(|b| matches!(b.terminator, MirTerminator::Return).then_some(b.id))
-            .collect();
-        let mut returning = BTreeSet::new();
-        while let Some(id) = pending.pop() {
-            if cfg.reachable().contains(&id) && returning.insert(id) {
-                pending.extend(cfg.predecessors(id));
-            }
-        }
-        if returning.is_empty() {
+        let returning = self
+            .observations
+            .is_none()
+            .then(|| returning_blocks(routine, &cfg));
+        if returning.as_ref().is_some_and(BTreeSet::is_empty) {
             return None;
         }
         let mut indexed = IndexedWrites::default();
@@ -182,7 +212,7 @@ impl IndexedInvocation<'_> {
         for id in cfg
             .reverse_postorder()
             .iter()
-            .filter(|id| returning.contains(id))
+            .filter(|id| returning.as_ref().is_none_or(|blocks| blocks.contains(id)))
         {
             let block = &routine.blocks[cfg.block_index(*id)?];
             for (op_index, op) in block.ops.iter().enumerate() {
@@ -190,9 +220,26 @@ impl IndexedInvocation<'_> {
                     block: block.id,
                     op_index,
                 };
-                if let Some(indirect) =
-                    indexed.record_with_entry(self.program, routine, self.known, site, op, entry)
+                if let Some(observations) = self.observations.as_mut()
+                    && let Some((base, bytes)) =
+                        indexed.read_with_entry(self.program, routine, self.known, site, op, entry)
                 {
+                    (observations.record)(base, bytes, false);
+                }
+                let indirect =
+                    indexed.record_with_entry(self.program, routine, self.known, site, op, entry);
+                if let Some(observations) = self.observations.as_mut() {
+                    if let Some((base, bytes)) = indexed.numeric(site, &self.known.fixed_storage) {
+                        (observations.record)(base, bytes, true);
+                    }
+                    // An open effect at one operation does not erase an explicit
+                    // observation at a different operation or on another path.
+                    if matches!(op, MirOp::Call { .. }) {
+                        self.call(routine, op, site, &indexed, entry);
+                    }
+                    continue;
+                }
+                if let Some(indirect) = indirect {
                     writes.merge(&indirect);
                     record_physical_writes(routine, classify_op(op), &mut writes);
                 } else if let Some(invocation) =
@@ -211,6 +258,21 @@ impl IndexedInvocation<'_> {
         }
         Some(writes)
     }
+}
+
+fn returning_blocks(routine: &MirRoutine, cfg: &MirCfg) -> BTreeSet<MirBlockId> {
+    let mut pending: Vec<_> = routine
+        .blocks
+        .iter()
+        .filter_map(|b| matches!(b.terminator, MirTerminator::Return).then_some(b.id))
+        .collect();
+    let mut returning = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if cfg.reachable().contains(&id) && returning.insert(id) {
+            pending.extend(cfg.predecessors(id));
+        }
+    }
+    returning
 }
 
 fn word_argument(callee: &MirRoutine, byte: u16) -> Option<(u16, u8)> {
