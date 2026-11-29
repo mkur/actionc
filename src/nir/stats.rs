@@ -358,7 +358,7 @@ fn op_kind(op: &NirOp) -> &'static str {
         NirOp::Call { .. } => "call",
         NirOp::ForeignCode { code, .. } => match code.kind {
             crate::nir::NirForeignCodeKind::LegacyMachineBlock => "machine_block",
-            crate::nir::NirForeignCodeKind::InlineAssembly => "inline_asm",
+            crate::nir::NirForeignCodeKind::InlineAssembly | crate::nir::NirForeignCodeKind::ReviewedInlineAssembly(_) => "inline_asm",
         },
         NirOp::Unsupported { .. } => "unsupported",
     }

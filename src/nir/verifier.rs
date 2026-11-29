@@ -2054,6 +2054,18 @@ impl NirVerifier {
                 self.call_effects(routine, block, effects);
             }
             NirOp::ForeignCode { code, effects } => {
+                if let NirForeignCodeKind::ReviewedInlineAssembly(review) = code.kind {
+                    let valid = matches!(&code.payload, NirForeignCodePayload::Bytes { relocations, .. }
+                        if [review.reads_through, review.writes_through].into_iter().flatten()
+                            .all(|buffer| relocations.iter().any(|rel| rel.offset == crate::target::ByteOffset::from(buffer.operand)
+                                && rel.addend == 0 && matches!(rel.target, NirForeignCodeTarget::Storage(_)))));
+                    if code.target != crate::target::TargetId::Atari6502 || !valid
+                        || !effects.opaque || effects.memory.reads != NirMemoryAccess::Unknown
+                        || effects.memory.writes != NirMemoryAccess::Unknown {
+                        self.diagnostics.push(NirDiagnostic::block(&routine.name, &block.label,
+                            "reviewed assembly needs an opaque byte payload with resolved buffer operands"));
+                    }
+                }
                 if code.target != self.target_layout.target {
                     self.diagnostics.push(NirDiagnostic::block(
                         &routine.name,
@@ -2062,7 +2074,7 @@ impl NirVerifier {
                             "{} payload code for target `{}` cannot be used with selected target `{}` at source span {}..{}",
                             match code.kind {
                                 NirForeignCodeKind::LegacyMachineBlock => "machine block",
-                                NirForeignCodeKind::InlineAssembly => "inline assembly",
+                                NirForeignCodeKind::InlineAssembly | NirForeignCodeKind::ReviewedInlineAssembly(_) => "inline assembly",
                             },
                             code.target,
                             self.target_layout.target,

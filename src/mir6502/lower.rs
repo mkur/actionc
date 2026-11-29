@@ -605,6 +605,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
             let real_copy_forwards = adjacent_real_copy_forwards(routine);
             let real_negation_forwards = static_real_negation_forwards(routine);
 
+            let mut block_reviews = BTreeMap::new();
             let mut blocks: Vec<MirBlock> = routine
                 .blocks
                 .iter()
@@ -627,6 +628,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                         &local_absolute_addresses,
                         &machine_numeric_defines,
                         &mut machine_blocks,
+                        &mut block_reviews,
                         &mut next_generated_temp,
                         &mut generated_temps,
                         &mut next_generated_local,
@@ -760,8 +762,9 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                     MirRoutineAbi::Action
                 },
                 frame: MirFrame {
+                    block_reviews,
                     contains_source_asm: routine.blocks.iter().flat_map(|b| &b.ops).any(|op|
-                        matches!(op, NirOpKind::ForeignCode { code, .. } if code.kind == nir::NirForeignCodeKind::InlineAssembly)),
+                        matches!(op, NirOpKind::ForeignCode { code, .. } if matches!(code.kind, nir::NirForeignCodeKind::InlineAssembly | nir::NirForeignCodeKind::ReviewedInlineAssembly(_)))),
                     callee_review: match routine.entry.placement {
                         nir::NirRoutinePlacement::CurrentLocation if routine.locals.is_empty() => routine.entry.callee_review.clone(),
                         nir::NirRoutinePlacement::Relocatable if routine.params.is_empty() && !routine.locals.is_empty()
@@ -1543,6 +1546,7 @@ fn lower_ops(
     local_absolute_addresses: &BTreeMap<String, u16>,
     machine_numeric_defines: &BTreeMap<String, u16>,
     machine_blocks: &mut Vec<MirMachineBlock>,
+    block_reviews: &mut BTreeMap<MirMachineBlockId, crate::callee6502::block::Review>,
     next_generated_temp: &mut u32,
     generated_temps: &mut Vec<MirTemp>,
     next_generated_local: &mut u32,
@@ -2060,6 +2064,9 @@ fn lower_ops(
                     continue;
                 };
                 let id = MirMachineBlockId(machine_blocks.len() as u32);
+                if let nir::NirForeignCodeKind::ReviewedInlineAssembly(review) = code.kind {
+                    block_reviews.insert(id, review);
+                }
                 machine_blocks.push(MirMachineBlock {
                     id,
                     items,

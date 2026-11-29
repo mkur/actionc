@@ -109,6 +109,9 @@ pub(in crate::mir6502) fn machine_storage_observations(
     routine: &MirRoutine,
     program: &MirProgram,
 ) -> Option<MachineStorageObservations> {
+    if routine.frame.block_reviews.contains_key(&machine.id) {
+        return Some(reviewed_block(routine, machine)?.direct);
+    }
     if routine.frame.callee_review.is_some() {
         let facts = reviewed_contract(program, routine)?;
         // An omitted direction still exposes the encoded addresses, just as
@@ -137,7 +140,7 @@ pub(in crate::mir6502) fn machine_storage_observations(
 /// The assembler classifies explicit address operands even for ASM OPAQUE.
 /// The matched fingerprint binds these uses. They identify storage that
 /// relocation must respect, independently of the unknown service effects.
-fn opaque_operand_observations(machine: &MirMachineBlock) -> Option<MachineStorageObservations> {
+pub(super) fn opaque_operand_observations(machine: &MirMachineBlock) -> Option<MachineStorageObservations> {
     use crate::foreign::ForeignSymbolUse::*;
     use crate::mir6502::ir::MirInlineAsmTarget;
     let mut inventory = MachineStorageObservations::default();

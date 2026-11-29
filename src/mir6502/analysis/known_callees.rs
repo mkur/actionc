@@ -3,12 +3,14 @@ use std::collections::{BTreeMap, BTreeSet};
 mod bounded_memory;
 mod fixed_storage;
 mod native_writes;
-pub(in crate::mir6502) use native_writes::{FormalWrite, native_numeric_observations};
+pub(in crate::mir6502) use native_writes::{FormalWrite, native_numeric_observations, native_numeric_observations_with_layout};
 mod contracts;
 pub(in crate::mir6502) use contracts::MirCalleeContractChange;
 pub(in crate::mir6502) use fixed_storage::MirFixedStorage;
 use std::sync::Arc;
 mod observations;
+mod block_reviews;
+pub(in crate::mir6502) use block_reviews::{block_fingerprint, reviewed_block};
 pub(in crate::mir6502) use observations::{fixed_storage_address, machine_storage_observations};
 mod entry_inputs;
 mod reviewed_inputs;
@@ -534,7 +536,7 @@ fn summarize_mir_routine(
         return MirKnownCalleeExitSummary { writes: MirKnownMemoryWrites::exact(), ..Default::default() };
     }
     let values = MirMachineValueAvailability::analyze_with_known_callees(routine, &cfg, callees);
-    let preservation = analyze_register_preservation(routine, &cfg, callees);
+    let preservation = analyze_register_preservation(routine, &cfg, callees, program);
     let mut accumulator = None;
     let mut zn = None;
     let mut preserves = MirRegisterSet {
@@ -591,7 +593,7 @@ fn summarize_mir_routine(
         } else {
             MirRegisterSet::default()
         },
-        reads: summarize_routine_reads(routine, callees),
+        reads: summarize_routine_reads(routine, callees, program),
         writes: summarize_routine_writes(routine, callees, normal, program, &values),
     }
 }
@@ -629,6 +631,7 @@ struct MirRegisterPreservationProblem<'a> {
     routine: &'a MirRoutine,
     entry: Option<crate::mir6502::ir::MirBlockId>,
     callees: &'a MirKnownCalleeSummaries,
+    program: &'a MirProgram,
 }
 
 impl DataflowProblem<MirCfg> for MirRegisterPreservationProblem<'_> {
@@ -659,6 +662,13 @@ impl DataflowProblem<MirCfg> for MirRegisterPreservationProblem<'_> {
         };
         let mut output = *input;
         for op in &block.ops {
+            if self.callees.native_pointer_writes
+                && let Some(review) = block_reviews::reviewed_block_at(self.program, self.routine, op)
+            {
+                output.x &= !review.clobbers.x;
+                output.y &= !review.clobbers.y;
+                continue;
+            }
             let effects = classify_op(op);
             let known = match op {
                 MirOp::Call { target, .. } => self.callees.for_target(target),
@@ -683,6 +693,7 @@ fn analyze_register_preservation(
     routine: &MirRoutine,
     cfg: &MirCfg,
     callees: &MirKnownCalleeSummaries,
+    program: &MirProgram,
 ) -> BTreeMap<crate::mir6502::ir::MirBlockId, MirRegisterPreservationState> {
     let result = solve_dataflow(
         cfg,
@@ -690,6 +701,7 @@ fn analyze_register_preservation(
             routine,
             entry: cfg.entry(),
             callees,
+            program,
         },
     );
     routine
@@ -726,11 +738,30 @@ fn caller_visible_exit_value(value: MirMachineValue) -> Option<MirMachineValue> 
 fn summarize_routine_reads(
     routine: &MirRoutine,
     callees: &MirKnownCalleeSummaries,
+    program: &MirProgram,
 ) -> MirKnownMemoryReads {
     let mut reads = MirKnownMemoryReads::exact();
     for block in &routine.blocks {
-        for op in &block.ops {
-            summarize_op_reads(op, routine, callees, &mut reads);
+        for (op_index, op) in block.ops.iter().enumerate() {
+            if callees.native_pointer_writes
+                && let Some(review) = block_reviews::reviewed_block_at(program, routine, op)
+            {
+                let Some(mut ranges) = block_reviews::direct_ranges(program, routine, &review.direct.reads)
+                else { return MirKnownMemoryReads::Unknown; };
+                if review.buffers[0].is_some() {
+                    let site = MirSite::Op { block: block.id, op_index };
+                    let Some(range) = native_writes::reviewed_buffer_range(program, routine, callees, site, &review, 0)
+                    else { return MirKnownMemoryReads::Unknown; };
+                    ranges.push(range);
+                }
+                for range in ranges {
+                    for byte in 0..range.bytes {
+                        reads.record(block_reviews::range_byte(program, &range, byte));
+                    }
+                }
+            } else {
+                summarize_op_reads(op, routine, callees, &mut reads);
+            }
             if matches!(reads, MirKnownMemoryReads::Unknown) {
                 return reads;
             }
@@ -908,9 +939,33 @@ fn summarize_routine_writes(
             || (callees.native_pointer_writes && matches!(op, MirOp::Call { target, .. }
                 if callees.for_target(target).is_some_and(|child| child.needs_write_arguments())))))
         .then(|| crate::mir6502::runtime_contracts::buffers::argument_values(program, routine)).flatten();
+    let returning_blocks = (callees.native_pointer_writes && !routine.frame.block_reviews.is_empty())
+        .then(|| {
+            let cfg = MirCfg::from_routine(routine).ok()?;
+            let mut pending: Vec<_> = routine.blocks.iter().filter_map(|b|
+                (cfg.reachable().contains(&b.id) && matches!(b.terminator, MirTerminator::Return))
+                    .then_some(b.id)).collect();
+            let mut returning = BTreeSet::new();
+            while let Some(block) = pending.pop() {
+                if cfg.reachable().contains(&block) && returning.insert(block) {
+                    pending.extend(cfg.predecessors(block));
+                }
+            }
+            Some(returning)
+        }).flatten();
     for block in &routine.blocks {
+        if returning_blocks.as_ref().is_some_and(|blocks| !blocks.contains(&block.id)) {
+            continue;
+        }
         for (op_index, op) in block.ops.iter().enumerate() {
-            if let Some(invocation) = normal.and_then(|p| crate::mir6502::runtime_contracts::invocation(p, routine, op))
+            if callees.native_pointer_writes
+                && let Some(review) = block_reviews::reviewed_block_at(program, routine, op)
+            {
+                let site = MirSite::Op { block: block.id, op_index };
+                let Some(block_writes) = native_writes::reviewed_block_writes(program, routine, callees, site, &review)
+                else { return MirKnownMemoryWrites::Unknown; };
+                writes.merge(&block_writes);
+            } else if let Some(invocation) = normal.and_then(|p| crate::mir6502::runtime_contracts::invocation(p, routine, op))
                 .or_else(|| crate::mir6502::runtime_contracts::library_invocation(program, op)) {
                 if normal.is_none() && (invocation.sys_review.is_some() || invocation.buffers.iter().any(|b| b.write)) {
                     writes.make_unknown();
@@ -1128,7 +1183,10 @@ fn summarize_machine_routine(
     program: &MirProgram,
     source_homes: bool,
 ) -> Option<MirKnownCalleeExitSummary> {
-    if routine.frame.contains_source_asm || routine.frame.callee_review.is_some() {
+    if routine.frame.callee_review.is_some()
+        || routine.frame.contains_source_asm && (!source_homes
+            || !block_reviews::has_reviewed_body(program, routine))
+    {
         return Some(reviewed_exit(program, routine, source_homes));
     }
     let [block] = routine.blocks.as_slice() else {

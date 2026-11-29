@@ -1323,6 +1323,7 @@ impl<'a> Parser<'a> {
             Err(diagnostics) => {
                 self.diagnostics.extend(diagnostics);
                 crate::asm6502::InlineAsmProgram {
+                    block_review: None,
                     items: Vec::new(),
                     bytes: Vec::new(),
                     relocations: Vec::new(),

@@ -23,6 +23,7 @@ pub enum InlineAsmMode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InlineAsmProgram {
+    pub block_review: Option<crate::callee6502::block::Review>,
     pub items: Vec<MachineItem>,
     pub bytes: Vec<u8>,
     pub relocations: Vec<InlineAsmRelocation>,
@@ -335,7 +336,10 @@ pub fn assemble(
     }
 
     if diagnostics.is_empty() {
+        let block_review = crate::callee6502::block::parse(source, mode, &relocations)
+            .map_err(|message| vec![Diagnostic::new(Span::new(source_offset, source_offset + source.len()), message)])?;
         Ok(InlineAsmProgram {
+            block_review,
             bytes,
             items,
             relocations,

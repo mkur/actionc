@@ -27,6 +27,9 @@ pub(super) fn needs_observation_proof(p: &MirProgram, r: &MirRoutine) -> bool {
         // Even a completely opaque reviewed leaf can name a writable argument.
         // This only requests layout verification. The normal contract query
         // still authenticates the review before it grants preservation.
+        // Explicit numeric operands in an inline review protect the previous
+        // inline address as well as the new ZP address, even for read-only blocks.
+        if !r.frame.block_reviews.is_empty() { return true; }
         if survives_reviewed_call && r.frame.callee_review.as_ref().is_some_and(|review| review.facts.buffers.iter().any(|b| b.write)) {
             return true;
         }
@@ -242,10 +245,11 @@ fn verify_handoff_buffer_addresses(
         .map(|r| r.id).collect();
     if changed.is_empty() { return Ok(()); }
     let mut ranges = BTreeSet::new();
-    for p in [old_input, new_input, &old.program, &new.program] {
+    for (p, memory) in [(old_input, &old.memory), (new_input, &new.memory),
+        (&old.program, &old.memory), (&new.program, &new.memory)] {
         ranges.extend(crate::mir6502::analysis::known_callees::numeric_buffer_observations(p)
             .into_iter().map(|(_, a, n, _)| (a, n)));
-        ranges.extend(crate::mir6502::analysis::known_callees::native_numeric_observations(p));
+        ranges.extend(crate::mir6502::analysis::known_callees::native_numeric_observations_with_layout(p, Some(memory)));
     }
     if ranges.is_empty() { return Ok(()); }
     for layout in [&old.memory, &new.memory] {
@@ -308,7 +312,7 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
     use crate::mir6502::runtime_contracts::{buffers, library, library_invocation};
     let mut out: Vec<_> = crate::mir6502::analysis::known_callees::numeric_buffer_observations(p)
         .into_iter().map(|(_, address, size, _)| (address, size)).collect();
-    out.extend(crate::mir6502::analysis::known_callees::native_numeric_observations(p));
+    out.extend(crate::mir6502::analysis::known_callees::native_numeric_observations_with_layout(p, memory));
     let sargs = selected_helper(p, MirRuntimeHelper::SArgs).map(|helper| &helper.target);
     if sargs.is_some() {
         out.extend(SARGS_STATE.iter().map(|state| (u16::from(state.address()), 1)));
@@ -434,6 +438,13 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
                         machine_storage_observations(machine, r, p).ok_or_else(unresolved)?;
                     for access in inventory.reads.iter().chain(&inventory.writes) {
                         if let Some(ranges) = access.resolve(p, r.id, memory) {
+                            // A matched inline review bounds each symbolic local operand
+                            // within its pinned declaration. Its relocation follows that
+                            // object. The declaration overlap check uses its own layout.
+                            if r.frame.block_reviews.contains_key(id)
+                                && matches!(access.address.base, MirMem::Local { .. }) {
+                                continue;
+                            }
                             out.extend(ranges.iter().map(|range|
                                 (fixed_storage_address(p, &range.base).expect("resolved physical address"), range.bytes)));
                         } else if memory.is_some() {

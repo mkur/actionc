@@ -76,6 +76,46 @@ reviewed writes to `$A0` and `$E6/$E7` still exclude overlapping homes.
 [Caller-home design](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#ordinary-pointer-writes-across-calls) ·
 [TN qualification](MIR6502_CROSS_CALL_POINTER_WRITES_IMPLEMENTATION_PLAN.md#tn-qualification)
 
+## Composing reviewed inline blocks
+
+MIR6502 currently uses matched `reviewed-block-6502` reviews for home placement
+inside the containing routine. For caller-facing contracts, compose each
+matched block at its instruction site in the routine's control-flow graph.
+The block contributes a single fallthrough transfer. The current review
+format certifies a balanced stack, no calls and no incoming register or
+flag requirements.
+Match the bytes, typed operands, extents and claims before applying the
+transfer. A stale or unsupported block uses the opaque transfer.
+[Inline block reviews](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#reviewed-inline-assembly)
+
+Track which incoming values can be read before a definite definition along
+any path from entry. Include the block's explicit memory operands and its
+reads through declared buffers in the memory facts. Its possible register,
+flag and memory clobbers invalidate tracked values at fallthrough. A
+definition can satisfy a later input only when it holds on every path that
+reaches the use. Entry requirements and normal-return writes are independent
+queries. Entry can be certified when its inputs are known and the return
+write footprint is still open.
+
+For a returning path, combine the block's possible writes with native
+stores, ABI staging, scratch and the footprints of calls along that path.
+A buffer claim bounds offsets from the pointer consumed by the block.
+Resolve that pointer at the block site and prove its range stays valid
+through repeated accesses. An overwrite of a live pointer carrier can
+redirect later accesses. Use the full reachable range in the placement
+layout, or keep the indirect footprint open if the range cannot be proved.
+Recheck disjointness in the final layout before accepting a caller home.
+
+In `PMMove`, the copy block reads through `PlPtr` and fills `temp`. The merge
+block reads and writes through `PlPtr` at offsets within `0..255`. Its review
+supplies the offset bound. The native assignment from `PMAdr(n)` must supply
+the base proof. Qualify entry composition separately from preservation of a
+live caller byte. Exercise a known disjoint destination, an unknown or
+overlapping destination, and a stale block fingerprint. Retain the existing
+player and missile rotation checks on cartridge and standalone.
+[PMG implementation](../samples/toolkit/modern/PMG.ACT#L156) ·
+[VM home-admission tests](../tools/vm-runtime-tests/tests/home_admission.rs)
+
 ## The contract for Ascii
 
 | Caller question | Reviewed answer |

@@ -49,6 +49,24 @@ impl<'a> ResidenceCalls<'a> {
         Self::with_entries(program, stage, Some(origin))
     }
 
+    /// Fixed operand bytes are reserved even when the source value dies at the
+    /// block. Symbolic cells are pinned by address control and rechecked at layout.
+    pub(super) fn block_operand_bytes(&self, routine: &MirRoutine, op: &MirOp) -> Option<BTreeSet<u8>> {
+        let MirOp::MachineBlock { id, effects } = op else { return None };
+        if !effects.opaque || !routine.frame.block_reviews.contains_key(id) { return None; }
+        let machine = self.program.machine_blocks.iter().find(|m| m.id == *id)?;
+        let obs = crate::mir6502::analysis::known_callees::reviewed_block(routine, machine)?;
+        let mut fixed = BTreeSet::new();
+        for access in obs.direct.reads.iter().chain(&obs.direct.writes) {
+            if matches!(access.address.base, MirMem::Local { .. }) { continue; }
+            for range in access.resolve(self.program, routine.id, None)? {
+                let base = crate::mir6502::analysis::known_callees::fixed_storage_address(self.program, &range.base)?;
+                fixed.extend((0..range.bytes).filter_map(|n| u8::try_from(base.wrapping_add(n)).ok()));
+            }
+        }
+        Some(fixed)
+    }
+
     pub fn sargs_capture(&self, routine: &MirRoutine, op: &MirOp) -> Option<crate::mir6502::runtime_contracts::CaptureSummary> {
         if !self.program.routines.iter().any(|r| std::ptr::eq(r, routine)) { return None; }
         crate::mir6502::runtime_contracts::sargs_capture(self.program, routine, op)

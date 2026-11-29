@@ -51,6 +51,12 @@ pub(in crate::mir6502) fn verify_with_address_control(routine: &MirRoutine,
                 }
                 continue;
             }
+            if let Some(bytes) = calls.as_ref().and_then(|facts| facts.block_operand_bytes(routine, op)) {
+                if private.len() != owned.len() || resident.iter().any(|(_, slot)| bytes.contains(&slot.0)) {
+                    return vec![MirDiagnostic::routine(&routine.name, "resident home overlaps reviewed assembly operands or escapes")];
+                }
+                continue;
+            }
             let consumes = terminal == Some(site);
             let call_dead = matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. }) && owned.iter()
                 .all(|home| matches!(liveness.live_after(*home, site), Ok(false)));

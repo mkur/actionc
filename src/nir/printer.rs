@@ -574,11 +574,15 @@ fn op_summary(op: &NirOp) -> String {
                 machine_effects_summary(effects)
             ),
             NirForeignCodePayload::Bytes { bytes, relocations } => format!(
-                "inline-asm target={} bytes={} relocations={} effects={}",
+                "inline-asm target={} bytes={} relocations={} effects={}{}",
                 code.target,
                 bytes.len(),
                 relocations.len(),
-                machine_effects_summary(effects)
+                machine_effects_summary(effects),
+                match code.kind {
+                    crate::nir::NirForeignCodeKind::ReviewedInlineAssembly(r) => format!(" reviewed-block-6502 {:016x}", r.fingerprint),
+                    _ => String::new(),
+                }
             ),
         },
         NirOp::Unsupported { note } => format!("unsupported {note}"),

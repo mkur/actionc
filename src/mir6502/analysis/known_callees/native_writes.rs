@@ -1,6 +1,9 @@
 //! Normal-return writes through native pointers. Only residence can use the
 //! distinction between an ordinary pointee and the physical bytes of a caller.
 use super::*;
+mod reviewed_blocks;
+pub(super) use reviewed_blocks::{reviewed_block_writes, reviewed_buffer_range};
+use reviewed_blocks::{reviewed_direct_writes, reviewed_write_may_redirect};
 use crate::mir6502::ir::{
     MirAddr, MirAddressConsumer, MirDef, MirParamLane, MirPointerPair, MirValue, MirWidth,
 };
@@ -205,6 +208,7 @@ fn physical_cell(
 pub(super) enum TracePurpose {
     Preservation,
     NumericObservation,
+    ReviewedBuffer,
 }
 
 /// Identify the prepared address behind a byte load. Two independently staged
@@ -291,6 +295,26 @@ fn origin(
         for (index, op) in b.ops.get(..op_index)?.iter().enumerate().rev() {
             let value = match (&lane, op) {
                 (
+                    Lane::Cell(cell),
+                    MirOp::Store {
+                        dst: MirAddr::Direct(dst),
+                        src: MirValue::ConstU16(value),
+                        width: MirWidth::Word,
+                    },
+                ) if purpose == TracePurpose::ReviewedBuffer => {
+                    if let Some(byte) = (0..2).find(|byte|
+                        physical_cell(routine, known, &offset_mem(dst, *byte)).as_ref() == Some(cell)) {
+                        return Some(Origin::Constant(value.to_le_bytes()[usize::from(byte)]));
+                    }
+                    None
+                }
+                (
+                    Lane::Reg(r),
+                    MirOp::LoadImm { dst: MirDef::Reg(dst), value, width: MirWidth::Byte },
+                ) if r == dst && purpose == TracePurpose::ReviewedBuffer => {
+                    return u8::try_from(*value).ok().map(Origin::Constant);
+                }
+                (
                     Lane::Reg(r),
                     MirOp::LoadIndirect {
                         dst: MirDef::Reg(dst),
@@ -371,16 +395,38 @@ fn origin(
                 Lane::Reg(r) if classify_op(op).may_clobber_reg_compat(*r) => return None,
                 Lane::Cell(cell) => {
                     let mut writes = MirKnownMemoryWrites::exact();
-                    if let MirOp::Call { target, .. } = op {
-                        // The inventory records possible observations even if the
-                        // intervening call could also have changed this byte.
-                        if purpose == TracePurpose::NumericObservation {
-                            continue;
+                    if purpose == TracePurpose::ReviewedBuffer
+                        && let Some(review) = block_reviews::reviewed_block_at(program, routine, op)
+                    {
+                        if review.buffers[1].is_some() {
+                            return None;
                         }
-                        known.for_target(target)?;
+                        writes = MirKnownMemoryWrites::Exact(reviewed_direct_writes(program, routine, &review)?);
+                    } else {
+                        if let MirOp::Call { target, .. } = op {
+                            // The inventory records possible observations even if the
+                            // intervening call could also have changed this byte.
+                            if purpose == TracePurpose::NumericObservation {
+                                continue;
+                            }
+                            if purpose == TracePurpose::ReviewedBuffer {
+                                // The layout replay uses the same local proof.
+                                return None;
+                            }
+                            known.for_target(target)?;
+                        }
+                        summarize_op_writes(op, routine, known, &mut writes);
                     }
-                    summarize_op_writes(op, routine, known, &mut writes);
                     if writes.may_write_mem(cell, &known.fixed_storage) {
+                        return None;
+                    }
+                    if purpose == TracePurpose::ReviewedBuffer
+                        && let MirKnownMemoryWrites::Exact(bytes) = &writes
+                        && known.fixed_storage.address(cell).is_none()
+                        && bytes.iter().any(|m| known.fixed_storage.address(m).is_some_and(|a|
+                            a >= 0x100 || !known.fixed_storage.image_above_zp()))
+                    {
+                        // An absolute store outside ZP can alias inline storage.
                         return None;
                     }
                 }
@@ -417,7 +463,7 @@ fn origin(
 enum Base {
     Numeric(u16),
     Formal(u16),
-    Image,
+    Image(MirMem),
     Object,
 }
 
@@ -490,7 +536,7 @@ fn address_base(
             && matches!(g.backing, MirGlobalBacking::Ordinary { .. })),
         _ => false,
     };
-    if in_image && fixed.image_above_zp() { Some(Base::Image) } else { Some(Base::Object) }
+    if in_image && fixed.image_above_zp() { Some(Base::Image(m.clone())) } else { Some(Base::Object) }
 }
 
 /// Before ABI staging a whole pointer operand is authoritative. In particular,
@@ -616,7 +662,7 @@ fn record_base(
             pending.insert(FormalWrite { argument, ..write });
         }
         Base::Object if write.excluded_bases != ExcludedBases::default() => return None,
-        Base::Image | Base::Object => {}
+        Base::Image(_) | Base::Object => {}
     }
     Some(())
 }
@@ -716,7 +762,7 @@ impl MirKnownCalleeSummaries {
                 site,
                 write,
             )?;
-            *ordinary |= matches!(base, Base::Object | Base::Image);
+            *ordinary |= matches!(base, Base::Object | Base::Image(_));
             record_base(program, base, write, numeric, formals)?;
         }
         Some(writes)
@@ -1020,7 +1066,7 @@ mod split_tables;
 pub(super) use formal_origins::formal_origins;
 use formal_origins::{EntryByte, ExcludedBases};
 mod observations;
-pub(in crate::mir6502) use observations::native_numeric_observations;
+pub(in crate::mir6502) use observations::{native_numeric_observations, native_numeric_observations_with_layout};
 
 #[cfg(test)]
 mod tests;

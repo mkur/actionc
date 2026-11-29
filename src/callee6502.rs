@@ -16,6 +16,7 @@ pub(crate) mod sys_real_decimal;
 pub(crate) mod sys_wide_decimal;
 pub(crate) mod sys_strings;
 pub(crate) mod sys_review;
+pub mod block;
 
 pub(crate) enum OpaqueTarget<'a> {
     Absolute(u16),

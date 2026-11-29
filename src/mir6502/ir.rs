@@ -365,6 +365,7 @@ impl MirDirectParamAbi {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MirFrame {
+    pub block_reviews: std::collections::BTreeMap<MirMachineBlockId, crate::callee6502::block::Review>,
     /// Optional reviewed caller obligation. Validate against the current body
     /// and ABI before using it in source-home selection or verification.
     pub abi_inputs_only_review: Option<u64>,

@@ -3724,7 +3724,7 @@ impl NirBuilder {
             .collect();
         NirForeignCode {
             target: crate::target::TargetId::Atari6502,
-            kind: NirForeignCodeKind::InlineAssembly,
+            kind: program.block_review.map_or(NirForeignCodeKind::InlineAssembly, NirForeignCodeKind::ReviewedInlineAssembly),
             payload: NirForeignCodePayload::Bytes {
                 bytes: program.bytes.clone(),
                 relocations,

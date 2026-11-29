@@ -56,9 +56,11 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
         }
         let literal_capture = self.ordinary_globals_above_zp
             && super::super::literal_entry_capture(self.program, routine).is_some();
+        let reviewed = |op| self.ordinary_globals_above_zp
+            && block_reviews::reviewed_block_at(self.program, routine, op).is_some();
         if !literal_capture
             && let Some(site) = routine.blocks.iter().find_map(|b| b.ops.iter().position(|op|
-            matches!(op, MirOp::MachineBlock { .. })).map(|op_index|
+            matches!(op, MirOp::MachineBlock { .. }) && !reviewed(op)).map(|op_index|
                 MirSite::Op { block: b.id, op_index }))
         {
             // The leaf contributes only its matched caller obligations. Its own
@@ -75,7 +77,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
             .map(|(op_index, op)| (MirSite::Op { block: b.id, op_index }, op))) {
             match op {
                 _ if entry_invocation(self.program, routine, op, self.ordinary_globals_above_zp).is_some() => {},
-                MirOp::MachineBlock { .. } if literal_capture => {},
+                MirOp::MachineBlock { .. } if literal_capture || reviewed(op) => {},
                 MirOp::Call { target: MirCallTarget::Routine(id), args, .. } => {
                     let callee = self.routines.get(id)?;
                     if let Err(reason) = crate::mir6502::abi::canonical_call_lanes(callee, args)

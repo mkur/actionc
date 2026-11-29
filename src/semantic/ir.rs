@@ -453,6 +453,7 @@ pub struct SemParam {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SemInlineAsm {
+    pub block_review: Option<crate::callee6502::block::Review>,
     pub bytes: Vec<u8>,
     pub relocations: Vec<SemInlineAsmRelocation>,
     pub source: String,
@@ -3800,6 +3801,7 @@ impl<'a> IrBuilder<'a> {
         let compatibility_items =
             relink_inline_asm_items(&program.items, &compatibility_link_names);
         SemInlineAsm {
+            block_review: program.block_review,
             bytes: program.bytes,
             relocations,
             source: program.source,

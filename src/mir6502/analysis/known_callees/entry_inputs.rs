@@ -53,6 +53,7 @@ pub(in crate::mir6502) struct MirCalleeEntryFact {
     helper_bindings: Vec<crate::mir6502::ir::MirRuntimeHelperDecl>,
     library_bindings: Vec<Arc<crate::mir6502::ir::MirLibraryBinding>>,
     global_backings: Vec<(crate::nir::SymbolId, MirGlobalBacking, u16)>,
+    static_extents: Option<Vec<(crate::nir::SymbolId, usize)>>,
     pub inputs: MirEntryRequirements,
     dependencies: BTreeMap<RoutineId, Arc<MirCalleeEntryFact>>,
     /// Declared result bytes definitely defined on every normal-return path.
@@ -75,9 +76,10 @@ impl MirCalleeEntryFact {
     ) -> Option<Self> {
         let routine = program.routines.iter().find(|r| r.id == target)?;
         let review = super::reviewed_contract(program, routine);
-        if routine.effects.opaque && review.is_none() { return None; }
         let source_homes = stage == MirCalleeEntryStage::ActualEntry
             && dependencies.is_some() && ordinary_globals_above_zp;
+        let composed_inline = source_homes && block_reviews::has_reviewed_body(program, routine);
+        if routine.effects.opaque && review.is_none() && !composed_inline { return None; }
         if routine.effects.may_call_os {
             // Explain the aggregate flag through current returning boundary
             // contracts. An unexplained OS effect remains an entry barrier.
@@ -91,6 +93,7 @@ impl MirCalleeEntryFact {
                 };
                 if !effects.may_call_os { continue; }
                 let returning = matches!(op, MirOp::MachineBlock { .. }) && review.is_some()
+                    || composed_inline && block_reviews::reviewed_block_at(program, routine, op).is_some()
                     || entry_invocation(program, routine, op, source_homes).is_some()
                     || matches!(op, MirOp::Call { target: MirCallTarget::Routine(id), .. }
                         if dependencies.as_ref().is_some_and(|d| d.contains_key(id)));
@@ -119,7 +122,7 @@ impl MirCalleeEntryFact {
         };
         let (inputs, defined_results, home_results) = if let Some(body) = &capture {
             scalar_inputs(program, body, stage, dependencies.as_ref(), source_homes)?
-        } else if !machines.is_empty() {
+        } else if !machines.is_empty() && !composed_inline {
             // Only the acyclic home analysis supplies a dependency map.
             let home_placement = dependencies.is_some();
             let mut results = HomeResults::default();
@@ -180,6 +183,9 @@ impl MirCalleeEntryFact {
                 .iter()
                 .map(|g| (g.id, g.backing.clone(), g.storage_size))
                 .collect(),
+            static_extents: composed_inline.then(|| {
+                program.statics.iter().map(|s| (s.id, s.image.bytes.len())).collect()
+            }),
             inputs,
             dependencies: dependencies.unwrap_or_default(),
             defined_results,
@@ -211,6 +217,8 @@ impl MirCalleeEntryFact {
                     .iter()
                     .map(|g| (g.id, g.backing.clone(), g.storage_size))
                     .collect::<Vec<_>>()
+            && self.static_extents.as_ref().is_none_or(|extents|
+                extents.iter().copied().eq(program.statics.iter().map(|s| (s.id, s.image.bytes.len()))))
     }
 }
 
@@ -251,11 +259,10 @@ fn scalar_inputs(
             && stage == MirCalleeEntryStage::ActualEntry);
     if !supported_entry || !direct_parameter_abi_is_complete(program, routine, stage)
         || routine.blocks.iter().flat_map(|b| &b.ops).any(|o| {
-            matches!(
-                o,
-                MirOp::Barrier { .. }
-                    | MirOp::MachineBlock { .. }
-            ) || (matches!(o, MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. })
+            matches!(o, MirOp::Barrier { .. })
+                || (matches!(o, MirOp::MachineBlock { .. })
+                    && (!source_homes || block_reviews::reviewed_block_at(program, routine, o).is_none()))
+                || (matches!(o, MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. })
                 && (stage != MirCalleeEntryStage::ActualEntry
                     || crate::mir6502::runtime_contracts::invocation(program, routine, o).is_none()))
                 || (matches!(o, MirOp::Call { .. })
@@ -339,9 +346,29 @@ fn scalar_inputs(
     let mut transfers = BTreeMap::new();
     let mut returned_calls = Vec::new();
     let mut reviewed_definitions = BTreeSet::new();
+    let block_origins = std::cell::LazyCell::new(|| MirKnownCalleeSummaries {
+        fixed_storage: Arc::new(MirFixedStorage::at_origin(program, 0x100)),
+        ..Default::default()
+    });
     for block in &routine.blocks {
         let mut ops = Vec::new();
-        for op in &block.ops {
+        for (op_index, op) in block.ops.iter().enumerate() {
+            if let Some(review) = block_reviews::reviewed_block_at(program, routine, op) {
+                let mut ranges = block_reviews::direct_ranges(program, routine, &review.direct.reads)?;
+                if review.buffers[0].is_some() {
+                    let site = MirSite::Op { block: block.id, op_index };
+                    ranges.push(native_writes::reviewed_buffer_range(
+                        program, routine, &block_origins, site, &review, 0,
+                    ).unwrap_or(super::super::effects::MirMemoryRange {
+                        base: MirMem::Absolute(0), bytes: 256,
+                    }));
+                }
+                let memory = super::super::effects::MirMemoryEffects {
+                    direct_reads: ranges, ..Default::default()
+                };
+                ops.push(transfer(&memory, &BTreeSet::new(), &BTreeSet::new())?);
+                continue;
+            }
             if let Some(invocation) = entry_invocation(program, routine, op, source_homes) {
                 ops.push(invocation.homes);
                 continue;
@@ -420,6 +447,11 @@ fn scalar_inputs(
     };
     let homes = MirHomeLiveness::analyze_transfers(routine, &cfg, transfers);
     let live = MirMachineLiveness::entry_inputs_with_calls(routine, &cfg, &|op| {
+        if block_reviews::reviewed_block_at(program, routine, op).is_some() {
+            // A reviewed block is self-contained, but possible clobbers do
+            // not establish any machine definition on every fallthrough.
+            return Some((MirMachineLiveSet::default(), MirMachineLiveSet::default()));
+        }
         if let Some(invocation) = entry_invocation(program, routine, op, source_homes) {
             return Some(invocation.machine);
         }

@@ -1416,7 +1416,7 @@ Executable foreign code has one target-tagged envelope:
 ```rust
 pub struct NirForeignCode {
     pub target: TargetId,
-    pub kind: LegacyMachineBlock | InlineAssembly,
+    pub kind: LegacyMachineBlock | InlineAssembly | ReviewedInlineAssembly(review),
     pub payload: Structured(Vec<NirMachineItem>)
                | Bytes { bytes: Vec<u8>, relocations: Vec<NirForeignRelocation> },
     pub source: String,
@@ -1459,6 +1459,13 @@ before NIR, so NIR carries generic bytes, stable relocations, and
 target-independent effects without carrying 6502 mnemonics, addressing modes,
 registers, or flags. Target byte selectors are explicitly tagged rather than
 represented as generic low/high meanings.
+
+A reviewed 6502 inline block carries its fingerprint and target-specific
+claims as metadata. A bounded pointee claim refers to the byte offset of a
+resolved storage relocation in the block. NIR verifies those anchors and
+requires opaque effects with unknown reads and writes. MIR6502 validates
+the review against the current implementation before using it for home
+placement. [Inline block contracts](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#reviewed-inline-assembly)
 
 `Storage` denotes the compiler-managed storage object whose bounds the verifier
 checks. A fixed numeric array whose Action-compatible representation includes a

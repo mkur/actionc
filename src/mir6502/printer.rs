@@ -72,6 +72,12 @@ pub(super) fn format_program_filtered(
         );
     }
     for routine in program.routines.iter().filter(|r| selected(r.id)) {
+        for (id, review) in &routine.frame.block_reviews {
+            let current = program.machine_blocks.iter().find(|m| m.id == *id)
+                .and_then(|m| super::analysis::known_callees::block_fingerprint(routine, m));
+            let current = current.map_or_else(|| "unsupported".into(), |h| format!("{h:016x}"));
+            let _ = writeln!(out, "reviewed-block-6502 m{} expected={:016x} current={current}", id.0, review.fingerprint);
+        }
         write_routine(&mut out, routine);
     }
     out

@@ -1082,7 +1082,7 @@ fn visit_op(op: &NirOp, features: &mut BTreeSet<NirFeature>) {
             features.insert(NirFeature::OpForeignCode);
             features.insert(match code.kind {
                 NirForeignCodeKind::LegacyMachineBlock => NirFeature::ForeignLegacyMachineBlock,
-                NirForeignCodeKind::InlineAssembly => NirFeature::ForeignInlineAssembly,
+                NirForeignCodeKind::InlineAssembly | NirForeignCodeKind::ReviewedInlineAssembly(_) => NirFeature::ForeignInlineAssembly,
             });
             match &code.payload {
                 NirForeignCodePayload::Structured(items) => {

@@ -95,6 +95,10 @@ pub(super) fn check_for_layout(addresses: &ObjectAddressControl<'_>, routine: &M
             }
             continue;
         }
+        if default_homes && let MirOp::MachineBlock { id, effects } = op
+            && effects.opaque && addresses.reviewed_block(routine.id, *id) {
+            continue;
+        }
         let effects = classify_op(op);
         if effects.memory.opaque || (effects.memory.indirect_writes && !writes_ordinary_pointee(op)) {
             return Err(reject(Reason::Effects));

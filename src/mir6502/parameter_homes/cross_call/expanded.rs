@@ -32,6 +32,10 @@ impl<'a> ExpandedConflicts<'a> {
                     sites.push((site, writes));
                     continue;
                 }
+                if let Some(bytes) = facts.block_operand_bytes(routine, op) {
+                    entry.extend(bytes);
+                    continue;
+                }
                 if matches!(op, MirOp::SArgsCapture { .. }) {
                     let capture = facts
                         .sargs_capture(routine, op)

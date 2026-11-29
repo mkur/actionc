@@ -181,5 +181,5 @@ fn directional_reads_do_not_publish_finite_unexpanded_branch_operands() {
     let p = program(vec![routine(0, vec![store(pointer(0xac), MirValue::ConstU8(1))],
         MirTerminator::Branch { cond: MirCond::BoolValue(MirValue::PointerCell(MirMem::Absolute(0x700))),
             then_edge: MirEdge::plain(MirBlockId(0)), else_edge: MirEdge::plain(MirBlockId(0)) })], vec![]);
-    assert_eq!(summarize_routine_reads(&p.routines[0], &MirKnownCalleeSummaries::default()), MirKnownMemoryReads::Unknown);
+    assert_eq!(summarize_routine_reads(&p.routines[0], &MirKnownCalleeSummaries::default(), &p), MirKnownMemoryReads::Unknown);
 }

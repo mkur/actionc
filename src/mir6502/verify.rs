@@ -296,7 +296,8 @@ impl MirVerifier<'_> {
             } else { MirCalleeEntryStage::ActualEntry };
             let needs_calls = self.phase != MirPhase::PreMaterialization && program.routines.iter().any(|r|
                 (r.frame.parameter_homes.is_some() || r.frame.local_homes.is_some()) && r.frame.parameter_handoff.is_none()
-                && r.blocks.iter().flat_map(|b| &b.ops).any(|op| matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. })));
+                && (!r.frame.block_reviews.is_empty() || r.blocks.iter().flat_map(|b| &b.ops)
+                    .any(|op| matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. }))));
             let mut calls = needs_calls.then(|| super::parameter_homes::ResidenceCalls::at_origin(program, stage, self.origin));
             let addresses = super::analysis::storage_ownership::ObjectAddressControl::for_home_placement(program);
             for routine in &program.routines {

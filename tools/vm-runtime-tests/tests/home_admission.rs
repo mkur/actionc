@@ -27,6 +27,173 @@ fn assert_zp(output: &actionc::codegen::CodegenOutput, routine: &str, name: &str
 }
 
 #[test]
+fn reviewed_pm_move_keeps_zp_homes_and_rotates_player_and_missile_buffers() {
+    use actionc::codegen::CodegenSymbolScope;
+    use actionc_vm::BusAccess;
+
+    let mut source =
+        std::fs::read_to_string(root().join("samples/toolkit/modern/PMG.ACT")).unwrap();
+    source.push_str("\nPROC Main() PMMove(0,0,0) RETURN\n");
+    let program = nir(&source);
+
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let output =
+            mir6502::generate_output_with_config_and_runtime(&program, 0x3000, &config(), runtime)
+                .unwrap();
+        for name in ["n", "x", "y", "deltaY"] {
+            assert_zp(&output, "PMMove", name);
+        }
+        for name in ["PlPtr", "temp", "plLength", "yOffset", "mask1", "mask2"] {
+            let storage = output
+                .map
+                .storage_symbols
+                .iter()
+                .find(|symbol| {
+                    symbol.scope == CodegenSymbolScope::Routine("PMMove".into())
+                        && symbol.name.eq_ignore_ascii_case(name)
+                })
+                .unwrap();
+            assert!(storage.address >= 256, "{runtime:?} PMMove.{name}");
+        }
+        let global = |name: &str| {
+            output
+                .map
+                .storage_symbols
+                .iter()
+                .find(|symbol| {
+                    symbol.scope == CodegenSymbolScope::Global
+                        && symbol.name.eq_ignore_ascii_case(name)
+                })
+                .unwrap()
+                .address
+        };
+        let mode_address = global("PM_Mode");
+        let base_address = global("PM_BaseAdr");
+        let entry = output
+            .routine_addresses
+            .iter()
+            .find(|routine| routine.name == "PMMove")
+            .unwrap()
+            .address;
+
+        for (mode, length, waste) in [(1, 256, 768), (2, 128, 384)] {
+            for (object, bank, mask) in [(0, 1, 0xff), (5, 0, 0x0c)] {
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(
+                    profile,
+                    &actionc::codegen::format_load_file(&output),
+                )
+                .unwrap();
+                let base = 0x8000;
+                let buffer = base + waste + bank * length;
+                let hpos = 0xd000 + u16::from(object);
+                let initial: Vec<u8> = (0..length)
+                    .map(|row| (row as u8).wrapping_mul(47))
+                    .collect();
+                let ram = vm.bus_mut().ram_mut();
+                ram.write(mode_address, mode);
+                ram.write_word(base_address, base);
+                ram.map(buffer, &initial).unwrap();
+                ram.write(buffer - 1, 0x59);
+                ram.write(buffer + length, 0xa6);
+                vm.bus_mut().add_watchpoint(hpos);
+
+                for (x, y) in [(27, 5), (55, 2)] {
+                    vm = machine::call(vm, &mut Observe, entry, &[object, x, y]);
+                    let mut expected = initial.clone();
+                    expected.rotate_right(usize::from(y));
+                    for (byte, original) in expected.iter_mut().zip(&initial) {
+                        *byte = (*byte & mask) | (original & !mask);
+                    }
+                    assert_eq!(
+                        machine::bytes(&vm, buffer, usize::from(length)),
+                        expected,
+                        "{runtime:?} mode={mode} object={object} y={y}"
+                    );
+                    assert_eq!(machine::bytes(&vm, buffer - 1, 1), [0x59]);
+                    assert_eq!(machine::bytes(&vm, buffer + length, 1), [0xa6]);
+                    let write = vm
+                        .bus()
+                        .events()
+                        .iter()
+                        .rev()
+                        .find(|event| event.address == hpos && event.access == BusAccess::Write)
+                        .unwrap();
+                    assert_eq!(write.value, x);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn caller_keeps_a_live_home_across_reviewed_inline_buffer_writes() {
+    let source = "BYTE ticks=$0900, seen=$0901, plusOne=$0902, plusTwo=$0903
+CARD input=$0710
+PROC Tick() ticks==+1 RETURN
+PROC Work()
+  BYTE POINTER p
+  Tick()
+  p=$7000
+  ASM OPAQUE
+  ;@actionc reviewed-block-6502 c032fc59d9f21fe0 clobbers A Y
+  ;@actionc writes-through p[0..15]
+    lda.a p
+    sta.z $A0
+    lda.a p+1
+    sta.z $A1
+    ldy #15
+    lda #42
+  loop:
+    sta ($A0),y
+    dey
+    bpl loop
+  ENDASM
+RETURN
+PROC Runner(BYTE keep)
+  Work()
+  seen=keep
+  plusOne=keep+1
+  plusTwo=keep+2
+RETURN
+PROC Main() Runner(31) RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let build = |text: &str| {
+            mir6502::generate_output_with_config_and_runtime(&nir(text), 0x3000, &config(), runtime)
+                .unwrap()
+        };
+        let disjoint = build(source);
+        let resident = assert_zp(&disjoint, "Runner", "keep");
+        let overlap = build(&source.replace("$7000", &format!("${resident:04X}")));
+        let unknown = build(&source.replace("p=$7000", "p=input"));
+        let redirected = build(&source.replace("p=$7000", "p=$009F"));
+        let image_alias = build(&source.replace("p=$7000", "p=$3000"));
+        let stale = build(&source.replace("lda #42", "lda #43"));
+        let keep_address = |output: &actionc::codegen::CodegenOutput| {
+            output.map.storage_symbols.iter().find(|s| s.name == "keep").unwrap().address
+        };
+        assert!(!(resident..resident + 16).contains(&keep_address(&overlap)), "{runtime:?}");
+        for output in [&unknown, &redirected, &image_alias, &stale] {
+            assert!(keep_address(output) >= 256, "{runtime:?}");
+        }
+        for (output, buffer, value) in [
+            (&disjoint, 0x7000, 42),
+            (&overlap, resident, 42),
+            (&unknown, 0x7100, 42),
+            (&stale, 0x7000, 43),
+        ] {
+            let entry = output.routine_addresses.iter().find(|r| r.name == "Runner").unwrap().address;
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(output)).unwrap();
+            vm.bus_mut().ram_mut().write_word(0x0710, 0x7100);
+            let vm = machine::call(vm, &mut Observe, entry, &[31]);
+            assert_eq!(machine::bytes(&vm, 0x0900, 4), [1, 31, 32, 33], "{runtime:?}");
+            assert_eq!(machine::bytes(&vm, buffer, 16), [value; 16], "{runtime:?}");
+        }
+    }
+}
+
+#[test]
 fn callers_keep_live_arguments_when_a_word_home_displaces_callee_scratch() {
     let program = nir("BYTE mode=$730 CARD base=$732,answer=$734 BYTE seenLeft=$736,seenRight=$737
         CARD ARRAY bias=[0 768 384],stride=[0 256 128]

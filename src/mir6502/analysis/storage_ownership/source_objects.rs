@@ -8,6 +8,7 @@ pub(in crate::mir6502) struct ObjectAddressControl<'a> {
     unbounded_alias: bool,
     exposed: BTreeMap<RoutineId, Vec<MirMem>>,
     machine_owners: BTreeSet<RoutineId>,
+    reviewed_blocks: BTreeSet<(RoutineId, MirMachineBlockId)>,
 }
 
 impl<'a> ObjectAddressControl<'a> {
@@ -22,6 +23,7 @@ impl<'a> ObjectAddressControl<'a> {
     fn collect(source: &'a MirProgram, relocate_frame: bool) -> Self {
         let mut exposed: BTreeMap<RoutineId, Vec<MirMem>> = BTreeMap::new();
         let mut machine_owners = BTreeSet::new();
+        let mut reviewed_blocks = BTreeSet::new();
         let mut unbounded_alias = false;
         for r in &source.routines {
             let cells = exposed.entry(r.id).or_default();
@@ -39,6 +41,15 @@ impl<'a> ObjectAddressControl<'a> {
                         continue;
                     }
                     cells.extend(classify_op(op).memory.address_references);
+                    if relocate_frame && let MirOp::MachineBlock { id, effects } = op
+                        && effects.opaque && r.frame.block_reviews.contains_key(id)
+                        && let Some(machine) = source.machine_blocks.iter().find(|m| m.id == *id)
+                        && let Some(access) = crate::mir6502::analysis::known_callees::reviewed_block(r, machine)
+                    {
+                        cells.extend(access.direct.reads.into_iter().chain(access.direct.writes).map(|obs| obs.address.base));
+                        reviewed_blocks.insert((r.id, *id));
+                        continue;
+                    }
                     // Raw machine operands can name a source home without a
                     // typed address use. Keep the existing owning-body guard.
                     if matches!(op, MirOp::MachineBlock { .. } | MirOp::SArgsCapture { .. }) {
@@ -74,7 +85,11 @@ impl<'a> ObjectAddressControl<'a> {
                 _ => {}
             }
         }
-        Self { source, unbounded_alias, exposed, machine_owners }
+        Self { source, unbounded_alias, exposed, machine_owners, reviewed_blocks }
+    }
+
+    pub fn reviewed_block(&self, owner: RoutineId, id: MirMachineBlockId) -> bool {
+        self.reviewed_blocks.contains(&(owner, id))
     }
 
     pub fn is_current(&self, source: &MirProgram) -> bool {

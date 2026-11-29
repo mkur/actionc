@@ -199,19 +199,22 @@ PROC PMMove(BYTE n,x,y);
 ;   temp(i)=plPtr(i)&mask1
 ;  OD
 
-[ $A0 0        ; LDY #0
-  $AD PlPtr    ; LDA PLPTR
-  $85 $A0      ; STA $A0
-  $AD PlPtr+1  ; LDA PLPTR+1
-  $85 $A1      ; STA $A1
-;LOOP
-  $B1 $A0      ; LDA ($A0),Y
-  $2D mask1    ; AND MASK1
-  $99 temp     ; STA TEMP,Y
-  $C8          ; INY
-  $CC plLength ; CPY PLLENGTH
-  $D0 $F2      ; BNE LOOP
-]
+ASM OPAQUE
+;@actionc reviewed-block-6502 2d4099a28392b808 clobbers A Y
+;@actionc reads-through PlPtr[0..255]
+  ldy #0
+  lda.a PlPtr
+  sta.z $A0
+  lda.a PlPtr+1
+  sta.z $A1
+copy:
+  lda ($A0),y
+  and.a mask1
+  sta.a temp,y
+  iny
+  cpy.a plLength
+  bne copy
+ENDASM
 
 ;This piece of code was replaced by the 
 ;following code block to increase speed.
@@ -225,26 +228,30 @@ PROC PMMove(BYTE n,x,y);
 ;   FI
 ;  OD
 
-[ $A2 0        ; LDX #0
-  $AC yOffset  ; LDY YOFFSET
-  $AD PlPtr    ; LDA PLPTR
-  $85 $A0      ; STA $A0
-  $AD PlPtr+1  ; LDA PLPTR+1
-  $85 $A1      ; STA $A1
-;LOOP
-  $B1 $A0      ; LDA ($A0),Y
-  $2D mask2    ; AND MASK2
-  $1D temp     ; ORA TEMP,X
-  $91 $A0      ; STA ($A0),Y
-  $C8          ; INY
-  $CC plLength ; CPY PLLENGTH
-  $D0 2        ; BNE ISLOW
-  $A0 0        ; LDY #0
-;ISLOW
-  $E8          ; INX
-  $EC plLength ; CPX PLLENGTH
-  $D0 $E8      ; BNE LOOP
-]
+ASM OPAQUE
+;@actionc reviewed-block-6502 f224518c7e6a7284 clobbers A X Y
+;@actionc reads-through PlPtr[0..255]
+;@actionc writes-through PlPtr[0..255]
+  ldx #0
+  ldy.a yOffset
+  lda.a PlPtr
+  sta.z $A0
+  lda.a PlPtr+1
+  sta.z $A1
+merge:
+  lda ($A0),y
+  and.a mask2
+  ora.a temp,x
+  sta ($A0),y
+  iny
+  cpy.a plLength
+  bne inRange
+  ldy #0
+inRange:
+  inx
+  cpx.a plLength
+  bne merge
+ENDASM
 
   PMVpos(n)=y
   PM_Hpos(n)=x

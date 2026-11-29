@@ -87,6 +87,74 @@ mod results;
 mod assembly;
 
 #[test]
+fn reviewed_inline_entry_composes_native_calls_and_conditional_definitions() {
+    use crate::asm6502::InlineAsmRelocationKind;
+    use crate::foreign::ForeignSymbolUse;
+
+    let mut p = program();
+    let id = MirMachineBlockId(0);
+    let operand = |address, symbol_use| MirMachineItem::Relocation {
+        kind: InlineAsmRelocationKind::Byte8,
+        target: MirInlineAsmTarget::Absolute(address),
+        addend: 0,
+        requires_zero_page: true,
+        symbol_use: Some(symbol_use),
+        span: crate::source::Span { start: 0, end: 0 },
+    };
+    p.machine_blocks.push(MirMachineBlock {
+        id,
+        source_span: None,
+        items: vec![
+            MirMachineItem::Byte(0xa5), operand(0xe8, ForeignSymbolUse::Read),
+            MirMachineItem::Byte(0xf0), MirMachineItem::Byte(2),
+            MirMachineItem::Byte(0x85), operand(0xe9, ForeignSymbolUse::Write),
+        ],
+    });
+    let mixed = &mut p.routines[1];
+    mixed.frame.contains_source_asm = true;
+    mixed.effects.opaque = true;
+    mixed.frame.block_reviews.insert(id, crate::callee6502::block::Review {
+        fingerprint: 0,
+        clobbers: crate::ast::AnnotationRegisterSet { a: true, ..Default::default() },
+        reads_through: None,
+        writes_through: None,
+    });
+    mixed.frame.block_reviews.get_mut(&id).unwrap().fingerprint =
+        block_fingerprint(mixed, &p.machine_blocks[0]).unwrap();
+    mixed.blocks = vec![
+        block(0, vec![load(1)], branch(1, 2)),
+        block(1, vec![store(0xe8)], MirTerminator::Jump(MirEdge::plain(MirBlockId(2)))),
+        block(2, vec![
+            call(0),
+            MirOp::MachineBlock { id, effects: MirEffects { opaque: true, ..Default::default() } },
+            read(0xe9),
+        ], MirTerminator::Return),
+    ];
+    let origin = 0x3000;
+    let analyze = |p: &MirProgram| MirAcyclicEntryAnalysis::at_origin(p, origin).analyze(RoutineId(3));
+    let fact = analyze(&p).unwrap();
+    assert_eq!(fact.inputs.fixed, BTreeSet::from([0xe8, 0xe9]));
+    assert!(!fact.inputs.flags.any());
+    let mut terminal = p.clone();
+    let blocks = &mut terminal.routines[1].blocks;
+    blocks[0].terminator = branch(1, 3);
+    blocks[2].terminator = MirTerminator::Jump(MirEdge::plain(MirBlockId(2)));
+    blocks.push(block(3, vec![], MirTerminator::Return));
+    let exits = MirKnownCalleeSummaries::analyze_for_source_homes(&terminal, origin);
+    assert!(exits.get(RoutineId(1)).unwrap().writes()
+        .preserves_fixed_byte(MirFixedZpSlot(0xe9), exits.fixed_storage()));
+    assert!(analyze(&terminal).unwrap().inputs.fixed.contains(&0xe9));
+
+    p.routines[1].blocks[0].ops.push(store(0xe8));
+    let fact = analyze(&p).unwrap();
+    assert_eq!(fact.inputs.fixed, BTreeSet::from([0xe9]));
+    assert!(fact.is_current_for_layout(&p, MirCalleeEntryStage::ActualEntry, true));
+    p.machine_blocks[0].items[2] = MirMachineItem::Byte(0xd0);
+    assert!(!fact.is_current_for_layout(&p, MirCalleeEntryStage::ActualEntry, true));
+    assert!(analyze(&p).is_none());
+}
+
+#[test]
 fn literal_capture_composes_with_the_native_entry_and_exit() {
     use crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries;
 

@@ -30,8 +30,16 @@ impl BufferUse {
 pub(in crate::mir6502) fn native_numeric_observations(
     program: &MirProgram,
 ) -> BTreeSet<(u16, u16)> {
+    native_numeric_observations_with_layout(program, None)
+}
+
+pub(in crate::mir6502) fn native_numeric_observations_with_layout(
+    program: &MirProgram,
+    layout: Option<&super::super::super::record_bases::MirPhysicalMemory>,
+) -> BTreeSet<(u16, u16)> {
     let known = MirKnownCalleeSummaries {
-        fixed_storage: Arc::new(MirFixedStorage::new(program)),
+        fixed_storage: Arc::new(MirFixedStorage::at_origin(program,
+            layout.and_then(|m| m.program_image.as_ref()).map_or(0, |r| r.start))),
         ..Default::default()
     };
     let mut ranges = BTreeSet::new();
@@ -103,6 +111,38 @@ pub(in crate::mir6502) fn native_numeric_observations(
                         // Reading both bytes cannot retarget the source pair.
                         read.carrier = None;
                         observe(base, read, routine.id, BufferUse::Ordinary, &mut pending, &mut ranges);
+                    }
+                }
+                if let Some(review) = block_reviews::reviewed_block_at(program, routine, op) {
+                    if let Some(layout) = layout
+                        && review.direct.writes.iter().any(|operand|
+                            operand.resolve(program, routine.id, None).is_some_and(|ranges|
+                                ranges.iter().any(|range| fixed_storage_address(program, &range.base)
+                                    .is_some_and(|address| reviewed_write_aliases_image(layout, address, range.bytes)))))
+                    {
+                        ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
+                    }
+                    for (direction, buffer) in review.buffers.iter().enumerate() {
+                        let Some((cell, bytes)) = buffer else { continue; };
+                        let access = FormalWrite { argument: 0, offset: 0, bytes: *bytes, indexed_global: None,
+                            carrier: if direction == 1 { review.carrier } else { None },
+                            excluded_bases: Default::default(), count: None, reviewed_copy: None };
+                        let mut bases = block_buffer_bases(program, routine, &known, site, cell.clone(), access);
+                        if let Some(range) = reviewed_buffer_range(program, routine, &known, site, &review, direction)
+                            && let Some(base) = fixed_storage_address(program, &range.base)
+                        {
+                            bases.push(Base::Numeric(base));
+                        }
+                        for base in bases {
+                            let redirects = direction == 1 && matches!(base, Base::Numeric(start)
+                                if reviewed_write_may_redirect(&review, start, *bytes)
+                                    || layout.is_some_and(|m| reviewed_write_aliases_image(m, start, *bytes)));
+                            if redirects {
+                                ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
+                            } else {
+                                observe(base, access, routine.id, BufferUse::Ordinary, &mut pending, &mut ranges);
+                            }
+                        }
                     }
                 }
                 let destination = if let MirOp::Store {
@@ -188,6 +228,39 @@ pub(in crate::mir6502) fn native_numeric_observations(
     ranges
 }
 
+fn reviewed_write_aliases_image(
+    layout: &super::super::super::record_bases::MirPhysicalMemory,
+    start: u16,
+    bytes: u16,
+) -> bool {
+    // The image also contains the source pointer cell, which the block can
+    // reload. Without placement the caller cannot eliminate that alias.
+    layout.program_image.as_ref().is_none_or(|image|
+        (0..bytes).any(|i| image.contains(&start.wrapping_add(i))))
+}
+
+/// An earlier opaque operation can hide the reaching definition. Include every
+/// explicit word assignment to the named cell as well as its selected byte lanes.
+fn block_buffer_bases(
+    program: &MirProgram, routine: &MirRoutine, known: &MirKnownCalleeSummaries,
+    site: MirSite, cell: MirMem, access: FormalWrite,
+) -> Vec<Base> {
+    let mut bases = Vec::new();
+    for block in &routine.blocks {
+        for (op_index, op) in block.ops.iter().enumerate() {
+            if let MirOp::Store { dst: MirAddr::Direct(dst), src, width: MirWidth::Word } = op
+                && *dst == cell
+                && let Some(base) = retained_base(program, routine, &known.fixed_storage,
+                    MirSite::Op { block: block.id, op_index }, src, access) {
+                bases.push(base);
+            }
+        }
+    }
+    bases.extend(paired_origin(TracePurpose::NumericObservation, program, routine, known, site,
+        [Lane::Cell(cell.clone()), Lane::Cell(offset_mem(&cell, 1))], 0, access.bytes));
+    bases
+}
+
 fn observe(
     base: Base,
     write: FormalWrite,
@@ -199,7 +272,9 @@ fn observe(
     match base {
         Base::Numeric(n) => {
             let start = n.wrapping_add(write.offset);
-            if usage.can_redirect(start, write.bytes, write.carrier) {
+            if usage.can_redirect(start, write.bytes, write.carrier) || write.bytes > 1 && write.carrier.is_some_and(|lo| [lo, lo.wrapping_add(1)]
+                .into_iter().any(|byte| u16::from(byte).wrapping_sub(start) < write.bytes))
+            {
                 // A later iteration can reload the overwritten pointer and reach any address.
                 ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
             } else {
@@ -207,6 +282,6 @@ fn observe(
             }
         }
         Base::Formal(argument) => pending.push((owner, FormalWrite { argument, ..write }, usage)),
-        Base::Image | Base::Object => {}
+        Base::Image(_) | Base::Object => {}
     }
 }

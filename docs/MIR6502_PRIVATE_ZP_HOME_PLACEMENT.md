@@ -84,6 +84,34 @@ the incoming arguments. Live values need a return guarantee as well.
 Values on either side of the call can use those bytes during disjoint
 lifetimes. [Shared callee contracts](6502_SHARED_CALLEE_FACTS_DESIGN.md)
 
+## Reviewed inline assembly
+
+An `ASM OPAQUE` block can carry its own review inside the opening comment
+lines. It covers one fallthrough block with balanced stack, no calls and no
+incoming register or flag requirements. The review lists the A/X/Y registers
+the block can change. The compiler conservatively assumes flags can change.
+
+```action
+;@actionc reviewed-block-6502 f224518c7e6a7284 clobbers A X Y
+;@actionc reads-through PlPtr[0..255]
+;@actionc writes-through PlPtr[0..255]
+```
+
+The memory contract covers the assembler's explicit storage operands and the
+declared ordinary buffer accesses. Each direction can name one local pointer
+cell and an inclusive last byte offset. The initial format supports one fixed
+ZP pointer pair. An indexed local operand requires space for the entire
+256-byte index range. An assembly reference pins the named local in place.
+Its relocation follows that declaration in each image layout. Other locals
+and parameters remain eligible for ZP.
+
+MIR6502 compares the recorded fingerprint with the bytes, relocations, storage
+declarations and claims at home selection and verification. Its MIR listing
+prints both fingerprints. A mismatch restores the opaque barrier. Fixed
+operand addresses and known numeric buffer ranges protect the old and proposed
+homes. A numeric destination that can overwrite the pointer pair on a repeated
+write prevents relocation. [PMMove source](../samples/toolkit/modern/PMG.ACT)
+
 ## Lifetime-aware spill placement
 
 A private byte spill can share a ZP byte with a named local, a parameter or

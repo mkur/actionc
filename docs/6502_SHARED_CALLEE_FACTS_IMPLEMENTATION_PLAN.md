@@ -1,6 +1,6 @@
 # Implementation plan for shared 6502 callee facts
 
-**Implemented.** The shared 6502 component provides one call contract that classic codegen and MIR6502 can
+**Steps 1–4 are implemented.** The shared 6502 component provides one call contract that classic codegen and MIR6502 can
 both query. For handwritten assembly, review the routine once, with LLM
 assistance, and check the facts into source. The compiler verifies that the
 review matches the selected body. For native Action! routines, each backend
@@ -193,3 +193,132 @@ existing assertions in cross-call homes, parameter handoff, register-copy
 forwarding and directional callee facts. The same failures were checked
 against the pre-change compiler. The counted-copy MADS relocation check
 passed with LF and CRLF listings.
+
+## Compose reviewed inline blocks in MIR6502
+
+The existing block matcher lets `PMMove` place its own private homes. Both
+PMG demos still report an uncertified machine entry at their call to
+`PMMove`. The caller-facing work starts from the current block annotations
+and uses the selected MIR6502 body. Keep entry and normal-return writes as
+separate queries. [Design note](6502_SHARED_CALLEE_FACTS_DESIGN.md#composing-reviewed-inline-blocks)
+
+### 1. Expose an authenticated block transfer
+
+Extend the existing block matcher to supply a transfer at a specific
+`MachineBlock` site. Reuse its fingerprint, typed operand inventory and
+buffer claims. Carry possible A/X/Y and flag clobbers, explicit memory
+reads and writes, and each pointer cell and relative span. Keep unresolved
+addresses symbolic. Apply possible writes as invalidations. Publish a
+definite definition only when the matched facts establish it.
+[Block matcher](../src/mir6502/analysis/known_callees/block_reviews.rs)
+
+**Acceptance.** A matched block exposes its direct operands and relative
+buffer effects. Changing the bytes, a referenced extent or a claim restores
+the opaque transfer. A block's possible write cannot satisfy a later input
+requiring a definite write.
+
+### 2. Compose the entry through the native CFG
+
+Route routines with matched fallthrough blocks through the existing native
+entry analysis. Collect normal call dependencies in the surrounding MIR.
+Apply block reads before definitions in the entry transfer. Account for
+read-before-definition along branches and loop edges. Preserve unresolved
+memory observations when an indirect read might reach an incoming byte.
+Use the actual entry ABI and revalidate the block matches and callee
+dependencies when checking a saved fact against a selected body.
+[Acyclic entry walk](../src/mir6502/analysis/known_callees/entry_inputs/acyclic.rs) ·
+[Entry transfers and freshness](../src/mir6502/analysis/known_callees/entry_inputs.rs)
+
+**Acceptance.** A mixed routine and its wrapper get the correct entry
+requirements, including a native call before a reviewed block. Cover a
+definition on only one incoming path, a stale block, and an independently
+certified entry whose return writes are still open. Inspect the `PMMove`
+trace to identify any remaining entry uncertainty at its actual site.
+
+### 3. Compose the normal-return write footprint
+
+Merge each authenticated block's direct writes with native stores, calls
+and compiler scratch on paths that can return. Resolve the pointer at the
+block site using the existing word-origin and argument facts. Handle known
+numeric bases and in-bounds ordinary objects first. Reuse the projected
+span for caller preservation and physical observations. Account for
+16-bit address wrap. If a write can overwrite a carrier used again, cover
+the redirected writes or keep the return footprint open. Retain
+whole-invocation effects for general memory queries.
+
+For `PMMove`, trace `PlPtr` back through `PMAdr(n)` to the PMG state
+established by `PMGraphics`. Establish a destination range on each path
+that reaches the merge block. The declared `0..255` bound supplies the
+offsets. The selected pointer and buffer extent supply the address proof.
+[Native write summaries](../src/mir6502/analysis/known_callees/native_writes.rs) ·
+[PMG source](../samples/toolkit/modern/PMG.ACT#L156)
+
+**Acceptance.** A proven disjoint destination allows a live caller byte
+to survive. Exercise an overlapping destination, an unknown base, and a
+write that can redirect a later access by overwriting the pointer pair.
+Check that a read-only block contributes its memory observations even
+when the return-write summary is precise.
+
+### 4. Qualify caller placement in both PMG demos
+
+Check the composed facts alongside outgoing ABI stores, resident callee
+homes and scratch in the existing placement trial. Replay the proof in
+the final layout, including overlap checks for the old inline home and the
+proposed ZP bytes. Add a caller VM regression with a live value across a
+mixed routine. Retain the `PMMove` player and missile rotation checks in
+both graphics modes on cartridge and standalone.
+[Placement verification](../src/mir6502/parameter_homes/physical.rs) ·
+[VM home-admission tests](../tools/vm-runtime-tests/tests/home_admission.rs)
+
+**Acceptance.** Build `PMG.DM1` and `PMG.DM2` at `$3000` on both
+runtimes. Compare `main` homes and XEX sizes against the starting checkout.
+The starting traces put `ctr` and `x` inline in both demos, plus `y` in
+`DM2`. Record which homes move and the precise blocker for each remaining
+live value. The traces already identify open return footprints from
+`PMClear` in both demos and `PMCreate` in `DM1`.
+[DM1](../samples/toolkit/modern/PMG.DM1) · [DM2](../samples/toolkit/modern/PMG.DM2)
+
+```sh
+cargo test --lib mir6502::analysis::known_callees
+cargo test --test mir6502_call_abi --test mir6502_cross_call_homes
+cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --locked --test home_admission --test cross_call_homes --test callee_facts
+```
+
+If a slice changes a shared NIR contract, run the snapshot, NIR sweep and
+full Rust test commands from step 4 above. Compare failures with the
+starting checkout.
+
+### PMG qualification
+
+The selected entry fact for `PMMove` now requires A, X and Y and carries
+the possible ZP reads through `PlPtr`. In these demos `PlPtr` comes from
+`PMAdr(n)`, which computes its base from `PM_BaseAdr` and indexes
+`PM_Waste` and `PM_BSize` with `PM_Mode`. The entry and return queries still
+lack a bound on the resulting address. `PMGraphics` checks the aligned
+base against `AppMHi` after subtracting from `HiMem`. This lower-bound
+check supplies neither a launch bound on `HiMem` nor a proof that the
+subtraction avoided wrap. For example, mode 2 and bank 4 with an aligned
+base of `$FC00` yield `$FF80`, whose declared 256-byte span wraps through
+`$007F`. The review bounds offsets relative to that base.
+
+At origin `$3000`, both providers emit XEX files that are byte-identical
+to the reviewed-block baseline before caller composition, with the
+following `main` homes.
+
+| Demo | Live scalar homes in `main` | Cartridge | Standalone |
+| --- | --- | ---: | ---: |
+| `PMG.DM1` | `ctr` and `x` inline | 1,626 bytes | 2,178 bytes |
+| `PMG.DM2` | `ctr`, `x` and `y` inline | 1,701 bytes | 2,387 bytes |
+
+In both demos `ctr` is live across `PMClear`, whose return writes are
+open. In DM1 `x` is live across `PMMove`, whose merge block still has
+an open return-write span. In DM2 `x` and `y` have no suitable ZP pool
+bytes because the indirect reads at `PMMove` can observe incoming ZP.
+The unused `CTR1` and the pointer descriptors stay inline. `PMCreate`
+in DM1 also still reports an open return-write footprint. Inside `PMMove`,
+`n`, `x`, `y`, `i` and `deltaY` retain their ZP homes.
+
+The VM caller regression covers a proven disjoint destination, an
+overlapping ZP destination, a runtime pointer and a stale fingerprint.
+Placement also rejects a destination that can overwrite the live pointer
+carrier or the emitted image.

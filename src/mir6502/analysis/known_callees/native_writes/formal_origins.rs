@@ -192,7 +192,7 @@ impl FormalOrigins<'_> {
                 Some((self.argument(pair, &state)?, offset, bytes, indexed))
             });
             match self.purpose {
-                TracePurpose::Preservation => {
+                TracePurpose::Preservation | TracePurpose::ReviewedBuffer => {
                     if let Some(arg) = dest.map(|(arg, ..)| arg)
                         .or_else(|| self.index_argument(op, &state))
                     {
