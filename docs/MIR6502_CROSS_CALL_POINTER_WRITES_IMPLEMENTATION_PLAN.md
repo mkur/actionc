@@ -170,3 +170,49 @@ MIR6502 body and keep the general invocation memory query conservative.
    sizes and sort-only cycles. Record any missing bound at its proof site.
    [SORT implementation](../samples/toolkit/modern/SORT.ACT#L130) ·
    [SORT runtime oracle](../fixtures/runtime/sort_runtime.act)
+
+## Toolkit SORT qualification
+
+The native proof follows the prepared addresses in `BSwap`, `CSwap` and
+`ISwap`. `BSwap` uses a stride of one byte. The other branches double the
+index and write both byte lanes. The proof checks the descriptor
+reload after the first store. Focused VM cases exercise a disjoint array, an
+overlapping high byte, wraparound at `$FFFF`, and a first store that retargets
+the second. A separate case keeps an inline home when an indexed read observes
+its address and the write lands elsewhere. Two calls to one writer in distinct
+blocks use their own indices, including a case where only one branch overlaps
+the candidate home. [Home admission checks](../tools/vm-runtime-tests/tests/home_admission.rs)
+
+In both demos, `Swap` can dispatch through `BArray`, `IArray` or `CArray`.
+The five `Partition` call sites match their selected `Swap` calls. Their write
+footprints still lack a reaching descriptor value and a bound on the outgoing
+indices. The invocation proof starts at `Partition` and cannot carry the array
+assignment or `SortKind` from `SortB` or `SortS` through `QuickSort` and preceding
+`Compare` calls. `GetFirst` obtains the partition limits from a mutable work
+list, and the inner loops update `i` and `j` according to comparisons of the
+array contents. The sort length alone supplies no bound at those stores.
+[Dispatch and partition](../samples/toolkit/modern/SORT.ACT#L196)
+
+All six `Partition` homes stay inline on both runtimes. Their word start
+addresses are listed in declaration order.
+
+| Demo | `low` | `high` | `i` | `j` | `pivot` | `mid` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `SORT.DM1` | `$308B` | `$308D` | `$308F` | `$3091` | `$3093` | `$3095` |
+| `SORT.DM2` | `$3010` | `$3012` | `$3014` | `$3016` | `$3018` | `$301A` |
+
+All four XEX files at `$3000` are byte-identical to the pre-change builds. The
+VM calls `SortB` on 500 deterministic bytes in both directions for DM1 and
+`SortS` on 40 directory-style strings for DM2. It validates sorted output and
+stack balance on each call. Cycles cover the sort calls alone.
+
+| Demo | Runtime | XEX bytes | Ascending cycles | Descending cycles |
+| --- | --- | ---: | ---: | ---: |
+| `SORT.DM1` | Cartridge | 3,860 | 1,730,262 | 1,469,713 |
+| `SORT.DM1` | Standalone | 4,727 | 1,760,076 | 1,491,355 |
+| `SORT.DM2` | Cartridge | 2,210 | 174,077 | |
+| `SORT.DM2` | Standalone | 2,701 | 175,703 | |
+
+The callee-summary, call-ABI, cross-call home, and parameter-pointer tests
+passed. The home-admission and cross-call VM targets passed, as did the SORT
+runtime fixture and the MADS reconstruction check with LF and CRLF inputs.
