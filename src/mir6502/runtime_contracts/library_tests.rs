@@ -1930,6 +1930,8 @@ fn formatted_return_footprints_check_the_literal_and_error_continuation() {
     let source = "MODULE APP USE SYS CARD word=$0700
         PROC Main()
           SYS.PrintH(word) SYS.PrintF(\"%H: %% %E\",word)
+          SYS.PrintF(\"%C%S%I%U%E\",65,\"TXT\",word,word)
+          SYS.PrintF(\"%S\",$0700) SYS.PrintF(\"%U%S\",word,\"TXT\")
           SYS.PrintF(\"%S\",word) SYS.PrintF(\"%H%H\",word) SYS.PrintF(\"ends %\",word)
         RETURN ENDMODULE";
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
@@ -1952,7 +1954,7 @@ fn formatted_return_footprints_check_the_literal_and_error_continuation() {
                     }
                 }
             }
-            assert_eq!(footprints, [default_error_vector, default_error_vector, false, false, false], "{runtime:?}");
+            assert_eq!(footprints, [default_error_vector, default_error_vector, default_error_vector, default_error_vector, false, false, false, false], "{runtime:?}");
         }
     }
 }
@@ -1997,6 +1999,55 @@ fn file_return_footprints_require_safe_buffers_and_error_continuation() {
                 }
             }
             assert_eq!(bounded, [vec![default_error_vector; 8], vec![false; 2]].concat(), "{runtime:?}");
+        }
+    }
+}
+
+#[test]
+fn narrow_integer_output_bounds_the_sign_digits_and_eol() {
+    use crate::mir6502::analysis::known_callees::{MirCalleeEntryStage, MirKnownMemoryWrites};
+    use crate::mir6502::analysis::sites::MirSite;
+    use crate::mir6502::parameter_homes::ResidenceCalls;
+    use crate::runtime::Runtime;
+
+    let source = "MODULE APP USE SYS PROC Main()
+        SYS.PrintB(8) SYS.PrintBE(8) SYS.PrintBD(1,8) SYS.PrintBDE(1,8)
+        SYS.PrintI(-42) SYS.PrintIE(-42) SYS.PrintID(1,-42) SYS.PrintIDE(1,-42)
+        SYS.PrintCD(1,42) SYS.PrintCDE(1,42)
+        RETURN ENDMODULE";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for default_error_vector in [false, true] {
+            let config = crate::mir6502::Mir6502Config {
+                default_error_vector,
+                ..crate::mir6502::Mir6502Config::optimized()
+            };
+            let program = crate::mir6502::materialize_program_with_origin_and_runtime(
+                crate::mir6502::lower_program(&checked_nir(source)).unwrap(),
+                &config,
+                0x3000,
+                runtime,
+            ).unwrap();
+            let main = program.routines.iter().find(|r| r.abi == MirRoutineAbi::ProgramEntry).unwrap();
+            let mut facts = ResidenceCalls::at_origin(&program, MirCalleeEntryStage::ActualEntry, 0x3000);
+            let mut count = 0;
+            for block in &main.blocks {
+                for (op_index, op) in block.ops.iter().enumerate() {
+                    if super::library::has_cio_entry(&program, op) {
+                        count += 1;
+                        let site = MirSite::Op { block: block.id, op_index };
+                        let writes = facts.home_writes_at(main, site, op);
+                        if default_error_vector {
+                            let MirKnownMemoryWrites::Pointee { numeric, .. } = writes.unwrap()
+                            else { panic!("missing FPP workspace for {runtime:?}") };
+                            assert!(numeric.contains(&(0xd4, 44)));
+                            assert!(numeric.contains(&(0x0550, 6)));
+                        } else {
+                            assert!(writes.is_err(), "{runtime:?}");
+                        }
+                    }
+                }
+            }
+            assert_eq!(count, 10, "{runtime:?}");
         }
     }
 }

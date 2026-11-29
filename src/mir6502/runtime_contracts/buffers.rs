@@ -122,14 +122,23 @@ pub(super) fn literal_counted_argument<'a>(
     caller: &MirRoutine,
     site: MirSite,
     call: &MirOp,
-    argument: usize,
+    offset: u16,
     known: &crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries,
 ) -> Option<&'a [u8]> {
     let MirOp::Call { args, .. } = call else { return None; };
+    let mut start = 0;
+    let argument = args.iter().position(|arg| {
+        let at_start = start == offset;
+        start += u16::from(crate::mir6502::abi::action_arg_width_bytes(arg.width));
+        at_start
+    })?;
     let first = args.get(argument)?;
     let mem = match (&first.width, &first.value) {
         (MirWidth::Word, MirValue::StaticAddr(id)) => MirMem::Static { id: *id, offset: 0 },
-        (MirWidth::Byte, _) => {
+        (MirWidth::Byte, _) if args.iter().all(|arg| arg.width == MirWidth::Byte) => {
+            // The materialized Call emits only the jump. Fixed-ZP payloads
+            // have already been written, including when the call retains a
+            // diagnostic value for their source operand.
             let second = args.get(argument + 1)?;
             let staged_lane = |arg: &MirCallArg| match (&arg.home, &arg.value) {
                 (MirArgHome::Reg(dest), MirValue::Def(MirDef::Reg(src)))

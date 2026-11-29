@@ -44,7 +44,7 @@ pub(in crate::mir6502) fn file_return_writes(
             caller,
             site,
             call,
-            usize::from(argument),
+            offset(argument)?,
             known,
         )
     };
