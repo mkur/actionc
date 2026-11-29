@@ -927,7 +927,7 @@ fn summarize_routine_writes(
             } else if callees.native_pointer_writes && super::effects::writes_ordinary_pointee(op) {
                 let site = MirSite::Op { block: block.id, op_index };
                 let Some(store) = native_writes::store(program, routine, callees, values, site, op,
-                    |site| formal_origins.get(&site).copied()) else {
+                    |site| formal_origins.destinations.get(&site).copied()) else {
                     return MirKnownMemoryWrites::Unknown;
                 };
                 writes.merge(&store);

@@ -5,9 +5,11 @@ use crate::mir6502::ir::{
     MirAddr, MirAddressConsumer, MirDef, MirParamLane, MirPointerPair, MirValue, MirWidth,
 };
 
+type IndirectAccess = (MirPointerPair, u16, u16, bool);
+
 /// A selected indirect instruction either sets Y from its operand or uses the
 /// live byte in Y. Keep the latter's full 256 possible offsets when necessary.
-fn destination(op: &MirOp) -> Option<(MirPointerPair, u16, u16, bool)> {
+fn destination(op: &MirOp) -> Option<IndirectAccess> {
     let (consumer, offset, width) = match op {
         MirOp::StoreIndirect {
             consumer, offset, ..
@@ -22,6 +24,7 @@ fn destination(op: &MirOp) -> Option<(MirPointerPair, u16, u16, bool)> {
             destination_offset,
             ..
         } => (*destination, *destination_offset, 2),
+        MirOp::IndirectWordCompound { target, offset, .. } => (*target, *offset, 2),
         MirOp::Store {
             dst: MirAddr::FixedIndirectIndexedY { zp },
             width,
@@ -55,6 +58,15 @@ fn destination(op: &MirOp) -> Option<(MirPointerPair, u16, u16, bool)> {
         }
         _ => None,
     }
+}
+
+fn compound_source(op: &MirOp) -> Option<IndirectAccess> {
+    let MirOp::IndirectWordCompound {
+        source: MirAddressConsumer::IndirectIndexedY(pair),
+        offset,
+        ..
+    } = op else { return None; };
+    Some((*pair, *offset, 2, false))
 }
 
 fn fixed_pair(routine: &MirRoutine, pair: MirPointerPair) -> Option<u8> {
@@ -851,7 +863,24 @@ fn store_base(
                 indexed_global: None, carrier: None, excluded_bases: Default::default(), count: None, reviewed_copy: None }));
         }
     }
-    let (pair, mut offset, mut bytes, indexed) = destination(op)?;
+    let allow_split_table = matches!(op, MirOp::Store {
+        dst: MirAddr::FixedIndirectIndexedY { .. }, width: MirWidth::Byte, ..
+    });
+    indirect_base(purpose, program, routine, known, values, site,
+        destination(op)?, allow_split_table, formal)
+}
+
+fn indirect_base(
+    purpose: TracePurpose,
+    program: &MirProgram,
+    routine: &MirRoutine,
+    known: &MirKnownCalleeSummaries,
+    values: &MirMachineValueAvailability,
+    site: MirSite,
+    (pair, mut offset, mut bytes, indexed): IndirectAccess,
+    allow_split_table: bool,
+    formal: impl FnOnce() -> Option<EntryByte>,
+) -> Option<(Base, FormalWrite)> {
     let lo = fixed_pair(routine, pair)?;
     let hi = lo.wrapping_add(1);
     if indexed {
@@ -882,7 +911,7 @@ fn store_base(
         }
         _ if reviewed_pointer(program, routine, known, site, lo) => Base::Object,
         _ if purpose == TracePurpose::Preservation
-            && matches!(op, MirOp::Store { dst: MirAddr::FixedIndirectIndexedY { .. }, width: MirWidth::Byte, .. })
+            && allow_split_table
             && split_tables::is_program_word(program, routine, known, site, [lo, hi]) =>
         {
             Base::Object

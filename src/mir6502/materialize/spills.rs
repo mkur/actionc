@@ -325,12 +325,14 @@ pub(super) fn forward_block_local_spill_accumulator(
 pub(in crate::mir6502) fn discover_spill_forwards(
     routine: &MirRoutine,
     context: &PostHomeRewriteContext<'_, '_>,
+    layout: &MaterializeLayout,
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for block in &routine.blocks {
         let mut a_value = None;
         for index in 0..block.ops.len() {
-            for (replacement, kept_stores) in indirect_load_spill_forward_shapes(&block.ops, index)
+            for (replacement, kept_stores) in
+                indirect_load_spill_forward_shapes(&block.ops, index, routine, layout)
             {
                 let consumed =
                     if matches!(block.ops.get(index + 2), Some(MirOp::LoadIndirect { .. })) {
@@ -405,7 +407,12 @@ pub(in crate::mir6502) fn discover_spill_forwards(
     plans
 }
 
-fn indirect_load_spill_forward_shapes(ops: &[MirOp], index: usize) -> Vec<(Vec<MirOp>, u16)> {
+fn indirect_load_spill_forward_shapes(
+    ops: &[MirOp],
+    index: usize,
+    routine: &MirRoutine,
+    layout: &MaterializeLayout,
+) -> Vec<(Vec<MirOp>, u16)> {
     if matches!(ops.get(index + 2), Some(MirOp::LoadIndirect { .. })) {
         let Some(MirOp::LoadIndirect {
             consumer: lo,
@@ -495,6 +502,7 @@ fn indirect_load_spill_forward_shapes(ops: &[MirOp], index: usize) -> Vec<(Vec<M
             || *hi_offset != lo_offset.saturating_add(1)
             || lo_reload != lo_spill
             || hi_reload != hi_spill
+            || !store_preserves_indirect_pointer(lo_store, *hi, routine, layout)
         {
             return Vec::new();
         }
@@ -567,6 +575,37 @@ fn indirect_load_spill_forward_shapes(ops: &[MirOp], index: usize) -> Vec<(Vec<M
         (vec![load.clone(), final_store.clone()], 0),
         (vec![load.clone(), store.clone(), final_store.clone()], 1),
     ]
+}
+
+/// The pair rewrite moves the low destination store before the high read.
+/// Both indirect loads must still fetch their address from the original pair.
+fn store_preserves_indirect_pointer(
+    store: &MirOp,
+    consumer: MirAddressConsumer,
+    routine: &MirRoutine,
+    layout: &MaterializeLayout,
+) -> bool {
+    let MirOp::Store { dst: MirAddr::Direct(mem), .. } = store else {
+        return false;
+    };
+    if layout.ordinary_range_is_outside_zero_page(routine.id, mem, 1) {
+        return true;
+    }
+    let allocation = |slot| routine.frame.zero_page_allocations.iter()
+        .find(|a| a.slot == slot).map(|a| a.start.0);
+    let pointer = match consumer.pointer_pair() {
+        MirPointerPair::Fixed { lo } => Some(lo.0),
+        MirPointerPair::Virtual(slot) => allocation(slot),
+    };
+    let address = match mem {
+        MirMem::FixedZeroPage(slot) => Some(u16::from(slot.0)),
+        MirMem::ZeroPage(slot) => allocation(*slot).map(u16::from),
+        _ => layout.mem_address(routine.id, mem),
+    };
+    match (pointer, address) {
+        (Some(lo), Some(addr)) => addr != u16::from(lo) && addr != u16::from(lo.wrapping_add(1)),
+        _ => false,
+    }
 }
 
 fn immediate_register_spill_forward_shape(

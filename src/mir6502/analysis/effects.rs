@@ -1483,7 +1483,8 @@ pub(in crate::mir6502) fn writes_ordinary_pointee(op: &MirOp) -> bool {
             | MirAddr::PointerIndex { .. } | MirAddr::ComputedIndex { .. }
             | MirAddr::IndirectIndexedY { .. } | MirAddr::FixedIndirectIndexedY { .. }, .. }
         | MirOp::StoreIndirect { .. } | MirOp::CopyIndirectWord { .. }
-        | MirOp::CopyDirectWordToIndirect { .. })
+        | MirOp::CopyDirectWordToIndirect { .. }
+        | MirOp::IndirectWordCompound { .. })
         || matches!(op,
             MirOp::Store { dst: MirAddr::AbsoluteIndexedX { base } | MirAddr::AbsoluteIndexedY { base }, .. }
                 if matches!(base, MirMem::Absolute(_) | MirMem::Global { .. } | MirMem::Static { .. }))

@@ -2636,18 +2636,39 @@ mod tests {
     #[test]
     fn allocate_executes_through_the_vm_library() {
         let expected = hex_bytes(
-            "a1 09 00 00 00 70 00 00 10 71 10 00 08 74 00 74 08 00 80 75 08 00 00 76 \
+            "a1 09 00 00 00 70 00 00 10 71 10 00 38 74 30 74 08 00 80 75 08 00 30 76 \
              30 00 00 00 10 78 20 00 00 00 30 79 00 79 00 00 00 7a 00 01 00 00",
         );
-        assert_both_cartridge_backends(
-            "ALLOCATE",
-            "allocate_runtime.act",
-            6_000,
-            &[MemoryExpectation {
-                start: RESULT_START,
-                bytes: &expected,
-            }],
+        let expectations = [MemoryExpectation { start: RESULT_START, bytes: &expected }];
+        assert_both_cartridge_backends("ALLOCATE", "allocate_runtime.act", 6_000, &expectations);
+        assert_runtime_case(
+            "standalone ALLOCATE", "allocate_runtime.act", CompileMode::Mir6502, 6_000, &expectations,
         );
+    }
+
+    #[test]
+    fn compound_pointee_aliases_preserve_explicit_zero_page_addresses() {
+        let max_steps = 6_000;
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for write_case in [false, true] {
+                let outcome = run_runtime_fixture_with_setup(
+                    "indirect_word_compound_home_alias.act", CompileMode::Mir6502, runtime, true, max_steps,
+                    |vm| {
+                        let ram = vm.bus_mut().ram_mut();
+                        ram.write_word(0x00e6, 0x5555);
+                        ram.write_word(0x7000, 7);
+                        ram.write_word(0x7100, 0x0200);
+                        ram.write(0x0610, u8::from(write_case));
+                    },
+                );
+                assert_eq!(outcome.stop_reason(), StopReason::StepLimit { max_steps });
+                let memory = outcome.memory();
+                let word = |address| u16::from_le_bytes([memory.read(address), memory.read(address + 1)]);
+                assert_eq!(word(0x0600), 0x1235, "{runtime:?}/{write_case}");
+                assert_eq!(word(0x7000), if write_case { 7 } else { 0x555c }, "{runtime:?}/{write_case}");
+                assert_eq!(word(0x00e6), if write_case { 0x5755 } else { 0x5555 }, "{runtime:?}/{write_case}");
+            }
+        }
     }
 
     #[test]

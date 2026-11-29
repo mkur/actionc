@@ -1,0 +1,19 @@
+TYPE BLOCK=[CARD size,next]
+CARD out=$0600
+BYTE writeCase=$0610
+
+PROC Merge(BLOCK POINTER target,source CARD seed)
+  CARD keep
+  keep=seed+1
+  target.size=target.size+source.size
+  out=keep
+RETURN
+
+PROC Main()
+  IF writeCase THEN
+    Merge($00E6,$7100,$1234)
+  ELSE
+    Merge($7000,$00E6,$1234)
+  FI
+  DO OD
+RETURN

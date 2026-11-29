@@ -418,3 +418,22 @@ fn each_call_discharges_forwarded_and_aliased_write_arguments() {
     assert!(matches!(writes("Aliased"), MirKnownMemoryWrites::Pointee { numeric, .. }
         if numeric == &[(0xa2, 1)]), "{:?}", writes("Aliased"));
 }
+
+#[test]
+fn compound_observations_include_both_word_operands_at_the_call() {
+    for (target, source, expected) in [
+        ("$7000", "$00E6", (0x00e6, 2)),
+        ("$00E6", "$7100", (0x00e6, 2)),
+        ("$00AA", "$7100", (0, u16::MAX)),
+    ] {
+        let program = materialized(&format!("TYPE BLOCK=[CARD size,next] CARD out=$600
+            PROC Merge(BLOCK POINTER target,source CARD seed)
+              CARD keep
+              keep=seed+1 target.size=target.size+source.size out=keep
+            RETURN
+            PROC Main() Merge({target},{source},$1234) RETURN"));
+        assert!(program.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
+            .any(|op| matches!(op, MirOp::IndirectWordCompound { .. })));
+        assert!(native_numeric_observations(&program).contains(&expected), "{target}/{source}");
+    }
+}

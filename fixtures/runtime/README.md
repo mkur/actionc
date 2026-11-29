@@ -231,11 +231,16 @@ The ALLOCATE fixture includes the maintained modern Toolkit implementation and
 uses separate fixed heap regions for empty-list, exact removal, split,
 `$00FF/$0100` selection, insertion, left and right coalescing, repeated
 allocate/free, and `AllocInit` scenarios. The 46 result bytes at
-`$0600-$062D` contain hard-coded return values and free-list snapshots; backend
-equality alone is not used as the correctness oracle. The Toolkit source's
+`$0600-$062D` contain hard-coded return values and free-list snapshots.
+The boundary and insertion cases traverse links with different low pointer
+bytes. The Toolkit source's
 original two-sided-coalescing behavior is not asserted here because it updates
 the just-freed header instead of the preceding free block after a left merge;
 that source-level issue is separate from backend equivalence.
+
+`indirect_word_compound_home_alias.act` uses an explicit `$00E6` as the
+source and destination in separate VM runs. The VM seeds page zero and checks
+the pointee values and a local live across the operation on both runtimes.
 
 The SORT fixture includes the maintained modern Toolkit implementation and
 checks hard-coded BYTE, CARD, INT, and string results under both backends. It

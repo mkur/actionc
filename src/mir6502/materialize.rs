@@ -3083,7 +3083,7 @@ fn run_posthome_structural_group(
         verify_cfg_after_transform(routine, "high-bit shift/XOR carry selection")?;
     }
     run_analyzed_param_home_reloads(routine, layout, peephole_stats)?;
-    run_analyzed_spill_forwards(routine, peephole_stats)?;
+    run_analyzed_spill_forwards(routine, layout, peephole_stats)?;
     run_analyzed_direct_inc_dec_updates(routine, layout, peephole_stats)?;
     run_analyzed_staged_word_forwards(
         routine,
@@ -3301,11 +3301,14 @@ fn run_analyzed_staged_word_forwards(
 
 fn run_analyzed_spill_forwards(
     routine: &mut super::ir::MirRoutine,
+    layout: &MaterializeLayout,
     peephole_stats: &mut MirPeepholeStats,
 ) -> Result<(), Vec<MirDiagnostic>> {
     let mut driver = MirPostHomeRewriteDriver::default().with_trace_named(&peephole_stats.trace, "run_analyzed_spill_forwards");
     let result = driver
-        .run_fixed_point(routine, spills::discover_spill_forwards)
+        .run_fixed_point(routine, |routine, context| {
+            spills::discover_spill_forwards(routine, context, layout)
+        })
         .map_err(|error| {
             vec![MirDiagnostic::routine(
                 &routine.name,

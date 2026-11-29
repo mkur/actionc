@@ -42,25 +42,31 @@ struct FormalOrigins<'a> {
     inputs: Origins,
 }
 
+#[derive(Default)]
+pub(in super::super) struct FormalAccessOrigins {
+    pub(in super::super) destinations: BTreeMap<MirSite, EntryByte>,
+    pub(super) compound_sources: BTreeMap<MirSite, EntryByte>,
+}
+
 pub(in super::super) fn formal_origins(
     program: &MirProgram,
     routine: &MirRoutine,
     known: &MirKnownCalleeSummaries,
     purpose: TracePurpose,
-) -> BTreeMap<MirSite, EntryByte> {
+) -> FormalAccessOrigins {
     let Some(params) = &routine.frame.direct_parameter_abi else {
-        return BTreeMap::new();
+        return FormalAccessOrigins::default();
     };
     if !params.iter().any(|p| p.width().bytes() == 2) {
-        return BTreeMap::new();
+        return FormalAccessOrigins::default();
     }
     let Some(lanes) =
         crate::mir6502::abi::parameter_bytes(params).and_then(crate::mir6502::abi::argument_lanes)
     else {
-        return BTreeMap::new();
+        return FormalAccessOrigins::default();
     };
     let Ok(cfg) = MirCfg::from_routine(routine) else {
-        return BTreeMap::new();
+        return FormalAccessOrigins::default();
     };
     let inputs = lanes
         .into_iter()
@@ -84,11 +90,16 @@ pub(in super::super) fn formal_origins(
         inputs,
     };
     let facts = solve_dataflow(&problem.cfg, &problem);
-    let mut sites = BTreeMap::new();
+    let mut sites = FormalAccessOrigins::default();
     for block in &routine.blocks {
         if let Some(Some(state)) = facts.in_state(block.id) {
-            problem.walk(block, state.clone(), |site, argument| {
-                sites.insert(site, argument);
+            problem.walk(block, state.clone(), |site, destination, source| {
+                if let Some(argument) = destination {
+                    sites.destinations.insert(site, argument);
+                }
+                if let Some(argument) = source {
+                    sites.compound_sources.insert(site, argument);
+                }
             });
         }
     }
@@ -174,25 +185,27 @@ impl FormalOrigins<'_> {
         &self,
         block: &MirBlock,
         mut state: Origins,
-        mut store: impl FnMut(MirSite, EntryByte),
+        mut access: impl FnMut(MirSite, Option<EntryByte>, Option<EntryByte>),
     ) -> Origins {
         for (op_index, op) in block.ops.iter().enumerate() {
             let dest = destination(op).and_then(|(pair, offset, bytes, indexed)| {
                 Some((self.argument(pair, &state)?, offset, bytes, indexed))
             });
-            if let Some((arg, ..)) = dest {
-                store(
-                    MirSite::Op {
-                        block: block.id,
-                        op_index,
-                    },
-                    arg,
-                );
-            }
-            if self.purpose == TracePurpose::Preservation
-                && let Some(arg) = self.index_argument(op, &state)
-            {
-                store(MirSite::Op { block: block.id, op_index }, arg);
+            match self.purpose {
+                TracePurpose::Preservation => {
+                    if let Some(arg) = dest.map(|(arg, ..)| arg)
+                        .or_else(|| self.index_argument(op, &state))
+                    {
+                        access(MirSite::Op { block: block.id, op_index }, Some(arg), None);
+                    }
+                }
+                TracePurpose::NumericObservation => {
+                    let source = compound_source(op)
+                        .and_then(|(pair, ..)| self.argument(pair, &state));
+                    if dest.is_some() || source.is_some() {
+                        access(MirSite::Op { block: block.id, op_index }, dest.map(|(arg, ..)| arg), source);
+                    }
+                }
             }
             if matches!(op, MirOp::SArgsCapture { .. }) {
                 let mut next = Origins::new();
@@ -303,6 +316,6 @@ impl DataflowProblem<MirCfg> for FormalOrigins<'_> {
     }
     fn transfer(&self, block: MirBlockId, state: &Self::State) -> Self::State {
         let block = &self.routine.blocks[self.cfg.block_index(block)?];
-        Some(self.walk(block, state.as_ref()?.clone(), |_, _| {}))
+        Some(self.walk(block, state.as_ref()?.clone(), |_, _, _| {}))
     }
 }

@@ -62,7 +62,7 @@ PROC Main()
 
   ; Skip $00FF and select/split $0108 for a $0100 request.
   p=$7200
-  q=$7400
+  q=$7430
   p.size=$00FF
   p.next=q
   q.size=$0108
@@ -73,9 +73,9 @@ PROC Main()
   boundarySecondSize=q.size
   completed==+1
 
-  ; Insert between two nonadjacent blocks.
+  ; Traversal must finish reading next before replacing the current pointer.
   p=$7500
-  q=$7600
+  q=$7630
   target=$7580
   p.size=$20
   p.next=q

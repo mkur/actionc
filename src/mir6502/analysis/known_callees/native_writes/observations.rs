@@ -3,17 +3,22 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum BufferUse {
     Ordinary,
+    CompoundDestination,
     Cio,
     CioDescriptorWrite,
 }
 
 impl BufferUse {
-    fn can_redirect(self, base: u16, bytes: u16) -> bool {
+    fn can_redirect(self, base: u16, bytes: u16, carrier: Option<u8>) -> bool {
         // Accessing the cartridge bank controls can replace the code of the
         // selected wrapper during execution. Record input and NOTE can also
         // redirect later accesses by overwriting their own pointer bytes.
         self != Self::Ordinary && crate::callee6502::sys_cio::accesses_bank_controls(base, bytes)
             || self == Self::CioDescriptorWrite && (0xa1u16..=0xa6).any(|a| a.wrapping_sub(base) < bytes)
+            || self == Self::CompoundDestination && carrier.is_some_and(|lo| {
+                [lo, lo.wrapping_add(1)].into_iter()
+                    .any(|byte| u16::from(byte).wrapping_sub(base) < bytes)
+            })
     }
 }
 
@@ -83,8 +88,21 @@ pub(in crate::mir6502) fn native_numeric_observations(
                             }
                         });
                     for (base, bytes) in fixed {
-                        if BufferUse::Cio.can_redirect(base, bytes) { ranges.extend([(0, u16::MAX), (u16::MAX, 1)]); }
+                        if BufferUse::Cio.can_redirect(base, bytes, None) { ranges.extend([(0, u16::MAX), (u16::MAX, 1)]); }
                         else { ranges.insert((base, bytes)); }
+                    }
+                }
+                if let Some(source) = compound_source(op) {
+                    let values = trackers.entry(routine.id)
+                        .or_insert_with(|| crate::mir6502::runtime_contracts::buffers::argument_values(program, routine))
+                        .as_ref();
+                    if let Some((base, mut read)) = values.and_then(|values| indirect_base(
+                        TracePurpose::NumericObservation, program, routine, &known, values, site,
+                        source, false, || origins.compound_sources.get(&site).copied(),
+                    )) {
+                        // Reading both bytes cannot retarget the source pair.
+                        read.carrier = None;
+                        observe(base, read, routine.id, BufferUse::Ordinary, &mut pending, &mut ranges);
                     }
                 }
                 let destination = if let MirOp::Store {
@@ -121,14 +139,19 @@ pub(in crate::mir6502) fn native_numeric_observations(
                                 values,
                                 site,
                                 op,
-                                || origins.get(&site).copied(),
+                                || origins.destinations.get(&site).copied(),
                             )
                         })
                 } else {
                     None
                 };
                 if let Some((base, write)) = destination {
-                    observe(base, write, routine.id, BufferUse::Ordinary, &mut pending, &mut ranges);
+                    let usage = if matches!(op, MirOp::IndirectWordCompound { .. }) {
+                        BufferUse::CompoundDestination
+                    } else {
+                        BufferUse::Ordinary
+                    };
+                    observe(base, write, routine.id, usage, &mut pending, &mut ranges);
                 }
             }
         }
@@ -176,7 +199,7 @@ fn observe(
     match base {
         Base::Numeric(n) => {
             let start = n.wrapping_add(write.offset);
-            if usage.can_redirect(start, write.bytes) {
+            if usage.can_redirect(start, write.bytes, write.carrier) {
                 // A later iteration can reload the overwritten pointer and reach any address.
                 ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
             } else {
