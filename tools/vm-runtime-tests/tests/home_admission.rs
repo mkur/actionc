@@ -229,6 +229,77 @@ PROC Main() Runner(31) RETURN"#
 }
 
 #[test]
+fn indexed_write_calls_in_distinct_blocks_use_their_own_indices() {
+    let source = |base: u16| {
+        format!(
+            r#"
+BYTE ARRAY ptr
+BYTE seen=$0900, next=$0901, last=$0902, choose=$0903
+PROC Write(CARD i)
+  ptr(i)=$2A
+RETURN
+PROC Runner(BYTE keep)
+  ptr=${base:04X}
+  IF choose THEN
+    Write(3)
+  ELSE
+    Write(5)
+  FI
+  seen=keep next=keep+1 last=keep+2
+RETURN
+PROC Main() Runner(31) RETURN"#
+        )
+    };
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let cfg = Mir6502Config {
+            enable_parameter_argument_handoff: false,
+            ..config()
+        };
+        let build = |base| {
+            mir6502::generate_output_with_config_and_runtime(
+                &nir(&source(base)),
+                0x3000,
+                &cfg,
+                runtime,
+            )
+            .unwrap()
+        };
+        let disjoint = build(0x7000);
+        let home = assert_zp(&disjoint, "Runner", "keep");
+        let alias_base = home - 5;
+        let overlap = build(alias_base);
+        assert_ne!(
+            overlap
+                .map
+                .storage_symbols
+                .iter()
+                .find(|s| s.name == "keep")
+                .unwrap()
+                .address,
+            home,
+            "{runtime:?}"
+        );
+        for (out, base) in [(&disjoint, 0x7000), (&overlap, alias_base)] {
+            let code = actionc::codegen::format_load_file(out);
+            let entry = out
+                .routine_addresses
+                .iter()
+                .find(|r| r.name == "Runner")
+                .unwrap()
+                .address;
+            for (choose, index) in [(1, 3), (0, 5)] {
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(profile, &code).unwrap();
+                vm.bus_mut().ram_mut().write(0x0903, choose);
+                let vm = machine::call(vm, &mut Observe, entry, &[31]);
+                assert_eq!(machine::bytes(&vm, 0x0900, 3), [31, 32, 33], "{runtime:?}");
+                assert_eq!(machine::bytes(&vm, base + index, 1), [0x2a], "{runtime:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn indexed_pointer_read_protects_the_original_inline_home() {
     use actionc::codegen::CodegenOutput;
 
