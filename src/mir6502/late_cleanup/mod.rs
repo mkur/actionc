@@ -109,6 +109,27 @@ fn observable_reads(program: &MirProgram, memory: &MirPhysicalMemory) -> Vec<(Op
     read_aliases(program, memory, false)
 }
 
+/// Reuse the terminal cleanup inventory for explicit observations outside a
+/// compiler scratch lifetime, including assembly and declared ABI reads.
+pub(super) fn scratch_read_aliases(
+    program: &MirProgram,
+    memory: &MirPhysicalMemory,
+) -> Vec<(Option<u16>, u16)> {
+    let mut reads = read_aliases(program, memory, true);
+    for routine in &program.routines {
+        for block in &routine.blocks {
+            let effects = super::analysis::effects::classify_terminator(&block.terminator);
+            reads.extend(effects.memory.reads.iter().map(|mem| (memory.address(routine.id, mem), 1)));
+        }
+    }
+    reads.extend(
+        super::analysis::known_callees::native_numeric_observations(program)
+            .into_iter()
+            .map(|(address, bytes)| (Some(address), bytes)),
+    );
+    reads
+}
+
 #[derive(Debug)]
 struct ReadObservation {
     owner: RoutineId,

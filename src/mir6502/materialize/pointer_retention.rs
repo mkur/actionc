@@ -1,5 +1,6 @@
 //! Costed complete-base retention after all earlier home/placement decisions.
 use super::*;
+mod paged_word;
 mod promotion;
 pub(in crate::mir6502) mod checked_ranges;
 use crate::mir6502::MirRoutine;
@@ -118,7 +119,23 @@ fn apply_with_bounded_calls_traced(
     let mut proposed = baseline.clone();
     let mut stats = MirPeepholeStats::with_trace(trace);
     let mut affected = BTreeSet::new();
+    let scratch_reads = std::cell::LazyCell::new(|| {
+        crate::mir6502::late_cleanup::scratch_read_aliases(baseline, map)
+    });
+    let scratch_is_unobserved = |address: u16| {
+        scratch_reads.iter().all(|&(base, bytes)| {
+            base.is_some_and(|base| address.wrapping_sub(base) >= bytes)
+        })
+    };
     for r in &mut proposed.routines {
+        if !promote
+            && bounded_calls
+            && paged_word::has_candidate(r)
+            && paged_word::retain(proofs, r, map, scratch_is_unobserved, &known)
+        {
+            affected.insert(r.id);
+            stats.record(r.id, "pointer-retention-paged-word");
+        }
         if !has_setup(r) {
             continue;
         }
@@ -664,14 +681,16 @@ fn select_traced(
     promote: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    if !baseline.routines.iter().any(has_setup) {
+    let bounded_calls =
+        config.enable_pointer_call_retention && config.enable_bounded_call_pointer_retention;
+    if !baseline.routines.iter().any(|r| {
+        has_setup(r) || (!promote && bounded_calls && paged_word::has_candidate(r))
+    }) {
         return Ok(baseline);
     }
     let Some(map) = memory_traced(&baseline, &baseline, origin, trace) else {
         return Ok(baseline);
     };
-    let bounded_calls =
-        config.enable_pointer_call_retention && config.enable_bounded_call_pointer_retention;
     let Some((proposed, mut stats, affected)) = apply_with_bounded_calls_traced(
         &baseline,
         &baseline,

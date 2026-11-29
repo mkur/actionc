@@ -1552,6 +1552,18 @@ typed base, index, element size, and byte offset without encoding A/X/Y or a
 6502 pointer-pair strategy. Pointer-backed and otherwise dynamic bases do not
 qualify for the paged form and retain ordinary full-address materialization.
 
+With bounded call pointer retention enabled, the backend can complete a
+paged pointer immediately after its first byte read by saving Y into the low
+byte of the existing pair. A terminal byte store with the same word index and
+base can then reuse the pair with Y set to zero. The defining read must
+dominate the store. All intervening paths, including those that skip the
+store, must preserve the pair and index and leave the saved low byte
+unobserved. The reviewed default `SYS.Plot` entry provides this guarantee for
+application zero-page bytes outside its workspace. The final store requires
+dead Y, flags and pointer scratch. The costed rewrite rechecks physical
+aliases at the final layout. Source-home analysis reconstructs the retained
+store's indexed destination and still requires the outgoing index bound.
+
 ## Carry And Borrow Model
 
 Post-materialization byte-lane arithmetic must make carry behavior explicit.

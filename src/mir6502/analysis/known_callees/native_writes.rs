@@ -927,8 +927,18 @@ pub(super) fn store(
 ) -> Option<MirKnownMemoryWrites> {
     let mut numeric = Vec::new();
     let mut formals = BTreeSet::new();
-    if let MirOp::StoreIndirect { consumer: consumer @ MirAddressConsumer::PagedIndirectIndexedY(_), offset: 0, .. } = op {
-        let (global, setup) = paged_index::setup(routine, known, site, *consumer)?;
+    let indexed = match op {
+        MirOp::StoreIndirect {
+            consumer: consumer @ MirAddressConsumer::PagedIndirectIndexedY(_),
+            offset: 0, ..
+        } => Some(paged_index::setup(routine, known, site, *consumer)?),
+        MirOp::StoreIndirect {
+            consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo }),
+            offset: 0, ..
+        } => paged_index::retained_setup(program, routine, known, site, *lo),
+        _ => None,
+    };
+    if let Some((global, setup)) = indexed {
         let argument = formal(setup)?;
         if argument.excluded != ExcludedBases::default() {
             return None;

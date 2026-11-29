@@ -11,10 +11,12 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
 fn paged_byte_store_uses_the_outgoing_word_bound() {
     use actionc::codegen::CodegenSymbolScope;
 
-    let sample = include_str!("../samples/graphics/unknown-pleasures/PLEASURE.ACT").replace(
-        "INCLUDE \"UPDATA.ACT\"",
-        include_str!("../samples/graphics/unknown-pleasures/UPDATA.ACT"),
-    );
+    let sample = include_str!("../samples/graphics/unknown-pleasures/PLEASURE.ACT")
+        .replace("\r\n", "\n")
+        .replace(
+            "INCLUDE \"UPDATA.ACT\"",
+            &include_str!("../samples/graphics/unknown-pleasures/UPDATA.ACT").replace("\r\n", "\n"),
+        );
     let out_of_bounds = sample.replace("FOR x=10 TO 309", "FOR x=10 TO 320");
     let changed_argument = sample.replace(
         "DrawColumn(x,previous,y)",
@@ -48,6 +50,26 @@ fn paged_byte_store_uses_the_outgoing_word_bound() {
                     safe,
                     "{runtime:?} {description} {name}: {home:?}",
                 );
+            }
+            if matches!(description, "bounded" | "different index in the callee") {
+                let baseline = mir6502::generate_output_with_config_and_runtime(
+                    &program,
+                    0x2c00,
+                    &Mir6502Config { enable_bounded_call_pointer_retention: false, ..config.clone() },
+                    runtime,
+                )
+                .unwrap();
+                let draw_column_bytes = |output: &actionc::codegen::CodegenOutput| {
+                    let range = output.map.routine_ranges.iter().find(|r| r.name == "DrawColumn").unwrap();
+                    range.end - range.start
+                };
+                let before = draw_column_bytes(&baseline);
+                let after = draw_column_bytes(&output);
+                if safe {
+                    assert!(after < before, "{runtime:?} must reuse the address across Plot");
+                } else {
+                    assert_eq!(before, after, "{runtime:?} must recompute when the index changes");
+                }
             }
         }
     }

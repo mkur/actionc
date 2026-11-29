@@ -1,5 +1,8 @@
 //! Source-home proofs for an unscaled word index into an ordinary image array.
 use super::*;
+use crate::mir6502::analysis::indexed_address::{
+    capture_paged_low, has_plain_edges, paged_read, preserves_between, staged_plot, terminal_store,
+};
 use crate::mir6502::analysis::storage_ownership::ObjectAddressControl;
 use crate::mir6502::ir::{
     MirBinaryOp, MirCarryIn, MirCompareOp, MirCond, MirCondDest, MirFlagTest,
@@ -43,6 +46,59 @@ pub(super) fn setup(
         summarize_op_writes(op, routine, known, &mut writes);
         if !writes.preserves_fixed_pair(pair, &known.fixed_storage) {
             return None;
+        }
+    }
+    None
+}
+
+/// Retention fills the paged pointer's low byte from Y after its first load.
+/// Recover the indexed write only while both bytes still come from that setup.
+pub(super) fn retained_setup(
+    program: &MirProgram,
+    routine: &MirRoutine,
+    known: &MirKnownCalleeSummaries,
+    site: MirSite,
+    lo: MirFixedZpSlot,
+) -> Option<(crate::nir::SymbolId, MirSite)> {
+    let consumer = MirAddressConsumer::PagedIndirectIndexedY(MirPointerPair::Fixed { lo });
+    let MirSite::Op { block, op_index } = site else { return None; };
+    let destination = routine.blocks.iter().find(|b| b.id == block)?;
+    if !terminal_store(routine, destination, op_index) {
+        return None;
+    }
+    let capture = capture_paged_low(lo);
+    let candidates = routine.blocks.iter().flat_map(|b| {
+        b.ops.windows(3).enumerate().filter_map(|(index, ops)| {
+            let MirOp::MaterializeIndexedAddress {
+                consumer: prepared, base: MirValue::GlobalAddr(id),
+                index: MirValue::Word { .. }, scale: 1,
+            } = &ops[0] else { return None; };
+            (*prepared == consumer && paged_read(&ops[1], consumer) && ops[2] == capture
+                && known.fixed_storage.is_ordinary_image_byte(&MirMem::Global { id: *id, offset: 0 }))
+                .then_some((b.id, index, *id))
+        })
+    });
+    let cfg = std::cell::LazyCell::new(|| MirCfg::from_routine(routine).ok());
+    for (source, index, global) in candidates {
+        if preserves_between(
+            routine, cfg.as_ref()?, (source, index + 2), (block, op_index),
+            |op| {
+                if matches!(op, MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. }) {
+                    return false;
+                }
+                let writes = if matches!(op, MirOp::Call { .. }) {
+                    let Some(transfer) = staged_plot(program, op) else { return false; };
+                    crate::mir6502::runtime_contracts::library::cio_home_writes(&transfer, &[], Vec::new())
+                } else {
+                    let mut writes = MirKnownMemoryWrites::exact();
+                    summarize_op_writes(op, routine, known, &mut writes);
+                    writes
+                };
+                writes.preserves_fixed_pair(lo, &known.fixed_storage)
+            },
+            has_plain_edges,
+        ) {
+            return Some((global, MirSite::Op { block: source, op_index: index }));
         }
     }
     None

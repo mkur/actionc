@@ -19,6 +19,7 @@ pub(super) mod effects;
 pub(super) mod entry_flags;
 pub(super) mod home_definitions;
 pub(super) mod home_liveness;
+pub(super) mod indexed_address;
 pub(super) mod known_callees;
 pub(super) mod leaf_routines;
 pub(super) mod machine_liveness;
