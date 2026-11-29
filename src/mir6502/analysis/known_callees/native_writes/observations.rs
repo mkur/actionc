@@ -48,6 +48,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
     let mut calls = BTreeMap::<_, Vec<_>>::new();
     let mut trackers = BTreeMap::new();
     for routine in &program.routines {
+        let mut indexed = IndexedWrites::default();
         let origins = std::cell::LazyCell::new(|| formal_origins(
             program, routine, &known, TracePurpose::NumericObservation));
         if routine
@@ -144,6 +145,16 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                             }
                         }
                     }
+                }
+                if indexed.record(program, routine, &known, site, op).is_some() {
+                    if let Some((base, bytes)) = indexed.numeric(site, &known.fixed_storage) {
+                        if layout.is_some_and(|m| reviewed_write_aliases_image(m, base, bytes)) {
+                            ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
+                        } else {
+                            ranges.insert((base, bytes));
+                        }
+                    }
+                    continue;
                 }
                 let destination = if let MirOp::Store {
                     dst: MirAddr::Deref { ptr, offset },

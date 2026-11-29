@@ -31,6 +31,61 @@ fn indexed_array_keeps_private_words_except_at_physical_destinations() {
 }
 
 #[test]
+fn indexed_pointer_cell_writes_use_the_prepared_word_and_scale() {
+    let mut p = materialized(
+        "BYTE ARRAY ptr BYTE ARRAY data(16) PROC Draw() ptr(0)=15 RETURN PROC Main() Draw() RETURN",
+    );
+    let descriptor = p.globals.iter().find(|g| g.name == "ptr").unwrap().id;
+    let object = p.globals.iter().find(|g| g.name == "data").unwrap().id;
+    p.globals.iter_mut().find(|g| g.id == descriptor).unwrap().backing =
+        MirGlobalBacking::Absolute(0x600);
+    let descriptor_byte = |offset| MirMem::Global { id: descriptor, offset };
+    let word = |lo, hi| MirValue::Word { lo: Box::new(lo), hi: Box::new(hi) };
+    let consumer = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo: MirFixedZpSlot(0xac) });
+    let set = |offset, src| MirOp::Store {
+        dst: MirAddr::Direct(descriptor_byte(offset)), src, width: MirWidth::Byte,
+    };
+    let prepare = |index, scale| MirOp::MaterializeIndexedAddress {
+        consumer,
+        base: word(MirValue::PointerCell(descriptor_byte(0)), MirValue::PointerCell(descriptor_byte(1))),
+        index: MirValue::ConstU16(index),
+        scale,
+    };
+    let store = MirOp::CopyDirectWordToIndirect {
+        source: MirMem::Absolute(0x700), destination: consumer, destination_offset: 0,
+    };
+    let target = p.routines[0].id;
+    let ops = |base: u16, index, scale| {
+        let [lo, hi] = base.to_le_bytes();
+        vec![set(0, MirValue::ConstU8(lo)), set(1, MirValue::ConstU8(hi)),
+            prepare(index, scale), store.clone()]
+    };
+    p.routines[0].blocks[0].ops = ops(0xff01, 127, 2);
+    let known = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
+    let writes = known.get(target).unwrap().writes();
+    assert!(matches!(writes, MirKnownMemoryWrites::Pointee { numeric, .. } if numeric == &[(0xffff, 2)]), "{writes:?}");
+    assert!(!writes.preserves_private_fixed_byte(MirFixedZpSlot(0), known.fixed_storage()));
+    assert!(native_numeric_observations(&p).contains(&(0xffff, 2)));
+    assert_eq!(MirKnownCalleeSummaries::analyze_for_rewriting(&p).get(target).unwrap().writes(),
+        &MirKnownMemoryWrites::Unknown);
+
+    p.routines[0].blocks[0].ops = ops(0x5ff, 0, 1);
+    p.routines[0].blocks[0].ops.extend([prepare(3, 1), store.clone()]);
+    let known = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
+    assert_eq!(known.get(target).unwrap().writes(), &MirKnownMemoryWrites::Unknown);
+
+    let address = |byte| MirValue::StorageAddrByte { mem: MirMem::Global { id: object, offset: 0 }, byte };
+    p.routines[0].blocks[0].ops = vec![set(0, address(0)), set(1, address(1)),
+        prepare(6, 2), store.clone(), prepare(7, 2), store];
+    let known = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
+    let writes = known.get(target).unwrap().writes();
+    for offset in 12..16 {
+        assert!(matches!(writes, MirKnownMemoryWrites::Exact(bytes)
+            if bytes.contains(&MirMem::Global { id: object, offset })), "{writes:?}");
+    }
+}
+
+#[test]
 fn pointer_writes_keep_general_memory_unknown_and_physical_stores_visible() {
     let mut p = materialized("BYTE v PROC Draw() v=1 RETURN PROC Main() Draw() RETURN");
     let pair = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed {

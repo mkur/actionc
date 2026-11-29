@@ -4,6 +4,8 @@ use super::*;
 mod reviewed_blocks;
 pub(super) use reviewed_blocks::{reviewed_block_writes, reviewed_buffer_range};
 use reviewed_blocks::{reviewed_direct_writes, reviewed_write_may_redirect};
+mod indexed_cells;
+pub(super) use indexed_cells::IndexedWrites;
 use crate::mir6502::ir::{
     MirAddr, MirAddressConsumer, MirDef, MirParamLane, MirPointerPair, MirValue, MirWidth,
 };
@@ -209,6 +211,7 @@ pub(super) enum TracePurpose {
     Preservation,
     NumericObservation,
     ReviewedBuffer,
+    IndexedCell,
 }
 
 /// Identify the prepared address behind a byte load. Two independently staged
@@ -276,7 +279,19 @@ fn origin(
     routine: &MirRoutine,
     known: &MirKnownCalleeSummaries,
     site: MirSite,
+    lane: Lane,
+) -> Option<Origin> {
+    origin_with_writes(purpose, program, routine, known, site, lane, &|_, _| None)
+}
+
+fn origin_with_writes(
+    purpose: TracePurpose,
+    program: &MirProgram,
+    routine: &MirRoutine,
+    known: &MirKnownCalleeSummaries,
+    site: MirSite,
     mut lane: Lane,
+    indexed_write: &dyn Fn(MirSite, &MirMem) -> Option<bool>,
 ) -> Option<Origin> {
     let cfg = MirCfg::from_routine(routine).ok()?;
     let MirSite::Op {
@@ -301,7 +316,7 @@ fn origin(
                         src: MirValue::ConstU16(value),
                         width: MirWidth::Word,
                     },
-                ) if purpose == TracePurpose::ReviewedBuffer => {
+                ) if matches!(purpose, TracePurpose::ReviewedBuffer | TracePurpose::IndexedCell) => {
                     if let Some(byte) = (0..2).find(|byte|
                         physical_cell(routine, known, &offset_mem(dst, *byte)).as_ref() == Some(cell)) {
                         return Some(Origin::Constant(value.to_le_bytes()[usize::from(byte)]));
@@ -311,7 +326,7 @@ fn origin(
                 (
                     Lane::Reg(r),
                     MirOp::LoadImm { dst: MirDef::Reg(dst), value, width: MirWidth::Byte },
-                ) if r == dst && purpose == TracePurpose::ReviewedBuffer => {
+                ) if r == dst && matches!(purpose, TracePurpose::ReviewedBuffer | TracePurpose::IndexedCell) => {
                     return u8::try_from(*value).ok().map(Origin::Constant);
                 }
                 (
@@ -394,8 +409,12 @@ fn origin(
             match &lane {
                 Lane::Reg(r) if classify_op(op).may_clobber_reg_compat(*r) => return None,
                 Lane::Cell(cell) => {
+                    if let Some(overlap) = indexed_write(MirSite::Op { block, op_index: index }, cell) {
+                        if overlap { return None; }
+                        continue;
+                    }
                     let mut writes = MirKnownMemoryWrites::exact();
-                    if purpose == TracePurpose::ReviewedBuffer
+                    if matches!(purpose, TracePurpose::ReviewedBuffer | TracePurpose::IndexedCell)
                         && let Some(review) = block_reviews::reviewed_block_at(program, routine, op)
                     {
                         if review.buffers[1].is_some() {
@@ -409,13 +428,21 @@ fn origin(
                             if purpose == TracePurpose::NumericObservation {
                                 continue;
                             }
-                            if purpose == TracePurpose::ReviewedBuffer {
+                            if matches!(purpose, TracePurpose::ReviewedBuffer | TracePurpose::IndexedCell) {
                                 // The layout replay uses the same local proof.
                                 return None;
                             }
                             known.for_target(target)?;
                         }
                         summarize_op_writes(op, routine, known, &mut writes);
+                    }
+                    if purpose == TracePurpose::IndexedCell && known.fixed_storage.image_above_zp()
+                        && let MirKnownMemoryWrites::Exact(bytes) = &writes
+                    {
+                        if indexed_cells::exact_may_change(program, &known.fixed_storage, bytes, cell) {
+                            return None;
+                        }
+                        continue;
                     }
                     if writes.may_write_mem(cell, &known.fixed_storage) {
                         return None;
