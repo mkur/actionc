@@ -79,15 +79,7 @@ impl WideDecimal {
             _ => return false,
         };
         if name != expected
-            || !reviewed_source(
-                "syslong.act",
-                "470c8db2056b16011ca2592c6e3e7b9fe807eb1fb1819e4737f60e51329268ca",
-            )
-            || unit == "SYSLONGC"
-                && !reviewed_source(
-                    "syslongc.act",
-                    "bf88904b35dab035c63f9db9084d58f47a237015a6c3d63508419d4764fe2295",
-                )
+            || !reviewed_wide_source(unit)
             || !image
                 .routine_units
                 .get(&name)
@@ -120,4 +112,18 @@ pub(super) fn reviewed_source(file: &str, digest: &str) -> bool {
     EmbeddedSourceProvider
         .runtime_source(file)
         .is_some_and(|source| source.sha256 == digest)
+}
+
+pub(super) fn reviewed_wide_source(unit: &str) -> bool {
+    reviewed_source(
+        "syslong.act",
+        "470c8db2056b16011ca2592c6e3e7b9fe807eb1fb1819e4737f60e51329268ca",
+    ) && match unit {
+        "SYSLONG" => true,
+        "SYSLONGC" => reviewed_source(
+            "syslongc.act",
+            "bf88904b35dab035c63f9db9084d58f47a237015a6c3d63508419d4764fe2295",
+        ),
+        _ => false,
+    }
 }

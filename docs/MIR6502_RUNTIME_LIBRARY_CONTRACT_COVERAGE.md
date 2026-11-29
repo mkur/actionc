@@ -23,6 +23,12 @@ implementations additionally retain body, relocation and fallthrough evidence.
 Changed evidence invalidates the contract. Shared cartridge addresses do not
 merge interface signatures: `Peek` and `PeekC` remain distinct.
 
+All 96 public SYS routines have MIR6502 contracts on cartridge and
+standalone. The inventory check matches all 91 provider reviews against
+their selected implementations and checks the five original string and
+block-memory contracts. Precision depends on the selected entry, argument
+bounds, device dispatch, and error continuation.
+
 | Interface | Inputs / result | Fixed writes | Buffer effects / dependencies |
 | --- | --- | --- | --- |
 | SCompare | Two string pointers / signed word at `$A0/$A1` | `$A0–$A2`, `$A4–$A6` | Reads both length-prefixed strings; internal assembly call retained in body evidence. |
@@ -35,6 +41,8 @@ merge interface signatures: `Peek` and `PeekC` remain distinct.
 | ValLC, ValLI | String pointer in A/X / four result bytes at `$A0–$A3` on return | Selected native scratch, private storage and result lanes | Reads at most 256 bytes including the source length. Invalid input and overflow enter provider-specific error shims that stop even if the handler returns. |
 | ValR | Counted string pointer in A/X, REAL destination pointer in Y/`$A3` / void | Selected native scratch, hardware stack, FPP workspace and six bytes at the proven destination | Reads at most 256 bytes including the length. Both providers select `SysValR`, which copies the payload into a private NUL-terminated buffer, calls AFP at `$D800`, and copies FR0 to the destination. |
 | StrR | REAL source pointer in A/X, counted destination pointer in Y/`$A3` / void | Selected native scratch, hardware stack, FPP workspace and up to 17 destination bytes for a proven normalized REAL | Both providers select `SysStrR`. It copies six bytes to FR0, calls FASC at `$D8E6`, clears the final character's high bit and writes the length. |
+| REAL I/O | REAL pointer in A/X, or explicit channel in A and pointer in X/Y / void | Open across CIO and a returning handler | The reviewed wrapper observes the six-byte argument buffer. Output reads a REAL, and input copies a REAL to the destination. |
+| LONGCARD and LONGINT I/O | Four value bytes for output, optional channel / four result bytes for input | Open across CIO and a returning handler | The reviewed provider wraps decimal conversion, record input, or counted output and handles the selected channel and EOL path. |
 | Zero | Destination pointer, word count / void | `$A0–$A4` | Destination writes; falls through into SetBlock. |
 | SetBlock | Destination pointer, word count, byte value / void | `$A0–$A3` | Destination writes, dynamic extent. |
 | MoveBlock | Destination/source pointers, word count / void | `$A0–$A3`, `$A5` | Reads source and writes destination, dynamic extent; forward copy. |

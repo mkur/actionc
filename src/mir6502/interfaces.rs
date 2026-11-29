@@ -701,6 +701,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_public_sys_binding_has_a_mir6502_contract() {
+        use super::super::runtime_contracts::library::library_routine;
+
+        let signatures = sys_interface_signatures().unwrap();
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let bindings = parse_bindings(runtime).unwrap();
+            assert_eq!(signatures.keys().collect::<Vec<_>>(), bindings.keys().collect::<Vec<_>>());
+            let mut roots = BTreeMap::<RuntimeUnit, BTreeSet<String>>::new();
+            for binding in bindings.values() {
+                if let BindingTarget::RuntimeRoutine { unit, routine } = binding {
+                    roots.entry(resolve_runtime_unit(unit).unwrap()).or_default().insert(routine.clone());
+                }
+            }
+            let selected = crate::runtime_source::select_runtime_image(&roots).unwrap();
+            for (name, target) in &bindings {
+                let unit = match target {
+                    BindingTarget::Absolute(_) => None,
+                    BindingTarget::RuntimeRoutine { unit, routine } => {
+                        let unit = resolve_runtime_unit(unit).unwrap();
+                        validate_semantic_abi(name, &signatures, &selected.image, &unit, routine)
+                            .unwrap_or_else(|error| panic!("{runtime:?} {name}: {error:?}"));
+                        Some(unit)
+                    }
+                };
+                let Some(review) = SysReview::for_interface(name) else {
+                    assert!(library_routine(name).is_some(), "missing contract for {runtime:?} {name}");
+                    continue;
+                };
+                assert!(review.matches_signature(&signatures[name]), "{runtime:?} {name} ABI");
+                let matched = match (target, unit) {
+                    (BindingTarget::Absolute(address), None) => review.matches_cart(*address),
+                    (BindingTarget::RuntimeRoutine { routine, .. }, Some(unit)) =>
+                        review.matches_linked(&selected.image, &unit.name, routine),
+                    _ => unreachable!(),
+                };
+                assert!(matched, "{runtime:?} {name} implementation");
+            }
+        }
+    }
+
+    #[test]
     fn embedded_sys_bindings_are_unique_and_runtime_specific() {
         let cart = parse_bindings(Runtime::ActionCart).expect("cart bindings");
         let standalone = parse_bindings(Runtime::Standalone).expect("standalone bindings");

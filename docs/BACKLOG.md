@@ -415,10 +415,9 @@ Status: deferred at user request; not the next active test batch.
 
 ## 6502 caller contracts for the public SYS interface
 
-Track every public `SYS` routine for both cartridge and standalone. There are
-96 interfaces today. MIR6502 has explicit contracts for five of them on both
-providers. Use the public declarations and binding files to keep the coverage
-inventory current as routines are added.
+MIR6502 has contracts for all 96 public `SYS` routines on cartridge and
+standalone. Track gaps in bounded memory observations and normal-return
+effects as routines and providers change.
 [Public SYS interface](../embedded/modules/sys.act) · [Coverage inventory](MIR6502_RUNTIME_LIBRARY_CONTRACT_COVERAGE.md)
 
 For each implementation, record the ABI inputs and results, observable memory

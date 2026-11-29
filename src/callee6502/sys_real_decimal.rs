@@ -54,7 +54,7 @@ impl RealDecimal {
         unit == "SYSREAL"
             && name.eq_ignore_ascii_case(entry)
             && image.routine_units.get(entry).is_some_and(|provider| provider.name == unit)
-            && reviewed_source("sysreal.act", "e05fbceef3b3a27d878869a1705a834843bf122f0dc67fe01a06afbf5c9669c0")
+            && reviewed_real_source(unit)
             && image.semir.modules.iter().flat_map(|module| &module.items).any(|item| {
                 matches!(item, SemItem::Routine(routine)
                     if super::sys_graphics::short_name(&routine.symbol.qualified_name).eq_ignore_ascii_case(entry)
@@ -98,5 +98,19 @@ impl RealDecimal {
             ],
             ..CallFacts::default()
         }
+    }
+}
+
+pub(super) fn reviewed_real_source(unit: &str) -> bool {
+    reviewed_source(
+        "sysreal.act",
+        "e05fbceef3b3a27d878869a1705a834843bf122f0dc67fe01a06afbf5c9669c0",
+    ) && match unit {
+        "SYSREAL" => true,
+        "SYSREALC" => reviewed_source(
+            "sysrealc.act",
+            "4789b19cc3f1f260f95b75ecb8ae4f2c1b225640913f19aa8bd70e322a36a6b4",
+        ),
+        _ => false,
     }
 }

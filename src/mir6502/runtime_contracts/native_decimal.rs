@@ -18,7 +18,7 @@ use crate::mir6502::analysis::{
     use_def::local_word_temp_definition,
 };
 
-pub(super) fn binding(op: &MirOp) -> Option<(SysReview, &MirLibraryBinding, RoutineId)> {
+fn checked_binding(op: &MirOp) -> Option<(SysReview, &MirLibraryBinding, RoutineId)> {
     let MirOp::Call {
         target: MirCallTarget::Routine(target),
         abi,
@@ -30,10 +30,7 @@ pub(super) fn binding(op: &MirOp) -> Option<(SysReview, &MirLibraryBinding, Rout
     };
     let binding = abi.library.as_deref()?;
     let review = binding.sys_review?;
-    if !matches!(
-        review,
-        SysReview::WideDecimal(_) | SysReview::RealDecimal(_)
-    ) || binding.implementation.as_ref()?.target != MirRuntimeHelperTarget::Routine(*target)
+    if binding.implementation.as_ref()?.target != MirRuntimeHelperTarget::Routine(*target)
         || !abi.params.iter().eq(args.iter().map(|arg| &arg.home))
         || canonical_call_lanes(&binding.interface, args).is_err()
         || validate_direct_call_result(&binding.interface, op).is_err()
@@ -43,6 +40,20 @@ pub(super) fn binding(op: &MirOp) -> Option<(SysReview, &MirLibraryBinding, Rout
     Some((review, binding, *target))
 }
 
+pub(super) fn binding(op: &MirOp) -> Option<(SysReview, &MirLibraryBinding, RoutineId)> {
+    checked_binding(op).filter(|(review, _, _)| {
+        matches!(review, SysReview::WideDecimal(_) | SysReview::RealDecimal(_))
+    })
+}
+
+pub(super) fn observation_binding(op: &MirOp) -> Option<(SysReview, &MirLibraryBinding, RoutineId)> {
+    checked_binding(op).filter(|(review, _, _)| match review {
+        SysReview::WideDecimal(_) | SysReview::RealDecimal(_) => true,
+        SysReview::NativeNumericIo(io) => io.real_buffer().is_some(),
+        _ => false,
+    })
+}
+
 #[cfg(test)]
 pub(super) fn buffers_at(
     program: &MirProgram,
@@ -50,7 +61,7 @@ pub(super) fn buffers_at(
     op: &MirOp,
     values: Option<(&MirMachineValueAvailability, MirSite)>,
 ) -> Vec<(u16, u16, bool)> {
-    let Some((review, binding, _)) = binding(op) else {
+    let Some((review, binding, _)) = observation_binding(op) else {
         return Vec::new();
     };
     let Some(facts) = facts_at(program, routine, op, review, binding, values) else {
@@ -72,7 +83,7 @@ pub(in crate::mir6502) fn observations_at(
     values: Option<(&MirMachineValueAvailability, MirSite)>,
     memory: Option<&crate::mir6502::analysis::record_bases::MirPhysicalMemory>,
 ) -> Vec<(u16, u16)> {
-    let Some((review, binding, _)) = binding(op) else {
+    let Some((review, binding, _)) = observation_binding(op) else {
         return Vec::new();
     };
     let all_memory = || vec![(0, u16::MAX), (u16::MAX, 1)];

@@ -7,6 +7,7 @@ use super::sys_formatted::FormattedOutput;
 use super::sys_graphics::GraphicsRoutine;
 use super::sys_hardware::HardwareRoutine;
 use super::sys_memory::MemoryRoutine;
+use super::sys_native_numeric_io::NativeNumericIo;
 use super::sys_real_decimal::RealDecimal;
 use super::sys_strings::{StringArguments, StringRoutine};
 use super::sys_wide_decimal::WideDecimal;
@@ -26,6 +27,7 @@ pub(crate) enum SysReview {
     Decimal(DecimalRoutine),
     WideDecimal(WideDecimal),
     RealDecimal(RealDecimal),
+    NativeNumericIo(NativeNumericIo),
 }
 
 impl SysReview {
@@ -47,6 +49,7 @@ impl SysReview {
             .or_else(|| DecimalRoutine::for_interface(name).map(Self::Decimal))
             .or_else(|| WideDecimal::for_interface(name).map(Self::WideDecimal))
             .or_else(|| RealDecimal::for_interface(name).map(Self::RealDecimal))
+            .or_else(|| NativeNumericIo::for_interface(name).map(Self::NativeNumericIo))
     }
 
     pub(crate) fn matches_signature(self, signature: &SemRoutineSignature) -> bool {
@@ -62,6 +65,7 @@ impl SysReview {
             Self::Decimal(routine) => routine.matches_signature(signature),
             Self::WideDecimal(routine) => routine.matches_signature(signature),
             Self::RealDecimal(routine) => routine.matches_signature(signature),
+            Self::NativeNumericIo(routine) => routine.matches_signature(signature),
         }
     }
 
@@ -88,7 +92,8 @@ impl SysReview {
             Self::Memory(routine) => routine.matches_cart(address),
             Self::Strings(routine) => routine.matches_cart(address),
             Self::Decimal(routine) => routine.matches_cart(address),
-            Self::WideDecimal(_) | Self::RealDecimal(_) | Self::IntegerCardOutput { .. } => false,
+            Self::WideDecimal(_) | Self::RealDecimal(_) | Self::NativeNumericIo(_)
+                | Self::IntegerCardOutput { .. } => false,
         }
     }
 
@@ -109,6 +114,7 @@ impl SysReview {
             Self::Decimal(routine) => routine.matches_linked(image, unit, name),
             Self::WideDecimal(routine) => routine.matches_linked(image, unit, name),
             Self::RealDecimal(routine) => routine.matches_linked(image, unit, name),
+            Self::NativeNumericIo(routine) => routine.matches_linked(image, unit, name),
             Self::IntegerCardOutput { .. } => false,
         }
     }
@@ -128,6 +134,7 @@ impl SysReview {
             Self::Decimal(routine) => routine.facts(argument(routine.buffer_argument()), origin),
             Self::WideDecimal(routine) => routine.facts(),
             Self::RealDecimal(routine) => routine.facts(false),
+            Self::NativeNumericIo(routine) => routine.facts(),
         }
     }
 

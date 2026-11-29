@@ -372,6 +372,47 @@ fn wide_parsing_defines_four_result_bytes_with_bounded_reads_and_current_faults(
 }
 
 #[test]
+fn real_io_contracts_observe_the_caller_buffer_with_open_return_effects() {
+    use super::library::{library_invocation_at, native_decimal_buffers, native_decimal_observations};
+    use crate::callee6502::sys_review::SysReview;
+    use crate::mir6502::analysis::sites::MirSite;
+    use crate::runtime::Runtime;
+
+    let source = "MODULE APP USE SYS REAL number=$0610, input=$0630
+        PROC Main()
+          SYS.PrintR(@number) SYS.PrintRDE(3,@number)
+          SYS.InputR(@input) SYS.InputRD(3,@input)
+        RETURN ENDMODULE";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let p = program(source, runtime);
+        let main = p.routines.iter().find(|r| r.abi == MirRoutineAbi::ProgramEntry).unwrap();
+        let mut buffers = Vec::new();
+        let values = super::buffers::argument_values(&p, main).unwrap();
+        for block in &main.blocks {
+            for (op_index, call) in block.ops.iter().enumerate() {
+                let MirOp::Call { abi, .. } = call else { continue; };
+                if !matches!(
+                    abi.library.as_ref().and_then(|binding| binding.sys_review),
+                    Some(SysReview::NativeNumericIo(_))
+                ) {
+                    continue;
+                }
+                let site = MirSite::Op { block: block.id, op_index };
+                let staged = Some((&values, site));
+                let observed = native_decimal_buffers(&p, main, call, staged);
+                assert_eq!(observed.len(), 1, "{runtime:?} {site:?}");
+                assert_eq!(native_decimal_observations(&p, main, call, staged, None), [(observed[0].0, 6)]);
+                assert!(library_invocation_at(&p, main, site, call, Some(0x3000)).is_none());
+                buffers.extend(observed);
+            }
+        }
+        assert_eq!(buffers, [
+            (0x0610, 6, false), (0x0610, 6, false), (0x0630, 6, true), (0x0630, 6, true),
+        ], "{runtime:?}");
+    }
+}
+
+#[test]
 fn valr_reviews_both_buffers_with_the_selected_afp_entry() {
     use super::library::{library_invocation_at, native_decimal_buffers, reviewed_native_decimal};
     use crate::mir6502::analysis::sites::MirSite;

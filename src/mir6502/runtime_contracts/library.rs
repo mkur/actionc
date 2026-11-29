@@ -11,21 +11,24 @@ use crate::callee6502::sys_strings::{StringArguments, StringRoutine};
 use crate::mir6502::analysis::machine_values::MirMachineValueAvailability;
 use crate::mir6502::analysis::sites::MirSite;
 
-pub(in crate::mir6502) fn bind(
-    program: &MirProgram, interface: &MirRoutine, target: MirRuntimeHelperTarget,
-    runtime: crate::runtime::Runtime, error_vector: ErrorVectorContract, sys_review: Option<SysReview>,
-) -> Arc<MirLibraryBinding> {
-    let kind = match crate::runtime_bindings::binding_key(&interface.name).as_str() {
+pub(in crate::mir6502) fn library_routine(name: &str) -> Option<MirLibraryRoutine> {
+    match crate::runtime_bindings::binding_key(name).as_str() {
         "SYS.SCOMPARE" => Some(MirLibraryRoutine::SCompare),
         "SYS.SCOPY" => Some(MirLibraryRoutine::SCopy),
         "SYS.ZERO" => Some(MirLibraryRoutine::Zero),
         "SYS.SETBLOCK" => Some(MirLibraryRoutine::SetBlock),
         "SYS.MOVEBLOCK" => Some(MirLibraryRoutine::MoveBlock),
         _ => None,
-    };
+    }
+}
+
+pub(in crate::mir6502) fn bind(
+    program: &MirProgram, interface: &MirRoutine, target: MirRuntimeHelperTarget,
+    runtime: crate::runtime::Runtime, error_vector: ErrorVectorContract, sys_review: Option<SysReview>,
+) -> Arc<MirLibraryBinding> {
     let backward_branch = sys_review.and_then(SysReview::linked_backward_branch);
     Arc::new(MirLibraryBinding {
-        interface: Arc::new(interface.clone()), kind, runtime, error_vector, sys_review,
+        interface: Arc::new(interface.clone()), kind: library_routine(&interface.name), runtime, error_vector, sys_review,
         implementation: MirRuntimeImplementation::capture(program, &target, None, backward_branch),
     })
 }
@@ -63,7 +66,7 @@ pub(in crate::mir6502) fn library_invocation_at(
     program: &MirProgram, routine: &MirRoutine, site: MirSite, op: &MirOp, origin: Option<u16>,
 ) -> Option<InvocationSummary> {
     if let Some(invocation) = library_invocation(program, op) { return Some(invocation); }
-    if reviewed_native_decimal(op) {
+    if super::native_decimal::binding(op).is_some() {
         let values = super::buffers::argument_values(program, routine)?;
         return super::native_decimal::invocation_at(program, routine, op, (&values, site), origin?);
     }
@@ -83,7 +86,7 @@ pub(in crate::mir6502) fn requires_argument_proof(program: &MirProgram, op: &Mir
 }
 
 pub(in crate::mir6502) fn reviewed_native_decimal(op: &MirOp) -> bool {
-    super::native_decimal::binding(op).is_some()
+    super::native_decimal::observation_binding(op).is_some()
 }
 
 #[cfg(test)]
@@ -179,7 +182,7 @@ fn library_invocation_with_values(
             SysReview::Decimal(decimal) => (
                 vec![scalar(decimal.integer()), MirDirectParamAbi::Pointer], MirDirectResultAbi::Void,
             ),
-            SysReview::Error(_) | SysReview::Cio(_) | SysReview::IntegerCardOutput { .. } | SysReview::Formatted(_) | SysReview::WideDecimal(_) | SysReview::RealDecimal(_) => return None,
+            SysReview::Error(_) | SysReview::Cio(_) | SysReview::IntegerCardOutput { .. } | SysReview::Formatted(_) | SysReview::WideDecimal(_) | SysReview::RealDecimal(_) | SysReview::NativeNumericIo(_) => return None,
         };
         if interface.frame.direct_parameter_abi.as_ref() != Some(&parameters)
             || interface.direct_result_abi != Some(result)
