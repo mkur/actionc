@@ -53,6 +53,8 @@ pub(in crate::mir6502) fn graphics_cio_boundary(program: &MirProgram, op: &MirOp
 }
 
 mod cio;
+mod formatted;
+pub(in crate::mir6502) use formatted::{formatted_return_writes, reviewed_printf_owner};
 pub(in crate::mir6502) use cio::{
     cio_buffer_observations, cio_entry_workspace, cio_home_writes, cio_runtime, has_cio_entry,
     plot_source_home_transfer, reviewed_cio_transfer,

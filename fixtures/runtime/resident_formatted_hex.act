@@ -1,0 +1,16 @@
+;@actionc error-vector default
+MODULE APP
+USE SYS
+
+CARD result=$0600
+
+CARD FUNC Across(CARD keep)
+  SYS.PrintH($12AB)
+  SYS.PrintF(" | %H %% %E",$CDEF)
+RETURN(keep)
+
+PROC Main()
+  result=Across($BEEF)
+  DO OD
+RETURN
+ENDMODULE

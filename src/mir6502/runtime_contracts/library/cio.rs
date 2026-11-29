@@ -70,7 +70,7 @@ fn public_abi(review: SysReview) -> Option<(&'static [MirDirectParamAbi], MirDir
     Some((params, result))
 }
 
-fn checked_entry(
+pub(super) fn checked_entry(
     program: &MirProgram,
     op: &MirOp,
 ) -> Option<(SysReview, Runtime, &'static [MirDirectParamAbi])> {
@@ -149,6 +149,14 @@ pub(in crate::mir6502) fn cio_home_writes(
     workspace: &[(u16, u16)],
     handler_writes: Vec<MirMem>,
 ) -> MirKnownMemoryWrites {
+    cio_footprint(transfer.scratch.iter().chain(transfer.successful_result).copied(), workspace, handler_writes)
+}
+
+pub(super) fn cio_footprint(
+    scratch: impl IntoIterator<Item = u8>,
+    workspace: &[(u16, u16)],
+    handler_writes: Vec<MirMem>,
+) -> MirKnownMemoryWrites {
     let mut writes = MirKnownMemoryWrites::Pointee {
         fixed: handler_writes,
         numeric: workspace.iter().map(|&(start, end)| (start, end - start + 1)).collect(),
@@ -157,7 +165,7 @@ pub(in crate::mir6502) fn cio_home_writes(
         caller_dependent: false,
         opaque_preserves: Some(crate::callee6502::sys_cio::APPLICATION_ZP.collect()),
     };
-    for &byte in transfer.scratch.iter().chain(transfer.successful_result) {
+    for byte in scratch {
         writes.record(MirMem::FixedZeroPage(MirFixedZpSlot(byte)));
     }
     writes

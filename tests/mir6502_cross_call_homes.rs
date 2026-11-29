@@ -1181,3 +1181,24 @@ fn block_local_spill_placement_follows_the_value_at_the_call() {
         }
     }
 }
+
+#[test]
+fn allocate_keeps_standalone_homes_with_printf_linked() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures/runtime/allocate_word_load_sharing.act");
+    let loaded = actionc::includes::load_program_with_expanded_source(&path).unwrap();
+    let program = nir(&loaded.source);
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for default_error_vector in [false, true] {
+            let config = Mir6502Config { default_error_vector, ..Mir6502Config::optimized() };
+            let output = mir6502::generate_output_with_config_and_runtime(&program, 0x3000, &config, runtime).unwrap();
+            let home = |routine: &str, name: &str| output.map.storage_symbols.iter().find(|s|
+                s.scope == actionc::codegen::CodegenSymbolScope::Routine(routine.into())
+                && s.name == name).unwrap().address;
+            for name in ["nBytes", "last", "current", "target"] {
+                assert!(home("Alloc", name) < 0xff, "{runtime:?} {name}");
+            }
+            assert_eq!(home("PrintFreeList", "p") < 0xff, default_error_vector, "{runtime:?}");
+        }
+    }
+}

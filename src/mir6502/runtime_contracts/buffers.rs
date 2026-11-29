@@ -106,6 +106,38 @@ pub(super) fn absolute_writes(ranges: Vec<crate::callee6502::DataRange<()>>) -> 
     )).collect()
 }
 
+/// Resolve a literal counted argument from its retained operand or the two
+/// actual staged registers. Both lanes must describe the same relocation.
+pub(super) fn literal_counted_argument<'a>(
+    program: &'a MirProgram,
+    caller: &MirRoutine,
+    site: MirSite,
+    call: &MirOp,
+    argument: usize,
+    known: &crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries,
+) -> Option<&'a [u8]> {
+    let MirOp::Call { args, .. } = call else { return None; };
+    let first = args.get(argument)?;
+    let mem = match (&first.width, &first.value) {
+        (MirWidth::Word, MirValue::StaticAddr(id)) => MirMem::Static { id: *id, offset: 0 },
+        (MirWidth::Byte, _) => {
+            let second = args.get(argument + 1)?;
+            let staged_reg = |arg: &MirCallArg| match (&arg.home, &arg.value) {
+                (MirArgHome::Reg(dest), MirValue::Def(MirDef::Reg(src)))
+                    if dest == src && arg.width == MirWidth::Byte => Some(*dest),
+                _ => None,
+            };
+            known.staged_register_relocation(program, caller, site, staged_reg(first)?, staged_reg(second)?)?
+        }
+        _ => return None,
+    };
+    let MirMem::Static { id, offset } = mem else { return None; };
+    let data = program.statics.iter().find(|data| data.id == id)?;
+    if data.mutable || !data.image.relocations.is_empty() { return None; }
+    let (&count, bytes) = data.image.bytes.get(usize::from(offset)..)?.split_first()?;
+    bytes.get(..usize::from(count))
+}
+
 pub(in crate::mir6502) fn argument_word(program: &MirProgram, call: &MirOp, offset: u16,
     values: Option<(&MirMachineValueAvailability, MirSite)>,
 ) -> Option<u16> {

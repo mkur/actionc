@@ -347,6 +347,11 @@ impl<'a> ResidenceCalls<'a> {
             let (_, fixed) = self.cio_handler_accesses(caller, call)?;
             return Ok(library::cio_home_writes(&transfer, workspace, fixed));
         }
+        if let Some((routine, site)) = site
+            && let Some(writes) = library::formatted_return_writes(self.program, routine, site, call, self.origin, &self.known)
+        {
+            return Ok(writes);
+        }
         if library::has_cio_entry(self.program, call) {
             return Err(if error::fixed_default_call(call) {
                 "unreviewed SYS wrapper return footprint"

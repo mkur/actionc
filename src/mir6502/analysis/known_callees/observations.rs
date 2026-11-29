@@ -246,6 +246,22 @@ fn explicit_storage_observations(
                 | AddressingMode::ZeroPageY | AddressingMode::IndirectIndexedY | AddressingMode::IndexedIndirectX);
             if !valid_backing(program, &address.base) { return None; }
             if let Some(base) = fixed_storage_address(program, &address.base) { address.at(base)?; }
+            let extent = if mode == AddressingMode::ZeroPageX && mnemonic == "LDA"
+                && address.fixed(program) == Some(0xa2)
+                && index.checked_sub(2).and_then(|start| bytes.get(start..index + 8)).is_some_and(|window| {
+                    window.iter().map(|byte| byte.value).eq(
+                        [0xa2, 13, 0xb5, 0xa2, 0x9d, 0xf0, 5, 0xca, 0xd0, 0xf8].into_iter().map(Some)
+                    )
+                })
+                && crate::mir6502::runtime_contracts::library::reviewed_printf_owner(program, routine.id)
+            {
+                // X starts at 13. The branch repeats the read after DEX only
+                // while X is nonzero, so there are 13 bytes starting at $A3.
+                address.addend += 1;
+                ObservationExtent::Bytes(13)
+            } else {
+                extent
+            };
             let observation = StorageObservation { address, extent };
             let indirect = matches!(mode, AddressingMode::IndirectIndexedY | AddressingMode::IndexedIndirectX | AddressingMode::Indirect);
             if !stores || indirect { result.reads.push(observation.clone()); }

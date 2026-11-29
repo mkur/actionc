@@ -1177,6 +1177,20 @@ mod tests {
     }
 
     #[test]
+    fn resident_formatted_hex_output_preserves_the_caller_word() {
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let max_steps = 10_000;
+            let outcome = run_runtime_fixture_with_setup(
+                "resident_formatted_hex.act", CompileMode::Mir6502, runtime, true, max_steps, |_| {},
+            );
+            assert_eq!(outcome.stop_reason(), StopReason::StepLimit { max_steps });
+            assert_eq!(outcome.memory().read(0x0600), 0xef);
+            assert_eq!(outcome.memory().read(0x0601), 0xbe);
+            assert_eq!(outcome.vm.bus().cio_channel0_output(), b"$12AB | $CDEF % \x9B", "{runtime:?}");
+        }
+    }
+
+    #[test]
     fn long_integer_output_uses_console_and_explicit_devices_without_narrowing() {
         for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
             let max_steps = 500_000;

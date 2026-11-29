@@ -1879,3 +1879,41 @@ fn a_live_byte_can_use_zero_page_across_reviewed_atari_io() {
         }
     }
 }
+
+
+#[test]
+fn formatted_return_footprints_check_the_literal_and_error_continuation() {
+    use crate::mir6502::analysis::known_callees::MirCalleeEntryStage;
+    use crate::mir6502::analysis::sites::MirSite;
+    use crate::mir6502::parameter_homes::ResidenceCalls;
+    use crate::runtime::Runtime;
+
+    let source = "MODULE APP USE SYS CARD word=$0700
+        PROC Main()
+          SYS.PrintH(word) SYS.PrintF(\"%H: %% %E\",word)
+          SYS.PrintF(\"%S\",word) SYS.PrintF(\"%H%H\",word) SYS.PrintF(\"ends %\",word)
+        RETURN ENDMODULE";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for default_error_vector in [false, true] {
+            let config = crate::mir6502::Mir6502Config {
+                default_error_vector,
+                ..crate::mir6502::Mir6502Config::optimized()
+            };
+            let p = crate::mir6502::materialize_program_with_origin_and_runtime(
+                crate::mir6502::lower_program(&checked_nir(source)).unwrap(), &config, 0x3000, runtime,
+            ).unwrap();
+            let main = p.routines.iter().find(|r| r.abi == MirRoutineAbi::ProgramEntry).unwrap();
+            let mut facts = ResidenceCalls::at_origin(&p, MirCalleeEntryStage::ActualEntry, 0x3000);
+            let mut footprints = Vec::new();
+            for block in &main.blocks {
+                for (op_index, op) in block.ops.iter().enumerate() {
+                    if super::library::has_cio_entry(&p, op) {
+                        let site = MirSite::Op { block: block.id, op_index };
+                        footprints.push(facts.home_writes_at(main, site, op).is_ok());
+                    }
+                }
+            }
+            assert_eq!(footprints, [default_error_vector, default_error_vector, false, false, false], "{runtime:?}");
+        }
+    }
+}
