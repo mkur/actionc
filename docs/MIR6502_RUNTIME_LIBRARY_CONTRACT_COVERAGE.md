@@ -49,9 +49,9 @@ bounds, device dispatch, and error continuation.
 | Position | Word column in A/X, byte row in Y / void | `$54–$56`, `$5A–$5C` | Includes the `Pos1` fallthrough. |
 | SetColor | Register, hue, luminance in A/X/Y / void | For proven register 0–4, `$A0`, `$A2`, selected color shadow and hardware register | Y survives. Other register values retain conservative writes. |
 | Plot | Word column in A/X, byte row in Y / void | Coordinate bytes `$54–$56`, wrapper scratch `$A0/$A1/$A4`, plus any returning error-handler writes | Reads COLOR at `$02FD` and sends it as a single byte through `PutD` on channel 6. |
-| Locate | Word column in A/X, byte row in Y / BYTE at `$A0` on success | Unknown across CIO | Reviewed `Position` call and channel 6 `GetD`. An open error continuation prevents a guaranteed result definition. |
-| DrawTo, Fill | Word column in A/X, byte row in Y / void | Unknown across CIO | Shared `GrIO` setup reads COLOR and writes `$02FB`. The reviewed entries reach XIO `$11` and `$12` respectively. |
-| Graphics | Byte mode in A / void | Unknown across CIO | Reviewed editor and screen close/open sequence. For S:, mode supplies AUX2 and `(mode & $30) XOR $1C` supplies AUX1. |
+| Locate | Word column in A/X, byte row in Y / BYTE at `$A0` on success | Fixed exiting error vector, position shadows and GetD scratch and result | Reviewed `Position` call and channel 6 `GetD`. An open error continuation prevents a guaranteed result definition. |
+| DrawTo, Fill | Word column in A/X, byte row in Y / void | Fixed exiting error vector, coordinate and COLOR staging and XIO scratch | Shared `GrIO` setup reads COLOR and writes `$02FB`. The reviewed entries reach XIO `$11` and `$12` respectively. |
+| Graphics | Byte mode in A / void | Fixed exiting error vector, Close/Open scratch and the standalone filename page | Reviewed editor and screen close/open sequence. For S:, mode supplies AUX2 and `(mode & $30) XOR $1C` supplies AUX1. |
 | PutD, GetD | Channel in A, put character in X / GetD character at `$A0` on success | Wrapper scratch and any returning error handler | Shared `CCIO` sets a zero IOCB length and commands `$0B` and `$07`. It stages the accumulator in `$A0` before status handling. |
 | Put, PutE, PutDE | Put takes the character in A. Put and PutE use the current channel. PutDE takes the channel in A. | Wrapper scratch and any returning error handler | Shared `CCIO` sends a single byte with command `$0B`. PutE and PutDE supply `$9B`. |
 | Print, PrintD | Counted string. Print uses the current channel. PrintD takes an explicit channel. | `$A3`, `$A5`, `$A6`, plus `$A1` for Print and any returning handler writes | `Output` reads the count and sends the payload with command `$0B`. An empty string skips CIO. |
@@ -243,7 +243,7 @@ shared `PutD`, `GetD`, `Close`, `Open` and `XIO` dependencies.
 | InputR, InputRD | The channel, record length and subsequent REAL conversion are checked on both providers. Returning CIO device and error-handler effects stay unknown. |
 | Peek, PeekC, Poke, PokeC with computed addresses | A numeric address proof at the call site. |
 | Sound with an unproven voice | Effects of a returning error handler. |
-| Locate, DrawTo, Fill, Graphics | Transitive wrapper and returning error-handler effects. The reviews bind the provider's wrapper through the CIO setup and status path. |
+| Locate, DrawTo, Fill, Graphics with a potentially returning handler | The handler can modify caller homes and the state used by a subsequent transfer. |
 | Open and XIO with unproven operands | The filename workspace or dispatched XIO command and its device-specific effects. |
 | Open, XIO, InputD, InputMD, InputSD, InputS, Note, Point with a potentially returning handler | The handler can affect the continuation or caller homes. Record input and Note also need a proven destination span. |
 | PrintB, PrintI and their E, D, DE variants, PrintCD, PrintCDE | The PrintIE and PrintIDE paths after a failed minus-sign write are checked on both providers. Subsequent transfers can depend on scratch and device state, so returning device and error-handler effects remain unknown. |

@@ -353,6 +353,9 @@ impl<'a> ResidenceCalls<'a> {
         {
             return Ok(writes);
         }
+        if let Some(writes) = library::graphics_return_writes(self.program, call, self.origin) {
+            return Ok(writes);
+        }
         if library::has_cio_entry(self.program, call) {
             return Err(if error::fixed_default_call(call) {
                 "unreviewed SYS wrapper return footprint"

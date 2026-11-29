@@ -1170,14 +1170,53 @@ fn graphics_reports_the_mode_change_boundary_without_preservation() {
 fn graphics_checks_zero_page_residence_at_the_mode_change() {
     let nir = checked_nir(include_str!("../../../fixtures/runtime/resident_graphics_modes.act"));
     for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
-        let output = crate::mir6502::generate_output_with_config_and_runtime(
-            &nir, 0x3000, &crate::mir6502::Mir6502Config::optimized(), runtime,
+        for default_error_vector in [false, true] {
+            let config = crate::mir6502::Mir6502Config {
+                default_error_vector,
+                ..crate::mir6502::Mir6502Config::optimized()
+            };
+            let output = crate::mir6502::generate_output_with_config_and_runtime(
+                &nir, 0x3000, &config, runtime,
+            ).unwrap();
+            let home = |name| output.map.storage_symbols.iter().find(|symbol|
+                symbol.name == name && symbol.scope == crate::codegen::CodegenSymbolScope::Routine("Main".into())
+            ).unwrap().address;
+            assert_eq!(home("across") < 0x100, default_error_vector, "{runtime:?}");
+            assert!(home("after") < 0xff, "{runtime:?}");
+        }
+    }
+}
+
+#[test]
+fn graphics_return_footprints_cover_the_reviewed_coordinates_and_io() {
+    use super::library::graphics_return_writes;
+    use crate::mir6502::analysis::known_callees::MirKnownMemoryWrites;
+    let source = "MODULE APP USE SYS BYTE pixel=$0600
+        PROC Main()
+          pixel=SYS.Locate(12,20) SYS.DrawTo(12,20) SYS.Fill(14,24) SYS.Graphics(17)
+        RETURN ENDMODULE";
+    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+        let config = crate::mir6502::Mir6502Config {
+            default_error_vector: true,
+            ..crate::mir6502::Mir6502Config::optimized()
+        };
+        let p = crate::mir6502::materialize_program_with_origin_and_runtime(
+            crate::mir6502::lower_program(&checked_nir(source)).unwrap(),
+            &config, 0x3000, runtime,
         ).unwrap();
-        let home = |name| output.map.storage_symbols.iter().find(|symbol|
-            symbol.name == name && symbol.scope == crate::codegen::CodegenSymbolScope::Routine("Main".into())
-        ).unwrap().address;
-        assert!(home("across") >= 256, "{runtime:?}");
-        assert!(home("after") < 255, "{runtime:?}");
+        let bounds: Vec<_> = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
+            .filter(|call| graphics_cio_boundary(&p, call).is_some())
+            .map(|call| {
+                let MirKnownMemoryWrites::Pointee { numeric, .. } =
+                    graphics_return_writes(&p, call, Some(0x3000)).unwrap()
+                else { panic!("missing numeric workspace") };
+                numeric
+            }).collect();
+        assert_eq!(bounds.len(), 4, "{runtime:?}");
+        assert!(bounds[0].contains(&(0x005a, 3)));
+        assert!(bounds[1].contains(&(0x02fb, 1)));
+        assert!(bounds[2].contains(&(0x02fb, 1)));
+        assert_eq!(bounds[3].contains(&(0x0500, 256)), runtime == crate::runtime::Runtime::Standalone);
     }
 }
 
