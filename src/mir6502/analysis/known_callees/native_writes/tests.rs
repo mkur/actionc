@@ -126,7 +126,13 @@ fn indexed_pointer_cell_writes_bind_native_caller_values() {
           ptr=$7100
           ReadThenOpen(3,7)
         RETURN
-        PROC Main() Ordinary() Numeric() Wrap() WithGuard(0) Observe() RETURN",
+        BYTE POINTER stackCell=$01A0
+        PROC WriteStack(CARD i) stackCell(i)=42 RETURN
+        PROC StackBacked()
+          stackCell=$7000
+          WriteStack(3)
+        RETURN
+        PROC Main() Ordinary() Numeric() Wrap() WithGuard(0) Observe() StackBacked() RETURN",
     )).unwrap();
     let p = crate::mir6502::materialize_program(
         crate::mir6502::lower_program(&nir).unwrap(),
@@ -146,6 +152,7 @@ fn indexed_pointer_cell_writes_bind_native_caller_values() {
     layout.program_image = Some(0x3000..0x4000);
     let observed = native_numeric_observations_with_layout(&p, Some(&layout));
     assert_eq!(writes("Observe"), &MirKnownMemoryWrites::Unknown);
+    assert_eq!(writes("StackBacked"), &MirKnownMemoryWrites::Unknown);
     assert!(observed.contains(&(0x7103, 1)), "{observed:?}");
     for (name, start, size) in [("Numeric", 0x00e3, 1), ("Wrap", 1, 1), ("WithGuard", 0x00e0, 8)] {
         let footprint = writes(name);

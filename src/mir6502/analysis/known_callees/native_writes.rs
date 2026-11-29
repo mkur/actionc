@@ -310,11 +310,12 @@ fn origin_with_writes(
         }
         let b = &routine.blocks[cfg.block_index(block)?];
         for (index, op) in b.ops.get(..op_index)?.iter().enumerate().rev() {
-            // Absolute address inputs outside ordinary RAM may read hardware
-            // registers or a banked ROM instead of the last byte stored there.
+            // Implicit pushes may overwrite explicit stack addresses. Hardware
+            // registers and banked ROM need not return the last byte stored.
             if purpose == TracePurpose::IndexedCell
                 && let Lane::Cell(mem) = &lane
-                && known.fixed_storage.address(mem).is_some_and(|a| a >= 0x8000)
+                && known.fixed_storage.address(mem)
+                    .is_some_and(|a| (0x100..0x200).contains(&a) || a >= 0x8000)
             {
                 return None;
             }
