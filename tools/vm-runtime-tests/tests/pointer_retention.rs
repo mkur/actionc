@@ -157,6 +157,10 @@ fn qualify(name: &str) {
                         config.enable_pointer_call_retention = stage > 0;
                         config.enable_pointer_loop_retention = stage > 1;
                         config.enable_pointer_promotion = stage > 2;
+                        if name == "pointer_retention.act" {
+                            // Start ScanFixed with an inline cursor so promotion has a candidate.
+                            config.enable_acyclic_call_homes = false;
+                        }
                         let output = mir6502::generate_output_with_config_and_runtime(
                             &nir, origin, &config, runtime,
                         )

@@ -99,6 +99,8 @@ fn bounded_calls_preserve_values_aliases_and_order_with_lf_and_crlf() {
                     for enabled in [false, true] {
                         let config = Mir6502Config {
                             enable_bounded_call_pointer_retention: enabled,
+                            // Keep p inline so the test exercises scratch-pair retention.
+                            enable_acyclic_call_homes: false,
                             ..Mir6502Config::optimized()
                         };
                         let out = mir6502::generate_output_with_config_and_runtime(
