@@ -40,6 +40,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
     let known = MirKnownCalleeSummaries {
         fixed_storage: Arc::new(MirFixedStorage::at_origin(program,
             layout.and_then(|m| m.program_image.as_ref()).map_or(0, |r| r.start))),
+        indexed_cell_writers: indexed_cell_writers(program),
         ..Default::default()
     };
     let mut ranges = BTreeSet::new();
@@ -78,6 +79,18 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                 } = op
                 {
                     calls.entry(*id).or_default().push((routine, site, op));
+                    if known.has_indexed_cell_writes(op)
+                        && let Some(MirKnownMemoryWrites::Pointee { numeric, .. }) =
+                            invocation_writes(program, &known, routine, op, site)
+                    {
+                        for (base, bytes) in numeric {
+                            if layout.is_some_and(|m| reviewed_write_aliases_image(m, base, bytes)) {
+                                ranges.extend([(0, u16::MAX), (u16::MAX, 1)]);
+                            } else {
+                                ranges.insert((base, bytes));
+                            }
+                        }
+                    }
                 }
                 if crate::mir6502::runtime_contracts::library::has_cio_entry(program, op) {
                     let values = trackers.entry(routine.id).or_insert_with(||

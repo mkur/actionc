@@ -2,16 +2,18 @@ use super::*;
 use crate::mir6502::ir::{MirDef, MirValue};
 
 fn materialized(source: &str) -> MirProgram {
+    crate::mir6502::materialize_program(
+        crate::mir6502::lower_program(&lower(source)).unwrap(),
+        &Default::default(),
+    ).unwrap()
+}
+
+fn lower(source: &str) -> crate::nir::NirProgram {
     let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
     let model =
         crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
             .unwrap();
-    let nir = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
-    crate::mir6502::materialize_program(
-        crate::mir6502::lower_program(&nir).unwrap(),
-        &Default::default(),
-    )
-    .unwrap()
+    crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model))
 }
 
 #[test]
@@ -82,6 +84,62 @@ fn indexed_pointer_cell_writes_use_the_prepared_word_and_scale() {
     for offset in 12..16 {
         assert!(matches!(writes, MirKnownMemoryWrites::Exact(bytes)
             if bytes.contains(&MirMem::Global { id: object, offset })), "{writes:?}");
+    }
+}
+
+#[test]
+fn indexed_pointer_cell_writes_bind_native_caller_values() {
+    let nir = crate::nir::optimize_program(&lower(
+        "BYTE ARRAY target(512), ptr
+        PROC Write(CARD i)
+          ptr(i)=22
+        RETURN
+        PROC Forward(CARD i)
+          Write(i)
+        RETURN
+        PROC Ordinary()
+          ptr=target
+          Forward(300)
+        RETURN
+        PROC Numeric()
+          ptr=$00E0
+          Forward(3)
+        RETURN
+        PROC Wrap()
+          ptr=$FFFF
+          Forward(2)
+        RETURN
+        PROC Guarded(CARD i)
+          IF i<=7 THEN Forward(i) FI
+        RETURN
+        PROC WithGuard(CARD i)
+          ptr=$00E0
+          Guarded(i)
+        RETURN
+        PROC Main() Ordinary() Numeric() Wrap() WithGuard(0) RETURN",
+    )).unwrap();
+    let p = crate::mir6502::materialize_program(
+        crate::mir6502::lower_program(&nir).unwrap(),
+        &crate::mir6502::Mir6502Config {
+            enable_small_leaf_inlining: false,
+            ..crate::mir6502::Mir6502Config::optimized()
+        },
+    ).unwrap();
+    let known = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
+    let writes = |name| known.get(p.routines.iter().find(|r| r.name == name).unwrap().id).unwrap().writes();
+    assert_eq!(writes("Write"), &MirKnownMemoryWrites::Unknown);
+    assert_eq!(writes("Forward"), &MirKnownMemoryWrites::Unknown);
+    let object = p.globals.iter().find(|g| g.name == "target").unwrap().id;
+    assert!(matches!(writes("Ordinary"), MirKnownMemoryWrites::Exact(bytes)
+        if bytes.contains(&MirMem::Global { id: object, offset: 300 })), "{:?}", writes("Ordinary"));
+    let mut layout = crate::mir6502::analysis::record_bases::MirPhysicalMemory::default();
+    layout.program_image = Some(0x3000..0x4000);
+    let observed = native_numeric_observations_with_layout(&p, Some(&layout));
+    for (name, start, size) in [("Numeric", 0x00e3, 1), ("Wrap", 1, 1), ("WithGuard", 0x00e0, 8)] {
+        let footprint = writes(name);
+        assert!(matches!(footprint, MirKnownMemoryWrites::Pointee { numeric, .. }
+            if numeric == &[(start, size)]), "{name} {footprint:?}\n{}", crate::mir6502::format_program(&p));
+        assert!(observed.contains(&(start, size)), "{name}: {observed:?}");
     }
 }
 

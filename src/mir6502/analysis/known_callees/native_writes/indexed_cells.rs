@@ -1,10 +1,30 @@
 //! Selected indexed stores whose base is loaded from a mutable pointer cell.
 use super::*;
 
+mod calls;
+pub(in crate::mir6502::analysis::known_callees) use calls::{
+    dependent_routines, invocation_writes,
+};
+
+#[derive(Clone)]
+enum Byte {
+    Constant(u8),
+    Address(RoutineId, MirMem, u8),
+    BoundedArgument {
+        owner: RoutineId,
+        argument: u16,
+        lane: u8,
+        max: u16,
+    },
+}
+
+type Entry<'a> = dyn Fn(Origin) -> Option<Byte> + 'a;
+
 #[derive(Clone)]
 struct Span {
     base: MirMem,
     bytes: u16,
+    single_index: bool,
 }
 
 impl Span {
@@ -12,8 +32,9 @@ impl Span {
         match (fixed.address(&self.base), fixed.address(cell)) {
             (Some(start), Some(address)) => address.wrapping_sub(start) < self.bytes,
             (None, Some(address)) => fixed.image_may_include(address),
-            (Some(start), None) => (0..self.bytes).any(|i|
-                fixed.image_may_include(start.wrapping_add(i))),
+            (Some(start), None) => {
+                (0..self.bytes).any(|i| fixed.image_may_include(start.wrapping_add(i)))
+            }
             (None, None) => (0..self.bytes).any(|i| {
                 canonical_image_byte(program, &offset_mem(&self.base, i))
                     .zip(canonical_image_byte(program, cell))
@@ -23,12 +44,13 @@ impl Span {
     }
 
     fn footprint(&self, fixed: &MirFixedStorage) -> MirKnownMemoryWrites {
-        if let Some(address) = fixed.address(&self.base) {
+        let address = fixed.address(&self.base);
+        if address.is_some() || !self.single_index {
             return MirKnownMemoryWrites::Pointee {
                 fixed: Vec::new(),
-                numeric: vec![(address, self.bytes)],
+                numeric: address.map(|a| (a, self.bytes)).into_iter().collect(),
                 formals: BTreeSet::new(),
-                ordinary: false,
+                ordinary: address.is_none(),
                 caller_dependent: false,
                 opaque_preserves: None,
             };
@@ -53,7 +75,19 @@ impl IndexedWrites {
         site: MirSite,
         op: &MirOp,
     ) -> Option<MirKnownMemoryWrites> {
-        let span = self.project(program, routine, known, site, op)?;
+        self.record_with_entry(program, routine, known, site, op, &|_| None)
+    }
+
+    fn record_with_entry(
+        &mut self,
+        program: &MirProgram,
+        routine: &MirRoutine,
+        known: &MirKnownCalleeSummaries,
+        site: MirSite,
+        op: &MirOp,
+        entry: &Entry<'_>,
+    ) -> Option<MirKnownMemoryWrites> {
+        let span = self.project(program, routine, known, site, op, entry)?;
         let writes = span.footprint(&known.fixed_storage);
         self.writes.insert(site, span);
         Some(writes)
@@ -71,6 +105,7 @@ impl IndexedWrites {
         known: &MirKnownCalleeSummaries,
         site: MirSite,
         op: &MirOp,
+        entry: &Entry<'_>,
     ) -> Option<Span> {
         let (pair, offset, bytes, false) = destination(op)? else {
             return None;
@@ -101,56 +136,63 @@ impl IndexedWrites {
                     .into_iter()
                     .any(|v| matches!(v.as_ref(), MirValue::PointerCell(_)))
             {
-                let byte = |value| self.byte(program, routine, known, setup, value);
-                let index = match index {
-                    MirValue::ConstU16(value) => *value,
-                    MirValue::ConstU8(value) => u16::from(*value),
-                    MirValue::Word { lo, hi } => number(byte(lo)?, byte(hi)?)?,
+                let byte = |value| self.value(program, routine, known, setup, value, entry);
+                let (min, max) = match index {
+                    MirValue::ConstU16(value) => (*value, *value),
+                    MirValue::ConstU8(value) => (u16::from(*value), u16::from(*value)),
+                    MirValue::Word { lo, hi } => index_range(byte(lo)?, byte(hi)?)?,
                     MirValue::PointerCell(_) | MirValue::Def(MirDef::Reg(_)) => {
-                        let Origin::Constant(value) = byte(index)? else {
+                        let Byte::Constant(value) = byte(index)? else {
                             return None;
                         };
-                        u16::from(value)
+                        (u16::from(value), u16::from(value))
                     }
                     _ => return None,
                 };
                 let [low, high] = [byte(lo)?, byte(hi)?];
                 let scale = u16::from(*scale);
+                let width = bytes;
+                let bytes = (max - min).checked_mul(scale)?.checked_add(width)?;
                 let numeric = |base: u16| {
                     let start = base
-                        .wrapping_add(index.wrapping_mul(scale))
+                        .wrapping_add(min.wrapping_mul(scale))
                         .wrapping_add(offset);
                     let contains = |byte: u16| byte.wrapping_sub(start) < bytes;
                     if (0x100..0x200).any(contains)
                         || crate::callee6502::sys_cio::accesses_bank_controls(start, bytes)
-                        || bytes > 1 && carrier.into_iter().any(|byte| contains(u16::from(byte)))
+                        || width > 1 && carrier.into_iter().any(|byte| contains(u16::from(byte)))
                     {
                         return None;
                     }
                     Some(absolute_mem(start))
                 };
                 let base = match (low, high) {
-                    (Origin::Constant(lo), Origin::Constant(hi)) => {
+                    (Byte::Constant(lo), Byte::Constant(hi)) => {
                         numeric(u16::from_le_bytes([lo, hi]))?
                     }
-                    (Origin::Address(low, 0), Origin::Address(high, 1))
-                        if low == high
-                            && let Some(address) = fixed_storage_address(program, &low) =>
+                    (Byte::Address(owner, low, 0), Byte::Address(other, high, 1))
+                        if owner == other && low == high =>
                     {
-                        numeric(address)?
-                    }
-                    (Origin::Address(low, 0), Origin::Address(high, 1)) if low == high => {
-                        let offset = index.checked_mul(scale)?.checked_add(offset)?;
-                        let Base::Image(target) =
-                            address_base(program, routine, fixed, &low, offset, bytes)?
-                        else {
-                            return None;
-                        };
-                        offset_mem(&target, offset)
+                        if let Some(address) = fixed_storage_address(program, &low) {
+                            numeric(address)?
+                        } else {
+                            let owner = program.routines.iter().find(|r| r.id == owner)?;
+                            let offset = min.checked_mul(scale)?.checked_add(offset)?;
+                            let Base::Image(target) =
+                                address_base(program, owner, fixed, &low, offset, bytes)?
+                            else {
+                                return None;
+                            };
+                            offset_mem(&target, offset)
+                        }
                     }
                     _ => return None,
                 };
-                return Some(Span { base, bytes });
+                return Some(Span {
+                    base,
+                    bytes,
+                    single_index: min == max,
+                });
             }
             if let Some(write) = self.writes.get(&setup) {
                 if carrier
@@ -160,6 +202,9 @@ impl IndexedWrites {
                     return None;
                 }
             } else {
+                if matches!(op, MirOp::Call { .. }) {
+                    return None;
+                }
                 let mut intervening = MirKnownMemoryWrites::exact();
                 summarize_op_writes(op, routine, known, &mut intervening);
                 if !intervening.preserves_fixed_pair(lo, fixed) {
@@ -170,24 +215,54 @@ impl IndexedWrites {
         None
     }
 
-    fn byte(
+    fn value(
         &self,
         program: &MirProgram,
         routine: &MirRoutine,
         known: &MirKnownCalleeSummaries,
         site: MirSite,
         value: &MirValue,
-    ) -> Option<Origin> {
+        entry: &Entry<'_>,
+    ) -> Option<Byte> {
         let lane = match value {
-            MirValue::ConstU8(n) => return Some(Origin::Constant(*n)),
-            MirValue::ConstU16(n) => return u8::try_from(*n).ok().map(Origin::Constant),
+            MirValue::ConstU8(n) => return Some(Byte::Constant(*n)),
+            MirValue::ConstU16(n) => return u8::try_from(*n).ok().map(Byte::Constant),
             MirValue::StorageAddrByte { mem, byte } => {
-                return Some(Origin::Address(mem.clone(), *byte));
+                return Some(Byte::Address(routine.id, mem.clone(), *byte));
             }
             MirValue::Def(MirDef::Reg(reg)) => Lane::Reg(*reg),
             MirValue::PointerCell(mem) => Lane::Cell(physical_cell(routine, known, mem)?),
             _ => return None,
         };
+        self.lane(program, routine, known, site, lane, entry)
+    }
+
+    fn lane(
+        &self,
+        program: &MirProgram,
+        routine: &MirRoutine,
+        known: &MirKnownCalleeSummaries,
+        site: MirSite,
+        lane: Lane,
+        entry: &Entry<'_>,
+    ) -> Option<Byte> {
+        let origin = self.lane_origin(program, routine, known, site, lane)?;
+        match origin {
+            Origin::Constant(value) => Some(Byte::Constant(value)),
+            Origin::Address(mem, byte) => Some(Byte::Address(routine.id, mem, byte)),
+            Origin::Input(_) | Origin::DataCell(_) => entry(origin),
+            _ => None,
+        }
+    }
+
+    fn lane_origin(
+        &self,
+        program: &MirProgram,
+        routine: &MirRoutine,
+        known: &MirKnownCalleeSummaries,
+        site: MirSite,
+        lane: Lane,
+    ) -> Option<Origin> {
         origin_with_writes(
             TracePurpose::IndexedCell,
             program,
@@ -219,7 +294,8 @@ fn canonical_image_byte(program: &MirProgram, mem: &MirMem) -> Option<MirMem> {
                 offset = offset.checked_add(more)?;
             }
             MirGlobalBacking::Ordinary { .. } => {
-                return Some(MirMem::Global { id, offset });
+                return (offset < global.logical_size(global.storage_size))
+                    .then_some(MirMem::Global { id, offset });
             }
             MirGlobalBacking::Absolute(_) => return None,
         }
@@ -237,14 +313,32 @@ pub(super) fn exact_may_change(
         Span {
             base: base.clone(),
             bytes: 1,
+            single_index: true,
         }
         .may_change(program, cell, fixed)
     })
 }
 
-fn number(lo: Origin, hi: Origin) -> Option<u16> {
-    let (Origin::Constant(lo), Origin::Constant(hi)) = (lo, hi) else {
-        return None;
-    };
-    Some(u16::from_le_bytes([lo, hi]))
+fn index_range(lo: Byte, hi: Byte) -> Option<(u16, u16)> {
+    match (lo, hi) {
+        (Byte::Constant(lo), Byte::Constant(hi)) => {
+            let index = u16::from_le_bytes([lo, hi]);
+            Some((index, index))
+        }
+        (
+            Byte::BoundedArgument {
+                owner,
+                argument,
+                lane: 0,
+                max,
+            },
+            Byte::BoundedArgument {
+                owner: other,
+                argument: high,
+                lane: 1,
+                max: bound,
+            },
+        ) if owner == other && argument == high && max == bound => Some((0, max)),
+        _ => None,
+    }
 }

@@ -6,6 +6,8 @@ pub(super) use reviewed_blocks::{reviewed_block_writes, reviewed_buffer_range};
 use reviewed_blocks::{reviewed_direct_writes, reviewed_write_may_redirect};
 mod indexed_cells;
 pub(super) use indexed_cells::IndexedWrites;
+pub(super) use indexed_cells::dependent_routines as indexed_cell_writers;
+use indexed_cells::invocation_writes;
 use crate::mir6502::ir::{
     MirAddr, MirAddressConsumer, MirDef, MirParamLane, MirPointerPair, MirValue, MirWidth,
 };
@@ -482,9 +484,15 @@ fn origin_with_writes(
     }
     let params = routine.frame.direct_parameter_abi.as_ref()?;
     let lanes = crate::mir6502::abi::argument_lanes(crate::mir6502::abi::parameter_bytes(params)?)?;
-    Some(Origin::Input(
-        lanes.into_iter().position(|l| Lane::from(l) == lane)? as u16,
-    ))
+    if let Some(index) = lanes.into_iter().position(|l| Lane::from(l) == lane) {
+        return Some(Origin::Input(index as u16));
+    }
+    if purpose == TracePurpose::IndexedCell
+        && let Lane::Cell(mem @ (MirMem::Absolute(_) | MirMem::FixedZeroPage(_))) = lane
+    {
+        return Some(Origin::DataCell(mem));
+    }
+    None
 }
 
 enum Base {
@@ -729,8 +737,13 @@ impl MirKnownCalleeSummaries {
         values: &MirMachineValueAvailability,
         site: MirSite,
     ) -> MirKnownMemoryWrites {
-        self.project_formals(program, routine, call, values, site)
-            .unwrap_or(MirKnownMemoryWrites::Unknown)
+        let writes = self.project_formals(program, routine, call, values, site)
+            .unwrap_or(MirKnownMemoryWrites::Unknown);
+        if matches!(writes, MirKnownMemoryWrites::Unknown) && self.has_indexed_cell_writes(call) {
+            return invocation_writes(program, self, routine, call, site)
+                .unwrap_or(MirKnownMemoryWrites::Unknown);
+        }
+        writes
     }
 
     fn project_formals(

@@ -434,14 +434,16 @@ impl<'a> ResidenceCalls<'a> {
             return Err("extra-entry-fixed-byte");
         }
         let summary = self.known.get(*target).ok_or("unknown residence callee writes")?;
+        let contextual_indexed = matches!(summary.writes(), MirKnownMemoryWrites::Unknown)
+            && self.known.has_indexed_cell_writes(call);
         let projected;
-        let writes = if self.acyclic.is_some() && summary.needs_write_arguments() {
+        let writes = if self.acyclic.is_some() && (summary.needs_write_arguments() || contextual_indexed) {
             let (routine, site) = site.ok_or("unresolved residence pointer argument")?;
             // Discovery also visits retained calls, where the guard and
             // argument staging may still be unexpanded. Associate a unique
             // call with the selected body. Final verification proves its own
             // selected sites, without carrying evidence over from discovery.
-            let (routine, site, call) = if summary.writes().has_indexed_formal_writes()
+            let (routine, site, call) = if (summary.writes().has_indexed_formal_writes() || contextual_indexed)
                 && let Some(actual) = self.program.routines.iter().find(|r| r.id == routine.id)
                 && !std::ptr::eq(actual, routine)
             {

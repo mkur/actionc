@@ -114,6 +114,21 @@ pub(super) fn argument_upper_bound(
     site: MirSite,
     argument: u16,
 ) -> Option<u16> {
+    argument_upper_bound_with(program, routine, callee, known, call, values, site, argument,
+        &|_, _, _| false)
+}
+
+pub(super) fn argument_upper_bound_with(
+    program: &MirProgram,
+    routine: &MirRoutine,
+    callee: &MirRoutine,
+    known: &MirKnownCalleeSummaries,
+    call: &MirOp,
+    values: &MirMachineValueAvailability,
+    site: MirSite,
+    argument: u16,
+    same_word: &dyn Fn(MirSite, &[MirMem; 2], [MirParamLane; 2]) -> bool,
+) -> Option<u16> {
     let MirOp::Call { args, .. } = call else {
         return None;
     };
@@ -139,10 +154,7 @@ pub(super) fn argument_upper_bound(
         };
         physical_cell(routine, known, &mem)
     };
-    let word = [
-        argument_cell(*lanes.get(n)?)?,
-        argument_cell(*lanes.get(n + 1)?)?,
-    ];
+    let argument_lanes = [*lanes.get(n)?, *lanes.get(n + 1)?];
     let MirSite::Op { block, op_index } = site else {
         return None;
     };
@@ -156,7 +168,13 @@ pub(super) fn argument_upper_bound(
         return None;
     }
     let guard = routine.blocks.get(cfg.block_index(guard_id)?)?;
-    let limit = guard_upper_bound(routine, known, guard, block, values, &word)?;
+    let (limit, word, compare) = guard_upper_bound(routine, known, guard, block, values)?;
+    if !argument_lanes.into_iter().zip(&word)
+        .all(|(lane, cell)| argument_cell(lane).as_ref() == Some(cell))
+        && !same_word(compare, &word, argument_lanes)
+    {
+        return None;
+    }
     let body = routine.blocks.get(cfg.block_index(block)?)?;
     let mut writes = MirKnownMemoryWrites::exact();
     for op in body.ops.get(..op_index)? {
@@ -206,8 +224,7 @@ fn guard_upper_bound(
     guard: &crate::mir6502::ir::MirBlock,
     successor: crate::mir6502::ir::MirBlockId,
     values: &MirMachineValueAvailability,
-    word: &[MirMem; 2],
-) -> Option<u16> {
+) -> Option<(u16, [MirMem; 2], MirSite)> {
     let MirTerminator::Branch {
         cond: MirCond::FlagTest(flag),
         then_edge,
@@ -247,13 +264,10 @@ fn guard_upper_bound(
     else {
         return None;
     };
-    if [
+    let word = [
         physical_cell(routine, known, lo)?,
         physical_cell(routine, known, hi)?,
-    ] != *word
-    {
-        return None;
-    }
+    ];
     let low_compare = MirSite::Op {
         block: guard.id,
         op_index: guard.ops.len() - 2,
@@ -261,5 +275,5 @@ fn guard_upper_bound(
     let MirMachineValue::ConstU8(lo_const) = values.accumulator_at(low_compare).ok()?? else {
         return None;
     };
-    Some(u16::from_le_bytes([lo_const, *hi_const]))
+    Some((u16::from_le_bytes([lo_const, *hi_const]), word, low_compare))
 }

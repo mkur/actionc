@@ -318,11 +318,16 @@ pub(in crate::mir6502) struct MirKnownCalleeSummaries {
     fixed_storage: Arc<MirFixedStorage>,
     routines: BTreeMap<RoutineId, MirKnownCalleeExitSummary>,
     direct_call_targets: BTreeSet<RoutineId>,
+    indexed_cell_writers: BTreeSet<RoutineId>,
     scalar_entries_ignoring_flags: BTreeSet<RoutineId>,
     entry_flags: BTreeMap<RoutineId, super::entry_flags::MirCalleeEntryFlagFact>,
 }
 
 impl MirKnownCalleeSummaries {
+    pub(in crate::mir6502) fn has_indexed_cell_writes(&self, call: &MirOp) -> bool {
+        matches!(call, MirOp::Call { target: MirCallTarget::Routine(id), .. }
+            if self.indexed_cell_writers.contains(id))
+    }
     pub(in crate::mir6502) fn fixed_storage(&self) -> &Arc<MirFixedStorage> {
         &self.fixed_storage
     }
@@ -388,6 +393,9 @@ impl MirKnownCalleeSummaries {
         let mut summaries = Self {
             mutable_return_flags,
             native_pointer_writes: source_home_origin.is_some(),
+            indexed_cell_writers: if source_home_origin.is_some() {
+                native_writes::indexed_cell_writers(program)
+            } else { BTreeSet::new() },
             fixed_storage: Arc::new(MirFixedStorage::at_origin(program, source_home_origin.unwrap_or(0))),
             entry_flags: BTreeMap::new(),
             scalar_entries_ignoring_flags: program
@@ -938,7 +946,8 @@ fn summarize_routine_writes(
     let buffer_values = (normal.is_some() && routine.blocks.iter().flat_map(|b| &b.ops)
         .any(|op| crate::mir6502::runtime_contracts::library::may_write_buffer(op)
             || (callees.native_pointer_writes && matches!(op, MirOp::Call { target, .. }
-                if callees.for_target(target).is_some_and(|child| child.needs_write_arguments())))))
+                if callees.for_target(target).is_some_and(|child| child.needs_write_arguments())
+                    || callees.has_indexed_cell_writes(op)))))
         .then(|| crate::mir6502::runtime_contracts::buffers::argument_values(program, routine)).flatten();
     let returning_blocks = (callees.native_pointer_writes && !routine.frame.block_reviews.is_empty())
         .then(|| {
@@ -977,7 +986,8 @@ fn summarize_routine_writes(
                 writes.merge(&plot_writes);
             } else if let MirOp::Call { target, .. } = op
                 && callees.native_pointer_writes && let Some(child) = callees.for_target(target)
-                && child.needs_write_arguments() {
+                && (child.needs_write_arguments() || (matches!(child.writes(), MirKnownMemoryWrites::Unknown)
+                    && callees.has_indexed_cell_writes(op))) {
                 writes.merge(&callees.writes_at_site(program, routine, op, buffer_values.as_ref().unwrap_or(values),
                     MirSite::Op { block: block.id, op_index }));
             } else if callees.native_pointer_writes && super::effects::writes_ordinary_pointee(op) {
