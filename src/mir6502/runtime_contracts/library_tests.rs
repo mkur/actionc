@@ -1917,3 +1917,47 @@ fn formatted_return_footprints_check_the_literal_and_error_continuation() {
         }
     }
 }
+
+#[test]
+fn file_return_footprints_require_safe_buffers_and_error_continuation() {
+    use crate::mir6502::analysis::sites::MirSite;
+    use crate::mir6502::analysis::known_callees::MirCalleeEntryStage;
+    use crate::mir6502::parameter_homes::ResidenceCalls;
+    use crate::runtime::Runtime;
+
+    let source = "MODULE APP USE SYS CARD filenameBuffer=$009B
+        PROC Main()
+          filenameBuffer=$0500 SYS.Open(1,\"H:FILE\",4,0)
+          SYS.XIO(1,0,$11,0,0,\"\")
+          SYS.InputD(1,$0600) SYS.InputMD(1,$0700,4)
+          SYS.InputSD(1,$0800) SYS.InputS($0900)
+          SYS.Note(1,$0A00,$0A02) SYS.Point(1,3,0)
+          SYS.Note(1,$00E0,$0A02) SYS.XIO(1,0,$FF,0,0,\"payload\")
+        RETURN ENDMODULE";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for default_error_vector in [false, true] {
+            let config = crate::mir6502::Mir6502Config {
+                default_error_vector,
+                ..crate::mir6502::Mir6502Config::optimized()
+            };
+            let program = crate::mir6502::materialize_program_with_origin_and_runtime(
+                crate::mir6502::lower_program(&checked_nir(source)).unwrap(),
+                &config,
+                0x3000,
+                runtime,
+            ).unwrap();
+            let main = program.routines.iter().find(|r| r.abi == MirRoutineAbi::ProgramEntry).unwrap();
+            let mut facts = ResidenceCalls::at_origin(&program, MirCalleeEntryStage::ActualEntry, 0x3000);
+            let mut bounded = Vec::new();
+            for block in &main.blocks {
+                for (op_index, op) in block.ops.iter().enumerate() {
+                    if super::library::has_cio_entry(&program, op) {
+                        let site = MirSite::Op { block: block.id, op_index };
+                        bounded.push(facts.home_writes_at(main, site, op).is_ok());
+                    }
+                }
+            }
+            assert_eq!(bounded, [vec![default_error_vector; 8], vec![false; 2]].concat(), "{runtime:?}");
+        }
+    }
+}

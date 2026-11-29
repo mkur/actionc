@@ -349,6 +349,7 @@ impl<'a> ResidenceCalls<'a> {
         }
         if let Some((routine, site)) = site
             && let Some(writes) = library::formatted_return_writes(self.program, routine, site, call, self.origin, &self.known)
+                .or_else(|| library::file_return_writes(self.program, routine, site, call, self.origin, &self.known))
         {
             return Ok(writes);
         }

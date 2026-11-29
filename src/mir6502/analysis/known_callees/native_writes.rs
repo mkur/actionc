@@ -605,24 +605,24 @@ fn record_base(
 }
 
 impl MirKnownCalleeSummaries {
-    /// Recover a symbolic address when both register arguments reach the
+    /// Recover a symbolic address when both argument lanes reach the
     /// call as the low and high bytes of the same relocation.
-    pub(in crate::mir6502) fn staged_register_relocation(
+    pub(in crate::mir6502) fn staged_argument_relocation(
         &self,
         program: &MirProgram,
         routine: &MirRoutine,
         site: MirSite,
-        lo: MirReg,
-        hi: MirReg,
+        lo: MirParamLane,
+        hi: MirParamLane,
     ) -> Option<MirMem> {
-        let source = |reg| {
+        let source = |lane: MirParamLane| {
             origin(
                 TracePurpose::Preservation,
                 program,
                 routine,
                 self,
                 site,
-                Lane::Reg(reg),
+                lane.into(),
             )
         };
         match (source(lo)?, source(hi)?) {

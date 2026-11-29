@@ -184,7 +184,9 @@ fn counted_output_preserves_vector(
             else {
                 return None;
             };
-            known?.staged_register_relocation(program, routine, state.1, *lo, *hi)?
+            known?.staged_argument_relocation(
+                program, routine, state.1, MirParamLane::Reg(*lo), MirParamLane::Reg(*hi),
+            )?
         }
         _ => return None,
     };

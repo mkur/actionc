@@ -13,6 +13,15 @@ pub(in crate::mir6502) fn argument_values(program: &MirProgram, routine: &MirRou
     let cfg = crate::mir6502::analysis::cfg::MirCfg::from_routine(routine).ok()?;
     let mut view = routine.clone();
     for op in view.blocks.iter_mut().flat_map(|b| &mut b.ops) {
+        match op {
+            MirOp::Store { dst: MirAddr::Direct(mem), .. }
+            | MirOp::Load { src: MirAddr::Direct(mem), .. } => {
+                if let Some(slot) = fixed_storage_address(program, mem).and_then(|a| u8::try_from(a).ok()) {
+                    *mem = MirMem::FixedZeroPage(MirFixedZpSlot(slot));
+                }
+            }
+            _ => {}
+        }
         if let MirOp::Move { src, width: MirWidth::Byte, .. }
             | MirOp::Store { src, width: MirWidth::Byte, .. } = op
             && matches!(src, MirValue::StorageAddrByte { .. })
@@ -107,7 +116,7 @@ pub(super) fn absolute_writes(ranges: Vec<crate::callee6502::DataRange<()>>) -> 
 }
 
 /// Resolve a literal counted argument from its retained operand or the two
-/// actual staged registers. Both lanes must describe the same relocation.
+/// actual staged argument lanes. Both lanes must describe the same relocation.
 pub(super) fn literal_counted_argument<'a>(
     program: &'a MirProgram,
     caller: &MirRoutine,
@@ -122,12 +131,14 @@ pub(super) fn literal_counted_argument<'a>(
         (MirWidth::Word, MirValue::StaticAddr(id)) => MirMem::Static { id: *id, offset: 0 },
         (MirWidth::Byte, _) => {
             let second = args.get(argument + 1)?;
-            let staged_reg = |arg: &MirCallArg| match (&arg.home, &arg.value) {
+            let staged_lane = |arg: &MirCallArg| match (&arg.home, &arg.value) {
                 (MirArgHome::Reg(dest), MirValue::Def(MirDef::Reg(src)))
-                    if dest == src && arg.width == MirWidth::Byte => Some(*dest),
+                    if dest == src && arg.width == MirWidth::Byte => Some(MirParamLane::Reg(*dest)),
+                (MirArgHome::FixedZeroPage(slot), _) if arg.width == MirWidth::Byte =>
+                    Some(MirParamLane::ZeroPage(*slot)),
                 _ => None,
             };
-            known.staged_register_relocation(program, caller, site, staged_reg(first)?, staged_reg(second)?)?
+            known.staged_argument_relocation(program, caller, site, staged_lane(first)?, staged_lane(second)?)?
         }
         _ => return None,
     };
