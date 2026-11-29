@@ -2051,3 +2051,102 @@ fn narrow_integer_output_bounds_the_sign_digits_and_eol() {
         }
     }
 }
+
+#[test]
+fn native_numeric_io_composes_the_current_converter_and_cio_calls() {
+    use super::library::native_io_return_writes;
+    use crate::callee6502::sys_review::SysReview;
+    use crate::mir6502::analysis::{
+        known_callees::{MirCalleeEntryStage, MirKnownMemoryWrites},
+        sites::MirSite,
+    };
+    use crate::mir6502::parameter_homes::ResidenceCalls;
+    use crate::runtime::Runtime;
+
+    let source = "MODULE APP USE SYS REAL number=$0600, input=$0610 LONGCARD result=$0620
+        PROC Main()
+          number=1.25 SYS.PrintR(@number)
+          number=1.25 SYS.PrintRE(@number)
+          number=1.25 SYS.PrintRD(1,@number)
+          number=1.25 SYS.PrintRDE(1,@number)
+          SYS.InputR(@input) SYS.InputRD(1,@input)
+          SYS.PrintLC(123456) SYS.PrintLCE(123456)
+          SYS.PrintLCD(1,123456) SYS.PrintLCDE(1,123456)
+          SYS.PrintLI(-123456) SYS.PrintLIE(-123456)
+          SYS.PrintLID(1,-123456) SYS.PrintLIDE(1,-123456)
+          result=SYS.InputLC() result=SYS.InputLCD(1)
+          result=SYS.InputLI() result=SYS.InputLID(1)
+          SYS.PrintR(@number) SYS.InputRD(1,$00E0)
+        RETURN ENDMODULE";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for default_error_vector in [true, false] {
+            let config = crate::mir6502::Mir6502Config {
+                default_error_vector,
+                ..crate::mir6502::Mir6502Config::optimized()
+            };
+            let program = crate::mir6502::materialize_program_with_origin_and_runtime(
+                crate::mir6502::lower_program(&checked_nir(source)).unwrap(),
+                &config, 0x3000, runtime,
+            ).unwrap();
+            let main = program.routines.iter().find(|r| r.abi == MirRoutineAbi::ProgramEntry).unwrap();
+            let mut seen = Vec::new();
+            let mut residence = ResidenceCalls::at_origin(&program, MirCalleeEntryStage::ActualEntry, 0x3000);
+            for block in &main.blocks {
+                for (op_index, op) in block.ops.iter().enumerate() {
+                    let MirOp::Call { abi, .. } = op else { continue; };
+                    let Some(binding) = &abi.library else { continue; };
+                    if !matches!(binding.sys_review, Some(SysReview::NativeNumericIo(_))) {
+                        continue;
+                    }
+                    let site = MirSite::Op { block: block.id, op_index };
+                    let writes = native_io_return_writes(&program, main, site, op, Some(0x3000));
+                    let name = &binding.interface.name;
+                    if writes.is_some() {
+                        assert!(residence.home_writes_at(main, site, op).is_ok(), "{runtime:?} {name}");
+                    }
+                    if seen.is_empty() && default_error_vector {
+                        let mut changed = program.clone();
+                        let converter = changed.routines.iter_mut()
+                            .find(|routine| routine.name.ends_with("::SysStrR")).unwrap();
+                        converter.blocks.clear();
+                        assert!(native_io_return_writes(&changed, main, site, op, Some(0x3000)).is_none());
+                    }
+                    if matches!(name.as_str(), "SYS.InputR" | "SYS.InputRD")
+                        && let Some(MirKnownMemoryWrites::Pointee { numeric, .. }) = &writes
+                    {
+                        assert!(numeric.contains(&(0x0610, 6)), "{runtime:?} {name}");
+                    }
+                    seen.push((name.as_str(), writes.is_some()));
+                }
+            }
+            let actual: Vec<_> = seen.iter().map(|&(_, bounded)| bounded).collect();
+            assert_eq!(actual, [vec![default_error_vector; 18], vec![false; 2]].concat(), "{runtime:?}: {seen:?}");
+        }
+    }
+}
+
+
+#[test]
+fn native_wide_output_preserves_a_live_zero_page_home() {
+    use crate::mir6502::{self, Mir6502Config};
+    use crate::runtime::Runtime;
+
+    let program = checked_nir("MODULE APP USE SYS CARD result=$0600
+        CARD FUNC Across(CARD keep)
+          SYS.PrintLC(123456) keep==+1
+          SYS.PrintLI(-123456) keep==+1
+        RETURN(keep)
+        PROC Main() result=Across($BEEF) RETURN ENDMODULE");
+    let config = Mir6502Config {
+        default_error_vector: true,
+        ..Mir6502Config::optimized()
+    };
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let output = mir6502::generate_output_with_config_and_runtime(
+            &program, 0x3000, &config, runtime,
+        ).unwrap();
+        let home = output.map.storage_symbols.iter()
+            .find(|symbol| symbol.name.starts_with("M_APP_ACROSS_KEEP_")).unwrap();
+        assert!(home.address < 0xff, "{runtime:?}: {home:?}");
+    }
+}

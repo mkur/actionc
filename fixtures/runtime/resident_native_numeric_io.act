@@ -1,0 +1,22 @@
+;@actionc error-vector default
+MODULE APP
+USE SYS
+
+CARD result=$0600
+LONGCARD number=$0610
+REAL value=$0620
+
+CARD FUNC Across(CARD keep)
+  SYS.PrintLC(123456)
+  number=SYS.InputLCD(1)
+RETURN(keep)
+
+PROC Main()
+  SYS.Open(1,"Q:",4,0)
+  result=Across($BEEF)
+  value=1.25
+  SYS.PrintRE(@value)
+  SYS.InputRD(1,@value)
+  DO OD
+RETURN
+ENDMODULE

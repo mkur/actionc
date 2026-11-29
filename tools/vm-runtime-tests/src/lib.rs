@@ -1191,6 +1191,27 @@ mod tests {
     }
 
     #[test]
+    fn resident_native_numeric_io_preserves_the_caller_word() {
+        let max_steps = 100_000;
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let outcome = run_runtime_fixture_with_setup(
+                "resident_native_numeric_io.act", CompileMode::Mir6502, runtime, true, max_steps,
+                |vm| vm.bus_mut().queue_scripted_cio_input_bytes(b"4294967295\x9B2.5\x9B"),
+            );
+            assert_eq!(outcome.stop_reason(), StopReason::StepLimit { max_steps });
+            assert_eq!(outcome.memory().read(0x0600), 0xef, "{runtime:?}");
+            assert_eq!(outcome.memory().read(0x0601), 0xbe, "{runtime:?}");
+            for address in 0x0610..0x0614 {
+                assert_eq!(outcome.memory().read(address), 0xff, "{runtime:?}");
+            }
+            assert_eq!(outcome.vm.bus().cio_channel0_output(), b"1234561.25\x9B", "{runtime:?}");
+            assert_eq!(outcome.memory().read(0x0620), 0x40, "{runtime:?}");
+            assert_eq!(outcome.memory().read(0x0621), 2, "{runtime:?}");
+            assert_eq!(outcome.memory().read(0x0622), 0x50, "{runtime:?}");
+        }
+    }
+
+    #[test]
     fn long_integer_output_uses_console_and_explicit_devices_without_narrowing() {
         for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
             let max_steps = 500_000;

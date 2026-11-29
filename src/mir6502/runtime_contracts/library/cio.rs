@@ -152,7 +152,7 @@ pub(in crate::mir6502) fn cio_home_writes(
     cio_footprint(transfer.scratch.iter().chain(transfer.successful_result).copied(), workspace, handler_writes)
 }
 
-pub(super) fn cio_footprint(
+pub(in crate::mir6502::runtime_contracts) fn cio_footprint(
     scratch: impl IntoIterator<Item = u8>,
     workspace: &[(u16, u16)],
     handler_writes: Vec<MirMem>,

@@ -6,6 +6,7 @@ use super::*;
 use crate::callee6502::{
     ArgumentBuffer, BufferLength, sys_real_decimal::RealDecimal, sys_review::SysReview,
 };
+use crate::runtime::Runtime;
 use crate::mir6502::abi::{
     action_arg_home, canonical_call_lanes, direct_parameter_frame_matches, parameter_bytes,
     validate_direct_call_result,
@@ -277,6 +278,7 @@ pub(super) fn invocation_at(
         implementation,
         target,
         review,
+        None,
         &mut BTreeSet::new(),
         &mut writes,
     )?;
@@ -326,11 +328,57 @@ pub(super) fn invocation_at(
     })
 }
 
+/// The reviewed native wrappers pass a private text array to CIO and compose
+/// the same converter bounds used by the direct SYS decimal entries.
+pub(in crate::mir6502) fn native_io_return_writes(
+    program: &MirProgram,
+    caller: &MirRoutine,
+    site: MirSite,
+    op: &MirOp,
+    origin: Option<u16>,
+) -> Option<MirKnownMemoryWrites> {
+    let (review @ SysReview::NativeNumericIo(io), binding, target) = checked_binding(op)? else {
+        return None;
+    };
+    if !error::fixed_default_call(op) {
+        return None;
+    }
+    let origin = origin.filter(|&origin| origin > 0x05ff)?;
+    let implementation = binding.implementation.as_ref()?;
+    let mut workspace = vec![(0x05c0, 0x05cf)];
+    if let Some(buffer) = io.real_buffer() {
+        let values = buffers::argument_values(program, caller)?;
+        let (address, bytes, output) =
+            buffer_at(program, caller, op, Some((&values, site)), binding, buffer)?;
+        let end = address.checked_add(bytes - 1)?;
+        if address < 0x0600 || end >= origin.min(if output { 0x8000 } else { 0x4000 }) {
+            return None;
+        }
+        if output {
+            workspace.push((address, end));
+        } else if !normalized_real_at(program, caller, site, address) {
+            return None;
+        }
+        workspace.extend(crate::callee6502::sys_decimal::FPP_ASCII_WORKSPACE);
+    }
+    let (entry, eol) = io.cio_entries(binding.runtime);
+    let scratch = std::iter::once(0x11).chain(
+        std::iter::once(entry).chain(eol).flat_map(|kind| kind.transfer(binding.runtime).scratch.iter().copied())
+    );
+    let mut selected = MirKnownMemoryWrites::Exact(Vec::new());
+    record_selected_writes(
+        program, implementation, target, review, Some(binding.runtime), &mut BTreeSet::new(), &mut selected,
+    )?;
+    let MirKnownMemoryWrites::Exact(selected) = selected else { return None; };
+    Some(library::cio_footprint(scratch, &workspace, selected))
+}
+
 fn record_selected_writes(
     program: &MirProgram,
     implementation: &MirRuntimeImplementation,
     target: RoutineId,
     review: SysReview,
+    runtime: Option<Runtime>,
     visited: &mut BTreeSet<RoutineId>,
     writes: &mut MirKnownMemoryWrites,
 ) -> Option<()> {
@@ -353,11 +401,29 @@ fn record_selected_writes(
     {
         return None;
     }
-    if matches!(review, SysReview::WideDecimal(_))
-        && matches!(
-            selected.name.rsplit("::").next()?,
-            "SysLongError" | "CartLongError"
-        )
+    let name = selected.name.rsplit("::").next()?;
+    let native = match (review, runtime) {
+        (SysReview::NativeNumericIo(io), Some(runtime)) => {
+            let (entry, eol) = io.cio_entries(runtime);
+            Some((runtime, [Some(entry), eol]))
+        }
+        _ => None,
+    };
+    if let Some((Runtime::Standalone, entries)) = native
+        && entries.into_iter().flatten().any(|kind| kind.name().eq_ignore_ascii_case(name))
+    {
+        // The checked-in CIO wrapper writes its private buffer or reads it
+        // and dispatches through the reviewed status and error tail.
+        let actual = MirRuntimeImplementation::capture(
+            program, &MirRuntimeHelperTarget::Routine(target), None, None,
+        )?;
+        return (actual.routines.iter().all(|r| implementation.routines.contains(r))
+            && actual.machines.iter().all(|m| implementation.machines.contains(m))
+            && actual.adjacent_entries.iter().all(|pair| implementation.adjacent_entries.contains(pair)))
+            .then_some(());
+    }
+    if (matches!(review, SysReview::WideDecimal(_)) || native.is_some())
+        && matches!(name, "SysLongError" | "CartLongError")
     {
         // The independently matched source uses an opaque terminal shim. If
         // Error returns, the shim stops in its own loop. Its machine bytes
@@ -392,10 +458,24 @@ fn record_selected_writes(
         })
         .collect();
     let mut retained_targets = BTreeSet::new();
-    let fpp_entry = match review {
-        SysReview::RealDecimal(real) => Some(real.fpp_entry()),
+    let real = match (review, name) {
+        (SysReview::RealDecimal(real), _) => Some(real),
+        (SysReview::NativeNumericIo(_), "SysStrR") => Some(RealDecimal::StrR),
+        (SysReview::NativeNumericIo(_), "SysValR") => Some(RealDecimal::ValR),
         _ => None,
     };
+    let fpp_entry = real.map(RealDecimal::fpp_entry);
+    let cartridge_entries = native.filter(|(runtime, _)| *runtime == Runtime::ActionCart)
+        .into_iter().flat_map(|(_, entries)| entries.into_iter().flatten()).collect::<Vec<_>>();
+    let cartridge_cio = |op: &MirOp| {
+        let MirOp::Call {
+            target: MirCallTarget::Runtime { address: Some(addr), .. }
+                | MirCallTarget::Builtin { address: Some(addr), .. }, ..
+        } = op else { return false; };
+        cartridge_entries.iter().any(|kind| kind.address() == *addr)
+    };
+    let mut planned_cio = planned.blocks.iter().flat_map(|b| &b.ops).filter(|op| cartridge_cio(op));
+    let mut next_cio = planned_cio.next();
     let mut saw_fpp = false;
     let reviewed_fpp = fpp_entry.and_then(|entry| {
         planned
@@ -415,7 +495,7 @@ fn record_selected_writes(
                 canonical_call_lanes(callee, args).ok()?;
                 validate_direct_call_result(callee, op).ok()?;
                 retained_targets.insert(*id);
-                record_selected_writes(program, implementation, *id, review, visited, writes)?;
+                record_selected_writes(program, implementation, *id, review, runtime, visited, writes)?;
             }
             MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. } => {
                 let summary = invocation::invocation(program, selected, op)?;
@@ -429,6 +509,25 @@ fn record_selected_writes(
                     && fpp_entry.and_then(|entry| fpp_call_target(op, entry)) == reviewed_fpp =>
             {
                 saw_fpp = true;
+            }
+            MirOp::Call { target, abi, args, result, additional_results, .. } if cartridge_cio(op) => {
+                let MirOp::Call { target: witness, args: planned_args, result: None, additional_results: planned_results, .. } =
+                    next_cio?
+                else { return None; };
+                let physical_lanes = |args: &[MirCallArg]| {
+                    let mut lanes = Vec::new();
+                    for arg in args {
+                        lanes.extend(crate::mir6502::abi::physical_lanes(&arg.home, arg.width)?);
+                    }
+                    Some(lanes)
+                };
+                if target != witness || physical_lanes(planned_args)? != physical_lanes(args)?
+                    || !abi.params.iter().eq(args.iter().map(|arg| &arg.home))
+                    || result.is_some() || !additional_results.is_empty() || !planned_results.is_empty()
+                {
+                    return None;
+                }
+                next_cio = planned_cio.next();
             }
             MirOp::Call { .. } | MirOp::MachineBlock { .. } | MirOp::Barrier { .. } => return None,
             _ => {
@@ -452,7 +551,7 @@ fn record_selected_writes(
                             },
                             ..
                         }
-                ) || review == SysReview::RealDecimal(RealDecimal::ValR)
+                ) || real == Some(RealDecimal::ValR)
                     && matches!(op, MirOp::PackedRealCopy {
                     source: MirAddr::Direct(mem), destination: MirAddr::FixedIndirectIndexedY { .. } | MirAddr::IndirectIndexedY { .. },
                     source_offset: 0, destination_offset: 0, negate: false,
@@ -469,7 +568,7 @@ fn record_selected_writes(
             }
         }
     }
-    if retained_targets != direct_targets || fpp_entry.is_some() && !saw_fpp {
+    if retained_targets != direct_targets || fpp_entry.is_some() && !saw_fpp || next_cio.is_some() {
         return None;
     }
     Some(())

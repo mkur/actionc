@@ -26,7 +26,8 @@ merge interface signatures: `Peek` and `PeekC` remain distinct.
 All 96 public SYS routines have MIR6502 contracts on cartridge and
 standalone. The inventory check matches all 91 provider reviews against
 their selected implementations and checks the five original string and
-block-memory contracts. Precision depends on the selected entry, argument
+block-memory contracts. Each entry has a bounded normal-return footprint for
+a reviewed path. Precision depends on the selected entry, argument
 bounds, device dispatch, and error continuation.
 
 | Interface | Inputs / result | Fixed writes | Buffer effects / dependencies |
@@ -41,8 +42,8 @@ bounds, device dispatch, and error continuation.
 | ValLC, ValLI | String pointer in A/X / four result bytes at `$A0–$A3` on return | Selected native scratch, private storage and result lanes | Reads at most 256 bytes including the source length. Invalid input and overflow enter provider-specific error shims that stop even if the handler returns. |
 | ValR | Counted string pointer in A/X, REAL destination pointer in Y/`$A3` / void | Selected native scratch, hardware stack, FPP workspace and six bytes at the proven destination | Reads at most 256 bytes including the length. Both providers select `SysValR`, which copies the payload into a private NUL-terminated buffer, calls AFP at `$D800`, and copies FR0 to the destination. |
 | StrR | REAL source pointer in A/X, counted destination pointer in Y/`$A3` / void | Selected native scratch, hardware stack, FPP workspace and up to 17 destination bytes for a proven normalized REAL | Both providers select `SysStrR`. It copies six bytes to FR0, calls FASC at `$D8E6`, clears the final character's high bit and writes the length. |
-| REAL I/O | REAL pointer in A/X, or explicit channel in A and pointer in X/Y / void | Open across CIO and a returning handler | The reviewed wrapper observes the six-byte argument buffer. Output reads a REAL, and input copies a REAL to the destination. |
-| LONGCARD and LONGINT I/O | Four value bytes for output, optional channel / four result bytes for input | Open across CIO and a returning handler | The reviewed provider wraps decimal conversion, record input, or counted output and handles the selected channel and EOL path. |
+| REAL I/O | REAL pointer in A/X, or explicit channel in A and pointer in X/Y / void | Selected converter and CIO scratch with the fixed exiting error vector | Output requires a proven normalized six-byte source. Input writes six bytes to a proven RAM destination. The provider owns the counted text buffer. |
+| LONGCARD and LONGINT I/O | Four value bytes for output, optional channel / four result bytes for input | Selected converter, private text storage and CIO scratch with the fixed exiting error vector | The reviewed providers keep the text buffer private. Scalar input returns through the four public result lanes. |
 | Zero | Destination pointer, word count / void | `$A0–$A4` | Destination writes; falls through into SetBlock. |
 | SetBlock | Destination pointer, word count, byte value / void | `$A0–$A3` | Destination writes, dynamic extent. |
 | MoveBlock | Destination/source pointers, word count / void | `$A0–$A3`, `$A5` | Reads source and writes destination, dynamic extent; forward copy. |
@@ -159,6 +160,8 @@ providers each wrapper requests a 255-byte record. After a returning CIO
 error, the wrapper checks the last byte transferred. An ATASCII EOL (`$9B`)
 lets it parse the counted digits. A partial record without EOL raises error
 104, and the caller's result stays untouched even when that handler returns.
+The fixed exiting error path lets the compiler combine the CIO transfer with
+the checked parser. The parser can still use every byte of the home pool.
 [Wide input error fixture](../fixtures/runtime/long_integer_input_error.act)
 
 `PrintLCE`, `PrintLIE`, `PrintLCDE` and `PrintLIDE` write the decimal
@@ -194,8 +197,9 @@ reviewed conditional EOL continuation. Standalone sends the digits on
 channel zero through `PrintD` (`$0B`) and `PrintRE` then sends a separate
 `$9B` via `PutDE`. On both providers `PrintRD` uses the explicit channel
 and `PrintRDE` follows that transfer with `PutDE`. The VM case distinguishes
-channel zero, current channel two and explicit channel three. The device
-and returning error-handler effects remain open for all four wrappers.
+channel zero, current channel two and explicit channel three. With a
+proven normalized REAL and the fixed exiting error vector, the return
+footprint combines FASC, native scratch and the selected CIO route.
 [Cartridge wrappers](../embedded/runtime/SYSREALC.ACT#L15) · [Standalone wrappers](../embedded/runtime/SYSREAL.ACT#L49) · [CIO fixture](../fixtures/runtime/resident_numeric_output.act)
 
 When a nonempty ActionCart `PrintRE` record write returns CIO status `$82`,
@@ -219,8 +223,9 @@ If the handler returns after a partial read, `SysValR` parses that counted
 payload and writes the six-byte REAL. For example, when CIO returns the six
 bytes `-7.258` without EOL, both wrappers parse `-7.25`. The VM checks the
 destination and both guard bytes for short records, full transfers and
-returning errors on the default and explicit channels. Device and returning
-error-handler effects remain unknown.
+returning errors on the default and explicit channels. When the default
+handler exits, the return proof combines the selected converter, CIO staging
+and the six-byte destination bound.
 [Cartridge input](../embedded/runtime/SYSREALC.ACT#L43) · [Standalone input](../embedded/runtime/SYSREAL.ACT#L79) · [REAL input fixture](../fixtures/runtime/resident_real_input.act)
 
 ## Remaining public-library coverage
@@ -236,11 +241,11 @@ shared `PutD`, `GetD`, `Close`, `Open` and `XIO` dependencies.
 | ValB, ValC, ValI with an unproven source | An address proof that excludes cartridge bank controls from the indexed read window. |
 | StrB, StrC, StrI with an unproven destination | A numeric span below the loaded image and the hardware range, disjoint from the pointer, stack, staging, and FPP workspace. |
 | StrLC, StrLI, ValLC, ValLI with unproven buffers | A proven ordinary RAM span disjoint from the selected implementation and its scratch. |
-| LONGCARD/LONGINT I/O | Both providers have coverage for input record termination and output EOL routing after a returning error. CIO device and error-handler effects remain unknown. |
+| LONGCARD/LONGINT I/O with a potentially returning handler | The handler can affect later transfers or record parsing. |
 | ValR with an unproven buffer | Both the 256-byte source span and the six-byte destination span must be proven disjoint from implementation scratch. |
 | StrR with unproven operands | A normalized packed source and both ordinary RAM spans. A malformed OS-B result can leave the wrapper's copy unterminated. |
-| PrintR, PrintRE, PrintRD, PrintRDE | The wrapper paths are checked on both providers, including EOL handling by PrintRE and PrintRDE after a returning error. CIO device and error-handler effects stay unknown. |
-| InputR, InputRD | The channel, record length and subsequent REAL conversion are checked on both providers. Returning CIO device and error-handler effects stay unknown. |
+| PrintR, PrintRE, PrintRD, PrintRDE with an unproven source or handler | The source must be a proven normalized packed REAL, and later transfers require an exiting error path. |
+| InputR, InputRD with an unproven destination or handler | A six-byte ordinary RAM span and an exiting error path are required. |
 | Peek, PeekC, Poke, PokeC with computed addresses | A numeric address proof at the call site. |
 | Sound with an unproven voice | Effects of a returning error handler. |
 | Locate, DrawTo, Fill, Graphics with a potentially returning handler | The handler can modify caller homes and the state used by a subsequent transfer. |
@@ -255,9 +260,7 @@ module, or native wrapper. Finite observations alone do not guarantee profitable
 ZP placement; caller eligibility, exposed objects, scratch/setup interference,
 layout checks and the final cost guard still apply.
 
-Parameterized native wrappers with buffer writes retain unknown returning
-footprints until their argument-relative effects can be substituted at the
-caller. An explicit destination whose bound overlaps implementation scratch also
-retains unknown writes: it could modify the helper's pointer/count. These are
-preservation restrictions, not source errors. No new alias-analysis subsystem is
-introduced.
+Parameterized native wrappers with buffer writes need their argument-relative
+effects substituted at the caller. A destination span overlapping
+implementation scratch can modify the helper's pointer or count and leaves its
+returning writes unknown.

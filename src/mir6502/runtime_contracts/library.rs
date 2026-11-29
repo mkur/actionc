@@ -56,6 +56,8 @@ mod cio;
 mod formatted;
 mod graphics;
 mod file_cio;
+pub(super) use cio::cio_footprint;
+pub(in crate::mir6502) use super::native_decimal::native_io_return_writes;
 pub(in crate::mir6502) use file_cio::file_return_writes;
 pub(in crate::mir6502) use graphics::graphics_return_writes;
 pub(in crate::mir6502) use formatted::{formatted_return_writes, reviewed_printf_owner};

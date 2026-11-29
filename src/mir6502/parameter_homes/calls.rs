@@ -223,6 +223,12 @@ impl<'a> ResidenceCalls<'a> {
             if library::library_invocation_at(self.program, routine, site, call, self.origin).is_some() {
                 return Ok(BTreeSet::new());
             }
+            if library::native_io_return_writes(self.program, routine, site, call, self.origin).is_some() {
+                use crate::codegen::runtime_zp::{BRKKEY, DEVICE};
+                // The reviewed helpers and current-channel wrappers can read
+                // these bytes before they have established local state.
+                return Ok([BRKKEY.address() as u8, DEVICE.address() as u8].into_iter().collect());
+            }
         }
         self.inputs(call)
     }
@@ -350,6 +356,7 @@ impl<'a> ResidenceCalls<'a> {
         if let Some((routine, site)) = site
             && let Some(writes) = library::formatted_return_writes(self.program, routine, site, call, self.origin, &self.known)
                 .or_else(|| library::file_return_writes(self.program, routine, site, call, self.origin, &self.known))
+                .or_else(|| library::native_io_return_writes(self.program, routine, site, call, self.origin))
         {
             return Ok(writes);
         }

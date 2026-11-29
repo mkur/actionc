@@ -1,8 +1,10 @@
 //! Source reviews for the native REAL and wide integer CIO wrappers.
+use super::sys_cio::CioRoutine;
 use super::sys_real_decimal::reviewed_real_source;
 use super::sys_wide_decimal::reviewed_wide_source;
 use super::{ArgumentBuffer, BufferLength, CallFacts};
 use crate::ast::{FundType, RoutineKind};
+use crate::runtime::Runtime;
 use crate::runtime_source::RuntimeImage;
 use crate::semantic::ir::{SemItem, SemRoutineSignature};
 use crate::semantic::{ValueType, ValueTypeBase};
@@ -95,14 +97,53 @@ impl NativeNumericIo {
             (false, "SYSLONGC") if reviewed_wide_source(unit) => "CART",
             _ => return false,
         };
+        let runtime = if prefix == "CART" { Runtime::ActionCart } else { Runtime::Standalone };
+        let (entry, eol) = self.cio_entries(runtime);
+        let cio_reviewed = std::iter::once(entry).chain(eol).all(|kind| match runtime {
+            Runtime::ActionCart => kind.matches_cart(kind.address()),
+            Runtime::Standalone => kind.matches_linked(image, "SYSIO", kind.name()),
+        });
+        let converters_reviewed = if self.value == NumericValue::Real {
+            reviewed_real_source("SYSREAL")
+        } else {
+            reviewed_wide_source("SYSLONG")
+        };
         let expected = format!("{prefix}{}", self.name);
-        name.eq_ignore_ascii_case(&expected)
+        cio_reviewed && converters_reviewed && name.eq_ignore_ascii_case(&expected)
             && image.routine_units.get(&expected).is_some_and(|provider| provider.name == unit)
             && image.semir.modules.iter().flat_map(|module| &module.items).any(|item| {
                 matches!(item, SemItem::Routine(routine)
                     if super::sys_graphics::short_name(&routine.symbol.qualified_name).eq_ignore_ascii_case(&expected)
                         && self.matches_signature(&routine.signature))
             })
+    }
+
+    /// The selected provider uses these raw CIO entries with private text
+    /// buffers. Their assembly and transitive wrappers are reviewed separately.
+    pub(crate) fn cio_entries(self, runtime: Runtime) -> (CioRoutine, Option<CioRoutine>) {
+        use CioRoutine::*;
+        if self.input {
+            let entry = if self.value == NumericValue::Real && !self.channel
+                && runtime == Runtime::ActionCart
+            {
+                InputS
+            } else {
+                InputMD
+            };
+            return (entry, None);
+        }
+        let eol = self.name.ends_with('E');
+        if self.value == NumericValue::Real {
+            return match (runtime, self.channel, eol) {
+                (Runtime::ActionCart, false, true) => (PrintE, None),
+                (Runtime::ActionCart, false, false) => (Print, None),
+                (_, _, true) => (PrintD, Some(PutDE)),
+                (_, _, false) => (PrintD, None),
+            };
+        }
+        let entry = if self.channel { PrintD } else { Print };
+        let end = eol.then_some(if self.channel { PutDE } else { PutE });
+        (entry, end)
     }
 
     pub(crate) fn real_buffer(self) -> Option<ArgumentBuffer> {
