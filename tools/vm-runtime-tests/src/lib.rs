@@ -2647,6 +2647,32 @@ mod tests {
     }
 
     #[test]
+    fn allocator_init_preserves_program_end_and_zero_page_heap_layouts() {
+        let max_steps = 1_000;
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for (fixture, fixed_heap) in [
+                ("allocate_init_program_end.act", None),
+                ("allocate_init_zp_alias.act", Some(0x009E)),
+            ] {
+                let outcome = run_runtime_fixture(fixture, CompileMode::Mir6502, runtime, false, max_steps);
+                assert_eq!(outcome.stop_reason(), StopReason::StepLimit { max_steps });
+                let read = |address| outcome.memory().read(address);
+                let word = |address| u16::from_le_bytes([read(address), read(address + 1)]);
+                assert_eq!(read(0x0600), 0xA5, "{runtime:?} {fixture}");
+                let heap = word(0x6002);
+                assert!(heap < 0x7800, "{runtime:?} {fixture}: {heap:04X}");
+                if let Some(address) = fixed_heap {
+                    assert_eq!(heap, address, "{runtime:?} {fixture}");
+                } else {
+                    assert!(heap >= 0x3000, "{runtime:?} {fixture}: {heap:04X}");
+                }
+                assert_eq!(word(heap), 0x7800 - heap, "{runtime:?} {fixture}");
+                assert_eq!(word(heap + 2), 0, "{runtime:?} {fixture}");
+            }
+        }
+    }
+
+    #[test]
     fn compound_pointee_aliases_preserve_explicit_zero_page_addresses() {
         let max_steps = 6_000;
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {

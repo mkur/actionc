@@ -23,6 +23,11 @@ fn destination(op: &MirOp) -> Option<IndirectAccess> {
             destination,
             destination_offset,
             ..
+        }
+        | MirOp::AbsoluteWordSubToIndirect {
+            destination,
+            destination_offset,
+            ..
         } => (*destination, *destination_offset, 2),
         MirOp::IndirectWordCompound { target, offset, .. } => (*target, *offset, 2),
         MirOp::Store {
@@ -954,6 +959,11 @@ pub(super) fn store(
     op: &MirOp,
     formal: impl FnOnce(MirSite) -> Option<EntryByte>,
 ) -> Option<MirKnownMemoryWrites> {
+    // This store's residence proof uses the invocation and both layouts.
+    // A named mutable pointer cell alone cannot certify an ordinary pointee.
+    if matches!(op, MirOp::AbsoluteWordSubToIndirect { .. }) {
+        return None;
+    }
     let mut numeric = Vec::new();
     let mut formals = BTreeSet::new();
     let indexed = match op {

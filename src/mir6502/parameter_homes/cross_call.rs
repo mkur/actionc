@@ -28,12 +28,13 @@ pub(super) fn propose_with_scope(
         enable_acyclic_call_homes: acyclic,
         ..crate::mir6502::Mir6502Config::optimized()
     };
-    propose_configured(input, selected, &config, 0x3000, trace)
+    propose_configured(input, selected, None, &config, 0x3000, trace)
 }
 
 pub(super) fn propose_configured(
-    input: &MirProgram, selected: &MirProgram, config: &crate::mir6502::Mir6502Config,
-    origin: u16, trace: &super::super::trace::Trace,
+    input: &MirProgram, selected: &MirProgram,
+    memory: Option<&super::super::analysis::record_bases::MirPhysicalMemory>,
+    config: &crate::mir6502::Mir6502Config, origin: u16, trace: &super::super::trace::Trace,
 ) -> Option<MirProgram> {
     let multiple = config.enable_multiple_leaf_call_homes;
     let lifetimes = config.enable_zp_home_lifetimes;
@@ -53,6 +54,7 @@ pub(super) fn propose_configured(
             }
         }
     }
+    let unproven = indirect_subtraction::unproven(selected, memory);
     let candidates: Vec<_> = input
         .routines
         .iter()
@@ -78,6 +80,12 @@ pub(super) fn propose_configured(
                             .any(|op| matches!(op, MirOp::MachineBlock { .. })),
                     }));
                 }
+                return None;
+            }
+            if unproven.contains(&routine.id) {
+                trace.event("cross-call-ineligible", || serde_json::json!({
+                    "routine": routine.name, "reason": "unproven indirect subtraction destination",
+                }));
                 return None;
             }
             let calls: Vec<_> = routine

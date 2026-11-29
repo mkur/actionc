@@ -3,7 +3,7 @@
 //! not silently disappear when an inline object moves to a resident home.
 use super::*;
 use crate::mir6502::analysis::{
-    effects::{classify_op, classify_terminator, writes_ordinary_pointee},
+    effects::{classify_op, classify_terminator},
     known_callees::{fixed_storage_address, machine_storage_observations},
     record_bases::{MirPhysicalMemory, SourceBinding, SourceObject, SourceStorage},
 };
@@ -32,7 +32,7 @@ pub(super) fn needs_observation_proof(p: &MirProgram, r: &MirRoutine) -> bool {
         }
         for op in r.blocks.iter().flat_map(|b| &b.ops) {
             use super::super::runtime_contracts::library;
-            if writes_ordinary_pointee(op) || library::may_write_buffer(op)
+            if indirect_subtraction::writes_home_pointee(op) || library::may_write_buffer(op)
                 || library::has_cio_entry(p, op)
                 || library::reviewed_memory_routine(p, op).is_some()
                 || library::reviewed_string_routine(p, op).is_some()
@@ -124,6 +124,14 @@ pub(in crate::mir6502) fn verify(
     p: &MirProgram,
     memory: &MirPhysicalMemory,
 ) -> Result<(), Vec<MirDiagnostic>> {
+    for routine in &p.routines {
+        if indirect_subtraction::needs_proof(routine)
+            && !routine.frame.resident_bytes().is_empty()
+            && !indirect_subtraction::proven(p, memory, routine)
+        {
+            return Err(error("unproven indirect subtraction destination in the selected layout"));
+        }
+    }
     let objects = records(p, memory)?;
     if objects.is_empty() {
         return Ok(());
@@ -142,6 +150,13 @@ pub(super) fn verify_relocation(
     new_input: &MirProgram,
 ) -> Result<(), Vec<MirDiagnostic>> {
     verify_handoff_buffer_addresses(old, new, old_input, new_input)?;
+    for routine in old.program.routines.iter().filter(|r| indirect_subtraction::needs_proof(r)) {
+        if new.program.routines.iter().any(|r| r.id == routine.id && !r.frame.resident_bytes().is_empty())
+            && !indirect_subtraction::proven(&old.program, &old.memory, routine)
+        {
+            return Err(error("unproven indirect subtraction destination in the previous layout"));
+        }
+    }
     let objects = records(&new.program, &new.memory)?;
     let removed = removed_inline_parameters(old_input, new_input, &old.memory)?;
     if objects.is_empty() && removed.is_empty() {

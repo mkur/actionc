@@ -47,6 +47,15 @@ so that a caller supplying a numeric address reserves the corresponding bytes.
 Account for writes that can overwrite a copy routine's own pointer and redirect
 subsequent writes.
 
+A fused absolute-word subtraction through a pointer needs a layout-specific
+proof before its routine can use private source homes. The selector can
+verify a direct startup call to a leaf by tracking the pointer bytes from
+startup assignments and `SET symbol=*` relocations. It checks every indirect
+write in the leaf against ordinary RAM outside the program image in both
+layouts. A destination that can overlap page zero or an unresolved invocation
+keeps the inline home. The general call summary retains the indirect write.
+[Startup destination proof](../src/mir6502/parameter_homes/indirect_subtraction.rs)
+
 Current-location entries with direct ABI arguments can omit their inline
 parameter bytes when every machine block decodes to direct register stores to
 literal zero-page addresses. MIR must contain no uses of the parameter storage

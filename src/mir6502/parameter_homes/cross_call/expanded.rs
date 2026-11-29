@@ -1,7 +1,7 @@
 //! Inspect already selected instructions before committing the whole batch.
 //! Retained and expanded sites belong to different CFGs and have separate liveness.
 use super::*;
-use crate::mir6502::analysis::effects::{MirHomeByte, classify_op, writes_ordinary_pointee};
+use crate::mir6502::analysis::effects::{MirHomeByte, classify_op};
 
 pub(super) struct ExpandedConflicts<'a> {
     logical: logical::LogicalHomes<'a>,
@@ -46,7 +46,7 @@ impl<'a> ExpandedConflicts<'a> {
                 }
                 let effects = classify_op(op);
                 if effects.memory.opaque
-                    || (effects.memory.indirect_writes && !writes_ordinary_pointee(op))
+                    || (effects.memory.indirect_writes && !indirect_subtraction::writes_home_pointee(op))
                 {
                     return Err("unsupported expanded memory effects");
                 }

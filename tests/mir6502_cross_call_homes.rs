@@ -1205,3 +1205,34 @@ fn allocator_keeps_alloc_and_free_homes_with_printf_linked() {
         }
     }
 }
+
+#[test]
+fn allocator_init_requires_proven_heap_and_list_destinations() {
+    use actionc::codegen::CodegenSymbolScope;
+
+    let allocate = include_str!("../samples/toolkit/modern/ALLOCATE.ACT");
+    for (setup, tail, other_routine, resident) in [
+        ("FreeList=$6000 EndProg=$7000", "", "", true),
+        ("FreeList=$6000", "SET EndProg=*", "", true),
+        ("FreeList=$6000 EndProg=$009E", "", "", false),
+        ("FreeList=$009E EndProg=$7000", "", "", false),
+        ("FreeList=$6000", "", "", false),
+        ("FreeList=$6000 EndProg=$7000", "", "PROC Reinitialize() AllocInit(0) RETURN", false),
+    ] {
+        let program = nir(&format!(
+            "{allocate}\nBYTE done=$0600\n{other_routine}\nPROC Main()\n  {setup}\n  MemHi=$7800\n  AllocInit(0)\n  done=$A5\n  DO OD\nRETURN\n{tail}\n"
+        ));
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let output = mir6502::generate_output_with_config_and_runtime(
+                &program,
+                0x3000,
+                &Mir6502Config::optimized(),
+                runtime,
+            ).unwrap();
+            let home = output.map.storage_symbols.iter().find(|slot| {
+                slot.scope == CodegenSymbolScope::Routine("AllocInit".into()) && slot.name == "p"
+            }).unwrap();
+            assert_eq!(home.address < 0x100, resident, "{runtime:?} {setup} {tail} {other_routine} ({:04X})", home.address);
+        }
+    }
+}

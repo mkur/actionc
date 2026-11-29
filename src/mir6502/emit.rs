@@ -190,6 +190,8 @@ pub(super) fn emit_program_with_reference_programs_traced(
             ctx.summary
                 .physical_memory
                 .protect_source_storage(source_storage_ranges(mir, &ctx.layout));
+            ctx.summary.physical_memory.program_image =
+                Some(ctx.origin..ctx.layout.plan.runtime_high_water(ctx.origin));
             // Data allocations come from actual placement, independently of any
             // pointer type. Numeric pointers into code or foreign RAM are not
             // certificates for retaining memory-dependent machine facts.

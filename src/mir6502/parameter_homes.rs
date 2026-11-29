@@ -1,6 +1,7 @@
 //! One parameter binding owns entry capture, working storage, and layout.
 //! Each placement batch resumes one core continuation and requires a smaller image.
 use super::analysis::known_callees::MirCalleeEntryStage;
+use super::analysis::record_bases::MirPhysicalMemory;
 use super::analysis::storage_ownership::ObjectAddressControl;
 use super::preparation::{Executable, Resume, SelectedPlacement};
 use super::{diagnostics::MirDiagnostic, ir::*};
@@ -23,6 +24,7 @@ mod mixed_tests;
 mod handoff_tests;
 mod zero_page;
 mod physical;
+mod indirect_subtraction;
 pub(super) mod persistent;
 pub(super) use physical::verify as verify_physical;
 #[cfg(test)]
@@ -54,7 +56,10 @@ pub(super) fn select_output(
         input: Arc::new(resume.core.checkpoint.input.program.clone()),
         executable: baseline,
     };
-    if let Some(proposal) = propose(&selected.input, &selected.executable.program, config.enable_zp_home_lifetimes, origin) {
+    if let Some(proposal) = propose_with_layout(
+        &selected.input, &selected.executable.program, Some(&selected.executable.memory),
+        config.enable_zp_home_lifetimes, origin,
+    ) {
         selected = try_proposal(
             nir,
             selected,
@@ -85,7 +90,7 @@ pub(super) fn select_output(
     }
     if config.enable_cross_call_home_selection {
         if let Some(proposal) = cross_call::propose_configured(&selected.input, &selected.executable.program,
-            &resume.core.checkpoint.input.config, origin, trace).or_else(|| {
+            Some(&selected.executable.memory), &resume.core.checkpoint.input.config, origin, trace).or_else(|| {
                 (!spills::discover_at(&selected.executable.program, config.enable_multiple_leaf_call_homes, origin).is_empty())
                     .then(|| (*selected.input).clone())
             }) {
@@ -98,14 +103,26 @@ pub(super) fn select_output(
     selected.executable
 }
 
+#[cfg(test)]
 fn propose(input: &MirProgram, selected: &MirProgram, mixed: bool, origin: u16) -> Option<MirProgram> {
+    propose_with_layout(input, selected, None, mixed, origin)
+}
+
+fn propose_with_layout(
+    input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
+    mixed: bool, origin: u16,
+) -> Option<MirProgram> {
     let addresses = ObjectAddressControl::for_home_placement(input);
     let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input));
     let empty = BTreeSet::new();
     let mut proposal = input.clone();
     let mut changed = false;
     let layout = std::cell::LazyCell::new(|| super::materialize::MaterializeLayout::new(input, origin));
+    let unproven = indirect_subtraction::unproven(selected, memory);
     for routine in &mut proposal.routines {
+        if unproven.contains(&routine.id) {
+            continue;
+        }
         let admitted = admission::check(&addresses, routine, false, mixed, Some(selected)).is_ok()
             || super::materialize::arithmetic_homes::reduced_constants(routine, &layout)
                 .is_some_and(|view| admission::check(&addresses, &view, false, mixed, Some(selected)).is_ok());

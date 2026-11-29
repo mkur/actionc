@@ -1,0 +1,13 @@
+INCLUDE "../../samples/toolkit/modern/ALLOCATE.ACT"
+
+BYTE done=$0600
+
+PROC Main()
+  FreeList=$6000
+  MemHi=$7800
+  AllocInit(0)
+  done=$A5
+  DO OD
+RETURN
+
+SET EndProg=*

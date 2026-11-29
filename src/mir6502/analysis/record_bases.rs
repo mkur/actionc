@@ -45,6 +45,8 @@ pub(in crate::mir6502) struct MirPhysicalMemory {
     owned_data: Vec<(u16, u16)>,
     globals: BTreeMap<crate::nir::SymbolId, (u16, u16, bool)>,
     execution_ranges: Option<Vec<(u16, u16)>>,
+    /// The emitted program interval through its deferred storage and SET relocations.
+    pub(in crate::mir6502) program_image: Option<std::ops::Range<u16>>,
     source_storage: Option<Vec<SourceStorage>>,
     // Proof-only identities after declaration pruning; never physical addresses.
     retired_private: std::collections::BTreeSet<(RoutineId, MirSpillId)>,

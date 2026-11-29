@@ -88,7 +88,7 @@ pub(in crate::mir6502) fn verify_with_address_control(routine: &MirRoutine,
                 )];
             }
             let e = classify_op(op);
-            let ordinary_pointee = !private.is_empty() && super::super::analysis::effects::writes_ordinary_pointee(op);
+            let ordinary_pointee = !private.is_empty() && indirect_subtraction::writes_home_pointee(op);
             if (e.memory.opaque || (e.memory.indirect_writes && !ordinary_pointee)) && !consumes && !call_dead && invocation.is_none() {
                 return vec![MirDiagnostic::routine(
                     &routine.name,

@@ -146,7 +146,7 @@ pub(in crate::mir6502) fn native_numeric_observations(
                     None
                 };
                 if let Some((base, write)) = destination {
-                    let usage = if matches!(op, MirOp::IndirectWordCompound { .. }) {
+                    let usage = if matches!(op, MirOp::IndirectWordCompound { .. } | MirOp::AbsoluteWordSubToIndirect { .. }) {
                         BufferUse::CompoundDestination
                     } else {
                         BufferUse::Ordinary
