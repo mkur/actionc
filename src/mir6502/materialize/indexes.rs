@@ -809,7 +809,7 @@ fn static_affine_byte_index_candidate_is_safe(
     let Some(first_producer) = producer_indices.iter().next().copied() else {
         return false;
     };
-    if first_producer >= use_index {
+    if !can_delay_index_producers(ops, first_producer, use_index) {
         return false;
     }
 
@@ -1023,7 +1023,7 @@ fn delayed_byte_index_candidate_is_safe(
     else {
         return false;
     };
-    if first_producer >= use_index {
+    if !can_delay_index_producers(ops, first_producer, use_index) {
         return false;
     }
 
@@ -1068,6 +1068,14 @@ fn delayed_byte_index_candidate_is_safe(
             .iter()
             .all(|op| !op_may_write_mem(op, mem))
     })
+}
+
+fn can_delay_index_producers(ops: &[MirOp], first_producer: usize, use_index: usize) -> bool {
+    // Keep index evaluation on its original side of an ordered bus access.
+    first_producer < use_index
+        && !ops[first_producer + 1..use_index].iter().any(|op| {
+            matches!(op, MirOp::ReadVolatileByte { .. } | MirOp::WriteVolatileByte { .. })
+        })
 }
 
 fn delayed_byte_binary_op_is_supported(op: MirBinaryOp) -> bool {

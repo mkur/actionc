@@ -2,9 +2,13 @@ use std::path::{Path, PathBuf};
 
 use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
 use actionc_vm::{
-    CompilerVm, DEFAULT_CART_BASE, ExecutionProfile, ImageKind, OS_ROM_BASE, RunRequest,
+    BusAccess, CompilerVm, DEFAULT_CART_BASE, ExecutionProfile, ImageKind, OS_ROM_BASE, RunRequest,
     StopReason, VmRunner,
 };
+
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -75,5 +79,73 @@ fn widened_static_byte_indexes_cross_pages_in_every_mode_and_runtime() {
                 .map(|address| outcome.memory().read(address));
             assert_eq!(writes, [11, 21, 31, 41, 51], "{mode:?}/{runtime:?}");
         }
+    }
+}
+
+#[test]
+fn indexed_stores_keep_their_index_reads_before_volatile_input() {
+    let source = support::Source::new(
+        r#"
+VOLATILE BYTE input=$6100
+BYTE index=$E0
+BYTE POINTER target=$6120
+BYTE ARRAY direct(320)=$7400
+
+PROC Main()
+  target(index)=input&15
+  direct(CARD(index)+30)=input&15
+  DO OD
+RETURN
+"#,
+    );
+    for (runtime, profile) in [
+        (Runtime::ActionCart, ExecutionProfile::CartridgeObject),
+        (Runtime::Standalone, ExecutionProfile::StandaloneObject),
+    ] {
+        let compiled = compile_file(
+            &source.0,
+            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
+        )
+        .unwrap_or_else(|error| panic!("compile {runtime:?}: {error}"));
+        let mut vm = vm_for_runtime(runtime);
+        vm.load_atari_object_for_execution(profile, compiled.object_bytes())
+            .unwrap();
+        vm.bus_mut().ram_mut().write(0xE0, 0xFF);
+        vm.bus_mut().ram_mut().write(0x6100, 0x9B);
+        vm.bus_mut().ram_mut().write_word(0x6120, 0x7200);
+        for address in [0xE0, 0x6100, 0x72FF, 0x751D] {
+            vm.bus_mut().add_watchpoint(address);
+        }
+        let outcome = VmRunner::new(vm).run(RunRequest {
+            max_steps: 1000,
+            ..Default::default()
+        });
+        assert_eq!(
+            outcome.stop_reason(),
+            StopReason::StepLimit { max_steps: 1000 },
+            "{runtime:?}",
+        );
+        let vm = outcome.into_vm();
+        let events: Vec<_> = vm
+            .bus()
+            .events()
+            .iter()
+            .filter(|event| {
+                matches!(event.address, 0xE0 | 0x6100) || event.access == BusAccess::Write
+            })
+            .map(|event| (event.access, event.address, event.value))
+            .collect();
+        assert_eq!(
+            events,
+            [
+                (BusAccess::Read, 0xE0, 0xFF),
+                (BusAccess::Read, 0x6100, 0x9B),
+                (BusAccess::Write, 0x72FF, 0x0B),
+                (BusAccess::Read, 0xE0, 0xFF),
+                (BusAccess::Read, 0x6100, 0x9B),
+                (BusAccess::Write, 0x751D, 0x0B),
+            ],
+            "{runtime:?}",
+        );
     }
 }

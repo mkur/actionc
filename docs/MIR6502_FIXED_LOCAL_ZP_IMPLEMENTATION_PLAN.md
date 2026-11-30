@@ -90,11 +90,11 @@ cargo test --test mir6502_parameter_homes --test mir6502_cross_call_homes
 cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --test home_admission
 ```
 
-Use the isolated renderer for qualification. The full benchmark suite
-currently fails earlier in `BENCH.FLAMES_POINTER.Run` during
-`byte-store-consumer` validation on both runtimes. This fix is confined to
-MIR6502 allocation and verification. Computed `Peek`/`Poke` range proofs and
-row-address strength reduction are separate changes.
+The initial qualification used the isolated renderer because
+`BENCH.FLAMES_POINTER.Run` failed `byte-store-consumer` validation. The full
+benchmark suite now builds in both runtimes after index selection was fixed
+to preserve evaluation order across volatile accesses. Computed `Peek`/`Poke`
+range proofs and row-address strength reduction are separate changes.
 
 ## Qualification
 
