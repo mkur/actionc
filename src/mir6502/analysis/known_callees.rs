@@ -29,7 +29,7 @@ use crate::mir6502::analysis::effects::{MirHomeByte, classify_op};
 use crate::mir6502::analysis::machine_values::{MirMachineValue, MirMachineValueAvailability};
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{
-    MirAddr, MirCallTarget, MirDef, MirFixedZpSlot, MirGlobalBacking, MirMachineAtom, MirMachineBlock,
+    MirAddr, MirArgHome, MirCallTarget, MirDef, MirFixedZpSlot, MirGlobalBacking, MirMachineAtom, MirMachineBlock,
     MirMachineByteSelector, MirMachineItem, MirMem, MirMemoryEffect, MirMemoryRegion,
     MirMemoryRegionKind, MirOp,
     MirProgram, MirReg, MirRegisterSet, MirRoutine, MirStorageBase, MirTerminator, MirValue, MirWidth, RoutineId,
@@ -246,6 +246,7 @@ pub(in crate::mir6502) struct MirKnownCalleeExitSummary {
     preserves: MirRegisterSet,
     reads: MirKnownMemoryReads,
     writes: MirKnownMemoryWrites,
+    pub(in crate::mir6502) write_blocker: Option<(RoutineId, MirSite, &'static str)>,
 }
 
 impl MirKnownCalleeExitSummary {
@@ -318,6 +319,7 @@ pub(in crate::mir6502) struct MirKnownCalleeSummaries {
     mutable_return_flags: bool,
     native_pointer_writes: bool,
     fixed_storage: Arc<MirFixedStorage>,
+    handlers: Arc<crate::mir6502::runtime_contracts::error::HandlerContexts>,
     routines: BTreeMap<RoutineId, MirKnownCalleeExitSummary>,
     direct_call_targets: BTreeSet<RoutineId>,
     indexed_cell_writers: BTreeSet<RoutineId>,
@@ -326,6 +328,10 @@ pub(in crate::mir6502) struct MirKnownCalleeSummaries {
 }
 
 impl MirKnownCalleeSummaries {
+    pub(in crate::mir6502) fn handlers(&self) -> &Arc<crate::mir6502::runtime_contracts::error::HandlerContexts> {
+        &self.handlers
+    }
+
     pub(in crate::mir6502) fn has_indexed_cell_writes(&self, call: &MirOp) -> bool {
         matches!(call, MirOp::Call { target: MirCallTarget::Routine(id), .. }
             if self.indexed_cell_writers.contains(id))
@@ -334,13 +340,9 @@ impl MirKnownCalleeSummaries {
         &self.fixed_storage
     }
 
-    fn source_home_plot_writes(&self, program: &MirProgram, op: &MirOp) -> Option<MirKnownMemoryWrites> {
-        use crate::mir6502::runtime_contracts::library::{cio_home_writes, plot_source_home_transfer};
-        if !self.native_pointer_writes || !self.fixed_storage.image_above_zp() {
-            return None;
-        }
-        let transfer = plot_source_home_transfer(program, op)?;
-        Some(cio_home_writes(&transfer, &[], Vec::new()))
+    fn source_home_origin(&self) -> Option<u16> {
+        (self.native_pointer_writes && self.fixed_storage.image_above_zp())
+            .then(|| self.fixed_storage.origin())
     }
 
     pub(in crate::mir6502) fn analyze(program: &MirProgram) -> Self {
@@ -399,6 +401,7 @@ impl MirKnownCalleeSummaries {
                 native_writes::indexed_cell_writers(program)
             } else { BTreeSet::new() },
             fixed_storage: Arc::new(MirFixedStorage::at_origin(program, source_home_origin.unwrap_or(0))),
+            handlers: Default::default(),
             entry_flags: BTreeMap::new(),
             scalar_entries_ignoring_flags: program
                 .routines
@@ -422,22 +425,42 @@ impl MirKnownCalleeSummaries {
             direct_call_targets,
         };
 
+        summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views);
+        if let Some(origin) = summaries.source_home_origin() {
+            let handlers = crate::mir6502::runtime_contracts::error::HandlerContexts::analyze(
+                program, origin, &summaries,
+            );
+            if !handlers.is_empty() {
+                summaries.handlers = Arc::new(handlers);
+                summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views);
+            }
+        }
+        summaries
+    }
+
+    fn solve_exit_facts(
+        &mut self,
+        program: &MirProgram,
+        normal: Option<&MirProgram>,
+        machine_summaries: &BTreeMap<RoutineId, MirKnownCalleeExitSummary>,
+        capture_views: &BTreeMap<RoutineId, MirRoutine>,
+    ) {
         // Unknown is the conservative fixed point for recursion. Acyclic
         // callers become more precise as their callees acquire summaries.
         for _ in 0..=program.routines.len() {
             let mut changed = false;
-            let previous = summaries.clone();
+            let previous = self.clone();
             for routine in &program.routines {
                 if machine_summaries.contains_key(&routine.id) {
                     continue;
                 }
                 let view = capture_views.get(&routine.id).unwrap_or(routine);
                 let mut summary = summarize_mir_routine(view, &previous, normal, program);
-                if !mutable_return_flags {
+                if !self.mutable_return_flags {
                     summary.zn = None;
                 }
-                if summaries.routines.get(&routine.id) != Some(&summary) {
-                    summaries.routines.insert(routine.id, summary);
+                if self.routines.get(&routine.id) != Some(&summary) {
+                    self.routines.insert(routine.id, summary);
                     changed = true;
                 }
             }
@@ -445,7 +468,6 @@ impl MirKnownCalleeSummaries {
                 break;
             }
         }
-        summaries
     }
 
     /// Opt-in facts for the immutable bodies supplied by the selector. Other
@@ -588,6 +610,7 @@ fn summarize_mir_routine(
         }
     }
 
+    let (writes, write_blocker) = summarize_routine_writes(routine, callees, normal, program, &values);
     MirKnownCalleeExitSummary {
         reviewed: None,
         accumulator: saw_return
@@ -604,7 +627,8 @@ fn summarize_mir_routine(
             MirRegisterSet::default()
         },
         reads: summarize_routine_reads(routine, callees, program),
-        writes: summarize_routine_writes(routine, callees, normal, program, &values),
+        writes,
+        write_blocker,
     }
 }
 
@@ -944,8 +968,11 @@ fn summarize_routine_writes(
     normal: Option<&MirProgram>,
     program: &MirProgram,
     values: &MirMachineValueAvailability,
-) -> MirKnownMemoryWrites {
+) -> (MirKnownMemoryWrites, Option<(RoutineId, MirSite, &'static str)>) {
     let mut writes = MirKnownMemoryWrites::exact();
+    let incomplete = |site, detail| {
+        (MirKnownMemoryWrites::Unknown, callees.native_pointer_writes.then_some((routine.id, site, detail)))
+    };
     let mut indexed = native_writes::IndexedWrites::default();
     let formal_origins = std::cell::LazyCell::new(|| native_writes::formal_origins(
         program, routine, callees, native_writes::TracePurpose::Preservation));
@@ -979,7 +1006,7 @@ fn summarize_routine_writes(
             {
                 let site = MirSite::Op { block: block.id, op_index };
                 let Some(block_writes) = native_writes::reviewed_block_writes(program, routine, callees, site, &review)
-                else { return MirKnownMemoryWrites::Unknown; };
+                else { return incomplete(site, "unresolved reviewed block writes"); };
                 writes.merge(&block_writes);
             } else if let Some(invocation) = normal.and_then(|p| crate::mir6502::runtime_contracts::invocation(p, routine, op))
                 .or_else(|| crate::mir6502::runtime_contracts::library_invocation(program, op)) {
@@ -988,8 +1015,14 @@ fn summarize_routine_writes(
                 } else {
                     writes.merge(&invocation.normal_writes(program, op, Some((buffer_values.as_ref().unwrap_or(values), MirSite::Op { block: block.id, op_index }))));
                 }
-            } else if let Some(plot_writes) = callees.source_home_plot_writes(program, op) {
-                writes.merge(&plot_writes);
+            } else if let Some(contract_writes) = callees.source_home_origin().and_then(|origin|
+                crate::mir6502::runtime_contracts::library::residence::writes_at(
+                    program, routine, MirSite::Op { block: block.id, op_index }, op, Some(origin), callees,
+                ).or_else(|| callees.forwarded_sys_ram_writes(
+                    program, routine, MirSite::Op { block: block.id, op_index }, op, origin,
+                )))
+            {
+                writes.merge(&contract_writes);
             } else if let MirOp::Call { target, .. } = op
                 && callees.native_pointer_writes && let Some(child) = callees.for_target(target)
                 && (child.needs_write_arguments() || (matches!(child.writes(), MirKnownMemoryWrites::Unknown)
@@ -1001,14 +1034,23 @@ fn summarize_routine_writes(
                 let Some(store) = indexed.record(program, routine, callees, site, op)
                     .or_else(|| native_writes::store(program, routine, callees, values, site, op,
                         |site| formal_origins.destinations.get(&site).copied())) else {
-                    return MirKnownMemoryWrites::Unknown;
+                    return incomplete(site, "unbounded indirect write");
                 };
                 writes.merge(&store);
             } else {
                 summarize_op_writes(op, routine, callees, &mut writes);
             }
             if matches!(writes, MirKnownMemoryWrites::Unknown) {
-                return writes;
+                let site = MirSite::Op { block: block.id, op_index };
+                if let MirOp::Call { target, abi, .. } = op {
+                    if abi.library.is_some() {
+                        return incomplete(site, "unproven SYS normal-return footprint");
+                    }
+                    if let Some(blocker) = callees.for_target(target).and_then(|summary| summary.write_blocker) {
+                        return (writes, Some(blocker));
+                    }
+                }
+                return incomplete(site, "unbounded normal-return effects");
             }
         }
     }
@@ -1018,8 +1060,8 @@ fn summarize_routine_writes(
     // Keep the existing conservative boundary instead of losing that obligation.
     if normal.is_some() && !routine.frame.params.is_empty()
         && matches!(writes, MirKnownMemoryWrites::Pointee { caller_dependent: true, .. }) {
-        MirKnownMemoryWrites::Unknown
-    } else { writes }
+        (MirKnownMemoryWrites::Unknown, None)
+    } else { (writes, None) }
 }
 
 fn summarize_op_writes(
@@ -1199,6 +1241,7 @@ fn reviewed_exit(program: &MirProgram, routine: &MirRoutine, source_homes: bool)
                 None => Some(MirKnownMemoryWrites::Exact(fixed)),
             }).unwrap_or_default() },
         reviewed: Some(f.clone()),
+        write_blocker: None,
     }
 }
 
@@ -1279,6 +1322,7 @@ fn summarize_bounded_machine_block(
                     preserves,
                     reads,
                     writes,
+                    write_blocker: None,
                 });
             }
             0x10 | 0x30 | 0x50 | 0x70 | 0x90 | 0xB0 | 0xD0 | 0xF0 => {
@@ -2611,6 +2655,7 @@ mod tests {
             preserves: MirRegisterSet::default(),
             reads: MirKnownMemoryReads::Unknown,
             writes: MirKnownMemoryWrites::Unknown,
+            write_blocker: None,
         };
         assert_eq!(summary.zn(), Some(&value));
         assert_eq!(MirKnownCalleeExitSummary::default().zn(), None);

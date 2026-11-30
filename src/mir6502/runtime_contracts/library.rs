@@ -56,15 +56,19 @@ mod cio;
 mod formatted;
 mod graphics;
 mod file_cio;
+pub(in crate::mir6502) mod residence;
 pub(super) use cio::cio_footprint;
+#[cfg(test)]
 pub(in crate::mir6502) use super::native_decimal::native_io_return_writes;
-pub(in crate::mir6502) use file_cio::file_return_writes;
+#[cfg(test)]
 pub(in crate::mir6502) use graphics::graphics_return_writes;
-pub(in crate::mir6502) use formatted::{formatted_return_writes, reviewed_printf_owner};
+pub(in crate::mir6502) use formatted::reviewed_printf_owner;
 pub(in crate::mir6502) use cio::{
-    cio_buffer_observations, cio_entry_workspace, cio_home_writes, cio_runtime, has_cio_entry,
+    cio_buffer_observations, cio_home_writes, cio_runtime, has_cio_entry,
     plot_source_home_transfer, reviewed_cio_transfer,
 };
+#[cfg(test)]
+pub(in crate::mir6502) use cio::cio_entry_workspace;
 
 pub(in crate::mir6502) fn library_invocation(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
     library_invocation_with_values(program, op, None, None)

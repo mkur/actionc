@@ -231,8 +231,12 @@ impl FormalOrigins<'_> {
                 .and_then(|(dst, src)| Some((dst, *state.get(&src)?)));
             let effects = classify_op(op);
             let mut writes = MirKnownMemoryWrites::exact();
-            if let Some(plot_writes) = self.known.source_home_plot_writes(self.program, op) {
-                writes = plot_writes;
+            if let Some(contract_writes) = self.known.source_home_origin().and_then(|origin|
+                crate::mir6502::runtime_contracts::library::residence::fixed_writes(
+                    self.program, op, Some(origin),
+                ))
+            {
+                writes = contract_writes;
             } else if matches!(op, MirOp::Call { target, .. } if self.known.for_target(target).is_none()) {
                 writes.make_unknown();
             } else {

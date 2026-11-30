@@ -104,6 +104,29 @@ the caller's private homes. `Panic` always stops after dispatch. Unknown
 vector writes keep the error-handler effects open.
 [Error handler contract](ATARI_RUNTIME_ERRORS.md#error-handlers-and-zero-page-homes)
 
+### Calls nested in Action routines
+
+Source-home analysis uses the selected SYS provider and the actual MIR call
+site at each depth. Entry requirements and returning writes are independent.
+An unresolved destination or format can leave the entry valid while blocking
+placement across the call. A known returning callback contributes its bounded
+entry reads and writes. The source-home proof grants no deletion or motion
+facts about the terminal path.
+
+| Contract family | Evidence used for nested source homes |
+| --- | --- |
+| Graphics, character I/O, and Close | Selected ABI and wrapper scratch, with the reviewed graphics workspace below the loaded image. Simple CIO also supports a proven exiting launch handler or a bounded returning handler. |
+| File, record, counted, and formatted I/O | Existing destination, device, argument, literal-format and continuation guards at the reached site. A record destination or Note result pointer copied from an incoming word can carry its RAM bound to the enclosing call. |
+| Integer, LONGCARD, LONGINT, and REAL I/O | Selected formatter or parser, runtime scratch, argument guards, and the required error continuation. Legacy CARD output can still exclude the entire SArgs pool. |
+| Memory, string, hardware, and decimal conversions | The common invocation facts and the argument or layout checks for the selected operation. |
+| Error, Break, and Panic | The selected dispatch and handler. Terminal reporters can still observe program state before exiting. |
+
+Unknown arguments and forwarded values whose guards cannot be established
+keep the corresponding footprint open. Final verification rechecks the
+selected calls and both storage layouts.
+[Composition plan](MIR6502_SYS_CALL_COMPOSITION_IMPLEMENTATION_PLAN.md) ·
+[Shared residence queries](../src/mir6502/runtime_contracts/library/residence.rs)
+
 A focused MIR6502 caller keeps a live byte in ZP across `Sound` with a
 proven voice. The dynamic and out-of-range controls use inline storage.
 Before/after MIR6502 builds at origin `$3000` produced byte-identical

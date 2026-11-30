@@ -1112,6 +1112,80 @@ fn source_home_analysis_composes_plot_through_native_wrappers() {
 }
 
 #[test]
+fn nested_sys_contracts_preserve_only_disjoint_homes() {
+    use crate::codegen::CodegenSymbolScope;
+    use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
+    use crate::runtime::Runtime;
+
+    for (sys, args, setup, expected) in [
+        ("DrawTo", "12,22", "", true),
+        ("Close", "1", "", true),
+        ("PrintF", "\"%H\",$4567", "", true),
+        ("InputMD", "1,$0700,4", "", true),
+        ("InputMD", "1,$00E0,4", "", false),
+        ("PokeC", "$0610,42", "", true),
+        ("PokeC", "$3100,42", "", false),
+        ("PrintC", "42", "", false),
+        ("DrawTo", "12,22", "marker=1", true),
+    ] {
+        let nir = checked_nir(&format!(
+            "CARD result=$0680 BYTE marker=$E0
+             PROC Device() {sys}({args}) {setup} RETURN
+             PROC Forward() Device() RETURN
+             CARD FUNC Hold(CARD keep) Forward() RETURN(keep+1)
+             PROC Main() result=Hold(23) RETURN"
+        ));
+        let config = Mir6502Config {
+            default_error_vector: true,
+            enable_small_leaf_inlining: false,
+            ..Mir6502Config::optimized()
+        };
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let output = generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
+                .unwrap();
+            let keep = output.map.storage_symbols.iter().find(|symbol| {
+                symbol.name == "keep"
+                    && symbol.scope == CodegenSymbolScope::Routine("Hold".into())
+            }).unwrap();
+            assert_eq!(keep.address < 0xff, expected, "{sys}({args}) {runtime:?}: {keep:?}");
+            if !setup.is_empty() {
+                assert_ne!(keep.address, 0xe0, "{runtime:?} {keep:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn nested_record_destination_retains_its_ram_guard() {
+    use crate::codegen::CodegenSymbolScope;
+    use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
+    use crate::runtime::Runtime;
+
+    let config = Mir6502Config {
+        default_error_vector: true,
+        enable_small_leaf_inlining: false,
+        ..Mir6502Config::optimized()
+    };
+    for (address, expected) in [("$0700", true), ("$00E0", false), ("$2FFE", false)] {
+        let nir = checked_nir(&format!(
+            "CARD result=$0680
+             PROC ReadRecord(CARD destination) InputMD(1,destination,4) RETURN
+             PROC Forward(CARD destination) ReadRecord(destination) RETURN
+             CARD FUNC Hold(CARD keep) Forward({address}) RETURN(keep+1)
+             PROC Main() result=Hold(23) RETURN"
+        ));
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let output = generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
+                .unwrap();
+            let keep = output.map.storage_symbols.iter().find(|s| {
+                s.name == "keep" && s.scope == CodegenSymbolScope::Routine("Hold".into())
+            }).unwrap();
+            assert_eq!(keep.address < 0xff, expected, "{runtime:?}: {address} {keep:?}");
+        }
+    }
+}
+
+#[test]
 fn draw_and_fill_share_grio_without_sharing_command_identity() {
     let source = "PROC Main() DrawTo(12,22) Fill(14,24) RETURN";
     for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {

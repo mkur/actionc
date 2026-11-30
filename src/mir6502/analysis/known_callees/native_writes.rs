@@ -113,6 +113,7 @@ pub(in crate::mir6502) struct FormalWrite {
     // Count and implementation scratch travel with a forwarded copy destination.
     count: Option<(u16, CountWidth)>,
     reviewed_copy: Option<RoutineId>,
+    ram_destination: bool,
 }
 
 impl FormalWrite {
@@ -130,7 +131,7 @@ impl FormalWrite {
             _ => return None,
         };
         Some(Self { argument: buffer.pointer_byte, offset: 0, bytes, indexed_global: None, carrier: None, excluded_bases: Default::default(),
-            count, reviewed_copy: (bytes > 1).then_some(owner) })
+            count, reviewed_copy: (bytes > 1).then_some(owner), ram_destination: false })
     }
 
     fn at_call(mut self, program: &MirProgram, routine: &MirRoutine, call: &MirOp,
@@ -712,6 +713,57 @@ fn record_base(
 }
 
 impl MirKnownCalleeSummaries {
+    pub(super) fn forwarded_sys_ram_writes(
+        &self,
+        program: &MirProgram,
+        routine: &MirRoutine,
+        site: MirSite,
+        call: &MirOp,
+        origin: u16,
+    ) -> Option<MirKnownMemoryWrites> {
+        use crate::mir6502::runtime_contracts::library::residence;
+        let (mut writes, offsets) = residence::ram_outputs(program, routine, site, call, origin)?;
+        let MirOp::Call { args, .. } = call else { return None; };
+        if !args.iter().all(|arg| arg.width == MirWidth::Byte && match (&arg.home, &arg.value) {
+            (MirArgHome::Reg(dest), MirValue::Def(MirDef::Reg(src))) => dest == src,
+            (MirArgHome::FixedZeroPage(_), _) => true,
+            _ => false,
+        }) {
+            return None;
+        }
+        let MirKnownMemoryWrites::Pointee { numeric, formals, .. } = &mut writes else {
+            return None;
+        };
+        let lanes = crate::mir6502::abi::argument_lanes(args.len().try_into().ok()?)?;
+        for (offset, bytes) in offsets {
+            let lo = usize::from(offset);
+            let base = paired_origin(
+                TracePurpose::Preservation, program, routine, self, site,
+                [(*lanes.get(lo)?).into(), (*lanes.get(lo + 1)?).into()], 0, bytes,
+            )?;
+            if !self.valid_sys_ram_destination(&base, bytes) {
+                return None;
+            }
+            let write = FormalWrite {
+                argument: offset, offset: 0, bytes, indexed_global: None, carrier: None,
+                excluded_bases: Default::default(), count: None, reviewed_copy: None,
+                ram_destination: true,
+            };
+            record_base(program, base, write, numeric, formals)?;
+        }
+        Some(writes)
+    }
+
+    fn valid_sys_ram_destination(&self, base: &Base, bytes: u16) -> bool {
+        match base {
+            Base::Numeric(address) => crate::mir6502::runtime_contracts::library::residence::ram_destination(
+                *address, bytes, self.fixed_storage.origin(),
+            ).is_some(),
+            Base::Formal(_) => true,
+            Base::Image(_) | Base::Object => false,
+        }
+    }
+
     /// Recover a symbolic address when both argument lanes reach the
     /// call as the low and high bytes of the same relocation.
     pub(in crate::mir6502) fn staged_argument_relocation(
@@ -811,6 +863,9 @@ impl MirKnownCalleeSummaries {
                 site,
                 write,
             )?;
+            if write.ram_destination && !self.valid_sys_ram_destination(&base, write.bytes) {
+                return None;
+            }
             *ordinary |= matches!(base, Base::Object | Base::Image(_));
             record_base(program, base, write, numeric, formals)?;
         }
@@ -960,7 +1015,7 @@ fn store_base(
                 } else { return None };
             return Some((base, FormalWrite { argument: 0, offset: index.unwrap_or(0),
                 bytes: crate::mir6502::abi::action_arg_width_bytes(*width) + if index.is_none() { 255 } else { 0 },
-                indexed_global: None, carrier: None, excluded_bases: Default::default(), count: None, reviewed_copy: None }));
+                indexed_global: None, carrier: None, excluded_bases: Default::default(), count: None, reviewed_copy: None, ram_destination: false }));
         }
     }
     let allow_split_table = matches!(op, MirOp::Store {
@@ -1040,7 +1095,7 @@ fn indirect_base(
             indexed_global: None,
             carrier: Some(lo),
             excluded_bases,
-            count: None, reviewed_copy: None,
+            count: None, reviewed_copy: None, ram_destination: false,
         },
     ))
 }
@@ -1086,6 +1141,7 @@ pub(super) fn store(
             excluded_bases: Default::default(),
             count: None,
             reviewed_copy: None,
+            ram_destination: false,
         });
     } else {
         let (base, write) = store_base(

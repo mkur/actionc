@@ -25,14 +25,20 @@ impl<'a> ResidenceCalls<'a> {
     }
 
     fn with_entries(program: &'a MirProgram, stage: MirCalleeEntryStage, origin: Option<u16>) -> Self {
+        let known = if let Some(origin) = origin {
+            MirKnownCalleeSummaries::analyze_for_source_homes(program, origin)
+        } else {
+            MirKnownCalleeSummaries::analyze_for_residence(program)
+        };
+        let acyclic = origin.map(|origin| MirAcyclicEntryAnalysis::at_origin(program, origin)
+            .with_handlers(known.handlers().clone()));
         Self {
             program,
-            known: if let Some(origin) = origin { MirKnownCalleeSummaries::analyze_for_source_homes(program, origin) }
-                else { MirKnownCalleeSummaries::analyze_for_residence(program) },
+            known,
             entries: BTreeMap::new(),
             error_vectors: Default::default(),
             reviewed_fingerprints: BTreeMap::new(),
-            acyclic: origin.map(|origin| MirAcyclicEntryAnalysis::at_origin(program, origin)),
+            acyclic,
             origin,
             stage,
         }
@@ -143,6 +149,10 @@ impl<'a> ResidenceCalls<'a> {
                 let name = self.program.routines.iter().find(|r| r.id == id).map(|r| r.name.as_str());
                 return Some(format!("{name:?} ({id:?}) at {site:?}: {reason}"));
             }
+            if let Some((id, site, reason)) = self.known.get(*target).and_then(|summary| summary.write_blocker) {
+                let name = self.program.routines.iter().find(|r| r.id == id).map(|r| r.name.as_str());
+                return Some(format!("{name:?} ({id:?}) at {site:?}: {reason}"));
+            }
             return analysis.cached(*target).map(|f| format!("{}: {:?}", f.source.name, f.inputs));
         }
         self.entries.get(target)?.as_ref().map(|f| format!("{}: {:?}", f.source.name, f.inputs))
@@ -228,24 +238,32 @@ impl<'a> ResidenceCalls<'a> {
             if error::entry(self.program, call).is_some() {
                 return self.handler_accesses(routine, call).map(|(inputs, _)| inputs);
             }
-            if let Some(mut workspace) = library::cio_entry_workspace(self.program, call) {
+            if library::has_cio_entry(self.program, call) {
+                let mut handler_inputs = Vec::new();
                 if library::reviewed_cio_transfer(self.program, call)
                     .and_then(|t| t.reviewed_return_workspace())
                     .is_some()
                     && let Ok((inputs, _)) = self.cio_handler_accesses(routine, call)
                 {
-                    workspace.extend(inputs);
+                    handler_inputs.extend(inputs);
                 }
-                return Ok(workspace);
+                let entry = library::residence::cio_entry_with_handler(
+                    self.program, call, &handler_inputs, false,
+                ).ok_or("unreviewed SYS CIO entry")?;
+                return Ok(entry.homes.reads.into_iter().filter_map(|home| match home {
+                    crate::mir6502::analysis::effects::MirHomeByte::FixedZeroPage(slot) => Some(slot.0),
+                    _ => None,
+                }).collect());
             }
             if library::library_invocation_at(self.program, routine, site, call, self.origin).is_some() {
                 return Ok(BTreeSet::new());
             }
-            if library::native_io_return_writes(self.program, routine, site, call, self.origin).is_some() {
-                use crate::codegen::runtime_zp::{BRKKEY, DEVICE};
-                // The reviewed helpers and current-channel wrappers can read
-                // these bytes before they have established local state.
-                return Ok([BRKKEY.address() as u8, DEVICE.address() as u8].into_iter().collect());
+            if let Some(entry) = self.origin.and_then(|origin|
+                library::residence::native_io_entry_at(self.program, routine, site, call, origin)) {
+                return Ok(entry.homes.reads.into_iter().filter_map(|home| match home {
+                    crate::mir6502::analysis::effects::MirHomeByte::FixedZeroPage(slot) => Some(slot.0),
+                    _ => None,
+                }).collect());
             }
         }
         self.inputs(call)
@@ -361,6 +379,9 @@ impl<'a> ResidenceCalls<'a> {
             return self.handler_accesses(caller, call).map(|(_, writes)| writes);
         }
         use crate::mir6502::runtime_contracts::library;
+        if let Some(writes) = library::residence::fixed_writes(self.program, call, self.origin) {
+            return Ok(writes);
+        }
         if let Some(transfer) = library::reviewed_cio_transfer(self.program, call)
             && let Some(workspace) = transfer.reviewed_return_workspace()
         {
@@ -369,16 +390,14 @@ impl<'a> ResidenceCalls<'a> {
                 return Err("SYS wrapper workspace may overlap the image");
             }
             let (_, fixed) = self.cio_handler_accesses(caller, call)?;
-            return Ok(library::cio_home_writes(&transfer, workspace, fixed));
+            return library::residence::cio_writes(&transfer, workspace, self.origin, fixed)
+                .ok_or("SYS wrapper workspace may overlap the image");
         }
         if let Some((routine, site)) = site
-            && let Some(writes) = library::formatted_return_writes(self.program, routine, site, call, self.origin, &self.known)
-                .or_else(|| library::file_return_writes(self.program, routine, site, call, self.origin, &self.known))
-                .or_else(|| library::native_io_return_writes(self.program, routine, site, call, self.origin))
+            && let Some(writes) = library::residence::writes_at(
+                self.program, routine, site, call, self.origin, &self.known,
+            )
         {
-            return Ok(writes);
-        }
-        if let Some(writes) = library::graphics_return_writes(self.program, call, self.origin) {
             return Ok(writes);
         }
         if library::has_cio_entry(self.program, call) {

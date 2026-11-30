@@ -95,7 +95,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                     let fixed = crate::mir6502::runtime_contracts::library::cio_buffer_observations(
                         program, op, values.map(|v| (v, site)), |argument, bytes, descriptor| {
                             let access = FormalWrite { argument, offset: 0, bytes, indexed_global: None, carrier: None,
-                                excluded_bases: Default::default(), count: None, reviewed_copy: None };
+                                excluded_bases: Default::default(), count: None, reviewed_copy: None, ram_destination: false };
                             if let Some(base) = values.and_then(|values| known.call_argument_base(
                                 TracePurpose::NumericObservation, program, routine, op, values, site, access, &lanes)) {
                                 let usage = if descriptor { BufferUse::CioDescriptorWrite } else { BufferUse::Cio };
@@ -133,7 +133,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                         let Some((cell, bytes)) = buffer else { continue; };
                         let access = FormalWrite { argument: 0, offset: 0, bytes: *bytes, indexed_global: None,
                             carrier: if direction == 1 { review.carrier } else { None },
-                            excluded_bases: Default::default(), count: None, reviewed_copy: None };
+                            excluded_bases: Default::default(), count: None, reviewed_copy: None, ram_destination: false };
                         let mut bases = block_buffer_bases(program, routine, &known, site, cell.clone(), access);
                         if let Some(range) = reviewed_buffer_range(program, routine, &known, site, &review, direction)
                             && let Some(base) = fixed_storage_address(program, &range.base)
@@ -174,7 +174,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                         indexed_global: None,
                         carrier: None,
                         excluded_bases: Default::default(),
-                        count: None, reviewed_copy: None,
+                        count: None, reviewed_copy: None, ram_destination: false,
                     };
                     retained_base(program, routine, &known.fixed_storage, site, ptr, write).map(|base| (base, write))
                 } else if destination(op).is_some() {

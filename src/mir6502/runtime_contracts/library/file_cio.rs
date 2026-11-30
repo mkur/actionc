@@ -77,27 +77,11 @@ pub(in crate::mir6502) fn file_return_writes(
                 return None;
             }
         }
-        CioBuffer::RecordInput {
-            destination: InputDestination::Argument(argument),
-            maximum,
-        } => {
-            let cap = match maximum {
-                InputMaximum::DestinationHeader => 255,
-                InputMaximum::Fixed(n) => n,
-                InputMaximum::Argument(index) => byte(index).unwrap_or(255),
-            };
-            workspace.push(data_range(word(argument)?, u16::from(cap) + 1, origin)?);
-        }
-        CioBuffer::NoTransfer => match transfer.position? {
-            CioPosition::Set { .. } => {}
-            CioPosition::ReadBack {
-                sector_pointer,
-                offset_pointer,
-            } => {
-                workspace.push(data_range(word(sector_pointer)?, 2, origin)?);
-                workspace.push(data_range(word(offset_pointer)?, 1, origin)?);
+        CioBuffer::RecordInput { .. } | CioBuffer::NoTransfer => {
+            for (argument, bytes) in ram_outputs(&transfer, byte)? {
+                workspace.push(data_range(word(argument)?, bytes, origin)?);
             }
-        },
+        }
         _ => return None,
     }
     let scratch = std::iter::once(0x11).chain(transfer.scratch.iter().copied());
@@ -107,9 +91,34 @@ pub(in crate::mir6502) fn file_return_writes(
         .then(|| cio_footprint(scratch, &workspace, vec![]))
 }
 
+pub(super) fn ram_outputs(
+    transfer: &crate::callee6502::sys_cio::CioTransfer,
+    mut byte: impl FnMut(u8) -> Option<u8>,
+) -> Option<Vec<(u8, u16)>> {
+    match transfer.buffer {
+        CioBuffer::RecordInput {
+            destination: InputDestination::Argument(argument),
+            maximum,
+        } => {
+            let cap = match maximum {
+                InputMaximum::DestinationHeader => 255,
+                InputMaximum::Fixed(n) => n,
+                InputMaximum::Argument(index) => byte(index).unwrap_or(255),
+            };
+            Some(vec![(argument, u16::from(cap) + 1)])
+        }
+        CioBuffer::NoTransfer => match transfer.position? {
+            CioPosition::Set { .. } => Some(vec![]),
+            CioPosition::ReadBack { sector_pointer, offset_pointer } =>
+                Some(vec![(sector_pointer, 2), (offset_pointer, 1)]),
+        },
+        _ => None,
+    }
+}
+
 /// A numeric buffer below the image cannot overwrite the stack, generated
 /// code, runtime zero page, or the argument carriers used by the wrapper.
-fn data_range(start: u16, bytes: u16, origin: u16) -> Option<(u16, u16)> {
+pub(in crate::mir6502) fn data_range(start: u16, bytes: u16, origin: u16) -> Option<(u16, u16)> {
     let end = start.checked_add(bytes.checked_sub(1)?)?;
     (start >= 0x0600 && end < origin.min(0x8000)).then_some((start, end))
 }

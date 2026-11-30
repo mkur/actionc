@@ -64,6 +64,102 @@ fn check_cartridge_error(code: u8) {
 mod support;
 
 #[test]
+fn nested_cio_preserves_a_word_across_success_and_returning_error() {
+    use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (pointer, opcode) = match runtime {
+            Runtime::ActionCart => ("$04CC", "opcode=$4C"),
+            Runtime::Standalone => ("$000A", ""),
+        };
+        let source = support::Source::new(&format!(
+            "BYTE hits=$E0, opcode=$04CB CARD vector={pointer}, result=$0680
+             PROC Handler() hits==+1 RETURN
+             PROC Send() PutD(1,65) RETURN
+             PROC Forward() Send() RETURN
+             CARD FUNC Across(CARD keep) Forward() RETURN(keep+1)
+             PROC Main() {opcode} vector=@Handler result=Across($1234) DO OD"
+        ));
+        let image = compile_file(&source.0, &CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(runtime).with_origin(0x3000)).unwrap();
+        let listing = image.source_listing();
+        let home = listing.lines().find_map(|line| {
+            let address = line.strip_prefix("param_Across_keep = $")?;
+            u16::from_str_radix(address, 16).ok()
+        }).expect("live caller word has a fixed home");
+        assert!((0xa0..0xff).contains(&home) && home != 0xe0, "{runtime:?}: {home:#06x}");
+        for status in [1, 0x82] {
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, image.object_bytes()).unwrap();
+            let ram = vm.bus_mut().ram_mut();
+            ram.write(0xe0, 0x39);
+            ram.write(0x0682, 0x5a);
+            ram.map(0x0780, &[0xa0, status, 0x60]).unwrap();
+            let mut transfers = 0;
+            for _ in 0..10_000 {
+                if vm.cpu().registers().pc == actionc_vm::CIOV {
+                    transfers += 1;
+                    vm.set_pc(0x0780);
+                }
+                vm.step_cpu().unwrap();
+                if vm.bus().ram().read_word(0x0680) == 0x1235 {
+                    break;
+                }
+            }
+            assert_eq!(transfers, 1, "{runtime:?}");
+            let ram = vm.bus().ram();
+            assert_eq!(ram.read_word(0x0680), 0x1235, "{runtime:?} status {status}");
+            assert_eq!(ram.read(0x0682), 0x5a, "{runtime:?}");
+            assert_eq!(ram.read(0xe0), 0x39 + u8::from(status == 0x82), "{runtime:?}");
+        }
+    }
+}
+
+#[test]
+fn nested_character_input_changes_the_result_only_when_called() {
+    use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+
+    let source = support::Source::new(
+        ";@actionc error-vector default
+         BYTE shouldRead=$0682, observed=$0683 CARD result=$0680
+         PROC ReadIfRequested()
+           IF shouldRead<>0 THEN observed=GetD(1) FI
+         RETURN
+         PROC Forward() ReadIfRequested() RETURN
+         CARD FUNC Across(CARD keep) Forward() RETURN(keep+1)
+         PROC Main() result=Across($1234) DO OD",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let image = compile_file(&source.0, &CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(runtime).with_origin(0x3000)).unwrap();
+        assert!(image.source_listing().lines().any(|line| line.starts_with("param_Across_keep = $00")));
+        for read in [false, true] {
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, image.object_bytes()).unwrap();
+            let ram = vm.bus_mut().ram_mut();
+            ram.write(0x0682, u8::from(read));
+            ram.write(0x0683, 0x5a);
+            ram.map(0x0780, &[0xa9, 0x47, 0xa0, 1, 0x60]).unwrap();
+            let mut transfers = 0;
+            for _ in 0..10_000 {
+                if vm.cpu().registers().pc == actionc_vm::CIOV {
+                    transfers += 1;
+                    vm.set_pc(0x0780);
+                }
+                vm.step_cpu().unwrap();
+                if vm.bus().ram().read_word(0x0680) == 0x1235 {
+                    break;
+                }
+            }
+            let ram = vm.bus().ram();
+            assert_eq!(transfers, usize::from(read), "{runtime:?}");
+            assert_eq!(ram.read_word(0x0680), 0x1235, "{runtime:?}");
+            assert_eq!(ram.read(0x0683), if read { 0x47 } else { 0x5a }, "{runtime:?}");
+        }
+    }
+}
+
+#[test]
 fn mir6502_resumes_with_the_live_caller_value_after_a_custom_error() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {

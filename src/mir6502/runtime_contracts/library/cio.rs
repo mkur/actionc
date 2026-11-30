@@ -124,22 +124,17 @@ pub(in crate::mir6502) fn reviewed_cio_transfer(
     cio_transfer(review, runtime)
 }
 
-/// The acyclic source-home analysis can carry this call without a
-/// caller-specific error-vector proof. The exiting handler has no return path.
+/// The indexed-address corridor additionally requires Plot's exact transfer.
 pub(in crate::mir6502) fn plot_source_home_transfer(
     program: &MirProgram,
     op: &MirOp,
 ) -> Option<CioTransfer> {
-    if !super::super::error::fixed_default_call(op) {
-        return None;
-    }
     let (review @ SysReview::Graphics(GraphicsRoutine::Plot), runtime, _) =
         checked_entry(program, op)?
     else {
         return None;
     };
-    let transfer = cio_transfer(review, runtime)?;
-    transfer.reviewed_return_workspace()?.is_empty().then_some(transfer)
+    super::super::error::fixed_default_call(op).then(|| cio_transfer(review, runtime))?
 }
 
 /// CIO may change OS state and the IOCB. The wrapper, validated workspace and

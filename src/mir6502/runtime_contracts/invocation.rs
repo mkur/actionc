@@ -59,6 +59,7 @@ pub(in crate::mir6502) fn invocation(program: &MirProgram, routine: &MirRoutine,
     helper_invocation(program, op).or_else(|| super::library_invocation(program, op))
 }
 
+#[derive(Default)]
 pub(in crate::mir6502) struct InvocationEntry {
     pub homes: MirHomeTransfer,
     pub machine: (MirMachineLiveSet, MirMachineLiveSet),
@@ -66,28 +67,30 @@ pub(in crate::mir6502) struct InvocationEntry {
 
 /// Entry composition can also use the narrower source-home proof of a CIO call.
 pub(in crate::mir6502) fn entry_invocation(
-    program: &MirProgram, routine: &MirRoutine, op: &MirOp, source_homes: bool,
+    program: &MirProgram, routine: &MirRoutine, op: &MirOp, origin: Option<u16>,
+    handlers: &super::error::HandlerContexts,
 ) -> Option<InvocationEntry> {
-    if source_homes && let Some(transfer) = super::library::plot_source_home_transfer(program, op) {
-        return Some(InvocationEntry {
-            homes: MirHomeTransfer {
-                // Reserve the same workspace as the direct call. Plot has no
-                // ABI result or definite definitions to publish to liveness.
-                reads: transfer.scratch.iter().map(|&byte| {
-                    MirHomeByte::FixedZeroPage(MirFixedZpSlot(byte))
-                }).collect(),
-                ..Default::default()
-            },
-            machine: (
-                MirMachineLiveSet {
-                    registers: MirRegisterSet { a: true, x: true, y: true, ..Default::default() },
-                    ..Default::default()
-                },
-                MirMachineLiveSet::default(),
-            ),
-        });
+    let origin = origin.filter(|&o| o >= 0x100);
+    if let Some(origin) = origin
+        && let Some(entry) = super::library::residence::entry(program, routine, op, origin, handlers)
+    {
+        return Some(entry);
     }
-    let invocation = invocation(program, routine, op)?;
+    let invocation = if let Some(invocation) = invocation(program, routine, op) {
+        invocation
+    } else {
+        let origin = origin?;
+        let MirOp::Call { abi, .. } = op else { return None; };
+        abi.library.as_ref()?;
+        let site = routine.blocks.iter().find_map(|block| {
+            block.ops.iter().position(|candidate| std::ptr::eq(candidate, op))
+                .map(|op_index| crate::mir6502::analysis::sites::MirSite::Op { block: block.id, op_index })
+        })?;
+        if let Some(entry) = super::library::residence::native_io_entry_at(program, routine, site, op, origin) {
+            return Some(entry);
+        }
+        super::library::library_invocation_at(program, routine, site, op, Some(origin))?
+    };
     Some(InvocationEntry {
         homes: invocation.home_transfer(),
         machine: invocation.machine_transfer(),

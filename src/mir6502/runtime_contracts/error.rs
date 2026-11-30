@@ -16,7 +16,7 @@ use crate::mir6502::analysis::{
 };
 use crate::mir6502::ir::*;
 use crate::runtime::Runtime;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 pub(in crate::mir6502) fn entry(
     program: &MirProgram,
@@ -294,6 +294,109 @@ fn installation(
 pub(in crate::mir6502) struct ErrorVector {
     pub handler: Option<RoutineId>, // None inherits the launch vector.
     pub reachable: BTreeSet<RoutineId>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::mir6502) struct HandlerContexts(HashMap<Runtime, HandlerContext>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HandlerContext {
+    reachable: BTreeSet<RoutineId>,
+    handler: Option<ReturningHandler>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::mir6502) struct ReturningHandler {
+    id: RoutineId,
+    pub inputs: BTreeSet<u8>,
+    pub writes: Vec<MirMem>,
+    registers: MirRegisterSet,
+}
+
+pub(in crate::mir6502) enum Continuation<'a> {
+    Exits,
+    Returns(&'a ReturningHandler),
+}
+
+impl HandlerContexts {
+    /// Resolve handlers against the settled summaries from the first pass.
+    /// Callback evidence cannot depend on the new continuation guarantees.
+    pub fn analyze(program: &MirProgram, origin: u16, known: &MirKnownCalleeSummaries) -> Self {
+        let mut contexts = HashMap::new();
+        for op in program.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops) {
+            let MirOp::Call { abi, .. } = op else { continue; };
+            let Some(binding) = abi.library.as_ref() else { continue; };
+            if binding.error_vector == ErrorVectorContract::FixedDefault
+                || !matches!(binding.sys_review,
+                    Some(SysReview::Error(_) | SysReview::Cio(_) | SysReview::IntegerCardOutput { .. }
+                        | SysReview::Graphics(crate::callee6502::sys_graphics::GraphicsRoutine::Plot)))
+                || contexts.contains_key(&binding.runtime)
+            {
+                continue;
+            }
+            let runtime = binding.runtime;
+            contexts.insert(runtime, Self::context(program, runtime, origin, known));
+        }
+        Self(contexts.into_iter().filter_map(|(runtime, context)| Some((runtime, context?))).collect())
+    }
+
+    fn context(
+        program: &MirProgram,
+        runtime: Runtime,
+        origin: u16,
+        known: &MirKnownCalleeSummaries,
+    ) -> Option<HandlerContext> {
+        let proof = ErrorVector::analyze(program, runtime, origin, Some(known))?;
+        let handler = if let Some(id) = proof.handler {
+            use crate::mir6502::analysis::known_callees::MirAcyclicEntryAnalysis;
+            let entry = MirAcyclicEntryAnalysis::at_origin(program, origin).analyze(id)?;
+            if entry.inputs.flags.any() || entry.inputs.registers.sp {
+                return None;
+            }
+            let (reads, writes) = exact_accesses(known, id)?;
+            let mut inputs = entry.inputs.fixed.clone();
+            for mem in reads {
+                inputs.extend(handler_zp_byte(known, mem, origin).ok()?);
+            }
+            for mem in writes {
+                handler_zp_byte(known, mem, origin).ok()?;
+            }
+            Some(ReturningHandler { id, inputs, writes: writes.to_vec(), registers: entry.inputs.registers })
+        } else {
+            None
+        };
+        Some(HandlerContext { reachable: proof.reachable, handler })
+    }
+
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub fn continuation(&self, caller: RoutineId, call: &MirOp) -> Option<Continuation<'_>> {
+        let MirOp::Call { abi, .. } = call else { return None; };
+        let binding = abi.library.as_ref()?;
+        if binding.error_vector == ErrorVectorContract::FixedDefault {
+            return Some(Continuation::Exits);
+        }
+        let context = self.0.get(&binding.runtime)?;
+        if !context.reachable.contains(&caller) {
+            return None;
+        }
+        match &context.handler {
+            Some(handler) if handler.id != caller => Some(Continuation::Returns(handler)),
+            None if binding.error_vector == ErrorVectorContract::InitiallyExits => Some(Continuation::Exits),
+            _ => None,
+        }
+    }
+}
+
+impl ReturningHandler {
+    // Error permits omitted trailing register arguments.
+    pub fn accepts(&self, call: &MirOp) -> bool {
+        let MirOp::Call { args, .. } = call else { return false; };
+        let lanes: Vec<_> = args.iter().filter_map(|arg|
+            crate::mir6502::abi::physical_lanes(&arg.home, arg.width)).flatten().collect();
+        [(MirReg::A, self.registers.a), (MirReg::X, self.registers.x), (MirReg::Y, self.registers.y)]
+            .into_iter().all(|(reg, read)| !read || lanes.contains(&MirParamLane::Reg(reg)))
+    }
 }
 
 impl ErrorVector {

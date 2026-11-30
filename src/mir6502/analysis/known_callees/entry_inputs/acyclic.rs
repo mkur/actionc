@@ -3,7 +3,8 @@ use super::*;
 
 pub(in crate::mir6502) struct MirAcyclicEntryAnalysis<'a> {
     program: &'a MirProgram,
-    ordinary_globals_above_zp: bool,
+    origin: Option<u16>,
+    handlers: Arc<HandlerContexts>,
     routines: BTreeMap<RoutineId, &'a MirRoutine>,
     entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     visiting: BTreeSet<RoutineId>,
@@ -14,7 +15,8 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
     pub fn new(program: &'a MirProgram) -> Self {
         Self {
             program,
-            ordinary_globals_above_zp: false,
+            origin: None,
+            handlers: Default::default(),
             routines: program.routines.iter().map(|r| (r.id, r)).collect(),
             entries: BTreeMap::new(),
             visiting: BTreeSet::new(),
@@ -23,7 +25,12 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
     }
 
     pub fn at_origin(program: &'a MirProgram, origin: u16) -> Self {
-        Self { ordinary_globals_above_zp: origin >= 0x100, ..Self::new(program) }
+        Self { origin: Some(origin), ..Self::new(program) }
+    }
+
+    pub fn with_handlers(mut self, handlers: Arc<HandlerContexts>) -> Self {
+        self.handlers = handlers;
+        self
     }
 
     pub fn analyze(&mut self, target: RoutineId) -> Option<Arc<MirCalleeEntryFact>> {
@@ -54,9 +61,10 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
         if !matches!(routine.abi, MirRoutineAbi::Action | MirRoutineAbi::ActionObservable) {
             return None;
         }
-        let literal_capture = self.ordinary_globals_above_zp
+        let ordinary_globals_above_zp = self.origin.is_some_and(|origin| origin >= 0x100);
+        let literal_capture = ordinary_globals_above_zp
             && super::super::literal_entry_capture(self.program, routine).is_some();
-        let reviewed = |op| self.ordinary_globals_above_zp
+        let reviewed = |op| ordinary_globals_above_zp
             && block_reviews::reviewed_call_block_at(self.program, routine, op).is_some();
         if !literal_capture
             && let Some(site) = routine.blocks.iter().find_map(|b| b.ops.iter().position(|op|
@@ -66,7 +74,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
             // The leaf contributes only its matched caller obligations. Its own
             // implementation matcher certifies that the complete body is covered.
             let fact = MirCalleeEntryFact::analyze_with_dependencies(self.program, target,
-                MirCalleeEntryStage::ActualEntry, Some(BTreeMap::new()), self.ordinary_globals_above_zp).map(Arc::new);
+                MirCalleeEntryStage::ActualEntry, Some(BTreeMap::new()), self.origin, &self.handlers).map(Arc::new);
             if fact.is_none() {
                 self.failures.insert(target, (target, Some(site), "uncertified machine leaf entry"));
             }
@@ -76,7 +84,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
         for (site, op) in routine.blocks.iter().flat_map(|b| b.ops.iter().enumerate()
             .map(|(op_index, op)| (MirSite::Op { block: b.id, op_index }, op))) {
             match op {
-                _ if entry_invocation(self.program, routine, op, self.ordinary_globals_above_zp).is_some() => {},
+                _ if entry_invocation(self.program, routine, op, self.origin, &self.handlers).is_some() => {},
                 MirOp::MachineBlock { .. } if literal_capture || reviewed(op) => {},
                 MirOp::Call { target: MirCallTarget::Routine(id), args, .. } => {
                     let callee = self.routines.get(id)?;
@@ -104,7 +112,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
             dependencies.insert(id, fact);
         }
         MirCalleeEntryFact::analyze_with_dependencies(self.program, target,
-            MirCalleeEntryStage::ActualEntry, Some(dependencies), self.ordinary_globals_above_zp).map(Arc::new)
+            MirCalleeEntryStage::ActualEntry, Some(dependencies), self.origin, &self.handlers).map(Arc::new)
     }
 }
 

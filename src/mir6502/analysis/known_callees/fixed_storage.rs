@@ -34,6 +34,8 @@ impl MirFixedStorage {
 
     pub(super) fn image_above_zp(&self) -> bool { self.origin >= 0x100 }
 
+    pub(super) fn origin(&self) -> u16 { self.origin }
+
     pub(super) fn image_may_include(&self, address: u16) -> bool { self.origin <= address }
 
     pub(in crate::mir6502) fn address(&self, memory: &MirMem) -> Option<u16> {
