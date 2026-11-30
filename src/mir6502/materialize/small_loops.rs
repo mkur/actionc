@@ -1053,6 +1053,7 @@ fn remap_op_temp(op: &mut MirOp, old: MirTempId, new: MirTempId) {
         | MirOp::IndirectByteCompound { .. }
         | MirOp::IndirectWordCompound { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => {}
     }
@@ -1263,6 +1264,7 @@ fn unsupported_unrolled_effect(op: &MirOp) -> bool {
             | MirOp::RuntimeHelper { .. }
             | MirOp::SArgsCapture { .. }
             | MirOp::ReadVolatileByte { .. }
+            | MirOp::WriteVolatileByte { .. }
             | MirOp::Barrier { .. }
             | MirOp::MachineBlock { .. }
             | MirOp::CopyBytes { .. }

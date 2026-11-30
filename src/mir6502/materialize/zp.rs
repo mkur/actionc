@@ -102,6 +102,7 @@ fn routine_uses_deref(routine: &MirRoutine) -> bool {
             | MirOp::RuntimeHelper { .. }
             | MirOp::SArgsCapture { .. }
             | MirOp::ReadVolatileByte { .. }
+            | MirOp::WriteVolatileByte { .. }
             | MirOp::Barrier { .. }
             | MirOp::LeaAddr { .. }
             | MirOp::UpdateMem { .. }
@@ -169,7 +170,9 @@ pub(super) fn reserve_used_fixed_zero_page_slots(routine: &mut MirRoutine) {
 
 fn collect_op_fixed_zero_page(op: &MirOp, slots: &mut Vec<MirFixedZpSlot>) {
     match op {
-        MirOp::ReadVolatileByte { source: mem } | MirOp::Load {
+        MirOp::ReadVolatileByte { source: mem }
+        | MirOp::WriteVolatileByte { destination: mem }
+        | MirOp::Load {
             src: MirAddr::Direct(mem),
             ..
         } => collect_mem_fixed_zero_page(mem, slots),
@@ -556,6 +559,7 @@ fn resolve_op_consumers(
         | MirOp::RuntimeHelper { .. }
         | MirOp::SArgsCapture { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => {}
     }

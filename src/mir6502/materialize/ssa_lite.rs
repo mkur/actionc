@@ -384,7 +384,7 @@ impl SsaLiteValueEnv {
             MirOp::Call { .. } => {
                 self.kill_all();
             }
-            MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. } | MirOp::ReadVolatileByte { .. } | MirOp::Barrier { .. } | MirOp::MachineBlock { .. } => {
+            MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. } | MirOp::ReadVolatileByte { .. } | MirOp::WriteVolatileByte { .. } | MirOp::Barrier { .. } | MirOp::MachineBlock { .. } => {
                 self.kill_all();
             }
             MirOp::StoreIndirect { .. } | MirOp::IndirectByteCompound { .. } => {
@@ -672,7 +672,7 @@ impl SsaLiteV2ObserveEnv {
             MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. } => {
                 self.kill_all(SsaLiteV2KillReason::Call);
             }
-            MirOp::ReadVolatileByte { .. } | MirOp::Barrier { .. } | MirOp::MachineBlock { .. } => {
+            MirOp::ReadVolatileByte { .. } | MirOp::WriteVolatileByte { .. } | MirOp::Barrier { .. } | MirOp::MachineBlock { .. } => {
                 self.kill_all(SsaLiteV2KillReason::Barrier);
             }
             MirOp::StoreIndirect { .. } | MirOp::IndirectByteCompound { .. } => {
@@ -1424,6 +1424,7 @@ fn op_values(op: &MirOp) -> Vec<&MirValue> {
         | MirOp::IndirectByteCompound { .. }
         | MirOp::IndirectWordCompound { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => Vec::new(),
     }
@@ -2102,6 +2103,7 @@ impl LiveTempByteLanes {
             | MirOp::IndirectByteCompound { .. }
             | MirOp::IndirectWordCompound { .. }
             | MirOp::ReadVolatileByte { .. }
+            | MirOp::WriteVolatileByte { .. }
             | MirOp::Barrier { .. }
             | MirOp::LeaAddr { .. }
             | MirOp::UpdateMem { .. }
@@ -3689,6 +3691,7 @@ fn ssa_lite_redundant_reload_decision_after(
                 | MirOp::RuntimeHelper { .. }
                 | MirOp::SArgsCapture { .. }
                 | MirOp::ReadVolatileByte { .. }
+                | MirOp::WriteVolatileByte { .. }
                 | MirOp::Barrier { .. }
                 | MirOp::MachineBlock { .. }
         ) {

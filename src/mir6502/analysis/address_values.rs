@@ -242,6 +242,7 @@ pub(in crate::mir6502) fn local_pointer_store(
                     | MirOp::SArgsCapture { .. }
                     | MirOp::MachineBlock { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
             )
         {

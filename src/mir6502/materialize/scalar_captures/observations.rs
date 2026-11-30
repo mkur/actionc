@@ -344,6 +344,7 @@ fn ordinary_op(p: &MirProgram, r: &MirRoutine, op: &MirOp) -> bool {
             | MirOp::SArgsCapture { .. }
             | MirOp::MachineBlock { .. }
             | MirOp::ReadVolatileByte { .. }
+            | MirOp::WriteVolatileByte { .. }
             | MirOp::Barrier { .. }
             | MirOp::CopyBytes {
                 source_volatile: true,

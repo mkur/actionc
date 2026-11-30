@@ -203,6 +203,7 @@ fn safe_loop(r: &MirRoutine, f: &MirNaturalLoop) -> bool {
                     | MirOp::SArgsCapture { .. }
                     | MirOp::MachineBlock { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
             ) && !e.memory.indirect_writes
                 && !e.memory.blocks_motion()

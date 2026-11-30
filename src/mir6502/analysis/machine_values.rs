@@ -749,6 +749,7 @@ fn update_fixed_zero_page_values(
         | MirOp::RuntimeHelper { .. }
         | MirOp::SArgsCapture { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => state.fixed_zero_page.clear(),
         MirOp::Call { target, .. } => {

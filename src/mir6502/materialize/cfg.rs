@@ -870,6 +870,7 @@ fn rewrite_full_range_loop_block(
                     | MirOp::RuntimeHelper { .. }
                     | MirOp::SArgsCapture { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
                     | MirOp::MachineBlock { .. }
             )
@@ -1249,6 +1250,7 @@ fn rewrite_induction_loop_block(
                     | MirOp::RuntimeHelper { .. }
                     | MirOp::SArgsCapture { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
                     | MirOp::MachineBlock { .. }
             )
@@ -1493,6 +1495,7 @@ fn operation_takes_induction_address(
         | MirOp::IndirectByteCompound { .. }
         | MirOp::IndirectWordCompound { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => false,
     }
@@ -2267,6 +2270,7 @@ fn head_tested_byte_underflow_body_is_supported(
                     | MirOp::RuntimeHelper { .. }
                     | MirOp::SArgsCapture { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
                     | MirOp::MachineBlock { .. }
             ) && !operation_may_write_physical_mem(routine, layout, op, &counted.induction)
@@ -2527,6 +2531,7 @@ fn full_range_descending_ops_are_supported(ops: &[MirOp], induction: &MirMem) ->
                 | MirOp::RuntimeHelper { .. }
                 | MirOp::SArgsCapture { .. }
                 | MirOp::ReadVolatileByte { .. }
+                | MirOp::WriteVolatileByte { .. }
                 | MirOp::Barrier { .. }
                 | MirOp::MachineBlock { .. }
         ) && !classify_op(op).memory.definitely_writes(induction)

@@ -3588,6 +3588,14 @@ fn emit_op(
             }
             None => unsupported(ctx, routine, block, "volatile read source is not emit-ready"),
         },
+        MirOp::WriteVolatileByte { destination } => match ctx.layout.direct_mem(routine, destination) {
+            Some(mem) => {
+                emitter.compiler_barrier();
+                emit_sta_mem(mem, emitter);
+                emitter.compiler_barrier();
+            }
+            None => unsupported(ctx, routine, block, "volatile write destination is not emit-ready"),
+        },
         MirOp::Barrier { .. } => emitter.compiler_barrier(),
         MirOp::MachineBlock { id, .. } => {
             let Some(machine_block) = ctx.mir.machine_blocks.iter().find(|item| item.id == *id)

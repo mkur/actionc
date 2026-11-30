@@ -2337,6 +2337,14 @@ impl MirVerifier<'_> {
                         "volatile byte read requires a source-fixed address"));
                 }
             }
+            MirOp::WriteVolatileByte { destination } => {
+                if !super::analysis::known_callees::fixed_storage_address(self.program, destination)
+                    .is_some_and(|address| address < 0x100)
+                {
+                    self.diagnostics.push(MirDiagnostic::block(&routine.name, block,
+                        "volatile byte write requires a source-fixed zero-page destination"));
+                }
+            }
             MirOp::PackedRealCompare { .. } | MirOp::Barrier { .. } => {}
             MirOp::MachineBlock { id, .. } => {
                 if !machine_ids.contains(id) {

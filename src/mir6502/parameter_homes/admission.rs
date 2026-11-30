@@ -104,7 +104,8 @@ pub(super) fn check_for_layout(addresses: &ObjectAddressControl<'_>, routine: &M
             return Err(reject(Reason::Effects));
         }
         let supported = matches!(op,
-            MirOp::ReadVolatileByte { .. } | MirOp::LoadImm { .. } | MirOp::Move { .. } | MirOp::Extend { .. }
+            MirOp::ReadVolatileByte { .. } | MirOp::WriteVolatileByte { .. }
+                | MirOp::LoadImm { .. } | MirOp::Move { .. } | MirOp::Extend { .. }
                 | MirOp::Truncate { .. } | MirOp::Compare { .. } | MirOp::UpdateMem { .. }
                 | MirOp::Binary { op: MirBinaryOp::Add | MirBinaryOp::Sub | MirBinaryOp::And
                     | MirBinaryOp::Or | MirBinaryOp::Xor, .. })

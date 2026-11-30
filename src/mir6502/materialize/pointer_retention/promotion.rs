@@ -140,6 +140,7 @@ pub(super) fn try_promote(
                     | MirOp::SArgsCapture { .. }
                     | MirOp::MachineBlock { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
             ) {
                 return true;
@@ -197,6 +198,7 @@ pub(super) fn try_promote(
                     | MirOp::SArgsCapture { .. }
                     | MirOp::MachineBlock { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
             ) {
                 valid = false;

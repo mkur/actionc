@@ -874,7 +874,7 @@ pub(super) fn can_remove_spill_reload_at(
         | Some(MirOp::AdvanceAddress { .. })
         | Some(MirOp::LoadIndirect { .. })
         | Some(MirOp::StoreIndirect { .. })
-        | Some(MirOp::ReadVolatileByte { .. } | MirOp::Barrier { .. })
+        | Some(MirOp::ReadVolatileByte { .. } | MirOp::WriteVolatileByte { .. } | MirOp::Barrier { .. })
         | Some(MirOp::MachineBlock { .. }) => false,
         None => !terminator_consumes_flags(terminator),
     }
@@ -1011,6 +1011,7 @@ fn update_accumulator_spill_value(a_value: &mut Option<AccumulatorSpillValue>, o
         | MirOp::OffsetPointerByIndirectByte { .. }
         | MirOp::OffsetPointerByIndirectBytePlusOne { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => {
             *a_value = None;
@@ -1592,6 +1593,7 @@ fn live_range_preserves_fixed_pair(
                 | MirOp::SArgsCapture { .. }
                 | MirOp::MachineBlock { .. }
                 | MirOp::ReadVolatileByte { .. }
+                | MirOp::WriteVolatileByte { .. }
                 | MirOp::Barrier { .. } => return false,
                 _ if op_may_write_fixed_pair(op, fixed_lo) => return false,
                 _ => {}
@@ -1916,6 +1918,7 @@ fn pair_live_across_private_zp_barrier(
                     | MirOp::SArgsCapture { .. }
                     | MirOp::MachineBlock { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
             ) && homes.iter().any(|home| {
                 liveness.live_after(
@@ -2551,6 +2554,7 @@ fn remap_op_spills(op: &mut MirOp, remap: &BTreeMap<MirSpillId, MirSpillId>) {
         | MirOp::IndirectByteCompound { .. }
         | MirOp::IndirectWordCompound { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => {}
     }
@@ -2709,6 +2713,7 @@ pub(in crate::mir6502) fn remap_op_spills_to_zero_page(op: &mut MirOp, remap: &B
         | MirOp::IndirectByteCompound { .. }
         | MirOp::IndirectWordCompound { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => {}
     }
@@ -2871,6 +2876,7 @@ where
         | MirOp::IndirectByteCompound { .. }
         | MirOp::IndirectWordCompound { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => {}
     }
@@ -3023,6 +3029,7 @@ fn collect_op_spills(op: &MirOp, spills: &mut Vec<MirSpillId>) {
         | MirOp::RuntimeHelper { .. }
         | MirOp::SArgsCapture { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => {}
         MirOp::IndirectByteCompound { .. }

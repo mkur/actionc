@@ -811,6 +811,10 @@ fn summarize_op_reads(
             reads.make_unknown();
             return;
         }
+        MirOp::WriteVolatileByte { .. } if !callees.native_pointer_writes => {
+            reads.make_unknown();
+            return;
+        }
         _ => {}
     }
 
@@ -1037,6 +1041,12 @@ fn summarize_op_writes(
         }
         MirOp::RuntimeHelper { effects, .. } | MirOp::SArgsCapture { effects, .. } => {
             summarize_structured_writes(&effects.memory_writes, effects.opaque, writes);
+            return;
+        }
+        // Retain the ordering boundary for general value and memory
+        // rewrites. Source-home analysis needs the physical write only.
+        MirOp::WriteVolatileByte { .. } if !callees.native_pointer_writes => {
+            writes.make_unknown();
             return;
         }
         MirOp::MachineBlock { .. }

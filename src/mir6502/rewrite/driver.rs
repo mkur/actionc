@@ -642,10 +642,10 @@ fn validate_posthome_plan(
     }
 
     let original = &block.ops[plan.range.clone()];
-    if !preserves_volatile_reads(original, &plan.replacement) {
+    if !preserves_volatile_accesses(original, &plan.replacement) {
         return Err(MirRewriteError::InvalidDeclaration {
             stat: plan.stat,
-            message: "post-home rewrite crosses a volatile read".into(),
+            message: "post-home rewrite crosses a volatile access".into(),
         });
     }
     let point=MirSite::Op {block:plan.block,op_index:plan.range.start};
@@ -859,8 +859,8 @@ fn effect_delta_is_valid(original: &[MirOp], replacement: &[MirOp], delta: MirEf
 /// Effect projections aggregate ordinary reads and writes. An ordered bus
 /// access may appear in unchanged context, but the rewrite must stay on one
 /// side of it.
-fn preserves_volatile_reads(original: &[MirOp], replacement: &[MirOp]) -> bool {
-    let ordered = |op: &MirOp| matches!(op, MirOp::ReadVolatileByte { .. });
+fn preserves_volatile_accesses(original: &[MirOp], replacement: &[MirOp]) -> bool {
+    let ordered = |op: &MirOp| matches!(op, MirOp::ReadVolatileByte { .. } | MirOp::WriteVolatileByte { .. });
     if !original.iter().chain(replacement).any(ordered) {
         return true;
     }
@@ -875,7 +875,7 @@ fn preserves_volatile_reads(original: &[MirOp], replacement: &[MirOp]) -> bool {
 fn effect_delta_is_valid_with_widths(original: &[MirOp], replacement: &[MirOp], delta: MirEffectDelta,
     widths: &BTreeMap<crate::mir6502::ir::MirTempId, MirWidth>,
     frame: Option<&crate::mir6502::ir::MirFrame>) -> bool {
-    if !preserves_volatile_reads(original, replacement) {
+    if !preserves_volatile_accesses(original, replacement) {
         return false;
     }
     let original_ops = original;
@@ -2518,6 +2518,24 @@ mod tests {
         assert!(!effect_delta_is_valid(one_read, &[load], delta));
         assert!(!effect_delta_is_valid(&[read.clone(), store.clone()], &[store, read.clone()], delta));
         assert!(effect_delta_is_valid(one_read, one_read, delta));
+    }
+
+    #[test]
+    fn effect_deltas_preserve_volatile_store_count_kind_and_order() {
+        let destination = MirMem::Absolute(0x4d);
+        let ordered = MirOp::WriteVolatileByte { destination: destination.clone() };
+        let store = MirOp::Store {
+            dst: MirAddr::Direct(destination),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        };
+        let one_store = std::slice::from_ref(&ordered);
+        let delta = MirEffectDelta::Unchanged;
+        assert!(!effect_delta_is_valid(one_store, &[], delta));
+        assert!(!effect_delta_is_valid(one_store, &[ordered.clone(), ordered.clone()], delta));
+        assert!(!effect_delta_is_valid(one_store, &[store.clone()], delta));
+        assert!(!effect_delta_is_valid(&[store.clone(), ordered.clone()], &[ordered.clone(), store], delta));
+        assert!(effect_delta_is_valid(one_store, one_store, delta));
     }
 
     #[test]

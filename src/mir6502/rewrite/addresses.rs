@@ -86,6 +86,7 @@ pub(in crate::mir6502) fn discover_address_displacements(
                                 | MirOp::RuntimeHelper { .. }
                                 | MirOp::SArgsCapture { .. }
                                 | MirOp::ReadVolatileByte { .. }
+                                | MirOp::WriteVolatileByte { .. }
                                 | MirOp::Barrier { .. }
                                 | MirOp::MachineBlock { .. }
                         )
@@ -282,6 +283,7 @@ pub(in crate::mir6502) fn discover_record_element_consumers(
                             | MirOp::RuntimeHelper { .. }
                             | MirOp::SArgsCapture { .. }
                             | MirOp::ReadVolatileByte { .. }
+                            | MirOp::WriteVolatileByte { .. }
                             | MirOp::Barrier { .. }
                             | MirOp::MachineBlock { .. }
                     )

@@ -320,6 +320,7 @@ fn op_is_sinkable_temp_producer(op: &MirOp) -> bool {
         | MirOp::IndirectByteCompound { .. }
         | MirOp::IndirectWordCompound { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => false,
     }
@@ -476,7 +477,7 @@ fn op_blocks_temp_producer_sink(producer: &MirOp, op: &MirOp) -> bool {
         ..
     } = producer
     {
-        if matches!(op, MirOp::MachineBlock { .. } | MirOp::ReadVolatileByte { .. } | MirOp::Barrier { .. }) {
+        if matches!(op, MirOp::MachineBlock { .. } | MirOp::ReadVolatileByte { .. } | MirOp::WriteVolatileByte { .. } | MirOp::Barrier { .. }) {
             return true;
         }
         return op_may_write_mem(op, source);
@@ -572,6 +573,7 @@ pub(in crate::mir6502) fn replace_op_temp_values(
         | MirOp::IndirectByteCompound { .. }
         | MirOp::IndirectWordCompound { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => {}
     }
@@ -1102,6 +1104,7 @@ fn invalidate_staged_address_for_op(
         | MirOp::RuntimeHelper { .. }
         | MirOp::SArgsCapture { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => true,
     };

@@ -302,6 +302,7 @@ pub(super) fn captured_bytes(
                     | MirOp::SArgsCapture { .. }
                     | MirOp::MachineBlock { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
             ) || effect.memory.opaque
                 || effect.memory.blocks_motion()

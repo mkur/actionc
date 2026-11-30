@@ -753,6 +753,7 @@ fn op_kind(op: &MirOp) -> &'static str {
         MirOp::OffsetPointerByIndirectByte { .. } => "offset-pointer-by-indirect-byte",
         MirOp::OffsetPointerByIndirectBytePlusOne { .. } => "offset-pointer-by-indirect-byte-plus-one",
         MirOp::ReadVolatileByte { .. } => "volatile-load",
+        MirOp::WriteVolatileByte { .. } => "volatile-store",
         MirOp::Barrier { .. } => "barrier",
         MirOp::MachineBlock { .. } => "machine-block",
     }
@@ -1631,6 +1632,7 @@ fn record_op_uses(
         | MirOp::IndirectByteCompound { .. }
         | MirOp::IndirectWordCompound { .. }
         | MirOp::ReadVolatileByte { .. }
+        | MirOp::WriteVolatileByte { .. }
         | MirOp::Barrier { .. }
         | MirOp::MachineBlock { .. } => {}
     }
@@ -1895,7 +1897,7 @@ fn live_across_barriers(
             if matches!(op, MirOp::MachineBlock { .. }) {
                 machine_live.extend(live.intersection(&live_after).copied());
             }
-            if matches!(op, MirOp::ReadVolatileByte { .. } | MirOp::Barrier { .. }) {
+            if matches!(op, MirOp::ReadVolatileByte { .. } | MirOp::WriteVolatileByte { .. } | MirOp::Barrier { .. }) {
                 barrier_live.extend(live.intersection(&live_after).copied());
             }
         }

@@ -761,6 +761,8 @@ pub enum MirOp {
     },
     /// Ordered byte read into A. Each execution must issue one bus read.
     ReadVolatileByte { source: MirMem },
+    /// Ordered byte write from A to source-fixed zero-page RAM.
+    WriteVolatileByte { destination: MirMem },
     Load {
         dst: MirDef,
         src: MirAddr,

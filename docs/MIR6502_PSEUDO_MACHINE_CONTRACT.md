@@ -1191,8 +1191,15 @@ identity. Each execution issues one ordered bus read and defines A, N and Z.
 Word and 32-bit reads capture consecutive lanes from low to high. Optimization
 must preserve the count and order even when a captured lane is dead.
 Caller summaries use the operand's exact read footprint and the actual stores
-that materialization introduces to capture live values. An indexed or indirect
-volatile access and a volatile store retain their opaque ordering barriers.
+that materialization introduces to capture live values.
+
+A volatile byte store to source-fixed zero-page RAM lowers to an ordered
+`volatile-store.b` from A. Each execution issues one store to the resolved byte.
+Private ZP home analysis uses that exact write, including through native calls.
+General value and memory rewrites still treat the store as an ordering and
+invalidation boundary. This preserves polling of interrupt-shared memory across
+the store. Indexed, indirect, wider, and other volatile stores retain the
+opaque ordering barriers.
 
 The pre-home demand analysis may forward a uniquely defined, uniquely used byte
 `Load` directly through A to an immediate store, compare, unary operation, or

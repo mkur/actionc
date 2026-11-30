@@ -13,6 +13,19 @@ fn read_facts(op: MirOp) -> (MirKnownMemoryReads, MirKnownMemoryWrites) {
     let summary = known.get(RoutineId(0)).unwrap();
     (summary.reads().clone(), summary.writes().clone())
 }
+
+#[test]
+fn ordered_ram_store_excludes_only_its_written_byte_from_private_homes() {
+    let destination = absolute_mem(0xe4);
+    let p = program(vec![routine(0, vec![MirOp::WriteVolatileByte { destination }],
+        MirTerminator::Return)], vec![]);
+    let known = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
+    let writes = known.get(RoutineId(0)).unwrap().writes();
+    assert!(!writes.preserves_private_fixed_byte(MirFixedZpSlot(0xe4), known.fixed_storage()));
+    assert!(writes.preserves_private_fixed_byte(MirFixedZpSlot(0xe5), known.fixed_storage()));
+    let rewriting = MirKnownCalleeSummaries::analyze_for_rewriting(&p);
+    assert_eq!(rewriting.get(RoutineId(0)).unwrap().writes(), &MirKnownMemoryWrites::Unknown);
+}
 fn exact(reads: &MirKnownMemoryReads, expected: Vec<MirMem>) {
     let MirKnownMemoryReads::Exact(actual) = reads else { panic!("expected {expected:?}, got {reads:?}") };
     assert_eq!(actual.len(), expected.len(), "{reads:?}");

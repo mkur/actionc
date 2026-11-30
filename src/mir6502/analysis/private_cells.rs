@@ -67,6 +67,7 @@ pub(in crate::mir6502) fn reads_confined(
                     | MirOp::SArgsCapture { .. }
                     | MirOp::MachineBlock { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. }
             ) || effect.memory.indirect_writes
             {
@@ -401,6 +402,7 @@ pub(in crate::mir6502) fn has_only_named_reads(program: &MirProgram) -> bool {
                     | MirOp::SArgsCapture { .. }
                     | MirOp::MachineBlock { .. }
                     | MirOp::ReadVolatileByte { .. }
+                    | MirOp::WriteVolatileByte { .. }
                     | MirOp::Barrier { .. } => false,
                     _ => {
                         !e.indirect_reads

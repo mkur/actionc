@@ -417,6 +417,7 @@ fn callee_writes_in_bounds(
             | MirOp::RuntimeHelper { .. }
             | MirOp::SArgsCapture { .. }
             | MirOp::ReadVolatileByte { .. }
+            | MirOp::WriteVolatileByte { .. }
             | MirOp::Barrier { .. } => return false,
             _ => {
                 let e = classify_op(op).memory;

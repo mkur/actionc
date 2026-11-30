@@ -1449,7 +1449,8 @@ fn fixed_zero_page_slots(blocks: &[MirBlock]) -> Vec<MirFixedZpSlot> {
 
 fn collect_op_fixed_zero_page(op: &MirOp, slots: &mut Vec<MirFixedZpSlot>) {
     match op {
-        MirOp::ReadVolatileByte { source } => collect_mem_fixed_zero_page(source, slots),
+        MirOp::ReadVolatileByte { source: mem }
+        | MirOp::WriteVolatileByte { destination: mem } => collect_mem_fixed_zero_page(mem, slots),
         MirOp::Load {
             src: MirAddr::Direct(mem),
             ..
@@ -1626,6 +1627,19 @@ fn lower_ops(
                     src_width,
                 )
                 .unwrap_or(declared_width);
+                if is_volatile
+                    && width == MirWidth::Byte
+                    && let MirAddr::Direct(destination) = &dst
+                    && fixed.address(destination).is_some_and(|address| address < 0x100)
+                {
+                    lowered.push(MirOp::Move {
+                        dst: MirDef::Reg(super::ir::MirReg::A),
+                        src: src_value,
+                        width,
+                    });
+                    lowered.push(MirOp::WriteVolatileByte { destination: destination.clone() });
+                    continue;
+                }
                 if is_volatile {
                     lowered.push(volatile_memory_barrier());
                 }

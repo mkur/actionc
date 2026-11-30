@@ -339,6 +339,7 @@ fn forward_loads(program: &mut MirProgram, config: &Mir6502Config) -> BTreeMap<R
                         | MirOp::SArgsCapture { .. }
                         | MirOp::MachineBlock { .. }
                         | MirOp::ReadVolatileByte { .. }
+                        | MirOp::WriteVolatileByte { .. }
                         | MirOp::Barrier { .. }
                 ) || effect.memory.opaque
                     || effect.memory.blocks_motion()

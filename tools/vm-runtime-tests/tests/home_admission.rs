@@ -849,3 +849,69 @@ PROC Main() Hold(0) RETURN");
         assert_eq!(machine::bytes(&vm, 0xa0, 2), 0x1300u16.to_le_bytes());
     }
 }
+
+#[test]
+fn caller_keeps_a_word_in_zp_across_an_ordered_ram_store_poll() {
+    use actionc_vm::BusAccess;
+
+    struct Interrupt { ready: u16, pending: u16, cleared: bool }
+    impl VmRunHooks for Interrupt {
+        type Error = String;
+
+        fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+            let count = vm.bus().events().iter()
+                .filter(|event| event.address == 0x004d && event.access == BusAccess::Write)
+                .count();
+            if count > 3 {
+                return Err("publication loop kept writing after the interrupt cleared ready".into());
+            }
+            if count == 3 && !self.cleared {
+                assert_eq!(machine::bytes(vm, self.ready, 1), [1]);
+                assert_eq!(machine::bytes(vm, self.pending, 1), [7]);
+                vm.bus_mut().ram_mut().write(self.ready, 0);
+                self.cleared = true;
+            }
+            Ok(())
+        }
+    }
+
+    let program = nir(
+        "VOLATILE BYTE shadow=$004D
+BYTE pending,ready
+PROC Publish(BYTE value)
+    pending=value
+    ready=1
+    WHILE ready#0 DO
+        shadow=value
+    OD
+RETURN
+CARD FUNC Hold(CARD keep)
+    Publish(7)
+RETURN(keep+1)
+PROC Main() Hold(0) RETURN",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let output = mir6502::generate_output_with_config_and_runtime(
+            &program, 0x3000, &config(), runtime,
+        ).unwrap();
+        assert_zp(&output, "Hold", "keep");
+        let entry = output.routine_addresses.iter().find(|r| r.name == "Hold").unwrap().address;
+        let global = |name| output.map.storage_symbols.iter()
+            .find(|s| s.name == name && s.scope == actionc::codegen::CodegenSymbolScope::Global)
+            .unwrap().address;
+        let mut interrupt = Interrupt { ready: global("ready"), pending: global("pending"), cleared: false };
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output)).unwrap();
+        vm.bus_mut().add_watchpoint(0x004d);
+        vm.bus_mut().add_watchpoint(interrupt.ready);
+        vm.bus_mut().clear_events();
+        vm = machine::call(vm, &mut interrupt, entry, &0x12ffu16.to_le_bytes());
+        assert!(interrupt.cleared);
+        let observed = |address, access| vm.bus().events().iter()
+            .filter(|event| event.address == address && event.access == access)
+            .map(|event| event.value).collect::<Vec<_>>();
+        assert_eq!(observed(0x004d, BusAccess::Write), [7, 7, 7], "{runtime:?}");
+        assert_eq!(observed(interrupt.ready, BusAccess::Read), [1, 1, 1, 0], "{runtime:?}");
+        assert_eq!(machine::bytes(&vm, 0xa0, 2), 0x1300u16.to_le_bytes());
+    }
+}

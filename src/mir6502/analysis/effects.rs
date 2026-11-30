@@ -91,6 +91,7 @@ impl MirFlagSet {
 pub(in crate::mir6502) enum MirOpKind {
     LoadImm,
     ReadVolatileByte,
+    WriteVolatileByte,
     Load,
     Store,
     CopyBytes,
@@ -177,8 +178,8 @@ pub(in crate::mir6502) struct MirMemoryEffects {
     /// Aggregate uncertainty for ordering/both-direction barriers. A directional
     /// footprint must consult its own read/write fields instead.
     pub has_unknown_effects: bool,
-    /// A bus observation that must stay ordered even when its footprint is exact.
-    pub ordered_read: bool,
+    /// A bus access that must stay ordered even when its footprint is exact.
+    pub ordered_access: bool,
     /// Compatibility view for the existing materialization helpers. Calls did
     /// not historically treat `opaque` alone as a memory effect, while
     /// barriers and machine blocks did.
@@ -194,11 +195,11 @@ pub(in crate::mir6502) struct MirMemoryRange {
 
 impl MirMemoryEffects {
     pub(in crate::mir6502) fn blocks_motion(&self) -> bool {
-        self.ordered_read || self.has_unknown_effects
+        self.ordered_access || self.has_unknown_effects
     }
 
     pub(in crate::mir6502) fn blocks_motion_compat(&self) -> bool {
-        self.ordered_read || self.has_unknown_effects_compat
+        self.ordered_access || self.has_unknown_effects_compat
     }
 
     pub(in crate::mir6502) fn reads(&self, mem: &MirMem) -> bool {
@@ -366,6 +367,7 @@ pub(in crate::mir6502) struct MirTerminatorEffectSummary {
 pub(in crate::mir6502) fn classify_op(op: &MirOp) -> MirOpEffectSummary {
     let mut summary = MirOpEffectSummary::new(match op {
         MirOp::ReadVolatileByte { .. } => MirOpKind::ReadVolatileByte,
+        MirOp::WriteVolatileByte { .. } => MirOpKind::WriteVolatileByte,
         MirOp::LoadImm { .. } => MirOpKind::LoadImm,
         MirOp::Load { .. } => MirOpKind::Load,
         MirOp::Store { .. } => MirOpKind::Store,
@@ -420,10 +422,18 @@ pub(in crate::mir6502) fn classify_op(op: &MirOp) -> MirOpEffectSummary {
         MirOp::ReadVolatileByte { source } => {
             // Motion and value reuse stop here. Directional callee summaries
             // consume the exact read and write sets independently.
-            summary.memory.ordered_read = true;
+            summary.memory.ordered_access = true;
             record_memory_range_read(source, MirWidth::Byte, &mut summary);
             record_def(&MirDef::Reg(MirReg::A), MirWidth::Byte, &mut summary);
             write_zn(&mut summary.machine.flag_writes);
+        }
+        MirOp::WriteVolatileByte { destination } => {
+            summary.memory.ordered_access = true;
+            // Legacy value queries also use may-write to invalidate cached
+            // values. Keep that boundary separate from the physical footprint.
+            summary.memory.may_write_any_compat = true;
+            record_definite_memory_write(destination, &mut summary);
+            summary.machine.register_reads.a = true;
         }
         MirOp::Load { dst, src, width } => {
             record_load_addr(src, *width, &mut summary);
@@ -2181,6 +2191,10 @@ mod tests {
                 MirOp::ReadVolatileByte { source: MirMem::Absolute(0xd20f) },
             ),
             (
+                MirOpKind::WriteVolatileByte,
+                MirOp::WriteVolatileByte { destination: MirMem::Absolute(0x4d) },
+            ),
+            (
                 MirOpKind::Load,
                 MirOp::Load {
                     dst: temp(1),
@@ -2453,7 +2467,7 @@ mod tests {
             ),
         ];
 
-        assert_eq!(operations.len(), 33);
+        assert_eq!(operations.len(), 34);
         for (expected, operation) in operations {
             assert_eq!(classify_op(&operation).kind, expected, "{operation:?}");
         }
@@ -2829,6 +2843,21 @@ mod tests {
         assert!(!effects.removable_when_results_dead);
         assert_eq!(effects.machine.register_writes, MirRegisterSet { a: true, ..Default::default() });
         assert_eq!(effects.machine.flag_writes, MirFlagSet { n: true, z: true, ..Default::default() });
+    }
+
+    #[test]
+    fn fixed_volatile_store_has_one_write_and_keeps_its_ordering_boundary() {
+        let destination = MirMem::Absolute(0x4d);
+        let effects = classify_op(&MirOp::WriteVolatileByte { destination: destination.clone() });
+        assert_eq!(effects.memory.direct_writes, [MirMemoryRange { base: destination, bytes: 1 }]);
+        assert!(effects.memory.direct_reads.is_empty());
+        assert!(!effects.memory.may_write_any);
+        assert!(!effects.memory.opaque);
+        assert!(effects.memory.blocks_motion());
+        assert!(effects.memory.may_write_compat(&MirMem::Absolute(0x600)));
+        assert!(!effects.removable_when_results_dead);
+        assert_eq!(effects.machine.register_reads, MirRegisterSet { a: true, ..Default::default() });
+        assert_eq!(effects.machine.flag_writes, MirFlagSet::default());
     }
 
     #[test]
