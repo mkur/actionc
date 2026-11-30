@@ -459,7 +459,9 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
                                 let base = fixed_storage_address(p, &range.base).expect("resolved physical address");
                                 if write && !inventory.inline_bytes.is_empty()
                                     && let Some(layout) = memory
-                                    && patched_write_may_redirect(layout, base, range.bytes)
+                                    && patched_write_may_redirect(layout, base, range.bytes,
+                                        access.ordinary_global_range(p).is_some_and(|object|
+                                            layout.contains_ordinary_global_range(&object.base, base, range.bytes)))
                                 {
                                     return Err(UnresolvedObservation { stage: "patched write layout",
                                         operand: Some(format!("{access:?}")), ..unresolved() });
@@ -478,11 +480,11 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
     Ok(out)
 }
 
-fn patched_write_may_redirect(layout: &MirPhysicalMemory, base: u16, bytes: u16) -> bool {
+fn patched_write_may_redirect(layout: &MirPhysicalMemory, base: u16, bytes: u16, owned_global: bool) -> bool {
     crate::callee6502::sys_cio::accesses_bank_controls(base, bytes)
         || layout.program_image.as_ref().is_none_or(|image| (0..bytes).any(|offset| {
             let byte = base.wrapping_add(offset);
-            (0x100..0x200).contains(&byte) || image.contains(&byte)
+            (0x100..0x200).contains(&byte) || (!owned_global && image.contains(&byte))
         }))
 }
 

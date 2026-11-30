@@ -971,7 +971,7 @@ fn summarize_routine_writes(
         }
         for (op_index, op) in block.ops.iter().enumerate() {
             if callees.native_pointer_writes
-                && let Some(review) = block_reviews::reviewed_block_at(program, routine, op)
+                && let Some(review) = block_reviews::reviewed_call_block_at(program, routine, op)
             {
                 let site = MirSite::Op { block: block.id, op_index };
                 let Some(block_writes) = native_writes::reviewed_block_writes(program, routine, callees, site, &review)

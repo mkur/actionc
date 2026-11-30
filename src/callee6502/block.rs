@@ -26,6 +26,8 @@ impl PatchRange {
 pub struct PatchedOperands {
     pub reads: Vec<PatchRange>,
     pub writes: Vec<PatchRange>,
+    /// Also review the block as a self-contained, returning call component.
+    pub call: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +38,7 @@ pub struct Review {
     pub reads_through: Option<Buffer>,
     pub writes_through: Option<Buffer>,
     /// Complete address ranges for accesses through patched absolute operands.
-    /// These claims are used by layout checks only.
+    /// These claims are used by layout checks and optionally by call residence.
     pub patched: Option<PatchedOperands>,
 }
 
@@ -103,6 +105,14 @@ pub(crate) fn parse(
                 }
                 if dest.is_empty() { return Err("expected at least one patched operand range"); }
             }
+            Some("patched-call") => {
+                let review = review.as_mut().ok_or("patched-call requires reviewed-block-6502")?;
+                let patched = review.patched.get_or_insert_with(PatchedOperands::default);
+                if patched.call || words.next().is_some() {
+                    return Err("duplicate or invalid patched-call");
+                }
+                patched.call = true;
+            }
             Some(dir @ ("reads-through" | "writes-through")) => {
                 let review = review
                     .as_mut()
@@ -146,6 +156,11 @@ pub(crate) fn parse(
         && (r.reads_through.is_some() || r.writes_through.is_some()))
     {
         return Err("patched operand reviews require direct addressing");
+    }
+    if review.as_ref().and_then(|r| r.patched.as_ref())
+        .is_some_and(|p| p.reads.is_empty() && p.writes.is_empty())
+    {
+        return Err("patched-call requires patched operand ranges");
     }
     Ok(review)
 }

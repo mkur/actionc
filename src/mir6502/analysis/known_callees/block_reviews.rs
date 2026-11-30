@@ -194,13 +194,43 @@ pub(super) fn reviewed_block_at(
     reviewed_block(routine, program.machine_blocks.iter().find(|m| m.id == *id)?)
 }
 
+/// Patched code still has opaque instruction-level effects. Expose a matched
+/// call review only to source-home entry and normal-return queries.
+pub(super) fn reviewed_call_block_at(
+    program: &MirProgram,
+    routine: &MirRoutine,
+    op: &MirOp,
+) -> Option<ReviewedBlock> {
+    let MirOp::MachineBlock { id, effects } = op else { return None; };
+    let review = routine.frame.block_reviews.get(id)?;
+    if !effects.opaque { return None; }
+    if !review.patched.as_ref().is_some_and(|p| p.call) {
+        return reviewed_block_at(program, routine, op);
+    }
+    let machine = program.machine_blocks.iter().find(|m| m.id == *id)?;
+    let direct = super::machine_storage_observations(machine, routine, program)?;
+    if direct_ranges(program, routine, &direct.reads)?.iter().any(|range|
+        fixed_storage_address(program, &range.base).is_some_and(|start|
+            crate::callee6502::sys_cio::accesses_bank_controls(start, range.bytes)))
+    {
+        return None;
+    }
+    Some(ReviewedBlock {
+        direct,
+        buffers: [None, None],
+        carrier: None,
+        clobbers: MirRegisterSet { a: review.clobbers.a, x: review.clobbers.x, y: review.clobbers.y,
+            flags: true, sp: false },
+    })
+}
+
 pub(super) fn has_reviewed_body(program: &MirProgram, routine: &MirRoutine) -> bool {
     if routine.frame.block_reviews.is_empty() {
         return false;
     }
     let mut blocks = routine.blocks.iter().flat_map(|b| &b.ops)
         .filter(|op| matches!(op, MirOp::MachineBlock { .. })).peekable();
-    blocks.peek().is_some() && blocks.all(|op| reviewed_block_at(program, routine, op).is_some())
+    blocks.peek().is_some() && blocks.all(|op| reviewed_call_block_at(program, routine, op).is_some())
 }
 
 /// Retain symbolic inline operands until emission. Fixed operands include the
@@ -214,6 +244,10 @@ pub(super) fn direct_ranges(
     for operand in observations {
         if let Some(fixed) = operand.resolve(program, routine.id, None) {
             ranges.extend(fixed);
+            continue;
+        }
+        if let Some(global) = operand.ordinary_global_range(program) {
+            ranges.push(global);
             continue;
         }
         let MirMem::Local { id, offset: 0 } = operand.address.base else { return None; };

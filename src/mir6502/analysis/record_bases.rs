@@ -138,6 +138,15 @@ impl MirPhysicalMemory {
     ) {
         self.globals.insert(id, (address, size, ordinary));
     }
+    pub(in crate::mir6502) fn contains_ordinary_global_range(
+        &self, mem: &MirMem, address: u16, bytes: u16,
+    ) -> bool {
+        let MirMem::Global { id, offset } = *mem else { return false; };
+        self.globals.get(&id).is_some_and(|&(start, size, ordinary)| {
+            ordinary && start.checked_add(offset) == Some(address)
+                && offset.checked_add(bytes).is_some_and(|end| end <= size)
+        })
+    }
     pub(in crate::mir6502) fn own_data(&mut self, address: u16, bytes: u16) {
         if bytes > 0 && !self.owned_data.contains(&(address, bytes)) {
             self.owned_data.push((address, bytes));

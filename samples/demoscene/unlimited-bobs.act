@@ -90,6 +90,9 @@ CONST BYTE SCREEN_BYTES=40,
            BOB_LIGHT_LUMA=$0C
 
 CONST CARD SCREEN_SIZE=SCREEN_BYTES*SCREEN_HEIGHT,
+           ; The page guard accepts every valid top-left byte. Include the
+           ; final three-byte row when rounding its upper limit to a page.
+           BOB_LAST_BYTE=(BOB_HEIGHT-1)*SCREEN_BYTES+BOB_WIDTH_BYTES-1,
            DLIST_SIZE=$400,
            ; One extra entry covers the fade-out endpoint.  The second keeps
            ; FADE_SECONDS=0 safe when RunAnimation forces a one-tick fade.
@@ -102,6 +105,8 @@ CONST CARD SCREEN_SIZE=SCREEN_BYTES*SCREEN_HEIGHT,
            SCREEN_0_BASE=$1010,
            SCREEN_1_BASE=$3010,
            SCREEN_2_BASE=$5010,
+           BOB_FIRST_PAGE=SCREEN_0_BASE RSH 8,
+           BOB_PAST_LAST_PAGE=((SCREEN_2_BASE+SCREEN_SIZE-1-BOB_LAST_BYTE) RSH 8)+1,
            DLIST_0_BASE=$7000,
            DLIST_1_BASE=$7400,
            DLIST_2_BASE=$7800
@@ -117,11 +122,11 @@ BYTE ARRAY screen2(SCREEN_SIZE)=SCREEN_2_BASE
 ; The foreground prepares changing digits and the VBI commits them without
 ; text tearing.
 BYTE ARRAY status(STATUS_WIDTH)
-VOLATILE BYTE statusAnimationCell=status+STATUS_ANIMATION_DIGIT,
-              statusBobThousandsCell=status+STATUS_BOBS_FIRST_DIGIT,
-              statusBobHundredsCell=status+STATUS_BOBS_FIRST_DIGIT+1,
-              statusBobTensCell=status+STATUS_BOBS_FIRST_DIGIT+2,
-              statusBobOnesCell=status+STATUS_BOBS_FIRST_DIGIT+3
+BYTE statusAnimationCell=status+STATUS_ANIMATION_DIGIT,
+     statusBobThousandsCell=status+STATUS_BOBS_FIRST_DIGIT,
+     statusBobHundredsCell=status+STATUS_BOBS_FIRST_DIGIT+1,
+     statusBobTensCell=status+STATUS_BOBS_FIRST_DIGIT+2,
+     statusBobOnesCell=status+STATUS_BOBS_FIRST_DIGIT+3
 
 ; Each list is on a separate 1 KiB boundary.  The lists use only about 200
 ; bytes, but the fixed windows make their placement obvious and independent.
@@ -258,12 +263,12 @@ EffectParams ARRAY effectTable(EFFECT_COUNT)=[
 EffectParams currentParams
 BYTE currentEffect,bobStepXA,bobStepXB,bobStepYA,bobStepYB
 
-; Foreground-to-VBI handoff.  pendingDList is written completely before
-; frameReady becomes nonzero, so the interrupt never sees a partial pointer.
-VOLATILE CARD pendingDList
-VOLATILE BYTE frameReady,pendingColor0,pendingColor1,pendingColor2,
-              pendingAnimationDigit,pendingBobThousands,pendingBobHundreds,
-              pendingBobTens,pendingBobOnes
+; Prepare the display list pointer, palette, and digits before setting
+; frameReady. The VBI copies them and then clears the flag.
+CARD pendingDList
+BYTE frameReady,pendingColor0,pendingColor1,pendingColor2
+BYTE pendingAnimationDigit,pendingBobThousands,pendingBobHundreds,
+     pendingBobTens,pendingBobOnes
 
 CARD bobDestination
 CARD animationTicks,animationFadeTicks
@@ -472,14 +477,24 @@ RETURN(address)
 ; merge three bytes, move down one 40-byte scan line, repeat sixteen times.
 ; Its two absolute operands are patched because that is substantially faster
 ; on a 6502 than repeatedly setting up an indirect pointer.
-PROC CompositeBob=*()
-ASM
+PROC CompositeBob()
+ASM OPAQUE
+;@actionc reviewed-block-6502 1c75f7feb9535135 clobbers A X Y
+;@actionc patched-call
+;@actionc patched-reads $1000-$6E59
+;@actionc patched-writes $1000-$6E59
+    ; Check the address before either patched operand can be used. The
+    ; inclusive review range covers one full bob from any admitted page.
+    lda bobDestination+1
+    cmp #BOB_FIRST_PAGE
+    bcc compositeDone
+    cmp #BOB_PAST_LAST_PAGE
+    bcs compositeDone
+    sta compositeRead+1
+    sta compositeWrite+1
     lda bobDestination
     sta compositeRead
     sta compositeWrite
-    lda bobDestination+1
-    sta compositeRead+1
-    sta compositeWrite+1
 
     ldx bobSpriteIndex
     lda #BOB_HEIGHT
@@ -488,10 +503,10 @@ ASM
 compositeRow:
     ldy #0
 compositeColumn:
-    lda compositeRead:$FFFF,y
+    lda compositeRead:SCREEN_0_BASE,y
     and shiftedMasks,x
     ora shiftedPixels,x
-    sta compositeWrite:$FFFF,y
+    sta compositeWrite:SCREEN_0_BASE,y
     inx
     iny
     cpy #BOB_WIDTH_BYTES
@@ -509,8 +524,9 @@ compositeColumn:
 compositeNextRow:
     dec bobRows
     bne compositeRow
-    rts
+compositeDone:
 ENDASM
+RETURN
 
 
 PROC StampBob(CARD screenBase BYTE x,y)

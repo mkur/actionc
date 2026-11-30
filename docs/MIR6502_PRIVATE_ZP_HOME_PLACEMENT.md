@@ -119,16 +119,21 @@ accesses through patched absolute operands. Use `patched-reads` and
 `patched-writes` for the directions the patched instructions actually use.
 Include the effective address after indexing. The fingerprint binds both lists
 to the assembled bytes and relocations. The address bounds must hold for every
-invocation of the block. The review is used only by physical home-placement
-checks. The block keeps opaque memory effects and supplies no call-preservation
-guarantees.
+invocation of the block. By default the review covers physical home-placement
+checks. `patched-call` also supplies source-home entry and normal-return facts.
+It asserts that the block needs no incoming registers or flags and falls
+through with a balanced stack. MIR6502 composes its checked writes through
+native callers. Numeric writes must stay below the image and avoid the stack
+and cartridge bank controls. The block keeps opaque general memory effects.
 
 MIR6502 checks that each patch writes an operand byte of a direct absolute
 instruction in the same block. Branches remain within the block or fall
 through. It records the relocated instruction bytes as observations in both
-layouts. A reviewed data write into the program image, stack or cartridge bank
-window invalidates the layout proof. A stale review also keeps the affected
-homes inline. [Plasma kernels](../samples/demoscene/plasma.act#L205)
+layouts. A numeric write into the program image, stack or cartridge bank
+window invalidates the layout proof. A symbolic write into the image must fit
+inside the emitted storage for the named ordinary global. A stale review keeps
+the affected homes inline. [Plasma kernels](../samples/demoscene/plasma.act#L205) ·
+[Bob compositor](../samples/demoscene/unlimited-bobs.act#L480)
 
 ## Lifetime-aware spill placement
 

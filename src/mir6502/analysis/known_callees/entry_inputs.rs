@@ -93,7 +93,7 @@ impl MirCalleeEntryFact {
                 };
                 if !effects.may_call_os { continue; }
                 let returning = matches!(op, MirOp::MachineBlock { .. }) && review.is_some()
-                    || composed_inline && block_reviews::reviewed_block_at(program, routine, op).is_some()
+                    || composed_inline && block_reviews::reviewed_call_block_at(program, routine, op).is_some()
                     || entry_invocation(program, routine, op, source_homes).is_some()
                     || matches!(op, MirOp::Call { target: MirCallTarget::Routine(id), .. }
                         if dependencies.as_ref().is_some_and(|d| d.contains_key(id)));
@@ -261,7 +261,7 @@ fn scalar_inputs(
         || routine.blocks.iter().flat_map(|b| &b.ops).any(|o| {
             matches!(o, MirOp::Barrier { .. })
                 || (matches!(o, MirOp::MachineBlock { .. })
-                    && (!source_homes || block_reviews::reviewed_block_at(program, routine, o).is_none()))
+                    && (!source_homes || block_reviews::reviewed_call_block_at(program, routine, o).is_none()))
                 || (matches!(o, MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. })
                 && (stage != MirCalleeEntryStage::ActualEntry
                     || crate::mir6502::runtime_contracts::invocation(program, routine, o).is_none()))
@@ -353,8 +353,12 @@ fn scalar_inputs(
     for block in &routine.blocks {
         let mut ops = Vec::new();
         for (op_index, op) in block.ops.iter().enumerate() {
-            if let Some(review) = block_reviews::reviewed_block_at(program, routine, op) {
+            if let Some(review) = block_reviews::reviewed_call_block_at(program, routine, op) {
                 let mut ranges = block_reviews::direct_ranges(program, routine, &review.direct.reads)?;
+                if !review.direct.inline_bytes.is_empty() {
+                    ranges.retain(|range| fixed_storage_address(program, &range.base).is_none_or(|base|
+                        base < 0x100 || u32::from(base) + u32::from(range.bytes) > 0x10000));
+                }
                 if review.buffers[0].is_some() {
                     let site = MirSite::Op { block: block.id, op_index };
                     ranges.push(native_writes::reviewed_buffer_range(
@@ -447,7 +451,7 @@ fn scalar_inputs(
     };
     let homes = MirHomeLiveness::analyze_transfers(routine, &cfg, transfers);
     let live = MirMachineLiveness::entry_inputs_with_calls(routine, &cfg, &|op| {
-        if block_reviews::reviewed_block_at(program, routine, op).is_some() {
+        if block_reviews::reviewed_call_block_at(program, routine, op).is_some() {
             // A reviewed block is self-contained, but possible clobbers do
             // not establish any machine definition on every fallthrough.
             return Some((MirMachineLiveSet::default(), MirMachineLiveSet::default()));

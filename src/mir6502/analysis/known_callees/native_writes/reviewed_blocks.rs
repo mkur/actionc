@@ -108,6 +108,9 @@ pub(in crate::mir6502::analysis::known_callees) fn reviewed_block_writes(
     site: MirSite,
     review: &block_reviews::ReviewedBlock,
 ) -> Option<MirKnownMemoryWrites> {
+    if !review.direct.inline_bytes.is_empty() {
+        return patched_call_writes(program, routine, &known.fixed_storage, review);
+    }
     let fixed = reviewed_direct_writes(program, routine, review)?;
     if review.buffers[1].is_none() {
         return Some(MirKnownMemoryWrites::Exact(fixed));
@@ -128,4 +131,41 @@ pub(in crate::mir6502::analysis::known_callees) fn reviewed_block_writes(
         writes.record(block_reviews::range_byte(program, &range, byte));
     }
     Some(writes)
+}
+
+fn patched_call_writes(
+    program: &MirProgram,
+    routine: &MirRoutine,
+    storage: &MirFixedStorage,
+    review: &block_reviews::ReviewedBlock,
+) -> Option<MirKnownMemoryWrites> {
+    if !storage.image_above_zp() {
+        return None;
+    }
+    let mut fixed = Vec::new();
+    let mut numeric = Vec::new();
+    for range in block_reviews::direct_ranges(program, routine, &review.direct.writes)? {
+        if let Some(start) = storage.address(&range.base) {
+            let last = start.checked_add(range.bytes.checked_sub(1)?)?;
+            if storage.image_may_include(last)
+                || (start < 0x200 && last >= 0x100)
+                || crate::callee6502::sys_cio::accesses_bank_controls(start, range.bytes)
+            {
+                return None;
+            }
+            numeric.push((start, range.bytes));
+        } else {
+            fixed.extend((0..range.bytes).map(|byte| offset_mem(&range.base, byte)));
+        }
+    }
+    // The operand bytes are in this block's code and are tracked during
+    // layout replay. Only the private ZP query can use this summary.
+    Some(MirKnownMemoryWrites::Pointee {
+        fixed,
+        numeric,
+        formals: BTreeSet::new(),
+        ordinary: true,
+        caller_dependent: false,
+        opaque_preserves: None,
+    })
 }

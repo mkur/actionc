@@ -297,6 +297,22 @@ fn explicit_storage_observations(
 }
 
 impl StorageObservation {
+    /// Keep a symbolic reference to one compiler-allocated data object.
+    /// A descriptor's assembly address can differ from its MIR cell address.
+    pub(in crate::mir6502) fn ordinary_global_range(&self, program: &MirProgram) -> Option<MirMemoryRange> {
+        let MirMem::Global { id, offset } = self.address.base else { return None; };
+        let ObservationExtent::Bytes(bytes) = self.extent else { return None; };
+        let global = program.globals.iter().find(|g| g.id == id)?;
+        if self.address.requires_zero_page || !matches!(global.backing, MirGlobalBacking::Ordinary { .. })
+            || matches!(&global.init, Some(crate::mir6502::ir::MirGlobalInit::Descriptor { .. }))
+        {
+            return None;
+        }
+        let offset = self.address.at(offset)?;
+        (bytes != 0 && offset.checked_add(bytes)? <= global.storage_size)
+            .then_some(MirMemoryRange { base: MirMem::Global { id, offset }, bytes })
+    }
+
     /// Resolve this explicit operand against its executable's authoritative map.
     /// None without a map is pending; None with a map is a failed obligation.
     pub fn resolve(

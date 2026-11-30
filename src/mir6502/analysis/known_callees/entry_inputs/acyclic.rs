@@ -57,7 +57,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
         let literal_capture = self.ordinary_globals_above_zp
             && super::super::literal_entry_capture(self.program, routine).is_some();
         let reviewed = |op| self.ordinary_globals_above_zp
-            && block_reviews::reviewed_block_at(self.program, routine, op).is_some();
+            && block_reviews::reviewed_call_block_at(self.program, routine, op).is_some();
         if !literal_capture
             && let Some(site) = routine.blocks.iter().find_map(|b| b.ops.iter().position(|op|
             matches!(op, MirOp::MachineBlock { .. }) && !reviewed(op)).map(|op_index|

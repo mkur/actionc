@@ -29,6 +29,9 @@ pub(in crate::mir6502) fn fingerprint(
             claims.extend(range.end.to_le_bytes());
         }
     }
+    if patched.call {
+        claims.extend_from_slice(b"call");
+    }
     let mut items = Vec::new();
     for item in &machine.items {
         match item {
@@ -294,5 +297,56 @@ PROC Main() Patch() RETURN";
                 .is_none()
             );
         }
+    }
+
+    #[test]
+    fn patched_call_review_composes_through_a_native_wrapper_for_private_homes() {
+        let source = SOURCE
+            .replace(
+                ";@actionc patched-writes",
+                ";@actionc patched-call\n;@actionc patched-writes",
+            )
+            .replace(
+                "PROC Main() Patch() RETURN",
+                "PROC Relay() Patch() RETURN\nPROC Main() Relay() RETURN",
+            );
+        let mut program = lower(&source);
+        authenticate(&mut program);
+        let wrapper = program
+            .routines
+            .iter()
+            .find(|r| r.name == "Relay")
+            .unwrap()
+            .id;
+        let mut entries = MirAcyclicEntryAnalysis::at_origin(&program, 0x8000);
+        assert!(entries.analyze(wrapper).is_some());
+        let calls = MirKnownCalleeSummaries::analyze_for_source_homes(&program, 0x8000);
+        let slot = MirFixedZpSlot(0xe0);
+        let writes = calls.get(wrapper).unwrap().writes();
+        assert!(writes.preserves_private_fixed_byte(slot, calls.fixed_storage()));
+        assert!(!writes.preserves_fixed_byte(slot, calls.fixed_storage()));
+        assert!(writes.may_write_mem(&MirMem::Absolute(0x9010), calls.fixed_storage()));
+        let overlapping = MirKnownCalleeSummaries::analyze_for_source_homes(&program, 0x7000);
+        assert_eq!(
+            overlapping.get(wrapper).unwrap().writes(),
+            &MirKnownMemoryWrites::Unknown
+        );
+        let general = MirKnownCalleeSummaries::analyze_for_rewriting(&program);
+        assert_eq!(
+            general.get(wrapper).unwrap().writes(),
+            &MirKnownMemoryWrites::Unknown
+        );
+
+        program.routines[0]
+            .frame
+            .block_reviews
+            .get_mut(&program.machine_blocks[0].id)
+            .unwrap()
+            .fingerprint ^= 1;
+        let stale = MirKnownCalleeSummaries::analyze_for_source_homes(&program, 0x8000);
+        assert_eq!(
+            stale.get(wrapper).unwrap().writes(),
+            &MirKnownMemoryWrites::Unknown
+        );
     }
 }
