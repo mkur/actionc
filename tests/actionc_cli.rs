@@ -1743,7 +1743,7 @@ fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
     ] {
         let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
         let store = |p: &Path, text: &str| fs::write(p, text.replace('\n', newline)).unwrap();
-        let emit = || {
+        let emit = |extra: &[&str]| {
             let out = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
                 .args([
                     "--profile",
@@ -1754,6 +1754,7 @@ fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
                     name,
                     "--emit-load",
                 ])
+                .args(extra)
                 .arg(&source)
                 .output()
                 .unwrap();
@@ -1770,7 +1771,7 @@ fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
             .unwrap()
             .object_bytes()
             .to_vec();
-        assert_eq!(emit(), fixed);
+        assert_eq!(emit(&[]), fixed);
         let dynamic = compile_file(
             &source,
             &options.clone().with_initial_error_handler_exits(false),
@@ -1779,6 +1780,7 @@ fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
         .object_bytes()
         .to_vec();
         assert_ne!(fixed, dynamic, "{runtime:?}");
+        assert_eq!(emit(&["--initial-error-handler-may-return"]), dynamic);
         store(
             &source,
             &format!("{declaration}{}", body.replace("after=42 ", "")),
@@ -1794,7 +1796,34 @@ fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
             compile_file(&source, &options).unwrap().object_bytes(),
             dynamic
         );
-        assert_eq!(emit(), dynamic);
+        assert_eq!(emit(&[]), dynamic);
+    }
+}
+
+#[test]
+fn mir6502_stock_launch_preserves_a_home_across_plot() {
+    use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+    let dir = TestDir::new();
+    let source = dir.path().join("plot.act");
+    fs::write(
+        &source,
+        "BYTE result=$0680
+         BYTE FUNC Across(BYTE keep)
+           Plot(23,42) keep==+1 RETURN(keep)
+         PROC Main() result=Across(23) RETURN",
+    )
+    .unwrap();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let stock = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
+        let returning = stock.clone().with_initial_error_handler_exits(false);
+        for (options, expected) in [(stock, true), (returning, false)] {
+            let image = compile_file(&source, &options).unwrap();
+            let has_zp_home = image
+                .source_listing()
+                .lines()
+                .any(|line| line.starts_with("param_Across_keep = $00"));
+            assert_eq!(has_zp_home, expected, "{runtime:?}");
+        }
     }
 }
 

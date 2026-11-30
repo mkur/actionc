@@ -128,7 +128,8 @@ impl CompileOptions {
     }
 
     /// Whether the loader-supplied Error handler exits until the vector is replaced.
-    /// Passing false also overrides a root declaration of the stock exiting vector.
+    /// Atari MIR6502 defaults to an exiting launch handler. Passing false also
+    /// overrides a root declaration of the stock exiting vector.
     pub fn with_initial_error_handler_exits(mut self, exits: bool) -> Self {
         self.initial_error_handler_exits = Some(exits);
         self
@@ -690,17 +691,20 @@ fn resolve_request(
         ));
     }
 
-    if request.initial_error_handler_exits == Some(true) && (target != TargetId::Atari6502 || backend != Backend::Mir6502) {
+    if request.initial_error_handler_exits == Some(true)
+        && (target != TargetId::Atari6502 || backend != Backend::Mir6502)
+    {
         return Err(CompileError::configuration("--initial-error-handler-exits requires Atari MIR6502"));
     }
     if request.integer_card_output && (target != TargetId::Atari6502 || backend != Backend::Mir6502) {
         return Err(CompileError::configuration("--integer-card-output requires Atari MIR6502"));
     }
+    let (initial_error_handler_exits, default_error_vector) =
+        settings::SourceSettings::parse(root_source).error_vector(request.initial_error_handler_exits);
     Ok(ResolvedCompileRequest {
         integer_card_output: request.integer_card_output,
-        default_error_vector: request.initial_error_handler_exits != Some(false)
-            && settings::SourceSettings::parse(root_source).default_error_vector,
-        initial_error_handler_exits: request.initial_error_handler_exits.unwrap_or(false),
+        default_error_vector,
+        initial_error_handler_exits,
         profile,
         backend,
         runtime: request.runtime,

@@ -23,6 +23,9 @@
 
 ; last modified April 13, 1983
 
+;@actionc error-vector default
+; The display interrupt and screen code leave the stock Action! error vector installed.
+
 MODULE ; LOGO.ACT
 
 DEFINE RTI = "$40",

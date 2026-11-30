@@ -100,21 +100,24 @@ transfers to the same handler. For CIO status `$80`, the status wrapper also
 writes 1 to BRKKEY at `$11`. The standalone wrapper reaches `Break1` through
 a relocated jump, so the linker retains this path at any origin.
 
-Use `--mode mir6502 --initial-error-handler-exits` when the launch environment
-guarantees its handler exits whenever the inherited vector is used. MIR6502 can discard the
-continuation of a direct `Error` or `Break` once it proves the program still
-has that handler. The stock cartridge reporter uses floating-point workspace
-before entering the monitor. Those writes cannot clobber a value on a later
-normal return. A generic XEX can inherit a returning handler from its loader.
+Atari MIR6502 builds assume the launch handler exits. MIR6502 checks whether
+reachable operations can replace the vector before discarding the continuation
+of a direct `Error` or `Break` or using this fact across reviewed CIO calls.
+The stock cartridge reporter uses floating-point workspace before entering
+the monitor. Those writes have no path back to the caller. When a custom
+loader supplies a returning handler, build with
+`--initial-error-handler-may-return` or use
+`with_initial_error_handler_exits(false)` in the compiler API.
 
 A program that uses the stock exiting handler throughout its run can declare
 `;@actionc error-vector default` in the comment header of its root source.
 This supplies the whole-program guarantee across calls, machine code, and
 indirect accesses. A resolved direct MIR store to the vector or its operand
 selects installation analysis instead. A library or textual include cannot
-set the root's guarantee. An API client that supplies a potentially returning
-launch handler can override it with `with_initial_error_handler_exits(false)`.
-[KALSCOPE example](../samples/toolkit/modern/KALSCOPE.DEM#L8)
+set the root's guarantee. The returning-handler build option also overrides
+this declaration.
+[KALSCOPE example](../samples/toolkit/modern/KALSCOPE.DEM#L8) ·
+[Logo example](../samples/logo.act#L26)
 
 MIR6502 also recognizes a complete installation of `@routine` at program
 entry. On cartridge that includes establishing the JMP opcode at `$04CB`

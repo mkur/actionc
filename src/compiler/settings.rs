@@ -18,6 +18,13 @@ pub(crate) struct SourceSettings {
     pub target: Option<TargetId>,
 }
 impl SourceSettings {
+    /// Stock Atari launches start with an exiting handler. A custom loader
+    /// can override that assumption, including a root-source declaration.
+    pub(crate) fn error_vector(&self, initial_exits: Option<bool>) -> (bool, bool) {
+        let initial_exits = initial_exits.unwrap_or(true);
+        (initial_exits, initial_exits && self.default_error_vector)
+    }
+
     pub fn parse(source: &str) -> Self {
         let mut settings = Self::default();
         let mut in_header = true;
