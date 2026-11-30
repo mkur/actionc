@@ -27,6 +27,116 @@ fn assert_zp(output: &actionc::codegen::CodegenOutput, routine: &str, name: &str
 }
 
 #[test]
+fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
+    use actionc::codegen::CodegenSymbolScope;
+
+    let source = root().join("samples/demoscene/plasma.act");
+    let loaded = actionc::includes::load_compilation(&source, &Default::default()).unwrap();
+    let model = actionc::semantic::analyze_compilation_with_options(
+        &loaded,
+        actionc::semantic::SemanticOptions::modern(),
+    )
+    .unwrap();
+    let program = actionc::nir::optimize_program(&actionc::nir::lower_program(
+        &actionc::semantic::ir::lower_compilation(&loaded, &model),
+    ))
+    .unwrap();
+    let name = |part: &str| format!("M_PLASMA_{part}_");
+    let startup = [("BUILDHUES", 3), ("FILLPAGE", 5), ("BUILDDLIST", 5)];
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let out = mir6502::generate_output_with_config_and_runtime(
+            &program,
+            0x3000,
+            &Mir6502Config::optimized(),
+            runtime,
+        )
+        .unwrap();
+        let entry = |part: &str| {
+            out.routine_addresses
+                .iter()
+                .find(|r| r.name.starts_with(&name(part)))
+                .unwrap()
+                .address
+        };
+        for (part, count) in startup {
+            let symbols: Vec<_> = out.map.storage_symbols.iter().filter(|s| {
+                matches!(&s.scope, CodegenSymbolScope::Routine(r) if r.starts_with(&name(part)))
+            }).collect();
+            assert_eq!(symbols.len(), count, "{runtime:?} {part}");
+            assert!(
+                symbols.iter().all(|s| s.address < 256),
+                "{runtime:?} {symbols:?}"
+            );
+        }
+        let inactive = out
+            .map
+            .storage_symbols
+            .iter()
+            .find(|symbol| {
+                symbol.scope == CodegenSymbolScope::Global
+                    && symbol.name.starts_with(&name("INACTIVEDLIST"))
+            })
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
+            .unwrap();
+        let mut vm = machine::call(vm, &mut Observe, entry("INITPLASMA"), &[]);
+        let mut flat_list = vec![0x70; 4];
+        flat_list.extend((0..160).flat_map(|_| [0x4f, 0, 0x60]));
+        for (base, next) in [(0x5000u16, 0x54), (0x5400, 0x50)] {
+            assert_eq!(
+                machine::bytes(&vm, base, flat_list.len()),
+                flat_list,
+                "{runtime:?}"
+            );
+            assert_eq!(
+                machine::bytes(&vm, base + 484, 3),
+                [0x41, 0, next],
+                "{runtime:?}"
+            );
+        }
+        for (page, base, other) in [(0x54, 0x5400, 0x5000), (0x22, 0x5000, 0x5400)] {
+            let wave: Vec<u8> = (0..160).map(|row| (row as u8).wrapping_mul(page)).collect();
+            let unchanged = machine::bytes(&vm, other, 487);
+            let ram = vm.bus_mut().ram_mut();
+            ram.write(inactive + 1, page);
+            ram.map(0x6301, &wave).unwrap();
+            vm = machine::call(vm, &mut Observe, entry("APPLYWAVE"), &[]);
+            let mut expected = vec![0x70; 4];
+            expected.extend(
+                wave.into_iter()
+                    .flat_map(|n| [0x4f, n >> 3, 0x60 + ((n >> 2) & 1)]),
+            );
+            assert_eq!(
+                machine::bytes(&vm, base, expected.len()),
+                expected,
+                "{runtime:?}"
+            );
+            assert_eq!(
+                machine::bytes(&vm, base + 484, 3),
+                [0x41, 0, (other >> 8) as u8],
+                "{runtime:?}"
+            );
+            assert_eq!(machine::bytes(&vm, other, 487), unchanged, "{runtime:?}");
+        }
+    }
+
+    // Relocation over a display list makes the patched data writes overlap
+    // the image. The home trial must roll back in that layout.
+    let overlap = mir6502::generate_output_with_config_and_runtime(
+        &program, 0x4f80, &Mir6502Config::optimized(), Runtime::Standalone,
+    ).unwrap();
+    for (part, count) in startup {
+        let symbols: Vec<_> = overlap.map.storage_symbols.iter().filter(|s| {
+            matches!(&s.scope, CodegenSymbolScope::Routine(r) if r.starts_with(&name(part)))
+        }).collect();
+        assert_eq!(symbols.len(), count, "{part}");
+        assert!(symbols.iter().all(|s| s.address >= 256), "{symbols:?}");
+    }
+}
+
+#[test]
 fn reviewed_pm_move_keeps_zp_homes_and_rotates_player_and_missile_buffers() {
     use actionc::codegen::CodegenSymbolScope;
     use actionc_vm::BusAccess;

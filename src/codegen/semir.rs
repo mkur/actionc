@@ -847,7 +847,7 @@ impl SemIrAstLowerer<'_> {
             }),
             SemStmt::InlineAsm { program, span, .. } => Some(Stmt::InlineAsm {
                 program: crate::asm6502::InlineAsmProgram {
-                    block_review: program.block_review,
+                    block_review: program.block_review.clone(),
                     items: self.inline_asm_items(program),
                     bytes: program.bytes.clone(),
                     relocations: Vec::new(),

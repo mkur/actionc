@@ -118,6 +118,7 @@ fn reviewed_inline_entry_composes_native_calls_and_conditional_definitions() {
         clobbers: crate::ast::AnnotationRegisterSet { a: true, ..Default::default() },
         reads_through: None,
         writes_through: None,
+        patched: None,
     });
     mixed.frame.block_reviews.get_mut(&id).unwrap().fingerprint =
         block_fingerprint(mixed, &p.machine_blocks[0]).unwrap();

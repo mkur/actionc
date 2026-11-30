@@ -2064,8 +2064,8 @@ fn lower_ops(
                     continue;
                 };
                 let id = MirMachineBlockId(machine_blocks.len() as u32);
-                if let nir::NirForeignCodeKind::ReviewedInlineAssembly(review) = code.kind {
-                    block_reviews.insert(id, review);
+                if let nir::NirForeignCodeKind::ReviewedInlineAssembly(review) = &code.kind {
+                    block_reviews.insert(id, review.clone());
                 }
                 machine_blocks.push(MirMachineBlock {
                     id,

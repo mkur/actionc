@@ -10,6 +10,8 @@ pub(in crate::mir6502) use fixed_storage::MirFixedStorage;
 use std::sync::Arc;
 mod observations;
 mod block_reviews;
+mod patched_layout;
+pub(in crate::mir6502) use patched_layout::fingerprint as patched_block_fingerprint;
 pub(in crate::mir6502) use block_reviews::{block_fingerprint, reviewed_block};
 pub(in crate::mir6502) use observations::{fixed_storage_address, machine_storage_observations};
 mod entry_inputs;

@@ -15,6 +15,7 @@ struct Identity {
 
 fn identity(routine: &MirRoutine, machine: &MirMachineBlock) -> Option<Identity> {
     let review = routine.frame.block_reviews.get(&machine.id)?;
+    if review.patched.is_some() { return None; }
     let mut items = Vec::new();
     let mut offset = 0u16;
     let buffers = [review.reads_through, review.writes_through];

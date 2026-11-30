@@ -207,7 +207,10 @@ PROC Raster()
   ; to the exact physical scanline where ANTIC starts mode F.  On every one of
   ; the 160 visible scanlines it changes GTIA.COLBAK, then stores one wave value
   ; for the next frame.  Fixed table addresses keep the beam-racing loop short.
-ASM
+ASM OPAQUE
+;@actionc reviewed-block-6502 06628c83f3fa03d6 clobbers A X Y
+;@actionc patched-reads $6400-$64FF
+;@actionc patched-writes $6301-$63A0
     ; color is this frame's starting index into hues.  Copy it into
     ; both self-modified loads: one primes the first line and the other fetches
     ; each following line's hue at the end of its predecessor.
@@ -298,11 +301,17 @@ PROC ApplyWave()
   ; LMS operands.  The first two shifts reduce each value to its final scale;
   ; the third divides its pixel displacement by two.  Its carry selects ramp
   ; page $60 or $61, preserving the remaining one-pixel offset.
-ASM
+ASM OPAQUE
+;@actionc reviewed-block-6502 9d958e92ee36c28f clobbers A X Y
+;@actionc patched-writes $5000-$51FF $5400-$55FF
     ; Both stores use Y as the byte offset within the inactive display list.
     ; Only their page bytes need patching; Y advances by the fixed three-byte
     ; size of each mode-F LMS instruction.
     lda inactiveDList+1
+    ; Select either list page using its distinguishing bit. This bounds the
+    ; patched stores independently of the value read from inactiveDList.
+    and #>DLIST_SIZE
+    ora #>DISPLAY_LIST_A_BASE
     sta updateLowStore+1
     sta updateHighStore+1
 

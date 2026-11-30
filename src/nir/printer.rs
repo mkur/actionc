@@ -580,7 +580,7 @@ fn op_summary(op: &NirOp) -> String {
                 relocations.len(),
                 machine_effects_summary(effects),
                 match code.kind {
-                    crate::nir::NirForeignCodeKind::ReviewedInlineAssembly(r) => format!(" reviewed-block-6502 {:016x}", r.fingerprint),
+                    crate::nir::NirForeignCodeKind::ReviewedInlineAssembly(ref r) => format!(" reviewed-block-6502 {:016x}", r.fingerprint),
                     _ => String::new(),
                 }
             ),

@@ -44,6 +44,7 @@ pub(in crate::mir6502) struct MirPhysicalMemory {
     entries: Vec<(RoutineId, MirMem, u16, bool)>,
     owned_data: Vec<(u16, u16)>,
     globals: BTreeMap<crate::nir::SymbolId, (u16, u16, bool)>,
+    machine_blocks: BTreeMap<(RoutineId, MirMachineBlockId), Vec<std::ops::Range<u16>>>,
     execution_ranges: Option<Vec<(u16, u16)>>,
     /// The emitted program interval through its deferred storage and SET relocations.
     pub(in crate::mir6502) program_image: Option<std::ops::Range<u16>>,
@@ -52,6 +53,26 @@ pub(in crate::mir6502) struct MirPhysicalMemory {
     retired_private: std::collections::BTreeSet<(RoutineId, MirSpillId)>,
 }
 impl MirPhysicalMemory {
+    pub(in crate::mir6502) fn record_machine_block(
+        &mut self,
+        owner: RoutineId,
+        block: MirMachineBlockId,
+        range: std::ops::Range<u16>,
+    ) {
+        self.machine_blocks.entry((owner, block)).or_default().push(range);
+    }
+
+    pub(in crate::mir6502) fn machine_block_byte(
+        &self,
+        owner: RoutineId,
+        block: MirMachineBlockId,
+        offset: u16,
+    ) -> Option<Vec<u16>> {
+        self.machine_blocks.get(&(owner, block))?.iter().map(|range| {
+            let address = range.start.checked_add(offset)?;
+            range.contains(&address).then_some(address)
+        }).collect()
+    }
     /// The pruning transaction must first prove this deleted byte unexposed,
     /// unobserved and absent from the candidate. Missing placement alone is not
     /// such a certificate. Only symbolic value replay consumes this fact.

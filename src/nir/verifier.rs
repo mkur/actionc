@@ -2054,12 +2054,17 @@ impl NirVerifier {
                 self.call_effects(routine, block, effects);
             }
             NirOp::ForeignCode { code, effects } => {
-                if let NirForeignCodeKind::ReviewedInlineAssembly(review) = code.kind {
+                if let NirForeignCodeKind::ReviewedInlineAssembly(review) = &code.kind {
                     let valid = matches!(&code.payload, NirForeignCodePayload::Bytes { relocations, .. }
                         if [review.reads_through, review.writes_through].into_iter().flatten()
                             .all(|buffer| relocations.iter().any(|rel| rel.offset == crate::target::ByteOffset::from(buffer.operand)
                                 && rel.addend == 0 && matches!(rel.target, NirForeignCodeTarget::Storage(_)))));
-                    if code.target != crate::target::TargetId::Atari6502 || !valid
+                    let valid_patches = review.patched.as_ref().is_none_or(|patched| {
+                        review.reads_through.is_none() && review.writes_through.is_none()
+                            && !(patched.reads.is_empty() && patched.writes.is_empty())
+                            && patched.reads.iter().chain(&patched.writes).all(|r| r.bytes().is_some())
+                    });
+                    if code.target != crate::target::TargetId::Atari6502 || !valid || !valid_patches
                         || !effects.opaque || effects.memory.reads != NirMemoryAccess::Unknown
                         || effects.memory.writes != NirMemoryAccess::Unknown {
                         self.diagnostics.push(NirDiagnostic::block(&routine.name, &block.label,

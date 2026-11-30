@@ -818,7 +818,7 @@ pub enum NirForeignCodePayload {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NirForeignCodeKind {
     ReviewedInlineAssembly(crate::callee6502::block::Review),
     LegacyMachineBlock,

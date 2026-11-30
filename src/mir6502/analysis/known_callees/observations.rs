@@ -58,6 +58,7 @@ pub(in crate::mir6502) struct StorageObservation {
 pub(in crate::mir6502) struct MachineStorageObservations {
     pub reads: Vec<StorageObservation>,
     pub writes: Vec<StorageObservation>,
+    pub inline_bytes: BTreeSet<u16>,
 }
 
 /// Invalid fixed backing must not masquerade as a pending ordinary address.
@@ -109,7 +110,11 @@ pub(in crate::mir6502) fn machine_storage_observations(
     routine: &MirRoutine,
     program: &MirProgram,
 ) -> Option<MachineStorageObservations> {
-    if routine.frame.block_reviews.contains_key(&machine.id) {
+    if let Some(review) = routine.frame.block_reviews.get(&machine.id) {
+        if review.patched.is_some() {
+            let claims = super::patched_layout::claims(program, routine, machine)?;
+            return explicit_storage_observations(machine, routine, program, Some(claims));
+        }
         return Some(reviewed_block(routine, machine)?.direct);
     }
     if routine.frame.callee_review.is_some() {
@@ -121,7 +126,7 @@ pub(in crate::mir6502) fn machine_storage_observations(
                 matches!(op, MirOp::MachineBlock { id, effects } if *id == machine.id && effects.opaque)) {
                 opaque_operand_observations(machine)?
             } else {
-                explicit_storage_observations(machine, routine, program)?
+                explicit_storage_observations(machine, routine, program, None)?
             }
         } else {
             MachineStorageObservations::default()
@@ -134,7 +139,7 @@ pub(in crate::mir6502) fn machine_storage_observations(
         }
         return Some(inventory);
     }
-    explicit_storage_observations(machine, routine, program)
+    explicit_storage_observations(machine, routine, program, None)
 }
 
 /// The assembler classifies explicit address operands even for ASM OPAQUE.
@@ -182,10 +187,12 @@ fn explicit_storage_observations(
     machine: &MirMachineBlock,
     routine: &MirRoutine,
     program: &MirProgram,
+    patched: Option<&crate::callee6502::block::PatchedOperands>,
 ) -> Option<MachineStorageObservations> {
     use crate::asm6502::InlineAsmRelocationKind as Kind;
     use crate::mir6502::ir::MirInlineAsmTarget as Target;
     let mut addresses = BTreeMap::new();
+    let mut inline_refs = BTreeMap::new();
     // Compact Action machine words can contain an opcode and its operand, or
     // straddle instruction boundaries. Their emitted little-endian bytes are
     // already literal; retain symbolic relocation items for the existing reader.
@@ -205,6 +212,10 @@ fn explicit_storage_observations(
                 Some(memory.clone())
             }
             Target::Absolute(address) => Some(absolute_mem(*address)),
+            Target::InlineOffset(_) if patched.is_some() => {
+                inline_refs.insert(at, super::patched_layout::inline_reference(item)?);
+                None
+            }
             Target::Routine(_) | Target::InlineOffset(_) => None,
         };
         let width = if *kind == Kind::Absolute16 { 2 } else { 1 };
@@ -226,6 +237,7 @@ fn explicit_storage_observations(
         }).collect())
     })?;
     let mut result = MachineStorageObservations::default();
+    let mut patch_state = patched.map(|_| super::patched_layout::Accesses::default());
     let mut index = 0;
     while index < bytes.len() {
         let (mnemonic, mode, len) = crate::codegen::decode_6502_opcode(bytes[index].value?)?;
@@ -233,6 +245,12 @@ fn explicit_storage_observations(
         let stores = matches!(mnemonic, "STA" | "STX" | "STY");
         let writes = stores || matches!(mnemonic, "ASL" | "LSR" | "ROL" | "ROR" | "INC" | "DEC");
         let control = matches!(mnemonic, "JMP" | "JSR");
+        if let Some(state) = &mut patch_state
+            && state.record(mnemonic, mode, index, len, operands, inline_refs.get(&(index + 1)).copied(), !stores, writes)?
+        {
+            index += len;
+            continue;
+        }
         let extent = match mode {
             AddressingMode::ZeroPage | AddressingMode::Absolute if !control => Some(ObservationExtent::Bytes(1)),
             AddressingMode::AbsoluteX | AddressingMode::AbsoluteY => Some(ObservationExtent::Bytes(256)),
@@ -271,6 +289,9 @@ fn explicit_storage_observations(
             if writes && !indirect { result.writes.push(observation); }
         }
         index += len;
+    }
+    if let Some((state, claims)) = patch_state.zip(patched) {
+        state.finish(bytes.len(), claims, &mut result)?;
     }
     Some(result)
 }

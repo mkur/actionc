@@ -436,7 +436,17 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
                         .ok_or_else(unresolved)?;
                     let inventory =
                         machine_storage_observations(machine, r, p).ok_or_else(unresolved)?;
-                    for access in inventory.reads.iter().chain(&inventory.writes) {
+                    if let Some(layout) = memory {
+                        for offset in &inventory.inline_bytes {
+                            let bytes = layout.machine_block_byte(r.id, *id, *offset)
+                                .ok_or_else(|| UnresolvedObservation { stage: "inline code layout",
+                                    operand: Some(format!("offset {offset:#06X}")), ..unresolved() })?;
+                            out.extend(bytes.into_iter().map(|address| (address, 1)));
+                        }
+                    }
+                    for (access, write) in inventory.reads.iter().map(|a| (a, false))
+                        .chain(inventory.writes.iter().map(|a| (a, true)))
+                    {
                         if let Some(ranges) = access.resolve(p, r.id, memory) {
                             // A matched inline review bounds each symbolic local operand
                             // within its pinned declaration. Its relocation follows that
@@ -445,8 +455,17 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
                                 && matches!(access.address.base, MirMem::Local { .. }) {
                                 continue;
                             }
-                            out.extend(ranges.iter().map(|range|
-                                (fixed_storage_address(p, &range.base).expect("resolved physical address"), range.bytes)));
+                            for range in ranges {
+                                let base = fixed_storage_address(p, &range.base).expect("resolved physical address");
+                                if write && !inventory.inline_bytes.is_empty()
+                                    && let Some(layout) = memory
+                                    && patched_write_may_redirect(layout, base, range.bytes)
+                                {
+                                    return Err(UnresolvedObservation { stage: "patched write layout",
+                                        operand: Some(format!("{access:?}")), ..unresolved() });
+                                }
+                                out.push((base, range.bytes));
+                            }
                         } else if memory.is_some() {
                             return Err(UnresolvedObservation { stage: "layout",
                                 operand: Some(format!("{access:?}")), ..unresolved() });
@@ -457,6 +476,14 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
         }
     }
     Ok(out)
+}
+
+fn patched_write_may_redirect(layout: &MirPhysicalMemory, base: u16, bytes: u16) -> bool {
+    crate::callee6502::sys_cio::accesses_bank_controls(base, bytes)
+        || layout.program_image.as_ref().is_none_or(|image| (0..bytes).any(|offset| {
+            let byte = base.wrapping_add(offset);
+            (0x100..0x200).contains(&byte) || image.contains(&byte)
+        }))
 }
 
 fn numeric_base(p: &MirProgram, mem: &MirMem) -> Option<u16> {

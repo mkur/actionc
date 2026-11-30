@@ -3600,6 +3600,9 @@ fn emit_op(
                 emit_machine_item(ctx, routine, block, address, item, emitter);
             }
             let end = current_address(ctx, emitter);
+            if ctx.summary.storage_layout.is_some() {
+                ctx.summary.physical_memory.record_machine_block(routine, *id, address..end);
+            }
             ctx.summary
                 .machine_blocks
                 .push(CodegenMachineBlockAnalysis {

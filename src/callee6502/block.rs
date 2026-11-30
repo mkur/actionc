@@ -11,12 +11,33 @@ pub struct Buffer {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PatchRange {
+    pub start: u16,
+    pub end: u16,
+}
+
+impl PatchRange {
+    pub fn bytes(self) -> Option<u16> {
+        self.end.checked_sub(self.start)?.checked_add(1)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PatchedOperands {
+    pub reads: Vec<PatchRange>,
+    pub writes: Vec<PatchRange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Review {
     pub fingerprint: u64,
     /// Status flags may change. The stack pointer is preserved.
     pub clobbers: AnnotationRegisterSet,
     pub reads_through: Option<Buffer>,
     pub writes_through: Option<Buffer>,
+    /// Complete address ranges for accesses through patched absolute operands.
+    /// These claims are used by layout checks only.
+    pub patched: Option<PatchedOperands>,
 }
 
 pub(crate) fn parse(
@@ -66,7 +87,21 @@ pub(crate) fn parse(
                     clobbers,
                     reads_through: None,
                     writes_through: None,
+                    patched: None,
                 });
+            }
+            Some(dir @ ("patched-reads" | "patched-writes")) => {
+                let review = review.as_mut().ok_or("patched operands require reviewed-block-6502")?;
+                let patched = review.patched.get_or_insert_with(PatchedOperands::default);
+                let dest = if dir == "patched-reads" { &mut patched.reads } else { &mut patched.writes };
+                if !dest.is_empty() { return Err("duplicate patched operand ranges"); }
+                for word in words {
+                    let (start, end) = word.split_once('-').unwrap_or((word, word));
+                    let range = PatchRange { start: hex_address(start)?, end: hex_address(end)? };
+                    range.bytes().ok_or("invalid patched operand range")?;
+                    dest.push(range);
+                }
+                if dest.is_empty() { return Err("expected at least one patched operand range"); }
             }
             Some(dir @ ("reads-through" | "writes-through")) => {
                 let review = review
@@ -107,5 +142,15 @@ pub(crate) fn parse(
             _ => continue,
         }
     }
+    if review.as_ref().is_some_and(|r| r.patched.is_some()
+        && (r.reads_through.is_some() || r.writes_through.is_some()))
+    {
+        return Err("patched operand reviews require direct addressing");
+    }
     Ok(review)
+}
+
+fn hex_address(word: &str) -> Result<u16, &'static str> {
+    word.strip_prefix('$').and_then(|w| u16::from_str_radix(w, 16).ok())
+        .ok_or("expected hexadecimal patched operand address")
 }

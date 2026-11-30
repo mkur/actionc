@@ -112,6 +112,24 @@ operand addresses and known numeric buffer ranges protect the old and proposed
 homes. A numeric destination that can overwrite the pointer pair on a repeated
 write prevents relocation. [PMMove source](../samples/toolkit/modern/PMG.ACT)
 
+### Patched instruction operands
+
+An `ASM OPAQUE` review can supply inclusive physical address ranges for
+accesses through patched absolute operands. Use `patched-reads` and
+`patched-writes` for the directions the patched instructions actually use.
+Include the effective address after indexing. The fingerprint binds both lists
+to the assembled bytes and relocations. The address bounds must hold for every
+invocation of the block. The review is used only by physical home-placement
+checks. The block keeps opaque memory effects and supplies no call-preservation
+guarantees.
+
+MIR6502 checks that each patch writes an operand byte of a direct absolute
+instruction in the same block. Branches remain within the block or fall
+through. It records the relocated instruction bytes as observations in both
+layouts. A reviewed data write into the program image, stack or cartridge bank
+window invalidates the layout proof. A stale review also keeps the affected
+homes inline. [Plasma kernels](../samples/demoscene/plasma.act#L205)
+
 ## Lifetime-aware spill placement
 
 A private byte spill can share a ZP byte with a named local, a parameter or
