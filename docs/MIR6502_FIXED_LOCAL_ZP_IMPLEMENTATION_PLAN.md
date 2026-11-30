@@ -16,7 +16,7 @@ from the allocated frame. Core coloring sees absolute globals, persistent
 homes, and routine fixed scratch. The fixed local is missing from its
 reservation set.
 [NIR local declarations](../src/nir/ir.rs#L469) ·
-[MIR6502 lowering](../src/mir6502/lower.rs#L813) ·
+[MIR6502 lowering](../src/mir6502/lower.rs#L744) ·
 [Scratch allocator](../src/mir6502/materialize/zp.rs#L419)
 
 ## Slice 1 — carry and enforce the reservation
@@ -52,10 +52,10 @@ reservation set.
    fixed local held across a scratch-using callee, and an exhausted pool.
    Include a verifier test that injects an overlap into a selected allocation.
 
-[MIR frame](../src/mir6502/ir.rs#L367) ·
-[Late spills](../src/mir6502/materialize/spills.rs#L1665) ·
+[MIR frame](../src/mir6502/ir.rs#L403) ·
+[Late spills](../src/mir6502/materialize/spills.rs#L1661) ·
 [Home selection](../src/mir6502/parameter_homes/zero_page.rs#L93) ·
-[MIR verifier](../src/mir6502/verify.rs#L751)
+[MIR verifier](../src/mir6502/verify.rs#L766)
 
 ## Slice 2 — verify Lipsum in both runtimes
 
@@ -95,3 +95,20 @@ currently fails earlier in `BENCH.FLAMES_POINTER.Run` during
 `byte-store-consumer` validation on both runtimes. This fix is confined to
 MIR6502 allocation and verification. Computed `Peek`/`Poke` range proofs and
 row-address strength reduction are separate changes.
+
+## Qualification
+
+The VM regression observes all 7,680 framebuffer writes and checks the address
+and glyph byte of each one. The ninth write reaches `$7DFE` and the renderer
+returns with a balanced stack. The checks pass in ActionCart and Standalone
+with source-home selection enabled and disabled.
+
+The selected MIR for the sample with its screen setup present uses six scratch
+bytes at `$E8–$ED` in both runtimes. `$EE/$EF` remain free in the scratch pool.
+`destination` still uses `$E4/$E5`. The renderer's parameter captures and
+remaining ordinary spills stay in inline storage.
+
+The fixed-local, parameter-home and zero-page unit groups passed. The two
+home-placement integration targets passed all 38 tests, including the MADS
+listing and relocation check with LF and CRLF input. The VM home-admission
+target passed all 18 tests.

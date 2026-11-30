@@ -1,6 +1,6 @@
 //! Source-home admission through existing helper and address contracts.
 use actionc::{compiler::Runtime, mir6502::{self, Mir6502Config}};
-use actionc_vm::{CompilerVm, VmRunHooks};
+use actionc_vm::{AddressRange, BusAccess, CompilerVm, VmRunHooks};
 fn root() -> std::path::PathBuf { std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..") }
 #[allow(dead_code)]
 #[path = "support/fixed_point.rs"]
@@ -24,6 +24,120 @@ fn assert_zp(output: &actionc::codegen::CodegenOutput, routine: &str, name: &str
     output.map.storage_symbols.iter().find(|s| matches!(&s.scope,
         actionc::codegen::CodegenSymbolScope::Routine(r) if r==routine) && s.name==name && s.address<256)
         .unwrap_or_else(|| panic!("missing {routine}.{name} ZP home: {:?}", output.map.storage_symbols)).address
+}
+
+fn lipsum_test_source(source: &str) -> String {
+    let source = source.replace("\r\n", "\n");
+    let graphics = "  SYS.Graphics(24)\n";
+    assert_eq!(source.matches(graphics).count(), 1);
+    let (module, end) = source.split_once("ENDMODULE").unwrap();
+    assert!(end.trim().is_empty());
+    format!(
+        "{}\nPROC Main()\n  Run()\nRETURN\nENDMODULE\n",
+        module.replace(graphics, ""),
+    )
+}
+
+struct LipsumWrites<'a> {
+    poke: u16,
+    expected: &'a [(u16, u8)],
+    calls: usize,
+}
+
+impl VmRunHooks for LipsumWrites<'_> {
+    type Error = String;
+
+    fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), Self::Error> {
+        let regs = vm.cpu().registers();
+        if regs.pc == self.poke {
+            let address = u16::from_le_bytes([regs.a, regs.x]);
+            let index = self.calls + 1;
+            let Some(&(expected, _)) = self.expected.get(self.calls) else {
+                return Err(format!("extra Lipsum Poke {index} at ${address:04X}"));
+            };
+            if address != expected {
+                return Err(format!(
+                    "Lipsum Poke {index} used ${address:04X}, expected ${expected:04X}",
+                ));
+            }
+            self.calls += 1;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn fixed_local_zp_lipsum_renders_all_glyphs_in_order() {
+    const SCREEN: u16 = 0x6000;
+    const SAVMSC: u16 = 0x0058;
+    const TEXT: &[u8; 40] = b"Lorem ipsum dolor sit amet orci aliquam.";
+
+    let source = include_str!("../../../samples/benchmarks/bench/lipsum.act");
+    let isolated = lipsum_test_source(source);
+    assert_eq!(
+        isolated,
+        lipsum_test_source(&source.replace("\r\n", "\n").replace('\n', "\r\n")),
+    );
+    let program = nir(&isolated);
+
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for enable_parameter_home_selection in [false, true] {
+            let config = Mir6502Config {
+                enable_parameter_home_selection,
+                ..Mir6502Config::optimized()
+            };
+            let output = mir6502::generate_output_with_config_and_runtime(
+                &program, 0x3000, &config, runtime,
+            )
+            .unwrap_or_else(|errors| panic!("{runtime:?}: {errors:?}"));
+            let poke = match runtime {
+                Runtime::ActionCart => 0xA777,
+                Runtime::Standalone => output
+                    .routine_addresses
+                    .iter()
+                    .find(|routine| routine.name == "ACTION.RUNTIME.RESIDENT::Poke")
+                    .unwrap()
+                    .address,
+            };
+            let (mut vm, profile) = support::vm_for(runtime);
+            if runtime == Runtime::Standalone {
+                vm.load_bundled_altirra_os().unwrap();
+            }
+            vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+                .unwrap();
+            vm.bus_mut().ram_mut().write_word(SAVMSC, SCREEN);
+
+            let mut expected = Vec::new();
+            for line in (0..24).rev() {
+                for (column, &character) in TEXT.iter().enumerate().rev() {
+                    // This string contains lowercase, uppercase, space and period.
+                    let screen_code = if character < b'a' { character - b' ' } else { character };
+                    for glyph_row in (0..8).rev() {
+                        let address = SCREEN + line * 320 + column as u16 + glyph_row * 40;
+                        let glyph = 0xE000 + u16::from(screen_code) * 8 + glyph_row;
+                        expected.push((address, vm.bus().os_rom().unwrap().read(glyph).unwrap()));
+                    }
+                }
+            }
+            assert_eq!(expected[8].0, 0x7DFE);
+            assert_eq!(expected.len(), 7680);
+            vm.bus_mut().add_watch_range(AddressRange {
+                start: SCREEN,
+                end: SCREEN + expected.len() as u16 - 1,
+            });
+            let mut hooks = LipsumWrites { poke, expected: &expected, calls: 0 };
+            let vm = machine::call(vm, &mut hooks, output.run_address, &[]);
+            assert_eq!(hooks.calls, expected.len(), "{runtime:?}");
+            let writes: Vec<_> = vm.bus().events().iter()
+                .filter(|event| event.access == BusAccess::Write)
+                .map(|event| (event.address, event.value))
+                .collect();
+            assert_eq!(writes.len(), expected.len(), "{runtime:?}");
+            for (index, (actual, expected)) in writes.iter().zip(&expected).enumerate() {
+                assert_eq!(actual, expected, "{runtime:?} framebuffer write {}", index + 1);
+            }
+        }
+    }
 }
 
 #[test]
