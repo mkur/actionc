@@ -465,6 +465,10 @@ fn expand_group(
             caller.frame.fixed_zero_page.push(*slot);
         }
     }
+    caller
+        .frame
+        .fixed_local_zero_page
+        .extend(&leaf.routine.frame.fixed_local_zero_page);
     Ok(Expansion {
         sites,
         helper_inputs_proven,

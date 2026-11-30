@@ -45,6 +45,7 @@ fn verify_with_binding_phase(program: &MirProgram, phase: MirPhase, bindings_rea
         local_ids: BTreeSet::new(),
         param_ids: BTreeSet::new(),
         scalar_signatures: BTreeMap::new(),
+        declared_zero_page: program.declared_zero_page(),
     };
     verifier.verify_program();
     if verifier.diagnostics.is_empty() {
@@ -66,6 +67,7 @@ struct MirVerifier<'a> {
     local_ids: BTreeSet<(RoutineId, LocalId)>,
     param_ids: BTreeSet<(RoutineId, ParamId)>,
     scalar_signatures: BTreeMap<RoutineId, super::ir::MirScalarSignature>,
+    declared_zero_page: BTreeSet<u8>,
 }
 
 impl MirVerifier<'_> {
@@ -457,6 +459,19 @@ impl MirVerifier<'_> {
         let shared = super::parameter_homes::spills::shared_frame_bytes(routine);
         self.verify_frame_inits(routine, &shared);
         self.diagnostics.extend(super::parameter_homes::verify_bindings_with_sharing(routine, &shared));
+        if !self.declared_zero_page.is_empty() {
+            for (home, slot) in routine.frame.resident_bytes() {
+                if self.declared_zero_page.contains(&slot.0) {
+                    self.diagnostics.push(MirDiagnostic::routine(
+                        &routine.name,
+                        format!(
+                            "zero-page home {home:?} overlaps source-owned storage at ${:02X}",
+                            slot.0
+                        ),
+                    ));
+                }
+            }
+        }
         if self.phase != MirPhase::PreMaterialization && routine.frame.parameter_homes.is_some()
             && routine.frame.abi_parameter_bytes().is_some_and(|n| n > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES)
             && (!matches!(routine.blocks.first().and_then(|b| b.ops.first()), Some(MirOp::SArgsCapture { .. }))
@@ -812,6 +827,15 @@ impl MirVerifier<'_> {
                 continue;
             };
             for byte in allocation.start.0..=end {
+                if self.declared_zero_page.contains(&byte) {
+                    self.diagnostics.push(MirDiagnostic::routine(
+                        &routine.name,
+                        format!(
+                            "zero-page allocation `zp{}` overlaps source-declared byte ${byte:02X}",
+                            allocation.slot.0
+                        ),
+                    ));
+                }
                 if !used_bytes.insert(byte) && !shared.contains(&byte) {
                     self.diagnostics.push(MirDiagnostic::routine(
                         &routine.name,

@@ -1,6 +1,6 @@
 use super::offset_mem;
 use crate::mir6502::ir::{
-    MirAddr, MirAddressConsumer, MirCallTarget, MirFixedZpSlot, MirFrame, MirGlobalBacking, MirMem,
+    MirAddr, MirAddressConsumer, MirCallTarget, MirFixedZpSlot, MirFrame, MirMem,
     MirMemoryEffect, MirMemoryRegionKind, MirOp, MirPointerPair, MirProgram, MirRoutine, MirValue,
     MirZpAllocation,
 };
@@ -592,22 +592,9 @@ fn resolve_consumer(
 }
 
 pub(super) fn source_zero_page_slots(program: &MirProgram) -> Vec<MirFixedZpSlot> {
-    let mut slots: Vec<_> = crate::mir6502::parameter_homes::persistent::slots(program).map(MirFixedZpSlot).collect();
-    for global in &program.globals {
-        let MirGlobalBacking::Absolute(address) = global.backing else {
-            continue;
-        };
-        if address >= 0x0100 {
-            continue;
-        }
-        for offset in 0..global.storage_size {
-            let slot = MirFixedZpSlot(address.wrapping_add(offset) as u8);
-            if !slots.contains(&slot) {
-                slots.push(slot);
-            }
-        }
-    }
-    slots
+    let mut bytes = program.declared_zero_page();
+    bytes.extend(crate::mir6502::parameter_homes::persistent::slots(program));
+    bytes.into_iter().map(MirFixedZpSlot).collect()
 }
 
 pub(super) fn mark_zp_range(used: &mut [bool; 256], start: u8, size: u8) {

@@ -366,18 +366,7 @@ fn select_trial_result(
 /// locals and numeric direct accesses that do not have a global declaration.
 fn source_zero_page(program: &MirProgram, routine: &MirRoutine) -> BTreeSet<u8> {
     use super::analysis::effects::{classify_op, classify_terminator};
-    let declarations = program.globals.iter().filter_map(|g| match g.backing {
-        MirGlobalBacking::Absolute(start) => Some((start, g.storage_size)), _ => None,
-    }).chain(program.routines.iter().flat_map(|r| r.frame.params.iter().chain(&r.frame.locals))
-        .filter_map(|slot| match slot.base {
-            MirStorageBase::Absolute(start) => Some((start, slot.storage_size)), _ => None,
-        }));
-    let mut owned = BTreeSet::new();
-    for (start, bytes) in declarations {
-        let end = u32::from(start) + u32::from(bytes);
-        owned.extend((u32::from(start)..end.min(256)).map(|byte| byte as u8));
-        owned.extend((0..end.saturating_sub(65536).min(256)).map(|byte| byte as u8));
-    }
+    let mut owned = program.declared_zero_page();
     for block in &routine.blocks {
         for op in &block.ops {
             match op {

@@ -6416,5 +6416,7 @@ fn materialize_byte_value_to_a(value: MirValue, out: &mut Vec<MirOp>) -> MirValu
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod fixed_local_zp_tests;
+#[cfg(test)]
 #[path = "materialize/sargs_capture_tests.rs"]
 mod sargs_capture_tests;

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::asm6502::InlineAsmRelocationKind;
 use crate::nir::{LocalId, ParamId, SymbolId};
 use crate::source::Span;
@@ -38,6 +40,40 @@ pub struct MirProgram {
     pub routines: Vec<MirRoutine>,
     pub machine_blocks: Vec<MirMachineBlock>,
     pub runtime_helpers: Vec<MirRuntimeHelperDecl>,
+}
+
+impl MirProgram {
+    /// Fixed source storage can outlive any single activation.
+    pub(super) fn declared_zero_page(&self) -> BTreeSet<u8> {
+        let mut bytes = BTreeSet::new();
+        for global in &self.globals {
+            if let MirGlobalBacking::Absolute(start) = global.backing {
+                bytes.extend(absolute_zero_page_bytes(start, u32::from(global.storage_size)));
+            }
+        }
+        for routine in &self.routines {
+            bytes.extend(&routine.frame.fixed_local_zero_page);
+            for slot in routine.frame.params.iter().chain(&routine.frame.locals) {
+                if let MirStorageBase::Absolute(start) = slot.base {
+                    bytes.extend(absolute_zero_page_bytes(
+                        start.wrapping_add(slot.offset),
+                        u32::from(slot.storage_size),
+                    ));
+                }
+            }
+        }
+        bytes
+    }
+}
+
+pub(super) fn absolute_zero_page_bytes(start: u16, size: u32) -> impl Iterator<Item = u8> {
+    const ZERO_PAGE_END: u32 = 0x100;
+    const ADDRESS_SPACE_END: u32 = 0x1_0000;
+    let start = u32::from(start);
+    let end = start + size.min(ADDRESS_SPACE_END);
+    (start..end.min(ZERO_PAGE_END))
+        .chain(0..end.saturating_sub(ADDRESS_SPACE_END).min(ZERO_PAGE_END))
+        .map(|byte| byte as u8)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -388,6 +424,8 @@ pub struct MirFrame {
     pub spills: Vec<MirSpillId>,
     pub virtual_zero_page: Vec<MirZpSlot>,
     pub fixed_zero_page: Vec<MirFixedZpSlot>,
+    /// Source-declared absolute locals that lower directly to numeric operands.
+    pub fixed_local_zero_page: BTreeSet<u8>,
     pub zero_page_allocations: Vec<MirZpAllocation>,
     /// Physical bytes first reserved by source-home placement. Pre-existing
     /// fixed and runtime reservations remain exclusive.

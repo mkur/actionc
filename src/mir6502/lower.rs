@@ -1,4 +1,4 @@
-use super::ir::MirStoragePurpose;
+use super::ir::{MirStoragePurpose, absolute_zero_page_bytes};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod wide;
@@ -741,6 +741,17 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                     ) && !elided_real_locals.contains(&local.id)
                 })
                 .count();
+            let fixed_local_zero_page = routine
+                .locals
+                .iter()
+                .filter_map(|local| match local.backing {
+                    NirLocalBacking::Absolute(address) => {
+                        Some((nir_address_u16(address), local.layout.size.get()))
+                    }
+                    _ => None,
+                })
+                .flat_map(|(start, size)| absolute_zero_page_bytes(start, size))
+                .collect();
 
             MirRoutine {
                 inline: routine.inline,
@@ -883,6 +894,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                     spills: Vec::new(),
                     virtual_zero_page: Vec::new(),
                     fixed_zero_page: fixed_zero_page_slots(&blocks),
+                    fixed_local_zero_page,
                     named_zp_reservations: Vec::new(),
                     spill_zp_slots: Vec::new(),
                     zero_page_allocations: Vec::new(),

@@ -6,6 +6,13 @@ object into ZP allocation. Choose inline storage for that object when the
 pool has no suitable bytes for its lifetime. A value carried entirely in
 registers needs no memory home.
 
+An absolute local declaration reserves its full zero-page extent throughout the
+linked program, like an absolute global. Core scratch coloring, spill promotion,
+and source-home placement use the same declaration set. This protects a fixed
+local while other routines run and leaves the existing target ABI scratch rules
+in force. MIR verification rejects compiler-selected homes that overlap any
+declared byte.
+
 The optimized selector checks each ordinary memory home against the selected
 instructions, including in leaf routines and the program entry. A call with
 unknown returning writes can exclude every pool byte for a crossing value.
