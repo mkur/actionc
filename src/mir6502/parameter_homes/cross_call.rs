@@ -271,15 +271,10 @@ pub(super) fn propose_configured(
             Some(forbidden)
         };
         let mut candidate = retained.clone();
-        // Do not recreate parameter memory already eliminated by the selected
-        // path. Such a routine may still have an eligible source local.
-        let ordinary_params = selected.routines.iter().find(|r| r.id == routine.id).is_some_and(|r|
-            r.frame.params.iter().any(|p| matches!(p.base, MirStorageBase::Param(id)
-                if r.frame.parameter_has_memory(id) && matches!(r.frame.parameter_home(id), None | Some(MirParamHome::Inline)))));
         let mut changed = acyclic && lifetimes && zero_page::allocate(input, &mut candidate,
-            ordinary_params, &addresses, &forbidden, trace);
-        if !(acyclic && lifetimes) && ordinary_params && candidate.frame.parameter_homes.is_none()
-            && let Some(bindings) = zero_page::bindings_avoiding(input, &candidate, &forbidden, &addresses)
+            actual, &addresses, &forbidden, trace);
+        if !(acyclic && lifetimes) && candidate.frame.parameter_homes.is_none()
+            && let Some(bindings) = zero_page::bindings_avoiding(input, &candidate, actual, &forbidden, &addresses)
         {
             install_bindings(&mut candidate, bindings);
             changed = true;

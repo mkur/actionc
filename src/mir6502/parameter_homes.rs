@@ -120,6 +120,9 @@ fn propose_with_layout(
     let layout = std::cell::LazyCell::new(|| super::materialize::MaterializeLayout::new(input, origin));
     let unproven = indirect_subtraction::unproven(selected, memory);
     for routine in &mut proposal.routines {
+        let Some(actual) = selected.routines.iter().find(|r| r.id == routine.id) else {
+            continue;
+        };
         if unproven.contains(&routine.id) {
             continue;
         }
@@ -134,7 +137,7 @@ fn propose_with_layout(
         if let Some(bindings) =
             routine.frame.params.iter().all(|p| eligible_parameter(&addresses, routine, p))
                 .then(|| register_bindings(routine)).flatten()
-                .or_else(|| zero_page::bindings(input, routine, &addresses, forbidden))
+                .or_else(|| zero_page::bindings(input, routine, actual, &addresses, forbidden))
         {
             install_bindings(routine, bindings);
             changed = true;
@@ -693,7 +696,7 @@ mod tests {
             backing: MirGlobalBacking::Absolute(0xa0),
             init: None,
         });
-        assert!(zero_page::bindings(&p, &p.routines[0], &ObjectAddressControl::new(&p), &BTreeSet::new()).is_none());
+        assert!(zero_page::bindings(&p, &p.routines[0], &p.routines[0], &ObjectAddressControl::new(&p), &BTreeSet::new()).is_none());
     }
 
     #[test]

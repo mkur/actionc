@@ -70,7 +70,7 @@ fn weights(routine: &MirRoutine) -> BTreeMap<logical::ObjectByte, usize> {
 pub(in crate::mir6502::parameter_homes) fn allocate(
     program: &MirProgram,
     routine: &mut MirRoutine,
-    parameters: bool,
+    selected: &MirRoutine,
     addresses: &ObjectAddressControl<'_>,
     forbidden: &impl Fn(&MirMem, u16) -> Option<BTreeSet<u8>>,
     trace: &Trace,
@@ -83,9 +83,9 @@ pub(in crate::mir6502::parameter_homes) fn allocate(
     let mut locals = Vec::new();
     let mut candidates = Vec::new();
     let mut changed = false;
-    if parameters && routine.frame.parameter_homes.is_none() {
+    if routine.frame.parameter_homes.is_none() {
         if total > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES {
-            if let Some(bindings) = sargs_bindings(routine, used, forbidden, addresses) {
+            if let Some(bindings) = sargs_bindings(routine, selected, used, forbidden, addresses) {
                 install_bindings(routine, bindings);
                 for (_, slot) in routine.frame.resident_bytes() {
                     used[usize::from(slot.0)] = true;
@@ -97,31 +97,23 @@ pub(in crate::mir6502::parameter_homes) fn allocate(
                     "frame":"SArgs","bytes":total,"reason":"no eligible contiguous capture frame"})
                 });
             }
-        } else {
-            let mut offset = 0;
-            for slot in &routine.frame.params {
-                let MirStorageBase::Param(id) = slot.base else {
-                    return false;
-                };
-                let mut home = MirParamHome::Inline;
-                if eligible_parameter(addresses, routine, slot) {
-                    if absent_parameter(routine, id) {
-                        home = MirParamHome::Absent;
-                    } else if let Some(conflicts) =
-                        forbidden(&MirMem::Param { id, offset: 0 }, slot.storage_size)
-                    {
-                        candidates.push(Candidate {
-                            object: logical::ObjectByte::Param(id, 0),
-                            name: slot.name.clone(),
-                            width: slot.storage_size,
-                            offset,
-                            incoming: incoming_lane(offset, slot.storage_size),
-                            forbidden: conflicts,
-                        });
-                    }
+        } else if let Some(parameters) = direct::parameters(routine, selected, addresses) {
+            for param in parameters {
+                let id = param.binding.param;
+                let slot = param.slot;
+                if param.promotable
+                    && let Some(conflicts) = forbidden(&MirMem::Param { id, offset: 0 }, slot.storage_size)
+                {
+                    candidates.push(Candidate {
+                        object: logical::ObjectByte::Param(id, 0),
+                        name: slot.name.clone(),
+                        width: slot.storage_size,
+                        offset: param.offset,
+                        incoming: incoming_lane(param.offset, slot.storage_size),
+                        forbidden: conflicts,
+                    });
                 }
-                params.push(MirParamBinding { param: id, home });
-                offset += slot.storage_size;
+                params.push(param.binding);
             }
         }
     }
@@ -308,7 +300,7 @@ mod tests {
         assert!(allocate(
             &p,
             &mut routine,
-            true,
+            &p.routines[0],
             &ObjectAddressControl::new(&p),
             &|_, _| Some(BTreeSet::new()),
             &trace.context()

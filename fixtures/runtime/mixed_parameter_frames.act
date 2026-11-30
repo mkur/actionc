@@ -1,0 +1,18 @@
+CARD ARRAY rowAddresses=[$0680 $0690 $06A0 $06B0]
+BYTE ink=$06FE
+CARD result=$06FC
+
+PROC Paint(BYTE x,y)
+  BYTE ARRAY row,masks=[$C0 $30 $0C $03],colors=[$00 $55 $AA $FF]
+
+  row=rowAddresses(y)
+  row(x RSH 2)==% (masks(x&3)&colors(ink))
+RETURN
+
+CARD FUNC Hold(CARD keep BYTE x,y)
+  Paint(x,y)
+RETURN(keep+1)
+
+PROC Main()
+  result=Hold($12FF,6,2)
+RETURN

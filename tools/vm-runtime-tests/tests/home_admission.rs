@@ -915,3 +915,46 @@ PROC Main() Hold(0) RETURN",
         assert_eq!(machine::bytes(&vm, 0xa0, 2), 0x1300u16.to_le_bytes());
     }
 }
+
+#[test]
+fn mixed_parameter_frames_preserve_the_indirect_store_and_live_caller_word() {
+    let program = nir(include_str!("../../../fixtures/runtime/mixed_parameter_frames.act"));
+    let masks = [0xc0, 0x30, 0x0c, 0x03];
+    let colors = [0, 0x55, 0xaa, 0xff];
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for enabled in [false, true] {
+            let config = Mir6502Config {
+                enable_parameter_home_selection: enabled,
+                ..config()
+            };
+            let output = mir6502::generate_output_with_config_and_runtime(
+                &program, 0x3000, &config, runtime,
+            ).unwrap();
+            if enabled {
+                assert_zp(&output, "Paint", "x");
+                assert_zp(&output, "Hold", "keep");
+            }
+            let entry = output.routine_addresses.iter().find(|r| r.name == "Hold").unwrap().address;
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+                .unwrap();
+            let mut expected = [0x11; 64];
+            vm.bus_mut().ram_mut().map(0x0680, &expected).unwrap();
+            for (x, y, ink, keep) in [
+                (0u8, 0u8, 3u8, 0x00ffu16),
+                (5, 2, 1, 0x12ff),
+                (5, 2, 2, 0xffff),
+                (10, 1, 2, 0xa511),
+                (63, 3, 3, 0x8000),
+            ] {
+                vm.bus_mut().ram_mut().write(0x06fe, ink);
+                let [lo, hi] = keep.to_le_bytes();
+                vm = machine::call(vm, &mut Observe, entry, &[lo, hi, x, y]);
+                let offset = usize::from(y) * 16 + usize::from(x >> 2);
+                expected[offset] |= masks[usize::from(x & 3)] & colors[usize::from(ink)];
+                assert_eq!(machine::bytes(&vm, 0x0680, 64), expected, "{runtime:?}, placement={enabled}");
+                assert_eq!(machine::bytes(&vm, 0x00a0, 2), keep.wrapping_add(1).to_le_bytes());
+            }
+        }
+    }
+}

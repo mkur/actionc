@@ -143,6 +143,10 @@ unmigrated routines until their consumers move to the shared contract. For a
 migrated routine the binding table is authoritative: verification rejects a
 missing binding or conflicting legacy allocation metadata.
 
+The [mixed parameter frame design](MIR6502_MIXED_PARAMETER_FRAMES_DESIGN.md)
+defines how selection preserves a register-only formal when a sibling
+parameter moves to zero page.
+
 ## Selection boundary and lifetime rules
 
 Select bindings on a verified, resolved pre-capture MIR snapshot, after the

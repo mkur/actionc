@@ -2,57 +2,49 @@
 //! with existing temporary allocation; final expansion checks the lifetime.
 use super::*;
 mod contenders;
+mod direct;
 pub(super) use contenders::allocate;
 
-pub(super) fn bindings(program: &MirProgram, routine: &MirRoutine, addresses: &ObjectAddressControl<'_>,
+pub(super) fn bindings(program: &MirProgram, routine: &MirRoutine, selected: &MirRoutine, addresses: &ObjectAddressControl<'_>,
     forbidden: &BTreeSet<u8>) -> Option<Vec<MirParamBinding>> {
     // A single read-only byte already has the optimal legacy forwarding path.
     if routine.frame.params.len() == 1 && routine.frame.params[0].storage_size == 1 {
         return None;
     }
-    bindings_avoiding(program, routine, &|_, _| Some(forbidden.clone()), addresses)
+    bindings_avoiding(program, routine, selected, &|_, _| Some(forbidden.clone()), addresses)
 }
 
 pub(super) fn bindings_avoiding(
     program: &MirProgram,
     routine: &MirRoutine,
+    selected: &MirRoutine,
     forbidden: &impl Fn(&MirMem, u16) -> Option<BTreeSet<u8>>,
     addresses: &ObjectAddressControl<'_>,
 ) -> Option<Vec<MirParamBinding>> {
     let mut used = used_bytes(program, routine, &BTreeSet::new());
     let total = routine.frame.abi_parameter_bytes()?;
     if total > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES {
-        return sargs_bindings(routine, used, forbidden, addresses);
+        return sargs_bindings(routine, selected, used, forbidden, addresses);
     }
-    let mut offset = 0;
     let mut result = Vec::new();
-    for slot in &routine.frame.params {
-        let MirStorageBase::Param(id) = slot.base else {
-            return None;
-        };
-        let width = slot.storage_size;
-        let home = if !eligible_parameter(addresses, routine, slot) {
-            MirParamHome::Inline
-        } else if absent_parameter(routine, id) {
-            MirParamHome::Absent
-        } else {
+    for param in direct::parameters(routine, selected, addresses)? {
+        let mut binding = param.binding;
+        if param.promotable {
+            let width = param.slot.storage_size;
             // Reuse an incoming fixed lane first, then ABI-window storage and
             // the normal virtual pool. Persistent pointer consumers can also
             // use AA/AB or AE/AF. AC/AD remains the copy-and-rebase scratch pair.
-            let incoming = incoming_lane(offset, width);
-            let start = forbidden(&MirMem::Param { id, offset: 0 }, width)
-                .and_then(|forbidden| pick(routine, &excluding(used, &forbidden), width, incoming, total, offset));
+            let incoming = incoming_lane(param.offset, width);
+            let start = forbidden(&MirMem::Param { id: binding.param, offset: 0 }, width)
+                .and_then(|forbidden| pick(routine, &excluding(used, &forbidden), width, incoming, total, param.offset));
             if let Some(start) = start {
                 for lane in 0..width {
                     used[start as usize + lane as usize] = true;
                 }
-                MirParamHome::ZeroPage(MirFixedZpSlot(start))
-            } else {
-                MirParamHome::Inline
+                binding.home = MirParamHome::ZeroPage(MirFixedZpSlot(start));
             }
-        };
-        offset += width;
-        result.push(MirParamBinding { param: id, home });
+        }
+        result.push(binding);
     }
     result
         .iter()
@@ -63,6 +55,7 @@ pub(super) fn bindings_avoiding(
 /// SArgs also writes unused parameters, so every byte needs a home.
 fn sargs_bindings(
     routine: &MirRoutine,
+    selected: &MirRoutine,
     used: [bool; 256],
     forbidden: &impl Fn(&MirMem, u16) -> Option<BTreeSet<u8>>,
     addresses: &ObjectAddressControl<'_>,
@@ -73,7 +66,9 @@ fn sargs_bindings(
     let mut slots = Vec::new();
     for slot in &routine.frame.params {
         let MirStorageBase::Param(id) = slot.base else { return None };
-        if !eligible_parameter(addresses, routine, slot) { return None; }
+        if !eligible_parameter(addresses, routine, slot) || !selected.frame.inline_parameter(id) {
+            return None;
+        }
         slots.push((id, slot.storage_size, forbidden(&MirMem::Param { id, offset: 0 }, slot.storage_size)?));
     }
     for start in starts {
