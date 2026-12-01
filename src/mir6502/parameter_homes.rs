@@ -11,7 +11,7 @@ mod abi_only;
 pub(super) mod unused;
 mod admission;
 mod lifetimes;
-mod fixed_sharing;
+pub(super) mod fixed_sharing;
 mod logical;
 mod observations;
 pub(super) use observations::InvocationHomes;
@@ -54,18 +54,31 @@ pub(super) fn select_output(
         trace.skipped("parameter-homes", "local-alias-extent-unresolved");
         return baseline;
     }
-    let mut selected = SelectedPlacement {
-        input: Arc::new(resume.core.checkpoint.input.program.clone()),
-        executable: baseline,
-    };
+    let input = &resume.core.checkpoint.input.program;
     if trace.enabled() {
-        fixed_sharing::diagnose(&selected.input, trace);
+        fixed_sharing::diagnose(input, trace);
     }
+    let initial = SelectedPlacement {input: Arc::new(input.clone()), executable: baseline};
+    let shares = if config.enable_fixed_local_parameter_sharing && config.enable_parameter_home_selection {
+        fixed_sharing::candidates(input, &initial.executable.program, &initial.executable.memory, trace)
+    } else { Default::default() };
+    if shares.is_empty() {
+        return select_placements(nir, initial, &resume, config, origin, runtime, trace, &shares);
+    }
+    let alternative = SelectedPlacement {input: initial.input.clone(), executable: initial.executable.clone()};
+    let normal = select_placements(nir, initial, &resume, config, origin, runtime, trace, &Default::default());
+    let trial = select_placements(nir, alternative, &resume, config, origin, runtime, trace, &shares);
+    if trial.improves(&normal) { trial } else { normal }
+}
+
+fn select_placements(nir: &crate::nir::NirProgram, mut selected: SelectedPlacement, resume: &Resume,
+    config: &super::Mir6502Config, origin: u16, runtime: crate::runtime::Runtime,
+    trace: &super::trace::Trace, shares: &fixed_sharing::Candidates) -> Executable {
     // Choose live homes while the entire ABI frame is still available to the
     // register and cross-call analyses. Then remove any unused ordinary cells.
     let elide_unused = |selected: SelectedPlacement| {
         if let Some(proposal) = unused::propose(&selected.input) {
-            try_proposal(nir, selected, &resume, proposal, "unused-parameter-capture",
+            try_proposal(nir, selected, resume, proposal, "unused-parameter-capture",
                 config, origin, runtime, trace)
         } else {
             selected
@@ -76,12 +89,12 @@ pub(super) fn select_output(
     }
     if let Some(proposal) = propose_with_layout(
         &selected.input, &selected.executable.program, Some(&selected.executable.memory),
-        config.enable_zp_home_lifetimes, origin,
+        config.enable_zp_home_lifetimes, origin, shares,
     ) {
         selected = try_proposal(
             nir,
             selected,
-            &resume,
+            resume,
             proposal,
             "parameter-homes",
             config,
@@ -93,8 +106,11 @@ pub(super) fn select_output(
         trace.skipped("parameter-homes", "no-candidates");
     }
     if config.enable_parameter_argument_handoff {
-        if let Some(proposal) = handoff::propose(&selected.input, &selected.executable.program) {
-            selected = try_proposal(nir, selected, &resume, proposal,
+        let current = if shares.is_empty() { Default::default() } else {
+            fixed_sharing::candidates(&selected.input, &selected.executable.program, &selected.executable.memory, trace)
+        };
+        if let Some(proposal) = handoff::propose_sharing(&selected.input, &selected.executable.program, &current) {
+            selected = try_proposal(nir, selected, resume, proposal,
                 "parameter-argument-handoff", config, origin, runtime, trace);
         } else {
             trace.skipped("parameter-argument-handoff", "no-candidates");
@@ -102,7 +118,7 @@ pub(super) fn select_output(
     }
     if let Some(proposal) = abi_only::propose(&selected.input, origin) {
         selected = try_proposal(
-            nir, selected, &resume, proposal, "abi-only-parameter-homes", config, origin, runtime,
+            nir, selected, resume, proposal, "abi-only-parameter-homes", config, origin, runtime,
             trace,
         );
     }
@@ -112,7 +128,7 @@ pub(super) fn select_output(
                 (!spills::discover_at(&selected.executable.program, config.enable_multiple_leaf_call_homes, origin).is_empty())
                     .then(|| (*selected.input).clone())
             }) {
-            selected = try_proposal(nir, selected, &resume, proposal,
+            selected = try_proposal(nir, selected, resume, proposal,
                 "cross-call-homes", config, origin, runtime, trace);
         } else {
             trace.skipped("cross-call-homes", "no-candidates");
@@ -123,12 +139,12 @@ pub(super) fn select_output(
 
 #[cfg(test)]
 fn propose(input: &MirProgram, selected: &MirProgram, mixed: bool, origin: u16) -> Option<MirProgram> {
-    propose_with_layout(input, selected, None, mixed, origin)
+    propose_with_layout(input, selected, None, mixed, origin, &Default::default())
 }
 
 fn propose_with_layout(
     input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
-    mixed: bool, origin: u16,
+    mixed: bool, origin: u16, shares: &fixed_sharing::Candidates,
 ) -> Option<MirProgram> {
     let addresses = ObjectAddressControl::for_home_placement(input);
     let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input));
@@ -152,12 +168,15 @@ fn propose_with_layout(
             let Ok(bytes) = &*observations else { continue };
             bytes
         } else { &empty };
+        let allowed = shares.get(&routine.id).unwrap_or(&empty);
+        let forbidden = forbidden.difference(allowed).copied().collect();
         if let Some(bindings) =
             routine.frame.params.iter().all(|p| eligible_parameter(&addresses, routine, p))
                 .then(|| register_bindings(routine)).flatten()
-                .or_else(|| zero_page::bindings(input, routine, actual, &addresses, forbidden))
+                .or_else(|| zero_page::bindings(input, routine, actual, &addresses, &forbidden, allowed))
         {
             install_bindings(routine, bindings);
+            fixed_sharing::record(routine, allowed);
             changed = true;
         }
     }
@@ -384,8 +403,13 @@ fn select_trial_result(
 /// Explicit source storage wins over compiler reservations, including absolute
 /// locals and numeric direct accesses that do not have a global declaration.
 fn source_zero_page(program: &MirProgram, routine: &MirRoutine) -> BTreeSet<u8> {
+    source_zero_page_except(program, routine, &BTreeSet::new())
+}
+
+fn source_zero_page_except(program: &MirProgram, routine: &MirRoutine, allowed: &BTreeSet<u8>) -> BTreeSet<u8> {
     use super::analysis::effects::{classify_op, classify_terminator};
     let mut owned = program.declared_zero_page();
+    owned.retain(|b| !allowed.contains(b));
     for block in &routine.blocks {
         for op in &block.ops {
             match op {
@@ -442,7 +466,8 @@ pub(super) fn verify_storage_with_address_control(program: &MirProgram, routine:
     let Some(bindings) = &routine.frame.parameter_homes else {
         return errors;
     };
-    let owned = source_zero_page(program, routine);
+    let allowed = routine.frame.shared_fixed_parameter_lanes.iter().map(|(_, slot)| slot.0).collect();
+    let owned = source_zero_page_except(program, routine, &allowed);
     for b in bindings {
         if b.home == MirParamHome::Inline {
             continue;
@@ -704,7 +729,7 @@ mod tests {
             backing: MirGlobalBacking::Absolute(0xa0),
             init: None,
         });
-        assert!(zero_page::bindings(&p, &p.routines[0], &p.routines[0], &ObjectAddressControl::new(&p), &BTreeSet::new()).is_none());
+        assert!(zero_page::bindings(&p, &p.routines[0], &p.routines[0], &ObjectAddressControl::new(&p), &BTreeSet::new(), &BTreeSet::new()).is_none());
     }
 
     #[test]

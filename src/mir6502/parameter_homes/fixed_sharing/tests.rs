@@ -107,3 +107,103 @@ fn escaped_borrower_and_unbounded_pointee_are_conflicts() {
         );
     }
 }
+
+#[test]
+fn verifier_replays_each_claim_against_the_current_program() {
+    let source = "CARD result PROC Borrow(CARD x) result=x RETURN PROC Main() CARD cell=$A2 Borrow(3) cell=7 DO OD RETURN";
+    let p = program(source);
+    let mut bound = p.clone();
+    let borrower = &mut bound.routines[0];
+    let MirStorageBase::Param(id) = borrower.frame.params[0].base else {
+        panic!("parameter")
+    };
+    install_bindings(
+        borrower,
+        vec![MirParamBinding {
+            param: id,
+            home: MirParamHome::ZeroPage(MirFixedZpSlot(0xa2)),
+        }],
+    );
+    record(borrower, &BTreeSet::from([0xa2, 0xa3]));
+    let verify = |p: &MirProgram| crate::mir6502::verify_program(p, MirPhase::PreMaterialization);
+    verify(&bound).unwrap();
+    let mut forged = bound.clone();
+    forged.routines[0]
+        .frame
+        .shared_fixed_parameter_lanes
+        .remove(&(MirMem::Param { id, offset: 1 }, MirFixedZpSlot(0xa3)));
+    assert!(
+        verify(&forged)
+            .unwrap_err()
+            .iter()
+            .any(|e| e.message.contains("source-owned"))
+    );
+    let mut injected = bound.clone();
+    injected.routines[0].blocks[0].ops.insert(
+        0,
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(MirMem::Absolute(0xa3)),
+            width: MirWidth::Byte,
+        },
+    );
+    assert!(
+        verify(&injected)
+            .unwrap_err()
+            .iter()
+            .any(|e| e.message.contains("fixed-local sharing"))
+    );
+    let mut hard = bound;
+    hard.globals[0].backing = MirGlobalBacking::Absolute(0xa3);
+    assert!(
+        verify(&hard)
+            .unwrap_err()
+            .iter()
+            .any(|e| e.message.contains("fixed-local sharing"))
+    );
+}
+
+#[test]
+fn stale_machine_review_cannot_supply_a_closed_write_footprint() {
+    let mut p = tn();
+    let index = p.routines.iter().position(|r| r.name == "Ascii").unwrap();
+    let writes = |p: &MirProgram| {
+        let r = &p.routines[index];
+        Projection {
+            program: p,
+            layout: None,
+            logical_parameters: false,
+        }
+        .op(r, &r.blocks[0].ops[0])
+        .writes
+    };
+    assert_eq!(writes(&p), 1);
+    p.routines[index]
+        .frame
+        .callee_review
+        .as_mut()
+        .unwrap()
+        .fingerprint ^= 1;
+    assert_eq!(writes(&p), ALL);
+}
+
+#[test]
+fn void_result_allows_low_bytes_only_until_the_next_observation() {
+    for (after, allowed) in [("cell=7", true), ("result=cell", false)] {
+        let p = program(&format!(
+            "CARD result PROC Borrow(BYTE x) result=x RETURN PROC Main() CARD cell=$A0 Borrow(1) {after} RETURN"
+        ));
+        let proof = Analysis::new(&p, None).unwrap();
+        for byte in [0xa0, 0xa1] {
+            assert_eq!(proof.permits(p.routines[0].id, byte).is_ok(), allowed);
+        }
+    }
+}
+
+#[test]
+fn taking_a_word_address_below_the_window_pins_its_high_byte() {
+    let p = program(
+        "CARD ptr PROC Borrow(BYTE x) ptr=x RETURN PROC Main() CARD cell=$9F ptr=@cell Borrow(1) cell=9 RETURN",
+    );
+    assert!(Analysis::new(&p, None).is_none());
+}

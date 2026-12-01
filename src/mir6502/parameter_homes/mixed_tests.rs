@@ -296,7 +296,7 @@ fn mixed_frame_discovery_requires_an_unclobbered_unexposed_register_argument() {
         changed.routines[paint].blocks[0].ops.insert(0, blocker);
         let addresses = ObjectAddressControl::for_home_placement(&changed);
         assert!(zero_page::bindings(
-            &changed, &changed.routines[paint], selected, &addresses, &BTreeSet::new(),
+            &changed, &changed.routines[paint], selected, &addresses, &BTreeSet::new(), &BTreeSet::new(),
         ).is_none());
     }
 }

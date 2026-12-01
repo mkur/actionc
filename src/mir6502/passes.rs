@@ -8,6 +8,8 @@ pub struct Mir6502Config {
     pub integer_card_output: bool,
     /// Choose leaf parameter homes before capture, with final executable costing.
     pub enable_parameter_home_selection: bool,
+    /// Cost a second placement using proved fixed-local lifetimes in $A0..$A3.
+    pub enable_fixed_local_parameter_sharing: bool,
     /// Extend selected parameter placement through one terminal call setup.
     pub enable_parameter_argument_handoff: bool,
     /// Keep source homes in preserved ZP across a qualified ordinary call.
@@ -130,6 +132,7 @@ impl Default for Mir6502Config {
             default_error_vector: false,
             integer_card_output: false,
             enable_parameter_home_selection: false,
+            enable_fixed_local_parameter_sharing: false,
             enable_parameter_argument_handoff: false,
             enable_cross_call_home_selection: false,
             enable_multiple_leaf_call_homes: false,
@@ -192,6 +195,7 @@ impl Mir6502Config {
     pub fn optimized() -> Self {
         Self {
             enable_parameter_home_selection: true,
+            enable_fixed_local_parameter_sharing: false,
             enable_parameter_argument_handoff: true,
             enable_cross_call_home_selection: true,
             enable_multiple_leaf_call_homes: true,

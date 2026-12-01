@@ -274,7 +274,7 @@ pub(super) fn propose_configured(
         let mut changed = acyclic && lifetimes && zero_page::allocate(input, &mut candidate,
             actual, &addresses, &forbidden, trace);
         if !(acyclic && lifetimes) && candidate.frame.parameter_homes.is_none()
-            && let Some(bindings) = zero_page::bindings_avoiding(input, &candidate, actual, &forbidden, &addresses)
+            && let Some(bindings) = zero_page::bindings_avoiding(input, &candidate, actual, &forbidden, &addresses, &BTreeSet::new())
         {
             install_bindings(&mut candidate, bindings);
             changed = true;

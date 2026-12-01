@@ -69,7 +69,7 @@ pub(super) struct UnresolvedObservation {
 }
 
 impl UnresolvedObservation {
-    fn diagnostics(self) -> Vec<MirDiagnostic> {
+    pub(super) fn diagnostics(self) -> Vec<MirDiagnostic> {
         vec![MirDiagnostic {
             routine: Some(self.routine),
             block: Some(self.block),
@@ -127,6 +127,7 @@ pub(in crate::mir6502) fn verify(
     p: &MirProgram,
     memory: &MirPhysicalMemory,
 ) -> Result<(), Vec<MirDiagnostic>> {
+    fixed_sharing::replay(p, &[(p,memory)])?;
     for routine in &p.routines {
         if indirect_subtraction::needs_proof(routine)
             && !routine.frame.resident_bytes().is_empty()
@@ -141,7 +142,7 @@ pub(in crate::mir6502) fn verify(
     }
     let observations = numeric_observations(p, Some(memory)).map_err(UnresolvedObservation::diagnostics)?;
     for object in objects {
-        check(object, memory, &observations)?;
+        check_selected(p, object, memory, &observations)?;
     }
     Ok(())
 }
@@ -152,6 +153,8 @@ pub(super) fn verify_relocation(
     old_input: &MirProgram,
     new_input: &MirProgram,
 ) -> Result<(), Vec<MirDiagnostic>> {
+    fixed_sharing::replay(new_input, &[(old_input, &old.memory), (&old.program, &old.memory),
+        (new_input, &new.memory), (&new.program, &new.memory)])?;
     verify_handoff_buffer_addresses(old, new, old_input, new_input)?;
     for routine in old.program.routines.iter().filter(|r| indirect_subtraction::needs_proof(r)) {
         if new.program.routines.iter().any(|r| r.id == routine.id && !r.frame.resident_bytes().is_empty())
@@ -203,7 +206,7 @@ pub(super) fn verify_relocation(
             return Err(error("retained source exposure"));
         }
         check(previous, &old.memory, &observations)?;
-        check(object, &new.memory, &observations)?;
+        check_selected(&new.program, object, &new.memory, &observations)?;
     }
     Ok(())
 }
@@ -271,14 +274,43 @@ pub(super) fn resolve_sources(sources: &[(&MirProgram, &MirPhysicalMemory)]) -> 
     Ok(observations)
 }
 
+fn check_selected(
+    p: &MirProgram,
+    object: &SourceStorage,
+    memory: &MirPhysicalMemory,
+    observations: &[(u16, u16)],
+) -> Result<(), Vec<MirDiagnostic>> {
+    let mut shared = BTreeSet::new();
+    if let SourceObject::Routine {
+        owner,
+        base: MirStorageBase::Param(id),
+        ..
+    } = object.object
+        && let Some(r) = p.routines.iter().find(|r| r.id == owner)
+    {
+        for (mem, slot) in &r.frame.shared_fixed_parameter_lanes {
+            if matches!(mem, MirMem::Param { id: param, .. } if *param == id) {
+                shared.insert(u16::from(slot.0));
+            }
+        }
+    }
+    check_except(object, memory, observations, &shared)
+}
+
 fn check(
     object: &SourceStorage,
     memory: &MirPhysicalMemory,
     observations: &[(u16, u16)],
 ) -> Result<(), Vec<MirDiagnostic>> {
+    check_except(object, memory, observations, &BTreeSet::new())
+}
+
+fn check_except(object: &SourceStorage, memory: &MirPhysicalMemory, observations: &[(u16, u16)], shared: &BTreeSet<u16>) -> Result<(), Vec<MirDiagnostic>> {
     let overlaps =
         |address: u16, bytes: u16| (0..bytes).any(|i| object.contains(address.wrapping_add(i)));
-    if let Some(&(base, size)) = observations.iter().find(|&&(a, n)| overlaps(a, n)) {
+    if let Some(&(base, size)) = observations.iter().find(|&&(a, n)| {
+        (0..object.bytes).map(|i| object.address.wrapping_add(i)).any(|b| b.wrapping_sub(a) < n && !shared.contains(&b))
+    }) {
         return Err(error(&format!(
             "numeric observation overlaps an old or proposed home: ${base:04X} ({size} bytes), {:?} at ${:04X} ({} bytes)",
             object.object, object.address, object.bytes
@@ -308,6 +340,12 @@ fn check(
 /// source exposure. Unknown pointee footprints are deliberately not numeric
 /// observations; undecodable explicit machine operands still prevent a proof.
 pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMemory>) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
+    observation_ranges(p, memory, false)
+}
+
+// The fixed-local proof accounts for ordinary numeric loads and stores by
+// instruction site. Every other numeric observer remains a physical exclusion.
+pub(super) fn observation_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
     use crate::mir6502::analysis::sites::MirSite;
     use crate::mir6502::runtime_contracts::{buffers, library, library_invocation};
     let mut out: Vec<_> = crate::mir6502::analysis::known_callees::numeric_buffer_observations(p)
@@ -330,14 +368,13 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
                 || library::reviewed_native_decimal(op))
             .then(|| buffers::argument_values(p, r)).flatten();
         for b in &r.blocks {
-            for memory in b
-                .ops
-                .iter()
-                .map(|op| classify_op(op).memory)
-                .chain(std::iter::once(classify_terminator(&b.terminator).memory))
-            {
+            for (direct, memory) in b.ops.iter().map(|op| {
+                let direct = !matches!(op, MirOp::MachineBlock { .. } | MirOp::Call { .. }
+                    | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. } | MirOp::Barrier { .. });
+                (direct, classify_op(op).memory)
+            }).chain(std::iter::once((false, classify_terminator(&b.terminator).memory))) {
                 for range in memory.direct_reads.iter().chain(&memory.direct_writes) {
-                    if let Some(a) = numeric_base(p, &range.base) {
+                    if !(site_checked && direct && matches!(range.base, MirMem::Absolute(_))) && let Some(a) = numeric_base(p, &range.base) {
                         out.push((a, range.bytes));
                     }
                 }

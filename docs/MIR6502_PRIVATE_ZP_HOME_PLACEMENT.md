@@ -13,9 +13,15 @@ local while other routines run and leaves the existing target ABI scratch rules
 in force. MIR verification rejects compiler-selected homes that overlap any
 declared byte.
 
-The [fixed-local sharing implementation plan](MIR6502_FIXED_ZP_LOCAL_SHARING_PLAN.md)
-proposes a per-byte proof for parameter homes that overlap an absolute local
-in the argument scratch window.
+An opt-in MIR6502 trial (`enable_fixed_local_parameter_sharing`) can lend
+a byte of a unique fixed scalar local in `$A0–$A3` to an ordinary parameter.
+The fixed declaration keeps its address. The proof checks the borrower and
+its descendants for physical observers and follows each return to the next
+read or definite overwrite. An unbounded pointee can address a fixed local.
+Globals, overlapping declarations and virtual allocations retain their existing
+reservations. The verifier replays the proof on the retained and expanded MIR
+in their corresponding layouts. The ordinary optimized configuration keeps
+exclusive placement. [Qualification and implementation plan](MIR6502_FIXED_ZP_LOCAL_SHARING_PLAN.md)
 
 The optimized selector checks each ordinary memory home against the selected
 instructions, including in leaf routines and the program entry. A call with

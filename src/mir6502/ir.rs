@@ -417,6 +417,8 @@ pub struct MirFrame {
     pub parameter_homes: Option<Vec<MirParamBinding>>,
     /// Revalidated terminal consumption; no pre-expansion instruction index.
     pub parameter_handoff: Option<MirParamHandoff>,
+    /// Parameter/offset and physical byte. Every consumer rechecks the lifetime.
+    pub shared_fixed_parameter_lanes: BTreeSet<(MirMem, MirFixedZpSlot)>,
     pub locals: Vec<MirStorageSlot>,
     /// Complete bindings for ordinary Local declarations. None retains legacy
     /// layout; locals never acquire ABI capture or register-only residence.

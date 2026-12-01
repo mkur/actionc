@@ -248,3 +248,49 @@ fn data_dependent_pointer_adjustments_keep_the_existing_fused_strategy() {
         assert_eq!(compile(true), old);
     }
 }
+
+#[test]
+fn fixed_local_sharing_costs_a_proved_ordinary_parameter_lane() {
+    let n = nir(include_str!("../fixtures/runtime/fixed_local_sharing.act"));
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let config = Mir6502Config {
+            enable_small_leaf_inlining: false,
+            ..config(true)
+        };
+        let off =
+            mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config, runtime).unwrap();
+        let mut trace = Mir6502Trace::default();
+        let on = mir6502::generate_output_with_trace(
+            &n,
+            0x3000,
+            &Mir6502Config {
+                enable_fixed_local_parameter_sharing: true,
+                ..config
+            },
+            runtime,
+            &mut trace,
+        )
+        .unwrap();
+        let homes: Vec<_> = on
+            .map
+            .storage_symbols
+            .iter()
+            .filter(|s| {
+                s.kind == actionc::codegen::CodegenSymbolKind::Parameter
+                    && s.scope == actionc::codegen::CodegenSymbolScope::Routine("Borrow".into())
+            })
+            .collect();
+        assert_eq!(homes.len(), 1);
+        assert_eq!((homes[0].address, homes[0].size), (0xa2, 2));
+        assert!(
+            size(&on) < size(&off),
+            "{:?}",
+            trace
+                .events()
+                .iter()
+                .filter(|e| e.kind == "parameter-home-result"
+                    || e.kind.starts_with("fixed-local-sharing"))
+                .collect::<Vec<_>>()
+        );
+    }
+}

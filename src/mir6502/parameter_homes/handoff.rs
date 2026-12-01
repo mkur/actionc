@@ -309,7 +309,13 @@ pub(super) fn verify(program: &MirProgram, routine: &MirRoutine, stage: MirCalle
 }
 
 /// One deterministic batch, retaining every already-selected leaf binding.
+#[cfg(test)]
 pub(super) fn propose(input: &MirProgram, selected: &MirProgram) -> Option<MirProgram> {
+    propose_sharing(input, selected, &Default::default())
+}
+
+pub(super) fn propose_sharing(input: &MirProgram, selected: &MirProgram, shares: &fixed_sharing::Candidates) -> Option<MirProgram> {
+    let empty = BTreeSet::new();
     let addresses = ObjectAddressControl::new(input);
     let mut proposal = None;
     'routines: for (index, routine) in input.routines.iter().enumerate() {
@@ -333,7 +339,8 @@ pub(super) fn propose(input: &MirProgram, selected: &MirProgram) -> Option<MirPr
         let Some(pointer_params) = pointer_parameters(routine) else {
             continue;
         };
-        let owned = source_zero_page(input, routine);
+        let allowed = shares.get(&routine.id).unwrap_or(&empty);
+        let owned = source_zero_page_except(input, routine, allowed);
         let mut offset = 0u8;
         let mut bindings = Vec::new();
         let mut reserved = Vec::new();
@@ -411,6 +418,7 @@ pub(super) fn propose(input: &MirProgram, selected: &MirProgram) -> Option<MirPr
         }
         r.frame.parameter_homes = Some(bindings);
         r.frame.parameter_handoff = Some(facts.contract());
+        fixed_sharing::record(r, allowed);
     }
     proposal
 }

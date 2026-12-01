@@ -742,6 +742,14 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                     ) && !elided_real_locals.contains(&local.id)
                 })
                 .count();
+            // Keep source address-taking even when later address selection
+            // folds LEA to a numeric immediate or removes the original site.
+            let fixed_exposures: BTreeSet<_> = blocks.iter().flat_map(|b| &b.ops).filter_map(|op| match op {
+                MirOp::LeaAddr { target: MirMem::Absolute(a), .. }
+                | MirOp::ReadVolatileByte { source: MirMem::Absolute(a) }
+                | MirOp::WriteVolatileByte { destination: MirMem::Absolute(a) } => Some(*a),
+                _ => None,
+            }).collect();
             let fixed_locals = routine
                 .locals
                 .iter()
@@ -758,6 +766,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                             plain_scalar: local.storage == nir::NirStorageClass::Scalar
                                 && local.purpose == NirLocalPurpose::Storage
                                 && local.init.is_none()
+                                && !fixed_exposures.iter().any(|a| u32::from(a.wrapping_sub(address)) < bytes)
                                 && !routine.locals.iter().any(|other| matches!(
                                     other.backing, NirLocalBacking::Alias { target, .. } if target == local.id
                                 )),
@@ -800,6 +809,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                     abi_inputs_only_review: routine.entry.abi_inputs_only_review,
                     direct_parameter_abi: direct_parameter_abi(&routine.signature),
                     parameter_homes: None,
+                    shared_fixed_parameter_lanes: Default::default(),
                     parameter_handoff: None,
                     local_homes: None,
                     params: routine

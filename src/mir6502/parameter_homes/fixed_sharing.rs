@@ -51,17 +51,14 @@ impl Projection<'_> {
         if self.logical_parameters && matches!(mem, MirMem::Param { .. }) {
             return 0;
         }
-        if let MirMem::Param { id, offset } = mem
-            && let Some(lanes) = r.frame.parameter_lanes(*id)
+        if matches!(mem, MirMem::Param { .. } | MirMem::Local { .. })
+            && r.frame.object_lane(mem, 0).is_some()
         {
-            return lanes
-                .iter()
-                .skip(usize::from(*offset))
-                .take(usize::from(width))
-                .fold(0, |bits, lane| match lane {
-                    MirParamLane::ZeroPage(slot) => bits | mask(u16::from(slot.0), 1),
-                    _ => bits,
-                });
+            return (0..width).fold(0, |bits, offset| match r.frame.object_lane(mem, offset) {
+                Some(MirParamLane::ZeroPage(slot)) => bits | mask(u16::from(slot.0), 1),
+                Some(MirParamLane::Reg(_)) => bits,
+                None => ALL,
+            });
         }
         if let MirMem::ZeroPage(slot) = mem {
             return r
@@ -72,7 +69,10 @@ impl Projection<'_> {
                 .map_or(ALL, |a| mask(u16::from(a.start.0), width));
         }
         self.layout
-            .and_then(|m| m.address(r.id, mem))
+            .and_then(|m| {
+                m.address(r.id, mem)
+                    .or_else(|| m.assembly_address(r.id, mem))
+            })
             .map_or(0, |a| mask(a, width))
     }
 
@@ -285,7 +285,11 @@ impl Flow {
 }
 
 mod contexts;
+use contexts::Analysis;
 pub(super) use contexts::diagnose;
+mod placement;
+pub(super) use placement::{Candidates, candidates, record};
+pub(in crate::mir6502) use placement::{replay, verify_claims};
 
 #[cfg(test)]
 mod tests;

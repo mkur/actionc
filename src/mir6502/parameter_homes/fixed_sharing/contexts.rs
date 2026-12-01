@@ -74,6 +74,9 @@ fn eligible_bytes(p: &MirProgram) -> u8 {
             eligible &= !(1 << i);
         }
     }
+    if eligible == 0 {
+        return 0;
+    }
     for g in &p.globals {
         if let Some(a) = fixed_storage_address(
             p,
@@ -85,6 +88,7 @@ fn eligible_bytes(p: &MirProgram) -> u8 {
             eligible &= !mask(a, g.storage_size);
         }
     }
+    let mut exposed = BTreeSet::new();
     let mut exclude_image = |image: &MirDataImage| {
         for reloc in &image.relocations {
             let address = match reloc.target {
@@ -95,7 +99,7 @@ fn eligible_bytes(p: &MirProgram) -> u8 {
                 _ => None,
             };
             if let Some(a) = address {
-                eligible &= !mask(a.wrapping_add(reloc.addend as u16), 1);
+                exposed.insert(a.wrapping_add(reloc.addend as u16));
             }
         }
     };
@@ -125,7 +129,7 @@ fn eligible_bytes(p: &MirProgram) -> u8 {
             let m = classify_op(op).memory;
             for mem in &m.address_references {
                 if let Some(a) = fixed_storage_address(p, mem) {
-                    eligible &= !mask(a, 1);
+                    exposed.insert(a);
                 }
             }
             if m.ordered_access {
@@ -134,6 +138,16 @@ fn eligible_bytes(p: &MirProgram) -> u8 {
                         eligible &= !mask(a, range.bytes);
                     }
                 }
+            }
+        }
+    }
+    for local in p.routines.iter().flat_map(|r| &r.frame.fixed_locals) {
+        if exposed
+            .iter()
+            .any(|a| u32::from(a.wrapping_sub(local.address)) < local.bytes)
+        {
+            for b in local.zero_page_bytes() {
+                eligible &= !mask(u16::from(b), 1);
             }
         }
     }
@@ -185,6 +199,7 @@ impl Analysis {
         let mut by_routine = BTreeMap::<_, Vec<_>>::new();
         let mut owned = BTreeMap::new();
         let mut returns = Vec::new();
+        let mut result_consumed = BTreeSet::new();
         for (i, site) in flow.sites.iter_mut().enumerate() {
             by_routine.entry(site.routine).or_default().push(i);
             let r = routines[&site.routine];
@@ -192,16 +207,25 @@ impl Analysis {
                 continue;
             };
             let b = r.blocks.iter().find(|b| b.id == block)?;
-            let op = &b.ops[op_index];
+            let op = b.ops.get(op_index)?;
             let MirOp::Call {
                 target: MirCallTarget::Routine(id),
                 args,
                 abi,
+                result,
+                additional_results,
                 ..
             } = op
             else {
                 continue;
             };
+            if result.is_some()
+                || !additional_results.is_empty()
+                || abi.result.is_some()
+                || !abi.additional_results.is_empty()
+            {
+                result_consumed.insert(*id);
+            }
             let Some(target) = routines.get(id) else {
                 continue;
             };
@@ -241,6 +265,15 @@ impl Analysis {
         // overwrite its own home even when it never loads that parameter.
         for r in &p.routines {
             if let Some(&entry) = flow.entries.get(&r.id) {
+                let incoming = r.frame.abi_parameter_bytes().map_or(ALL, |n| {
+                    (0..n.min(8)).fold(0, |bits, offset| {
+                        bits | arg_window(&crate::mir6502::abi::action_arg_home(
+                            offset,
+                            MirWidth::Byte,
+                        ))
+                    })
+                });
+                flow.sites[entry].access.reads |= incoming;
                 for (_, slot) in r.frame.resident_bytes() {
                     flow.sites[entry].access.writes |= mask(u16::from(slot.0), 1);
                 }
@@ -268,6 +301,13 @@ impl Analysis {
                 ) || asynchronous.contains(&r.id)
                 {
                     ALL
+                } else if r.abi == MirRoutineAbi::Action
+                    && r.direct_result_abi == Some(MirDirectResultAbi::Void)
+                    && !result_consumed.contains(&r.id)
+                {
+                    // A known ordinary procedure has no implicit result consumer.
+                    // Numeric reads by the caller still flow back across its return.
+                    0
                 } else {
                     return_reads(r)
                 };
@@ -393,6 +433,10 @@ pub(in crate::mir6502) fn diagnose(p: &MirProgram, trace: &crate::mir6502::trace
             let result = analysis.permits(r.id, byte);
             trace.event("fixed-local-sharing", || serde_json::json!({
                 "borrower": r.name,"byte":byte,"permitted":result.is_ok(),
+                "parameters": r.frame.params.iter().map(|s| (&s.name,s.storage_size)).collect::<Vec<_>>(),
+                "fixed_declarations":p.routines.iter().flat_map(|owner| owner.frame.fixed_locals.iter()
+                    .filter(|l| l.zero_page_bytes().any(|b| b==byte))
+                    .map(move |l| (&owner.name,l.local.0,u16::from(byte).wrapping_sub(l.address)))).collect::<Vec<_>>(),
                 "blocking_routine": result.as_ref().err().and_then(|c| p.routines.iter().find(|r| r.id==c.routine).map(|r| &r.name)),
                 "operation": result.as_ref().err().and_then(|c| {
                     let r = p.routines.iter().find(|r| r.id == c.routine)?;

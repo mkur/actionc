@@ -6,12 +6,12 @@ mod direct;
 pub(super) use contenders::allocate;
 
 pub(super) fn bindings(program: &MirProgram, routine: &MirRoutine, selected: &MirRoutine, addresses: &ObjectAddressControl<'_>,
-    forbidden: &BTreeSet<u8>) -> Option<Vec<MirParamBinding>> {
+    forbidden: &BTreeSet<u8>, allowed: &BTreeSet<u8>) -> Option<Vec<MirParamBinding>> {
     // A single read-only byte already has the optimal legacy forwarding path.
     if routine.frame.params.len() == 1 && routine.frame.params[0].storage_size == 1 {
         return None;
     }
-    bindings_avoiding(program, routine, selected, &|_, _| Some(forbidden.clone()), addresses)
+    bindings_avoiding(program, routine, selected, &|_, _| Some(forbidden.clone()), addresses, allowed)
 }
 
 pub(super) fn bindings_avoiding(
@@ -19,9 +19,9 @@ pub(super) fn bindings_avoiding(
     routine: &MirRoutine,
     selected: &MirRoutine,
     forbidden: &impl Fn(&MirMem, u16) -> Option<BTreeSet<u8>>,
-    addresses: &ObjectAddressControl<'_>,
+    addresses: &ObjectAddressControl<'_>, allowed: &BTreeSet<u8>,
 ) -> Option<Vec<MirParamBinding>> {
-    let mut used = used_bytes(program, routine, &BTreeSet::new());
+    let mut used = used_bytes(program, routine, allowed);
     let total = routine.frame.abi_parameter_bytes()?;
     if total > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES {
         return sargs_bindings(routine, selected, used, forbidden, addresses);
@@ -90,11 +90,9 @@ fn excluding(mut used: [bool; 256], forbidden: &BTreeSet<u8>) -> [bool; 256] {
     used
 }
 
-fn used_bytes(program: &MirProgram, routine: &MirRoutine, forbidden: &BTreeSet<u8>) -> [bool; 256] {
+fn used_bytes(program: &MirProgram, routine: &MirRoutine, allowed: &BTreeSet<u8>) -> [bool; 256] {
     let mut used = [false; 256];
-    for byte in source_zero_page(program, routine)
-        .into_iter()
-        .chain(forbidden.iter().copied())
+    for byte in source_zero_page_except(program, routine, allowed)
     {
         used[byte as usize] = true;
     }

@@ -48,6 +48,7 @@ fn verify_with_binding_phase(program: &MirProgram, phase: MirPhase, bindings_rea
         declared_zero_page: program.declared_zero_page(),
     };
     verifier.verify_program();
+    verifier.diagnostics.extend(super::parameter_homes::fixed_sharing::verify_claims(program));
     if verifier.diagnostics.is_empty() {
         Ok(())
     } else {
@@ -461,7 +462,7 @@ impl MirVerifier<'_> {
         self.diagnostics.extend(super::parameter_homes::verify_bindings_with_sharing(routine, &shared));
         if !self.declared_zero_page.is_empty() {
             for (home, slot) in routine.frame.resident_bytes() {
-                if self.declared_zero_page.contains(&slot.0) {
+                if self.declared_zero_page.contains(&slot.0) && !routine.frame.shared_fixed_parameter_lanes.contains(&(home.clone(), slot)) {
                     self.diagnostics.push(MirDiagnostic::routine(
                         &routine.name,
                         format!(

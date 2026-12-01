@@ -1,0 +1,14 @@
+MODULE
+BYTE ARRAY reserved(2)=$A0,pool(16)=$E0
+CARD input=$0680,result=$0690
+
+CARD FUNC Borrow(CARD value)
+  value==+1
+RETURN(value)
+
+PROC Main()
+  CARD cell=$A2
+  result=Borrow(input)
+  cell=9
+  result==+cell
+RETURN
