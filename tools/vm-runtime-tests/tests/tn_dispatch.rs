@@ -634,8 +634,9 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
     const FILENAME: u16 = 0x0712;
     const DEVICE: u16 = 0x0740;
     const HANDLER: u16 = 0x0750;
+    const DEVICE_BYTE: u8 = 0xd6;
 
-    struct CioVector { calls: u8, iocb: u8 }
+    struct CioVector { calls: u8, iocb: u8, put_byte: Option<u8> }
     impl VmRunHooks for CioVector {
         type Error = String;
         fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
@@ -644,14 +645,14 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
                 assert_eq!(vm.cpu().registers().x, self.iocb);
                 let command = vm.bus().ram().read(0x0342 + u16::from(self.iocb));
                 if matches!(command, 5 | 7 | 11) {
-                    assert_eq!(vm.cpu().registers().a, command, "I/O accumulator at CIOV");
+                    assert_eq!(vm.cpu().registers().a, self.put_byte.unwrap_or(command), "I/O accumulator at CIOV");
                 }
                 if command == 7 {
                     let ram = vm.bus_mut().ram_mut();
                     let iocb = 0x0340 + u16::from(self.iocb);
                     let buf = ram.read_word(iocb + 4);
                     let requested = ram.read_word(iocb + 8);
-                    let transferred = match ram.read(DEVICE + 1) {
+                    let transferred = match ram.read(DEVICE + 3) {
                         1 => requested,
                         0x88 => requested.min(2),
                         _ => 0,
@@ -671,6 +672,11 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
             let compiled = compile_file(root().join("samples/tn/modern/TN.ACT"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
             let listing = compiled.source_listing();
+            if mode == CompileMode::Mir6502 {
+                for label in ["param_GetD_chn:", "param_PutD_chn:", "param_PutD_ch:"] {
+                    assert!(!listing.lines().any(|line| line == label), "{label} has an inline home");
+                }
+            }
             let (mut vm, profile) = fixed_point::vm_for(runtime);
             vm.load_atari_object_for_execution(profile, compiled.object_bytes()).unwrap();
             let ram = vm.bus_mut().ram_mut();
@@ -683,6 +689,8 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
             let [buf_lo, buf_hi] = 0x72abu16.to_le_bytes();
             for (name, args) in [
                 ("Close", &[1u8][..]),
+                ("GetD", &[1]),
+                ("PutD", &[1, 0x93]),
                 ("Open", &[1, lo, hi, 6, 0]),
                 ("Bget", &[1, buf_lo, buf_hi, 1, 1]),
                 ("Bget", &[1, 0xec, 0, 1, 0]),
@@ -692,16 +700,21 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
                     let ram = vm.bus_mut().ram_mut();
                     for &byte in &pool { ram.write(u16::from(byte), byte ^ status); }
                     ram.map(0x72aa, &[0x77; 259]).unwrap();
-                    ram.map(DEVICE, &[0xa0, status, 0x60]).unwrap();
-                    let mut hook = CioVector { calls: 0, iocb: 0x10 };
+                    ram.map(DEVICE, &[0xa9, DEVICE_BYTE, 0xa0, status, 0x60]).unwrap();
+                    let mut hook = CioVector { calls: 0, iocb: 0x10, put_byte: (name == "PutD").then(|| args[1]) };
                     vm = machine::call(vm, &mut hook, routine_address(&listing, name), args);
                     let ram = vm.bus().ram();
                     assert_eq!(hook.calls, 1);
                     assert_eq!(ram.read(ioerr), status);
+                    // TN's installed handler returns the status in A on EOF.
+                    let get_result = if status == 1 { DEVICE_BYTE } else { status };
+                    if name == "GetD" { assert_eq!(vm.cpu().registers().a, get_result); }
                     for &byte in &pool {
                         let expected = match byte {
-                            0xa1 if name != "Close" => args[1], // STX scratch
-                            0xa3 if name != "Close" => args[3], // caller stages the ABI argument
+                            0xa0 if name == "GetD" => get_result,
+                            0xa0 if name == "PutD" => args[1],
+                            0xa1 if matches!(name, "Open" | "Bget") => args[1], // STX scratch
+                            0xa3 if args.len() > 3 => args[3], // caller stages the ABI argument
                             0xec if name == "Bget" && args[1] == 0xec && args[3] != 0 => 0x52,
                             _ => byte ^ status,
                         };
@@ -721,6 +734,8 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
             ram.map(HANDLER, &[0xe6, 0xac, 0xe6, 0xec, 0x60]).unwrap();
             for (name, cmd, args) in [
                 ("Close", 12, &[1u8][..]),
+                ("GetD", 7, &[3]),
+                ("PutD", 11, &[2, 0xe5]),
                 ("Xio", 33, &[2, 33, 6, 9, lo, hi]),
                 ("Open", 3, &[3, lo, hi, 6, 9]),
                 ("Input", 5, &[4, buf_lo, buf_hi, 0xff]),
@@ -739,8 +754,8 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
                     ram.write(0xac, 0x76);
                     ram.write(0xec, 0x56);
                     ram.write(ioerr, 0xff);
-                    ram.map(DEVICE, &[0xa0, status, 0x60]).unwrap(); // LDY #status / RTS
-                    let mut hook = CioVector { calls: 0, iocb: offset };
+                    ram.map(DEVICE, &[0xa9, DEVICE_BYTE, 0xa0, status, 0x60]).unwrap();
+                    let mut hook = CioVector { calls: 0, iocb: offset, put_byte: (name == "PutD").then(|| args[1]) };
                     vm = machine::call(vm, &mut hook, routine_address(&listing, name), args);
                     let ram = vm.bus().ram();
                     assert_eq!(hook.calls, 1, "{name}");
@@ -748,7 +763,13 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
                     assert_eq!(ram.read(0xac), 0x76 + u8::from(status >= 0x80), "{name}");
                     assert_eq!(ram.read(0xec), 0x56 + u8::from(status >= 0x80), "{name}");
                     assert_eq!(ram.read(iocb + 2), cmd, "{name}");
-                    if matches!(name, "Input" | "Bget" | "Bput") {
+                    if matches!(name, "GetD" | "PutD") {
+                        assert_eq!(ram.read_word(iocb + 8), 0, "{name} single-character mode");
+                        if name == "GetD" {
+                            assert_eq!(vm.cpu().registers().a, DEVICE_BYTE);
+                            assert_eq!(ram.read(0xa0), DEVICE_BYTE);
+                        }
+                    } else if matches!(name, "Input" | "Bget" | "Bput") {
                         assert_eq!(machine::bytes(&vm, iocb + 4, 2), args[1..3], "{name} buffer");
                         let length = [args[3], args.get(4).copied().unwrap_or(0)];
                         assert_eq!(machine::bytes(&vm, iocb + 8, 2), length, "{name} length");
@@ -770,7 +791,7 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
             ram.map(ENTRY, &[0xa2, 0x77, 0x9a, 0xa9, 1, 0x20, lo, hi, 0x00]).unwrap();
             vm.set_pc(ENTRY);
             let recovery = routine_address(&listing, "CloseAll");
-            let mut hook = CioVector { calls: 0, iocb: 0x10 };
+            let mut hook = CioVector { calls: 0, iocb: 0x10, put_byte: None };
             let result = VmRunner::new(vm).run_with_hooks(RunRequest {
                 max_steps: 96, stop_after_pc: Some(recovery), history_len: 8,
             }, &mut hook).unwrap();

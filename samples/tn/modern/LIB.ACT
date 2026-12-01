@@ -523,12 +523,12 @@ copy_name:
   rts
 ENDASM
  
-;@actionc preserves $AC/$AD $AE/$AF
-;@actionc clobbers A X Y $A0
-;@actionc writes Ioerr $0340-$03BF
+;@actionc reviewed-6502 a9a2fd9f748904a5
+;@actionc abi-inputs-only
+;@actionc preserves-via ErrorHandler $A1-$A3 $AA-$AB $AE-$AF $E0-$EF
 ;@actionc returns A=$A0
 CHAR FUNC GetD=*(BYTE chn)
-ASM
+ASM OPAQUE
   jsr _LodChn
   lda #$00
   sta $0348,x
@@ -540,11 +540,11 @@ ASM
   rts
 ENDASM
 
-;@actionc preserves $AC/$AD $AE/$AF
-;@actionc clobbers A X Y $A0
-;@actionc writes Ioerr $0340-$03BF
+;@actionc reviewed-6502 43d4db1c81bfce06
+;@actionc abi-inputs-only
+;@actionc preserves-via ErrorHandler $A1-$A3 $AA-$AB $AE-$AF $E0-$EF
 PROC PutD=*(BYTE chn, ch)
-ASM
+ASM OPAQUE
   stx $A0
   jsr _LodChn
   lda #$00

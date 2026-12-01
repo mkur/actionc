@@ -243,7 +243,7 @@ fn internal_review_composes_through_native_print_callers() {
 fn tn_cio_reviews_match_both_backends() {
     let sem = tn_semir();
     let mir = crate::mir6502::lower_program(&crate::nir::lower_program(&sem)).unwrap();
-    for name in ["_LodChn", "_StrNam", "_Cio", "_BlockIO", "Close", "Xio", "Open", "Input", "Bget", "Bput"] {
+    for name in ["_LodChn", "_StrNam", "_Cio", "_BlockIO", "Close", "Xio", "Open", "Input", "Bget", "Bput", "GetD", "PutD"] {
         let routine = mir.routines.iter().find(|r| r.name == name).unwrap();
         let review = routine.frame.callee_review.as_ref().unwrap();
         let computed = body_fingerprint(&mir, routine, review.version());
@@ -254,30 +254,34 @@ fn tn_cio_reviews_match_both_backends() {
         let common = crate::callee6502::Review { facts: classic, fingerprint: 0 }.map_ids(|_| None).unwrap();
         assert_eq!(common.facts, *mir_facts, "{name}");
         assert_eq!(mir_facts.abi_inputs_only,
-            matches!(name, "Close" | "Xio" | "Open" | "Input" | "Bget" | "Bput"), "{name}");
+            matches!(name, "Close" | "Xio" | "Open" | "Input" | "Bget" | "Bput" | "GetD" | "PutD"), "{name}");
+        assert_eq!(mir_facts.returns_a_equals_a0, name == "GetD", "{name}");
     }
 
     let mir = crate::mir6502::materialize_program(mir, &Default::default()).unwrap();
     let mut homes = MirAcyclicEntryAnalysis::at_origin(&mir, 0x3000);
     let exits = MirKnownCalleeSummaries::analyze_for_source_homes(&mir, 0x3000);
-    for (name, xy, fixed) in [
-        ("Close", false, &[][..]),
-        ("Open", true, &[0xa3, 0xa4][..]),
-        ("Xio", true, &[0xa3, 0xa4, 0xa5][..]),
-        ("Input", true, &[0xa3][..]),
-        ("Bget", true, &[0xa3, 0xa4][..]),
-        ("Bput", true, &[0xa3, 0xa4][..]),
+    for (name, x, y, fixed) in [
+        ("GetD", false, false, &[][..]),
+        ("PutD", true, false, &[][..]),
+        ("Close", false, false, &[][..]),
+        ("Open", true, true, &[0xa3, 0xa4][..]),
+        ("Xio", true, true, &[0xa3, 0xa4, 0xa5][..]),
+        ("Input", true, true, &[0xa3][..]),
+        ("Bget", true, true, &[0xa3, 0xa4][..]),
+        ("Bput", true, true, &[0xa3, 0xa4][..]),
     ] {
         let routine = mir.routines.iter().find(|r| r.name == name).unwrap();
         let inputs = &homes.analyze(routine.id).unwrap().inputs;
         assert!(inputs.registers.a && !inputs.flags.any(), "{name}");
-        assert_eq!((inputs.registers.x, inputs.registers.y), (xy, xy), "{name}");
+        assert_eq!((inputs.registers.x, inputs.registers.y), (x, y), "{name}");
         assert_eq!(inputs.fixed, fixed.iter().copied().collect(), "{name}");
         let exit = exits.get(routine.id).unwrap();
-        if matches!(name, "Close" | "Open") {
+        if matches!(name, "Close" | "Open" | "GetD" | "PutD") {
             for byte in (0xa0..=0xa3).chain(0xaa..=0xab).chain(0xae..=0xaf).chain(0xe0..=0xef) {
                 let preserved = exit.writes().preserves_private_fixed_byte(MirFixedZpSlot(byte), exits.fixed_storage());
-                assert_eq!(preserved, name == "Close" || byte != 0xa1, "{name} ${byte:02x}");
+                let scratch = matches!((name, byte), ("Open", 0xa1) | ("GetD" | "PutD", 0xa0));
+                assert_eq!(preserved, !scratch, "{name} ${byte:02x}");
             }
             assert!(!exit.writes().preserves_fixed_byte(MirFixedZpSlot(0xac), exits.fixed_storage()));
         } else {
@@ -288,9 +292,9 @@ fn tn_cio_reviews_match_both_backends() {
 
     for (helper, wrappers) in [
         ("_BlockIO", &["Bget", "Bput"][..]),
-        ("_LodChn", &["Input", "Open", "Bget"][..]),
+        ("_LodChn", &["Input", "Open", "Bget", "GetD", "PutD"][..]),
         ("_StrNam", &["Open"][..]),
-        ("_Cio", &["Input", "Open", "Bget", "Bput"][..]),
+        ("_Cio", &["Input", "Open", "Bget", "Bput", "GetD", "PutD"][..]),
     ] {
         let mut stale = mir.clone();
         let child = stale.routines.iter_mut().find(|r| r.name == helper).unwrap();
@@ -351,7 +355,7 @@ fn cio_preservation_requires_the_current_entry_installed_callback() {
     }
     fn check(sem: &SemProgram, strong: bool) {
         let mir = crate::mir6502::lower_program(&crate::nir::lower_program(sem)).unwrap();
-        for name in ["Close", "Open", "Bget"] {
+        for name in ["Close", "Open", "Bget", "GetD", "PutD"] {
             let classic = crate::codegen::projected_review_for_test(sem, name).unwrap();
             let routine = mir.routines.iter().find(|r| r.name == name).unwrap();
             let facts = reviewed_contract(&mir, routine).unwrap();
@@ -366,7 +370,8 @@ fn cio_preservation_requires_the_current_entry_installed_callback() {
                 &facts.preserves_zp
             };
             assert_eq!(preserved.iter().any(|r| r.start <= 0xec && 0xed <= r.end), strong, "{name}");
-            assert_eq!(preserved.iter().any(|r| r.start <= 0xa1 && 0xa1 <= r.end), strong && name == "Close");
+            assert_eq!(preserved.iter().any(|r| r.start <= 0xa1 && 0xa1 <= r.end),
+                strong && matches!(name, "Close" | "GetD" | "PutD"));
             assert!(facts.reads.is_none() && facts.writes.is_none());
         }
     }
