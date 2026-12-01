@@ -54,14 +54,12 @@ pub(in crate::mir6502) fn graphics_cio_boundary(program: &MirProgram, op: &MirOp
 
 mod cio;
 mod formatted;
-mod graphics;
+pub(in crate::mir6502) mod graphics;
 mod file_cio;
 pub(in crate::mir6502) mod residence;
 pub(super) use cio::cio_footprint;
 #[cfg(test)]
 pub(in crate::mir6502) use super::native_decimal::native_io_return_writes;
-#[cfg(test)]
-pub(in crate::mir6502) use graphics::graphics_return_writes;
 pub(in crate::mir6502) use formatted::reviewed_printf_owner;
 pub(in crate::mir6502) use cio::{
     cio_buffer_observations, cio_home_writes, cio_runtime, has_cio_entry,

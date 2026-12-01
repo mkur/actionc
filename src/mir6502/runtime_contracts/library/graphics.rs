@@ -1,24 +1,67 @@
-//! Returning footprints for reviewed graphics sequences that dispatch CIO.
+//! Normal-return facts for reviewed graphics sequences that dispatch CIO.
 use super::cio::{checked_entry, cio_footprint};
 use super::*;
 use crate::callee6502::sys_graphics::GraphicsRoutine;
 use crate::mir6502::analysis::known_callees::MirKnownMemoryWrites;
 use crate::runtime::Runtime;
 
+/// Stock E:/S: display allocation after a successful screen open, in any mode.
+/// The application limit is inclusive and the RAM ceiling is page-aligned
+/// and exclusive. The updated free-memory boundary is below the screen base.
+/// A consumer must establish that the call uses the stock display handlers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::mir6502) struct DisplayAllocation {
+    pub floor_word: u8,
+    pub ceiling_page: u8,
+    pub base_word: u16,
+    pub free_limit_word: u16,
+}
+
+pub(super) const DISPLAY_ALLOCATION: DisplayAllocation = DisplayAllocation {
+    floor_word: 0x0e,       // APPMHI
+    ceiling_page: 0x6a,     // RAMTOP
+    base_word: 0x0058,      // SAVMSC
+    free_limit_word: 0x02e5, // MEMTOP
+};
+
+pub(in crate::mir6502) struct GraphicsReturn {
+    routine: GraphicsRoutine,
+    runtime: Runtime,
+    pub stock_display: Option<DisplayAllocation>,
+}
+
+pub(in crate::mir6502) fn graphics_normal_return(
+    program: &MirProgram,
+    call: &MirOp,
+) -> Option<GraphicsReturn> {
+    if !super::super::error::fixed_default_call(call) {
+        return None;
+    }
+    let (SysReview::Graphics(routine), runtime, _) = checked_entry(program, call)? else {
+        return None;
+    };
+    Some(GraphicsReturn {
+        routine,
+        runtime,
+        stock_display: (routine == GraphicsRoutine::Graphics).then_some(DISPLAY_ALLOCATION),
+    })
+}
+
 pub(in crate::mir6502) fn graphics_return_writes(
     program: &MirProgram,
     call: &MirOp,
     origin: Option<u16>,
 ) -> Option<MirKnownMemoryWrites> {
-    if !super::super::error::fixed_default_call(call) {
-        return None;
-    }
-    let (SysReview::Graphics(graphics), runtime, _) = checked_entry(program, call)? else {
-        return None;
-    };
+    let graphics = graphics_normal_return(program, call)?;
     let origin = origin?;
     let mut workspace = vec![(0x05c0, 0x05cf)];
-    let scratch: &[u8] = match graphics {
+    if let Some(display) = graphics.stock_display {
+        workspace.extend([
+            (display.base_word, display.base_word + 1),
+            (display.free_limit_word, display.free_limit_word + 1),
+        ]);
+    }
+    let scratch: &[u8] = match graphics.routine {
         GraphicsRoutine::Locate => {
             workspace.extend([(0x54, 0x56), (0x5a, 0x5c)]);
             &[0xa0, 0xa4]
@@ -28,7 +71,7 @@ pub(in crate::mir6502) fn graphics_return_writes(
             &[0xa3, 0xa4, 0xa5, 0xa6]
         }
         GraphicsRoutine::Graphics => {
-            if runtime == Runtime::Standalone {
+            if graphics.runtime == Runtime::Standalone {
                 // The linked public Open copies the device name in an
                 // indexed page. The cartridge takes the internal ROM path.
                 workspace.push((0x0500, 0x05ff));

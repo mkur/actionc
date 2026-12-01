@@ -52,7 +52,7 @@ bounds, device dispatch, and error continuation.
 | Plot | Word column in A/X, byte row in Y / void | Coordinate bytes `$54–$56`, wrapper scratch `$A0/$A1/$A4`, plus any returning error-handler writes | Reads COLOR at `$02FD` and sends it as a single byte through `PutD` on channel 6. |
 | Locate | Word column in A/X, byte row in Y / BYTE at `$A0` on success | Fixed exiting error vector, position shadows and GetD scratch and result | Reviewed `Position` call and channel 6 `GetD`. An open error continuation prevents a guaranteed result definition. |
 | DrawTo, Fill | Word column in A/X, byte row in Y / void | Fixed exiting error vector, coordinate and COLOR staging and XIO scratch | Shared `GrIO` setup reads COLOR and writes `$02FB`. The reviewed entries reach XIO `$11` and `$12` respectively. |
-| Graphics | Byte mode in A / void | Fixed exiting error vector, Close/Open scratch and the standalone filename page | Reviewed editor and screen close/open sequence. For S:, mode supplies AUX2 and `(mode & $30) XOR $1C` supplies AUX1. |
+| Graphics | Byte mode in A / void | Fixed exiting error vector, Close/Open scratch, display allocation variables, and the standalone filename page | Reviewed editor and screen close/open sequence. For S:, mode supplies AUX2 and `(mode & $30) XOR $1C` supplies AUX1. A successful stock display open defines `SAVMSC` for every mode. |
 | PutD, GetD | Channel in A, put character in X / GetD character at `$A0` on success | Wrapper scratch and any returning error handler | Shared `CCIO` sets a zero IOCB length and commands `$0B` and `$07`. It stages the accumulator in `$A0` before status handling. |
 | Put, PutE, PutDE | Put takes the character in A. Put and PutE use the current channel. PutDE takes the channel in A. | Wrapper scratch and any returning error handler | Shared `CCIO` sends a single byte with command `$0B`. PutE and PutDE supply `$9B`. |
 | Print, PrintD | Counted string. Print uses the current channel. PrintD takes an explicit channel. | `$A3`, `$A5`, `$A6`, plus `$A1` for Print and any returning handler writes | `Output` reads the count and sends the payload with command `$0B`. An empty string skips CIO. |
@@ -134,6 +134,23 @@ images for the three toolkit callers on cartridge and standalone.
 [SORT.DM1](../samples/toolkit/modern/SORT.DM1) ·
 [PMG.DM2](../samples/toolkit/modern/PMG.DM2) ·
 [MUSIC.DEM](../samples/toolkit/modern/MUSIC.DEM)
+
+The stock Atari Display Handler allocates screen data downward from
+`RAMTOP` (`$006A`, an exclusive page ceiling) and checks `APPMHI`
+(`$000E–$000F`) as the application limit. A successful open establishes
+`APPMHI <= SAVMSC < RAMTOP * 256`. `MEMLO` (`$02E7–$02E8`)
+describes the low boundary of free application memory. A loader that mirrors
+its low boundary into `APPMHI` also establishes the corresponding
+`MEMLO` lower bound on the display. `MEMTOP` (`$02E5–$02E6`) is
+updated to the free-memory boundary below the display.
+[Atari Operating System User’s Manual, sections 5 and 10 and appendix L](https://bitsavers.trailing-edge.com/pdf/atari/400_800/CO16555_Atari_Home_Computer_Technical_Reference_Notes_1982.pdf) ·
+[Bundled AltirraOS screen handler](https://github.com/atari800/atari800/blob/bbe287d6d2c233bc8bad92ed2b2637f6a3859eb6/emuos/src/screen.s#L343-L425)
+
+MIR6502 records the allocation inputs and the two words written on return
+for both Graphics providers, including dynamic modes. A consumer of the
+address relation must establish stock display handlers and track the values
+until the `SAVMSC` load.
+[Graphics return contract](../src/mir6502/runtime_contracts/library/graphics.rs)
 
 In standalone MIR6502, the reviewed `Peek` label falls through directly to
 `PeekC` with the address in A/X. Building Lipsum at `$3000` reduced the

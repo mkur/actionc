@@ -217,8 +217,12 @@ pub(in crate::mir6502) fn cio_entry_workspace(
             }
         }
         SysReview::Graphics(graphics) => match graphics {
-            // The editor open can read AUX2 before the screen open writes it.
-            GraphicsRoutine::Graphics => bytes.extend(0xa0..=0xa6),
+            GraphicsRoutine::Graphics => {
+                // The editor open can read AUX2 before the screen open writes it.
+                bytes.extend(0xa0..=0xa6);
+                let display = super::graphics::DISPLAY_ALLOCATION;
+                bytes.extend([display.floor_word, display.floor_word + 1, display.ceiling_page]);
+            }
             GraphicsRoutine::Plot => {
                 bytes.extend(cio_transfer(review, runtime)?.scratch);
             }

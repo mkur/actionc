@@ -1208,7 +1208,7 @@ fn draw_and_fill_share_grio_without_sharing_command_identity() {
 
 #[test]
 fn graphics_reports_the_mode_change_boundary_without_preservation() {
-    use super::library::cio_entry_workspace;
+    use super::library::{cio_entry_workspace, graphics::graphics_normal_return};
     let source = "MODULE CLIENT USE SYS PROC Main() SYS.Graphics($18) RETURN ENDMODULE";
     for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
         let p = program(source, runtime);
@@ -1219,7 +1219,11 @@ fn graphics_reports_the_mode_change_boundary_without_preservation() {
         assert_eq!(graphics_cio_boundary(&p, call),
             Some("Close/Open on E: and S: (screen mode in AUX2, derived access in AUX1)"));
         assert!(library_invocation(&p, call).is_none());
-        assert_eq!(cio_entry_workspace(&p, call), Some((0xa0..=0xa6).collect()));
+        assert_eq!(
+            cio_entry_workspace(&p, call),
+            Some([0x0e, 0x0f, 0x6a].into_iter().chain(0xa0..=0xa6).collect())
+        );
+        assert!(graphics_normal_return(&p, call).is_none());
         let mut invalid = call.clone();
         let MirOp::Call { abi, args, .. } = &mut invalid else { unreachable!() };
         args[0].home = MirArgHome::Reg(MirReg::X);
@@ -1263,11 +1267,12 @@ fn graphics_checks_zero_page_residence_at_the_mode_change() {
 
 #[test]
 fn graphics_return_footprints_cover_the_reviewed_coordinates_and_io() {
-    use super::library::graphics_return_writes;
+    use super::library::graphics::{DisplayAllocation, graphics_normal_return, graphics_return_writes};
     use crate::mir6502::analysis::known_callees::MirKnownMemoryWrites;
-    let source = "MODULE APP USE SYS BYTE pixel=$0600
+    let source = "MODULE APP USE SYS BYTE pixel=$0600,mode=$0601
         PROC Main()
-          pixel=SYS.Locate(12,20) SYS.DrawTo(12,20) SYS.Fill(14,24) SYS.Graphics(17)
+          pixel=SYS.Locate(12,20) SYS.DrawTo(12,20) SYS.Fill(14,24)
+          SYS.Graphics(0) SYS.Graphics(17) SYS.Graphics(24) SYS.Graphics(mode)
         RETURN ENDMODULE";
     for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
         let config = crate::mir6502::Mir6502Config {
@@ -1278,19 +1283,44 @@ fn graphics_return_footprints_cover_the_reviewed_coordinates_and_io() {
             crate::mir6502::lower_program(&checked_nir(source)).unwrap(),
             &config, 0x3000, runtime,
         ).unwrap();
-        let bounds: Vec<_> = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
+        let calls: Vec<_> = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
             .filter(|call| graphics_cio_boundary(&p, call).is_some())
-            .map(|call| {
+            .collect();
+        let bounds: Vec<_> = calls.iter().map(|call| {
                 let MirKnownMemoryWrites::Pointee { numeric, .. } =
                     graphics_return_writes(&p, call, Some(0x3000)).unwrap()
                 else { panic!("missing numeric workspace") };
                 numeric
             }).collect();
-        assert_eq!(bounds.len(), 4, "{runtime:?}");
+        assert_eq!(bounds.len(), 7, "{runtime:?}");
         assert!(bounds[0].contains(&(0x005a, 3)));
         assert!(bounds[1].contains(&(0x02fb, 1)));
         assert!(bounds[2].contains(&(0x02fb, 1)));
-        assert_eq!(bounds[3].contains(&(0x0500, 256)), runtime == crate::runtime::Runtime::Standalone);
+        for (index, (call, workspace)) in calls.iter().zip(&bounds).enumerate() {
+            let allocation = graphics_normal_return(&p, call).unwrap().stock_display;
+            assert_eq!(allocation, (index >= 3).then_some(DisplayAllocation {
+                floor_word: 0x0e,
+                ceiling_page: 0x6a,
+                base_word: 0x0058,
+                free_limit_word: 0x02e5,
+            }));
+            assert_eq!(workspace.contains(&(0x0058, 2)), index >= 3);
+            assert_eq!(workspace.contains(&(0x02e5, 2)), index >= 3);
+            assert_eq!(
+                workspace.contains(&(0x0500, 256)),
+                index >= 3 && runtime == crate::runtime::Runtime::Standalone,
+            );
+        }
+        let mut invalid = calls[3].clone();
+        let MirOp::Call { args, abi, .. } = &mut invalid else { unreachable!() };
+        args[0].home = MirArgHome::Reg(MirReg::X);
+        abi.params[0] = args[0].home.clone();
+        assert!(graphics_normal_return(&p, &invalid).is_none());
+        if runtime == crate::runtime::Runtime::Standalone {
+            let mut changed = p.clone();
+            changed.routines.iter_mut().find(|r| r.name.ends_with("::Open")).unwrap().blocks.clear();
+            assert!(graphics_normal_return(&changed, calls[3]).is_none());
+        }
     }
 }
 
