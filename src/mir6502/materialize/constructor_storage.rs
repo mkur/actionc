@@ -7,7 +7,6 @@ use crate::mir6502::{
     analysis::{
         cfg::MirCfg,
         effects::{classify_op, classify_terminator},
-        known_callees::{MirKnownCalleeSummaries, MirKnownMemoryWrites},
         private_cells,
         sites::MirSite,
         use_def::{MirTempLane, MirTempUseDefIndex},
@@ -52,7 +51,6 @@ pub(super) fn discover(program: &MirProgram, config: &Mir6502Config) -> Discover
         return out;
     }
     let escaped = escaped_routines(program);
-    let summaries = MirKnownCalleeSummaries::analyze_for_rewriting(program);
     for r in &program.routines {
         for slot in &r.frame.locals {
             let MirStorageBase::Local(local) = slot.base else {
@@ -63,7 +61,7 @@ pub(super) fn discover(program: &MirProgram, config: &Mir6502Config) -> Discover
             {
                 continue;
             }
-            let result = prove(program, r, slot, local, &escaped, &summaries);
+            let result = prove(program, r, slot, local, &escaped);
             match result {
                 Ok(candidate) => out.candidates.push(candidate),
                 Err(reason) => out.stats.record(r.id, reason),
@@ -79,7 +77,6 @@ fn prove(
     slot: &MirStorageSlot,
     local: LocalId,
     escaped: &BTreeSet<RoutineId>,
-    summaries: &MirKnownCalleeSummaries,
 ) -> Result<Candidate, &'static str> {
     let observation = "constructor-storage-blocked-observation";
     let destination = "constructor-storage-blocked-destination";
@@ -214,26 +211,14 @@ fn prove(
     {
         return Err(destination);
     }
-    // Entry provenance is useful only if the incoming pointer cannot have been
-    // changed by the body. Direct callees need an existing exact write summary;
-    // recursive/unknown/indirect callees do not pass that proof.
+    // Protect the incoming pointer from writes in the body and its direct
+    // callees. Temp writes are still virtual at this stage. Both materialized
+    // layouts will be checked against physical aliases before accepting the rewrite.
     for b in &r.blocks {
         for (i, op) in b.ops.iter().enumerate() {
             match op {
-                MirOp::Call { target, .. } => {
-                    let Some(summary) = summaries.for_target(target) else {
-                        return Err(destination);
-                    };
-                    let MirKnownMemoryWrites::Exact(writes) = summary.writes() else {
-                        return Err(destination);
-                    };
-                    if writes.iter().any(|w| matches!(w, MirMem::Absolute(_))) {
-                        return Err(destination);
-                    }
-                    let MirCallTarget::Routine(id) = target else {
-                        return Err(destination);
-                    };
-                    if !callee_writes_in_bounds(program, *id, &mut BTreeSet::new(), &mut 128) {
+                MirOp::Call { .. } => {
+                    if !callee_writes_in_bounds(program, op, &mut BTreeSet::new(), &mut 128) {
                         return Err(destination);
                     }
                 }
@@ -384,47 +369,55 @@ fn range_in_bounds(p: &MirProgram, r: &MirRoutine, mem: &MirMem, bytes: u16) -> 
         .is_some_and(|(end, size)| end <= size)
 }
 
-// Exact callee-write summaries describe identities, not their bounds. Check
-// those in each owning routine before using them to protect an incoming pointer.
 fn callee_writes_in_bounds(
     p: &MirProgram,
-    id: RoutineId,
+    call: &MirOp,
     seen: &mut BTreeSet<RoutineId>,
     budget: &mut usize,
 ) -> bool {
-    if !seen.insert(id) {
-        return false;
-    }
-    let Some(r) = p.routines.iter().find(|r| r.id == id) else {
+    let MirOp::Call { target: MirCallTarget::Routine(id), effects, .. } = call else {
         return false;
     };
+    if effects.opaque
+        || effects.memory_writes != MirMemoryEffect::None
+        || !private_cells::call_uses_registers_and_zp(call)
+        || !seen.insert(*id)
+    {
+        return false;
+    }
+    let Some(r) = p.routines.iter().find(|r| r.id == *id) else {
+        return false;
+    };
+    if r.abi == MirRoutineAbi::ExternalInterface || r.blocks.is_empty() || r.frame.contains_source_asm
+    {
+        return false;
+    }
     for op in r.blocks.iter().flat_map(|b| &b.ops) {
         if *budget == 0 {
             return false;
         }
         *budget -= 1;
         match op {
-            MirOp::Call {
-                target: MirCallTarget::Routine(next),
-                ..
-            } => {
-                if !callee_writes_in_bounds(p, *next, seen, budget) {
+            MirOp::Call { .. } => {
+                if !callee_writes_in_bounds(p, op, seen, budget) {
                     return false;
                 }
             }
-            MirOp::Call { .. }
-            | MirOp::MachineBlock { .. }
+            MirOp::MachineBlock { .. }
             | MirOp::RuntimeHelper { .. }
             | MirOp::SArgsCapture { .. }
             | MirOp::ReadVolatileByte { .. }
             | MirOp::WriteVolatileByte { .. }
             | MirOp::Barrier { .. } => return false,
             _ => {
-                let e = classify_op(op).memory;
+                let effects = classify_op(op);
+                let e = effects.memory;
                 if e.indirect_writes
                     || e.may_write_any
                     || e.opaque
                     || e.blocks_motion()
+                    || effects.homes.unknown_writes
+                    || !effects.addresses.pair_writes.is_empty()
                     || e.structured_writes != MirMemoryEffect::None
                     || e.direct_writes
                         .iter()
@@ -435,7 +428,7 @@ fn callee_writes_in_bounds(
             }
         }
     }
-    seen.remove(&id);
+    seen.remove(id);
     true
 }
 
@@ -1177,6 +1170,35 @@ mod tests {
                     .candidates
                     .is_empty(),
                 "unknown={unknown}"
+            );
+        }
+        for absolute_home in [false, true] {
+            let mut p = original.clone();
+            let call = p
+                .routines
+                .iter_mut()
+                .find(|r| r.name == "Make")
+                .unwrap()
+                .blocks
+                .iter_mut()
+                .flat_map(|b| &mut b.ops)
+                .find(|op| matches!(op, MirOp::Call { .. }))
+                .unwrap();
+            let MirOp::Call {
+                abi, args, effects, ..
+            } = call
+            else {
+                unreachable!()
+            };
+            if absolute_home {
+                abi.params[0] = MirArgHome::Absolute(0x9000);
+                args[0].home = abi.params[0].clone();
+            } else {
+                effects.memory_writes = MirMemoryEffect::All;
+            }
+            assert!(
+                discover(&p, &Mir6502Config::default()).candidates.is_empty(),
+                "absolute_home={absolute_home}"
             );
         }
     }

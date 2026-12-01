@@ -185,7 +185,7 @@ fn fixed_global(address: u16, bytes: u16) -> MirGlobal {
 }
 
 #[test]
-fn declared_source_zp_overrides_private_placement_including_tn_cells() {
+fn declared_source_zp_blocks_private_placement_and_ownership() {
     for address in [0xe0, 0xe1, 0xe6, 0xe7, 0xe8, 0xe9, 0xac, 0xad] {
         let mem = if address >= 0xe0 {
             MirMem::ZeroPage(MirZpSlot(0))
@@ -197,16 +197,22 @@ fn declared_source_zp_overrides_private_placement_including_tn_cells() {
         if address >= 0xe0 {
             p.routines[0].frame.zero_page_allocations[0].start = MirFixedZpSlot(address as u8);
         }
-        // The declaration has no MIR reads: emission must still publish it in
-        // the source-storage inventory, independently of the reference map.
         let measured = measure(
             &p,
             &[&p],
             0x3000,
             crate::runtime::Runtime::ActionCart,
             &Trace::disabled(),
-        )
-        .unwrap();
+        );
+        if address >= 0xe0 {
+            let diagnostics = measured.err().expect("overlapping allocation rejected");
+            let expected = format!("zero-page allocation `zp0` overlaps source-declared byte ${address:02X}");
+            assert!(diagnostics.iter().any(|d| d.message == expected), "{diagnostics:?}");
+            continue;
+        }
+        // The declaration has no MIR reads. Emission still publishes it in
+        // the source-storage inventory for explicitly addressed scratch.
+        let measured = measured.unwrap();
         let ownership = StorageOwnership::new(&p);
         assert!(
             ownership

@@ -3,11 +3,7 @@
 //! about this definition. Unexposed frames and ordinary bounded accesses remain
 //! mandatory, including in every owning callee frame.
 use super::*;
-use crate::mir6502::analysis::{
-    cfg::MirCfg,
-    effects::classify_terminator,
-    known_callees::{MirKnownCalleeSummaries, MirKnownMemoryReads, MirKnownMemoryWrites},
-};
+use crate::mir6502::analysis::{cfg::MirCfg, effects::classify_terminator};
 
 const MAX_OPS: usize = 512;
 const MAX_CALL_DEPTH: usize = 16;
@@ -41,10 +37,8 @@ pub(super) fn improve_traced(
         enabled(slot, config) && slot.offset == 0 && slot.init.is_none()
             && matches!(slot.base, MirStorageBase::Local(id) if private_store_candidate(&proposal, r, id))
     })) { return stats; }
-    let summaries = MirKnownCalleeSummaries::analyze_for_rewriting(&proposal);
     let mut proof = Proof {
         program: &proposal,
-        summaries,
         callees: BTreeMap::new(),
     };
     let mut candidates = BTreeMap::<RoutineId, Vec<MirMem>>::new();
@@ -142,7 +136,6 @@ pub(super) fn improve_traced(
 
 struct Proof<'a> {
     program: &'a MirProgram,
-    summaries: MirKnownCalleeSummaries,
     callees: BTreeMap<RoutineId, bool>,
 }
 
@@ -259,13 +252,7 @@ impl Proof<'_> {
             return safe;
         }
         let mut budget = MAX_OPS;
-        let safe = audit_callee(
-            self.program,
-            &self.summaries,
-            callee,
-            &mut BTreeSet::new(),
-            &mut budget,
-        );
+        let safe = audit_callee(self.program, callee, &mut BTreeSet::new(), &mut budget);
         self.callees.insert(callee, safe);
         safe
     }
@@ -361,12 +348,17 @@ fn ordinary_op(p: &MirProgram, r: &MirRoutine, op: &MirOp) -> bool {
 }
 
 fn ordinary_memory(p: &MirProgram, r: &MirRoutine, op: &MirOp) -> bool {
-    let e = classify_op(op).memory;
+    let effects = classify_op(op);
+    let e = effects.memory;
     !e.indirect_reads
         && !e.indirect_writes
         && !e.opaque
         && !e.blocks_motion()
         && !e.may_write_any
+        && !effects.homes.unknown_reads
+        && !effects.homes.unknown_writes
+        && effects.addresses.pair_reads.is_empty()
+        && effects.addresses.pair_writes.is_empty()
         && e.structured_reads == MirMemoryEffect::None
         && e.structured_writes == MirMemoryEffect::None
         && e.direct_reads
@@ -376,41 +368,13 @@ fn ordinary_memory(p: &MirProgram, r: &MirRoutine, op: &MirOp) -> bool {
 }
 
 fn plain_call(p: &MirProgram, r: &MirRoutine, op: &MirOp) -> bool {
-    // The body summary does not describe argument packing or result homes.
-    // Keep those transfers outside ordinary RAM, and audit value operands in
-    // the caller's frame before consulting the callee's effects.
-    fn argument(home: &MirArgHome) -> bool {
-        match home {
-            MirArgHome::Reg(_)
-            | MirArgHome::RegisterPair { .. }
-            | MirArgHome::ZeroPage(_)
-            | MirArgHome::FixedZeroPage(_) => true,
-            MirArgHome::BytePair { lo, hi } => argument(lo) && argument(hi),
-            MirArgHome::Absolute(_) | MirArgHome::StackFrame { .. } => false,
-        }
-    }
-    fn result(home: &MirResultHome) -> bool {
-        matches!(
-            home,
-            MirResultHome::Reg(_)
-                | MirResultHome::RegisterPair { .. }
-                | MirResultHome::ZeroPage(_)
-                | MirResultHome::FixedZeroPage(_)
-        )
-    }
-    matches!(op, MirOp::Call { abi, args, result: value, additional_results, effects, .. }
-        if !effects.may_call_os
-        && abi.params.iter().all(argument)
-        && args.iter().all(|a| argument(&a.home))
-        && abi.result.iter().all(result)
-        && abi.additional_results.iter().all(|a| result(&a.home))
-        && value.iter().chain(additional_results).all(|v| result(&v.home))
-        && ordinary_memory(p, r, op))
+    private_cells::call_uses_registers_and_zp(op) && ordinary_memory(p, r, op)
 }
 
+// Audit named accesses while temps are still virtual. The final layout check
+// ensures the removed cell lives in unaliased ordinary RAM.
 fn audit_callee(
     p: &MirProgram,
-    summaries: &MirKnownCalleeSummaries,
     id: RoutineId,
     active: &mut BTreeSet<RoutineId>,
     budget: &mut usize,
@@ -421,14 +385,7 @@ fn audit_callee(
     let Some(r) = p.routines.iter().find(|r| r.id == id) else {
         return false;
     };
-    let Some(summary) = summaries.for_target(&MirCallTarget::Routine(id)) else {
-        return false;
-    };
-    if r.abi != MirRoutineAbi::Action
-        || r.blocks.is_empty()
-        || !matches!(summary.reads(), MirKnownMemoryReads::Exact(_))
-        || !matches!(summary.writes(), MirKnownMemoryWrites::Exact(_))
-    {
+    if r.abi != MirRoutineAbi::Action || r.blocks.is_empty() || r.frame.contains_source_asm {
         return false;
     }
     for b in &r.blocks {
@@ -456,7 +413,7 @@ fn audit_callee(
                     target: MirCallTarget::Routine(next),
                     ..
                 } => {
-                    if !plain_call(p, r, op) || !audit_callee(p, summaries, *next, active, budget) {
+                    if !plain_call(p, r, op) || !audit_callee(p, *next, active, budget) {
                         return false;
                     }
                 }
@@ -503,7 +460,6 @@ mod tests {
         let (r, id) = binding(p);
         let mut proof = Proof {
             program: p,
-            summaries: MirKnownCalleeSummaries::analyze_for_rewriting(p),
             callees: BTreeMap::new(),
         };
         proof.unobserved(r, id)
@@ -520,7 +476,6 @@ mod tests {
             let (r, id) = binding(&p);
             assert!(!private_cells::scalar_home_unobserved(&p, r, id));
             assert!(private_store_candidate(&p, r, id), "private stores");
-            let summaries = MirKnownCalleeSummaries::analyze_for_rewriting(&p);
             for callee in p
                 .routines
                 .iter()
@@ -528,10 +483,9 @@ mod tests {
             {
                 let mut budget = MAX_OPS;
                 assert!(
-                    audit_callee(&p, &summaries, callee.id, &mut BTreeSet::new(), &mut budget),
-                    "callee {} {:?}",
-                    callee.name,
-                    summaries.get(callee.id)
+                    audit_callee(&p, callee.id, &mut BTreeSet::new(), &mut budget),
+                    "callee {}",
+                    callee.name
                 );
             }
             assert!(proven(&p), "lifetime");

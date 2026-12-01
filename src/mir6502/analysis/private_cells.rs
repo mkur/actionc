@@ -3,6 +3,44 @@ use super::{comparison_loops::same_object, effects::classify_op, sites::MirSite}
 use crate::mir6502::{ir::*, rewrite::context::PreHomeRewriteContext};
 use std::collections::BTreeSet;
 
+/// Argument packing and result transfers for a native call can touch storage
+/// outside the callee body. These homes stay disjoint from ordinary RAM.
+pub(in crate::mir6502) fn call_uses_registers_and_zp(op: &MirOp) -> bool {
+    fn argument(home: &MirArgHome) -> bool {
+        match home {
+            MirArgHome::Reg(_)
+            | MirArgHome::RegisterPair { .. }
+            | MirArgHome::ZeroPage(_)
+            | MirArgHome::FixedZeroPage(_) => true,
+            MirArgHome::BytePair { lo, hi } => argument(lo) && argument(hi),
+            MirArgHome::Absolute(_) | MirArgHome::StackFrame { .. } => false,
+        }
+    }
+
+    fn result(home: &MirResultHome, width: MirWidth) -> bool {
+        let address = match home {
+            MirResultHome::Reg(_)
+            | MirResultHome::RegisterPair { .. }
+            | MirResultHome::ZeroPage(_) => return true,
+            MirResultHome::FixedZeroPage(slot) => u16::from(slot.0),
+            MirResultHome::ReturnSlot { offset } => {
+                u16::from(crate::codegen::runtime_zp::ARGS.address()).saturating_add(*offset)
+            }
+            MirResultHome::Absolute(_) => return false,
+        };
+        address.saturating_add(crate::mir6502::abi::action_arg_width_bytes(width)) <= 0x100
+    }
+
+    matches!(op, MirOp::Call { abi, args, result: value, additional_results, effects, .. }
+        if abi.library.is_none()
+        && !effects.may_call_os
+        && abi.params.iter().all(argument)
+        && args.iter().all(|a| argument(&a.home))
+        && abi.result.iter().all(|home| result(home, value.as_ref().map_or(MirWidth::Word, |v| v.width)))
+        && abi.additional_results.iter().all(|a| result(&a.home, a.width))
+        && value.iter().chain(additional_results).all(|v| result(&v.home, v.width)))
+}
+
 fn offset(mem: &MirMem) -> Option<u16> {
     match mem {
         MirMem::Local { offset, .. } | MirMem::Param { offset, .. } => Some(*offset),

@@ -227,7 +227,8 @@ mod tests {
                         ("syslib_multb", "MultB", "MultI"),
                         ("syslib_smops", "SMOps", "MultI"),
                         ("syslib_ss1", "SS1", "SMOps, SetSign"),
-                        ("resident_open", "Open", "ChkErr, Graphics"),
+                        ("resident_open", "Open", "Graphics"),
+                        ("resident_chkerr", "ChkErr", "Close, Open, PrintDE"),
                     ] {
                         let routine = output
                             .map
