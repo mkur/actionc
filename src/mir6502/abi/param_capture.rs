@@ -35,9 +35,10 @@ pub(in crate::mir6502) fn direct_param_capture(
         }
         offset = offset.saturating_add(width);
     }
+    // A copy from a memory ABI lane uses A. Capture an earlier incoming A
+    // before that copy, including when an intervening formal has no cell.
     if bytes.len() == 2
-        && (routine.frame.parameter_homes.is_none()
-            || bytes.iter().all(|op| {
+        && bytes.iter().all(|op| {
                 matches!(
                     op,
                     MirOp::Store {
@@ -45,7 +46,7 @@ pub(in crate::mir6502) fn direct_param_capture(
                         ..
                     }
                 )
-            }))
+            })
     {
         bytes.swap(0, 1);
     }

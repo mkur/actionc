@@ -1477,8 +1477,8 @@ fn materialize_core(
         refine_terminal_indirect_jump_effects(&mut program);
         abi::elide_reviewed_asm_param_homes(&mut program, &mut peephole_stats);
         }
-        if config.enable_peepholes && config.enable_parameter_home_selection
-            && let Some(checkpoint) = checkpoint
+        if config.enable_peepholes && let Some(checkpoint) = checkpoint
+            && (config.enable_parameter_home_selection || super::parameter_homes::unused::may_elide(&program))
         {
             *checkpoint = Some(super::preparation::CoreInput {
                 program: program.clone(), config: config.clone(), helpers: helpers.clone(),

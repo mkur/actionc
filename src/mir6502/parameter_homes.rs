@@ -8,6 +8,7 @@ use super::{diagnostics::MirDiagnostic, ir::*};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 mod abi_only;
+pub(super) mod unused;
 mod admission;
 mod lifetimes;
 mod logical;
@@ -41,7 +42,7 @@ pub(super) fn select_output(
     runtime: crate::runtime::Runtime,
     trace: &super::trace::Trace,
 ) -> super::preparation::Executable {
-    if !config.enable_peepholes || !config.enable_parameter_home_selection {
+    if !config.enable_peepholes {
         return baseline;
     }
     let Some(resume) = resume else {
@@ -56,6 +57,13 @@ pub(super) fn select_output(
         input: Arc::new(resume.core.checkpoint.input.program.clone()),
         executable: baseline,
     };
+    if let Some(proposal) = unused::propose(&selected.input) {
+        selected = try_proposal(nir, selected, &resume, proposal, "unused-parameter-capture",
+            config, origin, runtime, trace);
+    }
+    if !config.enable_parameter_home_selection {
+        return selected.executable;
+    }
     if let Some(proposal) = propose_with_layout(
         &selected.input, &selected.executable.program, Some(&selected.executable.memory),
         config.enable_zp_home_lifetimes, origin,
@@ -334,6 +342,7 @@ fn select_trial_result(
         "parameter-homes" => "parameter-home-result",
         "cross-call-homes" => "cross-call-home-result",
         "abi-only-parameter-homes" => "abi-only-parameter-home-result",
+        "unused-parameter-capture" => "unused-parameter-capture-result",
         _ => "parameter-argument-handoff-result",
     }, || serde_json::json!({
         "accepted": accepted,
