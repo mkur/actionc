@@ -6,12 +6,12 @@ object into ZP allocation. Choose inline storage for that object when the
 pool has no suitable bytes for its lifetime. A value carried entirely in
 registers needs no memory home.
 
-An absolute local declaration reserves its full zero-page extent throughout the
+By default an absolute local declaration reserves its full zero-page extent throughout the
 linked program, like an absolute global. Core scratch coloring, spill promotion,
 and source-home placement use the same declaration set. This protects a fixed
 local while other routines run and leaves the existing target ABI scratch rules
-in force. MIR verification rejects compiler-selected homes that overlap any
-declared byte.
+in force. MIR verification requires an independently checked proof for a parameter
+overlapping a fixed local.
 
 An opt-in MIR6502 trial (`enable_fixed_local_parameter_sharing`) can lend
 a byte of a unique fixed scalar local in `$A0–$A3` to an ordinary parameter.

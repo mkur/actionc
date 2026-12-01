@@ -35,3 +35,47 @@ Commit each slice with its focused checks.
    Run the real keyboard, `Range` and `PopUp` VM cases, pointer comparisons across page boundaries, and ordered copies on both runtimes. Keep the existing TN pointer-reservation assertion as the proof-off control. Add a proof-on case that preserves the fixed addresses and verifies the selected decision, plus an independent hard-reservation fixture that must always reject the overlap. Run the existing Lipsum fixed-local regression to protect live `$E0–$E7` storage. [Current pointer assertion](../tests/mir6502_parameter_pointers.rs) · [Keyboard and menu VM cases](../tools/vm-runtime-tests/tests/tn_dispatch.rs) · [Copy handoff VM cases](../tools/vm-runtime-tests/tests/parameter_argument_handoff.rs) · [Lipsum regression](../tools/vm-runtime-tests/tests/home_admission.rs)
 
 All analysis and verification in this plan belong to MIR6502. Use the existing verified NIR declaration facts at lowering. If a necessary fact is absent there, document it at the shared boundary and run the repository’s shared-contract checks before consuming it.
+
+## Qualification
+
+The trial is available through `Mir6502Config::enable_fixed_local_parameter_sharing`.
+Both standard configurations leave it disabled. The opt-in compiler keeps the
+ordinary selected executable unless the alternative produces a smaller full
+load file. All proof work happens in the compiler.
+
+| At origin `$3000` | Cartridge off / on | Standalone off / on |
+| --- | ---: | ---: |
+| Pinned TN, XEX bytes | 9,544 / 9,544 | 9,681 / 9,681 |
+| `Range`, code bytes | 162 / 162 | 162 / 162 |
+| `Fnamecmp`, code bytes | 109 / 109 | 109 / 109 |
+| `Strcpy`, code bytes | 40 / 40 | 40 / 40 |
+| Independent scalar fixture, XEX bytes | 94 / 86 | 94 / 86 |
+
+In TN, the complete images match byte for byte. `Range.i`, `len`, `f` and
+`ch` retain `$A0`, `$A1`, `$A2` and `$A3` respectively. The calling-context
+trace rejects each of these four bytes for both borrowers. In `Fnamecmp`,
+block 0 operation 7 loads through the incremented `s` in the first
+`s^#t^` comparison. In `Strcpy`, block 0 operation 2 reads `t^` to compute
+the length for `MovePage`. Either pointer could name any of the four physical
+bytes. Admitting the proposed pointer pairs or split handoff requires bounds
+on the addresses supplied by callers. The keyboard's preservation of
+`Range.len` does not supply those bounds. [TN source](../samples/tn/modern/TN.ACT)
+· [Range and keyboard source](../samples/tn/modern/LIB.ACT)
+
+In the scalar fixture, the main routine writes its fixed word at `$A2–$A3`
+after calling `Borrow`. Every continuing path overwrites both lanes before
+reading them. `Borrow.value` uses that pair and each runtime saves eight bytes.
+The VM exercises a page crossing and 16-bit wrap, then checks the result and
+both bytes written by the owner. [Fixture](../fixtures/runtime/fixed_local_sharing.act)
+· [Selection tests](../tests/mir6502_parameter_pointers.rs)
+· [VM tests](../tools/vm-runtime-tests/tests/parameter_pointer_homes.rs)
+
+This implementation checks the entire borrower activation, including reachable
+callees, then follows physical liveness through its returns. Only an
+unconditional direct store to a fixed address ends a prior value's lifetime.
+A reviewed machine routine can supply closed direct read and write ranges.
+Argument-dependent machine buffers remain conservative for this proof.
+Calls with open directions, unbounded indirect accesses, ambiguous inlined
+owners and externally observable entries can reject otherwise disjoint
+lifetimes. Ordinary scalar allocations, split handoffs and verifier
+replay all use the same byte-level query.

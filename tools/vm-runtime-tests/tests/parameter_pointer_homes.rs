@@ -32,6 +32,24 @@ fn compile_with_inlining(
     enabled: bool,
     inline: bool,
 ) -> actionc::codegen::CodegenOutput {
+    compile_config(
+        source,
+        runtime,
+        origin,
+        &Mir6502Config {
+            enable_parameter_home_selection: enabled,
+            enable_small_leaf_inlining: inline,
+            ..Mir6502Config::optimized()
+        },
+    )
+}
+
+fn compile_config(
+    source: &str,
+    runtime: Runtime,
+    origin: u16,
+    config: &Mir6502Config,
+) -> actionc::codegen::CodegenOutput {
     let file = support::Source::new(source);
     let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
     let model = actionc::semantic::analyze_with_options(
@@ -43,18 +61,9 @@ fn compile_with_inlining(
         &actionc::semantic::ir::lower_program(&loaded.program, &model),
     ))
     .unwrap();
-    mir6502::generate_output_with_config_and_runtime(
-        &nir,
-        origin,
-        &Mir6502Config {
-            enable_parameter_home_selection: enabled,
-            enable_small_leaf_inlining: inline,
-            ..Mir6502Config::optimized()
-        },
-        runtime,
-    )
-    .unwrap()
+    mir6502::generate_output_with_config_and_runtime(&nir, origin, config, runtime).unwrap()
 }
+
 fn entry(output: &actionc::codegen::CodegenOutput, name: &str) -> u16 {
     output
         .routine_addresses
@@ -505,6 +514,37 @@ PROC Main() result=UpdateRow(target,input) RETURN";
                     value.wrapping_add(u16::from(sum)),
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn shared_parameter_and_fixed_local_deliver_both_word_values() {
+    let source = include_str!("../../../fixtures/runtime/fixed_local_sharing.act");
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let config = Mir6502Config {
+            enable_small_leaf_inlining: false,
+            enable_parameter_argument_handoff: false,
+            enable_cross_call_home_selection: false,
+            enable_fixed_local_parameter_sharing: true,
+            ..Mir6502Config::optimized()
+        };
+        let output = compile_config(source, runtime, 0x3000, &config);
+        assert!(output.map.storage_symbols.iter().any(|s| s.scope
+            == actionc::codegen::CodegenSymbolScope::Routine("Borrow".into())
+            && s.kind == actionc::codegen::CodegenSymbolKind::Parameter
+            && s.address == 0xa2
+            && s.size == 2));
+        let mut vm = load(&output, runtime);
+        for input in [0x00ffu16, 0xffff, 0x4321] {
+            for (i, b) in input.to_le_bytes().into_iter().enumerate() {
+                vm.bus_mut().ram_mut().write(0x680 + i as u16, b);
+            }
+            vm = machine::call(vm, &mut Observe, entry(&output, "Main"), &[]);
+            let word =
+                |a: u16| u16::from_le_bytes([vm.bus().ram().read(a), vm.bus().ram().read(a + 1)]);
+            assert_eq!(word(0x690), input.wrapping_add(10));
+            assert_eq!(word(0xa2), 9);
         }
     }
 }

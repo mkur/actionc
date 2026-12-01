@@ -294,3 +294,60 @@ fn fixed_local_sharing_costs_a_proved_ordinary_parameter_lane() {
         );
     }
 }
+
+#[test]
+fn pinned_tn_sharing_checks_each_pointer_lane_in_both_runtimes() {
+    let source =
+        actionc::includes::load_program_with_expanded_source("samples/tn/modern/TN.ACT").unwrap();
+    let n = nir(&source.source);
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let config = Mir6502Config {
+            initial_error_handler_exits: true,
+            ..Mir6502Config::optimized()
+        };
+        let off =
+            mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config, runtime).unwrap();
+        let mut trace = Mir6502Trace::new(TraceOptions {
+            routines: vec!["Fnamecmp".into(), "Strcpy".into()],
+            ..Default::default()
+        });
+        let on = mir6502::generate_output_with_trace(
+            &n,
+            0x3000,
+            &Mir6502Config {
+                enable_fixed_local_parameter_sharing: true,
+                ..config
+            },
+            runtime,
+            &mut trace,
+        )
+        .unwrap();
+        assert_eq!(
+            actionc::codegen::format_load_file(&on),
+            actionc::codegen::format_load_file(&off)
+        );
+        let events = trace.events();
+        for name in ["Strcpy", "Fnamecmp"] {
+            let homes: Vec<_> = on.map.storage_symbols.iter().filter(|s|
+                s.kind == actionc::codegen::CodegenSymbolKind::Parameter
+                && s.scope == actionc::codegen::CodegenSymbolScope::Routine(name.into())).collect();
+            assert_eq!(homes.len(), 2);
+            assert!(homes.iter().all(|s| s.size == 2 && s.address < 0xff
+                && (s.address + 1 < 0xa0 || s.address > 0xa3)));
+            for byte in 0xa0..=0xa3 {
+                assert!(events.iter().any(|e| {
+                    e.kind == "fixed-local-sharing"
+                        && e.data["borrower"] == name
+                        && e.data["byte"] == byte
+                        && e.data["permitted"] == false
+                        && e.data["blocking_routine"] == name
+                        && e.data["operation"].as_str().is_some_and(|op| {
+                            op.contains("Deref")
+                                || op.contains("PointerCell")
+                                || op.contains("PointerIndex")
+                        })
+                }));
+            }
+        }
+    }
+}
