@@ -11,6 +11,8 @@ mod abi_only;
 pub(super) mod unused;
 mod admission;
 mod lifetimes;
+#[cfg(test)]
+mod fixed_sharing;
 mod logical;
 mod observations;
 pub(super) use observations::InvocationHomes;
