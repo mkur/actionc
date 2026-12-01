@@ -248,6 +248,14 @@ fn physical_writers(program: &NirProgram) -> BTreeSet<RoutineId> {
             .collect::<Vec<_>>();
     let mut parents = BTreeMap::<RoutineId, Vec<RoutineId>>::new();
     let mut writers = BTreeSet::new();
+    // A numeric entry can designate code outside this program. Its empty
+    // declaration contributes no body effects for the caller to inspect.
+    let absolute_entries: BTreeSet<_> = program
+        .routines
+        .iter()
+        .filter(|r| matches!(r.entry.placement, NirRoutinePlacement::Absolute(_)))
+        .map(|r| r.id)
+        .collect();
     for routine in &program.routines {
         for op in routine.blocks.iter().flat_map(|b| &b.ops) {
             let writes = match op {
@@ -270,7 +278,8 @@ fn physical_writers(program: &NirProgram) -> BTreeSet<RoutineId> {
                         || matches!(&effects.memory.writes, NirMemoryAccess::Regions(regions)
                             if regions.iter().any(|r| matches!(r.kind, NirMemoryRegionKind::AbsoluteRange(_)
                                 | NirMemoryRegionKind::Storage(NirStorageId::Param(_)))))
-                        || (!matches!(effects.memory.writes, NirMemoryAccess::None)
+                        || ((!matches!(effects.memory.writes, NirMemoryAccess::None)
+                            || matches!(callee, NirCallee::User { id, .. } if absolute_entries.contains(id)))
                             && args.iter().any(|arg| numeric_address(routine, arg)))
                 }
                 NirOp::ForeignCode { .. } | NirOp::Unsupported { .. } | NirOp::Real(_) => true,
@@ -318,15 +327,16 @@ fn physical_destination(
 
 // A cast or displacement of an explicitly supplied physical address still
 // names physical memory. Follow its SSA definition without interpreting a call.
-fn numeric_address<'a>(routine: &'a NirRoutine, mut value: &'a NirValue) -> bool {
+fn numeric_address(routine: &NirRoutine, value: &NirValue) -> bool {
+    let mut pending = vec![value];
     let mut seen = BTreeSet::new();
-    loop {
+    while let Some(value) = pending.pop() {
         match value {
             NirValue::AddressConst { .. } => return true,
-            NirValue::IntegerConst { ty, .. } => return ty.storage_width().get() >= 2,
+            NirValue::IntegerConst { ty, .. } if ty.storage_width().get() >= 2 => return true,
             NirValue::Temp { id, .. } if seen.insert(*id) => {
                 let Some(def) = routine.temps.iter().find(|t| t.id == *id).map(|t| &t.def) else {
-                    return false;
+                    continue;
                 };
                 let Some(op) = routine
                     .blocks
@@ -334,18 +344,40 @@ fn numeric_address<'a>(routine: &'a NirRoutine, mut value: &'a NirValue) -> bool
                     .find(|b| b.id == def.block)
                     .and_then(|block| block.ops.get(def.op_index?))
                 else {
-                    return false;
+                    continue;
                 };
-                value = match op {
-                    NirOp::Cast { src, to, .. } if matches!(src, NirValue::IntegerConst { .. }) => {
-                        return to.width.is_some_and(|w| w.get() >= 2);
+                match op {
+                    NirOp::Cast {
+                        src: NirValue::IntegerConst { .. },
+                        to,
+                        ..
+                    } => {
+                        if to.width.is_some_and(|w| w.get() >= 2) {
+                            return true;
+                        }
                     }
-                    NirOp::Cast { src, .. } => src,
-                    NirOp::PointerOffset { base, .. } => base,
-                    _ => return false,
-                };
+                    NirOp::Cast { src, .. } => pending.push(src),
+                    NirOp::PointerOffset { base, .. } => pending.push(base),
+                    // CARD addresses use integer arithmetic. An explicit base
+                    // can occur on either side of addition, or before subtraction.
+                    NirOp::Binary {
+                        op: NirBinaryOp::Add,
+                        left,
+                        right,
+                        ..
+                    } => {
+                        pending.extend([left, right]);
+                    }
+                    NirOp::Binary {
+                        op: NirBinaryOp::Sub,
+                        left,
+                        ..
+                    } => pending.push(left),
+                    _ => {}
+                }
             }
-            _ => return false,
+            _ => {}
         }
     }
+    false
 }

@@ -57,12 +57,18 @@ pub(super) fn select_output(
         input: Arc::new(resume.core.checkpoint.input.program.clone()),
         executable: baseline,
     };
-    if let Some(proposal) = unused::propose(&selected.input) {
-        selected = try_proposal(nir, selected, &resume, proposal, "unused-parameter-capture",
-            config, origin, runtime, trace);
-    }
+    // Choose live homes while the entire ABI frame is still available to the
+    // register and cross-call analyses. Then remove any unused ordinary cells.
+    let elide_unused = |selected: SelectedPlacement| {
+        if let Some(proposal) = unused::propose(&selected.input) {
+            try_proposal(nir, selected, &resume, proposal, "unused-parameter-capture",
+                config, origin, runtime, trace)
+        } else {
+            selected
+        }
+    };
     if !config.enable_parameter_home_selection {
-        return selected.executable;
+        return elide_unused(selected).executable;
     }
     if let Some(proposal) = propose_with_layout(
         &selected.input, &selected.executable.program, Some(&selected.executable.memory),
@@ -108,7 +114,7 @@ pub(super) fn select_output(
             trace.skipped("cross-call-homes", "no-candidates");
         }
     }
-    selected.executable
+    elide_unused(selected).executable
 }
 
 #[cfg(test)]

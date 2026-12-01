@@ -146,14 +146,17 @@ fn register_parameters_save_final_bytes_without_upstream_search() {
                     .collect::<Vec<_>>()
             );
             assert_eq!(trace.manifest()["work"]["parameter_home_trials"], 1);
+            assert!(old_trace.events().iter().any(|e| {
+                e.kind == "unused-parameter-capture-result" && e.data["accepted"] == true
+            }));
+            assert!(trace.events().iter().any(|e| {
+                e.kind == "parameter-home-result" && e.data["accepted"] == true
+            }));
+            // Both configurations resume once. Enabling home selection uses
+            // that trial for live registers as well as the unused cells.
             assert_eq!(
-                trace.manifest()["work"]["materializations"]
-                    .as_u64()
-                    .unwrap(),
+                trace.manifest()["work"]["materializations"],
                 old_trace.manifest()["work"]["materializations"]
-                    .as_u64()
-                    .unwrap()
-                    + 1
             );
             assert_eq!(
                 new,

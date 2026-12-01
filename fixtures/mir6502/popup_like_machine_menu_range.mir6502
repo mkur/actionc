@@ -14,8 +14,7 @@ b0 bb0:
 routine r1 RangeLike
   result-abi byte @ $A0
 b0 bb1:
-  v0 =.w load param p0+0
-  v1 =.b load computed v0[#$00;1]+0
+  v1 =.b load static s0+0
   store.b local l1+0, v1
   store.b local l0+0, #$01
   jump b1
@@ -25,9 +24,8 @@ b1 bb2:
   v4 = cmp.b v2 le v3
   branch bool v4 ? b2 : b12
 b2 bb3:
-  v5 =.w load param p0+0
   v6 =.b load local l0+0
-  v7 =.b load computed v5[v6;1]+0
+  v7 =.b load computed static_addr s0[v6;1]+0
   v8 =.b load param p3+0
   v9 = cmp.b v7 eq v8
   branch bool v9 ? b3 : b6
@@ -45,10 +43,9 @@ b4 bb9:
 b5 bb8:
   jump b10
 b6 bb7:
-  v16 =.w load param p0+0
   v17 =.b load local l0+0
   v18 =.b v17 add #$01 carry_in=- carry_out=ignore
-  v19 =.b load computed v16[v18;1]+0
+  v19 =.b load computed static_addr s0[v18;1]+0
   v20 =.b load param p3+0
   v21 = cmp.b v19 eq v20
   branch bool v21 ? b7 : b10

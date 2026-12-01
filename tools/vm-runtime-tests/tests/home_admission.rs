@@ -26,30 +26,94 @@ fn assert_zp(output: &actionc::codegen::CodegenOutput, routine: &str, name: &str
         .unwrap_or_else(|| panic!("missing {routine}.{name} ZP home: {:?}", output.map.storage_symbols)).address
 }
 
-fn lipsum_test_source(source: &str) -> String {
+fn lipsum_test_source(source: &str, stock_display: bool) -> String {
     let source = source.replace("\r\n", "\n");
     let graphics = "  SYS.Graphics(24)\n";
     assert_eq!(source.matches(graphics).count(), 1);
     let (module, end) = source.split_once("ENDMODULE").unwrap();
     assert!(end.trim().is_empty());
-    format!(
-        "{}\nPROC Main()\n  Run()\nRETURN\nENDMODULE\n",
-        module.replace(graphics, ""),
-    )
+    let body = if stock_display {
+        std::borrow::Cow::Borrowed(module)
+    } else {
+        std::borrow::Cow::Owned(module.replace(graphics, ""))
+    };
+    format!("{body}\nPROC Main()\n  Run()\nRETURN\nENDMODULE\n")
 }
 
-struct LipsumWrites<'a> {
-    poke: u16,
-    expected: &'a [(u16, u8)],
-    calls: usize,
+const SAVMSC: u16 = 0x0058;
+const LIPSUM_TEXT: &[u8; 40] = b"Lorem ipsum dolor sit amet orci aliquam.";
+
+#[derive(Default)]
+struct NativeScreenOpen {
+    opened: bool,
 }
 
-impl VmRunHooks for LipsumWrites<'_> {
+impl VmRunHooks for NativeScreenOpen {
     type Error = String;
 
     fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), Self::Error> {
         let regs = vm.cpu().registers();
+        if regs.pc == 0xE456 && regs.x == 0x60 && vm.bus().ram().read(0x03A2) == 3 {
+            if self.opened {
+                return Err("unexpected second screen open".into());
+            }
+            // Headless CIO skips screen allocation. Pass the S: OPEN auxiliary
+            // bytes to AltirraOS ScreenOpen with JSR CIOV's return address.
+            let ram = vm.bus_mut().ram_mut();
+            let aux1 = ram.read(0x03AA);
+            let aux2 = ram.read(0x03AB);
+            ram.write(0x002A, aux1);
+            ram.write(0x002B, aux2);
+            vm.set_pc(0xF3F6);
+            self.opened = true;
+        }
+        Ok(())
+    }
+}
+
+fn lipsum_expected(vm: &CompilerVm, screen: u16) -> Vec<(u16, u8)> {
+    let mut expected = Vec::new();
+    for line in (0..24).rev() {
+        for (column, &character) in LIPSUM_TEXT.iter().enumerate().rev() {
+            let screen_code = if character < b'a' { character - b' ' } else { character };
+            for glyph_row in (0..8).rev() {
+                let address = screen + line * 320 + column as u16 + glyph_row * 40;
+                let glyph = 0xE000 + u16::from(screen_code) * 8 + glyph_row;
+                expected.push((address, vm.bus().os_rom().unwrap().read(glyph).unwrap()));
+            }
+        }
+    }
+    expected
+}
+
+struct LipsumWrites {
+    poke: u16,
+    screen_open: Option<NativeScreenOpen>,
+    expected: Vec<(u16, u8)>,
+    calls: usize,
+}
+
+impl VmRunHooks for LipsumWrites {
+    type Error = String;
+
+    fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), Self::Error> {
+        let regs = vm.cpu().registers();
+        if let Some(screen_open) = &mut self.screen_open {
+            screen_open.before_step(vm)?;
+        }
         if regs.pc == self.poke {
+            if self.expected.is_empty() {
+                let screen = vm.bus().ram().read_word(SAVMSC);
+                if self.screen_open.as_ref().is_some_and(|open| !open.opened || screen != 0x8150) {
+                    return Err(format!("expected the ROM to allocate Graphics(24) at $8150, got ${screen:04X}"));
+                }
+                let end = screen.checked_add(7679)
+                    .filter(|&end| screen >= 0x0100 && end < 0xd000)
+                    .ok_or_else(|| format!("invalid stock screen at ${screen:04X}"))?;
+                self.expected = lipsum_expected(vm, screen);
+                // Graphics has completed and the first renderer write is next.
+                vm.bus_mut().add_watch_range(AddressRange { start: screen, end });
+            }
             let address = u16::from_le_bytes([regs.a, regs.x]);
             let index = self.calls + 1;
             let Some(&(expected, _)) = self.expected.get(self.calls) else {
@@ -60,6 +124,16 @@ impl VmRunHooks for LipsumWrites<'_> {
                     "Lipsum Poke {index} used ${address:04X}, expected ${expected:04X}",
                 ));
             }
+            if index == self.expected.len() {
+                // The last Poke draws the top row of the first letter at SAVMSC.
+                let ram = vm.bus().ram();
+                let screen = ram.read_word(SAVMSC);
+                assert_eq!(ram.read(0xE0), 0); // glyphRow
+                assert_eq!(ram.read(0xE1), 1); // textIndex
+                assert_eq!(ram.read_word(0xE2), screen); // rowAddress
+                assert_eq!(ram.read_word(0xE4), screen - 1); // destination
+                assert_eq!(ram.read_word(0xE6), 0xE000 + u16::from(b'L' - b' ') * 8);
+            }
             self.calls += 1;
         }
         Ok(())
@@ -68,28 +142,67 @@ impl VmRunHooks for LipsumWrites<'_> {
 
 #[test]
 fn fixed_local_zp_lipsum_renders_all_glyphs_in_order() {
-    const SCREEN: u16 = 0x6000;
-    const SAVMSC: u16 = 0x0058;
-    const TEXT: &[u8; 40] = b"Lorem ipsum dolor sit amet orci aliquam.";
+    check_lipsum(false);
+}
 
+#[test]
+fn lipsum_stock_graphics_renders_all_glyphs_in_order() {
+    check_lipsum(true);
+}
+
+fn check_lipsum(stock_display: bool) {
     let source = include_str!("../../../samples/benchmarks/bench/lipsum.act");
-    let isolated = lipsum_test_source(source);
+    let isolated = lipsum_test_source(source, stock_display);
     assert_eq!(
         isolated,
-        lipsum_test_source(&source.replace("\r\n", "\n").replace('\n', "\r\n")),
+        lipsum_test_source(&source.replace("\r\n", "\n").replace('\n', "\r\n"), stock_display),
     );
     let program = nir(&isolated);
 
+    check_lipsum_at_origin(&program, stock_display, 0x3000);
+    if stock_display {
+        check_lipsum_at_origin(&program, stock_display, 0x41C7);
+    }
+}
+
+fn check_lipsum_text_reads(
+    program: &actionc::nir::NirProgram,
+    output: &actionc::codegen::CodegenOutput,
+) {
+    use actionc::codegen::CodegenSymbolScope;
+    let renderer = program.routines.iter()
+        .find(|routine| routine.name.contains("WRITEGRAPHICS8")).unwrap();
+    let scope = CodegenSymbolScope::Routine(renderer.name.clone());
+    let text = &renderer.params[2].name;
+    assert!(!output.map.storage_symbols.iter().any(|s| s.scope == scope && &s.name == text),
+        "unused text parameter still occupies storage");
+    let literal = program.statics.iter()
+        .find(|s| s.image.bytes.first() == Some(&40) && s.image.bytes.len() == 41)
+        .expect("counted renderer string");
+    let address = output.map.storage_symbols.iter()
+        .find(|s| s.name == literal.name).expect("relocated string symbol").address;
+    let [lo, hi] = address.to_le_bytes();
+    let range = output.map.routine_ranges.iter().find(|r| r.name == renderer.name).unwrap();
+    let start = usize::from(range.start - output.origin);
+    let end = usize::from(range.end - output.origin);
+    let code = &output.bytes[start..end];
+    assert!(code.windows(3).any(|bytes| bytes == [0xad, lo, hi]), "missing direct length read");
+    assert!(code.windows(3).any(|bytes| matches!(bytes[0], 0xb9 | 0xbd) && bytes[1..] == [lo, hi]),
+        "missing absolute indexed character read");
+}
+
+fn check_lipsum_at_origin(program: &actionc::nir::NirProgram, stock_display: bool, origin: u16) {
+    const SCREEN: u16 = 0x6000;
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for enable_parameter_home_selection in [false, true] {
             let config = Mir6502Config {
                 enable_parameter_home_selection,
+                initial_error_handler_exits: stock_display,
                 ..Mir6502Config::optimized()
             };
-            let output = mir6502::generate_output_with_config_and_runtime(
-                &program, 0x3000, &config, runtime,
-            )
-            .unwrap_or_else(|errors| panic!("{runtime:?}: {errors:?}"));
+            let output = mir6502::generate_output_with_config_and_runtime(program, origin, &config, runtime)
+                .unwrap_or_else(|errors| panic!("{runtime:?} at ${origin:04X}: {errors:?}"));
+            check_lipsum_text_reads(program, &output);
             let poke = match runtime {
                 Runtime::ActionCart => 0xA777,
                 Runtime::Standalone => output
@@ -100,40 +213,34 @@ fn fixed_local_zp_lipsum_renders_all_glyphs_in_order() {
                     .address,
             };
             let (mut vm, profile) = support::vm_for(runtime);
-            if runtime == Runtime::Standalone {
+            if stock_display || runtime == Runtime::Standalone {
                 vm.load_bundled_altirra_os().unwrap();
             }
             vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
                 .unwrap();
-            vm.bus_mut().ram_mut().write_word(SAVMSC, SCREEN);
-
-            let mut expected = Vec::new();
-            for line in (0..24).rev() {
-                for (column, &character) in TEXT.iter().enumerate().rev() {
-                    // This string contains lowercase, uppercase, space and period.
-                    let screen_code = if character < b'a' { character - b' ' } else { character };
-                    for glyph_row in (0..8).rev() {
-                        let address = SCREEN + line * 320 + column as u16 + glyph_row * 40;
-                        let glyph = 0xE000 + u16::from(screen_code) * 8 + glyph_row;
-                        expected.push((address, vm.bus().os_rom().unwrap().read(glyph).unwrap()));
-                    }
-                }
+            if stock_display && runtime == Runtime::ActionCart {
+                vm.bus_mut().ram_mut().write_word(0x009b, 0x0500);
             }
-            assert_eq!(expected[8].0, 0x7DFE);
-            assert_eq!(expected.len(), 7680);
-            vm.bus_mut().add_watch_range(AddressRange {
-                start: SCREEN,
-                end: SCREEN + expected.len() as u16 - 1,
-            });
-            let mut hooks = LipsumWrites { poke, expected: &expected, calls: 0 };
+            if !stock_display {
+                vm.bus_mut().ram_mut().write_word(SAVMSC, SCREEN);
+            }
+            let mut hooks = LipsumWrites {
+                poke,
+                screen_open: stock_display.then(NativeScreenOpen::default),
+                expected: Vec::new(),
+                calls: 0,
+            };
             let vm = machine::call(vm, &mut hooks, output.run_address, &[]);
-            assert_eq!(hooks.calls, expected.len(), "{runtime:?}");
+            assert_eq!(hooks.calls, 7680, "{runtime:?}");
+            if !stock_display {
+                assert_eq!(hooks.expected[8].0, 0x7DFE);
+            }
             let writes: Vec<_> = vm.bus().events().iter()
                 .filter(|event| event.access == BusAccess::Write)
                 .map(|event| (event.address, event.value))
                 .collect();
-            assert_eq!(writes.len(), expected.len(), "{runtime:?}");
-            for (index, (actual, expected)) in writes.iter().zip(&expected).enumerate() {
+            assert_eq!(writes.len(), hooks.expected.len(), "{runtime:?}");
+            for (index, (actual, expected)) in writes.iter().zip(&hooks.expected).enumerate() {
                 assert_eq!(actual, expected, "{runtime:?} framebuffer write {}", index + 1);
             }
         }

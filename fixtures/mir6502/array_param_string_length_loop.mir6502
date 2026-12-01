@@ -8,8 +8,7 @@ b0 bb0:
   jump b1
 b1 bb1:
   v0 =.b load local l0+0
-  v1 =.w load param p0+0
-  v2 =.b load computed v1[#$00;1]+0
+  v2 =.b load static s0+0
   v3 = cmp.b v0 le v2
   branch bool v3 ? b2 : b4
 b2 bb2:

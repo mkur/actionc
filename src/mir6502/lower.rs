@@ -617,6 +617,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                         &routine.name,
                         &block.label,
                         &block.ops,
+                        &nir_program.statics,
                         &wide_values,
                         &fixed,
                         &routine_ids,
@@ -1548,6 +1549,7 @@ fn lower_ops(
     routine: &str,
     block: &str,
     ops: &[NirOpKind],
+    statics: &[nir::NirStaticData],
     wide_values: &wide::WideValues,
     fixed: &MirFixedStorage,
     routine_ids: &BTreeMap<&str, RoutineId>,
@@ -1586,9 +1588,10 @@ fn lower_ops(
                     ));
                     continue;
                 };
-                let Some(src) = lower_access_addr(routine, block, place, &addr_defs,
-                    next_generated_temp, generated_temps, &mut lowered, diagnostics)
-                else {
+                let Some(src) = direct_static_element(place, ty, statics).or_else(|| {
+                    lower_access_addr(routine, block, place, &addr_defs,
+                        next_generated_temp, generated_temps, &mut lowered, diagnostics)
+                }) else {
                     continue;
                 };
                 if is_volatile && lower_fixed_volatile_read(
@@ -3869,6 +3872,31 @@ fn inline_register_set(registers: crate::asm6502::InlineAsmRegisterSet) -> MirRe
         flags: registers.flags,
         sp: registers.sp,
     }
+}
+
+/// A direct storage operand is valid only when every loaded byte belongs to
+/// the static. Other index expressions retain the target's pointer arithmetic.
+fn direct_static_element(
+    place: &NirPlace,
+    ty: &NirType,
+    statics: &[nir::NirStaticData],
+) -> Option<MirAddr> {
+    let NirPlaceKind::Index {
+        base_addr: NirValueKind::StaticAddr { id, .. },
+        index,
+        elem_size,
+        ..
+    } = &place.kind else {
+        return None;
+    };
+    let (bits, index_ty) = index.as_integer_const()?;
+    if index_ty.signed && bits > index_ty.mask() >> 1 {
+        return None;
+    }
+    let offset = u16::try_from(bits.checked_mul(u64::from(elem_size.get()))?).ok()?;
+    let data = statics.iter().find(|data| data.id == *id)?;
+    let end = usize::from(offset).checked_add(ty.width?.as_usize()?)?;
+    (end <= data.image.bytes.len()).then_some(MirAddr::Direct(MirMem::Static { id: *id, offset }))
 }
 
 fn lower_access_addr(

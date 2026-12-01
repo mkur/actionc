@@ -10,7 +10,11 @@ RETURN
 PROC Main() ReadAt(\"ABC\") ReadAt(\"ABC\") RETURN";
 
 fn uses_static_base(program: &NirProgram) -> bool {
-    program.routines[0]
+    program
+        .routines
+        .iter()
+        .find(|routine| routine.name == "ReadAt")
+        .unwrap()
         .blocks
         .iter()
         .flat_map(|b| &b.ops)
@@ -158,4 +162,31 @@ fn explicit_physical_write_and_open_entry_defer_substitution() {
         r.entry.program = false;
     }
     assert!(!uses_static_base(&optimize_program(&fragment).unwrap()));
+}
+
+#[test]
+fn writing_at_a_numeric_base_plus_a_dynamic_offset_preserves_the_cell() {
+    for address in [
+        "$3000+CARD(index)",
+        "CARD(index)+$3000",
+        "$3000-CARD(index)",
+    ] {
+        let source = format!(
+            "BYTE index,out
+            PROC WriteAt=$8000(CARD address, BYTE value)
+            PROC ReadAt(CHAR ARRAY s)
+              WriteAt({address},42)
+              out=s(0)
+            RETURN
+            PROC Main() ReadAt(\"ABC\") RETURN"
+        );
+        let p = optimize_program(&lower_modern_source(&source)).unwrap();
+        assert!(!uses_static_base(&p), "{address}");
+        let pure = source
+            .replace("=$8000", "")
+            .replace("BYTE value)", "BYTE value) RETURN");
+        assert!(uses_static_base(
+            &optimize_program(&lower_modern_source(&pure)).unwrap()
+        ));
+    }
 }

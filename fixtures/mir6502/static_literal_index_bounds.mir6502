@@ -1,0 +1,19 @@
+mir6502 program
+global g0 lastByte: byte storage global+0
+global g1 nextByte: byte storage global+1
+static s0 __nir_str_Main_0: Char* bytes [$03 $41 $42 $43] section=rodata align=1 mutable=false display="ABC"
+
+routine r0 ReadEdges
+  result-abi void
+b0 bb0:
+  v1 =.b load static s0+3
+  store.b global g0+0, v1
+  v3 =.b load computed static_addr s0[#$04;1]+0
+  store.b global g1+0, v3
+  return
+
+routine r1 Main
+  result-abi void
+b0 bb1:
+  call r0 args=[static_addr s0.w -> a:x] result=- clobbers=a|x|y|flags preserves=- effects=stack=?,reads=none,writes=none,clobbers=a|x|y|flags
+  return

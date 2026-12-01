@@ -1,0 +1,10 @@
+BYTE lastByte, nextByte
+
+PROC ReadEdges(CHAR ARRAY text)
+  lastByte=text(3)
+  nextByte=text(4)
+RETURN
+
+PROC Main()
+  ReadEdges("ABC")
+RETURN

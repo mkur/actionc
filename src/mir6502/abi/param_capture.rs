@@ -2,7 +2,7 @@
 //! analysis. This builder does not decide whether an entry needs compiler capture
 //! or whether its argument frame requires SArgs.
 use crate::mir6502::ir::{
-    MirAddr, MirArgHome, MirDef, MirMem, MirOp, MirStorageBase, MirValue, MirWidth,
+    MirAddr, MirArgHome, MirDef, MirMem, MirOp, MirReg, MirStorageBase, MirValue, MirWidth,
 };
 use crate::nir::ParamId;
 
@@ -37,18 +37,14 @@ pub(in crate::mir6502) fn direct_param_capture(
     }
     // A copy from a memory ABI lane uses A. Capture an earlier incoming A
     // before that copy, including when an intervening formal has no cell.
-    if bytes.len() == 2
-        && bytes.iter().all(|op| {
-                matches!(
-                    op,
-                    MirOp::Store {
-                        src: MirValue::Def(MirDef::Reg(_)),
-                        ..
-                    }
-                )
-            })
-    {
-        bytes.swap(0, 1);
+    if let [MirOp::Store { src: first, .. }, MirOp::Store { src: second, .. }] = bytes.as_slice() {
+        let both_registers = matches!(first, MirValue::Def(MirDef::Reg(_)))
+            && matches!(second, MirValue::Def(MirDef::Reg(_)));
+        let clobbers_incoming_a = matches!(first, MirValue::Def(MirDef::Reg(MirReg::A)))
+            && matches!(second, MirValue::PointerCell(_));
+        if both_registers || (routine.frame.parameter_homes.is_none() && !clobbers_incoming_a) {
+            bytes.swap(0, 1);
+        }
     }
     bytes
 }

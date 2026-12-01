@@ -9,7 +9,6 @@ fn unused(r: &MirRoutine) -> BTreeSet<ParamId> {
     let frame = &r.frame;
     if r.abi != MirRoutineAbi::Action
         || !super::super::abi::direct_parameter_frame_matches(r)
-        || frame.parameter_homes.is_some()
         || frame.callee_review.is_some()
         || frame.abi_inputs_only_review.is_some()
         || frame.parameter_handoff.is_some()
@@ -28,7 +27,7 @@ fn unused(r: &MirRoutine) -> BTreeSet<ParamId> {
         .params
         .iter()
         .filter_map(|s| match s.base {
-            MirStorageBase::Param(id) if s.init.is_none() => Some(id),
+            MirStorageBase::Param(id) if s.init.is_none() && frame.parameter_home(id).is_none() => Some(id),
             _ => None,
         })
         .collect();
@@ -44,7 +43,10 @@ fn unused(r: &MirRoutine) -> BTreeSet<ParamId> {
             .map(|op| classify_op(op).memory)
             .chain(std::iter::once(classify_terminator(&block.terminator).memory));
         for effect in effects {
-            for mem in &effect.direct_references {
+            for mem in effect.direct_references.iter()
+                .chain(effect.direct_reads.iter().map(|range| &range.base))
+                .chain(effect.direct_writes.iter().map(|range| &range.base))
+            {
                 if let MirMem::Param { id, .. } = mem {
                     unused.remove(id);
                 }

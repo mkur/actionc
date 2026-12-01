@@ -118,3 +118,27 @@ Slice 3 uses the focused VM tests and the advertised sample matrix.
 cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test home_admission lipsum
 cargo test --locked --test sample_build_matrix advertised_mir6502_sample_builds_produce_valid_load_files
 ```
+
+## Measured result
+
+The isolated renderer ran at origin `$3000` with stock `Graphics(24)`.
+Cycles cover the 24 invocations of `WriteGraphics8`. Image sizes include
+the Atari load-file headers. Both settings of parameter-home selection
+gave the same measurements.
+
+| Runtime | Renderer bytes, before → after | Load-file bytes, before → after | Renderer cycles, before → after |
+|---|---:|---:|---:|
+| ActionCart | 347 → 319 | 473 → 443 | 2,048,914 → 2,033,842 |
+| Standalone | 345 → 317 | 929 → 899 | 2,033,626 → 2,018,554 |
+
+The isolated and linked-suite listings both load the length with
+`LDA literal` and the character with `LDA literal,Y`. Each emits zero
+bytes for the `text` capture. The VM regression checks both loads against
+the relocated literal, the fixed locals at `$E0–$E7`, all 7,680 ordered
+framebuffer writes, and the return stack. The stock-screen test repeats
+at origin `$41C7`.
+
+A call that can write through an explicit numeric base such as
+`$3000 + index` keeps the parameter load when overlap depends on final
+layout. The NIR regression covers addition in both orders, subtraction,
+and a call with the same argument to a routine whose body is read-only.

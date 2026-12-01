@@ -139,14 +139,13 @@ fn callee_captures_action_abi_params_on_entry() {
 }
 
 #[test]
-fn array_param_string_literal_call_captures_a_x_and_indexes_indirectly() {
+fn array_param_string_literal_preserves_the_call_abi_and_reads_the_static_length() {
     let (formatted, bytes) = compile_mir6502_fixture("array_param_string_length_loop.act");
 
     assert!(formatted.contains("call r0 args=[static_addr s0.w -> a:x]"));
-    assert!(formatted.contains("v1 =.w load param p0+0"));
-    assert!(formatted.contains("v2 =.b load computed v1[#$00;1]+0"));
-    assert!(bytes.windows(3).any(|bytes| bytes == [0x8E, 0x09, 0x30]));
-    assert!(bytes.windows(2).any(|bytes| bytes == [0xB1, 0xAC]));
+    assert!(formatted.contains("=.b load static s0+0"));
+    assert!(!formatted.contains("load param p0+0"));
+    assert!(bytes.windows(3).any(|bytes| bytes == [0xAD, 0x00, 0x30]));
 }
 
 #[test]
