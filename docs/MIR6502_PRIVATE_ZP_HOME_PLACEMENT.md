@@ -13,6 +13,10 @@ local while other routines run and leaves the existing target ABI scratch rules
 in force. MIR verification rejects compiler-selected homes that overlap any
 declared byte.
 
+The [fixed-local sharing implementation plan](MIR6502_FIXED_ZP_LOCAL_SHARING_PLAN.md)
+proposes a per-byte proof for parameter homes that overlap an absolute local
+in the argument scratch window.
+
 The optimized selector checks each ordinary memory home against the selected
 instructions, including in leaf routines and the program entry. A call with
 unknown returning writes can exclude every pool byte for a crossing value.
