@@ -151,6 +151,7 @@ fn direct_bytes_and_counted_copies_preserve_values_and_guards() {
                         let mut old_private = None;
                         for enabled in [false, true] {
                             let mut config = mir6502::Mir6502Config::optimized();
+                            config.enable_parameter_home_selection = handoff;
                             config.enable_register_copy_forwarding = enabled;
                             config.enable_parameter_argument_handoff = handoff;
                             let output = mir6502::generate_output_with_config_and_runtime(

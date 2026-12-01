@@ -106,6 +106,12 @@ fn word_load_sharing_mads_listings_relocate_with_lf_and_crlf() {
 #[test]
 fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinations() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Keep source homes fixed so both direct-word copy sites reach this pass.
+    let config = Mir6502Config {
+        enable_parameter_home_selection: false,
+        enable_word_load_sharing: false,
+        ..Mir6502Config::optimized()
+    };
     for (stem, path, origins, sizes) in [
         (
             "neutral",
@@ -117,7 +123,7 @@ fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinati
             "allocate",
             "fixtures/runtime/allocate_word_load_sharing.act",
             vec![0x3000],
-            [952, 1427],
+            [952, 1438],
         ),
     ] {
         let loaded =
@@ -133,10 +139,7 @@ fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinati
             for origin in origins.iter().copied() {
                 let p = mir6502::materialize_program_with_origin_and_runtime(
                     mir6502::lower_program(&nir).unwrap(),
-                    &Mir6502Config {
-                        enable_word_load_sharing: false,
-                        ..Mir6502Config::optimized()
-                    },
+                    &config,
                     origin,
                     runtime,
                 )
@@ -145,10 +148,7 @@ fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinati
                 let output = mir6502::generate_output_with_config_and_runtime(
                     &nir,
                     origin,
-                    &Mir6502Config {
-                        enable_word_load_sharing: false,
-                        ..Mir6502Config::optimized()
-                    },
+                    &config,
                     runtime,
                 )
                 .unwrap();
@@ -195,7 +195,7 @@ fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinati
                 }
                 let config = Mir6502Config {
                     enable_word_load_sharing: true,
-                    ..Mir6502Config::optimized()
+                    ..config.clone()
                 };
                 let selected = mir6502::materialize_program_with_origin_and_runtime(
                     mir6502::lower_program(&nir).unwrap(),

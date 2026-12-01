@@ -57,6 +57,8 @@ fn compile_with_fusion(
         &nir,
         origin,
         &Mir6502Config {
+            // Keep the pointer captures in memory for the read-count and fusion comparisons.
+            enable_parameter_home_selection: false,
             enable_argument_x_forwarding: false,
             enable_pointer_load_sharing: enabled,
             enable_pointer_byte_plus_one_fusion: fusion,

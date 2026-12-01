@@ -60,7 +60,7 @@ fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for origin in [0x3000, 0x41c7] {
             let mut baseline = BTreeMap::new();
-            let mut sizes = Vec::new();
+            let mut images = Vec::new();
             for enabled in [false, true] {
                 let mut lf = None;
                 for crlf in [false, true] {
@@ -75,7 +75,6 @@ fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
                     if let Some(lf) = &lf {
                         assert_eq!(lf, &image);
                     } else {
-                        sizes.push(image.len());
                         lf = Some(image.clone());
                     }
                     let (mut vm, profile) = support::vm_for(runtime);
@@ -132,8 +131,13 @@ fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
                         }
                     }
                 }
+                images.push(lf.unwrap());
             }
-            assert!(sizes[1] < sizes[0], "cleanup must actually save bytes");
+            match runtime {
+                Runtime::ActionCart => assert!(images[1].len() < images[0].len()),
+                // The physical alias check rejects this cleanup in the standalone layout.
+                Runtime::Standalone => assert_eq!(images[1], images[0]),
+            }
         }
     }
 }

@@ -102,6 +102,8 @@ fn record_sequences_keep_fields_snapshots_and_mutable_source_cells() {
                     (true, true, true),
                 ] {
                     let mut config = actionc::mir6502::Mir6502Config::optimized();
+                    // MutateSource receives the address of its own ordinary parameter cell.
+                    config.enable_parameter_home_selection = false;
                     config.enable_pointer_call_retention = false;
                     config.enable_pointer_loop_retention = false;
                     config.enable_pointer_promotion = false;

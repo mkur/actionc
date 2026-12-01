@@ -144,7 +144,17 @@ fn actual_tn_uses_resident_pointer_pairs_and_saves_final_bytes() {
                 })
                 .map(|s| (s.address, s.size))
                 .collect();
-            assert_eq!(homes, vec![(0xa0, 2), (0xa2, 2)]);
+            // TN explicitly reserves $A0–$A3. Both relocated pointer pairs
+            // must still fit in zero page and support indirect indexed loads.
+            assert_eq!(homes.len(), 2);
+            let code = new.map.routine_ranges.iter().find(|r| r.name == "Fnamecmp").unwrap();
+            let body = &new.bytes[usize::from(code.start - origin)..usize::from(code.end - origin)];
+            for &(address, width) in &homes {
+                assert_eq!(width, 2);
+                assert!(address < 0xff && (address + 1 < 0xa0 || address > 0xa3));
+                assert!(body.windows(2).any(|op| op == [0xb1, address as u8]));
+            }
+            assert!(homes[0].0.abs_diff(homes[1].0) >= 2);
             assert_eq!(trace.manifest()["work"]["parameter_home_trials"], 1);
             let inline_choices = |t: &Mir6502Trace| {
                 t.events()

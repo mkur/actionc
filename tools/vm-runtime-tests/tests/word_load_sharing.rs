@@ -48,6 +48,8 @@ fn compile(
         raw
     };
     let config = Mir6502Config {
+        // The alias and cycle oracles address the original inline word homes.
+        enable_parameter_home_selection: false,
         enable_word_load_sharing: enabled,
         ..Mir6502Config::optimized()
     };

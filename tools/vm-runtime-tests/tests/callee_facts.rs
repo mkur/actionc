@@ -232,12 +232,22 @@ fn callee_facts_directional_reader_preserves_caller_and_pointee() {
                 assert_eq!(machine::bytes(&vm, base, 3), [0x55, 37, 0xaa]);
             }
             if config == optimized {
-                for (name, resident) in [("KeepReader", true), ("KeepWriter", false)] {
-                    let homes: Vec<_> = out.map.storage_symbols.iter().filter(|s|
-                        s.scope == actionc::codegen::CodegenSymbolScope::Routine(name.into())
-                        && s.kind == actionc::codegen::CodegenSymbolKind::Parameter).collect();
-                    assert!(!homes.is_empty());
-                    assert!(homes.iter().all(|s| (s.address < 256) == resident), "{name}: {homes:?}");
+                for routine in ["KeepReader", "KeepWriter"] {
+                    for parameter in ["p", "keep"] {
+                        let scope = actionc::codegen::CodegenSymbolScope::Routine(routine.into());
+                        let home = out.map.storage_symbols.iter().find(|s| {
+                            s.scope == scope
+                                && s.kind == actionc::codegen::CodegenSymbolKind::Parameter
+                                && s.name == parameter
+                        }).unwrap();
+                        // Only keep is live across the call that writes through p.
+                        assert_eq!(home.size, 2);
+                        if routine == "KeepReader" || parameter == "p" {
+                            assert!(home.address < 0xff, "{runtime:?}/{routine}/{parameter}");
+                        } else {
+                            assert!(home.address > 0xff, "{runtime:?}/{routine}/{parameter}");
+                        }
+                    }
                 }
             }
         }

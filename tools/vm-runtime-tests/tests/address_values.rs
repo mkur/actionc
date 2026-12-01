@@ -167,7 +167,27 @@ fn dynamic_local_addresses_preserve_pointer_bytes_and_byte_word_fields() {
             format!("BYTE ARRAY prefix({prefix})")
         };
         let source = format!(
-            "TYPE E=[BYTE ARRAY space({stride})]\nTYPE R=[{pad} {ty} value]\nTYPE T=[{prefix_declaration} E ARRAY rows(2)]\nT POINTER base=$0800\nCARD indexValue=$0802,input=$0804,observed=$0806\nBYTE calls=$0808\nCARD FUNC Index() calls==+1 RETURN(indexValue)\nCARD FUNC Read(T POINTER table CARD index) R POINTER item item=R POINTER(@table.rows(index)) RETURN(item.value)\nPROC Write(T POINTER table CARD index) R POINTER item item=R POINTER(@table.rows(index)) item.value=input RETURN\nPROC Main() observed=Read(base,Index()) Write(base,indexValue) RETURN\n"
+            "TYPE E=[BYTE ARRAY space({stride})]
+TYPE R=[{pad} {ty} value]
+TYPE T=[{prefix_declaration} E ARRAY rows(2)]
+T POINTER base=$0800
+CARD indexValue=$0802,input=$0804,observed=$0806
+BYTE calls=$0808
+CARD readPointer=$0809,writePointer=$080B
+CARD FUNC Index() calls==+1 RETURN(indexValue)
+CARD FUNC Read(T POINTER table CARD index)
+  R POINTER item
+  item=R POINTER(@table.rows(index))
+  readPointer=CARD(item)
+RETURN(item.value)
+PROC Write(T POINTER table CARD index)
+  R POINTER item
+  item=R POINTER(@table.rows(index))
+  item.value=input
+  writePointer=CARD(item)
+RETURN
+PROC Main() observed=Read(base,Index()) Write(base,indexValue) RETURN
+"
         );
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
             for crlf in [false, true] {
@@ -243,14 +263,12 @@ fn dynamic_local_addresses_preserve_pointer_bytes_and_byte_word_fields() {
                             1,
                             "{label}: effectful index once"
                         );
-                        for routine in ["Read", "Write"] {
+                        // The routines can reuse each other's zero-page homes after return.
+                        for (routine, snapshot) in [("Read", 0x0809), ("Write", 0x080B)] {
                             assert_eq!(
-                                vm.bus().ram().read_word(named_address(
-                                    &listing,
-                                    &format!("local_{routine}_item")
-                                )),
+                                vm.bus().ram().read_word(snapshot),
                                 pointer,
-                                "{label}: retained pointer"
+                                "{label}: pointer observed by {routine}"
                             );
                         }
                         expected[location..location + width]

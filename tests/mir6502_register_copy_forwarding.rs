@@ -33,7 +33,9 @@ fn register_copy_feature_is_independent_and_costed_on_neutral_sources() {
                 for origin in [0x3000, 0x41C7] {
                     let mut config = actionc::mir6502::Mir6502Config::optimized();
                     config.enable_register_copy_forwarding = false;
-                    // Keep strict per-pass savings separate from combined placement.
+                    // The isolated mode keeps the original parameter captures. The
+                    // combined mode can forward those captures during handoff.
+                    config.enable_parameter_home_selection = handoff;
                     config.enable_parameter_argument_handoff = handoff;
                     let old = actionc::mir6502::generate_output_with_config_and_runtime(
                         &nir, origin, &config, runtime,

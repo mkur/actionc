@@ -88,8 +88,14 @@ fn source_tail_proof_blocker_preserves_output_and_prior_cleanup() {
                 .find(|e| e.kind == "late-spill-pruning-result")
                 .unwrap()
                 .data;
-            assert_eq!(result["candidate_spills"], 1);
-            assert_eq!(result["reason"], "ReferencedOrExposed", "{result}");
+            let (candidates, reason) = match runtime {
+                Runtime::ActionCart => (1, "EarlierDecision(ArgumentStaging)"),
+                Runtime::Standalone => (0, "NoUnusedSpills"),
+            };
+            assert_eq!(result["candidate_spills"], candidates);
+            assert_eq!(result["unreferenced_spills"], candidates);
+            assert_eq!(result["accepted"], false);
+            assert_eq!(result["reason"], reason, "{result}");
             assert_eq!(result["removed_spills"], 0);
         }
     }

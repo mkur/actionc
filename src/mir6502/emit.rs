@@ -1232,11 +1232,8 @@ impl MirObjectLayout {
         }
     }
 
-    fn static_address(&self, id: crate::nir::SymbolId) -> Option<u16> {
-        self.statics.get(&id).and_then(|placement| match placement {
-            MirStoragePlacement::Absolute { address, .. } | MirStoragePlacement::ZeroPage { address, .. } => Some(*address),
-            MirStoragePlacement::Unresolved => None,
-        })
+    fn static_address(&self, id: SymbolId) -> Option<Absolute> {
+        placement_absolute(*self.statics.get(&id)?)
     }
 
     fn global_address(&self, id: crate::nir::SymbolId) -> Option<u16> {
@@ -1261,8 +1258,7 @@ impl MirObjectLayout {
                 Absolute::new(address)
             });
         }
-        let placement = self.statics.get(&id).copied()?;
-        placement_absolute(placement)
+        self.static_address(id)
     }
 
     fn local_data_address(
@@ -1321,9 +1317,7 @@ impl MirObjectLayout {
             MirMem::Global { id, offset } => {
                 Some(self.global_data_address(mir, *id)?.offset(*offset))
             }
-            MirMem::Static { id, offset } => {
-                Some(placement_absolute(self.statics.get(id).copied()?)?.offset(*offset))
-            }
+            MirMem::Static { id, offset } => Some(self.static_address(*id)?.offset(*offset)),
             MirMem::Local { id, offset } => {
                 Some(self.local_data_address(mir, routine, *id)?.offset(*offset))
             }
@@ -1899,7 +1893,7 @@ fn emit_data_relocation(
     }
 
     let target = match relocation.target {
-        MirDataRelocationTarget::Static(id) => ctx.layout.static_address(id).map(Absolute::new),
+        MirDataRelocationTarget::Static(id) => ctx.layout.static_address(id),
         MirDataRelocationTarget::Global(id) => ctx.layout.global_data_address(ctx.mir, id),
         MirDataRelocationTarget::Local { routine, id } => {
             ctx.layout.local_data_address(ctx.mir, routine, id)

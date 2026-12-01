@@ -50,6 +50,8 @@ fn compile(
         &nir,
         origin,
         &Mir6502Config {
+            // Keep the source operands in their inline homes for the capture/mutation oracle.
+            enable_parameter_home_selection: false,
             enable_argument_x_forwarding: false,
             enable_argument_staging_reduction: enabled,
             ..Mir6502Config::optimized()

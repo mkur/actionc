@@ -696,31 +696,48 @@ PROC Dispatch()
 }
 
 #[test]
-fn inline_asm_absolute_relocations_feed_known_callee_exit_state() {
-    let source = r#"
-BYTE sink=$0600
-
+fn inline_asm_return_slot_reload_depends_on_a_matching_review() {
+    // The fingerprint covers the byte-result ABI and LDA #$2A / STA $A0 / RTS.
+    let review = ";@actionc reviewed-6502 eb8affcc15be7c70\n;@actionc returns A=$A0";
+    for (contract, value, reload) in [
+        ("", "$2A", true),
+        (review, "$2A", false),
+        (review, "$2B", true),
+    ] {
+        let source = format!(
+            "BYTE sink=$0600
+{contract}
 BYTE FUNC MachineValue=*()
 ASM
-    lda #$2A
+    lda #{value}
     sta $A0
     rts
 ENDASM
-
 PROC Main()
-sink = MachineValue()
-RETURN
-"#;
-    let nir = nir::optimize_program(&nir::lower_program(&semir(source))).unwrap();
-    let output = mir6502::generate_output(&nir, 0x3000)
-        .expect("emit known inline-assembler callee exit state");
-
-    assert!(
-        !output
-            .bytes
-            .windows(5)
-            .any(|bytes| bytes == [0xA5, 0xA0, 0x8D, 0x00, 0x06])
-    );
+    sink=MachineValue()
+RETURN"
+        );
+        let nir = nir::optimize_program(&nir::lower_program(&semir(&source))).unwrap();
+        let output = mir6502::generate_output(&nir, 0x3000).unwrap();
+        let routine = |name| {
+            output
+                .map
+                .routine_ranges
+                .iter()
+                .find(|r| r.name == name)
+                .unwrap()
+        };
+        let [lo, hi] = routine("MachineValue").start.to_le_bytes();
+        let main = routine("Main");
+        let code = &output.bytes
+            [usize::from(main.start - output.origin)..usize::from(main.end - output.origin)];
+        let mut expected = vec![0x20, lo, hi]; // JSR MachineValue
+        if reload {
+            expected.extend([0xA5, 0xA0]); // LDA $A0
+        }
+        expected.extend([0x8D, 0x00, 0x06, 0x60]); // STA sink / RTS
+        assert_eq!(code, expected, "{contract:?} with LDA #{value}");
+    }
 }
 
 #[test]

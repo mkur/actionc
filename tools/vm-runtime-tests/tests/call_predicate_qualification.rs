@@ -212,6 +212,8 @@ fn enabled_disabled_and_conservative_calls_preserve_effectful_snapshots() {
 #[test]
 fn enabled_disabled_and_conservative_predicates_preserve_generic_and_local_results() {
     let mut off = Mir6502Config::optimized();
+    // Measure the predicate passes with the same parameter placement in each image.
+    off.enable_parameter_home_selection = false;
     off.enable_small_leaf_inlining = false;
     off.enable_call_predicate_arguments = false;
     off.enable_call_predicate_abi = false;
@@ -246,7 +248,7 @@ fn enabled_disabled_and_conservative_predicates_preserve_generic_and_local_resul
                 ] {
                     let output = compile(&text, config, runtime);
                     if label != "conservative" {
-                        assert!(output.bytes.len() <= baseline.bytes.len());
+                        assert!(output.bytes.len() <= baseline.bytes.len(), "{fixture}/{runtime:?}/{label}");
                     }
                     let image = actionc::codegen::format_load_file(&output);
                     let (mut vm, profile) = support::vm_for(runtime);

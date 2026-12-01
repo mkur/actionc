@@ -57,10 +57,10 @@ fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snap
                     .unwrap();
                     let stem = format!("neutral-{opt}-{rt:?}-{origin:04X}");
                     let image = codegen::format_load_file(&out);
-                    // The fixture was frozen before selective invalidation:
-                    // its ordinary saved-word comparison needs no second copy.
+                    // Raw and optimized NIR produce different CheckRoom loops.
+                    // The two routines that mutate the source retain their word snapshots.
                     for (name, bytes) in [
-                        ("CheckRoom", 89),
+                        ("CheckRoom", if opt { 75 } else { 73 }),
                         ("ChangedSource", 68),
                         ("ChangedHigh", 68),
                     ] {
@@ -72,7 +72,7 @@ fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snap
                             .unwrap();
                         assert_eq!(range.end - range.start, bytes, "{stem}: {name}");
                     }
-                    assert_eq!(image.len(), if opt { 411 } else { 402 }, "{stem}");
+                    assert_eq!(image.len(), if opt { 378 } else { 357 }, "{stem}");
                     if crlf {
                         assert_eq!(images[&stem], image);
                     } else {

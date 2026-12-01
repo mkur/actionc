@@ -50,11 +50,18 @@ fn late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence() {
                 .find(|e| e.kind == "late-cleanup-result")
                 .unwrap()
                 .data;
-            assert_eq!(result["accepted"], true, "{runtime:?} {origin:x}: {result}");
-            assert!(
-                actionc::codegen::format_load_file(&after).len()
-                    < actionc::codegen::format_load_file(&before).len()
-            );
+            let cost_emissions = if runtime == Runtime::ActionCart {
+                assert_eq!(result["accepted"], true, "{result}");
+                assert!(actionc::codegen::format_load_file(&after).len()
+                    < actionc::codegen::format_load_file(&before).len());
+                2
+            } else {
+                // In the standalone layout the physical alias check retains the stores.
+                assert_eq!(result["accepted"], false, "{result}");
+                assert_eq!(result["reason"], "ObservableAlias");
+                assert_eq!(after, before);
+                1
+            };
             assert_eq!(
                 after,
                 mir6502::generate_output_with_config_and_runtime(&input, origin, &on, runtime)
@@ -70,7 +77,7 @@ fn late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence() {
             }
             assert_eq!(
                 new_work["emission_invocations"].as_u64().unwrap(),
-                old_work["emission_invocations"].as_u64().unwrap() + 2
+                old_work["emission_invocations"].as_u64().unwrap() + cost_emissions
             );
         }
     }

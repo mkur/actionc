@@ -37,6 +37,8 @@ impl VmRunHooks for Reads {
 fn captured_bounds_preserve_zero_trip_wide_lanes_snapshots_and_fallbacks() {
     let source =
         include_str!("../../../surveys/tn/reproducers/captured-bounds.act").replace("\r\n", "\n");
+    // Reserve the guard bytes on either side of the ABI word result.
+    let source = format!("BYTE guardBefore=$9F,guardAfter=$A2\n{source}");
     let values = [
         0u16, 1, 7, 8, 9, 255, 256, 257, 511, 512, 1088, 1089, 4095, 4096, 0x7FFF, 0x8000, 0xFFF8,
         0xFFFF,

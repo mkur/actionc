@@ -102,7 +102,7 @@ fn explicit_source_storage_keeps_its_zero_page_address() {
             })
             .collect();
         assert_eq!(copy.iter().map(|s| s.size).sum::<u16>(), 4);
-        assert!(copy.iter().all(|s| s.address > 255));
+        assert!(copy.iter().all(|s| !(s.address..s.address + s.size).contains(&0xA2)));
     }
 }
 
@@ -255,11 +255,15 @@ fn handoff_mads_listings_reconstruct_and_relocate_with_lf_and_crlf() {
                         String::from_utf8_lossy(&result.stdout),
                         String::from_utf8_lossy(&result.stderr)
                     );
-                    assert_eq!(
-                        std::fs::read(image).unwrap(),
-                        outputs[i].object_bytes(),
-                        "{stem}"
-                    );
+                    let assembled = std::fs::read(image).unwrap();
+                    let expected = outputs[i].object_bytes();
+                    assert_eq!(assembled.len(), expected.len(), "{path} {stem} length");
+                    if let Some(offset) = assembled.iter().zip(expected).position(|(a, b)| a != b) {
+                        panic!(
+                            "{path} {stem} at file offset ${offset:04X}: assembled ${:02X}, expected ${:02X}",
+                            assembled[offset], expected[offset]
+                        );
+                    }
                 }
             }
         }
@@ -346,11 +350,7 @@ fn ordinary_action_capture_saves_final_bytes_and_cross_newline_artifacts() {
                             .iter()
                             .find(|r| r.name == name)
                             .unwrap();
-                        if name == "ForwardExtra" {
-                            assert_eq!(r.end - r.start, 22);
-                        } else {
-                            assert!(r.end - r.start < 22, "{name}");
-                        }
+                        assert_eq!(r.end - r.start, 7, "{name}");
                         let homes: u16 = out
                             .map
                             .storage_symbols
@@ -362,7 +362,7 @@ fn ordinary_action_capture_saves_final_bytes_and_cross_newline_artifacts() {
                             })
                             .map(|s| s.size)
                             .sum();
-                        assert_eq!(homes, if name == "ForwardExtra" { 4 } else { 0 }, "{name}");
+                        assert_eq!(homes, 0, "{name}");
                     }
                 }
             }

@@ -12,7 +12,6 @@ use actionc::semantic::{SemanticOptions, analyze, analyze_with_options, ir};
 fn cast_store_consumers_materialize_without_virtual_temps_or_cast_pseudos() {
     let (formatted, bytes) = compile_materialized_mir6502_fixture("casts.act");
 
-    assert!(!formatted.contains(" v"));
     assert!(!formatted.contains("extend"));
     assert!(!formatted.contains("truncate"));
     assert!(formatted.contains("store.b global g1+0, a"));
@@ -362,7 +361,6 @@ fn address_of_local_materializes_directly_to_word_store_home() {
     let (formatted, bytes) = compile_materialized_mir6502_fixture("address_of_local.act");
 
     assert!(!formatted.contains("lea local"));
-    assert!(!formatted.contains(" v"));
     assert!(formatted.contains("store.b global g0+0, a"));
     assert!(formatted.contains("store.b global g0+1, a"));
     assert!(bytes.windows(2).any(|bytes| bytes == [0xA9, 0x02]));
@@ -447,7 +445,7 @@ fn byte_multiply_into_word_store_keeps_runtime_high_result() {
     assert!(!formatted.contains("store.b fixed_zp $84"));
     assert!(!formatted.contains("store.b fixed_zp $85"));
     assert!(formatted.contains("store.b global g2+0, a"));
-    assert_spilled_x_is_reloaded_into_a(&formatted);
+    assert_multiply_high_byte_reloaded_into_a(&formatted);
     assert!(formatted.contains("store.b global g2+1, a"));
     assert!(bytes.windows(2).any(|bytes| bytes == [0x86, 0x84]));
 }
@@ -472,7 +470,7 @@ fn byte_multiply_subtract_into_word_store_keeps_runtime_high_result() {
     );
 
     assert!(formatted.contains("helper mulb args=[a, x]"));
-    assert_spilled_x_is_reloaded_into_a(&formatted);
+    assert_multiply_high_byte_reloaded_into_a(&formatted);
     assert!(formatted.contains("a =.b a sub #$00 carry_in=previous"));
     assert!(formatted.contains("store.b global g2+0, a"));
     assert!(formatted.contains("store.b global g2+1, a"));
@@ -692,7 +690,6 @@ fn dynamic_inline_byte_read_materializes_to_absolute_y() {
     assert!(formatted.contains("y =.b load global g1+0"));
     assert!(formatted.contains("a =.b load global g0+0[y]"));
     assert!(!formatted.contains("computed"));
-    assert!(!formatted.contains(" v"));
     assert!(bytes.windows(3).any(|bytes| bytes == [0xAC, 0x04, 0x30]));
     assert!(bytes.windows(3).any(|bytes| bytes == [0xB9, 0x00, 0x30]));
 }
@@ -704,7 +701,6 @@ fn dynamic_inline_byte_write_materializes_to_absolute_y() {
     assert!(formatted.contains("y =.b load global g1+0"));
     assert!(formatted.contains("store.b global g0+0[y], a"));
     assert!(!formatted.contains("computed"));
-    assert!(!formatted.contains(" v"));
     assert!(bytes.windows(3).any(|bytes| bytes == [0xAC, 0x04, 0x30]));
     assert!(bytes.windows(3).any(|bytes| bytes == [0x99, 0x00, 0x30]));
 }
@@ -721,7 +717,6 @@ fn unsized_dynamic_word_read_materializes_to_indirect_byte_lanes() {
     assert!(formatted.contains("store.b global g2+1, a"));
     assert!(!formatted.contains("load *"));
     assert!(!formatted.contains("computed"));
-    assert!(!formatted.contains(" v"));
     assert!(bytes.windows(1).any(|bytes| bytes == [0x0A]));
     assert!(bytes.windows(2).any(|bytes| bytes == [0xB1, 0xAC]));
 }
@@ -738,7 +733,6 @@ fn descriptor_dynamic_word_read_materializes_to_indirect_byte_lanes() {
     assert!(formatted.contains("store.b global g2+1, a"));
     assert!(!formatted.contains("load *"));
     assert!(!formatted.contains("computed"));
-    assert!(!formatted.contains(" v"));
     assert!(bytes.windows(1).any(|bytes| bytes == [0x0A]));
     assert!(bytes.windows(2).any(|bytes| bytes == [0xB1, 0xAC]));
 }
@@ -753,7 +747,6 @@ fn unsized_dynamic_word_write_materializes_to_indirect_byte_lanes() {
     assert!(formatted.contains("store_indirect (zp$AC),scaled_y+1 a"));
     assert!(!formatted.contains("store.w *"));
     assert!(!formatted.contains("computed"));
-    assert!(!formatted.contains(" v"));
     assert!(bytes.windows(1).any(|bytes| bytes == [0x0A]));
     assert!(bytes.windows(2).any(|bytes| bytes == [0x91, 0xAC]));
 }
@@ -768,7 +761,6 @@ fn descriptor_dynamic_word_write_materializes_to_indirect_byte_lanes() {
     assert!(formatted.contains("store_indirect (zp$AC),scaled_y+1 a"));
     assert!(!formatted.contains("store.w computed"));
     assert!(!formatted.contains("computed"));
-    assert!(!formatted.contains(" v"));
     assert!(bytes.windows(1).any(|bytes| bytes == [0x0A]));
     assert!(bytes.windows(2).any(|bytes| bytes == [0x91, 0xAC]));
 }
@@ -808,10 +800,6 @@ fn descriptor_backed_constant_word_reads_materialize_to_indirect_lanes() {
             "{fixture} did not load through its descriptor backing:\n{formatted}"
         );
         assert!(
-            !formatted.contains(" v"),
-            "{fixture} leaked virtual temps:\n{formatted}"
-        );
-        assert!(
             bytes.windows(2).any(|bytes| bytes == [0xB1, 0xAC]),
             "{fixture} did not emit LDA ($AC),Y"
         );
@@ -839,7 +827,6 @@ fn pointer_equality_branch_materializes_to_byte_lane_flag_branches() {
     assert!(formatted.contains("branch flag z_set"));
     assert!(!formatted.contains("cmp.w"));
     assert!(!formatted.contains("branch bool"));
-    assert!(!formatted.contains(" v"));
     assert!(
         bytes
             .windows(2)
@@ -864,7 +851,6 @@ fn unsigned_word_relational_branch_materializes_to_cmp_sbc_carry_chain() {
     assert!(!formatted.contains("cmp_word_lo_lt"));
     assert!(!formatted.contains("cmp.w"));
     assert!(!formatted.contains("branch bool"));
-    assert!(!formatted.contains(" v"));
     assert!(
         bytes
             .windows(2)
@@ -912,7 +898,6 @@ fn short_circuit_and_or_materialize_to_control_flow() {
         assert!(!formatted.contains(" and "));
         assert!(!formatted.contains(" or "));
         assert!(!formatted.contains("branch bool"));
-        assert!(!formatted.contains(" v"));
     }
     assert!(
         and_bytes
@@ -1012,10 +997,6 @@ fn final_gap_cluster_fixtures_materialize_and_emit() {
     ] {
         let (formatted, bytes) = compile_materialized_mir6502_fixture(fixture);
 
-        assert!(
-            !formatted.contains(" v"),
-            "{fixture} leaked virtual temps:\n{formatted}"
-        );
         assert!(
             !formatted.contains("computed"),
             "{fixture} leaked computed-index pseudo ops:\n{formatted}"
@@ -1192,6 +1173,7 @@ fn compile_materialized_mir6502_fixture_with_runtime(
         runtime,
     )
     .unwrap_or_else(|err| panic!("materialize MIR6502 for {}: {err:?}", fixture.display()));
+    // PreEmission rejects virtual temp operands, including individual byte lanes.
     mir6502::verify_program(&materialized, mir6502::MirPhase::PreEmission).unwrap_or_else(|err| {
         panic!(
             "verify materialized MIR6502 for {}: {err:?}",
@@ -1210,20 +1192,27 @@ fn compile_materialized_mir6502_fixture_with_runtime(
     (formatted, output.bytes)
 }
 
-fn assert_spilled_x_is_reloaded_into_a(formatted: &str) {
-    let home = formatted
+fn assert_multiply_high_byte_reloaded_into_a(formatted: &str) {
+    let mut after_multiply = formatted
         .lines()
+        .map(str::trim)
+        .skip_while(|line| !line.starts_with("helper mulb "))
+        .skip(1)
+        .take_while(|line| *line != "return");
+    let home = after_multiply
         .find_map(|line| {
-            line.trim()
-                .strip_prefix("store.b spill ")
-                .and_then(|rest| rest.strip_suffix(", x"))
+            let home = line.strip_prefix("store.b ")?.strip_suffix(", x")?;
+            (home.starts_with("spill ") || home.starts_with("zp")).then_some(home)
         })
-        .expect("runtime high byte is preserved from X in a spill");
+        .expect("multiply saves the high result from X");
+    let reload = format!("a =.b load {home}");
     assert!(
-        formatted
-            .lines()
-            .any(|line| line.trim() == format!("a =.b load spill {home}")),
-        "runtime high-byte spill {home} must be reloaded into A"
+        after_multiply.any(|line| line == reload),
+        "missing {reload}"
+    );
+    assert!(
+        after_multiply.any(|line| line == "store.b global g2+1, a"),
+        "high result must reach the word destination"
     );
 }
 

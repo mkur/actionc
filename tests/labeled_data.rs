@@ -120,6 +120,8 @@ fn check(
 
 #[test]
 fn labeled_data_6502_emits_exact_payload_and_relocated_addresses() {
+    use actionc::codegen::CodegenRelocationKind::{High8, Low8, Word16};
+
     let n = program(TargetId::Atari6502);
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         let output = mir6502::generate_output_with_config_and_runtime(
@@ -130,20 +132,37 @@ fn labeled_data_6502_emits_exact_payload_and_relocated_addresses() {
         )
         .unwrap();
         let address = |name| {
-            u32::from(
-                output
-                    .map
-                    .storage_symbols
-                    .iter()
-                    .find(|s| s.name.eq_ignore_ascii_case(name))
-                    .unwrap_or_else(|| panic!("missing {name}, {runtime:?}: {:?}", output.map.storage_symbols))
-                    .address,
-            )
+            output
+                .map
+                .storage_symbols
+                .iter()
+                .find(|s| s.name.eq_ignore_ascii_case(name))
+                .unwrap_or_else(|| panic!("missing {name}, {runtime:?}"))
+                .address
         };
-        check(address("links"), address("bytes"), 2, false, |a, len| {
-            let offset = a as usize - 0x3000;
+        let links = address("links");
+        let bytes = address("bytes");
+        check(links.into(), bytes.into(), 2, false, |a, len| {
+            let offset = a as usize - usize::from(output.origin);
             output.bytes[offset..offset + len].to_vec()
         });
+        for (site, target, addend, kind) in [
+            (links, bytes, 0, Word16),
+            (links + 2, bytes, 0, Low8),
+            (links + 3, bytes, 0, High8),
+            (links + 4, links, 2, Word16),
+            (bytes + 3, bytes, 0, Word16),
+        ] {
+            let relocation = output
+                .relocations
+                .iter()
+                .find(|r| r.value_offset == site - output.origin);
+            assert_eq!(
+                relocation.map(|r| (r.target_offset, r.addend, r.kind)),
+                Some((target - output.origin, addend, kind)),
+                "{runtime:?} DATA relocation at ${site:04X}"
+            );
+        }
         assert_eq!(
             output
                 .routine_addresses

@@ -223,14 +223,13 @@ fn maybe_byte_example_reports_cost_to_printbe_without_running_printing() {
                     vm.cpu().cycles() - start <= 23,
                     "CASE must not regain its snapshot or preliminary validity check"
                 );
-                assert!(
-                    compiled.object_bytes().len()
-                        <= if runtime == Runtime::ActionCart {
-                            45
-                        } else {
-                            281
-                        }
-                );
+                // Standalone links the resident numeric output routines into the XEX.
+                let image_budget = match runtime {
+                    Runtime::ActionCart => 45,
+                    Runtime::Standalone => 292,
+                };
+                let size = compiled.object_bytes().len();
+                assert!(size <= image_budget, "{runtime:?}: {size} bytes, budget {image_budget}");
             }
         }
     }
