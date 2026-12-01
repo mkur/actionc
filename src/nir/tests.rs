@@ -1,3 +1,4 @@
+mod static_arguments;
 use super::*;
 
 use std::collections::BTreeSet;

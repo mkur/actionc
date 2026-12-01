@@ -85,7 +85,7 @@ pub fn optimize_program_with_promotion(
     program: &NirProgram,
     promotion: NirPromotionPolicy,
 ) -> Result<NirProgram, Vec<NirDiagnostic>> {
-    let optimized = optimizer::optimize_program(program)?;
+    let optimized = optimizer::optimize_linked_program(program)?;
     // Programs without aggregate captures retain the existing scalar schedule.
     // The dependent fixed point is only needed for the new byte proofs.
     if !optimized.routines.iter().any(|routine| {

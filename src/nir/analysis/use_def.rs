@@ -70,6 +70,11 @@ impl NirUseDef {
             definitions: BTreeMap::new(),
             uses: BTreeMap::new(),
         };
+        let mut record = |value: &NirValue, site| {
+            if let NirValue::Temp { id, .. } = value {
+                facts.uses.entry(*id).or_default().push(site);
+            }
+        };
         for block in &routine.blocks {
             for param in &block.params {
                 facts
@@ -88,9 +93,9 @@ impl NirUseDef {
                         op_index: Some(op_index),
                     });
                 }
-                record_op_uses(&mut facts.uses, block.id, op_index, op);
+                visit_op_values(&mut record, block.id, op_index, op);
             }
-            record_terminator_uses(&mut facts.uses, block.id, &block.terminator);
+            visit_terminator_values(&mut record, block.id, &block.terminator);
         }
         facts
     }
@@ -163,8 +168,8 @@ fn op_definition(op: &NirOp) -> Option<TempId> {
     }
 }
 
-fn record_op_uses(
-    uses: &mut BTreeMap<TempId, Vec<NirUseSite>>,
+pub(in crate::nir) fn visit_op_values(
+    uses: &mut impl FnMut(&NirValue, NirUseSite),
     block: BlockId,
     op_index: usize,
     op: &NirOp,
@@ -273,8 +278,8 @@ fn record_op_uses(
     }
 }
 
-fn record_terminator_uses(
-    uses: &mut BTreeMap<TempId, Vec<NirUseSite>>,
+pub(in crate::nir) fn visit_terminator_values(
+    uses: &mut impl FnMut(&NirValue, NirUseSite),
     block: BlockId,
     terminator: &NirTerminator,
 ) {
@@ -311,7 +316,7 @@ fn record_terminator_uses(
     }
 }
 
-fn record_edge_uses(uses: &mut BTreeMap<TempId, Vec<NirUseSite>>, block: BlockId, edge: &NirEdge) {
+fn record_edge_uses(uses: &mut impl FnMut(&NirValue, NirUseSite), block: BlockId, edge: &NirEdge) {
     for (index, value) in edge.args.iter().enumerate() {
         record_value(
             uses,
@@ -327,7 +332,7 @@ fn record_edge_uses(uses: &mut BTreeMap<TempId, Vec<NirUseSite>>, block: BlockId
     }
 }
 
-fn record_place(uses: &mut BTreeMap<TempId, Vec<NirUseSite>>, place: &NirPlace, site: NirUseSite) {
+fn record_place(uses: &mut impl FnMut(&NirValue, NirUseSite), place: &NirPlace, site: NirUseSite) {
     match &place.kind {
         NirPlaceKind::Deref { addr } => record_value(uses, addr, site),
         NirPlaceKind::Index {
@@ -345,7 +350,7 @@ fn record_place(uses: &mut BTreeMap<TempId, Vec<NirUseSite>>, place: &NirPlace, 
 }
 
 fn record_real_source(
-    uses: &mut BTreeMap<TempId, Vec<NirUseSite>>,
+    uses: &mut impl FnMut(&NirValue, NirUseSite),
     source: &NirRealSource,
     site: NirUseSite,
 ) {
@@ -354,13 +359,11 @@ fn record_real_source(
     }
 }
 
-fn record_value(uses: &mut BTreeMap<TempId, Vec<NirUseSite>>, value: &NirValue, site: NirUseSite) {
+fn record_value(uses: &mut impl FnMut(&NirValue, NirUseSite), value: &NirValue, site: NirUseSite) {
     if let NirValue::Aggregate { place } = value {
         record_place(uses, place, site);
     }
-    if let NirValue::Temp { id, .. } = value {
-        uses.entry(*id).or_default().push(site);
-    }
+    uses(value, site);
 }
 
 #[cfg(test)]

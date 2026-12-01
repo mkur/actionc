@@ -16,11 +16,24 @@ use crate::target::ByteSize;
 
 #[path = "optimizer_indexes.rs"]
 mod indexes;
+#[path = "static_arguments.rs"]
+pub(super) mod static_arguments;
 
 pub(super) fn optimize_program(program: &NirProgram) -> Result<NirProgram, Vec<NirDiagnostic>> {
+    optimize_values(program, false)
+}
+
+pub(super) fn optimize_linked_program(program: &NirProgram) -> Result<NirProgram, Vec<NirDiagnostic>> {
+    optimize_values(program, true)
+}
+
+fn optimize_values(program: &NirProgram, linked_entry: bool) -> Result<NirProgram, Vec<NirDiagnostic>> {
     verify_program(program)?;
     let mut optimized = program.clone();
-    let storage = analyze_program_storage(&optimized);
+    let storage = analyze_program_storage(program);
+    if linked_entry {
+        static_arguments::propagate(&mut optimized, &storage);
+    }
     for (routine, storage) in optimized.routines.iter_mut().zip(&storage.routines) {
         optimize_routine(routine, storage);
     }

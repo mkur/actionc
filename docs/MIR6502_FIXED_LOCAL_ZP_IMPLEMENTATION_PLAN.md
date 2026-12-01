@@ -112,3 +112,17 @@ The fixed-local, parameter-home and zero-page unit groups passed. The two
 home-placement integration targets passed all 38 tests, including the MADS
 listing and relocation check with LF and CRLF input. The VM home-admission
 target passed all 18 tests.
+
+## Apply storage ownership to Lipsum
+
+`Run` is the only caller of `WriteGraphics8` and passes the same counted
+string literal on every iteration. The compiler places that literal.
+`WriteGraphics8` never reassigns `text` or exposes the address of its
+parameter cell. The proposed optimization is to propagate the literal's
+symbolic address. Then `text(0)` reads the length byte at the label, and
+`text(textIndex)` reads the indexed byte from the same object. There is
+no live text-pointer home to preserve across the glyph read or screen write.
+The fixed locals at `$E0–$E7` retain their declared addresses.
+[Renderer and caller](../samples/benchmarks/bench/lipsum.act#L11-L32) ·
+[Parameter home decision](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#decision) ·
+[Static address propagation plan](NIR_STATIC_ADDRESS_PARAMETER_PROPAGATION_PLAN.md)

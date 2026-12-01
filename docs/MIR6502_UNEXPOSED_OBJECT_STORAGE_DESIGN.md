@@ -56,6 +56,24 @@ Taking the address of a pointer *cell* exposes that cell. Reading the pointer
 value, passing that value or dereferencing it does not by itself expose the cell.
 The pointed-to program storage remains observable in all cases.
 
+### Compiler-chosen addresses and programmer-managed memory
+
+The compiler places ordinary unexposed parameter cells and static literals.
+The program and loader are responsible for choosing raw memory regions
+compatible with the loaded image and platform reservations. A program that
+needs a particular address can declare fixed storage or use an explicit
+physical address. The compiler must honor those uses, exposed aliases and
+ABI or machine-code references when choosing a layout.
+
+Apply this rule to the specific object an optimization changes. A reviewed
+`SYS.Peek` reads its target and a reviewed `SYS.Poke` writes its target.
+Neither operation by itself exposes an unrelated pointer cell. Preserve the
+target access, its order, hardware effects and the provider's actual scratch
+use. When a physical access identifies bytes in an old or proposed home,
+check that overlap. Proving the bounds of an unrelated buffer is unnecessary
+to substitute a known pointer value for a read of an unexposed cell.
+[Parameter home selection](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#decision)
+
 ## Three independent facts
 
 | Fact | Question | Existing authority to extend/reuse |

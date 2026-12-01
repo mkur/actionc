@@ -38,8 +38,17 @@ records the completed entry-fact refinement.
 
 ## Decision
 
-For ordinary locals and parameters whose address the compiler controls,
-optimized MIR6502 defaults to a ZP memory home. Inline storage is the
+First ask whether the parameter needs a cell at all. Whole-program
+propagation may substitute a static object's symbolic address when every
+reachable entry supplies the same object and offset, the parameter keeps
+that value at every replaced use, and its cell is unexposed. An unknown
+external or indirect caller leaves the incoming value open. Each dereference
+still accesses the object's current contents. Omitting the cell also requires
+that the entry ABI and explicit physical observations permit its removal.
+[Storage ownership rule](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#compiler-chosen-addresses-and-programmer-managed-memory)
+
+For ordinary locals and parameters that need memory and whose address the
+compiler controls, optimized MIR6502 defaults to a ZP home. Inline storage is the
 fallback when the required bytes are unavailable over the object's lifetime.
 The private-home design specifies pool ownership at calls and how to qualify
 placements. [Private ZP home placement](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md)
