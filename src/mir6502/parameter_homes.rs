@@ -11,7 +11,6 @@ mod abi_only;
 pub(super) mod unused;
 mod admission;
 mod lifetimes;
-#[cfg(test)]
 mod fixed_sharing;
 mod logical;
 mod observations;
@@ -59,6 +58,9 @@ pub(super) fn select_output(
         input: Arc::new(resume.core.checkpoint.input.program.clone()),
         executable: baseline,
     };
+    if trace.enabled() {
+        fixed_sharing::diagnose(&selected.input, trace);
+    }
     // Choose live homes while the entire ABI frame is still available to the
     // register and cross-call analyses. Then remove any unused ordinary cells.
     let elide_unused = |selected: SelectedPlacement| {

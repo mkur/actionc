@@ -35,9 +35,11 @@ impl Access {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Projection<'a> {
     program: &'a MirProgram,
     layout: Option<&'a MirPhysicalMemory>,
+    logical_parameters: bool,
 }
 
 impl Projection<'_> {
@@ -46,6 +48,9 @@ impl Projection<'_> {
             return mask(address, width);
         }
         // Named homes are checked separately, including discontiguous lanes.
+        if self.logical_parameters && matches!(mem, MirMem::Param { .. }) {
+            return 0;
+        }
         if let MirMem::Param { id, offset } = mem
             && let Some(lanes) = r.frame.parameter_lanes(*id)
         {
@@ -114,12 +119,53 @@ impl Projection<'_> {
         }
     }
 
+    // A normal-return preservation guarantee alone says nothing about an
+    // incoming value being read. Use independently closed read/write ranges.
+    fn reviewed_machine(&self, r: &MirRoutine) -> Option<Access> {
+        let facts = crate::mir6502::analysis::known_callees::reviewed_contract(self.program, r)?;
+        if !facts.buffers.is_empty() || facts.indirect_writes.is_some() {
+            return None;
+        }
+        let ranges =
+            |direction: &Option<Vec<crate::callee6502::DataRange<crate::nir::SymbolId>>>| {
+                direction.as_ref().map_or(ALL, |ranges| {
+                    ranges.iter().fold(0, |bits, range| {
+                        let Some(bytes) = range
+                            .end
+                            .checked_sub(range.start)
+                            .and_then(|n| n.checked_add(1))
+                        else {
+                            return ALL;
+                        };
+                        if let Some(id) = range.global {
+                            let mem = MirMem::Global {
+                                id,
+                                offset: range.start,
+                            };
+                            let address = fixed_storage_address(self.program, &mem)
+                                .or_else(|| self.layout?.address(r.id, &mem));
+                            bits | address.map_or(ALL, |a| mask(a, bytes))
+                        } else {
+                            bits | mask(range.start, bytes)
+                        }
+                    })
+                })
+            };
+        Some(Access {
+            reads: ranges(&facts.reads),
+            writes: ranges(&facts.writes),
+            defines: 0,
+        })
+    }
+
     fn op(&self, r: &MirRoutine, op: &MirOp) -> Access {
         match op {
-            MirOp::MachineBlock { .. }
-            | MirOp::RuntimeHelper { .. }
-            | MirOp::SArgsCapture { .. }
-            | MirOp::Call { .. } => return Access::unknown(),
+            MirOp::MachineBlock { .. } => {
+                return self.reviewed_machine(r).unwrap_or_else(Access::unknown);
+            }
+            MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. } | MirOp::Call { .. } => {
+                return Access::unknown();
+            }
             _ => {}
         }
         let mut access = self.memory(r, &classify_op(op).memory);
@@ -145,6 +191,7 @@ struct Site {
     routine: RoutineId,
     at: MirSite,
     access: Access,
+    logical: Access,
     next: Vec<usize>,
 }
 
@@ -158,6 +205,10 @@ struct Flow {
 
 impl Flow {
     fn new(projection: &Projection<'_>) -> Option<Self> {
+        let logical = Projection {
+            logical_parameters: true,
+            ..*projection
+        };
         let mut sites = Vec::new();
         let mut entries = BTreeMap::new();
         let mut exits = BTreeMap::new();
@@ -177,6 +228,7 @@ impl Flow {
                             op_index,
                         },
                         access: projection.op(r, op),
+                        logical: logical.op(r, op),
                         next: vec![sites.len() + 1],
                     });
                 }
@@ -185,6 +237,7 @@ impl Flow {
                     routine: r.id,
                     at: MirSite::Terminator { block: block.id },
                     access,
+                    logical: logical.memory(r, &classify_terminator(&block.terminator).memory),
                     next: vec![],
                 });
             }
@@ -230,6 +283,9 @@ impl Flow {
         live
     }
 }
+
+mod contexts;
+pub(super) use contexts::diagnose;
 
 #[cfg(test)]
 mod tests;
