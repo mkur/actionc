@@ -52,7 +52,7 @@ impl MirProgram {
             }
         }
         for routine in &self.routines {
-            bytes.extend(&routine.frame.fixed_local_zero_page);
+            bytes.extend(routine.frame.fixed_locals.iter().flat_map(MirFixedLocal::zero_page_bytes));
             for slot in routine.frame.params.iter().chain(&routine.frame.locals) {
                 if let MirStorageBase::Absolute(start) = slot.base {
                     bytes.extend(absolute_zero_page_bytes(
@@ -425,13 +425,29 @@ pub struct MirFrame {
     pub virtual_zero_page: Vec<MirZpSlot>,
     pub fixed_zero_page: Vec<MirFixedZpSlot>,
     /// Source-declared absolute locals that lower directly to numeric operands.
-    pub fixed_local_zero_page: BTreeSet<u8>,
+    pub fixed_locals: Vec<MirFixedLocal>,
     pub zero_page_allocations: Vec<MirZpAllocation>,
     /// Physical bytes first reserved by source-home placement. Pre-existing
     /// fixed and runtime reservations remain exclusive.
     pub named_zp_reservations: Vec<MirFixedZpSlot>,
     /// Virtual slots created for private byte spills after core coloring.
     pub spill_zp_slots: Vec<MirZpSlot>,
+}
+
+/// A source declaration keeps its original identity when copied into an inline caller.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MirFixedLocal {
+    pub owner: RoutineId,
+    pub local: LocalId,
+    pub address: u16,
+    pub bytes: u32,
+    pub plain_scalar: bool,
+}
+
+impl MirFixedLocal {
+    pub(super) fn zero_page_bytes(&self) -> impl Iterator<Item = u8> {
+        absolute_zero_page_bytes(self.address, self.bytes)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

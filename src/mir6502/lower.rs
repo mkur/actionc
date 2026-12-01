@@ -1,4 +1,4 @@
-use super::ir::{MirStoragePurpose, absolute_zero_page_bytes};
+use super::ir::{MirFixedLocal, MirStoragePurpose, absolute_zero_page_bytes};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod wide;
@@ -742,16 +742,29 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                     ) && !elided_real_locals.contains(&local.id)
                 })
                 .count();
-            let fixed_local_zero_page = routine
+            let fixed_locals = routine
                 .locals
                 .iter()
                 .filter_map(|local| match local.backing {
                     NirLocalBacking::Absolute(address) => {
-                        Some((nir_address_u16(address), local.layout.size.get()))
+                        let address = nir_address_u16(address);
+                        let bytes = local.layout.size.get();
+                        absolute_zero_page_bytes(address, bytes).next()?;
+                        Some(MirFixedLocal {
+                            owner: RoutineId(routine.id.0),
+                            local: local.id,
+                            address,
+                            bytes,
+                            plain_scalar: local.storage == nir::NirStorageClass::Scalar
+                                && local.purpose == NirLocalPurpose::Storage
+                                && local.init.is_none()
+                                && !routine.locals.iter().any(|other| matches!(
+                                    other.backing, NirLocalBacking::Alias { target, .. } if target == local.id
+                                )),
+                        })
                     }
                     _ => None,
                 })
-                .flat_map(|(start, size)| absolute_zero_page_bytes(start, size))
                 .collect();
 
             MirRoutine {
@@ -895,7 +908,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                     spills: Vec::new(),
                     virtual_zero_page: Vec::new(),
                     fixed_zero_page: fixed_zero_page_slots(&blocks),
-                    fixed_local_zero_page,
+                    fixed_locals,
                     named_zp_reservations: Vec::new(),
                     spill_zp_slots: Vec::new(),
                     zero_page_allocations: Vec::new(),

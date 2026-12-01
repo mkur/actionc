@@ -1,4 +1,5 @@
 use super::*;
+use crate::mir6502::ir::MirFixedLocal;
 use crate::mir6502::{lower_program, materialize_program, verify_program};
 
 fn lower(source: &str) -> MirProgram {
@@ -23,9 +24,14 @@ fn fixed_local_zp_reserves_the_declared_extent() {
          RETURN",
     );
     assert_eq!(
-        mir.routines[0].frame.fixed_local_zero_page,
+        mir.routines[0].frame.fixed_locals.iter().flat_map(MirFixedLocal::zero_page_bytes).collect::<BTreeSet<_>>(),
         BTreeSet::from([0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xFF]),
     );
+    let fixed = &mir.routines[0].frame.fixed_locals;
+    assert!(fixed.iter().all(|local| local.owner == mir.routines[0].id));
+    let overlapping: Vec<_> = fixed.iter().filter(|l| l.zero_page_bytes().any(|b| b == 0xe3)).collect();
+    assert_eq!(overlapping.len(), 2);
+    assert_ne!(overlapping[0].local, overlapping[1].local);
     assert_eq!(
         mir.declared_zero_page(),
         BTreeSet::from([0xE0, 0xE1, 0xE2, 0xE3, 0xE4, 0xEB, 0xFF]),
@@ -91,7 +97,7 @@ fn fixed_local_zp_exhaustion_keeps_optional_spills_inline() {
 
     // Establish that these operations form an eligible spill interval.
     let mut unreserved = mir.clone();
-    unreserved.routines[0].frame.fixed_local_zero_page.clear();
+    unreserved.routines[0].frame.fixed_locals.clear();
     let trace = crate::mir6502::trace::Trace::disabled();
     assert!(
         !spills::lower_block_local_byte_spills_to_zero_page_traced(&mut unreserved, &trace)
