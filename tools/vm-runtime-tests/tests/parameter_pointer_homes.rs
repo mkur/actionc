@@ -1,5 +1,4 @@
-//! Placement-only execution oracles for the real TN routine and an independent
-//! two-pointer loop. Watchpoints compare pointee read order, not scratch traffic.
+//! VM checks for pointer homes in TN, pointer loops, copies and record writes.
 use actionc::{
     compiler::Runtime,
     mir6502::{self, Mir6502Config},
@@ -369,6 +368,143 @@ PROC Main() result=Pair($7000,$7500) DO OD RETURN";
             assert_eq!(expected, 1);
             assert_eq!(actual, expected);
             assert_eq!(new_reads, reads);
+        }
+    }
+}
+
+const BUFFER_START: u16 = 0x70fa;
+
+// Both fixtures take two input words at $0680/$0682 and publish their return value at $0684.
+fn assert_buffer_call(
+    output: &actionc::codegen::CodegenOutput,
+    runtime: Runtime,
+    inputs: [u16; 2],
+    initial: &[u8],
+    writes: &[(u16, u8)],
+    result: u16,
+) {
+    let (mut vm, profile) = support::vm_for(runtime);
+    vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(output))
+        .unwrap();
+    let ram = vm.bus_mut().ram_mut();
+    ram.write_word(0x0680, inputs[0]);
+    ram.write_word(0x0682, inputs[1]);
+    ram.write_word(0x0684, !result);
+    ram.map(BUFFER_START, initial).unwrap();
+    for address in BUFFER_START..BUFFER_START + initial.len() as u16 {
+        vm.bus_mut().add_watchpoint(address);
+    }
+    vm.bus_mut().clear_events();
+    vm = machine::call(vm, &mut Observe, output.run_address, &[]);
+
+    let actual_writes: Vec<_> = vm
+        .bus()
+        .events()
+        .iter()
+        .filter(|event| event.access == BusAccess::Write)
+        .map(|event| (event.address, event.value))
+        .collect();
+    assert_eq!(actual_writes, writes, "{runtime:?}, inputs={inputs:04x?}");
+    assert_eq!(
+        vm.bus().ram().read_word(0x0684),
+        result,
+        "{runtime:?}, inputs={inputs:04x?}"
+    );
+    let mut expected = initial.to_vec();
+    for &(address, value) in writes {
+        expected[usize::from(address - BUFFER_START)] = value;
+    }
+    assert_eq!(machine::bytes(&vm, BUFFER_START, initial.len()), expected);
+}
+
+fn assert_word_placement(
+    output: &actionc::codegen::CodegenOutput,
+    routine: &str,
+    parameter: &str,
+    homes: bool,
+) {
+    use actionc::codegen::{CodegenSymbolKind, CodegenSymbolScope};
+    let scope = CodegenSymbolScope::Routine(routine.into());
+    let slot = output
+        .map
+        .storage_symbols
+        .iter()
+        .find(|s| s.scope == scope && s.kind == CodegenSymbolKind::Parameter && s.name == parameter)
+        .unwrap_or_else(|| panic!("missing {routine}.{parameter}"));
+    assert_eq!(slot.size, 2);
+    if homes {
+        assert!(slot.address < 0xff, "{routine}.{parameter}: {slot:?}");
+    } else {
+        assert!(slot.address >= 0x100, "{routine}.{parameter}: {slot:?}");
+    }
+}
+
+#[test]
+fn optimized_homes_preserve_reverse_pointer_copy_order_and_result() {
+    let source = "BYTE POINTER destination=$0680,source=$0682
+CARD result=$0684
+PROC CopyBytes(BYTE POINTER dst,src BYTE n)
+  WHILE n DO
+    n==-1
+    dst(n)=src(n)
+  OD
+RETURN
+CARD FUNC AppendBytes(BYTE POINTER dst,src)
+  CopyBytes(dst+dst^+1,src+1,src^)
+RETURN(dst+dst^+1)
+PROC Main() result=AppendBytes(destination,source) RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for homes in [false, true] {
+            let output = compile(source, runtime, 0x3000, homes);
+            assert_word_placement(&output, "CopyBytes", "src", homes);
+            let dst = BUFFER_START + 1;
+            // Disjoint buffers, an overlapping shift one byte to the right across $70FF, and an empty copy.
+            for (src, prefix_len, count) in [(0x7102, 1u8, 3u8), (0x70fd, 3, 3), (0x7102, 3, 0)] {
+                let mut initial = [0xa5; 16];
+                initial[1] = prefix_len;
+                let offset = usize::from(src - BUFFER_START);
+                let data = [0x31, 0x82, 0xf4];
+                initial[offset] = count;
+                initial[offset + 1..offset + 4].copy_from_slice(&data);
+                let first = dst + u16::from(prefix_len) + 1;
+                let writes: Vec<_> = (0..count)
+                    .rev()
+                    .map(|i| (first + u16::from(i), data[usize::from(i)]))
+                    .collect();
+                assert_buffer_call(&output, runtime, [dst, src], &initial, &writes, first);
+            }
+        }
+    }
+}
+
+#[test]
+fn optimized_homes_preserve_record_field_write_order_and_live_word() {
+    let source = "TYPE Row=[BYTE first,second,third,fourth]
+Row POINTER target=$0680
+CARD input=$0682,result=$0684
+CARD FUNC UpdateRow(Row POINTER p CARD value)
+  p.third=BYTE(value RSH 8)
+  p.first=BYTE(value)
+  p.fourth=p.first+p.third
+RETURN(value+p.fourth)
+PROC Main() result=UpdateRow(target,input) RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for homes in [false, true] {
+            let output = compile(source, runtime, 0x3000, homes);
+            assert_word_placement(&output, "UpdateRow", "value", homes);
+            for (row, value) in [(0x70ff, 0x12ffu16), (0x7100, 0xffff)] {
+                let [lo, hi] = value.to_le_bytes();
+                let sum = lo.wrapping_add(hi);
+                let writes = [(row + 2, hi), (row, lo), (row + 3, sum)];
+                assert_buffer_call(
+                    &output,
+                    runtime,
+                    [row, value],
+                    &[0xa5; 16],
+                    &writes,
+                    value.wrapping_add(u16::from(sum)),
+                );
+            }
         }
     }
 }
