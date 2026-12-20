@@ -136,10 +136,10 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                             carrier: if direction == 1 { review.carrier } else { None },
                             excluded_bases: Default::default(), count: None, reviewed_copy: None, ram_destination: false };
                         let mut bases = block_buffer_bases(program, routine, &known, site, cell.clone(), access);
-                        if let Some(range) = reviewed_buffer_range(program, routine, &known, site, &review, direction)
-                            && let Some(base) = fixed_storage_address(program, &range.base)
+                        if let Some(ReviewedBuffer::Physical { start, .. }) =
+                            reviewed_buffer(program, routine, &known, site, &review, direction)
                         {
-                            bases.push(Base::Numeric(base));
+                            bases.push(Base::Numeric(start));
                         }
                         for base in bases {
                             let redirects = direction == 1 && matches!(base, Base::Numeric(start)

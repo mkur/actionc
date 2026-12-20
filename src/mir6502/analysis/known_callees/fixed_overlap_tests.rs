@@ -61,3 +61,23 @@ fn fixed_overlap_private_byte_observation_matches_named_aliases_and_unknowns() {
     assert!(MirKnownMemoryWrites::exact().preserves_fixed_pair(MirFixedZpSlot(0xfe), &fixed));
     assert!(!MirKnownMemoryWrites::exact().preserves_fixed_pair(MirFixedZpSlot(0xff), &fixed));
 }
+
+#[test]
+fn private_zp_reads_and_writes_use_the_same_image_extent() {
+    let mut p = program(vec![], vec![]);
+    p.globals.push(global(MirGlobalBacking::Ordinary { offset: 0 }));
+    let slot = MirFixedZpSlot(0xe4);
+    for origin in [0, 0x3000] {
+        let fixed = MirFixedStorage::at_origin(&p, origin);
+        for offset in [0, 1, 2] {
+            let mem = MirMem::Global { id: SymbolId(0), offset };
+            let reads = MirKnownMemoryReads::Exact(vec![mem.clone()]);
+            let writes = MirKnownMemoryWrites::Exact(vec![mem]);
+            let overlaps = origin == 0 || offset >= 2;
+            assert_eq!(reads.may_read_caller_private_byte(0xe4, &fixed), overlaps);
+            assert_eq!(writes.may_write_caller_private_byte(0xe4, &fixed), overlaps);
+            assert_eq!(writes.preserves_private_fixed_byte(slot, &fixed), !overlaps);
+            assert!(reads.may_read_caller_private_byte(0x3000, &fixed));
+        }
+    }
+}

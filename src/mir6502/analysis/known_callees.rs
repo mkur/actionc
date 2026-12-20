@@ -84,10 +84,7 @@ impl MirKnownMemoryWrites {
             }
             Self::Unknown => return false,
         };
-        writes.iter().all(|write| {
-            matches!(write, MirMem::Local { .. } | MirMem::Param { .. } | MirMem::Spill { .. } | MirMem::Static { .. })
-                || !fixed.may_overlap_zp(write, slot)
-        })
+        writes.iter().all(|write| !footprint_may_access_caller_byte(write, u16::from(slot.0), fixed))
     }
 
     pub(in crate::mir6502) fn preserves_fixed_pair(&self, lo: MirFixedZpSlot, fixed: &MirFixedStorage) -> bool {
@@ -175,7 +172,10 @@ fn footprint_may_alias(left: &MirMem, right: &MirMem, fixed: &MirFixedStorage) -
 fn footprint_may_access_caller_byte(mem: &MirMem, address: u16, fixed: &MirFixedStorage) -> bool {
     match mem {
         MirMem::Absolute(_) | MirMem::FixedZeroPage(_) | MirMem::Global { .. } | MirMem::ZeroPage(_) =>
-            fixed.may_overlap(mem, &MirMem::Absolute(address)),
+            match u8::try_from(address) {
+                Ok(slot) => fixed.may_overlap_zp(mem, MirFixedZpSlot(slot)),
+                Err(_) => fixed.may_overlap(mem, &MirMem::Absolute(address)),
+            },
         // Existing named callee-private/ordinary storage exclusion. Never
         // resolve these ownerless identities through the caller's frame.
         MirMem::Local { .. } | MirMem::Param { .. } | MirMem::Spill { .. } | MirMem::Static { .. } => false,

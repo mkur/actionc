@@ -2,7 +2,7 @@
 //! distinction between an ordinary pointee and the physical bytes of a caller.
 use super::*;
 mod reviewed_blocks;
-pub(super) use reviewed_blocks::{reviewed_block_writes, reviewed_buffer_range};
+pub(super) use reviewed_blocks::{ReviewedBuffer, reviewed_block_writes, reviewed_buffer, reviewed_buffer_range};
 use reviewed_blocks::{reviewed_direct_writes, reviewed_write_may_redirect};
 mod indexed_cells;
 pub(super) use indexed_cells::IndexedWrites;

@@ -352,7 +352,9 @@ PROC Main() Work(12) RETURN";
 
         let read_only = starting.replace("writes-through", "reads-through")
             .replace("lda #42\n    sta ($A0),y", "lda ($A0),y");
-        for (base, needs_input) in [("$00E0", true), ("$7000", false), ("start", true)] {
+        for (base, needs_input) in [
+            ("$00E0", true), ("$7000", false), ("ordinary", false), ("start", true), ("$FFFE", false),
+        ] {
             let p = selected(&read_only.replace("p=$00E0", &format!("p={base}")));
             let target = p.routines[0].id;
             let fact = MirAcyclicEntryAnalysis::at_origin(&p, 0x3000).analyze(target).unwrap();
@@ -363,6 +365,14 @@ PROC Main() Work(12) RETURN";
                 scoped.fixed_storage()), "{base} {:?}", summary.writes());
             assert_eq!(summary.reads().may_read_caller_private_byte(0xe3, scoped.fixed_storage()),
                 needs_input, "{base} {:?}", summary.reads());
+            assert_eq!(summary.reads().may_read_caller_private_byte(0, scoped.fixed_storage()),
+                matches!(base, "start" | "$FFFE"), "{base} {:?}", summary.reads());
+            assert_eq!(matches!(summary.reads(), MirKnownMemoryReads::Unknown), base == "start");
+            if base == "ordinary" {
+                let array = p.globals.iter().find(|g| g.name == "ordinary").unwrap();
+                assert!(matches!(summary.reads(), MirKnownMemoryReads::Exact(reads) if
+                    (0..4).all(|offset| reads.contains(&MirMem::Global { id: array.id, offset }))));
+            }
         }
     }
 

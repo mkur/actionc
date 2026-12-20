@@ -21,6 +21,24 @@ pub(super) fn reviewed_direct_writes(
     Some(writes.into_iter().collect())
 }
 
+/// Keep the reason for disjointness until the consumer selects its query.
+/// Only a proven in-bounds relocation identifies ordinary image storage.
+/// A pointer loaded from an arbitrary mutable word can still name raw ZP.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::mir6502::analysis::known_callees) enum ReviewedBuffer {
+    Ordinary(MirMemoryRange),
+    Physical { start: u16, bytes: u16 },
+}
+
+impl ReviewedBuffer {
+    fn range(self) -> MirMemoryRange {
+        match self {
+            Self::Ordinary(range) => range,
+            Self::Physical { start, bytes } => MirMemoryRange { base: absolute_mem(start), bytes },
+        }
+    }
+}
+
 pub(in crate::mir6502::analysis::known_callees) fn reviewed_buffer_range(
     program: &MirProgram,
     routine: &MirRoutine,
@@ -29,7 +47,20 @@ pub(in crate::mir6502::analysis::known_callees) fn reviewed_buffer_range(
     review: &block_reviews::ReviewedBlock,
     direction: usize,
 ) -> Option<MirMemoryRange> {
-    let (cell, bytes) = review.buffers[direction].as_ref()?;
+    reviewed_buffer(program, routine, known, site, review, direction).map(ReviewedBuffer::range)
+}
+
+/// Project the same pointer and signed-off extent for incoming observations,
+/// numeric layout exclusions and returning writes. None leaves the effect open.
+pub(in crate::mir6502::analysis::known_callees) fn reviewed_buffer(
+    program: &MirProgram,
+    routine: &MirRoutine,
+    known: &MirKnownCalleeSummaries,
+    site: MirSite,
+    review: &block_reviews::ReviewedBlock,
+    direction: usize,
+) -> Option<ReviewedBuffer> {
+    let source = review.buffers[direction].as_ref()?;
     let direct = reviewed_direct_writes(program, routine, review)?;
     if direct
         .iter()
@@ -38,11 +69,12 @@ pub(in crate::mir6502::analysis::known_callees) fn reviewed_buffer_range(
         // A fixed write into image RAM could change the inline pointer cell.
         return None;
     }
-    let base_at = |cell: &MirMem, bytes| {
+    let project = |(cell, bytes): &(MirMem, u16)| {
         let high = offset_mem(cell, 1);
         if direct.contains(cell) || direct.contains(&high) {
             return None;
         }
+        let bytes = *bytes;
         match paired_origin(
             TracePurpose::ReviewedBuffer,
             program,
@@ -53,38 +85,35 @@ pub(in crate::mir6502::analysis::known_callees) fn reviewed_buffer_range(
             0,
             bytes,
         )? {
-            Base::Numeric(address) => Some(absolute_mem(address)),
-            Base::Image(mem) => Some(mem),
+            Base::Numeric(start) => Some(ReviewedBuffer::Physical { start, bytes }),
+            Base::Image(base) => Some(ReviewedBuffer::Ordinary(MirMemoryRange { base, bytes })),
             Base::Formal(_) | Base::Object => None,
         }
     };
-    let base = base_at(cell, *bytes)?;
-    if direction == 0
-        && let Some(address) = fixed_storage_address(program, &base)
-        && crate::callee6502::sys_cio::accesses_bank_controls(address, *bytes)
+    let buffer = project(source)?;
+    if let ReviewedBuffer::Physical { start, bytes } = &buffer
+        && crate::callee6502::sys_cio::accesses_bank_controls(*start, *bytes)
     {
         return None;
     }
-    if let Some((destination, written)) = &review.buffers[1] {
-        let target = base_at(destination, *written)?;
-        if let Some(address) = fixed_storage_address(program, &target) {
-            if reviewed_write_may_redirect(review, address, *written) {
-                return None;
-            }
-        } else if (0..*written).map(|i| offset_mem(&target, i)).any(|mem| {
-            review
-                .buffers
-                .iter()
-                .flatten()
-                .any(|(cell, _)| mem == *cell || mem == offset_mem(cell, 1))
-        }) {
-            return None;
-        }
+    // A write can redirect subsequent reads as well as later writes.
+    if let Some(destination) = &review.buffers[1] {
+        let other;
+        let target = if destination == source { &buffer } else {
+            other = project(destination)?;
+            &other
+        };
+        let redirects = match target {
+            ReviewedBuffer::Physical { start, bytes } => reviewed_write_may_redirect(review, *start, *bytes),
+            ReviewedBuffer::Ordinary(range) => (0..range.bytes).any(|i| {
+                let mem = offset_mem(&range.base, i);
+                review.buffers.iter().flatten().any(|(cell, _)|
+                    mem == *cell || mem == offset_mem(cell, 1))
+            }),
+        };
+        if redirects { return None; }
     }
-    Some(MirMemoryRange {
-        base,
-        bytes: *bytes,
-    })
+    Some(buffer)
 }
 
 pub(super) fn reviewed_write_may_redirect(
@@ -115,22 +144,23 @@ pub(in crate::mir6502::analysis::known_callees) fn reviewed_block_writes(
     if review.buffers[1].is_none() {
         return Some(MirKnownMemoryWrites::Exact(fixed));
     }
-    let range = reviewed_buffer_range(program, routine, known, site, review, 1)?;
-    if let Some(address) = fixed_storage_address(program, &range.base) {
-        return Some(MirKnownMemoryWrites::Pointee {
+    match reviewed_buffer(program, routine, known, site, review, 1)? {
+        ReviewedBuffer::Physical { start, bytes } => Some(MirKnownMemoryWrites::Pointee {
             fixed,
-            numeric: vec![(address, range.bytes)],
+            numeric: vec![(start, bytes)],
             formals: BTreeSet::new(),
             ordinary: false,
             caller_dependent: false,
             opaque_preserves: None,
-        });
+        }),
+        ReviewedBuffer::Ordinary(range) => {
+            let mut writes = MirKnownMemoryWrites::Exact(fixed);
+            for byte in 0..range.bytes {
+                writes.record(block_reviews::range_byte(program, &range, byte));
+            }
+            Some(writes)
+        }
     }
-    let mut writes = MirKnownMemoryWrites::Exact(fixed);
-    for byte in 0..range.bytes {
-        writes.record(block_reviews::range_byte(program, &range, byte));
-    }
-    Some(writes)
 }
 
 fn patched_call_writes(
