@@ -1,5 +1,6 @@
 //! Costed complete-base retention after all earlier home/placement decisions.
 use super::*;
+use crate::mir6502::PreEmission;
 mod paged_word;
 mod promotion;
 pub(in crate::mir6502) mod checked_ranges;
@@ -17,27 +18,19 @@ use crate::mir6502::rewrite::posthome::estimated_6502_cost;
 
 #[allow(dead_code)]
 fn memory(program: &MirProgram, references: &MirProgram, origin: u16) -> Option<MirPhysicalMemory> {
-    memory_traced(program, references, origin, &crate::mir6502::trace::Trace::disabled())
+    memory_traced(&PreEmission::new(program, origin), references, &crate::mir6502::trace::Trace::disabled())
 }
 
 fn memory_traced(
-    program: &MirProgram,
+    input: &PreEmission<'_>,
     references: &MirProgram,
-    origin: u16,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<MirPhysicalMemory> {
     let invocation = trace.child("emission-request", "physical-map");
-    let trace = &invocation;
-    let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
-    let summary = crate::mir6502::emit::emit_program_with_physical_references_traced(
-        program,
-        origin,
-        &mut emitter,
-        true,
-        references,
-        trace,
-    )
-    .ok()?;
+    let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
+    let summary = crate::mir6502::emit::emit_input(
+        input, &mut emitter, true, &[references], &invocation,
+    ).ok()?;
     emitter.finish_with_relocations().ok()?;
     let mut memory = summary.physical_memory;
     // Includes typed routines, machine payloads and embedded runtime storage
@@ -688,7 +681,8 @@ fn select_traced(
     }) {
         return Ok(baseline);
     }
-    let Some(map) = memory_traced(&baseline, &baseline, origin, trace) else {
+    let original = PreEmission::new(&baseline, origin);
+    let Some(map) = memory_traced(&original, &baseline, trace) else {
         return Ok(baseline);
     };
     let Some((proposed, mut stats, affected)) = apply_with_bounded_calls_traced(
@@ -715,8 +709,9 @@ fn select_traced(
             || old_callees.get(r.id).and_then(|s| s.accumulator())
                 == new_callees.get(r.id).and_then(|s| s.accumulator())
     });
+    let candidate = PreEmission::new(&proposed, origin);
     let replay = !affected.is_empty()
-        && memory_traced(&proposed, &baseline, origin, trace)
+        && memory_traced(&candidate, &baseline, trace)
             .and_then(|map| {
                 apply_with_bounded_calls_traced(
                     &baseline,
@@ -731,15 +726,15 @@ fn select_traced(
             .is_some_and(|(p, _, _)| p == proposed);
     let accepted = exits
         && replay
-        && crate::mir6502::verify_program_at_origin(&proposed, MirPhase::PreEmission, origin).is_ok()
+        && candidate.verify().is_ok()
         && baseline
             .routines
             .iter()
             .zip(&proposed.routines)
             .all(|(a, b)| a.frame == b.frame)
         && match (
-            address_values::Cost::measure_traced(&baseline, origin, trace),
-            address_values::Cost::measure_traced(&proposed, origin, trace),
+            address_values::Cost::measure_input(&original, trace),
+            address_values::Cost::measure_input(&candidate, trace),
         ) {
             (Some(old), Some(new)) => {
                 new.bytes < old.bytes && affected.iter().all(|id| new.does_not_grow(&old, *id))
