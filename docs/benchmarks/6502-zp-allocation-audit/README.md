@@ -168,6 +168,10 @@ one XEX. Each timing is one local observation on an Apple M1 Pro.
    call arguments. Start with Copy. Require a demonstrated safe placement
    and an independent negative control for each precision improvement.
 
+The [admission follow-up](../6502-zp-admission/README.md) found that
+independent conflicts cover the entire pool for every rejected scalar
+in Copy. It recommends investigating SORT's Partition first.
+
 ## Scope and reproducibility
 
 The working tree included local compiler and KALSCOPE changes. The

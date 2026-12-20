@@ -1,0 +1,988 @@
+{
+  "cases": {
+    "TN-cart": {
+      "bytes": 9427,
+      "origin": 11264,
+      "sha256": {
+        "xex": "aad79b0e8e4598b2e7aa18e7cb82ce4b56f62d7922475ccaf3c5f6627af4e451",
+        "output": "8ce03827b3074a4466c595df51667851c4e82849409f88f013c157600ed50c98",
+        "json": "0827a3cbd11a518e6a3ed9a7b6ba7d746dba695fcf9f2702566f115351ba203a"
+      },
+      "events": 47034,
+      "changed_events": {
+        "cross-call-dependency": 39,
+        "cross-call-home-ineligible": 15
+      },
+      "routine_exclusions": {
+        "unsupported source-home ABI": 15,
+        "no candidate source objects": 2,
+        "unsupported operation effects": 1
+      },
+      "inline_events": {
+        "source owns the cell address": 14,
+        "value is live between invocations": 2,
+        "no suitable contiguous pool bytes": 2,
+        "nonordinary local storage": 2,
+        "initial contents require persistent storage": 2,
+        "OWN requires persistent storage": 3
+      },
+      "home_events": 15,
+      "distinct_homes": 15,
+      "full_sargs_footprints": {
+        "Xloop": {
+          "Convert": 2
+        },
+        "Copy": {
+          "Convert": 2
+        }
+      },
+      "home_details": "TN"
+    },
+    "TN-standalone": {
+      "bytes": 9566,
+      "origin": 11264,
+      "sha256": {
+        "xex": "abb5aa8169ea3dc538774c73b5d28a042c99cc869d33cce7f61550bf1fd4771f",
+        "output": "23f537e01f16ddfad735c7ef3d50ec678b81c863e835390abc3594cb8f652183",
+        "json": "90b9f8ba2fd35c1756646fc676d39d2cedb9cf6f168496f2e5ac477b40f940c3"
+      },
+      "events": 47074,
+      "changed_events": {
+        "cross-call-dependency": 39,
+        "cross-call-home-ineligible": 15
+      },
+      "routine_exclusions": {
+        "unsupported source-home ABI": 15,
+        "no candidate source objects": 2,
+        "unsupported operation effects": 1
+      },
+      "inline_events": {
+        "source owns the cell address": 14,
+        "value is live between invocations": 2,
+        "no suitable contiguous pool bytes": 2,
+        "nonordinary local storage": 2,
+        "initial contents require persistent storage": 2,
+        "OWN requires persistent storage": 3
+      },
+      "home_events": 15,
+      "distinct_homes": 15,
+      "full_sargs_footprints": {
+        "Xloop": {
+          "Convert": 2
+        },
+        "Copy": {
+          "Convert": 2
+        }
+      },
+      "home_details": "TN"
+    },
+    "Sort-cart": {
+      "bytes": 3855,
+      "origin": 12288,
+      "sha256": {
+        "xex": "61ae2be04791fc4ea6ef2369b19fc4df018db77a7d6151d096330afbd0f781ce",
+        "output": "5537491c55186c5f15aedc519a4af039c3f091306583e337966046ee048623b7",
+        "json": "0b4b0ec56569bb0e3e7a0c0f9a87a7116a26f7030b937b1805cf1fac9a97c21c"
+      },
+      "events": 25992,
+      "changed_events": {
+        "cross-call-dependency": 54,
+        "cross-call-home-ineligible": 16
+      },
+      "routine_exclusions": {},
+      "inline_events": {
+        "source owns the cell address": 6
+      },
+      "home_events": 16,
+      "distinct_homes": 8,
+      "full_sargs_footprints": {},
+      "home_details": "Sort"
+    },
+    "Sort-standalone": {
+      "bytes": 4722,
+      "origin": 12288,
+      "sha256": {
+        "xex": "4a81505205c710bfdc71686213fc5ab9c268d073bce493249145e71c4f525f93",
+        "output": "b91845f0738d32d753935188f30d7200f01c6eb0fc5911b9ba9b6a91226874fe",
+        "json": "6975ec5e8c0f0198e45ce10a0d9bcd4d65ff5914402c23f84ae27116bf41901e"
+      },
+      "events": 45530,
+      "changed_events": {
+        "cross-call-dependency": 54,
+        "cross-call-home-ineligible": 16
+      },
+      "routine_exclusions": {},
+      "inline_events": {
+        "source owns the cell address": 6
+      },
+      "home_events": 16,
+      "distinct_homes": 8,
+      "full_sargs_footprints": {},
+      "home_details": "Sort-standalone"
+    },
+    "Kal-cart": {
+      "bytes": 3101,
+      "origin": 20480,
+      "sha256": {
+        "xex": "d6e7702e7902e1f7647e9172dbc275316104106513d5a3669d7170d5da22aa04",
+        "output": "2154ecd637a150481072cac0466777f24b7bcd770ccf99c70e26cfdc3bcb6333",
+        "json": "69ab6a9eb93809f405bba7e16761d90cea4c1145be4cf00cf7ef359571fb63ba"
+      },
+      "events": 5925,
+      "changed_events": {
+        "cross-call-dependency": 3
+      },
+      "routine_exclusions": {
+        "no candidate source objects": 3
+      },
+      "inline_events": {
+        "source owns the cell address": 2,
+        "initial contents require persistent storage": 1,
+        "no eligible contiguous capture frame": 1
+      },
+      "home_events": 0,
+      "distinct_homes": 0,
+      "full_sargs_footprints": {
+        "GetParam": {
+          "Runtime { name: \"PrintC\", address: Some(42214) }": 1,
+          "Runtime { name: \"PrintCE\", address: Some(42222) }": 1
+        }
+      },
+      "home_details": "Kal"
+    },
+    "Kal-standalone": {
+      "bytes": 4022,
+      "origin": 20480,
+      "sha256": {
+        "xex": "21699f1af675f7c9f38ca699613430b866c46c3e92df5f5d22c0a180c38afc36",
+        "output": "7924c89e8fe9722445debee680044aee95ddeccb8687b3ccf9c5818267913a35",
+        "json": "dde03bba163fa502b71cad514ea7990712a4da777a0e3fadc9265c772b1fddd7"
+      },
+      "events": 24248,
+      "changed_events": {
+        "cross-call-dependency": 3
+      },
+      "routine_exclusions": {
+        "no candidate source objects": 3
+      },
+      "inline_events": {
+        "source owns the cell address": 2,
+        "initial contents require persistent storage": 1,
+        "no eligible contiguous capture frame": 1
+      },
+      "home_events": 0,
+      "distinct_homes": 0,
+      "full_sargs_footprints": {
+        "GetParam": {
+          "ACTION.RUNTIME.RESIDENT::PrintC": 1,
+          "ACTION.RUNTIME.RESIDENT::PrintCE": 1
+        }
+      },
+      "home_details": "Kal"
+    }
+  },
+  "home_details": {
+    "TN": [
+      {
+        "routine": "Strcat",
+        "object": "s",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "MovePage",
+            "reason": "unresolved reviewed buffer destination",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "E0-E1",
+          "E6-E9"
+        ]
+      },
+      {
+        "routine": "Strcat",
+        "object": "t",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "MovePage",
+            "reason": "unresolved reviewed buffer destination",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "E0-E1",
+          "E6-E9"
+        ]
+      },
+      {
+        "routine": "Xloop",
+        "object": "cmd",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Xio",
+            "reason": "reviewed callee lacks a bounded write footprint",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      },
+      {
+        "routine": "Xloop",
+        "object": "j",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Xio",
+            "reason": "reviewed callee lacks a bounded write footprint",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      },
+      {
+        "routine": "Format",
+        "object": "aux",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Window",
+            "reason": "unbounded indirect write",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "Window",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "PopUp",
+            "reason": "unbounded indirect write",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "Range",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "E0-E9"
+        ]
+      },
+      {
+        "routine": "NewDrive",
+        "object": "h",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "PopUp",
+            "reason": "unbounded indirect write",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "Range",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Window",
+            "reason": "unbounded indirect write",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "Window",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Format",
+            "reason": "unbounded indirect write",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "Window",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EB"
+        ]
+      },
+      {
+        "routine": "SwapScr",
+        "object": "a",
+        "bytes": 2,
+        "view": "expanded",
+        "blockers": [
+          {
+            "callee": "MovePage",
+            "reason": "unresolved reviewed buffer destination",
+            "sites": 1
+          }
+        ]
+      },
+      {
+        "routine": "Copy",
+        "object": "mem",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Bget",
+            "reason": "unresolved reviewed buffer destination",
+            "sites": 1
+          },
+          {
+            "callee": "SwapWin",
+            "reason": "unresolved indexed cell writes",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "SetWin",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Bput",
+            "reason": "reviewed callee lacks a bounded write footprint",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      },
+      {
+        "routine": "Copy",
+        "object": "len",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Bget",
+            "reason": "unresolved reviewed buffer destination",
+            "sites": 1
+          },
+          {
+            "callee": "Bput",
+            "reason": "reviewed callee lacks a bounded write footprint",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      },
+      {
+        "routine": "Copy",
+        "object": "files",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Bget",
+            "reason": "unresolved reviewed buffer destination",
+            "sites": 1
+          },
+          {
+            "callee": "Window",
+            "reason": "unbounded indirect write",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "Window",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "SwapWin",
+            "reason": "unresolved indexed cell writes",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "SetWin",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Bput",
+            "reason": "reviewed callee lacks a bounded write footprint",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      },
+      {
+        "routine": "Copy",
+        "object": "j",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "SwapWin",
+            "reason": "unresolved indexed cell writes",
+            "sites": 3,
+            "summary_blocker": {
+              "routine": "SetWin",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Window",
+            "reason": "unbounded indirect write",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "Window",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Bget",
+            "reason": "unresolved reviewed buffer destination",
+            "sites": 1
+          },
+          {
+            "callee": "Bput",
+            "reason": "reviewed callee lacks a bounded write footprint",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      },
+      {
+        "routine": "Copy",
+        "object": "k",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "SwapWin",
+            "reason": "unresolved indexed cell writes",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "SetWin",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Bput",
+            "reason": "reviewed callee lacks a bounded write footprint",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      },
+      {
+        "routine": "Copy",
+        "object": "flag",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Window",
+            "reason": "unbounded indirect write",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "Window",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "SwapWin",
+            "reason": "unresolved indexed cell writes",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "SetWin",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Bput",
+            "reason": "reviewed callee lacks a bounded write footprint",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      },
+      {
+        "routine": "Copy",
+        "object": "diskswap",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "SwapWin",
+            "reason": "unresolved indexed cell writes",
+            "sites": 3,
+            "summary_blocker": {
+              "routine": "SetWin",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Window",
+            "reason": "unbounded indirect write",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "Window",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Bget",
+            "reason": "unresolved reviewed buffer destination",
+            "sites": 1
+          },
+          {
+            "callee": "Bput",
+            "reason": "reviewed callee lacks a bounded write footprint",
+            "sites": 1
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      },
+      {
+        "routine": "Copy",
+        "object": "isopen",
+        "bytes": 1,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Window",
+            "reason": "unbounded indirect write",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "Window",
+              "reason": "unbounded indirect write"
+            }
+          },
+          {
+            "callee": "Bget",
+            "reason": "unresolved reviewed buffer destination",
+            "sites": 1
+          },
+          {
+            "callee": "SwapWin",
+            "reason": "unresolved indexed cell writes",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "SetWin",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-EF"
+        ]
+      }
+    ],
+    "Sort": [
+      {
+        "routine": "Partition",
+        "object": "low",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 3,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "high",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 4,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "i",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "j",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "pivot",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "mid",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "QuickSort",
+        "object": "middle",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "AddList",
+            "reason": "unbounded indirect write",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "AddList",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A1"
+        ]
+      },
+      {
+        "routine": "Test",
+        "object": "i",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Runtime { name: \"PrintF\", address: Some(41932) }",
+            "reason": "unbounded SYS wrapper or error handler writes",
+            "sites": 6
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF"
+        ]
+      }
+    ],
+    "Sort-standalone": [
+      {
+        "routine": "Partition",
+        "object": "low",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 3,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "high",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 4,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "i",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "j",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "pivot",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 1,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "Partition",
+        "object": "mid",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "Swap",
+            "reason": "unresolved indexed cell writes",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "BSwap",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF",
+          "E0-E6"
+        ]
+      },
+      {
+        "routine": "QuickSort",
+        "object": "middle",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "AddList",
+            "reason": "unbounded indirect write",
+            "sites": 2,
+            "summary_blocker": {
+              "routine": "AddList",
+              "reason": "unbounded indirect write"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF"
+        ]
+      },
+      {
+        "routine": "Test",
+        "object": "i",
+        "bytes": 2,
+        "view": "retained",
+        "blockers": [
+          {
+            "callee": "ACTION.RUNTIME.RESIDENT::PrintF",
+            "reason": "unbounded SYS wrapper or error handler writes",
+            "sites": 6,
+            "summary_blocker": {
+              "routine": "ACTION.RUNTIME.RESIDENT::PrintF",
+              "reason": "unbounded normal-return effects"
+            }
+          }
+        ],
+        "excluded_pool_hex": [
+          "A0-A3",
+          "AA-AB",
+          "AE-AF"
+        ]
+      }
+    ],
+    "Kal": []
+  }
+}
