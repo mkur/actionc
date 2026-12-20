@@ -1,12 +1,10 @@
 # MIR6502 error-vector preservation
 
-**Proposed.** Keep the launch handler's exit guarantee unless reachable
-code can change the dispatch or introduce an unaccounted path to it.
-Ordinary Atari programs such as the two Toolkit CIRCLE demos should get
-this behavior without a source declaration.
-
-The [implementation plan](MIR6502_ERROR_VECTOR_PRESERVATION_IMPLEMENTATION_PLAN.md)
-separates machine writes, runtime calls and demo qualification.
+**Implemented.** MIR6502 keeps the launch handler's exit guarantee unless
+reachable code can change the dispatch or introduce an unaccounted path
+to it. Both Toolkit CIRCLE demos now receive the same placement as their
+declared-vector controls without a source declaration. See the
+[implementation plan and measurements](MIR6502_ERROR_VECTOR_PRESERVATION_IMPLEMENTATION_PLAN.md#qualification).
 
 ## What the compiler can assume
 
@@ -32,9 +30,9 @@ the vector in the source.
 
 ## One invalidation rule
 
-Extend the existing [reachable-code walk](../src/mir6502/runtime_contracts/error.rs)
-in MIR6502. Use the selected runtime, verified storage identities, physical
-byte ranges and reviewed machine effects. Walk native callees as today.
+The MIR6502 [reachable-code walk](../src/mir6502/runtime_contracts/error.rs)
+follows native calls and checks the selected runtime, verified storage
+identities, physical byte ranges and reviewed machine effects.
 One unresolved reachable effect can invalidate the inherited guarantee for
 the whole reachable program. This keeps the decision independent of call
 order and avoids a new dataflow pass.
@@ -43,8 +41,10 @@ order and avoids a new dataflow pass.
 | --- | --- |
 | Ordinary assignments, register operations and compiler temporaries | Preserve the guarantee when their storage and effects are accounted for. |
 | Direct store to Atari COLOR at `$02FD` | Allow the exact byte. Keep stack and interrupt-vector checks for other addresses. Check the full width of wider stores. |
-| [SArgs capture](../src/mir6502/runtime_contracts.rs) | Check the selected helper, destination frame and scratch against the existing capture contract, including after relocation. |
-| Reviewed runtime operations, including `Graphics`, `SetColor`, `Rand` and `Plot` | Use a preservation fact for the bound implementation, with its argument and workspace conditions. Include error paths and callbacks. |
+| [SArgs capture](../src/mir6502/runtime_contracts.rs) | Check the selected helper, destination frame and scratch against the existing capture contract, including after relocation. A possible BREAK prevents this rule from covering a program-installed callback. |
+| `Graphics` | Require the reviewed screen and editor calls and their workspace below the image. A program-installed handler could return from a failed open, so this rule only carries the inherited guarantee. |
+| `SetColor` and `Rand` | Check the bound implementation's writes. Require a proven color index from 0 to 4. Include multiplier scratch for an unknown random bound. |
+| `Plot` and other reviewed CIO transfers | Check the wrapper workspace, buffer and status dispatch, including reachable handlers. |
 | Direct, aliased or computed write that may touch the vector | Use the existing installation analysis. If the target or its subsequent stability is unknown, allow for a returning handler. |
 | Unresolved physical write, unreviewed machine block, unknown call, interrupt hook or possible code patch | Drop the inherited guarantee unless an independent contract covers the effect. |
 
@@ -88,7 +88,7 @@ the placements on both runtimes. Compare plot coordinates, pixels and stack
 balance for all 16 DM1 circles and the first 16 DM2 circles with deterministic
 random input. Keep whole-image costing and rollback intact.
 
-Pair these with [compiler](../src/mir6502/runtime_contracts/library_tests.rs)
+Pair these with [compiler](../src/mir6502/runtime_contracts/library_tests/error_vector.rs)
 and [VM](../tools/vm-runtime-tests/tests/action_error.rs) controls for a
 loader with a returning handler, an installed handler that writes a live
 ZP byte, partial vector writes, an unknown pointer and an interrupt hook.

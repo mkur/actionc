@@ -138,9 +138,13 @@ stands.
 [Implementation](../src/mir6502/runtime_contracts/error.rs) ·
 [Emitted-program tests](../tools/vm-runtime-tests/tests/action_error.rs)
 
-The [MIR6502 error-vector preservation proposal](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md)
-describes when the compiler could retain the launch guarantee across
-graphics calls and argument capture without a root declaration.
+MIR6502 can [preserve the launch guarantee](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md)
+across an exact byte write to COLOR (`$02FD`), checked argument capture,
+and reviewed `Graphics`, `SetColor`, `Rand` and `Plot` calls. For example,
+the [Toolkit CIRCLE demos](MIR6502_ERROR_VECTOR_PRESERVATION_IMPLEMENTATION_PLAN.md#qualification)
+need no root declaration to keep their parameters in zero page. An unknown
+pointer write can still change either dispatch vector and invalidate the
+guarantee.
 
 There is **no historical divide-by-zero-specific code to reproduce**. actionc
 now uses **101**, replacing its earlier generic-100 fallback.

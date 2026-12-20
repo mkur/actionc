@@ -1,11 +1,11 @@
 # MIR6502 implementation plan for error-vector preservation
 
-Implement the [design](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md) in
-three commits after this plan. Keep the two original CIRCLE demos unchanged.
-Use optimized MIR6502 at `$3000` on ActionCart and standalone. Compare with
-the [baseline at 52e8e122](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md#acceptance)
-and with a scratch copy declaring the default vector. Compare complete
-load files and check actual execution.
+The [design](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md) is implemented.
+The three steps below leave the original CIRCLE demos unchanged. The
+[qualification](#qualification) compares optimized MIR6502 at `$3000`
+on ActionCart and standalone against the
+[baseline at 52e8e122](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md#acceptance)
+and scratch copies declaring the default vector.
 
 ## 1. Preserve the inherited handler across bounded machine writes
 
@@ -63,3 +63,38 @@ placement analyses, control flow, CIRCLE code quality, cross-call homes,
 runtime errors and graphics execution. Exercise the affected LF and CRLF
 fixture paths if adding source instrumentation. Verify links and compare
 the tested compiler with the committed files. No shared IR change is planned.
+
+## Qualification
+
+Completed all three slices. Compared with a fresh release build of
+`52e8e122` at the same origin and optimization settings. In both demos,
+`Circle` now keeps 16 of its 18 named bytes in zero page, up from 2. That
+includes all four parameters and the locals `x1`, `y1`, `Phi` and `Phiy`.
+`Phixy` stays inline.
+
+| Demo | Runtime | XEX bytes before → after | Cycles inside `Circle` before → after |
+| --- | --- | ---: | ---: |
+| DM1 | ActionCart | 587 → 517 | 673,610 → 651,760 |
+| DM1 | Standalone | 1,039 → 969 | 649,194 → 627,344 |
+| DM2 | ActionCart | 856 → 786 | 298,840 → 289,146 |
+| DM2 | Standalone | 1,537 → 1,467 | 288,088 → 278,394 |
+
+For each row, the unmodified XEX matched the control with
+`;@actionc error-vector default` byte for byte. Compiling that control
+with `--initial-error-handler-may-return` reproduced the original baseline
+image byte for byte. Only `Phi` remained in zero page in those builds.
+
+The [VM test](../tools/vm-runtime-tests/tests/circle.rs) measures from
+entry through return for 16 calls, including the cost of `Plot`. It
+checks every input, stack balance, the ordered plot coordinates and the
+final screen against a host calculation. Both compilers produced the
+expected 3,488 points for DM1 and 1,536 for DM2. DM2 supplies a seeded
+POKEY byte at each `Rand` entry so the comparison uses identical circles
+even when execution times change. LF and CRLF inputs gave identical
+measurements.
+
+Run the current measurements from the repository root with
+
+```sh
+cargo test --locked --release --manifest-path tools/vm-runtime-tests/Cargo.toml --test circle -- --nocapture
+```
