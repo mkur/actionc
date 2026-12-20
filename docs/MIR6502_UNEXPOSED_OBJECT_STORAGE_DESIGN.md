@@ -6,9 +6,14 @@ indexed/constant-byte-shift admission are implemented.
 The [implementation plan](MIR6502_UNEXPOSED_OBJECT_STORAGE_IMPLEMENTATION_PLAN.md)
 defines four slices with focused validation and a commit after each slice.
 
-The [ZP lifetime extension](#zp-home-lifetimes-and-persistent-storage),
-proposed 2026-11-16, is a design only. Existing invocation-only bindings and
-their verifier restrictions remain implemented behavior.
+The [private-home rule for native calls](#ordinary-pointer-writes-across-calls)
+is a design amendment. The compiler still requires bounds in some cases
+where this rule needs only the kind of access and its physical effects.
+The [admission audit](benchmarks/6502-zp-admission/README.md) records the
+baseline before this change.
+
+The [ZP lifetime rules](#zp-home-lifetimes-and-persistent-storage) still
+apply independently to each object.
 
 ## Decision and motivation
 
@@ -20,20 +25,19 @@ Its lifetime and physical byte conflicts determine which pool bytes are
 available. If none fit, use inline storage for that object.
 [Private ZP home placement](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md)
 
-Sort demonstrates the current inconsistency. Its Fnamecmp call now passes the
-entry/write contract, but the caller selector and expanded residence verifier
-reject indirect writes. The compiler therefore never tries moving its locals.
-An indexed array write can physically hit either an inline or a ZP address;
-the existing inline fallback is not an alias-disjointness proof.
+An errant pointer can hit an inline local as easily as a ZP local. Moving
+the local inline provides no memory protection. A callee can, however,
+legitimately use a specific ZP byte for an argument, a result or scratch.
+That use can rule out the byte even when the local's address never escapes.
+The allocator must distinguish these two reasons for a possible write.
 
 This extends the shared ownership model in the
 [storage-observation design](MIR6502_STORAGE_OBSERVATION_DESIGN.md) and the
 [parameter/local placement design](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md).
 The completed [private-storage boundary work](MIR6502_PRIVATE_STORAGE_BOUNDARY_IMPLEMENTATION_PLAN.md)
-already applies a non-exposure rule to compiler-created temporaries. This
-proposal extends address-control facts to eligible source objects; it supersedes
-the blanket indirect-write exclusion for those objects when implemented.
-Historical qualification results and unrelated conservative consumers remain valid.
+already applies a non-exposure rule to compiler-created temporaries. Eligible
+source objects use the same principle while retaining their own lifetime
+and initialization requirements.
 
 ## Storage access contract
 
@@ -42,8 +46,8 @@ exposes or constrains that home. A supported program may use the object by its
 language identity or through an exposed address. It cannot depend on an
 undisclosed compiler-chosen address, including one guessed through numeric
 pointer arithmetic or inferred from another object's accidental adjacency.
-This is an implementation-storage contract, not a numerical bounds proof or
-hardware memory protection.
+This contract applies equally to inline and ZP homes. It neither imposes
+array bounds on Action programs nor changes 16-bit address arithmetic.
 
 Preserve explicit address-taking, aliases, fixed placement, data/machine
 relocations, decoded numeric physical observations, declared regions and ABI
@@ -189,13 +193,14 @@ cost guard, preservation replay and exact rollback remain unchanged.
 
 ### Effect classification
 
-For a qualified unexposed object, use the following distinction in placement
-and verification:
+Placement and verification classify the effects of each operation separately.
+A single indirect store can have several of these effects.
 
 | Effect | Consequence |
 | --- | --- |
-| Typed native read/write through an ordinary pointer or array index | Does not observe or clobber the object's hidden home; preserve the actual pointee access |
+| Ordinary program-data access through a native pointer or array index | Preserve the access and its ordering. It cannot observe an unrelated object's hidden home. |
 | Logical access to the object | Reads or defines the object through its authoritative binding |
+| Explicit physical access | Protect the observed bytes in both layouts, including reads of the old location |
 | Address preparation, emitted fixed scratch or ABI write | Check physical overlap with the live object |
 | Supported direct call | Apply existing per-site entry, argument, result and callee-write checks |
 | Opaque, undecoded or unaccounted operation | Retain conservative rejection |
@@ -209,42 +214,85 @@ one overlapping pointer lane is a real conflict.
 
 ### Ordinary pointer writes across calls
 
-Apply the same address-control rule on either side of a known direct call. For
-a value live across the call, ask whether the invocation can overwrite **this
-object at its proposed home**. Establish that the compiler controls the
-object's address before choosing inline or ZP storage. An ordinary pointer
-write alone allows a ZP candidate to proceed. The pointed-to data and the
-order of its reads and writes remain observable.
+**An ordinary program-data access can have an unknown destination and still
+preserve a private home.** Apply this rule both inside a routine and
+across a known native call. Moving the store into a wrapper must preserve
+the decision about the pointee. The wrapper's own machine effects can still
+change which bytes are available.
 
-The residence analysis follows selected indirect byte and word stores through
-acyclic native wrappers. It tracks explicit addresses, bounded references to
-named objects, and pointer arguments with their byte offset and write extent.
-For a source-owned pointer cell such as TN’s `Screen`, a matched review can
-establish both pointer bytes. Intervening operations must preserve the pair.
-The current analysis checks the actual argument at each call. An unresolved
-destination or an incompatible addressing sequence can leave the write
-footprint unknown. The proposed private-home rule uses address exposure and
-byte availability over the value's lifetime when the pointee is ordinary and
-the callee's physical uses are accounted for. [Private ZP home placement](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md) · [Native write summary](../src/mir6502/analysis/known_callees.rs) ·
-[Residence checks](../src/mir6502/parameter_homes/calls.rs)
+For each value live across a call, require all three conditions.
 
-| Evidence at the call site | Consequence for a live caller object |
+1. [Address control](../src/mir6502/analysis/storage_ownership/source_objects.rs)
+   establishes that the compiler owns the choice of address before placement.
+   Passing `@i` to a writer exposes `i`. It leaves an unrelated `keep`
+   eligible. Passing the value in a pointer cell leaves that cell private
+   unless another use exposes it.
+2. Account for each indirect access on every feasible path. Establish its
+   origin from typed MIR, such as a reference to an ordinary array, a
+   coherent pointer value derived from program data, or a matched contract
+   for the producer. Track explicit physical addresses through pointer
+   arithmetic, fixed aliases and forwarded arguments. Storing a numeric
+   address in an ordinary cell does not make the destination ordinary.
+3. Check every live byte against argument setup, entry capture, results,
+   pointer preparation, scratch, helpers and descendant homes in their own
+   frames. Include temporary writes even if the callee later restores the
+   byte, unless a verified save/restore boundary protects the value from all
+   intervening uses and reentry. Keep the existing ABI and lifetime checks.
+
+Carry the distinction through direct calls and acyclic wrappers. A forwarded
+pointer retains its argument identity, offset, scale and width until the
+actual argument settles the obligation. At a join, retain all possible
+physical accesses alongside any ordinary effect. If a path may supply an
+explicit address and its extent remains unknown, exclude every candidate it
+could touch. An opaque operation, unknown call, stale review or missing
+machine effect leaves only independently guaranteed bytes available.
+Reviewed buffers and callbacks retain their own contract requirements.
+
+#### When a bound is necessary
+
+| Question | Required evidence |
 | --- | --- |
-| A typed native store through an ordinary pointer | A proven unexposed object can survive the pointee write. The complete set of memory addresses the routine may modify can still be unknown. |
-| The source takes the object's address, fixes its location or exposes an alias | Use the exposed object's ordinary alias and physical-overlap rules. Passing the address of a local to the writer is a real path to that local. |
-| A physical write from argument setup, ABI results, scratch, pointer-cell updates or a descendant's allocated home | Exclude each overlapping candidate byte, including a single lane of a word. A save/restore boundary can protect a live value when no intervening code can read or update the displaced value, including through reentry. |
-| An explicit numeric destination or range | Apply the actual argument at each call site. For example, a one-byte store through a pointer passed as `$A2` excludes `$A2` through a wrapper as well. Include width, indexing and wrapping in the overlap check. If an explicit range might overlap a candidate, decline that candidate. |
-| An opaque operation, unknown callee, stale review or unaccounted physical write | Exclude every byte whose preservation across the call lacks a guarantee from the ABI or a matched review. A live object falls back to inline when no suitable bytes remain. |
+| Can an ordinary array store alias an unrelated private local? | Address control and classification as ordinary program data suffice to exclude that alias. No index bound is needed. |
+| Can a physical access observe the old home or the proposed one? | Check both layouts against the possible byte range, including fixed backing, aliases, indexing, word width and wrap. A conservative superset suffices. |
+| Can a store change a pointer, index or address pair needed later? | Prove the relevant bytes survive, derive the later access afresh, or leave it unresolved. A bound may be needed even when the caller's local is private. |
+| Can the callee use a pool byte for its own purposes? | Require the selected instructions' physical effects or an applicable ABI or review guarantee. Array bounds cannot establish this. |
 
-MIR6502 derives ordinary pointer effects from typed native operations. It takes
-assembly and helper effects from their matched contracts. Compose the possible
-writes from every path and descendant, resolving each routine's physical
-homes in its own frame. Discovery and expanded lifetime verification must
-apply the same object-specific test, including for a manually supplied home.
-Replay explicit physical observations against the baseline and candidate
-layouts even when the pointer store occurs in a descendant. The general memory
-query still reports a possible write through the pointer. Only the private-home
-query can use the caller object's address-control proof.
+For example, the same writer can receive an ordinary array at one call and
+a fixed base of `$E0` at another. A byte store at index three in the second
+call excludes `$E3`. If that index is unknown, the physical range must cover
+its possible values. Failure to recover the base at a third call supplies
+no evidence that it is ordinary.
+[Call-site controls](../src/mir6502/analysis/known_callees/native_writes/tests.rs#L91)
+
+#### Scope of the simplification
+
+The [native summary](../src/mir6502/analysis/known_callees.rs) can currently
+lose the entire write footprint when an indexed store has no proven bound.
+Keep an ordinary pointee effect and the independently known physical writes
+together in `MirKnownMemoryWrites::Pointee` when the conditions above hold.
+Make that distinction while the operation and its operands are available.
+An existing `Unknown` summary cannot be treated as preservation.
+
+For an ordinary access, remove the requirement to propagate a maximum
+index through wrappers solely to prove the caller's private home disjoint.
+Keep [index analysis](../src/mir6502/analysis/known_callees/native_writes/indexed_cells.rs)
+where it resolves physical spans, protects address inputs or supplies a
+stronger memory fact. Keep [numeric observation collection](../src/mir6502/analysis/known_callees/native_writes/observations.rs)
+independent of summary precision. An unresolved store must never hide an
+explicit read or write elsewhere in the routine.
+
+Only the private-byte query may use this distinction to infer preservation.
+General memory queries must still allow the pointee write.
+Keep call ordering, value invalidation,
+fixed-address checks and the rules for exposed objects unchanged.
+[Discovery](../src/mir6502/parameter_homes/cross_call.rs) and
+[expanded verification](../src/mir6502/parameter_homes/lifetimes.rs) must
+apply the same rule to the actual call sites in their respective bodies,
+including manually supplied bindings. Replay
+[physical observations](../src/mir6502/parameter_homes/physical.rs) against
+both layouts even when a descendant performs the access.
+
+#### Existing sources of evidence
 
 An indirect byte store can also use a program-data word held in two ordinary
 byte arrays. A native producer must fill both lanes at the same index from one
@@ -268,14 +316,13 @@ CIO application ZP guarantee with the wrapper's possible writes and the
 enclosing routine's own footprint. `Plot` contributes no definite result
 definitions. An unresolved error vector keeps this composition unavailable.
 
-A paged-Y byte store can carry a pending write to an ordinary image array
-indexed by a coherent incoming ABI word. The same-block address preparation
-must still own the pointer pair and Y at the store. The caller must supply a
-constant or the same word tested on the carry-set edge of an unsigned upper
-bound. Writes between that test and argument staging invalidate the bound.
-The maximum index must fall inside the declared image storage above zero
-page. Final residence verification repeats these checks on the selected
-instructions.
+The [paged-Y proof](../src/mir6502/analysis/known_callees/native_writes/paged_index.rs)
+can establish that a byte store stays inside a named image array above ZP.
+It uses a constant or a guard on the same incoming ABI word. The pointer
+pair and Y must still match the selected preparation. Writes between the
+guard and argument staging invalidate the bound. Verify any bound used by
+the placement on the selected instructions. The private-home rule also
+admits an ordinary access when no consumer needs that stronger proof.
 
 **TN acceptance case.** `Print` passes the value of `s(i)` to `Putchar`.
 Neither the address of the loop index nor the address of the cell holding
@@ -287,67 +334,57 @@ existing assembly reviews and requires no screen-address bound.
 [TN source](../samples/tn/modern/LIB.ACT) ·
 [Implementation plan](MIR6502_CROSS_CALL_POINTER_WRITES_IMPLEMENTATION_PLAN.md)
 
-Qualify the rule with a native writer called directly and through a wrapper.
-Check the stored byte and the surviving caller value on cartridge and
-standalone. Include an address-taken local, an explicit numeric destination
-passed through the wrapper, and an opaque descendant as rejection controls.
+**TN counterexample.** In [Copy](benchmarks/6502-zp-admission/README.md#tn)
+the reviewed `Bget` buffer still requires a destination check. The input
+review for `Bput` gives no guarantee about writes on return. Even if both
+were resolved, independent conflicts already exclude all 24 pool bytes
+for each of the eight rejected scalars. A private address cannot recover
+bytes the current call contracts reserve.
 
 ### Indexed writes through mutable pointer cells
 
-Extend the native normal-return write summary to cover a selected store at
-`load_word(cell) + index * scale + offset`. Keep the typed identity of the
-pointer cell, the reaching value of both pointer bytes, the index or its
-incoming ABI word, the scale, the store offset and the write width. A single
-address preparation may feed multiple stores. Each store contributes its own
-byte span only while it still uses that preparation. The existing paged-Y
-proof starts from the address of a named image array. A pointer cell instead
-supplies its contents to the address preparation, and its own placement gives
-no bound on the pointee. [Selected store analysis](../src/mir6502/analysis/known_callees/native_writes.rs#L999) ·
-[Paged-Y setup proof](../src/mir6502/analysis/known_callees/native_writes/paged_index.rs#L11)
+For a store at `load_word(cell) + index * scale + offset`, classify the
+value loaded from the cell. The cell's own address says nothing about the
+destination. Track both pointer bytes and the selected address preparation.
+Substitute actual arguments through [native wrappers](../src/mir6502/analysis/known_callees/native_writes/indexed_cells/calls.rs).
+Where a physical range matters, include scaling, offset, every byte of the
+store and 16-bit wrap. A length argument supplies a bound only if the
+program relates the index to that length at the store.
 
-Resolve the pointer binding and index bounds on the paths reaching each
-store. Derive the facts from native code and substitute actual argument
-values at direct calls. Join possible destinations across the paths and
-callees that can return. A bound on an argument used as an array length
-supplies an index bound only when the program establishes the relationship
-at the store. A known image object with an in-bounds access or a bounded
-physical span can supply disjointness. Apply the selected 6502 addressing
-semantics, including scaling, every lane of a word write and 16-bit wrap.
-A wider span suffices when it still proves disjointness.
+A second store can reuse a previous fact only while its inputs remain
+valid. In the [pointer reload test](../tools/vm-runtime-tests/tests/home_admission.rs#L754)
+the cell at `$0700` initially points to itself. Writing `$20` at index zero
+changes its low byte. Reloading it for index one writes to `$0721`. Reusing
+the original base would predict `$0701`. Invalidate facts on writes to
+either lane, the index or the physical carrier, including through aliases.
+If the new origin is unresolved, retain the conservative decision.
 
-Follow writes in execution order when validating the destination facts.
-A definition of either pointer lane, an index update or a write through an
-alias can invalidate later uses of an earlier proof. A reload after such a
-write needs its own reaching value. Keep the footprint open wherever a
-reachable store lacks a sound bound, including a store following an opaque
-clobber of its address inputs. Entry requirements and general memory effects
-continue to use their existing queries.
+**Toolkit SORT.** The [admission audit](benchmarks/6502-zp-admission/README.md#sort)
+found six words in `Partition` blocked across `Swap`. First ask whether
+each store through `BArray`, `CArray` or `IArray` is an ordinary access and
+whether its preparation survives. In [BSwap](../samples/toolkit/modern/SORT.ACT#L130)
+the second store reloads `BArray`. Proving the first store stays within
+[DM1's array](../samples/toolkit/modern/SORT.DM1#L9) is one way to protect
+that reload. A separate proof that the reload still yields an ordinary
+pointer also suffices for private homes. There is no independent requirement
+to prove the sorting algorithm keeps every index in `0..499`. Cover both
+lanes in the word variants and all feasible branches unless a current
+`SortKind` fact excludes one. The [existing qualification](MIR6502_CROSS_CALL_POINTER_WRITES_IMPLEMENTATION_PLAN.md#toolkit-sort-qualification)
+could establish neither the pointer origins nor the index bounds. Whether
+any of the six words can move remains an open measurement.
 
-The residence query accounts for ABI writes, selected scratch and callee
-homes alongside projected pointee writes. Candidate selection and expanded
-verification use the same destination proof, and layout replay checks
-physical observations against both the previous inline location and the
-proposed home. Revalidate the preparation, call dependencies and bounds on
-the selected body and layout. [Residence checks](../src/mir6502/parameter_homes/calls.rs) ·
-[Layout replay](../src/mir6502/parameter_homes/physical.rs#L149)
-
-**SORT qualification.** `BSwap` stores one byte through `BArray` at each of
-two indices and reloads the pointer after its first store. For the DM1 call
-`SortB(d,500,…)`, a proof that the binding still names `d` and both indices
-are in `0..499` also excludes an overwrite of the pointer cell between the
-stores. The same transfer covers the two-byte writes in `CSwap` and
-`ISwap`. Compose all feasible branches of `Swap` when checking live
-`Partition` homes. A branch can be omitted when a current `SortKind` fact
-excludes it at that invocation. [Sort and swap routines](../samples/toolkit/modern/SORT.ACT#L130) ·
-[DM1](../samples/toolkit/modern/SORT.DM1) · [DM2](../samples/toolkit/modern/SORT.DM2)
-
-Qualify a native writer directly and through a wrapper. Check a disjoint
-ordinary array, a numeric ZP destination that overlaps a live home, a word
-whose second byte overlaps, and a wrapped address. Include a first store
-that changes the pointer before a second store reloads it. In SORT, verify
-sorted data and stack balance on both runtimes, record the selected
-`Partition` homes, and measure cycles inside the sort calls separately from
-printing and directory I/O. [SORT runtime fixture](../fixtures/runtime/sort_runtime.act)
+**Acceptance.** Use an ordinary array and a runtime index for which the
+compiler has no upper bound beyond the type. Compare the same store in the
+caller, in a direct callee and through a wrapper. With disjoint machine
+effects, require a surviving private ZP value and the correct stored result.
+Check the same decision for a supplied binding. Exercise an exposed sibling,
+a numeric destination on only one branch, a word overlapping by one lane,
+address wrap, a retargeted pointer, scratch overlap and an opaque descendant.
+Protect an [observed old inline address](../tools/vm-runtime-tests/tests/home_admission.rs#L677)
+even if the proposed ZP byte is disjoint. For [DM1](../samples/toolkit/modern/SORT.DM1)
+and [DM2](../samples/toolkit/modern/SORT.DM2), verify sorted data and stack
+balance on both runtimes. Report actual homes or remaining blockers, XEX
+sizes and sort-only cycles. [SORT runtime fixture](../fixtures/runtime/sort_runtime.act)
 
 ## Placement and verification
 
