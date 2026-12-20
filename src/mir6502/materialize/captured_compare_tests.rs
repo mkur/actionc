@@ -340,3 +340,63 @@ fn captured_compare_emitted_predicates_match_all_unsigned_byte_pairs() {
         }
     }
 }
+
+fn competition(routine: &MirRoutine) -> bool {
+    use crate::mir6502::rewrite::pilots::competes_with_dual_indirect;
+    let snapshot = PreHomeAnalysisSnapshot::new(routine, MirRoutineGeneration::initial()).unwrap();
+    let context = PreHomeRewriteContext::new(&snapshot);
+    let plans = discover_captured_byte_compares(routine, &context, &mut BTreeSet::new());
+    assert_eq!(plans.len(), 1, "expected a legal captured comparison");
+    assert!(!competes_with_dual_indirect(routine, &context, &[plans[0].clone(), plans[0].clone()]));
+    competes_with_dual_indirect(routine, &context, &plans)
+}
+
+#[test]
+fn captured_compare_competition_requires_both_plans_on_the_same_suffix() {
+    for op in [MirCompareOp::Le, MirCompareOp::Gt] {
+        assert!(competition(&dual_indirect_compare_routine(op, false)));
+        assert!(!competition(&captured_byte_compare_routine(op)));
+        assert!(!competition(&dual_indirect_compare_routine(op, true)));
+        assert!(!competition(&dual_indexed_byte_compare_routine(op, false, false, false)));
+
+        let mut offset = dual_indirect_compare_routine(op, false);
+        if let MirOp::Load { src: MirAddr::Deref { offset, .. }, .. } = &mut offset.blocks[0].ops[1] {
+            *offset = 1;
+        }
+        assert!(!competition(&offset));
+
+        let mut effect = dual_indirect_compare_routine(op, false);
+        effect.blocks[0].ops.insert(2, MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Absolute(0x600)),
+            src: MirValue::ConstU8(7),
+            width: MirWidth::Byte,
+        });
+        assert!(!competition(&effect));
+    }
+}
+
+#[test]
+fn captured_compare_competition_respects_resident_pointer_pairs() {
+    use crate::mir6502::ir::{MirParamBinding, MirParamHome};
+
+    let mut r = dual_indirect_compare_routine(MirCompareOp::Gt, false);
+    r.frame.params.push(MirStorageSlot {
+        purpose: Default::default(),
+        id: MirStorageId(0),
+        name: None,
+        storage: MirStorageClass::Scalar,
+        storage_size: 2,
+        scalar_width: Some(MirWidth::Word),
+        base: MirStorageBase::Param(ParamId(0)),
+        offset: 0,
+        mutable: true,
+        init: None,
+    });
+    for (lo, expect) in [(0xe0, true), (0xac, false)] {
+        r.frame.parameter_homes = Some(vec![MirParamBinding {
+            param: ParamId(0),
+            home: MirParamHome::ZeroPage(MirFixedZpSlot(lo)),
+        }]);
+        assert_eq!(competition(&r), expect);
+    }
+}

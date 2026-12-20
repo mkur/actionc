@@ -372,56 +372,90 @@ fn discover_dual_indirect_compares_impl(
             }
         }
         for index in 0..block.ops.len() {
-            let Some(candidate) =
-                crate::mir6502::materialize::dual_indirect_compare_candidate(block, index, &routine.frame)
-            else {
-                continue;
-            };
-            let end = index + candidate.consumed;
-            let window_end = context.point(MirSite::Op {
-                block: block.id,
-                op_index: end - 1,
-            });
-            if candidate.replacement.iter().any(|op| {
-                let MirOp::MaterializeIndexedAddress { consumer, .. } = op else {
-                    return false;
-                };
-                !context
-                    .pointer_pair_dead_after(*consumer, window_end)
-                    .is_proven()
-            }) {
-                continue;
+            if let Some(plan) = dual_indirect_compare_plan(routine, block, index, context) {
+                plans.push(plan);
             }
-            let Some(definitions) = prove_removed_window_definitions(
-                block.id,
-                &block.ops,
-                index,
-                end,
-                &candidate.replacement,
-                context,
-            ) else {
-                continue;
-            };
-            plans.push(MirRewritePlan {
-                generation: context.generation(),
-                block: block.id,
-                range: index..end,
-                replacement: candidate.replacement,
-                removed_defs: definitions
-                    .into_iter()
-                    .map(|definition| MirRemovedDefinition { definition })
-                    .collect(),
-                exit_effect_delta: MirEffectDelta::MaterializedPointerConsumer,
-                change_set: MirChangeSet::prehome_operation_change(),
-                stat: candidate.stat,
-                observations: Vec::new(),
-                family_priority: 15,
-                estimated_byte_saving: candidate.estimated_byte_saving,
-                estimated_cycle_saving: candidate.estimated_cycle_saving,
-            });
         }
     }
     plans
+}
+
+fn dual_indirect_compare_plan(
+    routine: &MirRoutine,
+    block: &crate::mir6502::ir::MirBlock,
+    index: usize,
+    context: &PreHomeRewriteContext<'_, '_>,
+) -> Option<MirRewritePlan> {
+    let candidate =
+        crate::mir6502::materialize::dual_indirect_compare_candidate(block, index, &routine.frame)?;
+    let end = index + candidate.consumed;
+    let window_end = context.point(MirSite::Op {
+        block: block.id,
+        op_index: end - 1,
+    });
+    if candidate.replacement.iter().any(|op| {
+        let MirOp::MaterializeIndexedAddress { consumer, .. } = op else {
+            return false;
+        };
+        !context
+            .pointer_pair_dead_after(*consumer, window_end)
+            .is_proven()
+    }) {
+        return None;
+    }
+    let definitions = prove_removed_window_definitions(
+        block.id,
+        &block.ops,
+        index,
+        end,
+        &candidate.replacement,
+        context,
+    )?;
+    Some(MirRewritePlan {
+        generation: context.generation(),
+        block: block.id,
+        range: index..end,
+        replacement: candidate.replacement,
+        removed_defs: definitions
+            .into_iter()
+            .map(|definition| MirRemovedDefinition { definition })
+            .collect(),
+        exit_effect_delta: MirEffectDelta::MaterializedPointerConsumer,
+        change_set: MirChangeSet::prehome_operation_change(),
+        stat: candidate.stat,
+        observations: Vec::new(),
+        family_priority: 15,
+        estimated_byte_saving: candidate.estimated_byte_saving,
+        estimated_cycle_saving: candidate.estimated_cycle_saving,
+    })
+}
+
+/// A pair of pointer loads and dereferences can already be compared without
+/// preserving a captured byte. Leave the actual selection to core lowering.
+pub(in crate::mir6502) fn competes_with_dual_indirect(
+    routine: &MirRoutine,
+    context: &PreHomeRewriteContext<'_, '_>,
+    captures: &[MirRewritePlan],
+) -> bool {
+    use crate::mir6502::ir::MirAddr;
+
+    let [capture] = captures else { return false };
+    let Some(block) = routine.blocks.iter().find(|b| b.id == capture.block) else {
+        return false;
+    };
+    // Only the plain five-operation form ends in a dereference here.
+    // Indexed plans have different preparation and liveness requirements.
+    let Some(start) = block.ops.len().checked_sub(5) else { return false };
+    if capture.generation != context.generation()
+        || capture.range != (start + 3..block.ops.len())
+        || !matches!(&block.ops[start + 3], MirOp::Load { src: MirAddr::Deref { .. }, .. })
+    {
+        return false;
+    }
+    dual_indirect_compare_plan(routine, block, start, context).is_some_and(|plan| {
+        plan.range.end == capture.range.end
+            && matches!(plan.replacement.last(), Some(MirOp::CompareIndirectBytes { .. }))
+    })
 }
 
 pub(in crate::mir6502) fn compare_narrowing_rank(routine: &MirRoutine) -> usize {
