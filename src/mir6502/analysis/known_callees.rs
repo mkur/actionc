@@ -445,16 +445,28 @@ impl MirKnownCalleeSummaries {
         machine_summaries: &BTreeMap<RoutineId, MirKnownCalleeExitSummary>,
         capture_views: &BTreeMap<RoutineId, MirRoutine>,
     ) {
-        // A solve has fixed bodies, machine summaries and external facts. The
-        // rewrite policy consults other exits only through direct MIR calls.
-        // Include all calls, even if an earlier blocker currently hides one.
-        let incremental = normal.is_none() && !self.mutable_return_flags;
+        // A solve has fixed bodies, machine summaries, handler contexts and
+        // entry views. Build dependencies anew on the second handler solve.
+        // Include all direct calls even if a blocker currently hides one.
+        let incremental = (normal.is_none() && !self.mutable_return_flags)
+            || self.native_pointer_writes;
         let mut callers = BTreeMap::<RoutineId, Vec<usize>>::new();
         let mut pending = vec![true; program.routines.len()];
+        let mut revisit = Vec::new();
         if incremental {
             for (index, routine) in program.routines.iter().enumerate() {
-                for op in routine.blocks.iter().flat_map(|b| &b.ops) {
+                if machine_summaries.contains_key(&routine.id) {
+                    continue;
+                }
+                let view = capture_views.get(&routine.id).unwrap_or(routine);
+                for op in view.blocks.iter().flat_map(|b| &b.ops) {
                     if let MirOp::Call { target: MirCallTarget::Routine(id), .. } = op {
+                        // Indexed-cell projection may walk through a callee
+                        // into descendant bodies and consult their summaries.
+                        if self.has_indexed_cell_writes(op) {
+                            revisit.push(index);
+                            break;
+                        }
                         callers.entry(*id).or_default().push(index);
                     }
                 }
@@ -483,6 +495,9 @@ impl MirKnownCalleeSummaries {
             }
             if incremental {
                 pending.fill(false);
+                for &index in &revisit {
+                    pending[index] = true;
+                }
             }
             for (id, summary) in changes.drain(..) {
                 self.routines.insert(id, summary);

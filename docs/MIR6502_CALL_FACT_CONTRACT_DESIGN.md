@@ -794,6 +794,28 @@ An emitted map is authoritative for its matching candidate. Cross-candidate
 comparison must retain both owners and maps, as in issue 6. Never resolve a
 transitive callee-private identity through the caller's frame.
 
+### Scheduling within one exit solve
+
+The [exit solver](../src/mir6502/analysis/known_callees.rs) publishes a whole
+round at once. Every non-machine body runs in the first round. For rewriting
+and origin-specific source homes, a body can keep its previous exit when
+all the summaries it could read are unchanged. Machine exits, bodies, entry
+views, storage, policy and handler contexts stay fixed for the solve.
+
+Machine values, preservation, ordinary memory reads and writes, and native
+argument tracing consult the exit of the direct target at the call. Include
+all direct calls in the active view, even those hidden by a current blocker.
+An unknown target retains its conservative effects. Indexed-cell write
+projection can also inspect descendants, so revisit callers of potential
+indexed-cell writers every round. A new dependency must either be covered
+by the schedule or force the consumer to run every round.
+
+Changes schedule callers for the next round, including self calls and
+mutual recursion. Keep the existing round limit. Rebuild the schedule for
+each solve, including the second solve after handler discovery, which starts
+from the first solve's exits. General residence and immutable return-flag
+analysis still evaluate every non-machine body each round.
+
 ### Frozen summaries during a rewrite batch
 
 Use the existing pass groups and transaction boundaries. A batch may use one

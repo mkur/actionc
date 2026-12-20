@@ -8,6 +8,14 @@ from comparisons import edit
 def generate(dest):
     root = Path(__file__).resolve().parents[1]
     runpy.run_path(str(root / "6502-tn-reprofile/instrument.py"))["instrument"](dest)
+    # Include the shifted-origin control from the release comparison matrix.
+    driver = dest / "driver.rs"
+    edit(driver, '"A" =>', '"E" => (false, false),\n        "A" =>')
+    edit(driver, '..Mir6502Config::optimized()',
+         '..if policy == "E" { Mir6502Config::default() } else { Mir6502Config::optimized() }')
+    edit(driver, 'let config = Mir6502Config {', '''
+    let origin = if policy == "E" { 0x3700 } else { origin };
+    let config = Mir6502Config {''')
     src = dest / "instrumented/src"
     timer = src / "tn_time.rs"
     post = src / "mir6502/analysis/posthome.rs"
