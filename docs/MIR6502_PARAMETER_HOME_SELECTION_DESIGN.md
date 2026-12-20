@@ -335,6 +335,12 @@ of the following hold.
   the original and proposed leaf input without first emitting the leaf image.
   Keep the staged path for any uncertainty, a required intermediate layout
   proof or a competing fixed-local sharing plan.
+- Check the entering homes of proposed resident objects that require
+  [physical observation checks](../src/mir6502/parameter_homes/physical.rs).
+  Resolve the entering input and executable against their own layout.
+  An observed inline home can belong to a different object after leaf
+  placement. On conflict or missing evidence, keep the staged path.
+  The combined candidate must still pass full relocation and replay.
 
 ### One cost decision and one fallback
 

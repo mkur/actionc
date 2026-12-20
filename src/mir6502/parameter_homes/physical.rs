@@ -147,6 +147,28 @@ pub(in crate::mir6502) fn verify(
     Ok(())
 }
 
+// A numeric observer can see a different inline object after leaf placement.
+// If the combined move already conflicts with its entering layout, preserve
+// the staged comparison. Final relocation still checks both complete images.
+pub(super) fn check_entering_homes(
+    selected: &SelectedPlacement,
+    proposal: &MirProgram,
+) -> Result<(), Vec<MirDiagnostic>> {
+    let old = &selected.executable;
+    let objects = records(proposal, &old.memory)?;
+    if objects.is_empty() {
+        return Ok(());
+    }
+    let observations = resolve_sources(&[
+        (&selected.input, &old.memory),
+        (&old.program, &old.memory),
+    ])?;
+    for object in objects {
+        check(object, &old.memory, &observations)?;
+    }
+    Ok(())
+}
+
 pub(super) fn verify_relocation(
     old: &super::super::preparation::Executable,
     new: &super::super::preparation::Executable,

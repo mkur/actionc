@@ -37,6 +37,8 @@ pub(super) fn propose(
         .ok_or("no-cross-call-bindings")
         .and_then(|proposal| {
             covers(&selected.input, leaf, &proposal)?;
+            physical::check_entering_homes(selected, &proposal)
+                .map_err(|_| "entering-layout-conflict")?;
             Ok(proposal)
         });
     discovery.finish_attempt(

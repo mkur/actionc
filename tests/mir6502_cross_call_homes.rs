@@ -1101,6 +1101,7 @@ fn forwarded_numeric_destination_protects_the_original_inline_home() {
         // Separately costed argument handoff can move the baseline when its
         // own inline frame happens to overlap the destination under test.
         enable_parameter_argument_handoff: false,
+        enable_placement_consolidation: true,
         enable_small_leaf_inlining: false,
         ..Mir6502Config::optimized()
     };
@@ -1139,6 +1140,12 @@ fn forwarded_numeric_destination_protects_the_original_inline_home() {
         mir6502::generate_output_with_trace(&n, 0x3000, &config, Runtime::ActionCart, &mut trace)
             .unwrap();
     assert_eq!(keep(&new), keep(&old));
+    assert_eq!(new, old);
+    let events = trace.events();
+    assert!(events.iter().any(|e| e.kind == "placement-consolidation"
+        && e.data["reason"] == "entering-layout-conflict"));
+    assert!(events.iter().any(|e| e.kind == "parameter-home-result"
+        && e.data["accepted"] == true));
     assert!(
         trace
             .events()

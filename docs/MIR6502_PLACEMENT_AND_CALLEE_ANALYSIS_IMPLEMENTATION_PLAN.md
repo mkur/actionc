@@ -223,6 +223,15 @@ evidence is incomplete. If only the combination fails, retain a qualified
 single policy and document the interaction. Preserve independent reference
 settings for regression tests and leave the conservative preset unchanged.
 
+## Slice 6b — Preserve staged placement for observed inline storage
+
+The forwarded numeric pointer control exposed a 13-byte lost leaf saving.
+The combined move would relocate a parameter observed in the entering
+layout. Reject consolidation before emission when the existing physical
+checks cannot rule that out. Verify that staged placement accepts the leaf,
+rejects the later move and retains the complete leaf output. Repeat the
+placement comparisons with this guard enabled.
+
 ## Checks and measurement record
 
 Use focused tests while implementing. Select the affected targets below
