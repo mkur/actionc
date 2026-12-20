@@ -246,7 +246,7 @@ fn whole_image_cost_rejects_pair_savings_cancelled_by_data() {
     .unwrap();
     let ranges = MirAddressRanges::project(&n, &lower, &baseline).unwrap();
     let map = memory(&baseline, &baseline, 0x3000).unwrap();
-    let (mut proposed, affected) = apply_ranges(&baseline, &baseline, &map, &ranges).unwrap();
+    let (mut proposed, affected) = apply_ranges(&baseline, &RewriteInput::new(&baseline), &map, &ranges).unwrap();
     assert_eq!(affected.len(), 2);
     assert!(profitable(&baseline, &proposed, &affected, 0x3000));
     assert!(!profitable(&baseline, &baseline, &affected, 0x3000));

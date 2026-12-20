@@ -1,6 +1,6 @@
 //! Costed complete-base retention after all earlier home/placement decisions.
 use super::*;
-use crate::mir6502::PreEmission;
+use crate::mir6502::{PreEmission, RewriteInput};
 mod paged_word;
 mod promotion;
 pub(in crate::mir6502) mod checked_ranges;
@@ -78,7 +78,7 @@ fn apply_traced(
     promote: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    apply_with_bounded_calls_traced(baseline, proofs, map, cfg, promote, false, trace)
+    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, false, trace)
 }
 
 #[allow(dead_code)]
@@ -90,25 +90,26 @@ fn apply_with_bounded_calls(
     promote: bool,
     bounded_calls: bool,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    apply_with_bounded_calls_traced(baseline, proofs, map, cfg, promote, bounded_calls, &crate::mir6502::trace::Trace::disabled())
+    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, bounded_calls, &crate::mir6502::trace::Trace::disabled())
 }
 
 fn apply_with_bounded_calls_traced(
     baseline: &MirProgram,
-    proofs: &MirProgram,
+    source: &RewriteInput<'_>,
     map: &MirPhysicalMemory,
     cfg: bool,
     promote: bool,
     bounded_calls: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    let calls = CallWrites::analyze(proofs, map);
+    let proofs = source.program();
+    let calls = CallWrites::from_input(source, map);
     let calls = if bounded_calls && !promote {
         calls.with_bounded_machine_calls(proofs)
     } else {
         calls
     };
-    let known = MirKnownCalleeSummaries::analyze_for_rewriting(proofs);
+    let known = source.summaries();
     let mut proposed = baseline.clone();
     let mut stats = MirPeepholeStats::with_trace(trace);
     let mut affected = BTreeSet::new();
@@ -124,7 +125,7 @@ fn apply_with_bounded_calls_traced(
         if !promote
             && bounded_calls
             && paged_word::has_candidate(r)
-            && paged_word::retain(proofs, r, map, scratch_is_unobserved, &known)
+            && paged_word::retain(proofs, r, map, scratch_is_unobserved, known)
         {
             affected.insert(r.id);
             stats.record(r.id, "pointer-retention-paged-word");
@@ -133,7 +134,7 @@ fn apply_with_bounded_calls_traced(
             continue;
         }
         if promote {
-            if let Some(selected) = promotion::try_promote(baseline, r, map, &calls, &known) {
+            if let Some(selected) = promotion::try_promote(baseline, r, map, &calls, known) {
                 *r = selected;
                 affected.insert(r.id);
                 stats.record(r.id, "pointer-retention-promoted-home");
@@ -143,7 +144,7 @@ fn apply_with_bounded_calls_traced(
         if cfg {
             let mut generation = crate::mir6502::analysis::sites::MirRoutineGeneration::initial();
             loop {
-                let snapshot=crate::mir6502::analysis::posthome::PostHomeAnalysisSnapshot::new_with_known_callees(r,generation,&known).ok()?;
+                let snapshot=crate::mir6502::analysis::posthome::PostHomeAnalysisSnapshot::new_with_known_callees(r,generation,known).ok()?;
                 let context = PostHomeRewriteContext::new(&snapshot);
                 let Some(facts) = retention::ResidentFacts::analyze(r, map, &calls) else {
                     break;
@@ -162,7 +163,7 @@ fn apply_with_bounded_calls_traced(
                 stats.record(r.id, "pointer-retention-indexed-store");
             }
         }
-        if cfg && let Some(seeded) = seed_loop(r, map, &calls, &known) {
+        if cfg && let Some(seeded) = seed_loop(r, map, &calls, known) {
             *r = seeded;
             affected.insert(r.id);
             stats.record(r.id, "pointer-retention-entry-setup");
@@ -170,7 +171,7 @@ fn apply_with_bounded_calls_traced(
         let rounds = r.blocks.iter().map(|b| b.ops.len()).sum::<usize>() + 1;
         let mut retained = affected.contains(&r.id);
         let result = MirPostHomeRewriteDriver::with_max_rounds(rounds).with_trace(trace)
-            .run_fixed_point_with_known_callees(r, &known, |r, c| {
+            .run_fixed_point_with_known_callees(r, known, |r, c| {
                 let facts = cfg
                     .then(|| retention::ResidentFacts::analyze(r, map, &calls))
                     .flatten();
@@ -685,9 +686,10 @@ fn select_traced(
     let Some(map) = memory_traced(&original, &baseline, trace) else {
         return Ok(baseline);
     };
+    let source = RewriteInput::new(&baseline);
     let Some((proposed, mut stats, affected)) = apply_with_bounded_calls_traced(
         &baseline,
-        &baseline,
+        &source,
         &map,
         config.enable_pointer_loop_retention,
         promote,
@@ -702,8 +704,9 @@ fn select_traced(
         }
         return Ok(baseline);
     }
-    let old_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&baseline);
-    let new_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+    let proposal = RewriteInput::new(&proposed);
+    let old_callees = source.summaries();
+    let new_callees = proposal.summaries();
     let exits = baseline.routines.iter().all(|r| {
         !old_callees.accumulator_summary_is_observable(r.id)
             || old_callees.get(r.id).and_then(|s| s.accumulator())
@@ -715,7 +718,7 @@ fn select_traced(
             .and_then(|map| {
                 apply_with_bounded_calls_traced(
                     &baseline,
-                    &proposed,
+                    &proposal,
                     &map,
                     config.enable_pointer_loop_retention,
                     promote,
@@ -762,7 +765,7 @@ pub(in crate::mir6502) fn replay_selected(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
     config: &Mir6502Config, promote: bool, trace: &crate::mir6502::trace::Trace,
 ) -> bool {
-    apply_with_bounded_calls_traced(before, selected, map,
+    apply_with_bounded_calls_traced(before, &RewriteInput::new(selected), map,
         config.enable_pointer_loop_retention, promote,
         config.enable_pointer_call_retention && config.enable_bounded_call_pointer_retention,
         trace).is_some_and(|(p, _, _)| p == *selected)

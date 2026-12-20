@@ -41,14 +41,15 @@ pub(in crate::mir6502) fn has_candidate(program: &MirProgram) -> bool {
 
 fn apply_ranges(
     baseline: &MirProgram,
-    proofs: &MirProgram,
+    source: &RewriteInput<'_>,
     map: &MirPhysicalMemory,
     ranges: &MirAddressRanges<'_>,
 ) -> Option<(MirProgram, BTreeSet<RoutineId>)> {
-    let calls = CallWrites::analyze(proofs, map)
+    let proofs = source.program();
+    let calls = CallWrites::from_input(source, map)
         .with_bounded_machine_calls(proofs)
         .with_range_inputs(baseline, ranges);
-    let known = MirKnownCalleeSummaries::analyze_for_rewriting(proofs);
+    let known = source.summaries();
     let mut proposed = baseline.clone();
     let mut affected = BTreeSet::new();
     for r in &mut proposed.routines {
@@ -59,13 +60,13 @@ fn apply_ranges(
             ranges.homes_for_call(r,*id,MirRoutineGeneration::initial())?;
             let (point,_)=ranges.for_call(r,*id,MirRoutineGeneration::initial())?;
             if point.site!=(MirSite::Op {block:b.id,op_index:index-1}) { return None; }
-            let snapshot=crate::mir6502::analysis::posthome::PostHomeAnalysisSnapshot::new_with_known_callees(r,MirRoutineGeneration::initial(),&known).ok()?;
+            let snapshot=crate::mir6502::analysis::posthome::PostHomeAnalysisSnapshot::new_with_known_callees(r,MirRoutineGeneration::initial(),known).ok()?;
             let c=PostHomeRewriteContext::new(&snapshot);
             c.bounded_compound_region(c.point(MirSite::Op {block:b.id,op_index:index}),map,&calls)
         });
         if let Some(proof) = selected {
             let plan = MirCompoundRegionPlan { proof };
-            if !apply_compound_region(r, MirRoutineGeneration::initial(), &known, map, &plan) {
+            if !apply_compound_region(r, MirRoutineGeneration::initial(), known, map, &plan) {
                 return None;
             }
             affected.insert(r.id);
@@ -128,14 +129,16 @@ pub(in crate::mir6502) fn select_costed_traced(
         let Some(map) = memory_traced(&original, &baseline, trace) else {
             return Ok(baseline);
         };
-        let Some((proposed, affected)) = apply_ranges(&baseline, &baseline, &map, ranges) else {
+        let source = RewriteInput::new(&baseline);
+        let Some((proposed, affected)) = apply_ranges(&baseline, &source, &map, ranges) else {
             return Ok(baseline);
         };
         if affected.is_empty() {
             return Ok(baseline);
         }
-        let old = MirKnownCalleeSummaries::analyze_for_rewriting(&baseline);
-        let new = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+        let proposal = RewriteInput::new(&proposed);
+        let old = source.summaries();
+        let new = proposal.summaries();
         let exits = baseline.routines.iter().all(|r| {
             let (Some(a), Some(b)) = (old.get(r.id), new.get(r.id)) else {
                 return old.get(r.id).is_none();
@@ -152,7 +155,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         });
         let candidate = PreEmission::new(&proposed, origin);
         let replay = memory_traced(&candidate, &baseline, trace)
-            .and_then(|m| apply_ranges(&baseline, &proposed, &m, ranges))
+            .and_then(|m| apply_ranges(&baseline, &proposal, &m, ranges))
             .is_some_and(|(p, a)| p == proposed && a == affected);
         let accepted = exits
             && replay
@@ -189,7 +192,7 @@ pub(in crate::mir6502) fn replay_selected(
     ranges: &MirAddressRanges<'_>,
 ) -> bool {
     // Receipts remain bound to the immutable pre-T10 snapshot, never to cleanup's indices.
-    apply_ranges(before, selected, map, ranges).is_some_and(|(p, _)| p == *selected)
+    apply_ranges(before, &RewriteInput::new(selected), map, ranges).is_some_and(|(p, _)| p == *selected)
 }
 
 #[cfg(test)]

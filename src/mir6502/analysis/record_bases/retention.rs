@@ -64,13 +64,18 @@ impl CallWrites {
         self
     }
     pub fn analyze(program: &MirProgram, memory: &MirPhysicalMemory) -> Self {
-        let known = MirKnownCalleeSummaries::analyze_for_rewriting(program);
+        Self::from_input(&crate::mir6502::RewriteInput::new(program), memory)
+    }
+
+    pub fn from_input(input: &crate::mir6502::RewriteInput<'_>, memory: &MirPhysicalMemory) -> Self {
+        let program = input.program();
+        let known = input.summaries();
         let mut result = Self {
             known: known.clone(),
             ..Self::default()
         };
         for r in &program.routines {
-            result.collect(r.id, program, memory, &known, &mut BTreeSet::new());
+            result.collect(r.id, program, memory, known, &mut BTreeSet::new());
         }
         result
     }
