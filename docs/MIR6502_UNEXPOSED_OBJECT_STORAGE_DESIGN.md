@@ -7,11 +7,13 @@ The [implementation plan](MIR6502_UNEXPOSED_OBJECT_STORAGE_IMPLEMENTATION_PLAN.m
 defines four slices with focused validation and a commit after each slice.
 
 The [private-home rule for native calls](#ordinary-pointer-writes-across-calls)
-is a design amendment. The compiler still requires bounds in some cases
-where this rule needs only the kind of access and its physical effects.
-The [implementation plan](MIR6502_PRIVATE_HOME_POINTER_WRITES_IMPLEMENTATION_PLAN.md)
-separates named arrays from stores through mutable cells. The
-[admission audit](benchmarks/6502-zp-admission/README.md) records the baseline.
+was implemented and [qualified](benchmarks/6502-private-home-writes/README.md)
+on 2026-12-20 for ordinary paged byte stores and indexed byte stores
+through a proven ordinary image base. The
+[implementation plan](MIR6502_PRIVATE_HOME_POINTER_WRITES_IMPLEMENTATION_PLAN.md)
+covers the controls for physical destinations, dependent reloads and
+multi-byte stores. The [admission audit](benchmarks/6502-zp-admission/README.md)
+records the earlier behavior.
 
 The [ZP lifetime rules](#zp-home-lifetimes-and-persistent-storage) still
 apply independently to each object.
@@ -263,7 +265,7 @@ a fixed base of `$E0` at another. A byte store at index three in the second
 call excludes `$E3`. If that index is unknown, the physical range must cover
 its possible values. Failure to recover the base at a third call supplies
 no evidence that it is ordinary.
-[Call-site controls](../src/mir6502/analysis/known_callees/native_writes/tests.rs#L91)
+[Call-site controls](../src/mir6502/analysis/known_callees/native_writes/tests.rs#L109)
 
 #### Scope of the simplification
 
@@ -318,12 +320,12 @@ enclosing routine's own footprint. `Plot` contributes no definite result
 definitions. An unresolved error vector keeps this composition unavailable.
 
 The [paged-Y proof](../src/mir6502/analysis/known_callees/native_writes/paged_index.rs)
-can establish that a byte store stays inside a named image array above ZP.
-It uses a constant or a guard on the same incoming ABI word. The pointer
-pair and Y must still match the selected preparation. Writes between the
-guard and argument staging invalidate the bound. Verify any bound used by
-the placement on the selected instructions. The private-home rule also
-admits an ordinary access when no consumer needs that stronger proof.
+establishes an ordinary image array above ZP and a matching pointer pair
+and Y. Private residence needs no upper bound on this subscript. A consumer
+that needs a physical range still has to verify its bound on the selected
+instructions. Writes between a guard and argument staging can invalidate
+that bound. Reusing an address across a call also requires that its inputs
+survive.
 
 **TN acceptance case.** `Print` passes the value of `s(i)` to `Putchar`.
 Neither the address of the loop index nor the address of the cell holding
@@ -353,7 +355,7 @@ store and 16-bit wrap. A length argument supplies a bound only if the
 program relates the index to that length at the store.
 
 A second store can reuse a previous fact only while its inputs remain
-valid. In the [pointer reload test](../tools/vm-runtime-tests/tests/home_admission.rs#L754)
+valid. In the [pointer reload test](../tools/vm-runtime-tests/tests/home_admission.rs#L713)
 the cell at `$0700` initially points to itself. Writing `$20` at index zero
 changes its low byte. Reloading it for index one writes to `$0721`. Reusing
 the original base would predict `$0701`. Invalidate facts on writes to
@@ -370,9 +372,9 @@ that reload. A separate proof that the reload still yields an ordinary
 pointer also suffices for private homes. There is no independent requirement
 to prove the sorting algorithm keeps every index in `0..499`. Cover both
 lanes in the word variants and all feasible branches unless a current
-`SortKind` fact excludes one. The [existing qualification](MIR6502_CROSS_CALL_POINTER_WRITES_IMPLEMENTATION_PLAN.md#toolkit-sort-qualification)
-could establish neither the pointer origins nor the index bounds. Whether
-any of the six words can move remains an open measurement.
+`SortKind` fact excludes one. The [qualification](benchmarks/6502-private-home-writes/README.md#why-sort-still-keeps-six-words-inline)
+found that the first store already lacks a proven pointer base at each of
+the five calls. All six words remain inline in both demos.
 
 **Acceptance.** Use an ordinary array and a runtime index for which the
 compiler has no upper bound beyond the type. Compare the same store in the
@@ -381,7 +383,7 @@ effects, require a surviving private ZP value and the correct stored result.
 Check the same decision for a supplied binding. Exercise an exposed sibling,
 a numeric destination on only one branch, a word overlapping by one lane,
 address wrap, a retargeted pointer, scratch overlap and an opaque descendant.
-Protect an [observed old inline address](../tools/vm-runtime-tests/tests/home_admission.rs#L677)
+Protect an [observed old inline address](../tools/vm-runtime-tests/tests/home_admission.rs#L636)
 even if the proposed ZP byte is disjoint. For [DM1](../samples/toolkit/modern/SORT.DM1)
 and [DM2](../samples/toolkit/modern/SORT.DM2), verify sorted data and stack
 balance on both runtimes. Report actual homes or remaining blockers, XEX

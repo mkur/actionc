@@ -181,3 +181,48 @@ fn byte_swap_needs_a_proven_reload_after_the_first_store() {
         }
     }
 }
+
+#[test]
+fn ordinary_write_preserves_later_descendant_conflicts_and_sibling_exposure() {
+    for (after, opaque) in [
+        ("PROC After() Poke($A3) RETURN", false),
+        (
+            "PROC After=*()\nASM\n  lda #99\n  sta $A3\n  rts\nENDASM",
+            true,
+        ),
+    ] {
+        let source = format!(
+            "BYTE ARRAY table(512)
+            CARD seen=$0900, next=$0902, idx=$0904
+            BYTE copied=$0906
+            PROC Poke(BYTE POINTER dst) dst^=99 RETURN
+            {after}
+            PROC Write(CARD i) table(i)=42 After() RETURN
+            PROC Relay(CARD i) Write(i) RETURN
+            PROC Runner(CARD keep)
+              BYTE sibling
+              Relay(idx) Poke(@sibling) copied=sibling seen=keep next=keep+1
+            RETURN
+            PROC Main() Runner(1) RETURN"
+        );
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let placed = build(&source, runtime, true);
+            let addr = |name| {
+                placed
+                    .map
+                    .storage_symbols
+                    .iter()
+                    .find(|s| s.name == name)
+                    .unwrap()
+                    .address
+            };
+            let keep = home(&placed);
+            assert_eq!(keep >= 256, opaque, "{runtime:?} {after} {keep:04x}");
+            assert!(!(keep..=keep + 1).contains(&0xa3));
+            assert!(addr("sibling") >= 256);
+            let vm = run(&placed, runtime, "Runner");
+            assert_eq!(machine::bytes(&vm, addr("table") + 300, 3), [0, 42, 0]);
+            assert_eq!(machine::bytes(&vm, 0x0906, 1), [99]);
+        }
+    }
+}

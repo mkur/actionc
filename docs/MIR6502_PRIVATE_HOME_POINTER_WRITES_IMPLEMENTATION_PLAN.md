@@ -1,5 +1,10 @@
 # MIR6502 implementation plan for private homes across indexed writes
 
+**Completed 2026-12-20.** The [qualification](benchmarks/6502-private-home-writes/README.md)
+compares `9cf3cc3e` with `ab7ab9b9`. Both runtimes gained the focused
+placements. All eight application images stayed identical. The audit
+below describes the starting point.
+
 Implement the [private-home amendment](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#ordinary-pointer-writes-across-calls)
 in four slices. Commit each slice with its focused tests. The first useful
 result is a live caller local in zero page across an ordinary array store
@@ -120,7 +125,7 @@ controls pass in slice 3.
    unchanged. Keep [numeric observations](../src/mir6502/analysis/known_callees/native_writes/observations.rs)
    independent, including reads and other paths after an unresolved store.
 
-**Acceptance.** Extend the [native write tests](../src/mir6502/analysis/known_callees/native_writes/tests.rs#L91).
+**Acceptance.** Extend the [native write tests](../src/mir6502/analysis/known_callees/native_writes/tests.rs#L109).
 An ordinary array with an unbounded index can preserve a private byte.
 A fixed `$E0` base with index three excludes `$E3`, a guarded index retains
 its range, and an unconstrained numeric destination cannot silently pass.
@@ -152,7 +157,7 @@ Review [spill hazards](../src/mir6502/parameter_homes/spills/hazards.rs)
 as another consumer of the same query. Exercise manual bindings as well as
 automatic proposals.
 
-**Acceptance.** Extend [home admission VM coverage](../tools/vm-runtime-tests/tests/home_admission.rs#L504)
+**Acceptance.** Extend [home admission VM coverage](../tools/vm-runtime-tests/tests/home_admission/indexed.rs)
 on both runtimes. Pair a safe repeat with the existing `$0700` pointer that
 retargets its second write to `$0721`. Include a high-byte-only overlap,
 wrap through `$FFFF`, an exposed sibling, a known scratch write after an
@@ -215,7 +220,7 @@ cargo test --locked --test mir6502_cross_call_homes --test mir6502_bounded_call_
 vm=tools/vm-runtime-tests/Cargo.toml
 cargo test --locked --manifest-path "$vm" --test home_admission --test cross_call_homes
 cargo test --locked --manifest-path "$vm" --lib -- sort_executes_through_the_vm_library
-cargo test --locked --release --manifest-path "$vm" --test placement_trials -- --ignored toolkit_sort
+cargo test --locked --release --manifest-path "$vm" --test placement_trials -- --ignored --nocapture
 ```
 
 For newline-sensitive fixture edits, normalize host text and exercise both
