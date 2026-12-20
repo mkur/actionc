@@ -96,12 +96,19 @@ def instrument(dest):
 
     comparisons = "materialize/captured_comparisons"
     for call, label in [
-        ("let baseline = fallback(original.clone(), false)?;", "comparison_baseline"),
-        ("let mut proposed = fallback(selected.clone(), false).ok();", "comparison_proposal"),
-        ("            proposed = fallback(selected.clone(), false).ok();", "comparison_recheck"),
+        ("fallback(original.clone(), false)?", "comparison_baseline"),
+        ("fallback(selected.clone(), false).ok()", "comparison_proposal"),
     ]:
-        hook = '= {let _cmp=crate::tn_time::enter("' + label + '"); fallback'
-        edit(comparisons, call, call.replace("= fallback", hook)[:-1] + "};")
+        text = file(comparisons).read_text()
+        count = text.count(call)
+        if count != (2 if "selected" in call else 1):
+            raise ValueError(call)
+        parts = text.split(call)
+        result = parts[0]
+        for index, suffix in enumerate(parts[1:]):
+            scope = "comparison_recheck" if index else label
+            result += '{let _cmp=crate::tn_time::enter("' + scope + '"); ' + call + '}' + suffix
+        file(comparisons).write_text(result)
     line = '        trace.decision("captured_comparisons",'
     edit(comparisons, line, '''        crate::tn_time::count("comparison_candidates",candidates.len());
         crate::tn_time::count("comparison_accepted",accepted.len());

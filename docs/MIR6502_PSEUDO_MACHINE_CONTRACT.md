@@ -610,12 +610,18 @@ The normal branch selector consumes the resulting carry condition. Selection
 is controlled by `enable_captured_byte_comparisons` together with
 `enable_peepholes`; the optimized configuration enables it.
 Selection runs through the shared pre-home transaction driver before final
-home and branch layout. Final costing compares each changed routine's code
-and ordinary homes against its fallback, then checks the combined image and
-occupied zero page. Growing routines are restored and the combined result is
-costed again. Unknown cost or a failed trial retains the valid fallback. This
-preserves profitable existing dual-indirect selection when retaining a capture
-would instead add pointer setup or a temporary home.
+home and branch layout. If a routine has one legal capture and the same
+branch already admits the five-operation dual-indirect BYTE plan, keep the
+original reads for normal lowering. That pass checks the pointer pairs again
+in the actual frame. Report this preference as
+`captured-byte-compare-declined-dual-indirect`. Multiple captures and
+indexed alternatives still go through layout costing.
+
+Final costing compares each participating routine's code and ordinary homes
+against its fallback, then checks the combined image and occupied zero page.
+The same measurement covers both checks on an unchanged proposal. Restoring
+any growing routine requires a fresh measurement of the surviving proposal.
+Unknown cost or a failed trial retains the valid fallback.
 See [comparison-result fusion](MIR6502_COMPARE_BRANCH_FUSION_PLAN.md) and
 [captured comparisons](MIR6502_DIRECT_COMPARISONS_AND_FLAG_REUSE_PLAN.md)
 for implementation and validation.

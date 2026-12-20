@@ -63,13 +63,21 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         let mut selected = original.clone();
         let mut stats = MirPeepholeStats::with_trace(trace);
         let mut candidates = BTreeSet::new();
-        for routine in &mut selected.routines {
-            if captured_byte_compare_rank(routine) > 0 {
-                run_analyzed_captured_byte_comparisons(routine, &mut stats)?;
-                if stats.count_for(routine.id, "captured-byte-compare-selected") > 0 {
-                    candidates.insert(routine.id);
-                }
+        let mut competing = BTreeSet::new();
+        for (before, routine) in original.routines.iter().zip(&mut selected.routines) {
+            if captured_byte_compare_rank(routine) == 0 {
+                continue;
             }
+            match run_analyzed_captured_byte_comparisons(routine, &mut stats)? {
+                CaptureChoice::None => continue,
+                CaptureChoice::KeepDualIndirect => {
+                    // Let normal lowering recheck the original pair in its actual frame.
+                    *routine = before.clone();
+                    competing.insert(routine.id);
+                }
+                CaptureChoice::Cost => {}
+            }
+            candidates.insert(routine.id);
         }
         if candidates.is_empty() {
             if report {
@@ -77,48 +85,33 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             }
             return fallback(original, report);
         }
+        let participants = candidates.difference(&competing).copied().collect::<BTreeSet<_>>();
         let baseline = fallback(original.clone(), false)?;
-        let mut proposed = fallback(selected.clone(), false).ok();
-        let old = address_values::Cost::measure_traced(&baseline, origin, trace);
-        let mut accepted = old
-            .as_ref()
-            .zip(
-                proposed
-                    .as_ref()
-                    .and_then(|p| address_values::Cost::measure_traced(p, origin, trace)),
-            )
-            .map_or_else(BTreeSet::new, |(old, new)| {
-                candidates
-                    .iter()
-                    .copied()
-                    .filter(|&id| new.does_not_grow(old, id))
-                    .collect()
-            });
-        if !accepted.is_empty() && accepted != candidates {
-            for routine in &mut selected.routines {
-                if candidates.contains(&routine.id) && !accepted.contains(&routine.id) {
-                    *routine = original
-                        .routines
-                        .iter()
-                        .find(|r| r.id == routine.id)
-                        .unwrap()
-                        .clone();
-                }
-            }
-            proposed = fallback(selected.clone(), false).ok();
-        }
-        // Recheck the combined result after rollback. Allocation and branch
-        // relaxation can change costs in routines outside the selected suffix.
-        let final_ok = proposed.as_ref().is_some_and(|program| {
-            occupied_zero_page(program).is_subset(&occupied_zero_page(&baseline))
-                && old
-                    .as_ref()
-                    .zip(address_values::Cost::measure_traced(program, origin, trace))
-                    .is_some_and(|(old, new)| {
-                        new.bytes <= old.bytes
-                            && accepted.iter().all(|&id| new.does_not_grow(old, id))
-                    })
+        let mut proposed = if participants.is_empty() {
+            None
+        } else {
+            fallback(selected.clone(), false).ok()
+        };
+        let measure = |p: &MirProgram| address_values::Cost::measure_traced(p, origin, trace);
+        let old = proposed.as_ref().and_then(|_| measure(&baseline));
+        let mut new = proposed.as_deref().and_then(measure);
+        let mut accepted = old.as_ref().zip(new.as_ref()).map_or_else(BTreeSet::new, |(old, new)| {
+            participants.iter().copied().filter(|&id| new.does_not_grow(old, id)).collect()
         });
+        if !accepted.is_empty() && accepted != participants {
+            crate::mir6502::late_rewrite::restore_rejected(
+                &original, &mut selected, &participants, &accepted,
+            );
+            proposed = fallback(selected.clone(), false).ok();
+            // Restoring a routine can change branch distances and allocation elsewhere.
+            new = proposed.as_deref().and_then(measure);
+        }
+        let final_ok = old.as_ref().zip(new.as_ref()).zip(proposed.as_ref())
+            .is_some_and(|((old, new), program)| {
+                new.bytes <= old.bytes
+                    && accepted.iter().all(|&id| new.does_not_grow(old, id))
+                    && occupied_zero_page(program).is_subset(&occupied_zero_page(&baseline))
+            });
         if !final_ok {
             accepted.clear();
         }
@@ -131,6 +124,8 @@ pub(in crate::mir6502) fn materialize_costed_traced(
                     id,
                     if accepted.contains(&id) {
                         "captured-byte-compare-applied"
+                    } else if competing.contains(&id) {
+                        "captured-byte-compare-declined-dual-indirect"
                     } else {
                         "captured-byte-compare-declined-final-cost"
                     },
@@ -162,6 +157,57 @@ mod tests {
     use super::*;
     use crate::mir6502::MirPeepholeReportMode;
 
+    fn capture_input(source: &str) -> MirProgram {
+        let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
+        let model =
+            crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
+                .unwrap();
+        let raw = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
+        let nir = crate::nir::optimize_program(&raw).unwrap();
+        crate::mir6502::lower_program(&nir).unwrap()
+    }
+
+    #[test]
+    fn captured_compare_costs_only_participating_routines_and_distinct_layouts() {
+        use crate::mir6502::trace::Trace;
+        let keep = "PROC Keep(BYTE POINTER p) IF index<=p^ THEN result=17 ELSE result=29 FI RETURN";
+        let pair = "BYTE FUNC Pair(BYTE POINTER p,q) IF p^>q^ THEN RETURN(17) ELSE RETURN(29) FI";
+        // Two legal captures in a routine must go through full costing.
+        let two = "BYTE FUNC Two(BYTE POINTER p,q) IF p^>q^ THEN RETURN(17) FI
+                   IF p^<=q^ THEN RETURN(29) FI RETURN(3)";
+        for (routines, sites, cores, costs) in [
+            ("", 0, 1, 0),
+            (pair, 1, 1, 0),
+            (keep, 1, 2, 2),
+            (two, 2, 2, 2),
+            (format!("{keep}\n{two}").as_str(), 3, 3, 3),
+            (format!("{keep}\n{pair}").as_str(), 2, 2, 2),
+        ] {
+            let input = capture_input(&format!(
+                "MODULE\nBYTE index=$E0,result=$0680\n{routines}\nPROC Main() result=7 RETURN\n"
+            ));
+            assert_eq!(input.routines.iter().map(captured_byte_compare_rank).sum::<usize>(), sites);
+            let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+            let selected = materialize_costed_traced(
+                input.clone(),
+                &Mir6502Config::optimized(),
+                0x3000,
+                crate::runtime::Runtime::ActionCart,
+                false,
+                &Trace::with_counts(counts.clone()),
+            ).unwrap();
+            let counts = counts.borrow();
+            assert_eq!(counts["materializations"], cores, "{routines}");
+            assert_eq!(counts.get("emission_invocations").copied().unwrap_or(0), costs, "{routines}");
+            let checkpoint = selected.checkpoint().unwrap();
+            for before in &input.routines {
+                let after = checkpoint.input.program.routines.iter().find(|r| r.id == before.id).unwrap();
+                let expected = if before.name == "Keep" { 0 } else { captured_byte_compare_rank(before) };
+                assert_eq!(captured_byte_compare_rank(after), expected);
+            }
+        }
+    }
+
     #[test]
     fn captured_compare_cost_gate_keeps_existing_dual_indirect_selection() {
         let source = "MODULE\nBYTE index=$E0,result=$0680\n\
@@ -170,13 +216,7 @@ mod tests {
             BYTE FUNC Pair(BYTE POINTER p,q)\n\
               IF p^>q^ THEN RETURN(17) ELSE RETURN(29) FI\n\
             PROC Main()\nKeep($7000)\nresult=Pair($7000,$7100)\nRETURN\n";
-        let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
-        let model =
-            crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
-                .unwrap();
-        let raw = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
-        let nir = crate::nir::optimize_program(&raw).unwrap();
-        let input = crate::mir6502::lower_program(&nir).unwrap();
+        let input = capture_input(source);
         assert_eq!(
             input
                 .routines
@@ -193,14 +233,14 @@ mod tests {
                 let mut off = Mir6502Config::optimized();
                 off.enable_captured_byte_comparisons = false;
                 let old = crate::mir6502::materialize_program_with_origin_and_runtime(
-                    crate::mir6502::lower_program(&nir).unwrap(),
+                    input.clone(),
                     &off,
                     origin,
                     runtime,
                 )
                 .unwrap();
                 let new = crate::mir6502::materialize_program_with_origin_and_runtime(
-                    crate::mir6502::lower_program(&nir).unwrap(),
+                    input.clone(),
                     &Mir6502Config::optimized(),
                     origin,
                     runtime,

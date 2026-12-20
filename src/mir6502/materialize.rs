@@ -3778,15 +3778,30 @@ fn run_analyzed_compare_branch_copies(
     Ok(())
 }
 
+enum CaptureChoice {
+    None,
+    KeepDualIndirect,
+    Cost,
+}
+
 fn run_analyzed_captured_byte_comparisons(
     routine: &mut super::ir::MirRoutine,
     peephole_stats: &mut MirPeepholeStats,
-) -> Result<(), Vec<MirDiagnostic>> {
+) -> Result<CaptureChoice, Vec<MirDiagnostic>> {
     let mut observations = BTreeSet::new();
+    let mut competing = false;
     let result = MirPreHomeRewriteDriver::default().with_trace_named(&peephole_stats.trace, "run_analyzed_captured_byte_comparisons")
         .run_fixed_point_by_key(
             routine,
-            |routine, context| discover_captured_byte_compares(routine, context, &mut observations),
+            |routine, context| {
+                let plans = discover_captured_byte_compares(routine, context, &mut observations);
+                if !plans.is_empty() {
+                    competing = super::rewrite::pilots::competes_with_dual_indirect(
+                        routine, context, &plans,
+                    );
+                }
+                plans
+            },
             captured_byte_compare_rank,
         )
         .map_err(|error| {
@@ -3798,8 +3813,13 @@ fn run_analyzed_captured_byte_comparisons(
     for (_, stat) in observations {
         peephole_stats.record_many(routine.id, stat, 1);
     }
+    let choice = match result.applied {
+        0 => CaptureChoice::None,
+        1 if competing => CaptureChoice::KeepDualIndirect,
+        _ => CaptureChoice::Cost,
+    };
     record_prehome_rewrite_result(routine.id, result, peephole_stats);
-    Ok(())
+    Ok(choice)
 }
 
 fn run_analyzed_compare_producer_rewrites(
