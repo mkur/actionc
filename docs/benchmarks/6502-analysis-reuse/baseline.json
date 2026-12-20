@@ -1,0 +1,136 @@
+{
+  "counters": {
+    "comparison_accepted": 3,
+    "comparison_candidates": 4,
+    "core_callee_contract_checks": 4,
+    "core_callee_summary_builds": 8,
+    "cross_call_home_trials": 1,
+    "emission_invocations": 81,
+    "inner_emission_probes": 486,
+    "late_cleanup_preservation_replays": 11,
+    "materializations": 4,
+    "parameter_home_trials": 1,
+    "pipeline_attempts": 45,
+    "rewrite_analysis_builds": 32012,
+    "solve_rounds": 890,
+    "source_storage_inventory_builds": 32,
+    "storage_observation_snapshot_builds": 1,
+    "summarized_routines": 60520
+  },
+  "families": {
+    "initial/ArgumentXForwarding": {
+      "pre_emission": 8,
+      "rewrite": 3
+    },
+    "initial/CheckedRanges": {
+      "pre_emission": 1,
+      "rewrite": 2
+    },
+    "initial/Cleanup": {
+      "pre_emission": 3,
+      "rewrite": 8
+    },
+    "initial/Final": {
+      "pre_emission": 2
+    },
+    "initial/PointerBytePlusOne": {
+      "pre_emission": 6,
+      "rewrite": 3
+    },
+    "initial/PointerLoadSharing": {
+      "pre_emission": 8,
+      "rewrite": 5
+    },
+    "initial/PointerPromotion": {
+      "pre_emission": 1,
+      "rewrite": 2
+    },
+    "initial/PointerRetention": {
+      "pre_emission": 5,
+      "rewrite": 6
+    },
+    "initial/Preservation": {
+      "rewrite": 6
+    },
+    "initial/RecordBases": {
+      "pre_emission": 1
+    },
+    "initial/RegisterCopies": {
+      "pre_emission": 2,
+      "rewrite": 4
+    },
+    "initial/ScratchReads": {
+      "rewrite": 2
+    },
+    "initial/WordLoadSharing": {
+      "pre_emission": 8,
+      "rewrite": 5
+    },
+    "resumed/ArgumentXForwarding": {
+      "pre_emission": 8,
+      "rewrite": 3,
+      "source_homes": 8
+    },
+    "resumed/CheckedRanges": {
+      "pre_emission": 1,
+      "rewrite": 2,
+      "source_homes": 1
+    },
+    "resumed/Cleanup": {
+      "pre_emission": 3,
+      "rewrite": 8,
+      "source_homes": 4
+    },
+    "resumed/Final": {
+      "pre_emission": 2,
+      "source_homes": 2
+    },
+    "resumed/PointerBytePlusOne": {
+      "pre_emission": 6,
+      "rewrite": 3,
+      "source_homes": 6
+    },
+    "resumed/PointerLoadSharing": {
+      "pre_emission": 8,
+      "rewrite": 5,
+      "source_homes": 8
+    },
+    "resumed/PointerPromotion": {
+      "pre_emission": 1,
+      "rewrite": 2,
+      "source_homes": 1
+    },
+    "resumed/PointerRetention": {
+      "pre_emission": 5,
+      "rewrite": 6,
+      "source_homes": 5
+    },
+    "resumed/Preservation": {
+      "rewrite": 7
+    },
+    "resumed/RecordBases": {
+      "pre_emission": 1,
+      "source_homes": 1
+    },
+    "resumed/RegisterCopies": {
+      "pre_emission": 5,
+      "rewrite": 4,
+      "source_homes": 5
+    },
+    "resumed/ScratchReads": {
+      "rewrite": 2
+    },
+    "resumed/WordLoadSharing": {
+      "pre_emission": 8,
+      "rewrite": 5,
+      "source_homes": 8
+    }
+  },
+  "totals": {
+    "emissions": 81,
+    "other_checks": 16,
+    "pre_emission": 96,
+    "rewrite": 101,
+    "source_homes": 55
+  }
+}
