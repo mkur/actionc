@@ -4,12 +4,13 @@ pub(super) fn contextual(tokens: &[Token], pos: usize, word: &str) -> bool {
     matches!(tokens.get(pos).map(|t| &t.kind), Some(TokenKind::Ident(name)) if name.eq_ignore_ascii_case(word))
 }
 
+// A '[' after a complete statement starts a machine block. Array
+// assignments use parentheses, just like calls.
 fn name_continues(tokens: &[Token], pos: usize) -> bool {
     matches!(
         tokens.get(pos + 1).map(|t| &t.kind),
         Some(
             TokenKind::LParen
-                | TokenKind::LBracket
                 | TokenKind::Dot
                 | TokenKind::Caret
                 | TokenKind::Assign

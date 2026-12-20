@@ -160,6 +160,22 @@ fn case_boundaries_distinguish_calls_names_and_parenthesized_patterns() {
 }
 
 #[test]
+fn machine_blocks_follow_a_complete_case_statement() {
+    for gap in [" ", "\n", "\r\n"] {
+        let source =
+            format!("BYTE key PROC Main() CASE key OF WHEN 1 THEN key=2 ESAC{gap}[$EA] RETURN");
+        let ast = parse(&tokenize(&source).unwrap()).unwrap();
+        let actionc::ast::Item::Routine(main) = &ast.modules[0].items[1] else {
+            panic!("expected Main routine");
+        };
+        assert!(matches!(
+            main.body[1],
+            actionc::ast::Stmt::MachineBlock { .. }
+        ));
+    }
+}
+
+#[test]
 fn wrapped_patterns_and_nested_guards_end_at_their_own_then() {
     lower(
         "BYTE key,out PROC Main()
