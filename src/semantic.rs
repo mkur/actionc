@@ -3626,7 +3626,21 @@ impl Analyzer {
 
     fn validate_call_statement(&mut self, scope: ScopeId, expr: &Expr, span: Span) {
         let ExprKind::Call { callee, args } = &expr.kind else {
-            self.lower_expr(scope, expr);
+            // The parser also uses Stmt::Call for a bare statement. A raw
+            // expression can have an error type without any prior diagnostic.
+            // Do not let it become an indirect callee during SemIR lowering.
+            let before = self.diagnostics.len();
+            let target = self.classify_subject(scope, expr);
+            self.record_subject_types(expr, &target);
+            let invalid = match &target {
+                subject::SemSubject::Expr(value) => value.ty.is_error(),
+                subject::SemSubject::Place(place) => place.ty.is_error(),
+                subject::SemSubject::Callable(_) | subject::SemSubject::Define(_) => false,
+                subject::SemSubject::Error(_) | subject::SemSubject::TypeRef(_) => true,
+            };
+            if invalid && self.diagnostics.len() == before {
+                self.diagnostics.push(Diagnostic::new(span, "invalid call statement"));
+            }
             return;
         };
 

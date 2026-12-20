@@ -611,11 +611,8 @@ impl<'a> SourceLoader<'a> {
         let source = source_text.decode();
         let tokens = tokenize(&source)?;
         let program = parse(&tokens)?;
-        if !allow_named && let SourceUnitKind::Named(module) = &program.source_kind {
-            return Err(vec![Diagnostic::new(
-                module.span,
-                "an included fragment cannot declare a named module; use USE instead",
-            )]);
+        if !allow_named {
+            Self::validate_fragment(&program)?;
         }
         let mut source_map = SourceMap::default();
         let file_id = source_map.add_file(&source_text, source.clone());
@@ -738,13 +735,24 @@ impl<'a> SourceLoader<'a> {
         let source = source_text.decode();
         let tokens = tokenize(&source)?;
         let program = parse(&tokens)?;
+        Self::validate_fragment(&program)?;
+        self.expand_program(program, &source_text.origin, active)
+    }
+
+    fn validate_fragment(program: &Program) -> Result<(), Vec<Diagnostic>> {
         if let SourceUnitKind::Named(module) = &program.source_kind {
             return Err(vec![Diagnostic::new(
                 module.span,
                 "an included fragment cannot declare a named module; use USE instead",
             )]);
         }
-        self.expand_program(program, &source_text.origin, active)
+        if let Some(origin) = &program.origin {
+            return Err(vec![Diagnostic::new(
+                origin.span,
+                "an included fragment cannot declare ORG; place ORG in the root source file",
+            )]);
+        }
+        Ok(())
     }
 
     fn expand_program(
@@ -795,13 +803,6 @@ impl<'a> SourceLoader<'a> {
                     };
                     match self.load_file(include_origin.clone(), active) {
                         Ok(program) => {
-                            if program.origin.is_some() {
-                                diagnostics.push(Diagnostic::new(
-                                    include.span,
-                                    "an included fragment cannot declare ORG; place ORG in the root source file",
-                                ));
-                                continue;
-                            }
                             for module in program.modules {
                                 output.extend(module.items);
                             }

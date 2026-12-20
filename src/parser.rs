@@ -646,7 +646,14 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_org(&mut self) {
-        let start = self.peek().span.start;
+        let directive_span = self.peek().span;
+        let start = directive_span.start;
+        if !self.current_token_begins_physical_line() {
+            self.diagnostics.push(Diagnostic::new(
+                directive_span,
+                "ORG must start on its own line",
+            ));
+        }
         let line = self.peek().line;
         self.bump();
 
@@ -659,6 +666,12 @@ impl<'a> Parser<'a> {
             tokens.push(token.clone());
         }
         let address = self.build_value_expr(tokens, Span::new(expr_start, expr_end));
+        if matches!(address.kind, ExprKind::Missing | ExprKind::Raw) {
+            self.diagnostics.push(Diagnostic::new(
+                directive_span,
+                "expected one complete ORG address expression on the directive line",
+            ));
+        }
         let directive = OrgDirective {
             address,
             span: Span::new(start, self.previous_end()),
@@ -2211,14 +2224,21 @@ impl<'a> Parser<'a> {
                 .tokens
                 .get(pos - 1)
                 .is_none_or(|previous| previous.line != token.line);
-        begins_line
-            && self.tokens.get(pos + 1).is_none_or(|next| {
-                next.line != token.line
-                    || !matches!(
-                        next.kind,
-                        TokenKind::Assign | TokenKind::CompoundAssign(_) | TokenKind::LParen
-                    )
-            })
+        let next = self.tokens.get(pos + 1);
+        // A numeric address cannot be the name of a variable of type Org.
+        // Recognize a misplaced directive so parse_org can diagnose it.
+        if !begins_line {
+            return next.is_some_and(|t| {
+                t.line == token.line && matches!(t.kind, TokenKind::Number(_))
+            });
+        }
+        !matches!(
+            next.map(|t| &t.kind),
+            Some(
+                TokenKind::Assign | TokenKind::CompoundAssign(_) | TokenKind::LParen
+                    | TokenKind::Dot | TokenKind::LBracket | TokenKind::Caret
+            )
+        )
     }
 
     fn is_proc_pointer_decl_start_at(&self, pos: usize) -> bool {

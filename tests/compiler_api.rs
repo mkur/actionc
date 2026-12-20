@@ -638,6 +638,47 @@ fn origin_precedence_is_consistent_in_all_modes() {
 }
 
 #[test]
+fn origin_misplacement_and_malformed_calls_cannot_reach_codegen() {
+    let temp = TestDir::new();
+    for (text, expected) in [
+        (
+            "BYTE key,out ORG $4000\nPROC Main() out=key RETURN",
+            "ORG must start",
+        ),
+        ("Foo $4000\nPROC Main() RETURN", "invalid call statement"),
+        ("PROC Main()\nFoo $4000\nRETURN", "invalid call statement"),
+    ] {
+        let path = write_source(&temp, "bad.act", text);
+        for mode in [
+            CompileMode::Compatibility,
+            CompileMode::Optimized,
+            CompileMode::Mir6502,
+        ] {
+            let err = compile_file(&path, &CompileOptions::for_mode(mode)).unwrap_err();
+            assert!(
+                err.diagnostics()
+                    .iter()
+                    .any(|d| d.message.contains(expected)),
+                "{err}"
+            );
+        }
+    }
+
+    write_source(&temp, "fragment.inc", "ORG $4000\n");
+    let path = write_source(
+        &temp,
+        "root.act",
+        "INCLUDE \"fragment.inc\"\nPROC Main() RETURN",
+    );
+    let err = compile_file(&path, &CompileOptions::default()).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("included fragment cannot declare ORG"),
+        "{err}"
+    );
+}
+
+#[test]
 fn org_rejects_runtime_dependent_addresses() {
     let temp = TestDir::new();
     let source = write_source(

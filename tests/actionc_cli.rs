@@ -504,6 +504,52 @@ fn source_configuration_annotations_drive_bare_actionc() {
 }
 
 #[test]
+fn malformed_origin_and_call_statements_fail_before_emission() {
+    let temp = TestDir::new();
+    for (n, (prefix, diagnostic)) in [
+        (
+            "BYTE key,out ORG $4000",
+            ":1:14: ORG must start on its own line",
+        ),
+        ("BYTE key,out Foo $4000", ":1:14: invalid call statement"),
+        (
+            "BYTE key,out\nORG",
+            ":2:1: expected one complete ORG address",
+        ),
+        (
+            "BYTE key,out\nORG $4000 BYTE other",
+            ":2:1: expected one complete ORG address",
+        ),
+        (
+            "BYTE key,out\nORG $3000+\n$1000",
+            ":2:1: expected one complete ORG address",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (ending, nl) in [("lf", "\n"), ("crlf", "\r\n")] {
+            let source = temp.path().join(format!("{n}-{ending}.act"));
+            let text = format!("{prefix}\nPROC Main()\nout=key\nRETURN\n");
+            fs::write(&source, text.replace('\n', nl)).unwrap();
+            for mode in ["compatibility", "optimized", "mir6502"] {
+                let dest = source.with_extension(format!("{mode}.xex"));
+                let result = Command::new(env!("CARGO_BIN_EXE_actionc"))
+                    .args(["--mode", mode, "--origin", "0x5000", "-o"])
+                    .arg(&dest)
+                    .arg(&source)
+                    .output()
+                    .unwrap();
+                let stderr = String::from_utf8_lossy(&result.stderr);
+                assert_eq!(result.status.code(), Some(1), "{mode} {text} {stderr}");
+                assert!(stderr.contains(diagnostic), "{mode} {text} {stderr}");
+                assert!(!dest.exists());
+            }
+        }
+    }
+}
+
+#[test]
 fn source_origin_and_explicit_origin_precedence_are_stable() {
     let temp = TestDir::new();
     let source = temp.path().join("origin.act");
