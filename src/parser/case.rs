@@ -1,17 +1,40 @@
 use super::*;
 
+pub(super) fn contextual(tokens: &[Token], pos: usize, word: &str) -> bool {
+    matches!(tokens.get(pos).map(|t| &t.kind), Some(TokenKind::Ident(name)) if name.eq_ignore_ascii_case(word))
+}
+
+pub(super) fn line_end(tokens: &[Token], start: usize) -> usize {
+    let line = tokens[start].line;
+    (start..tokens.len())
+        .find(|&i| tokens[i].line != line || matches!(tokens[i].kind, TokenKind::Eof))
+        .unwrap_or(tokens.len())
+}
+
+/// Lookahead must not consume input, allocate scope IDs or emit diagnostics.
+pub(super) fn case_of(tokens: &[Token], start: usize) -> Option<usize> {
+    if !contextual(tokens, start, "CASE") {
+        return None;
+    }
+    let of = line_end(tokens, start) - 1;
+    (of > start && contextual(tokens, of, "OF")).then_some(of)
+}
+
+pub(super) struct CaseHeader {
+    pub next: usize,
+    pub labels: Vec<CaseLabel>,
+    pub guard: Option<Expr>,
+}
+
 /// A pattern occupies the opening line. A guard is one complete expression,
 /// possibly containing multiline CASE values; its closing THEN ends its line.
 pub(super) fn parse_case_header(
     tokens: &[Token],
     start: usize,
     selection_depth: usize,
-) -> (usize, Vec<CaseLabel>, Option<Expr>, Vec<Diagnostic>) {
-    let line = tokens[start].line;
-    let line_end = tokens[start..]
-        .iter()
-        .position(|token| token.line != line || matches!(token.kind, TokenKind::Eof))
-        .map_or(tokens.len(), |offset| start + offset);
+    diagnostics: &mut Vec<Diagnostic>,
+) -> CaseHeader {
+    let line_end = line_end(tokens, start);
     let mut depth = 0usize;
     let guard_at = (start + 1..line_end).find(|&index| {
         match tokens[index].kind {
@@ -21,7 +44,6 @@ pub(super) fn parse_case_header(
         }
         depth == 0 && matches!(tokens[index].kind, TokenKind::Keyword(Keyword::If))
     });
-    let mut diagnostics = Vec::new();
     let mut end = line_end;
     let guard = guard_at.and_then(|at| {
         let mut parser = ExprParser::new(&tokens[at + 1..]);
@@ -64,27 +86,17 @@ pub(super) fn parse_case_header(
     let mut parser = Parser::new(header);
     let labels = parser.parse_case_labels(header, guard_at.is_some());
     diagnostics.extend(parser.diagnostics);
-    (end, labels, guard, diagnostics)
+    CaseHeader {
+        next: end,
+        labels,
+        guard,
+    }
 }
 
 impl Parser<'_> {
-    fn physical_line_end(&self, pos: usize) -> usize {
-        let line = self.tokens[pos].line;
-        (pos..self.tokens.len())
-            .find(|&index| {
-                self.tokens[index].line != line || matches!(self.tokens[index].kind, TokenKind::Eof)
-            })
-            .unwrap_or(self.tokens.len())
-    }
-
-    pub(super) fn is_case_start_at(&self, pos: usize) -> bool {
-        if !self.is_contextual_at(pos, "CASE")
-            || (pos > 0 && self.tokens[pos - 1].line == self.tokens[pos].line)
-        {
-            return false;
-        }
-        let end = self.physical_line_end(pos);
-        end > pos + 1 && self.is_contextual_at(end - 1, "OF")
+    pub(super) fn case_statement_of(&self, pos: usize) -> Option<usize> {
+        let of = case_of(&self.tokens, pos)?;
+        (pos == 0 || self.tokens[pos - 1].line != self.tokens[pos].line).then_some(of)
     }
 
     pub(super) fn is_case_arm_start_at(&self, pos: usize) -> bool {
@@ -94,7 +106,7 @@ impl Parser<'_> {
         {
             return false;
         }
-        let end = self.physical_line_end(pos);
+        let end = line_end(&self.tokens, pos);
         matches!(
             self.tokens
                 .get(end.wrapping_sub(1))
@@ -106,17 +118,16 @@ impl Parser<'_> {
         )
     }
 
-    pub(super) fn parse_case_statement(&mut self) -> Stmt {
+    pub(super) fn parse_case_statement(&mut self, of: usize) -> Stmt {
         let start = self.peek().span.start;
-        let end = self.physical_line_end(self.pos);
-        let selector = self.build_value_from_tokens(self.tokens[self.pos + 1..end - 1].to_vec());
+        let selector = self.build_value_from_tokens(self.tokens[self.pos + 1..of].to_vec());
         if matches!(selector.kind, ExprKind::Missing | ExprKind::Raw) {
             self.diagnostics.push(Diagnostic::new(
                 selector.span,
                 "expected CASE selector before OF",
             ));
         }
-        self.pos = end;
+        self.pos = of + 1;
         self.case_depth += 1;
         let mut arms = Vec::new();
         let mut saw_else = false;
@@ -132,27 +143,26 @@ impl Parser<'_> {
                     ));
                 }
                 when_count += 1;
-                let (end, mut labels, mut checked_guard, diagnostics) =
-                    parse_case_header(&self.tokens, self.pos, 0);
-                self.diagnostics.extend(diagnostics);
-                for label in &mut labels {
+                let mut header =
+                    parse_case_header(&self.tokens, self.pos, 0, &mut self.diagnostics);
+                for label in &mut header.labels {
                     self.number_value_scopes(&mut label.low);
                     if let Some(high) = &mut label.high {
                         self.number_value_scopes(high);
                     }
                 }
-                if let Some(value) = &mut checked_guard {
+                if let Some(value) = &mut header.guard {
                     self.number_value_scopes(value);
                 }
-                guard = checked_guard;
-                self.pos = end;
-                Some(labels)
+                guard = header.guard;
+                self.pos = header.next;
+                Some(header.labels)
             } else if self.check_keyword(Keyword::Else) {
                 if saw_else {
                     self.diagnostics
                         .push(Diagnostic::new(self.peek().span, "duplicate CASE ELSE"));
                 }
-                if self.physical_line_end(self.pos) != self.pos + 1 {
+                if line_end(&self.tokens, self.pos) != self.pos + 1 {
                     self.diagnostics.push(Diagnostic::new(
                         self.peek().span,
                         "CASE ELSE must occupy its own line",

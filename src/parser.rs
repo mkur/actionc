@@ -1192,8 +1192,8 @@ impl<'a> Parser<'a> {
             }
         } else if self.is_let_start_at(self.pos) {
             self.parse_let_statement()
-        } else if self.is_case_start_at(self.pos) {
-            self.parse_case_statement()
+        } else if let Some(of) = self.case_statement_of(self.pos) {
+            self.parse_case_statement(of)
         } else if self.is_bare_contextual_at(self.pos, "BEGIN") {
             self.parse_lexical_block_statement()
         } else if self.eat_keyword(Keyword::Return) {
@@ -2163,7 +2163,7 @@ impl<'a> Parser<'a> {
         if self.is_let_start_at(pos) || self.is_local_use_start_at(pos) {
             return false;
         }
-        if self.is_case_start_at(pos) || self.is_case_arm_start_at(pos) {
+        if self.case_statement_of(pos).is_some() || self.is_case_arm_start_at(pos) {
             return false;
         }
         if self.is_bare_contextual_at(pos, "BEGIN") || self.is_bare_contextual_at(pos, "END") {
@@ -2897,6 +2897,11 @@ fn build_expr_checked(tokens: Vec<Token>, span: Span) -> (Expr, Vec<Diagnostic>)
         .map(|expr| expr.kind)
         .unwrap_or(ExprKind::Raw);
 
+    if matches!(kind, ExprKind::Raw | ExprKind::Missing)
+        && (0..tokens.len()).any(|pos| selection::starts_selection(&tokens, pos))
+    {
+        parser.diagnostics.push(Diagnostic::new(span, "malformed IF/CASE value expression"));
+    }
     let mut expr = Expr { kind, text, span };
     normalize_expr_spans(&mut expr, span);
     (expr, parser.diagnostics)

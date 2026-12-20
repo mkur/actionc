@@ -1,22 +1,11 @@
 use super::*;
 
 pub(super) fn starts_selection(tokens: &[Token], pos: usize) -> bool {
-    let Some(token) = tokens.get(pos) else {
-        return false;
-    };
-    if matches!(token.kind, TokenKind::Keyword(Keyword::If)) {
-        return true;
-    }
-    if !matches!(&token.kind, TokenKind::Ident(name) if name.eq_ignore_ascii_case("CASE")) {
-        return false;
-    }
-    let end = tokens[pos..]
-        .iter()
-        .position(|t| t.line != token.line || matches!(t.kind, TokenKind::Eof))
-        .map_or(tokens.len(), |n| pos + n);
-    end > pos + 2
-        && token_can_end_expr(&tokens[end - 2])
-        && matches!(tokens.get(end - 1).map(|t| &t.kind), Some(TokenKind::Ident(name)) if name.eq_ignore_ascii_case("OF"))
+    matches!(
+        tokens.get(pos).map(|t| &t.kind),
+        Some(TokenKind::Keyword(Keyword::If))
+    ) || case::case_of(tokens, pos)
+        .is_some_and(|of| of > pos + 1 && token_can_end_expr(&tokens[of - 1]))
 }
 
 impl Parser<'_> {
@@ -39,13 +28,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn build_value_expr(&mut self, tokens: Vec<Token>, span: Span) -> Expr {
-        let selection = (0..tokens.len()).any(|pos| starts_selection(&tokens, pos));
         let (mut expr, diagnostics) = build_expr_checked(tokens, span);
         self.diagnostics.extend(diagnostics);
-        if selection && matches!(expr.kind, ExprKind::Raw | ExprKind::Missing) {
-            self.diagnostics
-                .push(Diagnostic::new(span, "malformed IF/CASE value expression"));
-        }
         self.number_value_scopes(&mut expr);
         expr
     }
@@ -109,7 +93,7 @@ impl ExprParser<'_> {
     }
 
     fn contextual(&self, name: &str) -> bool {
-        matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Ident(value)) if value.eq_ignore_ascii_case(name))
+        case::contextual(self.tokens, self.pos, name)
     }
 
     pub(super) fn parse_selection(&mut self) -> Option<Expr> {
@@ -180,31 +164,31 @@ impl ExprParser<'_> {
                 self.selection_error("CASE arm headers must begin on their own line");
                 return None;
             }
-            let mut end = self.tokens[start..]
-                .iter()
-                .position(|t| t.line != line || matches!(t.kind, TokenKind::Eof))
-                .map_or(self.tokens.len(), |n| start + n);
             let (labels, guard) = if self.contextual("WHEN") && !saw_else {
-                let (header_end, labels, guard, diagnostics) =
-                    super::case::parse_case_header(self.tokens, start, self.selection_depth);
-                if !diagnostics.is_empty() {
-                    self.diagnostics.extend(diagnostics);
+                let before = self.diagnostics.len();
+                let header = case::parse_case_header(
+                    self.tokens,
+                    start,
+                    self.selection_depth,
+                    &mut self.diagnostics,
+                );
+                if self.diagnostics.len() != before {
                     return None;
                 }
-                end = header_end;
-                (Some(labels), guard)
+                self.pos = header.next;
+                (Some(header.labels), header.guard)
             } else if self.check(TokenKind::Keyword(Keyword::Else)) && !saw_else && !arms.is_empty()
             {
-                if end != start + 1 {
+                if case::line_end(self.tokens, start) != start + 1 {
                     return None;
                 }
                 saw_else = true;
+                self.pos += 1;
                 (None, None)
             } else {
                 self.selection_error("expected WHEN, ELSE or ESAC in CASE expression");
                 return None;
             };
-            self.pos = end;
             let value = self.parse_expr(0)?;
             let span = Span::new(self.tokens[start].span.start, value.span.end);
             arms.push(CaseValueArm {
