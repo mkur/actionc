@@ -1,16 +1,21 @@
 # MIR6502 implementation plan for lazy pre-home analysis
 
-**Proposed.** Compute each pre-home analysis on first use within a single
-immutable routine snapshot. Aim for a median below **4 seconds** on optimized
-cartridge TN at `$2C00` on the reference Apple M1 Pro. Preserve the 9,427-byte
-XEX, all optimization decisions, diagnostics and trace events.
+**Complete.** The [qualification report](benchmarks/6502-lazy-prehome/README.md)
+and [measurements](benchmarks/6502-lazy-prehome/measurements.json)
+show a median of **3.662 s** for optimized cartridge TN at `$2C00` on the
+reference Apple M1 Pro, down from 5.549 s. This meets the four-second
+target. The 9,427-byte XEX, complete output, trace events and decision
+report matched the eager compiler.
+
+Each pre-home analysis now runs on first use within a single immutable
+routine snapshot. CFG validation remains eager.
 
 The [TN profile](benchmarks/6502-tn-post-scheduling/README.md) measured
 2.114 s in pre-home snapshot construction, including 1.696 s building
 unread results. A separate four-pair release experiment with all six fields
 deferred took 5.567 → 3.684 s. That result covers TN only. The table shows
 observed demand and the cost of unused work in the eager compiler.
-Measure the actual savings of each slice independently.
+We measured the savings of each slice independently.
 
 | Slice | Analysis | Snapshots built | Snapshots queried | Unread work |
 |---|---|---:|---:|---:|

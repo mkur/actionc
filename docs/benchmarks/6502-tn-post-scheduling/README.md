@@ -4,8 +4,9 @@
 reduced the median time to compile optimized cartridge TN from **5.567 s
 to 3.684 s** (33.8%). All four pairs improved. The 9,427-byte XEX,
 complete code generation output, trace events and decision report matched
-byte for byte. This experiment covers TN at `$2C00` only. Production
-compiler sources are unchanged.
+byte for byte. This experiment covered TN at `$2C00` only. The subsequent
+[production measurements](../6502-lazy-prehome/README.md) cover all three
+implementation slices and 13 release cases.
 
 The [previous qualification](../6502-compile-time/README.md) measured
 5.435 s. The [source and input hashes](measurements.json) match that
@@ -33,11 +34,11 @@ comparisons needed to qualify this change beyond TN.
 ## What the compiler actually used
 
 A [pre-home snapshot](../../../src/mir6502/analysis/prehome.rs) belongs to one
-immutable routine generation. Its constructor validates the CFG, then
-computes six analyses before the matcher knows what it needs. Machine
-liveness already runs on demand. A scratch probe measured construction
-time and recorded whether each accessor was ever called before the
-snapshot was dropped.
+immutable routine generation. In the profiled compiler its constructor
+validated the CFG, then computed six analyses before the matcher knew what
+it needed. Machine liveness already ran on demand. A scratch probe
+measured construction time and recorded whether each accessor was ever
+called before the snapshot was dropped.
 
 | Analysis | Snapshots built | Snapshots read | Build time | Time for unread results |
 |---|---:|---:|---:|---:|
@@ -136,6 +137,11 @@ After the pre-home change, measure how often adjacent late selectors can
 share one immutable input while preserving their own physical proofs.
 
 ## Reproduction
+
+The generators below expect the eager constructor. Use the compiler and
+scripts at `9bda4c24` with the recorded local changes to repeat this
+experiment. The [build counter](../6502-lazy-prehome/census.py) supports
+both the eager and lazy versions.
 
 The measurements used an Apple M1 Pro on macOS, Rust 1.99.0 and policy D
 with modern entry-reachable TN, optimized NIR and the cartridge runtime.
