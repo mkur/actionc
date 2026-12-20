@@ -28,6 +28,7 @@ def generate(dest):
         crate::tn_time::count("local_verification_requests", 1);
         if self.verified.get() && std::env::var_os("FRESH_VERIFY").is_none() {
             crate::tn_time::count("verification_reuses", 1);
+            crate::tn_time::observe("verification_reuse".into(), self.program);
             if std::env::var_os("CHECK_REUSE").is_some() {
                 verify::verify_program_at_origin(self.program, MirPhase::PreEmission, self.origin).unwrap();
             }
@@ -38,6 +39,7 @@ def generate(dest):
         crate::tn_time::count("local_rewrite_requests", 1);
         let fresh = std::env::var_os("FRESH_REWRITE").is_some();
         if let Some(old) = self.summaries.get() {
+            if !fresh { crate::tn_time::observe("rewrite_reuse".into(), self.program); }
             if fresh || std::env::var_os("CHECK_REUSE").is_some() {
                 let full = MirKnownCalleeSummaries::analyze_for_rewriting(self.program);
                 assert_eq!(&full, old);
@@ -48,6 +50,11 @@ def generate(dest):
         }
         self.summaries
 """)
+    for module in ["late_cleanup/mod.rs", "materialize/word_load_sharing.rs"]:
+        edit(root / module, "source.summaries().clone()", """
+        { let plain = source.summaries();
+          let _clone_time = crate::tn_time::enter("clone_for_entry_flags");
+          plain.clone() }""")
     scope("late_cleanup/mod", "read_observations",
           'if scratch_lifetimes {"scratch-reads"} else {"all-reads"}')
     scope("late_cleanup/mod", "apply_traced", "purpose")

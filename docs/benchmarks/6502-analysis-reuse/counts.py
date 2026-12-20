@@ -14,7 +14,9 @@ def counts(filename):
         if key.startswith("emit/"):
             totals["emissions"] += 1
             continue
-        if key.startswith("verify/"):
+        if key in {"verification_reuse", "rewrite_reuse"}:
+            kind = key
+        elif key.startswith("verify/"):
             kind = "pre_emission" if "/PreEmission/" in key else "other_checks"
         elif key == "analysis/false/false/None":
             kind = "rewrite"
@@ -38,7 +40,14 @@ def counts(filename):
         if scope:
             owner = "resumed" if "resume_output" in parts else "initial"
             families[owner + "/" + scope][kind] += 1
-    return dict(totals=totals, families=families, counters=profile["counters"])
+    work = Counter(profile["counters"])
+    if not totals["emissions"]:
+        raise ValueError("use TN_COMPARE_INPUTS=1 for the untimed census")
+    if work["local_verification_requests"] != work["local_full_checks"] + work["verification_reuses"]:
+        raise ValueError("unbalanced verification requests")
+    if work["local_rewrite_requests"] != work["local_rewrite_builds"] + work["rewrite_reuses"]:
+        raise ValueError("unbalanced rewrite requests")
+    return dict(totals=totals, families=families, counters=work)
 
 
 if __name__ == "__main__":
