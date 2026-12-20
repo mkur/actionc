@@ -64,11 +64,11 @@ def phase(path):
     return "other"
 
 
-def breakdown(sample):
+def breakdown(sample, classify=work):
     rows = Counter()
     for name, (calls, elapsed, own) in sample["paths"]:
         path = name.split(">")
-        rows["work/" + work(path)] += own
+        rows["work/" + classify(path)] += own
         rows["phase/" + phase(path)] += own
         if path[-1].startswith("family_"):
             prefix = "resumed" if "resume_output" in path else "initial"

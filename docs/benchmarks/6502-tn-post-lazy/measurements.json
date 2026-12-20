@@ -1,0 +1,686 @@
+{
+  "revision": "270b84a5",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "qualification_match": {
+    "source": true,
+    "inputs": true,
+    "artifacts": true
+  },
+  "rust_tree_sha256": "d0e1edc0966a1b0eddf7eef12f3615aa5ecf115c5f02b730802e82f325a4fdef",
+  "inputs": {
+    "samples/tn/modern/TN.ACT": "6b58edb7bcfd654aea21c2a48359302b77fcc137f546b1580b2cee7e7f3467c2",
+    "samples/tn/modern/LIB.ACT": "798d2679e279bc05485a9510d8266effc4947b2212f3116ae038c9227b6fa627",
+    "embedded/modules/sys.act": "232595204e2b4ce9d2c2364f11db95876f47274ad2a9fe0fa137dc2cf8e0ebd3"
+  },
+  "artifact_sha256": {
+    "xex_sha256": "aad79b0e8e4598b2e7aa18e7cb82ce4b56f62d7922475ccaf3c5f6627af4e451",
+    "output_sha256": "8ce03827b3074a4466c595df51667851c4e82849409f88f013c157600ed50c98",
+    "events_sha256": "89cd10926f1ceb75daad400e28b264dae875b1c2c368d62e293d08857868eae1",
+    "json_sha256": "0827a3cbd11a518e6a3ed9a7b6ba7d746dba695fcf9f2702566f115351ba203a"
+  },
+  "case": {
+    "input": "TN",
+    "origin": 11264,
+    "policy": "D",
+    "runtime": "cart",
+    "bytes": 9427
+  },
+  "release_seconds": [
+    3.588779,
+    3.590011,
+    3.589697,
+    3.589628,
+    3.58739,
+    3.58528
+  ],
+  "profile_seconds": [
+    3.724072,
+    3.72267,
+    3.715414,
+    3.731592,
+    3.726635,
+    3.734064
+  ],
+  "work": {
+    "comparison_accepted": 3,
+    "comparison_candidates": 4,
+    "core_callee_contract_checks": 3,
+    "core_callee_summary_builds": 6,
+    "cross_call_home_trials": 1,
+    "emission_invocations": 80,
+    "inner_emission_probes": 480,
+    "late_cleanup_preservation_replays": 11,
+    "materializations": 3,
+    "parameter_home_trials": 1,
+    "pipeline_attempts": 42,
+    "rewrite_analysis_builds": 24292,
+    "solve_rounds": 450,
+    "source_storage_inventory_builds": 32,
+    "storage_observation_snapshot_builds": 1,
+    "summarized_routines": 12910
+  },
+  "counts": {
+    "pre_snapshot": 8679,
+    "pre_driver": 6443,
+    "post_driver": 16389,
+    "new_with_known_callees_and_memory_map": 17468,
+    "solve_exit_facts": 80,
+    "verify_with_binding_phase": 51,
+    "emit_program_with_reference_programs_traced": 80,
+    "emitted_size_for_layout_traced": 160,
+    "emission_probe_for_layout_traced": 480
+  },
+  "ms": {
+    "callee": {
+      "analyze_register_preservation": 143.27,
+      "other": 363.104,
+      "summarize_routine_reads": 19.203,
+      "summarize_routine_writes": 108.323,
+      "value_flow": 600.985
+    },
+    "inclusive": {
+      "analyze_exit_facts": 1235.129,
+      "cross-call-homes": 1922.773,
+      "emission_probe_for_layout_traced": 297.391,
+      "emit_program_with_reference_programs_traced": 1160.88,
+      "emitted_size_for_layout_traced": 329.195,
+      "materialize_core": 1299.872,
+      "select": 503.629,
+      "solve_exit_facts": 1127.944,
+      "validate": 151.653,
+      "verify_with_binding_phase": 899.359
+    },
+    "late": {
+      "initial/ArgumentXForwarding": 75.894,
+      "initial/CheckedRanges": 23.68,
+      "initial/PointerBytePlusOne": 61.831,
+      "initial/PointerLoadSharing": 74.318,
+      "initial/PointerPromotion": 23.969,
+      "initial/PointerRetention": 77.954,
+      "initial/RecordBases": 12.842,
+      "initial/RegisterCopies": 62.556,
+      "initial/WordLoadSharing": 75.31,
+      "resumed/ArgumentXForwarding": 133.306,
+      "resumed/CheckedRanges": 53.934,
+      "resumed/PointerBytePlusOne": 121.192,
+      "resumed/PointerLoadSharing": 132.666,
+      "resumed/PointerPromotion": 54.932,
+      "resumed/PointerRetention": 136.747,
+      "resumed/RecordBases": 43.573,
+      "resumed/RegisterCopies": 131.322,
+      "resumed/WordLoadSharing": 133.786
+    },
+    "phase": {
+      "comparison_baseline": 426.501,
+      "comparison_other": 23.546,
+      "comparison_proposal": 438.721,
+      "initial_finalize_output": 11.799,
+      "initial_finish_emission_preparation": 228.258,
+      "initial_finish_materialization": 464.742,
+      "other": 145.186,
+      "placement_discovery": 61.318,
+      "placement_other": 27.112,
+      "resumed_core_and_helpers": 585.119,
+      "resumed_finalize_output": 49.378,
+      "resumed_finish_emission_preparation": 374.739,
+      "resumed_finish_materialization": 888.511
+    },
+    "replay": {
+      "initial": 67.965,
+      "resumed": 83.677
+    },
+    "work": {
+      "callee": 1235.129,
+      "frontend_and_packaging": 104.108,
+      "other_emission": 490.889,
+      "other_post_driver": 237.742,
+      "other_pre_driver": 164.771,
+      "other_verification": 347.591,
+      "post_snapshot": 231.288,
+      "pre_fields": 392.854,
+      "pre_snapshot": 12.377,
+      "remaining_backend": 510.155
+    },
+    "pre_constructor": {
+      "driver": 10.447,
+      "outside_driver": 1.933
+    }
+  },
+  "pre_home": {
+    "reaching_definitions": {
+      "builds": 845,
+      "ms": 361.68
+    },
+    "temp_liveness": {
+      "builds": 0,
+      "ms": 0.0
+    },
+    "home_liveness": {
+      "builds": 0,
+      "ms": 0.0
+    },
+    "param_availability": {
+      "builds": 20,
+      "ms": 0.338
+    },
+    "use_def": {
+      "builds": 873,
+      "ms": 17.317
+    },
+    "dominance": {
+      "builds": 863,
+      "ms": 13.381
+    },
+    "machine_liveness": {
+      "builds": 5,
+      "ms": 0.119
+    }
+  },
+  "post_home": {
+    "home_definitions": {
+      "builds": 580,
+      "ms": 96.201
+    },
+    "home_liveness": {
+      "builds": 42,
+      "ms": 2.301
+    },
+    "machine_liveness": {
+      "builds": 2227,
+      "ms": 34.925
+    },
+    "machine_values": {
+      "builds": 1791,
+      "ms": 71.53
+    },
+    "new_with_known_callees_and_memory_map": {
+      "builds": 17468,
+      "ms": 22.935
+    },
+    "param_availability": {
+      "builds": 187,
+      "ms": 3.345
+    }
+  },
+  "repeated_inputs": {
+    "other_checks": {
+      "calls": 13,
+      "distinct": 11,
+      "own_ms": 46.246,
+      "repeat_ms": 9.021
+    },
+    "rewrite": {
+      "calls": 55,
+      "distinct": 25,
+      "own_ms": 608.425,
+      "repeat_ms": 329.287
+    },
+    "plain": {
+      "calls": 48,
+      "distinct": 14,
+      "own_ms": 249.939,
+      "repeat_ms": 176.63
+    },
+    "pre_emission": {
+      "calls": 38,
+      "distinct": 17,
+      "own_ms": 301.342,
+      "repeat_ms": 167.071
+    },
+    "physical": {
+      "calls": 32,
+      "distinct": 29,
+      "own_ms": 240.796,
+      "repeat_ms": 19.006
+    },
+    "source-homes": {
+      "calls": 25,
+      "distinct": 10,
+      "own_ms": 626.607,
+      "repeat_ms": 376.89
+    }
+  },
+  "all_repeats": {
+    "calls": 105,
+    "own_ms": 1078.017
+  },
+  "repeated_callees": {
+    "calls": 45,
+    "own_ms": 706.428
+  },
+  "adjacent": {
+    "calls": 48,
+    "own_ms": 538.975
+  },
+  "adjacent_callees": {
+    "calls": 22,
+    "own_ms": 354.192
+  },
+  "adjacent_verification_inclusive_ms": 329.667,
+  "adjacent_by_group": {
+    "changed": {
+      "calls": 35,
+      "own_ms": 399.447
+    },
+    "changed/plain": {
+      "calls": 7,
+      "own_ms": 36.506
+    },
+    "changed/pre_emission": {
+      "calls": 11,
+      "own_ms": 91.853
+    },
+    "changed/rewrite": {
+      "calls": 11,
+      "own_ms": 120.747
+    },
+    "changed/source-homes": {
+      "calls": 6,
+      "own_ms": 150.196
+    },
+    "initial": {
+      "calls": 20,
+      "own_ms": 146.796
+    },
+    "into_checked_ranges": {
+      "calls": 5,
+      "own_ms": 62.891
+    },
+    "physical": {
+      "calls": 3,
+      "own_ms": 19.006
+    },
+    "placed": {
+      "calls": 28,
+      "own_ms": 392.179
+    },
+    "plain": {
+      "calls": 7,
+      "own_ms": 36.506
+    },
+    "pre_emission": {
+      "calls": 16,
+      "own_ms": 129.402
+    },
+    "rewrite": {
+      "calls": 14,
+      "own_ms": 153.633
+    },
+    "source-homes": {
+      "calls": 8,
+      "own_ms": 200.343
+    },
+    "unchanged": {
+      "calls": 13,
+      "own_ms": 139.516
+    },
+    "unchanged/physical": {
+      "calls": 3,
+      "own_ms": 19.006
+    },
+    "unchanged/pre_emission": {
+      "calls": 5,
+      "own_ms": 37.471
+    },
+    "unchanged/rewrite": {
+      "calls": 3,
+      "own_ms": 32.857
+    },
+    "unchanged/source-homes": {
+      "calls": 2,
+      "own_ms": 50.053
+    }
+  },
+  "transitions": [
+    {
+      "image": "initial",
+      "prior": "RecordBases",
+      "next": "RegisterCopies",
+      "prior_output": "unchanged",
+      "matches": [
+        "physical",
+        "pre_emission"
+      ],
+      "calls": 2,
+      "own_ms": 11.421
+    },
+    {
+      "image": "initial",
+      "prior": "RegisterCopies",
+      "next": "PointerRetention",
+      "prior_output": "unchanged",
+      "matches": [
+        "physical",
+        "pre_emission",
+        "rewrite"
+      ],
+      "calls": 3,
+      "own_ms": 22.567
+    },
+    {
+      "image": "initial",
+      "prior": "PointerRetention",
+      "next": "PointerPromotion",
+      "prior_output": "changed",
+      "matches": [
+        "pre_emission",
+        "rewrite"
+      ],
+      "calls": 2,
+      "own_ms": 16.0
+    },
+    {
+      "image": "initial",
+      "prior": "PointerPromotion",
+      "next": "PointerBytePlusOne",
+      "prior_output": "unchanged",
+      "matches": [
+        "rewrite",
+        "pre_emission"
+      ],
+      "calls": 2,
+      "own_ms": 16.044
+    },
+    {
+      "image": "initial",
+      "prior": "PointerBytePlusOne",
+      "next": "PointerLoadSharing",
+      "prior_output": "changed",
+      "matches": [
+        "pre_emission",
+        "rewrite",
+        "plain"
+      ],
+      "calls": 3,
+      "own_ms": 21.545
+    },
+    {
+      "image": "initial",
+      "prior": "PointerLoadSharing",
+      "next": "ArgumentXForwarding",
+      "prior_output": "changed",
+      "matches": [
+        "rewrite",
+        "pre_emission",
+        "plain"
+      ],
+      "calls": 3,
+      "own_ms": 21.506
+    },
+    {
+      "image": "initial",
+      "prior": "ArgumentXForwarding",
+      "next": "WordLoadSharing",
+      "prior_output": "changed",
+      "matches": [
+        "pre_emission",
+        "rewrite",
+        "plain"
+      ],
+      "calls": 3,
+      "own_ms": 21.479
+    },
+    {
+      "image": "initial",
+      "prior": "WordLoadSharing",
+      "next": "CheckedRanges",
+      "prior_output": "changed",
+      "matches": [
+        "pre_emission",
+        "rewrite"
+      ],
+      "calls": 2,
+      "own_ms": 16.013
+    },
+    {
+      "image": "placed",
+      "prior": "RecordBases",
+      "next": "RegisterCopies",
+      "prior_output": "unchanged",
+      "matches": [
+        "physical",
+        "pre_emission",
+        "source-homes"
+      ],
+      "calls": 3,
+      "own_ms": 42.365
+    },
+    {
+      "image": "placed",
+      "prior": "RegisterCopies",
+      "next": "PointerRetention",
+      "prior_output": "changed",
+      "matches": [
+        "pre_emission",
+        "source-homes",
+        "rewrite",
+        "plain"
+      ],
+      "calls": 4,
+      "own_ms": 53.138
+    },
+    {
+      "image": "placed",
+      "prior": "PointerRetention",
+      "next": "PointerPromotion",
+      "prior_output": "changed",
+      "matches": [
+        "pre_emission",
+        "source-homes",
+        "rewrite"
+      ],
+      "calls": 3,
+      "own_ms": 47.419
+    },
+    {
+      "image": "placed",
+      "prior": "PointerPromotion",
+      "next": "PointerBytePlusOne",
+      "prior_output": "unchanged",
+      "matches": [
+        "rewrite",
+        "pre_emission",
+        "source-homes"
+      ],
+      "calls": 3,
+      "own_ms": 46.846
+    },
+    {
+      "image": "placed",
+      "prior": "PointerBytePlusOne",
+      "next": "PointerLoadSharing",
+      "prior_output": "changed",
+      "matches": [
+        "pre_emission",
+        "source-homes",
+        "rewrite",
+        "plain"
+      ],
+      "calls": 4,
+      "own_ms": 51.752
+    },
+    {
+      "image": "placed",
+      "prior": "PointerLoadSharing",
+      "next": "ArgumentXForwarding",
+      "prior_output": "changed",
+      "matches": [
+        "rewrite",
+        "pre_emission",
+        "source-homes",
+        "plain"
+      ],
+      "calls": 4,
+      "own_ms": 51.82
+    },
+    {
+      "image": "placed",
+      "prior": "ArgumentXForwarding",
+      "next": "WordLoadSharing",
+      "prior_output": "changed",
+      "matches": [
+        "pre_emission",
+        "source-homes",
+        "rewrite",
+        "plain"
+      ],
+      "calls": 4,
+      "own_ms": 51.749
+    },
+    {
+      "image": "placed",
+      "prior": "WordLoadSharing",
+      "next": "CheckedRanges",
+      "prior_output": "changed",
+      "matches": [
+        "pre_emission",
+        "source-homes",
+        "rewrite"
+      ],
+      "calls": 3,
+      "own_ms": 46.782
+    }
+  ],
+  "callee_owners": {
+    "core/rewrite": {
+      "total": {
+        "calls": 6,
+        "own_ms": 69.768
+      },
+      "repeat": {
+        "calls": 0,
+        "own_ms": 0.0
+      },
+      "adjacent": {
+        "calls": 0,
+        "own_ms": 0.0
+      }
+    },
+    "other/rewrite": {
+      "total": {
+        "calls": 10,
+        "own_ms": 109.329
+      },
+      "repeat": {
+        "calls": 5,
+        "own_ms": 54.767
+      },
+      "adjacent": {
+        "calls": 0,
+        "own_ms": 0.0
+      }
+    },
+    "other/source-homes": {
+      "total": {
+        "calls": 3,
+        "own_ms": 74.351
+      },
+      "repeat": {
+        "calls": 2,
+        "own_ms": 50.028
+      },
+      "adjacent": {
+        "calls": 0,
+        "own_ms": 0.0
+      }
+    },
+    "preservation_replay/rewrite": {
+      "total": {
+        "calls": 11,
+        "own_ms": 120.58
+      },
+      "repeat": {
+        "calls": 11,
+        "own_ms": 120.58
+      },
+      "adjacent": {
+        "calls": 0,
+        "own_ms": 0.0
+      }
+    },
+    "selector/rewrite": {
+      "total": {
+        "calls": 28,
+        "own_ms": 308.832
+      },
+      "repeat": {
+        "calls": 14,
+        "own_ms": 153.633
+      },
+      "adjacent": {
+        "calls": 14,
+        "own_ms": 153.633
+      }
+    },
+    "verification/source-homes": {
+      "total": {
+        "calls": 22,
+        "own_ms": 551.859
+      },
+      "repeat": {
+        "calls": 13,
+        "own_ms": 326.559
+      },
+      "adjacent": {
+        "calls": 8,
+        "own_ms": 200.343
+      }
+    }
+  },
+  "control": {
+    "samples": [
+      {
+        "release": {
+          "seconds": 3.566985,
+          "peak_bytes": 97845248
+        },
+        "trial": {
+          "seconds": 3.252091,
+          "peak_bytes": 85344256
+        }
+      },
+      {
+        "trial": {
+          "seconds": 3.261929,
+          "peak_bytes": 98172928
+        },
+        "release": {
+          "seconds": 3.587835,
+          "peak_bytes": 87277568
+        }
+      },
+      {
+        "release": {
+          "seconds": 3.70779,
+          "peak_bytes": 93667328
+        },
+        "trial": {
+          "seconds": 3.341927,
+          "peak_bytes": 96272384
+        }
+      },
+      {
+        "trial": {
+          "seconds": 3.284614,
+          "peak_bytes": 98140160
+        },
+        "release": {
+          "seconds": 3.604167,
+          "peak_bytes": 86949888
+        }
+      }
+    ],
+    "median_seconds": {
+      "release": 3.596001,
+      "trial": 3.273271
+    },
+    "saved_seconds": {
+      "release-trial": [
+        0.314894,
+        0.325906,
+        0.365863,
+        0.319553
+      ]
+    }
+  }
+}

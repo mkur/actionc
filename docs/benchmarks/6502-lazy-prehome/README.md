@@ -4,7 +4,9 @@ Optimized cartridge TN at `$2C00` compiled in **3.662 s** on the reference
 Apple M1 Pro, below the four-second target in the
 [implementation plan](../../MIR6502_LAZY_PREHOME_ANALYSIS_IMPLEMENTATION_PLAN.md).
 The median fell by **34.0%**. The compiler produced the same 9,427-byte
-image and made the same optimization decisions.
+image and made the same optimization decisions. The
+[follow-up TN profile](../6502-tn-post-lazy/README.md) measures the
+remaining work and tests repeated verification between late selectors.
 
 ## Release measurements
 

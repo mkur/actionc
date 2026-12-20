@@ -5,7 +5,24 @@ import runpy
 import sys
 
 
-def generate(dest):
+def eager_fields(pre, edit):
+    edit(pre, "    source: &'a MirRoutine,",
+         "    measured: [crate::tn_time::Field; 6],\n    source: &'a MirRoutine,")
+    edit(pre, "        Ok(Self {", """
+        let mut measured: [crate::tn_time::Field; 6] = Default::default();
+        Ok(Self {""")
+    edit(pre, "            routine: routine_snapshot,", "            routine: routine_snapshot, measured,")
+    for i, name in enumerate(["use_def", "reaching_definitions", "temp_liveness", "home_liveness",
+                              "dominance", "param_availability"]):
+        prefix = "            " + name + ": "
+        line, = [s for s in pre.read_text().splitlines() if s.startswith(prefix)]
+        expr = line[len(prefix):-1]
+        edit(pre, line, prefix + f'measured[{i}].measure("{name}", || {expr}),')
+        marker = "        &self." + name + "\n"
+        edit(pre, marker, f"        self.measured[{i}].read();\n" + marker)
+
+
+def generate(dest, measure_fields=eager_fields):
     here = Path(__file__).resolve().parent
     original = here.parent / "6502-tn-reprofile/instrument.py"
     runpy.run_path(str(original))["instrument"](dest)
@@ -43,21 +60,7 @@ def generate(dest):
         line, = [s for s in path.read_text().splitlines() if "tn_time::observe(" in s]
         edit(path, line, "    let _observation = " + line.strip()[:-2] + ", " + refs + ");")
 
-    pre = mir / "analysis/prehome.rs"
-    edit(pre, "    source: &'a MirRoutine,",
-         "    measured: [crate::tn_time::Field; 6],\n    source: &'a MirRoutine,")
-    edit(pre, "        Ok(Self {", """
-        let mut measured: [crate::tn_time::Field; 6] = Default::default();
-        Ok(Self {""")
-    edit(pre, "            routine: routine_snapshot,", "            routine: routine_snapshot, measured,")
-    for i, name in enumerate(["use_def", "reaching_definitions", "temp_liveness", "home_liveness",
-                              "dominance", "param_availability"]):
-        prefix = "            " + name + ": "
-        line, = [s for s in pre.read_text().splitlines() if s.startswith(prefix)]
-        expr = line[len(prefix):-1]
-        edit(pre, line, prefix + f'measured[{i}].measure("{name}", || {expr}),')
-        marker = "        &self." + name + "\n"
-        edit(pre, marker, f"        self.measured[{i}].read();\n" + marker)
+    measure_fields(mir / "analysis/prehome.rs", edit)
     scope("analysis/prehome", "new", "pre_snapshot")
     for name, label in [("run_fixed_point_by_key", "pre_driver"),
                         ("run_fixed_point_with_maps", "post_driver")]:
