@@ -105,9 +105,11 @@ fn core_callee_scope_reuses_unchanged_boundary_and_refreshes_compatible_body() {
         src: MirValue::Def(MirDef::Reg(MirReg::A)),
         width: MirWidth::Byte,
     });
-    assert!(scope
-        .refresh(&p, &session.context(), "compatible")
-        .is_some());
+    assert!(
+        scope
+            .refresh(&p, &session.context(), "compatible")
+            .is_some()
+    );
     assert_eq!(session.manifest()["work"]["core_callee_summary_builds"], 2);
     assert_eq!(session.manifest()["work"]["core_callee_contract_checks"], 1);
 }
@@ -170,89 +172,157 @@ fn core_callee_scope_rechecks_metadata_calls_and_current_zp_allocation() {
 #[test]
 fn core_callee_scope_rolls_back_dependent_caller_rewrite_in_both_orders() {
     for reversed in [false, true] {
-        let mut p = program();
-        if reversed {
-            p.routines.reverse();
+        for boundary in ["post-call-result-zp-reuse", "core-output"] {
+            for reason in ["register-preservation", "expanded-writes", "source-domain"] {
+                check_rollback(reversed, boundary, reason);
+            }
         }
-        let baseline = p.clone();
-        let mut stats = MirPeepholeStats::default();
-        stats.record(RoutineId(0), "before-scope");
-        let mut homes = BTreeMap::from([(RoutineId(1), HomeFateTracker::default())]);
-        let original_homes = homes.clone();
-        let session = Mir6502Trace::new(TraceOptions::default());
-        let mut attempts = 0;
-        run_with(
-            &mut p,
-            &mut stats,
-            &mut homes,
-            &session.context(),
-            |p, stats, homes, mut scope, trace| {
-                attempts += 1;
-                assert_eq!(*p, baseline);
-                assert_eq!(*homes, original_homes);
-                let known = match scope.as_deref_mut() {
-                    Some(s) => s.refresh(p, trace, "initial").unwrap(),
-                    None => MirKnownCalleeSummaries::default(),
-                };
-                let layout = MaterializeLayout::new(p, 0x3000);
-                for r in &mut p.routines {
-                    if r.id == RoutineId(0) && scope.is_some() {
-                        r.blocks[0]
-                            .ops
-                            .extend([load(MirReg::X, 99), load(MirReg::Y, 99)]);
-                    }
-                    if r.id == RoutineId(1) {
-                        super::super::run_analyzed_known_callee_preserved_index_param_carriers(
-                            r,
-                            &layout,
-                            Some(&known),
-                            stats,
-                        )?;
-                        let loads = r.blocks[0]
-                            .ops
-                            .iter()
-                            .filter(|o| {
-                                matches!(
-                                    o,
-                                    MirOp::Load {
-                                        src: MirAddr::Direct(MirMem::Param { .. }),
-                                        ..
-                                    }
-                                )
-                            })
-                            .count();
-                        assert_eq!(loads, usize::from(scope.is_none()));
-                    }
-                }
-                if let Some(scope) = scope {
-                    stats.record(RoutineId(0), "rejected-change");
-                    homes.clear();
-                    return Ok(scope.refresh(p, trace, "changed-callee").is_some());
-                }
-                assert_eq!(stats.count_for(RoutineId(0), "rejected-change"), 0);
-                Ok(true)
-            },
-        )
-        .unwrap();
-        assert_eq!(attempts, 2);
-        assert_eq!(p, baseline);
-        assert_eq!(homes, original_homes);
-        assert_eq!(stats.count_for(RoutineId(0), "before-scope"), 1);
-        assert_eq!(stats.count_for(RoutineId(0), "rejected-change"), 0);
-        assert_eq!(session.manifest()["work"]["core_callee_scope_fallbacks"], 1);
-        let events = session.events();
-        let starts: BTreeSet<_> = events
-            .iter()
-            .filter(|e| e.kind == "attempt-start")
-            .map(|e| e.attempt)
-            .collect();
-        let ends: BTreeSet<_> = events
-            .iter()
-            .filter(|e| e.kind == "attempt-end")
-            .map(|e| e.attempt)
-            .collect();
-        assert_eq!(starts, ends);
     }
+}
+
+fn check_rollback(reversed: bool, boundary: &'static str, reason: &str) {
+    let mut p = program();
+    if reversed {
+        p.routines.reverse();
+    }
+    let baseline = p.clone();
+    let mut stats = MirPeepholeStats::default();
+    stats.record(RoutineId(0), "before-scope");
+    let mut homes = BTreeMap::from([(RoutineId(1), HomeFateTracker::default())]);
+    let original_homes = homes.clone();
+    let session = Mir6502Trace::new(TraceOptions::default());
+    let mut attempts = 0;
+    run_with(
+        &mut p,
+        &mut stats,
+        &mut homes,
+        &session.context(),
+        |p, stats, homes, mut scope, trace| {
+            attempts += 1;
+            assert_eq!(*p, baseline);
+            assert_eq!(*homes, original_homes);
+            let known = match scope.as_deref_mut() {
+                Some(s) => {
+                    let first = s.refresh(p, trace, "post-zp-remapping").unwrap();
+                    if boundary == "core-output" {
+                        assert_eq!(
+                            s.refresh(p, trace, "post-call-result-zp-reuse").unwrap(),
+                            first
+                        );
+                    }
+                    first
+                }
+                None => MirKnownCalleeSummaries::default(),
+            };
+            let layout = MaterializeLayout::new(p, 0x3000);
+            for r in &mut p.routines {
+                if r.id == RoutineId(0) && scope.is_some() {
+                    match reason {
+                        "register-preservation" => r.blocks[0]
+                            .ops
+                            .extend([load(MirReg::X, 99), load(MirReg::Y, 99)]),
+                        "expanded-writes" => r.blocks[0].ops.push(MirOp::Store {
+                            dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xe4))),
+                            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                            width: MirWidth::Byte,
+                        }),
+                        "source-domain" => r.direct_result_abi = Some(MirDirectResultAbi::Pointer),
+                        _ => unreachable!(),
+                    }
+                }
+                if r.id == RoutineId(1) {
+                    super::super::run_analyzed_known_callee_preserved_index_param_carriers(
+                        r,
+                        &layout,
+                        Some(&known),
+                        stats,
+                    )?;
+                    let loads = r.blocks[0]
+                        .ops
+                        .iter()
+                        .filter(|o| {
+                            matches!(
+                                o,
+                                MirOp::Load {
+                                    src: MirAddr::Direct(MirMem::Param { .. }),
+                                    ..
+                                }
+                            )
+                        })
+                        .count();
+                    assert_eq!(loads, usize::from(scope.is_none()));
+                }
+            }
+            if let Some(scope) = scope {
+                stats.record(RoutineId(0), "rejected-change");
+                homes.clear();
+                return Ok(scope.refresh(p, trace, boundary).is_some());
+            }
+            assert_eq!(stats.count_for(RoutineId(0), "rejected-change"), 0);
+            Ok(true)
+        },
+    )
+    .unwrap();
+    assert_eq!(attempts, 2);
+    assert_eq!(p, baseline);
+    assert_eq!(homes, original_homes);
+    assert_eq!(stats.count_for(RoutineId(0), "before-scope"), 1);
+    assert_eq!(stats.count_for(RoutineId(0), "rejected-change"), 0);
+    assert_eq!(session.manifest()["work"]["core_callee_scope_fallbacks"], 1);
+    assert!(session.manifest()["work"]["materializations"].is_null());
+    assert!(session.manifest()["work"]["parameter_home_trials"].is_null());
+    let events = session.events();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.kind == "core-callee-first-publication")
+            .count(),
+        1
+    );
+    let rejection = events
+        .iter()
+        .find(|e| e.kind == "core-callee-contract-declined")
+        .unwrap();
+    assert_eq!(rejection.data["boundary"], boundary);
+    assert_eq!(rejection.data["fact"], reason);
+    let starts: BTreeSet<_> = events
+        .iter()
+        .filter(|e| e.kind == "attempt-start")
+        .map(|e| e.attempt)
+        .collect();
+    let ends: BTreeSet<_> = events
+        .iter()
+        .filter(|e| e.kind == "attempt-end")
+        .map(|e| e.attempt)
+        .collect();
+    assert_eq!(starts, ends);
+}
+
+#[test]
+fn failed_conservative_lowering_returns_its_diagnostic_without_a_third_attempt() {
+    let mut calls = 0;
+    let err = run_with(
+        &mut program(),
+        &mut Default::default(),
+        &mut Default::default(),
+        &Trace::disabled(),
+        |_, _, _, scope, _| {
+            calls += 1;
+            if scope.is_some() {
+                return Ok(false);
+            }
+            Err(vec![MirDiagnostic::routine(
+                "R0",
+                "mandatory lowering failed",
+            )])
+        },
+    )
+    .unwrap_err();
+    assert_eq!(calls, 2);
+    assert_eq!(
+        err,
+        vec![MirDiagnostic::routine("R0", "mandatory lowering failed")]
+    );
 }
 
 #[test]
@@ -262,7 +332,10 @@ fn first_publication_sees_the_remapped_spill_before_caller_rewrites() {
         let callee = &mut baseline.routines[0];
         let spill = MirSpillId(0);
         callee.frame.spills.push(spill);
-        let cell = MirAddr::Direct(MirMem::Spill { id: spill, offset: 0 });
+        let cell = MirAddr::Direct(MirMem::Spill {
+            id: spill,
+            offset: 0,
+        });
         callee.blocks[0].ops = vec![
             MirOp::Load {
                 dst: MirDef::Reg(MirReg::A),
@@ -302,36 +375,75 @@ fn first_publication_sees_the_remapped_spill_before_caller_rewrites() {
             let mut p = baseline.clone();
             let mut scope = Scope::new();
             let session = Mir6502Trace::default();
-            let ok = super::super::finish_core_callee_tail(&mut p, &config, 0x3000,
-                &mut Default::default(), &mut Default::default(), Some(&mut scope), &session.context()).unwrap();
+            let ok = super::super::finish_core_callee_tail(
+                &mut p,
+                &config,
+                0x3000,
+                &mut Default::default(),
+                &mut Default::default(),
+                Some(&mut scope),
+                &session.context(),
+            )
+            .unwrap();
             let events = session.events();
-            let starts: Vec<_> = events.iter().filter(|e| e.kind == "core-callee-first-publication").collect();
+            let starts: Vec<_> = events
+                .iter()
+                .filter(|e| e.kind == "core-callee-first-publication")
+                .collect();
             assert_eq!(starts.len(), 1);
-            assert_eq!(starts[0].data["boundary"], if delayed { "post-zp-remapping" } else { "post-home" });
+            assert_eq!(
+                starts[0].data["boundary"],
+                if delayed {
+                    "post-zp-remapping"
+                } else {
+                    "post-home"
+                }
+            );
             assert_eq!(ok, delayed, "{:?}", session.manifest()["work"]);
             if !delayed {
                 // This spill is both read and written. Reads are checked first.
-                assert!(events.iter().any(|e| e.kind == "core-callee-contract-declined"
-                    && e.data["boundary"] == "post-zp-remapping"
-                    && e.data["fact"] == "expanded-reads"));
+                assert!(
+                    events
+                        .iter()
+                        .any(|e| e.kind == "core-callee-contract-declined"
+                            && e.data["boundary"] == "post-zp-remapping"
+                            && e.data["fact"] == "expanded-reads")
+                );
                 continue;
             }
             let (_, facts) = scope.published.unwrap();
             let summary = facts.get(RoutineId(0)).unwrap();
-            assert!(!summary.writes().preserves_fixed_byte(MirFixedZpSlot(0xe0), facts.fixed_storage()));
-            assert!(summary.writes().preserves_fixed_byte(MirFixedZpSlot(0xe1), facts.fixed_storage()));
-            let reload = |op: &MirOp| matches!(op, MirOp::Load {
-                src: MirAddr::Direct(MirMem::Param { .. }), ..
-            });
+            assert!(
+                !summary
+                    .writes()
+                    .preserves_fixed_byte(MirFixedZpSlot(0xe0), facts.fixed_storage())
+            );
+            assert!(
+                summary
+                    .writes()
+                    .preserves_fixed_byte(MirFixedZpSlot(0xe1), facts.fixed_storage())
+            );
+            let reload = |op: &MirOp| {
+                matches!(
+                    op,
+                    MirOp::Load {
+                        src: MirAddr::Direct(MirMem::Param { .. }),
+                        ..
+                    }
+                )
+            };
             let caller = p.routines.iter().find(|r| r.id == RoutineId(1)).unwrap();
             assert!(caller.blocks[0].ops.iter().any(reload));
             // Exercise a real consumer with the published facts. The callee
             // still preserves an index register despite its new scratch write.
             let mut candidate = caller.clone();
             super::super::run_analyzed_known_callee_preserved_index_param_carriers(
-                &mut candidate, &MaterializeLayout::new(&p, 0x3000), Some(&facts),
+                &mut candidate,
+                &MaterializeLayout::new(&p, 0x3000),
+                Some(&facts),
                 &mut MirPeepholeStats::default(),
-            ).unwrap();
+            )
+            .unwrap();
             assert!(!candidate.blocks[0].ops.iter().any(reload));
         }
     }
