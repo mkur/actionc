@@ -851,3 +851,22 @@ fn pointer_promotion_keeps_incoming_and_competing_pointer_scans() {
         assert!(promotion::try_promote(&p, r, &map, &calls, &known).is_none());
     }
 }
+
+#[test]
+fn replay_uses_proposal_writes_even_when_all_routine_ids_match() {
+    let baseline = probe("lda #3\nsta.z $A0\nrts");
+    let proposal = probe("lda #3\nsta.z $AC\nrts");
+    let layout = memory(&proposal, &baseline, 0x3000).unwrap();
+    let source = RewriteInput::new(&baseline);
+    let changed = RewriteInput::new(&proposal);
+    let trace = crate::mir6502::trace::Trace::disabled();
+    let replay = |proofs: &RewriteInput<'_>| {
+        apply_with_bounded_calls_traced(&baseline, proofs, &layout, false, false, false, &trace)
+            .unwrap().0
+    };
+    assert!(baseline.routines.iter().map(|r| r.id).eq(proposal.routines.iter().map(|r| r.id)));
+    assert_ne!(replay(&source), baseline);
+    assert_eq!(replay(&changed), baseline);
+    assert_ne!(source.summaries(), changed.summaries());
+    assert_eq!(changed.summaries(), &MirKnownCalleeSummaries::analyze_for_rewriting(&proposal));
+}

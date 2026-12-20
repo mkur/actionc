@@ -63,6 +63,7 @@ impl CallWrites {
             .collect();
         self
     }
+    #[cfg(test)]
     pub fn analyze(program: &MirProgram, memory: &MirPhysicalMemory) -> Self {
         Self::from_input(&crate::mir6502::RewriteInput::new(program), memory)
     }
