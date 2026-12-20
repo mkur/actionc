@@ -86,3 +86,6 @@ fn target_sensitive_nir_feature_floor_is_covered() {
         "NIR target matrix lost required target-sensitive shapes: {missing:?}"
     );
 }
+
+#[path = "nir_fixture_support/whitespace.rs"]
+mod whitespace;
