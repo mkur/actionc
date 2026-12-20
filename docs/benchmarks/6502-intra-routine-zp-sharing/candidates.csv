@@ -1,0 +1,35 @@
+program,runtime,routine,object,width,allowed_starts,selected
+CIRCLE1,ActionCart,Circle,x1,2,$E8 $E9 $EA $EB $EC $ED $EE,$E8
+CIRCLE1,ActionCart,Circle,y1,2,$E8 $E9 $EA $EB $EC $ED $EE,$EA
+CIRCLE1,ActionCart,Circle,Phi,2,$E8 $E9 $EA $EB $EC $ED $EE,$EC
+CIRCLE1,ActionCart,Circle,Phiy,2,$E8 $E9 $EA $EB $EC $ED $EE,$EE
+CIRCLE1,ActionCart,Circle,Phixy,2,$E8 $E9 $EA $EB $EC $ED $EE,inline
+CIRCLE1,ActionCart,CircleDemo,R,1,,inline
+CIRCLE1,Standalone,Circle,x1,2,$E8 $E9 $EA $EB $EC $ED $EE,$E8
+CIRCLE1,Standalone,Circle,y1,2,$E8 $E9 $EA $EB $EC $ED $EE,$EA
+CIRCLE1,Standalone,Circle,Phi,2,$E8 $E9 $EA $EB $EC $ED $EE,$EC
+CIRCLE1,Standalone,Circle,Phiy,2,$E8 $E9 $EA $EB $EC $ED $EE,$EE
+CIRCLE1,Standalone,Circle,Phixy,2,$E8 $E9 $EA $EB $EC $ED $EE,inline
+CIRCLE1,Standalone,CircleDemo,R,1,,inline
+CIRCLE2,ActionCart,Circle,x1,2,$E8 $E9 $EA $EB $EC $ED $EE,$E8
+CIRCLE2,ActionCart,Circle,y1,2,$E8 $E9 $EA $EB $EC $ED $EE,$EA
+CIRCLE2,ActionCart,Circle,Phi,2,$E8 $E9 $EA $EB $EC $ED $EE,$EC
+CIRCLE2,ActionCart,Circle,Phiy,2,$E8 $E9 $EA $EB $EC $ED $EE,$EE
+CIRCLE2,ActionCart,Circle,Phixy,2,$E8 $E9 $EA $EB $EC $ED $EE,inline
+CIRCLE2,Standalone,Circle,x1,2,$E8 $E9 $EA $EB $EC $ED $EE,$E8
+CIRCLE2,Standalone,Circle,y1,2,$E8 $E9 $EA $EB $EC $ED $EE,$EA
+CIRCLE2,Standalone,Circle,Phi,2,$E8 $E9 $EA $EB $EC $ED $EE,$EC
+CIRCLE2,Standalone,Circle,Phiy,2,$E8 $E9 $EA $EB $EC $ED $EE,$EE
+CIRCLE2,Standalone,Circle,Phixy,2,$E8 $E9 $EA $EB $EC $ED $EE,inline
+TN,ActionCart,PopUp,mp,2,,inline
+TN,ActionCart,PopUp,ch,1,$EC $ED $EE $EF,$EC
+TN,ActionCart,PopUp,PopUp::block0::block1::item,2,$E2 $E3 $E4 $EA $EB $EC $ED $EE,$E2
+TN,ActionCart,PopUp,d,1,$EF,$EF
+TN,ActionCart,PopUp,limit,1,$EF,inline
+TN,ActionCart,PopUp,spc,1,$EA $EB $EC $ED $EE $EF,$EA
+TN,Standalone,PopUp,mp,2,,inline
+TN,Standalone,PopUp,ch,1,$EC $ED $EE $EF,$EC
+TN,Standalone,PopUp,PopUp::block0::block1::item,2,$E2 $E3 $E4 $EA $EB $EC $ED $EE,$E2
+TN,Standalone,PopUp,d,1,$EF,$EF
+TN,Standalone,PopUp,limit,1,$EF,inline
+TN,Standalone,PopUp,spc,1,$EA $EB $EC $ED $EE $EF,$EA
