@@ -269,6 +269,8 @@ mod tests {
         ] {
             let config = Mir6502Config {
                 enable_parameter_home_selection: true,
+                enable_placement_consolidation: runtime == crate::runtime::Runtime::ActionCart,
+                enable_delayed_callee_analysis: runtime == crate::runtime::Runtime::Standalone,
                 ..Mir6502Config::optimized()
             };
             let session = super::super::trace::Mir6502Trace::new(Default::default());
@@ -279,6 +281,9 @@ mod tests {
             let baseline =
                 super::super::finalize_output(&n, program, 0x3000, runtime, &trace).unwrap();
             let resume = resume.expect("unmodified selected checkpoint");
+            let retained = &resume.core.checkpoint.input.config;
+            assert_eq!(retained.enable_placement_consolidation, config.enable_placement_consolidation);
+            assert_eq!(retained.enable_delayed_callee_analysis, config.enable_delayed_callee_analysis);
             let proposal = resume.core.checkpoint.input.program.clone();
             let before = session.manifest()["work"]["materializations"]
                 .as_u64()

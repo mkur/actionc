@@ -41,8 +41,9 @@ the settings through checkpoints, upstream trials and resumed materializations.
 Keep the conservative preset and existing parent gates intact. No new public
 command-line switches are needed.
 
-Extend the [comparison driver](../tools/compare6502/parameter_homes.rs)
-or its existing test equivalent to select one configuration per compilation.
+Use the [placement comparison driver](../tools/compare6502/placement_trials.rs)
+to select one configuration per compilation. It applies the modern compiler's
+entry-reachable link before lowering the audit programs.
 Start from the same optimized preset and override only these two settings.
 Record effective settings. Exercise each new path explicitly as it lands.
 

@@ -8,6 +8,10 @@ pub struct Mir6502Config {
     pub integer_card_output: bool,
     /// Choose leaf parameter homes before capture, with final executable costing.
     pub enable_parameter_home_selection: bool,
+    /// Try a single cross-call proposal when it covers the entire leaf batch.
+    pub enable_placement_consolidation: bool,
+    /// Publish native rewrite summaries after block-local spills have physical homes.
+    pub enable_delayed_callee_analysis: bool,
     /// Cost a second placement using proved fixed-local lifetimes in $A0..$A3.
     pub enable_fixed_local_parameter_sharing: bool,
     /// Extend selected parameter placement through one terminal call setup.
@@ -132,6 +136,8 @@ impl Default for Mir6502Config {
             default_error_vector: false,
             integer_card_output: false,
             enable_parameter_home_selection: false,
+            enable_placement_consolidation: false,
+            enable_delayed_callee_analysis: false,
             enable_fixed_local_parameter_sharing: false,
             enable_parameter_argument_handoff: false,
             enable_cross_call_home_selection: false,
