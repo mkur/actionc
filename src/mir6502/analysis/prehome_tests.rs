@@ -77,7 +77,7 @@ fn cfg_is_checked_even_when_discovery_needs_no_facts() {
     let snapshot = PreHomeAnalysisSnapshot::new(&r, generation).unwrap();
     let context = PreHomeRewriteContext::new(&snapshot);
     assert_eq!(context.generation(), generation);
-    assert!(snapshot.reaching_definitions.get().is_none());
+    assert_cold(&snapshot);
     drop(snapshot);
 
     r.blocks.push(r.blocks[0].clone());
@@ -98,7 +98,7 @@ fn reaching_definitions_are_local_to_the_snapshot_even_when_ids_are_reused() {
     let snapshot = PreHomeAnalysisSnapshot::new(&r, generation).unwrap();
     let context = PreHomeRewriteContext::new(&snapshot);
     let point = context.point(join.site);
-    assert!(snapshot.reaching_definitions.get().is_none());
+    assert_cold(&snapshot);
     let MirProof::Proven(def) = context.unique_reaching_definition(join, LANE) else {
         panic!("entry definition should dominate the join");
     };
@@ -128,7 +128,7 @@ fn reaching_definitions_are_local_to_the_snapshot_even_when_ids_are_reused() {
 
     r.blocks[1].ops.push(define(2));
     let edited = PreHomeAnalysisSnapshot::new(&r, generation).unwrap();
-    assert!(edited.reaching_definitions.get().is_none());
+    assert_cold(&edited);
     assert_eq!(
         PreHomeRewriteContext::new(&edited).unique_reaching_definition(join, LANE),
         MirProof::Blocked(MirProofBlocker::MultipleReachingDefinitions {
@@ -141,6 +141,7 @@ fn reaching_definitions_are_local_to_the_snapshot_even_when_ids_are_reused() {
         &MirReachingDefinitions::analyze(&r, edited.cfg())
     );
 
+    assert!(edited.dominance.get().is_none());
     let next = PreHomeAnalysisSnapshot::new(&r, generation.next()).unwrap();
     assert!(matches!(
         PreHomeRewriteContext::new(&next).value_available_at(def, point),
@@ -148,7 +149,7 @@ fn reaching_definitions_are_local_to_the_snapshot_even_when_ids_are_reused() {
             MirProgramPointError::StaleGeneration { .. }
         ))
     ));
-    assert!(next.reaching_definitions.get().is_none());
+    assert_cold(&next);
 }
 
 #[test]
@@ -250,4 +251,123 @@ fn pointer_pair_checks_both_bytes_and_rejects_stale_points_before_analysis() {
         drop(s);
         r.blocks[0].ops.pop();
     }
+}
+
+fn assert_cold(s: &PreHomeAnalysisSnapshot<'_>) {
+    assert!(s.reaching_definitions.get().is_none());
+    assert!(s.home_liveness.get().is_none());
+    assert!(s.temp_liveness.get().is_none());
+    assert!(s.machine_liveness.get().is_none());
+    assert!(s.use_def.get().is_none());
+    assert!(s.dominance.get().is_none());
+    assert!(s.param_availability.get().is_none());
+}
+
+#[test]
+fn an_extra_use_blocks_exclusive_flow_before_reaching_or_dominance() {
+    let r = routine(vec![block(
+        0,
+        vec![define(1), read(), read()],
+        MirTerminator::Return,
+    )]);
+    let s = PreHomeAnalysisSnapshot::new(&r, MirRoutineGeneration::initial()).unwrap();
+    let context = PreHomeRewriteContext::new(&s);
+    let at = |op_index| MirSite::Op {
+        block: MirBlockId(0),
+        op_index,
+    };
+    assert!(matches!(
+        context.exclusive_byte_temp_flow(LANE.temp, at(0), at(1)),
+        MirProof::Blocked(MirProofBlocker::UnexpectedTempUse(_))
+    ));
+    assert!(s.use_def.get().is_some());
+    assert_eq!(s.use_def(), &MirTempUseDefIndex::from_routine(&r));
+    assert!(s.reaching_definitions.get().is_none() && s.dominance.get().is_none());
+
+    assert!(s.dominance().site_dominates(at(0), at(1)));
+    assert!(!s.dominance().site_dominates(at(2), at(1)));
+    assert_eq!(s.dominance(), &MirDominance::from_cfg(s.cfg()));
+    assert!(s.reaching_definitions.get().is_none());
+    assert!(s.param_availability.get().is_none());
+}
+
+#[test]
+fn one_definition_reaching_a_join_need_not_dominate_it() {
+    let mut r = diamond();
+    r.blocks[0].ops.clear();
+    r.blocks[1].ops.push(define(1));
+    let s = PreHomeAnalysisSnapshot::new(&r, MirRoutineGeneration::initial()).unwrap();
+    let usage = MirTempUseDefIndex::from_routine(&r).uses_of_temp(LANE.temp)[0];
+    assert!(matches!(
+        PreHomeRewriteContext::new(&s).unique_reaching_definition(usage, LANE),
+        MirProof::Blocked(MirProofBlocker::DefinitionDoesNotDominateUse { .. })
+    ));
+    assert!(s.dominance.get().is_some());
+    assert!(s.use_def.get().is_none());
+}
+
+#[test]
+fn parameter_availability_sees_the_call_clobber_without_other_facts() {
+    use crate::mir6502::analysis::param_availability::MirParamHomeByte;
+    let home = MirParamHomeByte {
+        param: crate::nir::ParamId(0),
+        offset: 0,
+    };
+    let capture = MirOp::Store {
+        dst: MirAddr::Direct(MirMem::Param {
+            id: home.param,
+            offset: home.offset,
+        }),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    };
+    let clobbers = MirRegisterSet {
+        a: true,
+        ..Default::default()
+    };
+    let call = MirOp::Call {
+        target: MirCallTarget::Routine(RoutineId(1)),
+        abi: MirCallAbi {
+            library: None,
+            params: vec![],
+            result: None,
+            additional_results: vec![],
+            clobbers,
+            preserves: Default::default(),
+        },
+        args: vec![],
+        result: None,
+        additional_results: vec![],
+        effects: MirEffects {
+            clobbers,
+            ..Default::default()
+        },
+    };
+    let r = routine(vec![block(0, vec![capture, call], MirTerminator::Return)]);
+    let s = PreHomeAnalysisSnapshot::new(&r, MirRoutineGeneration::initial()).unwrap();
+    let context = PreHomeRewriteContext::new(&s);
+    let before = context.point(MirSite::Op {
+        block: MirBlockId(0),
+        op_index: 1,
+    });
+    let after = context.point(MirSite::Terminator {
+        block: MirBlockId(0),
+    });
+    assert_eq!(
+        context.parameter_register_at(home, before),
+        MirProof::Proven(MirReg::A)
+    );
+    assert_eq!(
+        context.parameter_register_at(home, after),
+        MirProof::Blocked(MirProofBlocker::ParameterRegisterUnavailable {
+            home,
+            point: after.site
+        })
+    );
+    assert_eq!(
+        s.param_availability(),
+        &MirParamRegisterAvailability::analyze(&r, s.cfg())
+    );
+    assert!(s.dominance.get().is_none() && s.use_def.get().is_none());
+    assert!(s.reaching_definitions.get().is_none() && s.machine_liveness.get().is_none());
 }

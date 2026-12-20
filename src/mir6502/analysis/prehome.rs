@@ -12,18 +12,19 @@ use crate::mir6502::analysis::use_def::MirTempUseDefIndex;
 use crate::mir6502::ir::MirRoutine;
 use std::cell::OnceCell;
 
-/// Immutable, generation-scoped fact bundle for pre-home rewrites.
+/// Validate the CFG when the snapshot is created. Each analysis is computed
+/// on first use and belongs only to this borrowed routine and generation.
 #[derive(Debug)]
 pub(in crate::mir6502) struct PreHomeAnalysisSnapshot<'a> {
     source: &'a MirRoutine,
     routine: MirRoutineSnapshot<'a>,
     machine_liveness: OnceCell<MirMachineLiveness>,
-    use_def: MirTempUseDefIndex,
+    use_def: OnceCell<MirTempUseDefIndex>,
     reaching_definitions: OnceCell<MirReachingDefinitions>,
     temp_liveness: OnceCell<MirTempLiveness>,
     home_liveness: OnceCell<MirHomeLiveness>,
-    param_availability: MirParamRegisterAvailability,
-    dominance: MirDominance,
+    param_availability: OnceCell<MirParamRegisterAvailability>,
+    dominance: OnceCell<MirDominance>,
 }
 
 impl<'a> PreHomeAnalysisSnapshot<'a> {
@@ -32,16 +33,15 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
         generation: MirRoutineGeneration,
     ) -> Result<Self, Vec<MirCfgError>> {
         let routine_snapshot = MirRoutineSnapshot::new(routine, generation)?;
-        let cfg = routine_snapshot.cfg();
         Ok(Self {
             source: routine,
             machine_liveness: OnceCell::new(),
-            use_def: MirTempUseDefIndex::from_routine(routine),
+            use_def: OnceCell::new(),
             reaching_definitions: OnceCell::new(),
             temp_liveness: OnceCell::new(),
             home_liveness: OnceCell::new(),
-            param_availability: MirParamRegisterAvailability::analyze(routine, cfg),
-            dominance: MirDominance::from_cfg(cfg),
+            param_availability: OnceCell::new(),
+            dominance: OnceCell::new(),
             routine: routine_snapshot,
         })
     }
@@ -55,7 +55,8 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
     }
 
     pub(in crate::mir6502) fn use_def(&self) -> &MirTempUseDefIndex {
-        &self.use_def
+        self.use_def
+            .get_or_init(|| MirTempUseDefIndex::from_routine(self.source))
     }
 
     pub(in crate::mir6502) fn machine_liveness(&self) -> &MirMachineLiveness {
@@ -79,11 +80,13 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
     }
 
     pub(in crate::mir6502) fn dominance(&self) -> &MirDominance {
-        &self.dominance
+        self.dominance
+            .get_or_init(|| MirDominance::from_cfg(self.cfg()))
     }
 
     pub(in crate::mir6502) fn param_availability(&self) -> &MirParamRegisterAvailability {
-        &self.param_availability
+        self.param_availability
+            .get_or_init(|| MirParamRegisterAvailability::analyze(self.source, self.cfg()))
     }
 }
 
