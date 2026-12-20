@@ -315,20 +315,37 @@ pub(super) fn propose(input: &MirProgram, selected: &MirProgram) -> Option<MirPr
 }
 
 pub(super) fn propose_sharing(input: &MirProgram, selected: &MirProgram, shares: &fixed_sharing::Candidates) -> Option<MirProgram> {
+    propose_filtered(input, Some(selected), shares)
+}
+
+// Before leaf emission we cannot rule out a storage saving based on the
+// current inline cells. Keep all other eligibility checks identical.
+#[cfg(test)]
+pub(super) fn possible(input: &MirProgram) -> bool {
+    propose_filtered(input, None, &Default::default()).is_some()
+}
+
+fn propose_filtered(
+    input: &MirProgram,
+    selected: Option<&MirProgram>,
+    shares: &fixed_sharing::Candidates,
+) -> Option<MirProgram> {
     let empty = BTreeSet::new();
     let addresses = ObjectAddressControl::new(input);
     let mut proposal = None;
     'routines: for (index, routine) in input.routines.iter().enumerate() {
         // Already-elided homes have no storage saving to justify a new capture.
-        let Some(old) = selected.routines.iter().find(|r| r.id == routine.id) else {
-            continue;
-        };
-        if !old.frame.params.iter().any(|p| {
-            matches!(p.base, MirStorageBase::Param(id)
-            if old.frame.parameter_has_memory(id)
-                && matches!(old.frame.parameter_home(id), None | Some(MirParamHome::Inline)))
-        }) {
-            continue;
+        if let Some(selected) = selected {
+            let Some(old) = selected.routines.iter().find(|r| r.id == routine.id) else {
+                continue;
+            };
+            if !old.frame.params.iter().any(|p| {
+                matches!(p.base, MirStorageBase::Param(id)
+                    if old.frame.parameter_has_memory(id)
+                        && matches!(old.frame.parameter_home(id), None | Some(MirParamHome::Inline)))
+            }) {
+                continue;
+            }
         }
         let Ok(facts) = analyze_with_address_control(input, routine, &addresses) else {
             continue;

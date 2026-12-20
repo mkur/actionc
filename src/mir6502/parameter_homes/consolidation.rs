@@ -1,0 +1,270 @@
+//! Decide whether the cross-call planner already covered the leaf choices.
+//! Both proposals must come from the same unmodified selection.
+use super::*;
+use crate::mir6502::{Mir6502Config, trace::Trace};
+use std::collections::BTreeMap;
+
+pub(super) fn propose(
+    selected: &SelectedPlacement,
+    leaf: &MirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    trace: &Trace,
+) -> Result<MirProgram, &'static str> {
+    if !config.acyclic_call_homes_enabled() {
+        return Err("acyclic-disabled");
+    }
+    // Either state could reach the intervening stages in the staged selector.
+    for input in [&*selected.input, leaf] {
+        if config.enable_parameter_argument_handoff && handoff::possible(input) {
+            return Err("possible-handoff");
+        }
+        if abi_only::propose(input, origin).is_some() {
+            return Err("abi-only-capture");
+        }
+    }
+
+    let discovery = trace.child("placement-discovery", "coverage");
+    let combined = cross_call::propose_configured(
+        &selected.input,
+        &selected.executable.program,
+        Some(&selected.executable.memory),
+        config,
+        origin,
+        &discovery,
+    );
+    let result = combined
+        .ok_or("no-cross-call-bindings")
+        .and_then(|proposal| {
+            covers(&selected.input, leaf, &proposal)?;
+            Ok(proposal)
+        });
+    discovery.finish_attempt(
+        "placement-discovery",
+        None,
+        if result.is_ok() {
+            "covered"
+        } else {
+            "discarded"
+        },
+    );
+    result
+}
+
+fn covers(
+    input: &MirProgram,
+    leaf: &MirProgram,
+    combined: &MirProgram,
+) -> Result<(), &'static str> {
+    fn index(program: &MirProgram) -> BTreeMap<RoutineId, &MirRoutine> {
+        program.routines.iter().map(|r| (r.id, r)).collect()
+    }
+    let leaves = index(leaf);
+    let all = index(combined);
+    let count = input.routines.len();
+    if leaves.len() != count
+        || all.len() != count
+        || leaf.routines.len() != count
+        || combined.routines.len() != count
+    {
+        return Err("routine-inventory");
+    }
+    let mut additional = false;
+    let mut covered = false;
+    for original in &input.routines {
+        let early = leaves.get(&original.id).ok_or("routine-inventory")?;
+        let later = all.get(&original.id).ok_or("routine-inventory")?;
+        if *early != original {
+            // Include entry capture, removed stores and reservations. Matching
+            // occupied bytes alone says nothing about the identity of a lane.
+            if early != later {
+                return Err("leaf-mismatch");
+            }
+            covered = true;
+        } else if original.frame.parameter_homes != later.frame.parameter_homes
+            || original.frame.local_homes != later.frame.local_homes
+        {
+            additional = true;
+        }
+    }
+    if !covered {
+        return Err("no-leaf-bindings");
+    }
+    if !additional {
+        return Err("no-additional-bindings");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir6502::{self as mir, trace::Mir6502Trace};
+    use crate::runtime::Runtime;
+
+    const PAIR: &str = "BYTE FUNC Scan(BYTE POINTER p,q BYTE k) p==+1 q==+1 RETURN(p^+q^+k)
+        CARD FUNC Hold(CARD keep) Scan(1536,1600,1) RETURN(keep+1)
+        PROC Main() Hold(1) RETURN";
+    const ORIGIN: u16 = 0x41c7;
+
+    fn setup(
+        source: &str,
+        config: &Mir6502Config,
+    ) -> (crate::nir::NirProgram, SelectedPlacement, Resume) {
+        let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
+        let model =
+            crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
+                .unwrap();
+        let nir = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
+        let trace = Trace::disabled();
+        let (program, resume) =
+            mir::prepare_program_for_emission(&nir, ORIGIN, config, Runtime::ActionCart, &trace)
+                .unwrap();
+        let resume = resume.unwrap();
+        let executable =
+            mir::finalize_output(&nir, program, ORIGIN, Runtime::ActionCart, &trace).unwrap();
+        let input = Arc::new(resume.core.checkpoint.input.program.clone());
+        (nir, SelectedPlacement { input, executable }, resume)
+    }
+
+    fn config() -> Mir6502Config {
+        Mir6502Config {
+            enable_small_leaf_inlining: false,
+            enable_placement_consolidation: true,
+            enable_multiple_leaf_call_homes: false,
+            ..Mir6502Config::optimized()
+        }
+    }
+
+    fn leaf(selected: &SelectedPlacement) -> MirProgram {
+        propose_with_layout(
+            &selected.input,
+            &selected.executable.program,
+            Some(&selected.executable.memory),
+            true,
+            ORIGIN,
+            &Default::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn coverage_requires_the_exact_leaf_and_an_additional_binding() {
+        let config = config();
+        let (_, selected, _) = setup(PAIR, &config);
+        let leaf = leaf(&selected);
+        let session = Mir6502Trace::default();
+        let mut both = propose(&selected, &leaf, &config, ORIGIN, &session.context()).unwrap();
+        for counter in [
+            "materializations",
+            "parameter_home_trials",
+            "cross_call_home_trials",
+            "emission_invocations",
+        ] {
+            assert!(session.manifest()["work"][counter].is_null());
+        }
+        let input = &selected.input;
+        assert_eq!(covers(input, &leaf, &leaf), Err("no-additional-bindings"));
+        assert_eq!(covers(input, input, &both), Err("no-leaf-bindings"));
+        both.routines.reverse();
+        assert_eq!(covers(input, &leaf, &both), Ok(()));
+        let id = leaf.routines[0].id;
+        assert_ne!(input.routines[0], leaf.routines[0]);
+        for change in 0..7 {
+            let mut other = both.clone();
+            let r = other.routines.iter_mut().find(|r| r.id == id).unwrap();
+            let binding = &mut r.frame.parameter_homes.as_mut().unwrap()[0];
+            match change {
+                0 => binding.home = MirParamHome::Absent,
+                1 => binding.home = MirParamHome::Registers(vec![MirReg::X, MirReg::Y]),
+                2 => {
+                    let bindings = r.frame.parameter_homes.as_mut().unwrap();
+                    let first = bindings[0].param;
+                    bindings[0].param = bindings[1].param;
+                    bindings[1].param = first;
+                }
+                3 => r.frame.params[0].storage_size = 1,
+                4 => r.frame.named_zp_reservations.clear(),
+                5 => r.blocks[0].ops.push(MirOp::Store {
+                    dst: MirAddr::Direct(MirMem::Param {
+                        id: binding.param,
+                        offset: 0,
+                    }),
+                    src: MirValue::ConstU8(0),
+                    width: MirWidth::Byte,
+                }),
+                _ => binding.home = MirParamHome::ZeroPage(MirFixedZpSlot(0x55)),
+            }
+            assert_eq!(
+                covers(input, &leaf, &other),
+                Err("leaf-mismatch"),
+                "change {change}"
+            );
+        }
+        both.routines.pop();
+        assert_eq!(covers(input, &leaf, &both), Err("routine-inventory"));
+    }
+
+    #[test]
+    fn different_pointer_pair_requires_staging() {
+        let config = config();
+        let (_, selected, _) = setup(
+            "CARD FUNC Scan(BYTE POINTER p) WHILE p^ DO p==+1 OD RETURN(p)
+             CARD FUNC Hold(CARD keep) Scan(1536) RETURN(keep+1)
+             PROC Main() Hold(1) RETURN",
+            &config,
+        );
+        assert_eq!(
+            propose(
+                &selected,
+                &leaf(&selected),
+                &config,
+                ORIGIN,
+                &Trace::disabled()
+            )
+            .err(),
+            Some("leaf-mismatch")
+        );
+    }
+
+    #[test]
+    fn intervening_proposals_and_disabled_gates_require_staging() {
+        let mut config = config();
+        for (extra, reason) in [
+            (
+                "PROC Capture=*(BYTE a,b) [$85 $A0 $86 $A1] RETURN",
+                "abi-only-capture",
+            ),
+            (
+                "PROC Save(CARD v) CARD m=$600 m=v RETURN PROC Pass(CARD v) Save(v) RETURN",
+                "possible-handoff",
+            ),
+        ] {
+            let (_, selected, _) = setup(&format!("{PAIR}\n{extra}\nPROC Entry() RETURN"), &config);
+            assert_eq!(
+                propose(
+                    &selected,
+                    &leaf(&selected),
+                    &config,
+                    ORIGIN,
+                    &Trace::disabled()
+                )
+                .err(),
+                Some(reason)
+            );
+        }
+        let (_, selected, _) = setup(PAIR, &config);
+        config.enable_zp_home_lifetimes = false;
+        assert_eq!(
+            propose(
+                &selected,
+                &leaf(&selected),
+                &config,
+                ORIGIN,
+                &Trace::disabled()
+            )
+            .err(),
+            Some("acyclic-disabled")
+        );
+    }
+}

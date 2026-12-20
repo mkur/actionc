@@ -18,6 +18,8 @@ pub(super) use observations::InvocationHomes;
 mod locals;
 mod calls;
 mod cross_call;
+#[cfg(test)]
+mod consolidation;
 pub(super) mod spills;
 mod handoff;
 #[cfg(test)]
