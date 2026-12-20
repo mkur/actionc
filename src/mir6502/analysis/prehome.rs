@@ -20,8 +20,8 @@ pub(in crate::mir6502) struct PreHomeAnalysisSnapshot<'a> {
     machine_liveness: OnceCell<MirMachineLiveness>,
     use_def: MirTempUseDefIndex,
     reaching_definitions: OnceCell<MirReachingDefinitions>,
-    temp_liveness: MirTempLiveness,
-    home_liveness: MirHomeLiveness,
+    temp_liveness: OnceCell<MirTempLiveness>,
+    home_liveness: OnceCell<MirHomeLiveness>,
     param_availability: MirParamRegisterAvailability,
     dominance: MirDominance,
 }
@@ -38,8 +38,8 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
             machine_liveness: OnceCell::new(),
             use_def: MirTempUseDefIndex::from_routine(routine),
             reaching_definitions: OnceCell::new(),
-            temp_liveness: MirTempLiveness::analyze(routine, cfg),
-            home_liveness: MirHomeLiveness::analyze(routine, cfg),
+            temp_liveness: OnceCell::new(),
+            home_liveness: OnceCell::new(),
             param_availability: MirParamRegisterAvailability::analyze(routine, cfg),
             dominance: MirDominance::from_cfg(cfg),
             routine: routine_snapshot,
@@ -69,11 +69,13 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
     }
 
     pub(in crate::mir6502) fn temp_liveness(&self) -> &MirTempLiveness {
-        &self.temp_liveness
+        self.temp_liveness
+            .get_or_init(|| MirTempLiveness::analyze(self.source, self.cfg()))
     }
 
     pub(in crate::mir6502) fn home_liveness(&self) -> &MirHomeLiveness {
-        &self.home_liveness
+        self.home_liveness
+            .get_or_init(|| MirHomeLiveness::analyze(self.source, self.cfg()))
     }
 
     pub(in crate::mir6502) fn dominance(&self) -> &MirDominance {

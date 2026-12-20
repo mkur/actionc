@@ -150,3 +150,104 @@ fn reaching_definitions_are_local_to_the_snapshot_even_when_ids_are_reused() {
     ));
     assert!(next.reaching_definitions.get().is_none());
 }
+
+#[test]
+fn prehome_liveness_is_independent_in_either_query_order() {
+    let source = MirDef::VTempByte {
+        id: LANE.temp,
+        byte: 0,
+    };
+    let r = routine(vec![
+        block(
+            0,
+            vec![define(1)],
+            MirTerminator::Jump(MirEdge::plain(MirBlockId(1))),
+        ),
+        block(
+            1,
+            vec![MirOp::Move {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirValue::Def(source),
+                width: MirWidth::Byte,
+            }],
+            MirTerminator::Return,
+        ),
+    ]);
+    for temps_first in [true, false] {
+        let s = PreHomeAnalysisSnapshot::new(&r, MirRoutineGeneration::initial()).unwrap();
+        let context = PreHomeRewriteContext::new(&s);
+        let check_temps = || {
+            assert!(context.temp_live_out(MirBlockId(0), LANE));
+            assert!(!context.temp_live_out(MirBlockId(0), MirTempLane { byte: 1, ..LANE }));
+            assert_eq!(s.temp_liveness(), &MirTempLiveness::analyze(&r, s.cfg()));
+        };
+        assert!(s.temp_liveness.get().is_none() && s.home_liveness.get().is_none());
+        if temps_first {
+            check_temps();
+            assert!(s.home_liveness.get().is_none());
+        }
+        assert_eq!(s.home_liveness(), &MirHomeLiveness::analyze(&r, s.cfg()));
+        if !temps_first {
+            assert!(s.temp_liveness.get().is_none());
+            check_temps();
+        }
+        assert!(std::ptr::eq(s.temp_liveness(), s.temp_liveness()));
+        assert!(std::ptr::eq(s.home_liveness(), s.home_liveness()));
+        assert!(s.reaching_definitions.get().is_none() && s.machine_liveness.get().is_none());
+    }
+}
+
+#[test]
+fn pointer_pair_checks_both_bytes_and_rejects_stale_points_before_analysis() {
+    use crate::mir6502::analysis::effects::MirHomeByte;
+    let lo = MirFixedZpSlot(0xAC);
+    let consumer = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo });
+    let mut r = routine(vec![block(
+        0,
+        vec![MirOp::LoadIndirect {
+            consumer,
+            dst: MirDef::Reg(MirReg::A),
+            offset: 0,
+        }],
+        MirTerminator::Return,
+    )]);
+    let generation = MirRoutineGeneration::initial();
+    let s = PreHomeAnalysisSnapshot::new(&r, generation).unwrap();
+    let context = PreHomeRewriteContext::new(&s);
+    let old = context.point(MirSite::Op {
+        block: MirBlockId(0),
+        op_index: 0,
+    });
+    assert_eq!(
+        context.pointer_pair_dead_after(consumer, old),
+        MirProof::Proven(())
+    );
+    drop(s);
+
+    for slot in [lo, MirFixedZpSlot(lo.0 + 1)] {
+        r.blocks[0].ops.push(MirOp::Load {
+            dst: MirDef::Reg(MirReg::X),
+            src: MirAddr::Direct(MirMem::FixedZeroPage(slot)),
+            width: MirWidth::Byte,
+        });
+        let s = PreHomeAnalysisSnapshot::new(&r, generation.next()).unwrap();
+        let context = PreHomeRewriteContext::new(&s);
+        assert!(matches!(
+            context.pointer_pair_dead_after(consumer, old),
+            MirProof::Blocked(MirProofBlocker::InvalidPoint(
+                MirProgramPointError::StaleGeneration { .. }
+            ))
+        ));
+        assert!(s.home_liveness.get().is_none());
+        assert_eq!(
+            context.pointer_pair_dead_after(consumer, context.point(old.site)),
+            MirProof::Blocked(MirProofBlocker::HomeLive {
+                home: MirHomeByte::FixedZeroPage(slot),
+                point: old.site
+            })
+        );
+        assert_eq!(s.home_liveness(), &MirHomeLiveness::analyze(&r, s.cfg()));
+        drop(s);
+        r.blocks[0].ops.pop();
+    }
+}
