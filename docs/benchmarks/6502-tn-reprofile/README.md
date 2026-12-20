@@ -115,11 +115,11 @@ internal layout probes together took 0.30 seconds. Adding those nested
 costs to the emission total would count the same time twice.
 
 Across all 96 pre-emission checks, 55 inputs matched the preceding check
-in that phase. A useful next experiment would measure local reuse of a
-successful check on an unchanged program with the same phase, binding state
-and origin. Equal verifier inputs do not establish equal emission requests.
-Layout references and requested outputs can differ. These counts establish
-repetition, without quantifying how much time reuse would save.
+in that phase. The [implementation plan](../../MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md)
+proposes local reuse of successful checks on unchanged programs with the
+same phase, binding state and origin. Emission requests can still differ in
+layout references and requested outputs. The time saved depends on how many
+repeats occur within each program's lifetime.
 
 ### Independent CPU sampling
 
