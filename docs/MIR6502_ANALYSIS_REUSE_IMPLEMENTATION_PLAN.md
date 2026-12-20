@@ -1,10 +1,12 @@
 # MIR6502 implementation plan for eliminating redundant analysis on unchanged MIR
 
-**Proposed.** Within each late optimization or final emission, verify an
-immutable program once at its origin. Let consumers of the same rewrite
-facts borrow one summary bundle.
-Keep the [existing validity contract](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#summary-validity-across-transformations)
-and every acceptance, replay and rollback decision. Commit each slice separately.
+**Implemented.** Within a late optimization or final emission, consumers
+share a successful check of one immutable program at one origin. Consumers
+of plain rewrite facts borrow one summary bundle. Both follow the
+[existing validity contract](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#summary-validity-across-transformations).
+The [qualification report](benchmarks/6502-analysis-reuse/README.md)
+compares the results with the original compiler and with each form of reuse
+disabled independently.
 
 ## Evidence and scope
 
@@ -99,7 +101,7 @@ rewrite solves from that loop in scratch mode. Keep ordinary transitive reads.
 
 ## Slice 3 — Carry successful verification into final emission
 
-1. Introduce a private pre-emission input in [the verifier](../src/mir6502/verify.rs)
+1. Introduce a private [pre-emission input](../src/mir6502/pre_emission.rs)
    borrowing one program and holding its origin. At the first check run the
    complete bound verifier, including fixed-sharing claims. Remember success
    only. A later check of that input can reuse success. Keep failures on the
@@ -108,12 +110,13 @@ rewrite solves from that loop in scratch mode. Keep ordinary transitive reads.
    Raw MIR entry points create a fresh input and check it at the existing
    point inside the emission trace. Retain all other phase checks, including
    both sides of helper resolution.
-3. Bring the last check in [`finish_emission_preparation`](../src/mir6502/mod.rs)
-   and the call from `finalize_output` into one borrow scope for initial and
+3. Bring the last preparation check and emission into one borrow scope
+   in [`finalize_image`](../src/mir6502/mod.rs) for initial and
    [resumed](../src/mir6502/preparation.rs) output. Keep the preparation check
    before the final trace snapshot and preserve its diagnostic prefix.
    Preparation-only callers still receive checked MIR. The separate pre-spill
-   image and any raw or edited program enter through fresh verification.
+   image and any raw or edited program enter through `finalize_output`
+   and retain their original emission diagnostics.
 
 **Exit check.** For each prepared final image, observe two requests and one
 full check. On the recorded TN path, initial output and one continuation
@@ -152,7 +155,8 @@ for declines. Reprofile before extending the work to callee consumers.
 ## Slice 5 — Share rewrite summaries at the point of use
 
 Keep the existing candidate guards. Build the plain bundle where the first
-consumer needs it and lend it with its source program to subsequent consumers.
+consumer needs it and lend it with its [source program](../src/mir6502/late_rewrite.rs)
+to subsequent consumers.
 Migrate one transaction per commit in the order supported by slice 1.
 
 | Transaction | Share | Recompute or keep separate |

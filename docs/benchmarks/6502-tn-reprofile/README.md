@@ -116,10 +116,10 @@ costs to the emission total would count the same time twice.
 
 Across all 96 pre-emission checks, 55 inputs matched the preceding check
 in that phase. The [implementation plan](../../MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md)
-proposes local reuse of successful checks on unchanged programs with the
-same phase, binding state and origin. Emission requests can still differ in
-layout references and requested outputs. The time saved depends on how many
-repeats occur within each program's lifetime.
+limits reuse to unchanged programs with the same phase, binding state and
+origin. The [follow-up measurements](../6502-analysis-reuse/README.md)
+found 57 reusable checks within these lifetimes, including nonconsecutive
+requests. All 81 emissions still computed their own layouts and outputs.
 
 ### Independent CPU sampling
 
