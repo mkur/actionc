@@ -1,0 +1,908 @@
+{
+  "compiler_revision": "62cbf55ca819f0a7a62c4943949a07012962c1a4",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "platform": "Apple M1 Pro, macOS, release, cart, source or default origin",
+  "compiler_src_tree_sha256": "85413bd8e9f0619c90025430f972965467d4ea53faa0320fde9cb1d5c92436d4",
+  "tn_lib_sha256": "798d2679e279bc05485a9510d8266effc4947b2212f3116ae038c9227b6fa627",
+  "programs": {
+    "Kal": {
+      "source": "samples/toolkit/modern/KALSCOPE.DEM",
+      "root_sha256": "8fb3bfb1072fbd13db2c2f36b294cf814246d5f51d74fbf7ba54c946dd523093",
+      "trace_routine": "GetParam",
+      "trace_source_identity": "eed91e5ba6aa2492",
+      "default_xex_sha256": "c84362cd878af7b2d6133d500d0feaa200e071f7d33c480590291ba42d854990",
+      "default": {
+        "xex_bytes": 3046,
+        "matches_default": true,
+        "core_runs": 3,
+        "tail_retries": 0,
+        "placement_trials": 2,
+        "emission_requests": 24
+      },
+      "placement_results": [
+        {
+          "kind": "abi-only-parameter-home-result",
+          "before": 3166,
+          "after": 3162,
+          "accepted": true
+        },
+        {
+          "kind": "cross-call-home-result",
+          "before": 3162,
+          "after": 3046,
+          "accepted": true
+        }
+      ],
+      "first_callee_conflicts": {},
+      "fallback_reasons": {},
+      "object_exclusion_events": {
+        "source owns the cell address": 2,
+        "no eligible contiguous capture frame": 1
+      },
+      "no_leaf": {
+        "xex_bytes": 3046,
+        "matches_default": true,
+        "core_runs": 3,
+        "tail_retries": 0,
+        "placement_trials": 2,
+        "emission_requests": 24
+      },
+      "simple": {
+        "xex_bytes": 3065,
+        "matches_default": false,
+        "core_runs": 3,
+        "tail_retries": 0,
+        "placement_trials": 2,
+        "emission_requests": 24
+      },
+      "conservative": {
+        "xex_bytes": 3046,
+        "matches_default": true,
+        "core_runs": 3,
+        "tail_retries": 0,
+        "placement_trials": 2,
+        "emission_requests": 24
+      },
+      "defer": {
+        "xex_bytes": 3046,
+        "matches_default": true,
+        "core_runs": 3,
+        "tail_retries": 0,
+        "placement_trials": 2,
+        "emission_requests": 24
+      }
+    },
+    "MB": {
+      "source": "samples/graphics/mandelbrot/mbfixed.act",
+      "root_sha256": "8c5c64d208891edea17d88de628c5e0a8e999282bf770b5ca8da92b48ca858c3",
+      "trace_routine": "r0",
+      "trace_source_identity": "f4dda01d3e13ad34",
+      "default_xex_sha256": "652dce0908528786985e9a570b2d5a0fd968bcb730e9366c2b5de55eb07b74b0",
+      "default": {
+        "xex_bytes": 1894,
+        "matches_default": true,
+        "core_runs": 4,
+        "tail_retries": 4,
+        "placement_trials": 0,
+        "emission_requests": 18
+      },
+      "placement_results": [],
+      "first_callee_conflicts": {
+        "M_MATH_Q4_12_MULFLOOR_CE7C19C8": 4
+      },
+      "fallback_reasons": {
+        "post-zp-remapping expanded-reads": 4
+      },
+      "object_exclusion_events": {},
+      "conservative": {
+        "xex_bytes": 1894,
+        "matches_default": true,
+        "core_runs": 4,
+        "tail_retries": 0,
+        "placement_trials": 0,
+        "emission_requests": 18
+      },
+      "defer": {
+        "xex_bytes": 1890,
+        "matches_default": false,
+        "core_runs": 4,
+        "tail_retries": 0,
+        "placement_trials": 0,
+        "emission_requests": 18
+      }
+    },
+    "Huff": {
+      "source": "fixtures/runtime/tacle/huff_dec/huff_dec.act",
+      "root_sha256": "e995f977918056143de9369d9de01974f0c6f4e72087880460805da0b2b8b955",
+      "trace_routine": "ReadBits",
+      "trace_source_identity": "b59008aedf49f4ca",
+      "default_xex_sha256": "34cf63a5a5b95265d69e46312e1372caba89dfb0cb9c39e2eae28a030afd0841",
+      "default": {
+        "xex_bytes": 3781,
+        "matches_default": true,
+        "core_runs": 2,
+        "tail_retries": 2,
+        "placement_trials": 1,
+        "emission_requests": 35
+      },
+      "placement_results": [
+        {
+          "kind": "cross-call-home-result",
+          "before": 3811,
+          "after": 3781,
+          "accepted": true
+        }
+      ],
+      "first_callee_conflicts": {
+        "WriteByte": 2
+      },
+      "fallback_reasons": {
+        "post-zp-remapping expanded-reads": 2
+      },
+      "object_exclusion_events": {
+        "nonordinary local storage": 1,
+        "unknown residence callee writes": 2
+      },
+      "conservative": {
+        "xex_bytes": 3781,
+        "matches_default": true,
+        "core_runs": 2,
+        "tail_retries": 0,
+        "placement_trials": 1,
+        "emission_requests": 35
+      },
+      "defer": {
+        "xex_bytes": 3773,
+        "matches_default": false,
+        "core_runs": 2,
+        "tail_retries": 0,
+        "placement_trials": 1,
+        "emission_requests": 35
+      }
+    },
+    "Sort": {
+      "source": "samples/toolkit/modern/SORT.DM1",
+      "root_sha256": "04b1f37c27467093d355d177ac48e859a0d138197b1186000148bccb7993a6cc",
+      "trace_routine": "Test",
+      "trace_source_identity": "039cd1f747e19851",
+      "default_xex_sha256": "5ce51cc29563f5e33fec091e55d93c3e5efdfcf169978b3f39de5ff2d0aea128",
+      "default": {
+        "xex_bytes": 3860,
+        "matches_default": true,
+        "core_runs": 4,
+        "tail_retries": 4,
+        "placement_trials": 2,
+        "emission_requests": 21
+      },
+      "placement_results": [
+        {
+          "kind": "parameter-home-result",
+          "before": 4191,
+          "after": 3984,
+          "accepted": true
+        },
+        {
+          "kind": "cross-call-home-result",
+          "before": 3984,
+          "after": 3860,
+          "accepted": true
+        }
+      ],
+      "first_callee_conflicts": {
+        "SDescend": 4
+      },
+      "fallback_reasons": {
+        "post-zp-remapping expanded-writes": 4
+      },
+      "object_exclusion_events": {
+        "unknown residence callee writes": 7,
+        "source owns the cell address": 3,
+        "unbounded SYS wrapper or error handler writes": 1
+      },
+      "no_leaf": {
+        "xex_bytes": 3904,
+        "matches_default": false,
+        "core_runs": 3,
+        "tail_retries": 3,
+        "placement_trials": 1,
+        "emission_requests": 15
+      },
+      "simple": {
+        "xex_bytes": 3891,
+        "matches_default": false,
+        "core_runs": 4,
+        "tail_retries": 4,
+        "placement_trials": 2,
+        "emission_requests": 21
+      },
+      "conservative": {
+        "xex_bytes": 3860,
+        "matches_default": true,
+        "core_runs": 4,
+        "tail_retries": 0,
+        "placement_trials": 2,
+        "emission_requests": 21
+      },
+      "defer": {
+        "xex_bytes": 3860,
+        "matches_default": false,
+        "core_runs": 4,
+        "tail_retries": 0,
+        "placement_trials": 2,
+        "emission_requests": 21
+      }
+    },
+    "Dijk": {
+      "source": "fixtures/runtime/tacle/dijkstra/dijkstra.act",
+      "root_sha256": "a1dd03214195363c4f6538c695ad08f0eada93ccdf8b60d31bafa23861842a7b",
+      "trace_routine": "Main",
+      "trace_source_identity": "4c6de78ca6adb3a4",
+      "default_xex_sha256": "eb3d03788d9dbfc05d79f3ef12394b4f9ab0b10934cebe85c6944572eb940e65",
+      "default": {
+        "xex_bytes": 2387,
+        "matches_default": true,
+        "core_runs": 2,
+        "tail_retries": 0,
+        "placement_trials": 0,
+        "emission_requests": 11
+      },
+      "placement_results": [],
+      "first_callee_conflicts": {},
+      "fallback_reasons": {},
+      "object_exclusion_events": {},
+      "conservative": {
+        "xex_bytes": 2393,
+        "matches_default": false,
+        "core_runs": 2,
+        "tail_retries": 0,
+        "placement_trials": 0,
+        "emission_requests": 11
+      },
+      "defer": {
+        "xex_bytes": 2393,
+        "matches_default": false,
+        "core_runs": 2,
+        "tail_retries": 0,
+        "placement_trials": 0,
+        "emission_requests": 11
+      }
+    },
+    "Suite": {
+      "source": "samples/benchmarks/suite-nongraphics.act",
+      "root_sha256": "d39a08779e7cd0edcd8d9afe53bdc7975362fa6176a5680d228e7fbbb69dfba1",
+      "trace_routine": "r0",
+      "trace_source_identity": "ceda834b84844fe5",
+      "default_xex_sha256": "2a112d690dd8c03039d1871db455af5f0e86214c856c4ef129f3083fc84afe0a",
+      "default": {
+        "xex_bytes": 4029,
+        "matches_default": true,
+        "core_runs": 2,
+        "tail_retries": 2,
+        "placement_trials": 1,
+        "emission_requests": 22
+      },
+      "placement_results": [
+        {
+          "kind": "cross-call-home-result",
+          "before": 4039,
+          "after": 4029,
+          "accepted": true
+        }
+      ],
+      "first_callee_conflicts": {
+        "M_BENCH_SUPPORT_STOPTIMER_E6B79581": 2
+      },
+      "fallback_reasons": {
+        "post-zp-remapping expanded-reads": 2
+      },
+      "object_exclusion_events": {
+        "unbounded SYS wrapper or error handler writes": 2,
+        "no eligible contiguous capture frame": 1,
+        "no suitable contiguous pool bytes": 1,
+        "unresolved installed error handler": 4,
+        "nonordinary local storage": 14
+      },
+      "conservative": {
+        "xex_bytes": 4029,
+        "matches_default": true,
+        "core_runs": 2,
+        "tail_retries": 0,
+        "placement_trials": 1,
+        "emission_requests": 22
+      },
+      "defer": {
+        "xex_bytes": 4029,
+        "matches_default": true,
+        "core_runs": 2,
+        "tail_retries": 2,
+        "placement_trials": 1,
+        "emission_requests": 22
+      }
+    },
+    "TN": {
+      "source": "samples/tn/modern/TN.ACT",
+      "root_sha256": "6b58edb7bcfd654aea21c2a48359302b77fcc137f546b1580b2cee7e7f3467c2",
+      "trace_routine": "Fnamecmp",
+      "trace_source_identity": "b4e79bfd409a3ef9",
+      "default_xex_sha256": "6df10482cba93014c73627a4344efab82100185e2891fcb4e9678bd4374f07d4",
+      "default": {
+        "xex_bytes": 9544,
+        "matches_default": true,
+        "core_runs": 5,
+        "tail_retries": 5,
+        "placement_trials": 2,
+        "emission_requests": 119
+      },
+      "placement_results": [
+        {
+          "kind": "parameter-home-result",
+          "before": 10023,
+          "after": 9935,
+          "accepted": true
+        },
+        {
+          "kind": "cross-call-home-result",
+          "before": 9935,
+          "after": 9544,
+          "accepted": true
+        }
+      ],
+      "first_callee_conflicts": {
+        "Pull": 5
+      },
+      "fallback_reasons": {
+        "post-zp-remapping expanded-writes": 5
+      },
+      "object_exclusion_events": {
+        "source owns the cell address": 14,
+        "value is live between invocations": 2,
+        "no suitable contiguous pool bytes": 2,
+        "unknown residence callee writes": 15,
+        "nonordinary local storage": 2,
+        "initial contents require persistent storage": 2,
+        "OWN requires persistent storage": 3
+      },
+      "no_leaf": {
+        "xex_bytes": 9544,
+        "matches_default": true,
+        "core_runs": 4,
+        "tail_retries": 4,
+        "placement_trials": 1,
+        "emission_requests": 81
+      },
+      "simple": {
+        "xex_bytes": 9806,
+        "matches_default": false,
+        "core_runs": 5,
+        "tail_retries": 5,
+        "placement_trials": 2,
+        "emission_requests": 119
+      },
+      "defer": {
+        "xex_bytes": 9474,
+        "matches_default": false,
+        "core_runs": 5,
+        "tail_retries": 0,
+        "placement_trials": 2,
+        "emission_requests": 119
+      },
+      "deferFirst": {
+        "xex_bytes": 9474,
+        "matches_default": false,
+        "core_runs": 4,
+        "tail_retries": 0,
+        "placement_trials": 1,
+        "emission_requests": 81
+      },
+      "direct_candidates": {
+        "routines": 28,
+        "objects": 55,
+        "first_fit": 53,
+        "reordered": [
+          "PopUp"
+        ]
+      },
+      "callee_footprint_changes": [
+        "deltas 0 1 [] [\"Pull\"]",
+        "deltas 0 1 [] [\"Pull\"]",
+        "deltas 0 1 [] [\"Pull\"]",
+        "deltas 0 1 [] [\"Pull\"]",
+        "deltas 0 1 [] [\"Pull\"]"
+      ],
+      "write_exclusions": {
+        "Strcat": 2,
+        "Xloop": 2,
+        "Format": 1,
+        "NewDrive": 1,
+        "SwapScr": 1,
+        "Copy": 8
+      },
+      "range_exclusions": [
+        {
+          "competing_homes": [
+            [
+              "ch",
+              236,
+              1
+            ],
+            [
+              "PopUp::block0::block1::item",
+              226,
+              2
+            ],
+            [
+              "d",
+              239,
+              1
+            ],
+            [
+              "spc",
+              234,
+              1
+            ]
+          ],
+          "conflicts": [
+            160,
+            161,
+            162,
+            163,
+            164,
+            170,
+            171,
+            174,
+            175,
+            224,
+            225,
+            226,
+            227,
+            228,
+            229,
+            230,
+            231,
+            232,
+            233,
+            234,
+            235,
+            236,
+            237,
+            238
+          ],
+          "object": "mp",
+          "reason": "no suitable contiguous pool bytes",
+          "reserved": [
+            10,
+            11,
+            12,
+            13,
+            90,
+            91,
+            92,
+            93,
+            112,
+            134,
+            135,
+            160,
+            161,
+            162,
+            163,
+            224,
+            225,
+            230,
+            231,
+            232,
+            233,
+            254,
+            255
+          ],
+          "routine": "PopUp",
+          "width": 2
+        },
+        {
+          "competing_homes": [
+            [
+              "ch",
+              236,
+              1
+            ],
+            [
+              "PopUp::block0::block1::item",
+              226,
+              2
+            ],
+            [
+              "d",
+              239,
+              1
+            ],
+            [
+              "spc",
+              234,
+              1
+            ]
+          ],
+          "conflicts": [
+            160,
+            161,
+            162,
+            163,
+            164,
+            170,
+            171,
+            174,
+            175,
+            224,
+            225,
+            226,
+            227,
+            228,
+            229,
+            230,
+            231,
+            232,
+            233,
+            234,
+            235,
+            236,
+            237,
+            238
+          ],
+          "object": "limit",
+          "reason": "no suitable contiguous pool bytes",
+          "reserved": [
+            10,
+            11,
+            12,
+            13,
+            90,
+            91,
+            92,
+            93,
+            112,
+            134,
+            135,
+            160,
+            161,
+            162,
+            163,
+            224,
+            225,
+            230,
+            231,
+            232,
+            233,
+            254,
+            255
+          ],
+          "routine": "PopUp",
+          "width": 1
+        }
+      ],
+      "isolated_diagnostics": {
+        "stock": {
+          "wall_seconds": 20.325,
+          "cpu_seconds": 20.219,
+          "xex_sha256": "6df10482cba93014c73627a4344efab82100185e2891fcb4e9678bd4374f07d4",
+          "work": {
+            "core_callee_contract_checks": 5,
+            "core_callee_scope_fallbacks": 5,
+            "core_callee_summary_builds": 10,
+            "core_callee_write_declines": 5,
+            "cross_call_home_trials": 1,
+            "emission_invocations": 119,
+            "inner_emission_probes": 1190,
+            "late_cleanup_preservation_replays": 16,
+            "materializations": 5,
+            "parameter_home_trials": 2,
+            "pipeline_attempts": 56,
+            "rewrite_analysis_builds": 52900,
+            "source_storage_inventory_builds": 48,
+            "storage_observation_snapshot_builds": 2
+          },
+          "count_and_inclusive_ms": {
+            "analyze_exit_facts": [
+              205,
+              6253.399
+            ],
+            "new_with_known_callees_and_memory_map": [
+              43368,
+              5819.209
+            ],
+            "propose_configured": [
+              1,
+              71.926
+            ],
+            "propose_with_layout": [
+              1,
+              1.319
+            ],
+            "resume_output": [
+              2,
+              11315.528
+            ],
+            "select_placements": [
+              1,
+              11418.066
+            ],
+            "verify_relocation": [
+              2,
+              26.602
+            ],
+            "verify_with_binding_phase": [
+              162,
+              3589.577
+            ]
+          }
+        },
+        "no_leaf": {
+          "wall_seconds": 15.75,
+          "cpu_seconds": 15.734,
+          "xex_sha256": "6df10482cba93014c73627a4344efab82100185e2891fcb4e9678bd4374f07d4",
+          "work": {
+            "core_callee_contract_checks": 4,
+            "core_callee_scope_fallbacks": 4,
+            "core_callee_summary_builds": 8,
+            "core_callee_write_declines": 4,
+            "cross_call_home_trials": 1,
+            "emission_invocations": 81,
+            "inner_emission_probes": 810,
+            "late_cleanup_preservation_replays": 11,
+            "materializations": 4,
+            "parameter_home_trials": 1,
+            "pipeline_attempts": 45,
+            "rewrite_analysis_builds": 42148,
+            "source_storage_inventory_builds": 32,
+            "storage_observation_snapshot_builds": 1
+          },
+          "count_and_inclusive_ms": {
+            "analyze_exit_facts": [
+              156,
+              4989.244
+            ],
+            "new_with_known_callees_and_memory_map": [
+              34447,
+              4515.511
+            ],
+            "propose_configured": [
+              1,
+              69.838
+            ],
+            "resume_output": [
+              1,
+              6967.624
+            ],
+            "select_placements": [
+              1,
+              7063.761
+            ],
+            "verify_relocation": [
+              1,
+              24.301
+            ],
+            "verify_with_binding_phase": [
+              112,
+              3290.709
+            ]
+          }
+        },
+        "simple": {
+          "wall_seconds": 20.055,
+          "cpu_seconds": 19.846,
+          "xex_sha256": "9a8d2340e158f7a74f21950359bd08e0b7e6f3839539d98e1fae67b29ee58905",
+          "work": {
+            "core_callee_contract_checks": 5,
+            "core_callee_scope_fallbacks": 5,
+            "core_callee_summary_builds": 10,
+            "core_callee_write_declines": 5,
+            "cross_call_home_trials": 1,
+            "emission_invocations": 119,
+            "inner_emission_probes": 1190,
+            "late_cleanup_preservation_replays": 16,
+            "materializations": 5,
+            "parameter_home_trials": 2,
+            "pipeline_attempts": 56,
+            "rewrite_analysis_builds": 52924,
+            "source_storage_inventory_builds": 48,
+            "storage_observation_snapshot_builds": 2
+          },
+          "count_and_inclusive_ms": {
+            "analyze_exit_facts": [
+              205,
+              6117.853
+            ],
+            "new_with_known_callees_and_memory_map": [
+              43410,
+              5834.369
+            ],
+            "propose_configured": [
+              1,
+              31.849
+            ],
+            "propose_with_layout": [
+              1,
+              1.327
+            ],
+            "resume_output": [
+              2,
+              11082.709
+            ],
+            "select_placements": [
+              1,
+              11143.172
+            ],
+            "verify_relocation": [
+              2,
+              24.601
+            ],
+            "verify_with_binding_phase": [
+              162,
+              3316.85
+            ]
+          }
+        },
+        "defer": {
+          "wall_seconds": 17.75,
+          "cpu_seconds": 17.668,
+          "xex_sha256": "22dd0533c12c30b5a8fd93848297363c6a1fa1e1999ed700972718341ddbd47b",
+          "work": {
+            "core_callee_contract_checks": 5,
+            "core_callee_summary_builds": 10,
+            "cross_call_home_trials": 1,
+            "emission_invocations": 119,
+            "inner_emission_probes": 714,
+            "late_cleanup_preservation_replays": 16,
+            "materializations": 5,
+            "parameter_home_trials": 2,
+            "pipeline_attempts": 56,
+            "rewrite_analysis_builds": 40147,
+            "source_storage_inventory_builds": 48,
+            "storage_observation_snapshot_builds": 2
+          },
+          "count_and_inclusive_ms": {
+            "analyze_exit_facts": [
+              205,
+              6144.119
+            ],
+            "new_with_known_callees_and_memory_map": [
+              30135,
+              4080.585
+            ],
+            "propose_configured": [
+              1,
+              68.082
+            ],
+            "propose_with_layout": [
+              1,
+              1.274
+            ],
+            "resume_output": [
+              2,
+              10113.569
+            ],
+            "select_placements": [
+              1,
+              10208.806
+            ],
+            "verify_relocation": [
+              2,
+              23.37
+            ],
+            "verify_with_binding_phase": [
+              162,
+              3530.91
+            ]
+          }
+        },
+        "deferFirst": {
+          "wall_seconds": 14.448,
+          "cpu_seconds": 14.108,
+          "xex_sha256": "22dd0533c12c30b5a8fd93848297363c6a1fa1e1999ed700972718341ddbd47b",
+          "work": {
+            "core_callee_contract_checks": 4,
+            "core_callee_summary_builds": 8,
+            "cross_call_home_trials": 1,
+            "emission_invocations": 81,
+            "inner_emission_probes": 486,
+            "late_cleanup_preservation_replays": 11,
+            "materializations": 4,
+            "parameter_home_trials": 1,
+            "pipeline_attempts": 45,
+            "rewrite_analysis_builds": 31949,
+            "source_storage_inventory_builds": 32,
+            "storage_observation_snapshot_builds": 1
+          },
+          "count_and_inclusive_ms": {
+            "analyze_exit_facts": [
+              156,
+              5101.047
+            ],
+            "new_with_known_callees_and_memory_map": [
+              23864,
+              3244.865
+            ],
+            "propose_configured": [
+              1,
+              70.156
+            ],
+            "resume_output": [
+              1,
+              6523.936
+            ],
+            "select_placements": [
+              1,
+              6619.32
+            ],
+            "verify_relocation": [
+              1,
+              23.446
+            ],
+            "verify_with_binding_phase": [
+              112,
+              3372.784
+            ]
+          }
+        }
+      }
+    },
+    "DBG": {
+      "source": "samples/tn/modern/TNDBG.ACT",
+      "root_sha256": "817c71a93f0d4deec00752e0ecfb626a9e78cc938959352a2bafd79a37c0e5f6",
+      "trace_routine": "Fnamecmp",
+      "trace_source_identity": "ca502adc831f8a91",
+      "default_xex_sha256": "a953f22676f2dd90ef800e2ff53a0f38219dcd6a1ff0f2ed0dc547de4fa19718",
+      "default": {
+        "xex_bytes": 12523,
+        "matches_default": true,
+        "core_runs": 5,
+        "tail_retries": 5,
+        "placement_trials": 2,
+        "emission_requests": 119
+      },
+      "placement_results": [
+        {
+          "kind": "parameter-home-result",
+          "before": 13065,
+          "after": 12977,
+          "accepted": true
+        },
+        {
+          "kind": "cross-call-home-result",
+          "before": 12977,
+          "after": 12523,
+          "accepted": true
+        }
+      ],
+      "first_callee_conflicts": {
+        "Pull": 5
+      },
+      "fallback_reasons": {
+        "post-zp-remapping expanded-writes": 5
+      },
+      "object_exclusion_events": {
+        "source owns the cell address": 14,
+        "value is live between invocations": 3,
+        "no suitable contiguous pool bytes": 2,
+        "unknown residence callee writes": 13,
+        "nonordinary local storage": 2,
+        "no eligible contiguous capture frame": 1,
+        "initial contents require persistent storage": 2,
+        "OWN requires persistent storage": 3
+      },
+      "no_leaf": {
+        "xex_bytes": 12523,
+        "matches_default": true,
+        "core_runs": 4,
+        "tail_retries": 4,
+        "placement_trials": 1,
+        "emission_requests": 81
+      },
+      "defer": {
+        "xex_bytes": 12441,
+        "matches_default": false,
+        "core_runs": 5,
+        "tail_retries": 0,
+        "placement_trials": 2,
+        "emission_requests": 119
+      }
+    }
+  }
+}
