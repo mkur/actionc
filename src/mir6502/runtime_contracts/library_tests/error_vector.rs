@@ -104,3 +104,74 @@ fn capture_requires_the_selected_helper_and_a_complete_disjoint_frame() {
         assert!(!inherits(&p, runtime));
     }
 }
+
+#[test]
+fn reviewed_calls_preserve_the_inherited_vector_only_with_their_operands() {
+    for runtime in RUNTIMES {
+        for (setup, safe) in [
+            ("Graphics(8)", true),
+            ("SetColor(4,0,0)", true),
+            ("SetColor(5,0,0)", false),
+            ("SetColor(input,0,0)", false),
+            ("result=Rand(input)", true),
+            (
+                "Graphics(8) SetColor(2,0,0) result=Rand(30) Plot(120,50)",
+                true,
+            ),
+            ("Graphics(8) target^=1", false),
+        ] {
+            let source = format!(
+                "BYTE input=$610,result=$611,after=$612 BYTE POINTER target
+                PROC Main() {setup} Error(130) after=42 RETURN"
+            );
+            let p = program(&source, runtime);
+            assert_eq!(inherits(&p, runtime), safe, "{runtime:?} {setup} selected");
+            assert_eq!(
+                terminal_error(&source, runtime, true),
+                safe,
+                "{runtime:?} {setup} retained"
+            );
+            if safe {
+                assert!(!terminal_error(&source, runtime, false));
+            }
+        }
+    }
+}
+
+#[test]
+fn review_depends_on_current_bindings_and_workspace_below_the_image() {
+    for runtime in RUNTIMES {
+        for setup in ["Graphics(8)", "SetColor(2,0,0)", "out=Rand(30)"] {
+            let mut p = program(
+                &format!("BYTE out=$680 PROC Main() {setup} RETURN"),
+                runtime,
+            );
+            assert!(inherits(&p, runtime), "{runtime:?} {setup}");
+            if setup == "Graphics(8)" {
+                let last = if runtime == Runtime::ActionCart {
+                    0x05cf
+                } else {
+                    0x05ff
+                };
+                assert!(ErrorVector::analyze(&p, runtime, last, None).is_none());
+                assert!(ErrorVector::analyze(&p, runtime, last + 1, None).is_some());
+            }
+            let main = p
+                .routines
+                .iter_mut()
+                .find(|r| r.abi == MirRoutineAbi::ProgramEntry)
+                .unwrap();
+            let binding = main
+                .blocks
+                .iter_mut()
+                .flat_map(|b| &mut b.ops)
+                .find_map(|op| match op {
+                    MirOp::Call { abi, .. } => abi.library.as_mut(),
+                    _ => None,
+                })
+                .unwrap();
+            std::sync::Arc::make_mut(binding).implementation = None;
+            assert!(!inherits(&p, runtime), "{runtime:?} {setup}");
+        }
+    }
+}

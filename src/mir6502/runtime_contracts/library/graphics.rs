@@ -47,6 +47,25 @@ pub(in crate::mir6502) fn graphics_normal_return(
     })
 }
 
+const CIO_WORKSPACE: (u16, u16) = (0x05c0, 0x05cf);
+const FILENAME_PAGE: (u16, u16) = (0x0500, 0x05ff);
+
+/// The reviewed Graphics wrapper closes and opens E: and S: through CIO.
+/// For either mode path the stock display allocation is outside the vector.
+/// This checks the wrapper before status dispatch. The caller must handle
+/// the error path separately, without assuming a fixed-default return summary.
+pub(in crate::mir6502::runtime_contracts) fn graphics_preserves_vector(
+    program: &MirProgram,
+    call: &MirOp,
+    runtime: Runtime,
+    origin: u16,
+) -> bool {
+    matches!(checked_entry(program, call),
+        Some((SysReview::Graphics(GraphicsRoutine::Graphics), selected, _)) if selected == runtime)
+        && CIO_WORKSPACE.1 < origin
+        && (runtime != Runtime::Standalone || FILENAME_PAGE.1 < origin)
+}
+
 pub(in crate::mir6502) fn graphics_return_writes(
     program: &MirProgram,
     call: &MirOp,
@@ -54,7 +73,7 @@ pub(in crate::mir6502) fn graphics_return_writes(
 ) -> Option<MirKnownMemoryWrites> {
     let graphics = graphics_normal_return(program, call)?;
     let origin = origin?;
-    let mut workspace = vec![(0x05c0, 0x05cf)];
+    let mut workspace = vec![CIO_WORKSPACE];
     if let Some(display) = graphics.stock_display {
         workspace.extend([
             (display.base_word, display.base_word + 1),
@@ -74,7 +93,7 @@ pub(in crate::mir6502) fn graphics_return_writes(
             if graphics.runtime == Runtime::Standalone {
                 // The linked public Open copies the device name in an
                 // indexed page. The cartridge takes the internal ROM path.
-                workspace.push((0x0500, 0x05ff));
+                workspace.push(FILENAME_PAGE);
             }
             &[0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6]
         }

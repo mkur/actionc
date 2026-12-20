@@ -3,6 +3,8 @@
 use crate::callee6502::{
     sys_cio::{CioBuffer, accesses_bank_controls},
     sys_error::ErrorEntry,
+    sys_graphics::GraphicsRoutine,
+    sys_hardware::HardwareRoutine,
     sys_review::SysReview,
 };
 use crate::mir6502::analysis::{
@@ -156,6 +158,30 @@ fn can_replace(
         || m.direct_writes
             .iter()
             .any(|r| !fixed_write_is_safe(program, routine, &r.base, r.bytes, vector, origin))
+}
+
+/// SetColor and Rand have no error dispatch. Use the reviewed invocation
+/// and its exact writes, including the multiplier workspace for a dynamic
+/// Rand input. SetColor needs a proven index into the five color registers.
+fn leaf_preserves_vector(
+    program: &MirProgram,
+    routine: &MirRoutine,
+    call: &MirOp,
+    values: Option<(&MirMachineValueAvailability, MirSite)>,
+    vector: &[u16],
+    origin: u16,
+) -> bool {
+    let Some(invocation) = super::library_invocation(program, call) else {
+        return false;
+    };
+    let MirKnownMemoryWrites::Exact(writes) = invocation.normal_writes(program, call, values) else {
+        return false;
+    };
+    writes.iter().all(|mem| match mem {
+        MirMem::Absolute(0x02c4..=0x02c8) => origin > 0x02c8,
+        MirMem::Absolute(0xd016..=0xd01a) => true, // GTIA color registers
+        _ => fixed_write_is_safe(program, routine, mem, 1, vector, origin),
+    })
 }
 
 /// Verify that the counted string lies in ordinary data. Reading cartridge
@@ -331,7 +357,7 @@ impl HandlerContexts {
             if binding.error_vector == ErrorVectorContract::FixedDefault
                 || !matches!(binding.sys_review,
                     Some(SysReview::Error(_) | SysReview::Cio(_) | SysReview::IntegerCardOutput { .. }
-                        | SysReview::Graphics(crate::callee6502::sys_graphics::GraphicsRoutine::Plot)))
+                        | SysReview::Graphics(GraphicsRoutine::Plot)))
                 || contexts.contains_key(&binding.runtime)
             {
                 continue;
@@ -476,6 +502,30 @@ impl ErrorVector {
                         }
                         if let Some(id) = handler {
                             pending.push(id);
+                        }
+                        continue;
+                    }
+                    if let MirOp::Call { abi, .. } = op
+                        && let Some(binding) = &abi.library
+                        && binding.runtime == runtime
+                    {
+                        let staged = match binding.sys_review {
+                            Some(SysReview::Graphics(GraphicsRoutine::SetColor)) => {
+                                let site = MirSite::Op { block: b.id, op_index };
+                                Some((values.as_ref()?, site))
+                            }
+                            Some(SysReview::Hardware(HardwareRoutine::Rand)) => None,
+                            // Graphics can dispatch ChkErr during either open.
+                            // The launch guarantee cannot cover an installed callback.
+                            Some(SysReview::Graphics(GraphicsRoutine::Graphics))
+                                if handler.is_none()
+                                    && super::library::graphics::graphics_preserves_vector(
+                                        program, op, runtime, origin,
+                                    ) => continue,
+                            _ => return None,
+                        };
+                        if !leaf_preserves_vector(program, r, op, staged, vector, origin) {
+                            return None;
                         }
                         continue;
                     }
