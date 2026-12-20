@@ -432,14 +432,20 @@ fn tn_bget_excludes_the_destination_of_each_call() {
     changed.frame.callee_review.as_mut().unwrap().facts.buffers[0].pointer = 3;
     assert!(reviewed_contract(&stale, stale.routines.iter().find(|r| r.id == bget.id).unwrap()).is_none());
     let buffer = super::super::reviewed_buffers::buffer_accesses(bget, facts).unwrap()[0];
-    for (name, ec, ed) in [("IndirectRead", true, true), ("OneByte", false, true),
+    for (name, ec, ed) in [("Copy", false, false), ("IndirectRead", true, true), ("OneByte", false, true),
         ("EmptyRead", true, true), ("FullRead", false, false)] {
         let caller = p.routines.iter().find(|r| r.name == name).unwrap();
         let (site, call) = caller.blocks.iter().find_map(|b| b.ops.iter().enumerate().find_map(|(op_index, op)|
             matches!(op, MirOp::Call { target: MirCallTarget::Routine(id), .. } if *id == bget.id)
                 .then_some((MirSite::Op { block: b.id, op_index }, op)))).unwrap();
         let values = crate::mir6502::runtime_contracts::buffers::argument_values(&p, caller).unwrap();
-        if name != "IndirectRead" {
+        if name == "Copy" {
+            assert_eq!(MirKnownCalleeSummaries::default().try_writes_at_site(&p, caller, call, &values, site),
+                Err("missing residence callee summary"));
+            assert_eq!(known.try_writes_at_site(&p, caller, call, &values, site),
+                Err("unresolved reviewed buffer destination"));
+            assert_eq!(known.writes_at_site(&p, caller, call, &values, site), MirKnownMemoryWrites::Unknown);
+        } else if name != "IndirectRead" {
             let count = match name { "OneByte" => 1, "EmptyRead" => 0, "FullRead" => 256, _ => unreachable!() };
             assert_eq!(buffer.project(&p, call, None), (Some(0xec), count), "{name} {call:?}");
         }

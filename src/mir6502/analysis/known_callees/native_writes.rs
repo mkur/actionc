@@ -798,11 +798,26 @@ impl MirKnownCalleeSummaries {
         values: &MirMachineValueAvailability,
         site: MirSite,
     ) -> MirKnownMemoryWrites {
-        let writes = self.project_formals(program, routine, call, values, site)
-            .unwrap_or(MirKnownMemoryWrites::Unknown);
-        if matches!(writes, MirKnownMemoryWrites::Unknown) && self.has_indexed_cell_writes(call) {
+        self.try_writes_at_site(program, routine, call, values, site)
+            .unwrap_or(MirKnownMemoryWrites::Unknown)
+    }
+
+    /// Keep the failed proof for home admission. Summary construction still
+    /// treats every failed projection as an unknown write footprint.
+    pub(in crate::mir6502) fn try_writes_at_site(
+        &self,
+        program: &MirProgram,
+        routine: &MirRoutine,
+        call: &MirOp,
+        values: &MirMachineValueAvailability,
+        site: MirSite,
+    ) -> Result<MirKnownMemoryWrites, &'static str> {
+        let writes = self.project_formals(program, routine, call, values, site);
+        if matches!(writes, Err(_) | Ok(MirKnownMemoryWrites::Unknown))
+            && self.has_indexed_cell_writes(call)
+        {
             return invocation_writes(program, self, routine, call, site)
-                .unwrap_or(MirKnownMemoryWrites::Unknown);
+                .ok_or("unresolved indexed cell writes");
         }
         writes
     }
@@ -814,20 +829,20 @@ impl MirKnownCalleeSummaries {
         call: &MirOp,
         values: &MirMachineValueAvailability,
         site: MirSite,
-    ) -> Option<MirKnownMemoryWrites> {
+    ) -> Result<MirKnownMemoryWrites, &'static str> {
         let MirOp::Call {
             target: MirCallTarget::Routine(id),
             ..
         } = call
         else {
-            return None;
+            return Err("unknown or indirect residence call");
         };
-        let summary = self.get(*id)?;
-        let mut writes = if let Some(facts) = summary.reviewed_facts()
-            && facts.buffers.iter().any(|buffer| buffer.write)
-        {
-            let callee = program.routines.iter().find(|r| r.id == *id)?;
-            super::reviewed_buffers::residence_writes(callee, facts, call)?
+        let summary = self.get(*id).ok_or("missing residence callee summary")?;
+        let callee = || program.routines.iter().find(|r| r.id == *id).ok_or("missing residence callee");
+        let buffers = summary.reviewed_facts().filter(|f| f.buffers.iter().any(|b| b.write));
+        let mut writes = if let Some(facts) = buffers {
+            super::reviewed_buffers::residence_writes(callee()?, facts, call)
+                .ok_or("unresolved reviewed buffer contract")?
         } else {
             summary.writes().clone()
         };
@@ -838,16 +853,15 @@ impl MirKnownCalleeSummaries {
             ..
         } = &mut writes
         else {
-            return Some(writes);
+            return Ok(writes);
         };
         for write in std::mem::take(formals) {
             if let Some(global) = write.indexed_global {
-                let callee = program.routines.iter().find(|r| r.id == *id)?;
                 let max = paged_index::argument_upper_bound(
-                    program, routine, callee, self, call, values, site, write.argument,
-                )?;
+                    program, routine, callee()?, self, call, values, site, write.argument,
+                ).ok_or("unresolved indexed write argument")?;
                 if !self.fixed_storage.is_ordinary_image_byte(&MirMem::Global { id: global, offset: max }) {
-                    return None;
+                    return Err("indexed write not proven within ordinary image storage");
                 }
                 *ordinary = true;
                 continue;
@@ -862,14 +876,19 @@ impl MirKnownCalleeSummaries {
                 values,
                 site,
                 write,
-            )?;
+            ).ok_or(if buffers.is_some() {
+                "unresolved reviewed buffer destination"
+            } else {
+                "unresolved residence write destination"
+            })?;
             if write.ram_destination && !self.valid_sys_ram_destination(&base, write.bytes) {
-                return None;
+                return Err("unproven SYS RAM write destination");
             }
             *ordinary |= matches!(base, Base::Object | Base::Image(_));
-            record_base(program, base, write, numeric, formals)?;
+            record_base(program, base, write, numeric, formals)
+                .ok_or("unproven residence write range or scratch overlap")?;
         }
-        Some(writes)
+        Ok(writes)
     }
     fn call_base(
         &self,

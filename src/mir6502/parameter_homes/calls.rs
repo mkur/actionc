@@ -452,12 +452,12 @@ impl<'a> ResidenceCalls<'a> {
         if site.is_none() && !implicit_inputs.is_empty() {
             return Err("extra-entry-fixed-byte");
         }
-        let summary = self.known.get(*target).ok_or("unknown residence callee writes")?;
+        let summary = self.known.get(*target).ok_or("missing residence callee summary")?;
         let contextual_indexed = matches!(summary.writes(), MirKnownMemoryWrites::Unknown)
             && self.known.has_indexed_cell_writes(call);
         let projected;
         let writes = if self.acyclic.is_some() && (summary.needs_write_arguments() || contextual_indexed) {
-            let (routine, site) = site.ok_or("unresolved residence pointer argument")?;
+            let (routine, site) = site.ok_or("missing residence write call site")?;
             // Discovery also visits retained calls, where the guard and
             // argument staging may still be unexpanded. Match a unique call
             // in the routine, or in a preserved block when the target repeats.
@@ -482,11 +482,14 @@ impl<'a> ResidenceCalls<'a> {
             } else { (routine, site, call) };
             let values = crate::mir6502::runtime_contracts::buffers::argument_values(self.program, routine)
                 .ok_or("unresolved residence pointer argument")?;
-            projected = self.known.writes_at_site(self.program, routine, call, &values, site);
+            projected = self.known.try_writes_at_site(self.program, routine, call, &values, site)?;
             &projected
         } else { summary.writes() };
-        if writes.has_formal_writes() || matches!(writes, MirKnownMemoryWrites::Unknown) {
-            return Err("unknown residence callee writes");
+        if writes.has_formal_writes() {
+            return Err("unresolved forwarded residence write argument");
+        }
+        if matches!(writes, MirKnownMemoryWrites::Unknown) {
+            return Err(summary.write_blocker.map_or("unknown residence callee writes", |(_, _, why)| why));
         }
         let mut footprint = writes.clone();
         for byte in implicit_inputs {
