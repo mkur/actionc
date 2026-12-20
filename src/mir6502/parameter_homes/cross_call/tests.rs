@@ -559,7 +559,8 @@ fn trace_links_the_live_home_to_the_call_and_nested_write_in_each_view() {
     let source = "BYTE ARRAY data
         PROC WriteAt(CARD i) data(i)=7 RETURN
         PROC Forward(CARD i) WriteAt(i) RETURN
-        CARD FUNC Hold(CARD keep) Forward(5) Forward(6) RETURN(keep)
+        PROC Clobber() BYTE cell=$EC cell=1 RETURN
+        CARD FUNC Hold(CARD keep) Forward(5) Forward(6) Clobber() RETURN(keep)
         PROC Main() Hold(1) RETURN";
     let (mut input, selected) = programs(source);
     for expanded_only in [false, true] {
@@ -586,7 +587,14 @@ fn trace_links_the_live_home_to_the_call_and_nested_write_in_each_view() {
         assert_eq!(data["summary_blocker"]["routine"], "WriteAt", "{data}");
         assert_eq!(data["summary_blocker"]["reason"], "unbounded indirect write");
         assert!(data["summary_blocker"]["site"].is_string());
-        if !expanded_only {
+        if expanded_only {
+            assert!(data.get("excluded_pool_bytes").is_none());
+            assert!(data.get("other_blockers").is_none());
+        } else {
+            // A known clobber after both failed projections still rules out $EC.
+            let excluded = data["excluded_pool_bytes"].as_array().unwrap();
+            assert!(excluded.contains(&serde_json::json!(0xec)), "{data}");
+            assert!(!excluded.contains(&serde_json::json!(0xed)), "{data}");
             let others = data["other_blockers"].as_array().unwrap();
             assert_eq!(others.len(), 1);
             assert_eq!(others[0]["callee"], "Forward");
