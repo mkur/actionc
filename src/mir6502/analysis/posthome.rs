@@ -10,7 +10,6 @@ use crate::mir6502::analysis::param_availability::MirParamRegisterAvailability;
 use crate::mir6502::analysis::sites::{MirRoutineGeneration, MirRoutineSnapshot};
 use crate::mir6502::ir::{MirCallTarget, MirOp, MirRoutine, RoutineId};
 use std::cell::OnceCell;
-use std::collections::BTreeSet;
 
 /// Immutable, generation-scoped fact bundle for post-home rewrites.
 /// Validate the CFG on construction. Compute each dataflow result only
@@ -21,11 +20,11 @@ pub(in crate::mir6502) struct PostHomeAnalysisSnapshot<'a> {
     routine: MirRoutineSnapshot<'a>,
     home_definitions: OnceCell<MirHomeDefinitions>,
     home_liveness: OnceCell<MirHomeLiveness>,
-    machine_liveness: MirMachineLiveness,
-    machine_values: MirMachineValueAvailability,
+    known_callees: Option<&'a MirKnownCalleeSummaries>,
+    memory_map: Option<&'a MirMachineMemoryMap>,
+    machine_liveness: OnceCell<MirMachineLiveness>,
+    machine_values: OnceCell<MirMachineValueAvailability>,
     param_availability: OnceCell<MirParamRegisterAvailability>,
-    scalar_entries_ignoring_flags: BTreeSet<RoutineId>,
-    entry_flags: std::collections::BTreeMap<RoutineId, super::entry_flags::MirCalleeEntryFlagFact>,
 }
 
 impl<'a> PostHomeAnalysisSnapshot<'a> {
@@ -33,74 +32,39 @@ impl<'a> PostHomeAnalysisSnapshot<'a> {
         routine: &'a MirRoutine,
         generation: MirRoutineGeneration,
     ) -> Result<Self, Vec<MirCfgError>> {
-        Self::new_with_known_callees(routine, generation, &MirKnownCalleeSummaries::default())
+        Ok(Self {
+            source: routine,
+            routine: MirRoutineSnapshot::new(routine, generation)?,
+            known_callees: None,
+            memory_map: None,
+            home_definitions: OnceCell::new(),
+            home_liveness: OnceCell::new(),
+            machine_liveness: OnceCell::new(),
+            machine_values: OnceCell::new(),
+            param_availability: OnceCell::new(),
+        })
     }
 
     pub(in crate::mir6502) fn new_with_known_callees(
         routine: &'a MirRoutine,
         generation: MirRoutineGeneration,
-        known_callees: &MirKnownCalleeSummaries,
+        known_callees: &'a MirKnownCalleeSummaries,
     ) -> Result<Self, Vec<MirCfgError>> {
-        Self::new_with_known_callees_and_memory_map(
-            routine,
-            generation,
-            known_callees,
-            &MirMachineMemoryMap::default(),
-        )
+        Ok(Self {
+            known_callees: Some(known_callees),
+            ..Self::new(routine, generation)?
+        })
     }
 
     pub(in crate::mir6502) fn new_with_known_callees_and_memory_map(
         routine: &'a MirRoutine,
         generation: MirRoutineGeneration,
-        known_callees: &MirKnownCalleeSummaries,
-        memory_map: &MirMachineMemoryMap,
+        known_callees: &'a MirKnownCalleeSummaries,
+        memory_map: &'a MirMachineMemoryMap,
     ) -> Result<Self, Vec<MirCfgError>> {
-        let routine_snapshot = MirRoutineSnapshot::new(routine, generation)?;
-        let cfg = routine_snapshot.cfg();
         Ok(Self {
-            source: routine,
-            entry_flags: routine
-                .blocks
-                .iter()
-                .flat_map(|b| &b.ops)
-                .filter_map(|op| match op {
-                    MirOp::Call {
-                        target: MirCallTarget::Routine(id),
-                        ..
-                    } => known_callees
-                        .entry_flag_fact(*id)
-                        .cloned()
-                        .map(|f| (*id, f)),
-                    _ => None,
-                })
-                .collect(),
-            scalar_entries_ignoring_flags: routine
-                .blocks
-                .iter()
-                .flat_map(|b| &b.ops)
-                .filter_map(|o| match o {
-                    MirOp::Call {
-                        target: MirCallTarget::Routine(id),
-                        ..
-                    } if known_callees.scalar_entry_ignores_flags(*id) => Some(*id),
-                    _ => None,
-                })
-                .collect(),
-            home_definitions: OnceCell::new(),
-            home_liveness: OnceCell::new(),
-            machine_liveness: MirMachineLiveness::analyze_with_known_callees(
-                routine,
-                cfg,
-                known_callees,
-            ),
-            machine_values: MirMachineValueAvailability::analyze_with_known_callees_and_memory_map(
-                routine,
-                cfg,
-                known_callees,
-                memory_map,
-            ),
-            param_availability: OnceCell::new(),
-            routine: routine_snapshot,
+            memory_map: Some(memory_map),
+            ..Self::new_with_known_callees(routine, generation, known_callees)?
         })
     }
 
@@ -108,15 +72,25 @@ impl<'a> PostHomeAnalysisSnapshot<'a> {
         &self.routine
     }
 
+    fn calls(&self, id: RoutineId) -> bool {
+        self.source.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+            matches!(op, MirOp::Call { target: MirCallTarget::Routine(target), .. } if *target == id)
+        })
+    }
+
     pub(in crate::mir6502) fn scalar_entry_ignores_flags(&self, id: RoutineId) -> bool {
-        self.scalar_entries_ignoring_flags.contains(&id)
+        self.known_callees
+            .is_some_and(|k| k.scalar_entry_ignores_flags(id))
+            && self.calls(id)
     }
 
     pub(in crate::mir6502) fn entry_flag_fact(
         &self,
         id: RoutineId,
     ) -> Option<&super::entry_flags::MirCalleeEntryFlagFact> {
-        self.entry_flags.get(&id)
+        self.known_callees?
+            .entry_flag_fact(id)
+            .filter(|_| self.calls(id))
     }
 
     pub(in crate::mir6502) fn source(&self) -> &MirRoutine {
@@ -138,11 +112,33 @@ impl<'a> PostHomeAnalysisSnapshot<'a> {
     }
 
     pub(in crate::mir6502) fn machine_liveness(&self) -> &MirMachineLiveness {
-        &self.machine_liveness
+        self.machine_liveness
+            .get_or_init(|| match self.known_callees {
+                Some(known) => {
+                    MirMachineLiveness::analyze_with_known_callees(self.source, self.cfg(), known)
+                }
+                None => MirMachineLiveness::analyze(self.source, self.cfg()),
+            })
     }
 
     pub(in crate::mir6502) fn machine_values(&self) -> &MirMachineValueAvailability {
-        &self.machine_values
+        self.machine_values
+            .get_or_init(|| match (self.known_callees, self.memory_map) {
+                (Some(known), Some(map)) => {
+                    MirMachineValueAvailability::analyze_with_known_callees_and_memory_map(
+                        self.source,
+                        self.cfg(),
+                        known,
+                        map,
+                    )
+                }
+                (Some(known), None) => MirMachineValueAvailability::analyze_with_known_callees(
+                    self.source,
+                    self.cfg(),
+                    known,
+                ),
+                (None, _) => MirMachineValueAvailability::analyze(self.source, self.cfg()),
+            })
     }
 
     pub(in crate::mir6502) fn param_availability(&self) -> &MirParamRegisterAvailability {
@@ -202,6 +198,17 @@ mod tests {
             snapshot.home_definitions(),
             snapshot.home_definitions()
         ));
+        assert!(snapshot.machine_liveness.get().is_none());
+        assert!(snapshot.machine_values.get().is_none());
+        assert_eq!(
+            snapshot.machine_liveness(),
+            &MirMachineLiveness::analyze(&r, snapshot.cfg())
+        );
+        assert!(snapshot.machine_values.get().is_none());
+        assert_eq!(
+            snapshot.machine_values(),
+            &MirMachineValueAvailability::analyze(&r, snapshot.cfg())
+        );
         drop(snapshot);
 
         r.blocks[0].ops.push(MirOp::Store {

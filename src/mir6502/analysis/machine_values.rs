@@ -1227,12 +1227,18 @@ mod tests {
     ) -> MirMachineValueAvailability {
         let cfg = MirCfg::from_routine(routine).unwrap();
         let memory_map = MirMachineMemoryMap::from_routine(routine, resolve);
-        MirMachineValueAvailability::analyze_with_known_callees_and_memory_map(
+        let known = MirKnownCalleeSummaries::default();
+        let eager = MirMachineValueAvailability::analyze_with_known_callees_and_memory_map(
+            routine, &cfg, &known, &memory_map,
+        );
+        let snapshot = crate::mir6502::analysis::posthome::PostHomeAnalysisSnapshot::new_with_known_callees_and_memory_map(
             routine,
-            &cfg,
-            &MirKnownCalleeSummaries::default(),
+            crate::mir6502::analysis::sites::MirRoutineGeneration::initial(),
+            &known,
             &memory_map,
-        )
+        ).unwrap();
+        assert_eq!(snapshot.machine_values(), &eager);
+        eager
     }
 
     fn call(routine: u32) -> MirOp {

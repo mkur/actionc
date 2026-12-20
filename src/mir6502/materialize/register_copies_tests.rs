@@ -70,10 +70,11 @@ fn plans(p: &MirProgram) -> Vec<MirPostHomeRewritePlan> {
     let r = &p.routines[0];
     let physical = physical_memory(p, p, 0x3000).unwrap();
     let map = MirMachineMemoryMap::from_routine(r, |m| physical.address(r.id, m));
+    let known = MirKnownCalleeSummaries::default();
     let s = PostHomeAnalysisSnapshot::new_with_known_callees_and_memory_map(
         r,
         MirRoutineGeneration::initial(),
-        &MirKnownCalleeSummaries::default(),
+        &known,
         &map,
     )
     .unwrap();
