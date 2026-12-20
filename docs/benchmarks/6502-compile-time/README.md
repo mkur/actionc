@@ -3,7 +3,9 @@
 Median compile time for optimized cartridge TN at `$2C00` fell from
 **10.964 s to 5.435 s** with the same 9,427-byte XEX. Both builds enabled
 captured comparisons, placement consolidation and delayed callee analysis.
-The five-second goal remains open.
+The [follow-up TN profile](../6502-tn-post-scheduling/README.md) measures
+the remaining work and tests delayed pre-home analysis in a scratch build.
+The five-second goal remains open for the production compiler.
 
 ## Release timing
 
