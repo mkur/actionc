@@ -72,8 +72,22 @@ impl MirKnownCalleeSummaries {""")
                     }
                 });
 """ + marker)
-    marker = "                    self.routines.insert(routine.id, summary);"
+    marker = "                    changes.push((routine.id, summary));"
     edit(callee, marker, """                    crate::tn_time::count("changes",1);
+""" + marker)
+
+    # Recomputing skipped bodies before publishing the round compares every
+    # stored exit with the original synchronous algorithm by induction.
+    marker = "                if !pending[index] || machine_summaries.contains_key(&routine.id) {"
+    edit(callee, marker, """
+                if !pending[index] && !machine_summaries.contains_key(&routine.id)
+                    && std::env::var_os("CHECK_SOLVER").is_some() {
+                    let view = capture_views.get(&routine.id).unwrap_or(routine);
+                    let mut full = summarize_mir_routine(view, self, normal, program);
+                    if !self.mutable_return_flags { full.zn = None; }
+                    assert_eq!(self.routines.get(&routine.id), Some(&full), "{}", routine.name);
+                    crate::tn_time::count("checked_skips",1);
+                }
 """ + marker)
 
 

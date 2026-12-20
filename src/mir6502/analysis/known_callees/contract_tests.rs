@@ -103,3 +103,67 @@ fn terminal_native_writes_remain_visible_to_rewrites_and_returning_paths() {
     mir.routines[0].blocks[0].terminator = MirTerminator::Return;
     assert!(!empty(MirKnownCalleeSummaries::analyze_for_residence(&mir)));
 }
+
+/// Synchronous reference for ordinary MIR bodies without native summaries
+/// or capture substitutions. Use identical fixed storage and policy inputs.
+fn assert_full_solve(p: &MirProgram, scheduled: &MirKnownCalleeSummaries, normal: bool) {
+    let mut reference = scheduled.clone();
+    for summary in reference.routines.values_mut() {
+        *summary = MirKnownCalleeExitSummary::default();
+    }
+    for _ in 0..=p.routines.len() {
+        let previous = reference.clone();
+        for r in &p.routines {
+            let mut value = summarize_mir_routine(r, &previous, normal.then_some(p), p);
+            if !previous.mutable_return_flags {
+                value.zn = None;
+            }
+            reference.routines.insert(r.id, value);
+        }
+        if previous == reference {
+            break;
+        }
+    }
+    assert_eq!(scheduled, &reference);
+}
+
+#[test]
+fn scheduled_callee_facts_match_full_rounds_across_chains_cycles_and_edits() {
+    // IDs deliberately differ from body positions. Interleave a diamond,
+    // a disconnected leaf, recursion and a call without a known target.
+    let mut indirect = call(0);
+    if let MirOp::Call { target, .. } = &mut indirect {
+        *target = MirCallTarget::Indirect {
+            target: MirValue::ConstU16(0x7000),
+            width: MirWidth::Word,
+        };
+    }
+    let body = |id, ops| routine(id, ops, MirTerminator::Return);
+    let mut bodies = vec![
+        body(40, vec![call(21), call(22), call(21)]),
+        body(30, vec![call(31)]),
+        body(32, vec![call(32)]),
+        body(22, vec![call(11)]),
+        body(31, vec![call(30), read(0x680)]),
+        body(21, vec![call(11)]),
+        body(42, vec![indirect]),
+        body(43, vec![store(0x610)]),
+    ];
+    bodies.extend((1..=11).rev().map(|id| body(id, vec![call(id - 1)])));
+    bodies.push(body(0, vec![store(0x612), load(MirReg::A, 7)]));
+    let mut p = program(bodies, vec![]);
+    let check = |p: &MirProgram| {
+        let facts = MirKnownCalleeSummaries::analyze_for_rewriting(p);
+        assert_full_solve(p, &facts, false);
+        assert_full_solve(p, &MirKnownCalleeSummaries::analyze(p), false);
+        assert_full_solve(p, &MirKnownCalleeSummaries::analyze_for_residence(p), true);
+        assert_full_solve(p, &MirKnownCalleeSummaries::analyze_for_source_homes(p, 0x3000), true);
+        facts
+    };
+    let before = check(&p);
+    p.routines.last_mut().unwrap().blocks[0].ops = vec![store(0x613), load(MirReg::A, 9)];
+    p.routines.reverse();
+    let after = check(&p);
+    assert_ne!(before.get(RoutineId(40)), after.get(RoutineId(40)));
+    assert_eq!(before.get(RoutineId(43)), after.get(RoutineId(43)));
+}

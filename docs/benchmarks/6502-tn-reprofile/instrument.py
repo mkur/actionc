@@ -81,8 +81,8 @@ def instrument(dest):
     enter(callees, "analyze_exit_facts", extra="""
     let _policy=crate::tn_time::enter(if mutable_return_flags {"flags"} else if source_home_origin.is_some() {"source-homes"} else if normal.is_some() {"residence"} else {"rewrite"});
     crate::tn_time::observe(format!("analysis/{mutable_return_flags}/{}/{source_home_origin:?}",normal.is_some()),program);""")
-    line = "            let previous = self.clone();"
-    edit(callees, line, '            crate::tn_time::count("solve_rounds",1);\n' + line)
+    line = "        for _ in 0..=program.routines.len() {"
+    edit(callees, line, line + '\n            crate::tn_time::count("solve_rounds",1);')
     line = "let mut summary = summarize_mir_routine(view,"
     edit(callees, line, 'crate::tn_time::count("summarized_routines",1); ' + line)
 

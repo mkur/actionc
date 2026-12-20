@@ -445,27 +445,52 @@ impl MirKnownCalleeSummaries {
         machine_summaries: &BTreeMap<RoutineId, MirKnownCalleeExitSummary>,
         capture_views: &BTreeMap<RoutineId, MirRoutine>,
     ) {
-        // Unknown is the conservative fixed point for recursion. Acyclic
-        // callers become more precise as their callees acquire summaries.
+        // A solve has fixed bodies, machine summaries and external facts. The
+        // rewrite policy consults other exits only through direct MIR calls.
+        // Include all calls, even if an earlier blocker currently hides one.
+        let incremental = normal.is_none() && !self.mutable_return_flags;
+        let mut callers = BTreeMap::<RoutineId, Vec<usize>>::new();
+        let mut pending = vec![true; program.routines.len()];
+        if incremental {
+            for (index, routine) in program.routines.iter().enumerate() {
+                for op in routine.blocks.iter().flat_map(|b| &b.ops) {
+                    if let MirOp::Call { target: MirCallTarget::Routine(id), .. } = op {
+                        callers.entry(*id).or_default().push(index);
+                    }
+                }
+            }
+        }
+
+        // Publish a whole round at once, including self and mutually recursive
+        // edges. A routine whose inputs did not change retains its last exit.
+        let mut changes = Vec::new();
         for _ in 0..=program.routines.len() {
-            let mut changed = false;
-            let previous = self.clone();
-            for routine in &program.routines {
-                if machine_summaries.contains_key(&routine.id) {
+            for (index, routine) in program.routines.iter().enumerate() {
+                if !pending[index] || machine_summaries.contains_key(&routine.id) {
                     continue;
                 }
                 let view = capture_views.get(&routine.id).unwrap_or(routine);
-                let mut summary = summarize_mir_routine(view, &previous, normal, program);
+                let mut summary = summarize_mir_routine(view, self, normal, program);
                 if !self.mutable_return_flags {
                     summary.zn = None;
                 }
                 if self.routines.get(&routine.id) != Some(&summary) {
-                    self.routines.insert(routine.id, summary);
-                    changed = true;
+                    changes.push((routine.id, summary));
                 }
             }
-            if !changed {
+            if changes.is_empty() {
                 break;
+            }
+            if incremental {
+                pending.fill(false);
+            }
+            for (id, summary) in changes.drain(..) {
+                self.routines.insert(id, summary);
+                if let Some(users) = callers.get(&id) {
+                    for &index in users {
+                        pending[index] = true;
+                    }
+                }
             }
         }
     }
