@@ -474,10 +474,10 @@ PROC Main() Work(12) RETURN";
         }
     }
 
-    #[test]
-    fn both_toolkit_move_loops_match_and_keep_their_named_cells_exposed() {
-        let file =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/toolkit/modern/PMG.DM1");
+    fn toolkit_demo(name: &str) -> MirProgram {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("samples/toolkit/modern")
+            .join(name);
         let input = crate::includes::load_compilation(&file, &Default::default()).unwrap();
         let model = crate::semantic::analyze_compilation_with_options(
             &input,
@@ -487,7 +487,39 @@ PROC Main() Work(12) RETURN";
         let nir =
             crate::nir::lower_program(&crate::semantic::ir::lower_compilation(&input, &model));
         let optimized = crate::nir::optimize_program(&nir).unwrap();
-        let p = mir6502::lower_program(&optimized).unwrap();
+        mir6502::lower_program(&optimized).unwrap()
+    }
+
+    #[test]
+    fn toolkit_move_separates_register_inputs_from_physical_buffer_observations() {
+        use crate::runtime::Runtime;
+        let p = toolkit_demo("PMG.DM2");
+        let id = p.routines.iter().find(|r| r.name == "PMMove").unwrap().id;
+        // Examine the selector's initial view before any private homes move.
+        let config = mir6502::Mir6502Config {
+            enable_parameter_home_selection: false,
+            ..mir6502::Mir6502Config::optimized()
+        };
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let selected = mir6502::materialize_program_with_origin_and_runtime(
+                p.clone(), &config, 0x3000, runtime,
+            ).unwrap();
+            let entry = MirAcyclicEntryAnalysis::at_origin(&selected, 0x3000).analyze(id).unwrap();
+            let inputs = &entry.inputs;
+            assert!(inputs.registers.a && inputs.registers.x && inputs.registers.y);
+            assert!(inputs.fixed.is_empty(), "{runtime:?} {inputs:?}");
+            let guard: BTreeSet<_> = entry.buffer_reads.bytes().collect();
+            assert!(guard.contains(&0xe0));
+            // PMAdr's result and the size lookup define both pairs first.
+            for slot in [0xa0, 0xa1, 0xac, 0xad] {
+                assert!(!guard.contains(&slot), "{runtime:?} ${slot:02X}");
+            }
+        }
+    }
+
+    #[test]
+    fn both_toolkit_move_loops_match_and_keep_their_named_cells_exposed() {
+        let p = toolkit_demo("PMG.DM1");
         let r = p.routines.iter().find(|r| r.name == "PMMove").unwrap();
         let addresses = ObjectAddressControl::for_home_placement(&p);
         let reviews: Vec<_> = r
