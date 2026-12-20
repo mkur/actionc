@@ -1,0 +1,384 @@
+{
+  "rust_tree_sha256": "38f944bc3db941e401069d28a810b7305b105d3d17c2f63d6f2b15fbf282b057",
+  "policy": "D",
+  "runtime": "cart",
+  "cases": {
+    "DBG": {
+      "source_sha256": "817c71a93f0d4deec00752e0ecfb626a9e78cc938959352a2bafd79a37c0e5f6",
+      "origin": 11264,
+      "sites": [
+        {
+          "block": 1,
+          "competing": false,
+          "end": 4,
+          "site": "Print"
+        },
+        {
+          "block": 1,
+          "competing": false,
+          "end": 4,
+          "site": "Instr"
+        },
+        {
+          "block": 1,
+          "competing": false,
+          "end": 4,
+          "site": "PrintFname"
+        },
+        {
+          "block": 9,
+          "competing": true,
+          "end": 5,
+          "site": "Fnamecmp"
+        }
+      ],
+      "applied": {
+        "Print": true,
+        "Instr": true,
+        "PrintFname": true,
+        "Fnamecmp": false
+      },
+      "baseline_dual": [
+        [
+          "Fnamecmp",
+          0
+        ],
+        [
+          "Fnamecmp",
+          7
+        ],
+        [
+          "Fnamecmp",
+          9
+        ]
+      ],
+      "trials": [
+        {
+          "bytes": 13065,
+          "code_and_homes": {
+            "Fnamecmp": [185, 4],
+            "Instr": [66, 3],
+            "Print": [58, 3],
+            "PrintFname": [58, 3]
+          },
+          "trial": "baseline",
+          "zp": [130, 131, 132, 133, 134, 135, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 192, 193, 194, 198, 199, 211, 226, 227, 228, 229, 230, 231, 234, 235, 236, 237]
+        },
+        {
+          "bytes": 13073,
+          "code_and_homes": {
+            "Fnamecmp": [211, 4],
+            "Instr": [60, 3],
+            "Print": [52, 3],
+            "PrintFname": [52, 3]
+          },
+          "trial": "proposal",
+          "zp": [130, 131, 132, 133, 134, 135, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 192, 193, 194, 198, 199, 211, 226, 227, 228, 229, 230, 231, 234, 235, 236, 237]
+        },
+        {
+          "bytes": 13047,
+          "code_and_homes": {
+            "Fnamecmp": [185, 4],
+            "Instr": [60, 3],
+            "Print": [52, 3],
+            "PrintFname": [52, 3]
+          },
+          "trial": "final",
+          "zp": [130, 131, 132, 133, 134, 135, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 192, 193, 194, 198, 199, 211, 226, 227, 228, 229, 230, 231, 234, 235, 236, 237]
+        }
+      ],
+      "core_runs": 4,
+      "placement_trials": 1,
+      "tail_retries": 0,
+      "xex": 12394
+    },
+    "TN": {
+      "source_sha256": "6b58edb7bcfd654aea21c2a48359302b77fcc137f546b1580b2cee7e7f3467c2",
+      "origin": 11264,
+      "sites": [
+        {
+          "block": 1,
+          "competing": false,
+          "end": 4,
+          "site": "Print"
+        },
+        {
+          "block": 1,
+          "competing": false,
+          "end": 4,
+          "site": "Instr"
+        },
+        {
+          "block": 1,
+          "competing": false,
+          "end": 4,
+          "site": "PrintFname"
+        },
+        {
+          "block": 9,
+          "competing": true,
+          "end": 5,
+          "site": "Fnamecmp"
+        }
+      ],
+      "applied": {
+        "Print": true,
+        "Instr": true,
+        "PrintFname": true,
+        "Fnamecmp": false
+      },
+      "baseline_dual": [
+        [
+          "Fnamecmp",
+          0
+        ],
+        [
+          "Fnamecmp",
+          7
+        ],
+        [
+          "Fnamecmp",
+          9
+        ]
+      ],
+      "trials": [
+        {
+          "bytes": 10020,
+          "code_and_homes": {
+            "Fnamecmp": [185, 4],
+            "Instr": [66, 3],
+            "Print": [58, 3],
+            "PrintFname": [58, 3]
+          },
+          "trial": "baseline",
+          "zp": [130, 131, 132, 133, 134, 135, 160, 161, 162, 163, 164, 165, 170, 171, 172, 173, 174, 175, 192, 193, 194, 198, 199, 211, 226, 227, 228, 229, 230, 231, 234]
+        },
+        {
+          "bytes": 10028,
+          "code_and_homes": {
+            "Fnamecmp": [211, 4],
+            "Instr": [60, 3],
+            "Print": [52, 3],
+            "PrintFname": [52, 3]
+          },
+          "trial": "proposal",
+          "zp": [130, 131, 132, 133, 134, 135, 160, 161, 162, 163, 164, 165, 170, 171, 172, 173, 174, 175, 192, 193, 194, 198, 199, 211, 226, 227, 228, 229, 230, 231, 234]
+        },
+        {
+          "bytes": 10002,
+          "code_and_homes": {
+            "Fnamecmp": [185, 4],
+            "Instr": [60, 3],
+            "Print": [52, 3],
+            "PrintFname": [52, 3]
+          },
+          "trial": "final",
+          "zp": [130, 131, 132, 133, 134, 135, 160, 161, 162, 163, 164, 165, 170, 171, 172, 173, 174, 175, 192, 193, 194, 198, 199, 211, 226, 227, 228, 229, 230, 231, 234]
+        }
+      ],
+      "core_runs": 4,
+      "placement_trials": 1,
+      "tail_retries": 0,
+      "xex": 9427
+    },
+    "array_param_string_length_loop": {
+      "source_sha256": "653c4410511bd65ccb9e3e20437077ad302d0ba771ca2cde1c1f9ea8f11a1b58",
+      "origin": 12288,
+      "sites": [],
+      "applied": {},
+      "baseline_dual": [],
+      "trials": [],
+      "core_runs": 2,
+      "placement_trials": 1,
+      "tail_retries": 0,
+      "xex": 54
+    },
+    "comparison_values": {
+      "source_sha256": "6e5c250c3c0b241a727cd812318039d0383e1c6a4d8124df251335642f6e2907",
+      "origin": 12288,
+      "sites": [],
+      "applied": {},
+      "baseline_dual": [],
+      "trials": [],
+      "core_runs": 3,
+      "placement_trials": 0,
+      "tail_retries": 0,
+      "xex": 1630
+    },
+    "direct_comparisons": {
+      "source_sha256": "6ade5a7f34ba33f2d83cc8f4519a73ced5ee83229e897231031b069553d9870c",
+      "origin": 12288,
+      "sites": [
+        {
+          "block": 0,
+          "competing": false,
+          "end": 4,
+          "site": "AtMost"
+        },
+        {
+          "block": 0,
+          "competing": false,
+          "end": 4,
+          "site": "Greater"
+        },
+        {
+          "block": 0,
+          "competing": false,
+          "end": 4,
+          "site": "NamedAtMost"
+        }
+      ],
+      "applied": {
+        "AtMost": true,
+        "Greater": true,
+        "NamedAtMost": true
+      },
+      "baseline_dual": [],
+      "trials": [
+        {
+          "bytes": 119,
+          "code_and_homes": {
+            "AtMost": [30, 0],
+            "Greater": [30, 0],
+            "NamedAtMost": [31, 0]
+          },
+          "trial": "baseline",
+          "zp": [172, 173, 225]
+        },
+        {
+          "bytes": 101,
+          "code_and_homes": {
+            "AtMost": [24, 0],
+            "Greater": [24, 0],
+            "NamedAtMost": [25, 0]
+          },
+          "trial": "proposal",
+          "zp": [172, 173]
+        },
+        {
+          "bytes": 101,
+          "code_and_homes": {
+            "AtMost": [24, 0],
+            "Greater": [24, 0],
+            "NamedAtMost": [25, 0]
+          },
+          "trial": "final",
+          "zp": [172, 173]
+        }
+      ],
+      "core_runs": 2,
+      "placement_trials": 0,
+      "tail_retries": 0,
+      "xex": 113
+    },
+    "fedora": {
+      "source_sha256": "1b10fa0fd2d7b82b97585a7c314081fb48009751b12a08b4693e7d7aee5fd1c0",
+      "origin": 12288,
+      "sites": [],
+      "applied": {},
+      "baseline_dual": [],
+      "trials": [],
+      "core_runs": 3,
+      "placement_trials": 2,
+      "tail_retries": 0,
+      "xex": 5443
+    },
+    "mixed": {
+      "source_sha256": "9462da88050f03cee0868e060c53c6a0345d29a19dd3808e6f682747d0d48251",
+      "origin": 12288,
+      "sites": [
+        {
+          "block": 0,
+          "competing": false,
+          "end": 4,
+          "site": "Keep"
+        },
+        {
+          "block": 0,
+          "competing": true,
+          "end": 5,
+          "site": "Pair"
+        }
+      ],
+      "applied": {
+        "Keep": true,
+        "Pair": false
+      },
+      "baseline_dual": [
+        [
+          "Pair",
+          0
+        ]
+      ],
+      "trials": [
+        {
+          "bytes": 103,
+          "code_and_homes": {
+            "Keep": [30, 0],
+            "Pair": [47, 4]
+          },
+          "trial": "baseline",
+          "zp": [160, 163, 172, 173, 174, 175, 225]
+        },
+        {
+          "bytes": 105,
+          "code_and_homes": {
+            "Keep": [24, 0],
+            "Pair": [55, 4]
+          },
+          "trial": "proposal",
+          "zp": [160, 163, 172, 173, 225]
+        },
+        {
+          "bytes": 97,
+          "code_and_homes": {
+            "Keep": [24, 0],
+            "Pair": [47, 4]
+          },
+          "trial": "final",
+          "zp": [160, 163, 172, 173, 174, 175]
+        }
+      ],
+      "core_runs": 4,
+      "placement_trials": 1,
+      "tail_retries": 0,
+      "xex": 82
+    },
+    "off": {
+      "source_sha256": "6b58edb7bcfd654aea21c2a48359302b77fcc137f546b1580b2cee7e7f3467c2",
+      "origin": 11264,
+      "sites": [],
+      "applied": {},
+      "baseline_dual": [],
+      "trials": [],
+      "core_runs": 2,
+      "placement_trials": 1,
+      "tail_retries": 0,
+      "xex": 9445
+    },
+    "pointer_invariant_loop": {
+      "source_sha256": "9f58c1b94cf52b8f51315a87ec73b913aeefba099fa87d8f4d1aefe345096163",
+      "origin": 12288,
+      "sites": [],
+      "applied": {},
+      "baseline_dual": [],
+      "trials": [],
+      "core_runs": 1,
+      "placement_trials": 0,
+      "tail_retries": 0,
+      "xex": 77
+    },
+    "standalone_sys_strings_runtime": {
+      "source_sha256": "da9d2d5597b16585e566ab604067b83f9ef0af7f91ceee1d628e1ddec5515660",
+      "origin": 12288,
+      "sites": [],
+      "applied": {},
+      "baseline_dual": [],
+      "trials": [],
+      "core_runs": 1,
+      "placement_trials": 0,
+      "tail_retries": 0,
+      "xex": 87
+    }
+  }
+}
