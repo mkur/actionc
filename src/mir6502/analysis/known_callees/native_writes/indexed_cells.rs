@@ -63,6 +63,13 @@ impl Span {
     }
 }
 
+/// Only a bounded access can establish that a later reload still sees
+/// an earlier value. An ordinary subscript alone protects private homes.
+enum Projection {
+    Bounded(Span),
+    Ordinary,
+}
+
 /// Previously proved writes in this body. A later reload can follow an older
 /// definition only if each intervening write spares the byte it reloads.
 #[derive(Default)]
@@ -91,7 +98,7 @@ impl IndexedWrites {
         op: &MirOp,
         entry: &Entry<'_>,
     ) -> Option<MirKnownMemoryWrites> {
-        let span = self.project(
+        let projection = self.project(
             program,
             routine,
             known,
@@ -100,8 +107,24 @@ impl IndexedWrites {
             entry,
             true,
         )?;
-        let writes = span.footprint(&known.fixed_storage);
-        self.writes.insert(site, span);
+        let mut writes = match projection {
+            Projection::Bounded(span) => {
+                let writes = span.footprint(&known.fixed_storage);
+                self.writes.insert(site, span);
+                writes
+            }
+            // Leave this site out of the span map. Both the backwards
+            // lane walk and the pair check then use the full store barrier.
+            Projection::Ordinary => MirKnownMemoryWrites::Pointee {
+                fixed: Vec::new(),
+                numeric: Vec::new(),
+                formals: BTreeSet::new(),
+                ordinary: true,
+                caller_dependent: false,
+                opaque_preserves: None,
+            },
+        };
+        record_physical_writes(routine, classify_op(op), &mut writes);
         Some(writes)
     }
 
@@ -129,7 +152,7 @@ impl IndexedWrites {
         op: &MirOp,
         entry: &Entry<'_>,
     ) -> Option<(u16, u16)> {
-        self.project(
+        let Projection::Bounded(span) = self.project(
             program,
             routine,
             known,
@@ -138,7 +161,10 @@ impl IndexedWrites {
             entry,
             false,
         )?
-        .numeric(&known.fixed_storage)
+        else {
+            return None;
+        };
+        span.numeric(&known.fixed_storage)
     }
 
     fn project(
@@ -150,7 +176,7 @@ impl IndexedWrites {
         access: IndirectAccess,
         entry: &Entry<'_>,
         write: bool,
-    ) -> Option<Span> {
+    ) -> Option<Projection> {
         let (pair, offset, bytes, false) = access else {
             return None;
         };
@@ -181,19 +207,45 @@ impl IndexedWrites {
                     .any(|v| matches!(v.as_ref(), MirValue::PointerCell(_)))
             {
                 let byte = |value| self.value(program, routine, known, setup, value, entry);
-                let (min, max) = match index {
-                    MirValue::ConstU16(value) => (*value, *value),
-                    MirValue::ConstU8(value) => (u16::from(*value), u16::from(*value)),
-                    MirValue::Word { lo, hi } => index_range(byte(lo)?, byte(hi)?)?,
-                    MirValue::PointerCell(_) | MirValue::Def(MirDef::Reg(_)) => {
-                        let Byte::Constant(value) = byte(index)? else {
-                            return None;
-                        };
-                        (u16::from(value), u16::from(value))
-                    }
+                let [low, high] = [byte(lo)?, byte(hi)?];
+                let range = match index {
+                    MirValue::ConstU16(value) => Some((*value, *value)),
+                    MirValue::ConstU8(value) => Some((u16::from(*value), u16::from(*value))),
+                    MirValue::Word { lo, hi } => match (byte(lo), byte(hi)) {
+                        // An explicit relocation is not an ordinary subscript.
+                        (Some(Byte::Address(..)), _) | (_, Some(Byte::Address(..))) => return None,
+                        (Some(lo), Some(hi)) => index_range(lo, hi),
+                        _ => None,
+                    },
+                    MirValue::PointerCell(_) | MirValue::Def(MirDef::Reg(_)) => match byte(index) {
+                        Some(Byte::Constant(value)) => Some((u16::from(value), u16::from(value))),
+                        Some(Byte::Address(..)) => return None,
+                        _ => None,
+                    },
                     _ => return None,
                 };
-                let [low, high] = [byte(lo)?, byte(hi)?];
+                let Some((min, max)) = range else {
+                    // A missing bound is useful only for private residence and
+                    // only with a positively identified ordinary image base.
+                    // A word store can rewrite the carrier between its lanes.
+                    if !write || !known.native_pointer_writes || bytes != 1 {
+                        return None;
+                    }
+                    let (Byte::Address(owner, base, 0), Byte::Address(other, upper, 1)) =
+                        (low, high)
+                    else {
+                        return None;
+                    };
+                    if owner != other || base != upper {
+                        return None;
+                    }
+                    let owner = program.routines.iter().find(|r| r.id == owner)?;
+                    return matches!(
+                        address_base(program, owner, fixed, &base, offset, bytes)?,
+                        Base::Image(_)
+                    )
+                    .then_some(Projection::Ordinary);
+                };
                 let scale = u16::from(*scale);
                 let width = bytes;
                 let bytes = (max - min).checked_mul(scale)?.checked_add(width)?;
@@ -234,11 +286,11 @@ impl IndexedWrites {
                     }
                     _ => return None,
                 };
-                return Some(Span {
+                return Some(Projection::Bounded(Span {
                     base,
                     bytes,
                     single_index: min == max,
-                });
+                }));
             }
             if let Some(write) = self.writes.get(&setup) {
                 if carrier

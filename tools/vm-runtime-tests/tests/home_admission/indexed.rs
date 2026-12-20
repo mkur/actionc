@@ -20,11 +20,11 @@ fn home(output: &CodegenOutput) -> u16 {
         .address
 }
 
-fn run(output: &CodegenOutput, runtime: Runtime) -> CompilerVm {
+fn run(output: &CodegenOutput, runtime: Runtime, name: &str) -> CompilerVm {
     let entry = output
         .routine_addresses
         .iter()
-        .find(|r| r.name == "Runner")
+        .find(|r| r.name == name)
         .unwrap()
         .address;
     let (mut vm, profile) = support::vm_for(runtime);
@@ -63,8 +63,48 @@ fn private_word_survives_an_ordinary_array_store_with_a_runtime_index() {
                 .find(|s| s.name == "table")
                 .unwrap()
                 .address;
-            let vm = run(&placed, runtime);
+            let vm = run(&placed, runtime, "Runner");
             assert_eq!(machine::bytes(&vm, table + 300, 3), [0, 42, 0]);
         }
+    }
+}
+
+#[test]
+fn runtime_subscript_uses_the_actual_pointer_from_each_caller() {
+    let source = "BYTE ARRAY table(512), ptr
+        CARD seen=$0900, next=$0902, idx=$0904
+        PROC Write(CARD i) ptr(i)=42 RETURN
+        PROC Relay(CARD i) Write(i) RETURN
+        PROC Numeric(CARD other)
+          ptr=$7000 Relay(idx) seen=other next=other+1
+        RETURN
+        PROC Runner(CARD keep)
+          ptr=table Relay(idx) seen=keep next=keep+1
+        RETURN
+        PROC Main() Numeric(2) Runner(1) RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let placed = build(source, runtime, true);
+        let numeric = placed
+            .map
+            .storage_symbols
+            .iter()
+            .find(|s| s.name == "other")
+            .unwrap();
+        assert!(numeric.address >= 256, "{numeric:?}");
+        let disabled = build(source, runtime, false);
+        assert!(home(&disabled) >= 256);
+        assert!(placed.bytes.len() < disabled.bytes.len());
+        assert!(home(&placed) < 255, "{runtime:?}");
+        let table = placed
+            .map
+            .storage_symbols
+            .iter()
+            .find(|s| s.name == "table")
+            .unwrap()
+            .address;
+        let numeric_vm = run(&placed, runtime, "Numeric");
+        assert_eq!(machine::bytes(&numeric_vm, 0x7000 + 300, 3), [0, 42, 0]);
+        let vm = run(&placed, runtime, "Runner");
+        assert_eq!(machine::bytes(&vm, table + 300, 3), [0, 42, 0]);
     }
 }

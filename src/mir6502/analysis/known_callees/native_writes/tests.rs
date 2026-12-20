@@ -85,6 +85,18 @@ fn indexed_pointer_cell_writes_use_the_prepared_word_and_scale() {
         assert!(matches!(writes, MirKnownMemoryWrites::Exact(bytes)
             if bytes.contains(&MirMem::Global { id: object, offset })), "{writes:?}");
     }
+    let mut dynamic = prepare(0, 1);
+    let MirOp::MaterializeIndexedAddress { index, .. } = &mut dynamic else { unreachable!() };
+    *index = word(MirValue::PointerCell(MirMem::Absolute(0x700)),
+        MirValue::PointerCell(MirMem::Absolute(0x701)));
+    let write = MirOp::StoreIndirect { consumer, offset: 0, src: MirValue::Def(MirDef::Reg(MirReg::A)) };
+    // Only the two coherent relocation lanes identify ordinary storage.
+    for (high, safe) in [(address(1), true), (address(0), false), (MirValue::ConstU8(0), false)] {
+        p.routines[0].blocks[0].ops = vec![set(0, address(0)), set(1, high), dynamic.clone(), write.clone()];
+        let known = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
+        let writes = known.get(target).unwrap().writes();
+        assert_eq!(writes.preserves_private_fixed_byte(MirFixedZpSlot(0xe4), known.fixed_storage()), safe, "{writes:?}");
+    }
 }
 
 #[test]

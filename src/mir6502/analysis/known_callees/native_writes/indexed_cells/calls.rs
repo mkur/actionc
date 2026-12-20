@@ -241,7 +241,6 @@ impl IndexedInvocation<'_> {
                 }
                 if let Some(indirect) = indirect {
                     writes.merge(&indirect);
-                    record_physical_writes(routine, classify_op(op), &mut writes);
                 } else if let Some(invocation) =
                     crate::mir6502::runtime_contracts::invocation(self.program, routine, op)
                 {

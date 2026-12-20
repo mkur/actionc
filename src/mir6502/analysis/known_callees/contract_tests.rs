@@ -167,3 +167,46 @@ fn scheduled_callee_facts_match_full_rounds_across_chains_cycles_and_edits() {
     assert_ne!(before.get(RoutineId(40)), after.get(RoutineId(40)));
     assert_eq!(before.get(RoutineId(43)), after.get(RoutineId(43)));
 }
+
+#[test]
+fn indexed_writer_resolves_each_base_in_its_own_caller() {
+    let source = "BYTE ARRAY data(512), ptr
+        CARD idx=$0904
+        PROC Write(CARD i) ptr(i)=22 RETURN
+        PROC Relay(CARD i) Write(i) RETURN
+        PROC Direct() ptr=data ptr(idx)=22 RETURN
+        PROC Ordinary() ptr=data Relay(idx) RETURN
+        PROC Numeric() ptr=$E0 Relay(idx) RETURN
+        PROC Mixed(BYTE flag)
+          IF flag THEN ptr=data ELSE ptr=$E0 FI
+          Relay(idx)
+        RETURN
+        PROC Main() Ordinary() Numeric() Mixed(1) Direct() RETURN";
+    let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
+    let model = crate::semantic::analyze(&ast).unwrap();
+    let sem = crate::semantic::ir::lower_program(&ast, &model);
+    let mir = crate::mir6502::lower_program(&crate::nir::lower_program(&sem)).unwrap();
+    let mut p = crate::mir6502::materialize_program(mir, &Default::default()).unwrap();
+    let check = |p: &MirProgram, clobber: bool| {
+        let known = MirKnownCalleeSummaries::analyze_for_source_homes(p, 0x3000);
+        assert_full_solve(p, &known, true);
+        let preserves = |name: &str| {
+            let id = p.routines.iter().find(|r| r.name == name).unwrap().id;
+            let writes = known.get(id).unwrap().writes();
+            let slot = MirFixedZpSlot(0xe4);
+            assert!(!writes.preserves_fixed_byte(slot, known.fixed_storage()), "{name}");
+            writes.preserves_private_fixed_byte(slot, known.fixed_storage())
+        };
+        assert!(preserves("Direct"));
+        assert_eq!(preserves("Ordinary"), !clobber);
+        for name in ["Write", "Relay", "Numeric", "Mixed"] {
+            assert!(!preserves(name), "{name}");
+        }
+    };
+    check(&p, false);
+    p.routines.reverse();
+    check(&p, false);
+    let writer = p.routines.iter_mut().find(|r| r.name == "Write").unwrap();
+    writer.blocks[0].ops.push(store(0xe4));
+    check(&p, true);
+}
