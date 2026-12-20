@@ -2481,6 +2481,12 @@ impl<'a> Parser<'a> {
     }
 
     fn is_statement_boundary(&self, previous: Option<&Token>) -> bool {
+        // A pending operand or field can look like the start of a named
+        // declaration (e.g. "out=key END") or a contextual closer.
+        let complete = previous.is_some_and(token_can_end_expr);
+        if !complete && matches!(self.peek().kind, TokenKind::Ident(_)) {
+            return false;
+        }
         self.is_let_start_at(self.pos)
             || self.is_local_use_start_at(self.pos)
             || (self.is_routine_boundary() && !self.data_starts_operand(previous))
@@ -2490,13 +2496,9 @@ impl<'a> Parser<'a> {
             || self.check_keyword(Keyword::Type)
             || self.check_keyword(Keyword::Record)
             || self.is_const_decl_start()
-            || (self.lexical_block_depth > 0
-                && self.current_token_begins_physical_line()
-                && self.is_decl_start())
+            || (self.lexical_block_depth > 0 && complete && self.is_decl_start())
             || matches!(self.peek().kind, TokenKind::ActioncAnnotation(_))
-            || ((!matches!(self.peek().kind, TokenKind::Ident(_))
-                || previous.is_some_and(token_can_end_expr))
-                && self.is_structural_statement_terminator())
+            || self.is_structural_statement_terminator()
             || matches!(
                 self.peek().kind,
                 TokenKind::Colon | TokenKind::RParen | TokenKind::RBracket
@@ -2516,6 +2518,17 @@ impl<'a> Parser<'a> {
 
     fn is_bare_contextual_at(&self, pos: usize, expected: &str) -> bool {
         if !self.is_contextual_at(pos, expected) {
+            return false;
+        }
+        // A wrapped empty argument list can only be a call. Keep the
+        // block reading before a grouped target or a machine block.
+        let next = self.tokens.get(pos + 1).map(|t| &t.kind);
+        if matches!(
+            next,
+            Some(TokenKind::Dot | TokenKind::Caret | TokenKind::Assign | TokenKind::CompoundAssign(_))
+        ) || (next == Some(&TokenKind::LParen)
+            && self.tokens.get(pos + 2).is_some_and(|t| t.kind == TokenKind::RParen))
+        {
             return false;
         }
         let line = self.tokens[pos].line;
@@ -5384,11 +5397,33 @@ mod tests {
     }
 
     #[test]
+    fn block_markers_still_disambiguate_declarations_from_empty_blocks() {
+        for (middle, is_block) in [("BEGIN END", false), ("BEGIN\nEND", true)] {
+            let source = format!("TYPE Begin=[BYTE field]\nPROC Main()\n{middle}\nRETURN");
+            let program = parse(&tokenize(&source).unwrap()).unwrap();
+            let Item::Routine(main) = &program.modules[0].items[1] else {
+                panic!("expected Main routine");
+            };
+            if is_block {
+                assert!(main.locals.is_empty());
+                assert!(matches!(&main.body[0], Stmt::LexicalBlock { body, .. } if body.is_empty()));
+            } else {
+                assert!(matches!(&main.locals[0], Decl::Var(decl) if decl.entries[0].name == "END"));
+                assert!(matches!(main.body[0], Stmt::Return { .. }));
+            }
+        }
+    }
+
+    #[test]
     fn diagnoses_malformed_lexical_blocks() {
         for (source, expected) in [
             ("PROC Main()\nBEGIN\nx=1\n", "lexical block is missing END"),
             (
                 "PROC Main()\nBEGIN\nx=1\nBYTE late\nEND\nRETURN\n",
+                "block declarations must precede statements",
+            ),
+            (
+                "PROC Main()\nBEGIN\nx=1 BYTE late\nEND\nRETURN\n",
                 "block declarations must precede statements",
             ),
             ("PROC Main()\nEND\n", "stray END without a matching BEGIN"),

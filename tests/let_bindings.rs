@@ -295,3 +295,24 @@ fn let_can_shadow_module_aliases_without_rebinding_earlier_qualified_uses() {
     assert_eq!(bindings[0].ty, bindings[1].ty);
     assert_eq!(bindings[1].ty, bindings[2].ty);
 }
+
+#[test]
+fn lexical_blocks_finish_wrapped_operands_before_testing_for_declarations() {
+    for body in [
+        "out=\nkey",
+        "out=1+\nkey\nout=key",
+        "LET value=\nkey\nout=value",
+        "item.\nn=key\nout=item.\nn",
+        "out=\nEnd",
+        "End\n=key\nout=End",
+        "out=CASE key OF WHEN 1 THEN key ELSE End ESAC",
+    ] {
+        let source = format!(
+            "TYPE ItemType=[BYTE n] BYTE key,out,End\nPROC Main()\nBEGIN\nItemType item\n{body}\nEND\nRETURN"
+        );
+        checked(&source);
+        checked(&source.replace('\n', "\r\n"));
+    }
+    checked("BYTE key PROC Main()\nBEGIN\n(key)=1\nEND\nRETURN");
+    checked("PROC Begin() RETURN PROC End() RETURN\nPROC Main()\nBegin\n()\nEnd\n()\nRETURN");
+}

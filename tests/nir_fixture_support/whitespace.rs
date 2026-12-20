@@ -59,17 +59,6 @@ fn align_offsets(original: &[Token], edited: &mut [Token]) -> bool {
         })
 }
 
-// Temporary list of layout-sensitive token gaps from the audit. Each
-// remaining difference must match an exact fixture and token position.
-fn known_gaps(file: &str) -> &'static [usize] {
-    match file {
-        "let_bindings.act" => &[46],
-        "lexical_type_scopes.act" => &[24, 26, 44, 46],
-        "native_entry_initialization.act" => &[113],
-        _ => &[],
-    }
-}
-
 fn check_layout(path: &Path, source: &str, newline: &str) -> (usize, usize) {
     let tokens = tokenize(source).unwrap();
     let expected = parse(&tokens).unwrap_or_else(|e| panic!("{} {e:?}", path.display()));
@@ -79,10 +68,6 @@ fn check_layout(path: &Path, source: &str, newline: &str) -> (usize, usize) {
             block_markers(&routine.body, &mut markers);
         }
     }
-    let mut known = known_gaps(path.file_name().unwrap().to_str().unwrap())
-        .iter()
-        .copied()
-        .collect::<BTreeSet<_>>();
     let mut tested = 0;
     let mut exceptions = 0;
     for (index, pair) in tokens.windows(2).enumerate() {
@@ -112,14 +97,6 @@ fn check_layout(path: &Path, source: &str, newline: &str) -> (usize, usize) {
             continue;
         }
         let result = parse(&changed);
-        if known.remove(&index) {
-            assert!(
-                result.as_ref() != Ok(&expected),
-                "{} gap {index} now passes",
-                path.display()
-            );
-            continue;
-        }
         assert!(
             result.as_ref() == Ok(&expected),
             "{} line {} gap {index} {:?} {} {:?} ({newline:?}): {}",
@@ -134,7 +111,6 @@ fn check_layout(path: &Path, source: &str, newline: &str) -> (usize, usize) {
         );
         tested += 1;
     }
-    assert!(known.is_empty(), "{} stale gaps {known:?}", path.display());
     (tested, exceptions)
 }
 
