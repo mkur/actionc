@@ -18,7 +18,6 @@ pub(super) use observations::InvocationHomes;
 mod locals;
 mod calls;
 mod cross_call;
-#[cfg(test)]
 mod consolidation;
 pub(super) mod spills;
 mod handoff;
@@ -65,17 +64,21 @@ pub(super) fn select_output(
         fixed_sharing::candidates(input, &initial.executable.program, &initial.executable.memory, trace)
     } else { Default::default() };
     if shares.is_empty() {
-        return select_placements(nir, initial, &resume, config, origin, runtime, trace, &shares);
+        return select_placements(nir, initial, &resume, config, origin, runtime, trace, None);
     }
     let alternative = SelectedPlacement {input: initial.input.clone(), executable: initial.executable.clone()};
-    let normal = select_placements(nir, initial, &resume, config, origin, runtime, trace, &Default::default());
-    let trial = select_placements(nir, alternative, &resume, config, origin, runtime, trace, &shares);
+    let normal = select_placements(nir, initial, &resume, config, origin, runtime, trace, Some(&Default::default()));
+    let trial = select_placements(nir, alternative, &resume, config, origin, runtime, trace, Some(&shares));
     if trial.improves(&normal) { trial } else { normal }
 }
 
 fn select_placements(nir: &crate::nir::NirProgram, mut selected: SelectedPlacement, resume: &Resume,
     config: &super::Mir6502Config, origin: u16, runtime: crate::runtime::Runtime,
-    trace: &super::trace::Trace, shares: &fixed_sharing::Candidates) -> Executable {
+    trace: &super::trace::Trace, sharing_trial: Option<&fixed_sharing::Candidates>) -> Executable {
+    // Both sides of the fixed-local comparison stay staged, including the
+    // ordinary sequence with no borrowed slots.
+    let empty = fixed_sharing::Candidates::default();
+    let shares = sharing_trial.unwrap_or(&empty);
     // Choose live homes while the entire ABI frame is still available to the
     // register and cross-call analyses. Then remove any unused ordinary cells.
     let elide_unused = |selected: SelectedPlacement| {
@@ -89,10 +92,31 @@ fn select_placements(nir: &crate::nir::NirProgram, mut selected: SelectedPlaceme
     if !config.enable_parameter_home_selection {
         return elide_unused(selected).executable;
     }
-    if let Some(proposal) = propose_with_layout(
+    let leaf = propose_with_layout(
         &selected.input, &selected.executable.program, Some(&selected.executable.memory),
         config.enable_zp_home_lifetimes, origin, shares,
-    ) {
+    );
+    if config.enable_placement_consolidation {
+        let combined = match &leaf {
+            _ if sharing_trial.is_some() => Err("fixed-local-comparison"),
+            None => Err("no-leaf-bindings"),
+            Some(proposal) => consolidation::propose(
+                &selected, proposal, &resume.core.checkpoint.input.config, origin, trace,
+            ),
+        };
+        trace.event("placement-consolidation", || serde_json::json!({
+            "eligible": combined.is_ok(),
+            "reason": combined.as_ref().err().copied().unwrap_or("covered"),
+        }));
+        if let Ok(proposal) = combined {
+            drop(leaf);
+            let result = try_proposal(
+                nir, selected, resume, proposal, "cross-call-homes", config, origin, runtime, trace,
+            );
+            return elide_unused(result).executable;
+        }
+    }
+    if let Some(proposal) = leaf {
         selected = try_proposal(
             nir,
             selected,

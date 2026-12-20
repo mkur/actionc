@@ -267,4 +267,97 @@ mod tests {
             Some("acyclic-disabled")
         );
     }
+
+    #[test]
+    fn covered_pair_spends_only_one_continuation() {
+        let config = config();
+        let (nir, selected, resume) = setup(PAIR, &config);
+        let session = Mir6502Trace::default();
+        let before = selected.executable.output.bytes.len();
+        let output = select_placements(
+            &nir,
+            selected,
+            &resume,
+            &config,
+            ORIGIN,
+            Runtime::ActionCart,
+            &session.context(),
+            None,
+        );
+        let work = &session.manifest()["work"];
+        for key in [
+            "materializations",
+            "parameter_home_trials",
+            "cross_call_home_trials",
+        ] {
+            assert_eq!(work[key], 1, "{work}");
+        }
+        let events = session.events();
+        assert!(
+            events
+                .iter()
+                .any(|e| e.kind == "placement-consolidation" && e.data["eligible"] == true)
+        );
+        assert!(!events.iter().any(|e| e.kind == "parameter-home-result"));
+        let result = events
+            .iter()
+            .find(|e| e.kind == "cross-call-home-result")
+            .unwrap();
+        assert!(output.output.bytes.len() < before, "{:?}", result.data);
+    }
+
+    #[test]
+    fn failed_covered_candidate_keeps_the_entire_entering_selection() {
+        let config = config();
+        let (nir, selected, resume) = setup(PAIR, &config);
+        let session = Mir6502Trace::default();
+        let trace = session.context();
+        let mut proposal = propose(&selected, &leaf(&selected), &config, ORIGIN, &trace).unwrap();
+        proposal.routines[0].frame.parameter_homes = Some(vec![]);
+        let input = Arc::clone(&selected.input);
+        let baseline = selected.executable.clone();
+        let kept = try_proposal(
+            &nir,
+            selected,
+            &resume,
+            proposal,
+            "cross-call-homes",
+            &config,
+            ORIGIN,
+            Runtime::ActionCart,
+            &trace,
+        );
+        assert!(Arc::ptr_eq(&input, &kept.input));
+        assert_eq!(kept.executable.program, baseline.program);
+        assert_eq!(kept.executable.output, baseline.output);
+        assert_eq!(kept.executable.memory, baseline.memory);
+        assert_eq!(kept.executable.costs, baseline.costs);
+        assert_eq!(kept.executable.trace_snapshot, baseline.trace_snapshot);
+        assert_eq!(session.manifest()["work"]["parameter_home_trials"], 1);
+        assert!(
+            session
+                .events()
+                .iter()
+                .any(|e| e.kind == "cross-call-home-result" && e.data["reason"] == "invalid-trial")
+        );
+    }
+
+    #[test]
+    fn cost_uses_only_the_already_selected_image() {
+        let (_, selected, _) = setup(PAIR, &config());
+        let image = |size| {
+            let mut artifact = selected.executable.clone();
+            let header = crate::codegen::format_load_file(&artifact.output).len()
+                - artifact.output.bytes.len();
+            artifact.output.bytes.resize(size - header, 0);
+            artifact
+        };
+        let combined = image(9960);
+        assert!(combined.improves(&image(10023)));
+        assert!(!combined.improves(&image(9935)));
+        assert!(!combined.improves(&image(9960)));
+        let mut missing = combined.clone();
+        missing.costs.pop_first();
+        assert!(!missing.improves(&image(10023)));
+    }
 }

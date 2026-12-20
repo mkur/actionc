@@ -67,7 +67,8 @@ fn main() {
         mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, runtime).unwrap();
     let bytes = actionc::codegen::format_load_file(&output);
     let seconds = start.elapsed().as_secs_f64();
-    let base = Path::new(directory).join(format!("{case}-{target}-{policy}"));
+    let directory = Path::new(directory).join(policy);
+    let base = directory.join(format!("{case}-{target}"));
     if !rest.is_empty() {
         assert_eq!(bytes, fs::read(base.with_extension("xex")).unwrap());
         println!("{seconds:.6}");
@@ -91,7 +92,8 @@ fn main() {
                 "placement-consolidation"
                     | "core-callee-first-publication"
                     | "core-callee-contract-declined"
-            ) || e.kind.ends_with("-result") && e.data.get("before_bytes").is_some()
+            ) || (e.kind == "stage" && e.data["stage"] == "parameter-homes")
+                || e.kind.ends_with("-result") && e.data.get("before_bytes").is_some()
         })
         .collect();
     let report = json!({

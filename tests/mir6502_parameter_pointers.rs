@@ -265,12 +265,17 @@ fn fixed_local_sharing_costs_a_proved_ordinary_parameter_lane() {
             0x3000,
             &Mir6502Config {
                 enable_fixed_local_parameter_sharing: true,
+                enable_placement_consolidation: true,
                 ..config
             },
             runtime,
             &mut trace,
         )
         .unwrap();
+        let events = trace.events();
+        let decisions: Vec<_> = events.iter().filter(|e| e.kind == "placement-consolidation").collect();
+        assert_eq!(decisions.len(), 2);
+        assert!(decisions.iter().all(|e| e.data["reason"] == "fixed-local-comparison"));
         let homes: Vec<_> = on
             .map
             .storage_symbols

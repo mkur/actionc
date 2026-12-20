@@ -353,6 +353,17 @@ fn check_store_and_value(compiled: &CompiledProgram, listing: &str) {
     }
 }
 
+// The opt-in placement audit uses the exact linked images timed by its driver.
+fn check_placement_image(compiled: &CompiledProgram, debug: bool) {
+    if let Some(dir) = std::env::var_os("ACTIONC_PLACEMENT_IMAGES") {
+        let case = if debug { "DBG" } else { "TN" };
+        let runtime = if compiled.runtime() == Runtime::ActionCart { "cart" } else { "standalone" };
+        let path = PathBuf::from(dir).join(format!("{case}-{runtime}.xex"));
+        assert_eq!(compiled.object_bytes(), std::fs::read(&path).unwrap(),
+            "measured image differs: {}", path.display());
+    }
+}
+
 #[test]
 fn tn_dispatch_and_panel_state_preserve_behavior() {
     // The maintained programs advertise cartridge builds in these two modes.
@@ -367,6 +378,7 @@ fn tn_dispatch_and_panel_state_preserve_behavior() {
             )
             .unwrap_or_else(|error| panic!("{source}/{mode:?}: {error}"));
             if mode == CompileMode::Mir6502 {
+                check_placement_image(&compiled, debug);
                 if let Some(dir) = std::env::var_os("ACTIONC_WORD_LOAD_MEASURED_IMAGES")
                     .or_else(|| std::env::var_os("ACTIONC_ARGUMENT_X_BITWISE_MEASURED_IMAGES"))
                     .or_else(|| std::env::var_os("ACTIONC_CALLEE_ENTRY_FLAGS_MEASURED_IMAGES"))
@@ -506,9 +518,24 @@ fn standalone_tn_toggles_tags_updates_panel_counts_and_copies_files() {
         &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
     )
     .unwrap();
+    check_placement_image(&compiled, false);
     panels::check(&compiled, false);
     directory::check(&compiled, load_tn);
     copy::check(&compiled, false);
+}
+
+#[test]
+#[ignore = "placement qualification on the standalone debug image"]
+fn standalone_tndbg_preserves_panels_and_file_copy() {
+    let compiled = compile_file(
+        root().join("samples/tn/modern/TNDBG.ACT"),
+        &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
+    )
+    .unwrap();
+    check_placement_image(&compiled, true);
+    panels::check(&compiled, true);
+    directory::check(&compiled, load_tn);
+    copy::check(&compiled, true);
 }
 
 /// Supply raw key codes at the OS vector. The ROM performs translation and

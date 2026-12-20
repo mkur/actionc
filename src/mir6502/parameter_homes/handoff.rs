@@ -320,7 +320,6 @@ pub(super) fn propose_sharing(input: &MirProgram, selected: &MirProgram, shares:
 
 // Before leaf emission we cannot rule out a storage saving based on the
 // current inline cells. Keep all other eligibility checks identical.
-#[cfg(test)]
 pub(super) fn possible(input: &MirProgram) -> bool {
     propose_filtered(input, None, &Default::default()).is_some()
 }
