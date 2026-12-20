@@ -376,7 +376,12 @@ pub(in crate::mir6502) fn select_costed_traced(
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
         let old_exits = summaries;
-        let new_exits = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+        let proposal = RewriteInput::new(&proposed);
+        let exits_before_filter = proposal.summaries();
+        // Keep the original decline reason even if a routine is restored.
+        let declined_exits: BTreeSet<_> = affected.iter().copied()
+            .filter(|&id| !exits_preserved(&old_exits, exits_before_filter, id))
+            .collect();
         let mut accepted = affected
             .iter()
             .copied()
@@ -384,11 +389,11 @@ pub(in crate::mir6502) fn select_costed_traced(
                 old.as_ref()
                     .zip(cost.as_ref())
                     .is_some_and(|(a, b)| b.does_not_grow(a, id))
-                    && exits_preserved(&old_exits, &new_exits, id)
+                    && !declined_exits.contains(&id)
             })
             .collect::<BTreeSet<_>>();
-        let candidate = if accepted == affected {
-            trial
+        let (candidate, proposal) = if accepted == affected {
+            (trial, proposal)
         } else {
             for r in &mut proposed.routines {
                 if affected.contains(&r.id) && !accepted.contains(&r.id) {
@@ -400,7 +405,7 @@ pub(in crate::mir6502) fn select_costed_traced(
                         .clone();
                 }
             }
-            PreEmission::new(&proposed, origin)
+            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed))
         };
         if !accepted.is_empty() {
             let replay_summaries = old_exits
@@ -419,16 +424,16 @@ pub(in crate::mir6502) fn select_costed_traced(
                         )
                     })
                     .is_some_and(|(p, _, _)| p == proposed);
-            let exits = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+            let exits = proposal.summaries();
             let good = replay
                 && (!config.enable_precise_callee_entry_flags
-                    || old_exits.entry_inputs_preserved_by(&proposed, &exits))
+                    || old_exits.entry_inputs_preserved_by(&proposed, exits))
                 && candidate.verify().is_ok()
                 && baseline
                     .routines
                     .iter()
                     .zip(&proposed.routines)
-                    .all(|(a, b)| a.frame == b.frame && exits_preserved(&old_exits, &exits, a.id))
+                    .all(|(a, b)| a.frame == b.frame && exits_preserved(&old_exits, exits, a.id))
                 && old
                     .as_ref()
                     .zip(address_values::Cost::measure_input(&candidate, trace))
@@ -450,7 +455,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         for id in affected {
             let stat = if accepted.contains(&id) {
                 "argument-x-forwarding-applied"
-            } else if !exits_preserved(&old_exits, &new_exits, id) {
+            } else if declined_exits.contains(&id) {
                 "argument-x-forwarding-declined-callee-exit"
             } else {
                 "argument-x-forwarding-declined-final-proof-or-cost"

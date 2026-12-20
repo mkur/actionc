@@ -1,7 +1,7 @@
 //! Retain a captured argument's high byte in X without changing its homes,
 //! stores, source reads, call, or the machine state at the call boundary.
 use super::*;
-use crate::mir6502::PreEmission;
+use crate::mir6502::{PreEmission, RewriteInput};
 use crate::mir6502::analysis::{
     argument_staging::MAX_SETUP_OPS, call_predicates::ordinary_source, effects::MirFlagSet,
     known_callees::MirKnownCalleeSummaries,
@@ -293,15 +293,16 @@ fn apply(
     physical: &MirPhysicalMemory,
     eligible: &BTreeSet<RoutineId>,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    apply_traced(baseline, physical, eligible, &crate::mir6502::trace::Trace::disabled())
+    apply_traced(&RewriteInput::new(baseline), physical, eligible, &crate::mir6502::trace::Trace::disabled())
 }
 
 fn apply_traced(
-    baseline: &MirProgram,
+    source: &RewriteInput<'_>,
     physical: &MirPhysicalMemory,
     eligible: &BTreeSet<RoutineId>,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
+    let baseline = source.program();
     let callees = baseline
         .routines
         .iter()
@@ -318,7 +319,7 @@ fn apply_traced(
         })
         .map(|r| r.id)
         .collect::<BTreeSet<_>>();
-    let summaries = MirKnownCalleeSummaries::analyze_for_rewriting(baseline);
+    let summaries = source.summaries();
     let mut proposed = baseline.clone();
     let mut stats = MirPeepholeStats::with_trace(trace);
     let mut affected = BTreeSet::new();
@@ -338,7 +339,7 @@ fn apply_traced(
         // plus one therefore bounds convergence even though op count is equal.
         let rounds = r.blocks.iter().map(|b| b.ops.len()).sum::<usize>() + 1;
         let result = MirPostHomeRewriteDriver::with_max_rounds(rounds).with_trace(trace)
-            .run_fixed_point_with_physical_memory(r, &summaries, physical, |r, c| {
+            .run_fixed_point_with_physical_memory(r, summaries, physical, |r, c| {
                 discover(r, c, physical, &callees, &mut observations)
             })
             .ok()?;
@@ -393,8 +394,9 @@ pub(in crate::mir6502) fn select_costed_traced(
         else {
             return Ok(baseline);
         };
+        let source = RewriteInput::new(&baseline);
         let Some((mut proposed, mut stats, affected)) =
-            apply_traced(&baseline, &physical, eligible, trace)
+            apply_traced(&source, &physical, eligible, trace)
         else {
             return Ok(baseline);
         };
@@ -430,7 +432,7 @@ pub(in crate::mir6502) fn select_costed_traced(
             PreEmission::new(&proposed, origin)
         };
         let replayed = register_copies::physical_memory_input(&candidate, &baseline, trace)
-            .and_then(|map| apply_traced(&baseline, &map, eligible, trace))
+            .and_then(|map| apply_traced(&source, &map, eligible, trace))
             .is_some_and(|(mut replay, _, _)| {
                 for r in &mut replay.routines {
                     if affected.contains(&r.id) && !accepted.contains(&r.id) {
@@ -505,5 +507,5 @@ pub(in crate::mir6502) fn replay_selected(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
     eligible: &BTreeSet<RoutineId>, trace: &crate::mir6502::trace::Trace,
 ) -> bool {
-    apply_traced(before, map, eligible, trace).is_some_and(|(p, _, _)| p == *selected)
+    apply_traced(&RewriteInput::new(before), map, eligible, trace).is_some_and(|(p, _, _)| p == *selected)
 }
