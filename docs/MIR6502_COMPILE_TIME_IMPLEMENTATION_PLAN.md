@@ -1,11 +1,12 @@
 # MIR6502 implementation plan for faster optimized builds
 
-**Proposed.** Start by removing one of TN's three core runs for captured
-byte comparisons. Keep the 9,427-byte cartridge image and the improvements
-in the search and print loops. Then measure the remaining cost of post-home
-analysis and the callee solver on the faster compiler. Commit each slice
-separately. A median below five seconds on the reference machine is a
-longer-term goal. The first change alone cannot account for that saving.
+**Implemented.** The [qualification report](benchmarks/6502-compile-time/README.md)
+records the results and reproduction steps. Optimized TN now uses two
+comparison runs and one placement continuation, retaining the 9,427-byte
+cartridge image and the faster search and print loops. Post-home snapshots
+build facts on demand. The callee solver schedules affected callers for
+rewrite and source-home analysis. A median below five seconds on the
+reference machine is the longer-term goal.
 
 ## Evidence and budget
 
@@ -37,10 +38,10 @@ compiler.
 
 ## Decision boundary
 
-The [selector](../src/mir6502/materialize/captured_comparisons.rs) currently
-materializes the original, tries every legal capture, and restores routines
-whose code or homes grew. Partial acceptance requires materializing the
-filtered program again. TN then runs the core once more for parameter placement.
+The original [selector](../src/mir6502/materialize/captured_comparisons.rs)
+materialized the original, tried every legal capture, and restored routines
+whose code or homes grew. Partial acceptance required materializing the
+filtered program again. TN then ran the core once more for parameter placement.
 
 **Use local evidence to decline a competing rewrite before the first
 proposal.** Keep exact costing for the surviving set. On the measured TN
