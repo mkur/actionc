@@ -1,7 +1,7 @@
 //! Retain a captured argument's high byte in X without changing its homes,
 //! stores, source reads, call, or the machine state at the call boundary.
 use super::*;
-use crate::mir6502::{PreEmission, RewriteInput};
+use crate::mir6502::{PreEmission, RewriteInput, late_rewrite::restore_rejected};
 use crate::mir6502::analysis::{
     argument_staging::MAX_SETUP_OPS, call_predicates::ordinary_source, effects::MirFlagSet,
     known_callees::MirKnownCalleeSummaries,
@@ -419,31 +419,13 @@ pub(in crate::mir6502) fn select_costed_traced(
         let candidate = if accepted == affected {
             trial
         } else {
-            for r in &mut proposed.routines {
-                if affected.contains(&r.id) && !accepted.contains(&r.id) {
-                    *r = baseline
-                        .routines
-                        .iter()
-                        .find(|old| old.id == r.id)
-                        .unwrap()
-                        .clone();
-                }
-            }
+            restore_rejected(&baseline, &mut proposed, &affected, &accepted);
             PreEmission::new(&proposed, origin)
         };
         let replayed = register_copies::physical_memory_input(&candidate, &baseline, trace)
             .and_then(|map| apply_traced(&source, &map, eligible, trace))
             .is_some_and(|(mut replay, _, _)| {
-                for r in &mut replay.routines {
-                    if affected.contains(&r.id) && !accepted.contains(&r.id) {
-                        *r = baseline
-                            .routines
-                            .iter()
-                            .find(|old| old.id == r.id)
-                            .unwrap()
-                            .clone();
-                    }
-                }
+                restore_rejected(&baseline, &mut replay, &affected, &accepted);
                 replay == proposed
             });
         let final_ok = replayed

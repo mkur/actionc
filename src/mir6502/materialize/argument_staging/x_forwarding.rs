@@ -395,16 +395,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         let (candidate, proposal) = if accepted == affected {
             (trial, proposal)
         } else {
-            for r in &mut proposed.routines {
-                if affected.contains(&r.id) && !accepted.contains(&r.id) {
-                    *r = baseline
-                        .routines
-                        .iter()
-                        .find(|a| a.id == r.id)
-                        .unwrap()
-                        .clone();
-                }
-            }
+            restore_rejected(&baseline, &mut proposed, &affected, &accepted);
             (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed))
         };
         if !accepted.is_empty() {

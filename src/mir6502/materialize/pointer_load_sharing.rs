@@ -1,6 +1,6 @@
 //! Share two ordinary pointer reads within one fully restored machine window.
 use super::*;
-use crate::mir6502::{PreEmission, RewriteInput};
+use crate::mir6502::{PreEmission, RewriteInput, late_rewrite::restore_rejected};
 use crate::mir6502::analysis::{
     pointer_load_sharing as facts, record_bases::MirPhysicalMemory, sites::MirSite,
 };
@@ -222,16 +222,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         let (candidate, proposal) = if accepted == affected {
             (trial, proposal)
         } else {
-            for r in &mut proposed.routines {
-                if affected.contains(&r.id) && !accepted.contains(&r.id) {
-                    *r = baseline
-                        .routines
-                        .iter()
-                        .find(|old| old.id == r.id)
-                        .unwrap()
-                        .clone();
-                }
-            }
+            restore_rejected(&baseline, &mut proposed, &affected, &accepted);
             (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed))
         };
         if !accepted.is_empty() {

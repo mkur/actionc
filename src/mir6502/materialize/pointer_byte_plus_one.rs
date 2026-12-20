@@ -1,6 +1,6 @@
 //! Adjacent fixed-pair fusion after all previous final selectors have finished.
 use super::*;
-use crate::mir6502::{PreEmission, RewriteInput};
+use crate::mir6502::{PreEmission, RewriteInput, late_rewrite::restore_rejected};
 use crate::mir6502::analysis::{
     effects::MirFlagSet, pointer_byte_plus_one as facts, sites::MirSite,
 };
@@ -204,16 +204,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         let (candidate, proposal) = if accepted == affected {
             (trial, proposal)
         } else {
-            for r in &mut proposed.routines {
-                if affected.contains(&r.id) && !accepted.contains(&r.id) {
-                    *r = baseline
-                        .routines
-                        .iter()
-                        .find(|a| a.id == r.id)
-                        .unwrap()
-                        .clone();
-                }
-            }
+            restore_rejected(&baseline, &mut proposed, &affected, &accepted);
             (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed))
         };
         if !accepted.is_empty() {
