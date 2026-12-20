@@ -638,6 +638,40 @@ fn origin_precedence_is_consistent_in_all_modes() {
 }
 
 #[test]
+fn origin_after_declarations_preserves_ordinary_org_names() {
+    let temp = TestDir::new();
+    let placed = write_source(
+        &temp,
+        "placed.act",
+        "BYTE key,out\nORG $4000\nPROC Main() out=key RETURN",
+    );
+    let names = write_source(
+        &temp,
+        "names.act",
+        "TYPE Org=[BYTE field]\nPROC Main()\nOrg item\nitem.field=1 RETURN",
+    );
+    let calls = write_source(
+        &temp,
+        "calls.act",
+        "TYPE Item=[BYTE Org] Item obj\nPROC Org() obj.Org=1 RETURN\nPROC Main()\nOrg\n() RETURN",
+    );
+    for mode in [
+        CompileMode::Compatibility,
+        CompileMode::Optimized,
+        CompileMode::Mir6502,
+    ] {
+        let options = CompileOptions::for_mode(mode);
+        let output = compile_file(&placed, &options).unwrap();
+        assert_eq!(output.origin(), 0x4000);
+        assert_eq!(&output.object_bytes()[..4], &[0xff, 0xff, 0, 0x40]);
+        for path in [&names, &calls] {
+            let output = compile_file(path, &options).unwrap();
+            assert_eq!(output.origin(), CODE_ORIGIN);
+        }
+    }
+}
+
+#[test]
 fn origin_misplacement_and_malformed_calls_cannot_reach_codegen() {
     let temp = TestDir::new();
     for (text, expected) in [
