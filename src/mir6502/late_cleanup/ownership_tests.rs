@@ -512,6 +512,57 @@ fn typed_machine_reference_exposes_a_temporary_even_with_unknown_reads() {
     assert_eq!(run(&p, &clean(&p)).0, p);
 }
 
+fn call_observer() -> MirOp {
+    MirOp::Call {
+        target: MirCallTarget::Routine(RoutineId(1)),
+        abi: MirCallAbi {
+            library: None,
+            params: vec![],
+            result: None,
+            additional_results: vec![],
+            clobbers: Default::default(),
+            preserves: Default::default(),
+        },
+        args: vec![],
+        result: None,
+        additional_results: vec![],
+        effects: Default::default(),
+    }
+}
+
+#[test]
+fn scratch_reads_keep_explicit_observers_without_transitive_summary_reads() {
+    let mut p = program(vec![call_observer()]);
+    let mut observer = p.routines[0].clone();
+    observer.id = RoutineId(1);
+    observer.name = "Observer".into();
+    observer.abi = MirRoutineAbi::Action;
+    observer.blocks[0].ops = vec![load(MirMem::Absolute(0x680))];
+    p.routines.push(observer);
+    let memory = MirPhysicalMemory::default();
+    let observations = |scratch| {
+        read_observations(&p, &memory, scratch).into_iter()
+            .filter(|o| o.address == Some(0x680))
+            .map(|o| (o.owner.0, o.site.is_some())).collect::<Vec<_>>()
+    };
+    assert_eq!(observations(true), [(1, true)]);
+    assert_eq!(observations(false), [(1, true), (0, false), (1, false)]);
+
+    let scratch = MirMem::FixedZeroPage(MirFixedZpSlot(0xac));
+    let mut p = fixture(&scratch);
+    p.routines[0].blocks[0].ops[4] = MirOp::MachineBlock {
+        id: MirMachineBlockId(0), effects: Default::default(),
+    };
+    p.machine_blocks.push(MirMachineBlock {
+        id: MirMachineBlockId(0), source_span: None,
+        items: [0xa5, 0xac].into_iter().map(MirMachineItem::Byte).collect(),
+    });
+    for mode in [false, true] {
+        assert!(read_observations(&p, &memory, mode).iter()
+            .any(|o| o.site.is_none() && o.address == Some(0xac)));
+    }
+}
+
 #[test]
 fn explicit_numeric_alias_and_called_pointer_pair_keep_definitions() {
     let mem = MirMem::FixedZeroPage(MirFixedZpSlot(0xac));
@@ -528,21 +579,7 @@ fn explicit_numeric_alias_and_called_pointer_pair_keep_definitions() {
         offset: 0,
     }];
     p.routines.push(callee);
-    p.routines[0].blocks[0].ops[4] = MirOp::Call {
-        target: MirCallTarget::Routine(RoutineId(1)),
-        abi: MirCallAbi {
-            library: None,
-            params: vec![],
-            result: None,
-            additional_results: vec![],
-            clobbers: Default::default(),
-            preserves: Default::default(),
-        },
-        args: vec![],
-        result: None,
-        additional_results: vec![],
-        effects: Default::default(),
-    };
+    p.routines[0].blocks[0].ops[4] = call_observer();
     assert_eq!(run(&p, &clean(&p)).0, p);
 }
 

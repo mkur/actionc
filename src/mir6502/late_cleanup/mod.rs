@@ -202,10 +202,14 @@ fn read_observations(
     // Assembly's explicit operands remain observations even when its complete
     // read footprint is unknown (or no exit summary can be established).
     reads.extend(machine_observations(program, memory, false));
+    // Scratch lifetimes use site-specific reads and explicit machine operands.
+    // Only the whole-program alias inventory adds transitive callee reads.
+    if scratch_lifetimes {
+        return reads;
+    }
     let callees = MirKnownCalleeSummaries::analyze_for_rewriting(program);
     for r in &program.routines {
-        if !scratch_lifetimes
-            && !r.blocks
+        if !r.blocks
                 .iter()
                 .flat_map(|b| &b.ops)
                 .any(|op| matches!(op, MirOp::MachineBlock { .. }))
