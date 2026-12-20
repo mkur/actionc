@@ -814,8 +814,7 @@ impl MirKnownCalleeSummaries {
         if matches!(writes, Err(_) | Ok(MirKnownMemoryWrites::Unknown))
             && self.has_indexed_cell_writes(call)
         {
-            return invocation_writes(program, self, routine, call, site)
-                .ok_or("unresolved indexed cell writes");
+            return invocation_writes(program, self, routine, call, site);
         }
         writes
     }

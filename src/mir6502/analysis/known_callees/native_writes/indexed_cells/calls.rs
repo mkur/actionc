@@ -52,13 +52,15 @@ fn dependent_accesses(program: &MirProgram, include_reads: bool) -> BTreeSet<Rou
     dependent
 }
 
+const UNRESOLVED: &str = "unresolved indexed cell writes";
+
 pub(in crate::mir6502::analysis::known_callees) fn invocation_writes(
     program: &MirProgram,
     known: &MirKnownCalleeSummaries,
     caller: &MirRoutine,
     call: &MirOp,
     site: MirSite,
-) -> Option<MirKnownMemoryWrites> {
+) -> Result<MirKnownMemoryWrites, &'static str> {
     IndexedInvocation {
         program,
         known,
@@ -78,7 +80,7 @@ pub(in crate::mir6502::analysis::known_callees) fn invocation_observations(
     targets: &BTreeSet<RoutineId>,
     record: &mut dyn FnMut(u16, u16, bool),
 ) {
-    IndexedInvocation {
+    let _ = IndexedInvocation {
         program,
         known,
         active: vec![caller.id],
@@ -107,37 +109,42 @@ impl IndexedInvocation<'_> {
         site: MirSite,
         indexed: &IndexedWrites,
         parent: &Entry<'_>,
-    ) -> Option<MirKnownMemoryWrites> {
+    ) -> Result<MirKnownMemoryWrites, &'static str> {
         let MirOp::Call {
             target: MirCallTarget::Routine(target),
             args,
             ..
         } = call
         else {
-            return None;
+            return Err(UNRESOLVED);
         };
         if self.active.contains(target) || args.iter().any(|a| a.width != MirWidth::Byte) {
-            return None;
+            return Err(UNRESOLVED);
         }
         if self
             .observations
             .as_ref()
             .is_some_and(|o| !o.targets.contains(target))
         {
-            return None;
+            return Err(UNRESOLVED);
         }
         let program = self.program;
         let known = self.known;
-        let callee = program.routines.iter().find(|r| r.id == *target)?;
+        let callee = program
+            .routines
+            .iter()
+            .find(|r| r.id == *target)
+            .ok_or(UNRESOLVED)?;
         if !matches!(
             callee.abi,
             crate::mir6502::ir::MirRoutineAbi::Action
                 | crate::mir6502::ir::MirRoutineAbi::ActionObservable
         ) {
-            return None;
+            return Err(UNRESOLVED);
         }
-        let lanes = crate::mir6502::abi::canonical_call_lanes(callee, args).ok()?;
-        crate::mir6502::abi::validate_direct_call_result(callee, call).ok()?;
+        let lanes =
+            crate::mir6502::abi::canonical_call_lanes(callee, args).map_err(|_| UNRESOLVED)?;
+        crate::mir6502::abi::validate_direct_call_result(callee, call).map_err(|_| UNRESOLVED)?;
         let values = std::cell::LazyCell::new(|| {
             crate::mir6502::runtime_contracts::buffers::argument_values(program, caller)
         });
@@ -198,14 +205,18 @@ impl IndexedInvocation<'_> {
         result
     }
 
-    fn body(&mut self, routine: &MirRoutine, entry: &Entry<'_>) -> Option<MirKnownMemoryWrites> {
-        let cfg = MirCfg::from_routine(routine).ok()?;
+    fn body(
+        &mut self,
+        routine: &MirRoutine,
+        entry: &Entry<'_>,
+    ) -> Result<MirKnownMemoryWrites, &'static str> {
+        let cfg = MirCfg::from_routine(routine).map_err(|_| UNRESOLVED)?;
         let returning = self
             .observations
             .is_none()
             .then(|| returning_blocks(routine, &cfg));
         if returning.as_ref().is_some_and(BTreeSet::is_empty) {
-            return None;
+            return Err(UNRESOLVED);
         }
         let mut indexed = IndexedWrites::default();
         let mut writes = MirKnownMemoryWrites::exact();
@@ -214,7 +225,7 @@ impl IndexedInvocation<'_> {
             .iter()
             .filter(|id| returning.as_ref().is_none_or(|blocks| blocks.contains(id)))
         {
-            let block = &routine.blocks[cfg.block_index(*id)?];
+            let block = &routine.blocks[cfg.block_index(*id).ok_or(UNRESOLVED)?];
             for (op_index, op) in block.ops.iter().enumerate() {
                 let site = MirSite::Op {
                     block: block.id,
@@ -235,12 +246,12 @@ impl IndexedInvocation<'_> {
                     // An open effect at one operation does not erase an explicit
                     // observation at a different operation or on another path.
                     if matches!(op, MirOp::Call { .. }) {
-                        self.call(routine, op, site, &indexed, entry);
+                        let _ = self.call(routine, op, site, &indexed, entry);
                     }
                     continue;
                 }
-                if let Some(indirect) = indirect {
-                    writes.merge(&indirect);
+                if let Ok(ref indirect) = indirect {
+                    writes.merge(indirect);
                 } else if let Some(invocation) =
                     crate::mir6502::runtime_contracts::invocation(self.program, routine, op)
                 {
@@ -251,11 +262,11 @@ impl IndexedInvocation<'_> {
                     summarize_op_writes(op, routine, self.known, &mut writes);
                 }
                 if matches!(writes, MirKnownMemoryWrites::Unknown) {
-                    return None;
+                    return Err(indirect.err().unwrap_or(UNRESOLVED));
                 }
             }
         }
-        Some(writes)
+        Ok(writes)
     }
 }
 

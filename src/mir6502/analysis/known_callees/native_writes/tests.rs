@@ -78,7 +78,7 @@ fn indexed_pointer_cell_writes_use_the_prepared_word_and_scale() {
 
     let address = |byte| MirValue::StorageAddrByte { mem: MirMem::Global { id: object, offset: 0 }, byte };
     p.routines[0].blocks[0].ops = vec![set(0, address(0)), set(1, address(1)),
-        prepare(6, 2), store.clone(), prepare(7, 2), store];
+        prepare(6, 2), store.clone(), prepare(7, 2), store.clone()];
     let known = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
     let writes = known.get(target).unwrap().writes();
     for offset in 12..16 {
@@ -90,6 +90,12 @@ fn indexed_pointer_cell_writes_use_the_prepared_word_and_scale() {
     *index = word(MirValue::PointerCell(MirMem::Absolute(0x700)),
         MirValue::PointerCell(MirMem::Absolute(0x701)));
     let write = MirOp::StoreIndirect { consumer, offset: 0, src: MirValue::Def(MirDef::Reg(MirReg::A)) };
+    // A word's low-byte store can redirect its high byte via the carrier.
+    for sequence in [ops(0xac, 0, 2), vec![set(0, address(0)), set(1, address(1)), dynamic.clone(), store]] {
+        p.routines[0].blocks[0].ops = sequence;
+        let known = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
+        assert_eq!(known.get(target).unwrap().writes(), &MirKnownMemoryWrites::Unknown);
+    }
     // Only the two coherent relocation lanes identify ordinary storage.
     for (high, safe) in [(address(1), true), (address(0), false), (MirValue::ConstU8(0), false)] {
         p.routines[0].blocks[0].ops = vec![set(0, address(0)), set(1, high), dynamic.clone(), write.clone()];

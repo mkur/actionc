@@ -87,6 +87,7 @@ impl IndexedWrites {
         op: &MirOp,
     ) -> Option<MirKnownMemoryWrites> {
         self.record_with_entry(program, routine, known, site, op, &|_| None)
+            .ok()
     }
 
     fn record_with_entry(
@@ -97,13 +98,13 @@ impl IndexedWrites {
         site: MirSite,
         op: &MirOp,
         entry: &Entry<'_>,
-    ) -> Option<MirKnownMemoryWrites> {
+    ) -> Result<MirKnownMemoryWrites, &'static str> {
         let projection = self.project(
             program,
             routine,
             known,
             site,
-            indexed_destination(op)?,
+            indexed_destination(op).ok_or("unresolved indexed cell writes")?,
             entry,
             true,
         )?;
@@ -125,7 +126,7 @@ impl IndexedWrites {
             },
         };
         record_physical_writes(routine, classify_op(op), &mut writes);
-        Some(writes)
+        Ok(writes)
     }
 
     pub(super) fn numeric(&self, site: MirSite, fixed: &MirFixedStorage) -> Option<(u16, u16)> {
@@ -152,15 +153,17 @@ impl IndexedWrites {
         op: &MirOp,
         entry: &Entry<'_>,
     ) -> Option<(u16, u16)> {
-        let Projection::Bounded(span) = self.project(
-            program,
-            routine,
-            known,
-            site,
-            indexed_source(op)?,
-            entry,
-            false,
-        )?
+        let Projection::Bounded(span) = self
+            .project(
+                program,
+                routine,
+                known,
+                site,
+                indexed_source(op)?,
+                entry,
+                false,
+            )
+            .ok()?
         else {
             return None;
         };
@@ -176,21 +179,29 @@ impl IndexedWrites {
         access: IndirectAccess,
         entry: &Entry<'_>,
         write: bool,
-    ) -> Option<Projection> {
+    ) -> Result<Projection, &'static str> {
+        const SETUP: &str = "unproven indexed address preparation";
+        const BASE: &str = "unresolved indexed pointer base";
+        const RANGE: &str = "unproven indexed write range";
         let (pair, offset, bytes, false) = access else {
-            return None;
+            return Err(SETUP);
         };
-        if offset.checked_add(bytes)? > 256 {
-            return None;
+        if offset.checked_add(bytes).ok_or(RANGE)? > 256 {
+            return Err(SETUP);
         }
         let MirSite::Op { block, op_index } = site else {
-            return None;
+            return Err(SETUP);
         };
-        let ops = &routine.blocks.iter().find(|b| b.id == block)?.ops;
-        let lo = MirFixedZpSlot(fixed_pair(routine, pair)?);
-        let carrier = [lo.0, lo.0.checked_add(1)?];
+        let ops = &routine
+            .blocks
+            .iter()
+            .find(|b| b.id == block)
+            .ok_or(SETUP)?
+            .ops;
+        let lo = MirFixedZpSlot(fixed_pair(routine, pair).ok_or(SETUP)?);
+        let carrier = [lo.0, lo.0.checked_add(1).ok_or(SETUP)?];
         let fixed = &known.fixed_storage;
-        for (index_at, op) in ops.get(..op_index)?.iter().enumerate().rev() {
+        for (index_at, op) in ops.get(..op_index).ok_or(SETUP)?.iter().enumerate().rev() {
             let setup = MirSite::Op {
                 block,
                 op_index: index_at,
@@ -207,86 +218,95 @@ impl IndexedWrites {
                     .any(|v| matches!(v.as_ref(), MirValue::PointerCell(_)))
             {
                 let byte = |value| self.value(program, routine, known, setup, value, entry);
-                let [low, high] = [byte(lo)?, byte(hi)?];
+                let [low, high] = [byte(lo).ok_or(BASE)?, byte(hi).ok_or(BASE)?];
                 let range = match index {
                     MirValue::ConstU16(value) => Some((*value, *value)),
                     MirValue::ConstU8(value) => Some((u16::from(*value), u16::from(*value))),
                     MirValue::Word { lo, hi } => match (byte(lo), byte(hi)) {
                         // An explicit relocation is not an ordinary subscript.
-                        (Some(Byte::Address(..)), _) | (_, Some(Byte::Address(..))) => return None,
+                        (Some(Byte::Address(..)), _) | (_, Some(Byte::Address(..))) => {
+                            return Err(SETUP);
+                        }
                         (Some(lo), Some(hi)) => index_range(lo, hi),
                         _ => None,
                     },
                     MirValue::PointerCell(_) | MirValue::Def(MirDef::Reg(_)) => match byte(index) {
                         Some(Byte::Constant(value)) => Some((u16::from(value), u16::from(value))),
-                        Some(Byte::Address(..)) => return None,
+                        Some(Byte::Address(..)) => return Err(SETUP),
                         _ => None,
                     },
-                    _ => return None,
-                };
-                let Some((min, max)) = range else {
-                    // A missing bound is useful only for private residence and
-                    // only with a positively identified ordinary image base.
-                    // A word store can rewrite the carrier between its lanes.
-                    if !write || !known.native_pointer_writes || bytes != 1 {
-                        return None;
-                    }
-                    let (Byte::Address(owner, base, 0), Byte::Address(other, upper, 1)) =
-                        (low, high)
-                    else {
-                        return None;
-                    };
-                    if owner != other || base != upper {
-                        return None;
-                    }
-                    let owner = program.routines.iter().find(|r| r.id == owner)?;
-                    return matches!(
-                        address_base(program, owner, fixed, &base, offset, bytes)?,
-                        Base::Image(_)
-                    )
-                    .then_some(Projection::Ordinary);
+                    _ => return Err(SETUP),
                 };
                 let scale = u16::from(*scale);
-                let width = bytes;
-                let bytes = (max - min).checked_mul(scale)?.checked_add(width)?;
-                let numeric = |base: u16| {
-                    let start = base
-                        .wrapping_add(min.wrapping_mul(scale))
-                        .wrapping_add(offset);
-                    let contains = |byte: u16| byte.wrapping_sub(start) < bytes;
-                    if (0x100..0x200).any(contains)
-                        || crate::callee6502::sys_cio::accesses_bank_controls(start, bytes)
-                        || write
-                            && width > 1
-                            && carrier.into_iter().any(|byte| contains(u16::from(byte)))
-                    {
-                        return None;
-                    }
-                    Some(absolute_mem(start))
-                };
-                let base = match (low, high) {
+                let resolve = |min: u16, bytes| match (low, high) {
                     (Byte::Constant(lo), Byte::Constant(hi)) => {
-                        numeric(u16::from_le_bytes([lo, hi]))?
+                        Ok(Base::Numeric(u16::from_le_bytes([lo, hi])))
                     }
                     (Byte::Address(owner, low, 0), Byte::Address(other, high, 1))
                         if owner == other && low == high =>
                     {
                         if let Some(address) = fixed_storage_address(program, &low) {
-                            numeric(address)?
-                        } else {
-                            let owner = program.routines.iter().find(|r| r.id == owner)?;
-                            let offset = min.checked_mul(scale)?.checked_add(offset)?;
-                            let Base::Image(target) =
-                                address_base(program, owner, fixed, &low, offset, bytes)?
-                            else {
-                                return None;
-                            };
-                            offset_mem(&target, offset)
+                            return Ok(Base::Numeric(address));
                         }
+                        let owner = program
+                            .routines
+                            .iter()
+                            .find(|r| r.id == owner)
+                            .ok_or(BASE)?;
+                        let offset = min
+                            .checked_mul(scale)
+                            .and_then(|n| n.checked_add(offset))
+                            .ok_or(RANGE)?;
+                        let Base::Image(target) =
+                            address_base(program, owner, fixed, &low, offset, bytes)
+                                .ok_or(RANGE)?
+                        else {
+                            return Err(BASE);
+                        };
+                        Ok(Base::Image(offset_mem(&target, offset)))
                     }
-                    _ => return None,
+                    _ => Err(BASE),
                 };
-                return Some(Projection::Bounded(Span {
+                let Some((min, max)) = range else {
+                    let base = resolve(0, bytes)?;
+                    // Only the base and access width have been checked. Never
+                    // construct a span or infer a surviving pair from them.
+                    if !write || !known.native_pointer_writes || !matches!(base, Base::Image(_)) {
+                        return Err(RANGE);
+                    }
+                    if bytes != 1 {
+                        return Err("unproven indexed word store carrier");
+                    }
+                    return Ok(Projection::Ordinary);
+                };
+                let width = bytes;
+                let bytes = (max - min)
+                    .checked_mul(scale)
+                    .and_then(|n| n.checked_add(width))
+                    .ok_or(RANGE)?;
+                let base = match resolve(min, bytes)? {
+                    Base::Numeric(address) => {
+                        let start = address
+                            .wrapping_add(min.wrapping_mul(scale))
+                            .wrapping_add(offset);
+                        let contains = |byte: u16| byte.wrapping_sub(start) < bytes;
+                        if (0x100..0x200).any(contains)
+                            || crate::callee6502::sys_cio::accesses_bank_controls(start, bytes)
+                        {
+                            return Err(RANGE);
+                        }
+                        if write
+                            && width > 1
+                            && carrier.into_iter().any(|byte| contains(u16::from(byte)))
+                        {
+                            return Err("indexed word store may overwrite its carrier");
+                        }
+                        absolute_mem(start)
+                    }
+                    Base::Image(target) => target,
+                    _ => return Err(BASE),
+                };
+                return Ok(Projection::Bounded(Span {
                     base,
                     bytes,
                     single_index: min == max,
@@ -297,20 +317,20 @@ impl IndexedWrites {
                     .iter()
                     .any(|&byte| write.may_change(program, &absolute_mem(u16::from(byte)), fixed))
                 {
-                    return None;
+                    return Err(SETUP);
                 }
             } else {
                 if matches!(op, MirOp::Call { .. }) {
-                    return None;
+                    return Err(SETUP);
                 }
                 let mut intervening = MirKnownMemoryWrites::exact();
                 summarize_op_writes(op, routine, known, &mut intervening);
                 if !intervening.preserves_fixed_pair(lo, fixed) {
-                    return None;
+                    return Err(SETUP);
                 }
             }
         }
-        None
+        Err(SETUP)
     }
 
     fn value(

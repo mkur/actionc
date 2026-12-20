@@ -108,3 +108,76 @@ fn runtime_subscript_uses_the_actual_pointer_from_each_caller() {
         assert_eq!(machine::bytes(&vm, table + 300, 3), [0, 42, 0]);
     }
 }
+
+#[test]
+fn repeated_stores_check_the_reload_and_both_lanes_before_sharing() {
+    for (width, statements, arguments, expected) in [
+        ("BYTE", "ptr(i)=21 ptr(j)=42", "1,idx", [42, 0]),
+        ("CARD", "ptr(i)=$1234 ptr(j)=$432A", "1,150", [42, 0x43]),
+    ] {
+        let source = format!(
+            "{width} ARRAY table(512), ptr
+            CARD seen=$0900, next=$0902, idx=$0904
+            PROC Write(CARD i,j) {statements} RETURN
+            PROC Runner(CARD keep)
+              ptr=table Write({arguments}) seen=keep next=keep+1
+            RETURN
+            PROC Main() Runner(1) RETURN"
+        );
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let placed = build(&source, runtime, true);
+            assert!(home(&placed) < 255, "{width} {runtime:?}");
+            let table = placed
+                .map
+                .storage_symbols
+                .iter()
+                .find(|s| s.name == "table")
+                .unwrap()
+                .address;
+            let vm = run(&placed, runtime, "Runner");
+            if width == "BYTE" {
+                assert_eq!(machine::bytes(&vm, table, 3), [0, 21, 0]);
+            } else {
+                assert_eq!(machine::bytes(&vm, table + 1, 4), [0, 0x34, 0x12, 0]);
+            }
+            let offset = if width == "BYTE" { 301 } else { 300 };
+            assert_eq!(
+                machine::bytes(&vm, table + offset - 1, 4),
+                [0, expected[0], expected[1], 0]
+            );
+        }
+    }
+}
+
+#[test]
+fn byte_swap_needs_a_proven_reload_after_the_first_store() {
+    for (args, resident) in [("1,idx", true), ("idx,1", false)] {
+        let source = format!(
+            "BYTE ARRAY table(512), ptr
+            CARD seen=$0900, next=$0902, idx=$0904
+            PROC Swap(CARD i,j)
+              BYTE t
+              t=ptr(i) ptr(i)=ptr(j) ptr(j)=t
+            RETURN
+            PROC Runner(CARD keep)
+              table(1)=21 table(301)=42 ptr=table
+              Swap({args}) seen=keep next=keep+1
+            RETURN
+            PROC Main() Runner(1) RETURN"
+        );
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let placed = build(&source, runtime, true);
+            assert_eq!(home(&placed) < 255, resident, "{runtime:?} {args}");
+            let table = placed
+                .map
+                .storage_symbols
+                .iter()
+                .find(|s| s.name == "table")
+                .unwrap()
+                .address;
+            let vm = run(&placed, runtime, "Runner");
+            assert_eq!(machine::bytes(&vm, table, 3), [0, 42, 0]);
+            assert_eq!(machine::bytes(&vm, table + 300, 3), [0, 21, 0]);
+        }
+    }
+}

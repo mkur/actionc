@@ -603,3 +603,34 @@ fn trace_links_the_live_home_to_the_call_and_nested_write_in_each_view() {
         }
     }
 }
+
+#[test]
+fn repeated_indexed_store_checks_the_same_reload_in_planning_and_verification() {
+    for (base, args, blocker) in [
+        ("table", "1,idx", None),
+        ("table", "idx,1", Some("unresolved indexed pointer base")),
+        ("$7000", "idx,1", Some("unproven indexed write range")),
+    ] {
+        let source = format!("BYTE ARRAY table(512), ptr
+            CARD idx=$0904
+            PROC Write(CARD i,j) ptr(i)=21 ptr(j)=42 RETURN
+            CARD FUNC Hold(CARD keep) ptr={base} Write({args}) RETURN(keep)
+            PROC Main() Hold(1) RETURN");
+        let (mut input, selected) = programs(&source);
+        let session = Mir6502Trace::default();
+        let traced = propose_with_scope(&input, &selected, true, true, true, &session.context());
+        assert_eq!(traced, propose_with_scope(&input, &selected, true, true, true, &Trace::disabled()));
+        let events = session.events();
+        let refused = events.iter().find(|e| e.kind == "cross-call-home-ineligible"
+            && e.data["routine"] == "Hold" && e.data["object"] == "keep");
+        assert_eq!(refused.and_then(|e| e.data["reason"].as_str()), blocker, "{base} {args} {events:?}");
+
+        let holder = input.routines.iter_mut().find(|r| r.name == "Hold").unwrap();
+        let MirStorageBase::Param(param) = holder.frame.params[0].base else { unreachable!() };
+        install_bindings(holder, vec![MirParamBinding {
+            param, home: MirParamHome::ZeroPage(MirFixedZpSlot(0xe4)),
+        }]);
+        let result = mir::materialize_program(input, &Default::default());
+        assert_eq!(result.is_ok(), blocker.is_none(), "{base} {args} {:?}", result.err());
+    }
+}
