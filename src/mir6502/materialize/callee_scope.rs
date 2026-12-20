@@ -48,6 +48,10 @@ impl Scope {
                 decline(trace, boundary, change);
                 return None;
             }
+        } else {
+            trace.event("core-callee-first-publication", || serde_json::json!({
+                "boundary": boundary,
+            }));
         }
         self.published = Some((program.clone(), next.clone()));
         Some(next)

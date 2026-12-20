@@ -1718,12 +1718,16 @@ fn finish_core_callee_tail(
     // memory summaries so a callee's private scratch writes have exact
     // physical identities for cross-call preservation proofs.
     allocate_zero_page_slots(program);
+    // Keep an explicit conservative bundle for early consumers. Publishing
+    // it would incorrectly constrain the first real post-remap analysis.
     let known_callees = match scope.as_deref_mut() {
-        Some(facts) => match facts.refresh(program, trace, "post-home") {
-            Some(f) => f,
-            None => return Ok(false),
-        },
-        None => MirKnownCalleeSummaries::default(),
+        Some(facts) if !(config.enable_peepholes && config.enable_delayed_callee_analysis) => {
+            match facts.refresh(program, trace, "post-home") {
+                Some(f) => f,
+                None => return Ok(false),
+            }
+        }
+        _ => MirKnownCalleeSummaries::default(),
     };
     let layout =
         MaterializeLayout::new(program, object_origin).with_census(trace, "post-home-core");

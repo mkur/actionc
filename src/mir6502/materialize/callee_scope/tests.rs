@@ -254,3 +254,85 @@ fn core_callee_scope_rolls_back_dependent_caller_rewrite_in_both_orders() {
         assert_eq!(starts, ends);
     }
 }
+
+#[test]
+fn first_publication_sees_the_remapped_spill_before_caller_rewrites() {
+    for reversed in [false, true] {
+        let mut baseline = program();
+        let callee = &mut baseline.routines[0];
+        let spill = MirSpillId(0);
+        callee.frame.spills.push(spill);
+        let cell = MirAddr::Direct(MirMem::Spill { id: spill, offset: 0 });
+        callee.blocks[0].ops = vec![
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Direct(MirMem::Absolute(0x610)),
+                width: MirWidth::Byte,
+            },
+            MirOp::Store {
+                dst: cell.clone(),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+            load(MirReg::A, 42),
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x610)),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: cell,
+                width: MirWidth::Byte,
+            },
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x611)),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+        ];
+        if reversed {
+            baseline.routines.reverse();
+        }
+        for delayed in [false, true] {
+            let config = Mir6502Config {
+                enable_delayed_callee_analysis: delayed,
+                ..Mir6502Config::optimized()
+            };
+            let mut p = baseline.clone();
+            let mut scope = Scope::new();
+            let session = Mir6502Trace::default();
+            let ok = super::super::finish_core_callee_tail(&mut p, &config, 0x3000,
+                &mut Default::default(), &mut Default::default(), Some(&mut scope), &session.context()).unwrap();
+            let events = session.events();
+            let starts: Vec<_> = events.iter().filter(|e| e.kind == "core-callee-first-publication").collect();
+            assert_eq!(starts.len(), 1);
+            assert_eq!(starts[0].data["boundary"], if delayed { "post-zp-remapping" } else { "post-home" });
+            assert_eq!(ok, delayed, "{:?}", session.manifest()["work"]);
+            if !delayed {
+                // This spill is both read and written. Reads are checked first.
+                assert!(events.iter().any(|e| e.kind == "core-callee-contract-declined"
+                    && e.data["boundary"] == "post-zp-remapping"
+                    && e.data["fact"] == "expanded-reads"));
+                continue;
+            }
+            let (_, facts) = scope.published.unwrap();
+            let summary = facts.get(RoutineId(0)).unwrap();
+            assert!(!summary.writes().preserves_fixed_byte(MirFixedZpSlot(0xe0), facts.fixed_storage()));
+            assert!(summary.writes().preserves_fixed_byte(MirFixedZpSlot(0xe1), facts.fixed_storage()));
+            let reload = |op: &MirOp| matches!(op, MirOp::Load {
+                src: MirAddr::Direct(MirMem::Param { .. }), ..
+            });
+            let caller = p.routines.iter().find(|r| r.id == RoutineId(1)).unwrap();
+            assert!(caller.blocks[0].ops.iter().any(reload));
+            // Exercise a real consumer with the published facts. The callee
+            // still preserves an index register despite its new scratch write.
+            let mut candidate = caller.clone();
+            super::super::run_analyzed_known_callee_preserved_index_param_carriers(
+                &mut candidate, &MaterializeLayout::new(&p, 0x3000), Some(&facts),
+                &mut MirPeepholeStats::default(),
+            ).unwrap();
+            assert!(!candidate.blocks[0].ops.iter().any(reload));
+        }
+    }
+}
