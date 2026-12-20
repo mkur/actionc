@@ -343,6 +343,124 @@ mod tests {
     }
 
     #[test]
+    fn covered_trial_recovers_a_late_accumulator_change_without_restarting_placement() {
+        let config = Mir6502Config {
+            enable_delayed_callee_analysis: true,
+            ..config()
+        };
+        let source = format!(
+            "BYTE counter=$CB
+            PROC Count() counter=9 WHILE counter#$FF DO counter==-1 OD RETURN
+            {PAIR} PROC Start() Count() Main() RETURN"
+        );
+        let (nir, selected, resume) = setup(&source, &config);
+        for reject in [false, true] {
+            let session = Mir6502Trace::default();
+            let input = Arc::clone(&selected.input);
+            let mut entering = selected.executable.clone();
+            // The incompatible inventory forces rejection after the full
+            // continuation, including its conservative tail, has returned.
+            if reject {
+                entering.costs.pop_first();
+            }
+            let result = select_placements(
+                &nir,
+                SelectedPlacement {
+                    input,
+                    executable: entering.clone(),
+                },
+                &resume,
+                &config,
+                ORIGIN,
+                Runtime::ActionCart,
+                &session.context(),
+                None,
+            );
+            let work = &session.manifest()["work"];
+            let events = session.events();
+            let reasons = events
+                .iter()
+                .filter(|e| {
+                    e.kind.starts_with("core-callee-contract-declined")
+                        || e.kind.ends_with("-result")
+                        || e.kind == "placement-consolidation"
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                work["core_callee_scope_fallbacks"], 1,
+                "{work}, {reasons:?}"
+            );
+            assert_eq!(work["parameter_home_trials"], 1);
+            assert_eq!(work["materializations"], 1);
+            assert_eq!(work["cross_call_home_trials"], 1);
+            assert!(
+                events
+                    .iter()
+                    .any(|e| e.kind == "core-callee-contract-declined"
+                        && e.data["boundary"] == "core-output"
+                        && e.data["fact"] == "accumulator"),
+                "{reasons:?}"
+            );
+            if reject {
+                assert_eq!(result.program, entering.program);
+                assert_eq!(result.output, entering.output);
+                assert_eq!(result.costs, entering.costs);
+                assert_eq!(result.memory, entering.memory);
+                assert_eq!(result.trace_snapshot, entering.trace_snapshot);
+            } else {
+                assert!(result.improves(&entering), "{reasons:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn unused_capture_after_a_covered_trial_publishes_its_own_scope() {
+        let config = Mir6502Config {
+            enable_delayed_callee_analysis: true,
+            ..config()
+        };
+        let source = format!(
+            "{PAIR}
+            PROC Extra(CARD value BYTE unused) Hold(value) Hold(value) RETURN
+            PROC Last() Extra(1,2) RETURN"
+        );
+        let (nir, selected, resume) = setup(&source, &config);
+        let session = Mir6502Trace::default();
+        select_placements(
+            &nir,
+            selected,
+            &resume,
+            &config,
+            ORIGIN,
+            Runtime::ActionCart,
+            &session.context(),
+            None,
+        );
+        let events = session.events();
+        let order: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e.kind {
+                "core-callee-first-publication" => Some(e.data["boundary"].as_str().unwrap()),
+                "cross-call-home-result" | "unused-parameter-capture-result" => Some(e.kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "post-zp-remapping",
+                "cross-call-home-result",
+                "post-zp-remapping",
+                "unused-parameter-capture-result"
+            ]
+        );
+        let work = &session.manifest()["work"];
+        assert_eq!(work["parameter_home_trials"], 2);
+        assert_eq!(work["materializations"], 2);
+        assert_eq!(work["cross_call_home_trials"], 1);
+    }
+
+    #[test]
     fn cost_uses_only_the_already_selected_image() {
         let (_, selected, _) = setup(PAIR, &config());
         let image = |size| {
