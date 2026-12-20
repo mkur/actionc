@@ -1,12 +1,13 @@
 # MIR6502 placement consolidation and delayed callee analysis
 
-**Proposed implementation plan.** Deliver and commit each slice separately.
-Keep staged placement and early analysis as the reference until qualification.
+**Implemented and [qualified](benchmarks/6502-placement-and-callee-analysis/README.md).**
+Optimized builds enable both controls. Staged placement and early publication
+remain independently selectable. The conservative preset is unchanged.
 The [placement design](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#consolidating-leaf-and-cross-call-placement-trials)
 defines selection and cost. The [callee contract](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#delayed-callee-analysis)
 defines publication and recovery inside each core materialization.
 
-## What should get faster
+## Original experiments and motivation
 
 The [allocation audit](benchmarks/6502-zp-allocation-audit/README.md)
 found two different sources of repeated work. Consolidation can eliminate
@@ -23,9 +24,10 @@ when there is no placement proposal.
 | Skip leaf trial unconditionally, delayed | 4 | 0 | 9,474 | 14.45 |
 
 These are single observations from experimental builds. Unconditional
-skipping grew SORT by 44 bytes. The implementation must prove coverage
-before skipping the leaf executable. Timing and final size need fresh
-measurements with that guard in place.
+skipping grew SORT by 44 bytes. The final implementation proves coverage
+and checks the entering layout before skipping a leaf executable.
+The [final measurements](benchmarks/6502-placement-and-callee-analysis/measurements.json)
+include both runtimes and all four policies.
 
 Keep the existing allocators, admission rules, ABI, source ownership,
 verification and layout replay. Leave captured-comparison selection,

@@ -108,6 +108,16 @@ fn acyclic_call_homes_coordinate_one_profitable_batch() {
 }
 
 #[test]
+fn optimized_placement_and_publication_have_conservative_reference_settings() {
+    let conservative = Mir6502Config::default();
+    assert!(!conservative.enable_placement_consolidation);
+    assert!(!conservative.enable_delayed_callee_analysis);
+    let optimized = Mir6502Config::optimized();
+    assert!(optimized.enable_placement_consolidation);
+    assert!(optimized.enable_delayed_callee_analysis);
+}
+
+#[test]
 fn acyclic_call_homes_respect_parent_gates_and_empty_proposals() {
     assert!(!Mir6502Config::default().enable_acyclic_call_homes);
     assert!(Mir6502Config::optimized().enable_acyclic_call_homes);

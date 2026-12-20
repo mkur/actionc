@@ -201,6 +201,8 @@ impl Mir6502Config {
     pub fn optimized() -> Self {
         Self {
             enable_parameter_home_selection: true,
+            enable_placement_consolidation: true,
+            enable_delayed_callee_analysis: true,
             enable_fixed_local_parameter_sharing: false,
             enable_parameter_argument_handoff: true,
             enable_cross_call_home_selection: true,

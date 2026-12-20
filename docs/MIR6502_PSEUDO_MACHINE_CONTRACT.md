@@ -1074,7 +1074,7 @@ Rules:
   selection retains the pre-capture checkpoint. Each placement trial keeps
   the complete entering input and executable together for exact fallback.
   The [home selector](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#cost-rollback-and-preservation)
-  defines the qualified stage order and the proposed combined trial.
+  defines the staged order and when a single combined trial may replace it.
   Each continuation has its own [callee scope](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#initial-hardening-boundary).
   Retrying the core tail spends no additional placement trial.
   Register candidates use canonical entry

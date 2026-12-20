@@ -1,0 +1,325 @@
+{
+  "baseline": {
+    "revision": "62cbf55ca819f0a7a62c4943949a07012962c1a4",
+    "src_tree_sha256": "85413bd8e9f0619c90025430f972965467d4ea53faa0320fde9cb1d5c92436d4"
+  },
+  "qualification": {
+    "revision": "662ece881581b9cbdea51fcb82f2ebe4c5e7e18c",
+    "src_tree_sha256": "c5f28a1602c8e0582f63545921b0a7d25e6338cc8c5899687f6275f9d529875a",
+    "local_changes": true,
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "platform": "Apple M1 Pro, macOS, release",
+    "config": "Mir6502Config::optimized() with initial_error_handler_exits = true and default_error_vector = (input == Kal)",
+    "link": "modern, entry reachable, optimized NIR",
+    "traced_output_matches_untraced": true
+  },
+  "policies": {
+    "A": {
+      "enable_placement_consolidation": false,
+      "enable_delayed_callee_analysis": false,
+      "first_publication": "post-home"
+    },
+    "B": {
+      "enable_placement_consolidation": true,
+      "enable_delayed_callee_analysis": false,
+      "first_publication": "post-home"
+    },
+    "C": {
+      "enable_placement_consolidation": false,
+      "enable_delayed_callee_analysis": true,
+      "first_publication": "post-zp-remapping"
+    },
+    "D": {
+      "enable_placement_consolidation": true,
+      "enable_delayed_callee_analysis": true,
+      "first_publication": "post-zp-remapping"
+    }
+  },
+  "sources_sha256": {
+    "embedded/modules/atari/os.act": "ea690042a5de4f1df757a9daca65206c0f2a1170efacf75418f650b4536fdf89",
+    "embedded/modules/atari/pokey.act": "02999d6777713bbf05c41bf71231fabfff0d25b025dc6dfad83abc7a1e0816f3",
+    "embedded/modules/atari/real.act": "fc1ace7669ea138dbbcfcaad91e3507a01b23a8beb139c13f109235def58c444",
+    "embedded/modules/math/q4_12.act": "f127be561ddd754e4fbe49416457fe3d0ca1d1bb69693ea8f6cdac24b688054a",
+    "embedded/modules/math/q8_8.act": "d344427e9af121c2bb151515df00f8c36428acc44b8d29803008e73b6ccc2528",
+    "embedded/modules/sys.act": "232595204e2b4ce9d2c2364f11db95876f47274ad2a9fe0fa137dc2cf8e0ebd3",
+    "fixtures/runtime/tacle/dijkstra/dijkstra.act": "a1dd03214195363c4f6538c695ad08f0eada93ccdf8b60d31bafa23861842a7b",
+    "fixtures/runtime/tacle/dijkstra/kernel.inc": "3b7e34ff3642f9d95feff27dc00c157ca3223b1c722f6c4ef59e1532e73491b0",
+    "fixtures/runtime/tacle/dijkstra/types.inc": "afe316747131a5eb79b2feecf10c6eeab0f49b7538067a6b65aac21038ce5bf1",
+    "fixtures/runtime/tacle/huff_dec/huff_dec.act": "e995f977918056143de9369d9de01974f0c6f4e72087880460805da0b2b8b955",
+    "fixtures/runtime/tacle/huff_dec/kernel.inc": "92e2944f5a765f72b59b9d1ebdf24c2aca1f70e44deda3f3628c2446a6234c3f",
+    "fixtures/runtime/tacle/huff_dec/types.inc": "935fcd00d150c407a885f3d7c8719e46e367f5310fc602ecc4e35c0ea37c3edf",
+    "samples/benchmarks/bench/bsort.act": "1620f005985d9c74a2d412232fd03069a95dcb1748387280923caf08091dacd0",
+    "samples/benchmarks/bench/countdown_for.act": "4996888da7226a7611c9992aaee4fe45488aafdb94f9b42650c7b8d04b26afa0",
+    "samples/benchmarks/bench/countdown_while.act": "906deb35dfeb5f5be944c09622d5253d029a5638704fa30a69f1eb4f1300e58f",
+    "samples/benchmarks/bench/floating_real.act": "cedfbc935f75a1a89349922e5825179b309db939340fa718ea611d21603290e9",
+    "samples/benchmarks/bench/guessing.act": "7bc62c138512beb27330800e9e2cc25b4239ef0b017c01590105d44ddfccac68",
+    "samples/benchmarks/bench/ludolphian.act": "5dbe1c69e665aae14fc0eb62fa2d9ce2b28ea111454cc70a8b9e817cc1c84668",
+    "samples/benchmarks/bench/montecarlo.act": "dee0ad887cab527d0e31a457204f43c499e4f17ffb03df4be71ae2fc46671aea",
+    "samples/benchmarks/bench/sieve1028.act": "c46f92053f436559d7c0381ec3bd300a8823ae4c9114decadd80cab8c77de997",
+    "samples/benchmarks/bench/sieve1899.act": "3ed9497a6f18078c1162699959b42e8d4dd11213014474bb0367309962f587ce",
+    "samples/benchmarks/bench/support.act": "ace91224d5ba2b0a4c0816c875fa36984ebfc298118b06e427325ef856fdeda2",
+    "samples/benchmarks/bench/yoshplus.act": "b89572bffaa6b6af9291bac45922823a09c3c9c0ead67114bfd081c2c7aaca94",
+    "samples/benchmarks/suite-nongraphics.act": "d39a08779e7cd0edcd8d9afe53bdc7975362fa6176a5680d228e7fbbb69dfba1",
+    "samples/graphics/mandelbrot/fractal/mandelbrot.act": "59efa5cd9aba5cef157f6ae5533adaaed762974be1a69c91e19c7cfba4cb19c7",
+    "samples/graphics/mandelbrot/mbfixed.act": "8c5c64d208891edea17d88de628c5e0a8e999282bf770b5ca8da92b48ca858c3",
+    "samples/tn/modern/LIB.ACT": "798d2679e279bc05485a9510d8266effc4947b2212f3116ae038c9227b6fa627",
+    "samples/tn/modern/TN.ACT": "6b58edb7bcfd654aea21c2a48359302b77fcc137f546b1580b2cee7e7f3467c2",
+    "samples/tn/modern/TNDBG.ACT": "817c71a93f0d4deec00752e0ecfb626a9e78cc938959352a2bafd79a37c0e5f6",
+    "samples/toolkit/modern/KALSCOPE.DEM": "8fb3bfb1072fbd13db2c2f36b294cf814246d5f51d74fbf7ba54c946dd523093",
+    "samples/toolkit/modern/SORT.ACT": "eb79aafde494f3e0e9f73e0230643ce2bba1abce4c8ae95c9aa368b0b703b036",
+    "samples/toolkit/modern/SORT.DM1": "04b1f37c27467093d355d177ac48e859a0d138197b1186000148bccb7993a6cc"
+  },
+  "inputs": {
+    "Kal": [
+      "samples/toolkit/modern/KALSCOPE.DEM",
+      "embedded/modules/sys.act"
+    ],
+    "MB": [
+      "samples/graphics/mandelbrot/mbfixed.act",
+      "embedded/modules/sys.act",
+      "samples/graphics/mandelbrot/fractal/mandelbrot.act",
+      "embedded/modules/math/q8_8.act",
+      "embedded/modules/math/q4_12.act",
+      "embedded/modules/atari/os.act"
+    ],
+    "Huff": [
+      "fixtures/runtime/tacle/huff_dec/huff_dec.act",
+      "fixtures/runtime/tacle/huff_dec/types.inc",
+      "fixtures/runtime/tacle/huff_dec/kernel.inc",
+      "embedded/modules/sys.act"
+    ],
+    "Sort": [
+      "samples/toolkit/modern/SORT.DM1",
+      "samples/toolkit/modern/SORT.ACT",
+      "embedded/modules/sys.act"
+    ],
+    "Dijk": [
+      "fixtures/runtime/tacle/dijkstra/dijkstra.act",
+      "fixtures/runtime/tacle/dijkstra/types.inc",
+      "fixtures/runtime/tacle/dijkstra/kernel.inc",
+      "embedded/modules/sys.act"
+    ],
+    "Suite": [
+      "samples/benchmarks/suite-nongraphics.act",
+      "embedded/modules/sys.act",
+      "samples/benchmarks/bench/support.act",
+      "samples/benchmarks/bench/countdown_for.act",
+      "samples/benchmarks/bench/countdown_while.act",
+      "samples/benchmarks/bench/sieve1028.act",
+      "samples/benchmarks/bench/sieve1899.act",
+      "samples/benchmarks/bench/bsort.act",
+      "samples/benchmarks/bench/montecarlo.act",
+      "embedded/modules/atari/pokey.act",
+      "samples/benchmarks/bench/ludolphian.act",
+      "samples/benchmarks/bench/yoshplus.act",
+      "embedded/modules/atari/os.act",
+      "samples/benchmarks/bench/guessing.act",
+      "samples/benchmarks/bench/floating_real.act",
+      "embedded/modules/atari/real.act"
+    ],
+    "TN": [
+      "samples/tn/modern/TN.ACT",
+      "samples/tn/modern/LIB.ACT",
+      "embedded/modules/sys.act"
+    ],
+    "DBG": [
+      "samples/tn/modern/TNDBG.ACT",
+      "samples/tn/modern/LIB.ACT",
+      "embedded/modules/sys.act"
+    ]
+  },
+  "work_fields": [
+    "materializations",
+    "parameter_home_trials",
+    "cross_call_home_trials",
+    "emission_invocations",
+    "core_callee_summary_builds",
+    "core_callee_contract_checks",
+    "core_callee_scope_fallbacks"
+  ],
+  "trial_fields": [
+    "stage",
+    "before_bytes",
+    "after_bytes",
+    "accepted",
+    "reason"
+  ],
+  "decline_fields": [
+    "boundary",
+    "fact",
+    "routine_id",
+    "count"
+  ],
+  "vm_checks": {
+    "TN": "dispatch, panel state, directory and file copy",
+    "DBG": "dispatch, panel state, directory and file copy",
+    "Sort": "500 variable bytes against host sort in both directions",
+    "Dijk": "queue insertion, plus full C-state vectors on separate driver",
+    "Huff": "12-bit read crossing a byte boundary, plus full C-state vectors on separate driver",
+    "MB": "all 192 rows against the integer oracle",
+    "Kal": "framebuffer, row tables and joystick",
+    "Suite": "startup and both countdowns up to the first sieve"
+  },
+  "cart_timings": {
+    "TN": {
+      "A": {
+        "seconds": [
+          19.868718,
+          19.865671,
+          19.883316,
+          19.825869
+        ],
+        "median": 19.867195
+      },
+      "B": {
+        "seconds": [
+          15.791146,
+          15.815186,
+          15.752857,
+          15.708233
+        ],
+        "median": 15.772002
+      },
+      "C": {
+        "seconds": [
+          17.409818,
+          17.451623,
+          17.424612,
+          17.479466
+        ],
+        "median": 17.438118
+      },
+      "D": {
+        "seconds": [
+          13.85232,
+          13.868927,
+          13.953712,
+          13.83102
+        ],
+        "median": 13.860623
+      }
+    },
+    "Sort": {
+      "A": {
+        "seconds": [
+          3.384504,
+          3.415049,
+          3.393921,
+          3.392978
+        ],
+        "median": 3.39345
+      },
+      "B": {
+        "seconds": [
+          3.420708,
+          3.446376,
+          3.443275,
+          3.42374
+        ],
+        "median": 3.433508
+      },
+      "C": {
+        "seconds": [
+          2.929777,
+          2.943102,
+          2.922719,
+          2.927415
+        ],
+        "median": 2.928596
+      },
+      "D": {
+        "seconds": [
+          2.948543,
+          2.96342,
+          2.952205,
+          2.951748
+        ],
+        "median": 2.951976
+      }
+    },
+    "MB": {
+      "A": {
+        "seconds": [
+          1.177671,
+          1.177969,
+          1.176067,
+          1.177227
+        ],
+        "median": 1.177449
+      },
+      "B": {
+        "seconds": [
+          1.176605,
+          1.177352,
+          1.174348,
+          1.178647
+        ],
+        "median": 1.176978
+      },
+      "C": {
+        "seconds": [
+          1.31423,
+          1.311997,
+          1.308806,
+          1.314818
+        ],
+        "median": 1.313114
+      },
+      "D": {
+        "seconds": [
+          1.31436,
+          1.311377,
+          1.309149,
+          1.314453
+        ],
+        "median": 1.312868
+      }
+    }
+  },
+  "runs": [
+    {"policy": "A", "input": "DBG", "runtime": "cart", "origin": 11264, "eligibility": "disabled", "trials": [["leaf", 13065, 12977, true, "smaller-image"], ["cross-call", 12977, 12523, true, "smaller-image"]], "work": [5, 2, 1, 119, 10, 5, 5], "declines": [["post-zp-remapping", "expanded-writes", 7, 5]], "bytes": 12523, "sha256": "a953f22676f2dd90ef800e2ff53a0f38219dcd6a1ff0f2ed0dc547de4fa19718", "vm": "passed"},
+    {"policy": "A", "input": "DBG", "runtime": "standalone", "origin": 11264, "eligibility": "disabled", "trials": [["leaf", 13206, 13118, true, "smaller-image"], ["cross-call", 13118, 12662, true, "smaller-image"]], "work": [5, 2, 1, 119, 10, 5, 5], "declines": [["post-zp-remapping", "expanded-writes", 7, 5]], "bytes": 12662, "sha256": "0edde6cb051a3b7dd96758750897a16ade313ddd2ea34066fecfbda58919d443", "vm": "passed"},
+    {"policy": "A", "input": "Dijk", "runtime": "cart", "origin": 12288, "eligibility": "disabled", "trials": [], "work": [2, 0, 0, 11, 6, 4, 0], "declines": [], "bytes": 2387, "sha256": "eb3d03788d9dbfc05d79f3ef12394b4f9ab0b10934cebe85c6944572eb940e65", "vm": "passed"},
+    {"policy": "A", "input": "Huff", "runtime": "cart", "origin": 12288, "eligibility": "disabled", "trials": [["cross-call", 3811, 3781, true, "smaller-image"]], "work": [2, 1, 1, 35, 4, 2, 2], "declines": [["post-zp-remapping", "expanded-reads", 2, 2]], "bytes": 3781, "sha256": "34cf63a5a5b95265d69e46312e1372caba89dfb0cb9c39e2eae28a030afd0841", "vm": "passed"},
+    {"policy": "A", "input": "Kal", "runtime": "cart", "origin": 20480, "eligibility": "disabled", "trials": [["abi-only", 3166, 3162, true, "smaller-image"], ["cross-call", 3162, 3046, true, "smaller-image"]], "work": [3, 2, 1, 24, 9, 6, 0], "declines": [], "bytes": 3046, "sha256": "c84362cd878af7b2d6133d500d0feaa200e071f7d33c480590291ba42d854990", "vm": "passed"},
+    {"policy": "A", "input": "MB", "runtime": "cart", "origin": 12288, "eligibility": "disabled", "trials": [], "work": [4, 0, 0, 18, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-reads", 3, 4]], "bytes": 1894, "sha256": "652dce0908528786985e9a570b2d5a0fd968bcb730e9366c2b5de55eb07b74b0", "vm": "passed"},
+    {"policy": "A", "input": "Sort", "runtime": "cart", "origin": 12288, "eligibility": "disabled", "trials": [["leaf", 4191, 3984, true, "smaller-image"], ["cross-call", 3984, 3860, true, "smaller-image"]], "work": [4, 2, 1, 21, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-writes", 10, 4]], "bytes": 3860, "sha256": "5ce51cc29563f5e33fec091e55d93c3e5efdfcf169978b3f39de5ff2d0aea128", "vm": "passed"},
+    {"policy": "A", "input": "Sort", "runtime": "standalone", "origin": 12288, "eligibility": "disabled", "trials": [["leaf", 5022, 4835, true, "smaller-image"], ["cross-call", 4835, 4727, true, "smaller-image"]], "work": [4, 2, 1, 21, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-writes", 10, 4]], "bytes": 4727, "sha256": "be28ce3751de91b1fcc927eb05d4930f97ecf2681ec8d68f6e74051d5192955d", "vm": "passed"},
+    {"policy": "A", "input": "Suite", "runtime": "cart", "origin": 8192, "eligibility": "disabled", "trials": [["cross-call", 4039, 4029, true, "smaller-image"]], "work": [2, 1, 1, 22, 4, 2, 2], "declines": [["post-zp-remapping", "expanded-reads", 11, 2]], "bytes": 4029, "sha256": "2a112d690dd8c03039d1871db455af5f0e86214c856c4ef129f3083fc84afe0a", "vm": "passed"},
+    {"policy": "A", "input": "TN", "runtime": "cart", "origin": 11264, "eligibility": "disabled", "trials": [["leaf", 10023, 9935, true, "smaller-image"], ["cross-call", 9935, 9544, true, "smaller-image"]], "work": [5, 2, 1, 119, 10, 5, 5], "declines": [["post-zp-remapping", "expanded-writes", 7, 5]], "bytes": 9544, "sha256": "6df10482cba93014c73627a4344efab82100185e2891fcb4e9678bd4374f07d4", "vm": "passed"},
+    {"policy": "A", "input": "TN", "runtime": "standalone", "origin": 11264, "eligibility": "disabled", "trials": [["leaf", 10162, 10074, true, "smaller-image"], ["cross-call", 10074, 9681, true, "smaller-image"]], "work": [5, 2, 1, 119, 10, 5, 5], "declines": [["post-zp-remapping", "expanded-writes", 7, 5]], "bytes": 9681, "sha256": "3e411138857f21b73254b4bd246a32c931c5e35c77ded377ccd61e13df9bda3c", "vm": "passed"},
+    {"policy": "B", "input": "DBG", "runtime": "cart", "origin": 11264, "eligibility": "covered", "trials": [["cross-call", 13065, 12523, true, "smaller-image"]], "work": [4, 1, 1, 81, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-writes", 7, 4]], "bytes": 12523, "sha256": "a953f22676f2dd90ef800e2ff53a0f38219dcd6a1ff0f2ed0dc547de4fa19718", "vm": "passed"},
+    {"policy": "B", "input": "DBG", "runtime": "standalone", "origin": 11264, "eligibility": "covered", "trials": [["cross-call", 13206, 12662, true, "smaller-image"]], "work": [4, 1, 1, 81, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-writes", 7, 4]], "bytes": 12662, "sha256": "0edde6cb051a3b7dd96758750897a16ade313ddd2ea34066fecfbda58919d443", "vm": "passed"},
+    {"policy": "B", "input": "Dijk", "runtime": "cart", "origin": 12288, "eligibility": "no-current-checkpoint", "trials": [], "work": [2, 0, 0, 11, 6, 4, 0], "declines": [], "bytes": 2387, "sha256": "eb3d03788d9dbfc05d79f3ef12394b4f9ab0b10934cebe85c6944572eb940e65", "vm": "passed"},
+    {"policy": "B", "input": "Huff", "runtime": "cart", "origin": 12288, "eligibility": "no-leaf-bindings", "trials": [["cross-call", 3811, 3781, true, "smaller-image"]], "work": [2, 1, 1, 35, 4, 2, 2], "declines": [["post-zp-remapping", "expanded-reads", 2, 2]], "bytes": 3781, "sha256": "34cf63a5a5b95265d69e46312e1372caba89dfb0cb9c39e2eae28a030afd0841", "vm": "passed"},
+    {"policy": "B", "input": "Kal", "runtime": "cart", "origin": 20480, "eligibility": "no-leaf-bindings", "trials": [["abi-only", 3166, 3162, true, "smaller-image"], ["cross-call", 3162, 3046, true, "smaller-image"]], "work": [3, 2, 1, 24, 9, 6, 0], "declines": [], "bytes": 3046, "sha256": "c84362cd878af7b2d6133d500d0feaa200e071f7d33c480590291ba42d854990", "vm": "passed"},
+    {"policy": "B", "input": "MB", "runtime": "cart", "origin": 12288, "eligibility": "no-current-checkpoint", "trials": [], "work": [4, 0, 0, 18, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-reads", 3, 4]], "bytes": 1894, "sha256": "652dce0908528786985e9a570b2d5a0fd968bcb730e9366c2b5de55eb07b74b0", "vm": "passed"},
+    {"policy": "B", "input": "Sort", "runtime": "cart", "origin": 12288, "eligibility": "leaf-mismatch", "trials": [["leaf", 4191, 3984, true, "smaller-image"], ["cross-call", 3984, 3860, true, "smaller-image"]], "work": [4, 2, 1, 21, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-writes", 10, 4]], "bytes": 3860, "sha256": "5ce51cc29563f5e33fec091e55d93c3e5efdfcf169978b3f39de5ff2d0aea128", "vm": "passed"},
+    {"policy": "B", "input": "Sort", "runtime": "standalone", "origin": 12288, "eligibility": "leaf-mismatch", "trials": [["leaf", 5022, 4835, true, "smaller-image"], ["cross-call", 4835, 4727, true, "smaller-image"]], "work": [4, 2, 1, 21, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-writes", 10, 4]], "bytes": 4727, "sha256": "be28ce3751de91b1fcc927eb05d4930f97ecf2681ec8d68f6e74051d5192955d", "vm": "passed"},
+    {"policy": "B", "input": "Suite", "runtime": "cart", "origin": 8192, "eligibility": "no-leaf-bindings", "trials": [["cross-call", 4039, 4029, true, "smaller-image"]], "work": [2, 1, 1, 22, 4, 2, 2], "declines": [["post-zp-remapping", "expanded-reads", 11, 2]], "bytes": 4029, "sha256": "2a112d690dd8c03039d1871db455af5f0e86214c856c4ef129f3083fc84afe0a", "vm": "passed"},
+    {"policy": "B", "input": "TN", "runtime": "cart", "origin": 11264, "eligibility": "covered", "trials": [["cross-call", 10023, 9544, true, "smaller-image"]], "work": [4, 1, 1, 81, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-writes", 7, 4]], "bytes": 9544, "sha256": "6df10482cba93014c73627a4344efab82100185e2891fcb4e9678bd4374f07d4", "vm": "passed"},
+    {"policy": "B", "input": "TN", "runtime": "standalone", "origin": 11264, "eligibility": "covered", "trials": [["cross-call", 10162, 9681, true, "smaller-image"]], "work": [4, 1, 1, 81, 8, 4, 4], "declines": [["post-zp-remapping", "expanded-writes", 7, 4]], "bytes": 9681, "sha256": "3e411138857f21b73254b4bd246a32c931c5e35c77ded377ccd61e13df9bda3c", "vm": "passed"},
+    {"policy": "C", "input": "DBG", "runtime": "cart", "origin": 11264, "eligibility": "disabled", "trials": [["leaf", 12934, 12846, true, "smaller-image"], ["cross-call", 12846, 12394, true, "smaller-image"]], "work": [5, 2, 1, 119, 10, 5, 0], "declines": [], "bytes": 12394, "sha256": "efc91f8c26b0dddf8be9a8d287536259aeb78c9662b410a5c104a28d42083254", "vm": "passed"},
+    {"policy": "C", "input": "DBG", "runtime": "standalone", "origin": 11264, "eligibility": "disabled", "trials": [["leaf", 13077, 12989, true, "smaller-image"], ["cross-call", 12989, 12535, true, "smaller-image"]], "work": [5, 2, 1, 119, 10, 5, 0], "declines": [], "bytes": 12535, "sha256": "bc93fac987fc32c9495daaab03bcd097c8154fe83c687eb22e6cf436772592cb", "vm": "passed"},
+    {"policy": "C", "input": "Dijk", "runtime": "cart", "origin": 12288, "eligibility": "disabled", "trials": [], "work": [2, 0, 0, 11, 4, 2, 0], "declines": [], "bytes": 2387, "sha256": "eb3d03788d9dbfc05d79f3ef12394b4f9ab0b10934cebe85c6944572eb940e65", "vm": "passed"},
+    {"policy": "C", "input": "Huff", "runtime": "cart", "origin": 12288, "eligibility": "disabled", "trials": [["cross-call", 3798, 3768, true, "smaller-image"]], "work": [2, 1, 1, 35, 4, 2, 0], "declines": [], "bytes": 3768, "sha256": "40a0c9fc03acaddf52055bcd1f88ec25a0ef54173e2a147f0b54ec6aec739ff3", "vm": "passed"},
+    {"policy": "C", "input": "Kal", "runtime": "cart", "origin": 20480, "eligibility": "disabled", "trials": [["abi-only", 3166, 3162, true, "smaller-image"], ["cross-call", 3162, 3046, true, "smaller-image"]], "work": [3, 2, 1, 24, 6, 3, 0], "declines": [], "bytes": 3046, "sha256": "c84362cd878af7b2d6133d500d0feaa200e071f7d33c480590291ba42d854990", "vm": "passed"},
+    {"policy": "C", "input": "MB", "runtime": "cart", "origin": 12288, "eligibility": "disabled", "trials": [["cross-call", 1770, 1693, true, "smaller-image"]], "work": [5, 1, 1, 35, 10, 5, 0], "declines": [], "bytes": 1693, "sha256": "bf89ccf7ecce64d29dff154e7c089c254f0ec3c1aab15b7bd13358ba532547c9", "vm": "passed"},
+    {"policy": "C", "input": "Sort", "runtime": "cart", "origin": 12288, "eligibility": "disabled", "trials": [["leaf", 4186, 3979, true, "smaller-image"], ["cross-call", 3979, 3855, true, "smaller-image"]], "work": [4, 2, 1, 21, 8, 4, 0], "declines": [], "bytes": 3855, "sha256": "61ae2be04791fc4ea6ef2369b19fc4df018db77a7d6151d096330afbd0f781ce", "vm": "passed"},
+    {"policy": "C", "input": "Sort", "runtime": "standalone", "origin": 12288, "eligibility": "disabled", "trials": [["leaf", 5017, 4830, true, "smaller-image"], ["cross-call", 4830, 4722, true, "smaller-image"]], "work": [4, 2, 1, 21, 8, 4, 0], "declines": [], "bytes": 4722, "sha256": "4a81505205c710bfdc71686213fc5ab9c268d073bce493249145e71c4f525f93", "vm": "passed"},
+    {"policy": "C", "input": "Suite", "runtime": "cart", "origin": 8192, "eligibility": "disabled", "trials": [["cross-call", 4039, 4029, true, "smaller-image"]], "work": [2, 1, 1, 22, 4, 2, 2], "declines": [["core-output", "accumulator", 16, 2]], "bytes": 4029, "sha256": "2a112d690dd8c03039d1871db455af5f0e86214c856c4ef129f3083fc84afe0a", "vm": "passed"},
+    {"policy": "C", "input": "TN", "runtime": "cart", "origin": 11264, "eligibility": "disabled", "trials": [["leaf", 9904, 9816, true, "smaller-image"], ["cross-call", 9816, 9427, true, "smaller-image"]], "work": [5, 2, 1, 119, 10, 5, 0], "declines": [], "bytes": 9427, "sha256": "aad79b0e8e4598b2e7aa18e7cb82ce4b56f62d7922475ccaf3c5f6627af4e451", "vm": "passed"},
+    {"policy": "C", "input": "TN", "runtime": "standalone", "origin": 11264, "eligibility": "disabled", "trials": [["leaf", 10045, 9957, true, "smaller-image"], ["cross-call", 9957, 9566, true, "smaller-image"]], "work": [5, 2, 1, 119, 10, 5, 0], "declines": [], "bytes": 9566, "sha256": "abb5aa8169ea3dc538774c73b5d28a042c99cc869d33cce7f61550bf1fd4771f", "vm": "passed"},
+    {"policy": "D", "input": "DBG", "runtime": "cart", "origin": 11264, "eligibility": "covered", "trials": [["cross-call", 12934, 12394, true, "smaller-image"]], "work": [4, 1, 1, 81, 8, 4, 0], "declines": [], "bytes": 12394, "sha256": "efc91f8c26b0dddf8be9a8d287536259aeb78c9662b410a5c104a28d42083254", "vm": "passed"},
+    {"policy": "D", "input": "DBG", "runtime": "standalone", "origin": 11264, "eligibility": "covered", "trials": [["cross-call", 13077, 12535, true, "smaller-image"]], "work": [4, 1, 1, 81, 8, 4, 0], "declines": [], "bytes": 12535, "sha256": "bc93fac987fc32c9495daaab03bcd097c8154fe83c687eb22e6cf436772592cb", "vm": "passed"},
+    {"policy": "D", "input": "Dijk", "runtime": "cart", "origin": 12288, "eligibility": "no-current-checkpoint", "trials": [], "work": [2, 0, 0, 11, 4, 2, 0], "declines": [], "bytes": 2387, "sha256": "eb3d03788d9dbfc05d79f3ef12394b4f9ab0b10934cebe85c6944572eb940e65", "vm": "passed"},
+    {"policy": "D", "input": "Huff", "runtime": "cart", "origin": 12288, "eligibility": "no-leaf-bindings", "trials": [["cross-call", 3798, 3768, true, "smaller-image"]], "work": [2, 1, 1, 35, 4, 2, 0], "declines": [], "bytes": 3768, "sha256": "40a0c9fc03acaddf52055bcd1f88ec25a0ef54173e2a147f0b54ec6aec739ff3", "vm": "passed"},
+    {"policy": "D", "input": "Kal", "runtime": "cart", "origin": 20480, "eligibility": "no-leaf-bindings", "trials": [["abi-only", 3166, 3162, true, "smaller-image"], ["cross-call", 3162, 3046, true, "smaller-image"]], "work": [3, 2, 1, 24, 6, 3, 0], "declines": [], "bytes": 3046, "sha256": "c84362cd878af7b2d6133d500d0feaa200e071f7d33c480590291ba42d854990", "vm": "passed"},
+    {"policy": "D", "input": "MB", "runtime": "cart", "origin": 12288, "eligibility": "no-leaf-bindings", "trials": [["cross-call", 1770, 1693, true, "smaller-image"]], "work": [5, 1, 1, 35, 10, 5, 0], "declines": [], "bytes": 1693, "sha256": "bf89ccf7ecce64d29dff154e7c089c254f0ec3c1aab15b7bd13358ba532547c9", "vm": "passed"},
+    {"policy": "D", "input": "Sort", "runtime": "cart", "origin": 12288, "eligibility": "leaf-mismatch", "trials": [["leaf", 4186, 3979, true, "smaller-image"], ["cross-call", 3979, 3855, true, "smaller-image"]], "work": [4, 2, 1, 21, 8, 4, 0], "declines": [], "bytes": 3855, "sha256": "61ae2be04791fc4ea6ef2369b19fc4df018db77a7d6151d096330afbd0f781ce", "vm": "passed"},
+    {"policy": "D", "input": "Sort", "runtime": "standalone", "origin": 12288, "eligibility": "leaf-mismatch", "trials": [["leaf", 5017, 4830, true, "smaller-image"], ["cross-call", 4830, 4722, true, "smaller-image"]], "work": [4, 2, 1, 21, 8, 4, 0], "declines": [], "bytes": 4722, "sha256": "4a81505205c710bfdc71686213fc5ab9c268d073bce493249145e71c4f525f93", "vm": "passed"},
+    {"policy": "D", "input": "Suite", "runtime": "cart", "origin": 8192, "eligibility": "no-leaf-bindings", "trials": [["cross-call", 4039, 4029, true, "smaller-image"]], "work": [2, 1, 1, 22, 4, 2, 2], "declines": [["core-output", "accumulator", 16, 2]], "bytes": 4029, "sha256": "2a112d690dd8c03039d1871db455af5f0e86214c856c4ef129f3083fc84afe0a", "vm": "passed"},
+    {"policy": "D", "input": "TN", "runtime": "cart", "origin": 11264, "eligibility": "covered", "trials": [["cross-call", 9904, 9427, true, "smaller-image"]], "work": [4, 1, 1, 81, 8, 4, 0], "declines": [], "bytes": 9427, "sha256": "aad79b0e8e4598b2e7aa18e7cb82ce4b56f62d7922475ccaf3c5f6627af4e451", "vm": "passed"},
+    {"policy": "D", "input": "TN", "runtime": "standalone", "origin": 11264, "eligibility": "covered", "trials": [["cross-call", 10045, 9566, true, "smaller-image"]], "work": [4, 1, 1, 81, 8, 4, 0], "declines": [], "bytes": 9566, "sha256": "abb5aa8169ea3dc538774c73b5d28a042c99cc869d33cce7f61550bf1fd4771f", "vm": "passed"}
+  ]
+}

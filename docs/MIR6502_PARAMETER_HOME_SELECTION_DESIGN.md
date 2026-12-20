@@ -18,9 +18,10 @@ is implemented and [qualified](benchmarks/6502-whole-image-cost/README.md).
 Compiler baseline `8626beff` applied the per-routine veto.
 
 [Consolidating leaf and cross-call placement trials](#consolidating-leaf-and-cross-call-placement-trials)
-is proposed. The qualified selector still evaluates them in sequence. The
+is [qualified](benchmarks/6502-placement-and-callee-analysis/README.md)
+and enabled in optimized builds. The
 [implementation plan](MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
-qualifies consolidation and delayed callee analysis independently.
+keeps placement order independent of delayed callee analysis.
 
 The [broader-placement extension](#proposed-extension-zp-placement-through-acyclic-call-chains)
 is implemented and [qualified](benchmarks/6502-acyclic-call-homes/README.md).
@@ -274,8 +275,8 @@ advances both together. The following order governs the later extensions.
 
 | Policy | Order and rollback target |
 |---|---|
-| Staged (qualified) | Consider leaf parameters, terminal handoff, ABI-only capture removal, then cross-call homes. Each stage compares against and can restore the selection entering that stage, including all earlier acceptances. |
-| Consolidated (proposed) | When the [eligibility checks](#eligibility-before-emission) rule out intervening work and establish coverage, use one cross-call trial against the selection entering leaf placement. Otherwise retain the staged order. |
+| Staged (reference and fallback) | Consider leaf parameters, terminal handoff, ABI-only capture removal, then cross-call homes. Each stage compares against and can restore the selection entering that stage, including all earlier acceptances. |
+| Consolidated (optimized) | When the [eligibility checks](#eligibility-before-emission) rule out intervening work and establish coverage, use one cross-call trial against the selection entering leaf placement. Otherwise retain the staged order. |
 
 Both orders consider unused-parameter capture removal last, from the actual
 selection. Preserve existing gates and skips. A nonempty stage gets at most
@@ -304,8 +305,8 @@ enablement must not affect selection.
 
 ## Consolidating leaf and cross-call placement trials
 
-**Proposed MIR6502 policy.** Decide whether to combine the two proposals
-before materializing either one. The [allocation audit](benchmarks/6502-zp-allocation-audit/README.md)
+With `enable_placement_consolidation`, [check coverage](../src/mir6502/parameter_homes/consolidation.rs)
+before materializing either proposal. The [allocation audit](benchmarks/6502-zp-allocation-audit/README.md)
 found that the cross-call planner could reproduce TN's image in one
 trial. Skipping leaf selection unconditionally grew SORT by 44 bytes. Keep
 both planners and eliminate an intermediate executable only when the later
@@ -385,7 +386,7 @@ preserve the image, map and relocations.
   on invalid, equal and larger candidates. Include a combined saving that
   loses to the staged result to expose the cost tradeoff during qualification.
 
-Keep the staged default if these checks fail. MIR6502 may use
+Disabling consolidation restores the staged selector. MIR6502 may use
 [delayed callee analysis](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#delayed-callee-analysis)
 with either placement order. Each resumed trial starts with a fresh core
 scope. Delay applies only to native callee facts for core rewrites. Placement

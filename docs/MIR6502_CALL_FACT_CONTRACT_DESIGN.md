@@ -4,8 +4,9 @@ The contracts for issues **3–5** are implemented and qualified.
 Issue **6** has a qualified fixed-global slice. Wider private overlap remains
 separate. [Summary validity across transformations](#summary-validity-across-transformations)
 has a [qualified core scope](MIR6502_FACT_VALIDITY_IMPLEMENTATION_PLAN.md)
-for issue **8**. [Delayed callee analysis](#delayed-callee-analysis) is a
-proposed refinement of that scope. The
+for issue **8**. [Delayed callee analysis](#delayed-callee-analysis) is
+[qualified](benchmarks/6502-placement-and-callee-analysis/README.md)
+and enabled in optimized builds. The
 [implementation plan](MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
 separates publication timing from placement order.
 This note covers the corresponding entries in the
@@ -941,7 +942,7 @@ substitute.
 
 ### Delayed callee analysis
 
-**Proposed policy.** MIR6502 may defer the first publication of native callee
+With `enable_delayed_callee_analysis`, MIR6502 defers the first publication of native callee
 summaries for core rewrites until block-local spills have physical zero-page
 addresses. The [allocation audit](benchmarks/6502-zp-allocation-audit/README.md)
 found that moving spills in `Pull` expanded its write set on all five TN core
@@ -995,7 +996,7 @@ checks.
 
 #### Qualification of delayed analysis
 
-Keep early analysis as the reference and the default pending qualification.
+Disabling delayed analysis restores the early reference policy.
 Hold placement order fixed when comparing policies. Record first publication,
 summary builds, later checks, rejection boundaries, retries, compile time and
 packaged bytes. Distinguish an unpublished early scope from a failed attempt.
