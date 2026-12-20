@@ -89,10 +89,21 @@ def instrument(dest):
     post = "analysis/posthome"
     for field in ("home_definitions", "home_liveness", "machine_liveness",
                   "machine_values", "param_availability"):
-        match = re.search(r"            " + field + r": (Mir[^;]+?\)),\n",
-                          file(post).read_text())
-        wrapped = '{let _part=crate::tn_time::enter("' + field + '");' + match[1] + '}'
-        edit(post, match[0], match[0].replace(match[1], wrapped))
+        body = file(post).read_text()
+        eager = re.search(r"            " + field + r": (Mir[^;]+?\)),\n", body)
+        if eager:
+            expr = eager[1]
+        else:
+            start = body.index(".get_or_init(||", body.index(" fn " + field + "(&self)"))
+            start += len(".get_or_init(||")
+            depth = 1
+            for end in range(start, len(body)):
+                depth += (body[end] == "(") - (body[end] == ")")
+                if not depth:
+                    break
+            expr = body[start:end]
+        wrapped = '{let _part=crate::tn_time::enter("' + field + '");' + expr + '}'
+        edit(post, expr, wrapped)
 
     comparisons = "materialize/captured_comparisons"
     for call, label in [
