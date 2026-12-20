@@ -1,11 +1,30 @@
 # Whitespace independence in Action!
 
-Proposed against [8b51d3ea](https://github.com/mkur/actionc/commit/8b51d3eabe2b915fba1b722b857e2884f92e8162).
+The implementation started from [8b51d3ea](https://github.com/mkur/actionc/commit/8b51d3eabe2b915fba1b722b857e2884f92e8162).
+The [syntax reference](../SYNTAX_EXTENSIONS.md#source-layout-and-org)
+describes the remaining line conventions. See the [CASE tutorial](../tutorials/IF_CASE_EXPRESSIONS.md#case-values)
+for inline and wrapped values.
 
-**First prevent silent changes to program placement.** Then allow free layout
-in `CASE` statements and values, and repair wrapped expressions in lexical
-blocks. Each slice below has its own acceptance criteria. The placement fix
-can ship before the grammar changes.
+## Implementation results
+
+All six slices are complete. The shared compiler checks passed in a clean
+tree, including the NIR sweep over all 52 fixtures. All 28 tests in the
+four VM targets passed. The seven focused integration targets also passed
+in a separate checkout with CRLF sources. The checks below describe how
+to repeat this verification.
+
+The [fixture sweep](../../tests/nir_fixture_support/whitespace.rs) now checks
+every in-scope gap directly. All 3,076 edits preserved the syntax tree on
+both LF and CRLF inputs across the original 52 fixtures. This recovers the
+338 CASE gaps and six block operand gaps. The remaining 22 gaps touch
+structural BEGIN or END markers. The temporary failure inventory is gone.
+
+The targeted audit compared 120 program pairs with both line endings.
+All original programs compiled. The 104 pairs that compiled in both layouts
+produced identical executable bytes. The other 16 edits affected a block
+marker, a MODULE name, an ORG directive, an assembler boundary or an
+annotation. The joined numeric ORG now produces a diagnostic in all three
+Atari modes. No NIR snapshot required an update.
 
 ## Design contract
 
@@ -15,7 +34,7 @@ and the edit respects the explicit line conventions below. This includes
 joining lines, wrapping an expression and changing indentation. Retain
 physical positions for diagnostics, source maps and the documented exceptions.
 
-These are proposed equivalent layouts for a statement, assuming `key` and
+These are equivalent layouts for a statement, assuming `key` and
 `out` are bytes.
 
 ```action
@@ -218,7 +237,7 @@ unguarded fallback after a guard from illegal overlapping unguarded labels.
 
 ## Slice 4 — Finish pending operands inside lexical blocks
 
-In this proposed layout the baseline reports that block declarations must
+In this layout the baseline reports that block declarations must
 precede statements. The declaration probe reads `key END` as a possible
 type and variable.
 

@@ -45,10 +45,9 @@ not. Existing statement IF/CASE behavior remains compatible.
   all earlier conditions were false.
 - CASE expression: `CASE selector OF`, followed by existing WHEN headers,
   optional ELSE, and ESAC. Each arm contains exactly one result expression.
-  Preserve the current multiline CASE header style: WHEN headers end with THEN;
-  a nested CASE guard can span lines, ending with THEN on its closing line.
-  ELSE occupies its own line. The expression opening can follow `=`, `(`, or
-  another expression introducer on the same line, as in the example above.
+  The [layout update](WHITESPACE_INDEPENDENCE_IMPLEMENTATION_PLAN.md)
+  allows inline and wrapped headers, guards and results. A nested CASE
+  guard can end with `ESAC THEN` or a line break between the two tokens.
 - FI and ESAC close the expression itself. They may be followed by a surrounding
   `)`, argument comma, index delimiter, or binary operator. Nesting must pair
   each closer with its own opener, independently of physical lines.

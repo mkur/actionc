@@ -11,6 +11,7 @@ some ambiguous routine-address cases.
 
 ## Contents
 
+- [Source Layout and ORG](#source-layout-and-org)
 - [32-bit Integers](#32-bit-integers)
 - [Compile-Time Constants](#compile-time-constants)
 - [Immutable Runtime Bindings](#immutable-runtime-bindings)
@@ -34,6 +35,43 @@ some ambiguous routine-address cases.
 - [MADS-Style Inline Assembler](#mads-style-inline-assembler)
 - [Explicit Lexical Blocks](#explicit-lexical-blocks)
 - [Compatibility Policy](#compatibility-policy)
+
+## Source Layout and ORG
+
+You can wrap an expression between tokens, including after an assignment,
+operator or field access dot. A line break never finishes a pending operand.
+Keep tokens intact when reformatting. Comments and source annotations extend
+to the end of their line, and literal contents are significant.
+
+A few constructs use line boundaries.
+
+- A named `MODULE` starts with its name on the same line. A bare `MODULE`
+  starts a legacy region, so the next line can declare a variable.
+- Put each structural [BEGIN and END](#explicit-lexical-blocks) on its own
+  line. With a type named `Begin`, the single line `BEGIN END` can declare
+  a variable named `End`.
+- Keep the [ASM header and ENDASM](#mads-style-inline-assembler) on their
+  own lines. The assembler reads the intervening lines.
+- Put `ORG` and its complete constant address expression on one line in the
+  root source, before any named module header. Only one directive is allowed.
+  An included fragment cannot set the program origin.
+
+For example, this Atari program starts its first load segment at `$4000`
+when no explicit origin is supplied.
+
+```action
+BYTE key,out
+ORG $4000
+PROC Main()
+  out=key
+RETURN
+```
+
+Joining `ORG $4000` to the declaration or breaking its address expression
+across lines is an error. An explicit `--origin` overrides a valid source
+address. The compiler still checks the directive's syntax. At the start of
+a top-level line, `ORG Base` is a directive with a named address. In a routine
+you can still use `Org` as a type name, call `Org()` or assign `Org=1`.
 
 ## NULL Pointer Values
 
@@ -250,11 +288,26 @@ without ELSE continues after ESAC. RETURN exits the routine; EXIT exits the
 nearest enclosing loop. Arms do not introduce scopes: use BEGIN/END for local
 declarations. A FUNC still needs a return path when no arm matches.
 
-The CASE/OF header, each WHEN/THEN header, ELSE, and ESAC each occupy their own
-physical source line. CASE, OF, WHEN, and ESAC remain contextual identifiers,
-so calls such as `Case()` and `When()` remain legal. ENDCASE is not an alias.
-Compatibility rejects CASE. Modern guards use `WHEN label IF condition THEN`:
-match first, evaluate the guard once, and continue to the next arm if false.
+The same CASE statement can fit on one line or span several. The following
+layout is equivalent to the example above.
+
+```action
+CASE key OF WHEN 0 THEN HandleZero() WHEN 1 TO 9, 13 THEN HandleCommand() ELSE HandleOther() ESAC
+```
+
+You can break before or after `OF`, a comma, `TO`, a guard's `IF`, `THEN`,
+`ELSE` or `ESAC`. A statement arm may be empty. It ends at the next `WHEN`,
+`ELSE` or `ESAC` at the same nesting level. Another statement can follow
+`ESAC` immediately. [CASE values](tutorials/IF_CASE_EXPRESSIONS.md#case-values)
+use the same layout rules and take exactly one expression per arm.
+
+`CASE`, `OF`, `WHEN` and `ESAC` remain contextual identifiers. For example,
+`Case(1) Of()` is two calls, `When(1)` is a call and `WHEN (1) THEN` opens
+an arm. `out=Esac` reads a variable. Use `ESAC` to close the construct.
+Compatibility mode rejects CASE.
+
+A guard such as `WHEN 1 TO 9 IF ready THEN` runs once after a label matches.
+A false guard continues to the next arm.
 The selector remains captured even if a guard changes its original storage.
 Later arms may repeat earlier guarded labels, including an unguarded fallback.
 Overlaps between unguarded arms and duplicate labels within one header remain
@@ -929,6 +982,12 @@ PROC Main()
   ; BYTE value is visible again.
 RETURN
 ```
+
+Inside a block, `out=` followed by `key` on the next line still assigns
+`key` to `out`. A declaration after a complete statement is an error even
+when they share a line. To call a routine named `Begin` or `End`, keep its
+arguments with the name. An empty `()` on the next line also identifies a
+call. A parenthesized assignment target can start a block's body.
 
 Each explicit block creates one lexical scope. Its ordinary declarations form
 a prefix before the first executable statement. LET is an executable binding

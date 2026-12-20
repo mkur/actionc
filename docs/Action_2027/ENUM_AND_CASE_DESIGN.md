@@ -246,12 +246,20 @@ Existing calls, assignments, declarations, and fields named `Case`, `When`,
 `Of`, `Esac`, or `Enum` must remain legal where previously legal. ENUM has its
 type-description meaning after `TYPE name=` in a complete enum definition.
 
-For the initial grammar, the CASE header occupies its own physical source line
-and ends in OF; each WHEN header occupies its own line and ends in THEN. ELSE
-and ESAC occupy their own lines. Bodies start on subsequent lines. Comments
-are allowed after headers. This follows the existing explicit-block approach
-to contextual markers; it does not make newlines general expression tokens.
-Relaxing header layout can be considered separately if needed.
+CASE statements and [CASE values](../tutorials/IF_CASE_EXPRESSIONS.md#case-values)
+share token delimiters. `OF` follows the selector. Each `WHEN` introduces
+patterns and an optional guard, and the matching `THEN` starts the body.
+An inner IF or CASE in a guard owns its own delimiters. Each statement arm
+ends at the next structural `WHEN`, `ELSE` or `ESAC` at the same depth.
+A value arm supplies one expression. `ESAC` returns control to the enclosing
+grammar, so an operator, a delimiter or another statement can follow it on
+the same line. Newlines and indentation between tokens are optional.
+
+At a statement boundary, `Case(1) Of()` remains two calls. A parenthesized
+pattern in `WHEN (1) THEN` starts an arm, while `When(1)` alone is a call.
+In operand position, names such as `When` and `Esac` remain available even
+at the start of a line. See the [layout contract](WHITESPACE_INDEPENDENCE_IMPLEMENTATION_PLAN.md#design-contract)
+for the remaining line conventions.
 
 ### Selector and labels
 
@@ -313,7 +321,7 @@ it as a typed interval and initially dispatch with lower/upper comparisons.
   crossing a CASE if necessary. EXIT in a CASE outside a loop remains an error.
 - Nested CASE, IF, and loops bind their own delimiters. An inner ELSE must never
   be consumed as the enclosing CASE's ELSE.
-- CASE is a statement, not a value-producing match expression.
+- This section describes statement CASE. The [expression form](../tutorials/IF_CASE_EXPRESSIONS.md#case-values) has its own result and coverage rules.
 
 Initial source return-flow analysis is conservative: without ELSE, retain the
 possible no-match path, even if every named enum member is listed. With ELSE,

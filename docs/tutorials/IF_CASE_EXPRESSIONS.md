@@ -30,11 +30,21 @@ ELSE
 ESAC
 ```
 
-Keep WHEN headers on lines ending in THEN, with their results on following
-lines. ELSE occupies its own line. A multiline CASE expression inside a guard
-may end with `ESAC THEN`. Each arm contains exactly one expression; it cannot
-contain assignments, LET, RETURN, a PROC call or a BEGIN/END statement block.
-At least one WHEN is required. Mixed expression nesting is limited to 64.
+Short selections can fit on one line. Here the closing parenthesis belongs
+to the call, and only the selected value reaches `PrintBE`.
+
+```action
+PrintBE(CASE health OF WHEN 0 THEN 0 ELSE 1 ESAC)
+```
+
+Wrap the selector, labels, guard or result between tokens wherever it helps
+readability. A guard containing a nested CASE can end with `ESAC THEN`.
+The inner `ESAC` finishes the guard's value and the outer `THEN` introduces
+the result.
+
+Use at least one WHEN and exactly one expression per arm. Assignments,
+LET, RETURN, PROC calls and BEGIN/END blocks require a statement context.
+Mixed expression nesting is limited to 64 levels.
 
 The selector is evaluated once. Labels and ranges use the existing statement
 CASE rules: `WHEN 1,3 THEN`, `WHEN 4 TO 8 THEN`, or enum member labels. A guard
