@@ -14,6 +14,8 @@ use crate::mir6502::runtime_contracts::error::HandlerContexts;
 use std::sync::Arc;
 
 mod acyclic;
+mod buffer_reads;
+use buffer_reads::BufferReads;
 pub(in crate::mir6502) use acyclic::MirAcyclicEntryAnalysis;
 
 /// The caller establishes this boundary; bindings and operation prefixes cannot.
@@ -56,6 +58,7 @@ pub(in crate::mir6502) struct MirCalleeEntryFact {
     global_backings: Vec<(crate::nir::SymbolId, MirGlobalBacking, u16)>,
     static_extents: Option<Vec<(crate::nir::SymbolId, usize)>>,
     pub inputs: MirEntryRequirements,
+    pub(super) buffer_reads: BufferReads,
     dependencies: BTreeMap<RoutineId, Arc<MirCalleeEntryFact>>,
     /// Declared result bytes definitely defined on every normal-return path.
     pub defined_results: BTreeSet<u8>,
@@ -63,6 +66,12 @@ pub(in crate::mir6502) struct MirCalleeEntryFact {
     ordinary_globals_above_zp: bool,
 }
 impl MirCalleeEntryFact {
+    /// Placement must protect both the ABI dependencies and program bytes
+    /// that can be observed through a reviewed pointer before definition.
+    pub(in crate::mir6502) fn observed_zp(&self) -> impl Iterator<Item = u8> + '_ {
+        self.inputs.fixed.iter().copied().chain(self.buffer_reads.bytes())
+    }
+
     pub fn analyze(
         program: &MirProgram,
         target: RoutineId,
@@ -124,7 +133,7 @@ impl MirCalleeEntryFact {
         } else {
             None
         };
-        let (inputs, defined_results, home_results) = if let Some(body) = &capture {
+        let (inputs, buffer_reads, defined_results, home_results) = if let Some(body) = &capture {
             scalar_inputs(program, body, stage, dependencies.as_ref(), source_origin, handlers)?
         } else if !machines.is_empty() && !composed_inline {
             // Only the acyclic home analysis supplies a dependency map.
@@ -170,7 +179,7 @@ impl MirCalleeEntryFact {
             let defined_results: BTreeSet<_> = results.defined_zp.iter().copied()
                 .filter(|s| result_bytes.contains(s)).collect();
             results.slots.extend(&defined_results);
-            (inputs, defined_results, results)
+            (inputs, BufferReads::default(), defined_results, results)
         } else {
             scalar_inputs(program, routine, stage, dependencies.as_ref(), source_origin, handlers)?
         };
@@ -191,6 +200,7 @@ impl MirCalleeEntryFact {
                 program.statics.iter().map(|s| (s.id, s.image.bytes.len())).collect()
             }),
             inputs,
+            buffer_reads,
             dependencies: dependencies.unwrap_or_default(),
             defined_results,
             home_results,
@@ -255,7 +265,7 @@ fn scalar_inputs(
     dependencies: Option<&BTreeMap<RoutineId, Arc<MirCalleeEntryFact>>>,
     source_origin: Option<u16>,
     handlers: &HandlerContexts,
-) -> Option<(MirEntryRequirements, BTreeSet<u8>, HomeResults)> {
+) -> Option<(MirEntryRequirements, BufferReads, BTreeSet<u8>, HomeResults)> {
     // An observable native entry still uses the Action ABI. Its actual body
     // can supply a contract without granting permission to invent capture or
     // move its own storage. Planned capture remains compiler-owned only.
@@ -349,6 +359,7 @@ fn scalar_inputs(
         Some(result)
     };
     let mut transfers = BTreeMap::new();
+    let mut buffer_sites = BTreeMap::new();
     let mut returned_calls = Vec::new();
     let mut reviewed_definitions = BTreeSet::new();
     let block_origins = std::cell::LazyCell::new(|| MirKnownCalleeSummaries {
@@ -366,11 +377,12 @@ fn scalar_inputs(
                 }
                 if review.buffers[0].is_some() {
                     let site = MirSite::Op { block: block.id, op_index };
-                    ranges.push(native_writes::reviewed_buffer_range(
+                    let reads = BufferReads::from_buffer(native_writes::reviewed_buffer(
                         program, routine, &block_origins, site, &review, 0,
-                    ).unwrap_or(super::super::effects::MirMemoryRange {
-                        base: MirMem::Absolute(0), bytes: 256,
-                    }));
+                    ));
+                    if reads != BufferReads::default() {
+                        buffer_sites.insert((block.id, op_index), reads);
+                    }
                 }
                 let memory = super::super::effects::MirMemoryEffects {
                     direct_reads: ranges, ..Default::default()
@@ -394,6 +406,9 @@ fn scalar_inputs(
                 let callee = program.routines.iter().find(|r| r.id == *target)?;
                 let lanes = crate::mir6502::abi::canonical_call_lanes(callee, args).ok()?;
                 crate::mir6502::abi::validate_direct_call_result(callee, op).ok()?;
+                if fact.buffer_reads != BufferReads::default() {
+                    buffer_sites.insert((block.id, op_index), fact.buffer_reads);
+                }
                 let mut reads = fact.inputs.fixed.iter().map(|s|
                     MirHomeByte::FixedZeroPage(MirFixedZpSlot(*s))).collect::<BTreeSet<_>>();
                 reads.extend(lanes.iter().filter_map(|lane| match lane {
@@ -461,6 +476,7 @@ fn scalar_inputs(
         }
         acyclic::slots_defined_on_all_returns(routine, &cfg, &transfers, &result_bytes.iter().copied().collect())
     };
+    let buffer_reads = buffer_reads::at_entry(&cfg, &transfers, &buffer_sites)?;
     let homes = MirHomeLiveness::analyze_transfers(routine, &cfg, transfers);
     let live = MirMachineLiveness::entry_inputs_with_calls(routine, &cfg, &|op| {
         if block_reviews::reviewed_call_block_at(program, routine, op).is_some() {
@@ -530,7 +546,7 @@ fn scalar_inputs(
                 }
             })
             .collect(),
-    }, defined_results, HomeResults { slots, defined_zp: reviewed_definitions, accumulator: None }))
+    }, buffer_reads, defined_results, HomeResults { slots, defined_zp: reviewed_definitions, accumulator: None }))
 }
 
 /// Only typed global accesses establish a program-state role. Literal machine

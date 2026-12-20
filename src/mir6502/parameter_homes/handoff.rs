@@ -172,15 +172,15 @@ pub(super) fn inputs_supplied(
     outgoing: &[MirParamLane],
 ) -> Result<(), &'static str> {
     register_inputs_supplied(callee, outgoing)?;
-    if extra_fixed_inputs(callee, outgoing).next().is_some() {
+    if extra_observed_bytes(callee, outgoing).next().is_some() {
         return Err("extra-entry-fixed-byte");
     }
     Ok(())
 }
 
-pub(super) fn extra_fixed_inputs<'a>(callee: &'a MirCalleeEntryFact, outgoing: &'a [MirParamLane])
+pub(super) fn extra_observed_bytes<'a>(callee: &'a MirCalleeEntryFact, outgoing: &'a [MirParamLane])
     -> impl Iterator<Item = u8> + 'a {
-    callee.inputs.fixed.iter().copied().filter(|b|
+    callee.observed_zp().filter(|b|
         !outgoing.contains(&MirParamLane::ZeroPage(MirFixedZpSlot(*b))))
 }
 

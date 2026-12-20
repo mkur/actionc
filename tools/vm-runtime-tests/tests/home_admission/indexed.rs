@@ -271,3 +271,77 @@ fn numeric_pointer_read_protects_the_byte_even_after_caller_locals_die() {
         }
     }
 }
+
+#[test]
+fn reviewed_buffer_homes_depend_on_the_pointer_origin() {
+    // Same reviewed copy as the Toolkit. The raw pointer can observe a
+    // preceding caller store even though the caller locals are dead.
+    for (pointer, init, ordinary) in [
+        ("start", "start=$E0 dest=start dest^=77", false),
+        ("table", "table(0)=77", true),
+    ] {
+        let source = format!(
+            "BYTE result=$0712,seen=$0713,raw=$0714
+            CARD start=$0710
+            BYTE ARRAY table(256)
+            PROC Work()
+              BYTE plLength,mask1
+              BYTE ARRAY temp(256),PlPtr
+              PlPtr={pointer}
+              plLength=1 mask1=$FF
+              ASM OPAQUE
+              ;@actionc reviewed-block-6502 2d4099a28392b808 clobbers A Y
+              ;@actionc reads-through PlPtr[0..255]
+                ldy #0
+                lda.a PlPtr
+                sta.z $A0
+                lda.a PlPtr+1
+                sta.z $A1
+              copy:
+                lda ($A0),y
+                and.a mask1
+                sta.a temp,y
+                iny
+                cpy.a plLength
+                bne copy
+              ENDASM
+              result=temp(0)
+            RETURN
+            PROC Main()
+              BYTE x,y,z
+              BYTE POINTER dest
+              {init}
+              x=raw y=raw+1 z=raw+2
+              seen=x+y+z
+              Work()
+            RETURN"
+        );
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let output = build(&source, runtime, true);
+            let z = output
+                .map
+                .storage_symbols
+                .iter()
+                .find(|s| s.scope == CodegenSymbolScope::Routine("Main".into()) && s.name == "z")
+                .unwrap()
+                .address;
+            assert_eq!(z < 256, ordinary, "{runtime:?} {pointer} z={z:04x}");
+            let (mut vm, profile) = support::vm_for(runtime);
+            let entry = vm
+                .load_atari_object_for_execution(
+                    profile,
+                    &actionc::codegen::format_load_file(&output),
+                )
+                .unwrap()
+                .run_address
+                .unwrap();
+            vm.bus_mut().ram_mut().write(0x714, 5);
+            let vm = machine::call(vm, &mut Observe, entry, &[]);
+            assert_eq!(
+                machine::bytes(&vm, 0x712, 2),
+                [77, 18],
+                "{runtime:?} {pointer}"
+            );
+        }
+    }
+}

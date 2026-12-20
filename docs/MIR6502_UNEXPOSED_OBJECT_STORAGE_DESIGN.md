@@ -215,6 +215,26 @@ address construction, carry/flags, register effects, stack traffic and implicit
 scratch remain part of the expanded operation's proof. A partial word write or
 one overlapping pointer lane is a real conflict.
 
+### Pointer reads and writes across calls
+
+Use the same address evidence in both directions. An in-bounds byte of
+ordinary image storage above page zero is disjoint from a private ZP
+home. A literal pointer such as `p=$E0` followed by `p^` observes that
+physical byte even when the caller installed its value through a different
+pointer. Retain the identity of the address through argument forwarding.
+Check both operands of indirect comparisons, the width of word accesses
+and 16-bit wrap. A load from a mutable word alone cannot certify an
+ordinary buffer.
+
+An indirect read can observe a store after the stored value has died
+in the caller. Protect the old and proposed locations against explicit
+physical observations independently of live-across write checks. A
+reviewed buffer contributes its possible incoming physical observations
+separately from fixed machine inputs. Apply this distinction to wrappers,
+argument handoff and callbacks. Keep the general memory read effect and
+its ordering even when a private home is disjoint.
+[Reviewed block composition](6502_SHARED_CALLEE_FACTS_DESIGN.md#composing-reviewed-inline-blocks)
+
 ### Ordinary pointer writes across calls
 
 **An ordinary program-data access can have an unknown destination and still

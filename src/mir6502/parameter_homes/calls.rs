@@ -181,7 +181,7 @@ impl<'a> ResidenceCalls<'a> {
         handoff::register_inputs_supplied(&fact, supplied)?;
         let origin = self.origin.ok_or("unknown handler image origin")?;
         let (reads, writes) = error::exact_accesses(&self.known, handler).ok_or("unbounded error handler footprint")?;
-        let mut inputs = fact.inputs.fixed.clone();
+        let mut inputs: BTreeSet<_> = fact.observed_zp().collect();
         for mem in reads { inputs.extend(error::handler_zp_byte(&self.known, mem, origin)?); }
         let writes = if returns { writes } else { &[] };
         for mem in writes { error::handler_zp_byte(&self.known, mem, origin)?; }
@@ -318,12 +318,11 @@ impl<'a> ResidenceCalls<'a> {
         super::super::abi::validate_direct_call_result(callee, call)?;
         let observable = callee.abi == MirRoutineAbi::ActionObservable;
         match self.entry(*target) {
-            // An ordinary native call already admits an unknown entry when all
-            // resident values die. If the summary identifies fixed inputs, keep
-            // those bytes out of the caller's storage even at this dead boundary.
+            // Even a dead caller value may overwrite a physical byte the
+            // callee observes through a buffer or uses as an implicit input.
             Some(entry) if self.acyclic.is_some() => {
                 handoff::register_inputs_supplied(&entry, &outgoing)?;
-                return Ok(handoff::extra_fixed_inputs(&entry, &outgoing).collect());
+                return Ok(handoff::extra_observed_bytes(&entry, &outgoing).collect());
             }
             Some(entry) => handoff::inputs_supplied(&entry, &outgoing)?,
             None if callee.frame.callee_review.is_some() => {

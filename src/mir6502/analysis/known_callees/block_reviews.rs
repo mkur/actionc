@@ -352,19 +352,21 @@ PROC Main() Work(12) RETURN";
 
         let read_only = starting.replace("writes-through", "reads-through")
             .replace("lda #42\n    sta ($A0),y", "lda ($A0),y");
-        for (base, needs_input) in [
+        for (base, observes_e3) in [
             ("$00E0", true), ("$7000", false), ("ordinary", false), ("start", true), ("$FFFE", false),
         ] {
             let p = selected(&read_only.replace("p=$00E0", &format!("p={base}")));
             let target = p.routines[0].id;
             let fact = MirAcyclicEntryAnalysis::at_origin(&p, 0x3000).analyze(target).unwrap();
-            assert_eq!(fact.inputs.fixed.contains(&0xe3), needs_input, "{base}");
+            assert!(!fact.inputs.fixed.contains(&0xe3), "{base}");
+            assert_eq!(fact.buffer_reads.bytes().any(|b| b == 0xe3), observes_e3, "{base}");
+            assert_eq!(fact.buffer_reads.bytes().any(|b| b == 0), matches!(base, "start" | "$FFFE"));
             let scoped = MirKnownCalleeSummaries::analyze_for_source_homes(&p, 0x3000);
             let summary = scoped.get(target).unwrap();
             assert!(summary.writes().preserves_private_fixed_byte(MirFixedZpSlot(0xe3),
                 scoped.fixed_storage()), "{base} {:?}", summary.writes());
             assert_eq!(summary.reads().may_read_caller_private_byte(0xe3, scoped.fixed_storage()),
-                needs_input, "{base} {:?}", summary.reads());
+                observes_e3, "{base} {:?}", summary.reads());
             assert_eq!(summary.reads().may_read_caller_private_byte(0, scoped.fixed_storage()),
                 matches!(base, "start" | "$FFFE"), "{base} {:?}", summary.reads());
             assert_eq!(matches!(summary.reads(), MirKnownMemoryReads::Unknown), base == "start");
@@ -374,6 +376,38 @@ PROC Main() Work(12) RETURN";
                     (0..4).all(|offset| reads.contains(&MirMem::Global { id: array.id, offset }))));
             }
         }
+    }
+
+    #[test]
+    fn unresolved_read_is_a_physical_conflict_through_wrappers_until_overwritten() {
+        let template = CONTROL.replace("BYTE result=$0900", "BYTE result=$0900 CARD start=$0710")
+            .replace("p=$00E0", "p=start")
+            .replace("writes-through", "reads-through")
+            .replace("lda #42", "lda.z $E2")
+            .replace("sta ($A0),y", "lda ($A0),y")
+            .replace("PROC Main() Work(12) RETURN",
+                "PROC Relay() Work(12) RETURN PROC Outer() Relay() RETURN PROC Main() Outer() RETURN");
+        let p = selected(&template);
+        let relay = p.routines.iter().position(|r| r.name == "Relay").unwrap();
+        let caller = p.routines.iter().find(|r| r.name == "Outer").unwrap().id;
+        let check = |p: &MirProgram, e3: bool| {
+            let mut proof = MirAcyclicEntryAnalysis::at_origin(p, 0x3000);
+            let outer = proof.analyze(caller).unwrap_or_else(|| panic!("{:?}", proof.failure(caller)));
+            // The raw fixed read coexists with the separate buffer observation.
+            assert!(outer.inputs.fixed.contains(&0xe2));
+            assert!(!outer.inputs.fixed.contains(&0xe3));
+            assert!(outer.buffer_reads.bytes().any(|b| b == 0xe2));
+            assert_eq!(outer.observed_zp().any(|b| b == 0xe3), e3);
+        };
+        check(&p, true);
+        let mut changed = p;
+        let first = &mut changed.routines[relay].blocks[0];
+        first.ops.insert(0, MirOp::Store {
+            dst: crate::mir6502::ir::MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xe3))),
+            src: crate::mir6502::ir::MirValue::ConstU8(7),
+            width: crate::mir6502::ir::MirWidth::Byte,
+        });
+        check(&changed, false);
     }
 
     #[test]

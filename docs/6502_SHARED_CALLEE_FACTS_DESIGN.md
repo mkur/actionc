@@ -97,6 +97,22 @@ reaches the use. Entry requirements and normal-return writes are independent
 queries. Entry can be certified when its inputs are known and the return
 write footprint is still open.
 
+Keep direct machine inputs in `MirEntryRequirements`. Project each
+reviewed buffer read onto a separate set of incoming ZP bytes it could
+observe. An ordinary image span above ZP contributes none. A numeric
+span contributes every covered ZP byte, including wrap at `$FFFF`. An
+unresolved buffer retains a full physical guard at that instruction.
+Propagate these observations through native calls, removing a byte only
+when a definite definition precedes every path to its observation.
+An independent direct read of the same byte keeps its own entry requirement.
+The [buffer analysis](../src/mir6502/analysis/known_callees/entry_inputs/buffer_reads.rs)
+runs only in routines with a possible ZP buffer observation.
+
+Residence and handoff must account for both sets before reusing a byte,
+even for a caller value dead at the call. General memory queries still
+see an unknown footprint when the address is unresolved. The separate
+write query protects values surviving the call.
+
 For a returning path, combine the block's possible writes with native
 stores, ABI staging, scratch and the footprints of calls along that path.
 A buffer claim bounds offsets from the pointer consumed by the block.

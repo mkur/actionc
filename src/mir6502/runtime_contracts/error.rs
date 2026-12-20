@@ -382,7 +382,7 @@ impl HandlerContexts {
                 return None;
             }
             let (reads, writes) = exact_accesses(known, id)?;
-            let mut inputs = entry.inputs.fixed.clone();
+            let mut inputs: BTreeSet<_> = entry.observed_zp().collect();
             for mem in reads {
                 inputs.extend(handler_zp_byte(known, mem, origin).ok()?);
             }
