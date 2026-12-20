@@ -8,6 +8,8 @@ mod support;
 #[allow(dead_code)]
 #[path = "support/tn_machine.rs"]
 mod machine;
+#[path = "home_admission/indexed.rs"]
+mod indexed;
 struct Observe;
 impl VmRunHooks for Observe {
     type Error = String;

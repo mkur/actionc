@@ -106,8 +106,6 @@ pub(in crate::mir6502) struct FormalWrite {
     argument: u16,
     offset: u16,
     bytes: u16,
-    /// When present, the argument is an unscaled index into this image object.
-    pub(super) indexed_global: Option<crate::nir::SymbolId>,
     carrier: Option<u8>,
     excluded_bases: ExcludedBases,
     // Count and implementation scratch travel with a forwarded copy destination.
@@ -130,7 +128,7 @@ impl FormalWrite {
             BufferExtent::Count { argument_byte } => (u16::MAX, Some((argument_byte, CountWidth::Word))),
             _ => return None,
         };
-        Some(Self { argument: buffer.pointer_byte, offset: 0, bytes, indexed_global: None, carrier: None, excluded_bases: Default::default(),
+        Some(Self { argument: buffer.pointer_byte, offset: 0, bytes, carrier: None, excluded_bases: Default::default(),
             count, reviewed_copy: (bytes > 1).then_some(owner), ram_destination: false })
     }
 
@@ -745,7 +743,7 @@ impl MirKnownCalleeSummaries {
                 return None;
             }
             let write = FormalWrite {
-                argument: offset, offset: 0, bytes, indexed_global: None, carrier: None,
+                argument: offset, offset: 0, bytes, carrier: None,
                 excluded_bases: Default::default(), count: None, reviewed_copy: None,
                 ram_destination: true,
             };
@@ -856,16 +854,6 @@ impl MirKnownCalleeSummaries {
             return Ok(writes);
         };
         for write in std::mem::take(formals) {
-            if let Some(global) = write.indexed_global {
-                let max = paged_index::argument_upper_bound(
-                    program, routine, callee()?, self, call, values, site, write.argument,
-                ).ok_or("unresolved indexed write argument")?;
-                if !self.fixed_storage.is_ordinary_image_byte(&MirMem::Global { id: global, offset: max }) {
-                    return Err("indexed write not proven within ordinary image storage");
-                }
-                *ordinary = true;
-                continue;
-            }
             let write = write.at_call(program, routine, call, self, values, site);
             if write.bytes == 0 { continue; }
             let base = self.call_base(
@@ -1034,7 +1022,7 @@ fn store_base(
                 } else { return None };
             return Some((base, FormalWrite { argument: 0, offset: index.unwrap_or(0),
                 bytes: crate::mir6502::abi::action_arg_width_bytes(*width) + if index.is_none() { 255 } else { 0 },
-                indexed_global: None, carrier: None, excluded_bases: Default::default(), count: None, reviewed_copy: None, ram_destination: false }));
+                carrier: None, excluded_bases: Default::default(), count: None, reviewed_copy: None, ram_destination: false }));
         }
     }
     let allow_split_table = matches!(op, MirOp::Store {
@@ -1111,7 +1099,6 @@ fn indirect_base(
             argument: 0,
             offset,
             bytes,
-            indexed_global: None,
             carrier: Some(lo),
             excluded_bases,
             count: None, reviewed_copy: None, ram_destination: false,
@@ -1135,34 +1122,24 @@ pub(super) fn store(
     }
     let mut numeric = Vec::new();
     let mut formals = BTreeSet::new();
-    let indexed = match op {
+    // A subscript into an ordinary image array is not a pointer argument.
+    // Keep the actual pair/Y proof and physical effects, without requiring
+    // the caller to bound the subscript just to protect a private home.
+    let ordinary_array = match op {
         MirOp::StoreIndirect {
             consumer: consumer @ MirAddressConsumer::PagedIndirectIndexedY(_),
             offset: 0, ..
-        } => Some(paged_index::setup(routine, known, site, *consumer)?),
+        } => {
+            paged_index::setup(routine, known, site, *consumer)?;
+            true
+        }
         MirOp::StoreIndirect {
             consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo }),
             offset: 0, ..
-        } => paged_index::retained_setup(program, routine, known, site, *lo),
-        _ => None,
+        } => paged_index::retained_setup(program, routine, known, site, *lo).is_some(),
+        _ => false,
     };
-    if let Some((global, setup)) = indexed {
-        let argument = formal(setup)?;
-        if argument.excluded != ExcludedBases::default() {
-            return None;
-        }
-        formals.insert(FormalWrite {
-            argument: argument.index,
-            offset: 0,
-            bytes: 1,
-            indexed_global: Some(global),
-            carrier: None,
-            excluded_bases: Default::default(),
-            count: None,
-            reviewed_copy: None,
-            ram_destination: false,
-        });
-    } else {
+    if !ordinary_array {
         let (base, write) = store_base(
             TracePurpose::Preservation, program, routine, known, values, site, op, || formal(site),
         )?;

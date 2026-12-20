@@ -163,24 +163,6 @@ impl FormalOrigins<'_> {
         None
     }
 
-    fn index_argument(&self, op: &MirOp, state: &Origins) -> Option<EntryByte> {
-        let MirOp::MaterializeIndexedAddress {
-            consumer: MirAddressConsumer::PagedIndirectIndexedY(_),
-            index: MirValue::Word { lo, hi },
-            scale: 1,
-            ..
-        } = op else { return None; };
-        let byte = |value: &MirValue| {
-            let lane = match value {
-                MirValue::PointerCell(mem @ (MirMem::Param { .. } | MirMem::FixedZeroPage(_))) => self.cell(mem)?,
-                MirValue::Def(MirDef::Reg(reg)) => Lane::Reg(*reg),
-                _ => return None,
-            };
-            state.get(&lane).copied()
-        };
-        self.word_argument(byte(lo)?, byte(hi)?)
-    }
-
     fn walk(
         &self,
         block: &MirBlock,
@@ -193,9 +175,7 @@ impl FormalOrigins<'_> {
             });
             match self.purpose {
                 TracePurpose::Preservation | TracePurpose::ReviewedBuffer | TracePurpose::IndexedCell => {
-                    if let Some(arg) = dest.map(|(arg, ..)| arg)
-                        .or_else(|| self.index_argument(op, &state))
-                    {
+                    if let Some((arg, ..)) = dest {
                         access(MirSite::Op { block: block.id, op_index }, Some(arg), None);
                     }
                 }

@@ -13,13 +13,13 @@ pub(super) fn setup(
     known: &MirKnownCalleeSummaries,
     site: MirSite,
     consumer: MirAddressConsumer,
-) -> Option<(crate::nir::SymbolId, MirSite)> {
+) -> Option<()> {
     let MirSite::Op { block, op_index } = site else {
         return None;
     };
     let body = routine.blocks.iter().find(|b| b.id == block)?;
     let pair = MirFixedZpSlot(fixed_pair(routine, consumer.pointer_pair())?);
-    for (index, op) in body.ops.get(..op_index)?.iter().enumerate().rev() {
+    for op in body.ops.get(..op_index)?.iter().rev() {
         if let MirOp::MaterializeIndexedAddress {
             consumer: prepared,
             base: MirValue::GlobalAddr(id),
@@ -31,13 +31,7 @@ pub(super) fn setup(
                 .fixed_storage
                 .is_ordinary_image_byte(&MirMem::Global { id: *id, offset: 0 })
         {
-            return Some((
-                *id,
-                MirSite::Op {
-                    block,
-                    op_index: index,
-                },
-            ));
+            return Some(());
         }
         if classify_op(op).may_clobber_reg_compat(MirReg::Y) {
             return None;
@@ -59,7 +53,7 @@ pub(super) fn retained_setup(
     known: &MirKnownCalleeSummaries,
     site: MirSite,
     lo: MirFixedZpSlot,
-) -> Option<(crate::nir::SymbolId, MirSite)> {
+) -> Option<()> {
     let consumer = MirAddressConsumer::PagedIndirectIndexedY(MirPointerPair::Fixed { lo });
     let MirSite::Op { block, op_index } = site else { return None; };
     let destination = routine.blocks.iter().find(|b| b.id == block)?;
@@ -75,11 +69,11 @@ pub(super) fn retained_setup(
             } = &ops[0] else { return None; };
             (*prepared == consumer && paged_read(&ops[1], consumer) && ops[2] == capture
                 && known.fixed_storage.is_ordinary_image_byte(&MirMem::Global { id: *id, offset: 0 }))
-                .then_some((b.id, index, *id))
+                .then_some((b.id, index))
         })
     });
     let cfg = std::cell::LazyCell::new(|| MirCfg::from_routine(routine).ok());
-    for (source, index, global) in candidates {
+    for (source, index) in candidates {
         if preserves_between(
             routine, cfg.as_ref()?, (source, index + 2), (block, op_index),
             |op| {
@@ -98,24 +92,10 @@ pub(super) fn retained_setup(
             },
             has_plain_edges,
         ) {
-            return Some((global, MirSite::Op { block: source, op_index: index }));
+            return Some(());
         }
     }
     None
-}
-
-pub(super) fn argument_upper_bound(
-    program: &MirProgram,
-    routine: &MirRoutine,
-    callee: &MirRoutine,
-    known: &MirKnownCalleeSummaries,
-    call: &MirOp,
-    values: &MirMachineValueAvailability,
-    site: MirSite,
-    argument: u16,
-) -> Option<u16> {
-    argument_upper_bound_with(program, routine, callee, known, call, values, site, argument,
-        &|_, _, _| false)
 }
 
 pub(super) fn argument_upper_bound_with(

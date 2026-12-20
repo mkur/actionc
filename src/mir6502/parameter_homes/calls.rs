@@ -469,7 +469,7 @@ impl<'a> ResidenceCalls<'a> {
             // argument staging may still be unexpanded. Match a unique call
             // in the routine, or in a preserved block when the target repeats.
             // Final verification independently proves the expanded sites.
-            let (routine, site, call) = if (summary.writes().has_indexed_formal_writes() || contextual_indexed)
+            let (routine, site, call) = if contextual_indexed
                 && let Some(actual) = self.program.routines.iter().find(|r| r.id == routine.id)
                 && !std::ptr::eq(actual, routine)
             {
@@ -478,7 +478,7 @@ impl<'a> ResidenceCalls<'a> {
                 };
                 let (_, (site, call)) = pair(None)
                     .or_else(|| match site {
-                        MirSite::Op { block, .. } if contextual_indexed => pair(Some(block)),
+                        MirSite::Op { block, .. } => pair(Some(block)),
                         _ => None,
                     })
                     .filter(|((original_site, original), _)| {

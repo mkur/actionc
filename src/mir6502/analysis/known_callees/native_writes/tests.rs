@@ -569,3 +569,54 @@ fn compound_observations_include_both_word_operands_at_the_call() {
         assert!(native_numeric_observations(&program).contains(&expected), "{target}/{source}");
     }
 }
+
+#[test]
+fn paged_store_needs_an_ordinary_base_and_an_intact_pair_but_no_index_bound() {
+    let mut p = materialized("BYTE ARRAY data(512) PROC Paint(CARD i) data(i)=7 RETURN PROC Main() Paint(1) RETURN");
+    let global = p.globals.iter().position(|g| g.name == "data").unwrap();
+    let target = p.routines[0].id;
+    let consumer = MirAddressConsumer::PagedIndirectIndexedY(MirPointerPair::Fixed {
+        lo: MirFixedZpSlot(0xac),
+    });
+    let setup = MirOp::MaterializeIndexedAddress {
+        consumer,
+        base: MirValue::GlobalAddr(p.globals[global].id),
+        index: MirValue::Word {
+            lo: Box::new(MirValue::PointerCell(MirMem::Absolute(0x700))),
+            hi: Box::new(MirValue::PointerCell(MirMem::Absolute(0x701))),
+        },
+        scale: 1,
+    };
+    let store = MirOp::StoreIndirect {
+        consumer,
+        offset: 0,
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+    };
+    let ops = vec![setup, store];
+    let check = |p: &MirProgram, ordinary| {
+        let known = MirKnownCalleeSummaries::analyze_for_source_homes(p, 0x3000);
+        let writes = known.get(target).unwrap().writes();
+        let fixed = known.fixed_storage();
+        let slot = MirFixedZpSlot(0xe4);
+        assert_eq!(writes.preserves_private_fixed_byte(slot, fixed), ordinary, "{writes:?}");
+        assert!(!writes.preserves_fixed_byte(slot, fixed));
+        assert!(writes.may_write_mem(&MirMem::Absolute(0x700), fixed));
+        for scratch in [0xac, 0xad] {
+            assert!(!writes.preserves_private_fixed_byte(MirFixedZpSlot(scratch), fixed));
+        }
+    };
+    p.routines[0].blocks[0].ops = ops.clone();
+    check(&p, true);
+    for clobber in [
+        MirOp::LoadImm { dst: MirDef::Reg(MirReg::Y), value: 1, width: MirWidth::Byte },
+        MirOp::Store { dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xad))),
+            src: MirValue::ConstU8(0), width: MirWidth::Byte },
+    ] {
+        p.routines[0].blocks[0].ops = ops.clone();
+        p.routines[0].blocks[0].ops.insert(1, clobber);
+        check(&p, false);
+    }
+    p.routines[0].blocks[0].ops = ops;
+    p.globals[global].backing = MirGlobalBacking::Absolute(0xfff0);
+    check(&p, false);
+}

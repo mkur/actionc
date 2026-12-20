@@ -8,7 +8,7 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
 }
 
 #[test]
-fn paged_byte_store_uses_the_outgoing_word_bound() {
+fn paged_array_residence_is_independent_of_index_bounds_and_address_reuse() {
     use actionc::codegen::CodegenSymbolScope;
 
     let sample = include_str!("../samples/graphics/unknown-pleasures/PLEASURE.ACT")
@@ -30,10 +30,12 @@ fn paged_byte_store_uses_the_outgoing_word_bound() {
         default_error_vector: true,
         ..Mir6502Config::optimized()
     };
-    for (description, source, safe) in [
+    // These are compile-only controls. Changing the index can invalidate
+    // reuse across Plot without exposing either of DrawPulses' private cells.
+    for (description, source, reuse) in [
         ("bounded", sample, true),
-        ("above the extent", out_of_bounds, false),
-        ("outgoing word changed after the guard", changed_argument, false),
+        ("above the extent", out_of_bounds, true),
+        ("outgoing word changed after the guard", changed_argument, true),
         ("different index in the callee", changed_index, false),
     ] {
         let program = nir(&source);
@@ -45,13 +47,12 @@ fn paged_byte_store_uses_the_outgoing_word_bound() {
                 let home = output.map.storage_symbols.iter().find(|slot| {
                     slot.scope == CodegenSymbolScope::Routine("DrawPulses".into()) && slot.name == name
                 }).unwrap();
-                assert_eq!(
+                assert!(
                     u32::from(home.address) + u32::from(home.size) <= 256,
-                    safe,
                     "{runtime:?} {description} {name}: {home:?}",
                 );
             }
-            if matches!(description, "bounded" | "different index in the callee") {
+            {
                 let baseline = mir6502::generate_output_with_config_and_runtime(
                     &program,
                     0x2c00,
@@ -65,7 +66,7 @@ fn paged_byte_store_uses_the_outgoing_word_bound() {
                 };
                 let before = draw_column_bytes(&baseline);
                 let after = draw_column_bytes(&output);
-                if safe {
+                if reuse {
                     assert!(after < before, "{runtime:?} must reuse the address across Plot");
                 } else {
                     assert_eq!(before, after, "{runtime:?} must recompute when the index changes");

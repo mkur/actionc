@@ -94,7 +94,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                     let lanes = crate::mir6502::abi::argument_lanes(supplied).unwrap();
                     let fixed = crate::mir6502::runtime_contracts::library::cio_buffer_observations(
                         program, op, values.map(|v| (v, site)), |argument, bytes, descriptor| {
-                            let access = FormalWrite { argument, offset: 0, bytes, indexed_global: None, carrier: None,
+                            let access = FormalWrite { argument, offset: 0, bytes, carrier: None,
                                 excluded_bases: Default::default(), count: None, reviewed_copy: None, ram_destination: false };
                             if let Some(base) = values.and_then(|values| known.call_argument_base(
                                 TracePurpose::NumericObservation, program, routine, op, values, site, access, &lanes)) {
@@ -131,7 +131,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                     }
                     for (direction, buffer) in review.buffers.iter().enumerate() {
                         let Some((cell, bytes)) = buffer else { continue; };
-                        let access = FormalWrite { argument: 0, offset: 0, bytes: *bytes, indexed_global: None,
+                        let access = FormalWrite { argument: 0, offset: 0, bytes: *bytes,
                             carrier: if direction == 1 { review.carrier } else { None },
                             excluded_bases: Default::default(), count: None, reviewed_copy: None, ram_destination: false };
                         let mut bases = block_buffer_bases(program, routine, &known, site, cell.clone(), access);
@@ -171,7 +171,6 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                         argument: 0,
                         offset: *offset,
                         bytes: crate::mir6502::abi::action_arg_width_bytes(*width),
-                        indexed_global: None,
                         carrier: None,
                         excluded_bases: Default::default(),
                         count: None, reviewed_copy: None, ram_destination: false,

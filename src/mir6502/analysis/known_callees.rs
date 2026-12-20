@@ -113,10 +113,6 @@ impl MirKnownMemoryWrites {
         matches!(self, Self::Pointee { formals, .. } if !formals.is_empty())
     }
 
-    pub(in crate::mir6502) fn has_indexed_formal_writes(&self) -> bool {
-        matches!(self, Self::Pointee { formals, .. } if formals.iter().any(|write| write.indexed_global.is_some()))
-    }
-
     fn exact() -> Self {
         Self::Exact(Vec::new())
     }
