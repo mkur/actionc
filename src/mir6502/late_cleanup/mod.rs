@@ -7,7 +7,7 @@ mod pruning;
 mod register_reuse;
 
 use super::{
-    Mir6502Config, MirDiagnostic, PreEmission,
+    Mir6502Config, MirDiagnostic, PreEmission, RewriteInput,
     analysis::{
         address_ranges::MirAddressRanges,
         effects::classify_op,
@@ -272,18 +272,19 @@ fn machine_observations(
 
 #[cfg(test)]
 fn apply(baseline: &MirProgram, memory: Option<&MirPhysicalMemory>, remove_producers: bool, trace: &Trace) -> Result<MirProgram, Declined> {
-    apply_with_observations(baseline, memory, remove_producers, trace, None)
+    apply_with_observations(&RewriteInput::new(baseline), memory, remove_producers, trace, None)
 }
 
 fn apply_with_observations(
-    baseline: &MirProgram,
+    source: &RewriteInput<'_>,
     memory: Option<&MirPhysicalMemory>,
     remove_producers: bool,
     trace: &Trace,
     facts: Option<&InvocationHomes<'_>>,
 ) -> Result<MirProgram, Declined> {
+    let baseline = source.program();
     if facts.is_some_and(|f| !f.is_current(baseline)) { return Err(Declined::Analysis); }
-    let known = MirKnownCalleeSummaries::analyze_for_rewriting(baseline);
+    let known = source.summaries();
     let ownership = StorageOwnership::new(baseline);
     let reads = memory
         .map(|m| read_observations(baseline, m, true))
@@ -302,7 +303,7 @@ fn apply_with_observations(
         let rounds = r.blocks.iter().map(|b| b.ops.len()).sum::<usize>() + 1;
         MirPostHomeRewriteDriver::with_max_rounds(rounds)
             .with_trace(trace)
-            .run_fixed_point_with_known_callees(r, &known, |r, c| {
+            .run_fixed_point_with_known_callees(r, known, |r, c| {
                 let mut plans =
                     peepholes::discover_dead_scratch_stores_matching(r, c, |op| scoped::private_store(&ownership, facts, r.id, op, memory).is_some())
                         .into_iter()
@@ -356,7 +357,7 @@ struct CleanupCandidate {
 }
 
 fn apply_traced(
-    baseline: &MirProgram,
+    source: &RewriteInput<'_>,
     memory: Option<&MirPhysicalMemory>,
     remove_producers: bool,
     reuse_registers: bool,
@@ -366,7 +367,7 @@ fn apply_traced(
 ) -> Result<CleanupCandidate, Declined> {
     let t = trace.child("late-cleanup-analysis", purpose);
     let result = apply_with_observations(
-        baseline,
+        source,
         memory,
         remove_producers,
         &t,
@@ -451,9 +452,11 @@ fn only_cleanup_deletions_with_observations(
     expected == *after
 }
 
-fn callee_contracts_preserved(before: &MirProgram, after: &MirProgram) -> bool {
+fn callee_contracts_preserved(source: &RewriteInput<'_>, after: &MirProgram) -> bool {
+    let before = source.program();
     let ids = before.routines.iter().map(|r| r.id).collect();
-    let old = MirKnownCalleeSummaries::analyze_for_rewriting(before)
+    // Retain the plain baseline summaries for the final placement replay.
+    let old = source.summaries().clone()
         .with_precise_entry_flags(before, &ids);
     let new = MirKnownCalleeSummaries::analyze_for_rewriting(after);
     old.contracts_preserved_by(after, &new).is_ok()
@@ -541,7 +544,8 @@ fn select_definitions(
             return Ok(baseline);
         }
         // No cost emission for programs whose definitions are all still live.
-        match apply_traced(&baseline, None, remove_producers, reuse_registers, trace, "logical-discovery", None) {
+        let source = RewriteInput::new(&baseline);
+        match apply_traced(&source, None, remove_producers, reuse_registers, trace, "logical-discovery", None) {
             Ok(p) if p.program == baseline => { reject(if remove_producers { Declined::NoDeadDefinitions } else { Declined::NoDeadStores }); return Ok(baseline); }
             Err(reason) => { reject(reason); return Ok(baseline); }
             _ => {}
@@ -555,7 +559,7 @@ fn select_definitions(
                 InvocationHomes::with_references_and_calls(&baseline, &references, config.acyclic_call_homes_enabled(), origin)
             });
         let old = measure(&baseline, &references, origin, runtime, trace)?;
-        let CleanupCandidate { program: proposed, deletions, reuse } = match apply_traced(&baseline, Some(&old.memory), remove_producers, reuse_registers, trace, "physical-deletion", facts.as_ref()) {
+        let CleanupCandidate { program: proposed, deletions, reuse } = match apply_traced(&source, Some(&old.memory), remove_producers, reuse_registers, trace, "physical-deletion", facts.as_ref()) {
             Ok(p) if p.program != baseline => p,
             Ok(_) => { reject(Declined::ObservableAlias); return Ok(baseline); }
             Err(reason) => { reject(reason); return Ok(baseline); }
@@ -570,9 +574,9 @@ fn select_definitions(
                 trace.event("late-cleanup-verification", || serde_json::json!({"diagnostics": format!("{diagnostics:?}")}));
                 return Err(Declined::Verification);
             }
-            if !callee_contracts_preserved(&baseline, &proposed) { return Err(Declined::CalleeContract); }
+            if !callee_contracts_preserved(&source, &proposed) { return Err(Declined::CalleeContract); }
             let new = measure_input(&candidate, &references, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
-            if apply_traced(&baseline, Some(&new.memory), remove_producers, reuse_registers, trace, "final-placement-deletion-replay", facts.as_ref())?.program != proposed { return Err(Declined::DeletionReplay); }
+            if apply_traced(&source, Some(&new.memory), remove_producers, reuse_registers, trace, "final-placement-deletion-replay", facts.as_ref())?.program != proposed { return Err(Declined::DeletionReplay); }
             preservation.validate(&new.memory, ranges, config, origin, trace).map_err(Declined::EarlierDecision)?;
             if !improves_cost(&old, &new) {
                 return Err(Declined::Cost);

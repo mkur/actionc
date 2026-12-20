@@ -265,8 +265,8 @@ fn published_callee_accumulator_cannot_change() {
     before.routines.push(caller);
     let mut after = before.clone();
     after.routines[0].blocks[0].ops[0] = imm(24);
-    assert!(!callee_contracts_preserved(&before, &after));
-    assert!(callee_contracts_preserved(&before, &before));
+    assert!(!callee_contracts_preserved(&RewriteInput::new(&before), &after));
+    assert!(callee_contracts_preserved(&RewriteInput::new(&before), &before));
 }
 
 fn sink() -> MirOp {

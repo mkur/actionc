@@ -281,7 +281,7 @@ pub(super) fn select(
             if candidate.verify().is_err() {
                 return Err(Rejection::Verification);
             }
-            if !callee_contracts_preserved(&baseline, &proposed) {
+            if !callee_contracts_preserved(&RewriteInput::new(&baseline), &proposed) {
                 return Err(Rejection::CalleeContract);
             }
             if !std::iter::once(&baseline).chain(references.iter().copied())
