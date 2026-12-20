@@ -264,6 +264,9 @@ pub(super) fn propose_configured(
             if let Some(plan) = views.get(&id) {
                 forbidden.extend(&plan.setup_writes);
             }
+            // Only a trace needs more than the first failure. Reuse the
+            // retained call facts and liveness without forcing expanded analysis.
+            let mut blocked = Vec::new();
             for (site, call, writes, results) in &call_writes {
                 let crosses = (0..width).any(|offset| {
                     let lane = match *mem {
@@ -282,16 +285,24 @@ pub(super) fn propose_configured(
                 }
                 match writes {
                     Ok(writes) => forbidden.extend(writes),
-                    Err(failure) => {
-                        trace.event("cross-call-home-ineligible", || serde_json::json!({
-                            "routine": routine.name, "routine_id": id.0, "home": format!("{mem:?}"),
-                            "object": object_name(retained, mem), "bytes": width,
-                            "site": format!("{site:?}"), "callee": call_name(selected, call),
-                            "reason": failure.reason, "summary_blocker": failure.summary_blocker(selected),
-                        }));
-                        return None;
-                    }
+                    Err(_) if !trace.enabled() => return None,
+                    Err(failure) => blocked.push((*site, *call, *failure)),
                 }
+            }
+            if let Some(((site, call, failure), others)) = blocked.split_first() {
+                trace.event("cross-call-home-ineligible", || serde_json::json!({
+                    "routine": routine.name, "routine_id": id.0, "home": format!("{mem:?}"),
+                    "object": object_name(retained, mem), "bytes": width,
+                    "site": format!("{site:?}"), "callee": call_name(selected, call),
+                    "reason": failure.reason, "summary_blocker": failure.summary_blocker(selected),
+                    "other_blockers": others.iter().map(|(site, call, failure)| serde_json::json!({
+                        "site": format!("{site:?}"), "callee": call_name(selected, call),
+                        "reason": failure.reason, "summary_blocker": failure.summary_blocker(selected),
+                    })).collect::<Vec<_>>(),
+                    "excluded_pool_bytes": zero_page::pool_bytes()
+                        .filter(|byte| forbidden.contains(byte)).collect::<Vec<_>>(),
+                }));
+                return None;
             }
             if acyclic && lifetimes {
                 let result = match &*expanded {

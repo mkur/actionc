@@ -206,7 +206,7 @@ fn certified_inputs_do_not_turn_unknown_reads_or_writes_into_preservation() {
         assert!(facts.inputs(call(&p)).is_ok());
         assert_eq!(
             facts.writes(call(&p)),
-            Err("unknown residence callee writes")
+            Err("reviewed callee lacks a bounded write footprint")
         );
         assert_eq!(verify(&p).is_empty(), dead);
     }

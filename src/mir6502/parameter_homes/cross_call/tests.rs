@@ -559,7 +559,7 @@ fn trace_links_the_live_home_to_the_call_and_nested_write_in_each_view() {
     let source = "BYTE ARRAY data
         PROC WriteAt(CARD i) data(i)=7 RETURN
         PROC Forward(CARD i) WriteAt(i) RETURN
-        CARD FUNC Hold(CARD keep) Forward(5) RETURN(keep)
+        CARD FUNC Hold(CARD keep) Forward(5) Forward(6) RETURN(keep)
         PROC Main() Hold(1) RETURN";
     let (mut input, selected) = programs(source);
     for expanded_only in [false, true] {
@@ -586,5 +586,12 @@ fn trace_links_the_live_home_to_the_call_and_nested_write_in_each_view() {
         assert_eq!(data["summary_blocker"]["routine"], "WriteAt", "{data}");
         assert_eq!(data["summary_blocker"]["reason"], "unbounded indirect write");
         assert!(data["summary_blocker"]["site"].is_string());
+        if !expanded_only {
+            let others = data["other_blockers"].as_array().unwrap();
+            assert_eq!(others.len(), 1);
+            assert_eq!(others[0]["callee"], "Forward");
+            assert_ne!(others[0]["site"], data["site"]);
+            assert_eq!(others[0]["summary_blocker"], data["summary_blocker"]);
+        }
     }
 }

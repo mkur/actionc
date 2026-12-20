@@ -496,6 +496,9 @@ impl<'a> ResidenceCalls<'a> {
             return Err("unresolved forwarded residence write argument");
         }
         if matches!(writes, MirKnownMemoryWrites::Unknown) {
+            if summary.reviewed_facts().is_some_and(|facts| facts.writes.is_none()) {
+                return Err("reviewed callee lacks a bounded write footprint");
+            }
             return Err(summary.write_blocker.map_or("unknown residence callee writes", |(_, _, why)| why));
         }
         let mut footprint = writes.clone();
