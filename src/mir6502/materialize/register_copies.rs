@@ -1,5 +1,5 @@
 //! Diagnostics and rewrites for direct byte copies through the accumulator.
-use crate::mir6502::PreEmission;
+use crate::mir6502::{PreEmission, RewriteInput};
 use super::{layout::MaterializeLayout, stats::MirPeepholeStats};
 use crate::mir6502::analysis::effects::MirFlagSet;
 use crate::mir6502::analysis::effects::classify_op;
@@ -44,15 +44,16 @@ pub(in crate::mir6502) fn select_costed_traced(
         let Some(physical) = physical_memory_input(&original, &baseline, trace) else {
             return Ok(baseline);
         };
+        let source = RewriteInput::new(&baseline);
         let Some((proposed, mut stats, affected)) =
-            apply_traced(&baseline, origin, &physical, trace)
+            apply_traced(&source, origin, &physical, trace)
         else {
             return Ok(baseline);
         };
         if affected.is_empty() {
             return Ok(baseline);
         }
-        let callees = MirKnownCalleeSummaries::analyze_for_rewriting(&baseline);
+        let callees = source.summaries();
         let new_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
         // Earlier caller rewrites can already rely on a callee's incidental A
         // result. Preserve those published exit values as well as the public ABI.
@@ -65,7 +66,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         // unchanged baseline using the independently emitted proposed placement.
         let candidate = PreEmission::new(&proposed, origin);
         let replayed = physical_memory_input(&candidate, &baseline, trace)
-            .and_then(|map| apply_traced(&baseline, origin, &map, trace))
+            .and_then(|map| apply_traced(&source, origin, &map, trace))
             .is_some_and(|(replay, _, _)| replay == proposed);
         let accepted = exits_preserved
             && replayed
@@ -172,17 +173,18 @@ fn apply(
     origin: u16,
     physical: &MirPhysicalMemory,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    apply_traced(baseline, origin, physical, &crate::mir6502::trace::Trace::disabled())
+    apply_traced(&RewriteInput::new(baseline), origin, physical, &crate::mir6502::trace::Trace::disabled())
 }
 
 fn apply_traced(
-    baseline: &MirProgram,
+    source: &RewriteInput<'_>,
     origin: u16,
     physical: &MirPhysicalMemory,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
+    let baseline = source.program();
     let layout = MaterializeLayout::new(baseline, origin);
-    let callees = MirKnownCalleeSummaries::analyze_for_rewriting(baseline);
+    let callees = source.summaries();
     // Explicit source/ABI reads can expose a separately named scratch alias.
     // Private homes keep the existing reaching-definition alias policy.
     let mut observable_reads = Vec::new();
@@ -217,7 +219,7 @@ fn apply_traced(
         let result = MirPostHomeRewriteDriver::with_max_rounds(rounds).with_trace(trace)
             .run_fixed_point_with_memory_map(
                 routine,
-                &callees,
+                callees,
                 |r| {
                     MirMachineMemoryMap::from_routine(r, |mem| {
                         if layout.mem_has_absolute_backing(mem) {
@@ -455,5 +457,5 @@ pub(in crate::mir6502) fn replay_selected(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
     origin: u16, trace: &crate::mir6502::trace::Trace,
 ) -> bool {
-    apply_traced(before, origin, map, trace).is_some_and(|(p, _, _)| p == *selected)
+    apply_traced(&RewriteInput::new(before), origin, map, trace).is_some_and(|(p, _, _)| p == *selected)
 }

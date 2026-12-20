@@ -34,6 +34,20 @@ def generate(dest):
         } else {
             crate::tn_time::count("local_full_checks", 1);
         """)
+    edit(root / "late_rewrite.rs", "        self.summaries\n", """
+        crate::tn_time::count("local_rewrite_requests", 1);
+        let fresh = std::env::var_os("FRESH_REWRITE").is_some();
+        if let Some(old) = self.summaries.get() {
+            if fresh || std::env::var_os("CHECK_REUSE").is_some() {
+                let full = MirKnownCalleeSummaries::analyze_for_rewriting(self.program);
+                assert_eq!(&full, old);
+            }
+            crate::tn_time::count(if fresh { "local_rewrite_builds" } else { "rewrite_reuses" }, 1);
+        } else {
+            crate::tn_time::count("local_rewrite_builds", 1);
+        }
+        self.summaries
+""")
     scope("late_cleanup/mod", "read_observations",
           'if scratch_lifetimes {"scratch-reads"} else {"all-reads"}')
     scope("late_cleanup/mod", "apply_traced", "purpose")

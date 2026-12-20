@@ -9,6 +9,8 @@ mod card_output;
 mod ir;
 mod lower;
 mod late_cleanup;
+mod late_rewrite;
+use late_rewrite::RewriteInput;
 mod materialize;
 mod passes;
 mod parameter_homes;
