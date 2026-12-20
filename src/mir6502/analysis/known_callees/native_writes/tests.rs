@@ -638,3 +638,56 @@ fn paged_store_needs_an_ordinary_base_and_an_intact_pair_but_no_index_bound() {
     p.globals[global].backing = MirGlobalBacking::Absolute(0xfff0);
     check(&p, false);
 }
+
+#[test]
+fn numeric_pointer_reads_are_observations_through_forwarded_arguments() {
+    let program = materialized(
+        "BYTE seen=$0712
+         PROC ReadByte(BYTE POINTER p) seen=p^ RETURN
+         PROC Forward(BYTE POINTER p) ReadByte(p) RETURN
+         PROC Main() Forward($E3) Forward($0700) RETURN",
+    );
+    let observed = native_numeric_observations(&program);
+    for address in [0xe3, 0x0700] {
+        assert!(observed.contains(&(address, 1)), "{observed:?}");
+    }
+    assert!(
+        !observed
+            .iter()
+            .any(|&(base, len)| 0xe4u16.wrapping_sub(base) < len)
+    );
+}
+
+#[test]
+fn both_numeric_sources_of_a_word_comparison_are_observed_with_wrap() {
+    let mut program = materialized("PROC Main() RETURN");
+    let pair = |lo| {
+        MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed {
+            lo: MirFixedZpSlot(lo),
+        })
+    };
+    let store = |slot, byte| MirOp::Store {
+        dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(slot))),
+        src: MirValue::ConstU8(byte),
+        width: MirWidth::Byte,
+    };
+    program.routines[0].blocks[0].ops = vec![
+        store(0xac, 0xff),
+        store(0xad, 0xff),
+        store(0xae, 0xe0),
+        store(0xaf, 0),
+        MirOp::CompareIndirectWords {
+            dst: crate::mir6502::ir::MirCondDest::Flags,
+            op: crate::mir6502::ir::MirCompareOp::Eq,
+            left: pair(0xac),
+            right: pair(0xae),
+            offset: 0,
+            signed: false,
+        },
+    ];
+    let observed = native_numeric_observations(&program);
+    assert!(
+        observed.contains(&(0xffff, 2)) && observed.contains(&(0xe0, 2)),
+        "{observed:?}"
+    );
+}

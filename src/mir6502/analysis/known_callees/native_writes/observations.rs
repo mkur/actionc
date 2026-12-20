@@ -24,7 +24,7 @@ impl BufferUse {
 }
 
 
-/// Collect explicit destinations independently of complete exit summaries.
+/// Collect explicit addresses independently of complete exit summaries.
 /// Even a routine containing another, opaque operation can contain an explicit
 /// address that a relocation must preserve. Each formal is visited once per
 /// routine; concrete addresses stay local to the invocation that supplied them.
@@ -107,15 +107,16 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                         else { ranges.insert((base, bytes)); }
                     }
                 }
-                if let Some(source) = compound_source(op) {
+                for (i, source) in indirect_sources(op).into_iter().enumerate() {
+                    let Some(source) = source else { continue; };
                     let values = trackers.entry(routine.id)
                         .or_insert_with(|| crate::mir6502::runtime_contracts::buffers::argument_values(program, routine))
                         .as_ref();
                     if let Some((base, mut read)) = values.and_then(|values| indirect_base(
                         TracePurpose::NumericObservation, program, routine, &known, values, site,
-                        source, false, || origins.compound_sources.get(&site).copied(),
+                        source, false, || origins.sources.get(&site)?[i],
                     )) {
-                        // Reading both bytes cannot retarget the source pair.
+                        // A read alone cannot retarget the source pair.
                         read.carrier = None;
                         observe(base, read, routine.id, BufferUse::Ordinary, &mut pending, &mut ranges);
                     }
@@ -161,11 +162,8 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                     }
                     continue;
                 }
-                let destination = if let MirOp::Store {
-                    dst: MirAddr::Deref { ptr, offset },
-                    width,
-                    ..
-                } = op
+                let access = if let MirOp::Store { dst: MirAddr::Deref { ptr, offset }, width, .. }
+                    | MirOp::Load { src: MirAddr::Deref { ptr, offset }, width, .. } = op
                 {
                     let write = FormalWrite {
                         argument: 0,
@@ -200,7 +198,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
                 } else {
                     None
                 };
-                if let Some((base, write)) = destination {
+                if let Some((base, write)) = access {
                     let usage = if matches!(op, MirOp::IndirectWordCompound { .. } | MirOp::AbsoluteWordSubToIndirect { .. }) {
                         BufferUse::CompoundDestination
                     } else {

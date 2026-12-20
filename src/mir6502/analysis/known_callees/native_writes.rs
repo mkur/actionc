@@ -72,13 +72,36 @@ fn destination(op: &MirOp) -> Option<IndirectAccess> {
     }
 }
 
-fn compound_source(op: &MirOp) -> Option<IndirectAccess> {
-    let MirOp::IndirectWordCompound {
-        source: MirAddressConsumer::IndirectIndexedY(pair),
-        offset,
-        ..
-    } = op else { return None; };
-    Some((*pair, *offset, 2, false))
+/// Selected pointer reads, including both operands of a comparison. The
+/// address pair and live Y are sampled before the instruction executes.
+fn indirect_sources(op: &MirOp) -> [Option<IndirectAccess>; 2] {
+    use crate::mir6502::ir::MirByteIndexedSource;
+    let read = |source: MirAddressConsumer, offset, bytes| {
+        Some((source.pointer_pair(), offset, bytes, source.preserves_index_in_y()))
+    };
+    let first = match op {
+        MirOp::Load { src: MirAddr::FixedIndirectIndexedY { zp }, width, .. } =>
+            Some((MirPointerPair::Fixed { lo: *zp }, 0, crate::mir6502::abi::action_arg_width_bytes(*width), true)),
+        MirOp::Load { src: MirAddr::IndirectIndexedY { zp }, width, .. } =>
+            Some((MirPointerPair::Virtual(*zp), 0, crate::mir6502::abi::action_arg_width_bytes(*width), true)),
+        MirOp::BinaryDirectIndexedByte { source: MirByteIndexedSource::FixedIndirectY { zp }, .. } =>
+            Some((MirPointerPair::Fixed { lo: *zp }, 0, 1, true)),
+        MirOp::LoadIndirect { consumer: source, offset, .. }
+        | MirOp::OffsetPointerByIndirectByte { source, offset, .. }
+        | MirOp::OffsetPointerByIndirectBytePlusOne { source, offset, .. } => read(*source, *offset, 1),
+        MirOp::CopyIndirectWord { source, source_offset, .. } => read(*source, *source_offset, 2),
+        MirOp::CopyIndirectBytesToFixedZp { source, source_offset, destinations } =>
+            u16::try_from(destinations.len()).ok().and_then(|bytes| read(*source, *source_offset, bytes)),
+        MirOp::IndirectByteCompound { source, target, offset, .. } =>
+            return [read(*source, *offset, 1), read(*target, *offset, 1)],
+        MirOp::IndirectWordCompound { source, offset, .. } => read(*source, *offset, 2),
+        MirOp::CompareIndirectBytes { left, right, offset, .. } =>
+            return [read(*left, *offset, 1), read(*right, *offset, 1)],
+        MirOp::CompareIndirectWords { left, right, offset, .. } =>
+            return [read(*left, *offset, 2), read(*right, *offset, 2)],
+        _ => None,
+    };
+    [first, None]
 }
 
 fn fixed_pair(routine: &MirRoutine, pair: MirPointerPair) -> Option<u8> {

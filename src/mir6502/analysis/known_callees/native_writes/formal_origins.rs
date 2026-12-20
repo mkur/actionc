@@ -45,7 +45,7 @@ struct FormalOrigins<'a> {
 #[derive(Default)]
 pub(in super::super) struct FormalAccessOrigins {
     pub(in super::super) destinations: BTreeMap<MirSite, EntryByte>,
-    pub(super) compound_sources: BTreeMap<MirSite, EntryByte>,
+    pub(super) sources: BTreeMap<MirSite, [Option<EntryByte>; 2]>,
 }
 
 pub(in super::super) fn formal_origins(
@@ -97,8 +97,8 @@ pub(in super::super) fn formal_origins(
                 if let Some(argument) = destination {
                     sites.destinations.insert(site, argument);
                 }
-                if let Some(argument) = source {
-                    sites.compound_sources.insert(site, argument);
+                if source.iter().any(Option::is_some) {
+                    sites.sources.insert(site, source);
                 }
             });
         }
@@ -167,7 +167,7 @@ impl FormalOrigins<'_> {
         &self,
         block: &MirBlock,
         mut state: Origins,
-        mut access: impl FnMut(MirSite, Option<EntryByte>, Option<EntryByte>),
+        mut access: impl FnMut(MirSite, Option<EntryByte>, [Option<EntryByte>; 2]),
     ) -> Origins {
         for (op_index, op) in block.ops.iter().enumerate() {
             let dest = destination(op).and_then(|(pair, offset, bytes, indexed)| {
@@ -176,13 +176,13 @@ impl FormalOrigins<'_> {
             match self.purpose {
                 TracePurpose::Preservation | TracePurpose::ReviewedBuffer | TracePurpose::IndexedCell => {
                     if let Some((arg, ..)) = dest {
-                        access(MirSite::Op { block: block.id, op_index }, Some(arg), None);
+                        access(MirSite::Op { block: block.id, op_index }, Some(arg), [None; 2]);
                     }
                 }
                 TracePurpose::NumericObservation => {
-                    let source = compound_source(op)
-                        .and_then(|(pair, ..)| self.argument(pair, &state));
-                    if dest.is_some() || source.is_some() {
+                    let source = indirect_sources(op).map(|access|
+                        access.and_then(|(pair, ..)| self.argument(pair, &state)));
+                    if dest.is_some() || source.iter().any(Option::is_some) {
                         access(MirSite::Op { block: block.id, op_index }, dest.map(|(arg, ..)| arg), source);
                     }
                 }

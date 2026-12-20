@@ -226,3 +226,48 @@ fn ordinary_write_preserves_later_descendant_conflicts_and_sibling_exposure() {
         }
     }
 }
+
+#[test]
+fn numeric_pointer_read_protects_the_byte_even_after_caller_locals_die() {
+    // The destination is reloaded from program state. The literal in Work
+    // independently identifies the byte that must survive caller placement.
+    let source = "BYTE result=$0712,seen=$0713,raw=$0714
+        CARD start=$0710
+        PROC Work()
+          BYTE POINTER p
+          p=$E0
+          result=p^
+        RETURN
+        PROC Main()
+          BYTE x,y,z
+          BYTE POINTER dest
+          start=$E0 dest=start dest^=77
+          x=raw y=raw+1 z=raw+2
+          seen=x+y+z
+          Work()
+        RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let output = mir6502::generate_output_with_config_and_runtime(
+            &nir(source),
+            0x3000,
+            &Mir6502Config::optimized(),
+            runtime,
+        )
+        .unwrap();
+        let (mut vm, profile) = support::vm_for(runtime);
+        let entry = vm
+            .load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+            .unwrap()
+            .run_address
+            .unwrap();
+        for raw in [5u8, 0, 255] {
+            vm.bus_mut().ram_mut().write(0x714, raw);
+            vm = machine::call(vm, &mut Observe, entry, &[]);
+            assert_eq!(
+                machine::bytes(&vm, 0x712, 2),
+                [77, raw.wrapping_mul(3).wrapping_add(3)],
+                "{runtime:?} raw={raw}"
+            );
+        }
+    }
+}
