@@ -221,10 +221,16 @@ Use the same address evidence in both directions. An in-bounds byte of
 ordinary image storage above page zero is disjoint from a private ZP
 home. A literal pointer such as `p=$E0` followed by `p^` observes that
 physical byte even when the caller installed its value through a different
-pointer. Retain the identity of the address through argument forwarding.
-Check both operands of indirect comparisons, the width of word accesses
-and 16-bit wrap. A load from a mutable word alone cannot certify an
-ordinary buffer.
+pointer. The same rule applies when the environment supplied the byte
+and the program only reads it. Retain the identity of the address through
+argument forwarding. Check both operands of indirect comparisons, the
+width of word accesses and 16-bit wrap.
+
+Collect literal alternatives through word copies before byte selection
+can obscure them. At a join, protect each possible address. Two names
+for one fixed cell share those alternatives, while local identities
+remain scoped to their routines. This inventory can only exclude placements.
+A load from a mutable word alone cannot certify an ordinary buffer.
 
 An indirect read can observe a store after the stored value has died
 in the caller. Protect the old and proposed locations against explicit

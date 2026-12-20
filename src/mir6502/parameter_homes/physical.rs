@@ -50,12 +50,30 @@ pub(super) fn needs_observation_proof(p: &MirProgram, r: &MirRoutine) -> bool {
     false
 }
 
-/// Exclude known numeric observations before choosing homes. Symbolic ranges
-/// and overlaps with the old inline homes still require the final layouts.
-pub(super) fn observed_zero_page(p: &MirProgram) -> Result<BTreeSet<u8>, UnresolvedObservation> {
-    let ranges = numeric_observations(p, None)?;
-    Ok(zero_page::pool_bytes().filter(|&byte| ranges.iter().any(|&(start, bytes)|
-        u16::from(byte).wrapping_sub(start) < bytes)).collect())
+fn buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>) -> Vec<(u16, u16)> {
+    use crate::mir6502::analysis::known_callees::{native_numeric_observations_with_layout, numeric_buffer_observations};
+    let mut ranges: Vec<_> = numeric_buffer_observations(p)
+        .into_iter().map(|(_, address, size, _)| (address, size)).collect();
+    ranges.extend(native_numeric_observations_with_layout(p, memory));
+    ranges
+}
+
+fn pool_overlap(ranges: &[(u16, u16)]) -> BTreeSet<u8> {
+    zero_page::pool_bytes().filter(|&byte| ranges.iter().any(|&(start, bytes)|
+        u16::from(byte).wrapping_sub(start) < bytes)).collect()
+}
+
+/// Even a read-only routine can observe a physical byte written by a caller
+/// before the call. It need not assume any machine inputs to do so.
+pub(super) fn buffer_zero_page(p: &MirProgram) -> BTreeSet<u8> {
+    pool_overlap(&buffer_ranges(p, None))
+}
+
+/// Symbolic overlaps with the old inline homes still require the final layouts.
+pub(super) fn observed_zero_page(p: &MirProgram, buffers: &BTreeSet<u8>) -> Result<BTreeSet<u8>, UnresolvedObservation> {
+    let mut bytes = pool_overlap(&non_buffer_ranges(p, None, false)?);
+    bytes.extend(buffers);
+    Ok(bytes)
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -136,11 +154,16 @@ pub(in crate::mir6502) fn verify(
             return Err(error("unproven indirect subtraction destination in the selected layout"));
         }
     }
+    if p.routines.iter().all(|r| r.frame.resident_bytes().is_empty()) {
+        return Ok(());
+    }
+    let mut observations = buffer_ranges(p, Some(memory));
+    verify_buffer_addresses(memory, None, &observations)?;
     let objects = records(p, memory)?;
     if objects.is_empty() {
         return Ok(());
     }
-    let observations = numeric_observations(p, Some(memory)).map_err(UnresolvedObservation::diagnostics)?;
+    observations.extend(non_buffer_ranges(p, Some(memory), false).map_err(UnresolvedObservation::diagnostics)?);
     for object in objects {
         check_selected(p, object, memory, &observations)?;
     }
@@ -177,7 +200,11 @@ pub(super) fn verify_relocation(
 ) -> Result<(), Vec<MirDiagnostic>> {
     fixed_sharing::replay(new_input, &[(old_input, &old.memory), (&old.program, &old.memory),
         (new_input, &new.memory), (&new.program, &new.memory)])?;
-    verify_handoff_buffer_addresses(old, new, old_input, new_input)?;
+    // Retained inputs are resolved only in the executable produced from them.
+    let sources = [(old_input, &old.memory), (new_input, &new.memory),
+        (&old.program, &old.memory), (&new.program, &new.memory)];
+    let mut observations: Vec<_> = sources.iter().flat_map(|(p, memory)| buffer_ranges(p, Some(memory))).collect();
+    verify_buffer_addresses(&new.memory, Some((old, &new.program)), &observations)?;
     for routine in old.program.routines.iter().filter(|r| indirect_subtraction::needs_proof(r)) {
         if new.program.routines.iter().any(|r| r.id == routine.id && !r.frame.resident_bytes().is_empty())
             && !indirect_subtraction::proven(&old.program, &old.memory, routine)
@@ -190,10 +217,9 @@ pub(super) fn verify_relocation(
     if objects.is_empty() && removed.is_empty() {
         return Ok(());
     }
-    // Retained inputs are resolved only in the executable produced from them.
-    let sources = [(old_input, &old.memory), (new_input, &new.memory),
-        (&old.program, &old.memory), (&new.program, &new.memory)];
-    let observations = resolve_sources(&sources)?;
+    for (p, memory) in sources {
+        observations.extend(non_buffer_ranges(p, Some(memory), false).map_err(UnresolvedObservation::diagnostics)?);
+    }
     for object in removed {
         check(object, &old.memory, &observations)?;
     }
@@ -258,31 +284,43 @@ fn removed_inline_parameters<'a>(
     Ok(removed)
 }
 
-// Handoff lanes are consumed before the callee uses its ABI scratch. Explicit
-// buffer addresses still observe physical storage on both sides of relocation.
-fn verify_handoff_buffer_addresses(
-    old: &super::super::preparation::Executable, new: &super::super::preparation::Executable,
-    old_input: &MirProgram, new_input: &MirProgram,
+// A numeric pointer can observe both an old inline object and a proposed
+// resident byte, even when the lifetime ends before an ABI scratch write.
+fn verify_buffer_addresses(
+    memory: &MirPhysicalMemory, relocation: Option<(&Executable, &MirProgram)>, ranges: &[(u16, u16)],
 ) -> Result<(), Vec<MirDiagnostic>> {
-    let changed: BTreeSet<_> = new.program.routines.iter().filter(|r|
-        r.frame.parameter_handoff.is_some() && old.program.routines.iter().find(|o| o.id == r.id)
-            .is_some_and(|o| o.frame.parameter_homes != r.frame.parameter_homes))
-        .map(|r| r.id).collect();
-    if changed.is_empty() { return Ok(()); }
-    let mut ranges = BTreeSet::new();
-    for (p, memory) in [(old_input, &old.memory), (new_input, &new.memory),
-        (&old.program, &old.memory), (&new.program, &new.memory)] {
-        ranges.extend(crate::mir6502::analysis::known_callees::numeric_buffer_observations(p)
-            .into_iter().map(|(_, a, n, _)| (a, n)));
-        ranges.extend(crate::mir6502::analysis::known_callees::native_numeric_observations_with_layout(p, Some(memory)));
-    }
     if ranges.is_empty() { return Ok(()); }
-    for layout in [&old.memory, &new.memory] {
-        for storage in layout.source_storage().ok_or_else(|| error("missing handoff storage inventory"))? {
-            if matches!(storage.object, SourceObject::Routine { owner, base:MirStorageBase::Param(_), .. } if changed.contains(&owner))
-                && ranges.iter().any(|&(start, size)| (0..size).any(|i| storage.contains(start.wrapping_add(i)))) {
-                return Err(error("numeric buffer observation overlaps an old or proposed handoff parameter"));
-            }
+    let overlaps = |s: &SourceStorage| ranges.iter().any(|&(base, size)|
+        (0..s.bytes).any(|i| s.address.wrapping_add(i).wrapping_sub(base) < size));
+    let inventory = memory.source_storage().ok_or_else(|| error("missing resident storage inventory"))?;
+    if inventory.iter().any(|s| matches!(s.binding,
+        Some(SourceBinding::Parameter(MirParamHome::ZeroPage(_) | MirParamHome::Lanes(_)))
+        | Some(SourceBinding::Local(MirLocalHome::ZeroPage(_) | MirLocalHome::PersistentZeroPage(_))))
+        && overlaps(s))
+    {
+        return Err(error("numeric buffer observation overlaps a proposed home"));
+    }
+
+    // An old inline parameter can disappear entirely in a register handoff.
+    // Look up its binding by identity even when it has no new memory range.
+    let Some((old, new)) = relocation else { return Ok(()); };
+    let previous = old.memory.source_storage().ok_or_else(|| error("missing previous storage inventory"))?;
+    for storage in previous {
+        let SourceObject::Routine { owner, ref base, .. } = storage.object else { continue; };
+        if !overlaps(storage) { continue; }
+        let before = old.program.routines.iter().find(|r| r.id == owner);
+        let after = new.routines.iter().find(|r| r.id == owner);
+        let (Some(before), Some(after)) = (before, after) else { continue; };
+        let moved = match *base {
+            MirStorageBase::Param(id) => before.frame.parameter_home(id) != after.frame.parameter_home(id),
+            MirStorageBase::Local(id) => before.frame.local_home(id) != after.frame.local_home(id),
+            _ => false,
+        };
+        if moved {
+            return Err(error(&format!(
+                "numeric observation overlaps an old home: {:?} at ${:04X} ({} bytes)",
+                storage.object, storage.address, storage.bytes
+            )));
         }
     }
     Ok(())
@@ -368,11 +406,15 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
 // The fixed-local proof accounts for ordinary numeric loads and stores by
 // instruction site. Every other numeric observer remains a physical exclusion.
 pub(super) fn observation_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
+    let mut out = buffer_ranges(p, memory);
+    out.extend(non_buffer_ranges(p, memory, site_checked)?);
+    Ok(out)
+}
+
+fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
     use crate::mir6502::analysis::sites::MirSite;
     use crate::mir6502::runtime_contracts::{buffers, library, library_invocation};
-    let mut out: Vec<_> = crate::mir6502::analysis::known_callees::numeric_buffer_observations(p)
-        .into_iter().map(|(_, address, size, _)| (address, size)).collect();
-    out.extend(crate::mir6502::analysis::known_callees::native_numeric_observations_with_layout(p, memory));
+    let mut out = Vec::new();
     let sargs = selected_helper(p, MirRuntimeHelper::SArgs).map(|helper| &helper.target);
     if sargs.is_some() {
         out.extend(SARGS_STATE.iter().map(|state| (u16::from(state.address()), 1)));

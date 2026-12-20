@@ -66,7 +66,8 @@ pub(super) fn propose_configured(
     let lifetimes = config.enable_zp_home_lifetimes;
     let acyclic = config.acyclic_call_homes_enabled();
     let addresses = ObjectAddressControl::for_home_placement(input);
-    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input));
+    let buffers = std::cell::LazyCell::new(|| physical::buffer_zero_page(input));
+    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers));
     let empty = BTreeSet::new();
     // Bindings and source exposure belong to the retained input. Only call
     // enumeration and site-based analyses use the expanded planning routine.
@@ -135,7 +136,7 @@ pub(super) fn propose_configured(
                         return None;
                     }
                 }
-            } else { &empty };
+            } else { &*buffers };
             Some((index, routine, calls, observed_zp))
         })
         .collect();

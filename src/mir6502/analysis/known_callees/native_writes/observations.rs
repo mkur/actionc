@@ -45,6 +45,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
     };
     let indexed_targets = observation_targets(program);
     let mut ranges = BTreeSet::new();
+    retained_pointer_observations(program, &mut ranges);
     let mut pending = Vec::new();
     let mut seen = BTreeSet::new();
     let mut calls = BTreeMap::<_, Vec<_>>::new();
@@ -239,6 +240,88 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
         }
     }
     ranges
+}
+
+/// Before selection splits words into lanes, follow copies backwards from
+/// indirect accesses to literal assignments. Keep all alternatives at joins
+/// and across calls through shared cells. This is only an exclusion list:
+/// no assignment is assumed to reach a use or prove that a byte is safe.
+fn retained_pointer_observations(program: &MirProgram, ranges: &mut BTreeSet<(u16, u16)>) {
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+    enum Word {
+        Literal(u16),
+        Temp(RoutineId, crate::mir6502::ir::MirTempId),
+        Cell(Option<RoutineId>, MirMem),
+    }
+    let mut sources = BTreeMap::<Word, Vec<Word>>::new();
+    let mut pending = Vec::new();
+    for r in &program.routines {
+        let cell = |mem: &MirMem| {
+            if let Some(address) = fixed_storage_address(program, mem) {
+                Word::Cell(None, MirMem::Absolute(address))
+            } else {
+                let shared = matches!(mem, MirMem::Global { .. } | MirMem::Static { .. });
+                Word::Cell((!shared).then_some(r.id), mem.clone())
+            }
+        };
+        let value = |v: &MirValue| match v {
+            MirValue::ConstU8(n) => Some(Word::Literal(u16::from(*n))),
+            MirValue::ConstU16(n) => Some(Word::Literal(*n)),
+            MirValue::Def(MirDef::VTemp(temp)) => Some(Word::Temp(r.id, *temp)),
+            _ => None,
+        };
+        for op in r.blocks.iter().flat_map(|b| &b.ops) {
+            let (addr, width) = match op {
+                MirOp::Extend { dst: MirDef::VTemp(temp), src: MirValue::ConstU8(n),
+                    from_width: MirWidth::Byte, to_width: MirWidth::Word, signed } => {
+                    let n = if *signed { *n as i8 as u16 } else { u16::from(*n) };
+                    sources.entry(Word::Temp(r.id, *temp)).or_default().push(Word::Literal(n));
+                    continue;
+                }
+                MirOp::Load { dst: MirDef::VTemp(temp), src: MirAddr::Direct(mem), width: MirWidth::Word } => {
+                    sources.entry(Word::Temp(r.id, *temp)).or_default().push(cell(mem));
+                    continue;
+                }
+                MirOp::Store { dst: MirAddr::Direct(mem), src, width: MirWidth::Word } => {
+                    if let Some(source) = value(src) {
+                        sources.entry(cell(mem)).or_default().push(source);
+                    }
+                    continue;
+                }
+                MirOp::Load { src, width, .. } => (src, width),
+                MirOp::Store { dst, width, .. } => (dst, width),
+                _ => continue,
+            };
+            let (base, offset) = match addr {
+                MirAddr::Deref { ptr, offset } => (value(ptr), *offset),
+                MirAddr::PointerCell { ptr, offset } => (Some(cell(ptr)), *offset),
+                MirAddr::ComputedIndex { base, offset, .. } => (value(base), *offset),
+                MirAddr::PointerIndex { ptr, offset, .. } => (Some(cell(ptr)), *offset),
+                _ => continue,
+            };
+            let Some(base) = base else { continue; };
+            let offset = match addr {
+                MirAddr::ComputedIndex { index, elem_size, .. }
+                | MirAddr::PointerIndex { index, elem_size, .. } => {
+                    // The indexed site analysis handles nonliteral bounds.
+                    let Some(Word::Literal(i)) = value(index) else { continue; };
+                    offset.wrapping_add(i.wrapping_mul(*elem_size))
+                }
+                _ => offset,
+            };
+            pending.push((base, offset, crate::mir6502::abi::action_arg_width_bytes(*width)));
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some((base, offset, bytes)) = pending.pop() {
+        if let Word::Literal(n) = base {
+            ranges.insert((n.wrapping_add(offset), bytes));
+        } else if let Some(values) = sources.get(&base)
+            && seen.insert((base, offset, bytes))
+        {
+            pending.extend(values.iter().cloned().map(|v| (v, offset, bytes)));
+        }
+    }
 }
 
 fn record_indexed(

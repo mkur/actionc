@@ -265,6 +265,21 @@ fn cross_call_trial_replays_the_mixed_frame_and_places_a_live_caller_home() {
         let errors = physical::verify_relocation(&baseline, &result.executable, &retained, &observed)
             .unwrap_err();
         assert!(errors.iter().any(|error| error.message.contains("numeric observation overlaps")));
+
+        // The same old and new addresses can be observed through a pointer
+        // even if the selected instruction later loses its literal origin.
+        let mut observed = (*result.input).clone();
+        observed.routines.iter_mut().find(|r| r.name == "Main").unwrap().blocks[0].ops.push(
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Deref { ptr: MirValue::ConstU16(address), offset: 0 },
+                width: MirWidth::Byte,
+            },
+        );
+        let errors = physical::verify_relocation(&baseline, &result.executable, &retained, &observed)
+            .unwrap_err();
+        let reason = if address == old_x { "overlaps an old home" } else { "overlaps a proposed home" };
+        assert!(errors.iter().any(|error| error.message.contains(reason)), "{errors:?}");
     }
 }
 

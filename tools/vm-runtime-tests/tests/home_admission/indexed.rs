@@ -345,3 +345,60 @@ fn reviewed_buffer_homes_depend_on_the_pointer_origin() {
         }
     }
 }
+
+#[test]
+fn read_only_numeric_pointers_protect_memory_supplied_by_the_environment() {
+    for (reader, call, on_zero) in [
+        ("Work() BYTE POINTER p p=start result=p^", "Work()", 77),
+        ("Work() BYTE ARRAY p p=$E0 result=p(0)", "Work()", 77),
+        ("Work(BYTE POINTER p) result=p^", "Work($E0)", 77),
+        (
+            "Work() BYTE POINTER p IF raw#0 THEN p=$E0 ELSE p=$0800 FI result=p^",
+            "Work()",
+            99,
+        ),
+    ] {
+        let source = format!(
+            "BYTE result=$0712,seen=$0713,raw=$0714
+            CARD start=$0710
+            PROC {reader} RETURN
+            PROC Main()
+              BYTE x,y,z
+              start=$E0
+              x=raw y=raw+1 z=raw+2
+              seen=x+y+z
+              {call}
+            RETURN"
+        );
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let output = mir6502::generate_output_with_config_and_runtime(
+                &nir(&source),
+                0x3000,
+                &Mir6502Config::optimized(),
+                runtime,
+            )
+            .unwrap();
+            let (mut vm, profile) = support::vm_for(runtime);
+            let entry = vm
+                .load_atari_object_for_execution(
+                    profile,
+                    &actionc::codegen::format_load_file(&output),
+                )
+                .unwrap()
+                .run_address
+                .unwrap();
+            for (raw, expected) in [(0, on_zero), (5, 77)] {
+                let ram = vm.bus_mut().ram_mut();
+                ram.write(0xe0, 77);
+                ram.write(0x800, 99);
+                ram.write(0x714, raw);
+                vm = machine::call(vm, &mut Observe, entry, &[]);
+                assert_eq!(
+                    machine::bytes(&vm, 0x712, 2),
+                    [expected, raw * 3 + 3],
+                    "{runtime:?} {reader} raw={raw}"
+                );
+            }
+        }
+    }
+}

@@ -173,7 +173,8 @@ fn propose_with_layout(
     mixed: bool, origin: u16, shares: &fixed_sharing::Candidates,
 ) -> Option<MirProgram> {
     let addresses = ObjectAddressControl::for_home_placement(input);
-    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input));
+    let buffers = std::cell::LazyCell::new(|| physical::buffer_zero_page(input));
+    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers));
     let empty = BTreeSet::new();
     let mut proposal = input.clone();
     let mut changed = false;
@@ -193,7 +194,7 @@ fn propose_with_layout(
         let forbidden = if physical::needs_observation_proof(input, routine) {
             let Ok(bytes) = &*observations else { continue };
             bytes
-        } else { &empty };
+        } else { &*buffers };
         let allowed = shares.get(&routine.id).unwrap_or(&empty);
         let forbidden = forbidden.difference(allowed).copied().collect();
         if let Some(bindings) =

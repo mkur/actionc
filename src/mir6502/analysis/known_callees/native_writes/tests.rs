@@ -691,3 +691,28 @@ fn both_numeric_sources_of_a_word_comparison_are_observed_with_wrap() {
         "{observed:?}"
     );
 }
+
+#[test]
+fn retained_pointer_reloads_collect_aliases_and_branch_alternatives() {
+    let source = "BYTE raw=$0714, result=$0712
+         CARD start=$0710, alias=$0710
+         PROC Work()
+           BYTE POINTER p, q
+           IF raw#0 THEN p=$E0 ELSE p=$0800 FI
+           result=p^
+           q=alias result=q^
+         RETURN
+         PROC Main()
+           CARD n
+           n=$E8
+           start=$E4
+           Work()
+         RETURN";
+    let p = crate::mir6502::lower_program(&lower(source)).unwrap();
+    let observed = native_numeric_observations(&p);
+    for address in [0xe0, 0x800, 0xe4] {
+        assert!(observed.contains(&(address, 1)), "{observed:?}");
+    }
+    // A word in another routine can have the same local ID as p.
+    assert!(!observed.contains(&(0xe8, 1)), "{observed:?}");
+}
