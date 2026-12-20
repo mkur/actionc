@@ -108,14 +108,9 @@ fn case_nir_keeps_one_selector_call_and_explicit_else() {
 #[test]
 fn case_contextual_names_and_rejected_header_forms() {
     lower(
-        "BYTE value\nPROC Case() RETURN\nPROC When() RETURN\nPROC Esac() RETURN\nPROC Main()\nCase() When() Esac()\nCASE value OF\nWHEN 1 THEN\nCase() When() Esac()\nESAC\nRETURN",
+        "BYTE value\nPROC Case() RETURN\nPROC When() RETURN\nPROC Esac() RETURN\nPROC Main()\nCase() When() Esac()\nCASE value OF\nWHEN 1 THEN\nCase() When() Esac() When() IF value THEN Esac() FI\nESAC\nRETURN",
     );
-    for arm in [
-        "WHEN _ THEN",
-        "WHEN 1 IF THEN",
-        "WHEN 1 THEN value=2",
-        "WHEN 1",
-    ] {
+    for arm in ["WHEN _ THEN", "WHEN 1 IF THEN", "WHEN 1"] {
         let source = format!("BYTE value\nPROC Main()\nCASE value OF\n{arm}\nESAC\nRETURN");
         assert!(parse(&tokenize(&source).unwrap()).is_err(), "{source}");
     }
@@ -132,8 +127,76 @@ fn case_contextual_names_and_rejected_header_forms() {
         let source = format!("BYTE value\nPROC Main()\nCASE value OF\n{body}\nESAC\nRETURN");
         assert!(parse(&tokenize(&source).unwrap()).is_err(), "{source}");
     }
-    let source = "BYTE value\nPROC Main()\nCASE value OF\nWHEN 1 THEN\nESAC RETURN\nRETURN";
-    assert!(parse(&tokenize(source).unwrap()).is_err());
+    let missing = "BYTE value PROC Main() CASE OF WHEN 1 THEN value=2 ESAC RETURN";
+    let errors = parse(&tokenize(missing).unwrap()).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.message.contains("expected CASE selector"))
+    );
+    lower("BYTE value PROC Main() CASE value OF WHEN 1 THEN value=2 ESAC RETURN");
+}
+
+#[test]
+fn case_boundaries_distinguish_calls_names_and_parenthesized_patterns() {
+    lower(
+        "BYTE key
+        PROC Case(BYTE n) RETURN PROC Of() RETURN
+        PROC When(BYTE n) RETURN PROC Esac() RETURN
+        PROC Main()
+        Case(1) Of()
+        IF key THEN CASE (key) OF WHEN (1) THEN When(1) Esac()
+        WHEN (2) IF key THEN Case(2) Of() ELSE Of() ESAC FI
+        RETURN",
+    );
+    lower(
+        "BYTE key,When,Esac,out PROC Main()
+        CASE key OF WHEN 0 THEN When=key Esac=When out=
+        When
+        out=out+
+        Esac
+        WHEN 1 THEN WHEN 2 THEN ELSE out=Esac ESAC out=When RETURN",
+    );
+}
+
+#[test]
+fn wrapped_patterns_and_nested_guards_end_at_their_own_then() {
+    lower(
+        "BYTE key,out PROC Main()
+        CASE ; selector
+        (key)
+        OF ; arms
+        WHEN 1
+        , 2 TO
+        4 IF
+        CASE key OF WHEN 1 THEN IF key THEN 1 ELSE 0 FI ELSE 0 ESAC
+        THEN ; matched
+        CASE key OF WHEN 1 THEN out=1 ESAC
+        WHEN _ IF key THEN out=2 ELSE out=3 ESAC RETURN",
+    );
+    lower(
+        "TYPE Maybe=VARIANT [NONE SOME [BYTE n]] Maybe v BYTE out PROC Main()
+        CASE v OF WHEN Maybe.SOME(n) IF n THEN out=n ELSE out=0 ESAC RETURN",
+    );
+}
+
+#[test]
+fn missing_then_points_to_the_header_in_the_edited_source() {
+    for newline in ["\n", "\r\n"] {
+        let source = [
+            "BYTE key PROC Main() CASE key",
+            "OF",
+            " WHEN 1",
+            "ESAC PROC Next() RETURN",
+        ]
+        .join(newline);
+        let errors = parse(&tokenize(&source).unwrap()).unwrap_err();
+        assert!(
+            errors.iter().any(|e| e.message.contains("expected THEN")
+                && &source[e.span.start..e.span.end] == "WHEN"),
+            "{errors:?}"
+        );
+    }
 }
 
 #[test]

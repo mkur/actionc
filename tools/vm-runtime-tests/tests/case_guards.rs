@@ -25,21 +25,15 @@ PROC Main()
  CASE Read() OF
  WHEN Outer.EMPTY IF 1/zero THEN
    output(0)=255
- WHEN Outer.WRAP(Inner.DATA(saved,7)) IF Reject(saved,7) THEN
-   output(0)=254
- WHEN Outer.WRAP(Inner.DATA(saved,7)) IF saved.value=9 THEN
-   output(0)=saved.value
+ WHEN Outer.WRAP(Inner.DATA(saved,7)) IF Reject(saved,7) THEN output(0)=254
+ WHEN Outer.WRAP(Inner.DATA(saved,7))
+   IF saved.value=9 THEN output(0)=saved.value
  WHEN _ IF 1/zero THEN
    output(0)=253
  ELSE
    output(0)=252
  ESAC
- CASE current OF
- WHEN Outer.EMPTY THEN
-   output(1)=1
- ELSE
-   output(1)=0
- ESAC
+ CASE current OF WHEN Outer.EMPTY THEN output(1)=1 ELSE output(1)=0 ESAC
  DO OD
 RETURN
 "#;

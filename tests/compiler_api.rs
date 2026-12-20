@@ -1163,3 +1163,54 @@ fn invalid_source_returns_diagnostics_without_creating_outputs() {
         "the compiler API wrote an output file"
     );
 }
+
+#[test]
+fn case_layout_preserves_executable_bytes() {
+    let temp = TestDir::new();
+    let expanded = "BYTE key,out
+PROC Main()
+  CASE key OF
+  WHEN 1,2 TO 4 IF key THEN
+    out=CASE key OF
+    WHEN 1 THEN
+      7
+    ELSE
+      3
+    ESAC
+  ELSE
+    out=9
+  ESAC
+RETURN";
+    let compact = expanded.split_whitespace().collect::<Vec<_>>().join(" ");
+    let wrapped = compact.replace(' ', "\r\n");
+    let path = write_source(&temp, "expanded.act", expanded);
+    let joined = write_source(&temp, "joined.act", &compact);
+    let split = write_source(&temp, "wrapped.act", &wrapped);
+    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let options = CompileOptions::for_mode(mode)
+                .with_runtime(runtime)
+                .with_origin(0x4000);
+            let expected = compile_file(&path, &options).unwrap();
+            for layout in [&joined, &split] {
+                let actual = compile_file(layout, &options).unwrap();
+                assert_eq!(
+                    expected.object_bytes(),
+                    actual.object_bytes(),
+                    "{mode:?} {runtime:?} {layout:?}"
+                );
+            }
+        }
+    }
+    let errors = compile_file(
+        &joined,
+        &CompileOptions::for_mode(CompileMode::Compatibility),
+    )
+    .unwrap_err();
+    assert!(
+        errors
+            .to_string()
+            .contains("CASE requires the modern profile"),
+        "{errors}"
+    );
+}

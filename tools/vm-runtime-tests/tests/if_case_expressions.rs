@@ -32,12 +32,8 @@ RETURN(Mark(n))
 BYTE FUNC Sum(BYTE a,b)
 RETURN(a+b)
 BYTE FUNC Select(BYTE flag)
-RETURN(IF flag THEN Mark(30) ELSE CASE Mark(2) OF
-WHEN 2 THEN
-  Mark(31)
-ELSE
-  Mark(255)
-ESAC FI)
+RETURN(IF flag THEN Mark(30) ELSE
+  CASE Mark(2) OF WHEN 2 THEN Mark(31) ELSE Mark(255) ESAC FI)
 PROC Main()
   USE ALL FROM Pair
   calls=0 destination=$700

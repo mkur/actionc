@@ -245,6 +245,25 @@ fn expression_consumers_collect_whole_selection_operands() {
 }
 
 #[test]
+fn inline_case_values_resume_the_enclosing_expression() {
+    for value in [
+        "CASE a OF\nWHEN 1 THEN\n1 WHEN 2 THEN\n2\nELSE\n0\nESAC",
+        "CASE a OF\nWHEN 1 THEN 2\nELSE\n0\nESAC",
+        "CASE (a) OF WHEN (1) THEN 2 ELSE 0 ESAC + 1",
+        "IF CASE a OF WHEN 1 THEN 1 ELSE 0 ESAC THEN 1 ELSE 2 FI",
+        "CASE IF a THEN 1 ELSE 2 FI OF WHEN 1 THEN a ELSE 0 ESAC",
+        "Pair(CASE a OF WHEN 1 THEN 1 ELSE 0 ESAC, a)",
+        "CASE Case(1) OF WHEN 1 THEN a ELSE 0 ESAC",
+    ] {
+        let source = format!(
+            "BYTE a BYTE FUNC Pair(BYTE x,y) RETURN(x) BYTE FUNC Case(BYTE x) RETURN(x) PROC Main() a={value} RETURN"
+        );
+        semantic::analyze_with_options(&program(&source), SemanticOptions::modern())
+            .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+    }
+}
+
+#[test]
 fn malformed_and_over_nested_selections_are_parser_errors() {
     for value in [
         "IF a THEN 1 FI",
@@ -254,8 +273,8 @@ fn malformed_and_over_nested_selections_are_parser_errors() {
         "IF a THEN RETURN(1) ELSE 2 FI",
         "CASE a OF\nWHEN 1 THEN\nELSE\n0\nESAC",
         "CASE a OF\nWHEN THEN\n1\nELSE\n0\nESAC",
-        "CASE a OF\nWHEN 1 THEN\n1 WHEN 2 THEN\n2\nELSE\n0\nESAC",
-        "CASE a OF\nWHEN 1 THEN 2\nELSE\n0\nESAC",
+        "CASE a OF WHEN 1 THEN 1 2 ELSE 0 ESAC",
+        "CASE a OF WHEN 1 THEN 2 ELSE 0 ELSE 1 ESAC",
         "CASE a OF\nWHEN 1 THEN\n2\nELSE\n0",
         "CASE a OF\nWHEN 1 THEN\n2\nELSE\n0\nWHEN 2 THEN\n3\nESAC",
     ] {

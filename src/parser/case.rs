@@ -4,20 +4,67 @@ pub(super) fn contextual(tokens: &[Token], pos: usize, word: &str) -> bool {
     matches!(tokens.get(pos).map(|t| &t.kind), Some(TokenKind::Ident(name)) if name.eq_ignore_ascii_case(word))
 }
 
-pub(super) fn line_end(tokens: &[Token], start: usize) -> usize {
-    let line = tokens[start].line;
-    (start..tokens.len())
-        .find(|&i| tokens[i].line != line || matches!(tokens[i].kind, TokenKind::Eof))
-        .unwrap_or(tokens.len())
+fn name_continues(tokens: &[Token], pos: usize) -> bool {
+    matches!(
+        tokens.get(pos + 1).map(|t| &t.kind),
+        Some(
+            TokenKind::LParen
+                | TokenKind::LBracket
+                | TokenKind::Dot
+                | TokenKind::Caret
+                | TokenKind::Assign
+                | TokenKind::CompoundAssign(_)
+        )
+    )
 }
 
-/// Lookahead must not consume input, allocate scope IDs or emit diagnostics.
+/// Look only as far as the selector delimiter. Skip grouped operands and IF
+/// values, and stop at adjacent statements, including the calls Case(1) Of().
 pub(super) fn case_of(tokens: &[Token], start: usize) -> Option<usize> {
-    if !contextual(tokens, start, "CASE") {
+    if !contextual(tokens, start, "CASE")
+        || matches!(
+            tokens.get(start + 1)?.kind,
+            TokenKind::Assign | TokenKind::CompoundAssign(_) | TokenKind::Dot | TokenKind::Caret
+        )
+    {
         return None;
     }
-    let of = line_end(tokens, start) - 1;
-    (of > start && contextual(tokens, of, "OF")).then_some(of)
+    if contextual(tokens, start + 1, "OF") && contextual(tokens, start + 2, "WHEN") {
+        // Keep the diagnostic for a missing selector local to this CASE.
+        return Some(start + 1);
+    }
+    let mut groups = 0usize;
+    let mut ifs = 0usize;
+    for i in start + 1..tokens.len() {
+        let kind = &tokens[i].kind;
+        match kind {
+            TokenKind::Eof
+            | TokenKind::Colon
+            | TokenKind::Keyword(
+                Keyword::Proc | Keyword::Func | Keyword::Return | Keyword::Module,
+            ) => return None,
+            TokenKind::LParen | TokenKind::LBracket => groups += 1,
+            TokenKind::RParen | TokenKind::RBracket => groups = groups.checked_sub(1)?,
+            _ if groups != 0 => continue,
+            TokenKind::Keyword(Keyword::If) => ifs += 1,
+            TokenKind::Keyword(Keyword::Fi) => ifs = ifs.checked_sub(1)?,
+            _ if ifs != 0 => continue,
+            TokenKind::Keyword(
+                Keyword::Then
+                | Keyword::Else
+                | Keyword::ElseIf
+                | Keyword::Do
+                | Keyword::Od
+                | Keyword::Until,
+            )
+            | TokenKind::Comma => return None,
+            TokenKind::Ident(_) if i > start + 1 && token_can_end_expr(&tokens[i - 1]) => {
+                return (contextual(tokens, i, "OF") && !name_continues(tokens, i)).then_some(i);
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 pub(super) struct CaseHeader {
@@ -26,68 +73,86 @@ pub(super) struct CaseHeader {
     pub guard: Option<Expr>,
 }
 
-/// A pattern occupies the opening line. A guard is one complete expression,
-/// possibly containing multiline CASE values; its closing THEN ends its line.
+/// Find the first guard or THEN outside a constructor or grouped label.
+/// Leave enclosing delimiters and the next routine intact on missing THEN.
+fn pattern_end(tokens: &[Token], start: usize) -> usize {
+    let mut depth = 0usize;
+    for i in start + 1..tokens.len() {
+        match tokens[i].kind {
+            TokenKind::Eof
+            | TokenKind::Colon
+            | TokenKind::Keyword(
+                Keyword::Proc | Keyword::Func | Keyword::Return | Keyword::Module,
+            ) => return i,
+            TokenKind::LParen | TokenKind::LBracket => depth += 1,
+            TokenKind::RParen | TokenKind::RBracket if depth != 0 => depth -= 1,
+            _ if depth != 0 => {}
+            TokenKind::RParen
+            | TokenKind::RBracket
+            | TokenKind::Keyword(
+                Keyword::If
+                | Keyword::Then
+                | Keyword::Else
+                | Keyword::ElseIf
+                | Keyword::Fi
+                | Keyword::Od
+                | Keyword::Until,
+            ) => return i,
+            TokenKind::Ident(_) if i > start + 1 && token_can_end_expr(&tokens[i - 1]) => return i,
+            _ => {}
+        }
+    }
+    tokens.len()
+}
+
 pub(super) fn parse_case_header(
     tokens: &[Token],
     start: usize,
     selection_depth: usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> CaseHeader {
-    let line_end = line_end(tokens, start);
-    let mut depth = 0usize;
-    let guard_at = (start + 1..line_end).find(|&index| {
-        match tokens[index].kind {
-            TokenKind::LParen | TokenKind::LBracket => depth += 1,
-            TokenKind::RParen | TokenKind::RBracket => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-        depth == 0 && matches!(tokens[index].kind, TokenKind::Keyword(Keyword::If))
-    });
-    let mut end = line_end;
-    let guard = guard_at.and_then(|at| {
-        let mut parser = ExprParser::new(&tokens[at + 1..]);
+    let end = pattern_end(tokens, start);
+    let guarded = matches!(
+        tokens.get(end).map(|t| &t.kind),
+        Some(TokenKind::Keyword(Keyword::If))
+    );
+    let header = &tokens[start + 1..end];
+    let mut parser = Parser::new(header);
+    let labels = parser.parse_case_labels(header, guarded);
+    diagnostics.extend(parser.diagnostics);
+
+    let mut next = end;
+    let guard = if guarded {
+        next += 1;
+        let mut parser = ExprParser::new(&tokens[next..]);
         parser.selection_depth = selection_depth;
         let value = parser.parse_expr(0);
-        let then = at + 1 + parser.pos;
-        if value.is_none() {
+        if value.is_some() {
+            next += parser.pos;
+        } else {
             diagnostics.push(Diagnostic::new(
-                tokens[at].span,
+                tokens[end].span,
                 "expected CASE guard condition after IF",
             ));
         }
         diagnostics.extend(parser.diagnostics);
-        if matches!(
-            tokens.get(then).map(|token| &token.kind),
-            Some(TokenKind::Keyword(Keyword::Then))
-        ) && tokens.get(then + 1).is_none_or(|token| {
-            token.line != tokens[then].line || matches!(token.kind, TokenKind::Eof)
-        }) {
-            end = then + 1;
-        } else {
-            diagnostics.push(Diagnostic::new(
-                tokens[start].span,
-                "WHEN header must end with THEN on its own line",
-            ));
-        }
         value
-    });
-    let has_then = matches!(
-        tokens.get(end - 1).map(|token| &token.kind),
+    } else {
+        None
+    };
+    if matches!(
+        tokens.get(next).map(|t| &t.kind),
         Some(TokenKind::Keyword(Keyword::Then))
-    );
-    if guard_at.is_none() && !has_then {
+    ) {
+        next += 1;
+    } else {
         diagnostics.push(Diagnostic::new(
             tokens[start].span,
-            "WHEN header must end with THEN on its own line",
+            "expected THEN after CASE pattern or guard",
         ));
     }
-    let header = &tokens[start + 1..guard_at.unwrap_or(end - usize::from(has_then))];
-    let mut parser = Parser::new(header);
-    let labels = parser.parse_case_labels(header, guard_at.is_some());
-    diagnostics.extend(parser.diagnostics);
     CaseHeader {
-        next: end,
+        next,
         labels,
         guard,
     }
@@ -95,27 +160,40 @@ pub(super) fn parse_case_header(
 
 impl Parser<'_> {
     pub(super) fn case_statement_of(&self, pos: usize) -> Option<usize> {
-        let of = case_of(&self.tokens, pos)?;
-        (pos == 0 || self.tokens[pos - 1].line != self.tokens[pos].line).then_some(of)
+        case_of(&self.tokens, pos)
+    }
+
+    pub(super) fn is_case_end_at(&self, pos: usize) -> bool {
+        self.case_depth != 0
+            && self.is_contextual_at(pos, "ESAC")
+            && !name_continues(&self.tokens, pos)
     }
 
     pub(super) fn is_case_arm_start_at(&self, pos: usize) -> bool {
-        if self.case_depth == 0
-            || !self.is_contextual_at(pos, "WHEN")
-            || (pos > 0 && self.tokens[pos - 1].line == self.tokens[pos].line)
-        {
+        if self.case_depth == 0 || !self.is_contextual_at(pos, "WHEN") {
             return false;
         }
-        let end = line_end(&self.tokens, pos);
-        matches!(
-            self.tokens
-                .get(end.wrapping_sub(1))
-                .map(|token| &token.kind),
-            Some(TokenKind::Keyword(Keyword::Then))
-        ) || !matches!(
-            self.tokens.get(pos + 1).map(|token| &token.kind),
-            Some(TokenKind::LParen | TokenKind::Assign | TokenKind::CompoundAssign(_))
-        )
+        if self
+            .tokens
+            .get(pos + 1)
+            .is_some_and(|t| t.kind == TokenKind::LParen)
+        {
+            // An empty argument list can only be a call, even before an IF.
+            if self
+                .tokens
+                .get(pos + 2)
+                .is_some_and(|t| t.kind == TokenKind::RParen)
+            {
+                return false;
+            }
+            // When(1) is a call unless the pattern leads into a header.
+            let end = pattern_end(&self.tokens, pos);
+            return matches!(
+                self.tokens.get(end).map(|t| &t.kind),
+                Some(TokenKind::Keyword(Keyword::Then | Keyword::If))
+            );
+        }
+        !name_continues(&self.tokens, pos)
     }
 
     pub(super) fn parse_case_statement(&mut self, of: usize) -> Stmt {
@@ -132,7 +210,7 @@ impl Parser<'_> {
         let mut arms = Vec::new();
         let mut saw_else = false;
         let mut when_count = 0;
-        while !self.at_eof() && !self.is_bare_contextual_at(self.pos, "ESAC") {
+        while !self.at_eof() && !self.is_case_end_at(self.pos) {
             let arm_start = self.peek().span.start;
             let mut guard = None;
             let labels = if self.is_case_arm_start_at(self.pos) {
@@ -162,12 +240,6 @@ impl Parser<'_> {
                     self.diagnostics
                         .push(Diagnostic::new(self.peek().span, "duplicate CASE ELSE"));
                 }
-                if line_end(&self.tokens, self.pos) != self.pos + 1 {
-                    self.diagnostics.push(Diagnostic::new(
-                        self.peek().span,
-                        "CASE ELSE must occupy its own line",
-                    ));
-                }
                 self.bump();
                 saw_else = true;
                 None
@@ -194,7 +266,7 @@ impl Parser<'_> {
                 span: Span::new(arm_start, self.previous_end()),
             });
         }
-        if self.is_bare_contextual_at(self.pos, "ESAC") {
+        if self.is_case_end_at(self.pos) {
             self.bump();
         } else {
             self.diagnostics.push(Diagnostic::new(

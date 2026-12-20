@@ -4,8 +4,7 @@ pub(super) fn starts_selection(tokens: &[Token], pos: usize) -> bool {
     matches!(
         tokens.get(pos).map(|t| &t.kind),
         Some(TokenKind::Keyword(Keyword::If))
-    ) || case::case_of(tokens, pos)
-        .is_some_and(|of| of > pos + 1 && token_can_end_expr(&tokens[of - 1]))
+    ) || case::case_of(tokens, pos).is_some()
 }
 
 impl Parser<'_> {
@@ -146,24 +145,19 @@ impl ExprParser<'_> {
     }
 
     fn parse_case_value(&mut self) -> Option<SelectionExpr> {
-        let selector = self.parse_expr(0)?;
-        if !self.contextual("OF") {
-            return None;
-        }
-        let opening_line = self.bump()?.line;
-        if self.peek()?.line == opening_line {
-            return None;
-        }
+        // Restrict the selector to its own tokens so Case(1) can be the
+        // selector without borrowing the enclosing OF for a nested opener.
+        let of = case::case_of(self.tokens, self.pos - 1)?;
+        let mut parser = ExprParser::new(&self.tokens[self.pos..of]);
+        parser.selection_depth = self.selection_depth;
+        let selector = parser.parse_expr(0);
+        self.diagnostics.extend(parser.diagnostics);
+        let selector = selector.filter(|_| self.pos + parser.pos == of)?;
+        self.pos = of + 1;
         let mut arms = Vec::new();
         let mut saw_else = false;
         while !self.contextual("ESAC") {
             let start = self.pos;
-            let token = self.peek()?;
-            let line = token.line;
-            if start > 0 && self.tokens[start - 1].line == line {
-                self.selection_error("CASE arm headers must begin on their own line");
-                return None;
-            }
             let (labels, guard) = if self.contextual("WHEN") && !saw_else {
                 let before = self.diagnostics.len();
                 let header = case::parse_case_header(
@@ -179,9 +173,6 @@ impl ExprParser<'_> {
                 (Some(header.labels), header.guard)
             } else if self.check(TokenKind::Keyword(Keyword::Else)) && !saw_else && !arms.is_empty()
             {
-                if case::line_end(self.tokens, start) != start + 1 {
-                    return None;
-                }
                 saw_else = true;
                 self.pos += 1;
                 (None, None)

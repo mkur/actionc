@@ -2163,7 +2163,10 @@ impl<'a> Parser<'a> {
         if self.is_let_start_at(pos) || self.is_local_use_start_at(pos) {
             return false;
         }
-        if self.case_statement_of(pos).is_some() || self.is_case_arm_start_at(pos) {
+        if self.case_statement_of(pos).is_some()
+            || self.is_case_arm_start_at(pos)
+            || self.is_case_end_at(pos)
+        {
             return false;
         }
         if self.is_bare_contextual_at(pos, "BEGIN") || self.is_bare_contextual_at(pos, "END") {
@@ -2491,7 +2494,9 @@ impl<'a> Parser<'a> {
                 && self.current_token_begins_physical_line()
                 && self.is_decl_start())
             || matches!(self.peek().kind, TokenKind::ActioncAnnotation(_))
-            || self.is_structural_statement_terminator()
+            || ((!matches!(self.peek().kind, TokenKind::Ident(_))
+                || previous.is_some_and(token_can_end_expr))
+                && self.is_structural_statement_terminator())
             || matches!(
                 self.peek().kind,
                 TokenKind::Colon | TokenKind::RParen | TokenKind::RBracket
@@ -2500,7 +2505,7 @@ impl<'a> Parser<'a> {
 
     fn is_structural_statement_terminator(&self) -> bool {
         self.is_case_arm_start_at(self.pos)
-            || (self.case_depth > 0 && self.is_bare_contextual_at(self.pos, "ESAC"))
+            || self.is_case_end_at(self.pos)
             || self.check_keyword(Keyword::ElseIf)
             || self.check_keyword(Keyword::Else)
             || self.check_keyword(Keyword::Fi)
