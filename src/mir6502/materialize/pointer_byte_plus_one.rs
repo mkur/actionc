@@ -1,6 +1,6 @@
 //! Adjacent fixed-pair fusion after all previous final selectors have finished.
 use super::*;
-use crate::mir6502::PreEmission;
+use crate::mir6502::{PreEmission, RewriteInput};
 use crate::mir6502::analysis::{
     effects::MirFlagSet, pointer_byte_plus_one as facts, sites::MirSite,
 };
@@ -185,7 +185,12 @@ pub(in crate::mir6502) fn select_costed_traced(
         let trial = PreEmission::new(&proposed, origin);
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
-        let new_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+        let proposal = RewriteInput::new(&proposed);
+        let exits_before_filter = proposal.summaries();
+        // Keep the original decline reason even if a routine is restored.
+        let declined_exits: BTreeSet<_> = affected.iter().copied()
+            .filter(|&id| !exit_facts_preserved(&callees, exits_before_filter, id))
+            .collect();
         let mut accepted = affected
             .iter()
             .copied()
@@ -193,11 +198,11 @@ pub(in crate::mir6502) fn select_costed_traced(
                 old.as_ref()
                     .zip(cost.as_ref())
                     .is_some_and(|(a, b)| b.does_not_grow(a, id))
-                    && exit_facts_preserved(&callees, &new_callees, id)
+                    && !declined_exits.contains(&id)
             })
             .collect::<BTreeSet<_>>();
-        let candidate = if accepted == affected {
-            trial
+        let (candidate, proposal) = if accepted == affected {
+            (trial, proposal)
         } else {
             for r in &mut proposed.routines {
                 if affected.contains(&r.id) && !accepted.contains(&r.id) {
@@ -209,7 +214,7 @@ pub(in crate::mir6502) fn select_costed_traced(
                         .clone();
                 }
             }
-            PreEmission::new(&proposed, origin)
+            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed))
         };
         if !accepted.is_empty() {
             // These operands are literal fixed physical pairs. Reconstruct the
@@ -217,7 +222,7 @@ pub(in crate::mir6502) fn select_costed_traced(
             // their disjointness and no frame or allocation may change.
             let replay = apply_traced(&baseline, &callees, Some(&accepted), trace)
                 .is_some_and(|(p, _, _)| p == proposed);
-            let final_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+            let final_callees = proposal.summaries();
             let good = replay
                 && candidate.verify().is_ok()
                 && baseline
@@ -225,7 +230,7 @@ pub(in crate::mir6502) fn select_costed_traced(
                     .iter()
                     .zip(&proposed.routines)
                     .all(|(a, b)| {
-                        a.frame == b.frame && exit_facts_preserved(&callees, &final_callees, a.id)
+                        a.frame == b.frame && exit_facts_preserved(&callees, final_callees, a.id)
                     })
                 && old
                     .as_ref()
@@ -246,7 +251,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         for id in affected {
             let stat = if accepted.contains(&id) {
                 "pointer-byte-plus-one-applied"
-            } else if !exit_facts_preserved(&callees, &new_callees, id) {
+            } else if declined_exits.contains(&id) {
                 "pointer-byte-plus-one-declined-callee-exit"
             } else {
                 "pointer-byte-plus-one-declined-final-proof-or-cost"
