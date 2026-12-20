@@ -495,3 +495,21 @@ fn producer_cleanup_handles_native_transfers_and_keeps_live_x_y_values() {
         assert_eq!(new.routines[0].blocks[0].ops, vec![imm(7), sink()]);
     }
 }
+
+#[test]
+fn unchanged_verified_program_still_resolves_each_requested_reference_set() {
+    let p = program(vec![imm(1)]);
+    let references = program(vec![load(home())]);
+    let input = PreEmission::new(&p, 0x3000);
+    let measure = |reference| {
+        measure_input(&input, &[reference], crate::runtime::Runtime::ActionCart, &Trace::disabled())
+            .unwrap()
+    };
+    let plain = measure(&p);
+    let replay = measure(&references);
+    assert_eq!(plain.image_bytes, replay.image_bytes);
+    let address = |m: &Measurement| m.memory.address(RoutineId(0), &home());
+    assert_eq!(address(&plain), None);
+    assert!(address(&replay).is_some());
+    assert_eq!(address(&measure(&p)), None);
+}
