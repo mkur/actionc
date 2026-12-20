@@ -1,6 +1,6 @@
 //! Share two ordinary pointer reads within one fully restored machine window.
 use super::*;
-use crate::mir6502::PreEmission;
+use crate::mir6502::{PreEmission, RewriteInput};
 use crate::mir6502::analysis::{
     pointer_load_sharing as facts, record_bases::MirPhysicalMemory, sites::MirSite,
 };
@@ -81,16 +81,17 @@ fn apply(
     memory: &MirPhysicalMemory,
     eligible: Option<&BTreeSet<RoutineId>>,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    apply_traced(baseline, memory, eligible, &crate::mir6502::trace::Trace::disabled())
+    apply_traced(&RewriteInput::new(baseline), memory, eligible, &crate::mir6502::trace::Trace::disabled())
 }
 
 fn apply_traced(
-    baseline: &MirProgram,
+    source: &RewriteInput<'_>,
     memory: &MirPhysicalMemory,
     eligible: Option<&BTreeSet<RoutineId>>,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    let callees = MirKnownCalleeSummaries::analyze_for_rewriting(baseline);
+    let baseline = source.program();
+    let callees = source.summaries();
     let mut proposed = baseline.clone();
     let mut stats = MirPeepholeStats::with_trace(trace);
     let mut affected = BTreeSet::new();
@@ -112,7 +113,7 @@ fn apply_traced(
         let mut seen = BTreeSet::new();
         let rounds = r.blocks.iter().map(|b| b.ops.len()).sum::<usize>() + 1;
         let result = MirPostHomeRewriteDriver::with_max_rounds(rounds).with_trace(trace)
-            .run_fixed_point_with_physical_memory(r, &callees, memory, |r, c| {
+            .run_fixed_point_with_physical_memory(r, callees, memory, |r, c| {
                 let plans = discover(r, c, memory, &ids, &mut seen);
                 // Keep the original first-load identity across index shifts so a
                 // previously blocked neighbor is not counted again after motion.
@@ -188,8 +189,9 @@ pub(in crate::mir6502) fn select_costed_traced(
         else {
             return Ok(baseline);
         };
+        let source = RewriteInput::new(&baseline);
         let Some((mut proposed, mut stats, affected)) =
-            apply_traced(&baseline, &memory, None, trace)
+            apply_traced(&source, &memory, None, trace)
         else {
             return Ok(baseline);
         };
@@ -200,8 +202,13 @@ pub(in crate::mir6502) fn select_costed_traced(
         let trial = PreEmission::new(&proposed, origin);
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
-        let callees = MirKnownCalleeSummaries::analyze_for_rewriting(&baseline);
-        let new_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+        let callees = source.summaries();
+        let proposal = RewriteInput::new(&proposed);
+        let exits_before_filter = proposal.summaries();
+        // Keep the original decline reason even if a routine is restored.
+        let declined_exits: BTreeSet<_> = affected.iter().copied()
+            .filter(|&id| !exit_facts_preserved(callees, exits_before_filter, id))
+            .collect();
         let mut accepted = affected
             .iter()
             .copied()
@@ -209,11 +216,11 @@ pub(in crate::mir6502) fn select_costed_traced(
                 old.as_ref()
                     .zip(cost.as_ref())
                     .is_some_and(|(a, b)| b.does_not_grow(a, id))
-                    && exit_facts_preserved(&callees, &new_callees, id)
+                    && !declined_exits.contains(&id)
             })
             .collect::<BTreeSet<_>>();
-        let candidate = if accepted == affected {
-            trial
+        let (candidate, proposal) = if accepted == affected {
+            (trial, proposal)
         } else {
             for r in &mut proposed.routines {
                 if affected.contains(&r.id) && !accepted.contains(&r.id) {
@@ -225,14 +232,14 @@ pub(in crate::mir6502) fn select_costed_traced(
                         .clone();
                 }
             }
-            PreEmission::new(&proposed, origin)
+            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed))
         };
         if !accepted.is_empty() {
             let replay =
                 register_copies::physical_memory_input(&candidate, &baseline, trace)
-                    .and_then(|m| apply_traced(&baseline, &m, Some(&accepted), trace))
+                    .and_then(|m| apply_traced(&source, &m, Some(&accepted), trace))
                     .is_some_and(|(p, _, _)| p == proposed);
-            let final_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+            let final_callees = proposal.summaries();
             let good = replay
                 && candidate.verify().is_ok()
                 && baseline
@@ -240,7 +247,7 @@ pub(in crate::mir6502) fn select_costed_traced(
                     .iter()
                     .zip(&proposed.routines)
                     .all(|(a, b)| {
-                        a.frame == b.frame && exit_facts_preserved(&callees, &final_callees, a.id)
+                        a.frame == b.frame && exit_facts_preserved(callees, final_callees, a.id)
                     })
                 && old
                     .as_ref()
@@ -261,7 +268,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         for id in affected {
             let stat = if accepted.contains(&id) {
                 "pointer-load-sharing-applied"
-            } else if !exit_facts_preserved(&callees, &new_callees, id) {
+            } else if declined_exits.contains(&id) {
                 "pointer-load-sharing-declined-callee-exit"
             } else {
                 "pointer-load-sharing-declined-final-proof-or-cost"
@@ -290,5 +297,5 @@ pub(in crate::mir6502) fn replay_selected(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
     eligible: &BTreeSet<RoutineId>, trace: &crate::mir6502::trace::Trace,
 ) -> bool {
-    apply_traced(before, map, Some(eligible), trace).is_some_and(|(p, _, _)| p == *selected)
+    apply_traced(&RewriteInput::new(before), map, Some(eligible), trace).is_some_and(|(p, _, _)| p == *selected)
 }
