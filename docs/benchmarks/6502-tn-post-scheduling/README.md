@@ -25,11 +25,10 @@ fresh snapshot on each generation. There is no reuse across edits.
 | 3 | Release first | 5.548 s | 3.743 s | 1.804 s |
 | 4 | On demand first | 5.585 s | 3.688 s | 1.897 s |
 
-Start a production change with reaching definitions, then defer the
-other five fields. Keep the existing accessor contracts and invalidation
-boundaries. Check unchanged, blocked and rewritten routines against the
-eager results. Re-run the release comparison matrix and MIR6502 suites
-before treating the control result as a general compiler improvement.
+The [implementation plan](../../MIR6502_LAZY_PREHOME_ANALYSIS_IMPLEMENTATION_PLAN.md)
+starts with reaching definitions, then defers liveness and the remaining
+fields. It covers unchanged, blocked and rewritten routines and the release
+comparisons needed to qualify this change beyond TN.
 
 ## What the compiler actually used
 
