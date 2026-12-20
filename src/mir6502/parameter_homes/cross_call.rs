@@ -6,6 +6,32 @@ use std::collections::BTreeMap;
 mod chains;
 mod expanded;
 
+#[derive(Clone, Copy)]
+struct CallFailure {
+    reason: &'static str,
+    blocker: Option<(RoutineId, MirSite, &'static str)>,
+}
+
+impl CallFailure {
+    fn summary_blocker(&self, program: &MirProgram) -> Option<serde_json::Value> {
+        let (id, site, reason) = self.blocker?;
+        let source = program.routines.iter().find(|r| r.id == id)?;
+        Some(serde_json::json!({
+            "routine": source.name, "routine_id": id.0,
+            "site": format!("{site:?}"), "reason": reason,
+        }))
+    }
+}
+
+fn object_name<'a>(routine: &'a MirRoutine, mem: &MirMem) -> Option<&'a str> {
+    let (slots, base) = match *mem {
+        MirMem::Param { id, .. } => (&routine.frame.params, MirStorageBase::Param(id)),
+        MirMem::Local { id, .. } => (&routine.frame.locals, MirStorageBase::Local(id)),
+        _ => return None,
+    };
+    slots.iter().find(|slot| slot.base == base)?.name.as_deref()
+}
+
 #[cfg(test)]
 pub(super) fn propose(
     input: &MirProgram,
@@ -159,6 +185,15 @@ pub(super) fn propose_configured(
             }
             Ok(bytes)
         };
+        let conflicts = |facts: &mut ResidenceCalls<'_>, caller: &MirRoutine, site, call: &MirOp| {
+            facts.home_writes_at(caller, site, call)
+                .map_err(|reason| CallFailure {
+                    reason,
+                    blocker: if trace.enabled() { facts.write_blocker(call) } else { None },
+                })
+                .and_then(|writes| pool_writes(call, writes)
+                    .map_err(|reason| CallFailure { reason, blocker: None }))
+        };
         for (call_index, (site, call)) in calls.iter().enumerate() {
             if lifetimes {
                 match facts.inputs_at(routine, *site, call) {
@@ -175,14 +210,15 @@ pub(super) fn propose_configured(
             }
             // Candidate objects are checked individually below by the existing
             // ownership-aware binding selectors. Explicit ranges remain here.
-            let writes = facts.home_writes_at(routine, *site, call)
-                .and_then(|writes| pool_writes(call, writes));
+            let writes = conflicts(&mut facts, routine, *site, call);
             if acyclic && trace.enabled() {
                 match &writes {
-                    Err(reason) => {
+                    Err(failure) => {
                         trace.event("cross-call-dependency", || serde_json::json!({
                             "routine": routine.name, "site": format!("{site:?}"),
-                            "reason": reason, "entry": facts.entry_description(call),
+                            "callee": call_name(selected, call), "reason": failure.reason,
+                            "summary_blocker": failure.summary_blocker(selected),
+                            "entry": facts.entry_description(call),
                         }));
                     }
                     Ok(bytes) if SARGS_HOME_POOL.clone().all(|byte| bytes.contains(&byte)) => {
@@ -196,9 +232,9 @@ pub(super) fn propose_configured(
                     Ok(_) => {}
                 }
             }
-            if !lifetimes && let Err(reason) = writes {
+            if !lifetimes && let Err(failure) = writes {
                 trace.event("cross-call-candidate", || serde_json::json!({
-                    "routine": routine.name, "reason": reason,
+                    "routine": routine.name, "reason": failure.reason,
                     "call_count": calls.len(), "call_index": call_index,
                 }));
                 continue 'caller;
@@ -220,7 +256,7 @@ pub(super) fn propose_configured(
         }
         let retained = &input.routines[index];
         let Some(actual) = selected.routines.iter().find(|r| r.id == id) else { continue };
-        let expanded = std::cell::LazyCell::new(|| expanded::ExpandedConflicts::new(actual, &mut facts, pool_writes));
+        let expanded = std::cell::LazyCell::new(|| expanded::ExpandedConflicts::new(actual, &mut facts, conflicts));
         let forbidden = |mem: &MirMem, width: u16| {
             if !addresses.compiler_controls_address(routine.id, mem) { return None; }
             let mut forbidden = observed_zp.clone();
@@ -246,10 +282,12 @@ pub(super) fn propose_configured(
                 }
                 match writes {
                     Ok(writes) => forbidden.extend(writes),
-                    Err(reason) => {
+                    Err(failure) => {
                         trace.event("cross-call-home-ineligible", || serde_json::json!({
-                            "routine": routine.name, "home": format!("{mem:?}"),
-                            "site": format!("{site:?}"), "callee": call_name(selected, call), "reason": reason,
+                            "routine": routine.name, "routine_id": id.0, "home": format!("{mem:?}"),
+                            "object": object_name(retained, mem), "bytes": width,
+                            "site": format!("{site:?}"), "callee": call_name(selected, call),
+                            "reason": failure.reason, "summary_blocker": failure.summary_blocker(selected),
                         }));
                         return None;
                     }
@@ -257,13 +295,21 @@ pub(super) fn propose_configured(
             }
             if acyclic && lifetimes {
                 let result = match &*expanded {
-                    Ok(evidence) => evidence.exclude(mem, width, &mut forbidden).map_err(|(site, why)| (Some(site), why)),
-                    Err(why) => Err((None, *why)),
+                    Ok(evidence) => evidence.exclude(mem, width, &mut forbidden)
+                        .map_err(|(site, failure)| (Some(site), failure)),
+                    Err(why) => Err((None, CallFailure { reason: why, blocker: None })),
                 };
-                if let Err((site, why)) = result {
+                if let Err((site, failure)) = result {
                     trace.event("cross-call-home-ineligible", || serde_json::json!({
-                        "routine": routine.name, "home": format!("{mem:?}"),
-                        "expanded_site": format!("{site:?}"), "reason": why,
+                        "routine": routine.name, "routine_id": id.0, "home": format!("{mem:?}"),
+                        "object": object_name(retained, mem), "bytes": width,
+                        "expanded_site": format!("{site:?}"), "reason": failure.reason,
+                        "summary_blocker": failure.summary_blocker(selected),
+                        "callee": site.and_then(|site| match site {
+                            MirSite::Op { block, op_index } => actual.blocks.iter().find(|b| b.id == block)
+                                .and_then(|b| b.ops.get(op_index)).and_then(|op| call_name(selected, op)),
+                            _ => None,
+                        }),
                     }));
                     return None;
                 }

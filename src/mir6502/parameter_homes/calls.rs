@@ -88,6 +88,13 @@ impl<'a> ResidenceCalls<'a> {
             MirCalleeEntryFact::analyze(self.program, target, self.stage).map(Arc::new)).clone()
     }
 
+    /// A transitive summary can point into a deeper callee. Keep its site
+    /// separate from the caller's retained or expanded operation.
+    pub(super) fn write_blocker(&self, call: &MirOp) -> Option<(RoutineId, MirSite, &'static str)> {
+        let MirOp::Call { target, .. } = call else { return None };
+        self.known.for_target(target)?.write_blocker
+    }
+
     /// Diagnostics read already established facts; tracing does not run analysis.
     pub fn entry_description(&self, call: &MirOp) -> Option<String> {
         use crate::mir6502::runtime_contracts::library;
@@ -149,7 +156,7 @@ impl<'a> ResidenceCalls<'a> {
                 let name = self.program.routines.iter().find(|r| r.id == id).map(|r| r.name.as_str());
                 return Some(format!("{name:?} ({id:?}) at {site:?}: {reason}"));
             }
-            if let Some((id, site, reason)) = self.known.get(*target).and_then(|summary| summary.write_blocker) {
+            if let Some((id, site, reason)) = self.write_blocker(call) {
                 let name = self.program.routines.iter().find(|r| r.id == id).map(|r| r.name.as_str());
                 return Some(format!("{name:?} ({id:?}) at {site:?}: {reason}"));
             }

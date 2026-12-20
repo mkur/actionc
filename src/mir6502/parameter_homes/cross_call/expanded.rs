@@ -5,7 +5,7 @@ use crate::mir6502::analysis::effects::{MirHomeByte, classify_op};
 
 pub(super) struct ExpandedConflicts<'a> {
     logical: logical::LogicalHomes<'a>,
-    sites: Vec<(MirSite, Result<BTreeSet<u8>, &'static str>)>,
+    sites: Vec<(MirSite, Result<BTreeSet<u8>, CallFailure>)>,
     entry: BTreeSet<u8>,
 }
 
@@ -13,7 +13,8 @@ impl<'a> ExpandedConflicts<'a> {
     pub fn new(
         routine: &'a MirRoutine,
         facts: &mut ResidenceCalls<'_>,
-        pool_writes: impl Fn(&MirOp, MirKnownMemoryWrites) -> Result<BTreeSet<u8>, &'static str>,
+        conflicts: impl Fn(&mut ResidenceCalls<'_>, &MirRoutine, MirSite, &MirOp)
+            -> Result<BTreeSet<u8>, CallFailure>,
     ) -> Result<Self, &'static str> {
         let logical = logical::LogicalHomes::new(routine).ok_or("missing expanded lifetime")?;
         let mut sites = Vec::new();
@@ -27,8 +28,7 @@ impl<'a> ExpandedConflicts<'a> {
                 let mut bytes = BTreeSet::new();
                 if matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. }) {
                     entry.extend(facts.inputs_at(routine, site, op)?);
-                    let writes = facts.home_writes_at(routine, site, op)
-                        .and_then(|writes| pool_writes(op, writes));
+                    let writes = conflicts(facts, routine, site, op);
                     sites.push((site, writes));
                     continue;
                 }
@@ -93,7 +93,7 @@ impl<'a> ExpandedConflicts<'a> {
         object: &MirMem,
         width: u16,
         forbidden: &mut BTreeSet<u8>,
-    ) -> Result<(), (MirSite, &'static str)> {
+    ) -> Result<(), (MirSite, CallFailure)> {
         forbidden.extend(&self.entry);
         for (site, writes) in &self.sites {
             if (0..width).any(|offset| {

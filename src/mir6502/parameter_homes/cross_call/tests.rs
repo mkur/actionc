@@ -553,3 +553,38 @@ fn expanded_write_through_call_checks_each_live_word_lane() {
         }
     }
 }
+
+#[test]
+fn trace_links_the_live_home_to_the_call_and_nested_write_in_each_view() {
+    let source = "BYTE ARRAY data
+        PROC WriteAt(CARD i) data(i)=7 RETURN
+        PROC Forward(CARD i) WriteAt(i) RETURN
+        CARD FUNC Hold(CARD keep) Forward(5) RETURN(keep)
+        PROC Main() Hold(1) RETURN";
+    let (mut input, selected) = programs(source);
+    for expanded_only in [false, true] {
+        if expanded_only {
+            // Isolate the independently checked expanded call. Its operation
+            // index has no meaning in the retained body.
+            let caller = input.routines.iter_mut().find(|r| r.name == "Hold").unwrap();
+            for block in &mut caller.blocks {
+                block.ops.retain(|op| !matches!(op, MirOp::Call { .. }));
+            }
+        }
+        let session = Mir6502Trace::default();
+        let traced = propose_with_scope(&input, &selected, true, true, true, &session.context());
+        assert_eq!(traced, propose_with_scope(&input, &selected, true, true, true, &Trace::disabled()));
+        let events = session.events();
+        let event = events.iter().find(|e| e.kind == "cross-call-home-ineligible"
+            && e.data["routine"] == "Hold").unwrap_or_else(|| panic!("{events:?}"));
+        let data = &event.data;
+        assert_eq!(data["object"], "keep");
+        assert_eq!(data["bytes"], 2);
+        assert_eq!(data["callee"], "Forward");
+        assert_eq!(data["expanded_site"].is_string(), expanded_only);
+        assert_eq!(data["site"].is_string(), !expanded_only);
+        assert_eq!(data["summary_blocker"]["routine"], "WriteAt", "{data}");
+        assert_eq!(data["summary_blocker"]["reason"], "unbounded indirect write");
+        assert!(data["summary_blocker"]["site"].is_string());
+    }
+}
