@@ -108,7 +108,9 @@ fn fixed_write_is_safe(
             .is_some_and(|end| {
                 // Stack edits and OS interrupt-vector installs can introduce
                 // control flow outside the statically reachable routines.
-                end < origin.min(0xd000) && (end < 0x0100 || address >= 0x0300)
+                // COLOR is the single-byte pixel value consumed by Plot.
+                end < origin.min(0xd000)
+                    && (end < 0x0100 || address >= 0x0300 || (address == 0x02fd && bytes == 1))
             })
             && !vector.iter().any(|byte| byte.wrapping_sub(address) < bytes);
     }
@@ -477,6 +479,20 @@ impl ErrorVector {
                         }
                         continue;
                     }
+                    if matches!(op, MirOp::SArgsCapture { .. }) {
+                        // SArgs can dispatch BREAK. Its capture summary describes
+                        // normal return, not a program-installed callback.
+                        if handler.is_some() {
+                            return None;
+                        }
+                        let capture = super::sargs_capture(program, r, op)?;
+                        if !capture.definitions.iter().chain(&capture.scratch)
+                            .all(|mem| fixed_write_is_safe(program, r, mem, 1, vector, origin))
+                        {
+                            return None;
+                        }
+                        continue;
+                    }
                     if handler == Some(id) && matches!(op, MirOp::MachineBlock { .. }) {
                         // A fully bounded machine leaf can take part in the same
                         // installation proof as an ordinary native handler.
@@ -498,7 +514,6 @@ impl ErrorVector {
                         } if abi.library.is_none() => pending.push(*child),
                         MirOp::Call { .. }
                         | MirOp::RuntimeHelper { .. }
-                        | MirOp::SArgsCapture { .. }
                         | MirOp::MachineBlock { .. }
                         | MirOp::Barrier { .. } => return None,
                         _ if can_replace(program, r, op, vector, origin) => return None,

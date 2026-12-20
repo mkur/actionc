@@ -1,3 +1,5 @@
+mod error_vector;
+
 use super::*;
 use super::library::{graphics_cio_boundary, reviewed_cio_transfer};
 use crate::mir6502::analysis::known_callees::{MirAcyclicEntryAnalysis, MirCalleeEntryStage, MirKnownCalleeSummaries, MirKnownMemoryReads, MirKnownMemoryWrites};
