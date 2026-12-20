@@ -358,7 +358,8 @@ pub(in crate::mir6502) fn select_costed_traced(
         };
         let (summaries, entry_targets) =
             prepare_summaries(&baseline, config.enable_precise_callee_entry_flags);
-        let Some(m) = register_copies::physical_memory_traced(&baseline, &baseline, origin, trace)
+        let original = PreEmission::new(&baseline, origin);
+        let Some(m) = register_copies::physical_memory_input(&original, &baseline, trace)
         else {
             return Ok(baseline);
         };
@@ -371,8 +372,9 @@ pub(in crate::mir6502) fn select_costed_traced(
             maybe_report_peepholes(&baseline, &stats, config);
             return Ok(baseline);
         }
-        let old = address_values::Cost::measure_traced(&baseline, origin, trace);
-        let cost = address_values::Cost::measure_traced(&proposed, origin, trace);
+        let trial = PreEmission::new(&proposed, origin);
+        let old = address_values::Cost::measure_input(&original, trace);
+        let cost = address_values::Cost::measure_input(&trial, trace);
         let old_exits = summaries;
         let new_exits = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
         let mut accepted = affected
@@ -385,22 +387,27 @@ pub(in crate::mir6502) fn select_costed_traced(
                     && exits_preserved(&old_exits, &new_exits, id)
             })
             .collect::<BTreeSet<_>>();
-        for r in &mut proposed.routines {
-            if affected.contains(&r.id) && !accepted.contains(&r.id) {
-                *r = baseline
-                    .routines
-                    .iter()
-                    .find(|a| a.id == r.id)
-                    .unwrap()
-                    .clone();
+        let candidate = if accepted == affected {
+            trial
+        } else {
+            for r in &mut proposed.routines {
+                if affected.contains(&r.id) && !accepted.contains(&r.id) {
+                    *r = baseline
+                        .routines
+                        .iter()
+                        .find(|a| a.id == r.id)
+                        .unwrap()
+                        .clone();
+                }
             }
-        }
+            PreEmission::new(&proposed, origin)
+        };
         if !accepted.is_empty() {
             let replay_summaries = old_exits
                 .clone()
                 .with_precise_entry_flags(&proposed, &entry_targets);
             let replay =
-                register_copies::physical_memory_traced(&proposed, &baseline, origin, trace)
+                register_copies::physical_memory_input(&candidate, &baseline, trace)
                     .and_then(|m| {
                         apply_with_policy_traced(
                             &baseline,
@@ -416,7 +423,7 @@ pub(in crate::mir6502) fn select_costed_traced(
             let good = replay
                 && (!config.enable_precise_callee_entry_flags
                     || old_exits.entry_inputs_preserved_by(&proposed, &exits))
-                && crate::mir6502::verify_program_at_origin(&proposed, MirPhase::PreEmission, origin).is_ok()
+                && candidate.verify().is_ok()
                 && baseline
                     .routines
                     .iter()
@@ -424,14 +431,12 @@ pub(in crate::mir6502) fn select_costed_traced(
                     .all(|(a, b)| a.frame == b.frame && exits_preserved(&old_exits, &exits, a.id))
                 && old
                     .as_ref()
-                    .zip(address_values::Cost::measure_traced(
-                        &proposed, origin, trace,
-                    ))
+                    .zip(address_values::Cost::measure_input(&candidate, trace))
                     .is_some_and(|(a, b)| {
                         b.bytes <= a.bytes && accepted.iter().all(|&id| b.does_not_grow(a, id))
                     })
-                && image_size_traced(&baseline, origin, runtime, trace)
-                    .zip(image_size_traced(&proposed, origin, runtime, trace))
+                && original.image_size(runtime, trace)
+                    .zip(candidate.image_size(runtime, trace))
                     .is_some_and(|(a, b)| b < a);
             if !good {
                 accepted.clear();
