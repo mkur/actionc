@@ -490,6 +490,7 @@ fn rewrite_op_values(op: &mut NirOp, replacements: &BTreeMap<TempId, NirValue>) 
         NirOp::Binary { left, right, .. } | NirOp::Compare { left, right, .. } => {
             rewrite_value(left, replacements);
             rewrite_value(right, replacements);
+            super::optimizer::preserve_byte_result(op);
         }
         NirOp::PointerOffset { base, offset, .. } => {
             rewrite_value(base, replacements);

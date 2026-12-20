@@ -53,6 +53,7 @@ struct NirVerifier {
     global_sizes: BTreeMap<SymbolId, ByteSize>,
     global_types: BTreeMap<SymbolId, NirType>,
     global_ids: BTreeSet<SymbolId>,
+    inline_byte_globals: BTreeSet<SymbolId>,
     signatures: BTreeMap<SignatureId, NirCallableSignature>,
     runtime_symbols: BTreeMap<RuntimeSymbolId, String>,
     routine_signatures: BTreeMap<RoutineId, NirCallableSignature>,
@@ -172,6 +173,11 @@ impl NirVerifier {
         let mut global_ids = BTreeSet::new();
         for global in &program.globals {
             if let Some(array) = &global.array {
+                if array.elem_size == ByteSize::ONE && !array.pointer_backed
+                    && !matches!(global.init, Some(NirGlobalInit::Descriptor { .. }))
+                {
+                    self.inline_byte_globals.insert(global.id);
+                }
                 let size_limit = u64::MAX >> (64 - self.target_layout.size_integer_bits);
                 let address_limit = u64::MAX >> (64 - self.target_layout.address_bits);
                 let extent = array.length.and_then(|length| length.checked_mul(array.elem_size.get()));
@@ -1589,6 +1595,23 @@ impl NirVerifier {
             NirOp::Store { place, src, ty } | NirOp::VolatileStore { place, src, ty } => {
                 self.op_type(routine, block, ty, "store type");
                 self.place_type(routine, block, place, "store place");
+                let inline_array = match place.kind {
+                    NirPlaceKind::Global { id, .. } => self.inline_byte_globals.contains(&id),
+                    NirPlaceKind::Local { id, .. } => !ty.kind.is_pointer()
+                        && routine.locals.iter().any(|local| {
+                            local.id == id && local.storage == NirStorageClass::Array
+                                && local.ty.width == Some(ByteSize::ONE)
+                                && !matches!(local.init, Some(NirStorageInit::Descriptor { .. }))
+                        }),
+                    _ => false,
+                };
+                if inline_array {
+                    self.diagnostics.push(NirDiagnostic::block(
+                        &routine.name,
+                        &block.label,
+                        "scalar store cannot target inline array storage",
+                    ));
+                }
                 self.reject_real_type(routine, block, ty, "ordinary store type");
                 self.reject_real_place(routine, block, place, "ordinary store place");
                 self.reject_record_type(routine, block, ty, "ordinary store type");
@@ -1889,11 +1912,7 @@ impl NirVerifier {
                         "generic integer binary operation cannot carry pointer values",
                     ));
                 }
-                if matches!(op, NirBinaryOp::Add | NirBinaryOp::Sub)
-                    && ty.kind == NirTypeKind::U8
-                    && constant_binary_value(*op, left, right)
-                        .is_some_and(|value| value > u16::from(u8::MAX))
-                {
+                if ty.kind == NirTypeKind::U8 && op.byte_overflow(left, right).is_some() {
                     self.diagnostics.push(NirDiagnostic::block(
                         &routine.name,
                         &block.label,
@@ -3893,20 +3912,6 @@ impl NirVerifier {
                 ));
             }
         }
-    }
-}
-
-fn constant_binary_value(op: NirBinaryOp, left: &NirValue, right: &NirValue) -> Option<u16> {
-    let value = |value: &NirValue| match value {
-        NirValue::IntegerConst { bits, .. } => u16::try_from(*bits).ok(),
-        _ => None,
-    };
-    let left = value(left)?;
-    let right = value(right)?;
-    match op {
-        NirBinaryOp::Add => Some(left.wrapping_add(right)),
-        NirBinaryOp::Sub => Some(left.wrapping_sub(right)),
-        _ => None,
     }
 }
 

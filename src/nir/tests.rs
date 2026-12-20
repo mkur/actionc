@@ -578,6 +578,41 @@ fn verifier_rejects_pre_cartridge_multiply_and_negation_result_types() {
 }
 
 #[test]
+fn dynamic_byte_arithmetic_retains_its_width_through_word_contexts_and_propagation() {
+    use crate::target::TargetId;
+
+    for target in [
+        TargetId::Atari6502,
+        TargetId::Wdc65816Native,
+        TargetId::Wdc65816Small,
+        TargetId::Motorola68000,
+    ] {
+        let program = lower_modern_source_for_target(
+            "CARD sum,wide,literal INT difference BYTE test,narrow \
+             PROC Main() BYTE x,y x=200 y=100 sum=x+y difference=y-x \
+             test=x+y<256 narrow=BYTE(x+y) wide=CARD(x)+y literal=200+100 RETURN",
+            target,
+        );
+        let ops = &program.routines[0].blocks[0].ops;
+        let arithmetic = ops.iter().filter_map(|op| match op {
+            NirOp::Binary { op: NirBinaryOp::Add | NirBinaryOp::Sub, ty, .. } => Some(&ty.kind),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(arithmetic, [
+            &NirTypeKind::U8, &NirTypeKind::U8, &NirTypeKind::U8,
+            &NirTypeKind::U8, &NirTypeKind::U16, &NirTypeKind::I16,
+        ], "{target:?}");
+        let optimized = optimize_program(&program).unwrap();
+        let stores = optimized.routines[0].blocks[0].ops.iter().filter_map(|op| match op {
+            NirOp::Store { place: NirPlace { kind: NirPlaceKind::Global { .. }, .. }, src, .. } =>
+                src.as_integer_const().map(|(bits, _)| bits),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(stores, [44, 156, 1, 44, 300, 300], "{target:?}");
+    }
+}
+
+#[test]
 fn verifier_rejects_unwidened_overflowing_constant_byte_arithmetic() {
     for (op, left, right) in [(NirBinaryOp::Add, 250, 10), (NirBinaryOp::Sub, 1, 2)] {
         let byte = byte_type();
@@ -2112,6 +2147,63 @@ fn target_specific_address_byte_selectors_are_rejected_on_other_targets() {
             .message
             .contains("address-byte selector for target `atari-6502`")
     }));
+}
+
+#[test]
+fn rebound_arrays_keep_a_target_width_pointer_to_their_backing() {
+    use crate::target::TargetId;
+
+    for target in [
+        TargetId::Atari6502,
+        TargetId::Wdc65816Native,
+        TargetId::Wdc65816Small,
+        TargetId::Motorola68000,
+    ] {
+        let program = lower_modern_source_for_target(
+            "BYTE ARRAY a(10),large(257) CARD ARRAY x(4),y(4) \
+             PROC Main() BYTE ARRAY local(257) large=a local=a y=x RETURN",
+            target,
+        );
+        verify_program(&program).unwrap();
+        let pointer_width = program.target_layout.data_pointer.size_bytes;
+        for global in [&program.globals[1], &program.globals[3]] {
+            assert!(global.array.as_ref().unwrap().pointer_backed);
+            assert!(matches!(global.init, Some(NirGlobalInit::Descriptor { .. })));
+        }
+        let stores = program.routines[0].blocks.iter().flat_map(|block| &block.ops);
+        for name in ["large", "local", "y"] {
+            assert!(stores.clone().any(|op| {
+                matches!(op, NirOp::Store { place, ty, .. }
+                    if ty.kind.is_pointer() && ty.width == Some(pointer_width)
+                    && matches!(&place.kind, NirPlaceKind::Global { name: n, .. }
+                        | NirPlaceKind::Local { name: n, .. } if n == name))
+            }), "{target:?} {name}");
+        }
+        optimize_program(&program).unwrap();
+    }
+}
+
+#[test]
+fn verifier_rejects_direct_stores_to_inline_byte_arrays() {
+    for declaration in [
+        "BYTE ARRAY a(10) PROC Main()",
+        "PROC Main() BYTE ARRAY a(10)",
+    ] {
+        let mut program = lower_modern_source(&format!("{declaration} a(0)=7 RETURN"));
+        verify_program(&program).unwrap();
+        let ops = &mut program.routines[0].blocks[0].ops;
+        let base = ops.iter().find_map(|op| match op {
+            NirOp::AddrOf { place, .. } => Some(place.clone()),
+            _ => None,
+        }).unwrap();
+        let store = ops.iter_mut().find_map(|op| match op {
+            NirOp::Store { place, .. } => Some(place),
+            _ => None,
+        }).unwrap();
+        *store = base;
+        let errors = verify_program(&program).unwrap_err();
+        assert!(errors.iter().any(|d| d.message.contains("inline array storage")), "{errors:?}");
+    }
 }
 
 #[test]

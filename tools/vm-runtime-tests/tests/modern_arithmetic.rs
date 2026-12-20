@@ -219,6 +219,50 @@ fn division_fault_uses_the_unmodified_cartridge_error_handler() {
     }
 }
 
+#[test]
+fn byte_sums_and_differences_wrap_before_word_conversion() {
+    let source = Source::new(
+        "VOLATILE BYTE a=$6E0,b=$6E2 \
+         CARD sum=$600,literal=$602,wide=$604,localSum=$606 \
+         INT difference=$608,localDiff=$60A \
+         BYTE narrow=$60C,converted=$60D,done=$6FF \
+         PROC Main() BYTE x,y \
+           sum=a+b difference=b-a wide=CARD(a)+b literal=200+100 \
+           x=200 y=100 localSum=x+y localDiff=y-x narrow=x+y converted=BYTE(x+y) \
+           done=$A5 RETURN",
+    );
+    for mode in [
+        CompileMode::Compatibility,
+        CompileMode::Optimized,
+        CompileMode::Mir6502,
+    ] {
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let compiled = compile_file(
+                &source.0,
+                &CompileOptions::for_mode(mode).with_runtime(runtime),
+            )
+            .unwrap();
+            for (a, b) in [(200u8, 100u8), (255, 1), (0, 255), (128, 127)] {
+                let bytes = run(compiled.object_bytes(), runtime, a.into(), b.into());
+                assert_eq!(
+                    [0, 2, 4, 6, 8, 10].map(|offset| word(&bytes, offset)),
+                    [
+                        a.wrapping_add(b).into(),
+                        300,
+                        u16::from(a) + u16::from(b),
+                        44,
+                        b.wrapping_sub(a).into(),
+                        156,
+                    ],
+                    "{mode:?}/{runtime:?}/{a}/{b}",
+                );
+                assert_eq!(&bytes[12..14], &[44, 44]);
+                assert_eq!(bytes[255], 0xA5);
+            }
+        }
+    }
+}
+
 fn word(bytes: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }

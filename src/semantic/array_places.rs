@@ -38,19 +38,32 @@ impl Analyzer {
         }
     }
 
-    pub(super) fn reject_inline_array_target(
+    pub(super) fn validate_array_write_target(
         &mut self,
         place: &subject::SemPlace,
         span: Span,
     ) -> bool {
-        if self.inline_array_type(place).is_none() {
-            return false;
-        }
-        self.diagnostics.push(Diagnostic::new(
-            span,
-            "embedded array storage cannot be assigned or rebound; index an element instead",
-        ));
-        true
+        let message = if self.inline_array_type(place).is_some() {
+            "embedded array storage cannot be assigned or rebound; index an element instead"
+        } else if let subject::SemPlaceKind::Symbol(id) = place.kind
+            && self.symbols.symbols[id.0].class == SymbolClass::Array
+        {
+            // Cartridge one-dimensional byte arrays up to and including
+            // 256 elements have no base cell. Preserve the mutable base for
+            // larger arrays, word arrays and unsized initialized arrays.
+            if self.array_shapes.contains_key(&id)
+                || !place.ty.is_byte_sized_value()
+                || self.array_lengths.get(&id).is_none_or(|&len| len > 256)
+            {
+                self.rebound_arrays.insert(id);
+                return true;
+            }
+            "inline array storage cannot be assigned or rebound; index an element instead"
+        } else {
+            return true;
+        };
+        self.diagnostics.push(Diagnostic::new(span, message));
+        false
     }
 
     pub(super) fn place_value(

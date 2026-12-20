@@ -832,6 +832,11 @@ Rules:
 - `Symbol(String)` is not allowed as executable storage identity.
 - Field access stores byte offsets, not field names.
 - Index access stores semantic element size, not source syntax.
+- A scalar store to a named inline byte array requires an element place.
+  The verifier rejects direct stores to the array base. Array pointer cells
+  and mutable descriptors retain their own storage identities. SemIR's
+  `mutable_descriptor` requires a target-width base pointer in NIR even when
+  the initial backing address is known. Indexing reads the current pointer.
 - Dereference and index forms use values, not legacy operands.
 - Source syntax may be kept only as metadata for diagnostics or source maps.
 
@@ -1050,7 +1055,10 @@ Rules:
 - Constant `U8` addition and subtraction remain `U8` only when their 16-bit
   result fits in one byte. Overflow and subtraction underflow produce `I16`;
   an explicit cast back to `U8` records intentional truncation. Dynamic byte
-  addition and subtraction remain byte operations.
+  addition and subtraction remain byte operations. When constant propagation
+  exposes overflow in a verified byte operation, the rewrite records the
+  truncation as an `I16` to `U8` cast before the next verifier boundary.
+  A later word conversion sees the wrapped byte.
 - Expensive operations such as word multiply/divide may remain semantic NIR ops
   and lower to runtime helpers in MIR6502.
 - NIR should not encode final 6502 addressing modes.

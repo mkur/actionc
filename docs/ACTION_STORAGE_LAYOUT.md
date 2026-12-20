@@ -94,8 +94,13 @@ stores four inline bytes, with bytes 2-3 initialized to `$04,$00`. For
 `BYTE ARRAY b(3)`, byte 2 is initialized to `$03`. This is compatibility
 metadata, not the descriptor format used by non-byte arrays.
 
-Initialized byte arrays and strings are also inline. They are not descriptor
-backed unless they are declared as unsized pointer variables.
+The cartridge rejects assignments to the base of a one-dimensional BYTE or
+CHAR array with an explicit length through 256, including fixed addresses and
+initialized storage. Indexed writes remain valid. A length of 257 admits
+rebinding, as do word arrays and unsized arrays initialized with a string.
+When the program writes a rebindable base, actionc preserves its pointer cell
+separately from the initial elements. An unsized string whose base is never
+written can still use inline storage.
 
 Dynamic indexing into inline byte arrays can use absolute indexed addressing
 such as `LDA array,X` or `STA array,X`.

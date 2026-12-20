@@ -296,6 +296,9 @@ pub enum SemDeclarationStorage {
     Array {
         array_type: ArrayType,
         length: Option<SemExpr>,
+        /// A separate mutable pointer must survive even when the element
+        /// backing has a known address.
+        mutable_descriptor: bool,
         /// Exact numeric element-backing address resolved by semantic
         /// constant evaluation. Source syntax remains in the declaration's
         /// initializer as debug metadata.
@@ -2760,6 +2763,7 @@ impl<'a> IrBuilder<'a> {
                 let storage = match &field.storage {
                     super::RecordFieldStorage::Value => SemDeclarationStorage::Scalar,
                     super::RecordFieldStorage::InlineArray { array_type, .. } => SemDeclarationStorage::Array {
+                        mutable_descriptor: false,
                         array_type: array_type.clone(),
                         length: array_type.length().map(|length| SemExpr {
                             kind: SemExprKind::Literal(SemLiteral::Constant(ConstValue { ty: ScalarType::Size, bits: u64::from(length) })),
@@ -2937,6 +2941,9 @@ impl<'a> IrBuilder<'a> {
                         entry.size.as_ref().map(|size| self.lower_expr(scope, size))
                     };
                     SemDeclarationStorage::Array {
+                        mutable_descriptor: self.model.array_shapes.contains_key(&symbol.id)
+                            || ((length.is_some() || entry.initializer.is_some())
+                                && self.model.rebound_arrays.contains(&symbol.id)),
                         array_type: self.array_type_from_symbol(&symbol, length.as_ref()),
                         length,
                         fixed_address: self
@@ -3202,6 +3209,7 @@ impl<'a> IrBuilder<'a> {
                 let width = self.value_storage_width(&field_value);
                 let storage = if field.storage == VarStorage::Array {
                     SemDeclarationStorage::Array {
+                        mutable_descriptor: false,
                         array_type: match &descriptor
                             .as_ref()
                             .expect("inline array requires canonical field facts")
@@ -3576,7 +3584,7 @@ impl<'a> IrBuilder<'a> {
             } => {
                 let mut destination = self.lower_lvalue(scope, target);
                 if let SemLValueKind::Symbol(symbol) = &mut destination.kind
-                    && self.model.array_shapes.contains_key(&symbol.id)
+                    && self.model.rebound_arrays.contains(&symbol.id)
                     && let Some(layout) = self.model.layout.array_for_symbol(symbol.id)
                 {
                     destination.ty = layout.pointer_type.clone();
@@ -4469,8 +4477,12 @@ impl<'a> IrBuilder<'a> {
         } = expr;
 
         match kind {
+            // Add/sub have already been typed from their operands and any
+            // source constant result. Convert the completed value so a word
+            // destination or comparison preserves dynamic byte wraparound.
             SemExprKind::Binary { op, left, right }
-                if !is_compare_op(op) && !matches!(op, BinaryOp::Div | BinaryOp::Mod) => SemExpr {
+                if !is_compare_op(op)
+                    && !matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Div | BinaryOp::Mod) => SemExpr {
                 kind: SemExprKind::Binary {
                     op,
                     left: Box::new(self.widen_arithmetic_tree_for_expected_type(*left, expected)),

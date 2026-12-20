@@ -13170,7 +13170,7 @@ fn compatible_arithmetic_can_subtract_array_pointer_value() {
 #[test]
 fn rejects_bare_array_assignment_without_index() {
     let err = generate_source("BYTE ARRAY data(4) PROC Main() data=1 RETURN").unwrap_err();
-    assert!(err[0].message.contains("assignment targets"));
+    assert!(err[0].message.contains("inline array storage"));
 }
 
 #[test]

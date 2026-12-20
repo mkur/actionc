@@ -82,6 +82,8 @@ pub struct SemanticModel {
     /// parameters and pointer-backed arrays deliberately have no entry.
     pub array_lengths: HashMap<SymbolId, u32>,
     pub array_shapes: HashMap<SymbolId, ArrayShape>,
+    /// Named arrays whose base is written by the program.
+    rebound_arrays: HashSet<SymbolId>,
     pub fields: Vec<SemanticField>,
     pub field_lookup: HashMap<String, HashMap<String, FieldId>>,
     /// Authoritative field lookup; the name-keyed table is a debug projection.
@@ -666,6 +668,7 @@ impl Analyzer {
             array_symbols: self.array_symbols,
             array_lengths: self.array_lengths,
             array_shapes: self.array_shapes,
+            rebound_arrays: self.rebound_arrays,
             fields: self.fields,
             field_lookup: self.field_lookup,
             record_fields_by_owner: self.record_fields_by_owner,
@@ -725,6 +728,7 @@ struct Analyzer {
     static_subobject_addresses: HashMap<ExpressionSite, static_addresses::StaticSubobjectAddress>,
     named_layout_declarations: declarations::NamedLayoutDeclarations,
     static_array_backings: HashSet<SymbolId>,
+    rebound_arrays: HashSet<SymbolId>,
 }
 
 #[derive(Clone, Copy)]
@@ -813,6 +817,7 @@ impl Analyzer {
             static_subobject_addresses: HashMap::new(),
             named_layout_declarations: declarations::NamedLayoutDeclarations::default(),
             static_array_backings: HashSet::new(),
+            rebound_arrays: HashSet::new(),
         }
     }
 
@@ -2100,7 +2105,7 @@ impl Analyzer {
             return;
         }
         if self.reject_read_only_write(&target_place, span) { return; }
-        if self.reject_inline_array_target(&target_place, span) {
+        if !self.validate_array_write_target(&target_place, span) {
             return;
         }
         if matches!(
@@ -2263,7 +2268,7 @@ impl Analyzer {
     ) {
         let target_place = self.expect_place(scope, target, span);
         if self.reject_read_only_write(&target_place, span) { return; }
-        if self.reject_inline_array_target(&target_place, span) {
+        if !self.validate_array_write_target(&target_place, span) {
             return;
         }
         let value = self.lower_expr(scope, value_expr);
@@ -2388,7 +2393,7 @@ impl Analyzer {
     ) {
         let target_place = self.expect_place(scope, target, span);
         if self.reject_read_only_write(&target_place, span) { return; }
-        if self.reject_inline_array_target(&target_place, span) {
+        if !self.validate_array_write_target(&target_place, span) {
             return;
         }
         let diagnostic_count = self.diagnostics.len();
@@ -9356,6 +9361,25 @@ mod tests {
     #[test]
     fn accepts_byte_char_pointer_assignment_interchange() {
         analyze_source("CHAR POINTER p BYTE ARRAY data(4) PROC Main() p=data RETURN");
+    }
+
+    #[test]
+    fn inline_byte_arrays_require_an_element_for_writes() {
+        for source in [
+            "BYTE ARRAY a(10),b(10) PROC Main() b=a RETURN",
+            "PROC Main() BYTE ARRAY a(256) a==+1 RETURN",
+            "BYTE ARRAY text(10)=\"ABC\" PROC Main() text=0 RETURN",
+            "CHAR ARRAY a(4)=$6000 PROC Main() a=1 RETURN",
+            "BYTE ARRAY a(2)=[1 2] PROC Main() FOR a=0 TO 1 DO OD RETURN",
+        ] {
+            let errors = analyze_source_err(source);
+            assert!(errors.iter().any(|d| d.message.contains("inline array storage")), "{source}: {errors:?}");
+        }
+        analyze_source(
+            "BYTE ARRAY a(10),p PROC Main(BYTE ARRAY arg) BYTE ARRAY local \
+             a(0)=7 p=a local=p arg=a local(0)=3 RETURN",
+        );
+        analyze_modern_source("BYTE ARRAY grid(2,3),a(6) PROC Main() grid=a grid(0,0)=1 RETURN");
     }
 
     #[test]

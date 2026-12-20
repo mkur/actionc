@@ -150,7 +150,7 @@ impl NirLowerer {
                             }
                         }
                         if let Some(address) = address_initializer
-                            && !declaration_has_mutable_shape(declaration)
+                            && !requires_mutable_descriptor(declaration)
                             && declaration_array_address_initializer_uses_pointer_storage(
                                 declaration,
                                 &record_storage_sizes,
@@ -359,7 +359,7 @@ impl NirLowerer {
                                     .insert(local.symbol.id, address.value as u16);
                             }
                             if let Some(address) = address_initializer
-                                && !declaration_has_mutable_shape(local)
+                                && !requires_mutable_descriptor(local)
                                 && declaration_array_address_initializer_uses_pointer_storage(
                                     local, &record_storage_sizes, self.target_layout,
                                 )
@@ -412,7 +412,7 @@ impl NirLowerer {
                                 && duration == NirStorageDuration::Automatic
                                 && matches!(backing, NirLocalBacking::Ordinary)
                                 && (local.initializer.is_some() || local.static_initializer.is_some()
-                                    || declaration_has_mutable_shape(local));
+                                    || requires_mutable_descriptor(local));
                             let init = if activation == NirActivationModel::ClassicStatic || explicit_own {
                                 load_time_init.clone()
                             } else {
@@ -1480,7 +1480,7 @@ impl NirBuilder {
                 backing: NirLocalBacking::Ordinary,
                 init: None,
             });
-            if !declaration_has_mutable_shape(&initializer.declaration) {
+            if !requires_mutable_descriptor(&initializer.declaration) {
             self.local_ids_by_symbol
                 .insert(initializer.declaration.symbol.id, id);
             // Native automatic arrays already resolve directly to their
@@ -4436,7 +4436,7 @@ fn declaration_kind(declaration: &SemDeclaration) -> String {
             length,
             action_storage,
             origin,
-            fixed_address: _,
+            ..
         } => format!(
             "array {:?} length={} storage={action_storage:?} origin={}",
             array_type,
@@ -4673,11 +4673,8 @@ fn literal_expr_u16(expr: &SemExpr) -> Option<u16> {
     }
 }
 
-// A shaped named array has a mutable base cell; inline record fields never
-// pass through declaration storage. Shape remains a compile-time fact.
-fn declaration_has_mutable_shape(declaration: &SemDeclaration) -> bool {
-    matches!(&declaration.storage, SemDeclarationStorage::Array { array_type, .. }
-        if array_type.shape().rank() > 1)
+fn requires_mutable_descriptor(declaration: &SemDeclaration) -> bool {
+    matches!(&declaration.storage, SemDeclarationStorage::Array { mutable_descriptor: true, .. })
 }
 
 fn declaration_array_storage_size(
@@ -4690,8 +4687,8 @@ fn declaration_array_storage_size(
     let elem_size =
         array_element_width(array_type, record_storage_sizes, target_layout).unwrap_or(1);
     let initializer_byte_len = array_initializer_byte_len(declaration, elem_size);
-    if declaration_has_mutable_shape(declaration) {
-        return array_descriptor_size(target_layout, true).get();
+    if requires_mutable_descriptor(declaration) {
+        return array_descriptor_size(target_layout, array_type.length().is_some()).get();
     }
     if array_type.length().is_none() && initializer_byte_len.is_some() {
         return target_layout.data_pointer.size_bytes.get();
@@ -4736,7 +4733,7 @@ fn declaration_array_address_initializer_uses_pointer_storage(
     if declaration.initializer.is_none() {
         return false;
     }
-    if declaration_has_mutable_shape(declaration) { return true; }
+    if requires_mutable_descriptor(declaration) { return true; }
     let elem_size =
         array_element_width(array_type, record_storage_sizes, target_layout).unwrap_or(1);
     match array_type.length() {
@@ -4826,7 +4823,7 @@ fn declaration_array_fact(
     Some(NirArrayGlobalFact {
         elem_size: ByteSize::from(elem_size),
         length: array_type.length(),
-        pointer_backed: declaration_has_mutable_shape(declaration) || (array_type.length().is_none() && declaration.initializer.is_none())
+        pointer_backed: requires_mutable_descriptor(declaration) || (array_type.length().is_none() && declaration.initializer.is_none())
             || (address_initializer.is_some()
                 && declaration_array_address_initializer_uses_pointer_storage(
                     declaration,
@@ -4849,7 +4846,7 @@ fn declaration_symbol_storage_type(
     let SemDeclarationStorage::Array { array_type, .. } = &declaration.storage else {
         return None;
     };
-    if declaration_has_mutable_shape(declaration)
+    if requires_mutable_descriptor(declaration)
         || (array_type.length().is_none() && declaration.initializer.is_none()) {
         return Some(NirType::from_value_with_layout(
             &array_type.pointer_type(), target_layout,
@@ -4943,7 +4940,7 @@ fn declaration_global_init(
                 });
             }
             if let Some(image) = data_image.clone().filter(|_| elem_size > 1)
-                .or_else(|| declaration_has_mutable_shape(declaration).then(|| data_image.clone()
+                .or_else(|| requires_mutable_descriptor(declaration).then(|| data_image.clone()
                     .or_else(|| string_initializer_bytes(declaration).map(NirDataImage::literal))
                     .unwrap_or_default()))
             {
@@ -5169,7 +5166,7 @@ fn declaration_local_init(
                 && array_type.length().is_none()
                 && (data_image.is_some() || string_initializer_bytes(declaration).is_some());
             if let Some(image) = data_image.clone().filter(|_| elem_size > 1 || native_unsized)
-                .or_else(|| (declaration_has_mutable_shape(declaration) || native_unsized).then(|| data_image.clone()
+                .or_else(|| (requires_mutable_descriptor(declaration) || native_unsized).then(|| data_image.clone()
                     .or_else(|| string_initializer_bytes(declaration).map(NirDataImage::literal))
                     .unwrap_or_default()))
             {
@@ -5225,13 +5222,15 @@ fn declaration_local_init(
 }
 
 fn fixed_array_pointer_initializer_bytes(array_type: &ArrayType, address: u16, target_layout: TargetLayout) -> Vec<u8> {
-    if array_type.shape().rank() > 1 {
+    if array_type.shape().rank() > 1 || target_layout.target != crate::target::TargetId::Atari6502 {
         let width = target_layout.data_pointer.size_bytes.get() as usize;
         let mut bytes = match target_layout.endian {
             crate::target::Endian::Little => u32::from(address).to_le_bytes()[..width].to_vec(),
             crate::target::Endian::Big => u32::from(address).to_be_bytes()[4-width..].to_vec(),
         };
-        bytes.extend([0, 0]);
+        if array_type.length().is_some() {
+            bytes.extend([0, 0]);
+        }
         return bytes;
     }
     let address = address.to_le_bytes();

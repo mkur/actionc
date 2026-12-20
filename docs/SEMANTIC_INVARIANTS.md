@@ -453,6 +453,12 @@ records the numeric rules and implemented rollout. Operand types,
 result types, faults and conversions belong to semantic/NIR contracts; helper
 signatures and physical bindings must implement those contracts, not define them.
 
+Dynamic BYTE addition and subtraction wrap at eight bits. A word assignment,
+parameter or comparison converts the completed byte result. For BYTE variables
+`x=200` and `y=100`, a CARD receives 44 from `x+y` and 300 from `CARD(x)+y`.
+The source constant expression `200+100` produces INT 300. Discovering the
+values of variables during optimization preserves the original operation width.
+
 Division/MOD use CARD's unsigned domain if either operand is CARD, otherwise
 INT's signed domain if either is INT, otherwise unsigned BYTE/CHAR. Convert
 operands explicitly before the operation; destination narrowing/widening does
@@ -478,6 +484,15 @@ from the arithmetic kernel's bounded returning-path scratch.
 
 Source arrays have an element type. For example, `BYTE ARRAY a(10)` has `BYTE`
 elements, and `CARD ARRAY w(10)` has `CARD` elements.
+
+Inline array storage has no assignable base pointer. For
+`BYTE ARRAY a(10),b(10)`, write an element with `b(0)=a(0)`. The assignment
+`b=a` is invalid. With an unsized pointer cell declared as `BYTE ARRAY p`,
+`p=a` binds the cell to the first element of `a`. The same distinction applies
+to compound assignments and loop counters. One-dimensional BYTE and CHAR
+arrays with an explicit length through 256 have an inline base. SemIR marks
+rebound larger arrays, word arrays and initialized unsized arrays with
+`mutable_descriptor` so their initial backing can be replaced at runtime.
 
 Indexing an array produces an assignable element place:
 

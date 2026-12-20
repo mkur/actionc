@@ -501,7 +501,7 @@ impl SemIrAstLowerer<'_> {
             entries: decls
                 .iter()
                 .map(|decl| {
-                    if matches!(&decl.storage, SemDeclarationStorage::Array { array_type, .. } if array_type.shape().rank() > 1) {
+                    if matches!(&decl.storage, SemDeclarationStorage::Array { mutable_descriptor: true, .. }) {
                         self.static_initializers.mutable_array(&self.symbol_name(&decl.symbol));
                     }
                     self.project_static_initializer(decl);

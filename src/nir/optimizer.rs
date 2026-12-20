@@ -1030,6 +1030,27 @@ fn signed_integer_value(bits: u64, width: u8) -> i64 {
     ((bits << shift) as i64) >> shift
 }
 
+/// Propagation can expose overflow in a previously dynamic byte operation.
+/// Keep its SSA definition and make the truncation explicit before the next
+/// verification boundary. Ordinary constant folding removes the cast.
+pub(super) fn preserve_byte_result(instruction: &mut NirOp) {
+    use super::facts::NirIntegerType;
+    use crate::semantic::{ScalarType, ValueType};
+
+    if let NirOp::Binary { dest, ty, op, left, right } = instruction
+        && ty.kind == NirTypeKind::U8
+        && let Some(result) = op.byte_overflow(left, right)
+    {
+        *instruction = NirOp::Cast {
+            dest: *dest,
+            src: NirValue::integer_const(u64::from(result), NirIntegerType::I16),
+            from: NirType::from_value(&ValueType::scalar(ScalarType::Int)),
+            to: ty.clone(),
+            kind: NirCastKind::Integer,
+        };
+    }
+}
+
 pub(super) fn rewrite_op_values(op: &mut NirOp, constants: &BTreeMap<TempId, NirValue>) {
     match op {
         NirOp::Store { place, src, .. } | NirOp::VolatileStore { place, src, .. } => {
@@ -1053,6 +1074,7 @@ pub(super) fn rewrite_op_values(op: &mut NirOp, constants: &BTreeMap<TempId, Nir
         NirOp::Binary { left, right, .. } | NirOp::Compare { left, right, .. } => {
             rewrite_value(left, constants);
             rewrite_value(right, constants);
+            preserve_byte_result(op);
         }
         NirOp::PointerOffset { base, offset, .. } => {
             rewrite_value(base, constants);

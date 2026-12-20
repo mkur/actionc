@@ -284,6 +284,20 @@ pub enum NirBinaryOp {
     Xor,
 }
 
+impl NirBinaryOp {
+    /// Word result when constant addition or subtraction exceeds the byte domain.
+    pub(super) fn byte_overflow(self, left: &NirValue, right: &NirValue) -> Option<u16> {
+        let left = u16::try_from(left.as_integer_const()?.0).ok()?;
+        let right = u16::try_from(right.as_integer_const()?.0).ok()?;
+        let result = match self {
+            Self::Add => left.wrapping_add(right),
+            Self::Sub => left.wrapping_sub(right),
+            _ => return None,
+        };
+        (result > u16::from(u8::MAX)).then_some(result)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NirCompareOp {
     Eq,

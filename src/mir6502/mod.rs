@@ -1682,7 +1682,7 @@ mod tests {
 
     #[test]
     fn source_generation_zero_extends_byte_global_in_word_arithmetic() {
-        let output = generate_mir6502_source("BYTE b=[252] CARD n PROC Main() n=4+b RETURN");
+        let output = generate_mir6502_source("BYTE b=[252] CARD n PROC Main() n=CARD(4)+b RETURN");
 
         assert!(bytes_contain(
             &output.bytes,
