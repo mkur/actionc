@@ -931,6 +931,11 @@ mod tests {
             };
             if leaf_path != 0 {
                 let mut proposal = propose(&selected.input, &selected.executable.program, false, 0x3000).expect("leaf controls qualify");
+                // This control must still take the staged path. A rejected
+                // later trial must preserve even the earlier removed stores.
+                assert!(consolidation::propose(
+                    &selected, &proposal, &config, 0x3000, &trace,
+                ).is_err());
                 if leaf_path == 2 {
                     proposal.routines[0].frame.parameter_homes = Some(vec![]);
                 }
