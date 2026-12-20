@@ -34,6 +34,26 @@ impl<'a> PreEmission<'a> {
         Ok(())
     }
 
+    pub fn image_size(
+        &self,
+        runtime: crate::runtime::Runtime,
+        trace: &super::trace::Trace,
+    ) -> Option<usize> {
+        let invocation = trace.child("emission-request", "load-image");
+        let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(self.origin);
+        let summary =
+            super::emit::emit_input(self, &mut emitter, false, &[self.program], &invocation)
+                .ok()?;
+        let output = super::codegen_output(
+            emitter.finish_with_relocations().ok()?,
+            self.origin,
+            summary,
+            runtime,
+            self.program,
+        );
+        Some(crate::codegen::format_load_file(&output).len())
+    }
+
     pub fn verify_prepared(&self) -> Result<(), Vec<MirDiagnostic>> {
         self.verify()
             .map_err(|d| super::phase_diagnostics("pre-emission", d))
