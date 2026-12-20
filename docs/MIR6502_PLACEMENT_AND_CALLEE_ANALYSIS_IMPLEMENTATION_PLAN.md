@@ -191,6 +191,15 @@ growth, equal-size SORT change and two later retries in the non-graphics
 suite. Keep later checks effective even if retries remain. Document any
 accepted size tradeoff before enabling delayed analysis.
 
+## Slice 5b — Preserve word-result placement after publication
+
+The first delayed run lost the word-result rewrite in Dijkstra's `Main`
+and failed the existing layout census control. Delay that pass until the
+checked bundle and remapped layout are available after call-result reuse.
+Keep the early policy unchanged and run the pass at most once. Require
+the original Dijkstra image and the existing LF/CRLF layout test to pass.
+Repeat the delayed measurements and check the affected images in the VM.
+
 ## Slice 6 — Check interaction and decide defaults
 
 Run D after B and C have independent results. Recompute eligibility for

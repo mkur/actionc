@@ -249,6 +249,10 @@ impl Mir6502Config {
 }
 
 impl Mir6502Config {
+    pub(super) fn delay_callee_analysis(&self) -> bool {
+        self.enable_peepholes && self.enable_delayed_callee_analysis
+    }
+
     pub(super) fn acyclic_call_homes_enabled(&self) -> bool {
         self.enable_acyclic_call_homes && self.enable_peepholes
             && self.enable_parameter_home_selection && self.enable_cross_call_home_selection

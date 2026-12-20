@@ -106,6 +106,41 @@ fn census_preserves_artifacts_work_and_real_lf_crlf_parsing() {
 }
 
 #[test]
+fn word_result_placement_follows_the_first_publication_in_either_policy() {
+    let source = include_str!("../fixtures/runtime/core_layout_census.act").replace("\r\n", "\n");
+    for text in [source.clone(), source.replace('\n', "\r\n")] {
+        let input = nir(&text);
+        let mut reference = None;
+        for delay in [false, true] {
+            let config = Mir6502Config {
+                enable_small_leaf_inlining: false,
+                enable_delayed_callee_analysis: delay,
+                ..Mir6502Config::optimized()
+            };
+            let mut session = Mir6502Trace::default();
+            let output = mir6502::generate_output_with_trace(
+                &input, 0x3000, &config, Runtime::ActionCart, &mut session,
+            ).unwrap();
+            let events = session.events();
+            let applied = events.iter().find(|e| e.kind == "rewrite"
+                && e.data["family"] == "known-callee-word-result-placement"
+                && e.data["outcome"] == "applied").unwrap();
+            let driver = events.iter().find(|e| e.kind == "attempt-start"
+                && e.attempt == applied.attempt).unwrap();
+            let published = events.iter().find(|e| e.kind == "core-callee-first-publication"
+                && e.attempt == driver.data["parent"]).unwrap();
+            assert!(published.id < applied.id);
+            assert_eq!(published.data["boundary"],
+                if delay { "post-zp-remapping" } else { "post-home" });
+            if let Some(expected) = &reference {
+                assert_eq!(&output, expected);
+            }
+            reference = Some(output);
+        }
+    }
+}
+
+#[test]
 fn truncation_and_filters_do_not_change_codegen_or_silently_certify_coverage() {
     let input = nir("BYTE a\nCARD b\nPROC Main()\nb=a LSH 1\nRETURN\n");
     let config = Mir6502Config::optimized();

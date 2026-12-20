@@ -1721,7 +1721,7 @@ fn finish_core_callee_tail(
     // Keep an explicit conservative bundle for early consumers. Publishing
     // it would incorrectly constrain the first real post-remap analysis.
     let known_callees = match scope.as_deref_mut() {
-        Some(facts) if !(config.enable_peepholes && config.enable_delayed_callee_analysis) => {
+        Some(facts) if !config.delay_callee_analysis() => {
             match facts.refresh(program, trace, "post-home") {
                 Some(f) => f,
                 None => return Ok(false),
@@ -1822,6 +1822,17 @@ fn finish_core_callee_tail(
     let final_layout =
         MaterializeLayout::new(program, object_origin).with_census(trace, "post-zp-core");
     for routine in &mut program.routines {
+        // A word return can leave its high byte in A. With delayed facts,
+        // select that placement here using the remapped layout and the
+        // checked call-result bundle. The core-output check covers the edit.
+        if config.delay_callee_analysis() && scope.is_some() {
+            run_analyzed_known_callee_word_result_placements(
+                routine,
+                &final_layout,
+                Some(&final_known_callees),
+                peephole_stats,
+            )?;
+        }
         run_analyzed_ssa_lite_byte_rewrites(
             routine,
             &final_layout,
@@ -3108,12 +3119,14 @@ fn run_posthome_structural_group(
     run_analyzed_static_indexed_byte_stores(routine, layout, peephole_stats)?;
     run_analyzed_direct_indexed_byte_binaries(routine, layout, peephole_stats)?;
     run_analyzed_rhs_and_adjacent_reloads(routine, layout, peephole_stats)?;
-    run_analyzed_known_callee_word_result_placements(
-        routine,
-        layout,
-        known_callees,
-        peephole_stats,
-    )?;
+    if !config.delay_callee_analysis() {
+        run_analyzed_known_callee_word_result_placements(
+            routine,
+            layout,
+            known_callees,
+            peephole_stats,
+        )?;
+    }
     run_analyzed_known_callee_preserved_index_param_carriers(
         routine,
         layout,

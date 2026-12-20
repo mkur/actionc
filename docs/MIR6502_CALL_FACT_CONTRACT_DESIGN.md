@@ -952,13 +952,14 @@ Use one publication policy throughout the compilation, including every
 baseline and resumed trial in either placement order. Each materialization
 gets a fresh [scope](../src/mir6502/materialize/callee_scope.rs) and its
 own [core tail](../src/mir6502/materialize.rs#L1707) checkpoint.
-The delayed policy changes only the first two boundaries.
+The delayed policy changes the first publication point. Both policies
+keep the same validation boundaries after publication.
 
 | Boundary | Delayed policy |
 |---|---|
 | `post-home` | Leave the scope unpublished. Pass the existing conservative `MirKnownCalleeSummaries::default()` to structural and cleanup rewrites. Continue mandatory lowering, local analysis, spill remapping and physical slot allocation. |
 | `post-zp-remapping` | Build the first bundle with `analyze_for_rewriting` on the complete remapped program, including current physical bindings. Use it for call-result ZP reuse. |
-| `post-call-result-zp-reuse` | Refresh against the published bundle before later CFG, register, flag and dead-definition rewrites. Check the full contract on change. |
+| `post-call-result-zp-reuse` | Refresh against the published bundle. Check the full contract on change. Run deferred word-result placement before later CFG, register, flag and dead-definition rewrites. |
 | `core-output` | After resolving address consumers, validate the final candidate against the last published guarantees before returning it. |
 
 Before publication, treat native callee effects as unknown wherever the
@@ -968,6 +969,13 @@ requirements or returns a specific value. Decline rewrites that need those
 guarantees. Consumers must not reconstruct them privately, borrow a previous
 candidate's facts or substitute an immutable, residence or source-home analysis.
 Local proofs and independently established ABI and helper obligations still apply.
+
+Word-result placement can use a callee's exit accumulator to avoid reloading
+the high byte. Run this pass once, at `post-home` with early analysis or
+after `post-call-result-zp-reuse` with delayed analysis. The latter uses the
+current physical layout and checked summaries. Keep the existing liveness,
+address and exit-state proofs. Validate the candidate at `core-output`.
+The conservative retry has no such proof and skips this optimization.
 
 At first publication there is no earlier bundle in this scope to compare.
 This is valid only because no early rewrite consumed its guarantees. Any
