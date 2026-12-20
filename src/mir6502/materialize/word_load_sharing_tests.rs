@@ -26,7 +26,7 @@ fn size(p: &MirProgram) -> usize {
 fn word_load_sharing_selects_both_copies_and_bounds_emission_work() {
     let old = baseline();
     let mut work = Work::default();
-    let m = work.physical(&old, &old, 0x3000).unwrap();
+    let m = work.physical(&PreEmission::new(&old, 0x3000), &old).unwrap();
     let (proposal, stats, affected) = apply(&old, &m, None).unwrap();
     assert_eq!(affected.len(), 2);
     assert!(
@@ -62,7 +62,7 @@ fn word_load_sharing_selects_both_copies_and_bounds_emission_work() {
 #[test]
 fn word_load_sharing_driver_rejects_missing_forged_and_stale_witnesses() {
     let p = baseline();
-    let m = Work::default().physical(&p, &p, 0x3000).unwrap();
+    let m = Work::default().physical(&PreEmission::new(&p, 0x3000), &p).unwrap();
     let r = p.routines.iter().find(|r| r.name == "Unlink").unwrap();
     let summaries = MirKnownCalleeSummaries::analyze_for_rewriting(&p);
     let mut saved = None;
@@ -158,7 +158,7 @@ fn word_load_sharing_keeps_blocked_routines_and_rebuilds_neighbors() {
         .ops
         .splice(op_index..op_index, original);
     let mut work = Work::default();
-    let m = work.physical(&p, &p, 0x3000).unwrap();
+    let m = work.physical(&PreEmission::new(&p, 0x3000), &p).unwrap();
     let (new, stats, affected) = apply(&p, &m, None).unwrap();
     assert_eq!(affected.len(), 2);
     let id = new.routines.iter().find(|r| r.name == "Unlink").unwrap().id;
@@ -170,7 +170,7 @@ fn word_load_sharing_keeps_blocked_routines_and_rebuilds_neighbors() {
 fn word_load_sharing_rejects_changed_maps_and_never_exceeds_the_budget() {
     let p = baseline();
     let mut work = Work::default();
-    let m = work.physical(&p, &p, 0x3000).unwrap();
+    let m = work.physical(&PreEmission::new(&p, 0x3000), &p).unwrap();
     let r = p.routines.iter().find(|r| r.name == "Unlink").unwrap();
     let proof = facts::prove(
         r,

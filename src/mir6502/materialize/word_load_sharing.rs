@@ -1,5 +1,6 @@
 //! Costed sharing of direct word loads between two disjoint destinations.
 use super::*;
+use crate::mir6502::PreEmission;
 use crate::mir6502::analysis::{
     record_bases::MirPhysicalMemory, sites::MirSite, word_load_sharing as facts,
 };
@@ -154,27 +155,7 @@ fn exit_facts_preserved(
 }
 #[allow(dead_code)]
 fn image_size(p: &MirProgram, origin: u16, runtime: crate::runtime::Runtime) -> Option<usize> {
-    image_size_traced(p, origin, runtime, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn image_size_traced(
-    p: &MirProgram,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    trace: &crate::mir6502::trace::Trace,
-) -> Option<usize> {
-    let invocation = trace.child("emission-request", "load-image");
-    let trace = &invocation;
-    let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
-    let summary = super::super::emit::emit_program_traced(p, origin, &mut emitter, trace).ok()?;
-    let output = super::super::codegen_output(
-        emitter.finish_with_relocations().ok()?,
-        origin,
-        summary,
-        runtime,
-        p,
-    );
-    Some(crate::codegen::format_load_file(&output).len())
+    PreEmission::new(p, origin).image_size(runtime, &crate::mir6502::trace::Trace::disabled())
 }
 
 // At most two physical maps, three routine cost probes and two image probes.
@@ -200,49 +181,32 @@ impl Work {
     }
     fn physical(
         &mut self,
-        p: &MirProgram,
+        input: &PreEmission<'_>,
         references: &MirProgram,
-        origin: u16,
     ) -> Option<MirPhysicalMemory> {
-        let trace = self.trace.clone();
-        let trace = &trace;
         self.charge()?;
-        let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
-        let summary = super::super::emit::emit_program_with_physical_references_traced(
-            p,
-            origin,
-            &mut emitter,
-            true,
-            references,
-         trace,)
-        .ok()?;
+        let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
+        let summary = super::super::emit::emit_input(
+            input, &mut emitter, true, &[references], &self.trace,
+        ).ok()?;
         emitter.finish_with_relocations().ok()?;
         let mut memory = summary.physical_memory;
         memory.protect_execution_ranges(
-            summary
-                .source_ranges
-                .iter()
-                .map(|r| (r.start, r.end))
-                .collect(),
+            summary.source_ranges.iter().map(|r| (r.start, r.end)).collect(),
         );
         Some(memory)
     }
-    fn cost(&mut self, p: &MirProgram, origin: u16) -> Option<address_values::Cost> {
-        let trace = self.trace.clone();
-        let trace = &trace;
+    fn cost(&mut self, input: &PreEmission<'_>) -> Option<address_values::Cost> {
         self.charge()?;
-        address_values::Cost::measure_traced(p, origin, trace)
+        address_values::Cost::measure_input(input, &self.trace)
     }
     fn image(
         &mut self,
-        p: &MirProgram,
-        origin: u16,
+        input: &PreEmission<'_>,
         runtime: crate::runtime::Runtime,
     ) -> Option<usize> {
-        let trace = self.trace.clone();
-        let trace = &trace;
         self.charge()?;
-        image_size_traced(p, origin, runtime, trace)
+        input.image_size(runtime, &self.trace)
     }
 }
 #[cfg(test)]
@@ -275,7 +239,8 @@ pub(in crate::mir6502) fn select_costed_traced(
             trace: trace.clone(),
             emissions: 0,
         };
-        let Some(memory) = work.physical(&baseline, &baseline, origin) else {
+        let original = PreEmission::new(&baseline, origin);
+        let Some(memory) = work.physical(&original, &baseline) else {
             return Ok(baseline);
         };
         let Some((mut proposed, mut stats, affected)) =
@@ -287,8 +252,9 @@ pub(in crate::mir6502) fn select_costed_traced(
             maybe_report_peepholes(&baseline, &stats, config);
             return Ok(baseline);
         }
-        let old = work.cost(&baseline, origin);
-        let cost = work.cost(&proposed, origin);
+        let trial = PreEmission::new(&proposed, origin);
+        let old = work.cost(&original);
+        let cost = work.cost(&trial);
         let callees = MirKnownCalleeSummaries::analyze_for_rewriting(&baseline)
             .with_precise_entry_flags(&baseline, &affected);
         let new_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
@@ -302,25 +268,30 @@ pub(in crate::mir6502) fn select_costed_traced(
                     && exit_facts_preserved(&callees, &new_callees, id)
             })
             .collect::<BTreeSet<_>>();
-        for r in &mut proposed.routines {
-            if affected.contains(&r.id) && !accepted.contains(&r.id) {
-                *r = baseline
-                    .routines
-                    .iter()
-                    .find(|old| old.id == r.id)
-                    .unwrap()
-                    .clone();
+        let candidate = if accepted == affected {
+            trial
+        } else {
+            for r in &mut proposed.routines {
+                if affected.contains(&r.id) && !accepted.contains(&r.id) {
+                    *r = baseline
+                        .routines
+                        .iter()
+                        .find(|old| old.id == r.id)
+                        .unwrap()
+                        .clone();
+                }
             }
-        }
+            PreEmission::new(&proposed, origin)
+        };
         if !accepted.is_empty() {
             let replay = work
-                .physical(&proposed, &baseline, origin)
+                .physical(&candidate, &baseline)
                 .and_then(|m| apply_traced(&baseline, &m, Some(&accepted), trace))
                 .is_some_and(|(p, _, _)| p == proposed);
             let final_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
             let good = replay
                 && callees.entry_inputs_preserved_by(&proposed, &final_callees)
-                && super::super::verify_program_at_origin(&proposed, MirPhase::PreEmission, origin).is_ok()
+                && candidate.verify().is_ok()
                 && baseline
                     .routines
                     .iter()
@@ -330,13 +301,13 @@ pub(in crate::mir6502) fn select_costed_traced(
                     })
                 && old
                     .as_ref()
-                    .zip(work.cost(&proposed, origin))
+                    .zip(work.cost(&candidate))
                     .is_some_and(|(a, b)| {
                         b.bytes <= a.bytes && accepted.iter().all(|&id| b.does_not_grow(a, id))
                     })
                 && work
-                    .image(&baseline, origin, runtime)
-                    .zip(work.image(&proposed, origin, runtime))
+                    .image(&original, runtime)
+                    .zip(work.image(&candidate, runtime))
                     .is_some_and(|(a, b)| b < a);
             if !good {
                 accepted.clear();
