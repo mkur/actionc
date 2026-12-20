@@ -17,6 +17,11 @@ using the existing ordinary-call batch. The
 is implemented and [qualified](benchmarks/6502-whole-image-cost/README.md).
 Compiler baseline `8626beff` applied the per-routine veto.
 
+[Consolidating leaf and cross-call placement trials](#consolidating-leaf-and-cross-call-placement-trials)
+is proposed. The qualified selector still evaluates them in sequence. The
+[implementation plan](MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
+qualifies consolidation and delayed callee analysis independently.
+
 The [broader-placement extension](#proposed-extension-zp-placement-through-acyclic-call-chains)
 is implemented and [qualified](benchmarks/6502-acyclic-call-homes/README.md).
 It extends the same home-selection authority
@@ -260,14 +265,26 @@ addresses or additional historical address maps to compensate for late remaps.
 
 Expose the selected pre-capture snapshot from orchestration so the baseline and
 one deterministic batch of proposed bindings can use the same chosen upstream
-strategies. Resume materialization from that snapshot; do not recursively rerun
+strategies. Resume materialization from that snapshot without rerunning
 inlining and every enclosing pre-home cost gate for each parameter.
 
-The first selector uses at most one batch trial against the complete fallback,
-with no subset search or iterative placement repair. Reuse the existing emitted
-cost and preservation checks. Under the
+The [selector](../src/mir6502/parameter_homes.rs) pairs the retained input
+with its matching executable in `SelectedPlacement`. Each accepted trial
+advances both together. The following order governs the later extensions.
+
+| Policy | Order and rollback target |
+|---|---|
+| Staged (qualified) | Consider leaf parameters, terminal handoff, ABI-only capture removal, then cross-call homes. Each stage compares against and can restore the selection entering that stage, including all earlier acceptances. |
+| Consolidated (proposed) | When the [eligibility checks](#eligibility-before-emission) rule out intervening work and establish coverage, use one cross-call trial against the selection entering leaf placement. Otherwise retain the staged order. |
+
+Both orders consider unused-parameter capture removal last, from the actual
+selection. Preserve existing gates and skips. A nonempty stage gets at most
+one continuation per placement sequence. The optional fixed-local sharing
+comparison runs two separate staged sequences when it has a competing plan.
+Neither sequence may consolidate in that case. No stage searches subsets or
+repairs a rejected proposal. Use the existing preservation checks. Under the
 [revised profitability contract](#proposed-refinement-whole-image-cost-acceptance),
-require a strict complete-image saving; individual routine growth is diagnostic.
+require a strict complete-image saving. Individual routine growth is diagnostic.
 Include final layout, branch relaxation, runtime helpers, and packaging. Unknown
 cost, failed verification, reservation conflicts, or invalidated proofs reject
 the batch and retain the fallback intact.
@@ -276,8 +293,8 @@ Freeze bindings before layout-sensitive downstream rewrites. Build callee
 register/flag/fixed-memory summaries from each materialized candidate, and run
 the downstream preservation checks against that candidate's placement. If an
 upstream accepted caller rewrite already consumed a changed callee contract,
-prove that contract still holds or reject the candidate; recomputing a summary
-alone does not repair the caller. Do not reuse baseline physical witnesses with
+prove that contract still holds or reject the candidate. Recomputing a summary
+alone cannot repair the caller. Do not reuse baseline physical witnesses with
 new addresses. A later transformation needing a different binding must fall
 back rather than silently changing the plan.
 
@@ -285,7 +302,98 @@ This requires an explicit orchestration boundary. Trace output should show
 selected homes, rejection reasons, and final code/home/image deltas. Trace
 enablement must not affect selection.
 
+## Consolidating leaf and cross-call placement trials
+
+**Proposed MIR6502 policy.** Decide whether to combine the two proposals
+before materializing either one. The [allocation audit](benchmarks/6502-zp-allocation-audit/README.md)
+found that the cross-call planner could reproduce TN's image in one
+trial. Skipping leaf selection unconditionally grew SORT by 44 bytes. Keep
+both planners and eliminate an intermediate executable only when the later
+plan covers the earlier choices.
+
+### Eligibility before emission
+
+Start with one immutable [`SelectedPlacement`](../src/mir6502/preparation.rs)
+and its matching pre-capture checkpoint. Discover the leaf proposal and
+the [cross-call proposal](../src/mir6502/parameter_homes/cross_call.rs)
+independently from that same input, executable and layout. The latter must
+already include the leaf choices in its callee-before-caller reservations.
+Appending missing bindings after planning would invalidate caller exclusions.
+
+Use the [existing sequence](../src/mir6502/parameter_homes.rs) unless all
+of the following hold.
+
+- Both proposals are nonempty under the active gates. The cross-call planner
+  admits leaves and proposes additional bindings. A spill-only trial stays
+  on the existing path.
+- For each affected routine and parameter ID, the combined plan preserves
+  every leaf lane, register or ZP address, capture or omission, removed store
+  and required reservation. Compare typed decisions, including coherent
+  pointer pairs and complete SArgs frames. Matching occupied bytes alone
+  cannot establish coverage.
+- Terminal handoff and ABI-only capture removal can be ruled out for both
+  the original and proposed leaf input without first emitting the leaf image.
+  Keep the staged path for any uncertainty, a required intermediate layout
+  proof or a competing fixed-local sharing plan.
+
+### One cost decision and one fallback
+
+For eligible plans, submit the complete proposal once through the existing
+`cross-call-homes` continuation. Rebuild candidate-specific callee facts,
+verify all affected callers, check relocation against the original and final
+layouts, and replay earlier preservation obligations. Keep the existing
+[strict packaged-image saving and routine inventory checks](#proposed-refinement-whole-image-cost-acceptance).
+
+The cost baseline and rollback target are the exact selection entering
+this transaction. A leaf plan has no measured cost. For example, a 9,960-byte
+candidate beats a 10,023-byte baseline but loses to a 9,935-byte leaf image.
+If that leaf image was already selected, it remains authoritative and the
+9,960-byte candidate loses. With consolidation, only the 10,023-byte image
+was selected, so the same verified candidate wins. Coverage preserves
+binding decisions but cannot guarantee the best size among unmeasured images.
+
+Reject the batch if verification, emission or preservation fails, the routine
+inventory changes, or the saving is unknown, zero or negative. Retain the
+original input and executable together, including maps, relocations,
+reservations, facts and trace identity. This can forgo a profitable leaf
+placement that the staged selector would have kept.
+Do not retry the leaf plan, search subsets or restart the staged sequence.
+The pair consumes at most one core continuation and one cross-call trial.
+An ineligible pair follows the existing order with no speculative emission.
+Later unused-capture cleanup consumes the resulting selection as usual.
+
+### Qualification before changing the default
+
+Keep the staged selector as the reference. Compare the two policies in
+separate qualification runs at the same origin, runtime and settings.
+Record eligibility or its first blocker, actual baseline and candidate
+sizes, acceptance or rollback, core runs and emission counts. Tracing must
+preserve the image, map and relocations.
+
+- Require TN and TNDBG to retain their staged images while removing one
+  core run. Require SORT to keep its staged size or improve. Cover both
+  Atari runtimes and verify behavior in the VM.
+- Use independent controls for complete coverage, different capture choices
+  at the same addresses, a live handoff, disabled gates and a binding that
+  displaces a callee's scratch byte. Check exact rollback and the work bound
+  on invalid, equal and larger candidates. Include a combined saving that
+  loses to the staged result to expose the cost tradeoff during qualification.
+
+Keep the staged default if these checks fail. MIR6502 may use
+[delayed callee analysis](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#delayed-callee-analysis)
+with either placement order. Each resumed trial starts with a fresh core
+scope. Delay applies only to native callee facts for core rewrites. Placement
+discovery and final residence checks still require their own current facts.
+Compare staged and combined trials under the same publication policy, then
+measure the effect of delaying analysis with placement order held fixed.
+
 ## First implementation and qualification boundaries
+
+The following sections record the scope and evidence for each successive
+extension. Their historical baselines and test selections apply to those
+extensions. Use the [current transaction rules](#cost-rollback-and-preservation)
+and [joint implementation plan](MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
+for consolidation and delayed analysis.
 
 First establish the shared binding representation with current inline behavior.
 Then admit bounded register residence and ZP placement for the leaf scope above,
@@ -345,7 +453,7 @@ Apply the same final-image rule to these existing predicates:
 
 | Predicate | Consumers | Revised condition |
 | --- | --- | --- |
-| `Executable::improves` in [preparation.rs](../src/mir6502/preparation.rs) | Leaf parameter placement, terminal handoff and ordinary-call home selection through `try_proposal` | Strict packaged saving; retain the existing routine-ID inventory compatibility check |
+| `Executable::improves` in [preparation.rs](../src/mir6502/preparation.rs) | All `try_proposal` stages and the optional fixed-local sharing comparison | Strict packaged saving and matching routine-ID inventory |
 | `improves_cost` in [late_cleanup/mod.rs](../src/mir6502/late_cleanup/mod.rs) | Terminal store/producer/register cleanup and optional spill pruning | Strict packaged saving after the transaction's existing delta/proof checks |
 
 Remove only their per-routine non-growth conjunctions. Retain the cost maps and
@@ -643,6 +751,10 @@ uses its pointers after `MovePage`, is a required fallback control.
 
 ### Integration, bounded work, and rollback
 
+When handoff is enabled, any possible terminal handoff keeps the staged
+order. The following rules govern that order even when consolidation is
+enabled.
+
 Extend the existing selector, ABI capture builder, and call materializer;
 do not add a late parameter-remapping peephole. The placement decision remains
 before scratch allocation, capture, and layout, with upstream choices frozen.
@@ -654,15 +766,11 @@ saving by falling back to the artifact before parameter selection. Retain the
 accepted leaf proposal's typed input/bindings with its executable result and
 the selected core checkpoint; do not reconstruct them from emitted addresses.
 
-After current leaf selection, consider one deterministic batch of wrapper
-bindings while retaining the accepted leaf bindings. Resume the same core
-continuation once for this extension. Reuse the already-finalized fallback
-output. This permits at most one additional core materialization relative to
-today's optimized path; with both leaf and wrapper trials it means at most two
-additional materializations relative to disabling parameter placement entirely.
-There is no subset search, repeated upstream search, or iterative schedule
-repair. An empty candidate set adds no materialization. Measure downstream
-emissions and preservation work separately; the extra continuation can be costly.
+After leaf selection, consider one deterministic batch of wrapper bindings
+while retaining accepted leaf bindings. Reuse the finalized fallback output.
+Leaf and wrapper selection together add at most two core materializations.
+Later placement stages have their own bounds. An empty candidate set adds no
+materialization. Measure downstream emissions and preservation work separately.
 
 Run candidate-specific helper resolution, effects, layout-sensitive rewrites,
 terminal cleanup, preservation replay, verification, and final emission. Require
@@ -948,8 +1056,9 @@ This extension is implemented and
 The parent peephole and parameter-home gates remain authoritative. The original
 TN trial failed the no-routine-growth rule. The implemented
 [storage-observation refinement](MIR6502_STORAGE_OBSERVATION_DESIGN.md) removes
-the two global cleanup vetoes using routine/object/lifetime evidence. TN now
-[measures 9,791 packaged cart bytes](benchmarks/6502-storage-observation/README.md#tn-and-optimized-default),
+the two global cleanup vetoes using routine/object/lifetime evidence. In that
+[qualification](benchmarks/6502-storage-observation/README.md#tn-and-optimized-default),
+TN measured 9,791 packaged cart bytes
 with Ord at 51 code bytes and Items at 37, without ordinary homes or growth in
 other routines. Its cleanup exception remains limited to private temporary-store
 deletion; residence and cost requirements in this note remain authoritative.
@@ -974,13 +1083,13 @@ MIR6502/ActionCart at `$3000` emits 80 code bytes plus five inline storage bytes
 for `Ord`, and 56 plus three for `Items`. The inline pointer requires repeated
 copies into an indirect-addressing pair; other accesses use absolute addressing.
 
-These objects are excluded before placement or costing. The
-[leaf selector](../src/mir6502/parameter_homes.rs) excludes calls, the
-[handoff selector](../src/mir6502/parameter_homes/handoff.rs) requires a terminal
+At that revision these objects were excluded before placement or costing.
+The [leaf selector](../src/mir6502/parameter_homes.rs) excluded calls, the
+[handoff selector](../src/mir6502/parameter_homes/handoff.rs) required a terminal
 void call, and the [ZP selector](../src/mir6502/parameter_homes/zero_page.rs)
-considers parameters rather than source locals. This is not evidence of ZP
-exhaustion. Loops themselves already participate in leaf lifetime verification;
-the new boundary is residence around an ordinary call on those CFG paths.
+considered only parameters. The missing proof concerned residence around an
+ordinary call on those CFG paths. Loops already participated in leaf lifetime
+verification.
 
 The three objects in `Ord` have different obligations:
 
@@ -1133,10 +1242,16 @@ not add a special case for `Next` or introduce a new calling convention.
 
 ### Selection, invalidation and acceptance
 
+These rules describe staged selection. The proposed
+[combined trial](#consolidating-leaf-and-cross-call-placement-trials)
+changes where the transaction starts only for eligible pairs. All expanded
+proof and final layout obligations below still apply.
+
 Add this scope to the existing pre-capture selector and retained core continuation.
 Use the current optimized artifact, including accepted leaf placement, terminal
-handoff and terminal cleanup, as the fallback. Do not rematerialize upstream
-strategies per object or trial-compile callees to discover usable slots.
+handoff, ABI-only capture removal and terminal cleanup, as the fallback.
+Do not rematerialize upstream strategies per object or trial-compile callees
+to discover usable slots.
 
 Discovery may consume the selected materialized callee contracts. They are
 candidate filters, not final certificates: rematerialization or another routine's
@@ -1200,16 +1315,19 @@ enable the discovery gate; conservative configuration leaves it off. See the
 [qualification](benchmarks/6502-multiple-leaf-calls/README.md).
 The [implementation plan](MIR6502_MULTIPLE_LEAF_CALL_HOMES_IMPLEMENTATION_PLAN.md)
 uses one combined ordinary-call batch and the qualified whole-image cost rule.
-The user's minimal-testing direction remains in effect.
 
 ### Scope and existing authority
+
+This extension describes the multiple-call gate. The later
+[acyclic policy](#coordinate-proposed-homes-in-one-batch) also admits
+eligible routines without calls and supports deeper callees.
 
 Admit an otherwise eligible caller with two or more direct call sites when
 **every callee satisfies the existing ordinary leaf-call contract**. Distinct
 sites may call the same routine, different routines, or lie on different branches;
 any site may execute repeatedly in a loop. Count sites in the retained MIR body,
-not source syntax or runtime invocation count. Zero-call and one-call routines
-keep their established selection paths.
+regardless of source syntax or runtime invocation count. This gate has no
+effect on zero-call or one-call routines.
 
 Retain the current four-byte incoming-parameter limit, native operation scope,
 source-ZP exclusions, complete byte/word bindings and per-invocation local
@@ -1275,7 +1393,8 @@ the scoped cleanup exception gains no new ownership or ABI permission here.
 
 Add eligible multiple-call routines to the existing ordinary-call proposal along
 with eligible single-call routines. Discover all candidates from the same
-immutable `SelectedPlacement` after leaf placement and terminal handoff. Use one
+immutable `SelectedPlacement` at the
+[applicable transaction boundary](#cost-rollback-and-preservation). Use one
 `ResidenceCalls` context for that selected expanded snapshot, reserve the union
 of writes separately for each caller, and apply proposed bindings to one cloned
 input in the existing deterministic routine order.
@@ -1287,12 +1406,11 @@ no separate multiple-call stage, second continuation, single-call pre-trial or
 subset retry. The discovery gate changes which callers enter this batch, not
 how many batches run.
 
-The exact fallback is the `SelectedPlacement` entering the ordinary-call trial,
-including accepted leaf/handoff choices. It is not a separately measured
-single-call result. An unsupported caller is omitted during discovery; if a
-combined candidate later fails verification, preservation, emission or cost,
-restore that complete baseline. This bounded policy does not search for the best
-subset or promise to preserve gains from an unmeasured single-call-only batch.
+The exact fallback is the `SelectedPlacement` entering the transaction.
+Staged selection retains all earlier acceptances. Consolidation has no
+intermediate leaf artifact. Omit unsupported callers during discovery.
+If the proposal fails verification, preservation, emission or cost, restore
+that complete baseline. Neither policy measures a single-call subset.
 
 Selected callee facts remain discovery filters. Resume core expansion, rebuild
 facts from the expanded candidate and verify every affected caller. Keep bindings
@@ -1300,21 +1418,21 @@ fixed inside terminal cleanup and retain final-placement replay, invocation-home
 certificates and earlier-decision preservation. Multiple sites grant no new
 permission to discard observable reads or ABI obligations.
 
-The `enable_multiple_leaf_call_homes` discovery gate admits callers with two or
-more sites. With it off, preserve the current exactly-one-call scope. It remains
-subordinate to peepholes, parameter-home selection and cross-call selection;
-conservative configuration keeps it off, and optimized configuration enables it
-following the focused qualification. Zero-call routines remain outside this
-proposal. Keep `cross_call_home_trials` at zero or one and reuse existing result
-and per-routine cost diagnostics. Add call count and failed-site identity where
-needed to explain eligibility without a separate tracing pipeline.
+The `enable_multiple_leaf_call_homes` gate controls callers with two or more
+sites. Turning it off leaves single-call eligibility intact. The
+[cross-call planner](../src/mir6502/parameter_homes/cross_call.rs)
+admits zero-call routines independently when acyclic placement with value
+lifetimes is active. Increment `cross_call_home_trials` at most once per
+placement sequence. Use the existing trace to report call count, failed
+site, result and routine costs.
 
 ### Focused qualification
 
-The user's minimal-testing direction scopes this extension to a grouped proof
-test, small integration/VM controls and one final TN ActionCart `$3000` A/B.
-Broader backend, raw-NIR, origin, MADS and full TN runtime matrices remain deferred.
-The implementation plan specifies the commands and avoids repeated passing runs.
+The multiple-call qualification used a grouped proof test, small integration
+and VM controls and a final TN ActionCart `$3000` comparison. The
+[implementation plan](MIR6502_MULTIPLE_LEAF_CALL_HOMES_IMPLEMENTATION_PLAN.md)
+records that scope. The later consolidation proposal has
+[separate qualification requirements](#qualification-before-changing-the-default).
 
 Required evidence is limited to the changed boundary: two supported callees and
 a repeated target; the second callee's distinct or one-lane clobber; an invalid
@@ -1509,8 +1627,11 @@ Simply allowing non-leaf callees is insufficient: two routines could choose the
 same apparently unused byte from old summaries, then clobber one another in the
 candidate. Coordinate discovery without trial-compiling each call-graph level.
 
-Start from the same immutable selected executable and retained pre-capture input
-used by the current ordinary-call trial. Use one deterministic callee-before-caller
+Start from the immutable selected executable and retained pre-capture input
+at the [applicable transaction boundary](#cost-rollback-and-preservation).
+Under consolidation, include eligible zero-call routines in discovery so
+their proposed reservations and displaced scratch reach every dependent
+caller before testing coverage. Use one deterministic callee-before-caller
 traversal of its supported acyclic call graph, with stable routine-ID ordering
 between unrelated routines. Build one proposal. Reuse the implemented logical
 home analysis for each parameter/local byte and each direct call site; do not
@@ -1566,7 +1687,8 @@ the established single/multiple-leaf callers. This section extends the previous
 leaf-only discovery rule and specifies callee-before-caller order for the new
 scope. It does not add a trial per depth, a second ordinary-call batch, a subset
 retry or a separate preliminary compile to preserve an unmeasured subset's gains.
-`cross_call_home_trials` remains zero or one; an empty proposal adds no continuation.
+Each placement sequence increments `cross_call_home_trials` at most once.
+An empty proposal adds no continuation.
 
 The qualified `enable_acyclic_call_homes` discovery gate is subordinate to the existing
 peephole, parameter-home, cross-call and value-lifetime gates. The multiple-call

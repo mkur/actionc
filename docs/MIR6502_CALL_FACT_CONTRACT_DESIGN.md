@@ -1,9 +1,14 @@
 # MIR6502 call and machine fact contracts
 
-Status, 2026-11-17: the contracts for issues **3–5** are implemented and qualified.
-Issue **6** has a qualified fixed-global slice; wider private overlap remains
+The contracts for issues **3–5** are implemented and qualified.
+Issue **6** has a qualified fixed-global slice. Wider private overlap remains
 separate. [Summary validity across transformations](#summary-validity-across-transformations)
-is the proposed design for issue **8**. Covers the corresponding entries in the
+has a [qualified core scope](MIR6502_FACT_VALIDITY_IMPLEMENTATION_PLAN.md)
+for issue **8**. [Delayed callee analysis](#delayed-callee-analysis) is a
+proposed refinement of that scope. The
+[implementation plan](MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
+separates publication timing from placement order.
+This note covers the corresponding entries in the
 [fact repair priorities](MIR6502_FACT_REPAIR_PRIORITIES.md), based on the
 [fact-contract audit](MIR6502_FACT_CONTRACT_AUDIT_2026-11-16.md).
 
@@ -851,7 +856,7 @@ rollback requirements. No new per-routine size veto is introduced.
 
 ### Initial hardening boundary
 
-The initial implementation covers the three summary lifetimes in [core materialization](../src/mir6502/materialize.rs):
+The qualified early-analysis policy covers the three summary lifetimes in [core materialization](../src/mir6502/materialize.rs):
 the `known_callees` structural/cleanup group, `zero_page_known_callees` during
 call-result ZP reuse, and the `final_known_callees` group spanning later CFG,
 operand and dead-definition cleanup. Each mutation must preserve the frozen
@@ -859,18 +864,21 @@ contract or end that scope. Rebuilding after remapping also checks the
 preservation obligation for earlier consumers.
 
 [The core scope](../src/mir6502/materialize/callee_scope.rs) retains one checkpoint
-before the first of these consumers. At each changed boundary it independently
-analyzes the candidate with the rewrite publication policy and checks the
-previously published guarantees. It also freezes routine interfaces, call
+at entry to the tail under either policy. Early analysis publishes at
+`post-home`. [Delayed analysis](#delayed-callee-analysis) first publishes at
+`post-zp-remapping`. From first publication onward, each changed boundary
+requires independent analysis under the rewrite policy and validation of
+previously published guarantees. The scope also freezes routine interfaces, call
 dependencies, source storage and machine/helper definitions. Unchanged programs
 reuse their bundle. The final check follows address-consumer resolution.
 
 On a failed check, restore the entire tail input, home-fate records and selected
 optimization statistics, then run that tail once with conservative native-callee
 facts. Mandatory lowering still executes. Restoring only the most recent group
-would leave earlier caller decisions exposed. Each trial has its own trace
-attempt; rejected work remains diagnostic history, not selected optimization
-statistics. General trace work counters count both attempts.
+would leave earlier caller decisions exposed. This retry belongs to the same
+core materialization and spends no additional placement trial. Trace each
+attempt separately. Count all work, but retain only the selected attempt's
+optimization statistics.
 
 Register-reload folding receives this same bundle. It must not construct an
 immutable-policy summary internally, particularly during conservative fallback.
@@ -930,3 +938,70 @@ fallback at post-ZP remapping and grows by 115 bytes while retaining its entry
 proofs and parameter/local home choices. Recovering this cost must retain the
 compatibility/replay obligation; successful fresh analysis by itself is not a
 substitute.
+
+### Delayed callee analysis
+
+**Proposed policy.** MIR6502 may defer the first publication of native callee
+summaries for core rewrites until block-local spills have physical zero-page
+addresses. The [allocation audit](benchmarks/6502-zp-allocation-audit/README.md)
+found that moving spills in `Pull` expanded its write set on all five TN core
+runs. Early callers had already been allowed to rely on the smaller set.
+Delaying publication lets callers first see the writes to `$E4/$E5`.
+
+Use one publication policy throughout the compilation, including every
+baseline and resumed trial in either placement order. Each materialization
+gets a fresh [scope](../src/mir6502/materialize/callee_scope.rs) and its
+own [core tail](../src/mir6502/materialize.rs#L1707) checkpoint.
+The delayed policy changes only the first two boundaries.
+
+| Boundary | Delayed policy |
+|---|---|
+| `post-home` | Leave the scope unpublished. Pass the existing conservative `MirKnownCalleeSummaries::default()` to structural and cleanup rewrites. Continue mandatory lowering, local analysis, spill remapping and physical slot allocation. |
+| `post-zp-remapping` | Build the first bundle with `analyze_for_rewriting` on the complete remapped program, including current physical bindings. Use it for call-result ZP reuse. |
+| `post-call-result-zp-reuse` | Refresh against the published bundle before later CFG, register, flag and dead-definition rewrites. Check the full contract on change. |
+| `core-output` | After resolving address consumers, validate the final candidate against the last published guarantees before returning it. |
+
+Before publication, treat native callee effects as unknown wherever the
+rewrite would rely on this bundle. Missing evidence cannot prove that a call
+preserves a byte or register, leaves memory untouched, has no extra entry
+requirements or returns a specific value. Decline rewrites that need those
+guarantees. Consumers must not reconstruct them privately, borrow a previous
+candidate's facts or substitute an immutable, residence or source-home analysis.
+Local proofs and independently established ABI and helper obligations still apply.
+
+At first publication there is no earlier bundle in this scope to compare.
+This is valid only because no early rewrite consumed its guarantees. Any
+obligation inherited from an earlier selection still requires its own proof
+or replay. Once published, the [compatibility rules](#compatibility-between-old-and-new-guarantees)
+apply at every subsequent boundary. An unchanged program may reuse its bundle.
+A changed program must pass the domain and guarantee checks. A fresh summary
+alone cannot repair a dependent caller.
+
+On failure, use the [same bounded fallback](#initial-hardening-boundary)
+with publication disabled throughout. Do not switch publication policies.
+If mandatory lowering fails on that attempt, return the error to the owner.
+The placement selector rejects a failed candidate and retains its exact
+selection. A failed required baseline remains a compilation error. Preserve
+the independent residence, physical layout, terminal replay and whole-image
+checks.
+
+#### Qualification of delayed analysis
+
+Keep early analysis as the reference and the default pending qualification.
+Hold placement order fixed when comparing policies. Record first publication,
+summary builds, later checks, rejection boundaries, retries, compile time and
+packaged bytes. Distinguish an unpublished early scope from a failed attempt.
+Tracing must preserve the image, map and relocations.
+
+- Use an independent caller and callee where spill remapping adds a write.
+  Verify that the early caller keeps its required reload and the first bundle
+  reports the physical write. Include a preserved value that a later rewrite
+  can still use.
+- After publication, invalidate a consumed guarantee at each remaining
+  boundary in separate controls. Check exact rollback in both routine orders,
+  one conservative retry and no leaked facts or selected statistics.
+- Compare both Atari runtimes and VM behavior on TN and TNDBG. Include
+  Dijkstra, where the audit measured six extra bytes, and the non-graphics
+  suite, where two later retries remained. Review size changes independently
+  of speed. Qualify [placement consolidation](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#consolidating-leaf-and-cross-call-placement-trials)
+  separately before measuring the combination.
