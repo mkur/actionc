@@ -14,6 +14,12 @@ jobs:
   test:
     name: Test (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -37,15 +43,24 @@ jobs:
       - name: Show Rust toolchain
         run: rustc --version --verbose
 
-      - name: Test executable sample build matrix
-        run: cargo test --locked --test sample_build_matrix
-
       - name: Test workspace
         run: cargo test --locked
+
+      - name: Report Linux disk usage after workspace
+        if: always() && runner.os == 'Linux'
+        run: |
+          df -h .
+          if [ -d target ]; then du -sh target; fi
 
       - name: Test VM runtime contracts
         working-directory: tools/vm-runtime-tests
         run: cargo test --locked
+
+      - name: Report Linux disk usage after Atari VM
+        if: always() && runner.os == 'Linux'
+        run: |
+          df -h .
+          if [ -d target ]; then du -sh target; fi
 
       - name: Test MC68000 and Amiga runtime contracts
         working-directory: tools/vm68k-runtime-tests
