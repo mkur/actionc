@@ -138,6 +138,10 @@ stands.
 [Implementation](../src/mir6502/runtime_contracts/error.rs) ·
 [Emitted-program tests](../tools/vm-runtime-tests/tests/action_error.rs)
 
+The [MIR6502 error-vector preservation proposal](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md)
+describes when the compiler could retain the launch guarantee across
+graphics calls and argument capture without a root declaration.
+
 There is **no historical divide-by-zero-specific code to reproduce**. actionc
 now uses **101**, replacing its earlier generic-100 fallback.
 It must not forward the internal fault enum's value 1: cartridge code 1 means
