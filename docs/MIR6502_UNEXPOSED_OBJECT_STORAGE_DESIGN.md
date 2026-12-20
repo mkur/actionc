@@ -9,8 +9,9 @@ defines four slices with focused validation and a commit after each slice.
 The [private-home rule for native calls](#ordinary-pointer-writes-across-calls)
 is a design amendment. The compiler still requires bounds in some cases
 where this rule needs only the kind of access and its physical effects.
-The [admission audit](benchmarks/6502-zp-admission/README.md) records the
-baseline before this change.
+The [implementation plan](MIR6502_PRIVATE_HOME_POINTER_WRITES_IMPLEMENTATION_PLAN.md)
+separates named arrays from stores through mutable cells. The
+[admission audit](benchmarks/6502-zp-admission/README.md) records the baseline.
 
 The [ZP lifetime rules](#zp-home-lifetimes-and-persistent-storage) still
 apply independently to each object.
