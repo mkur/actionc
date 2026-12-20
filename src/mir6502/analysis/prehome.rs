@@ -10,15 +10,16 @@ use crate::mir6502::analysis::sites::{MirRoutineGeneration, MirRoutineSnapshot};
 use crate::mir6502::analysis::temp_liveness::MirTempLiveness;
 use crate::mir6502::analysis::use_def::MirTempUseDefIndex;
 use crate::mir6502::ir::MirRoutine;
+use std::cell::OnceCell;
 
 /// Immutable, generation-scoped fact bundle for pre-home rewrites.
 #[derive(Debug)]
 pub(in crate::mir6502) struct PreHomeAnalysisSnapshot<'a> {
     source: &'a MirRoutine,
     routine: MirRoutineSnapshot<'a>,
-    machine_liveness: std::cell::OnceCell<MirMachineLiveness>,
+    machine_liveness: OnceCell<MirMachineLiveness>,
     use_def: MirTempUseDefIndex,
-    reaching_definitions: MirReachingDefinitions,
+    reaching_definitions: OnceCell<MirReachingDefinitions>,
     temp_liveness: MirTempLiveness,
     home_liveness: MirHomeLiveness,
     param_availability: MirParamRegisterAvailability,
@@ -34,9 +35,9 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
         let cfg = routine_snapshot.cfg();
         Ok(Self {
             source: routine,
-            machine_liveness: std::cell::OnceCell::new(),
+            machine_liveness: OnceCell::new(),
             use_def: MirTempUseDefIndex::from_routine(routine),
-            reaching_definitions: MirReachingDefinitions::analyze(routine, cfg),
+            reaching_definitions: OnceCell::new(),
             temp_liveness: MirTempLiveness::analyze(routine, cfg),
             home_liveness: MirHomeLiveness::analyze(routine, cfg),
             param_availability: MirParamRegisterAvailability::analyze(routine, cfg),
@@ -63,7 +64,8 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
     }
 
     pub(in crate::mir6502) fn reaching_definitions(&self) -> &MirReachingDefinitions {
-        &self.reaching_definitions
+        self.reaching_definitions
+            .get_or_init(|| MirReachingDefinitions::analyze(self.source, self.cfg()))
     }
 
     pub(in crate::mir6502) fn temp_liveness(&self) -> &MirTempLiveness {
@@ -82,3 +84,7 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
         &self.param_availability
     }
 }
+
+#[cfg(test)]
+#[path = "prehome_tests.rs"]
+mod tests;
