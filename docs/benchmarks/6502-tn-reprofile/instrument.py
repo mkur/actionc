@@ -47,7 +47,7 @@ def instrument(dest):
 
     scopes = {
         "mod": ("generate_output_impl lower_program prepare_emission_input "
-                "finish_materialization finish_emission_preparation finalize_output"),
+                "finish_materialization finish_emission_preparation"),
         "emit": "emitted_size_for_layout_traced emission_probe_for_layout_traced",
         "parameter_homes": "select_output select_placements propose_with_layout",
         "parameter_homes/physical": "verify_relocation check_entering_homes",
@@ -65,6 +65,7 @@ def instrument(dest):
     for module, names in scopes.items():
         for fn in names.split():
             enter(module, fn)
+    enter("mod", "finalize_image", '"finalize_output"')
     enter("trace", "run", "stage")
     enter("trace", "count", '"counter"', "crate::tn_time::count(counter,n);")
     enter("late_cleanup/preservation", "select",

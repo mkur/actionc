@@ -159,13 +159,13 @@ pub(super) fn resume_output(
         trace,
         &mut preservation,
     )?;
-    let candidate = super::finalize_output(nir, program, origin, runtime, trace)?;
+    let candidate = super::finalize_image(
+        nir, program, origin, runtime, trace, super::FinalImage::Prepared,
+    )?;
     if let Some(before) = spill_baseline.filter(|_| !spill_homes.is_empty()) {
         // Re-emitting the unmodified core provides authoritative addresses for
         // the original spill identities, before downstream cleanup can retire them.
-        let old = super::finalize_image(
-            nir, before, origin, runtime, trace, super::FinalImage::SpillBaseline,
-        )?;
+        let old = super::finalize_output(nir, before, origin, runtime, trace)?;
         super::parameter_homes::spills::verify_at(&spill_homes, &old, &candidate,
             spill_source.as_ref().unwrap(), spill_fallback.unwrap(), origin)?;
     }

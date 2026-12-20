@@ -657,22 +657,24 @@ fn generate_output_impl(
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
     let (mir, resume) = prepare_emission_input(nir, origin, config, runtime, trace)?;
-    let baseline = finalize_output(nir, mir, origin, runtime, trace)?;
+    let baseline = finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)?;
     let selected = parameter_homes::select_output(nir, baseline, resume, config, origin, runtime, trace);
     trace.select_final_artifact(selected.trace_snapshot);
     Ok(selected.output)
 }
 
+// Raw callers include independent spill images and edited trial programs.
+// They have no pending preparation check and retain emission diagnostics.
 fn finalize_output(
     nir: &NirProgram, mir: MirProgram, origin: u16, runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
-    finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)
+    finalize_image(nir, mir, origin, runtime, trace, FinalImage::Raw)
 }
 
 enum FinalImage {
     Prepared,
-    SpillBaseline,
+    Raw,
 }
 
 fn finalize_image(
@@ -680,8 +682,7 @@ fn finalize_image(
     trace: &trace::Trace, image: FinalImage,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
     let input = PreEmission::new(&mir, origin);
-    // Keep preparation diagnostics before the artifact snapshot. The independent
-    // spill baseline enters through ordinary emission verification below.
+    // Keep preparation diagnostics before the artifact snapshot.
     if matches!(image, FinalImage::Prepared) {
         input.verify_prepared()?;
     }
