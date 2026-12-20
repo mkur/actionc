@@ -27,7 +27,7 @@ fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snap
         .unwrap();
         let raw = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(&ast, &model));
         actionc::nir::verify_program(&raw).unwrap();
-        for opt in [false, true] {
+        for (opt, delayed) in [(false, true), (true, false), (true, true)] {
             let nir = if opt {
                 actionc::nir::optimize_program(&raw).unwrap()
             } else {
@@ -51,16 +51,21 @@ fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snap
                     let out = mir6502::generate_output_with_config_and_runtime(
                         &nir,
                         origin,
-                        &Mir6502Config::optimized(),
+                        &Mir6502Config {
+                            enable_delayed_callee_analysis: delayed,
+                            ..Mir6502Config::optimized()
+                        },
                         rt,
                     )
                     .unwrap();
-                    let stem = format!("neutral-{opt}-{rt:?}-{origin:04X}");
+                    let policy = if delayed { "neutral" } else { "early" };
+                    let stem = format!("{policy}-{opt}-{rt:?}-{origin:04X}");
                     let image = codegen::format_load_file(&out);
-                    // Raw and optimized NIR produce different CheckRoom loops.
+                    // After remapping, CheckRoom can use the high byte returned
+                    // in A by ReadPosition, saving an LDA from the result slot.
                     // The two routines that mutate the source retain their word snapshots.
                     for (name, bytes) in [
-                        ("CheckRoom", if opt { 75 } else { 73 }),
+                        ("CheckRoom", if opt && !delayed { 75 } else { 73 }),
                         ("ChangedSource", 68),
                         ("ChangedHigh", 68),
                     ] {
@@ -72,7 +77,12 @@ fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snap
                             .unwrap();
                         assert_eq!(range.end - range.start, bytes, "{stem}: {name}");
                     }
-                    assert_eq!(image.len(), if opt { 378 } else { 357 }, "{stem}");
+                    let expected = match (opt, delayed) {
+                        (false, _) => 357,
+                        (true, false) => 378,
+                        (true, true) => 376,
+                    };
+                    assert_eq!(image.len(), expected, "{stem}");
                     if crlf {
                         assert_eq!(images[&stem], image);
                     } else {
