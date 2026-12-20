@@ -67,7 +67,7 @@ or optimizer change is expected.
 | Construct | Retained convention and reason |
 |---|---|
 | [MODULE](MODULE_SYSTEM_DESIGN.md) | The first name on the MODULE line selects named syntax. A bare MODULE can precede a legacy declaration such as `Pair p`. |
-| [BEGIN and END](LEXICAL_BLOCKS_IMPLEMENTATION_PLAN.md) | Keep structural markers on their own lines. With `TYPE Begin=[BYTE field]` in scope, `BEGIN END` can declare a variable named `End`. Two separate markers create a block. Inline delimiters need a separate compatibility decision. |
+| [BEGIN and END](LEXICAL_BLOCKS_IMPLEMENTATION_PLAN.md) | Keep structural markers on their own lines. With `TYPE Begin=[BYTE field]` in scope, `BEGIN END` can declare a variable named `End`. Two separate markers create a block. See the [delimiter design note](LEXICAL_BLOCK_DELIMITERS_DESIGN.md) for a case that changes memory writes. |
 | `ORG` | One complete root placement directive per line. Diagnose misplaced or incomplete directives before code generation. |
 | [Inline assembler](../../src/lexer.rs) | Keep the ASM header, assembly body and ENDASM terminator rules. Assembly has its own grammar. |
 | Comments, annotations and literals | Preserve comment termination, source settings, literal contents and token boundaries. Never reflow embedded data or treat a newline inside a token as an ordinary gap. |

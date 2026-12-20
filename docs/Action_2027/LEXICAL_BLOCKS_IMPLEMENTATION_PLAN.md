@@ -44,6 +44,9 @@ boundary. The initial grammar requires each marker to occupy its own physical
 source line; this gives deterministic parsing without making newlines general
 Action tokens.
 
+The [delimiter design note](LEXICAL_BLOCK_DELIMITERS_DESIGN.md) explains
+why joining these lines can turn assignments into declarations.
+
 The first implementation is an Action 2027 feature. The profile-neutral parser
 may represent the syntax, but compatibility-profile semantic analysis rejects
 it explicitly.
