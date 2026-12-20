@@ -210,3 +210,36 @@ fn word_load_sharing_rejects_changed_maps_and_never_exceeds_the_budget() {
     assert_eq!(selected(no_candidate.clone()), no_candidate);
     assert!(WORK.with(|c| c.borrow().is_empty()));
 }
+
+#[test]
+fn partial_restore_uses_fresh_exits_and_keeps_entry_targets_local() {
+    let old = baseline();
+    let input = PreEmission::new(&old, 0x3000);
+    let memory = Work::default().physical(&input, &old).unwrap();
+    let (mut proposal, _, affected) = apply(&old, &memory, None).unwrap();
+    assert_eq!(affected.len(), 2);
+
+    let source = RewriteInput::new(&old);
+    let plain = source.summaries();
+    for &id in &affected {
+        let keep = BTreeSet::from([id]);
+        let refined = plain.clone().with_precise_entry_flags(&old, &keep);
+        for &other in &affected {
+            assert_eq!(refined.entry_flag_fact(other).is_some(), other == id);
+            assert!(source.summaries().entry_flag_fact(other).is_none());
+        }
+    }
+    assert!(std::ptr::eq(plain, source.summaries()));
+
+    let keep = BTreeSet::from([*affected.first().unwrap()]);
+    restore_rejected(&old, &mut proposal, &affected, &keep);
+    let filtered = PreEmission::new(&proposal, 0x3000);
+    let map = Work::default().physical(&filtered, &old).unwrap();
+    let (replay, _, selected) = apply(&old, &map, Some(&keep)).unwrap();
+    assert_eq!(selected, keep);
+    assert_eq!(proposal, replay);
+    assert_eq!(
+        RewriteInput::new(&proposal).summaries(),
+        &MirKnownCalleeSummaries::analyze_for_rewriting(&replay),
+    );
+}
