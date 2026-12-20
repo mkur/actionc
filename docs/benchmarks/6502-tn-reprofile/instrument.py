@@ -46,7 +46,7 @@ def instrument(dest):
         path.write_text(text[:pos] + hook + text[pos:])
 
     scopes = {
-        "mod": ("generate_output_impl lower_program prepare_program_for_emission "
+        "mod": ("generate_output_impl lower_program prepare_emission_input "
                 "finish_materialization finish_emission_preparation finalize_output"),
         "emit": "emitted_size_for_layout_traced emission_probe_for_layout_traced",
         "parameter_homes": "select_output select_placements propose_with_layout",
@@ -71,7 +71,8 @@ def instrument(dest):
           'Box::leak(format!("family_{family:?}").into_boxed_str())')
     enter("parameter_homes", "try_proposal", "stage")
     enter("parameter_homes/physical", "verify", '"physical_verify"')
-    enter("emit", "emit_program_with_reference_programs_traced", extra="""
+    enter("emit", "emit_input", '"emit_program_with_reference_programs_traced"', extra="""
+    let (mir, origin) = (input.program(), input.origin());
     crate::tn_time::observe(format!("emit/{origin}/{physical_memory}/refs{}",references.len()),mir);""")
     enter("verify", "verify_with_binding_phase", extra="""
     crate::tn_time::observe(format!("verify/{phase:?}/{bindings_ready}/{origin}"),program);""")

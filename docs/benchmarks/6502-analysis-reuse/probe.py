@@ -24,6 +24,16 @@ def generate(dest):
         index = body.index("{", start) + 1
         path.write_text(body[:index] + "\nlet _where = crate::tn_time::enter(" + label + ");\n" + body[index:])
 
+    edit(root / "pre_emission.rs", "if !self.verified.get() {", """
+        crate::tn_time::count("local_verification_requests", 1);
+        if self.verified.get() && std::env::var_os("FRESH_VERIFY").is_none() {
+            crate::tn_time::count("verification_reuses", 1);
+            if std::env::var_os("CHECK_REUSE").is_some() {
+                verify::verify_program_at_origin(self.program, MirPhase::PreEmission, self.origin).unwrap();
+            }
+        } else {
+            crate::tn_time::count("local_full_checks", 1);
+        """)
     scope("late_cleanup/mod", "read_observations",
           'if scratch_lifetimes {"scratch-reads"} else {"all-reads"}')
     scope("late_cleanup/mod", "apply_traced", "purpose")

@@ -13,6 +13,8 @@ mod materialize;
 mod passes;
 mod parameter_homes;
 mod preparation;
+mod pre_emission;
+use pre_emission::PreEmission;
 mod printer;
 mod rewrite;
 mod runtime;
@@ -589,7 +591,21 @@ pub fn generate_output_with_trace(
     result
 }
 
+// Preparation-only consumers still get a verified program.
+#[cfg(test)]
 fn prepare_program_for_emission(
+    nir: &NirProgram,
+    origin: u16,
+    config: &Mir6502Config,
+    runtime: crate::runtime::Runtime,
+    trace: &trace::Trace,
+) -> Result<(MirProgram, Option<preparation::Resume>), Vec<MirDiagnostic>> {
+    let prepared = prepare_emission_input(nir, origin, config, runtime, trace)?;
+    PreEmission::new(&prepared.0, origin).verify_prepared()?;
+    Ok(prepared)
+}
+
+fn prepare_emission_input(
     nir: &NirProgram,
     origin: u16,
     config: &Mir6502Config,
@@ -628,8 +644,6 @@ fn finish_emission_preparation(
         trace.skipped("late-private-store-cleanup", "disabled");
         mir
     };
-    verify::verify_program_at_origin(&mir, MirPhase::PreEmission, origin)
-        .map_err(|diagnostics| phase_diagnostics("pre-emission", diagnostics))?;
     Ok(mir)
 }
 
@@ -640,7 +654,7 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
-    let (mir, resume) = prepare_program_for_emission(nir, origin, config, runtime, trace)?;
+    let (mir, resume) = prepare_emission_input(nir, origin, config, runtime, trace)?;
     let baseline = finalize_output(nir, mir, origin, runtime, trace)?;
     let selected = parameter_homes::select_output(nir, baseline, resume, config, origin, runtime, trace);
     trace.select_final_artifact(selected.trace_snapshot);
@@ -651,11 +665,29 @@ fn finalize_output(
     nir: &NirProgram, mir: MirProgram, origin: u16, runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
+    finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)
+}
+
+enum FinalImage {
+    Prepared,
+    SpillBaseline,
+}
+
+fn finalize_image(
+    nir: &NirProgram, mir: MirProgram, origin: u16, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace, image: FinalImage,
+) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
+    let input = PreEmission::new(&mir, origin);
+    // Keep preparation diagnostics before the artifact snapshot. The independent
+    // spill baseline enters through ordinary emission verification below.
+    if matches!(image, FinalImage::Prepared) {
+        input.verify_prepared()?;
+    }
     let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
     let trace_snapshot = trace.snapshot("pre-emission", &mir);
     let final_emission = trace.child("final-emission", "final-artifact")
         .with_artifact_snapshot(trace_snapshot);
-    let summary = emit::emit_program_with_physical_memory_traced(&mir, origin, &mut emitter, true, &final_emission)?;
+    let summary = emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?;
     let emission = emitter.finish_with_relocations().map_err(|diagnostics| {
         diagnostics
             .into_iter()

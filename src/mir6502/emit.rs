@@ -17,12 +17,12 @@ use super::ir::{
     MirCallTarget, MirCarryIn, MirCompareOp, MirCond, MirCondDest, MirDataImage, MirDataRelocation,
     MirDataRelocationKind, MirDataRelocationTarget, MirDef, MirEdge, MirEffects, MirFixedZpSlot,
     MirFlagTest, MirGlobalBacking, MirGlobalInit, MirInlineAsmTarget, MirMachineAtom,
-    MirMachineByteSelector, MirMachineItem, MirMem, MirOp, MirPhase, MirPointerPair, MirProgram,
+    MirMachineByteSelector, MirMachineItem, MirMem, MirOp, MirPointerPair, MirProgram,
     MirReg, MirRoutine, MirRuntimeHelperTarget, MirSpillId, MirStorageBase, MirStorageClass,
     MirStorageId, MirStorageInit, MirStorageSlot, MirTerminator, MirUnaryOp, MirUpdateOp, MirValue,
     MirWidth, MirZpSlot, RoutineId,
 };
-use super::verify;
+use super::PreEmission;
 
 const SYNTHETIC_SPAN: Span = Span { start: 0, end: 0 };
 const ADDRESS_INDEX_SCRATCH_LO: u8 = 0xAE;
@@ -132,12 +132,24 @@ pub(super) fn emit_program_with_reference_programs_traced(
     references: &[&MirProgram],
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirEmissionSummary, Vec<MirDiagnostic>> {
+    emit_input(&PreEmission::new(mir, origin), emitter, physical_memory, references, trace)
+}
+
+pub(super) fn emit_input(
+    input: &PreEmission<'_>,
+    emitter: &mut TrackedEmitter,
+    physical_memory: bool,
+    references: &[&MirProgram],
+    trace: &crate::mir6502::trace::Trace,
+) -> Result<MirEmissionSummary, Vec<MirDiagnostic>> {
+    let mir = input.program();
+    let origin = input.origin();
     let invocation = trace.child("emission", "layout-and-emission");
     let trace = &invocation;
     trace.count("emission_invocations", 1);
 
     let result = (|| {
-        verify::verify_program_at_origin(mir, MirPhase::PreEmission, origin)?;
+        input.verify()?;
         let mut layout_diagnostics = Vec::new();
         let inline_probe = MirObjectLayout::new(mir, origin, Some(origin), &mut layout_diagnostics);
         let mut deferred_base = inline_probe.storage_end;
