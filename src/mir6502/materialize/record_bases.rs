@@ -1,5 +1,6 @@
 //! Final-layout, block-local record base reuse with complete rollback.
 use super::*;
+use crate::mir6502::PreEmission;
 use crate::mir6502::analysis::record_bases::{
     MirPhysicalMemory, RecordBaseOptions, RecordBaseProof,
 };
@@ -11,27 +12,7 @@ use crate::mir6502::rewrite::posthome::estimated_6502_cost;
 
 #[allow(dead_code)]
 fn memory(program: &MirProgram, origin: u16) -> Option<MirPhysicalMemory> {
-    memory_traced(program, origin, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn memory_traced(
-    program: &MirProgram,
-    origin: u16,
-    trace: &crate::mir6502::trace::Trace,
-) -> Option<MirPhysicalMemory> {
-    let invocation = trace.child("emission-request", "physical-map");
-    let trace = &invocation;
-    let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
-    let summary = crate::mir6502::emit::emit_program_with_physical_memory_traced(
-        program,
-        origin,
-        &mut emitter,
-        true,
-        trace,
-    )
-    .ok()?;
-    emitter.finish_with_relocations().ok()?;
-    Some(summary.physical_memory)
+    register_copies::physical_memory(program, program, origin)
 }
 
 fn occupied(program: &MirProgram) -> BTreeSet<u8> {
@@ -78,7 +59,8 @@ pub(in crate::mir6502) fn select_costed_traced(
         }) {
             return Ok(baseline);
         }
-        let Some(map) = memory_traced(&baseline, origin, trace) else {
+        let original = PreEmission::new(&baseline, origin);
+        let Some(map) = register_copies::physical_memory_input(&original, &baseline, trace) else {
             return Ok(baseline);
         };
         let options = RecordBaseOptions {
@@ -94,13 +76,14 @@ pub(in crate::mir6502) fn select_costed_traced(
             }
             return Ok(baseline);
         };
-        if crate::mir6502::verify::verify_program_at_origin(&proposed, MirPhase::PreEmission, origin).is_err() {
+        let candidate = PreEmission::new(&proposed, origin);
+        if candidate.verify().is_err() {
             return Ok(baseline);
         };
         let (Some(old), Some(new), Some(final_map)) = (
-            address_values::Cost::measure_traced(&baseline, origin, trace),
-            address_values::Cost::measure_traced(&proposed, origin, trace),
-            memory_traced(&proposed, origin, trace),
+            address_values::Cost::measure_input(&original, trace),
+            address_values::Cost::measure_input(&candidate, trace),
+            register_copies::physical_memory_input(&candidate, &proposed, trace),
         ) else {
             return Ok(baseline);
         };
