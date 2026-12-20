@@ -277,7 +277,8 @@ pub(super) fn select(
             if !only_declarations(&baseline, &proposed, &removed) {
                 return Err(Rejection::InvalidChange);
             }
-            if super::super::verify_program_at_origin(&proposed, MirPhase::PreEmission, origin).is_err() {
+            let candidate = PreEmission::new(&proposed, origin);
+            if candidate.verify().is_err() {
                 return Err(Rejection::Verification);
             }
             if !callee_contracts_preserved(&baseline, &proposed) {
@@ -293,7 +294,7 @@ pub(super) fn select(
             }) {
                 return Err(Rejection::PrivateMovement);
             }
-            let new = measure(&proposed, references, origin, runtime, trace)
+            let new = measure_input(&candidate, references, runtime, trace)
                 .map_err(|_| Rejection::CandidateEmission)?;
             if !old
                 .storage_layout

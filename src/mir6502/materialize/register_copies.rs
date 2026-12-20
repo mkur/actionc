@@ -1,4 +1,5 @@
 //! Diagnostics and rewrites for direct byte copies through the accumulator.
+use crate::mir6502::PreEmission;
 use super::{layout::MaterializeLayout, stats::MirPeepholeStats};
 use crate::mir6502::analysis::effects::MirFlagSet;
 use crate::mir6502::analysis::effects::classify_op;
@@ -39,7 +40,8 @@ pub(in crate::mir6502) fn select_costed_traced(
         if !baseline.routines.iter().any(has_candidate) {
             return Ok(baseline);
         }
-        let Some(physical) = physical_memory_traced(&baseline, &baseline, origin, trace) else {
+        let original = PreEmission::new(&baseline, origin);
+        let Some(physical) = physical_memory_input(&original, &baseline, trace) else {
             return Ok(baseline);
         };
         let Some((proposed, mut stats, affected)) =
@@ -61,20 +63,21 @@ pub(in crate::mir6502) fn select_costed_traced(
         });
         // Deferred data can move when code shrinks. Re-run all proofs from the
         // unchanged baseline using the independently emitted proposed placement.
-        let replayed = physical_memory_traced(&proposed, &baseline, origin, trace)
+        let candidate = PreEmission::new(&proposed, origin);
+        let replayed = physical_memory_input(&candidate, &baseline, trace)
             .and_then(|map| apply_traced(&baseline, origin, &map, trace))
             .is_some_and(|(replay, _, _)| replay == proposed);
         let accepted = exits_preserved
             && replayed
-            && crate::mir6502::verify_program_at_origin(&proposed, MirPhase::PreEmission, origin).is_ok()
+            && candidate.verify().is_ok()
             && proposed
                 .routines
                 .iter()
                 .zip(&baseline.routines)
                 .all(|(a, b)| a.frame == b.frame)
             && match (
-                super::address_values::Cost::measure_traced(&baseline, origin, trace),
-                super::address_values::Cost::measure_traced(&proposed, origin, trace),
+                super::address_values::Cost::measure_input(&original, trace),
+                super::address_values::Cost::measure_input(&candidate, trace),
             ) {
                 (Some(old), Some(new)) => {
                     new.bytes < old.bytes && affected.iter().all(|id| new.does_not_grow(&old, *id))
@@ -146,18 +149,19 @@ pub(super) fn physical_memory_traced(
     origin: u16,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<MirPhysicalMemory> {
+    physical_memory_input(&PreEmission::new(program, origin), references, trace)
+}
+
+pub(super) fn physical_memory_input(
+    input: &PreEmission<'_>,
+    references: &MirProgram,
+    trace: &crate::mir6502::trace::Trace,
+) -> Option<MirPhysicalMemory> {
     let invocation = trace.child("emission-request", "physical-map");
-    let trace = &invocation;
-    let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
-    let summary = crate::mir6502::emit::emit_program_with_physical_references_traced(
-        program,
-        origin,
-        &mut emitter,
-        true,
-        references,
-        trace,
-    )
-    .ok()?;
+    let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
+    let summary = crate::mir6502::emit::emit_input(
+        input, &mut emitter, true, &[references], &invocation,
+    ).ok()?;
     emitter.finish_with_relocations().ok()?;
     Some(summary.physical_memory)
 }

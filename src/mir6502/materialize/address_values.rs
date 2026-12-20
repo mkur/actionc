@@ -1,4 +1,5 @@
 //! Full-pair address materialization and bounded final-image transactions.
+use crate::mir6502::PreEmission;
 use super::*;
 use crate::mir6502::MirRoutine;
 use crate::mir6502::analysis::effects::classify_op;
@@ -605,11 +606,18 @@ impl Cost {
         origin: u16,
         trace: &crate::mir6502::trace::Trace,
     ) -> Option<Self> {
+        Self::measure_input(&PreEmission::new(program, origin), trace)
+    }
+
+    pub(super) fn measure_input(
+        input: &PreEmission<'_>,
+        trace: &crate::mir6502::trace::Trace,
+    ) -> Option<Self> {
+        let program = input.program();
         let invocation = trace.child("emission-request", "cost");
-        let trace = &invocation;
-        let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
+        let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
         let summary =
-            crate::mir6502::emit::emit_program_traced(program, origin, &mut emitter, trace).ok()?;
+            crate::mir6502::emit::emit_input(input, &mut emitter, false, &[program], &invocation).ok()?;
         let image = emitter.finish_with_relocations().ok()?;
         let mut routine_bytes = BTreeMap::new();
         for (routine, _, range) in summary.block_ranges {

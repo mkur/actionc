@@ -7,7 +7,7 @@ mod pruning;
 mod register_reuse;
 
 use super::{
-    Mir6502Config, MirDiagnostic,
+    Mir6502Config, MirDiagnostic, PreEmission,
     analysis::{
         address_ranges::MirAddressRanges,
         effects::classify_op,
@@ -57,16 +57,20 @@ fn measure(
     runtime: crate::runtime::Runtime,
     trace: &Trace,
 ) -> Result<Measurement, Vec<MirDiagnostic>> {
+    measure_input(&PreEmission::new(program, origin), references, runtime, trace)
+}
+
+fn measure_input(
+    input: &PreEmission<'_>,
+    references: &[&MirProgram],
+    runtime: crate::runtime::Runtime,
+    trace: &Trace,
+) -> Result<Measurement, Vec<MirDiagnostic>> {
+    let program = input.program();
+    let origin = input.origin();
     let t = trace.child("emission-request", "late-cleanup-cost-and-layout");
     let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
-    let summary = emit::emit_program_with_reference_programs_traced(
-        program,
-        origin,
-        &mut emitter,
-        true,
-        references,
-        &t,
-    )?;
+    let summary = emit::emit_input(input, &mut emitter, true, references, &t)?;
     let emission = emitter.finish_with_relocations().map_err(|errors| {
         errors
             .into_iter()
@@ -561,12 +565,13 @@ fn select_definitions(
             .filter_map(|(a, b)| (a != b).then_some(a.id)).collect();
         let checked = (|| {
             if !only_cleanup_deletions_with_observations(&baseline, &deletions, remove_producers, Some(&old.memory), facts.as_ref()) { return Err(Declined::InvalidChange); }
-            if let Err(diagnostics) = super::verify::verify_program_at_origin(&proposed, MirPhase::PreEmission, origin) {
+            let candidate = PreEmission::new(&proposed, origin);
+            if let Err(diagnostics) = candidate.verify() {
                 trace.event("late-cleanup-verification", || serde_json::json!({"diagnostics": format!("{diagnostics:?}")}));
                 return Err(Declined::Verification);
             }
             if !callee_contracts_preserved(&baseline, &proposed) { return Err(Declined::CalleeContract); }
-            let new = measure(&proposed, &references, origin, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
+            let new = measure_input(&candidate, &references, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
             if apply_traced(&baseline, Some(&new.memory), remove_producers, reuse_registers, trace, "final-placement-deletion-replay", facts.as_ref())?.program != proposed { return Err(Declined::DeletionReplay); }
             preservation.validate(&new.memory, ranges, config, origin, trace).map_err(Declined::EarlierDecision)?;
             if !improves_cost(&old, &new) {
