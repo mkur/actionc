@@ -1,0 +1,84 @@
+"""Compare sampled movement with the supplied program, with controlled input."""
+
+from pack import audit, BUILD
+from check import Driver
+import struct
+
+
+class Original:
+    def __init__(self, game, room):
+        m = self.m = game.copy()
+        m[0xBF] = room - 1
+        m[0xD01F] = m[0x600] = 7
+        m[0xD010] = 1
+        m[0x278] = 15
+        self.cpu = audit.MPU(memory=m, pc=0x8016 if room == 1 else 0x80BA)
+        audit.run_to(self.cpu, 0x7F7C)
+
+    def advance(self, stick, fire, hits=0, random=0):
+        m = self.m
+        m[0x278] = stick ^ 15
+        m[0xD010] = 1 - fire
+        m[0xD20A] = random
+        c = self.cpu
+        c.step()
+        for _ in range(50000):
+            if c.pc == 0x7F7C:
+                return 0
+            if c.pc == 0x805B:
+                return 2
+            if c.pc == 0x8072:
+                return 1
+            if c.pc == 0x800A:
+                m[0xD5] = (m[0xD5] + 1) % 256
+            if c.pc == 0x8011:
+                m[0x14] = (m[0x14] + 1) % 256
+            if c.pc == 0x9B48:
+                m[0xD008 + c.x] = (hits >> c.x) & 1
+            c.step()
+        raise RuntimeError(f"Stalled at ${c.pc:04x}")
+
+
+def trace(driver, game, room, steps):
+    original = Original(game, room)
+    ram = driver.ram
+    a = driver.addr
+    ram[a["DRIVER_command"]] = 0
+    ram[a["DRIVER_index"]] = room - 1
+    driver.until("DRIVER.Done")
+    ram[a["DRIVER_command"]] = 1
+    for tick, controls in enumerate(steps, 1):
+        inputs = bytes(controls).ljust(4, b"\0")
+        expected = original.advance(*inputs)
+        m = original.m
+        p = a["DRIVER_keys"]
+        ram[p : p + 4] = inputs
+        driver.until("DRIVER.Done")
+        actual = driver.byte("DRIVER_result")
+        prefix = f"Room {room}, tick {tick}, inputs {inputs.hex()}"
+        audit.check(
+            actual == expected, f"{prefix} outcome {actual} expected {expected}"
+        )
+        if expected:
+            return expected
+        x, y, phase = struct.unpack_from("<hh4xB", ram, a["PLAY_robot"])
+        for field, value, want in (
+            ("x", x, m[0xAB] - 44),
+            ("y", y, m[0xAC] - 72),
+            ("phase", phase, m[0xB1]),
+            ("remaining", driver.word("ROOM_remaining"), m[0x5412]),
+        ):
+            audit.check(value == want, f"{prefix} {field} {value} expected {want}")
+    return 0
+
+
+def movements(driver, game):
+    right = (8, 0)
+    trace(driver, game, 1, [right] * 35)
+    trace(driver, game, 1, [right] * 2 + [(8, 1)] + [right] * 32)
+    trace(driver, game, 1, [right] * 2 + [(8, 1)] * 48 + [(4, 0)] * 28)
+    trace(driver, game, 1, [right] * 292 + [(1, 0)] * 61 + [(4, 0)] * 60)
+    trace(driver, game, 18, [(0, 0)] * 4 + [(8, 1)] * 70)
+    trace(driver, game, 3, [(4, 0)] * 131)
+    audit.check(trace(driver, game, 10, [right] * 138) == 2, "Expected fatal landing")
+    print("Room 1 walking, jumping, held fire, reversal and ladder traces matched")

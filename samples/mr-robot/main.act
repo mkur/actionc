@@ -1,5 +1,6 @@
 MODULE MAIN
 USE ROOM
+USE PLAY
 USE SYS
 PROC Main()
   LET result=ROOM.Load(0)

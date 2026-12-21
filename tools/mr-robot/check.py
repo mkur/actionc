@@ -126,6 +126,9 @@ def compare(game):
                 else:
                     same((x, y), (ref[0x4020 + i], ref[0x4024 + i]), table)
     print("22 rooms matched, including 17,600 expanded cells and ordered slots")
+    from replay import movements
+
+    movements(driver, game)
 
 
 if __name__ == "__main__":

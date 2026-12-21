@@ -1,16 +1,24 @@
 ; Hosts pause at the named procedure entries. No display or disk I/O.
 MODULE DRIVER
 USE ROOM
+USE PLAY
 
 BYTE index,result
+BYTE command
+PLAY.Input keys
 
 PROC Done()
 RETURN
 
 PROC Main()
   DO
-    result=BYTE(ROOM.Unpack(index))
-    IF result=0 THEN result=BYTE(ROOM.IndexMarkers()) FI
+    IF command=1 THEN
+      result=BYTE(PLAY.PlayTick(keys))
+    ELSE
+      result=BYTE(ROOM.Unpack(index))
+      IF result=0 THEN result=BYTE(ROOM.IndexMarkers()) FI
+      IF result=0 THEN PLAY.Enter() FI
+    FI
     Done()
   OD
 RETURN

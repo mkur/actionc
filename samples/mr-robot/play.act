@@ -1,0 +1,149 @@
+MODULE PLAY
+USE ALL FROM ROOM
+
+PUBLIC TYPE Input=[BYTE stick,fire,hits,random]
+PUBLIC TYPE Motion=ENUM [Walking Jumping Falling Climbing Sliding Transport]
+PUBLIC TYPE Outcome=ENUM [Running Cleared Died]
+PUBLIC TYPE Actor=[INT x,y,peak,dx BYTE phase,stick Motion state]
+PUBLIC Actor robot
+PUBLIC BYTE tick
+PUBLIC CARD score
+BYTE pressed,held
+Cell floor,above,below
+BYTE row,col
+
+PUBLIC PROC Enter()
+  robot.x=4*spawn.x
+  robot.y=8*(spawn.y+1)
+  robot.peak=robot.y
+  robot.dx=1
+  robot.phase=255
+  robot.state=Motion.Walking
+  robot.stick=0
+  floor=Cell.Empty
+  held=0 tick=0
+RETURN
+
+Cell FUNC Support(INT y)
+  IF y<0 OR y>=Rows THEN RETURN(Cell.Empty) FI
+  LET tile=cells(y,col)
+  CASE tile OF
+  WHEN Cell.Power,Cell.MagnetL,Cell.MagnetR,Cell.ColorSpace THEN
+    RETURN(Cell.Empty)
+  ELSE RETURN(tile)
+  ESAC
+
+PROC Contact()
+  col=BYTE(robot.x) RSH 2
+  IF robot.y<0 THEN row=0 ELSE row=BYTE(robot.y) RSH 3 FI
+  floor=Cell.Empty
+  IF robot.y>=0 THEN floor=Support(row) FI
+  above=Support(INT(row)-1)
+  below=Support(row+1)
+  IF floor=Cell.Light THEN
+    cells(row,col)=Cell.Spent
+    remaining==-1
+    score==+1
+  FI
+RETURN
+
+INT FUNC Horizontal(BYTE stick)
+  IF stick & 4 THEN RETURN(-1) FI
+  IF stick & 8 THEN RETURN(1) FI
+RETURN(0)
+
+PROC MoveAcross()
+  IF tick & 1 THEN RETURN FI
+  LET delta=Horizontal(robot.stick)
+  IF delta#0 THEN robot.dx=delta FI
+  robot.x==+delta
+  IF robot.x<2 THEN
+    robot.x=2 robot.stick=9
+  ELSEIF robot.x>=159 THEN
+    robot.x=159 robot.stick=4
+  FI
+RETURN
+
+BYTE FUNC Ladder(Cell tile)
+RETURN(tile=Cell.LadderL OR tile=Cell.LadderR)
+
+PROC Climb()
+  IF (robot.stick & 1) AND (Ladder(floor) OR Ladder(above)) THEN
+    robot.y==-1
+  ELSEIF (robot.stick & 2) AND (Ladder(floor) OR Ladder(below)) THEN
+    robot.y==+1
+  ELSE
+    RETURN
+  FI
+  robot.state=Motion.Climbing
+  robot.x=col*4
+  IF floor=Cell.LadderL OR above=Cell.LadderL OR below=Cell.LadderL THEN
+    robot.x==+3
+  FI
+RETURN
+
+PROC Launch()
+  robot.phase=31
+  robot.state=Motion.Jumping
+RETURN
+
+PROC Jump()
+  ; Phase decreases from 31 to 0. Keep horizontal intent from takeoff.
+  LET phase=robot.phase
+  IF phase<=14 AND (robot.y & 7)=0 AND floor#Cell.Empty AND
+      floor#Cell.Pole AND Ladder(floor)=0 THEN
+    robot.phase=255
+    robot.state=Motion.Walking
+  ELSE
+    IF phase>=23 AND phase<31 THEN robot.y==-2
+    ELSEIF phase>=17 AND phase<23 THEN robot.y==-1
+    ELSEIF phase<=8 THEN robot.y==+2
+    ELSEIF phase<=14 THEN robot.y==+1
+    FI
+    IF phase>0 THEN robot.phase==-1 FI
+  FI
+  MoveAcross()
+RETURN
+
+PROC Fall()
+  robot.state=Motion.Falling
+  robot.y==+1
+  robot.stick=0
+RETURN
+
+PROC Walk(Input keys)
+  IF floor=Cell.Empty OR robot.y<0 OR robot.y>152 THEN Fall() RETURN FI
+  robot.stick=keys.stick
+  robot.state=Motion.Walking
+  IF pressed THEN
+    Launch()
+  ELSEIF (tick & 3)=0 THEN
+    Climb()
+    IF robot.state=Motion.Climbing THEN RETURN FI
+  FI
+  IF robot.state=Motion.Jumping OR Ladder(floor)=0 THEN MoveAcross() FI
+RETURN
+
+PUBLIC Outcome FUNC PlayTick(Input keys)
+  tick==+1
+  pressed=keys.fire AND held=0
+  held=keys.fire
+  IF robot.y>=178 THEN RETURN(Outcome.Died) FI
+  IF robot.y<robot.peak THEN
+    robot.peak=robot.y
+  ELSEIF floor#Cell.Empty AND robot.state#Motion.Jumping THEN
+    IF robot.y-robot.peak>=39 THEN RETURN(Outcome.Died) FI
+    robot.peak=robot.y
+  FI
+  IF (robot.y & 7)=0 THEN
+    Contact()
+    IF remaining=0 THEN RETURN(Outcome.Cleared) FI
+    IF robot.state=Motion.Climbing THEN robot.state=Motion.Walking FI
+  FI
+  CASE robot.state OF
+  WHEN Motion.Jumping THEN Jump()
+  WHEN Motion.Climbing THEN Climb()
+  ELSE Walk(keys)
+  ESAC
+RETURN(Outcome.Running)
+ENDMODULE

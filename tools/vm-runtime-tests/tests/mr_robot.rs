@@ -105,3 +105,22 @@ fn practice_and_bounded_records() {
     g.write(end, 47);
     assert_eq!(g.load(), 1);
 }
+
+#[test]
+fn landing_precedes_collection() {
+    let mut game = Game::new();
+    assert_eq!(game.load(), 0);
+    game.write(game.addr("DRIVER_command"), 1);
+    let controls = game.addr("DRIVER_keys");
+    let actor = game.addr("PLAY_robot");
+    game.write(controls, 8);
+    for tick in 1..=35 {
+        game.write(controls + 1, u8::from(tick == 3));
+        game.until("DRIVER.Done");
+        if tick >= 34 {
+            assert_eq!(game.read(actor), 21);
+            assert_eq!(game.read(actor + 2), 152);
+            assert_eq!(game.word("ROOM_remaining"), 85 - tick);
+        }
+    }
+}
