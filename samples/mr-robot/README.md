@@ -22,3 +22,21 @@ Run the disk-independent checks with
 ```sh
 cargo test --release --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test mr_robot
 ```
+
+## Local Atari rooms
+
+Use Python 3 with py65 installed. Set `DISK` to the supplied headerless
+Micro-DOS disk image. The generator verifies MRROBOT.COM before running
+its relocation routine. Keep this image and all derived builds local.
+
+```sh
+python3 tools/mr-robot/pack.py "$DISK" &&
+python3 tools/mr-robot/pack.py --check "$DISK" &&
+python3 tools/mr-robot/check.py "$DISK"
+```
+
+For the 22-room build replace the practice module path with
+`build/mr-robot/original`. Use only one pack path. The comparison runs
+the game modules in a separate test driver and checks them against the
+original program. See the [earlier decoder measurements](../../docs/benchmarks/6502-mr-robot-feasibility/README.md)
+for the supported revision and disk layout.
