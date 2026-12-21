@@ -108,6 +108,76 @@ fn seven(index: &MirOp, lo: MirValue, hi: MirValue, bounded: bool) -> Vec<MirOp>
     ops
 }
 
+/// The two saved indices either use one unchanged home or come from two
+/// identical captures of one unchanged ordinary byte. Only a short sequence
+/// of field reads and direct result stores may intervene.
+fn resident(owner: RoutineId, ops: &[MirOp], start: usize, map: &MirPhysicalMemory) -> Option<()> {
+    let setup = ops.get(start..start + 6)?;
+    let MirValue::PointerCell(index) = load_source(&setup[4])? else {
+        return None;
+    };
+    let slot = map.address(owner, &index)?;
+    if (0xAC..=0xAF).contains(&slot) {
+        return None;
+    }
+    let prefix = &ops[..start];
+    let earlier = prefix.windows(6).rposition(|w| w == setup)?;
+    let between = &ops[earlier + 6..start];
+    let (outputs, watched) = match between {
+        [
+            outputs @ ..,
+            load,
+            MirOp::Store {
+                dst: MirAddr::Direct(dst),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+        ] if dst == &index => {
+            if ops.get(earlier.checked_sub(2)?..earlier)? != &ops[start - 2..start] {
+                return None;
+            }
+            let MirValue::PointerCell(source) = load_source(load)? else {
+                return None;
+            };
+            if !map.ordinary(owner, &source) {
+                return None;
+            }
+            (outputs, map.address(owner, &source)?)
+        }
+        _ => (between, slot),
+    };
+    if (0xAC..=0xAF).contains(&watched) || outputs.is_empty() {
+        return None;
+    }
+    for op in outputs {
+        match op {
+            MirOp::LoadIndirect {
+                consumer: DEFAULT_POINTER_PAIR,
+                dst: MirDef::Reg(MirReg::A),
+                ..
+            } => {}
+            MirOp::Store {
+                dst: MirAddr::Direct(dst),
+                width: MirWidth::Byte,
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            } => {
+                let address = map.address(owner, dst)?;
+                if address == watched
+                    || address == slot
+                    || (0xAC..=0xAF).contains(&address)
+                    || !(map.ordinary(owner, dst)
+                        || (address < 256
+                            && matches!(dst, MirMem::Local { .. } | MirMem::Param { .. })))
+                {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
 pub(super) fn select(
     routine: &MirRoutine,
     block: &MirBlock,
@@ -206,11 +276,27 @@ pub(super) fn select(
         block: block.id,
         op_index: start + 5,
     });
+    let flags_dead = matches!(context.flags_dead_after(cv, end), MirProof::Proven(()));
+    // Both the accumulator and N/Z are defined again by the first read.
+    // Test the unsimplified setups together before selecting either recipe.
+    let reuse = flags_dead
+        && matches!(
+            rest.first(),
+            Some(MirOp::LoadIndirect {
+                dst: MirDef::Reg(MirReg::A),
+                ..
+            })
+        )
+        && resident(routine.id, &block.ops, start, map).is_some();
     let bounded = access
         .scaled_window(&block.ops[..start], routine.id, map)
         .is_some()
-        && matches!(context.flags_dead_after(cv, end), MirProof::Proven(()));
-    let replacement = seven(index, lo, hi, bounded);
+        && flags_dead;
+    let replacement = if reuse {
+        Vec::new()
+    } else {
+        seven(index, lo, hi, bounded)
+    };
     Some(MirPostHomeRewritePlan {
         witness: None,
         generation: context.generation(),
@@ -219,18 +305,86 @@ pub(super) fn select(
         replacement,
         removed_homes: vec![],
         exit_state_change: MirExitStateChange {
-            flags: if bounded { cv } else { MirFlagSet::default() },
+            flags: if reuse {
+                MirFlagSet::all()
+            } else if bounded {
+                cv
+            } else {
+                MirFlagSet::default()
+            },
+            registers: crate::mir6502::ir::MirRegisterSet {
+                a: reuse,
+                ..Default::default()
+            },
             ..MirExitStateChange::default()
         },
         change_set: MirChangeSet::posthome_operation_change(),
-        stat: if bounded {
+        stat: if reuse {
+            "record-index-reuse"
+        } else if bounded {
             "record-index-bounded"
         } else {
             "record-index-full-byte"
         },
         observations: vec![],
         family_priority: 1,
-        estimated_byte_saving: if bounded { 32 } else { 8 },
-        estimated_cycle_saving: if bounded { 56 } else { 16 },
+        estimated_byte_saving: if reuse {
+            63
+        } else if bounded {
+            32
+        } else {
+            8
+        },
+        estimated_cycle_saving: if reuse {
+            101
+        } else if bounded {
+            56
+        } else {
+            16
+        },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir6502::ir::MirZpSlot;
+
+    #[test]
+    fn resident_index_needs_both_scratch_pairs_and_the_same_physical_source() {
+        let id = RoutineId(0);
+        let index = MirMem::ZeroPage(MirZpSlot(0));
+        let out = MirMem::ZeroPage(MirZpSlot(1));
+        let mut setup = vec![save(0xAC); 6];
+        setup[4] = MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            width: MirWidth::Byte,
+            src: MirAddr::Direct(index.clone()),
+        };
+        let mut ops = setup.clone();
+        ops.push(MirOp::LoadIndirect {
+            consumer: DEFAULT_POINTER_PAIR,
+            offset: 1,
+            dst: MirDef::Reg(MirReg::A),
+        });
+        ops.push(MirOp::Store {
+            dst: MirAddr::Direct(out.clone()),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        });
+        ops.extend(setup);
+        for address in [0xE2, 0xE0, 0xAC, 0xAD, 0xAE, 0xAF] {
+            let mut map = MirPhysicalMemory::default();
+            map.insert(id, index.clone(), 0xE0, true);
+            map.insert(id, out.clone(), address, true);
+            assert_eq!(resident(id, &ops, 8, &map).is_some(), address == 0xE2);
+            let mut changed = ops.clone();
+            changed[7] = MirOp::StoreIndirect {
+                consumer: DEFAULT_POINTER_PAIR,
+                offset: 2,
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            };
+            assert!(resident(id, &changed, 8, &map).is_none());
+        }
+    }
 }
