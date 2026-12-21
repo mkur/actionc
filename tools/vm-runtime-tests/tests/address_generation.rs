@@ -316,3 +316,70 @@ RETURN
         );
     }
 }
+
+#[test]
+fn row_copy_reloads_an_ordinary_base_after_a_possible_alias() {
+    let source = "BYTE POINTER dest=$5000,src=$0800
+BYTE rows=$0802,limit=$0803
+PROC Copy()
+ BYTE row,col
+ row=0
+ WHILE row<rows DO
+   col=0
+   WHILE col<3 DO
+     IF col=limit THEN RETURN FI
+     dest(col)=src(col)
+     col==+1
+   OD
+   dest==+40
+   src==+3
+   row==+1
+ OD
+RETURN
+PROC Main()
+RETURN
+";
+    let config = Mir6502Config::optimized();
+    let mut before = config.clone();
+    before.enable_pointer_loop_retention = false;
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for options in [&before, &config] {
+            let (image, entry) = compile(source, runtime, false, options);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            for (dest, rows, limit) in [
+                (0x50F0u16, 0, 3),
+                (0x50F0, 1, 1),
+                (0x50F0, 1, 3),
+                (0x50F0, 3, 3),
+                (0x5000, 2, 3),
+                (0x5001, 1, 3),
+            ] {
+                let ram = vm.bus_mut().ram_mut();
+                ram.map(0x0800, &[0xFF, 0x55, rows, limit]).unwrap();
+                ram.map(0x5000, &[0xA5; 0x600]).unwrap();
+                ram.map(0x5000, &dest.to_le_bytes()).unwrap();
+                // Writing $51 into either lane redirects the next column.
+                ram.map(0x55FF, &[0x51, 2, 3, 4, 5, 6, 7, 8, 9]).unwrap();
+                let mut expected = machine::bytes(&vm, 0x5000, 0x600);
+                let pointer = |bytes: &[u8]| u16::from_le_bytes([bytes[0], bytes[1]]);
+                let mut src = 0x55FFu16;
+                'rows: for _ in 0..rows {
+                    for col in 0..3 {
+                        if col == limit {
+                            break 'rows;
+                        }
+                        let offset = usize::from(pointer(&expected) - 0x5000) + usize::from(col);
+                        expected[offset] = vm.bus().ram().read(src + u16::from(col));
+                    }
+                    let next = pointer(&expected) + 40;
+                    expected[..2].copy_from_slice(&next.to_le_bytes());
+                    src += 3;
+                }
+                vm = machine::call(vm, &mut Accesses::default(), entry["Copy"], &[]);
+                assert_eq!(machine::bytes(&vm, 0x5000, expected.len()), expected);
+                assert_eq!(vm.bus().ram().read_word(0x0800), src);
+            }
+        }
+    }
+}

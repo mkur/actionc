@@ -41,3 +41,20 @@ index one, the constant word store to offset five landed at offset seven
 instead of twelve. Restricting that shortcut to stride two repairs both
 direct and pointer-based selection. Keep the fixture independent of the
 declared array length.
+
+## Row retention
+
+Boing's standalone Blit computes `dest + col` in $AA/$AB and
+`source + col` in $AC/$AD. The destination parameter is in ordinary
+memory. The store has no proved footprint. Its first byte could change
+either lane of that parameter or a retained pair before the backedge.
+The [row copy test](../../../tools/vm-runtime-tests/tests/address_generation.rs)
+makes both parameter aliases observable. It also checks zero trips, an
+early return, a page crossing and updates by 40 between rows. Keep
+per-access calculation here. Existing [pointer retention tests](../../../tools/vm-runtime-tests/tests/pointer_retention.rs)
+cover the positive invariant case.
+
+With the complete 52 × 12 copy, the standalone routine takes 45,055 cycles
+aligned and 45,064 unaligned, unchanged. The cartridge routine uses ZP
+parameters and takes 43,636 and 43,644 cycles, also unchanged. Both tests
+check row padding, end guards, source bytes and stack balance.
