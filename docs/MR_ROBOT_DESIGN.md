@@ -1,6 +1,6 @@
 # Mr. Robot in modern Action!
 
-Proposed design · 21 December 2026 · Atari XL/XE, 64 KB, PAL · Standalone MIR6502
+Implemented design · 21 December 2026 · Atari XL/XE, 64 KB, PAL · Standalone MIR6502
 
 **Use the original 22 packed rooms and write the rules in readable Action!**
 One room grid stores terrain and pickups. The game advances
@@ -11,15 +11,16 @@ The [feasibility study](benchmarks/6502-mr-robot-feasibility/README.md)
 verified all 17,600 decoded cells, initial actor positions, transporter
 order and pickup counts against the supplied Micro-DOS edition. The design
 targets the same playable routes, timing and consequences of player input.
-Completing the rooms in Action! remains to be demonstrated. The construction
+The [gameplay results](benchmarks/6502-mr-robot-feasibility/RESULTS.md)
+document all 22 completions, timing and known differences. The construction
 set, other disk editions, title sequence, music and high-score persistence
 are outside the initial scope.
 
 ## What a reader should see
 
-Start at `Main`, follow one call to `Step`, then open the movement procedure
+Start at `Main`, follow one call to `PlayTick`, then open the movement procedure
 for the state of interest. Use [named modules](tutorials/MODULES.md) under
-the proposed `samples/mr-robot/` directory. Each row describes who can
+[the sample directory](../samples/mr-robot/README.md). Each row describes who can
 change a piece of state.
 
 | Module | Responsibility |
@@ -46,7 +47,7 @@ keep its caller readable.
 
 ## From disk to room
 
-The normal sample build should work with a small, independently authored
+The normal sample build uses a small, independently authored
 practice room. A local build with the supplied disk selects all 22 rooms
 through the same `PACK` interface. Use the [audited disk reader](benchmarks/6502-mr-robot-feasibility/audit.py)
 on the host, verify the program revision, and generate only data under
@@ -207,8 +208,7 @@ inputs. Hardware timing and collision alignment need a full Atari emulator.
 | Playability | Complete each of the 22 rooms from normal entry with recorded input. Track the first divergent tick when a route fails. |
 | Timing | Measure the busiest update including video and audio on PAL. Record missed frames and verify that movement and input cadence remain stable. |
 
-The first playable experiment should cover room 1, including its four enemy
-slots, ladders, pickup timing and retry. Use that result to decide whether
-any display work needs assembly before expanding the rest of the rules.
-The [implementation plan](MR_ROBOT_IMPLEMENTATION_PLAN.md) breaks this
-experiment and the remaining room checks into separately testable slices.
+The [implementation plan](MR_ROBOT_IMPLEMENTATION_PLAN.md) starts with
+room 1 and adds the remaining mechanics in testable slices. The measured
+[PAL run](benchmarks/6502-mr-robot-feasibility/pal.csv) met the frame
+target using Action! and the standard runtime.

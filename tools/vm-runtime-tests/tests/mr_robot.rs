@@ -171,6 +171,38 @@ impl Game {
     }
 }
 #[test]
+fn expiry_and_session_counters() {
+    let mut game = Game::new();
+    game.surface(18);
+    let energy = game.addr("PLAY_energy");
+    let tick = game.addr("PLAY_tick");
+    let sound = game.addr("PLAY_sound");
+    let score = game.addr("PLAY_score");
+    let thousands = game.addr("PLAY_thousands");
+    // Contact with the switch and a light can occur on the same tick.
+    game.write(game.word("ROOM_cells") + 641, 14);
+    game.write(sound, 1);
+    for (field, value) in [(score, 890u16), (thousands, 999u16)] {
+        let [lo, hi] = value.to_le_bytes();
+        game.write(field, lo);
+        game.write(field + 1, hi);
+    }
+    game.write(tick, 63);
+    game.write(energy, 1);
+    game.advance(1);
+    assert_eq!(game.read(sound), 0);
+    assert_eq!(game.read(energy), 0);
+    assert_eq!(game.word("PLAY_score"), 0);
+    assert_eq!(game.word("PLAY_thousands"), 0);
+    assert_eq!(game.read(game.addr("DRIVER_result")), 0);
+    game.advance(64);
+    assert_eq!(game.read(game.addr("DRIVER_result")), 2);
+    game.surface(18);
+    assert_eq!(game.read(energy), 99);
+    assert_eq!(game.read(sound), 0);
+}
+
+#[test]
 fn surfaces_move_on_their_own_cadence() {
     let mut game = Game::new();
     let actor = game.addr("PLAY_robot");
@@ -210,6 +242,26 @@ fn ignition_explosion_and_expiry() {
     game.write(fuse, 100);
     game.advance(1);
     assert_eq!(game.read(tile), 19, "busy next slot");
+
+    game.surface(19);
+    let next = game.addr("PLAY_nextBomb");
+    game.write(next, 15);
+    game.advance(1);
+    assert_eq!(game.read(next), 0);
+    assert_eq!(game.read(fuse + 15), 119);
+    // Light a second bomb and let both timers reach detonation together.
+    game.write(tile + 1, 19);
+    game.write(game.addr("PLAY_robot"), 8);
+    game.advance(1);
+    assert_eq!(game.read(next), 1);
+    for slot in [0, 15] {
+        game.write(fuse + slot, 21);
+    }
+    game.advance(1);
+    assert_eq!([game.read(tile), game.read(tile + 1)], [10, 10]);
+    game.surface(19);
+    assert_eq!(game.read(game.addr("PLAY_burning")), 0);
+    assert!((0..16).all(|slot| game.read(fuse + slot) == 0));
 }
 
 #[test]

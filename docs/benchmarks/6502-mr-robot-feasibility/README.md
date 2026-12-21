@@ -2,11 +2,13 @@
 
 21 December 2026 · Feasibility study · Stock 64 KB PAL XL/XE · Modern Action! · Standalone MIR6502
 
-**Proceed with a small playable experiment.** One high-level Action!
+The [gameplay results](RESULTS.md) cover the subsequent implementation,
+including the continuous PAL replay of all 22 rooms.
+
+One high-level Action!
 [decoder](decode.act) reproduced all **17,600 cells** in the 22 built-in
 rooms of the supplied Atari disk. The game uses one setup routine for all
-of them. Movement timing, collision behavior and room completion still
-need testing.
+of them. The study below covers room entry.
 
 ## What was verified
 
@@ -173,7 +175,7 @@ A PAL frame has [35,568 cycles before DMA](https://www.atarimax.com/jindroush.at
 The [Action! probe](decode.act) produced a 419-byte XEX including
 `SYS.SetBlock`. It took 38,670–107,820 CPU cycles per room in the isolated
 CPU test. Decode once on entry. These times exclude setup of the actors
-and drawing. Full-frame timing with DMA and interrupts is still open.
+and drawing. See the [gameplay measurements](RESULTS.md) for timing with DMA and interrupts.
 
 ## Reproduce the room comparison
 

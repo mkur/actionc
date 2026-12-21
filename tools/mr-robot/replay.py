@@ -1,8 +1,8 @@
 """Compare sampled movement with the supplied program, with controlled input."""
 
-from pack import audit, BUILD
-from check import Driver
 import struct
+
+from pack import audit
 
 
 class Original:
@@ -39,10 +39,16 @@ class Original:
         raise RuntimeError(f"Stalled at ${c.pc:04x}")
 
 
-def trace(driver, game, room, steps):
+def trace(driver, game, room, steps, *, complete=False):
     original = Original(game, room)
     ram = driver.ram
     a = driver.addr
+    # Each headless replay starts with a fresh session. The PAL run carries
+    # the previous score and lives across all 22 rooms.
+    ram[a["PLAY_lives"]] = 4
+    ram[a["PLAY_sound"]] = 1
+    for name in ("PLAY_score", "PLAY_thousands"):
+        struct.pack_into("<H", ram, a[name], 0)
     ram[a["DRIVER_command"]] = 0
     ram[a["DRIVER_index"]] = room - 1
     driver.until("DRIVER.Done")
@@ -65,6 +71,8 @@ def trace(driver, game, room, steps):
             actual == expected, f"{prefix} outcome {actual} expected {expected}"
         )
         if expected:
+            if complete:
+                audit.check(tick == len(steps), f"{prefix} unexpected early finish")
             return expected
         x, y, phase = struct.unpack_from("<hh4xB", ram, a["PLAY_robot"])
         for field, value, want in (
@@ -106,10 +114,14 @@ def route(number):
     from pathlib import Path
 
     path = Path(__file__).with_name("routes") / f"{number:02}.txt"
+    return parse_route(path.read_text())
+
+
+def parse_route(text):
     steps = []
     directions = {"W": 0, "L": 4, "R": 8, "U": 1, "D": 2, "": 0}
     decision = 0
-    for token in path.read_text().split():
+    for token in text.split():
         if token.startswith("random="):
             decision = int(token.split("=")[1])
             continue

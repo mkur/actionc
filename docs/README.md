@@ -241,6 +241,8 @@ crowding the active reference set.
   compatibility with the 22 built-in rooms, movement checks and rendering.
 - [Mr. Robot implementation plan](MR_ROBOT_IMPLEMENTATION_PLAN.md) -
   practice room, playable room 1, remaining mechanics and 22-room replay checks.
+- [Mr. Robot gameplay results](benchmarks/6502-mr-robot-feasibility/RESULTS.md)
+  - reference comparisons, PAL deadlines, memory use and known differences.
 - [MIR6502 pointer retention through calls and loops](MIR6502_POINTER_RETENTION_PLAN.md)
   - design for call preservation, invariant loop bases and changing-pointer
     promotion, with alias and entry-contract requirements.

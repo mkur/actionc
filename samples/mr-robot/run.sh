@@ -7,7 +7,11 @@ if (( $# > 1 )); then
   exit 2
 fi
 if (( $# )); then
-  "${PYTHON:-python3}" "$root/tools/mr-robot/pack.py" "$1"
+  python=python3
+  if [[ -x "$root/build/mr-robot/.venv/bin/python" ]]; then
+    python="$root/build/mr-robot/.venv/bin/python"
+  fi
+  "${PYTHON:-$python}" "$root/tools/mr-robot/pack.py" "$1"
   pack=build/mr-robot/original
 fi
 cd "$root"

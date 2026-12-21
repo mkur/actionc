@@ -10,7 +10,6 @@ USE PLAY
 CONST Screen=$A000,Font=$A400,Missiles=$AB00,Body=$AC00,Trim=$AD00
 CONST OriginX=44,OriginY=40
 VOLATILE BYTE stick0=$0278
-BYTE ARRAY video(20,40)=Screen
 BYTE ARRAY hud(40)=$A320
 BYTE ARRAY display(40)=$A350
 BYTE ARRAY suit=[
@@ -46,7 +45,7 @@ BYTE ARRAY art=[
   0 0 0 0 0 0 0 0
   $00 $28 $BE $EB $EB $BE $28 $00
   $08 $22 $28 $BE $BE $BE $28 $00
-$82 $28 $AA $BE $EB $AA $28 $82
+  $82 $28 $AA $BE $EB $AA $28 $82
   $FF $55 $AA $00 $FF $00 $55 $00
   $02 $08 $20 $AA $20 $08 $02 $00
   $80 $20 $08 $AA $08 $20 $80 $00
@@ -65,7 +64,9 @@ $82 $28 $AA $BE $EB $AA $28 $82
   $55 $01 $01 $01 $01 $01 $01 $55
 ]
 BYTE oldY,frame,shielded
-PUBLIC BYTE console,missed
+PUBLIC BYTE console,worst
+PUBLIC CARD missed
+CARD ARRAY screenRow(Rows),terrainRow(Rows)
 PUBLIC PLAY.Input keys
 
 ; A moving spark can overlap three columns and two rows. Prepare its eight
@@ -109,15 +110,23 @@ RETURN
 
 ; Missile bits share a scanline. Clear only the selected slot.
 PROC Missile(BYTE slot)
-  BYTE y,j
+  BYTE y,mask
   y=oldLine(slot)
   IF y THEN
-    FOR j=0 TO 3 DO lines(y-j)=lines(y-j) &eraseMask(slot) OD
+    mask=eraseMask(slot)
+    lines(y)=lines(y) & mask
+    lines(y-1)=lines(y-1) & mask
+    lines(y-2)=lines(y-2) & mask
+    lines(y-3)=lines(y-3) & mask
     oldLine(slot)=0
   FI
   IF PLAY.bots(slot).alive THEN
     y=OriginY+8+4*PLAY.bots(slot).y
-    FOR j=0 TO 3 DO lines(y-j)=lines(y-j) %missileMask(slot) OD
+    mask=missileMask(slot)
+    lines(y)=lines(y) % mask
+    lines(y-1)=lines(y-1) % mask
+    lines(y-2)=lines(y-2) % mask
+    lines(y-3)=lines(y-3) % mask
     oldLine(slot)=y
     hpos(slot)=OriginX+6+PLAY.bots(slot).x
   ELSE
@@ -151,10 +160,11 @@ PROC DrawRow(BYTE left,y,glyph CARD shape)
   BYTE POINTER pixel
   IF y>=Rows THEN RETURN FI
   IF first(y)>left+1 OR last(y)<left THEN RETURN FI
-  pixel=@video(y,left)
+  pixel=screenRow(y)+left
   FOR x=left TO left+1 DO
     IF x>=first(y) AND x<=last(y) THEN
-      Compose(Font+8*CARD(pixel^),shape,Font+8*CARD(glyph))
+      ; Bit 7 selects a playfield color, independent of the glyph number.
+      Compose(Font+8*CARD(pixel^ & $7F),shape,Font+8*CARD(glyph))
       pixel^=glyph
     FI
     shape==+8 glyph==+1 pixel==+1
@@ -186,7 +196,8 @@ PROC DrawEnemy(BYTE slot)
   IF first(top)<=left+1 AND last(top)>=left THEN
     DrawRow(left,top,baseGlyph(slot),masks(slot))
   FI
-  IF top<Rows-1 AND first(top+1)<=left+1 AND last(top+1)>=left THEN
+  IF top=Rows-1 THEN RETURN FI
+  IF first(top+1)<=left+1 AND last(top+1)>=left THEN
     DrawRow(left,top+1,baseGlyph(slot)+3,masks(slot)+24)
   FI
 RETURN
@@ -195,9 +206,11 @@ BYTE ARRAY halo=[$03 $0C $10 $20 $40 $40 $80 $80 $80 $80 $80 $80 $80 $80 $40 $40
 BYTE ARRAY glow=[$C0 $30 $08 $04 $02 $02 1 1 1 1 1 1 1 1 2 2 4 8 $30 $C0]
 
 PROC Shield(BYTE x,y)
-  IF PLAY.shield THEN
+  IF shielded THEN
     SYS.SetBlock($AE00+oldY,20,0)
     SYS.SetBlock($AF00+oldY,20,0)
+  FI
+  IF PLAY.shield THEN
     SYS.MoveBlock($AE00+y,halo,20)
     SYS.MoveBlock($AF00+y,glow,20)
     GTIA.HPOSP2=x-3 GTIA.HPOSP3=x+3
@@ -235,11 +248,18 @@ PUBLIC PROC Blank()
   OS.SDMCTL=0
   WaitBlank()
   GTIA.GRACTL=0
+  POKEY.AUDC1=0
+  duration=0
   SYS.SetBlock(Missiles,1280,0)
 RETURN
 
 PUBLIC PROC Setup()
+  BYTE r
   Blank()
+  FOR r=0 TO Rows-1 DO
+    screenRow(r)=Screen+CARD(r)*Columns
+    terrainRow(r)=CARD(@cells(r,0))
+  OD
   PrepareSparks()
   SYS.SetBlock(Font,512,0)
   SYS.MoveBlock(Font,art,27*8)
@@ -280,17 +300,19 @@ PROC Label(BYTE pos BYTE ARRAY text)
 RETURN
 
 PROC Player()
-  LET y=OriginY+PLAY.robot.y-20
+  INT y
   LET x=OriginX+PLAY.robot.x
+  y=OriginY+PLAY.robot.y-20
+  IF y<0 THEN y=0 FI
   GTIA.HPOSP0=x GTIA.HPOSP1=x
   IF PLAY.shield THEN GTIA.HPOSP2=x-3 GTIA.HPOSP3=x+3 FI
   IF y=oldY AND shielded=(PLAY.shield#0) THEN RETURN FI
-  shielded=PLAY.shield#0
   SYS.SetBlock(Body+oldY,20,0)
   SYS.SetBlock(Trim+oldY,20,0)
   SYS.MoveBlock(Body+y,suit,20)
   SYS.MoveBlock(Trim+y,helmet,20)
   Shield(x,y)
+  shielded=PLAY.shield#0
   oldY=y
 RETURN
 
@@ -329,19 +351,19 @@ PUBLIC PROC Paint()
       SYS.SetBlock(Font+202,1,$AA)
     FI
   FI
+  Player()
   TrackEnemies()
   FOR y=0 TO Rows-1 DO
     IF first(y)<Columns THEN
       BEGIN
         LET left=first(y)
-        SYS.MoveBlock(@video(y,left),BYTE POINTER(@cells(y,left)),last(y)-left+1)
+        SYS.MoveBlock(screenRow(y)+left,terrainRow(y)+left,last(y)-left+1)
       END
     FI
   OD
   FOR y=0 TO 3 DO
     IF visible(y) THEN DrawEnemy(y) FI
   OD
-  Player()
   StatusLine()
   Audio()
   IF PLAY.transit THEN
@@ -354,14 +376,15 @@ PUBLIC PROC Paint()
 RETURN
 
 PUBLIC PROC Show(BYTE level)
+  SYS.SetBlock(hud,40,64)
   SYS.MoveBlock(Font+200,@art(200),8)
   SYS.MoveBlock(Screen,BYTE POINTER(@cells(0,0)),Capacity)
   Clean()
-  oldY=0
+  oldY=0 shielded=0
   SYS.SetBlock(visible,4,0)
   SYS.SetBlock(oldLine,4,0)
   shownLights=65535 shownScore=65535
-  shownThousands=255 shownEnergy=255 shownLives=255
+  shownThousands=65535 shownEnergy=255 shownLives=255
   Label(0,"ROOM") Number(6,level,2)
   Label(9,"LIGHTS")
   Label(21,"PTS") Label(32,"L") Label(37,"E")
@@ -371,16 +394,31 @@ PUBLIC PROC Show(BYTE level)
   OS.SDMCTL=$3E
   WaitBlank()
   frame=OS.RTCLOK_LO
-  missed=0
+  missed=0 worst=0
 RETURN
 
-PUBLIC PROC GameOver()
-  Label(5,"GAME OVER    PRESS FIRE")
-  WHILE GTIA.TRIG0=0 DO OD
-  WHILE GTIA.TRIG0#0 DO OD
+PUBLIC PROC Pause()
+  POKEY.AUDC1=0
 RETURN
 
+PUBLIC PROC LoadError(BYTE level,code CARD offset)
+  SYS.SetBlock(Screen,Capacity+40,0)
+  SYS.SetBlock(hud,40,64)
+  Label(0,"ROOM") Number(6,level,2)
+  Label(9,"ERROR") Number(16,code,2)
+  Label(19,"AT")
+  Number(24,offset/1000,2)
+  Number(27,offset MOD 1000,3)
+  OS.SDMCTL=$22
+  DO OD
+RETURN
+
+; VCOUNT runs from 0 to 155 in PAL. The OS clock advances at vertical blank.
 PUBLIC PROC Sample()
+  BYTE elapsed
+  elapsed=ANTIC.VCOUNT
+  IF elapsed<124 THEN elapsed==+32 ELSE elapsed==-124 FI
+  IF elapsed>worst THEN worst=elapsed FI
   IF frame#OS.RTCLOK_LO THEN missed==+1 FI
   WHILE frame=OS.RTCLOK_LO DO OD
   frame=OS.RTCLOK_LO
@@ -395,5 +433,14 @@ PUBLIC PROC Sample()
   IF GTIA.M3PL THEN keys.hits==+8 FI
   GTIA.HITCLR=0
   console=GTIA.CONSOL & 7
+RETURN
+
+PUBLIC PROC GameOver()
+  POKEY.AUDC1=0
+  SYS.SetBlock(hud,40,64)
+  Label(5,"GAME OVER    PRESS FIRE")
+  DO Sample() UNTIL keys.fire=0 OD
+  DO Sample() UNTIL keys.fire OD
+  DO Sample() UNTIL keys.fire=0 OD
 RETURN
 ENDMODULE

@@ -32,6 +32,7 @@ PROC Credit(CARD value)
   IF score>=1000 THEN
     score==-1000
     thousands==+1
+    IF thousands=1000 THEN thousands=0 FI
   FI
 RETURN
 
@@ -144,7 +145,7 @@ Outcome FUNC Resolve(BYTE hits)
       bots(i).alive=0
       Credit(500)
       cue=Effect.Hit
-      RETURN(Outcome.Running)
+      EXIT
     FI
     i==-1
   OD
@@ -443,6 +444,6 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
   WHEN Motion.Climbing THEN Climb()
   ELSE Walk(keys)
   ESAC
-IF transit THEN RETURN(Outcome.Running) FI
+  IF transit THEN RETURN(Outcome.Running) FI
 RETURN(Resolve(keys.hits))
 ENDMODULE

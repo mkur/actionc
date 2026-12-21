@@ -10,11 +10,16 @@ sio/        Atari OS serial-device requests with typed transfer/results
 fujinet/    FujiNet network streams through Atari SIO
 benchmarks/ compiler benchmark suite and its benchmark modules
 graphics/   graphics demonstrations
+mr-robot/   PAL platform game with a practice room and a local disk importer
 reaction/   Atari ports of ReAction's Boing and Lander
 toolkit/    maintained modernized ACTION! Toolkit programs
 tn/         maintained TOMS Navigator sources
 vbxe/       VBXE detection, framebuffer, and ray-tracing examples
 ```
+
+[Mr. Robot](mr-robot/README.md) runs on a 64 KB PAL XL/XE. Start the
+practice room with `./samples/mr-robot/run.sh` or supply the supported
+Atari disk image to play its 22 rooms.
 
 The [Amiga examples](amiga/README.md) use `--runtime amiga` and have their own
 native build and r68k execution coverage.

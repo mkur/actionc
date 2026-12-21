@@ -3,7 +3,6 @@ USE ROOM
 USE PLAY
 USE MACHINE
 USE PACK
-USE SYS
 
 PROC Main()
   BYTE index,paused,previous
@@ -17,9 +16,7 @@ PROC Main()
     MACHINE.Blank()
     status=ROOM.Load(index)
     IF status#ROOM.Status.OK THEN
-      SYS.Print("Room ") SYS.PrintB(index+1)
-      SYS.Print(" error ") SYS.PrintB(BYTE(status))
-      SYS.Print(" at ") SYS.PrintC(ROOM.position)
+      MACHINE.LoadError(index+1,BYTE(status),ROOM.position)
       RETURN
     FI
     PLAY.Enter()
@@ -36,6 +33,7 @@ PROC Main()
         outcome=PLAY.PlayTick(MACHINE.keys)
         IF outcome=PLAY.Outcome.Running THEN MACHINE.Paint() FI
       ELSE
+        MACHINE.Pause()
         PLAY.Pause(MACHINE.keys.fire)
       FI
     OD

@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,7 +16,7 @@ def extract(path):
     offsets = [audit.word(memory, 0x6800 + i * 2) for i in range(23)]
     audit.check(offsets[0] == 0 and offsets[-1] == 5577, "Wrong room boundaries")
     data = memory[0x6832 : 0x6832 + offsets[-1]]
-    for i, (start, end) in enumerate(zip(offsets, offsets[1:]), 1):
+    for i, (start, end) in enumerate(pairwise(offsets), 1):
         audit.check(start < end <= len(data) and data[end - 1] == 255, f"Bad room {i}")
     return offsets, data
 

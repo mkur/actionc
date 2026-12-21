@@ -4,7 +4,8 @@ import argparse
 import re
 import subprocess
 from pathlib import Path
-from pack import audit, BUILD, ROOT
+
+from pack import BUILD, ROOT, audit
 
 SAMPLE = ROOT / "samples/mr-robot"
 
@@ -91,7 +92,7 @@ class Driver:
         return self.ram[start : start + 800]
 
 
-def compare(game):
+def compare(game, routes):
     driver = Driver(BUILD / "original")
     for index in range(22):
         ref = game.copy()
@@ -101,8 +102,8 @@ def compare(game):
         driver.ram[driver.addr["DRIVER_index"]] = index
         driver.until("ROOM.IndexMarkers")
 
-        def same(value, expected, what):
-            audit.check(value == expected, f"Room {index + 1} {what} mismatch")
+        def same(value, expected, what, number=index + 1):
+            audit.check(value == expected, f"Room {number} {what} mismatch")
 
         same(driver.grid(), ref[0x4C04 : 0x4C04 + 800], "expansion")
         audit.run_to(cpu, 0x7F7C)
@@ -146,12 +147,25 @@ def compare(game):
                     )
             driver.ram[driver.addr["DRIVER_command"]] = 0
     print("22 rooms matched, including 17,600 expanded cells and ordered slots")
-    from replay import movements
+    from replay import movements, route, trace
 
     movements(driver, game)
+    if routes:
+        for room in range(1, 23):
+            steps = route(room)
+            result = trace(driver, game, room, steps, complete=True)
+            audit.check(result == 1, f"Room {room} did not clear")
+            print(
+                f"Room {room} matched through completion ({len(steps)} inputs)",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("disk", type=Path)
-    compare(audit.relocate(audit.read_game(parser.parse_args().disk)))
+    parser.add_argument(
+        "--routes", action="store_true", help="compare all 22 complete replays"
+    )
+    args = parser.parse_args()
+    compare(audit.relocate(audit.read_game(args.disk)), args.routes)

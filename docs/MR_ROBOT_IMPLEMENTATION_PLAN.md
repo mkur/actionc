@@ -1,6 +1,10 @@
 # Mr. Robot implementation plan
 
-Proposed · 21 December 2026 · 64 KB PAL Atari XL/XE · Standalone MIR6502
+Implemented · 21 December 2026 · 64 KB PAL Atari XL/XE · Standalone MIR6502
+
+[All 22 rooms cleared in a continuous PAL run](benchmarks/6502-mr-robot-feasibility/RESULTS.md).
+See the [sample](../samples/mr-robot/README.md) for builds, controls and replay commands.
+The steps below describe the implementation and its acceptance checks.
 
 **Finish room 1 on a PAL Atari emulator first.** Write the game in readable
 Action! and test all four enemies, ladders, pickup timing, death and retry.
@@ -11,8 +15,8 @@ of the 22 built-in rooms.
 The [design note](MR_ROBOT_DESIGN.md) defines the game. The
 [feasibility study](benchmarks/6502-mr-robot-feasibility/README.md)
 establishes how to read the supplied disk and what the original does on
-room entry. Its decoder is a probe. The game loader and playable routes
-still need independent checks.
+room entry. The production loader and playable routes have independent
+checks in the [test tools](../tools/mr-robot/).
 
 Make each numbered slice a separate commit with its tests. Keep the editor,
 other disk editions, title sequence, music, persistent high scores and
@@ -21,7 +25,7 @@ compiler changes outside this plan.
 ## Code and builds
 
 Put the sample in `samples/mr-robot/`. A reader should be able to follow
-one frame from `Main` through `PLAY.Step` to a named movement procedure.
+one frame from `Main` through `PLAY.PlayTick` to a named movement procedure.
 
 | File | Responsibility |
 |---|---|
@@ -99,7 +103,7 @@ Verify that switching builds changes the room count from one to 22 and back.
 
 ### 3. Replay walking, jumping, climbing and falling
 
-Add `PLAY` and a headless driver. Make `Step` take a sampled input record
+Add `PLAY` and a headless driver. Make `PlayTick` take a sampled input record
 and return an outcome. Track press edges, movement state, direction, jump
 phase and last supported height separately. Use integer phase displacements,
 signed offsets and checked queries into `cells(row,column)`. Begin at
