@@ -1,7 +1,10 @@
 //! Typed address consumers and byte-window proofs, independent of source syntax.
 #![allow(dead_code)] // Consumers are enabled in the following selection slice.
 
-use crate::mir6502::ir::{MirAddr, MirMem, MirOp, MirValue, MirWidth};
+use super::record_bases::MirPhysicalMemory;
+use crate::mir6502::ir::{
+    MirAddr, MirBinaryOp, MirDef, MirMem, MirOp, MirReg, MirValue, MirWidth, RoutineId,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::mir6502) enum MirAddressBase {
@@ -21,6 +24,63 @@ pub(in crate::mir6502) struct MirAddressUse {
 }
 
 impl MirAddressUse {
+    /// Query the captured index immediately before an isolated address setup.
+    /// No CFG or memory fact outlives this call. In particular, do not infer a
+    /// range from the allocation named by the base.
+    pub(in crate::mir6502) fn scaled_window(
+        &self,
+        prefix: &[MirOp],
+        owner: RoutineId,
+        memory: &MirPhysicalMemory,
+    ) -> Option<MirIndirectWindow> {
+        let (index, stride) = self.index.as_ref()?;
+        let maximum = match index {
+            MirValue::ConstU8(n) => *n,
+            MirValue::ConstU16(n) => u8::try_from(*n).ok()?,
+            MirValue::PointerCell(cell) if memory.ordinary(owner, cell) => {
+                let address = memory.address(owner, cell)?;
+                let mut bound = u8::MAX;
+                // Walk back over direct stores of the same accumulator only.
+                // Any other operation ends this local reaching definition.
+                let mut found = false;
+                for op in prefix.iter().rev() {
+                    match op {
+                        MirOp::Store {
+                            dst: MirAddr::Direct(dst),
+                            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                            width: MirWidth::Byte,
+                        } if memory.ordinary(owner, dst) => {
+                            found |= memory.address(owner, dst)? == address;
+                        }
+                        MirOp::Binary {
+                            op: MirBinaryOp::And,
+                            dst: MirDef::Reg(MirReg::A),
+                            right: MirValue::ConstU8(mask),
+                            width: MirWidth::Byte,
+                            ..
+                        } if found => {
+                            bound = *mask;
+                            break;
+                        }
+                        MirOp::LoadImm {
+                            dst: MirDef::Reg(MirReg::A),
+                            value,
+                            width: MirWidth::Byte,
+                        } if found => {
+                            bound = u8::try_from(*value).ok()?;
+                            break;
+                        }
+                        _ => break,
+                    }
+                }
+                bound
+            }
+            _ => return None,
+        };
+        let product = u32::from(maximum) * u32::from(*stride);
+        MirIndirectWindow::byte_index(self.displacement, self.width, u8::try_from(product).ok()?)
+    }
+
     pub(in crate::mir6502) fn from_op(op: &MirOp) -> Option<Self> {
         let (address, width) = match op {
             MirOp::Load { src, width, .. } => (src, *width),
@@ -110,6 +170,65 @@ mod tests {
     use super::*;
     use crate::mir6502::ir::{MirDef, MirTempId};
     use crate::nir::ParamId;
+
+    #[test]
+    fn scaled_window_tracks_the_captured_byte_and_rejects_stale_bounds() {
+        let owner = RoutineId(3);
+        let mut map = MirPhysicalMemory::default();
+        let slot = MirMem::ZeroPage(crate::mir6502::ir::MirZpSlot(0));
+        map.insert(owner, slot.clone(), 0xE0, true);
+        let mut access = MirAddressUse {
+            base: MirAddressBase::Captured(MirValue::ConstU16(0x12ff)),
+            index: Some((MirValue::PointerCell(slot.clone()), 7)),
+            displacement: 5,
+            width: MirWidth::Word,
+        };
+        let a = MirDef::Reg(MirReg::A);
+        let mask = MirOp::Binary {
+            op: MirBinaryOp::And,
+            dst: a.clone(),
+            left: MirValue::Def(a.clone()),
+            right: MirValue::ConstU8(3),
+            width: MirWidth::Byte,
+            carry_in: None,
+            carry_out: crate::mir6502::ir::MirCarryOut::Ignore,
+        };
+        let store = MirOp::Store {
+            dst: MirAddr::Direct(slot),
+            src: MirValue::Def(a.clone()),
+            width: MirWidth::Byte,
+        };
+        let prefix = [mask, store];
+        assert_eq!(
+            access
+                .scaled_window(&prefix, owner, &map)
+                .unwrap()
+                .y_displacement,
+            5
+        );
+        assert!(access.scaled_window(&prefix[..1], owner, &map).is_none());
+        assert!(access.scaled_window(&prefix[1..], owner, &map).is_none());
+        assert!(access.scaled_window(&prefix, RoutineId(4), &map).is_none());
+        let mut changed = prefix.to_vec();
+        changed.push(MirOp::LoadImm {
+            dst: a,
+            value: 37,
+            width: MirWidth::Byte,
+        });
+        changed.push(prefix[1].clone());
+        assert!(access.scaled_window(&changed, owner, &map).is_none());
+        for i in 0..=255 {
+            access.index = Some((MirValue::ConstU8(i), 7));
+            let result = access.scaled_window(&[], owner, &map);
+            assert_eq!(result.is_some(), i <= 36);
+            if let Some(window) = result {
+                assert_eq!(window.base_adjustment, if i == 36 { 5 } else { 0 });
+                assert!(u16::from(window.y_displacement) + u16::from(i) * 7 + 1 <= 255);
+            }
+        }
+        access.index = Some((MirValue::ConstU8(255), 65535));
+        assert!(access.scaled_window(&[], owner, &map).is_none());
+    }
 
     #[test]
     fn captured_addresses_and_mutable_pointer_cells_are_distinct() {
