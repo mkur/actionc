@@ -211,3 +211,21 @@ fn ignition_explosion_and_expiry() {
     game.advance(1);
     assert_eq!(game.read(tile), 19, "busy next slot");
 }
+
+#[test]
+fn spring_relaunches_and_bonus_life_is_optional() {
+    let mut game = Game::new();
+    game.surface(25);
+    let controls = game.addr("DRIVER_keys");
+    let actor = game.addr("PLAY_robot");
+    game.write(game.word("ROOM_cells") + 641, 15);
+    game.advance(1);
+    assert_eq!(game.word("ROOM_remaining"), 52);
+    assert_eq!(game.read(game.addr("PLAY_lives")), 1);
+    game.write(controls + 1, 1);
+    game.advance(1);
+    game.write(controls + 1, 0);
+    game.advance(32);
+    assert_eq!(game.read(actor + 8), 31);
+    assert_eq!(game.read(game.addr("PLAY_bounce")), 8);
+}

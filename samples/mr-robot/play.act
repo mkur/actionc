@@ -16,7 +16,8 @@ BYTE row,col
 PUBLIC TYPE Enemy=[BYTE x,y,alive INT dx,dy]
 PUBLIC Enemy ARRAY bots(4)
 PUBLIC BYTE cursor,shield,lives,energy,sound
-PUBLIC BYTE thousands
+PUBLIC CARD thousands
+PUBLIC BYTE bounce
 PUBLIC TYPE Effect=ENUM [Quiet Pickup Takeoff Powered Hit]
 PUBLIC Effect cue
 
@@ -155,7 +156,7 @@ PUBLIC PROC Enter()
   StartEnemies()
   SYS.SetBlock(fuse,16,0)
   nextBomb=0 burning=0
-  shield=0 energy=99
+  shield=0 energy=99 bounce=0
   cue=Effect.Quiet
   robot.x=4*spawn.x
   robot.y=8*(spawn.y+1)
@@ -201,9 +202,14 @@ PROC TakeItem()
     x=col
     IF x THEN x==-1 FI
     WHILE x<=col DO
-      IF cells(y,x)=Cell.Power OR cells(y,x)=Cell.Sound THEN
+      IF cells(y,x)=Cell.Power OR cells(y,x)=Cell.Sound OR
+         cells(y,x)=Cell.Life THEN
         IF Covered(x,y)=0 THEN
-          IF cells(y,x)=Cell.Power THEN shield=255 ELSE sound=sound XOR 1 FI
+          CASE cells(y,x) OF
+          WHEN Cell.Power THEN shield=255
+          WHEN Cell.Life THEN lives==+1
+          ELSE sound=sound XOR 1
+          ESAC
           Change(y,x,Cell.Empty)
           Credit(100)
           cue=Effect.Powered
@@ -275,14 +281,25 @@ PROC Launch()
   robot.state=Motion.Jumping
 RETURN
 
-PROC Jump()
+PROC Rebound(BYTE stick)
+  robot.stick=stick
+  robot.peak=robot.y
+  bounce=8
+  Launch()
+RETURN
+
+PROC Jump(BYTE stick)
   ; Phase decreases from 31 to 0. Keep horizontal intent from takeoff.
   LET phase=robot.phase
   IF phase<=14 AND (robot.y & 7)=0 AND floor#Cell.Empty AND
       floor#Cell.Pole AND Ladder(floor)=0 AND
       (phase#0 OR floor#Cell.Escalator) THEN
-    robot.phase=255
-    robot.state=Motion.Walking
+    IF floor=Cell.Spring THEN
+      Rebound(stick)
+    ELSE
+      robot.phase=255
+      robot.state=Motion.Walking
+    FI
   ELSE
     IF phase>=23 AND phase<31 THEN robot.y==-2
     ELSEIF phase>=17 AND phase<23 THEN robot.y==-1
@@ -348,11 +365,17 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
   tick==+1
   cue=Effect.Quiet
   MoveEnemy(keys.random)
+  IF bounce THEN bounce==-1 FI
   IF robot.y>=178 THEN RETURN(Outcome.Died) FI
   IF robot.y<robot.peak THEN
     robot.peak=robot.y
   ELSEIF floor#Cell.Empty AND robot.state#Motion.Jumping THEN
-    IF robot.y-robot.peak>=39 THEN RETURN(Outcome.Died) FI
+    IF robot.y-robot.peak>=39 THEN
+      IF floor#Cell.Spring THEN RETURN(Outcome.Died) FI
+      Rebound(keys.stick)
+      MoveAcross()
+      RETURN(Resolve(keys.hits))
+    FI
     robot.peak=robot.y
   FI
   IF (robot.y & 7)=0 THEN
@@ -364,7 +387,7 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
     IF robot.state=Motion.Climbing THEN robot.state=Motion.Walking FI
   FI
   CASE robot.state OF
-  WHEN Motion.Jumping THEN Jump()
+  WHEN Motion.Jumping THEN Jump(keys.stick)
   WHEN Motion.Climbing THEN Climb()
   ELSE Walk(keys)
   ESAC

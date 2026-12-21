@@ -282,8 +282,8 @@ PROC Player()
   oldY=y
 RETURN
 
-CARD shownLights,shownScore
-BYTE shownLives,shownEnergy,shownThousands
+CARD shownLights,shownScore,shownThousands
+BYTE shownLives,shownEnergy
 
 PROC StatusLine()
   IF remaining#shownLights THEN
@@ -310,6 +310,13 @@ RETURN
 
 PUBLIC PROC Paint()
   BYTE y
+  IF PLAY.bounce THEN
+    SYS.MoveBlock(Font+200,art+200,8)
+    IF PLAY.bounce>3 THEN
+      SYS.SetBlock(Font+200,2,0)
+      SYS.SetBlock(Font+202,1,$AA)
+    FI
+  FI
   TrackEnemies()
   FOR y=0 TO Rows-1 DO
     IF first(y)<Columns THEN
@@ -328,6 +335,7 @@ PUBLIC PROC Paint()
 RETURN
 
 PUBLIC PROC Show(BYTE level)
+  SYS.MoveBlock(Font+200,art+200,8)
   SYS.MoveBlock(Screen,BYTE POINTER(@cells(0,0)),Capacity)
   Clean()
   oldY=0
