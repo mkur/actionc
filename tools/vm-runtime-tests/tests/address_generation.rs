@@ -383,3 +383,66 @@ RETURN
         }
     }
 }
+
+#[test]
+fn row_products_preserve_width_and_reload_a_rebound_array() {
+    let source = "BYTE ARRAY view(8,40),first(8,40)=$5000,second(8,40)=$5400
+BYTE row=$800,col=$801,one=$802,two=$803
+INT delta=$804,signedOffset=$806
+CARD wrapped=$808
+PROC Probe()
+ view=first
+ one=view(row,col)
+ view=second
+ two=view(row,col)
+ signedOffset=delta*40
+ wrapped=CARD(BYTE(row+1))*40
+RETURN
+PROC Main()
+RETURN
+";
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for raw in [false, true] {
+            let (image, entry) = compile(source, runtime, raw, &Mir6502Config::optimized());
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            for (row, col) in [(6u8, 15u8), (6, 16), (6, 39), (7, 0), (7, 39), (255, 39)] {
+                let offset = u16::from(row) * 40 + u16::from(col);
+                let ram = vm.bus_mut().ram_mut();
+                ram.map(0x800, &[row, col, 0, 0, 0xFE, 0xFF]).unwrap();
+                ram.write(0x5000 + offset, 0x15);
+                ram.write(0x5400 + offset, 0xB6);
+                vm = machine::call(vm, &mut Accesses::default(), entry["Probe"], &[]);
+                let ram = vm.bus().ram();
+                assert_eq!(ram.read_word(0x802), 0xB615, "{runtime:?} {row} {col}");
+                assert_eq!(ram.read_word(0x806) as i16, -80);
+                assert_eq!(ram.read_word(0x808), u16::from(row.wrapping_add(1)) * 40);
+            }
+        }
+    }
+}
+
+#[test]
+fn final_word_lane_wraps_at_the_end_of_address_space() {
+    let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
+Item ARRAY items(1)=$FEFE
+BYTE slot=$800
+CARD value=$802
+PROC Read()
+ value=items(slot).last
+RETURN
+PROC Main()
+RETURN
+";
+    for config in [Mir6502Config::default(), Mir6502Config::optimized()] {
+        let (image, entry) = compile(source, Runtime::Standalone, false, &config);
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        let ram = vm.bus_mut().ram_mut();
+        ram.write(0x800, 36);
+        ram.write(0xFFFF, 0x2B);
+        ram.write(0, 0x57);
+        vm = machine::call(vm, &mut Accesses::default(), entry["Read"], &[]);
+        assert_eq!(vm.bus().ram().read_word(0x802), 0x572B);
+    }
+}
