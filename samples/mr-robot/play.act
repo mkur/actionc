@@ -219,7 +219,8 @@ PROC Jump()
   ; Phase decreases from 31 to 0. Keep horizontal intent from takeoff.
   LET phase=robot.phase
   IF phase<=14 AND (robot.y & 7)=0 AND floor#Cell.Empty AND
-      floor#Cell.Pole AND Ladder(floor)=0 THEN
+      floor#Cell.Pole AND Ladder(floor)=0 AND
+      (phase#0 OR floor#Cell.Escalator) THEN
     robot.phase=255
     robot.state=Motion.Walking
   ELSE
@@ -239,7 +240,26 @@ PROC Fall()
   robot.stick=0
 RETURN
 
+PROC Slide()
+  robot.state=Motion.Sliding
+  robot.x=4*col
+  IF robot.dx<0 THEN robot.x==+3 FI
+  robot.peak=robot.y
+  robot.y==+1
+  robot.stick=0
+RETURN
+
 PROC Walk(Input keys)
+  IF floor=Cell.Pole OR below=Cell.Pole THEN Slide() RETURN FI
+  IF floor=Cell.Escalator THEN
+    held=0
+    IF (tick & 3)=0 THEN
+      robot.stick=0
+      robot.y==-1
+    FI
+    MoveAcross()
+    RETURN
+  FI
   IF floor=Cell.Empty OR robot.y<0 OR robot.y>152 THEN Fall() RETURN FI
   pressed=keys.fire AND held=0
   held=keys.fire
@@ -248,8 +268,13 @@ PROC Walk(Input keys)
   IF pressed THEN
     Launch()
   ELSEIF (tick & 3)=0 THEN
-    Climb()
-    IF robot.state=Motion.Climbing THEN RETURN FI
+    CASE floor OF
+    WHEN Cell.BeltRight,Cell.RightEnd THEN robot.x==+1
+    WHEN Cell.BeltLeft,Cell.LeftEnd THEN robot.x==-1
+    ELSE
+      Climb()
+      IF robot.state=Motion.Climbing THEN RETURN FI
+    ESAC
   FI
   IF robot.state=Motion.Jumping OR Ladder(floor)=0 THEN MoveAcross() FI
 RETURN

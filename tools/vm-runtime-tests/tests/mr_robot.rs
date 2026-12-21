@@ -156,3 +156,38 @@ fn slot_contact_and_retry() {
         }
     }
 }
+
+impl Game {
+    fn surface(&mut self, kind: u8) {
+        self.write(self.addr("DRIVER_command"), 0);
+        assert_eq!(self.load(), 0);
+        self.write(self.addr("DRIVER_command"), 1);
+        self.write(self.word("ROOM_cells") + 761, kind);
+    }
+    fn advance(&mut self, ticks: usize) {
+        for _ in 0..ticks {
+            self.until("DRIVER.Done");
+        }
+    }
+}
+#[test]
+fn surfaces_move_on_their_own_cadence() {
+    let mut game = Game::new();
+    let actor = game.addr("PLAY_robot");
+    for (tile, x, y) in [
+        (1, 5, 152),
+        (6, 5, 152),
+        (2, 3, 152),
+        (5, 3, 152),
+        (3, 4, 151),
+        (4, 4, 156),
+    ] {
+        game.surface(tile);
+        game.advance(4);
+        assert_eq!(
+            (game.read(actor), game.read(actor + 2)),
+            (x, y),
+            "tile {tile}"
+        );
+    }
+}
