@@ -1,0 +1,14 @@
+world
+CheckPairs with JSR and RTS: 1556 cycles, result 0
+CheckPairs with JSR and RTS: 4340 cycles, result 0
+CheckPairs with JSR and RTS: 4628 cycles, result 32
+DirectCopy with JSR and RTS: 2896 cycles, result 32
+IndirectCopy with JSR and RTS: 4304 cycles, result 32
+LibraryCopy with JSR and RTS: 1276 cycles, result 32
+screen
+CheckPairs with JSR and RTS: 1077 cycles, result 0
+CheckPairs with JSR and RTS: 1621 cycles, result 0
+CheckPairs with JSR and RTS: 1781 cycles, result 32
+DirectCopy with JSR and RTS: 2896 cycles, result 32
+IndirectCopy with JSR and RTS: 4304 cycles, result 32
+LibraryCopy with JSR and RTS: 1276 cycles, result 32
