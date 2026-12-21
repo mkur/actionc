@@ -124,3 +124,35 @@ fn landing_precedes_collection() {
         }
     }
 }
+
+#[test]
+fn slot_contact_and_retry() {
+    let mut game = Game::new();
+    let command = game.addr("DRIVER_command");
+    let hits = game.addr("DRIVER_keys") + 2;
+    let result = game.addr("DRIVER_result");
+    let shield = game.addr("PLAY_shield");
+    for protected in [true, false] {
+        game.write(command, 0);
+        game.until("ROOM.IndexMarkers");
+        let grid = game.word("ROOM_cells");
+        game.write(grid + 49, 43);
+        if protected {
+            game.write(grid + 16 * 40 + 1, 8);
+        }
+        game.until("DRIVER.Done");
+        assert_eq!(game.word("ROOM_remaining"), 52);
+        game.write(command, 1);
+        game.write(hits, 1);
+        game.until("DRIVER.Done");
+        assert_eq!(game.read(result), if protected { 0 } else { 2 });
+        if protected {
+            assert_eq!(game.read(shield), 254);
+            assert_eq!(game.word("PLAY_score"), 610);
+            game.write(shield, 1);
+            game.until("DRIVER.Done");
+            assert_eq!(game.read(shield), 0);
+            assert_eq!(game.read(result), 0, "the defeated slot is inactive");
+        }
+    }
+}

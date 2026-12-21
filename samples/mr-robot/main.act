@@ -10,6 +10,7 @@ PROC Main()
   PLAY.Outcome outcome
   ROOM.Status status
   MACHINE.Setup()
+  PLAY.NewGame()
   index=0
   previous=7
   DO
@@ -33,7 +34,7 @@ PROC Main()
       FI
       IF paused=0 THEN
         outcome=PLAY.PlayTick(MACHINE.keys)
-        MACHINE.Paint()
+        IF outcome=PLAY.Outcome.Running THEN MACHINE.Paint() FI
       ELSE
         PLAY.Pause(MACHINE.keys.fire)
       FI
@@ -41,6 +42,12 @@ PROC Main()
     IF outcome=PLAY.Outcome.Cleared THEN
       index==+1
       IF index=PACK.RoomCount THEN index=0 FI
+    ELSEIF PLAY.lives THEN
+      PLAY.lives==-1
+    ELSE
+      MACHINE.GameOver()
+      PLAY.NewGame()
+      index=0
     FI
   OD
 RETURN

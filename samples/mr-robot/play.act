@@ -12,7 +12,109 @@ BYTE pressed,held
 Cell floor,above,below
 BYTE row,col
 
+PUBLIC TYPE Enemy=[BYTE x,y,alive INT dx,dy]
+PUBLIC Enemy ARRAY bots(4)
+PUBLIC BYTE cursor,shield,lives,energy,sound
+PUBLIC BYTE thousands
+PUBLIC TYPE Effect=ENUM [Quiet Pickup Takeoff Powered Hit]
+PUBLIC Effect cue
+
+PUBLIC PROC NewGame()
+  score=0 thousands=0 lives=4 sound=1
+RETURN
+
+PROC Credit(CARD value)
+  score==+value
+  IF score>=1000 THEN
+    score==-1000
+    thousands==+1
+  FI
+RETURN
+
+PROC StartEnemies()
+  BYTE i
+  cursor=enemies
+  FOR i=0 TO 3 DO
+    bots(i).alive=i<enemies
+    IF bots(i).alive THEN
+      bots(i).x=foes(i).x*4
+      bots(i).y=(foes(i).y-1)*2
+      bots(i).dx=1
+      bots(i).dy=1
+    FI
+  OD
+RETURN
+
+; Enemy positions use color clocks horizontally and half rows vertically.
+PROC MoveEnemy(BYTE random)
+  BYTE x,y
+  INT dx,dy
+  Cell tile
+  cursor=(cursor+1) & 3
+  IF bots(cursor).alive=0 THEN RETURN FI
+  x=bots(cursor).x
+  y=bots(cursor).y
+  dx=bots(cursor).dx
+  dy=bots(cursor).dy
+  IF (x & 3)=0 THEN
+    BEGIN
+      LET c=x RSH 2
+      LET r=(y RSH 1)+2
+      IF r>=Rows OR c>=Columns THEN RETURN FI
+      tile=cells(r,c)
+      CASE tile OF
+      WHEN Cell.Empty,Cell.EdgeR,Cell.LeftEnd,Cell.RightEnd THEN
+        dx=-dx dy=0
+      WHEN Cell.LadderL THEN dy=bots(cursor).dy
+      WHEN Cell.Pole THEN dy=1
+      WHEN Cell.Escalator THEN dy=-1
+      ELSE
+        dy=0
+        IF r<Rows-1 AND cells(r+1,c)=Cell.LadderL AND random<100 THEN
+          dy=1
+        ELSEIF cells(r-1,c)=Cell.LadderL AND random<100 THEN
+          dy=-1
+        FI
+      ESAC
+    END
+  ELSE
+    dy=0
+  FI
+  IF dy#0 THEN
+    IF random & 1 THEN dx=1 ELSE dx=-1 FI
+    y==+dy
+  ELSE
+    IF x+dx=0 OR x+dx=152 THEN dx=-dx FI
+    x==+dx
+  FI
+  bots(cursor).x=x bots(cursor).y=y
+  bots(cursor).dx=dx bots(cursor).dy=dy
+RETURN
+
+Outcome FUNC Resolve(BYTE hits)
+  INT i
+  IF shield THEN shield==-1 FI
+  i=3
+  WHILE hits AND i>=0 DO
+    IF (hits & (1 LSH i)) AND bots(i).alive THEN
+      IF shield=0 THEN RETURN(Outcome.Died) FI
+      bots(i).alive=0
+      Credit(500)
+      cue=Effect.Hit
+      RETURN(Outcome.Running)
+    FI
+    i==-1
+  OD
+  IF (tick & 63)=0 THEN
+    IF energy=0 THEN RETURN(Outcome.Died) FI
+    energy==-1
+  FI
+RETURN(Outcome.Running)
+
 PUBLIC PROC Enter()
+  StartEnemies()
+  shield=0 energy=99
+  cue=Effect.Quiet
   robot.x=4*spawn.x
   robot.y=8*(spawn.y+1)
   robot.peak=robot.y
@@ -33,6 +135,28 @@ Cell FUNC Support(INT y)
   ELSE RETURN(tile)
   ESAC
 
+; The robot spans the current column and its left neighbor above the feet.
+PROC TakeItem()
+  BYTE y,x,bottom
+  IF row>=4 THEN y=row-3 ELSE y=0 FI
+  bottom=y+3
+  WHILE y<bottom AND y<Rows DO
+    x=col
+    IF x THEN x==-1 FI
+    WHILE x<=col DO
+      IF cells(y,x)=Cell.Power OR cells(y,x)=Cell.Sound THEN
+        IF cells(y,x)=Cell.Power THEN shield=255 ELSE sound=sound XOR 1 FI
+        Change(y,x,Cell.Empty)
+        Credit(100)
+        cue=Effect.Powered
+        RETURN
+      FI
+      x==+1
+    OD
+    y==+1
+  OD
+RETURN
+
 PROC Contact()
   col=BYTE(robot.x) RSH 2
   IF robot.y<0 THEN row=0 ELSE row=BYTE(robot.y) RSH 3 FI
@@ -43,8 +167,10 @@ PROC Contact()
   IF floor=Cell.Light THEN
     Change(row,col,Cell.Spent)
     remaining==-1
-    score==+1
+    Credit(10)
+    cue=Effect.Pickup
   FI
+  TakeItem()
 RETURN
 
 INT FUNC Horizontal(BYTE stick)
@@ -83,6 +209,7 @@ PROC Climb()
 RETURN
 
 PROC Launch()
+  cue=Effect.Takeoff
   robot.phase=31
   robot.state=Motion.Jumping
 RETURN
@@ -131,6 +258,8 @@ RETURN
 PUBLIC Outcome FUNC PlayTick(Input keys)
   Clean()
   tick==+1
+  cue=Effect.Quiet
+  MoveEnemy(keys.random)
   pressed=keys.fire AND held=0
   held=keys.fire
   IF robot.y>=178 THEN RETURN(Outcome.Died) FI
@@ -150,5 +279,5 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
   WHEN Motion.Climbing THEN Climb()
   ELSE Walk(keys)
   ESAC
-RETURN(Outcome.Running)
+RETURN(Resolve(keys.hits))
 ENDMODULE

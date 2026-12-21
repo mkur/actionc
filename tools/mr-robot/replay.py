@@ -39,7 +39,7 @@ class Original:
         raise RuntimeError(f"Stalled at ${c.pc:04x}")
 
 
-def trace(driver, game, room, steps):
+def trace(driver, game, room, steps, slots_only=False):
     original = Original(game, room)
     ram = driver.ram
     a = driver.addr
@@ -65,14 +65,26 @@ def trace(driver, game, room, steps):
         for field, value, want in (
             ("x", x, m[0xAB] - 44),
             ("y", y, m[0xAC] - 72),
+            ("cursor", driver.byte("PLAY_cursor"), m[0x4067]),
+            ("shield", driver.byte("PLAY_shield"), m[0xD8]),
             ("phase", phase, m[0xB1]),
             ("remaining", driver.word("ROOM_remaining"), m[0x5412]),
         ):
+            if slots_only and field != "cursor":
+                continue
             audit.check(value == want, f"{prefix} {field} {value} expected {want}")
+        for i in range(driver.byte("ROOM_enemies")):
+            bot = a["PLAY_bots"] + 7 * i
+            audit.check(
+                ram[bot : bot + 2] == bytes((m[0x4084 + i], m[0x408C + i])),
+                f"{prefix} enemy {i}: {list(ram[bot : bot + 2])} vs {m[0x4084 + i]},{m[0x408C + i]}",
+            )
     return 0
 
 
 def movements(driver, game):
+    for n in range(1, 23):
+        trace(driver, game, n, [(0, 0)] * 4, slots_only=True)
     right = (8, 0)
     trace(driver, game, 1, [right] * 35)
     trace(driver, game, 1, [right] * 2 + [(8, 1)] + [right] * 32)

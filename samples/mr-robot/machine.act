@@ -117,6 +117,32 @@ PROC Player()
   GTIA.HPOSP0=x GTIA.HPOSP1=x
 RETURN
 
+CARD shownLights,shownScore
+BYTE shownLives,shownEnergy,shownThousands
+
+PROC StatusLine()
+  IF remaining#shownLights THEN
+    Number(18,remaining,3)
+    shownLights=remaining
+  FI
+  IF PLAY.thousands#shownThousands THEN
+    Number(27,PLAY.thousands,3)
+    shownThousands=PLAY.thousands
+  FI
+  IF PLAY.score#shownScore THEN
+    Number(30,PLAY.score,3)
+    shownScore=PLAY.score
+  FI
+  IF PLAY.lives#shownLives THEN
+    Number(34,PLAY.lives,2)
+    shownLives=PLAY.lives
+  FI
+  IF PLAY.energy#shownEnergy THEN
+    Number(39,PLAY.energy,2)
+    shownEnergy=PLAY.energy
+  FI
+RETURN
+
 PUBLIC PROC Paint()
   BYTE y
   FOR y=0 TO Rows-1 DO
@@ -128,16 +154,17 @@ PUBLIC PROC Paint()
     FI
   OD
   Player()
-  Number(18,remaining,3)
-  Number(30,PLAY.score,5)
+  StatusLine()
 RETURN
 
 PUBLIC PROC Show(BYTE level)
   SYS.MoveBlock(Screen,BYTE POINTER(@cells(0,0)),Capacity)
   Clean()
+  shownLights=65535 shownScore=65535
+  shownThousands=255 shownEnergy=255 shownLives=255
   Label(0,"ROOM") Number(6,level,2)
   Label(9,"LIGHTS")
-  Label(21,"PTS")
+  Label(21,"PTS") Label(32,"L") Label(37,"E")
   Paint()
   GTIA.HITCLR=0
   GTIA.GRACTL=3
@@ -145,6 +172,12 @@ PUBLIC PROC Show(BYTE level)
   WaitBlank()
   frame=OS.RTCLOK_LO
   missed=0
+RETURN
+
+PUBLIC PROC GameOver()
+  Label(5,"GAME OVER    PRESS FIRE")
+  WHILE GTIA.TRIG0=0 DO OD
+  WHILE GTIA.TRIG0#0 DO OD
 RETURN
 
 PUBLIC PROC Sample()
