@@ -1,6 +1,7 @@
 //! Costed complete-base retention after all earlier home/placement decisions.
 use super::*;
 use crate::mir6502::{PreEmission, RewriteInput};
+mod direct;
 mod paged_word;
 mod promotion;
 pub(in crate::mir6502) mod checked_ranges;
@@ -302,6 +303,14 @@ fn apply_with_bounded_calls_traced(
                             estimated_cycle_saving: old.1.saturating_sub(new.1),
                         }];
                     }
+                }
+                if cfg && (r.frame.parameter_homes.is_some() || r.frame.local_homes.is_some())
+                    && [POINTER_SCRATCH_LO, POINTER_SCRATCH_HI].into_iter().all(|slot|
+                        map.source_storage_disjoint(u16::from(slot)))
+                {
+                    let plans = direct::discover(r, c, map, [POINTER_SCRATCH_LO, POINTER_SCRATCH_HI]
+                        .into_iter().all(|slot| scratch_is_unobserved(u16::from(slot))));
+                    if !plans.is_empty() { return plans; }
                 }
                 if retained && let Some(plan) = result_reload_plan(r, c) {
                     return vec![plan];

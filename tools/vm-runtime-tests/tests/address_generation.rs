@@ -249,3 +249,47 @@ RETURN
         assert!(candidate < original);
     }
 }
+
+#[test]
+fn assigned_zp_pointer_reads_keep_page_carry_and_alias_order() {
+    let source = "BYTE result=$800
+PROC Test(BYTE POINTER src, mask, dest)
+ result=src(1)
+ dest(0)=src(0) % mask(0)
+ dest(1)=src(1) % mask(1)
+RETURN
+PROC Main()
+ Test($5000,$5200,$5300)
+RETURN
+";
+    let config = Mir6502Config::optimized();
+    let mut before = config.clone();
+    before.enable_pointer_loop_retention = false;
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let run = |options: &Mir6502Config| {
+            let (image, entry) = compile(source, runtime, false, options);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let ram = vm.bus_mut().ram_mut();
+            ram.map(0x50FF, &[0x42, 0x24, 0x11, 0xBB]).unwrap();
+            ram.map(0x52FF, &[1, 8]).unwrap();
+            let mut accesses = Accesses::default();
+            vm = machine::call(
+                vm,
+                &mut accesses,
+                entry["Test"],
+                &[0xff, 0x50, 0xff, 0x52, 0x00, 0x51],
+            );
+            assert_eq!(machine::bytes(&vm, 0x800, 1), [0x24]);
+            assert_eq!(machine::bytes(&vm, 0x50ff, 4), [0x42, 0x43, 0x4b, 0xbb]);
+            (image.len(), accesses.0)
+        };
+        let (original, reference) = run(&before);
+        let (candidate, actual) = run(&config);
+        assert_eq!(actual, reference);
+        assert!(
+            candidate < original,
+            "{runtime:?} {original} -> {candidate}"
+        );
+    }
+}
