@@ -8,8 +8,19 @@ from ReAction revision `c37919f`. Both repositories include the same
 
 ## Build and run
 
-Run these commands from the actionc repository root. Load either XEX on
-an Atari or emulator with the Atari OS and floating-point package.
+With Cargo and Atari800 installed, run the [launcher](run.sh) from the
+repository root. Close Boing's emulator window to start Lander.
+
+```sh
+./samples/reaction/run.sh
+```
+
+Use `./samples/reaction/run.sh boing` or `./samples/reaction/run.sh lander`
+to launch just one. The script uses [actionc-run](../../docs/ACTIONC_RUN.md)
+with MIR6502, the standalone runtime and the bundled OS.
+
+To keep the XEX files and assembly listings for inspection, run the
+following commands from the repository root.
 
 ```sh
 cargo build --release --locked --bin actionc
