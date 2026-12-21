@@ -131,6 +131,7 @@ overlapping destination, and a stale block fingerprint. Retain the existing
 player and missile rotation checks on cartridge and standalone.
 [PMG implementation](../samples/toolkit/modern/PMG.ACT#L156) ·
 [Buffer proof and measurements](benchmarks/6502-intra-routine-zp-sharing/pmg-buffer-reads.md) ·
+[Placement audit](benchmarks/6502-zp-placement-after-policy/README.md) ·
 [VM home-admission tests](../tools/vm-runtime-tests/tests/home_admission.rs)
 
 ## The contract for Ascii

@@ -1,0 +1,190 @@
+program,routine,role,object,width,distinct_bytes,absolute_ops,category,evidence,cart_start,standalone_start
+CIRCLE.DM1,Circle,local,Phixy,2,2,6,pressure,seven legal starts occupied by four competing words,$3000,$3012
+CIRCLE.DM1,CircleDemo,local,R,1,1,4,callee clobbers,no start survives calls including Circle,$3006,$3018
+CIRCLE.DM2,Circle,local,Phixy,2,2,6,pressure,seven legal starts occupied by four competing words,$3097,$30A9
+CIRCLE.DM2,CircleDemo2,local,y,1,1,2,persistence,value is live between invocations,$309D,$30AF
+TN,Push,local,pushedWord,2,2,2,address exposure,source owns the cell address,$2F38,$2F38
+TN,PopUp,parameter,mp,2,2,13,callee clobbers,only $EF survives and a pair is required,$2F3E,$2F3E
+TN,PopUp,parameter,c,1,1,6,address exposure,Range takes @c,$2F40,$2F40
+TN,PopUp,local,limit,1,1,2,pressure,only $EF fits and d is live,$2F41,$2F41
+TN,PopUp,local,menu,2,2,20,persistence,value is live between invocations,$2F42,$2F42
+TN,Strcat,parameter,s,2,2,5,indirect writes,MovePage (unresolved reviewed buffer destination),$2F44,$2F44
+TN,Strcat,parameter,t,2,2,6,indirect writes,MovePage (unresolved reviewed buffer destination),$2F46,$2F46
+TN,SetWin,local,panelData,2,2,10,persistence,value is live between invocations,$2F4F,$2F4F
+TN,SetWin,local,leftPanel,9,9,,aggregate,larger than a scalar word,$2F51,$2F51
+TN,SetWin,local,rightPanel,9,9,,aggregate,larger than a scalar word,$2F5A,$2F5A
+TN,SetWin,local,pathBuf,2,2,6,pointer cell,unsized array storage,$2F63,$2F63
+TN,SetWin,local,dirBuf,2,2,6,pointer cell,unsized array storage,$2F65,$2F65
+TN,SetWin,local,lp_names,4,4,,aggregate,larger than a scalar word,$2F71,$2F71
+TN,SetWin,local,rp_names,4,4,,aggregate,larger than a scalar word,$2F7F,$2F7F
+TN,Xloop,parameter,cmd,1,1,4,callee clobbers,Xio (reviewed callee lacks a bounded write footprint),$2F85,$2F85
+TN,Xloop,local,j,1,1,5,callee clobbers,Xio (reviewed callee lacks a bounded write footprint),$2F86,$2F86
+TN,Format,local,aux,1,1,3,indirect writes,"PopUp, Window (unbounded indirect write)",$2F87,$2F87
+TN,Format,local,last,1,1,2,persistence,initial contents require persistent storage,$2F88,$2F88
+TN,Format,local,fname,4,4,,aggregate,larger than a scalar word,$2F89,$2F89
+TN,NewDrive,local,h,1,1,3,indirect writes,"Format, PopUp, Window (unbounded indirect write)",$2F8D,$2F8D
+TN,SwapScr,local,firstTime,1,1,2,persistence,OWN requires persistent storage,$2F8E,$2F8E
+TN,SwapScr,local,scrnum,1,1,3,persistence,OWN requires persistent storage,$2F8F,$2F8F
+TN,SwapScr,local,buffer,2,2,6,persistence,OWN requires persistent storage,$2F90,$2F90
+TN,SwapScr,local,a,2,2,9,indirect writes,MovePage (unresolved reviewed buffer destination),$2F92,$2F92
+TN,Copy,local,mem,2,2,16,mixed call blockers,Bput (reviewed callee lacks a bounded write footprint) | SwapWin (unproven indexed address preparation) | Bget (unresolved reviewed buffer destination),$2F94,$2F94
+TN,Copy,local,len,2,2,14,mixed call blockers,Bput (reviewed callee lacks a bounded write footprint) | Bget (unresolved reviewed buffer destination),$2F96,$2F96
+TN,Copy,local,files,1,1,5,mixed call blockers,Bput (reviewed callee lacks a bounded write footprint) | Window (unbounded indirect write) | SwapWin (unproven indexed address preparation) | Bget (unresolved reviewed buffer destination),$2F98,$2F98
+TN,Copy,local,j,1,1,12,mixed call blockers,Bput (reviewed callee lacks a bounded write footprint) | Window (unbounded indirect write) | SwapWin (unproven indexed address preparation) | Bget (unresolved reviewed buffer destination),$2F99,$2F99
+TN,Copy,local,k,1,1,7,mixed call blockers,Bput (reviewed callee lacks a bounded write footprint) | SwapWin (unproven indexed address preparation),$2F9A,$2F9A
+TN,Copy,local,flag,1,1,5,mixed call blockers,Bput (reviewed callee lacks a bounded write footprint) | Window (unbounded indirect write) | SwapWin (unproven indexed address preparation),$2F9B,$2F9B
+TN,Copy,local,diskswap,1,1,4,mixed call blockers,Bput (reviewed callee lacks a bounded write footprint) | Window (unbounded indirect write) | SwapWin (unproven indexed address preparation) | Bget (unresolved reviewed buffer destination),$2F9C,$2F9C
+TN,Copy,local,isopen,1,1,4,indirect writes,Window (unbounded indirect write) | SwapWin (unproven indexed address preparation) | Bget (unresolved reviewed buffer destination),$2F9D,$2F9D
+TN,MakeJmp,parameter,command,1,1,0,ABI or opaque code,assembly dispatch parameter,$2F9E,$2F9E
+TN,Handle,local,ch,1,1,12,ABI or opaque code,machine block with unsupported effects,$2F9F,$2F9F
+TN,Handle,local,command,1,1,3,ABI or opaque code,machine block with unsupported effects,$2FA0,$2FA0
+TN,Handle,local,d,1,1,3,ABI or opaque code,machine block with unsupported effects,$2FA1,$2FA1
+TN,Handle,local,p,2,2,0,ABI or opaque code,machine block with unsupported effects,$2FA2,$2FA2
+TN,InitPanels,local,times,1,1,4,persistence,initial contents require persistent storage,$2FA4,$2FA4
+TN,_StrNam,local,fnam,40,40,,aggregate,larger than a scalar word,$50C7,$5152
+TN,SetWin,local,lp_PathBuf,47,47,,aggregate,larger than a scalar word,$50EF,$517A
+TN,SetWin,local,rp_PathBuf,47,47,,aggregate,larger than a scalar word,$511E,$51A9
+TN,SetWin,local,lp_DirBuf,1171,1171,,aggregate,larger than a scalar word,$514D,$51D8
+TN,SetWin,local,rp_DirBuf,1171,1171,,aggregate,larger than a scalar word,$55E0,$566B
+TN,SetWin,local,lp_v,130,130,,aggregate,larger than a scalar word,$5A73,$5AFE
+TN,SetWin,local,rp_v,130,130,,aggregate,larger than a scalar word,$5AF5,$5B80
+TN,Copy,local,lentab,32,32,,aggregate,larger than a scalar word,$5B77,$5C02
+TN,Copy,local,copytab,16,16,,aggregate,larger than a scalar word,$5B97,$5C22
+SORT.DM1,Partition,parameter,low,2,2,12,indirect writes,Swap (unresolved indexed pointer base),$308B,$308B
+SORT.DM1,Partition,parameter,high,2,2,18,indirect writes,Swap (unresolved indexed pointer base),$308D,$308D
+SORT.DM1,Partition,local,i,2,2,18,indirect writes,Swap (unresolved indexed pointer base),$308F,$308F
+SORT.DM1,Partition,local,j,2,2,15,indirect writes,Swap (unresolved indexed pointer base),$3091,$3091
+SORT.DM1,Partition,local,pivot,2,2,6,indirect writes,Swap (unresolved indexed pointer base),$3093,$3093
+SORT.DM1,Partition,local,mid,2,2,8,indirect writes,Swap (unresolved indexed pointer base),$3095,$3095
+SORT.DM1,QuickSort,local,low,2,2,8,address exposure,source owns the cell address,$3097,$3097
+SORT.DM1,QuickSort,local,middle,2,2,13,indirect writes,AddList (unbounded indirect write),$3099,$3099
+SORT.DM1,QuickSort,local,high,2,2,8,address exposure,source owns the cell address,$309B,$309B
+SORT.DM1,Test,local,i,2,2,89,callee clobbers,PrintF (unbounded SYS wrapper or error handler writes),$30A0,$30A0
+SORT.DM1,Test,local,d,500,500,,aggregate,larger than a scalar word,$3F83,$42E6
+SORT.DM2,Partition,parameter,low,2,2,12,indirect writes,Swap (unresolved indexed pointer base),$3010,$3010
+SORT.DM2,Partition,parameter,high,2,2,18,indirect writes,Swap (unresolved indexed pointer base),$3012,$3012
+SORT.DM2,Partition,local,i,2,2,18,indirect writes,Swap (unresolved indexed pointer base),$3014,$3014
+SORT.DM2,Partition,local,j,2,2,15,indirect writes,Swap (unresolved indexed pointer base),$3016,$3016
+SORT.DM2,Partition,local,pivot,2,2,6,indirect writes,Swap (unresolved indexed pointer base),$3018,$3018
+SORT.DM2,Partition,local,mid,2,2,8,indirect writes,Swap (unresolved indexed pointer base),$301A,$301A
+SORT.DM2,QuickSort,local,low,2,2,8,address exposure,source owns the cell address,$301C,$301C
+SORT.DM2,QuickSort,local,middle,2,2,13,indirect writes,AddList (unbounded indirect write),$301E,$301E
+SORT.DM2,QuickSort,local,high,2,2,8,address exposure,source owns the cell address,$3020,$3020
+SORT.DM2,SortDirectory,local,curPtr,2,2,10,callee clobbers,InputSD (unbounded SYS wrapper or error handler writes),$3025,$3025
+SORT.DM2,SortDirectory,local,nStrings,1,1,5,mixed call blockers,InputSD (unbounded SYS wrapper or error handler writes) | SortS (unproven indexed address preparation) | PrintE (unresolved installed error handler),$3027,$3027
+SORT.DM2,SortDirectory,local,index,1,1,5,callee clobbers,PrintE (unresolved installed error handler),$3028,$3028
+SORT.DM2,SortDirectory,local,buffer,2000,2000,,aggregate,larger than a scalar word,$3911,$3AFC
+SORT.DM2,SortDirectory,local,strings,130,130,,aggregate,larger than a scalar word,$40E1,$42CC
+ALLOCATE,AllocInit,local,p,2,2,8,indirect writes,unproven indirect subtraction destination,$3012,$3012
+ALLOCATE,PrintFreeList,local,p,2,2,12,callee clobbers,PrintF (unbounded SYS wrapper or error handler writes),$3014,$3014
+KALSCOPE,InitGr8,local,low,1,1,8,address exposure,next overlays low and high,$52C3,$52D5
+KALSCOPE,InitGr8,local,next,2,1,0,address exposure,next overlays low and high,$52C3,$52D5
+KALSCOPE,InitGr8,local,high,1,0,6,address exposure,next overlays low and high,$52C4,$52D6
+KALSCOPE,InitGr8,local,K32,2,2,2,persistence,initial contents require persistent storage,$52C5,$52D7
+KALSCOPE,GetParam,parameter,param,2,2,2,callee clobbers,PrintC and PrintCE exclude the contiguous SArgs frame,$52CB,$52DD
+KALSCOPE,GetParam,parameter,cur,2,2,8,callee clobbers,PrintC and PrintCE exclude the contiguous SArgs frame,$52CD,$52DF
+KALSCOPE,GetParam,parameter,initial,2,2,12,callee clobbers,PrintC and PrintCE exclude the contiguous SArgs frame,$52CF,$52E1
+PMG.DM1,PMGraphics,local,OldHimem,2,2,4,persistence,value is live between invocations,$302C,$302C
+PMG.DM1,PMGraphics,local,PM_AdrMask,2,2,2,address exposure,source owns the cell address,$3034,$3034
+PMG.DM1,PMGraphics,local,PM_MemSize,2,2,2,address exposure,source owns the cell address,$303C,$303C
+PMG.DM1,PMMove,local,yOffset,1,1,3,address exposure,source owns the cell address,$303E,$303E
+PMG.DM1,PMMove,local,plLength,1,1,5,address exposure,source owns the cell address,$303F,$303F
+PMG.DM1,PMMove,local,mask1,1,1,3,address exposure,source owns the cell address,$3040,$3040
+PMG.DM1,PMMove,local,mask2,1,1,3,address exposure,source owns the cell address,$3041,$3041
+PMG.DM1,PMMove,local,PlPtr,2,2,6,address exposure,source owns the cell address,$3042,$3042
+PMG.DM1,PMCreate,local,ntemp,1,1,3,persistence,value is live between invocations,$3044,$3044
+PMG.DM1,PMCreate,local,oldwidth,1,1,2,persistence,initial contents require persistent storage,$3045,$3045
+PMG.DM1,PMCreate,local,plPtr,2,2,6,pointer cell,unsized array storage,$3046,$3046
+PMG.DM1,PMCreate,local,miswidth,4,4,,aggregate,larger than a scalar word,$3048,$3048
+PMG.DM1,Graphics,parameter,mode,1,1,3,callee clobbers,PMGraphics (unknown residence callee writes) | Close (unresolved installed error handler),$304C,$304C
+PMG.DM1,main,local,plData1,8,8,,aggregate,larger than a scalar word,$304D,$304D
+PMG.DM1,main,local,Misdata,8,8,,aggregate,larger than a scalar word,$3055,$3055
+PMG.DM1,main,local,ctr,1,1,19,indirect writes,PMCreate (unbounded indirect write) | PMClear (unresolved indexed pointer base) | PMMove (unresolved reviewed block writes),$305D,$305D
+PMG.DM1,main,local,x,1,1,5,indirect writes,PMMove (unresolved reviewed block writes),$305E,$305E
+PMG.DM1,PMMove,local,temp,256,256,,aggregate,larger than a scalar word,$3648,$3870
+PMG.DM2,PMGraphics,local,OldHimem,2,2,4,persistence,value is live between invocations,$302A,$302A
+PMG.DM2,PMGraphics,local,PM_AdrMask,2,2,2,address exposure,source owns the cell address,$3032,$3032
+PMG.DM2,PMGraphics,local,PM_MemSize,2,2,2,address exposure,source owns the cell address,$303A,$303A
+PMG.DM2,PMMove,local,yOffset,1,1,3,address exposure,source owns the cell address,$303C,$303C
+PMG.DM2,PMMove,local,plLength,1,1,5,address exposure,source owns the cell address,$303D,$303D
+PMG.DM2,PMMove,local,mask1,1,1,3,address exposure,source owns the cell address,$303E,$303E
+PMG.DM2,PMMove,local,mask2,1,1,3,address exposure,source owns the cell address,$303F,$303F
+PMG.DM2,PMMove,local,PlPtr,2,2,6,address exposure,source owns the cell address,$3040,$3040
+PMG.DM2,PMCreate,local,ntemp,1,1,3,persistence,value is live between invocations,$3042,$3042
+PMG.DM2,PMCreate,local,oldwidth,1,1,2,persistence,initial contents require persistent storage,$3043,$3043
+PMG.DM2,PMCreate,local,plPtr,2,2,6,pointer cell,unsized array storage,$3044,$3044
+PMG.DM2,PMCreate,local,miswidth,4,4,,aggregate,larger than a scalar word,$3046,$3046
+PMG.DM2,Graphics,parameter,mode,1,1,3,callee clobbers,PMGraphics (unknown residence callee writes) | Close (unresolved installed error handler),$304A,$304A
+PMG.DM2,main,local,p0,2,2,4,pointer cell,unsized array storage,$304B,$304B
+PMG.DM2,main,local,p1,2,2,4,pointer cell,unsized array storage,$304D,$304D
+PMG.DM2,main,local,p2,2,2,4,pointer cell,unsized array storage,$304F,$304F
+PMG.DM2,main,local,p3,2,2,4,pointer cell,unsized array storage,$3051,$3051
+PMG.DM2,main,local,ms,2,2,4,pointer cell,unsized array storage,$3053,$3053
+PMG.DM2,main,local,ctr,1,1,20,indirect writes,PMClear (unresolved indexed pointer base) | PMMove (unresolved reviewed block writes),$3055,$3055
+PMG.DM2,main,local,x,1,1,2,indirect reads,PMMove buffer excludes every remaining legal start,$3056,$3056
+PMG.DM2,main,local,y,2,2,3,indirect reads,PMMove buffer excludes every remaining legal start,$3057,$3057
+PMG.DM2,main,local,CTR1,2,2,0,indirect reads,PMMove buffer excludes every remaining legal start,$3059,$3059
+PMG.DM2,PMMove,local,temp,256,256,,aggregate,larger than a scalar word,$367F,$392D
+MUSIC.DEM,PMGraphics,parameter,mode,1,1,7,display list,DL15 prevents the physical observation check,$30D1,$30D1
+MUSIC.DEM,PMGraphics,local,OldHimem,2,2,4,persistence,value is live between invocations,$30D2,$30D2
+MUSIC.DEM,PMGraphics,local,PM_AdrMask,2,2,2,address exposure,source owns the cell address,$30DA,$30DA
+MUSIC.DEM,PMGraphics,local,PM_MemSize,2,2,2,address exposure,source owns the cell address,$30E2,$30E2
+MUSIC.DEM,PMColor,parameter,n,1,1,3,display list,DL15 prevents the physical observation check,$30E4,$30E4
+MUSIC.DEM,PMColor,parameter,hue,1,1,1,display list,DL15 prevents the physical observation check,$30E5,$30E5
+MUSIC.DEM,PMColor,parameter,lum,1,1,1,display list,DL15 prevents the physical observation check,$30E6,$30E6
+MUSIC.DEM,PMClear,parameter,n,1,1,4,display list,DL15 prevents the physical observation check,$30E7,$30E7
+MUSIC.DEM,PMClear,local,ctr,2,2,0,display list,DL15 prevents the physical observation check,$30E8,$30E8
+MUSIC.DEM,PMClear,local,limit,2,2,4,display list,DL15 prevents the physical observation check,$30EA,$30EA
+MUSIC.DEM,PMClear,local,PlayAdr,2,2,6,display list,DL15 prevents the physical observation check,$30EC,$30EC
+MUSIC.DEM,PMClear,local,mask,1,1,2,display list,DL15 prevents the physical observation check,$30EE,$30EE
+MUSIC.DEM,PMMove,parameter,n,1,1,10,display list,DL15 prevents the physical observation check,$30EF,$30EF
+MUSIC.DEM,PMMove,parameter,x,1,1,4,display list,DL15 prevents the physical observation check,$30F0,$30F0
+MUSIC.DEM,PMMove,parameter,y,1,1,2,display list,DL15 prevents the physical observation check,$30F1,$30F1
+MUSIC.DEM,PMMove,local,i,2,2,0,display list,DL15 prevents the physical observation check,$30F2,$30F2
+MUSIC.DEM,PMMove,local,yOffset,1,1,3,address exposure,source owns the cell address,$30F4,$30F4
+MUSIC.DEM,PMMove,local,plLength,1,1,5,address exposure,source owns the cell address,$30F5,$30F5
+MUSIC.DEM,PMMove,local,mask1,1,1,3,address exposure,source owns the cell address,$30F6,$30F6
+MUSIC.DEM,PMMove,local,mask2,1,1,3,address exposure,source owns the cell address,$30F7,$30F7
+MUSIC.DEM,PMMove,local,deltaY,2,2,11,display list,DL15 prevents the physical observation check,$30F8,$30F8
+MUSIC.DEM,PMMove,local,PlPtr,2,2,6,address exposure,source owns the cell address,$30FA,$30FA
+MUSIC.DEM,PMCreate,parameter,n,1,1,7,display list,DL15 prevents the physical observation check,$30FC,$30FC
+MUSIC.DEM,PMCreate,parameter,pm,2,2,2,display list,DL15 prevents the physical observation check,$30FD,$30FD
+MUSIC.DEM,PMCreate,parameter,len,1,1,1,display list,DL15 prevents the physical observation check,$30FF,$30FF
+MUSIC.DEM,PMCreate,parameter,width,1,1,3,display list,DL15 prevents the physical observation check,$3100,$3100
+MUSIC.DEM,PMCreate,parameter,x,1,1,2,display list,DL15 prevents the physical observation check,$3101,$3101
+MUSIC.DEM,PMCreate,parameter,y,1,1,3,display list,DL15 prevents the physical observation check,$3102,$3102
+MUSIC.DEM,PMCreate,local,i,1,1,7,display list,DL15 prevents the physical observation check,$3103,$3103
+MUSIC.DEM,PMCreate,local,mask,1,1,4,display list,DL15 prevents the physical observation check,$3104,$3104
+MUSIC.DEM,PMCreate,local,temp,1,1,2,display list,DL15 prevents the physical observation check,$3105,$3105
+MUSIC.DEM,PMCreate,local,ntemp,1,1,3,persistence,value is live between invocations,$3106,$3106
+MUSIC.DEM,PMCreate,local,oldwidth,1,1,2,persistence,initial contents require persistent storage,$3107,$3107
+MUSIC.DEM,PMCreate,local,plPtr,2,2,6,pointer cell,unsized array storage,$3108,$3108
+MUSIC.DEM,PMCreate,local,miswidth,4,4,,aggregate,larger than a scalar word,$310A,$310A
+MUSIC.DEM,Graphics,parameter,mode,1,1,3,callee clobbers,PMGraphics (unknown residence callee writes) | Close (unresolved installed error handler),$310E,$310E
+MUSIC.DEM,Rename,parameter,filename,2,2,3,display list,DL15 prevents the physical observation check,$310F,$310F
+MUSIC.DEM,Erase,parameter,filename,2,2,3,display list,DL15 prevents the physical observation check,$3111,$3111
+MUSIC.DEM,Protect,parameter,filename,2,2,3,display list,DL15 prevents the physical observation check,$3113,$3113
+MUSIC.DEM,UnProtect,parameter,filename,2,2,3,display list,DL15 prevents the physical observation check,$3115,$3115
+MUSIC.DEM,Format,parameter,driveSpec,2,2,3,display list,DL15 prevents the physical observation check,$3117,$3117
+MUSIC.DEM,CIO,parameter,areg,1,1,1,ABI or opaque code,fixed entry at $E456,$3119,$3119
+MUSIC.DEM,CIO,parameter,xreg,1,1,1,ABI or opaque code,fixed entry at $E456,$311A,$311A
+MUSIC.DEM,Burst,parameter,chan,1,1,3,ABI or opaque code,indirect or unknown call to CIO,$311B,$311B
+MUSIC.DEM,Burst,parameter,mode,1,1,1,ABI or opaque code,indirect or unknown call to CIO,$311C,$311C
+MUSIC.DEM,Burst,parameter,addr,2,2,2,ABI or opaque code,indirect or unknown call to CIO,$311D,$311D
+MUSIC.DEM,Burst,parameter,buflen,2,2,2,ABI or opaque code,indirect or unknown call to CIO,$311F,$311F
+MUSIC.DEM,Burst,local,iptr,2,2,10,ABI or opaque code,indirect or unknown call to CIO,$3121,$3121
+MUSIC.DEM,BGet,parameter,chan,1,1,1,display list,DL15 prevents the physical observation check,$3123,$3123
+MUSIC.DEM,BGet,parameter,addr,2,2,2,display list,DL15 prevents the physical observation check,$3124,$3124
+MUSIC.DEM,BGet,parameter,len,2,2,2,display list,DL15 prevents the physical observation check,$3126,$3126
+MUSIC.DEM,BPut,parameter,chan,1,1,1,display list,DL15 prevents the physical observation check,$3128,$3128
+MUSIC.DEM,BPut,parameter,addr,2,2,2,display list,DL15 prevents the physical observation check,$3129,$3129
+MUSIC.DEM,BPut,parameter,len,2,2,2,display list,DL15 prevents the physical observation check,$312B,$312B
+MUSIC.DEM,PutFinger,parameter,chr,1,1,2,indirect reads,PMMove buffer excludes every remaining legal start,$312D,$312D
+MUSIC.DEM,PutFinger,local,Hpos,64,64,,aggregate,larger than a scalar word,$312E,$312E
+MUSIC.DEM,PutFinger,local,Vpos,64,64,,aggregate,larger than a scalar word,$316E,$316E
+MUSIC.DEM,PutFinger,local,vp,1,1,5,indirect writes,PMMove (unresolved reviewed block writes),$31AE,$31AE
+MUSIC.DEM,PutFinger,local,hp,1,1,5,indirect writes,PMMove (unresolved reviewed block writes),$31AF,$31AF
+MUSIC.DEM,PutFinger,local,tmp,1,1,3,indirect reads,PMMove buffer excludes every remaining legal start,$31B0,$31B0
+MUSIC.DEM,PlayNote,parameter,note,1,1,2,indirect writes,PutFinger (unresolved reviewed block writes),$31B2,$31B2
+MUSIC.DEM,PlayNote,local,notes,192,192,,aggregate,larger than a scalar word,$31B3,$31B3
+MUSIC.DEM,PMMove,local,temp,256,256,,aggregate,larger than a scalar word,$3C21,$3EE9
