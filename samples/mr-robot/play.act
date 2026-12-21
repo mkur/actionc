@@ -9,6 +9,8 @@ PUBLIC TYPE Actor=[INT x,y,peak,dx BYTE phase,stick Motion state]
 PUBLIC Actor robot
 PUBLIC BYTE tick
 PUBLIC CARD score
+PUBLIC BYTE magnetic
+INT pull
 BYTE pressed,held
 Cell floor,above,below
 BYTE row,col
@@ -157,7 +159,7 @@ PUBLIC PROC Enter()
   SYS.SetBlock(fuse,16,0)
   nextBomb=0 burning=0
   shield=0 energy=99 bounce=0
-  transit=0 destination=0
+  transit=0 destination=0 magnetic=0
   cue=Effect.Quiet
   robot.x=4*spawn.x
   robot.y=8*(spawn.y+1)
@@ -197,16 +199,20 @@ RETURN(0)
 ; The robot spans the current column and its left neighbor above the feet.
 PROC TakeItem()
   BYTE y,x,bottom
+  Cell tile
   IF row>=4 THEN y=row-3 ELSE y=0 FI
   bottom=y+3
   WHILE y<bottom AND y<Rows DO
     x=col
     IF x THEN x==-1 FI
     WHILE x<=col DO
-      IF cells(y,x)=Cell.Power OR cells(y,x)=Cell.Sound OR
-         cells(y,x)=Cell.Life THEN
+      tile=cells(y,x)
+      IF tile=Cell.Power OR tile=Cell.Sound OR tile=Cell.Life OR
+         tile=Cell.MagnetL OR tile=Cell.MagnetR THEN
         IF Covered(x,y)=0 THEN
-          CASE cells(y,x) OF
+          CASE tile OF
+          WHEN Cell.MagnetL THEN pull=-1 magnetic=255
+          WHEN Cell.MagnetR THEN pull=1 magnetic=255
           WHEN Cell.Power THEN shield=255
           WHEN Cell.Life THEN lives==+1
           ELSE sound=sound XOR 1
@@ -343,7 +349,7 @@ RETURN
 
 PROC Slide()
   robot.state=Motion.Sliding
-  robot.x=4*col
+  robot.x=robot.x & $FFFC
   IF robot.dx<0 THEN robot.x==+3 FI
   robot.peak=robot.y
   robot.y==+1
@@ -385,6 +391,16 @@ PROC Walk(Input keys)
   IF robot.state=Motion.Jumping OR Ladder(floor)=0 THEN MoveAcross() FI
 RETURN
 
+PROC Magnet()
+  IF magnetic=0 THEN RETURN FI
+  magnetic==-1
+  IF (tick & 3)=0 THEN
+    robot.x==+pull
+    IF robot.x<0 THEN robot.x=0 FI
+    IF robot.x>159 THEN robot.x=159 FI
+  FI
+RETURN
+
 PUBLIC PROC Pause(BYTE fire)
   held=fire
 RETURN
@@ -400,6 +416,7 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
     IF transit THEN RETURN(Outcome.Running) FI
     RETURN(Resolve(keys.hits))
   FI
+  Magnet()
   IF bounce THEN bounce==-1 FI
   IF robot.y>=178 THEN RETURN(Outcome.Died) FI
   IF robot.y<robot.peak THEN

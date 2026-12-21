@@ -259,3 +259,22 @@ fn transport_advances_enemies_and_skips_the_entrance() {
     game.advance(56);
     assert_eq!(game.word("PLAY_robot"), 36);
 }
+
+#[test]
+fn magnets_pull_every_four_ticks_and_housings_support_weight() {
+    let mut game = Game::new();
+    for (bonus, x) in [(12, 3), (13, 5)] {
+        game.surface(32);
+        game.write(game.word("ROOM_cells") + 641, bonus);
+        game.advance(3);
+        assert_eq!(game.word("PLAY_robot"), 4);
+        game.advance(1);
+        assert_eq!(game.word("PLAY_robot"), x);
+        assert_eq!(game.read(game.addr("PLAY_magnetic")), 252);
+    }
+    for tile in 32..=39 {
+        game.surface(tile);
+        game.advance(2);
+        assert_eq!(game.read(game.addr("PLAY_robot") + 2), 152);
+    }
+}
