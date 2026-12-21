@@ -27,7 +27,7 @@ class Original:
                 return 0
             if c.pc == 0x805B:
                 return 2
-            if c.pc == 0x8072:
+            if c.pc in (0x8CAC, 0x8072):
                 return 1
             if c.pc == 0x800A:
                 m[0xD5] = (m[0xD5] + 1) % 256
@@ -94,3 +94,19 @@ def movements(driver, game):
     trace(driver, game, 3, [(4, 0)] * 131)
     audit.check(trace(driver, game, 10, [right] * 138) == 2, "Expected fatal landing")
     print("Room 1 walking, jumping, held fire, reversal and ladder traces matched")
+
+
+def route(number):
+    from pathlib import Path
+
+    path = Path(__file__).with_name("routes") / f"{number:02}.txt"
+    steps = []
+    directions = {"W": 0, "L": 4, "R": 8, "U": 1, "D": 2, "": 0}
+    for token in path.read_text().split():
+        action = token.rstrip("0123456789")
+        count = int(token[len(action) :])
+        steps.extend(
+            [(directions[action.removeprefix("J")], int(action.startswith("J")))]
+            * count
+        )
+    return steps

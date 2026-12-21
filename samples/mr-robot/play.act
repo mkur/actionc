@@ -70,9 +70,10 @@ PROC MoveEnemy(BYTE random)
       WHEN Cell.Escalator THEN dy=-1
       ELSE
         dy=0
-        IF r<Rows-1 AND cells(r+1,c)=Cell.LadderL AND random<100 THEN
-          dy=1
-        ELSEIF cells(r-1,c)=Cell.LadderL AND random<100 THEN
+        IF r<Rows-1 THEN
+          IF cells(r+1,c)=Cell.LadderL AND random<100 THEN dy=1 FI
+        FI
+        IF dy=0 AND cells(r-1,c)=Cell.LadderL AND random<100 THEN
           dy=-1
         FI
       ESAC
@@ -95,8 +96,8 @@ Outcome FUNC Resolve(BYTE hits)
   INT i
   IF shield THEN shield==-1 FI
   i=3
-  WHILE hits AND i>=0 DO
-    IF (hits & (1 LSH i)) AND bots(i).alive THEN
+  WHILE hits#0 AND i>=0 DO
+    IF (hits & (1 LSH i))#0 AND bots(i).alive THEN
       IF shield=0 THEN RETURN(Outcome.Died) FI
       bots(i).alive=0
       Credit(500)
@@ -196,7 +197,7 @@ RETURN(tile=Cell.LadderL OR tile=Cell.LadderR)
 PROC Climb()
   IF (robot.stick & 1) AND (Ladder(floor) OR Ladder(above)) THEN
     robot.y==-1
-  ELSEIF (robot.stick & 2) AND (Ladder(floor) OR Ladder(below)) THEN
+  ELSEIF (robot.stick & 2)#0 AND (Ladder(floor) OR Ladder(below)) THEN
     robot.y==+1
   ELSE
     RETURN
@@ -240,6 +241,8 @@ RETURN
 
 PROC Walk(Input keys)
   IF floor=Cell.Empty OR robot.y<0 OR robot.y>152 THEN Fall() RETURN FI
+  pressed=keys.fire AND held=0
+  held=keys.fire
   robot.stick=keys.stick
   robot.state=Motion.Walking
   IF pressed THEN
@@ -260,8 +263,6 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
   tick==+1
   cue=Effect.Quiet
   MoveEnemy(keys.random)
-  pressed=keys.fire AND held=0
-  held=keys.fire
   IF robot.y>=178 THEN RETURN(Outcome.Died) FI
   IF robot.y<robot.peak THEN
     robot.peak=robot.y
@@ -271,7 +272,10 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
   FI
   IF (robot.y & 7)=0 THEN
     Contact()
-    IF remaining=0 THEN RETURN(Outcome.Cleared) FI
+    IF remaining=0 THEN
+      WHILE energy DO Credit(100) energy==-1 OD
+      RETURN(Outcome.Cleared)
+    FI
     IF robot.state=Motion.Climbing THEN robot.state=Motion.Walking FI
   FI
   CASE robot.state OF

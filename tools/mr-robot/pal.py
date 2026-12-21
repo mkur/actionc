@@ -39,6 +39,8 @@ class Atari:
             "-no-video-accel",
             "-nosound",
             "-turbo",
+            "-refresh",
+            "1",
             "-bpc",
             f"{self.bp:04x}",
             "-run",
@@ -140,5 +142,36 @@ def practice():
         print("PAL practice route completed and restarted")
 
 
+def controlled(atari, stick, fire=0):
+    # Control the independent random input, leaving the GTIA contact byte intact.
+    atari.command(f"C {atari.addr['MACHINE_keys'] + 3:04x} 00")
+    atari.run(stick, 1, fire)
+
+
+def room_one():
+    from replay import route
+
+    with Atari("original") as atari:
+        for tick in range(306):
+            controlled(atari, 8 if tick < 294 else 1)
+        if (
+            atari.state() != (1, 4, 152, 110, 0)
+            or atari.read(atari.addr["PLAY_lives"], 1)[0] != 3
+        ):
+            raise AssertionError("Expected collision with slot 1 and a fresh room")
+        steps = route(1)
+        for i, (stick, fire) in enumerate(steps):
+            if i == len(steps) - 1 and atari.state()[-1]:
+                raise AssertionError("Missed PAL deadline")
+            controlled(atari, stick, fire)
+        if atari.state()[0] != 2:
+            raise AssertionError(atari.state())
+        print(f"PAL death, retry and room 1 completion in {len(steps)} ticks")
+
+
 if __name__ == "__main__":
+    import sys
+
     practice()
+    if "--original" in sys.argv:
+        room_one()

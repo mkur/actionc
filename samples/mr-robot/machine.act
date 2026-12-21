@@ -53,9 +53,167 @@ BYTE ARRAY art=[
   $AA $00 $04 $10 $40 $10 $04 $55
   $55 $01 $01 $01 $01 $01 $01 $55
 ]
-BYTE oldY,frame
+BYTE oldY,frame,shielded
 PUBLIC BYTE console,missed
 PUBLIC PLAY.Input keys
+
+; A moving spark can overlap three columns and two rows. Prepare its eight
+; sub-cell alignments during setup, in character memory order.
+BYTE ARRAY shapes(384)
+BYTE ARRAY spark=[$04 $14 $16 $56 $7E $AB $AA $BE $28 $44]
+BYTE ARRAY missileMask=[1 4 16 64]
+BYTE ARRAY eraseMask=[$FC $F3 $CF $3F]
+BYTE ARRAY lines(256)=Missiles
+VOLATILE BYTE ARRAY hpos(4)=$D004
+BYTE ARRAY oldLine(4)
+
+PROC PrepareSparks()
+  BYTE dx,dy,i,x,y
+  CARD base,bits
+  SYS.SetBlock(shapes,384,0)
+  FOR dy=0 TO 1 DO
+    FOR dx=0 TO 3 DO
+      base=(dy*4+dx)*48
+      FOR i=0 TO 9 DO
+        y=i+dy*4+2
+        x=(y RSH 3)*24+(y & 7)
+        bits=(CARD(spark(i)) LSH 8) RSH (2*dx)
+        shapes(base+x)=bits RSH 8
+        shapes(base+x+8)=bits & 255
+      OD
+    OD
+  OD
+RETURN
+
+PROC Footprint(BYTE x,y)
+  BYTE right
+  LET left=x RSH 2
+  LET top=y RSH 1
+  IF left>=Columns OR top>=Rows THEN RETURN FI
+  right=left+2
+  IF right>=Columns THEN right=Columns-1 FI
+  Mark(top,left,right)
+  IF top<Rows-1 THEN Mark(top+1,left,right) FI
+RETURN
+
+; Missile bits share a scanline. Clear only the selected slot.
+PROC Missile(BYTE slot)
+  BYTE y,j
+  y=oldLine(slot)
+  IF y THEN
+    FOR j=0 TO 3 DO lines(y-j)=lines(y-j) &eraseMask(slot) OD
+    oldLine(slot)=0
+  FI
+  IF PLAY.bots(slot).alive THEN
+    y=OriginY+8+4*PLAY.bots(slot).y
+    FOR j=0 TO 3 DO lines(y-j)=lines(y-j) %missileMask(slot) OD
+    oldLine(slot)=y
+    hpos(slot)=OriginX+6+PLAY.bots(slot).x
+  ELSE
+    hpos(slot)=0
+  FI
+RETURN
+
+; Cache each slot's alignment. Only a slot that moved needs new pointers.
+CARD ARRAY masks(4)
+BYTE ARRAY leftCol(4),topRow(4)
+BYTE ARRAY baseGlyph=[40 46 52 58]
+BYTE ARRAY visible(4)
+
+PROC Compose(BYTE POINTER source,mask,dest)
+  IF source=Font THEN
+    SYS.MoveBlock(dest,mask,8)
+  ELSE
+    dest(0)=source(0) % mask(0)
+    dest(1)=source(1) % mask(1)
+    dest(2)=source(2) % mask(2)
+    dest(3)=source(3) % mask(3)
+    dest(4)=source(4) % mask(4)
+    dest(5)=source(5) % mask(5)
+    dest(6)=source(6) % mask(6)
+    dest(7)=source(7) % mask(7)
+  FI
+RETURN
+
+PROC DrawRow(BYTE left,y,glyph CARD shape)
+  BYTE x
+  BYTE POINTER pixel
+  IF y>=Rows THEN RETURN FI
+  IF first(y)>left+1 OR last(y)<left THEN RETURN FI
+  pixel=@video(y,left)
+  FOR x=left TO left+1 DO
+    IF x>=first(y) AND x<=last(y) THEN
+      Compose(Font+8*CARD(pixel^),shape,Font+8*CARD(glyph))
+      pixel^=glyph
+    FI
+    shape==+8 glyph==+1 pixel==+1
+  OD
+RETURN
+
+PROC TrackEnemies()
+  BYTE i,x,y
+  FOR i=0 TO 3 DO
+    IF i=PLAY.cursor OR visible(i)#PLAY.bots(i).alive THEN
+      IF visible(i) THEN Footprint(leftCol(i)*4,topRow(i)*2) FI
+      visible(i)=PLAY.bots(i).alive
+      IF visible(i) THEN
+        x=PLAY.bots(i).x y=PLAY.bots(i).y
+        leftCol(i)=x RSH 2
+        topRow(i)=y RSH 1
+        masks(i)=@shapes(0)+((y & 1)*4+(x & 3))*48
+        Footprint(x,y)
+      FI
+      Missile(i)
+    FI
+  OD
+RETURN
+
+PROC DrawEnemy(BYTE slot)
+  LET left=leftCol(slot)
+  LET top=topRow(slot)
+  IF top>=Rows OR left>=Columns THEN RETURN FI
+  IF first(top)<=left+1 AND last(top)>=left THEN
+    DrawRow(left,top,baseGlyph(slot),masks(slot))
+  FI
+  IF top<Rows-1 AND first(top+1)<=left+1 AND last(top+1)>=left THEN
+    DrawRow(left,top+1,baseGlyph(slot)+3,masks(slot)+24)
+  FI
+RETURN
+
+BYTE ARRAY halo=[$03 $0C $10 $20 $40 $40 $80 $80 $80 $80 $80 $80 $80 $80 $40 $40 $20 $10 $0C $03]
+BYTE ARRAY glow=[$C0 $30 $08 $04 $02 $02 1 1 1 1 1 1 1 1 2 2 4 8 $30 $C0]
+
+PROC Shield(BYTE x,y)
+  IF PLAY.shield THEN
+    SYS.SetBlock($AE00+oldY,20,0)
+    SYS.SetBlock($AF00+oldY,20,0)
+    SYS.MoveBlock($AE00+y,halo,20)
+    SYS.MoveBlock($AF00+y,glow,20)
+    GTIA.HPOSP2=x-3 GTIA.HPOSP3=x+3
+  ELSE
+    GTIA.HPOSP2=0 GTIA.HPOSP3=0
+  FI
+RETURN
+
+BYTE duration
+PROC Audio()
+  IF PLAY.sound=0 THEN duration=0
+  ELSEIF PLAY.cue#PLAY.Effect.Quiet THEN
+    duration=5
+    CASE PLAY.cue OF
+    WHEN PLAY.Effect.Pickup THEN POKEY.AUDF1=28
+    WHEN PLAY.Effect.Takeoff THEN POKEY.AUDF1=82
+    WHEN PLAY.Effect.Powered THEN POKEY.AUDF1=16
+    ELSE POKEY.AUDF1=135
+    ESAC
+  FI
+  IF duration THEN
+    POKEY.AUDC1=$A0+duration
+    duration==-1
+  ELSE
+    POKEY.AUDC1=0
+  FI
+RETURN
 
 PROC WaitBlank()
   LET now=OS.RTCLOK_LO
@@ -71,6 +229,7 @@ RETURN
 
 PUBLIC PROC Setup()
   Blank()
+  PrepareSparks()
   SYS.SetBlock(Font,512,0)
   SYS.MoveBlock(Font,art,27*8)
   SYS.MoveBlock(Font+512,$E000,512)
@@ -91,11 +250,13 @@ PUBLIC PROC Setup()
 RETURN
 
 PROC Number(BYTE pos CARD value BYTE digits)
-  WHILE digits DO
-    hud(pos)=80+value MOD 10
-    value==/10
-    pos==-1 digits==-1
-  OD
+  BYTE hundreds,tens
+  hundreds=80 tens=80
+  WHILE value>=100 DO value==-100 hundreds==+1 OD
+  WHILE value>=10 DO value==-10 tens==+1 OD
+  hud(pos)=80+value
+  hud(pos-1)=tens
+  IF digits=3 THEN hud(pos-2)=hundreds FI
 RETURN
 
 PROC Label(BYTE pos BYTE ARRAY text)
@@ -109,12 +270,16 @@ RETURN
 PROC Player()
   LET y=OriginY+PLAY.robot.y-20
   LET x=OriginX+PLAY.robot.x
+  GTIA.HPOSP0=x GTIA.HPOSP1=x
+  IF PLAY.shield THEN GTIA.HPOSP2=x-3 GTIA.HPOSP3=x+3 FI
+  IF y=oldY AND shielded=(PLAY.shield#0) THEN RETURN FI
+  shielded=PLAY.shield#0
   SYS.SetBlock(Body+oldY,20,0)
   SYS.SetBlock(Trim+oldY,20,0)
   SYS.MoveBlock(Body+y,suit,20)
   SYS.MoveBlock(Trim+y,helmet,20)
+  Shield(x,y)
   oldY=y
-  GTIA.HPOSP0=x GTIA.HPOSP1=x
 RETURN
 
 CARD shownLights,shownScore
@@ -145,6 +310,7 @@ RETURN
 
 PUBLIC PROC Paint()
   BYTE y
+  TrackEnemies()
   FOR y=0 TO Rows-1 DO
     IF first(y)<Columns THEN
       BEGIN
@@ -153,13 +319,20 @@ PUBLIC PROC Paint()
       END
     FI
   OD
+  FOR y=0 TO 3 DO
+    IF visible(y) THEN DrawEnemy(y) FI
+  OD
   Player()
   StatusLine()
+  Audio()
 RETURN
 
 PUBLIC PROC Show(BYTE level)
   SYS.MoveBlock(Screen,BYTE POINTER(@cells(0,0)),Capacity)
   Clean()
+  oldY=0
+  SYS.SetBlock(visible,4,0)
+  SYS.SetBlock(oldLine,4,0)
   shownLights=65535 shownScore=65535
   shownThousands=255 shownEnergy=255 shownLives=255
   Label(0,"ROOM") Number(6,level,2)
@@ -188,6 +361,12 @@ PUBLIC PROC Sample()
   keys.stick=stick0 XOR 15
   keys.fire=GTIA.TRIG0=0
   keys.random=POKEY.RANDOM
+  keys.hits=0
+  IF GTIA.M0PL THEN keys.hits==+1 FI
+  IF GTIA.M1PL THEN keys.hits==+2 FI
+  IF GTIA.M2PL THEN keys.hits==+4 FI
+  IF GTIA.M3PL THEN keys.hits==+8 FI
+  GTIA.HITCLR=0
   console=GTIA.CONSOL & 7
 RETURN
 ENDMODULE
