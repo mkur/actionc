@@ -1,0 +1,107 @@
+use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+use actionc_vm::CompilerVm;
+use std::path::Path;
+
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
+#[path = "support/tn_symbols.rs"]
+mod symbols;
+
+struct Game {
+    vm: CompilerVm,
+    listing: String,
+}
+
+impl Game {
+    fn new() -> Self {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let sample = root.join("samples/mr-robot");
+        let image = compile_file(
+            &root.join("tools/mr-robot/test.act"),
+            &CompileOptions::for_mode(CompileMode::Mir6502)
+                .with_runtime(Runtime::Standalone)
+                .with_module_path(&sample)
+                .with_module_path(sample.join("practice")),
+        )
+        .unwrap();
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_atari_object_for_execution(profile, image.object_bytes())
+            .unwrap();
+        Self {
+            vm,
+            listing: image.source_listing().to_string(),
+        }
+    }
+
+    fn addr(&self, name: &str) -> u16 {
+        symbols::global_address(&self.listing, name)
+    }
+    fn read(&self, addr: u16) -> u8 {
+        self.vm.bus().ram().read(addr)
+    }
+    fn word(&self, name: &str) -> u16 {
+        let p = self.addr(name);
+        u16::from_le_bytes([self.read(p), self.read(p + 1)])
+    }
+    fn write(&mut self, addr: u16, n: u8) {
+        self.vm.bus_mut().ram_mut().write(addr, n);
+    }
+    fn until(&mut self, name: &str) {
+        let pc = symbols::routine_address(&self.listing, name);
+        for _ in 0..500_000 {
+            self.vm.step_cpu().unwrap();
+            if self.vm.cpu().registers().pc == pc {
+                return;
+            }
+        }
+        panic!("did not reach {name}");
+    }
+    fn load(&mut self) -> u8 {
+        let grid = self.word("ROOM_cells");
+        let guards = [self.read(grid - 1), self.read(grid + 800)];
+        self.until("DRIVER.Done");
+        assert_eq!(guards, [self.read(grid - 1), self.read(grid + 800)]);
+        self.read(self.addr("DRIVER_result"))
+    }
+}
+
+#[test]
+fn practice_and_bounded_records() {
+    let mut g = Game::new();
+    assert_eq!(g.load(), 0);
+    assert_eq!(g.word("ROOM_spawn"), 0x1201);
+    assert_eq!(g.word("ROOM_remaining"), 52);
+    let grid = g.word("ROOM_cells");
+    g.write(grid + 761, 17);
+    assert_eq!(g.load(), 0);
+    assert_eq!(g.read(grid + 761), 18);
+    let end = g.word("PACK_offsets") + 2;
+    let data = g.word("PACK_data");
+    for (record, status) in [
+        (&[][..], 1),
+        (&[0x80], 2),
+        (&[0xff], 4),
+        (&[0x80, 0, 0x80, 0, 0x80, 0, 0x80, 0], 3),
+        (&[7], 5),
+        (&[0], 2),
+        (&[0x80, 0, 0x80, 0, 0x80, 0, 0x90, 28, 255], 6),
+        (&[44, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 26, 44, 255], 0),
+        (&[44, 0x80, 0, 0x80, 0, 0x80, 0, 0x80, 27, 255, 1], 4),
+        (&[44, 0x80, 0, 0x80, 0, 0x80, 0, 0xab, 27, 255], 7),
+    ] {
+        g.write(end, record.len() as u8);
+        for (i, &byte) in record.iter().enumerate() {
+            g.write(data + i as u16, byte)
+        }
+        assert_eq!(g.load(), status, "{record:?}");
+        if status == 0 {
+            assert_eq!(g.word("ROOM_spawn"), 0);
+        }
+        if status == 6 {
+            assert_eq!(g.read(grid + 799), 0x90);
+        }
+    }
+    g.write(end, 47);
+    assert_eq!(g.load(), 1);
+}

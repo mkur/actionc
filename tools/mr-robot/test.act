@@ -1,0 +1,17 @@
+; Hosts pause at the named procedure entries. No display or disk I/O.
+MODULE DRIVER
+USE ROOM
+
+BYTE index,result
+
+PROC Done()
+RETURN
+
+PROC Main()
+  DO
+    result=BYTE(ROOM.Unpack(index))
+    IF result=0 THEN result=BYTE(ROOM.IndexMarkers()) FI
+    Done()
+  OD
+RETURN
+ENDMODULE

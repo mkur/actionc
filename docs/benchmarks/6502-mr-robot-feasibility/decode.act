@@ -1,0 +1,54 @@
+; Standalone MIR6502 room decoding probe. audit.py supplies one record.
+MODULE ROOMPROBE
+USE SYS
+
+CONST Columns=40, Rows=20, Capacity=512
+CONST BYTE EndOfRoom=$FF, RunFlag=$80
+TYPE Result=ENUM [OK BadLength Truncated Overflow]
+
+CARD packedSize=$7000
+BYTE status=$7002
+BYTE ARRAY packed(Capacity)=$8000
+BYTE ARRAY cells(Rows*Columns)=$9000
+
+CARD FUNC RunLength(BYTE extra)
+  ; One initial cell, then an 8-bit counter decremented after each copy.
+  IF extra=0 THEN RETURN(257) FI
+RETURN(1+CARD(extra))
+
+Result FUNC Decode()
+  CARD source,destination,count
+  BYTE token,cell
+
+  IF packedSize>Capacity THEN RETURN(Result.BadLength) FI
+  source=0
+  destination=0
+  WHILE source<packedSize DO
+    token=packed(source)
+    source==+1
+    IF token=EndOfRoom THEN
+      IF source=packedSize AND destination=Rows*Columns THEN
+        RETURN(Result.OK)
+      FI
+      RETURN(Result.BadLength)
+    FI
+
+    cell=token & $7F
+    IF cell=$10 THEN cell=$90 FI  ; Original display color convention.
+    count=1
+    IF token & RunFlag THEN
+      IF source=packedSize THEN RETURN(Result.Truncated) FI
+      count=RunLength(packed(source))
+      source==+1
+    FI
+    IF destination+count>Rows*Columns THEN RETURN(Result.Overflow) FI
+    SYS.SetBlock(@cells(destination),count,cell)
+    destination==+count
+  OD
+RETURN(Result.Truncated)
+
+PROC Main()
+  status=BYTE(Decode())
+  DO OD
+RETURN
+ENDMODULE

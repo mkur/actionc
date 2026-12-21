@@ -1,0 +1,12 @@
+MODULE MAIN
+USE ROOM
+USE SYS
+PROC Main()
+  LET result=ROOM.Load(0)
+  SYS.PrintB(BYTE(result))
+  SYS.PrintB(ROOM.spawn.x)
+  SYS.PrintB(ROOM.spawn.y)
+  SYS.PrintC(ROOM.remaining)
+  DO OD
+RETURN
+ENDMODULE

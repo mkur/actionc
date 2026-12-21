@@ -557,6 +557,20 @@ fn sample_catalog() -> Vec<SampleSpec> {
             "samples/rainbow_asm.act",
             vec![release(Compatibility, ActionCart)],
         ),
+        SampleSpec {
+            path: "samples/mr-robot/main.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental_with_module_path(
+                    Standalone,
+                    "samples/mr-robot/practice",
+                )],
+                mir6502_only_reason: Some(
+                    "The PAL game targets standalone MIR6502 for frame and memory qualification.",
+                ),
+            },
+        },
+        dependency("samples/mr-robot/practice/pack.act", &["samples/mr-robot/main.act"]),
+        dependency("samples/mr-robot/room.act", &["samples/mr-robot/main.act"]),
         executable(
             "samples/reaction/boing.act",
             vec![

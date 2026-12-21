@@ -1,0 +1,70 @@
+; Synthetic grid access benchmark for standalone MIR6502.
+; Each 2 x 2 square contains all four marks, with weights summing to 11.
+; Inspect total after each call in Main. Finish stops progress for the VM.
+MODULE GRID
+
+CONST Rows=24, Columns=40, Samples=5
+TYPE Mark=ENUM [Blank Dot Line Cross]
+TYPE Point=[BYTE row,column]
+
+Mark ARRAY cells(Rows,Columns)
+Point ARRAY points(Samples)
+CARD total=$8000
+
+BYTE FUNC Weight(Mark value)
+  CASE value OF
+  WHEN Mark.Blank THEN RETURN(0)
+  WHEN Mark.Dot THEN RETURN(1)
+  WHEN Mark.Line THEN RETURN(3)
+  ELSE RETURN(7)
+  ESAC
+
+PROC Prepare()
+  BYTE row,column,i
+  FOR row=0 TO Rows-1 DO
+    FOR column=0 TO Columns-1 DO
+      cells(row,column)=Mark((row & 1)*2+(column & 1))
+    OD
+  OD
+  FOR i=0 TO Samples-1 DO
+    points(i).row=i*5
+    points(i).column=i*9
+  OD
+RETURN
+
+PROC SampleGrid()
+  BYTE i
+  total=0
+  FOR i=0 TO Samples-1 DO
+    BEGIN
+      LET row=points(i).row
+      LET column=points(i).column
+      total==+Weight(cells(row,column))
+      total==+Weight(cells(row,column+1))
+      total==+Weight(cells(row+1,column))
+      total==+Weight(cells(row+1,column+1))
+    END
+  OD
+RETURN
+
+PROC ScanGrid()
+  BYTE row,column
+  total=0
+  FOR row=0 TO Rows-1 DO
+    FOR column=0 TO Columns-1 DO
+      total==+Weight(cells(row,column))
+    OD
+  OD
+RETURN
+
+PROC Finish()
+  DO OD
+RETURN
+
+PROC Main()
+  Prepare()
+  SampleGrid()  ; 5 squares give 55
+  ScanGrid()    ; 240 squares give 2640
+  Finish()
+RETURN
+ENDMODULE

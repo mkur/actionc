@@ -237,6 +237,10 @@ crowding the active reference set.
 - [TN C translation and Oscar64 comparison plan](TN_C_OSCAR64_TRANSLATION_PLAN.md)
   - staged faithful C port, Atari runtime and ABI qualification, shared behavior
     checks, and measured code-generation comparison.
+- [Mr. Robot in modern Action!](MR_ROBOT_DESIGN.md) - Atari sample design,
+  compatibility with the 22 built-in rooms, movement checks and rendering.
+- [Mr. Robot implementation plan](MR_ROBOT_IMPLEMENTATION_PLAN.md) -
+  practice room, playable room 1, remaining mechanics and 22-room replay checks.
 - [MIR6502 pointer retention through calls and loops](MIR6502_POINTER_RETENTION_PLAN.md)
   - design for call preservation, invariant loop bases and changing-pointer
     promotion, with alias and entry-contract requirements.

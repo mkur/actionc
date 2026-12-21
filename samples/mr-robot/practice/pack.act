@@ -1,0 +1,13 @@
+; Two walkways joined at columns 24 and 25. Climb up and turn left.
+MODULE PACK
+PUBLIC CONST RoomCount=1, PackedSize=46
+PUBLIC CARD ARRAY offsets=[0 46]
+PUBLIC BYTE ARRAY data=[
+  $80 239 $80 239
+  $80 11 20 $92 13 21 $80 11
+  $80 23 22 23 $80 37 22 23 $80 37 22 23
+  $80 37 22 23 $80 37 22 23
+  $80 14 44 $80 21 22 23 $80 13
+  20 $92 37 21 $FF
+]
+ENDMODULE

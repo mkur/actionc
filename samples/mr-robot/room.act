@@ -1,0 +1,101 @@
+MODULE ROOM
+USE PACK
+USE SYS
+
+PUBLIC CONST Columns=40, Rows=20, Capacity=800
+PUBLIC TYPE Cell=ENUM [
+  Empty=0 BeltRight BeltLeft Escalator Pole LeftEnd RightEnd
+  Power=8 Portal=11 MagnetL MagnetR Sound Life
+  Spent=17 Light Bomb EdgeL EdgeR LadderL LadderR SpringL Spring SpringR
+  CoilA=32 CoilB CoilC CoilD CoilE CoilF CoilG CoilH
+  Monster=43 Start ColorSpace=144
+]
+PUBLIC TYPE Point=[BYTE x,y]
+PUBLIC TYPE Status=ENUM [OK Bounds Truncated Overflow Length Unknown NoStart TooMany]
+
+PUBLIC Cell ARRAY cells(Rows,Columns)
+PUBLIC Point spawn
+PUBLIC Point ARRAY foes(4),pads(4)
+PUBLIC BYTE enemies,portals
+PUBLIC CARD remaining,position
+
+BYTE FUNC Known(BYTE code)
+  RETURN(code<=6 OR code=8 OR (code>=11 AND code<=15) OR
+    (code>=17 AND code<=26) OR (code>=32 AND code<=39) OR
+    code=43 OR code=44 OR code=$90)
+
+; position is the offset of the current token within the pack.
+PUBLIC Status FUNC Unpack(BYTE index)
+  CARD next,limit,dest,count
+  BYTE token,code,extra
+  position=0
+  IF index>=PACK.RoomCount THEN RETURN(Status.Bounds) FI
+  next=PACK.offsets(index)
+  limit=PACK.offsets(index+1)
+  position=next
+  IF next>=limit OR limit>PACK.PackedSize THEN RETURN(Status.Bounds) FI
+  dest=0
+  WHILE next<limit DO
+    position=next
+    token=PACK.data(next)
+    next==+1
+    IF token=$FF THEN
+      IF next#limit OR dest#Capacity THEN RETURN(Status.Length) FI
+      RETURN(Status.OK)
+    FI
+    code=token & $7F
+    IF code=$10 THEN code=$90 FI
+    IF Known(code)=0 THEN RETURN(Status.Unknown) FI
+    count=1
+    IF token & $80 THEN
+      IF next=limit THEN RETURN(Status.Truncated) FI
+      extra=PACK.data(next)
+      next==+1
+      IF extra=0 THEN count=257 ELSE count==+extra FI
+    FI
+    IF dest+count>Capacity THEN RETURN(Status.Overflow) FI
+    SYS.SetBlock(BYTE POINTER(@cells(0,0))+dest,count,code)
+    dest==+count
+  OD
+  position=next
+RETURN(Status.Truncated)
+
+PUBLIC Status FUNC IndexMarkers()
+  INT row,col
+  BYTE found
+  found=0
+  enemies=0
+  portals=0
+  remaining=0
+  row=Rows-1
+  WHILE row>=0 DO
+    col=Columns-1
+    WHILE col>=0 DO
+      CASE cells(row,col) OF
+      WHEN Cell.Start THEN
+        spawn.x=col spawn.y=row
+        found=1
+        cells(row,col)=Cell.Empty
+      WHEN Cell.Monster THEN
+        IF enemies=4 THEN RETURN(Status.TooMany) FI
+        foes(enemies).x=col foes(enemies).y=row
+        enemies==+1
+        cells(row,col)=Cell.Empty
+      WHEN Cell.Portal THEN
+        IF portals=4 THEN RETURN(Status.TooMany) FI
+        pads(portals).x=col pads(portals).y=row
+        portals==+1
+      WHEN Cell.Light THEN remaining==+1
+      ESAC
+      col==-1
+    OD
+    row==-1
+  OD
+  IF found=0 THEN RETURN(Status.NoStart) FI
+RETURN(Status.OK)
+
+PUBLIC Status FUNC Load(BYTE index)
+  LET result=Unpack(index)
+  IF result#Status.OK THEN RETURN(result) FI
+RETURN(IndexMarkers())
+ENDMODULE
