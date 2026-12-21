@@ -1,6 +1,6 @@
 # MIR6502 address generation and reuse
 
-Proposed design · 21 December 2026 · Atari 6502 · Optimized MIR6502
+Design · 21 December 2026 · Atari 6502 · Optimized MIR6502
 
 **Compute the cheapest correct address for one access. Reuse it only
 while its value and physical location are both known.** These decisions
@@ -8,6 +8,9 @@ are independent. A cheaper record calculation can pay off even if the
 very next instruction invalidates its scratch pair.
 
 This note covers the first three [code generation priorities](MIR6502_CODEGEN_PRIORITIES.md).
+The [implementation results](benchmarks/6502-address-generation/README.md)
+give the accepted cases, the remaining alias barriers and the cost of the
+rejected row expansion.
 The [implementation plan](MIR6502_ADDRESS_GENERATION_IMPLEMENTATION_PLAN.md)
 orders the changes and defines the checks for each slice.
 Keep the Action! record layout, evaluation order, ABI and ZP allocation

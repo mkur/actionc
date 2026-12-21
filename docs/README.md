@@ -183,6 +183,15 @@ crowding the active reference set.
     origin definition.
 - [MIR6502_PSEUDO_MACHINE_CONTRACT.md](MIR6502_PSEUDO_MACHINE_CONTRACT.md) -
   MIR6502 contract and verifier shape.
+- [MIR6502 code generation priorities](MIR6502_CODEGEN_PRIORITIES.md)
+  - ranked size and speed improvements for indexed records, pointers, row
+    arithmetic, zero-page placement and linking.
+- [MIR6502 address generation and reuse](MIR6502_ADDRESS_GENERATION_DESIGN.md)
+  - rules for scaling record indices, using resident pointers and
+    sharing row calculations safely.
+- [MIR6502 address generation implementation plan](MIR6502_ADDRESS_GENERATION_IMPLEMENTATION_PLAN.md)
+  - staged record, pointer and row optimizations with per-slice correctness,
+    image size and cycle checks.
 - [MIR6502 optimization pipeline audit](MIR6502_OPTIMIZATION_PIPELINE_AUDIT.md) -
   implemented phase order, value homes, fact lifetimes, layout authority and
   cleanup coverage, audited on 2026-11-13.
@@ -243,6 +252,10 @@ crowding the active reference set.
   practice room, playable room 1, remaining mechanics and 22-room replay checks.
 - [Mr. Robot gameplay results](benchmarks/6502-mr-robot-feasibility/RESULTS.md)
   - reference comparisons, PAL deadlines, memory use and known differences.
+- [Mr. Robot code generation assessment](benchmarks/6502-mr-robot-codegen/README.md)
+  - frame costs, indexed records, constant strides, pointer access and zero-page placement.
+- [MIR6502 address generation measurements](benchmarks/6502-address-generation/README.md)
+  - incremental savings, whole-call measurements and 22-room PAL replays.
 - [MIR6502 pointer retention through calls and loops](MIR6502_POINTER_RETENTION_PLAN.md)
   - design for call preservation, invariant loop bases and changing-pointer
     promotion, with alias and entry-contract requirements.

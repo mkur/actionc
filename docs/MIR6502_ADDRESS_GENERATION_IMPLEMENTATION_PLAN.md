@@ -1,6 +1,13 @@
 # MIR6502 address generation implementation plan
 
-Proposed · 21 December 2026 · Optimized Atari 6502
+Implemented and measured · 21 December 2026 · Optimized Atari 6502
+
+The [results and qualification](benchmarks/6502-address-generation/README.md)
+cover the clean compiler and the working tree separately. The record
+selector runs after placement, where immediate and delayed evaluations
+have the same form. Slice 7 retains per-access setup when a store can
+change the next column's pointer. Slice 8 leaves the existing multiply
+policy intact after a larger trial. Neither required a shared IR change.
 
 Implement the first three [code generation priorities](MIR6502_CODEGEN_PRIORITIES.md)
 under the [address generation and reuse design](MIR6502_ADDRESS_GENERATION_DESIGN.md).

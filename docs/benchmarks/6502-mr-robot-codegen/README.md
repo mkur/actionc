@@ -169,9 +169,10 @@ The sum of the procedure counts must match the measured total.
 | Empty | 363,336 | 131,503 | 8,916 | 370,000 | 135,000 | 9,250 |
 | Four enemies | 457,663 | 599,179 | 18,539 | 465,000 | 610,000 | 19,000 |
 
-The practice XEX limit is 14,000 bytes against a baseline of 13,869.
-The limits leave room for small layout changes. Revisit them when the
-workload changes or a compiler improvement establishes a new baseline.
+These were the original limits, including a practice XEX ceiling of
+14,000 bytes against a baseline of 13,869. The [address generation
+measurements](../6502-address-generation/README.md#reproduction-and-checks)
+give the updated limits enforced by the VM test.
 
 The VM excludes setup, waits, input sampling, DMA and interrupts. For
 the separate PAL check, follow the [build and replay instructions](../../../samples/mr-robot/README.md#build-and-test).

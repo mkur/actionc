@@ -1,9 +1,42 @@
 # MIR6502 address generation measurements
 
 See the [implementation plan](../../MIR6502_ADDRESS_GENERATION_IMPLEMENTATION_PLAN.md).
-Use the optimized Atari 6502 backend, standalone at `$3000` for Mr. Robot,
-Boing and Lander and both runtimes at `$2C00` for TN. Compare each change
-against the previous accepted image.
+The measurements use optimized MIR6502 at `$3000` for Mr. Robot, Boing
+and Lander and at `$2C00` for TN. Mr. Robot uses standalone. The other
+three programs use both standalone and cartridge runtimes.
+
+**The address changes save 777 bytes in each image and 98,276 CPU
+cycles over 64 ticks with four enemies.** The savings hold both on
+`7760d5a8` alone and with the working tree's pending multiply optimization.
+No sample source, ABI, ZP allocation policy or NIR contract changed.
+
+## Incremental results
+
+Each row after `workspace` includes the previous row's changes. The
+[image data](images.csv) include SHA-256 digests, separate play and draw
+counts and both peaks. The [PAL data](pal.csv) give per-room results.
+
+| Build | Practice bytes | 22-room bytes | Empty cycles | Four-enemy cycles | Cycles saved this step | Peak tick | PAL peak |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| workspace | 13,893 | 19,466 | 389,879 | 951,882 | — | 16,904 | 150 |
+| reads · `4f3883f0` | 13,705 | 19,278 | 380,471 | 933,130 | 18,752 | 16,606 | 147 |
+| stores · `32d8cc27` | 13,623 | 19,196 | 380,471 | 928,954 | 4,176 | 16,542 | 147 |
+| fields · `e019d287` | 13,408 | 18,981 | 380,471 | 907,706 | 21,248 | 16,210 | 146 |
+| zp · `600afa7c` | 13,280 | 18,853 | 380,471 | 883,614 | 24,092 | 15,826 | 140 |
+| combo · `72a5addf` | 13,116 | 18,689 | 380,471 | 853,606 | 30,008 | 15,355 | 138 |
+
+The working build saves 10.3% over the four-enemy workload. To isolate
+the commits, a separate build used only the compiler changes through
+`72a5addf` on top of `7760d5a8`. It reduced 1,056,842 cycles to
+958,566 (9.3%), peak tick from 18,539 to 16,990 and PAL peak from
+152 to 146. The images shrank from 13,869 and 19,442 bytes to 13,092
+and 18,665. The two comparisons overlap completely.
+
+Each accepted image ran all 22 rooms. Every room matched the reference
+completion tick, score, reserves and redraw count. All runs took 38,481
+ticks with 393 redraws and finished with score 217,830 and ten reserves.
+There were zero missed deadlines and zero redraw overlaps. The PAL peak
+is measured in VCOUNT units against a 156-unit budget.
 
 ## Starting point
 
@@ -90,3 +123,92 @@ gives no reason to carry a new product around a loop. The
 checks offsets 255 and 256 in row six, late columns in rows six and
 seven, signed multiplication, a byte wrapping before widening and a
 descriptor reassignment between reads. No NIR change was needed.
+
+## Accepted address sequences
+
+The [selector](../../../src/mir6502/materialize/record_bases/scaled.rs)
+runs in the existing costed transaction after home placement. This gives
+immediate and delayed evaluation one common input and a concrete memory
+map for the proof. The first 17 read sites comprise one masked access and
+16 unrestricted bytes. Ten byte-indexed stores then qualify. The two
+signed-word sites in Resolve retain the general expansion.
+
+A captured byte with a proved product uses low-byte `8*i-i` followed by
+full-width base addition. The carry and overflow results of the replaced
+sequence must be dead. The unrestricted calculation uses `(base + (4*i-i)) + 4*i`
+in two lanes. Both leave the complete address in the original pair and
+retain the original field displacement in Y. Neither needs an extra home.
+The unrestricted neutral read shrank from 82 to 70 bytes and the masked
+one from 84 to 48. This covers the loop sites without another NIR fact.
+
+Adjacent read reuse then removes three more setups from MoveEnemy (11 to
+8) and one from TrackEnemies (4 to 3). The final 25 setups comprise one
+bounded byte, 22 unrestricted bytes and two general word calculations.
+An uncertain write to a pair or the index ends reuse.
+
+## Whole calls and zero page
+
+The cycle columns include parameter capture through RTS. For blitters,
+the two inputs use source and destination at $7000/$9000 and $70FF/$90FE.
+For Range they are the decrement and increment cases. Linked bytes refer
+to the whole XEX. ZP counts distinct physical bytes used by named byte
+and word locals and parameters across the image, excluding temporary
+spills and fixed arithmetic scratch. The final emission trace and the
+listing agree on placement. All named ZP addresses stayed unchanged.
+
+| Routine | Runtime | XEX before → after | Routine bytes before → after | Cycles before | Cycles after | ZP bytes |
+|---|---|---:|---:|---:|---:|---:|
+| Range | standalone | 9,566 → 9,566 | 160 → 160 | 327 / 350 | 327 / 350 | 10 |
+| Range | cart | 9,427 → 9,427 | 160 → 160 | 327 / 350 | 327 / 350 | 10 |
+| Blit | standalone | 7,108 → 7,108 | 103 → 103 | 45,055 / 45,064 | 45,055 / 45,064 | 5 |
+| Blit | cart | 6,315 → 6,307 | 92 → 92 | 43,636 / 43,644 | 43,636 / 43,644 | 8 |
+| BlitXor | standalone | 8,770 → 8,762 | 87 → 79 | 3,665 / 3,678 | 3,089 / 3,102 | 19 |
+| BlitXor | cart | 7,929 → 7,909 | 83 → 63 | 3,659 / 3,672 | 2,219 / 2,232 | 19 |
+
+**TN.** All four copies in Range remain on both runtimes. The length read
+precedes Getchar with no guaranteed scratch overwrite. The loop's first
+string read supplies the pair to the alternate branch for the next byte.
+The decrement and increment branches each keep a captured destination
+through a load, arithmetic and store. Neither branch proves a complete
+overwrite before an opaque observer. Both independent tests of `c^`
+already use the assigned pair directly.
+
+**Lander.** Direct source reads save 576 cycles on both runtimes. The
+cartridge build also replaces the second pair copy and the payload spill
+with an indirect XOR, leaving one column spill per byte. Standalone
+retains a destination copy and both spills per byte. Its last scratch
+definition has no proved overwrite before a possible observation.
+
+**Compose.** The practice image uses 16 named ZP bytes, including $E0–$E5
+for the three pointers. The procedure shrank from 415 to 287 to 123 bytes.
+The blank path stays at 395 cycles. The aligned OR path drops from 802
+to 610 to 372 cycles. With source at $70FF and mask at $72FE it drops from
+808 to 616 to 378. Pair copies fall from 24 to 8 to 1, and temporary
+stores from 24 to 24 to 1. The last destination copy and payload spill
+remain because there is no later independent scratch overwrite.
+
+## Reproduction and checks
+
+Use the [practice workload](../6502-mr-robot-codegen/README.md#reproduce-the-baseline)
+and [live PAL replay](../../../samples/mr-robot/README.md#build-and-test).
+The [VM test](../../../tools/vm-runtime-tests/tests/mr_robot.rs) limits the
+practice XEX to 13,250 bytes. Empty play, draw and peak limits are 365,000,
+130,000 and 9,000 cycles. Four-enemy limits are 435,000, 540,000 and
+17,300. These guard both compiler configurations.
+
+For the whole-call measurements use py65 with the linked image, a nonzero
+BREAK flag at $11 and a return sentinel at $2000. Pass arguments in A, X,
+Y and $A3 onward. Use the cartridge SArgs bank for cartridge Range. Supply
+a two-character string `ab` at $7000, maximum 5 and a counter initialized
+to 1 at $7500. Replace Getchar with an immediate load of the chosen key and
+RTS to exclude keyboard waiting. Check the returned key and the counter.
+For each blitter use source byte `(17*i+3) & 255` and initialize destination
+and guards to $5A. For Compose use source bytes $A5, mask bytes 0–7 and a
+destination at $7400. Use source $A400 for the blank path.
+
+The [neutral VM cases](../../../tools/vm-runtime-tests/tests/address_generation.rs)
+compare raw and optimized NIR, selection controls, page crossings and
+ordered memory effects. The mixed record and pointer listing assembled
+byte-for-byte at $3000 and relocated to $41C7 on both runtimes with LF
+and CRLF. All six TN and blitter listings and the practice image also
+reassembled exactly with both newline conventions.

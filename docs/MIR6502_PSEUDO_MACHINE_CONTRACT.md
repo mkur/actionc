@@ -379,6 +379,17 @@ range assumption is needed. A, Y, flags and reserved `$AE` are clobbered; X and
 indexes and dynamic bases retain the general address path. This recipe does
 not license reusing an address across a potentially aliased store or call.
 
+After placement a scale-seven advance from a captured byte and an immediate
+base may expand to typed byte arithmetic. Both forms leave the complete
+address in `$AC/$AD` and the complete `4*i` in `$AE/$AF`. The general form
+adds `3*i` to the base and then adds `4*i`, including both carries. The
+short form computes `8*i-i` modulo 256 only when the exact captured
+definition proves that the product fits and C/V are dead. The array length
+supplies no bound. These rules leave ordered field operations untouched.
+Adjacent reads may skip an identical setup only if both pairs and the
+index agree, the next read defines A/N/Z and C/V are dead. Replay these
+proofs against final physical placement.
+
 Post-home block-local base reuse requires exact resident pointer provenance,
 unchanged source cells and pair bytes, and dead removed register/flag effects.
 Unknown writes, calls and machine barriers invalidate the fact. Final placement
@@ -425,6 +436,15 @@ removing two setup stores; the original ordinary producers remain whenever A
 or N/Z is live. Existing A/X/Y placement can supply either byte. Unknown values
 do not establish equality. Hardware/volatile reads remain observable; retained
 zero-page reads do not become permission to delete absolute reads.
+
+An assigned pointer home may replace a scratch copy at a byte access when
+both physical lanes match the owned frame, are consecutive within ZP and
+survive through the operand. The removed scratch definition must die at
+the access. When an opaque observer could inspect scratch, require a
+complete independent overwrite before any such observation. The direct
+operand reads the pointer at each use. A write through it may change
+either lane before the next access. Combining two reads at the same Y
+requires dead private staging bytes and preserves the original read order.
 
 Call preservation uses complete owner-qualified physical write footprints,
 including transitive direct bodies, bounded machine summaries, ABI argument

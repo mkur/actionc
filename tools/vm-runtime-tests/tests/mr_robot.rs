@@ -1,4 +1,4 @@
-use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+use actionc::compiler::{CompileMode, CompileOptions, CompiledProgram, Runtime, compile_file};
 use actionc_vm::CompilerVm;
 use std::path::Path;
 
@@ -15,22 +15,30 @@ struct Game {
 
 impl Game {
     fn new() -> Self {
+        static DRIVER: std::sync::OnceLock<CompiledProgram> = std::sync::OnceLock::new();
+        Self::from_image(DRIVER.get_or_init(|| Self::compile("tools/mr-robot/test.act")))
+    }
+
+    fn compile(entry: &str) -> CompiledProgram {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let sample = root.join("samples/mr-robot");
-        let image = compile_file(
-            &root.join("tools/mr-robot/test.act"),
+        compile_file(
+            root.join(entry),
             &CompileOptions::for_mode(CompileMode::Mir6502)
                 .with_runtime(Runtime::Standalone)
                 .with_module_path(&sample)
                 .with_module_path(sample.join("practice")),
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    fn from_image(image: &CompiledProgram) -> Self {
         let (mut vm, profile) = support::vm_for(Runtime::Standalone);
         vm.load_atari_object_for_execution(profile, image.object_bytes())
             .unwrap();
         Self {
             vm,
-            listing: image.source_listing().to_string(),
+            listing: image.source_listing(),
         }
     }
 
@@ -48,14 +56,22 @@ impl Game {
         self.vm.bus_mut().ram_mut().write(addr, n);
     }
     fn until(&mut self, name: &str) {
-        let pc = symbols::routine_address(&self.listing, name);
+        self.until_pc(symbols::routine_address(&self.listing, name));
+    }
+    fn until_pc(&mut self, pc: u16) {
+        self.run_to(pc, |_, _| {});
+    }
+    fn run_to(&mut self, pc: u16, mut charge: impl FnMut(u16, u64)) {
         for _ in 0..500_000 {
+            let at = self.vm.cpu().registers().pc;
+            let start = self.vm.cpu().cycles();
             self.vm.step_cpu().unwrap();
+            charge(at, self.vm.cpu().cycles() - start);
             if self.vm.cpu().registers().pc == pc {
                 return;
             }
         }
-        panic!("did not reach {name}");
+        panic!("did not reach ${pc:04X}");
     }
     fn load(&mut self) -> u8 {
         let grid = self.word("ROOM_cells");
@@ -328,5 +344,128 @@ fn magnets_pull_every_four_ticks_and_housings_support_weight() {
         game.surface(tile);
         game.advance(2);
         assert_eq!(game.read(game.addr("PLAY_robot") + 2), 152);
+    }
+}
+
+// Listing PROC ranges are half open. Charge each instruction to its own
+// routine so the runtime helpers are counted separately from their callers.
+fn routine_costs<'a>(listing: &'a str, cycles: &[u64]) -> Vec<(u64, &'a str, usize)> {
+    let mut costs = Vec::new();
+    for header in listing
+        .lines()
+        .filter_map(|s| s.strip_prefix("; ===== PROC "))
+    {
+        let mut fields = header.split_whitespace();
+        let name = fields.next().unwrap();
+        let (start, end) = fields.next().unwrap().split_once("..").unwrap();
+        let address = |s: &str| usize::from_str_radix(s.strip_prefix('$').unwrap(), 16).unwrap();
+        let range = &cycles[address(start)..address(end)];
+        let total = range.iter().sum();
+        if total > 0 {
+            costs.push((total, name, range.len()));
+        }
+    }
+    costs.sort_unstable_by_key(|row| std::cmp::Reverse(row.0));
+    costs
+}
+
+// Full standalone image, same controls in both runs. See the baseline in
+// docs/benchmarks/6502-address-generation. The VM advances RTCLOK on reads,
+// so count CPU work from PlayTick to Paint and from Paint to the next Sample.
+// Full PAL deadlines, including DMA, are tested separately in Atari800.
+#[test]
+fn practice_frame_cost() {
+    let image = Game::compile("samples/mr-robot/main.act");
+    let bytes = image.object_bytes().len();
+    assert!(bytes <= 13_250, "practice XEX grew to {bytes} bytes");
+    for (actors, play_limit, draw_limit, peak_limit) in [
+        (false, 365_000, 130_000, 9_000),
+        (true, 435_000, 540_000, 17_300),
+    ] {
+        let mut game = Game::from_image(&image);
+        game.until("ROOM.IndexMarkers");
+        if actors {
+            let grid = game.word("ROOM_cells");
+            // Four markers over the upper walkway. Draw against nonblank
+            // glyphs so the workload includes the compositor's OR path.
+            for x in [14, 17, 20, 23] {
+                game.write(grid + 11 * 40 + x, 43);
+            }
+            for x in 14..=26 {
+                game.write(grid + 10 * 40 + x, 8);
+            }
+        }
+        let entry = |name| symbols::routine_address(&game.listing, name);
+        let sample = entry("MACHINE.Sample");
+        let play = entry("PLAY.PlayTick");
+        let paint = entry("MACHINE.Paint");
+        let keys = game.addr("MACHINE_keys");
+        let console = game.addr("MACHINE_console");
+        game.until_pc(sample);
+        // The return address on the 6502 stack points one byte before
+        // the next instruction. Replace sampled input after the real RTS.
+        let sp = game.vm.cpu().registers().sp;
+        let stack = 0x100 + u16::from(sp);
+        let resume = u16::from_le_bytes([game.read(stack + 1), game.read(stack + 2)]) + 1;
+        let (mut logic, mut draw, mut peak) = (0, 0, 0);
+        let mut cycles = vec![0_u64; 65536];
+        let mut charge = |pc: u16, cost| cycles[usize::from(pc)] += cost;
+        for _ in 0..64 {
+            game.until_pc(resume);
+            game.write(console, 7);
+            // Right, no fire, no contacts, fixed enemy decision.
+            for (offset, value) in [8, 0, 0, 255].into_iter().enumerate() {
+                game.write(keys + offset as u16, value);
+            }
+            game.until_pc(play);
+            let start = game.vm.cpu().cycles();
+            game.run_to(paint, &mut charge);
+            let middle = game.vm.cpu().cycles();
+            game.run_to(sample, &mut charge);
+            let end = game.vm.cpu().cycles();
+            logic += middle - start;
+            draw += end - middle;
+            peak = peak.max(end - start);
+            assert_eq!(game.vm.cpu().registers().sp, sp);
+        }
+        println!("actors={actors} xex={bytes} play={logic} draw={draw} peak={peak}");
+        let lf = game.listing.replace("\r\n", "\n");
+        let costs = routine_costs(&lf, &cycles);
+        assert_eq!(costs, routine_costs(&lf.replace('\n', "\r\n"), &cycles));
+        assert_eq!(costs.iter().map(|r| r.0).sum::<u64>(), logic + draw);
+        for (total, name, size) in costs {
+            println!("mr-robot,{actors},{name},{size},{total}");
+        }
+        assert_eq!(game.read(game.addr("PLAY_tick")), 64);
+        assert_eq!(game.word("PLAY_robot"), 36);
+        assert_eq!(game.read(game.addr("PLAY_robot") + 2), 152);
+        assert_eq!(game.word("ROOM_remaining"), 44);
+        assert_eq!(game.word("PLAY_score"), 80);
+        assert_eq!(
+            game.read(game.addr("ROOM_enemies")),
+            if actors { 4 } else { 0 }
+        );
+        if actors {
+            for (slot, col) in [27, 24, 21, 18].into_iter().enumerate() {
+                let code = 40 + 6 * slot as u8;
+                assert_eq!(game.read(0xa000 + 10 * 40 + col), code);
+            }
+            // Slot 3 is over the power glyph at column 18. Check the
+            // combined pixels, including bits contributed by each shape.
+            assert_eq!(game.read(0xa400 + 58 * 8 + 3), 0xeb | 0x14);
+            assert_eq!(game.read(0xa400 + 58 * 8 + 6), 0x28 | 0x7e);
+        }
+        assert!(
+            logic <= play_limit,
+            "actors={actors}, play took {logic} cycles"
+        );
+        assert!(
+            draw <= draw_limit,
+            "actors={actors}, draw took {draw} cycles"
+        );
+        assert!(
+            peak <= peak_limit,
+            "actors={actors}, peak was {peak} cycles"
+        );
     }
 }

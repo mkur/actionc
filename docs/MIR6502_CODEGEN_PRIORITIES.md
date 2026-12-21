@@ -8,6 +8,8 @@ array expressions in fast loops. Keep the current ZP placement order.
 
 The [address generation and reuse design](MIR6502_ADDRESS_GENERATION_DESIGN.md)
 defines the shared correctness and cost rules for priorities 1–3.
+The [measured implementation](benchmarks/6502-address-generation/README.md)
+records which opportunities paid off and which remain open.
 
 The ranking weighs measured cycles, whole-image size, how many programs
 benefit and how much new proof is needed. The [Mr. Robot assessment](benchmarks/6502-mr-robot-codegen/README.md)
@@ -20,7 +22,7 @@ ticks with four enemies. The experiments overlap.
 | 2 | Use existing ZP pointer pairs directly | Mr. Robot saved 5.5% in the compositor trial. TN, Lander and Boing also repeat pointer work. | Start with indexed reads from a stable pair, then add stores and read-modify-write expressions. |
 | 3 | Reduce repeated row arithmetic | The workspace build removes 384 multiply calls in Mr. Robot and saves 9.9% overall for 24 more XEX bytes. | Isolate and qualify the pending changes, then measure the remaining row products in support queries and enemy movement. |
 | 4 | Prove array write destinations across calls | [SORT](benchmarks/6502-zp-placement-after-policy/README.md#sort) has 90 bytes of conditional savings per image. | Prove the two bounded writes to `List` in `AddList` first, then handle all three swap paths together. |
-| 5 | Prune unused routines around inline assembly | [PMG](benchmarks/6502-intra-routine-zp-sharing/pmg.md#the-larger-opportunity-is-in-the-linker) saved 114–664 bytes in exploratory links across two demos and two runtimes. | Treat this as a separate linker project. Prove complete dependencies and layout independence before dropping a routine. |
+| 5 | Prune unused routines around inline assembly | [PMG](../samples/toolkit/modern/PMG.ACT) saved 114–664 bytes in exploratory links across two demos and two runtimes. | Treat this as a separate linker project. Prove complete dependencies and layout independence before dropping a routine. |
 | 6 | Reuse expired parameter slots under pressure | [CIRCLE](benchmarks/6502-intra-routine-zp-sharing/README.md#circle-has-two-useful-lifetimes-at-entry) saved 32 bytes per image and 1.7% inside `Circle`. The same approach gave little benefit elsewhere. | Revisit when a frame runs out of legal slots. Verify lifetimes through final placement, including spills and ABI capture. |
 
 ## What to do first
