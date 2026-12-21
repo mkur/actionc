@@ -22,7 +22,7 @@ class Original:
         m[0xD20A] = random
         c = self.cpu
         c.step()
-        for _ in range(50000):
+        for _ in range(500000):
             if c.pc == 0x7F7C:
                 return 0
             if c.pc == 0x805B:
@@ -54,6 +54,11 @@ def trace(driver, game, room, steps):
         p = a["DRIVER_keys"]
         ram[p : p + 4] = inputs
         driver.until("DRIVER.Done")
+        # The original waits inside its transporter routine for 116 frames.
+        if driver.byte("PLAY_transit"):
+            for _ in range(116):
+                driver.until("DRIVER.Done")
+            audit.check(not driver.byte("PLAY_transit"), "Transport duration")
         actual = driver.byte("DRIVER_result")
         prefix = f"Room {room}, tick {tick}, inputs {inputs.hex()}"
         audit.check(
@@ -103,11 +108,22 @@ def route(number):
     path = Path(__file__).with_name("routes") / f"{number:02}.txt"
     steps = []
     directions = {"W": 0, "L": 4, "R": 8, "U": 1, "D": 2, "": 0}
+    decision = 0
     for token in path.read_text().split():
+        if token.startswith("random="):
+            decision = int(token.split("=")[1])
+            continue
         action = token.rstrip("0123456789")
         count = int(token[len(action) :])
         steps.extend(
-            [(directions[action.removeprefix("J")], int(action.startswith("J")))]
+            [
+                (
+                    directions[action.removeprefix("J")],
+                    int(action.startswith("J")),
+                    0,
+                    decision,
+                )
+            ]
             * count
         )
     return steps

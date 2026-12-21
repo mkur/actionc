@@ -160,7 +160,7 @@ def room_one():
         ):
             raise AssertionError("Expected collision with slot 1 and a fresh room")
         steps = route(1)
-        for i, (stick, fire) in enumerate(steps):
+        for i, (stick, fire, _, _) in enumerate(steps):
             if i == len(steps) - 1 and atari.state()[-1]:
                 raise AssertionError("Missed PAL deadline")
             controlled(atari, stick, fire)

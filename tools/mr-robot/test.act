@@ -4,7 +4,7 @@ USE ROOM
 USE PLAY
 
 BYTE index,result
-BYTE command
+BYTE command,previous,x,y
 PLAY.Input keys
 
 PROC Done()
@@ -14,6 +14,8 @@ PROC Main()
   DO
     IF command=1 THEN
       result=BYTE(PLAY.PlayTick(keys))
+    ELSEIF command=2 THEN
+      result=PLAY.SelectPad(previous,x,y)
     ELSE
       result=BYTE(ROOM.Unpack(index))
       IF result=0 THEN result=BYTE(ROOM.IndexMarkers()) FI

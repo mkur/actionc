@@ -125,6 +125,26 @@ def compare(game):
                     )
                 else:
                     same((x, y), (ref[0x4020 + i], ref[0x4024 + i]), table)
+        if ref[0x4028]:
+            driver.ram[driver.addr["DRIVER_command"]] = 2
+            for prev in range(4):
+                for i in range(4):
+                    selector = audit.MPU(memory=ref.copy(), pc=0x8B0A)
+                    for key, address, value in [
+                        ("previous", 0x4028, prev),
+                        ("x", 0xAD, ref[0x4020 + i]),
+                        ("y", 0xAE, ref[0x4024 + i]),
+                    ]:
+                        selector.memory[address] = value
+                        driver.ram[driver.addr["DRIVER_" + key]] = value
+                    audit.run_to(selector, 0x8B4F)
+                    driver.until("DRIVER.Done")
+                    same(
+                        driver.byte("DRIVER_result"),
+                        selector.memory[0x4028],
+                        "transporter",
+                    )
+            driver.ram[driver.addr["DRIVER_command"]] = 0
     print("22 rooms matched, including 17,600 expanded cells and ordered slots")
     from replay import movements
 

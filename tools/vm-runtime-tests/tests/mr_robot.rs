@@ -229,3 +229,33 @@ fn spring_relaunches_and_bonus_life_is_optional() {
     assert_eq!(game.read(actor + 8), 31);
     assert_eq!(game.read(game.addr("PLAY_bounce")), 8);
 }
+
+#[test]
+fn transport_advances_enemies_and_skips_the_entrance() {
+    let mut game = Game::new();
+    game.until("ROOM.IndexMarkers");
+    let grid = game.word("ROOM_cells");
+    for x in [1, 9, 17, 25] {
+        game.write(grid + 760 + x, 11);
+    }
+    game.until("DRIVER.Done");
+    let controls = game.addr("DRIVER_keys");
+    let transit = game.addr("PLAY_transit");
+    game.write(game.addr("DRIVER_command"), 1);
+    game.advance(1);
+    game.write(controls + 1, 1);
+    game.advance(1);
+    assert_eq!(game.read(transit), 116);
+    game.write(controls + 1, 0);
+    game.advance(56);
+    assert_eq!(game.word("PLAY_robot"), 68);
+    game.advance(60);
+    assert_eq!(game.read(transit), 0);
+    assert_eq!(game.read(game.addr("PLAY_tick")), 118);
+    game.advance(1);
+    game.write(controls + 1, 1);
+    game.advance(1);
+    assert_eq!(game.read(transit), 116);
+    game.advance(56);
+    assert_eq!(game.word("PLAY_robot"), 36);
+}

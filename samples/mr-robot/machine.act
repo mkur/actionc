@@ -332,6 +332,12 @@ PUBLIC PROC Paint()
   Player()
   StatusLine()
   Audio()
+  IF PLAY.transit THEN
+    OS.PCOLR0=(PLAY.transit RSH 2) & 14
+    IF PLAY.sound THEN POKEY.AUDC1=$A4 POKEY.AUDF1=PLAY.transit FI
+  ELSE
+    OS.PCOLR0=$0E
+  FI
 RETURN
 
 PUBLIC PROC Show(BYTE level)

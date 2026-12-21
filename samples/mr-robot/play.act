@@ -17,7 +17,7 @@ PUBLIC TYPE Enemy=[BYTE x,y,alive INT dx,dy]
 PUBLIC Enemy ARRAY bots(4)
 PUBLIC BYTE cursor,shield,lives,energy,sound
 PUBLIC CARD thousands
-PUBLIC BYTE bounce
+PUBLIC BYTE bounce,transit,destination
 PUBLIC TYPE Effect=ENUM [Quiet Pickup Takeoff Powered Hit]
 PUBLIC Effect cue
 
@@ -157,6 +157,7 @@ PUBLIC PROC Enter()
   SYS.SetBlock(fuse,16,0)
   nextBomb=0 burning=0
   shield=0 energy=99 bounce=0
+  transit=0 destination=0
   cue=Effect.Quiet
   robot.x=4*spawn.x
   robot.y=8*(spawn.y+1)
@@ -257,6 +258,29 @@ PROC MoveAcross()
   FI
 RETURN
 
+; The packed rooms use four pads, in reverse scan order. Skip the entrance.
+PUBLIC BYTE FUNC SelectPad(BYTE previous,x,y)
+  BYTE i
+  i=(previous+1) & 3
+  IF pads(i).x=x AND pads(i).y=y THEN i=(i+1) & 3 FI
+RETURN(i)
+
+PROC Travel()
+  transit==-1
+  IF transit=60 THEN
+    destination=SelectPad(destination,col,row)
+    robot.x=pads(destination).x*4
+    robot.y=pads(destination).y*8
+    robot.peak=robot.y
+    robot.dx=1
+    shield=0
+    floor=Cell.Empty
+    MoveAcross()
+  ELSEIF transit=0 THEN
+    robot.state=Motion.Walking
+  FI
+RETURN
+
 BYTE FUNC Ladder(Cell tile)
 RETURN(tile=Cell.LadderL OR tile=Cell.LadderR)
 
@@ -343,6 +367,11 @@ PROC Walk(Input keys)
   robot.stick=keys.stick
   robot.state=Motion.Walking
   IF pressed THEN
+    IF floor=Cell.Portal AND portals=4 THEN
+      robot.state=Motion.Transport
+      transit=116
+      RETURN
+    FI
     Launch()
   ELSEIF (tick & 3)=0 THEN
     CASE floor OF
@@ -365,6 +394,12 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
   tick==+1
   cue=Effect.Quiet
   MoveEnemy(keys.random)
+  IF transit THEN
+    Fuses()
+    Travel()
+    IF transit THEN RETURN(Outcome.Running) FI
+    RETURN(Resolve(keys.hits))
+  FI
   IF bounce THEN bounce==-1 FI
   IF robot.y>=178 THEN RETURN(Outcome.Died) FI
   IF robot.y<robot.peak THEN
@@ -391,5 +426,6 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
   WHEN Motion.Climbing THEN Climb()
   ELSE Walk(keys)
   ESAC
+IF transit THEN RETURN(Outcome.Running) FI
 RETURN(Resolve(keys.hits))
 ENDMODULE
