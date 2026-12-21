@@ -178,3 +178,33 @@ fn seven_byte_records_preserve_full_offsets_and_order() {
         }
     }
 }
+
+#[test]
+fn single_record_reads_pay_for_their_complete_setup() {
+    let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
+Item ARRAY items(4)=$50FF
+BYTE slot=$0800
+CARD result=$0802
+PROC Read()
+ result=items(slot).last
+RETURN
+PROC Masked()
+ result=items(slot & 3).last
+RETURN
+PROC Main()
+RETURN
+";
+    let config = Mir6502Config::optimized();
+    let mut before = config.clone();
+    before.enable_indexed_address_values = false;
+    let (old, old_pc) = compile(source, Runtime::Standalone, false, &before);
+    let (new, new_pc) = compile(source, Runtime::Standalone, false, &config);
+    let size = |entries: &std::collections::BTreeMap<String, u16>, a: &str, b: &str| {
+        entries[b] - entries[a]
+    };
+    assert!(new.len() < old.len(), "{} -> {}", old.len(), new.len());
+    for (a, b) in [("Read", "Masked"), ("Masked", "Main")] {
+        assert!(size(&new_pc, a, b) < size(&old_pc, a, b), "{a}");
+    }
+    assert!(size(&new_pc, "Masked", "Main") < size(&new_pc, "Read", "Masked"));
+}

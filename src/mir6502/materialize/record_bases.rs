@@ -1,4 +1,5 @@
 //! Final-layout, block-local record base reuse with complete rollback.
+mod scaled;
 use super::*;
 use crate::mir6502::PreEmission;
 use crate::mir6502::analysis::record_bases::{
@@ -9,6 +10,11 @@ use crate::mir6502::ir::MirRoutine;
 use crate::mir6502::rewrite::context::{MirExitStateChange, MirProof};
 use crate::mir6502::rewrite::plan::{MirChangeSet, MirPostHomeRewritePlan};
 use crate::mir6502::rewrite::posthome::estimated_6502_cost;
+
+fn has_scaled_index(program: &MirProgram, config: &Mir6502Config) -> bool {
+    config.enable_indexed_address_values && program.routines.iter().flat_map(|r| &r.blocks)
+        .flat_map(|b| &b.ops).any(|op| matches!(op, MirOp::AdvanceAddress {scale: 7, ..}))
+}
 
 #[allow(dead_code)]
 fn memory(program: &MirProgram, origin: u16) -> Option<MirPhysicalMemory> {
@@ -67,7 +73,7 @@ pub(in crate::mir6502) fn select_costed_traced(
             writes: config.enable_record_base_writes,
             parameter_origins: config.enable_record_base_parameter_origins,
         };
-        let Some((proposed, mut stats, accepted, replays)) = apply_reuse(&baseline, &map, options, trace) else {
+        let Some((proposed, mut stats, accepted, replays)) = apply_reuse(&baseline, &map, options, config, trace) else {
             return Ok(baseline);
         };
         if accepted.is_empty() {
@@ -95,6 +101,8 @@ pub(in crate::mir6502) fn select_costed_traced(
                 .zip(&baseline.routines)
                 .any(|(a, b)| a.frame != b.frame)
             || !occupied(&proposed).is_subset(&occupied(&baseline))
+            || (has_scaled_index(&baseline, config)
+                && !replay_selected(&baseline, &proposed, &final_map, config, &trace::Trace::disabled()))
             || replays.iter().any(|(routine, proof)| {
                 !crate::mir6502::analysis::record_bases::validate_placement(
                     proof, routine, &final_map,
@@ -118,7 +126,7 @@ pub(in crate::mir6502) fn select_costed_traced(
 }
 
 fn apply_reuse(
-    baseline: &MirProgram, map: &MirPhysicalMemory, options: RecordBaseOptions,
+    baseline: &MirProgram, map: &MirPhysicalMemory, options: RecordBaseOptions, config: &Mir6502Config,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>, Vec<(MirRoutine, RecordBaseProof)>)> {
     let mut proposed = baseline.clone();
@@ -143,6 +151,12 @@ fn apply_reuse(
                     )
                     .is_none()
                     {
+                        continue;
+                    }
+                    if config.enable_indexed_address_values
+                        && let Some(plan) = scaled::select(routine, block, index, context, map)
+                    {
+                        plans.push(plan);
                         continue;
                     }
                     let site = MirSite::Op {
@@ -205,7 +219,7 @@ pub(in crate::mir6502) fn replay_selected(
 ) -> bool {
     let options = RecordBaseOptions { writes: config.enable_record_base_writes,
         parameter_origins: config.enable_record_base_parameter_origins };
-    apply_reuse(before, map, options, trace).is_some_and(|(p, _, _, _)| p == *selected)
+    apply_reuse(before, map, options, config, trace).is_some_and(|(p, _, _, _)| p == *selected)
 }
 
 #[cfg(test)]

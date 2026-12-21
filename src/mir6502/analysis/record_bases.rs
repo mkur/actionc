@@ -504,7 +504,7 @@ impl State {
     }
 }
 
-fn load_source(op: &MirOp) -> Option<MirValue> {
+pub(in crate::mir6502) fn load_source(op: &MirOp) -> Option<MirValue> {
     match op {
         MirOp::Load {
             dst: MirDef::Reg(MirReg::A),
