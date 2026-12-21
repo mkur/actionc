@@ -191,3 +191,23 @@ fn surfaces_move_on_their_own_cadence() {
         );
     }
 }
+
+#[test]
+fn ignition_explosion_and_expiry() {
+    let mut game = Game::new();
+    game.surface(19);
+    let tile = game.word("ROOM_cells") + 761;
+    game.advance(99);
+    assert_eq!(game.read(tile), 9);
+    game.advance(1);
+    assert_eq!(game.read(tile), 10);
+    game.advance(1);
+    assert_eq!(game.read(game.addr("DRIVER_result")), 2);
+    game.advance(19);
+    assert_eq!(game.read(tile), 0);
+    game.surface(19);
+    let fuse = game.addr("PLAY_fuse");
+    game.write(fuse, 100);
+    game.advance(1);
+    assert_eq!(game.read(tile), 19, "busy next slot");
+}

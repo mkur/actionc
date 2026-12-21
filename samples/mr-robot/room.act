@@ -5,7 +5,7 @@ USE SYS
 PUBLIC CONST Columns=40, Rows=20, Capacity=800
 PUBLIC TYPE Cell=ENUM [
   Empty=0 BeltRight BeltLeft Escalator Pole LeftEnd RightEnd
-  Power=8 Portal=11 MagnetL MagnetR Sound Life
+  Power=8 Lit Blast Portal MagnetL MagnetR Sound Life
   Spent=17 Light Bomb EdgeL EdgeR LadderL LadderR SpringL Spring SpringR
   CoilA=32 CoilB CoilC CoilD CoilE CoilF CoilG CoilH
   Monster=43 Start ColorSpace=144

@@ -73,6 +73,9 @@ def trace(driver, game, room, steps):
             audit.check(value == want, f"{prefix} {field} {value} expected {want}")
         for i in range(driver.byte("ROOM_enemies")):
             bot = a["PLAY_bots"] + 7 * i
+            audit.check(ram[bot + 2] == m[0x40A4 + i], f"{prefix} enemy {i} activity")
+            if not ram[bot + 2]:
+                continue
             audit.check(
                 ram[bot : bot + 2] == bytes((m[0x4084 + i], m[0x408C + i])),
                 f"{prefix} enemy {i}: {list(ram[bot : bot + 2])} vs {m[0x4084 + i]},{m[0x408C + i]}",

@@ -1,4 +1,5 @@
 MODULE PLAY
+USE SYS
 USE ALL FROM ROOM
 
 PUBLIC TYPE Input=[BYTE stick,fire,hits,random]
@@ -29,6 +30,38 @@ PROC Credit(CARD value)
     score==-1000
     thousands==+1
   FI
+RETURN
+
+; Dormant bombs are ordinary terrain. A full ring delays ignition even if
+; a different slot has already expired.
+BYTE ARRAY fuse(16),bombX(16),bombY(16)
+BYTE nextBomb,burning
+
+PROC Ignite()
+  IF fuse(nextBomb) THEN RETURN FI
+  Change(row,col,Cell.Lit)
+  bombX(nextBomb)=col bombY(nextBomb)=row
+  fuse(nextBomb)=120
+  nextBomb=(nextBomb+1) & 15
+  burning==+1
+RETURN
+
+PROC Fuses()
+  BYTE i
+  IF burning=0 THEN RETURN FI
+  FOR i=0 TO 15 DO
+    IF fuse(i) THEN
+      fuse(i)==-1
+      IF fuse(i)=20 THEN
+        Change(bombY(i),bombX(i),Cell.Blast)
+        Credit(50)
+        cue=Effect.Hit
+      ELSEIF fuse(i)=0 THEN
+        Change(bombY(i),bombX(i),Cell.Empty)
+        burning==-1
+      FI
+    FI
+  OD
 RETURN
 
 PROC StartEnemies()
@@ -67,6 +100,10 @@ PROC MoveEnemy(BYTE random)
         dx=-dx dy=0
       WHEN Cell.LadderL THEN dy=bots(cursor).dy
       WHEN Cell.Pole THEN dy=1
+      WHEN Cell.Blast THEN
+        bots(cursor).alive=0
+        Credit(1000)
+        RETURN
       WHEN Cell.Escalator THEN dy=-1
       ELSE
         dy=0
@@ -95,6 +132,8 @@ RETURN
 Outcome FUNC Resolve(BYTE hits)
   INT i
   IF shield THEN shield==-1 FI
+  Fuses()
+  IF floor=Cell.Blast THEN RETURN(Outcome.Died) FI
   i=3
   WHILE hits#0 AND i>=0 DO
     IF (hits & (1 LSH i))#0 AND bots(i).alive THEN
@@ -114,6 +153,8 @@ RETURN(Outcome.Running)
 
 PUBLIC PROC Enter()
   StartEnemies()
+  SYS.SetBlock(fuse,16,0)
+  nextBomb=0 burning=0
   shield=0 energy=99
   cue=Effect.Quiet
   robot.x=4*spawn.x
@@ -136,6 +177,21 @@ Cell FUNC Support(INT y)
   ELSE RETURN(tile)
   ESAC
 
+; A spark covers the bonus until it moves past. Test its logical footprint
+; here, independent of screen codes or the drawing order.
+BYTE FUNC Covered(BYTE x,y)
+  BYTE i
+  FOR i=0 TO 3 DO
+    IF bots(i).alive THEN
+      BEGIN
+        LET left=bots(i).x RSH 2
+        LET top=bots(i).y RSH 1
+        IF x>=left AND x<left+3 AND y>=top AND y<top+2 THEN RETURN(1) FI
+      END
+    FI
+  OD
+RETURN(0)
+
 ; The robot spans the current column and its left neighbor above the feet.
 PROC TakeItem()
   BYTE y,x,bottom
@@ -146,11 +202,13 @@ PROC TakeItem()
     IF x THEN x==-1 FI
     WHILE x<=col DO
       IF cells(y,x)=Cell.Power OR cells(y,x)=Cell.Sound THEN
-        IF cells(y,x)=Cell.Power THEN shield=255 ELSE sound=sound XOR 1 FI
-        Change(y,x,Cell.Empty)
-        Credit(100)
-        cue=Effect.Powered
-        RETURN
+        IF Covered(x,y)=0 THEN
+          IF cells(y,x)=Cell.Power THEN shield=255 ELSE sound=sound XOR 1 FI
+          Change(y,x,Cell.Empty)
+          Credit(100)
+          cue=Effect.Powered
+          RETURN
+        FI
       FI
       x==+1
     OD
@@ -170,6 +228,8 @@ PROC Contact()
     remaining==-1
     Credit(10)
     cue=Effect.Pickup
+  ELSEIF floor=Cell.Bomb THEN
+    Ignite()
   FI
   TakeItem()
 RETURN
