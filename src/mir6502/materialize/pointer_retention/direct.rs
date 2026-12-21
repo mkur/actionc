@@ -36,6 +36,68 @@ fn access(ops: &[MirOp], lo: MirFixedZpSlot) -> Option<(usize, Vec<MirOp>)> {
     let a = MirDef::Reg(MirReg::A);
     match ops {
         [
+            payload,
+            MirOp::StoreIndirect {
+                consumer: DEFAULT_POINTER_PAIR,
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                offset,
+            },
+            ..,
+        ] if record_bases::load_source(payload).is_some() => Some((
+            2,
+            vec![
+                payload.clone(),
+                MirOp::StoreIndirect {
+                    consumer: pair,
+                    src: MirValue::Def(a),
+                    offset: *offset,
+                },
+            ],
+        )),
+        [
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src:
+                    MirAddr::FixedIndirectIndexedY {
+                        zp: MirFixedZpSlot(POINTER_SCRATCH_LO),
+                    },
+                width: MirWidth::Byte,
+            },
+            binary @ MirOp::Binary {
+                op: MirBinaryOp::Or | MirBinaryOp::Xor,
+                dst: MirDef::Reg(MirReg::A),
+                left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                right: MirValue::PointerCell(MirMem::ZeroPage(_)),
+                width: MirWidth::Byte,
+                carry_in: None,
+                carry_out: MirCarryOut::Ignore,
+            },
+            MirOp::Store {
+                dst:
+                    MirAddr::FixedIndirectIndexedY {
+                        zp: MirFixedZpSlot(POINTER_SCRATCH_LO),
+                    },
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+            ..,
+        ] => Some((
+            3,
+            vec![
+                MirOp::Load {
+                    dst: a.clone(),
+                    src: MirAddr::FixedIndirectIndexedY { zp: lo },
+                    width: MirWidth::Byte,
+                },
+                binary.clone(),
+                MirOp::Store {
+                    dst: MirAddr::FixedIndirectIndexedY { zp: lo },
+                    src: MirValue::Def(a),
+                    width: MirWidth::Byte,
+                },
+            ],
+        )),
+        [
             MirOp::LoadIndirect {
                 consumer: DEFAULT_POINTER_PAIR,
                 dst: MirDef::Reg(MirReg::A),
@@ -185,6 +247,112 @@ fn plan(
     })
 }
 
+// Both operands have already been selected as direct reads. Only remove
+// temporary definitions that die here, leaving the original read order.
+fn combine(
+    r: &MirRoutine,
+    b: &MirBlock,
+    i: usize,
+    c: &PostHomeRewriteContext<'_, '_>,
+) -> Option<MirPostHomeRewritePlan> {
+    let store = |op: &MirOp| match op {
+        MirOp::Store {
+            dst: MirAddr::Direct(MirMem::ZeroPage(zp)),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        } => Some(*zp),
+        _ => None,
+    };
+    let binary = |op: &MirOp, slot| match op {
+        MirOp::Binary {
+            op: op @ (MirBinaryOp::Or | MirBinaryOp::Xor),
+            dst: MirDef::Reg(MirReg::A),
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::PointerCell(MirMem::ZeroPage(zp)),
+            width: MirWidth::Byte,
+            carry_in: None,
+            carry_out: MirCarryOut::Ignore,
+        } if *zp == slot => Some(*op),
+        _ => None,
+    };
+    let (len, zp, op) = match &b.ops[i..] {
+        [
+            MirOp::LoadIndirect {
+                consumer: MirAddressConsumer::IndirectIndexedY(_),
+                dst: MirDef::Reg(MirReg::A),
+                offset: first,
+            },
+            s1,
+            MirOp::LoadIndirect {
+                consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo }),
+                dst: MirDef::Reg(MirReg::A),
+                offset: second,
+            },
+            s2,
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Direct(MirMem::ZeroPage(tmp)),
+                width: MirWidth::Byte,
+            },
+            op,
+            ..,
+        ] if first == second && *tmp == store(s1)? && *tmp != store(s2)? => {
+            (6, *lo, binary(op, store(s2)?)?)
+        }
+        [
+            MirOp::Load {
+                src: MirAddr::FixedIndirectIndexedY { .. },
+                dst: MirDef::Reg(MirReg::A),
+                width: MirWidth::Byte,
+            },
+            s,
+            MirOp::Load {
+                src: MirAddr::FixedIndirectIndexedY { zp },
+                dst: MirDef::Reg(MirReg::A),
+                width: MirWidth::Byte,
+            },
+            op,
+            ..,
+        ] => (4, *zp, binary(op, store(s)?)?),
+        _ => return None,
+    };
+    if zp.0 == 255 || !r.frame.fixed_zero_page.contains(&MirFixedZpSlot(zp.0 + 1)) {
+        return None;
+    }
+    // The accumulator already holds the expression result. Include a
+    // private spill/reload in the proposal only if the home dies as well.
+    let len = match &b.ops[i + len..] {
+        [
+            save,
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Direct(MirMem::ZeroPage(t)),
+                width: MirWidth::Byte,
+            },
+            ..,
+        ] if store(save) == Some(*t) => len + 2,
+        _ => len,
+    };
+    crate::mir6502::rewrite::posthome::structural_plan(
+        r,
+        c,
+        b.id,
+        i..i + len,
+        vec![
+            b.ops[i].clone(),
+            MirOp::BinaryDirectIndexedByte {
+                op,
+                source: MirByteIndexedSource::FixedIndirectY { zp },
+                carry_in: None,
+                carry_out: MirCarryOut::Ignore,
+            },
+        ],
+        MirExitStateChange::default(),
+        "pointer-direct-bitwise",
+        0,
+    )
+}
+
 pub(super) fn discover(
     r: &MirRoutine,
     c: &PostHomeRewriteContext<'_, '_>,
@@ -193,8 +361,10 @@ pub(super) fn discover(
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for b in &r.blocks {
-        for i in 0..b.ops.len().saturating_sub(4) {
+        for i in 0..b.ops.len().saturating_sub(3) {
             if let Some(p) = plan(r, b, i, c, map, private) {
+                plans.push(p);
+            } else if let Some(p) = combine(r, b, i, c) {
                 plans.push(p);
             }
         }

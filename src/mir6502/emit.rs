@@ -3383,11 +3383,13 @@ fn emit_op(
                     match op {
                         MirBinaryOp::Add => emitter.emit_adc_indirect_indexed_y(operand),
                         MirBinaryOp::Sub => emitter.emit_sbc_indirect_indexed_y(operand),
+                        MirBinaryOp::Or => emitter.emit_ora_indirect_indexed_y(operand),
+                        MirBinaryOp::Xor => emitter.emit_eor_indirect_indexed_y(operand),
                         _ => unsupported(
                             ctx,
                             routine,
                             block,
-                            "fixed indirect indexed byte binary only supports addition/subtraction",
+                            "unsupported fixed indirect indexed byte operation",
                         ),
                     }
                 }

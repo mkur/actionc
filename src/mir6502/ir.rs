@@ -902,7 +902,8 @@ pub enum MirOp {
     /// Native byte arithmetic with A as both the left operand and result and
     /// a directly addressable byte selected through X or Y as the right
     /// operand. Absolute indexing admits addition with ignored output carry;
-    /// fixed indirect indexing also admits initialized add/sub carry chains.
+    /// fixed indirect indexing also admits initialized add/sub carry chains
+    /// and carry-free OR/XOR.
     BinaryDirectIndexedByte {
         op: MirBinaryOp,
         source: MirByteIndexedSource,

@@ -23,7 +23,7 @@ impl VmRunHooks for Accesses {
         let op = ram.read(r.pc);
         let operand = r.pc.wrapping_add(1);
         let address = match op {
-            0xB1 | 0x91 => ram
+            0xB1 | 0x91 | 0x11 | 0x51 => ram
                 .read_word(u16::from(ram.read(operand)))
                 .wrapping_add(u16::from(r.y)),
             0xBD | 0x9D => ram.read_word(operand).wrapping_add(u16::from(r.x)),
@@ -256,7 +256,7 @@ fn assigned_zp_pointer_reads_keep_page_carry_and_alias_order() {
 PROC Test(BYTE POINTER src, mask, dest)
  result=src(1)
  dest(0)=src(0) % mask(0)
- dest(1)=src(1) % mask(1)
+ dest(1)=src(1) ! mask(1)
 RETURN
 PROC Main()
  Test($5000,$5200,$5300)
@@ -282,6 +282,29 @@ RETURN
             );
             assert_eq!(machine::bytes(&vm, 0x800, 1), [0x24]);
             assert_eq!(machine::bytes(&vm, 0x50ff, 4), [0x42, 0x43, 0x4b, 0xbb]);
+            // Repoint the first parameter by writing its own low byte.
+            // The second read must use the changed pointer. The SArgs
+            // descriptor contains the actual contiguous parameter frame.
+            let descriptor = entry["Test"] + 3;
+            let frame = vm.bus().ram().read_word(descriptor);
+            assert!((0xe0..=0xea).contains(&frame));
+            vm.bus_mut().ram_mut().write(0x5044, 0x77);
+            vm = machine::call(
+                vm,
+                &mut accesses,
+                entry["Test"],
+                &[0xff, 0x50, 0xff, 0x52, frame as u8, 0],
+            );
+            assert_eq!(machine::bytes(&vm, frame, 2), [0x43, 0x7f]);
+            if options.enable_pointer_loop_retention {
+                let body = machine::bytes(
+                    &vm,
+                    entry["Test"],
+                    usize::from(entry["Main"] - entry["Test"]),
+                );
+                assert!(body.windows(2).any(|w| w == [0x11, frame as u8 + 2]));
+                assert!(body.windows(2).any(|w| w == [0x51, frame as u8 + 2]));
+            }
             (image.len(), accesses.0)
         };
         let (original, reference) = run(&before);

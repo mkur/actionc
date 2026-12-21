@@ -543,6 +543,11 @@ impl TrackedEmitter {
         self.state.load_a_unknown();
     }
 
+    pub(crate) fn emit_ora_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
+        self.emitter.emit_ora_indirect_indexed_y(indexed);
+        self.state.load_a_unknown();
+    }
+
     pub(crate) fn emit_ora_imm(&mut self, value: u8) {
         self.emitter.emit_ora_imm(value);
         self.state.load_a_unknown();
@@ -562,6 +567,11 @@ impl TrackedEmitter {
 
     pub(crate) fn emit_ora_zero_page(&mut self, zero_page: ZeroPage) {
         self.emitter.emit_ora_zero_page(zero_page);
+        self.state.load_a_unknown();
+    }
+
+    pub(crate) fn emit_eor_indirect_indexed_y(&mut self, indexed: IndirectIndexedY) {
+        self.emitter.emit_eor_indirect_indexed_y(indexed);
         self.state.load_a_unknown();
     }
 

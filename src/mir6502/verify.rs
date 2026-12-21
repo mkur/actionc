@@ -1755,16 +1755,20 @@ impl MirVerifier<'_> {
                             && *carry_out == super::ir::MirCarryOut::Ignore
                     }
                     MirByteIndexedSource::FixedIndirectY { zp } => {
-                        zp.0 < 255 && matches!((op, carry_in),
+                        zp.0 < 255 && match (op, carry_in) {
                             (MirBinaryOp::Add, Some(MirCarryIn::Clear))
-                            | (MirBinaryOp::Sub, Some(MirCarryIn::Set)))
+                            | (MirBinaryOp::Sub, Some(MirCarryIn::Set)) => true,
+                            (MirBinaryOp::Or | MirBinaryOp::Xor, None) =>
+                                *carry_out == super::ir::MirCarryOut::Ignore,
+                            _ => false,
+                        }
                     }
                 };
                 if !valid {
                     self.diagnostics.push(MirDiagnostic::block(
                         &routine.name,
                         block,
-                        "direct indexed byte binary requires add, clear carry input, and ignored carry output; fixed indirect permits initialized add/sub carry chains with a non-wrapping pair",
+                        "direct indexed byte binary requires add, clear carry input, and ignored carry output; fixed indirect permits initialized add/sub carry chains or carry-free OR/XOR with a non-wrapping pair",
                     ));
                 }
                 if !matches!(
@@ -3706,6 +3710,29 @@ mod tests {
                 .message
                 .contains("spill sp0+0 may be read before definition")
         );
+    }
+
+    #[test]
+    fn indirect_bitwise_requires_contiguous_lanes_and_no_carry_contract() {
+        let check = |addr, op, carry_in, carry_out| {
+            let operation = MirOp::BinaryDirectIndexedByte {
+                op,
+                source: MirByteIndexedSource::FixedIndirectY { zp: MirFixedZpSlot(addr) },
+                carry_in,
+                carry_out,
+            };
+            let mut r = routine(RoutineId(0), "Main", vec![block_with_ops(
+                MirBlockId(0), "bb0", vec![operation], MirTerminator::Return,
+            )]);
+            r.frame.fixed_zero_page = vec![MirFixedZpSlot(0xFE), MirFixedZpSlot(0xFF)];
+            verify_program(&program_with_routines(vec![r]), MirPhase::PostHome).is_ok()
+        };
+        for op in [MirBinaryOp::Or, MirBinaryOp::Xor] {
+            assert!(check(0xFE, op, None, MirCarryOut::Ignore));
+            assert!(!check(0xFF, op, None, MirCarryOut::Ignore));
+            assert!(!check(0xFE, op, Some(MirCarryIn::Clear), MirCarryOut::Ignore));
+            assert!(!check(0xFE, op, None, MirCarryOut::Produce));
+        }
     }
 
     #[test]

@@ -739,10 +739,13 @@ indirect memory effect.
 Selection must preserve the source read's ordering and prove that any
 source-visible operation crossed by the rewrite is unaffected. Absolute
 sources also prove that removed compiler homes cannot alias the indexed byte
-range. The initial contract permits only addition with clear carry and ignored
-carry-out, corresponding to `CLC` followed by `ADC absolute,X`,
-`ADC absolute,Y`, or `ADC ($zp),Y`; other arithmetic and carry contracts stay
-in the ordinary MIR form until they have their own verified lowering.
+range. Absolute operands permit addition with clear carry and ignored
+carry-out. Fixed indirect operands permit initialized addition or subtraction
+and byte OR or XOR with no carry input and ignored carry output. OR and XOR
+read A and Y, update A and N/Z, and preserve C/V and Y. Both pointer lanes
+must be contiguous within ZP. The original source read precedes the second
+read even for commutative operations. A store ends the proof for the next
+access unless its entire footprint is disjoint from the pointer bytes.
 
 ### Pointer byte increment fusion
 
