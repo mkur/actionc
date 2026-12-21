@@ -127,15 +127,46 @@ pub(super) fn select(
             index: MirValue::Def(MirDef::Reg(MirReg::A)),
             scale: 7,
         },
-        MirOp::LoadIndirect {
-            consumer: DEFAULT_POINTER_PAIR,
-            offset,
-            ..
-        },
-        ..,
+        rest @ ..,
     ] = tail
     else {
         return None;
+    };
+    // Only the setup changes. Keep the payload computation and the original
+    // ordered consumer operations, including the second lane of word stores.
+    let offset = match rest {
+        [
+            MirOp::LoadIndirect {
+                consumer: DEFAULT_POINTER_PAIR,
+                offset,
+                ..
+            },
+            ..,
+        ] => *offset,
+        [
+            payload,
+            MirOp::StoreIndirect {
+                consumer: DEFAULT_POINTER_PAIR,
+                offset,
+                ..
+            },
+            ..,
+        ] if load_source(payload).is_some() => *offset,
+        [
+            payload,
+            MirOp::Binary {
+                dst: MirDef::Reg(MirReg::A),
+                width: MirWidth::Byte,
+                ..
+            },
+            MirOp::StoreIndirect {
+                consumer: DEFAULT_POINTER_PAIR,
+                offset,
+                ..
+            },
+            ..,
+        ] if load_source(payload).is_some() => *offset,
+        _ => return None,
     };
     if setup_pair(&tail[..4])? != POINTER_SCRATCH_LO {
         return None;
@@ -163,7 +194,7 @@ pub(super) fn select(
     let access = MirAddressUse {
         base: MirAddressBase::Captured(base),
         index: Some((captured, 7)),
-        displacement: *offset,
+        displacement: offset,
         width: MirWidth::Byte,
     };
     let cv = MirFlagSet {
@@ -199,7 +230,7 @@ pub(super) fn select(
         },
         observations: vec![],
         family_priority: 1,
-        estimated_byte_saving: if bounded { 31 } else { 9 },
-        estimated_cycle_saving: if bounded { 48 } else { 12 },
+        estimated_byte_saving: if bounded { 32 } else { 8 },
+        estimated_cycle_saving: if bounded { 56 } else { 16 },
     })
 }

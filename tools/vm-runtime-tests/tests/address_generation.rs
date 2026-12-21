@@ -208,3 +208,44 @@ RETURN
     }
     assert!(size(&new_pc, "Masked", "Main") < size(&new_pc, "Read", "Masked"));
 }
+
+#[test]
+fn record_store_keeps_destination_capture_and_rhs_order() {
+    let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
+Item ARRAY items(4)=$50FF
+BYTE slot=$0800,calls=$0801
+CARD FUNC Change()
+ calls==+1
+ slot==+1
+RETURN($4275)
+PROC Update()
+ items(slot).first=Change()
+ items(slot).last=items(slot).first
+ items(slot).tag=slot
+RETURN
+PROC Main()
+RETURN
+";
+    let config = Mir6502Config::optimized();
+    let mut before = config.clone();
+    before.enable_indexed_address_values = false;
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let run = |options: &Mir6502Config| {
+            let (image, entry) = compile(source, runtime, false, options);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let ram = vm.bus_mut().ram_mut();
+            ram.map(0x800, &[36, 0]).unwrap();
+            ram.map(0x51FA, &[0x5A; 16]).unwrap();
+            let mut accesses = Accesses::default();
+            vm = machine::call(vm, &mut accesses, entry["Update"], &[]);
+            assert_eq!(machine::bytes(&vm, 0x800, 2), [37, 1]);
+            assert_eq!(vm.bus().ram().read(0x5101 + 37 * 7), 37);
+            (image.len(), (accesses.0, machine::bytes(&vm, 0x51FA, 16)))
+        };
+        let (original, reference) = run(&before);
+        let (candidate, actual) = run(&config);
+        assert_eq!(actual, reference);
+        assert!(candidate < original);
+    }
+}
