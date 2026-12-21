@@ -3048,6 +3048,8 @@ pub(super) fn try_prepare_dynamic_byte_index(
     }
 }
 
+// This shortcut emits a scale of two. A word field in a larger record
+// must keep the stride of its enclosing element, including in the LEA path.
 pub(super) fn try_prepare_dynamic_word_index(
     ops: &[MirOp],
     index: usize,
@@ -3080,7 +3082,7 @@ pub(super) fn try_prepare_dynamic_word_index(
                     offset,
                 },
             width: MirWidth::Word,
-        } if *access_index_temp == index_temp && *elem_size > 1 => {
+        } if *access_index_temp == index_temp && *elem_size == 2 => {
             let Some(MirOp::Store {
                 dst: MirAddr::Direct(store_dst),
                 src: MirValue::Def(store_src),
@@ -3111,7 +3113,7 @@ pub(super) fn try_prepare_dynamic_word_index(
                 },
             src,
             width: MirWidth::Word,
-        } if *access_index_temp == index_temp && *elem_size > 1 => {
+        } if *access_index_temp == index_temp && *elem_size == 2 => {
             materialize_dynamic_word_index_write(
                 pointer_value_from_mem(ptr),
                 index_value,
@@ -3132,7 +3134,7 @@ pub(super) fn try_prepare_dynamic_word_index(
                 },
             src,
             width: MirWidth::Word,
-        } if *access_index_temp == index_temp && *elem_size > 1 => {
+        } if *access_index_temp == index_temp && *elem_size == 2 => {
             let Some(base) = direct_index_base_value(base) else {
                 return 0;
             };
@@ -3179,7 +3181,7 @@ fn try_prepare_pointer_word_index_with_lea(
                     offset,
                 },
             width: MirWidth::Word,
-        } if *access_base == base_temp && *access_index_temp == index_temp && *elem_size > 1 => {
+        } if *access_base == base_temp && *access_index_temp == index_temp && *elem_size == 2 => {
             let MirOp::Store {
                 dst: MirAddr::Direct(store_dst),
                 src: MirValue::Def(store_src),
@@ -3210,7 +3212,7 @@ fn try_prepare_pointer_word_index_with_lea(
                     offset,
                 },
             width: MirWidth::Word,
-        } if ptr == target && *access_index_temp == index_temp && *elem_size > 1 => {
+        } if ptr == target && *access_index_temp == index_temp && *elem_size == 2 => {
             let MirOp::Store {
                 dst: MirAddr::Direct(store_dst),
                 src: MirValue::Def(store_src),
@@ -3241,7 +3243,7 @@ fn try_prepare_pointer_word_index_with_lea(
                 },
             src,
             width: MirWidth::Word,
-        } if *access_base == base_temp && *access_index_temp == index_temp && *elem_size > 1 => {
+        } if *access_base == base_temp && *access_index_temp == index_temp && *elem_size == 2 => {
             materialize_dynamic_word_index_write(
                 indexed_base_from_lea_target(target, routine_id, layout),
                 index_value,
@@ -3262,7 +3264,7 @@ fn try_prepare_pointer_word_index_with_lea(
                 },
             src,
             width: MirWidth::Word,
-        } if ptr == target && *access_index_temp == index_temp && *elem_size > 1 => {
+        } if ptr == target && *access_index_temp == index_temp && *elem_size == 2 => {
             materialize_dynamic_word_index_write(
                 pointer_value_from_mem(ptr),
                 index_value,

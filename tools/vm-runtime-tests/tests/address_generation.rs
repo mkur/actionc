@@ -1,0 +1,180 @@
+//! Indexed record addresses checked independently of the Action! layout.
+use actionc::compiler::Runtime;
+use actionc::mir6502::{self, Mir6502Config};
+use actionc_vm::{CompilerVm, VmRunHooks};
+
+fn root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+#[allow(dead_code)]
+#[path = "support/tn_machine.rs"]
+mod machine;
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
+
+#[derive(Default)]
+struct Accesses(Vec<(bool, u16)>);
+impl VmRunHooks for Accesses {
+    type Error = String;
+    fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+        let r = vm.cpu().registers();
+        let ram = vm.bus().ram();
+        let op = ram.read(r.pc);
+        let operand = r.pc.wrapping_add(1);
+        let address = match op {
+            0xB1 | 0x91 => ram
+                .read_word(u16::from(ram.read(operand)))
+                .wrapping_add(u16::from(r.y)),
+            0xBD | 0x9D => ram.read_word(operand).wrapping_add(u16::from(r.x)),
+            0xB9 | 0x99 => ram.read_word(operand).wrapping_add(u16::from(r.y)),
+            0xAD | 0x8D => ram.read_word(operand),
+            _ => return Ok(()),
+        };
+        if (0x4F00..0x5900).contains(&address) {
+            self.0
+                .push((matches!(op, 0x91 | 0x8D | 0x9D | 0x99), address));
+        }
+        Ok(())
+    }
+}
+
+fn compile(
+    text: &str,
+    runtime: Runtime,
+    raw: bool,
+    config: &Mir6502Config,
+) -> (Vec<u8>, std::collections::BTreeMap<String, u16>) {
+    let file = support::Source::new(text);
+    let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
+    let model = actionc::semantic::analyze_with_options(
+        &loaded.program,
+        actionc::semantic::SemanticOptions::modern(),
+    )
+    .unwrap();
+    let sem = actionc::semantic::ir::lower_program(&loaded.program, &model);
+    let nir = actionc::nir::lower_program(&sem);
+    let nir = if raw {
+        nir
+    } else {
+        actionc::nir::optimize_program(&nir).unwrap()
+    };
+    let output = mir6502::generate_output_with_config_and_runtime(
+        &nir,
+        if raw { 0x3200 } else { 0x3000 },
+        config,
+        runtime,
+    )
+    .unwrap();
+    (
+        actionc::codegen::format_load_file(&output),
+        output
+            .routine_addresses
+            .iter()
+            .map(|r| (r.name.clone(), r.address))
+            .collect(),
+    )
+}
+
+const RECORDS: &str = "TYPE Item=[BYTE x,y,tag CARD first,last]
+Item ARRAY items(4)=$50FF
+BYTE slot=$0800,seen=$0801
+CARD result=$0802
+PROC Read()
+ result=items(slot).last
+RETURN
+PROC Masked()
+ result=items(slot & 3).last
+RETURN
+PROC Update()
+ items(slot).tag=$37
+ items(slot).last=$B327
+ result=items(slot).last
+RETURN
+PROC Fresh()
+ seen=items(slot).x
+ slot==+1
+ result=items(slot).last
+RETURN
+PROC Wide(CARD i)
+ result=items(i).last
+RETURN
+PROC Fields()
+ seen=items(slot).x
+ result=items(slot).first
+RETURN
+PROC Walk()
+ BYTE i
+ FOR i=0 TO 3 DO
+   items(i).x=i
+ OD
+RETURN
+PROC Main()
+RETURN
+";
+
+#[test]
+fn seven_byte_records_preserve_full_offsets_and_order() {
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for raw in [false, true] {
+            for config in [Mir6502Config::default(), Mir6502Config::optimized()] {
+                let (image, entry) = compile(RECORDS, runtime, raw, &config);
+                assert_eq!(
+                    image,
+                    compile(&RECORDS.replace('\n', "\r\n"), runtime, raw, &config).0
+                );
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(profile, &image).unwrap();
+                for i in 0..=255u16 {
+                    let base = 0x50FF + i * 7;
+                    let masked = 0x50FF + (i & 3) * 7;
+                    let next = 0x50FF + ((i + 1) & 255) * 7;
+                    let ram = vm.bus_mut().ram_mut();
+                    ram.write(0x800, i as u8);
+                    ram.write(base, 0x63);
+                    ram.map(base + 3, &[1, 2, 3, 4]).unwrap();
+                    for (name, addr) in [("Read", base + 5), ("Masked", masked + 5)] {
+                        let mut accesses = Accesses::default();
+                        vm = machine::call(vm, &mut accesses, entry[name], &[]);
+                        assert_eq!(accesses.0, [(false, addr), (false, addr + 1)], "{name} {i}");
+                        assert_eq!(machine::bytes(&vm, 0x802, 2), machine::bytes(&vm, addr, 2));
+                    }
+                    let mut accesses = Accesses::default();
+                    vm = machine::call(vm, &mut accesses, entry["Update"], &[]);
+                    assert_eq!(
+                        accesses.0,
+                        [
+                            (true, base + 2),
+                            (true, base + 5),
+                            (true, base + 6),
+                            (false, base + 5),
+                            (false, base + 6)
+                        ]
+                    );
+                    assert_eq!(machine::bytes(&vm, base + 2, 5), [0x37, 1, 2, 0x27, 0xB3]);
+                    for (name, addr) in [("Fields", base + 3), ("Fresh", next + 5)] {
+                        let mut accesses = Accesses::default();
+                        vm = machine::call(vm, &mut accesses, entry[name], &[]);
+                        assert_eq!(
+                            accesses.0,
+                            [(false, base), (false, addr), (false, addr + 1)],
+                            "{name} {i}"
+                        );
+                        assert_eq!(machine::bytes(&vm, 0x801, 1), [0x63]);
+                    }
+                }
+                for i in [255u16, 256, 65535] {
+                    let at = 0x5104u16.wrapping_add(i.wrapping_mul(7));
+                    let mut accesses = Accesses::default();
+                    vm = machine::call(vm, &mut accesses, entry["Wide"], &i.to_le_bytes());
+                    assert_eq!(accesses.0, [(false, at), (false, at + 1)]);
+                }
+                let mut accesses = Accesses::default();
+                vm = machine::call(vm, &mut accesses, entry["Walk"], &[]);
+                for i in 0..4 {
+                    assert_eq!(vm.bus().ram().read(0x50FF + 7 * i), i as u8);
+                }
+            }
+        }
+    }
+}
