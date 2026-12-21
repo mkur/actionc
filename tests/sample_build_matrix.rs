@@ -558,6 +558,24 @@ fn sample_catalog() -> Vec<SampleSpec> {
             vec![release(Compatibility, ActionCart)],
         ),
         executable(
+            "samples/reaction/boing.act",
+            vec![
+                release(Optimized, ActionCart),
+                release(Optimized, Standalone),
+                experimental(ActionCart),
+                experimental(Standalone),
+            ],
+        ),
+        executable(
+            "samples/reaction/lander.act",
+            vec![
+                release(Optimized, ActionCart),
+                release(Optimized, Standalone),
+                experimental(ActionCart),
+                experimental(Standalone),
+            ],
+        ),
+        executable(
             "samples/real-basics.act",
             vec![release(Optimized, Standalone), experimental(Standalone)],
         ),

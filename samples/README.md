@@ -10,6 +10,7 @@ sio/        Atari OS serial-device requests with typed transfer/results
 fujinet/    FujiNet network streams through Atari SIO
 benchmarks/ compiler benchmark suite and its benchmark modules
 graphics/   graphics demonstrations
+reaction/   Atari ports of ReAction's Boing and Lander
 toolkit/    maintained modernized ACTION! Toolkit programs
 tn/         maintained TOMS Navigator sources
 vbxe/       VBXE detection, framebuffer, and ray-tracing examples
@@ -30,6 +31,11 @@ display buffer, and an immediate vertical-blank routine.
 
 `rainbow_asm.act` is a compact inline-assembly version of the original
 `rainbow.act` raster effect.
+
+The [ReAction ports](reaction/README.md) include a rotating checkered ball
+and a keyboard-controlled lunar lander. Both draw directly into the Atari
+Graphics 7 bitmap. The VM tests compare the first 120 screens with the
+originals and report startup and animation costs separately.
 
 See [`vbxe/README.md`](vbxe/README.md) for the VBXE configuration and build
 instructions.
