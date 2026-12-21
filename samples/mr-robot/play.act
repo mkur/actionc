@@ -41,7 +41,7 @@ PROC Contact()
   above=Support(INT(row)-1)
   below=Support(row+1)
   IF floor=Cell.Light THEN
-    cells(row,col)=Cell.Spent
+    Change(row,col,Cell.Spent)
     remaining==-1
     score==+1
   FI
@@ -124,7 +124,12 @@ PROC Walk(Input keys)
   IF robot.state=Motion.Jumping OR Ladder(floor)=0 THEN MoveAcross() FI
 RETURN
 
+PUBLIC PROC Pause(BYTE fire)
+  held=fire
+RETURN
+
 PUBLIC Outcome FUNC PlayTick(Input keys)
+  Clean()
   tick==+1
   pressed=keys.fire AND held=0
   held=keys.fire

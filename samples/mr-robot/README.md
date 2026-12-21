@@ -40,3 +40,21 @@ For the 22-room build replace the practice module path with
 the game modules in a separate test driver and checks them against the
 original program. See the [earlier decoder measurements](../../docs/benchmarks/6502-mr-robot-feasibility/README.md)
 for the supported revision and disk layout.
+
+## Playing
+
+Run `./samples/mr-robot/run.sh` for the practice room. To play the supplied
+rooms, run `./samples/mr-robot/run.sh "$DISK"` with py65 installed. Set
+`PYTHON` to an interpreter path if using a separate virtual environment.
+Use a PAL XL/XE with 64 KB and BASIC disabled. Use joystick 1, fire to
+jump and SELECT to pause or resume. Clear the lower walkway, return to
+the ladder, climb and sweep the upper walkway.
+
+[Main](main.act) coordinates [PlayTick](play.act) and [the display](machine.act).
+`STEP` is a language keyword. The display occupies `$A000–$AFFF`, including
+the private character set and the single-line player/missile area. The
+remaining grid stays in ordinary program data.
+
+To run the Atari800 practice replay, add `--listing build/mr-robot/game.asm`
+to the default build and run `python3 tools/mr-robot/pal.py`. The monitor
+supplies only joystick and trigger samples at the return from input sampling.

@@ -1,0 +1,160 @@
+MODULE MACHINE
+USE SYS
+USE ATARI.OS
+USE ATARI.GTIA
+USE ATARI.ANTIC
+USE ATARI.POKEY
+USE ALL FROM ROOM
+USE PLAY
+
+CONST Screen=$A000,Font=$A400,Missiles=$AB00,Body=$AC00,Trim=$AD00
+CONST OriginX=44,OriginY=40
+VOLATILE BYTE stick0=$0278
+BYTE ARRAY video(20,40)=Screen
+BYTE ARRAY hud(40)=$A320
+BYTE ARRAY display(40)=$A350
+BYTE ARRAY suit=[
+  $18 $18 $7E $FF $81 $81 $FF $7E
+  $18 $7E $FF $BD $BD $BD $BD $3C
+  $3C $24 $66 $66
+]
+BYTE ARRAY helmet=[
+  0 0 0 0 $66 $66 0 0
+  0 0 0 $18 $18 0 0 0
+  0 0 0 0
+]
+; Two bits per playfield pixel. Codes 40..63 belong to moving actors.
+BYTE ARRAY art=[
+  0 0 0 0 0 0 0 0
+  $AA $48 $52 $48 $AA $00 $44 $00
+  $AA $21 $85 $21 $AA $00 $11 $00
+  $55 $40 $40 $55 $01 $01 $55 $00
+  $18 $18 $18 $18 $18 $18 $18 $18
+  $AA $21 $85 $21 $AA $88 $88 $88
+  $AA $48 $52 $48 $AA $22 $22 $22
+  0 0 0 0 0 0 0 0
+  $00 $28 $BE $EB $EB $BE $28 $00
+  $08 $22 $28 $BE $BE $BE $28 $00
+  0 0 0 0 0 0 0 0
+  $FF $55 $AA $00 $FF $00 $55 $00
+  $02 $08 $20 $AA $20 $08 $02 $00
+  $80 $20 $08 $AA $08 $20 $80 $00
+  $0A $0A $08 $08 $28 $A8 $20 $00
+  $00 $88 $EE $EE $EE $38 $20 $00
+  0 0 0 0 0 0 0 0
+  $55 $FF $44 $11 0 0 0 0
+  $55 $FF $44 $28 $28 $00 0 0
+  $24 $18 $28 $BE $FF $FF $3C $00
+  $15 $3F $04 $01 0 0 0 0
+  $54 $FC $40 $10 0 0 0 0
+  $04 $05 $04 $04 $04 $05 $04 $04
+  $10 $50 $10 $10 $10 $50 $10 $10
+  $55 $40 $40 $40 $40 $40 $40 $55
+  $AA $00 $04 $10 $40 $10 $04 $55
+  $55 $01 $01 $01 $01 $01 $01 $55
+]
+BYTE oldY,frame
+PUBLIC BYTE console,missed
+PUBLIC PLAY.Input keys
+
+PROC WaitBlank()
+  LET now=OS.RTCLOK_LO
+  WHILE now=OS.RTCLOK_LO DO OD
+RETURN
+
+PUBLIC PROC Blank()
+  OS.SDMCTL=0
+  WaitBlank()
+  GTIA.GRACTL=0
+  SYS.SetBlock(Missiles,1280,0)
+RETURN
+
+PUBLIC PROC Setup()
+  Blank()
+  SYS.SetBlock(Font,512,0)
+  SYS.MoveBlock(Font,art,27*8)
+  SYS.MoveBlock(Font+512,$E000,512)
+  SYS.SetBlock(hud,40,64)
+  SYS.SetBlock(display,4,$70)
+  display(4)=$44 display(5)=0 display(6)=$A0
+  SYS.SetBlock(@display(7),19,4)
+  display(26)=$70 display(27)=2
+  display(28)=$41 display(29)=$50 display(30)=$A3
+  OS.SDLST=display
+  OS.CHBAS=$A4
+  OS.PCOLR0=$0E OS.PCOLR1=$36
+  OS.PCOLR2=$AA OS.PCOLR3=$BA
+  OS.COLOR0=$88 OS.COLOR1=$1E OS.COLOR2=$54
+  OS.COLOR3=$36 OS.COLOR4=$02
+  OS.GPRIOR=1
+  ANTIC.PMBASE=$A8
+RETURN
+
+PROC Number(BYTE pos CARD value BYTE digits)
+  WHILE digits DO
+    hud(pos)=80+value MOD 10
+    value==/10
+    pos==-1 digits==-1
+  OD
+RETURN
+
+PROC Label(BYTE pos BYTE ARRAY text)
+  BYTE i
+  FOR i=1 TO text(0) DO
+    hud(pos)=text(i)+32
+    pos==+1
+  OD
+RETURN
+
+PROC Player()
+  LET y=OriginY+PLAY.robot.y-20
+  LET x=OriginX+PLAY.robot.x
+  SYS.SetBlock(Body+oldY,20,0)
+  SYS.SetBlock(Trim+oldY,20,0)
+  SYS.MoveBlock(Body+y,suit,20)
+  SYS.MoveBlock(Trim+y,helmet,20)
+  oldY=y
+  GTIA.HPOSP0=x GTIA.HPOSP1=x
+RETURN
+
+PUBLIC PROC Paint()
+  BYTE y
+  FOR y=0 TO Rows-1 DO
+    IF first(y)<Columns THEN
+      BEGIN
+        LET left=first(y)
+        SYS.MoveBlock(@video(y,left),BYTE POINTER(@cells(y,left)),last(y)-left+1)
+      END
+    FI
+  OD
+  Player()
+  Number(18,remaining,3)
+  Number(30,PLAY.score,5)
+RETURN
+
+PUBLIC PROC Show(BYTE level)
+  SYS.MoveBlock(Screen,BYTE POINTER(@cells(0,0)),Capacity)
+  Clean()
+  Label(0,"ROOM") Number(6,level,2)
+  Label(9,"LIGHTS")
+  Label(21,"PTS")
+  Paint()
+  GTIA.HITCLR=0
+  GTIA.GRACTL=3
+  OS.SDMCTL=$3E
+  WaitBlank()
+  frame=OS.RTCLOK_LO
+  missed=0
+RETURN
+
+PUBLIC PROC Sample()
+  IF frame#OS.RTCLOK_LO THEN missed==+1 FI
+  WHILE frame=OS.RTCLOK_LO DO OD
+  frame=OS.RTCLOK_LO
+  OS.ATRACT=0
+  keys.stick=stick0 XOR 15
+  keys.fire=GTIA.TRIG0=0
+  keys.random=POKEY.RANDOM
+  console=GTIA.CONSOL & 7
+RETURN
+ENDMODULE

@@ -1,13 +1,47 @@
 MODULE MAIN
 USE ROOM
 USE PLAY
+USE MACHINE
+USE PACK
 USE SYS
+
 PROC Main()
-  LET result=ROOM.Load(0)
-  SYS.PrintB(BYTE(result))
-  SYS.PrintB(ROOM.spawn.x)
-  SYS.PrintB(ROOM.spawn.y)
-  SYS.PrintC(ROOM.remaining)
-  DO OD
+  BYTE index,paused,previous
+  PLAY.Outcome outcome
+  ROOM.Status status
+  MACHINE.Setup()
+  index=0
+  previous=7
+  DO
+    MACHINE.Blank()
+    status=ROOM.Load(index)
+    IF status#ROOM.Status.OK THEN
+      SYS.Print("Room ") SYS.PrintB(index+1)
+      SYS.Print(" error ") SYS.PrintB(BYTE(status))
+      SYS.Print(" at ") SYS.PrintC(ROOM.position)
+      RETURN
+    FI
+    PLAY.Enter()
+    MACHINE.Show(index+1)
+    paused=0
+    outcome=PLAY.Outcome.Running
+    WHILE outcome=PLAY.Outcome.Running DO
+      MACHINE.Sample()
+      IF previous#MACHINE.console THEN
+        previous=MACHINE.console
+        IF previous=5 THEN paused=paused XOR 1 FI
+      FI
+      IF paused=0 THEN
+        outcome=PLAY.PlayTick(MACHINE.keys)
+        MACHINE.Paint()
+      ELSE
+        PLAY.Pause(MACHINE.keys.fire)
+      FI
+    OD
+    IF outcome=PLAY.Outcome.Cleared THEN
+      index==+1
+      IF index=PACK.RoomCount THEN index=0 FI
+    FI
+  OD
 RETURN
 ENDMODULE

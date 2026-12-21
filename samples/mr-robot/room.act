@@ -19,6 +19,24 @@ PUBLIC Point ARRAY foes(4),pads(4)
 PUBLIC BYTE enemies,portals
 PUBLIC CARD remaining,position
 
+; Each active row has one inclusive span. Columns denotes a clean row.
+PUBLIC BYTE ARRAY first(Rows),last(Rows)
+
+PUBLIC PROC Mark(BYTE y,left,right)
+  IF left<first(y) THEN first(y)=left FI
+  IF right>last(y) THEN last(y)=right FI
+RETURN
+
+PUBLIC PROC Change(BYTE y,x Cell value)
+  cells(y,x)=value
+  Mark(y,x,x)
+RETURN
+
+PUBLIC PROC Clean()
+  SYS.SetBlock(first,Rows,Columns)
+  SYS.SetBlock(last,Rows,0)
+RETURN
+
 BYTE FUNC Known(BYTE code)
   RETURN(code<=6 OR code=8 OR (code>=11 AND code<=15) OR
     (code>=17 AND code<=26) OR (code>=32 AND code<=39) OR
