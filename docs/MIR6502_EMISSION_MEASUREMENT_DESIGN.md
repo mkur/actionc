@@ -134,8 +134,9 @@ avoids storing a second complete instruction or fixup stream.
    supply the same layout and costs. Both increments won every paired primary
    comparison. Keep storage and verification attached to the existing owner.
 2. **Transfer successful verification and layout only with the selected input.**
-   The prior measurements support this as a separate ownership change. Qualify
-   it against local sharing before estimating a combined saving.
+   The [cross-selector design](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md) defines
+   ownership through acceptance, restoration and rollback. Qualify each
+   increment against the implemented local sharing baseline.
 3. **Defer branch replay.** It was repeatably faster, but buys about 2% over
    sharing while adding an invariant to every affected encoding. Revisit only
    if layout is still material after reuse. Counting alone has no case on time.

@@ -396,6 +396,9 @@ crowding the active reference set.
 - [MIR6502 selector-local measurement reuse implementation plan](MIR6502_SELECTOR_LOCAL_MEASUREMENT_REUSE_IMPLEMENTATION_PLAN.md)
   - share costs and placement facts within each late selector, following
     the [emission study recommendation](MIR6502_EMISSION_MEASUREMENT_DESIGN.md).
+- [MIR6502 verification and layout reuse across late selectors](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md)
+  - carry the selected program's successful checks and layout through
+    adjacent selectors while rebuilding each physical view.
 - [Runtime and standard library contract implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
   - SArgs capture first, then arithmetic and selected library contracts, with
     focused checks and a commit after each slice.
