@@ -463,16 +463,50 @@ pub(in crate::mir6502) fn displaced_scratch_bytes(
     proposed: &MirFrame,
 ) -> Vec<u8> {
     let named = &proposed.named_zp_reservations;
-    let displaced = selected.zero_page_allocations.iter().filter(|allocation| {
-        allocation.size == 1 && named.contains(&allocation.start)
-            && !selected.fixed_zero_page.contains(&allocation.start)
-    }).count();
-    if displaced == 0 {
-        return Vec::new();
+    let mut displaced = 0;
+    let mut replacements = Vec::new();
+    for allocation in &selected.zero_page_allocations {
+        if allocation.size != 1 || selected.fixed_zero_page.contains(&allocation.start) {
+            continue;
+        }
+        if named.contains(&allocation.start) {
+            displaced += 1;
+        } else if displaced != 0 {
+            // Moving the first virtual slot shifts subsequent slots too.
+            // A later slot whose only store vanished during cleanup can
+            // now receive a live write from an earlier slot. Its old write
+            // summary alone cannot protect a caller live across this call.
+            replacements.push(allocation.start.0);
+        }
     }
-    free_scratch_bytes(selected, &source_zero_page_slots(input), named)
-        .take(displaced)
-        .collect()
+    if displaced != 0 {
+        replacements.extend(
+            free_scratch_bytes(selected, &source_zero_page_slots(input), named).take(displaced)
+        );
+    }
+    replacements
+}
+
+#[test]
+fn provider_displacement_includes_reused_scratch_after_the_first_collision() {
+    use crate::mir6502::ir::MirZpSlot;
+    let program = MirProgram {
+        globals: vec![], routines: vec![], statics: vec![], machine_blocks: vec![],
+        runtime_helpers: vec![],
+    };
+    let mut selected = MirFrame::default();
+    for (slot, start) in [0xe0, 0xe1, 0xe2].into_iter().enumerate() {
+        selected.zero_page_allocations.push(MirZpAllocation {
+            slot: MirZpSlot(slot as u32), start: MirFixedZpSlot(start), size: 1,
+        });
+    }
+    let mut proposed = MirFrame::default();
+    let affected = |p: &MirFrame| displaced_scratch_bytes(&program, &selected, p);
+    assert!(affected(&proposed).is_empty());
+    proposed.reserve_named_lane(MirFixedZpSlot(0xe1));
+    assert_eq!(affected(&proposed), [0xe2, 0xe3]);
+    proposed.reserve_named_lane(MirFixedZpSlot(0xe0));
+    assert_eq!(affected(&proposed), [0xe2, 0xe3, 0xe4]);
 }
 
 /// Resolve virtual address-consumer pairs after zero-page allocation. Virtual
