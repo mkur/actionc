@@ -486,6 +486,15 @@ fn shared_index_preserves_order_for_overlapping_byte_buffers() {
                 let (image, entry) = compile(INDEXED_BYTES, runtime, raw, &config);
                 let (mut vm, profile) = support::vm_for(runtime);
                 vm.load_atari_object_for_execution(profile, &image).unwrap();
+                if !raw && enabled {
+                    // With no external observers the index and payload stores
+                    // should both be gone. Source must be read before dest.
+                    let mix =
+                        machine::bytes(&vm, entry["Mix"], usize::from(entry["One"] - entry["Mix"]));
+                    assert!(mix.windows(7).any(|ops|
+                        matches!(ops, [0xa8,0xb1,src,0x51,dst,0x91,out] if src!=dst && dst==out)),
+                        "{runtime:?} {mix:02x?}");
+                }
                 for (name, rows, width, start) in
                     [("Copy", 2, 7, 0), ("Mix", 1, 5, 0), ("One", 1, 1, 255)]
                 {
