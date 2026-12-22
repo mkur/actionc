@@ -646,6 +646,10 @@ mod tests {
         use crate::mir6502::{Mir6502Config, lower_program, materialize_program_with_origin_and_runtime};
         use crate::runtime::Runtime;
         for (calls, expected) in [
+            ("Poke($980,1) PokeC($982,2)", vec![]),
+            ("PokeC($A0,$12A1)", vec![0xa0,0xa2]),
+            ("Poke($A3,1)", vec![0xa3]),
+            ("BYTE b b=Peek($A1)", vec![0xa1,0xa2]),
             ("MoveBlock($990,$980,3) SetBlock($940,2,7) Zero($960,7)", vec![]),
             ("MoveBlock($990,$980,3) MoveBlock($990,$A1,2)", vec![0xa1,0xa2]),
             ("Zero($960,7) SetBlock($A0,2,7)", vec![0xa0,0xa1,0xa2,0xa3]),

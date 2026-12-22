@@ -305,6 +305,20 @@ fn reviewed_lanes(p: &MirProgram, site: &Use, binding: &MirLibraryBinding) -> BT
         {
             BTreeSet::from([0xa0, 0xa2])
         }
+        // The two Peek entries share a pointer in A2/A3 and write
+        // both A0/A1, even for the byte result. PokeC uses Poke's A0/A1
+        // pointer and consumes A3 after the first store. This proves only
+        // the roles of the literal operands. Physical observers still
+        // include the user address and the redirected second store, and
+        // unknown pointee effects still block preservation across a call.
+        (_, Some(SysReview::Memory(memory))) if canonical_memory_call(op, binding) => {
+            use crate::callee6502::sys_memory::MemoryRoutine::*;
+            match memory {
+                Peek | PeekC => (0xa0..=0xa3).collect(),
+                Poke => BTreeSet::from([0xa0, 0xa1]),
+                PokeC => BTreeSet::from([0xa0, 0xa1, 0xa3]),
+            }
+        }
         // A2 holds the distortion and A3 supplies the fourth argument.
         // An unsupported voice can dispatch Error before consuming them.
         (_, Some(SysReview::Hardware(HardwareRoutine::Sound)))
@@ -349,6 +363,21 @@ fn reviewed_lanes(p: &MirProgram, site: &Use, binding: &MirLibraryBinding) -> BT
         .into_iter()
         .filter(|b| (0xa0..=0xa3).contains(b))
         .collect()
+}
+
+fn canonical_memory_call(op: &MirOp, binding: &MirLibraryBinding) -> bool {
+    use crate::mir6502::abi;
+    let MirOp::Call {
+        args, abi: call, ..
+    } = op
+    else {
+        return false;
+    };
+    let interface = &binding.interface;
+    abi::direct_parameter_frame_matches(interface)
+        && call.params.iter().eq(args.iter().map(|arg| &arg.home))
+        && abi::canonical_call_lanes(interface, args).is_ok()
+        && abi::validate_direct_call_result(interface, op).is_ok()
 }
 
 #[cfg(test)]
