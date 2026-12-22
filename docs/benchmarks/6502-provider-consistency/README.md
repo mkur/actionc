@@ -51,3 +51,10 @@ Peek/PeekC body at $A0–$A3.
 The XIOstr control introduces an extra entrance via Open. The shared
 descriptor becomes a physical restriction again even with a valid DrawTo
 call. The independent character path through CCIO keeps its own proof.
+
+## Sound
+
+Voice 0–3 allows the distortion scratch and fourth argument to be checked
+at the call. A second unsupported or unknown voice keeps the linked
+operand visible because it can dispatch Error. The memory calls in Lander
+still cover all four bytes independently of Sound.

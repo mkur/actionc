@@ -252,7 +252,7 @@ impl Entries<'_> {
             // every machine block and adjacency in the selected review.
             let binding = abi.library.as_ref().unwrap();
             let body = binding.implementation.as_ref().unwrap();
-            let lanes = reviewed_lanes(p, usage.op, binding);
+            let lanes = reviewed_lanes(p, usage, binding);
             for byte in 0xa0..=0xa3 {
                 if lanes.contains(&byte) {
                     work.entry(byte)
@@ -281,7 +281,9 @@ impl Entries<'_> {
 // Only families whose linked review accounts for these literal operands,
 // including the indicated shared tails, may replace global observations.
 // No handler, device, pointer, or return guarantee follows from this list.
-fn reviewed_lanes(p: &MirProgram, op: &MirOp, binding: &MirLibraryBinding) -> BTreeSet<u8> {
+fn reviewed_lanes(p: &MirProgram, site: &Use, binding: &MirLibraryBinding) -> BTreeSet<u8> {
+    let op = site.op;
+    use crate::callee6502::sys_hardware::HardwareRoutine;
     use crate::callee6502::{
         sys_cio::CioRoutine, sys_graphics::GraphicsRoutine, sys_review::SysReview,
     };
@@ -302,6 +304,13 @@ fn reviewed_lanes(p: &MirProgram, op: &MirOp, binding: &MirLibraryBinding) -> BT
             if library_invocation(p, op).is_some() =>
         {
             BTreeSet::from([0xa0, 0xa2])
+        }
+        // A2 holds the distortion and A3 supplies the fourth argument.
+        // An unsupported voice can dispatch Error before consuming them.
+        (_, Some(SysReview::Hardware(HardwareRoutine::Sound)))
+            if library::library_invocation_at(p, site.owner, site.site, op, None).is_some() =>
+        {
+            BTreeSet::from([0xa2, 0xa3])
         }
         // The linked reviews check GrIO and its XIO descriptor, PutD/CCIO
         // and the Open/Close and Output/In/Prt paths through XIOstr. Their
@@ -482,7 +491,7 @@ mod tests {
             assert_eq!(entries.calls.len(), 4);
             for site in &entries.calls {
                 let binding = library::current_binding(&p, site.op).unwrap();
-                let lanes = reviewed_lanes(&p, site.op, binding);
+                let lanes = reviewed_lanes(&p, site, binding);
                 assert!(!lanes.is_empty(), "{}", binding.interface.name);
                 assert!(lanes.iter().all(|b| (0xa0..=0xa3).contains(b)));
             }
@@ -527,6 +536,39 @@ mod tests {
             let proof = Observations::collect(&stale, Consumer::NamedHomes, &trace);
             assert!(!proof.invocation_byte(open, 0xa1, 1));
             assert!(proof.invocation_byte(put, 0xa0, 1));
+        }
+    }
+
+    #[test]
+    fn provider_sound_requires_a_supported_voice_at_every_call() {
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for voice in ["3", "4", "unknown"] {
+                let p = super::super::tests::program(
+                    &format!(
+                        "BYTE unknown=$800 PROC Main() Sound(1,2,3,4) Sound({voice},2,3,4) RETURN"
+                    ),
+                    runtime,
+                );
+                let sites = Entries::collect(&p);
+                assert_eq!(sites.calls.len(), 2);
+                for (index, site) in sites.calls.iter().enumerate() {
+                    let binding = library::current_binding(&p, site.op).unwrap();
+                    let lanes = reviewed_lanes(&p, site, binding);
+                    if index == 0 || voice == "3" {
+                        assert_eq!(lanes, BTreeSet::from([0xa2, 0xa3]), "{runtime:?} {voice}");
+                    } else {
+                        assert!(lanes.is_empty());
+                    }
+                }
+                let obs = Observations::collect(&p, Consumer::NamedHomes, &Trace::disabled());
+                if let MirOp::Call {
+                    target: MirCallTarget::Routine(id),
+                    ..
+                } = sites.calls[0].op
+                {
+                    assert_eq!(obs.invocation_byte(*id, 0xa2, 2), voice == "3");
+                }
+            }
         }
     }
 }
