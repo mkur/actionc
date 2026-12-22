@@ -16,11 +16,20 @@ fn resident_pair(
     let MirValue::PointerCell(high) = record_bases::load_source(&setup[2])? else {
         return None;
     };
-    let lo = r.frame.object_pointer_pair(&low)?;
+    owned_pair(r, map, &low, &high)
+}
+
+pub(super) fn owned_pair(
+    r: &MirRoutine,
+    map: &MirPhysicalMemory,
+    low: &MirMem,
+    high: &MirMem,
+) -> Option<MirFixedZpSlot> {
+    let lo = r.frame.object_pointer_pair(low)?;
     let hi = MirFixedZpSlot(lo.0.checked_add(1)?);
-    if high != offset_mem(&low, 1)
-        || map.address(r.id, &low)? != u16::from(lo.0)
-        || map.address(r.id, &high)? != u16::from(hi.0)
+    if *high != offset_mem(low, 1)
+        || map.address(r.id, low)? != u16::from(lo.0)
+        || map.address(r.id, high)? != u16::from(hi.0)
         || [lo, hi].iter().any(|slot| {
             matches!(slot.0, POINTER_SCRATCH_LO | POINTER_SCRATCH_HI)
                 || !r.frame.fixed_zero_page.contains(slot)

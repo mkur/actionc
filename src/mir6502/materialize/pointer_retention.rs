@@ -2,10 +2,9 @@
 use super::*;
 use crate::mir6502::{PreEmission, RewriteInput};
 mod direct;
-#[cfg(test)]
-mod shared_index;
 mod paged_word;
 mod promotion;
+mod shared_index;
 pub(in crate::mir6502) mod checked_ranges;
 use crate::mir6502::MirRoutine;
 use crate::mir6502::analysis::effects::{MirFlagSet, MirHomeByte};
@@ -133,7 +132,14 @@ fn apply_with_bounded_calls_traced(
             affected.insert(r.id);
             stats.record(r.id, "pointer-retention-paged-word");
         }
-        if !has_setup(r) {
+        let indexed_copy = !promote && cfg && shared_index::has_candidate(r)
+            && (DEST_POINTER_SCRATCH_LO..=POINTER_SCRATCH_HI).all(|slot| {
+                let address = u16::from(slot);
+                map.source_storage_disjoint(address)
+                    && map.execution_disjoint(address)
+                    && scratch_is_unobserved(address)
+            });
+        if !has_setup(r) && !indexed_copy {
             continue;
         }
         if promote {
@@ -152,7 +158,11 @@ fn apply_with_bounded_calls_traced(
                 let Some(facts) = retention::ResidentFacts::analyze(r, map, &calls) else {
                     break;
                 };
-                let plan = indexed_store_plan(r, &context, &facts, map, &calls);
+                let (plan, stat) = match indexed_store_plan(r, &context, &facts, map, &calls) {
+                    Some(plan) => (Some(plan), "pointer-retention-indexed-store"),
+                    None if indexed_copy => (shared_index::plan(r, &context, map), "pointer-shared-index-copy"),
+                    None => break,
+                };
                 drop(facts);
                 drop(snapshot);
                 let Some(plan) = plan else {
@@ -163,7 +173,7 @@ fn apply_with_bounded_calls_traced(
                 }
                 generation = generation.next();
                 affected.insert(r.id);
-                stats.record(r.id, "pointer-retention-indexed-store");
+                stats.record(r.id, stat);
             }
         }
         if cfg && let Some(seeded) = seed_loop(r, map, &calls, known) {
@@ -465,6 +475,7 @@ fn seed_loop(
 /// equivalence. This proof owns the exact window and all changed exit state;
 /// the whole transaction independently replays it against final placement.
 struct IndexedStorePlan {
+    owner: RoutineId,
     generation: crate::mir6502::analysis::sites::MirRoutineGeneration,
     block: MirBlockId,
     index: usize,
@@ -477,7 +488,7 @@ impl IndexedStorePlan {
         r: &mut MirRoutine,
         generation: crate::mir6502::analysis::sites::MirRoutineGeneration,
     ) -> bool {
-        if self.generation != generation {
+        if self.owner != r.id || self.generation != generation {
             return false;
         }
         let Some(b) = r.blocks.iter_mut().find(|b| b.id == self.block) else {
@@ -608,6 +619,7 @@ fn indexed_store_plan(
                 },
             ];
             return Some(IndexedStorePlan {
+                owner: r.id,
                 generation: c.generation(),
                 block: b.id,
                 index: start,
@@ -690,6 +702,7 @@ fn select_traced(
         config.enable_pointer_call_retention && config.enable_bounded_call_pointer_retention;
     if !baseline.routines.iter().any(|r| {
         has_setup(r) || (!promote && bounded_calls && paged_word::has_candidate(r))
+            || (!promote && config.enable_pointer_loop_retention && shared_index::has_candidate(r))
     }) {
         return Ok(baseline);
     }

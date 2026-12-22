@@ -1044,3 +1044,159 @@ fn shared_index_transfer_preserves_live_spill_and_pointer_operands() {
     *zp = address;
     assert!(transfer(&r).is_none());
 }
+
+const RAM_COPY: &str = "PROC Copy(BYTE POINTER dest, src)
+ BYTE i
+ dest=$50FF
+ src=$54FE
+ FOR i=0 TO 7 DO
+  dest(i)=src(i)
+ OD
+RETURN
+PROC Main()
+ Copy(0,0)
+RETURN
+";
+
+fn shared_copy_plan(r: &MirRoutine, map: &MirPhysicalMemory) -> Option<IndexedStorePlan> {
+    use crate::mir6502::analysis::{
+        posthome::PostHomeAnalysisSnapshot, sites::MirRoutineGeneration,
+    };
+    let snapshot = PostHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()).unwrap();
+    shared_index::plan(r, &PostHomeRewriteContext::new(&snapshot), map)
+}
+
+#[test]
+fn shared_index_selects_only_proved_ram_and_rechecks_layout() {
+    let residents = [Some(0xa0), Some(0xa2)];
+    let p = placed_pointers(RAM_COPY, residents);
+    assert!(!p.routines.iter().any(has_setup));
+    let map = memory(&p, &p, 0x3000).unwrap();
+    let r = &p.routines[0];
+    let plan = shared_copy_plan(r, &map).unwrap();
+    assert_eq!(plan.replacement.len(), 3);
+    assert!(matches!(
+        plan.replacement[1],
+        MirOp::Load {
+            src: MirAddr::FixedIndirectIndexedY {
+                zp: MirFixedZpSlot(0xa2)
+            },
+            ..
+        }
+    ));
+    assert!(matches!(
+        plan.replacement[2],
+        MirOp::Store {
+            dst: MirAddr::FixedIndirectIndexedY {
+                zp: MirFixedZpSlot(0xa0)
+            },
+            ..
+        }
+    ));
+    let mut stale = r.clone();
+    assert!(
+        !shared_copy_plan(r, &map)
+            .unwrap()
+            .apply(&mut stale, plan.generation.next())
+    );
+    stale
+        .blocks
+        .iter_mut()
+        .find(|b| b.id == plan.block)
+        .unwrap()
+        .ops
+        .remove(1);
+    assert!(
+        !shared_copy_plan(r, &map)
+            .unwrap()
+            .apply(&mut stale, plan.generation)
+    );
+    let mut moved = map.clone();
+    moved.protect_execution_ranges(vec![(0x5000, 0x5001)]);
+    assert!(shared_copy_plan(r, &moved).is_none());
+    let mut config = Mir6502Config::optimized();
+    config.enable_pointer_loop_retention = false;
+    assert_eq!(select_costed(p.clone(), &config, 0x3000, false).unwrap(), p);
+    config.enable_pointer_loop_retention = true;
+    let selected = select_costed(p.clone(), &config, 0x3000, false).unwrap();
+    assert_ne!(selected, p);
+    assert_eq!(selected.routines[0].frame, r.frame);
+    for text in [
+        COPY_BYTES.to_string(),
+        RAM_COPY.replace("$50FF", "$D0FF"),
+        RAM_COPY.replace("$54FE", "$D0FF"),
+        RAM_COPY.replace("$50FF", "$FFFF"),
+        RAM_COPY.replace("$54FE", "$7FFF"),
+    ] {
+        let q = placed_pointers(&text, residents);
+        let map = memory(&q, &q, 0x3000).unwrap();
+        assert!(shared_copy_plan(&q.routines[0], &map).is_none(), "{text}");
+    }
+}
+
+#[test]
+fn shared_index_protects_scratch_lanes_y_and_flags() {
+    let p = placed_pointers(RAM_COPY, [Some(0xa0), Some(0xa2)]);
+    let map = memory(&p, &p, 0x3000).unwrap();
+    let r = &p.routines[0];
+    let plan = shared_copy_plan(r, &map).unwrap();
+    let block = r.blocks.iter().position(|b| b.id == plan.block).unwrap();
+    let end = plan.index + plan.original.len();
+    let mut changed = r.clone();
+    changed.blocks.last_mut().unwrap().ops.push(MirOp::Store {
+        dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0x87))),
+        src: MirValue::Def(MirDef::Reg(MirReg::Y)),
+        width: MirWidth::Byte,
+    });
+    assert!(matches!(
+        shared_copy_plan(&changed, &map).unwrap().replacement.last(),
+        Some(MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::Y),
+            value: 0,
+            ..
+        })
+    ));
+    for slot in 0xaa..=0xad {
+        let mut changed = r.clone();
+        changed.blocks[block].ops.insert(
+            end,
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(slot))),
+                width: MirWidth::Byte,
+            },
+        );
+        assert!(shared_copy_plan(&changed, &map).is_none());
+    }
+    for flag in [
+        MirFlagTest::CSet,
+        MirFlagTest::VSet,
+        MirFlagTest::ZSet,
+        MirFlagTest::NSet,
+    ] {
+        let mut changed = r.clone();
+        let exit = changed.blocks.last().unwrap().id;
+        let MirTerminator::Jump(back) = changed.blocks[block].terminator.clone() else {
+            panic!()
+        };
+        changed.blocks[block].ops.truncate(end);
+        changed.blocks[block].terminator = MirTerminator::Branch {
+            cond: MirCond::FlagTest(flag.clone()),
+            then_edge: back,
+            else_edge: MirEdge::plain(exit),
+        };
+        let plan = shared_copy_plan(&changed, &map);
+        if matches!(flag, MirFlagTest::NSet | MirFlagTest::ZSet) {
+            assert!(matches!(
+                plan.unwrap().replacement.last(),
+                Some(MirOp::LoadImm {
+                    dst: MirDef::Reg(MirReg::Y),
+                    value: 0,
+                    ..
+                })
+            ));
+        } else {
+            assert!(plan.is_none());
+        }
+    }
+}

@@ -100,3 +100,210 @@ pub(super) fn has_candidate(r: &MirRoutine) -> bool {
         .iter()
         .any(|b| b.ops.windows(LENGTH).any(|ops| window(ops).is_some()))
 }
+
+// Prove the page at the access. The low byte can change on each iteration.
+// Including a possible carry, both the effective and preliminary reads
+// must stay in the RAM window [page, page + 510]. A repeated copy cannot
+// invalidate either high byte when both pointer homes are in ZP.
+fn safe_page(
+    r: &MirRoutine,
+    cfg: &MirCfg,
+    b: &MirBlock,
+    i: usize,
+    high: MirMem,
+    map: &MirPhysicalMemory,
+) -> Option<()> {
+    let address = map.address(r.id, &high)?;
+    if !cfg.reachable().contains(&b.id) {
+        return None;
+    }
+    // Scan a prefix on first visit, and the suffix on a backedge. Once
+    // visited, a block's predecessors need only be checked once.
+    let mut pending = vec![(b.id, i)];
+    let mut seen = BTreeSet::new();
+    'path: while let Some((id, end)) = pending.pop() {
+        if !seen.insert((id, end)) {
+            continue;
+        }
+        let block = &r.blocks[cfg.block_index(id)?];
+        for n in (0..end).rev() {
+            if id == b.id && (i..i + LENGTH).contains(&n) {
+                continue;
+            }
+            match &block.ops[n] {
+                MirOp::LoadImm {
+                    width: MirWidth::Byte,
+                    ..
+                } => (),
+                MirOp::Load {
+                    src: MirAddr::Direct(cell),
+                    width: MirWidth::Byte,
+                    ..
+                } if map.address(r.id, cell)? < 0x100 || map.ordinary(r.id, cell) => (),
+                MirOp::Compare {
+                    dst: crate::mir6502::ir::MirCondDest::Flags,
+                    left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                    right: MirValue::ConstU8(_) | MirValue::ConstU16(_),
+                    width: MirWidth::Byte,
+                    signed: false,
+                    ..
+                } => (),
+                MirOp::UpdateMem {
+                    mem,
+                    op: MirUpdateOp::Inc,
+                    width: MirWidth::Byte,
+                } if map.address(r.id, mem)? != address
+                    && (map.address(r.id, mem)? < 0x100 || map.ordinary(r.id, mem)) =>
+                {
+                    ()
+                }
+                MirOp::Store {
+                    dst: MirAddr::Direct(cell),
+                    src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                    width: MirWidth::Byte,
+                } => {
+                    let target = map.address(r.id, cell)?;
+                    if target != address {
+                        if !(target < 0x100 || map.ordinary(r.id, cell)) {
+                            return None;
+                        }
+                        continue;
+                    }
+                    let MirOp::LoadImm {
+                        dst: MirDef::Reg(MirReg::A),
+                        value,
+                        width: MirWidth::Byte,
+                    } = block.ops.get(n.checked_sub(1)?)?
+                    else {
+                        return None;
+                    };
+                    let page = u16::from(u8::try_from(*value).ok()?) << 8;
+                    if *cell != high || !map.retention_ram_range(page, u32::from(page) + 511) {
+                        return None;
+                    }
+                    continue 'path;
+                }
+                _ => return None,
+            }
+        }
+        // Never infer an incoming parameter value from a caller inventory.
+        if cfg.entry() == Some(id) || cfg.predecessors(id).is_empty() {
+            return None;
+        }
+        for &pred in cfg.predecessors(id) {
+            let from = &r.blocks[cfg.block_index(pred)?];
+            match &from.terminator {
+                MirTerminator::Jump(edge) if edge.args.is_empty() => (),
+                MirTerminator::Branch {
+                    cond:
+                        MirCond::FlagTest(_) | MirCond::AnyFlagTest(_) | MirCond::FusedCompare { .. },
+                    then_edge,
+                    else_edge,
+                } if then_edge.args.is_empty() && else_edge.args.is_empty() => (),
+                _ => return None,
+            }
+            pending.push((pred, from.ops.len()));
+        }
+    }
+    Some(())
+}
+
+fn copy_plan(
+    r: &MirRoutine,
+    b: &MirBlock,
+    i: usize,
+    c: &PostHomeRewriteContext<'_, '_>,
+    map: &MirPhysicalMemory,
+) -> Option<IndexedStorePlan> {
+    let m = capture(r, b, i, c, map)?;
+    let resident = |low: &MirMem| {
+        let pair = direct::owned_pair(r, map, low, &offset_mem(low, 1))?;
+        let ix = map.address(r.id, m.index)?;
+        (ix.wrapping_sub(u16::from(pair.0)) >= 2
+            && (pair.0..=pair.0 + 1).all(|x| {
+                !(DEST_POINTER_SCRATCH_LO..=POINTER_SCRATCH_HI).contains(&x)
+                    && map.execution_disjoint(u16::from(x))
+            }))
+        .then_some(pair)
+    };
+    let source = resident(m.source)?;
+    let destination = resident(m.destination)?;
+    if m.source != m.destination && source.0.abs_diff(destination.0) < 2 {
+        return None;
+    }
+    safe_page(r, c.cfg(), b, i, offset_mem(m.destination, 1), map)?;
+    safe_page(r, c.cfg(), b, i, offset_mem(m.source, 1), map)?;
+    let end = c.point(MirSite::Op {
+        block: b.id,
+        op_index: i + LENGTH - 1,
+    });
+    for pair in [DEFAULT_POINTER_PAIR, DEST_POINTER_PAIR] {
+        if !matches!(c.pointer_pair_dead_after(pair, end), MirProof::Proven(())) {
+            return None;
+        }
+    }
+    let mut exit = MirExitStateChange::default();
+    exit.flags = MirFlagSet::all();
+    exit.registers.y = true;
+    let mut replacement = vec![
+        MirOp::Move {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        },
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::FixedIndirectIndexedY { zp: source },
+            width: MirWidth::Byte,
+        },
+        MirOp::Store {
+            dst: MirAddr::FixedIndirectIndexedY { zp: destination },
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        },
+    ];
+    if !matches!(
+        c.exit_state_change_is_unobservable(&exit, end),
+        MirProof::Proven(())
+    ) {
+        // Original final LDY #0 supplies both Y and N/Z. C and V from
+        // the removed 16-bit addition still have to be dead.
+        exit.registers.y = false;
+        exit.flags.n = false;
+        exit.flags.z = false;
+        if !matches!(
+            c.exit_state_change_is_unobservable(&exit, end),
+            MirProof::Proven(())
+        ) {
+            return None;
+        }
+        replacement.push(MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::Y),
+            value: 0,
+            width: MirWidth::Byte,
+        });
+    }
+    Some(IndexedStorePlan {
+        owner: r.id,
+        generation: c.generation(),
+        block: b.id,
+        index: i,
+        original: b.ops[i..i + LENGTH].to_vec(),
+        replacement,
+    })
+}
+
+pub(super) fn plan(
+    r: &MirRoutine,
+    c: &PostHomeRewriteContext<'_, '_>,
+    map: &MirPhysicalMemory,
+) -> Option<IndexedStorePlan> {
+    for b in &r.blocks {
+        for (i, _) in b.ops.windows(LENGTH).enumerate() {
+            if let Some(plan) = copy_plan(r, b, i, c, map) {
+                return Some(plan);
+            }
+        }
+    }
+    None
+}

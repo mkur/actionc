@@ -509,7 +509,11 @@ fn shared_index_preserves_order_for_overlapping_byte_buffers() {
                                 bytes[usize::from(to - 0x5000)] = value;
                             }
                         }
-                        let args = if name == "Mix" { [src, dest] } else { [dest, src] };
+                        let args = if name == "Mix" {
+                            [src, dest]
+                        } else {
+                            [dest, src]
+                        };
                         let mut actual = Accesses::default();
                         vm = machine::call(
                             vm,
@@ -523,5 +527,52 @@ fn shared_index_preserves_order_for_overlapping_byte_buffers() {
                 }
             }
         }
+    }
+}
+
+const RAM_INDEX: &str = "PROC Copy(BYTE POINTER dest,src)
+ BYTE i
+ dest=$50FF
+ src=$54FE
+ FOR i=0 TO 255 DO
+  dest(i)=src(i)
+ OD
+RETURN
+PROC Main()
+ Copy(0,0)
+RETURN
+";
+
+#[test]
+fn shared_index_copies_every_byte_offset_with_page_carry() {
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let run = |enabled| {
+            let mut config = Mir6502Config::optimized();
+            config.enable_pointer_loop_retention = enabled;
+            let (image, entry) = compile(RAM_INDEX, runtime, false, &config);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let input: Vec<_> = (0..=255u8).map(|x| x.wrapping_mul(17)).collect();
+            vm.bus_mut().ram_mut().map(0x54fe, &input).unwrap();
+            let mut trace = Accesses::default();
+            vm = machine::call(vm, &mut trace, entry["Copy"], &[0, 0, 0, 0]);
+            let expected: Vec<_> = (0..256)
+                .flat_map(|i| [(false, 0x54fe + i), (true, 0x50ff + i)])
+                .collect();
+            assert_eq!(trace.0, expected);
+            assert_eq!(machine::bytes(&vm, 0x50ff, 256), input);
+            let body = machine::bytes(
+                &vm,
+                entry["Copy"],
+                usize::from(entry["Main"] - entry["Copy"]),
+            );
+            assert_eq!(
+                body.windows(5)
+                    .any(|w| matches!(w, [0xa8, 0xb1, _, 0x91, _])),
+                enabled
+            );
+            image.len()
+        };
+        assert!(run(true) < run(false));
     }
 }
