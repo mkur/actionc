@@ -128,6 +128,15 @@ no filesystem paths. Work counters cover actual core materializations, pipeline
 attempts, emission invocations and inner probes. Analysis-build counts cover the
 instrumented shared local rewrite drivers, not every compiler analysis.
 
+Within a late selector, cost and physical map requests for one immutable
+program at one origin can share a successful emission. A reuse adds no
+emission attempt and increments neither `emission_invocations` nor
+`inner_emission_probes`. Each physical view still resolves the requested
+references and increments `source_storage_inventory_builds`. A restored
+candidate starts with a fresh measurement. When comparing traces across
+this change, follow the selection and snapshot links as in the
+[production comparison](benchmarks/6502-selector-reuse/README.md#equivalence).
+
 See the [implementation plan](MIR6502_PHASE_TRACING_IMPLEMENTATION_PLAN.md) and
 [pipeline audit](MIR6502_OPTIMIZATION_PIPELINE_AUDIT.md) for boundary ownership.
 

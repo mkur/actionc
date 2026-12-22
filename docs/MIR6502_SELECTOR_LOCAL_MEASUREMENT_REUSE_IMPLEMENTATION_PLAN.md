@@ -1,7 +1,8 @@
 # MIR6502 implementation plan for selector-local measurement reuse
 
-22 December 2026 · Proposed · [Design](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
+22 December 2026 · Implemented · [Design](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
 · [Study results](benchmarks/6502-emission-study/README.md)
+· [Production results and reproduction](benchmarks/6502-selector-reuse/README.md)
 
 **Make one successful emission serve the cost and placement questions about
 one immutable candidate in one late selector.** Preserve discovery, the order
@@ -16,7 +17,7 @@ actual implementation checkout. Keep clean and workspace comparisons separate.
 Their [Robot images differ](benchmarks/6502-emission-study/README.md#controls).
 Use the same inputs, options and origins on both sides of each comparison.
 
-| Optimized build | Current | Slice 1 | Slice 2 | Physical maps throughout |
+| Optimized build | Before | Slice 1 | Slice 2 | Physical maps throughout |
 |---|---:|---:|---:|---:|
 | Mr. Robot practice, standalone $3000 | 101 / 808 | 83 / 664 | 51 / 408 | 48 |
 | TN, cartridge $2C00 | 80 / 480 | 56 / 336 | 38 / 228 | 32 |

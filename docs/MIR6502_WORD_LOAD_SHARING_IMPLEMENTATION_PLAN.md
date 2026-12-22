@@ -185,7 +185,9 @@ that passes PreEmission verification and final cost checks. Lost ownership,
 changed aliases, replay mismatch, weakened callee facts or unknown costs
 restore the baseline. As in the existing selector, bound this to at most
 seven additional emissions per selected batch. Perform no whole-program
-materialization per candidate.
+materialization per candidate. With [selector-local reuse](benchmarks/6502-selector-reuse/README.md),
+full acceptance now uses two emissions. Restoring rejected routines can
+require a third. The seven-emission guard remains in place.
 
 Report `word-load-sharing-candidate`, `selected`, `applied`, and specific
 storage, footprint, overlap, witness, callee-contract and final-cost blockers.

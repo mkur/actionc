@@ -1,0 +1,13 @@
+case,version,round,wall_s,cpu_s,rss_mib
+robot-standalone,base,8,6.651794,6.547343,110.266
+robot-standalone,two,8,6.352759,6.258546,108.641
+robot-standalone,two,9,6.227259,6.194831,119.188
+robot-standalone,base,9,6.550652,6.532580,111.500
+robot-standalone,base,10,6.571550,6.532615,110.531
+robot-standalone,two,10,6.151621,6.132903,108.734
+robot-standalone,two,11,6.167509,6.128255,112.578
+robot-standalone,base,11,6.551400,6.534132,111.484
+robot-standalone,base,12,6.541173,6.524611,106.516
+robot-standalone,two,12,6.178864,6.133796,102.938
+robot-standalone,two,13,6.135612,6.119592,108.656
+robot-standalone,base,13,6.569217,6.535182,101.188

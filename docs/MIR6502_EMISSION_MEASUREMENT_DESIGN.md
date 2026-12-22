@@ -1,9 +1,10 @@
 # MIR6502 measurement and whole-program emission
 
-22 December 2026 · Study complete · Recommendation for review
+22 December 2026 · Study complete · Selector-local reuse implemented
 · [Study plan](MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
 · [Selector-local implementation plan](MIR6502_SELECTOR_LOCAL_MEASUREMENT_REUSE_IMPLEMENTATION_PLAN.md)
 · [Reproducible evidence](benchmarks/6502-emission-study/README.md)
+· [Production results](benchmarks/6502-selector-reuse/README.md)
 
 **Measure each immutable candidate once per selector.** Keep the existing selector
 order, placement trials and acceptance rules. Reuse the converged layout and the
@@ -148,4 +149,6 @@ avoids storing a second complete instruction or fixup stream.
 
 Use paired compile time, unchanged decisions and output identity as acceptance
 criteria. A numerical emission target alone rewards performing the same work
-without writing the bytes. This study changes no production code.
+without writing the bytes. The subsequent implementation of the first priority
+reduced full emissions to 51 for Mr. Robot and 38 for TN. The remaining
+priorities are separate decisions.

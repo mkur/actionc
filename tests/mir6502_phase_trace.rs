@@ -125,6 +125,72 @@ fn sessions_are_isolated_and_failures_and_truncation_are_explicit() {
 }
 
 #[test]
+fn shared_measurements_count_real_emissions_and_preserve_selection() {
+    let source = include_str!("../fixtures/runtime/word_load_sharing.act").replace("\r\n", "\n");
+    for (runtime, text) in [
+        (Runtime::ActionCart, source.clone()),
+        (Runtime::Standalone, source.replace('\n', "\r\n")),
+    ] {
+        let input = nir(&text);
+        let config = Mir6502Config::optimized();
+        let plain =
+            mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime)
+                .unwrap();
+        let mut full = Mir6502Trace::default();
+        let mut limited = Mir6502Trace::new(TraceOptions {
+            max_bytes: 0,
+            ..Default::default()
+        });
+        for trace in [&mut full, &mut limited] {
+            let actual =
+                mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, trace)
+                    .unwrap();
+            assert_eq!(actual, plain);
+        }
+        let report = Mir6502Config {
+            peephole_report: mir6502::MirPeepholeReportMode::PerRoutine,
+            ..config
+        };
+        assert_eq!(
+            mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &report, runtime)
+                .unwrap(),
+            plain
+        );
+        assert_eq!(full.manifest()["status"], "complete");
+        assert_eq!(limited.manifest()["status"], "truncated");
+        assert_eq!(limited.manifest()["work"], full.manifest()["work"]);
+        let events = full.events();
+        let starts = |stage: &str| {
+            events
+                .iter()
+                .filter(|e| e.kind == "attempt-start" && e.data["stage"] == stage)
+                .map(|e| (e.id, e.attempt))
+                .collect::<Vec<_>>()
+        };
+        let emissions = starts("emission");
+        assert_eq!(
+            full.manifest()["work"]["emission_invocations"],
+            emissions.len()
+        );
+        let mut compared = 0;
+        for (start, attempt) in starts("word_load_sharing") {
+            if let Some(decision) = events.iter().find(|e| {
+                e.attempt == attempt && e.kind == "selection" && e.data["outcome"] == "accepted"
+            }) {
+                // Both candidates also supply the physical views for replay.
+                let count = emissions
+                    .iter()
+                    .filter(|(id, _)| start < *id && *id < decision.id)
+                    .count();
+                assert_eq!(count, 2);
+                compared += 1;
+            }
+        }
+        assert!(compared > 0);
+    }
+}
+
+#[test]
 fn nested_trials_keep_scoped_results_and_only_replay_inlining_for_reports() {
     let input = nir(
         "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN",
