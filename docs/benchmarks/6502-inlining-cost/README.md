@@ -71,6 +71,10 @@ The later versions count this work even when the trace journal fills up.
 | Rewrite analysis builds | 64,385 | 54,671 | 25,527 |
 | Emission requests | 112 | 110 | 101 |
 
+The [verification and emission audit](../6502-emission-reuse/README.md)
+examines the remaining 101 requests and compares reuse across late selectors
+on Mr. Robot and TN.
+
 Each group below targets `PLAY.Ladder`. During the measurement slice
 (`f9390285`) the compiler recorded the estimate, expanded each group
 and measured its actual cost. Each trial involved two core runs because the

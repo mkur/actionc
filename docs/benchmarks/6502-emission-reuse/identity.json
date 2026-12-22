@@ -1,0 +1,57 @@
+{
+  "rust_tree_sha256": "0c165480f6728b314fcd04b79b13dae3ada3cd3589ae44b00934875f66edf793",
+  "inputs_sha256": {
+    "samples/mr-robot/machine.act": "944cd3eacce6ddbe617c3dcd43fae579d820f18ce90e6ca1c21efcad674380fc",
+    "samples/mr-robot/main.act": "24bb0fd70fec092b709bd716a57c9cc4c6ac97649a62ab8e9d11867fa59177ba",
+    "samples/mr-robot/play.act": "13166b04ccda6059926f68ec9973a1a5af4a5e92443fc5f9a2bdedd32e19786d",
+    "samples/mr-robot/practice/pack.act": "a10ce9653f5268091eecb28bc4c72c559cdf9a5275137f0ecfff7590c6b2e5e6",
+    "samples/mr-robot/room.act": "49e06d0480a5f484a1863431c4ce2011ca08ca1df9a1bd48771e07cabbab3796",
+    "samples/tn/modern/TN.ACT": "6b58edb7bcfd654aea21c2a48359302b77fcc137f546b1580b2cee7e7f3467c2",
+    "samples/tn/modern/LIB.ACT": "798d2679e279bc05485a9510d8266effc4947b2212f3116ae038c9227b6fa627",
+    "embedded/modules/sys.act": "232595204e2b4ce9d2c2364f11db95876f47274ad2a9fe0fa137dc2cf8e0ebd3"
+  },
+  "artifacts_sha256": {
+    "robot": {
+      "xex": "ef10844da2e44480e479d7e1be1b1ac494fbf080861b9f2a45382c10c458fa3b",
+      "asm": "a8c313a00b710925726d34a7861755a02142299daf3b9ce9f7e07f7fc3c863c6",
+      "result": "8e6ee22ac136dd175f7988ba6db4375b581fa33fc710ec902c8d71a44bf536cc"
+    },
+    "tn": {
+      "xex": "aad79b0e8e4598b2e7aa18e7cb82ce4b56f62d7922475ccaf3c5f6627af4e451",
+      "asm": "7301d5e0d391e68d0af62a3c46021de8f4803dd332342efeed62be41d89190dc",
+      "result": "8ce03827b3074a4466c595df51667851c4e82849409f88f013c157600ed50c98"
+    }
+  },
+  "rechecked_matches": {
+    "robot": {
+      "borrowed": 70,
+      "local": {
+        "verification": 0,
+        "plain": 18,
+        "physical": 0,
+        "layout": 50
+      },
+      "prior": {
+        "verification": 16,
+        "plain": 8,
+        "physical": 6,
+        "layout": 16
+      }
+    },
+    "tn": {
+      "borrowed": 57,
+      "local": {
+        "verification": 0,
+        "plain": 24,
+        "physical": 0,
+        "layout": 42
+      },
+      "prior": {
+        "verification": 16,
+        "plain": 7,
+        "physical": 3,
+        "layout": 16
+      }
+    }
+  }
+}
