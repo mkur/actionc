@@ -870,3 +870,63 @@ fn replay_uses_proposal_writes_even_when_all_routine_ids_match() {
     assert_ne!(source.summaries(), changed.summaries());
     assert_eq!(changed.summaries(), &MirKnownCalleeSummaries::analyze_for_rewriting(&proposal));
 }
+
+const COPY_BYTES: &str = "PROC Copy(BYTE POINTER dest, src)
+ BYTE i
+ FOR i=0 TO 6 DO
+  dest(i)=src(i)
+ OD
+RETURN
+PROC Main()
+ Copy($5100,$5500)
+RETURN
+";
+
+#[test]
+fn shared_index_requires_agreement_on_entry_and_backedge() {
+    use crate::mir6502::analysis::{
+        posthome::PostHomeAnalysisSnapshot, sites::MirRoutineGeneration,
+    };
+    let p = fixture(COPY_BYTES);
+    assert!(p.routines.iter().any(shared_index::has_candidate));
+    let map = memory(&p, &p, 0x3000).unwrap();
+    let r = p.routines.iter().find(|r| r.name == "Copy").unwrap();
+    let bi = r
+        .blocks
+        .iter()
+        .position(|b| matches!(b.ops.first(), Some(MirOp::MaterializeIndexedAddress { .. })))
+        .unwrap();
+    let agrees = |r: &MirRoutine, map: &MirPhysicalMemory| {
+        let snapshot = PostHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()).unwrap();
+        let c = PostHomeRewriteContext::new(&snapshot);
+        shared_index::capture(r, &r.blocks[bi], 0, &c, map)
+            .is_some_and(|m| m.source != m.destination)
+    };
+    assert!(agrees(r, &map), "{r:#?}");
+    assert!(!agrees(r, &MirPhysicalMemory::default()));
+    let cfg = crate::mir6502::analysis::cfg::MirCfg::from_routine(r).unwrap();
+    let incoming = cfg.predecessors(r.blocks[bi].id);
+    assert_eq!(incoming.len(), 2);
+    for pred in incoming {
+        let mut changed = r.clone();
+        let b = &mut changed.blocks[cfg.block_index(*pred).unwrap()];
+        b.ops.insert(
+            b.ops.len() - usize::from(matches!(b.ops.last(), Some(MirOp::Compare { .. }))),
+            MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::A),
+                value: 7,
+                width: MirWidth::Byte,
+            },
+        );
+        assert!(!agrees(&changed, &map));
+    }
+    for n in [0, 2, 3, 4] {
+        let mut changed = r.clone();
+        match &mut changed.blocks[bi].ops[n] {
+            MirOp::MaterializeIndexedAddress { scale, .. } => *scale = 2,
+            MirOp::LoadIndirect { offset, .. } | MirOp::StoreIndirect { offset, .. } => *offset = 1,
+            _ => panic!(),
+        }
+        assert!(!agrees(&changed, &map));
+    }
+}

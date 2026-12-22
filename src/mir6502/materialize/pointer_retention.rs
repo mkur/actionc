@@ -2,6 +2,8 @@
 use super::*;
 use crate::mir6502::{PreEmission, RewriteInput};
 mod direct;
+#[cfg(test)]
+mod shared_index;
 mod paged_word;
 mod promotion;
 pub(in crate::mir6502) mod checked_ranges;
