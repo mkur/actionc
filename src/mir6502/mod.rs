@@ -267,23 +267,23 @@ fn finish_materialization(
         trace.skipped("register-copy-forwarding", "disabled-or-ineligible");
         baseline
     };
-    let baseline = baseline.into_program();
     let baseline = if config.enable_peepholes
         && (config.enable_pointer_call_retention || config.enable_pointer_loop_retention)
     {
-        preservation.select(Family::PointerRetention, baseline, |baseline| materialize::pointer_retention::select_costed_traced(baseline, config, origin, true, trace))?
+        preservation.select(Family::PointerRetention, baseline, |baseline| materialize::pointer_retention::select_costed_traced(baseline, config, true, trace))?
     } else {
         trace.skipped("pointer-retention", "disabled-or-ineligible");
         baseline
     };
     let baseline = if config.enable_peepholes && config.enable_pointer_promotion {
         preservation.select(Family::PointerPromotion, baseline, |baseline| materialize::pointer_retention::select_promotion_costed_traced(
-            baseline, config, origin, true, trace,
+            baseline, config, true, trace,
         ))?
     } else {
         trace.skipped("pointer-promotion", "disabled-or-ineligible");
         baseline
     };
+    let baseline = baseline.into_program();
     let baseline = if !staging_routines.is_empty() {
         preservation.select(Family::ArgumentStaging, baseline, |baseline| materialize::argument_staging::select_costed_traced(
             baseline,

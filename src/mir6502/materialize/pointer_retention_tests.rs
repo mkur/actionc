@@ -222,6 +222,42 @@ fn pointer_retention_calls_include_transitive_and_argument_writes() {
     }
 }
 #[test]
+fn promotion_receives_the_verified_retention_winner_with_or_without_witnesses() {
+    use crate::mir6502::late_cleanup::preservation::{Family, Preservation};
+    let config = Mir6502Config::optimized();
+    let trace = crate::mir6502::trace::Trace::disabled();
+    let program = probe("lda #3\nsta.z $A0\nrts");
+    for enabled in [false, true] {
+        let mut log = Preservation::new(enabled);
+        let input = LateProgram::new(program.clone(), 0x3000);
+        let selected = log.select(Family::PointerRetention, input, |p| {
+            select_costed_traced(p, &config, false, &trace)
+        }).unwrap();
+        assert_ne!(selected.program(), &program);
+        assert!(selected.verified());
+        let promoted = log.select(Family::PointerPromotion, selected, |p| {
+            assert!(p.verified());
+            assert!(!p.view().measured());
+            select_promotion_costed_traced(p, &config, false, &trace)
+        }).unwrap();
+        assert!(promoted.verified());
+        assert_eq!(log.covers(promoted.program()), enabled);
+    }
+}
+
+#[test]
+fn pointer_selectors_leave_an_ineligible_input_unchecked() {
+    let config = Mir6502Config::optimized();
+    let counts = std::rc::Rc::default();
+    let trace = crate::mir6502::trace::Trace::with_counts(std::rc::Rc::clone(&counts));
+    let input = LateProgram::new(fixture("PROC Main()\nRETURN\n"), 0x3000);
+    let retained = select_costed_traced(input, &config, false, &trace).unwrap();
+    let promoted = select_promotion_costed_traced(retained, &config, false, &trace).unwrap();
+    assert!(!promoted.verified());
+    assert!(!counts.borrow().contains_key("emission_invocations"));
+}
+
+#[test]
 fn pointer_retention_calls_replay_cost_and_keep_frames() {
     let p = probe("lda #3\nsta.z $A0\nrts");
     let selected = select_costed(p.clone(), &Mir6502Config::optimized(), 0x3000, false).unwrap();

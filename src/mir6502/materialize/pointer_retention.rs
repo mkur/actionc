@@ -1,6 +1,6 @@
 //! Costed complete-base retention after all earlier home/placement decisions.
 use super::*;
-use crate::mir6502::{PreEmission, RewriteInput};
+use crate::mir6502::{LateProgram, PreEmission, RewriteInput};
 mod direct;
 mod paged_word;
 mod promotion;
@@ -627,20 +627,21 @@ pub(in crate::mir6502) fn select_costed(
     origin: u16,
     report: bool,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_costed_traced(baseline, config, origin, report, &crate::mir6502::trace::Trace::disabled())
+    select_costed_traced(
+        LateProgram::new(baseline, origin), config, report, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 pub(in crate::mir6502) fn select_costed_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     config: &Mir6502Config,
-    origin: u16,
     report: bool,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("pointer_retention", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        trace.snapshot("attempt-input", input.program());
 
-        select_traced(baseline, config, origin, report, false, trace)
+        select_traced(input, config, report, false, trace)
     })
 }
 
@@ -651,20 +652,21 @@ pub(in crate::mir6502) fn select_promotion_costed(
     origin: u16,
     report: bool,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_promotion_costed_traced(baseline, config, origin, report, &crate::mir6502::trace::Trace::disabled())
+    select_promotion_costed_traced(
+        LateProgram::new(baseline, origin), config, report, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 pub(in crate::mir6502) fn select_promotion_costed_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     config: &Mir6502Config,
-    origin: u16,
     report: bool,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("pointer-promotion", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        trace.snapshot("attempt-input", input.program());
 
-        select_traced(baseline, config, origin, report, true, trace)
+        select_traced(input, config, report, true, trace)
     })
 }
 
@@ -676,32 +678,34 @@ fn select(
     report: bool,
     promote: bool,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_traced(baseline, config, origin, report, promote, &crate::mir6502::trace::Trace::disabled())
+    select_traced(
+        LateProgram::new(baseline, origin), config, report, promote, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 fn select_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     config: &Mir6502Config,
-    origin: u16,
     report: bool,
     promote: bool,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    let baseline = input.program();
     let bounded_calls =
         config.enable_pointer_call_retention && config.enable_bounded_call_pointer_retention;
     if !baseline.routines.iter().any(|r| {
         has_setup(r) || (!promote && bounded_calls && paged_word::has_candidate(r))
             || (!promote && config.enable_pointer_loop_retention && shared_index::has_candidate(r))
     }) {
-        return Ok(baseline);
+        return Ok(input);
     }
-    let original = PreEmission::new(&baseline, origin);
-    let Some(map) = memory_traced(&original, &baseline, trace) else {
-        return Ok(baseline);
+    let original = input.view();
+    let Some(map) = memory_traced(&original, baseline, trace) else {
+        return Ok(input);
     };
-    let source = RewriteInput::new(&baseline);
+    let source = RewriteInput::new(baseline);
     let Some((proposed, mut stats, affected)) = apply_with_bounded_calls_traced(
-        &baseline,
+        baseline,
         &source,
         &map,
         config.enable_pointer_loop_retention,
@@ -709,15 +713,17 @@ fn select_traced(
         bounded_calls,
         trace,
     ) else {
-        return Ok(baseline);
+        return Ok(input);
     };
     if affected.is_empty() {
         if report {
-            maybe_report_peepholes(&baseline, &stats, config);
+            maybe_report_peepholes(baseline, &stats, config);
         }
-        return Ok(baseline);
+        return Ok(input);
     }
-    let proposal = RewriteInput::new(&proposed);
+    let trial = input.proposal(proposed);
+    let proposed = trial.program();
+    let proposal = RewriteInput::new(proposed);
     let old_callees = source.summaries();
     let new_callees = proposal.summaries();
     let exits = baseline.routines.iter().all(|r| {
@@ -725,12 +731,12 @@ fn select_traced(
             || old_callees.get(r.id).and_then(|s| s.accumulator())
                 == new_callees.get(r.id).and_then(|s| s.accumulator())
     });
-    let candidate = PreEmission::new(&proposed, origin);
+    let candidate = trial.view();
     let replay = !affected.is_empty()
-        && memory_traced(&candidate, &baseline, trace)
+        && memory_traced(&candidate, baseline, trace)
             .and_then(|map| {
                 apply_with_bounded_calls_traced(
-                    &baseline,
+                    baseline,
                     &proposal,
                     &map,
                     config.enable_pointer_loop_retention,
@@ -739,7 +745,7 @@ fn select_traced(
                     trace,
                 )
             })
-            .is_some_and(|(p, _, _)| p == proposed);
+            .is_some_and(|(p, _, _)| &p == proposed);
     let accepted = exits
         && replay
         && candidate.verify().is_ok()
@@ -765,9 +771,9 @@ fn select_traced(
         }
     }
     if report {
-        maybe_report_peepholes(if accepted { &proposed } else { &baseline }, &stats, config);
+        maybe_report_peepholes(if accepted { proposed } else { baseline }, &stats, config);
     }
-    Ok(if accepted { proposed } else { baseline })
+    Ok(if accepted { trial } else { input })
 }
 
 #[cfg(test)]
