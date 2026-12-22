@@ -43,6 +43,21 @@ fn selected(p: MirProgram) -> MirProgram {
 }
 
 #[test]
+fn finalized_staging_cost_matches_linked_images() {
+    let old = baseline();
+    let new = selected(old.clone());
+    for (runtime, origin) in [
+        (crate::runtime::Runtime::ActionCart, 0x3000),
+        (crate::runtime::Runtime::Standalone, 0x41c7),
+    ] {
+        for p in [&old, &new] {
+            let cost = address_values::Cost::measure(p, origin).unwrap();
+            assert_eq!(Some(crate::codegen::load_file_len(cost.bytes)), image_size(p, origin, runtime));
+        }
+    }
+}
+
+#[test]
 fn argument_staging_keeps_all_stores_homes_source_reads_and_calls() {
     let old = baseline();
     let new = selected(old.clone());
@@ -96,7 +111,9 @@ fn argument_staging_keeps_all_stores_homes_source_reads_and_calls() {
         2
     );
     let eligible = old.routines.iter().map(|r| r.id).collect();
-    let reported = select_costed(
+    let counts = std::rc::Rc::default();
+    let trace = crate::mir6502::trace::Trace::with_counts(std::rc::Rc::clone(&counts));
+    let reported = select_costed_traced(
         old,
         &Mir6502Config {
             peephole_report: crate::mir6502::MirPeepholeReportMode::PerRoutine,
@@ -105,9 +122,11 @@ fn argument_staging_keeps_all_stores_homes_source_reads_and_calls() {
         0x3000,
         crate::runtime::Runtime::Standalone,
         &eligible,
+        &trace,
     )
     .unwrap();
     assert_eq!(new, reported);
+    assert_eq!(counts.borrow()["emission_invocations"], 4);
 }
 
 #[test]

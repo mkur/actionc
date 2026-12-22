@@ -414,6 +414,7 @@ mod program;
 
 mod output;
 use output::*;
+pub(crate) use output::load_file_len;
 pub use output::{format_hex, format_load_file};
 
 mod slot;

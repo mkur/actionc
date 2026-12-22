@@ -648,6 +648,14 @@ impl Cost {
             homes,
         })
     }
+    /// Only for selectors that require a strictly smaller XEX. Both lengths
+    /// come from successfully finalized emissions of the surviving programs.
+    pub(super) fn improves_image(&self, old: &Self, accepted: &BTreeSet<RoutineId>) -> bool {
+        self.bytes <= old.bytes
+            && accepted.iter().all(|&id| self.does_not_grow(old, id))
+            && crate::codegen::load_file_len(self.bytes) < crate::codegen::load_file_len(old.bytes)
+    }
+
     pub(super) fn does_not_grow(&self, old: &Self, id: RoutineId) -> bool {
         self.routine_bytes.get(&id).zip(old.routine_bytes.get(&id)).is_some_and(|(a,b)|a<=b)
             && self.homes.get(&id).zip(old.homes.get(&id)).is_some_and(|(a,b)|a<=b)
@@ -877,6 +885,22 @@ pub(in crate::mir6502) fn materialize_costed_traced(
 mod tests {
     use super::*;
     use crate::mir6502::ir::{MirBlock, MirEdge};
+    #[test]
+    fn finalized_cost_matches_xex_length_and_rejects_ties() {
+        let empty = MirProgram {
+            statics: vec![], globals: vec![], routines: vec![],
+            machine_blocks: vec![], runtime_helpers: vec![],
+        };
+        let trace = crate::mir6502::trace::Trace::disabled();
+        let cost = Cost::measure(&empty, 0x3000).unwrap();
+        assert_eq!(cost.bytes, 0);
+        assert!(!cost.improves_image(&cost, &BTreeSet::new()));
+        assert_eq!(
+            PreEmission::new(&empty, 0x3000).image_size(crate::runtime::Runtime::ActionCart, &trace),
+            Some(crate::codegen::load_file_len(cost.bytes)),
+        );
+    }
+
     pub(super) fn lower(source: &str) -> MirProgram {
         let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
         let model =

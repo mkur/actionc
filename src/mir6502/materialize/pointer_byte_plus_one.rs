@@ -157,7 +157,7 @@ pub(in crate::mir6502) fn select_costed_traced(
     baseline: MirProgram,
     config: &Mir6502Config,
     origin: u16,
-    runtime: crate::runtime::Runtime,
+    _runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     trace.run("pointer_byte_plus_one", |trace| {
@@ -201,11 +201,11 @@ pub(in crate::mir6502) fn select_costed_traced(
                     && !declined_exits.contains(&id)
             })
             .collect::<BTreeSet<_>>();
-        let (candidate, proposal) = if accepted == affected {
-            (trial, proposal)
+        let (candidate, proposal, retained) = if accepted == affected {
+            (trial, proposal, cost)
         } else {
             restore_rejected(&baseline, &mut proposed, &affected, &accepted);
-            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed))
+            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed), None)
         };
         if !accepted.is_empty() {
             // These operands are literal fixed physical pairs. Reconstruct the
@@ -225,13 +225,8 @@ pub(in crate::mir6502) fn select_costed_traced(
                     })
                 && old
                     .as_ref()
-                    .zip(address_values::Cost::measure_input(&candidate, trace))
-                    .is_some_and(|(a, b)| {
-                        b.bytes <= a.bytes && accepted.iter().all(|&id| b.does_not_grow(a, id))
-                    })
-                && original.image_size(runtime, trace)
-                    .zip(candidate.image_size(runtime, trace))
-                    .is_some_and(|(a, b)| b < a);
+                    .zip(retained.or_else(|| address_values::Cost::measure_input(&candidate, trace)))
+                    .is_some_and(|(old, new)| new.improves_image(old, &accepted));
             if !good {
                 accepted.clear();
             }

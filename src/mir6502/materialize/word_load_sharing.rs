@@ -159,7 +159,7 @@ fn image_size(p: &MirProgram, origin: u16, runtime: crate::runtime::Runtime) -> 
     PreEmission::new(p, origin).image_size(runtime, &crate::mir6502::trace::Trace::disabled())
 }
 
-// At most two physical maps, three routine cost probes and two image probes.
+// Charge actual emissions. Keep the original hard guard even on failed probes.
 // No candidate causes another complete materialization.
 #[derive(Default)]
 struct Work {
@@ -201,14 +201,6 @@ impl Work {
         self.charge()?;
         address_values::Cost::measure_input(input, &self.trace)
     }
-    fn image(
-        &mut self,
-        input: &PreEmission<'_>,
-        runtime: crate::runtime::Runtime,
-    ) -> Option<usize> {
-        self.charge()?;
-        input.image_size(runtime, &self.trace)
-    }
 }
 #[cfg(test)]
 thread_local! { static WORK: std::cell::RefCell<Vec<usize>> = const {std::cell::RefCell::new(Vec::new())}; }
@@ -227,7 +219,7 @@ pub(in crate::mir6502) fn select_costed_traced(
     baseline: MirProgram,
     config: &Mir6502Config,
     origin: u16,
-    runtime: crate::runtime::Runtime,
+    _runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     trace.run("word_load_sharing", |trace| {
@@ -276,11 +268,11 @@ pub(in crate::mir6502) fn select_costed_traced(
                     && !declined_exits.contains(&id)
             })
             .collect::<BTreeSet<_>>();
-        let (candidate, proposal) = if accepted == affected {
-            (trial, proposal)
+        let (candidate, proposal, retained) = if accepted == affected {
+            (trial, proposal, cost)
         } else {
             restore_rejected(&baseline, &mut proposed, &affected, &accepted);
-            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed))
+            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed), None)
         };
         if !accepted.is_empty() {
             let replay = work
@@ -300,14 +292,8 @@ pub(in crate::mir6502) fn select_costed_traced(
                     })
                 && old
                     .as_ref()
-                    .zip(work.cost(&candidate))
-                    .is_some_and(|(a, b)| {
-                        b.bytes <= a.bytes && accepted.iter().all(|&id| b.does_not_grow(a, id))
-                    })
-                && work
-                    .image(&original, runtime)
-                    .zip(work.image(&candidate, runtime))
-                    .is_some_and(|(a, b)| b < a);
+                    .zip(retained.or_else(|| work.cost(&candidate)))
+                    .is_some_and(|(old, new)| new.improves_image(old, &accepted));
             if !good {
                 accepted.clear();
             }

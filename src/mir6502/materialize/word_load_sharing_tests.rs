@@ -38,7 +38,7 @@ fn word_load_sharing_selects_both_copies_and_bounds_emission_work() {
     let new = selected(old.clone());
     assert_eq!(new, proposal);
     assert_eq!(size(&old) - size(&new), 12);
-    assert_eq!(WORK.with(|c| c.borrow().clone()), [7]);
+    assert_eq!(WORK.with(|c| c.borrow().clone()), [4]);
     assert_eq!(selected(new.clone()), new);
     for (a, b) in old.routines.iter().zip(&new.routines) {
         assert_eq!(a.frame, b.frame);

@@ -303,8 +303,13 @@ pub fn format_hex(bytes: &[u8]) -> String {
         .join(" ")
 }
 
+/// One segment (marker, start and end) followed by the RUNAD segment.
+pub(crate) fn load_file_len(payload_len: usize) -> usize {
+    6 + payload_len + 6
+}
+
 pub fn format_load_file(output: &CodegenOutput) -> Vec<u8> {
-    let mut load = Vec::new();
+    let mut load = Vec::with_capacity(load_file_len(output.bytes.len()));
     let end = output
         .origin
         .wrapping_add(output.bytes.len().saturating_sub(1) as u16);

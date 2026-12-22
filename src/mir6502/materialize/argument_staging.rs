@@ -374,7 +374,7 @@ pub(in crate::mir6502) fn select_costed_traced(
     baseline: MirProgram,
     config: &Mir6502Config,
     origin: u16,
-    runtime: crate::runtime::Runtime,
+    _runtime: crate::runtime::Runtime,
     eligible: &BTreeSet<RoutineId>,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
@@ -416,11 +416,11 @@ pub(in crate::mir6502) fn select_costed_traced(
                     .is_some_and(|(old, new)| new.does_not_grow(old, id))
             })
             .collect::<BTreeSet<_>>();
-        let candidate = if accepted == affected {
-            trial
+        let (candidate, retained) = if accepted == affected {
+            (trial, cost)
         } else {
             restore_rejected(&baseline, &mut proposed, &affected, &accepted);
-            PreEmission::new(&proposed, origin)
+            (PreEmission::new(&proposed, origin), None)
         };
         let replayed = register_copies::physical_memory_input(&candidate, &baseline, trace)
             .and_then(|map| apply_traced(&source, &map, eligible, trace))
@@ -437,13 +437,8 @@ pub(in crate::mir6502) fn select_costed_traced(
                 .all(|(a, b)| a.frame == b.frame)
             && old
                 .as_ref()
-                .zip(address_values::Cost::measure_input(&candidate, trace))
-                .is_some_and(|(old, new)| {
-                    new.bytes <= old.bytes && accepted.iter().all(|&id| new.does_not_grow(old, id))
-                })
-            && original.image_size(runtime, trace)
-                .zip(candidate.image_size(runtime, trace))
-                .is_some_and(|(old, new)| new < old);
+                .zip(retained.or_else(|| address_values::Cost::measure_input(&candidate, trace)))
+                .is_some_and(|(old, new)| new.improves_image(old, &accepted));
         if !final_ok {
             accepted.clear();
         }
