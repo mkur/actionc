@@ -1434,7 +1434,7 @@ fn add_checked_runtime_edge(
     Ok(())
 }
 
-fn preceding_runtime_bytes(
+pub(super) fn preceding_runtime_bytes(
     program: &MirProgram,
     machine_blocks: &BTreeMap<MirMachineBlockId, &MirMachineBlock>,
     routine_id: RoutineId,

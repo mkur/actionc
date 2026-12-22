@@ -65,7 +65,6 @@ pub(in crate::mir6502) use cio::{
     cio_buffer_observations, cio_home_writes, cio_runtime, has_cio_entry,
     plot_source_home_transfer, reviewed_cio_transfer,
 };
-#[cfg(test)]
 pub(in crate::mir6502) use cio::cio_entry_workspace;
 
 pub(in crate::mir6502) fn library_invocation(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {

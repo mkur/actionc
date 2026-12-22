@@ -3,12 +3,14 @@
 use super::*;
 use crate::mir6502::{
     analysis::{
-        known_callees::{MachineBlockFallthrough, machine_block_fallthrough},
+        known_callees::{
+            MachineBlockFallthrough, machine_block_backward_prefix_bytes, machine_block_fallthrough,
+        },
         sites::MirSite,
     },
     standalone::{
-        visit_data_image_routines, visit_global_init_routines, visit_op_routines,
-        visit_storage_init_routines, visit_terminator_routines,
+        preceding_runtime_bytes, visit_data_image_routines, visit_global_init_routines,
+        visit_op_routines, visit_storage_init_routines, visit_terminator_routines,
     },
 };
 use std::collections::BTreeMap;
@@ -74,6 +76,18 @@ impl<'a> Entries<'a> {
                         }
                         MirOp::MachineBlock { id, .. } => {
                             if let Some(machine) = machines.get(id) {
+                                // A short branch crossing an entry boundary has no
+                                // relocation. Use the same prefix as the linker.
+                                if owner.blocks.len() == 1
+                                    && let Some(n) =
+                                        machine_block_backward_prefix_bytes(machine, owner, p)
+                                    && n > 0
+                                {
+                                    for target in preceding_runtime_bytes(p, &machines, owner.id, n)
+                                    {
+                                        edges.insert((owner.id, target));
+                                    }
+                                }
                                 for item in &machine.items {
                                     if let MirMachineItem::Relocation {
                                         target: MirInlineAsmTarget::Routine(target),
@@ -149,7 +163,7 @@ pub(in crate::mir6502) struct Observations {
     // Capture reads are nested prefixes starting at $A0. The first three
     // bytes are defined from registers before the indexed copy.
     pub capture_bytes: u16,
-    work: BTreeSet<RoutineId>,
+    work: BTreeMap<u8, BTreeSet<RoutineId>>,
 }
 
 impl Observations {
@@ -159,8 +173,7 @@ impl Observations {
             .runtime_helpers
             .iter()
             .find(|h| h.helper == MirRuntimeHelper::SArgs);
-        if declared.is_none() && (consumer != Consumer::NamedHomes || p.machine_blocks.is_empty())
-        {
+        if declared.is_none() && (consumer != Consumer::NamedHomes || p.machine_blocks.is_empty()) {
             return result;
         }
         let entries = Entries::collect(p);
@@ -211,60 +224,122 @@ impl Observations {
         size != 0
             && base >= 0xa0
             && u32::from(base) + u32::from(size) <= 0xa4
-            && self.work.contains(&owner)
+            && (base..base + size).all(|a| {
+                self.work
+                    .get(&(a as u8))
+                    .is_some_and(|ids| ids.contains(&owner))
+            })
     }
 }
 
 impl Entries<'_> {
-    fn named_work(&self, p: &MirProgram, trace: &Trace) -> BTreeSet<RoutineId> {
-        let mut work = BTreeSet::new();
-        let mut rejected = BTreeSet::new();
+    fn named_work(&self, p: &MirProgram, trace: &Trace) -> BTreeMap<u8, BTreeSet<RoutineId>> {
+        // Keep separate closures per lane. A second user of a shared tail
+        // must independently account for the same byte, even if its own
+        // workspace covers some of the other lanes.
+        let mut work = BTreeMap::<u8, BTreeSet<RoutineId>>::new();
+        let mut rejected = BTreeMap::<u8, BTreeSet<RoutineId>>::new();
         for usage in &self.calls {
             let MirOp::Call {
                 target: MirCallTarget::Routine(id),
+                abi,
                 ..
             } = usage.op
             else {
                 continue;
             };
-            let Some(binding) = library::current_binding(p, usage.op) else {
-                continue;
-            };
-            let blocks = matches!(
-                binding.kind,
-                Some(
-                    MirLibraryRoutine::MoveBlock
-                        | MirLibraryRoutine::SetBlock
-                        | MirLibraryRoutine::Zero
-                )
-            ) && library_invocation(p, usage.op).is_some();
-            if blocks {
-                work.insert(*id);
-                // Zero loads the fill byte and falls directly into SetBlock.
-                if binding.kind == Some(MirLibraryRoutine::Zero) {
-                    if let Some(body) = &binding.implementation {
-                        for &(from, to) in &body.adjacent_entries {
-                            if from == *id {
-                                work.insert(to);
-                            }
-                        }
-                    }
+            // Entries::collect has already checked freshness, including
+            // every machine block and adjacency in the selected review.
+            let binding = abi.library.as_ref().unwrap();
+            let body = binding.implementation.as_ref().unwrap();
+            let lanes = reviewed_lanes(p, usage.op, binding);
+            for byte in 0xa0..=0xa3 {
+                if lanes.contains(&byte) {
+                    work.entry(byte)
+                        .or_default()
+                        .extend(body.routines.iter().map(|r| r.id));
+                } else {
+                    rejected.entry(byte).or_default().insert(*id);
                 }
-            } else {
-                rejected.insert(*id);
             }
             trace.event("runtime-observation", || {
                 serde_json::json!({
                     "consumer":"NamedHomes","operation":binding.interface.name,
                     "routine":usage.owner.name,"site":format!("{:?}",usage.site),
-                    "target":id.0,"reviewed_work":blocks,"bytes":[160,163]
+                    "target":id.0,"reviewed_work":lanes,"error_vector":format!("{:?}",binding.error_vector)
                 })
             });
         }
-        work.retain(|id| !rejected.contains(id));
-        self.close(&mut work);
+        for (&byte, ids) in &mut work {
+            ids.retain(|id| !rejected.get(&byte).is_some_and(|s| s.contains(id)));
+            self.close(ids);
+        }
         work
     }
+}
+
+// Only families whose linked review accounts for these literal operands,
+// including the indicated shared tails, may replace global observations.
+// No handler, device, pointer, or return guarantee follows from this list.
+fn reviewed_lanes(p: &MirProgram, op: &MirOp, binding: &MirLibraryBinding) -> BTreeSet<u8> {
+    use crate::callee6502::{
+        sys_cio::CioRoutine, sys_graphics::GraphicsRoutine, sys_review::SysReview,
+    };
+    let lanes = match (binding.kind, binding.sys_review) {
+        (
+            Some(
+                MirLibraryRoutine::MoveBlock
+                | MirLibraryRoutine::SetBlock
+                | MirLibraryRoutine::Zero,
+            ),
+            None,
+        ) if library_invocation(p, op).is_some() => {
+            // Both pointers and the count. Zero supplies the fill byte
+            // itself and falls into the same SetBlock implementation.
+            (0xa0..=0xa3).collect()
+        }
+        (_, Some(SysReview::Graphics(GraphicsRoutine::SetColor)))
+            if library_invocation(p, op).is_some() =>
+        {
+            BTreeSet::from([0xa0, 0xa2])
+        }
+        // The linked reviews check GrIO and its XIO descriptor, PutD/CCIO
+        // and the Open/Close and Output/In/Prt paths through XIOstr. Their
+        // A0-A3 operands are scratch, result or staged argument lanes.
+        // Keep CIO buffers, DEVICE, status, callbacks and FPP separate.
+        (
+            _,
+            Some(
+                SysReview::Graphics(
+                    GraphicsRoutine::Graphics
+                    | GraphicsRoutine::Plot
+                    | GraphicsRoutine::Locate
+                    | GraphicsRoutine::DrawTo
+                    | GraphicsRoutine::Fill,
+                )
+                | SysReview::Cio(
+                    CioRoutine::Open
+                    | CioRoutine::Close
+                    | CioRoutine::Xio
+                    | CioRoutine::Print
+                    | CioRoutine::PrintE
+                    | CioRoutine::PrintD
+                    | CioRoutine::PrintDE
+                    | CioRoutine::PutD
+                    | CioRoutine::Put
+                    | CioRoutine::PutE
+                    | CioRoutine::PutDE
+                    | CioRoutine::GetD
+                    | CioRoutine::NumericPrint(_),
+                ),
+            ),
+        ) => library::cio_entry_workspace(p, op).unwrap_or_default(),
+        _ => return BTreeSet::new(),
+    };
+    lanes
+        .into_iter()
+        .filter(|b| (0xa0..=0xa3).contains(b))
+        .collect()
 }
 
 #[cfg(test)]
@@ -396,6 +471,62 @@ mod tests {
                 assert!(obs.unknown_capture);
                 assert_eq!(obs.capture_body, None);
             }
+        }
+    }
+    #[test]
+    fn provider_cio_work_requires_every_entrance_to_the_shared_descriptor() {
+        let source = "PROC Main() Graphics(8) Plot(2,3) DrawTo(3,4) SetColor(2,3,4) RETURN";
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let p = super::super::tests::program(source, runtime);
+            let mut entries = Entries::collect(&p);
+            assert_eq!(entries.calls.len(), 4);
+            for site in &entries.calls {
+                let binding = library::current_binding(&p, site.op).unwrap();
+                let lanes = reviewed_lanes(&p, site.op, binding);
+                assert!(!lanes.is_empty(), "{}", binding.interface.name);
+                assert!(lanes.iter().all(|b| (0xa0..=0xa3).contains(b)));
+            }
+            if runtime == Runtime::ActionCart {
+                continue;
+            }
+            let id = |suffix: &str| {
+                p.routines
+                    .iter()
+                    .find(|r| r.name.ends_with(suffix))
+                    .unwrap()
+                    .id
+            };
+            let (tail, open, put) = (id("::XIOstr"), id("::Open"), id("::CCIO"));
+            let trace = Trace::disabled();
+            let work = entries.named_work(&p, &trace);
+            assert!(work[&0xa3].contains(&tail));
+            assert!(work[&0xa1].contains(&open));
+            assert!(work[&0xa0].contains(&put));
+            // An untyped entrance through Open invalidates the shared
+            // XIOstr operand even though DrawTo still has a current review.
+            entries.edges.insert((entries.calls[0].owner.id, open));
+            let work = entries.named_work(&p, &trace);
+            assert!(!work[&0xa3].contains(&tail));
+            assert!(work[&0xa0].contains(&put));
+            let mut stale = p.clone();
+            let machine = p.routines.iter().find(|r| r.id == tail).unwrap().blocks[0]
+                .ops
+                .iter()
+                .find_map(|op| match op {
+                    MirOp::MachineBlock { id, .. } => Some(*id),
+                    _ => None,
+                })
+                .unwrap();
+            stale
+                .machine_blocks
+                .iter_mut()
+                .find(|m| m.id == machine)
+                .unwrap()
+                .items
+                .push(MirMachineItem::Byte(0xea));
+            let proof = Observations::collect(&stale, Consumer::NamedHomes, &trace);
+            assert!(!proof.invocation_byte(open, 0xa1, 1));
+            assert!(proof.invocation_byte(put, 0xa0, 1));
         }
     }
 }

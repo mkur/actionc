@@ -39,3 +39,15 @@ bound. A second source buffer at $A1 still protects $A1 and $A2.
 Neither blitter changes at this step. Boing still has CCIO, PutD, GrIO,
 Graphics, Open, In, XIOstr and SetColor operands in that window. Lander
 also needs the memory, sound and output routines reviewed.
+
+## Graphics and CIO
+
+The reviewed entry workspaces now cover the remaining Boing operands.
+Standalone Blit uses the cartridge placement, with 90 procedure bytes
+and 42,388 / 42,396 cycles. The complete standalone file shrinks by 62
+bytes. Lander still has Sound at $A2–$A3, Poke at $A0–$A1 and the shared
+Peek/PeekC body at $A0–$A3.
+
+The XIOstr control introduces an extra entrance via Open. The shared
+descriptor becomes a physical restriction again even with a valid DrawTo
+call. The independent character path through CCIO keeps its own proof.
