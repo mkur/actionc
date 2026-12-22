@@ -310,6 +310,59 @@ mod tests {
     }
 
     #[test]
+    fn provider_replay_rejects_a_lost_block_binding_in_either_image() {
+        let config = config();
+        let runtime = Runtime::Standalone;
+        let trace = Trace::disabled();
+        let source = "PROC Copy(BYTE POINTER dst,src)
+            BYTE i FOR i=0 TO 6 DO dst(i)=src(i) OD RETURN
+            PROC Other() MoveBlock($990,$980,3) RETURN
+            PROC Main() Copy($9FE,$DFE) Other() RETURN";
+        let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
+        let model = crate::semantic::analyze(&ast).unwrap();
+        let nir = crate::nir::optimize_program(&crate::nir::lower_program(
+            &crate::semantic::ir::lower_program(&ast, &model),
+        )).unwrap();
+        let (program, resume) =
+            mir::prepare_program_for_emission(&nir, ORIGIN, &config, runtime, &trace).unwrap();
+        let resume = resume.unwrap();
+        let selected = SelectedPlacement {
+            input: Arc::new(resume.core.checkpoint.input.program.clone()),
+            executable: mir::finalize_output(&nir, program, ORIGIN, runtime, &trace).unwrap(),
+        };
+        let input = leaf(&selected);
+        let candidate = mir::preparation::resume_output(
+            &nir, &resume, input.clone(), &config, ORIGIN, runtime, &trace, None,
+        ).unwrap();
+        assert!(candidate.improves(&selected.executable));
+        physical::verify_relocation(&selected.executable, &candidate, &selected.input, &input).unwrap();
+        for index in 0..4 {
+            let mut old = selected.executable.clone();
+            let mut new = candidate.clone();
+            let mut before = (*selected.input).clone();
+            let mut after = input.clone();
+            let p = match index {
+                0 => &mut old.program,
+                1 => &mut new.program,
+                2 => &mut before,
+                _ => &mut after,
+            };
+            let binding = p.routines.iter_mut().flat_map(|r| &mut r.blocks)
+                .flat_map(|b| &mut b.ops).find_map(|op| match op {
+                    MirOp::Call { abi, .. } if abi.library.is_some() => abi.library.take(),
+                    _ => None,
+                });
+            assert!(binding.is_some());
+            assert!(physical::verify_relocation(&old, &new, &before, &after).is_err(), "{index}");
+            let kept = select_trial_result(
+                SelectedPlacement { input: Arc::new(before), executable: old },
+                Arc::new(after), Ok(new), "parameter-homes", &trace,
+            );
+            assert_eq!(kept.executable.output, selected.executable.output);
+        }
+    }
+
+    #[test]
     fn failed_covered_candidate_keeps_the_entire_entering_selection() {
         let config = config();
         let (nir, selected, resume) = setup(PAIR, &config);
