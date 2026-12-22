@@ -311,23 +311,23 @@ fn finish_materialization(
         trace.skipped("pointer-load-sharing", "disabled-or-ineligible");
         baseline
     };
-    let baseline = baseline.into_program();
     let baseline = if config.enable_peepholes && config.enable_argument_x_forwarding {
         preservation.select(Family::ArgumentXForwarding, baseline, |baseline| materialize::argument_staging::select_x_forwarding_costed_traced(
-            baseline, config, origin, runtime, trace,
+            baseline, config, runtime, trace,
         ))?
     } else {
         trace.skipped("argument-x-forwarding", "disabled-or-ineligible");
         baseline
     };
-    if config.enable_peepholes && config.enable_word_load_sharing {
+    let selected = if config.enable_peepholes && config.enable_word_load_sharing {
         preservation.select(Family::WordLoadSharing, baseline, |baseline| materialize::word_load_sharing::select_costed_traced(
-            baseline, config, origin, runtime, trace,
+            baseline, config, runtime, trace,
         ))
     } else {
         trace.skipped("word-load-sharing", "disabled-or-ineligible");
         Ok(baseline)
-    }
+    }?;
+    Ok(selected.into_program())
 }
 
 #[allow(dead_code)]

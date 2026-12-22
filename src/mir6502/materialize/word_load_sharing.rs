@@ -1,6 +1,6 @@
 //! Costed sharing of direct word loads between two disjoint destinations.
 use super::*;
-use crate::mir6502::{PreEmission, RewriteInput, late_rewrite::restore_rejected};
+use crate::mir6502::{LateProgram, PreEmission, RewriteInput, late_rewrite::restore_proposal};
 use crate::mir6502::analysis::{
     record_bases::MirPhysicalMemory, sites::MirSite, word_load_sharing as facts,
 };
@@ -207,47 +207,50 @@ pub(in crate::mir6502) fn select_costed(
     origin: u16,
     runtime: crate::runtime::Runtime,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_costed_traced(baseline, config, origin, runtime, &crate::mir6502::trace::Trace::disabled())
+    select_costed_traced(
+        LateProgram::new(baseline, origin), config, runtime, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 pub(in crate::mir6502) fn select_costed_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     config: &Mir6502Config,
-    origin: u16,
     _runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("word_load_sharing", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        let baseline = input.program();
+        trace.snapshot("attempt-input", baseline);
 
-        if !has_candidate(&baseline) {
-            return Ok(baseline);
+        if !has_candidate(baseline) {
+            return Ok(input);
         }
         let mut work = Work {
             trace: trace.clone(),
             emissions: 0,
         };
-        let original = PreEmission::new(&baseline, origin);
-        let Some(memory) = work.physical(&original, &baseline) else {
-            return Ok(baseline);
+        let original = input.view();
+        let Some(memory) = work.physical(&original, baseline) else {
+            return Ok(input);
         };
-        let source = RewriteInput::new(&baseline);
-        let Some((mut proposed, mut stats, affected)) =
+        let source = RewriteInput::new(baseline);
+        let Some((proposed, mut stats, affected)) =
             apply_traced(&source, &memory, None, trace)
         else {
-            return Ok(baseline);
+            return Ok(input);
         };
         if affected.is_empty() {
-            maybe_report_peepholes(&baseline, &stats, config);
-            return Ok(baseline);
+            maybe_report_peepholes(baseline, &stats, config);
+            return Ok(input);
         }
-        let trial = PreEmission::new(&proposed, origin);
+        let mut selection = input.proposal(proposed);
+        let trial = selection.view();
         let old = work.cost(&original);
         let cost = work.cost(&trial);
         // Replay still needs the plain bundle. Refine only the exit check.
         let callees = source.summaries().clone()
-            .with_precise_entry_flags(&baseline, &affected);
-        let proposal = RewriteInput::new(&proposed);
+            .with_precise_entry_flags(baseline, &affected);
+        let proposal = RewriteInput::new(selection.program());
         let exits_before_filter = proposal.summaries();
         // Keep the original decline reason even if a routine is restored.
         let declined_exits: BTreeSet<_> = affected.iter().copied()
@@ -266,17 +269,18 @@ pub(in crate::mir6502) fn select_costed_traced(
         let (candidate, proposal, retained) = if accepted == affected {
             (trial, proposal, cost)
         } else {
-            restore_rejected(&baseline, &mut proposed, &affected, &accepted);
-            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed), None)
+            selection = restore_proposal(&input, selection, &affected, &accepted);
+            (selection.view(), RewriteInput::new(selection.program()), None)
         };
+        let proposed = selection.program();
         if !accepted.is_empty() {
             let replay = work
-                .physical(&candidate, &baseline)
+                .physical(&candidate, baseline)
                 .and_then(|m| apply_traced(&source, &m, Some(&accepted), trace))
-                .is_some_and(|(p, _, _)| p == proposed);
+                .is_some_and(|(p, _, _)| &p == proposed);
             let final_callees = proposal.summaries();
             let good = replay
-                && callees.entry_inputs_preserved_by(&proposed, final_callees)
+                && callees.entry_inputs_preserved_by(proposed, final_callees)
                 && candidate.verify().is_ok()
                 && baseline
                     .routines
@@ -309,12 +313,8 @@ pub(in crate::mir6502) fn select_costed_traced(
             };
             stats.record_many(id, stat, stats.count_for(id, "word-load-sharing-selected"));
         }
-        let result = if accepted.is_empty() {
-            baseline
-        } else {
-            proposed
-        };
-        maybe_report_peepholes(&result, &stats, config);
+        let result = if accepted.is_empty() { input } else { selection };
+        maybe_report_peepholes(result.program(), &stats, config);
         Ok(result)
     })
 }

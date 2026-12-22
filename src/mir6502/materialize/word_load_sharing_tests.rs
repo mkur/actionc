@@ -250,17 +250,18 @@ fn selector_measurement_shares_cost_and_map_in_either_order() {
 
 #[test]
 fn partial_restore_uses_fresh_exits_and_keeps_entry_targets_local() {
-    let old = baseline();
-    let input = PreEmission::new(&old, 0x3000);
-    let memory = Work::default().physical(&input, &old).unwrap();
-    let (mut proposal, _, affected) = apply(&old, &memory, None).unwrap();
+    let baseline = LateProgram::new(baseline(), 0x3000);
+    let old = baseline.program();
+    let mut work = Work::default();
+    let memory = work.physical(&baseline.view(), old).unwrap();
+    let (proposal, _, affected) = apply(old, &memory, None).unwrap();
     assert_eq!(affected.len(), 2);
 
-    let source = RewriteInput::new(&old);
+    let source = RewriteInput::new(old);
     let plain = source.summaries();
     for &id in &affected {
         let keep = BTreeSet::from([id]);
-        let refined = plain.clone().with_precise_entry_flags(&old, &keep);
+        let refined = plain.clone().with_precise_entry_flags(old, &keep);
         for &other in &affected {
             assert_eq!(refined.entry_flag_fact(other).is_some(), other == id);
             assert!(source.summaries().entry_flag_fact(other).is_none());
@@ -269,14 +270,21 @@ fn partial_restore_uses_fresh_exits_and_keeps_entry_targets_local() {
     assert!(std::ptr::eq(plain, source.summaries()));
 
     let keep = BTreeSet::from([*affected.first().unwrap()]);
-    restore_rejected(&old, &mut proposal, &affected, &keep);
-    let filtered = PreEmission::new(&proposal, 0x3000);
-    let map = Work::default().physical(&filtered, &old).unwrap();
-    let (replay, _, selected) = apply(&old, &map, Some(&keep)).unwrap();
+    let trial = baseline.proposal(proposal);
+    work.cost(&trial.view()).unwrap();
+    let mixed = restore_proposal(&baseline, trial, &affected, &keep);
+    assert!(!mixed.verified());
+    let filtered = mixed.view();
+    let map = work.physical(&filtered, old).unwrap();
+    work.cost(&filtered).unwrap();
+    assert_eq!(work.emissions, 3);
+    assert!(mixed.verified());
+    let proposal = mixed.program();
+    let (replay, _, selected) = apply(old, &map, Some(&keep)).unwrap();
     assert_eq!(selected, keep);
-    assert_eq!(proposal, replay);
+    assert_eq!(proposal, &replay);
     assert_eq!(
-        RewriteInput::new(&proposal).summaries(),
+        RewriteInput::new(proposal).summaries(),
         &MirKnownCalleeSummaries::analyze_for_rewriting(&replay),
     );
 }

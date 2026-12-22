@@ -335,21 +335,23 @@ pub(in crate::mir6502) fn select_costed(
     origin: u16,
     runtime: crate::runtime::Runtime,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_costed_traced(baseline, config, origin, runtime, &crate::mir6502::trace::Trace::disabled())
+    select_costed_traced(
+        LateProgram::new(baseline, origin), config, runtime, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 pub(in crate::mir6502) fn select_costed_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     config: &Mir6502Config,
-    origin: u16,
     _runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("argument_staging/x_forwarding", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        let baseline = input.program();
+        trace.snapshot("attempt-input", baseline);
 
-        if !has_candidate(&baseline) {
-            return Ok(baseline);
+        if !has_candidate(baseline) {
+            return Ok(input);
         }
         let policy = if config.enable_argument_x_bitwise_forwarding {
             facts::GapPolicy::ImmediateBitwise
@@ -357,26 +359,27 @@ pub(in crate::mir6502) fn select_costed_traced(
             facts::GapPolicy::Basic
         };
         let (summaries, entry_targets) =
-            prepare_summaries(&baseline, config.enable_precise_callee_entry_flags);
-        let original = PreEmission::new(&baseline, origin);
-        let Some(m) = register_copies::physical_memory_input(&original, &baseline, trace)
+            prepare_summaries(baseline, config.enable_precise_callee_entry_flags);
+        let original = input.view();
+        let Some(m) = register_copies::physical_memory_input(&original, baseline, trace)
         else {
-            return Ok(baseline);
+            return Ok(input);
         };
-        let Some((mut proposed, mut stats, affected)) =
-            apply_with_policy_traced(&baseline, &m, None, &summaries, policy, trace)
+        let Some((proposed, mut stats, affected)) =
+            apply_with_policy_traced(baseline, &m, None, &summaries, policy, trace)
         else {
-            return Ok(baseline);
+            return Ok(input);
         };
         if affected.is_empty() {
-            maybe_report_peepholes(&baseline, &stats, config);
-            return Ok(baseline);
+            maybe_report_peepholes(baseline, &stats, config);
+            return Ok(input);
         }
-        let trial = PreEmission::new(&proposed, origin);
+        let mut selection = input.proposal(proposed);
+        let trial = selection.view();
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
         let old_exits = summaries;
-        let proposal = RewriteInput::new(&proposed);
+        let proposal = RewriteInput::new(selection.program());
         let exits_before_filter = proposal.summaries();
         // Keep the original decline reason even if a routine is restored.
         let declined_exits: BTreeSet<_> = affected.iter().copied()
@@ -395,18 +398,19 @@ pub(in crate::mir6502) fn select_costed_traced(
         let (candidate, proposal, retained) = if accepted == affected {
             (trial, proposal, cost)
         } else {
-            restore_rejected(&baseline, &mut proposed, &affected, &accepted);
-            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed), None)
+            selection = restore_proposal(&input, selection, &affected, &accepted);
+            (selection.view(), RewriteInput::new(selection.program()), None)
         };
+        let proposed = selection.program();
         if !accepted.is_empty() {
             let replay_summaries = old_exits
                 .clone()
-                .with_precise_entry_flags(&proposed, &entry_targets);
+                .with_precise_entry_flags(proposed, &entry_targets);
             let replay =
-                register_copies::physical_memory_input(&candidate, &baseline, trace)
+                register_copies::physical_memory_input(&candidate, baseline, trace)
                     .and_then(|m| {
                         apply_with_policy_traced(
-                            &baseline,
+                            baseline,
                             &m,
                             Some(&accepted),
                             &replay_summaries,
@@ -414,11 +418,11 @@ pub(in crate::mir6502) fn select_costed_traced(
                             trace,
                         )
                     })
-                    .is_some_and(|(p, _, _)| p == proposed);
+                    .is_some_and(|(p, _, _)| &p == proposed);
             let exits = proposal.summaries();
             let good = replay
                 && (!config.enable_precise_callee_entry_flags
-                    || old_exits.entry_inputs_preserved_by(&proposed, exits))
+                    || old_exits.entry_inputs_preserved_by(proposed, exits))
                 && candidate.verify().is_ok()
                 && baseline
                     .routines
@@ -482,12 +486,8 @@ pub(in crate::mir6502) fn select_costed_traced(
                 );
             }
         }
-        let p = if accepted.is_empty() {
-            baseline
-        } else {
-            proposed
-        };
-        maybe_report_peepholes(&p, &stats, config);
+        let p = if accepted.is_empty() { input } else { selection };
+        maybe_report_peepholes(p.program(), &stats, config);
         Ok(p)
     })
 }

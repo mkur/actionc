@@ -22,6 +22,33 @@ fn ids(r: &MirRoutine) -> BTreeMap<MirBlockId, Vec<usize>> {
         .collect()
 }
 #[test]
+fn x_forwarding_inherits_verification_through_two_idle_pointer_selectors() {
+    use crate::mir6502::materialize::{pointer_byte_plus_one, pointer_load_sharing};
+    let config = Mir6502Config {
+        enable_argument_x_bitwise_forwarding: false,
+        enable_precise_callee_entry_flags: false,
+        enable_argument_x_forwarding: true,
+        ..Mir6502Config::optimized()
+    };
+    let runtime = crate::compiler::Runtime::ActionCart;
+    let counts = std::rc::Rc::default();
+    let trace = crate::mir6502::trace::Trace::with_counts(std::rc::Rc::clone(&counts));
+    let winner = LateProgram::new(baseline(), 0x3000);
+    let expected = selected(winner.program().clone());
+    assert_ne!(winner.program(), &expected);
+    winner.view().measure(&trace).unwrap();
+    let next = pointer_byte_plus_one::select_costed_traced(winner, &config, runtime, &trace).unwrap();
+    let next = pointer_load_sharing::select_costed_traced(next, &config, runtime, &trace).unwrap();
+    assert!(next.verified());
+    assert!(!next.view().measured());
+    assert_eq!(counts.borrow()["emission_invocations"], 1);
+    let result = select_costed_traced(next, &config, runtime, &trace).unwrap();
+    assert_eq!(result.program(), &expected);
+    assert!(result.verified());
+    assert_eq!(counts.borrow()["emission_invocations"], 3);
+}
+
+#[test]
 fn argument_x_forwarding_selection_saves_four_bytes_without_removing_stores_or_ops() {
     let old = baseline();
     let m = memory(&old);
