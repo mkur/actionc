@@ -103,6 +103,10 @@ Routine growth and packaged load size still answer different questions.
 
 ## Recommended sequence
 
+The [design study plan](../../MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
+will compare this approach with eliminating emission requests at their
+call sites and computing exact sizes without producing an image.
+
 1. Keep a successful layout and branch plan with one immutable program
    and origin. Start with untraced measurement requests inside a selector.
    Rebuild all reference-dependent maps and run every replay. Preserve

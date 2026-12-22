@@ -390,6 +390,9 @@ crowding the active reference set.
 - [MIR6502 implementation plan for faster inlining decisions](MIR6502_INLINING_COST_IMPLEMENTATION_PLAN.md)
   - reuse the selected program and measure early growth estimates against
     full trials before skipping automatic candidates.
+- [MIR6502 design study plan for reducing whole-program emission](MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
+  - compare shared measurements, exact sizing and early trial rejection
+    against the [emission audit](benchmarks/6502-emission-reuse/README.md).
 - [Runtime and standard library contract implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
   - SArgs capture first, then arithmetic and selected library contracts, with
     focused checks and a commit after each slice.
