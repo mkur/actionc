@@ -1,12 +1,64 @@
 //! One immutable input to the bound pre-emission verifier. A borrow cannot
 //! outlive an edit and the origin travels with it, including into emission.
 use super::{MirDiagnostic, MirPhase, MirProgram, verify};
+use std::borrow::Cow;
 use std::cell::{Cell, OnceCell};
+
+/// One selected program in one late pipeline. Only a move preserves its
+/// bound verification. Taking the MIR out for editing ends that guarantee.
+pub(super) struct LateProgram {
+    program: MirProgram,
+    origin: u16,
+    verified: Cell<bool>,
+}
+
+impl LateProgram {
+    pub fn new(program: MirProgram, origin: u16) -> Self {
+        Self {
+            program,
+            origin,
+            verified: Cell::new(false),
+        }
+    }
+
+    pub fn proposal(&self, program: MirProgram) -> Self {
+        Self::new(program, self.origin)
+    }
+
+    pub fn program(&self) -> &MirProgram {
+        &self.program
+    }
+
+    pub fn into_program(self) -> MirProgram {
+        self.program
+    }
+
+    #[cfg(test)]
+    pub fn verified(&self) -> bool {
+        self.verified.get()
+    }
+
+    pub fn view(&self) -> PreEmission<'_> {
+        PreEmission {
+            program: &self.program,
+            origin: self.origin,
+            verified: Cow::Borrowed(&self.verified),
+            measurement: OnceCell::new(),
+        }
+    }
+}
+
+impl std::borrow::Borrow<MirProgram> for LateProgram {
+    fn borrow(&self) -> &MirProgram {
+        self.program()
+    }
+}
 
 pub(super) struct PreEmission<'a> {
     program: &'a MirProgram,
     origin: u16,
-    verified: Cell<bool>,
+    // Both variants use Cell's shared-reference API. Never clone the flag.
+    verified: Cow<'a, Cell<bool>>,
     measurement: OnceCell<Box<super::emit::SelectorMeasurement<'a>>>,
 }
 
@@ -15,7 +67,7 @@ impl<'a> PreEmission<'a> {
         Self {
             program,
             origin,
-            verified: Cell::new(false),
+            verified: Cow::Owned(Cell::new(false)),
             measurement: OnceCell::new(),
         }
     }
@@ -86,7 +138,7 @@ mod tests {
 
     #[test]
     fn only_a_complete_success_on_this_borrow_is_reusable() {
-        let mut p = MirProgram {
+        let p = MirProgram {
             statics: vec![],
             globals: vec![],
             routines: vec![],
@@ -101,6 +153,21 @@ mod tests {
         assert!(!PreEmission::new(&p, 0x3100).verified.get());
         assert!(!PreEmission::new(&p.clone(), 0x3000).verified.get());
 
+        let owner = LateProgram::new(p, 0x3000);
+        assert!(!owner.verified());
+        let trace = super::super::trace::Trace::disabled();
+        let first = owner.view();
+        first.measure(&trace).unwrap();
+        assert!(first.measured());
+        let moved = owner;
+        let next = moved.view();
+        assert!(next.verified.get());
+        assert!(!next.measured());
+        next.measure(&trace).unwrap();
+        assert!(!moved.proposal(moved.program().clone()).verified());
+        let mut p = moved.into_program();
+        assert!(!LateProgram::new(p.clone(), 0x3100).verified());
+        assert!(!LateProgram::new(p.clone(), 0x3000).verified());
         p.runtime_helpers.push(MirRuntimeHelperDecl {
             binding: None,
             additional_results: vec![],
@@ -109,12 +176,13 @@ mod tests {
             abi: materialize::helper_abi_for(MirRuntimeHelper::Mul),
             effects: materialize::helper_effects(&MirRuntimeHelper::Mul),
         });
-        let input = PreEmission::new(&p, 0x3000);
+        let invalid = LateProgram::new(p.clone(), 0x3000);
         let fresh =
             verify::verify_program_at_origin(&p, MirPhase::PreEmission, 0x3000).unwrap_err();
         for _ in 0..2 {
+            let input = invalid.view();
             assert_eq!(input.verify().unwrap_err(), fresh);
-            assert!(input.measure(&super::super::trace::Trace::disabled()).is_none());
+            assert!(input.measure(&trace).is_none());
             assert!(!input.measured());
             assert!(!input.verified.get());
         }
@@ -126,7 +194,7 @@ mod tests {
             fresh
         );
         assert_eq!(
-            input.verify_prepared().unwrap_err(),
+            invalid.view().verify_prepared().unwrap_err(),
             crate::mir6502::phase_diagnostics("pre-emission", fresh)
         );
     }

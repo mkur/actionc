@@ -59,34 +59,35 @@ impl Preservation {
                 == Some(program)
     }
 
-    pub fn select(
+    pub fn select<P: std::borrow::Borrow<MirProgram>>(
         &mut self,
         family: Family,
-        before: MirProgram,
-        select: impl FnOnce(MirProgram) -> Result<MirProgram, Vec<MirDiagnostic>>,
-    ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+        before: P,
+        select: impl FnOnce(P) -> Result<P, Vec<MirDiagnostic>>,
+    ) -> Result<P, Vec<MirDiagnostic>> {
         if !self.enabled {
             return select(before);
         }
         if self.core.is_none() {
-            self.begin(&before);
+            self.begin(before.borrow());
         }
-        if !self.covers(&before) {
+        if !self.covers(before.borrow()) {
             self.untracked = true;
         }
-        let witness = before.clone();
+        let witness = before.borrow().clone();
         let selected = select(before)?;
-        if witness != selected {
+        let program = selected.borrow();
+        if &witness != program {
             let routines = witness
                 .routines
                 .iter()
-                .zip(&selected.routines)
+                .zip(&program.routines)
                 .filter_map(|(a, b)| (a != b).then_some(a.id))
                 .collect();
             self.decisions.push(SelectedDecision {
                 family,
                 before: witness,
-                selected: selected.clone(),
+                selected: program.clone(),
                 routines,
             });
         }

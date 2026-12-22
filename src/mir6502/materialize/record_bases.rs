@@ -1,7 +1,7 @@
 //! Final-layout, block-local record base reuse with complete rollback.
 mod scaled;
 use super::*;
-use crate::mir6502::PreEmission;
+use crate::mir6502::LateProgram;
 use crate::mir6502::analysis::record_bases::{
     MirPhysicalMemory, RecordBaseOptions, RecordBaseProof,
 };
@@ -43,18 +43,20 @@ pub(in crate::mir6502) fn select_costed(
     origin: u16,
     report: bool,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_costed_traced(baseline, config, origin, report, &crate::mir6502::trace::Trace::disabled())
+    select_costed_traced(
+        LateProgram::new(baseline, origin), config, report, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 pub(in crate::mir6502) fn select_costed_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     config: &Mir6502Config,
-    origin: u16,
     report: bool,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("record_bases", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        let baseline = input.program();
+        trace.snapshot("attempt-input", baseline);
 
         // Avoid an extra empty report (and emission probe) for programs with no
         // complete setup. Inliner trial/final report counts stay unchanged there.
@@ -63,35 +65,37 @@ pub(in crate::mir6502) fn select_costed_traced(
                 .windows(4)
                 .any(|w| crate::mir6502::analysis::record_bases::setup_pair(w).is_some())
         }) {
-            return Ok(baseline);
+            return Ok(input);
         }
-        let original = PreEmission::new(&baseline, origin);
-        let Some(map) = register_copies::physical_memory_input(&original, &baseline, trace) else {
-            return Ok(baseline);
+        let original = input.view();
+        let Some(map) = register_copies::physical_memory_input(&original, baseline, trace) else {
+            return Ok(input);
         };
         let options = RecordBaseOptions {
             writes: config.enable_record_base_writes,
             parameter_origins: config.enable_record_base_parameter_origins,
         };
-        let Some((proposed, mut stats, accepted, replays)) = apply_reuse(&baseline, &map, options, config, trace) else {
-            return Ok(baseline);
+        let Some((proposed, mut stats, accepted, replays)) = apply_reuse(baseline, &map, options, config, trace) else {
+            return Ok(input);
         };
         if accepted.is_empty() {
             if report {
-                maybe_report_peepholes(&baseline, &stats, config);
+                maybe_report_peepholes(baseline, &stats, config);
             }
-            return Ok(baseline);
+            return Ok(input);
         };
-        let candidate = PreEmission::new(&proposed, origin);
+        let trial = input.proposal(proposed);
+        let proposed = trial.program();
+        let candidate = trial.view();
         if candidate.verify().is_err() {
-            return Ok(baseline);
+            return Ok(input);
         };
         let (Some(old), Some(new), Some(final_map)) = (
             address_values::Cost::measure_input(&original, trace),
             address_values::Cost::measure_input(&candidate, trace),
-            register_copies::physical_memory_input(&candidate, &proposed, trace),
+            register_copies::physical_memory_input(&candidate, proposed, trace),
         ) else {
-            return Ok(baseline);
+            return Ok(input);
         };
         if new.bytes >= old.bytes
             || accepted.iter().any(|id| !new.does_not_grow(&old, *id))
@@ -100,9 +104,9 @@ pub(in crate::mir6502) fn select_costed_traced(
                 .iter()
                 .zip(&baseline.routines)
                 .any(|(a, b)| a.frame != b.frame)
-            || !occupied(&proposed).is_subset(&occupied(&baseline))
-            || (has_scaled_index(&baseline, config)
-                && !replay_selected(&baseline, &proposed, &final_map, config, &trace::Trace::disabled()))
+            || !occupied(proposed).is_subset(&occupied(baseline))
+            || (has_scaled_index(baseline, config)
+                && !replay_selected(baseline, proposed, &final_map, config, &trace::Trace::disabled()))
             || replays.iter().any(|(routine, proof)| {
                 !crate::mir6502::analysis::record_bases::validate_placement(
                     proof, routine, &final_map,
@@ -113,15 +117,15 @@ pub(in crate::mir6502) fn select_costed_traced(
                 for id in accepted {
                     stats.record(id, "record-base-declined-final-proof-or-cost");
                 }
-                maybe_report_peepholes(&baseline, &stats, config);
+                maybe_report_peepholes(baseline, &stats, config);
             }
-            return Ok(baseline);
+            return Ok(input);
         }
         if report {
-            maybe_report_peepholes(&proposed, &stats, config);
+            maybe_report_peepholes(proposed, &stats, config);
         }
         trace.decision("record_bases", accepted.iter().copied(), |_| true);
-        Ok(proposed)
+        Ok(trial)
     })
 }
 

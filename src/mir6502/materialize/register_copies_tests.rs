@@ -228,14 +228,15 @@ fn register_copy_rejects_equal_final_cost_without_losing_prior_optimizations() {
     let (trial, _, affected) = apply(&p, 0x3000, &physical).unwrap();
     assert!(!affected.is_empty());
     assert_eq!(bytes(&trial).len(), bytes(&p).len());
-    let selected = select_costed(
-        p.clone(),
+    let selected = select_costed_traced(
+        LateProgram::new(p.clone(), 0x3000),
         &crate::mir6502::Mir6502Config::optimized(),
-        0x3000,
         false,
+        &crate::mir6502::trace::Trace::disabled(),
     )
     .unwrap();
-    assert_eq!(selected, p);
+    assert!(selected.verified());
+    assert_eq!(selected.into_program(), p);
 }
 
 #[test]
@@ -282,13 +283,15 @@ fn register_copy_two_lane_fixed_point_executes_every_byte_pair_without_stale_bat
         },
     ];
     crate::mir6502::verify_program(&p, MirPhase::PreEmission).unwrap();
-    let selected = select_costed(
-        p.clone(),
+    let selected = select_costed_traced(
+        LateProgram::new(p.clone(), 0x3000),
         &crate::mir6502::Mir6502Config::optimized(),
-        0x3000,
         false,
+        &crate::mir6502::trace::Trace::disabled(),
     )
     .unwrap();
+    assert!(selected.verified());
+    let selected = selected.into_program();
     assert_ne!(selected, p);
     assert!(
         selected.routines[0].blocks[0]

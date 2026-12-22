@@ -17,7 +17,7 @@ mod passes;
 mod parameter_homes;
 mod preparation;
 mod pre_emission;
-use pre_emission::PreEmission;
+use pre_emission::{LateProgram, PreEmission};
 mod printer;
 mod rewrite;
 mod runtime;
@@ -254,18 +254,20 @@ fn finish_materialization(
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     use late_cleanup::preservation::Family;
     preservation.begin(&baseline);
+    let baseline = LateProgram::new(baseline, origin);
     let baseline = if config.enable_peepholes && config.enable_record_base_reuse {
-        preservation.select(Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, origin, true, trace))?
+        preservation.select(Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, trace))?
     } else {
         trace.skipped("record-base-reuse", "disabled-or-ineligible");
         baseline
     };
     let baseline = if config.enable_peepholes && config.enable_register_copy_forwarding {
-        preservation.select(Family::RegisterCopies, baseline, |baseline| materialize::register_copies::select_costed_traced(baseline, config, origin, true, trace))?
+        preservation.select(Family::RegisterCopies, baseline, |baseline| materialize::register_copies::select_costed_traced(baseline, config, true, trace))?
     } else {
         trace.skipped("register-copy-forwarding", "disabled-or-ineligible");
         baseline
     };
+    let baseline = baseline.into_program();
     let baseline = if config.enable_peepholes
         && (config.enable_pointer_call_retention || config.enable_pointer_loop_retention)
     {
@@ -9133,14 +9135,16 @@ mod tests {
             symbol_use: None,
             span: crate::source::Span::new(0, 0),
         }];
-        let input = PreEmission::new(&mir, 0x3000);
-        let mut out = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
+        let mut out = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(0x3000);
         emit_program(&mir, &mut out).unwrap();
         assert!(out.finish_with_relocations().is_err());
+        let owner = super::LateProgram::new(mir, 0x3000);
         let counts = std::rc::Rc::default();
         let trace = trace::Trace::with_counts(std::rc::Rc::clone(&counts));
         for _ in 0..2 {
+            let input = owner.view();
             assert!(input.measure(&trace).is_none());
+            assert!(owner.verified());
             assert!(!input.measured());
         }
         assert_eq!(counts.borrow()["emission_invocations"], 2);

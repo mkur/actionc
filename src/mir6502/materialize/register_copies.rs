@@ -1,5 +1,5 @@
 //! Diagnostics and rewrites for direct byte copies through the accumulator.
-use crate::mir6502::{PreEmission, RewriteInput};
+use crate::mir6502::{LateProgram, PreEmission, RewriteInput};
 use super::{layout::MaterializeLayout, stats::MirPeepholeStats};
 use crate::mir6502::analysis::effects::MirFlagSet;
 use crate::mir6502::analysis::effects::classify_op;
@@ -24,34 +24,37 @@ pub(in crate::mir6502) fn select_costed(
     origin: u16,
     report: bool,
 ) -> Result<MirProgram, Vec<crate::mir6502::MirDiagnostic>> {
-    select_costed_traced(baseline, config, origin, report, &crate::mir6502::trace::Trace::disabled())
+    select_costed_traced(
+        LateProgram::new(baseline, origin), config, report, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 pub(in crate::mir6502) fn select_costed_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     config: &crate::mir6502::Mir6502Config,
-    origin: u16,
     report: bool,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<crate::mir6502::MirDiagnostic>> {
+) -> Result<LateProgram, Vec<crate::mir6502::MirDiagnostic>> {
     trace.run("register_copies", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        let baseline = input.program();
+        trace.snapshot("attempt-input", baseline);
 
         if !baseline.routines.iter().any(has_candidate) {
-            return Ok(baseline);
+            return Ok(input);
         }
-        let original = PreEmission::new(&baseline, origin);
-        let Some(physical) = physical_memory_input(&original, &baseline, trace) else {
-            return Ok(baseline);
+        let original = input.view();
+        let origin = original.origin();
+        let Some(physical) = physical_memory_input(&original, baseline, trace) else {
+            return Ok(input);
         };
-        let source = RewriteInput::new(&baseline);
+        let source = RewriteInput::new(baseline);
         let Some((proposed, mut stats, affected)) =
             apply_traced(&source, origin, &physical, trace)
         else {
-            return Ok(baseline);
+            return Ok(input);
         };
         if affected.is_empty() {
-            return Ok(baseline);
+            return Ok(input);
         }
         let callees = source.summaries();
         let new_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
@@ -64,10 +67,12 @@ pub(in crate::mir6502) fn select_costed_traced(
         });
         // Deferred data can move when code shrinks. Re-run all proofs from the
         // unchanged baseline using the independently emitted proposed placement.
-        let candidate = PreEmission::new(&proposed, origin);
-        let replayed = physical_memory_input(&candidate, &baseline, trace)
+        let trial = input.proposal(proposed);
+        let proposed = trial.program();
+        let candidate = trial.view();
+        let replayed = physical_memory_input(&candidate, baseline, trace)
             .and_then(|map| apply_traced(&source, origin, &map, trace))
-            .is_some_and(|(replay, _, _)| replay == proposed);
+            .is_some_and(|(replay, _, _)| &replay == proposed);
         let accepted = exits_preserved
             && replayed
             && candidate.verify().is_ok()
@@ -100,12 +105,12 @@ pub(in crate::mir6502) fn select_costed_traced(
         }
         if report {
             super::stats::maybe_report_peepholes(
-                if accepted { &proposed } else { &baseline },
+                if accepted { proposed } else { baseline },
                 &stats,
                 config,
             );
         }
-        Ok(if accepted { proposed } else { baseline })
+        Ok(if accepted { trial } else { input })
     })
 }
 
