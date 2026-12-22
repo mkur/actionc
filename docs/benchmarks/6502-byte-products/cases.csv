@@ -1,0 +1,13 @@
+body,runtime,before_xex,before_multb,before_multi,after_xex,after_multb,after_multi,delta
+c=CARD(a)*40,cart,46,0,1,46,0,1,0
+c=CARD(a)*40,standalone,190,0,1,73,1,0,-117
+c=CARD(a)*40 d=w*40,cart,73,0,2,73,0,2,0
+c=CARD(a)*40 d=w*40,standalone,217,0,2,217,0,2,0
+c=CARD(a)*40 d=w*40 e=a*b,cart,99,0,3,99,0,3,0
+c=CARD(a)*40 d=w*40 e=a*b,standalone,278,1,2,262,2,1,-16
+c=CARD(a)*40 d=CARD(a)*CARD(b) e=40*CARD(a+1) f=CARD(b)*255,cart,139,0,4,130,4,0,-9
+c=CARD(a)*40 d=CARD(a)*CARD(b) e=40*CARD(a+1) f=CARD(b)*255,standalone,283,0,4,130,4,0,-153
+c=CARD(a)*8,cart,60,0,0,60,0,0,0
+c=CARD(a)*8,standalone,60,0,0,60,0,0,0
+c=w*CARD(a),cart,42,0,1,42,0,1,0
+c=w*CARD(a),standalone,186,0,1,186,0,1,0

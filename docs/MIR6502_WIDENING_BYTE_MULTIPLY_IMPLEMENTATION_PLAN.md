@@ -1,5 +1,8 @@
 # MIR6502 word products of zero-extended bytes
 
+Implemented for optimized MIR6502 on both runtimes. See the
+[image sizes, execution times and compiler cost](benchmarks/6502-byte-products/README.md).
+
 ## Goal
 
 Use the existing unsigned eight-by-eight multiply for a word product
@@ -21,9 +24,11 @@ guarded INT in Mr. Robot's Support, and general value propagation.
    constant multiplication reduction and before helper selection. Use
    typed MIR and routine-wide definition and use facts. Accept adjacent
    unsigned byte extensions of captured values, in either operand, when
-   both low bytes are known and the high lanes are zero. Keep the byte
+   both low bytes are known and the high lanes are zero. Permit
+   a second captured byte load between the extensions
+   when it feeds the second operand and stays in place. Keep the byte
    computation itself, including wraparound. Reject ambiguous definitions,
-   additional consumers of the extended word, intervening operations,
+   additional consumers of the extended word, intervening barriers,
    memory rereads, signed extensions, live carry and unknown high bytes.
    Use the same rule in arithmetic home reconstruction. Exercise the
    proof and its rejection boundaries before enabling it by default.
