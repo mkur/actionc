@@ -14,10 +14,14 @@ impl VmRunHooks for Observe {
     fn before_step(&mut self, _: &mut CompilerVm) -> Result<(), String> { Ok(()) }
 }
 fn compile(source: &str, runtime: Runtime) -> actionc::codegen::CodegenOutput {
+    compile_mode(source, runtime, false)
+}
+fn compile_mode(source: &str, runtime: Runtime, raw: bool) -> actionc::codegen::CodegenOutput {
     let source = support::Source::new(source);
     let loaded = actionc::includes::load_compilation(&source.0, &actionc::includes::ModuleLoadOptions::default()).unwrap();
     let model = actionc::semantic::analyze_compilation_with_options(&loaded, actionc::semantic::SemanticOptions::modern()).unwrap();
-    let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&actionc::semantic::ir::lower_compilation(&loaded, &model))).unwrap();
+    let nir = actionc::nir::lower_program(&actionc::semantic::ir::lower_compilation(&loaded, &model));
+    let nir = if raw { nir } else { actionc::nir::optimize_program(&nir).unwrap() };
     let config = Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() };
     if std::env::var_os("ACTIONC_LIBRARY_TRACE").is_some() {
         let mut trace = mir6502::trace::Mir6502Trace::new(mir6502::trace::TraceOptions::default());
@@ -142,5 +146,92 @@ PROC Main() RETURN ENDMODULE";
         vm.bus_mut().ram_mut().map(0x9fd, &[0xcc,9,1,2,3,4,0xcc]).unwrap();
         vm = machine::call(vm, &mut Observe, address("M_CLIENT_COPY_"), &[]);
         assert_eq!(machine::bytes(&vm, 0x9fd, 7), [0xcc,1,2,3,4,4,0xcc]);
+    }
+}
+
+#[test]
+fn provider_move_block_in_a_sibling_preserves_leaf_and_live_caller() {
+    for linked in [false, true] {
+        let (sibling, call) = if linked {
+            (
+                "PROC Other(BYTE keep) SYS.MoveBlock($990,$980,3) seen=keep RETURN",
+                "Other(123)",
+            )
+        } else {
+            ("", "")
+        };
+        let source = format!(
+            "MODULE CLIENT USE SYS
+BYTE seen=$800
+PROC Copy(BYTE POINTER dst,src)
+ BYTE i
+ FOR i=0 TO 6 DO
+  dst(i)=src(i)
+ OD
+RETURN
+{sibling}
+PROC Main()
+ Copy($9FE,$DFE)
+ {call}
+RETURN ENDMODULE"
+        );
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for raw in [false, true] {
+                let output = compile_mode(&source, runtime, raw);
+                let entry = output
+                    .routine_addresses
+                    .iter()
+                    .find(|r| r.name.starts_with("M_CLIENT_MAIN_"))
+                    .unwrap()
+                    .address;
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(
+                    profile,
+                    &actionc::codegen::format_load_file(&output),
+                )
+                .unwrap();
+                let ram = vm.bus_mut().ram_mut();
+                ram.write(0x800, 0);
+                ram.map(0x980, &[7, 9, 11]).unwrap();
+                ram.map(0xdfe, &[1, 2, 3, 4, 5, 6, 7]).unwrap();
+                vm = machine::call(vm, &mut Observe, entry, &[]);
+                assert_eq!(machine::bytes(&vm, 0x9fe, 7), [1, 2, 3, 4, 5, 6, 7]);
+                if linked {
+                    assert_eq!(machine::bytes(&vm, 0x990, 3), [7, 9, 11]);
+                    assert_eq!(vm.bus().ram().read(0x800), 123);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn provider_explicit_zp_buffer_remains_visible() {
+    let source = "MODULE CLIENT USE SYS
+BYTE ARRAY cells(2)=$A0
+PROC Copy(BYTE POINTER dst,src)
+ BYTE i
+ FOR i=0 TO 6 DO
+  dst(i)=src(i)
+ OD
+RETURN
+PROC Main()
+ SYS.MoveBlock($990,$980,3)
+ cells(0)=71 cells(1)=73
+ Copy($9FE,$DFE)
+RETURN ENDMODULE";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let output = compile(source, runtime);
+        let entry = output
+            .routine_addresses
+            .iter()
+            .find(|r| r.name.starts_with("M_CLIENT_MAIN_"))
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+            .unwrap();
+        vm = machine::call(vm, &mut Observe, entry, &[]);
+        assert_eq!(machine::bytes(&vm, 0xa0, 2), [71, 73]);
     }
 }

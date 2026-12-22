@@ -654,3 +654,60 @@ RETURN
         assert_eq!(actual, expected);
     }
 }
+
+#[test]
+fn provider_capture_in_a_sibling_preserves_indexed_xor_order() {
+    for with_capture in [false, true] {
+        let (sibling, call) = if with_capture {
+            (
+                "PROC Capture(BYTE a,b,c,d,e) seen=e RETURN",
+                "Capture(1,2,3,4,91)",
+            )
+        } else {
+            ("", "")
+        };
+        let source = format!(
+            "BYTE seen=$800
+PROC Mix(BYTE POINTER src,dest)
+ BYTE i
+ FOR i=0 TO 4 DO
+  dest(i)==!src(i)
+ OD
+RETURN
+{sibling}
+PROC Main()
+ Mix($54FE,$50FF)
+ {call}
+RETURN"
+        );
+        let config = Mir6502Config {
+            enable_small_leaf_inlining: false,
+            ..Mir6502Config::optimized()
+        };
+        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+            for raw in [false, true] {
+                let (image, entry) = compile(&source, runtime, raw, &config);
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(profile, &image).unwrap();
+                let ram = vm.bus_mut().ram_mut();
+                ram.write(0x800, 0);
+                ram.map(0x54fe, &[1, 2, 3, 4, 5]).unwrap();
+                ram.map(0x50ff, &[0xf0; 5]).unwrap();
+                let mut trace = Accesses::default();
+                vm = machine::call(vm, &mut trace, entry["Main"], &[]);
+                let expected: Vec<_> = (0..5)
+                    .flat_map(|i| [(false, 0x54fe + i), (false, 0x50ff + i), (true, 0x50ff + i)])
+                    .collect();
+                assert_eq!(trace.0, expected);
+                assert_eq!(machine::bytes(&vm, 0x50ff, 5), [241, 242, 243, 244, 245]);
+                assert_eq!(
+                    vm.bus().ram().read(0x800),
+                    if with_capture { 91 } else { 0 }
+                );
+                if with_capture {
+                    assert_eq!(vm.bus().ram().read(entry["Capture"]), 0x20);
+                }
+            }
+        }
+    }
+}

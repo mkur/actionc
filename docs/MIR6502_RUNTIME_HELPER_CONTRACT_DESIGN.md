@@ -9,6 +9,10 @@ See the [coverage inventory](MIR6502_RUNTIME_LIBRARY_CONTRACT_COVERAGE.md) for
 supported boundaries and the [qualification report](benchmarks/6502-runtime-contracts/README.md)
 for measured outcomes and remaining restrictions.
 
+The proposed [runtime provider consistency design](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md)
+defines how placement and scratch analysis can use the same reviewed
+observations for cartridge entries and linked standalone routines.
+
 The follow-up [wide routine ABI design](MIR6502_WIDE_ROUTINE_ABI_DESIGN.md)
 extends public LONGINT/LONGCARD signature metadata and its consumers while
 retaining the existing emitted calling convention and private helper layouts.

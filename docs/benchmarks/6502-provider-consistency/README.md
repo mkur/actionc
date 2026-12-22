@@ -1,0 +1,22 @@
+# MIR6502 runtime provider consistency
+
+22 December 2026 · Atari 6502 · [Implementation plan](../../MIR6502_RUNTIME_PROVIDER_CONSISTENCY_IMPLEMENTATION_PLAN.md)
+
+## Initial controls
+
+At `c1174320` the [shared-index workspace digests](../6502-shared-index/images.csv)
+matched all 27 rebuilt XEX files. Both builds in each workspace comparison
+include pending changes to NIR, MIR6502 and KALSCOPE. The [whole-call
+protocol](../6502-shared-index/README.md#reproduction-and-checks) reproduced
+the following cycles at `$3000`.
+
+| Procedure | Runtime | Aligned | Crossing | Observation |
+|---|---|---:|---:|---|
+| BlitXor | cart | 2,171 | 2,184 | Direct EOR |
+| BlitXor | standalone | 3,041 | 3,054 | Linked SArgs leaves an unresolved scratch read |
+| Blit | cart | 42,388 | 42,396 | Both pointers in ZP |
+| Blit | standalone | 43,807 | 43,816 | Runtime accesses exclude $A0–$A3. The destination remains inline. |
+
+The VM controls exercise an unrelated five-byte capture and an unrelated
+MoveBlock with raw and optimized NIR on each runtime. They check XOR access
+order, a live value across MoveBlock and a fixed ZP buffer.
