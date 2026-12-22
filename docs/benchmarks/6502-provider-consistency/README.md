@@ -20,3 +20,10 @@ the following cycles at `$3000`.
 The VM controls exercise an unrelated five-byte capture and an unrelated
 MoveBlock with raw and optimized NIR on each runtime. They check XOR access
 order, a live value across MoveBlock and a fixed ZP buffer.
+
+## SArgs
+
+After the capture change the standalone BlitXor body is 66 bytes and
+takes 2,177 / 2,190 cycles. The final destination copy and the payload
+spill are gone. The cartridge image is unchanged. The six remaining
+cycles come from copying the fourth argument on entry.

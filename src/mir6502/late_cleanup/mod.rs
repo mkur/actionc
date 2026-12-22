@@ -118,8 +118,22 @@ fn observable_reads(program: &MirProgram, memory: &MirPhysicalMemory) -> Vec<(Op
 pub(super) fn scratch_read_aliases(
     program: &MirProgram,
     memory: &MirPhysicalMemory,
+    trace: &Trace,
 ) -> Vec<(Option<u16>, u16)> {
-    let mut reads = read_aliases(program, memory, true);
+    use super::runtime_contracts::observations::{Consumer, Observations};
+    let coverage = Observations::collect(program, Consumer::PointerReads, trace);
+    let mut reads: Vec<_> = collect_reads(program, memory, true, coverage.capture_body)
+        .into_iter().map(|r| (r.address, r.bytes)).collect();
+    if coverage.unknown_capture {
+        reads.push((None, 1));
+    } else if coverage.capture_bytes != 0 {
+        // Preserve actual incoming ZP lanes even when setup has been
+        // lowered. The first three arguments were captured from A/X/Y.
+        reads.push((Some(0xa3), coverage.capture_bytes - 3));
+        reads.push((Some(0x100), 0x100));
+        reads.extend(super::runtime_contracts::SARGS_STATE.iter()
+            .map(|state| (Some(u16::from(state.address())), 1)));
+    }
     for routine in &program.routines {
         for block in &routine.blocks {
             let effects = super::analysis::effects::classify_terminator(&block.terminator);
@@ -153,6 +167,15 @@ fn read_observations(
     program: &MirProgram,
     memory: &MirPhysicalMemory,
     scratch_lifetimes: bool,
+) -> Vec<ReadObservation> {
+    collect_reads(program, memory, scratch_lifetimes, None)
+}
+
+fn collect_reads(
+    program: &MirProgram,
+    memory: &MirPhysicalMemory,
+    scratch_lifetimes: bool,
+    capture_body: Option<RoutineId>,
 ) -> Vec<ReadObservation> {
     let ownership = StorageOwnership::new(program);
     let mut reads = Vec::new();
@@ -205,7 +228,7 @@ fn read_observations(
     }
     // Assembly's explicit operands remain observations even when its complete
     // read footprint is unknown (or no exit summary can be established).
-    reads.extend(machine_observations(program, memory, false));
+    reads.extend(collect_machine_observations(program, memory, false, capture_body));
     // Scratch lifetimes use site-specific reads and explicit machine operands.
     // Only the whole-program alias inventory adds transitive callee reads.
     if scratch_lifetimes {
@@ -235,11 +258,23 @@ fn machine_observations(
     memory: &MirPhysicalMemory,
     writes: bool,
 ) -> Vec<ReadObservation> {
+    collect_machine_observations(program, memory, writes, None)
+}
+
+fn collect_machine_observations(
+    program: &MirProgram,
+    memory: &MirPhysicalMemory,
+    writes: bool,
+    capture_body: Option<RoutineId>,
+) -> Vec<ReadObservation> {
     let mut observations: Vec<_> = crate::mir6502::analysis::known_callees::numeric_buffer_observations(program)
         .into_iter().filter(|(_, _, _, write)| *write == writes)
         .map(|(owner, address, bytes, _)| ReadObservation { owner, site: None,
             mem: None, address: Some(address), bytes }).collect();
     for routine in &program.routines {
+        if !writes && Some(routine.id) == capture_body {
+            continue;
+        }
         for op in routine.blocks.iter().flat_map(|b| &b.ops) {
             let MirOp::MachineBlock { id, .. } = op else { continue };
             let inventory = program.machine_blocks.iter().find(|m| m.id == *id)

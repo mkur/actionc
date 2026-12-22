@@ -3,7 +3,6 @@
 use super::ir::*;
 pub(super) mod signatures;
 mod invocation;
-#[cfg(test)]
 pub(super) mod observations;
 pub(super) mod error;
 pub(super) mod buffers;

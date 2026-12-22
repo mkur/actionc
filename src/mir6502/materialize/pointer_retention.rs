@@ -116,7 +116,7 @@ fn apply_with_bounded_calls_traced(
     let mut stats = MirPeepholeStats::with_trace(trace);
     let mut affected = BTreeSet::new();
     let scratch_reads = std::cell::LazyCell::new(|| {
-        crate::mir6502::late_cleanup::scratch_read_aliases(baseline, map)
+        crate::mir6502::late_cleanup::scratch_read_aliases(baseline, map, trace)
     });
     let scratch_is_unobserved = |address: u16| {
         scratch_reads.iter().all(|&(base, bytes)| {

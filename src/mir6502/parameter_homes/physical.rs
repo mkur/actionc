@@ -416,13 +416,15 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
     use crate::mir6502::runtime_contracts::{buffers, library, library_invocation};
     let mut out = Vec::new();
     let sargs = selected_helper(p, MirRuntimeHelper::SArgs).map(|helper| &helper.target);
+    use crate::mir6502::runtime_contracts::observations::{Consumer, Observations};
+    let coverage = Observations::collect(p, Consumer::NamedHomes, &crate::mir6502::trace::Trace::disabled());
     if sargs.is_some() {
         out.extend(SARGS_STATE.iter().map(|state| (u16::from(state.address()), 1)));
     }
     for r in &p.routines {
         // The selected helper's only fixed program state is recorded above.
         // Its BREAK dependencies remain separate routines in this inventory.
-        if sargs == Some(&MirRuntimeHelperTarget::Routine(r.id)) {
+        if coverage.capture_body == Some(r.id) {
             continue;
         }
         let values = r.blocks.iter().flat_map(|b| &b.ops)

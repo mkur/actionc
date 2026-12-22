@@ -682,3 +682,33 @@ fn storage_observation_scoped_cleanup_keeps_live_reads_and_replays_placement() {
         assert_eq!(apply_with_observations(&RewriteInput::new(&p), Some(&m.memory), false, &Trace::disabled(), Some(&constrained)).unwrap(), p);
     }
 }
+
+#[test]
+fn provider_capture_projection_is_exclusive_to_pointer_reads() {
+    use crate::mir6502::{lower_program, materialize_program_with_origin_and_runtime};
+    let source = "PROC Capture(BYTE a,b,c,d,e) RETURN PROC Main() Capture(1,2,3,4,5) RETURN";
+    let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
+    let model = crate::semantic::analyze(&ast).unwrap();
+    let nir = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
+    let mut p = materialize_program_with_origin_and_runtime(
+        lower_program(&nir).unwrap(), &Mir6502Config::default(), 0x3000, crate::runtime::Runtime::Standalone,
+    ).unwrap();
+    let memory = MirPhysicalMemory::default();
+    let aliases = |p: &MirProgram| scratch_read_aliases(p, &memory, &Trace::disabled());
+    let id = p.runtime_helpers.iter().find_map(|h| match h.target {
+        MirRuntimeHelperTarget::Routine(id) if h.helper == MirRuntimeHelper::SArgs => Some(id),
+        _ => None,
+    }).unwrap();
+    // Raw read and write scans are still used by cleanup and spill pruning.
+    for writes in [false, true] {
+        assert!(machine_observations(&p, &memory, writes).iter().any(|o|
+            o.owner == id && o.address.is_none()));
+    }
+    assert!(read_observations(&p, &memory, true).iter().any(|o|
+        o.owner == id && o.site.is_none() && o.address.is_none()));
+    assert!(aliases(&p).contains(&(Some(0xa3), 2)));
+    p.routines[0].blocks[0].ops.push(load(MirMem::Absolute(0xad)));
+    assert!(aliases(&p).contains(&(Some(0xad), 1)));
+    p.runtime_helpers.iter_mut().find(|h| h.helper == MirRuntimeHelper::SArgs).unwrap().binding = None;
+    assert!(aliases(&p).contains(&(None, 1)));
+}

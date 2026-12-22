@@ -704,6 +704,13 @@ RETURN"
                     vm.bus().ram().read(0x800),
                     if with_capture { 91 } else { 0 }
                 );
+                if !raw {
+                    let end = entry.get("Capture").unwrap_or(&entry["Main"]);
+                    let code = machine::bytes(&vm, entry["Mix"], usize::from(*end - entry["Mix"]));
+                    assert!(code.windows(6).any(|ops|
+                        matches!(ops, [0xb1,src,0x51,dst,0x91,out] if src!=dst && dst==out)),
+                        "{runtime:?} capture={with_capture} {code:02x?}");
+                }
                 if with_capture {
                     assert_eq!(vm.bus().ram().read(entry["Capture"]), 0x20);
                 }

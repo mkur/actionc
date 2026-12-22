@@ -365,4 +365,36 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn provider_capture_requires_all_sites_and_preserves_every_abi_lane() {
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for n in [5, 8, 12, 13, 14, 96] {
+                let args = (0..n)
+                    .map(|i| format!("arg{i}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let source = format!(
+                    "PROC Small(BYTE a,b,c,d,e) RETURN PROC Big(BYTE {args}) RETURN PROC Main() RETURN"
+                );
+                let mut p = super::super::tests::program(&source, runtime);
+                let read = |p: &MirProgram| {
+                    Observations::collect(p, Consumer::PointerReads, &Trace::disabled())
+                };
+                let obs = read(&p);
+                assert!(!obs.unknown_capture, "{runtime:?} {n}");
+                assert_eq!(obs.capture_bytes, n);
+                assert_eq!(obs.capture_body.is_some(), runtime == Runtime::Standalone);
+                let r = p.routines.iter_mut().find(|r| r.name == "Small").unwrap();
+                for op in r.blocks.iter_mut().flat_map(|b| &mut b.ops) {
+                    if let MirOp::SArgsCapture { byte_count, .. } = op {
+                        *byte_count = 4;
+                    }
+                }
+                let obs = read(&p);
+                assert!(obs.unknown_capture);
+                assert_eq!(obs.capture_body, None);
+            }
+        }
+    }
 }
