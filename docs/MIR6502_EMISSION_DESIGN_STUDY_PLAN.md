@@ -1,6 +1,8 @@
 # MIR6502 design study plan for reducing whole-program emission
 
-22 December 2026 · Proposed study · [Reference measurements](benchmarks/6502-emission-reuse/README.md)
+22 December 2026 · Completed · [Design recommendation](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
+· [Study data](benchmarks/6502-emission-study/README.md)
+· [Reference measurements](benchmarks/6502-emission-reuse/README.md)
 
 **Which optimizer decisions actually require the bytes of a complete
 program?** For each remaining decision, find the least expensive evidence
