@@ -1,0 +1,17 @@
+scope,iteration,version,elapsed_seconds,cpu_seconds
+cli,0,before,10.45257,10.04778
+cli,0,after,6.56393,6.52631
+cli,1,after,6.52928,6.52665
+cli,1,before,10.05210,10.04778
+cli,2,before,10.04598,10.04320
+cli,2,after,6.60081,6.59632
+cli,3,after,6.59189,6.58858
+cli,3,before,10.02889,10.02627
+backend,0,off,6.17179,6.17143
+backend,0,after,6.23672,6.23061
+backend,1,after,6.21351,6.21030
+backend,1,off,6.16318,6.16299
+backend,2,off,6.16571,6.16561
+backend,2,after,6.20675,6.20666
+backend,3,after,6.20133,6.20078
+backend,3,off,6.14673,6.14668

@@ -258,6 +258,15 @@ Both policies charge accepted growth cumulatively against a combined
 1280-byte program ceiling. Retained callee bodies receive no deletion credit.
 Recursive call-graph components are rejected before eligibility classification.
 
+Automatic groups can be declined before expansion when the current emitted
+body suggests excessive growth. This requires a direct global byte load for
+each single argument in A, a bound result, and matching ordinary calls in
+the emitted caller. Account for removable entry, return, call and result
+transport instructions. Keep a margin for simplification. Unknown costs,
+close estimates and explicit `INLINE` requests retain the full trial.
+An estimated decline consumes a trial slot and charges no growth. It cannot
+approve an expansion. Reports distinguish it from measured growth.
+
 Helper placement alternatives are confined to the wholly structured routine
 prefix, ending before the first machine-block routine. Opaque machine code can
 fall through or use literal relative branches across routine boundaries;
@@ -304,8 +313,13 @@ call destinations when they do not overlap actual inputs. Other bodies retain
 explicit block parameters and return continuations. Profitability can still
 decline a legal expansion, including parameter-prologue costs it cannot bound.
 
-Selection is transactional: the normal backend materializes and emits baseline
-and trial programs in memory at the same origin/runtime. Final instruction
+Selection retains the winning source, prepared program and image together.
+Only accepted trials advance them. The winner carries its helper order
+and any checkpoint invalidation through to the next stage. Diagnostic
+replay uses the same selected source and applies helper moves once.
+
+The backend materializes and emits the baseline and each full trial in
+memory at the same origin and runtime. Final instruction
 ranges carry routine/block IDs for path costing. Unknown control, internal
 cycles, lost region correspondence, or changes to other routines reject the
 trial. The callee remains emitted and receives no deletion credit. Growth,

@@ -1,6 +1,9 @@
 # MIR6502 implementation plan for faster inlining decisions
 
-22 December 2026 · Proposed · Reference `30f0072d` with existing workspace edits
+22 December 2026 · Reference `30f0072d` with existing workspace edits
+
+Slices 1–4 are implemented. See the [measurements and qualification](benchmarks/6502-inlining-cost/README.md)
+for the decision on slice 5.
 
 **Reuse the selected program first. Then reduce the number of automatic
 inline trials.** Keep inlining enabled in optimized builds. Preserve the
