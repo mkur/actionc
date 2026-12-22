@@ -36,9 +36,15 @@ fn check_sample(path: &Path, samples_dir: &Path) {
         let vbxe_root = samples_dir.join("vbxe");
         let mandelbrot_root = samples_dir.join("graphics/mandelbrot");
         let benchmark_root = samples_dir.join("benchmarks");
+        let mr_robot_root = samples_dir.join("mr-robot");
         let options = if path.starts_with(&benchmark_root) {
             ModuleLoadOptions {
                 project_root: Some(benchmark_root),
+                ..ModuleLoadOptions::default()
+            }
+        } else if path.starts_with(&mr_robot_root) {
+            ModuleLoadOptions {
+                module_paths: vec![mr_robot_root.join("practice")],
                 ..ModuleLoadOptions::default()
             }
         } else if path.starts_with(&vbxe_root) || path.starts_with(&mandelbrot_root) {
