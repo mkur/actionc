@@ -23,6 +23,8 @@ use super::ir::{
     MirWidth, MirZpSlot, RoutineId,
 };
 use super::PreEmission;
+use super::analysis::record_bases::MirPhysicalMemory;
+use super::trace::Trace;
 
 const SYNTHETIC_SPAN: Span = Span { start: 0, end: 0 };
 const ADDRESS_INDEX_SCRATCH_LO: u8 = 0xAE;
@@ -142,6 +144,167 @@ pub(super) fn emit_input(
     references: &[&MirProgram],
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirEmissionSummary, Vec<MirDiagnostic>> {
+    let view = if physical_memory { View::Physical(references) } else { View::Plain };
+    emit_with_layout(input, emitter, view, trace).map(|(summary, _)| summary)
+}
+
+enum View<'a> {
+    Plain,
+    Physical(&'a [&'a MirProgram]),
+    Selector,
+}
+
+/// Finalized facts for one immutable selector input. The addresses of
+/// removed references must be resolved afresh against this placement.
+pub(super) struct SelectorMeasurement<'a> {
+    mir: &'a MirProgram,
+    origin: u16,
+    layout: MirObjectLayout,
+    machine_ranges: MirPhysicalMemory,
+    execution_ranges: Vec<(u16, u16)>,
+    pub bytes: usize,
+    pub block_ranges: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
+}
+
+impl SelectorMeasurement<'_> {
+    pub fn physical_memory(&self, references: &[&MirProgram], trace: &Trace) -> MirPhysicalMemory {
+        // Only machine-block ranges were recorded in the selector walk.
+        let mut memory = self.machine_ranges.clone();
+        populate_physical_memory(
+            &mut memory, self.mir, self.origin, &self.layout, references, trace,
+        );
+        memory
+    }
+
+    pub fn protected_memory(&self, references: &[&MirProgram], trace: &Trace) -> MirPhysicalMemory {
+        let mut memory = self.physical_memory(references, trace);
+        memory.protect_execution_ranges(self.execution_ranges.clone());
+        memory
+    }
+}
+
+pub(super) fn measure_selector<'a>(
+    input: &PreEmission<'a>,
+    trace: &Trace,
+) -> Option<SelectorMeasurement<'a>> {
+    let mut emitter = TrackedEmitter::with_origin(input.origin());
+    let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace).ok()?;
+    let bytes = emitter.finish_with_relocations().ok()?.bytes.len();
+    Some(SelectorMeasurement {
+        mir: input.program(),
+        origin: input.origin(),
+        layout,
+        machine_ranges: summary.physical_memory,
+        execution_ranges: summary.source_ranges.into_iter().map(|r| (r.start, r.end)).collect(),
+        block_ranges: summary.block_ranges,
+        bytes,
+    })
+}
+
+fn populate_physical_memory(
+    memory: &mut MirPhysicalMemory,
+    mir: &MirProgram,
+    origin: u16,
+    layout: &MirObjectLayout,
+    references: &[&MirProgram],
+    trace: &Trace,
+) {
+    trace.count("source_storage_inventory_builds", 1);
+    memory.protect_source_storage(source_storage_ranges(mir, layout));
+    memory.program_image = Some(origin..layout.plan.runtime_high_water(origin));
+    // Data allocations come from actual placement, independently of any
+    // pointer type. Numeric pointers into code or foreign RAM are not
+    // certificates for retaining memory-dependent machine facts.
+    for global in &mir.globals {
+        if let Some(MirStoragePlacement::Absolute { address, size, .. }) =
+            layout.globals.get(&global.id)
+        {
+            memory.global(
+                global.id,
+                *address,
+                *size,
+                matches!(global.backing, MirGlobalBacking::Ordinary { .. }),
+            );
+        }
+        if matches!(global.backing, MirGlobalBacking::Ordinary { .. }) {
+            if let Some(MirStoragePlacement::Absolute { address, size, .. }) =
+                layout.globals.get(&global.id)
+            {
+                memory.own_data(*address, *size);
+            }
+        }
+    }
+    for routine in &mir.routines {
+        for slot in routine.frame.params.iter().chain(&routine.frame.locals) {
+            if let MirStorageBase::Param(id) = slot.base
+                && matches!(routine.frame.parameter_home(id), Some(crate::mir6502::ir::MirParamHome::Lanes(_)))
+            {
+                for lane in routine.frame.parameter_lanes(id).into_iter().flatten() {
+                    if let crate::mir6502::ir::MirParamLane::ZeroPage(slot) = lane {
+                        memory.own_data(u16::from(slot.0), 1);
+                    }
+                }
+                continue;
+            }
+            let mem = match slot.base {
+                MirStorageBase::Param(id) => Some(MirMem::Param { id, offset: 0 }),
+                MirStorageBase::Local(id) => Some(MirMem::Local { id, offset: 0 }),
+                _ => None,
+            };
+            if let Some(address) = mem
+                .and_then(|mem| layout.direct_mem(routine.id, &mem))
+                .map(resolved_mem_address)
+            {
+                memory.own_data(address, slot.storage_size);
+            }
+        }
+    }
+    for routine in references.iter().flat_map(|p| &p.routines) {
+        for op in routine.blocks.iter().flat_map(|b| &b.ops) {
+            let effects = super::analysis::effects::classify_op(op);
+            for mem in effects
+                .memory
+                .direct_references
+                .iter()
+                .chain(effects.memory.direct_reads.iter().map(|r| &r.base))
+                .chain(effects.memory.direct_writes.iter().map(|r| &r.base))
+            {
+                if let Some(resolved) = layout.direct_mem(routine.id, mem) {
+                    let ordinary = match mem {
+                        MirMem::Global { id, .. } => {
+                            mir.globals.iter().find(|g| g.id == *id).is_some_and(|g| {
+                                matches!(g.backing, MirGlobalBacking::Ordinary { .. })
+                            })
+                        }
+                        MirMem::Static { .. }
+                        | MirMem::Spill { .. }
+                        | MirMem::ZeroPage(_) => true,
+                        MirMem::Param { id, .. } => routine.frame.params.iter().any(
+                            |s| matches!(s.base, MirStorageBase::Param(p) if p == *id),
+                        ),
+                        MirMem::Local { id, .. } => routine.frame.locals.iter().any(
+                            |s| matches!(s.base, MirStorageBase::Local(p) if p == *id),
+                        ),
+                        MirMem::Absolute(_) | MirMem::FixedZeroPage(_) => false,
+                    };
+                    memory.insert(
+                        routine.id,
+                        mem.clone(),
+                        resolved_mem_address(resolved),
+                        ordinary,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn emit_with_layout(
+    input: &PreEmission<'_>,
+    emitter: &mut TrackedEmitter,
+    view: View<'_>,
+    trace: &Trace,
+) -> Result<(MirEmissionSummary, MirObjectLayout), Vec<MirDiagnostic>> {
     let mir = input.program();
     let origin = input.origin();
     let invocation = trace.child("emission", "layout-and-emission");
@@ -196,109 +359,20 @@ pub(super) fn emit_input(
             ctx.trace = trace.clone();
             trace_final_layout(&ctx);
         }
-        if physical_memory {
-            trace.count("source_storage_inventory_builds", 1);
+        if let View::Physical(references) = view {
             ctx.summary.storage_layout = Some(MirStorageLayoutProof::from_layout(&ctx.layout));
-            ctx.summary
-                .physical_memory
-                .protect_source_storage(source_storage_ranges(mir, &ctx.layout));
-            ctx.summary.physical_memory.program_image =
-                Some(ctx.origin..ctx.layout.plan.runtime_high_water(ctx.origin));
-            // Data allocations come from actual placement, independently of any
-            // pointer type. Numeric pointers into code or foreign RAM are not
-            // certificates for retaining memory-dependent machine facts.
-            for global in &mir.globals {
-                if let Some(MirStoragePlacement::Absolute { address, size, .. }) =
-                    ctx.layout.globals.get(&global.id)
-                {
-                    ctx.summary.physical_memory.global(
-                        global.id,
-                        *address,
-                        *size,
-                        matches!(global.backing, MirGlobalBacking::Ordinary { .. }),
-                    );
-                }
-                if matches!(global.backing, MirGlobalBacking::Ordinary { .. }) {
-                    if let Some(MirStoragePlacement::Absolute { address, size, .. }) =
-                        ctx.layout.globals.get(&global.id)
-                    {
-                        ctx.summary.physical_memory.own_data(*address, *size);
-                    }
-                }
-            }
-            for routine in &mir.routines {
-                for slot in routine.frame.params.iter().chain(&routine.frame.locals) {
-                    if let MirStorageBase::Param(id) = slot.base
-                        && matches!(routine.frame.parameter_home(id), Some(crate::mir6502::ir::MirParamHome::Lanes(_)))
-                    {
-                        for lane in routine.frame.parameter_lanes(id).into_iter().flatten() {
-                            if let crate::mir6502::ir::MirParamLane::ZeroPage(slot) = lane {
-                                ctx.summary.physical_memory.own_data(u16::from(slot.0), 1);
-                            }
-                        }
-                        continue;
-                    }
-                    let mem = match slot.base {
-                        MirStorageBase::Param(id) => Some(MirMem::Param { id, offset: 0 }),
-                        MirStorageBase::Local(id) => Some(MirMem::Local { id, offset: 0 }),
-                        _ => None,
-                    };
-                    if let Some(address) = mem
-                        .and_then(|mem| ctx.layout.direct_mem(routine.id, &mem))
-                        .map(resolved_mem_address)
-                    {
-                        ctx.summary
-                            .physical_memory
-                            .own_data(address, slot.storage_size);
-                    }
-                }
-            }
-            for routine in references.iter().flat_map(|p| &p.routines) {
-                for op in routine.blocks.iter().flat_map(|b| &b.ops) {
-                    let effects = super::analysis::effects::classify_op(op);
-                    for mem in effects
-                        .memory
-                        .direct_references
-                        .iter()
-                        .chain(effects.memory.direct_reads.iter().map(|r| &r.base))
-                        .chain(effects.memory.direct_writes.iter().map(|r| &r.base))
-                    {
-                        if let Some(resolved) = ctx.layout.direct_mem(routine.id, mem) {
-                            let ordinary = match mem {
-                                MirMem::Global { id, .. } => {
-                                    mir.globals.iter().find(|g| g.id == *id).is_some_and(|g| {
-                                        matches!(g.backing, MirGlobalBacking::Ordinary { .. })
-                                    })
-                                }
-                                MirMem::Static { .. }
-                                | MirMem::Spill { .. }
-                                | MirMem::ZeroPage(_) => true,
-                                MirMem::Param { id, .. } => routine.frame.params.iter().any(
-                                    |s| matches!(s.base, MirStorageBase::Param(p) if p == *id),
-                                ),
-                                MirMem::Local { id, .. } => routine.frame.locals.iter().any(
-                                    |s| matches!(s.base, MirStorageBase::Local(p) if p == *id),
-                                ),
-                                MirMem::Absolute(_) | MirMem::FixedZeroPage(_) => false,
-                            };
-                            ctx.summary.physical_memory.insert(
-                                routine.id,
-                                mem.clone(),
-                                resolved_mem_address(resolved),
-                                ordinary,
-                            );
-                        }
-                    }
-                }
-            }
+            populate_physical_memory(
+                &mut ctx.summary.physical_memory, mir, origin, &ctx.layout, references, trace,
+            );
         }
+        ctx.record_machine_blocks = !matches!(view, View::Plain);
         ctx.diagnostics.append(&mut layout_diagnostics);
         emit_storage(&mut ctx, emitter);
         for routine in &mir.routines {
             emit_routine(&mut ctx, routine, emitter);
         }
         if ctx.diagnostics.is_empty() {
-            Ok(ctx.summary)
+            Ok((ctx.summary, ctx.layout))
         } else {
             Err(ctx.diagnostics)
         }
@@ -601,6 +675,7 @@ struct MirEmitContext<'a> {
     indirect_call_counter: u32,
     branch_plan: MirBranchRelaxationPlan,
     measurements: MirEmissionMeasurements,
+    record_machine_blocks: bool,
     scaled_y_offset: Option<u16>,
     trace: crate::mir6502::trace::Trace,
 }
@@ -626,6 +701,7 @@ impl<'a> MirEmitContext<'a> {
             indirect_call_counter: 0,
             branch_plan,
             measurements: MirEmissionMeasurements::default(),
+            record_machine_blocks: false,
             scaled_y_offset: None,
             trace: crate::mir6502::trace::Trace::disabled(),
         }
@@ -3616,7 +3692,7 @@ fn emit_op(
                 emit_machine_item(ctx, routine, block, address, item, emitter);
             }
             let end = current_address(ctx, emitter);
-            if ctx.summary.storage_layout.is_some() {
+            if ctx.record_machine_blocks {
                 ctx.summary.physical_memory.record_machine_block(routine, *id, address..end);
             }
             ctx.summary

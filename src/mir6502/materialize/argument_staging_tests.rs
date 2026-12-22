@@ -126,7 +126,7 @@ fn argument_staging_keeps_all_stores_homes_source_reads_and_calls() {
     )
     .unwrap();
     assert_eq!(new, reported);
-    assert_eq!(counts.borrow()["emission_invocations"], 4);
+    assert_eq!(counts.borrow()["emission_invocations"], 2);
 }
 
 #[test]

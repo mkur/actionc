@@ -615,13 +615,10 @@ impl Cost {
     ) -> Option<Self> {
         let program = input.program();
         let invocation = trace.child("emission-request", "cost");
-        let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
-        let summary =
-            crate::mir6502::emit::emit_input(input, &mut emitter, false, &[program], &invocation).ok()?;
-        let image = emitter.finish_with_relocations().ok()?;
+        let measured = input.measure(&invocation)?;
         let mut routine_bytes = BTreeMap::new();
-        for (routine, _, range) in summary.block_ranges {
-            *routine_bytes.entry(routine).or_insert(0) += range.len();
+        for (routine, _, range) in &measured.block_ranges {
+            *routine_bytes.entry(*routine).or_insert(0) += range.len();
         }
         let homes = program
             .routines
@@ -643,7 +640,7 @@ impl Cost {
             })
             .collect();
         Some(Self {
-            bytes: image.bytes.len(),
+            bytes: measured.bytes,
             routine_bytes,
             homes,
         })

@@ -9025,9 +9025,8 @@ mod tests {
         assert_eq!(&bytes[..3], &[0xD0, 0x01, 0x60]);
     }
 
-    #[test]
-    fn mir6502_emission_relaxes_self_enabling_forward_branch() {
-        let mir = MirProgram {
+    fn self_enabling_branch() -> MirProgram {
+        MirProgram {
             statics: Vec::new(),
             globals: Vec::new(),
             routines: vec![MirRoutine {
@@ -9077,8 +9076,79 @@ mod tests {
                 items: vec![MirMachineItem::Byte(0xEA); 125],
             }],
             runtime_helpers: Vec::new(),
-        };
+        }
+    }
 
+    #[test]
+    fn selector_measurement_resolves_each_witness_at_the_final_placement() {
+        use crate::codegen::tracked_emitter::TrackedEmitter;
+
+        let mir = self_enabling_branch();
+        let mut before = mir.clone();
+        before.routines[0].blocks[1].ops.push(MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Absolute(0x6000)),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        });
+        for origin in [0x3000, 0x41c7] {
+            let input = PreEmission::new(&mir, origin);
+            let counts = std::rc::Rc::default();
+            let trace = trace::Trace::with_counts(std::rc::Rc::clone(&counts));
+            let measured = input.measure(&trace).unwrap();
+            let mut views = Vec::new();
+            for refs in [&mir, &before] {
+                let mut out = TrackedEmitter::with_origin(origin);
+                let mut expected = emit::emit_program_with_physical_references(
+                    &mir, origin, &mut out, true, refs,
+                ).unwrap();
+                let bytes = out.finish().unwrap();
+                assert_eq!(&bytes[..2], &[0xf0, 0x7e]);
+                assert_eq!(measured.bytes, bytes.len());
+                assert_eq!(measured.block_ranges, expected.block_ranges);
+                expected.physical_memory.protect_execution_ranges(
+                    expected.source_ranges.iter().map(|r| (r.start, r.end)).collect(),
+                );
+                let actual = input.measure(&trace).unwrap().protected_memory(&[refs], &trace);
+                assert_eq!(actual, expected.physical_memory);
+                assert_eq!(
+                    actual.machine_block_byte(RoutineId(0), MirMachineBlockId(0), 0),
+                    Some(vec![origin + 2]),
+                );
+                views.push(actual);
+            }
+            assert_ne!(views[0], views[1]);
+            assert_eq!(counts.borrow()["emission_invocations"], 1);
+            assert_eq!(counts.borrow()["source_storage_inventory_builds"], 2);
+        }
+    }
+
+    #[test]
+    fn selector_measurement_does_not_publish_failed_fixups() {
+        let mut mir = self_enabling_branch();
+        mir.machine_blocks[0].items = vec![MirMachineItem::Relocation {
+            kind: crate::asm6502::InlineAsmRelocationKind::Absolute16,
+            target: super::ir::MirInlineAsmTarget::Routine(RoutineId(123)),
+            addend: 0,
+            requires_zero_page: false,
+            symbol_use: None,
+            span: crate::source::Span::new(0, 0),
+        }];
+        let input = PreEmission::new(&mir, 0x3000);
+        let mut out = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
+        emit_program(&mir, &mut out).unwrap();
+        assert!(out.finish_with_relocations().is_err());
+        let counts = std::rc::Rc::default();
+        let trace = trace::Trace::with_counts(std::rc::Rc::clone(&counts));
+        for _ in 0..2 {
+            assert!(input.measure(&trace).is_none());
+            assert!(!input.measured());
+        }
+        assert_eq!(counts.borrow()["emission_invocations"], 2);
+    }
+
+    #[test]
+    fn mir6502_emission_relaxes_self_enabling_forward_branch() {
+        let mir = self_enabling_branch();
         let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(0x3000);
         emit_program(&mir, &mut emitter).expect("emit self-enabling forward branch MIR");
         let bytes = emitter.finish().expect("finish emitter");

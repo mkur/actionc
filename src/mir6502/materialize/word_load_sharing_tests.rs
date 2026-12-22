@@ -38,7 +38,7 @@ fn word_load_sharing_selects_both_copies_and_bounds_emission_work() {
     let new = selected(old.clone());
     assert_eq!(new, proposal);
     assert_eq!(size(&old) - size(&new), 12);
-    assert_eq!(WORK.with(|c| c.borrow().clone()), [4]);
+    assert_eq!(WORK.with(|c| c.borrow().clone()), [2]);
     assert_eq!(selected(new.clone()), new);
     for (a, b) in old.routines.iter().zip(&new.routines) {
         assert_eq!(a.frame, b.frame);
@@ -209,6 +209,43 @@ fn word_load_sharing_rejects_changed_maps_and_never_exceeds_the_budget() {
     WORK.with(|c| c.borrow_mut().clear());
     assert_eq!(selected(no_candidate.clone()), no_candidate);
     assert!(WORK.with(|c| c.borrow().is_empty()));
+}
+
+#[test]
+fn selector_measurement_shares_cost_and_map_in_either_order() {
+    let old = baseline();
+    let new = selected(old.clone());
+    let mut out = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(0x3000);
+    let summary = crate::mir6502::emit::emit_program_with_physical_references(
+        &new, 0x3000, &mut out, true, &old,
+    ).unwrap();
+    let bytes = out.finish().unwrap();
+    let mut expected = summary.physical_memory;
+    expected.protect_execution_ranges(
+        summary.source_ranges.iter().map(|r| (r.start, r.end)).collect(),
+    );
+    for map_first in [true, false] {
+        let input = PreEmission::new(&new, 0x3000);
+        let mut work = Work::default();
+        let (cost, map) = if map_first {
+            let map = work.physical(&input, &old).unwrap();
+            (work.cost(&input).unwrap(), map)
+        } else {
+            let cost = work.cost(&input).unwrap();
+            (cost, work.physical(&input, &old).unwrap())
+        };
+        assert_eq!(work.emissions, 1);
+        assert_eq!(cost.bytes, bytes.len());
+        assert_eq!(map, expected);
+        for r in &new.routines {
+            let code: usize = summary.block_ranges.iter()
+                .filter(|(id, _, _)| *id == r.id).map(|(_, _, range)| range.len()).sum();
+            let homes: usize = r.frame.params.iter().chain(&r.frame.locals)
+                .filter(|s| matches!(s.base, MirStorageBase::Local(_) | MirStorageBase::Param(_)))
+                .map(|s| usize::from(s.storage_size)).sum();
+            assert_eq!(cost.routine(r.id), Some(code + homes + r.frame.spills.len()));
+        }
+    }
 }
 
 #[test]

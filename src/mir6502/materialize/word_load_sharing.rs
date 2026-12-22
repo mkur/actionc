@@ -185,20 +185,15 @@ impl Work {
         input: &PreEmission<'_>,
         references: &MirProgram,
     ) -> Option<MirPhysicalMemory> {
-        self.charge()?;
-        let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
-        let summary = super::super::emit::emit_input(
-            input, &mut emitter, true, &[references], &self.trace,
-        ).ok()?;
-        emitter.finish_with_relocations().ok()?;
-        let mut memory = summary.physical_memory;
-        memory.protect_execution_ranges(
-            summary.source_ranges.iter().map(|r| (r.start, r.end)).collect(),
-        );
-        Some(memory)
+        if !input.measured() {
+            self.charge()?;
+        }
+        Some(input.measure(&self.trace)?.protected_memory(&[references], &self.trace))
     }
     fn cost(&mut self, input: &PreEmission<'_>) -> Option<address_values::Cost> {
-        self.charge()?;
+        if !input.measured() {
+            self.charge()?;
+        }
         address_values::Cost::measure_input(input, &self.trace)
     }
 }

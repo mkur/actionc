@@ -159,12 +159,7 @@ pub(super) fn physical_memory_input(
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<MirPhysicalMemory> {
     let invocation = trace.child("emission-request", "physical-map");
-    let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
-    let summary = crate::mir6502::emit::emit_input(
-        input, &mut emitter, true, &[references], &invocation,
-    ).ok()?;
-    emitter.finish_with_relocations().ok()?;
-    Some(summary.physical_memory)
+    Some(input.measure(&invocation)?.physical_memory(&[references], &invocation))
 }
 
 #[allow(dead_code)]

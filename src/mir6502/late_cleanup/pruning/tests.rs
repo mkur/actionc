@@ -301,6 +301,27 @@ fn moved_deferred_storage_rolls_back_despite_stable_core_addresses() {
             section: "data".into(),
         }),
     });
+    // A previous program's removed access resolves against each owner's
+    // converged layout, even when the frame has not changed.
+    let mem = MirMem::Local { id: crate::nir::LocalId(0), offset: 0 };
+    let mut witness = p.clone();
+    witness.routines[0].blocks[0].ops.push(load(mem.clone()));
+    let mut shorter = p.clone();
+    shorter.routines[0].blocks[0].ops.clear();
+    let address = |program: &MirProgram| {
+        let input = crate::mir6502::PreEmission::new(program, 0x3000);
+        let trace = crate::mir6502::trace::Trace::disabled();
+        let actual = input.measure(&trace).unwrap().physical_memory(&[&witness], &trace);
+        let mut out = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(0x3000);
+        let expected = crate::mir6502::emit::emit_program_with_physical_references(
+            program, 0x3000, &mut out, true, &witness,
+        ).unwrap();
+        out.finish_with_relocations().unwrap();
+        assert_eq!(actual, expected.physical_memory);
+        actual.address(RoutineId(0), &mem).unwrap()
+    };
+    assert!(address(&shorter) < address(&p));
+
     let (after, manifest, events) = run(&p, &clean(&p));
     assert_eq!(after, p);
     assert_eq!(result(&events)["reason"], "PhysicalAllocation");

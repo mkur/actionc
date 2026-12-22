@@ -29,22 +29,7 @@ fn memory_traced(
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<MirPhysicalMemory> {
     let invocation = trace.child("emission-request", "physical-map");
-    let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
-    let summary = crate::mir6502::emit::emit_input(
-        input, &mut emitter, true, &[references], &invocation,
-    ).ok()?;
-    emitter.finish_with_relocations().ok()?;
-    let mut memory = summary.physical_memory;
-    // Includes typed routines, machine payloads and embedded runtime storage
-    // initializers. No optimizer lookup by a source/runtime display name.
-    memory.protect_execution_ranges(
-        summary
-            .source_ranges
-            .iter()
-            .map(|r| (r.start, r.end))
-            .collect(),
-    );
-    Some(memory)
+    Some(input.measure(&invocation)?.protected_memory(&[references], &invocation))
 }
 
 fn has_setup(r: &MirRoutine) -> bool {

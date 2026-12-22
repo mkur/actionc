@@ -1,12 +1,13 @@
 //! One immutable input to the bound pre-emission verifier. A borrow cannot
 //! outlive an edit and the origin travels with it, including into emission.
 use super::{MirDiagnostic, MirPhase, MirProgram, verify};
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 
 pub(super) struct PreEmission<'a> {
     program: &'a MirProgram,
     origin: u16,
     verified: Cell<bool>,
+    measurement: OnceCell<Box<super::emit::SelectorMeasurement<'a>>>,
 }
 
 impl<'a> PreEmission<'a> {
@@ -15,6 +16,7 @@ impl<'a> PreEmission<'a> {
             program,
             origin,
             verified: Cell::new(false),
+            measurement: OnceCell::new(),
         }
     }
 
@@ -32,6 +34,23 @@ impl<'a> PreEmission<'a> {
             self.verified.set(true);
         }
         Ok(())
+    }
+
+    pub fn measured(&self) -> bool {
+        self.measurement.get().is_some()
+    }
+
+    /// Only selector cost and map requests share this successful emission.
+    /// The caller still supplies the witnesses for each physical view.
+    pub fn measure(
+        &self,
+        trace: &super::trace::Trace,
+    ) -> Option<&super::emit::SelectorMeasurement<'a>> {
+        if !self.measured() {
+            let measured = super::emit::measure_selector(self, trace)?;
+            self.measurement.set(Box::new(measured)).ok()?;
+        }
+        self.measurement.get().map(Box::as_ref)
     }
 
     pub fn image_size(
@@ -95,6 +114,8 @@ mod tests {
             verify::verify_program_at_origin(&p, MirPhase::PreEmission, 0x3000).unwrap_err();
         for _ in 0..2 {
             assert_eq!(input.verify().unwrap_err(), fresh);
+            assert!(input.measure(&super::super::trace::Trace::disabled()).is_none());
+            assert!(!input.measured());
             assert!(!input.verified.get());
         }
         let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(0x3000);

@@ -105,7 +105,7 @@ fn word_load_sharing_measure_corpus() {
                 .unwrap();
                 let seconds = started.elapsed().as_secs_f64();
                 let work = WORK.with(|c| c.borrow().clone());
-                assert!(work.iter().all(|&n| n <= 5));
+                assert!(work.iter().all(|&n| n <= 3));
                 crate::mir6502::verify_program(&mir, MirPhase::PreEmission).unwrap();
                 let mut emitter =
                     crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
