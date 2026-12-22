@@ -94,7 +94,7 @@ fn select_placements(nir: &crate::nir::NirProgram, mut selected: SelectedPlaceme
     }
     let leaf = propose_with_layout(
         &selected.input, &selected.executable.program, Some(&selected.executable.memory),
-        config.enable_zp_home_lifetimes, origin, shares,
+        config.enable_zp_home_lifetimes, origin, shares, trace,
     );
     if config.enable_placement_consolidation {
         let combined = match &leaf {
@@ -165,16 +165,16 @@ fn select_placements(nir: &crate::nir::NirProgram, mut selected: SelectedPlaceme
 
 #[cfg(test)]
 fn propose(input: &MirProgram, selected: &MirProgram, mixed: bool, origin: u16) -> Option<MirProgram> {
-    propose_with_layout(input, selected, None, mixed, origin, &Default::default())
+    propose_with_layout(input, selected, None, mixed, origin, &Default::default(), &super::trace::Trace::disabled())
 }
 
 fn propose_with_layout(
     input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
-    mixed: bool, origin: u16, shares: &fixed_sharing::Candidates,
+    mixed: bool, origin: u16, shares: &fixed_sharing::Candidates, trace: &super::trace::Trace,
 ) -> Option<MirProgram> {
     let addresses = ObjectAddressControl::for_home_placement(input);
     let buffers = std::cell::LazyCell::new(|| physical::buffer_zero_page(input));
-    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers));
+    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers, trace));
     let empty = BTreeSet::new();
     let mut proposal = input.clone();
     let mut changed = false;

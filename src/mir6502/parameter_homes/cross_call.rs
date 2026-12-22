@@ -67,7 +67,7 @@ pub(super) fn propose_configured(
     let acyclic = config.acyclic_call_homes_enabled();
     let addresses = ObjectAddressControl::for_home_placement(input);
     let buffers = std::cell::LazyCell::new(|| physical::buffer_zero_page(input));
-    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers));
+    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers, trace));
     let empty = BTreeSet::new();
     // Bindings and source exposure belong to the retained input. Only call
     // enumeration and site-based analyses use the expanded planning routine.

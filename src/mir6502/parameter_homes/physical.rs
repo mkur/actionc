@@ -2,6 +2,7 @@
 //! rules still govern scratch and ABI traffic; numeric source observations must
 //! not silently disappear when an inline object moves to a resident home.
 use super::*;
+use crate::mir6502::trace::Trace;
 use crate::mir6502::analysis::{
     effects::{classify_op, classify_terminator},
     known_callees::{fixed_storage_address, machine_storage_observations},
@@ -70,8 +71,8 @@ pub(super) fn buffer_zero_page(p: &MirProgram) -> BTreeSet<u8> {
 }
 
 /// Symbolic overlaps with the old inline homes still require the final layouts.
-pub(super) fn observed_zero_page(p: &MirProgram, buffers: &BTreeSet<u8>) -> Result<BTreeSet<u8>, UnresolvedObservation> {
-    let mut bytes = pool_overlap(&non_buffer_ranges(p, None, false)?);
+pub(super) fn observed_zero_page(p: &MirProgram, buffers: &BTreeSet<u8>, trace: &Trace) -> Result<BTreeSet<u8>, UnresolvedObservation> {
+    let mut bytes = pool_overlap(&non_buffer_ranges(p, None, false, Some(trace))?);
     bytes.extend(buffers);
     Ok(bytes)
 }
@@ -163,7 +164,7 @@ pub(in crate::mir6502) fn verify(
     if objects.is_empty() {
         return Ok(());
     }
-    observations.extend(non_buffer_ranges(p, Some(memory), false).map_err(UnresolvedObservation::diagnostics)?);
+    observations.extend(named_ranges(p, memory)?);
     for object in objects {
         check_selected(p, object, memory, &observations)?;
     }
@@ -182,10 +183,11 @@ pub(super) fn check_entering_homes(
     if objects.is_empty() {
         return Ok(());
     }
-    let observations = resolve_sources(&[
-        (&selected.input, &old.memory),
-        (&old.program, &old.memory),
-    ])?;
+    let mut observations = Vec::new();
+    for p in [&selected.input, &old.program] {
+        observations.extend(buffer_ranges(p, Some(&old.memory)));
+        observations.extend(named_ranges(p, &old.memory)?);
+    }
     for object in objects {
         check(object, &old.memory, &observations)?;
     }
@@ -218,7 +220,7 @@ pub(super) fn verify_relocation(
         return Ok(());
     }
     for (p, memory) in sources {
-        observations.extend(non_buffer_ranges(p, Some(memory), false).map_err(UnresolvedObservation::diagnostics)?);
+        observations.extend(named_ranges(p, memory)?);
     }
     for object in removed {
         check(object, &old.memory, &observations)?;
@@ -407,17 +409,28 @@ pub(super) fn numeric_observations(p: &MirProgram, memory: Option<&MirPhysicalMe
 // instruction site. Every other numeric observer remains a physical exclusion.
 pub(super) fn observation_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
     let mut out = buffer_ranges(p, memory);
-    out.extend(non_buffer_ranges(p, memory, site_checked)?);
+    out.extend(non_buffer_ranges(p, memory, site_checked, None)?);
     Ok(out)
 }
 
-fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
+// Only named homes have an independent residence proof for setup, entry
+// reads and return clobbers. Spill, persistent and fixed-local proofs use
+// observation_ranges and retain the decoded operands.
+fn named_ranges(p: &MirProgram, memory: &MirPhysicalMemory) -> Result<Vec<(u16, u16)>, Vec<MirDiagnostic>> {
+    non_buffer_ranges(p, Some(memory), false, Some(&Trace::disabled()))
+        .map_err(UnresolvedObservation::diagnostics)
+}
+
+fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool, homes: Option<&Trace>) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
     use crate::mir6502::analysis::sites::MirSite;
     use crate::mir6502::runtime_contracts::{buffers, library, library_invocation};
     let mut out = Vec::new();
     let sargs = selected_helper(p, MirRuntimeHelper::SArgs).map(|helper| &helper.target);
     use crate::mir6502::runtime_contracts::observations::{Consumer, Observations};
-    let coverage = Observations::collect(p, Consumer::NamedHomes, &crate::mir6502::trace::Trace::disabled());
+    let coverage = match homes {
+        Some(trace) => Observations::collect(p, Consumer::NamedHomes, trace),
+        None => Observations::collect(p, Consumer::CaptureOnly, &Trace::disabled()),
+    };
     if sargs.is_some() {
         out.extend(SARGS_STATE.iter().map(|state| (u16::from(state.address()), 1)));
     }
@@ -469,9 +482,21 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
             for (op_index, op) in b.ops.iter().enumerate() {
                 let site = values.as_ref().map(|v| (v, MirSite::Op { block: b.id, op_index }));
                 if let Some(contract) = library_invocation(p, op) {
-                    for buffer in contract.buffers {
+                    for buffer in &contract.buffers {
                         let (base, bytes) = buffer.project(p, op, site);
-                        if let Some(base) = base && bytes != 0 { out.push((base, bytes)); }
+                        if let Some(base) = base && bytes != 0 {
+                            // A block operation can change its own pointer or
+                            // count, including an incoming lane it only reads.
+                            // The original span then fails to bound later reads
+                            // as well as writes. Apply this to both providers.
+                            if buffer.write && matches!(buffer.extent, buffers::BufferExtent::Count { .. })
+                                && (0xa0u16..=0xa5).any(|a| a.wrapping_sub(base) < bytes)
+                            {
+                                out.extend([(0, u16::MAX), (u16::MAX, 1)]);
+                            } else {
+                                out.push((base, bytes));
+                            }
+                        }
                     }
                 }
                 if let Some(routine) = library::reviewed_memory_routine(p, op)
@@ -569,6 +594,18 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
                                     return Err(UnresolvedObservation { stage: "patched write layout",
                                         operand: Some(format!("{access:?}")), ..unresolved() });
                                 }
+                                if (0xa0..0xa4).contains(&base) {
+                                    let private = matches!(access.address.base, MirMem::Absolute(_) | MirMem::FixedZeroPage(_))
+                                        && coverage.invocation_byte(r.id, base, range.bytes);
+                                    if let Some(trace) = homes {
+                                        trace.event("runtime-operand", || serde_json::json!({
+                                            "consumer":"NamedHomes", "routine":r.name, "machine":id.0,
+                                            "address":base, "bytes":range.bytes, "write":write,
+                                            "decision":if private { "check-call-lifetime" } else { "retain-physical-observer" },
+                                        }));
+                                    }
+                                    if private { continue; }
+                                }
                                 out.push((base, range.bytes));
                             }
                         } else if memory.is_some() {
@@ -603,6 +640,36 @@ fn numeric_base(p: &MirProgram, mem: &MirMem) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_named_homes_keep_buffers_and_independent_machine_observations() {
+        use crate::mir6502::{Mir6502Config, lower_program, materialize_program_with_origin_and_runtime};
+        use crate::runtime::Runtime;
+        for (calls, expected) in [
+            ("MoveBlock($990,$980,3) SetBlock($940,2,7) Zero($960,7)", vec![]),
+            ("MoveBlock($990,$980,3) MoveBlock($990,$A1,2)", vec![0xa1,0xa2]),
+            ("Zero($960,7) SetBlock($A0,2,7)", vec![0xa0,0xa1,0xa2,0xa3]),
+            ("MoveBlock($A4,$980,3)", vec![0xa0,0xa1,0xa2,0xa3]),
+        ] {
+            let source = format!("PROC Main() {calls} RETURN");
+            let ast = crate::parser::parse(&crate::lexer::tokenize(&source).unwrap()).unwrap();
+            let model = crate::semantic::analyze(&ast).unwrap();
+            let nir = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
+            let nir = crate::nir::optimize_program(&nir).unwrap();
+            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                let p = materialize_program_with_origin_and_runtime(
+                    lower_program(&nir).unwrap(), &Mir6502Config::optimized(), 0x3000, runtime,
+                ).unwrap();
+                let named = observed_zero_page(&p, &buffer_zero_page(&p), &Trace::disabled()).unwrap();
+                let found: Vec<_> = (0xa0..0xa4).filter(|x| named.contains(x)).collect();
+                assert_eq!(found, expected, "{runtime:?} {calls}");
+                if runtime == Runtime::Standalone {
+                    let raw = pool_overlap(&numeric_observations(&p, None).unwrap());
+                    assert!(raw.contains(&0xa0), "{calls}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn selected_sargs_exposes_program_state_in_both_runtimes() {

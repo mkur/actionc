@@ -27,3 +27,15 @@ After the capture change the standalone BlitXor body is 66 bytes and
 takes 2,177 / 2,190 cycles. The final destination copy and the payload
 spill are gone. The cartridge image is unchanged. The six remaining
 cycles come from copying the fourth argument on entry.
+
+## Block operations
+
+The optimized neutral copy can reuse the argument window on both providers
+when another routine calls MoveBlock. With raw NIR the unresolved count can
+still cover all of ZP. The VM checks execution in both cases. A numeric
+destination that can redirect a block pointer or count loses its range
+bound. A second source buffer at $A1 still protects $A1 and $A2.
+
+Neither blitter changes at this step. Boing still has CCIO, PutD, GrIO,
+Graphics, Open, In, XIOstr and SetColor operands in that window. Lander
+also needs the memory, sound and output routines reviewed.

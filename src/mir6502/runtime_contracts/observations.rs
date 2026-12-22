@@ -135,6 +135,7 @@ use crate::mir6502::trace::Trace;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::mir6502) enum Consumer {
+    CaptureOnly,
     PointerReads,
     NamedHomes,
 }
@@ -158,7 +159,7 @@ impl Observations {
             .runtime_helpers
             .iter()
             .find(|h| h.helper == MirRuntimeHelper::SArgs);
-        if declared.is_none() && (consumer == Consumer::PointerReads || p.machine_blocks.is_empty())
+        if declared.is_none() && (consumer != Consumer::NamedHomes || p.machine_blocks.is_empty())
         {
             return result;
         }

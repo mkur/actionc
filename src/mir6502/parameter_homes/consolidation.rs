@@ -146,6 +146,7 @@ mod tests {
             true,
             ORIGIN,
             &Default::default(),
+            &crate::mir6502::trace::Trace::disabled(),
         )
         .unwrap()
     }

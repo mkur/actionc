@@ -26,7 +26,7 @@ fn compile_mode(source: &str, runtime: Runtime, raw: bool) -> actionc::codegen::
     if std::env::var_os("ACTIONC_LIBRARY_TRACE").is_some() {
         let mut trace = mir6502::trace::Mir6502Trace::new(mir6502::trace::TraceOptions::default());
         let output = mir6502::generate_output_with_trace(&nir, 0x3000, &config, runtime, &mut trace).unwrap();
-        for event in trace.events().iter().filter(|e| e.kind.starts_with("cross-call") || e.kind.contains("parameter-home")) {
+        for event in trace.events().iter().filter(|e| e.kind.starts_with("runtime-") || e.kind.starts_with("cross-call") || e.kind.contains("parameter-home")) {
             eprintln!("{:?}: {} {}", runtime, event.kind, event.data);
         }
         output
@@ -178,6 +178,16 @@ RETURN ENDMODULE"
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
             for raw in [false, true] {
                 let output = compile_mode(&source, runtime, raw);
+                let copy: Vec<_> = output.map.storage_symbols.iter().filter(|s| matches!(&s.scope,
+                    actionc::codegen::CodegenSymbolScope::Routine(name) if name.starts_with("M_CLIENT_COPY_"))).collect();
+                assert!(
+                    raw || copy
+                        .iter()
+                        .filter(|s| (0xa0..0xa4).contains(&s.address))
+                        .count()
+                        >= 2,
+                    "{runtime:?} linked={linked} raw={raw}: {copy:?}"
+                );
                 let entry = output
                     .routine_addresses
                     .iter()
