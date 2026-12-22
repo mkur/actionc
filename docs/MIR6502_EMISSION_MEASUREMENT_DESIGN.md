@@ -135,8 +135,9 @@ avoids storing a second complete instruction or fixup stream.
    comparison. Keep storage and verification attached to the existing owner.
 2. **Transfer successful verification and layout only with the selected input.**
    The [cross-selector design](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md) defines
-   ownership through acceptance, restoration and rollback. Qualify each
-   increment against the implemented local sharing baseline.
+   ownership through acceptance, restoration and rollback. Use the
+   [verification-only results](benchmarks/6502-verification-transfer/README.md)
+   as the baseline for any future layout transfer.
 3. **Defer branch replay.** It was repeatably faster, but buys about 2% over
    sharing while adding an invariant to every affected encoding. Revisit only
    if layout is still material after reuse. Counting alone has no case on time.

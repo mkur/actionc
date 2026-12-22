@@ -1,7 +1,8 @@
 # MIR6502 implementation plan for verification transfer
 
-22 December 2026 · Proposed · [Cross-selector design](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md)
+22 December 2026 · Implemented · [Cross-selector design](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md)
 · [Selector-local baseline](benchmarks/6502-selector-reuse/README.md)
+· [Qualification and timings](benchmarks/6502-verification-transfer/README.md)
 
 **Carry a successful pre-emission check with the exact MIR selected at a
 fixed origin.** Only a check with all bindings ready qualifies. Keep the
@@ -31,8 +32,8 @@ The [Robot](benchmarks/6502-emission-reuse/robot.csv) and
 [TN](benchmarks/6502-emission-reuse/tn.csv) logs project the following
 **whole-compile verifier calls**. Group rows with `request=pre` and
 `reuse=prior` or `forward` by the receiving selector. These are historical
-estimates. Measure the current baseline and explain any differences by
-handoff before attributing savings.
+estimates. The [measured handoffs](benchmarks/6502-verification-transfer/handoffs.csv)
+matched every row on the implementation checkout.
 
 | Last selector carrying verification | Robot standalone $3000 | TN cart $2C00 |
 |---|---:|---:|
