@@ -10,6 +10,9 @@ cycles over 64 ticks with four enemies.** The savings hold both on
 `7760d5a8` alone and with the working tree's pending multiply optimization.
 No sample source, ABI, ZP allocation policy or NIR contract changed.
 
+The [shared-index follow-up](../6502-shared-index/README.md) measures
+the next changes to Boing and Lander against this compiler revision.
+
 ## Incremental results
 
 Each row after `workspace` includes the previous row's changes. The

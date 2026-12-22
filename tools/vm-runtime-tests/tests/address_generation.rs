@@ -603,7 +603,7 @@ fn shared_index_captures_an_inline_destination_before_the_source_read() {
 PROC Copy(BYTE POINTER dest,src)
  BYTE i
  address=@dest
- dest=$50FF
+ dest=$54FF
  src=$54FE
  FOR i=0 TO 7 DO
   dest(i)=src(i)
@@ -628,8 +628,13 @@ RETURN
             vm = machine::call(vm, &mut trace, entry["Copy"], &[0, 0, 0, 0]);
             let frame = vm.bus().ram().read_word(0x800);
             assert!(frame >= 0x3000);
-            assert_eq!(vm.bus().ram().read_word(frame), 0x50ff);
-            assert_eq!(machine::bytes(&vm, 0x50ff, 8), input);
+            assert_eq!(vm.bus().ram().read_word(frame), 0x54ff);
+            // Each store overwrites the next source byte, even across the page.
+            assert_eq!(machine::bytes(&vm, 0x54ff, 8), [input[0]; 8]);
+            let ordered: Vec<_> = (0..8)
+                .flat_map(|i| [(false, 0x54fe + i), (true, 0x54ff + i)])
+                .collect();
+            assert_eq!(trace.0, ordered);
             let body = machine::bytes(
                 &vm,
                 entry["Copy"],

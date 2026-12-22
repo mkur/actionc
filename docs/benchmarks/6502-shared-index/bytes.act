@@ -1,0 +1,34 @@
+; Exercise both placements and a five-byte XOR in reverse parameter order.
+CARD addr=$800
+
+PROC One(BYTE POINTER dest, src)
+  BYTE i
+  dest=$50FF
+  src=$54FE
+  FOR i=0 TO 255 DO
+    dest(i)=src(i)
+  OD
+RETURN
+
+PROC Mixed(BYTE POINTER dest, src)
+  BYTE i
+  addr=@dest
+  dest=$50FF
+  src=$54FE
+  FOR i=0 TO 255 DO
+    dest(i)=src(i)
+  OD
+RETURN
+
+PROC Mix(BYTE POINTER src, dest)
+  BYTE i
+  FOR i=0 TO 4 DO
+    dest(i)==!src(i)
+  OD
+RETURN
+
+PROC Main()
+  Mix($54FE,$50FF)
+  One(0,0)
+  Mixed(0,0)
+RETURN
