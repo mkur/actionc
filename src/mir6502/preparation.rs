@@ -216,7 +216,6 @@ fn resume_image(
         program,
         &resume.range_source,
         config,
-        origin,
         runtime,
         trace,
         &mut preservation,
@@ -322,6 +321,42 @@ mod tests {
         assert!(!candidate.improves(&baseline), "equal image despite local saving");
         candidate.output.bytes.push(0);
         assert!(!candidate.improves(&baseline), "larger image despite local saving");
+    }
+
+    #[test]
+    fn finalization_preserves_raw_and_prepared_verification_boundaries() {
+        use crate::mir6502::{FinalImage, LateProgram, finalize_image, phase_diagnostics};
+        let n = nir("BYTE FUNC Value() RETURN(7)");
+        let runtime = crate::runtime::Runtime::ActionCart;
+        let origin = 0x3000;
+        let checked = LateProgram::new(empty(), origin);
+        checked.view().verify().unwrap();
+        let mut edited = checked.into_program();
+        edited.runtime_helpers.push(MirRuntimeHelperDecl {
+            binding: None,
+            additional_results: vec![],
+            helper: MirRuntimeHelper::Mul,
+            target: MirRuntimeHelperTarget::Deferred,
+            abi: super::super::materialize::helper_abi_for(MirRuntimeHelper::Mul),
+            effects: super::super::materialize::helper_effects(&MirRuntimeHelper::Mul),
+        });
+        let errors = super::super::verify_program_at_origin(&edited, MirPhase::PreEmission, origin)
+            .unwrap_err();
+        for (image, expected, has_snapshot) in [
+            (FinalImage::Prepared, phase_diagnostics("pre-emission", errors.clone()), false),
+            (FinalImage::Raw, errors, true),
+        ] {
+            let session = super::super::trace::Mir6502Trace::new(Default::default());
+            let actual = finalize_image(&n, edited.clone(), origin, runtime, &session.context(), image)
+                .err().expect("unbound helper must fail verification");
+            assert_eq!(actual, expected);
+            assert_eq!(
+                session.events().iter().any(|e| {
+                    e.kind == "snapshot" && e.data["stage"] == "pre-emission"
+                }),
+                has_snapshot,
+            );
+        }
     }
 
     #[test]

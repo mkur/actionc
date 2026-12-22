@@ -167,7 +167,7 @@ fn materialize_program_with_origin_and_runtime_traced(
                 &mut late_cleanup::preservation::Preservation::new(false),
                 capture.then_some(&mut core),
             )?;
-            Ok((program, core))
+            Ok((program.into_program(), core))
         },
         |core, _, config| {
             let input = core.product_input(&core.checkpoint.input.program, config);
@@ -175,7 +175,7 @@ fn materialize_program_with_origin_and_runtime_traced(
             finish_materialization(
                 resolved, config, origin, runtime, trace,
                 &mut late_cleanup::preservation::Preservation::new(false), &core.staging_routines,
-            )
+            ).map(LateProgram::into_program)
         },
         |program| program,
         |program| PreEmission::new(program, origin).image_size(runtime, trace),
@@ -190,7 +190,7 @@ fn materialize_program_with_origin_and_runtime_preserving(
     trace: &crate::mir6502::trace::Trace,
     preservation: &mut late_cleanup::preservation::Preservation,
     selected_core: Option<&mut Option<preparation::SelectedCore>>,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     verify::verify_program(&program, MirPhase::PreMaterialization)
         .map_err(|diagnostics| phase_diagnostics("pre-materialization", diagnostics))?;
     let staging_routines = if config.enable_peepholes && config.enable_argument_staging_reduction {
@@ -251,7 +251,7 @@ fn finish_materialization(
     baseline: MirProgram, config: &Mir6502Config, origin: u16, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
     staging_routines: &BTreeSet<RoutineId>,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     use late_cleanup::preservation::Family;
     preservation.begin(&baseline);
     let baseline = LateProgram::new(baseline, origin);
@@ -319,15 +319,14 @@ fn finish_materialization(
         trace.skipped("argument-x-forwarding", "disabled-or-ineligible");
         baseline
     };
-    let selected = if config.enable_peepholes && config.enable_word_load_sharing {
+    if config.enable_peepholes && config.enable_word_load_sharing {
         preservation.select(Family::WordLoadSharing, baseline, |baseline| materialize::word_load_sharing::select_costed_traced(
             baseline, config, runtime, trace,
         ))
     } else {
         trace.skipped("word-load-sharing", "disabled-or-ineligible");
         Ok(baseline)
-    }?;
-    Ok(selected.into_program())
+    }
 }
 
 #[allow(dead_code)]
@@ -646,22 +645,25 @@ fn prepare_emission_input(
     let mut core = None;
     let mir = materialize_program_with_origin_and_runtime_preserving(
         mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
-    let mir = finish_emission_preparation(nir, mir, &range_source, config, origin, runtime, trace, &mut preservation)?;
+    let mir = finish_emission_preparation(nir, mir, &range_source, config, runtime, trace, &mut preservation)?;
     Ok((mir, core.map(|core| preparation::Resume { core, range_source })))
 }
 
 fn finish_emission_preparation(
-    nir: &NirProgram, mir: MirProgram, range_source: &Option<MirProgram>,
-    config: &Mir6502Config, origin: u16, runtime: crate::runtime::Runtime,
+    nir: &NirProgram, input: LateProgram, range_source: &Option<MirProgram>,
+    config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    let address_ranges = range_source.as_ref().filter(|_| materialize::pointer_retention::checked_ranges::has_candidate(&mir)).map(|source| {
-        analysis::address_ranges::MirAddressRanges::project(nir, source, &mir)
+    let mir = input.program();
+    let address_ranges = range_source.as_ref().filter(|_| materialize::pointer_retention::checked_ranges::has_candidate(mir)).map(|source| {
+        analysis::address_ranges::MirAddressRanges::project(nir, source, mir)
     }).transpose()?;
-    let mir = if let Some(ranges) = &address_ranges {
-        preservation.select(late_cleanup::preservation::Family::CheckedRanges, mir, |mir|
-            materialize::pointer_retention::checked_ranges::select_costed_traced(mir, ranges, origin, config, trace))?
-    } else { trace.skipped("checked-range-retention", "feature-gated-or-no-range-candidate"); mir };
+    let selected = if let Some(ranges) = &address_ranges {
+        preservation.select(late_cleanup::preservation::Family::CheckedRanges, input, |program|
+            materialize::pointer_retention::checked_ranges::select_costed_traced(program, ranges, config, trace))?
+    } else { trace.skipped("checked-range-retention", "feature-gated-or-no-range-candidate"); input };
+    let origin = selected.origin();
+    let mir = selected.into_program();
     let mir = if config.enable_peepholes && config.enable_late_private_store_cleanup {
         late_cleanup::select(mir, &preservation, address_ranges.as_ref(), config, origin, runtime, trace)?
     } else {

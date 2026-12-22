@@ -112,31 +112,35 @@ pub(in crate::mir6502) fn select_costed(
     origin: u16,
     config: &Mir6502Config,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_costed_traced(baseline, ranges, origin, config, &crate::mir6502::trace::Trace::disabled())
+    select_costed_traced(
+        LateProgram::new(baseline, origin), ranges, config, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 pub(in crate::mir6502) fn select_costed_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     ranges: &MirAddressRanges<'_>,
-    origin: u16,
     config: &Mir6502Config,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("pointer_retention/checked_ranges", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        let baseline = input.program();
+        trace.snapshot("attempt-input", baseline);
 
-        let original = PreEmission::new(&baseline, origin);
-        let Some(map) = memory_traced(&original, &baseline, trace) else {
-            return Ok(baseline);
+        let original = input.view();
+        let Some(map) = memory_traced(&original, baseline, trace) else {
+            return Ok(input);
         };
-        let source = RewriteInput::new(&baseline);
-        let Some((proposed, affected)) = apply_ranges(&baseline, &source, &map, ranges) else {
-            return Ok(baseline);
+        let source = RewriteInput::new(baseline);
+        let Some((proposed, affected)) = apply_ranges(baseline, &source, &map, ranges) else {
+            return Ok(input);
         };
         if affected.is_empty() {
-            return Ok(baseline);
+            return Ok(input);
         }
-        let proposal = RewriteInput::new(&proposed);
+        let trial = input.proposal(proposed);
+        let proposed = trial.program();
+        let proposal = RewriteInput::new(proposed);
         let old = source.summaries();
         let new = proposal.summaries();
         let exits = baseline.routines.iter().all(|r| {
@@ -153,10 +157,10 @@ pub(in crate::mir6502) fn select_costed_traced(
                         || b.preserves_fixed_pair(MirFixedZpSlot(v), new.fixed_storage())
                 })
         });
-        let candidate = PreEmission::new(&proposed, origin);
-        let replay = memory_traced(&candidate, &baseline, trace)
-            .and_then(|m| apply_ranges(&baseline, &proposal, &m, ranges))
-            .is_some_and(|(p, a)| p == proposed && a == affected);
+        let candidate = trial.view();
+        let replay = memory_traced(&candidate, baseline, trace)
+            .and_then(|m| apply_ranges(baseline, &proposal, &m, ranges))
+            .is_some_and(|(p, a)| &p == proposed && a == affected);
         let accepted = exits
             && replay
             && candidate.verify().is_ok()
@@ -182,8 +186,8 @@ pub(in crate::mir6502) fn select_costed_traced(
                 },
             );
         }
-        maybe_report_peepholes(if accepted { &proposed } else { &baseline }, &stats, config);
-        Ok(if accepted { proposed } else { baseline })
+        maybe_report_peepholes(if accepted { proposed } else { baseline }, &stats, config);
+        Ok(if accepted { trial } else { input })
     })
 }
 

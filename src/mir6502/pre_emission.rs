@@ -29,6 +29,10 @@ impl LateProgram {
         &self.program
     }
 
+    pub fn origin(&self) -> u16 {
+        self.origin
+    }
+
     pub fn into_program(self) -> MirProgram {
         self.program
     }
