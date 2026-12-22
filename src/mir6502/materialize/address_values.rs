@@ -896,7 +896,12 @@ mod tests {
             crate::runtime::Runtime::ActionCart,
             crate::runtime::Runtime::Standalone,
         ] {
-            let config = Mir6502Config::optimized();
+            // Isolate indexed address selection. Removing the last word
+            // multiply can also change the best linked helper for Address.
+            let config = Mir6502Config {
+                enable_widened_byte_products: false,
+                ..Mir6502Config::optimized()
+            };
             let mut off = config.clone();
             off.enable_indexed_address_values = false;
             let baseline = crate::mir6502::materialize_program_with_origin_and_runtime(
@@ -958,6 +963,42 @@ mod tests {
                         })
                         .count();
                     assert_eq!(stores, 2, "{runtime:?}: retain both source pointer bytes");
+                }
+            }
+
+            let combined = crate::mir6502::materialize_program_with_origin_and_runtime(
+                lower(&source),
+                &Mir6502Config::optimized(),
+                0x3000,
+                runtime,
+            )
+            .unwrap();
+            let cost = Cost::measure(&combined, 0x3000).unwrap();
+            let address = combined.routines.iter().find(|r| r.name == "Address").unwrap();
+            let local = combined.routines.iter().find(|r| r.name == "ReadViaLocal").unwrap();
+            let original = selected.routines.iter().find(|r| r.id == local.id).unwrap();
+            assert_eq!(local.blocks, original.blocks);
+            let helpers: Vec<_> = address
+                .blocks
+                .iter()
+                .flat_map(|b| &b.ops)
+                .filter_map(|op| match op {
+                    MirOp::RuntimeHelper { helper, .. } => Some(*helper),
+                    _ => None,
+                })
+                .collect();
+            match runtime {
+                crate::runtime::Runtime::Standalone => {
+                    assert_eq!(helpers, [MirRuntimeHelper::MulByte]);
+                    assert!(cost.bytes < new.bytes);
+                    assert!(cost.routine(address.id).unwrap() < new.routine(address.id).unwrap());
+                    assert!(
+                        !combined.runtime_helpers.iter().any(|d| d.helper == MirRuntimeHelper::Mul)
+                    );
+                }
+                crate::runtime::Runtime::ActionCart => {
+                    assert_eq!(helpers, [MirRuntimeHelper::Mul]);
+                    assert_eq!(combined, selected);
                 }
             }
         }
