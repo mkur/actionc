@@ -353,6 +353,65 @@ fn combine(
     )
 }
 
+// The direct pass can expose an adjacent index spill and reload. TAY has
+// the same A, Y and N/Z result. Leave the store for terminal cleanup,
+// which also checks physical observers and overlapping invocation homes.
+pub(super) fn transfer_index(
+    r: &MirRoutine,
+    b: &MirBlock,
+    i: usize,
+    c: &PostHomeRewriteContext<'_, '_>,
+    map: &MirPhysicalMemory,
+) -> Option<MirPostHomeRewritePlan> {
+    let [
+        MirOp::Store {
+            dst: MirAddr::Direct(tmp @ MirMem::ZeroPage(slot)),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        },
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirAddr::Direct(reload),
+            width: MirWidth::Byte,
+        },
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::FixedIndirectIndexedY { zp },
+            width: MirWidth::Byte,
+        },
+        ..,
+    ] = &b.ops[i..]
+    else {
+        return None;
+    };
+    let address = map.address(r.id, tmp)?;
+    if reload != tmp
+        || !r
+            .frame
+            .zero_page_allocations
+            .iter()
+            .any(|a| a.slot == *slot && a.size == 1 && u16::from(a.start.0) == address)
+        || address.wrapping_sub(u16::from(zp.0)) < 2
+        || !map.execution_disjoint(address)
+    {
+        return None;
+    }
+    crate::mir6502::rewrite::posthome::structural_plan(
+        r,
+        c,
+        b.id,
+        i + 1..i + 2,
+        vec![MirOp::Move {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        }],
+        MirExitStateChange::default(),
+        "pointer-index-transfer",
+        0,
+    )
+}
+
 pub(super) fn discover(
     r: &MirRoutine,
     c: &PostHomeRewriteContext<'_, '_>,
@@ -361,8 +420,10 @@ pub(super) fn discover(
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for b in &r.blocks {
-        for i in 0..b.ops.len().saturating_sub(3) {
+        for i in 0..b.ops.len().saturating_sub(2) {
             if let Some(p) = plan(r, b, i, c, map, private) {
+                plans.push(p);
+            } else if let Some(p) = transfer_index(r, b, i, c, map) {
                 plans.push(p);
             } else if let Some(p) = combine(r, b, i, c) {
                 plans.push(p);

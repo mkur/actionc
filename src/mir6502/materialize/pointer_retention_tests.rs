@@ -930,3 +930,117 @@ fn shared_index_requires_agreement_on_entry_and_backedge() {
         assert!(!agrees(&changed, &map));
     }
 }
+
+// The materialization fixture precedes output selection. Exercise the
+// post-placement pass with explicit, consecutive parameter bindings.
+fn placed_pointers(text: &str, placements: [Option<u8>; 2]) -> MirProgram {
+    use crate::mir6502::ir::{MirParamBinding, MirParamHome};
+    let mut p = fixture(text);
+    let frame = &mut p.routines[0].frame;
+    assert_eq!(frame.params.len(), 2);
+    let mut bindings = Vec::new();
+    for (n, start) in placements.into_iter().enumerate() {
+        let MirStorageBase::Param(param) = frame.params[n].base else {
+            panic!()
+        };
+        let home = if let Some(low) = start {
+            frame.reserve_named_lane(MirFixedZpSlot(low));
+            frame.reserve_named_lane(MirFixedZpSlot(low + 1));
+            MirParamHome::ZeroPage(MirFixedZpSlot(low))
+        } else {
+            MirParamHome::Inline
+        };
+        bindings.push(MirParamBinding { param, home });
+    }
+    frame.parameter_homes = Some(bindings);
+    p
+}
+
+const MIX_BYTES: &str = "PROC Mix(BYTE POINTER src, dest)
+ BYTE i
+ FOR i=0 TO 4 DO
+  dest(i)==!src(i)
+ OD
+RETURN
+PROC Main()
+ Mix($5500,$5100)
+RETURN
+";
+
+#[test]
+fn shared_index_transfer_preserves_live_spill_and_pointer_operands() {
+    use crate::mir6502::analysis::{
+        posthome::PostHomeAnalysisSnapshot, sites::MirRoutineGeneration,
+    };
+    let p = placed_pointers(MIX_BYTES, [Some(0xa0), Some(0xa2)]);
+    let map = memory(&p, &p, 0x3000).unwrap();
+    let (trial, _, _) = apply(&p, &p, &map, true, false).unwrap();
+    let mut r = trial
+        .routines
+        .into_iter()
+        .find(|r| r.name == "Mix")
+        .unwrap();
+    let b = r
+        .blocks
+        .iter_mut()
+        .find(|b| {
+            matches!(
+                b.ops.get(1),
+                Some(MirOp::Move {
+                    dst: MirDef::Reg(MirReg::Y),
+                    src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                    ..
+                })
+            )
+        })
+        .unwrap();
+    let id = b.id;
+    let MirOp::Store {
+        dst: tmp @ MirAddr::Direct(MirMem::ZeroPage(slot)),
+        ..
+    } = &b.ops[0]
+    else {
+        panic!("transfer must preserve the store")
+    };
+    let address = r
+        .frame
+        .zero_page_allocations
+        .iter()
+        .find(|a| a.slot == *slot)
+        .unwrap()
+        .start;
+    let reload = MirOp::Load {
+        dst: MirDef::Reg(MirReg::Y),
+        src: tmp.clone(),
+        width: MirWidth::Byte,
+    };
+    b.ops[1] = reload.clone();
+    r.blocks
+        .iter_mut()
+        .find(|b| matches!(b.terminator, MirTerminator::Return))
+        .unwrap()
+        .ops
+        .push(reload);
+    let transfer = |r: &MirRoutine| {
+        let snapshot = PostHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()).unwrap();
+        let c = PostHomeRewriteContext::new(&snapshot);
+        direct::transfer_index(
+            r,
+            r.blocks.iter().find(|b| b.id == id).unwrap(),
+            0,
+            &c,
+            &map,
+        )
+    };
+    assert_eq!(transfer(&r).unwrap().range, 1..2);
+    let b = r.blocks.iter_mut().find(|b| b.id == id).unwrap();
+    let MirOp::Load {
+        src: MirAddr::FixedIndirectIndexedY { zp },
+        ..
+    } = &mut b.ops[2]
+    else {
+        panic!()
+    };
+    *zp = address;
+    assert!(transfer(&r).is_none());
+}
