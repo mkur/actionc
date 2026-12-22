@@ -1,6 +1,7 @@
 # MIR6502 verification and layout reuse across late selectors
 
 22 December 2026 · Proposed · [Emission design](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
+· [Verification transfer implementation plan](MIR6502_VERIFICATION_TRANSFER_IMPLEMENTATION_PLAN.md)
 · [Current compiler measurements](benchmarks/6502-selector-reuse/README.md)
 
 **Move the selected MIR, its origin, verification result and finalized layout
