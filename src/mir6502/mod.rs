@@ -9106,13 +9106,17 @@ mod tests {
                 ).unwrap();
                 let bytes = out.finish().unwrap();
                 assert_eq!(&bytes[..2], &[0xf0, 0x7e]);
-                assert_eq!(measured.bytes, bytes.len());
-                assert_eq!(measured.block_ranges, expected.block_ranges);
+                assert_eq!(measured.bytes(), bytes.len());
+                assert_eq!(measured.block_ranges(), expected.block_ranges);
+                let ordinary = measured.physical_memory(&[refs], &trace);
+                assert_eq!(ordinary, expected.physical_memory);
                 expected.physical_memory.protect_execution_ranges(
                     expected.source_ranges.iter().map(|r| (r.start, r.end)).collect(),
                 );
                 let actual = input.measure(&trace).unwrap().protected_memory(&[refs], &trace);
                 assert_eq!(actual, expected.physical_memory);
+                assert_ne!(ordinary, actual);
+                assert_eq!(measured.physical_memory(&[refs], &trace), ordinary);
                 assert_eq!(
                     actual.machine_block_byte(RoutineId(0), MirMachineBlockId(0), 0),
                     Some(vec![origin + 2]),
@@ -9121,7 +9125,7 @@ mod tests {
             }
             assert_ne!(views[0], views[1]);
             assert_eq!(counts.borrow()["emission_invocations"], 1);
-            assert_eq!(counts.borrow()["source_storage_inventory_builds"], 2);
+            assert_eq!(counts.borrow()["source_storage_inventory_builds"], 6);
         }
     }
 

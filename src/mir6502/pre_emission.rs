@@ -63,7 +63,7 @@ pub(super) struct PreEmission<'a> {
     origin: u16,
     // Both variants use Cell's shared-reference API. Never clone the flag.
     verified: Cow<'a, Cell<bool>>,
-    measurement: OnceCell<Box<super::emit::SelectorMeasurement<'a>>>,
+    measurement: OnceCell<Box<super::emit::SelectorMeasurement>>,
 }
 
 impl<'a> PreEmission<'a> {
@@ -96,12 +96,11 @@ impl<'a> PreEmission<'a> {
         self.measurement.get().is_some()
     }
 
-    /// Only selector cost and map requests share this successful emission.
-    /// The caller still supplies the witnesses for each physical view.
-    pub fn measure(
+    /// Only the emitter can interpret the finalized placement.
+    pub(super) fn measurement(
         &self,
         trace: &super::trace::Trace,
-    ) -> Option<&super::emit::SelectorMeasurement<'a>> {
+    ) -> Option<&super::emit::SelectorMeasurement> {
         if !self.measured() {
             let measured = super::emit::measure_selector(self, trace)?;
             self.measurement.set(Box::new(measured)).ok()?;

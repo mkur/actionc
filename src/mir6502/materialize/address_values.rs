@@ -617,7 +617,7 @@ impl Cost {
         let invocation = trace.child("emission-request", "cost");
         let measured = input.measure(&invocation)?;
         let mut routine_bytes = BTreeMap::new();
-        for (routine, _, range) in &measured.block_ranges {
+        for (routine, _, range) in measured.block_ranges() {
             *routine_bytes.entry(*routine).or_insert(0) += range.len();
         }
         let homes = program
@@ -640,7 +640,7 @@ impl Cost {
             })
             .collect();
         Some(Self {
-            bytes: measured.bytes,
+            bytes: measured.bytes(),
             routine_bytes,
             homes,
         })

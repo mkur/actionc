@@ -154,45 +154,65 @@ enum View<'a> {
     Selector,
 }
 
-/// Finalized facts for one immutable selector input. The addresses of
-/// removed references must be resolved afresh against this placement.
-pub(super) struct SelectorMeasurement<'a> {
-    mir: &'a MirProgram,
-    origin: u16,
+/// Owned facts from one successful selector emission. Only a view of the
+/// original input can use them to resolve addresses.
+pub(super) struct SelectorMeasurement {
     layout: MirObjectLayout,
     machine_ranges: MirPhysicalMemory,
     execution_ranges: Vec<(u16, u16)>,
-    pub bytes: usize,
-    pub block_ranges: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
+    bytes: usize,
+    block_ranges: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
 }
 
-impl SelectorMeasurement<'_> {
+pub(super) struct MeasuredInput<'a> {
+    mir: &'a MirProgram,
+    origin: u16,
+    facts: &'a SelectorMeasurement,
+}
+
+impl PreEmission<'_> {
+    pub(super) fn measure(&self, trace: &Trace) -> Option<MeasuredInput<'_>> {
+        Some(MeasuredInput {
+            mir: self.program(),
+            origin: self.origin(),
+            facts: self.measurement(trace)?,
+        })
+    }
+}
+
+impl MeasuredInput<'_> {
+    pub fn bytes(&self) -> usize {
+        self.facts.bytes
+    }
+
+    pub fn block_ranges(&self) -> &[(RoutineId, MirBlockId, std::ops::Range<usize>)] {
+        &self.facts.block_ranges
+    }
+
     pub fn physical_memory(&self, references: &[&MirProgram], trace: &Trace) -> MirPhysicalMemory {
-        // Only machine-block ranges were recorded in the selector walk.
-        let mut memory = self.machine_ranges.clone();
+        // Removed accesses must be resolved afresh against this placement.
+        let mut memory = self.facts.machine_ranges.clone();
         populate_physical_memory(
-            &mut memory, self.mir, self.origin, &self.layout, references, trace,
+            &mut memory, self.mir, self.origin, &self.facts.layout, references, trace,
         );
         memory
     }
 
     pub fn protected_memory(&self, references: &[&MirProgram], trace: &Trace) -> MirPhysicalMemory {
         let mut memory = self.physical_memory(references, trace);
-        memory.protect_execution_ranges(self.execution_ranges.clone());
+        memory.protect_execution_ranges(self.facts.execution_ranges.clone());
         memory
     }
 }
 
-pub(super) fn measure_selector<'a>(
-    input: &PreEmission<'a>,
+pub(super) fn measure_selector(
+    input: &PreEmission<'_>,
     trace: &Trace,
-) -> Option<SelectorMeasurement<'a>> {
+) -> Option<SelectorMeasurement> {
     let mut emitter = TrackedEmitter::with_origin(input.origin());
     let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace).ok()?;
     let bytes = emitter.finish_with_relocations().ok()?.bytes.len();
     Some(SelectorMeasurement {
-        mir: input.program(),
-        origin: input.origin(),
         layout,
         machine_ranges: summary.physical_memory,
         execution_ranges: summary.source_ranges.into_iter().map(|r| (r.start, r.end)).collect(),
