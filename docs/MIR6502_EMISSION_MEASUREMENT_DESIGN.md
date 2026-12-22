@@ -2,13 +2,16 @@
 
 22 December 2026 · Study complete · Recommendation for review
 · [Study plan](MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
+· [Selector-local implementation plan](MIR6502_SELECTOR_LOCAL_MEASUREMENT_REUSE_IMPLEMENTATION_PLAN.md)
 · [Reproducible evidence](benchmarks/6502-emission-study/README.md)
 
 **Measure each immutable candidate once per selector.** Keep the existing selector
 order, placement trials and acceptance rules. Reuse the converged layout and the
 facts already computed for that candidate. Start with the four strict image
-comparisons. Leave the encoder, cross-selector ownership and placement policy
-alone in the first change.
+comparisons observed in the study and the same check in
+[ordinary argument staging](../src/mir6502/materialize/argument_staging.rs).
+Leave the encoder, cross-selector ownership and placement policy alone in
+the first change.
 
 Single-digit full byte emissions are feasible. The prototype reached **5 for
 Mr. Robot and 2 for TN**. Changing the emitter to count instead of write bytes
