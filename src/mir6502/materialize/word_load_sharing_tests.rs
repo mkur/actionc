@@ -60,6 +60,58 @@ fn word_load_sharing_selects_both_copies_and_bounds_emission_work() {
 }
 
 #[test]
+fn word_load_sharing_charges_only_missing_placements_and_rebuilds_every_map() {
+    let old = baseline();
+    let expected = selected(old.clone());
+    let mut blocked = old.clone();
+    // Keep the candidate shape but give both copies the same destination.
+    for r in &mut blocked.routines {
+        for b in &mut r.blocks {
+            for i in 0..b.ops.len().saturating_sub(facts::WINDOW - 1) {
+                let ops = &mut b.ops[i..i + facts::WINDOW];
+                if facts::shape(ops).is_ok() {
+                    ops[5] = ops[1].clone();
+                    ops[7] = ops[3].clone();
+                }
+            }
+        }
+    }
+    PreEmission::new(&blocked, 0x3000).verify().unwrap();
+    assert!(has_candidate(&blocked));
+    assert!(!has_candidate(&expected));
+    for (program, winner, maps, emissions) in [
+        (&expected, &expected, 0, 0usize),
+        (&blocked, &blocked, 1, 1),
+        (&old, &expected, 2, 2),
+    ] {
+        for inherited in [false, true] {
+            let input = LateProgram::new(program.clone(), 0x3000);
+            if inherited {
+                input.view().measure(&crate::mir6502::trace::Trace::disabled()).unwrap();
+            }
+            let counts = std::rc::Rc::default();
+            let trace = crate::mir6502::trace::Trace::with_counts(std::rc::Rc::clone(&counts));
+            WORK.with(|c| c.borrow_mut().clear());
+            let result = select_costed_traced(
+                input, &config(), crate::runtime::Runtime::ActionCart, &trace,
+            ).unwrap();
+            assert_eq!(result.program(), winner);
+            let charged = emissions.saturating_sub(usize::from(inherited));
+            let count = |key| counts.borrow().get(key).copied().unwrap_or(0);
+            assert_eq!(count("emission_invocations"), charged);
+            assert_eq!(count("source_storage_inventory_builds"), maps);
+            assert_eq!(result.view().measured(), inherited || maps > 0);
+            let batches = WORK.with(|c| c.borrow().clone());
+            if maps == 0 {
+                assert!(batches.is_empty());
+            } else {
+                assert_eq!(batches, [charged]);
+            }
+        }
+    }
+}
+
+#[test]
 fn word_load_sharing_driver_rejects_missing_forged_and_stale_witnesses() {
     let p = baseline();
     let m = Work::default().physical(&PreEmission::new(&p, 0x3000), &p).unwrap();
@@ -250,7 +302,17 @@ fn selector_measurement_shares_cost_and_map_in_either_order() {
 
 #[test]
 fn partial_restore_uses_fresh_exits_and_keeps_entry_targets_local() {
-    let baseline = LateProgram::new(baseline(), 0x3000);
+    let p = baseline();
+    for inherited in [false, true] {
+        let baseline = LateProgram::new(p.clone(), 0x3000);
+        if inherited {
+            baseline.view().measure(&crate::mir6502::trace::Trace::disabled()).unwrap();
+        }
+        check_partial_restore(baseline, if inherited { 2 } else { 3 });
+    }
+}
+
+fn check_partial_restore(baseline: LateProgram, expected_emissions: usize) {
     let old = baseline.program();
     let mut work = Work::default();
     let memory = work.physical(&baseline.view(), old).unwrap();
@@ -277,7 +339,7 @@ fn partial_restore_uses_fresh_exits_and_keeps_entry_targets_local() {
     let filtered = mixed.view();
     let map = work.physical(&filtered, old).unwrap();
     work.cost(&filtered).unwrap();
-    assert_eq!(work.emissions, 3);
+    assert_eq!(work.emissions, expected_emissions);
     assert!(mixed.verified());
     let proposal = mixed.program();
     let (replay, _, selected) = apply(old, &map, Some(&keep)).unwrap();

@@ -228,14 +228,22 @@ fn register_copy_rejects_equal_final_cost_without_losing_prior_optimizations() {
     let (trial, _, affected) = apply(&p, 0x3000, &physical).unwrap();
     assert!(!affected.is_empty());
     assert_eq!(bytes(&trial).len(), bytes(&p).len());
+    let counts = std::rc::Rc::default();
+    let trace = crate::mir6502::trace::Trace::with_counts(std::rc::Rc::clone(&counts));
     let selected = select_costed_traced(
         LateProgram::new(p.clone(), 0x3000),
         &crate::mir6502::Mir6502Config::optimized(),
         false,
-        &crate::mir6502::trace::Trace::disabled(),
+        &trace,
     )
     .unwrap();
     assert!(selected.verified());
+    assert_eq!(counts.borrow()["emission_invocations"], 2);
+    let next = selected.view();
+    assert_eq!(physical_memory_input(&next, &p, &trace).unwrap(), physical);
+    let cost = super::super::address_values::Cost::measure_input(&next, &trace).unwrap();
+    assert_eq!(cost.bytes, bytes(&p).len());
+    assert_eq!(counts.borrow()["emission_invocations"], 2);
     assert_eq!(selected.into_program(), p);
 }
 

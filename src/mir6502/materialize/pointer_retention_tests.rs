@@ -237,7 +237,7 @@ fn promotion_receives_the_verified_retention_winner_with_or_without_witnesses() 
         assert!(selected.verified());
         let promoted = log.select(Family::PointerPromotion, selected, |p| {
             assert!(p.verified());
-            assert!(!p.view().measured());
+            assert!(p.view().measured());
             select_promotion_costed_traced(p, &config, false, &trace)
         }).unwrap();
         assert!(promoted.verified());

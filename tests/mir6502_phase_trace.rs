@@ -177,12 +177,13 @@ fn shared_measurements_count_real_emissions_and_preserve_selection() {
             if let Some(decision) = events.iter().find(|e| {
                 e.attempt == attempt && e.kind == "selection" && e.data["outcome"] == "accepted"
             }) {
-                // Both candidates also supply the physical views for replay.
+                // The selected input arrives measured. Emit the intact proposal
+                // once and rebuild both physical views from their own references.
                 let count = emissions
                     .iter()
                     .filter(|(id, _)| start < *id && *id < decision.id)
                     .count();
-                assert_eq!(count, 2);
+                assert_eq!(count, 1);
                 compared += 1;
             }
         }

@@ -22,7 +22,7 @@ fn ids(r: &MirRoutine) -> BTreeMap<MirBlockId, Vec<usize>> {
         .collect()
 }
 #[test]
-fn x_forwarding_inherits_verification_through_two_idle_pointer_selectors() {
+fn x_forwarding_inherits_layout_through_two_idle_pointer_selectors() {
     use crate::mir6502::materialize::{pointer_byte_plus_one, pointer_load_sharing};
     let config = Mir6502Config {
         enable_argument_x_bitwise_forwarding: false,
@@ -40,12 +40,13 @@ fn x_forwarding_inherits_verification_through_two_idle_pointer_selectors() {
     let next = pointer_byte_plus_one::select_costed_traced(winner, &config, runtime, &trace).unwrap();
     let next = pointer_load_sharing::select_costed_traced(next, &config, runtime, &trace).unwrap();
     assert!(next.verified());
-    assert!(!next.view().measured());
+    assert!(next.view().measured());
     assert_eq!(counts.borrow()["emission_invocations"], 1);
     let result = select_costed_traced(next, &config, runtime, &trace).unwrap();
     assert_eq!(result.program(), &expected);
     assert!(result.verified());
-    assert_eq!(counts.borrow()["emission_invocations"], 3);
+    assert!(result.view().measured());
+    assert_eq!(counts.borrow()["emission_invocations"], 2);
 }
 
 #[test]

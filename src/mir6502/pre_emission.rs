@@ -1,15 +1,21 @@
 //! One immutable input to the bound pre-emission verifier. A borrow cannot
 //! outlive an edit and the origin travels with it, including into emission.
 use super::{MirDiagnostic, MirPhase, MirProgram, verify};
-use std::borrow::Cow;
 use std::cell::{Cell, OnceCell};
 
-/// One selected program in one late pipeline. Only a move preserves its
-/// bound verification. Taking the MIR out for editing ends that guarantee.
+/// Verification can succeed even when a later emission or fixup fails.
+#[derive(Default)]
+struct Evidence {
+    verified: Cell<bool>,
+    measurement: OnceCell<Box<super::emit::SelectorMeasurement>>,
+}
+
+/// Only a move preserves this program's evidence. Taking the MIR out for
+/// editing drops both cells, even if the caller restores an equal program.
 pub(super) struct LateProgram {
     program: MirProgram,
     origin: u16,
-    verified: Cell<bool>,
+    evidence: Evidence,
 }
 
 impl LateProgram {
@@ -17,7 +23,7 @@ impl LateProgram {
         Self {
             program,
             origin,
-            verified: Cell::new(false),
+            evidence: Evidence::default(),
         }
     }
 
@@ -39,15 +45,14 @@ impl LateProgram {
 
     #[cfg(test)]
     pub fn verified(&self) -> bool {
-        self.verified.get()
+        self.evidence.verified.get()
     }
 
     pub fn view(&self) -> PreEmission<'_> {
         PreEmission {
             program: &self.program,
             origin: self.origin,
-            verified: Cow::Borrowed(&self.verified),
-            measurement: OnceCell::new(),
+            evidence: InputEvidence::Shared(&self.evidence),
         }
     }
 }
@@ -58,12 +63,15 @@ impl std::borrow::Borrow<MirProgram> for LateProgram {
     }
 }
 
+enum InputEvidence<'a> {
+    Local(Evidence),
+    Shared(&'a Evidence),
+}
+
 pub(super) struct PreEmission<'a> {
     program: &'a MirProgram,
     origin: u16,
-    // Both variants use Cell's shared-reference API. Never clone the flag.
-    verified: Cow<'a, Cell<bool>>,
-    measurement: OnceCell<Box<super::emit::SelectorMeasurement>>,
+    evidence: InputEvidence<'a>,
 }
 
 impl<'a> PreEmission<'a> {
@@ -71,8 +79,7 @@ impl<'a> PreEmission<'a> {
         Self {
             program,
             origin,
-            verified: Cow::Owned(Cell::new(false)),
-            measurement: OnceCell::new(),
+            evidence: InputEvidence::Local(Evidence::default()),
         }
     }
 
@@ -84,16 +91,24 @@ impl<'a> PreEmission<'a> {
         self.origin
     }
 
+    fn evidence(&self) -> &Evidence {
+        match &self.evidence {
+            InputEvidence::Local(local) => local,
+            InputEvidence::Shared(shared) => shared,
+        }
+    }
+
     pub fn verify(&self) -> Result<(), Vec<MirDiagnostic>> {
-        if !self.verified.get() {
+        let verified = &self.evidence().verified;
+        if !verified.get() {
             verify::verify_program_at_origin(self.program, MirPhase::PreEmission, self.origin)?;
-            self.verified.set(true);
+            verified.set(true);
         }
         Ok(())
     }
 
     pub fn measured(&self) -> bool {
-        self.measurement.get().is_some()
+        self.evidence().measurement.get().is_some()
     }
 
     /// Only the emitter can interpret the finalized placement.
@@ -101,11 +116,13 @@ impl<'a> PreEmission<'a> {
         &self,
         trace: &super::trace::Trace,
     ) -> Option<&super::emit::SelectorMeasurement> {
-        if !self.measured() {
-            let measured = super::emit::measure_selector(self, trace)?;
-            self.measurement.set(Box::new(measured)).ok()?;
+        let cell = &self.evidence().measurement;
+        if let Some(measured) = cell.get() {
+            return Some(measured);
         }
-        self.measurement.get().map(Box::as_ref)
+        let measured = super::emit::measure_selector(self, trace)?;
+        cell.set(Box::new(measured)).ok()?;
+        cell.get().map(Box::as_ref)
     }
 
     pub fn image_size(
@@ -140,7 +157,7 @@ mod tests {
     use crate::mir6502::{ir::*, materialize};
 
     #[test]
-    fn only_a_complete_success_on_this_borrow_is_reusable() {
+    fn only_the_selected_owner_carries_successful_verification_and_layout() {
         let p = MirProgram {
             statics: vec![],
             globals: vec![],
@@ -149,28 +166,47 @@ mod tests {
             runtime_helpers: vec![],
         };
         let input = PreEmission::new(&p, 0x3000);
-        assert!(!input.verified.get());
+        assert!(!input.evidence().verified.get());
         input.verify_prepared().unwrap();
-        assert!(input.verified.get());
+        assert!(input.evidence().verified.get());
         input.verify().unwrap();
-        assert!(!PreEmission::new(&p, 0x3100).verified.get());
-        assert!(!PreEmission::new(&p.clone(), 0x3000).verified.get());
+        assert!(!PreEmission::new(&p, 0x3100).evidence().verified.get());
+        assert!(
+            !PreEmission::new(&p.clone(), 0x3000)
+                .evidence()
+                .verified
+                .get()
+        );
 
         let owner = LateProgram::new(p, 0x3000);
         assert!(!owner.verified());
-        let trace = super::super::trace::Trace::disabled();
-        let first = owner.view();
-        first.measure(&trace).unwrap();
-        assert!(first.measured());
+        let counts = std::rc::Rc::default();
+        let trace = super::super::trace::Trace::with_counts(std::rc::Rc::clone(&counts));
+        owner.view().verify().unwrap();
+        assert!(!owner.view().measured());
+        owner.view().measure(&trace).unwrap();
         let moved = owner;
-        let next = moved.view();
-        assert!(next.verified.get());
-        assert!(!next.measured());
-        next.measure(&trace).unwrap();
-        assert!(!moved.proposal(moved.program().clone()).verified());
+        assert!(moved.verified());
+        assert!(moved.view().measured());
+        moved.view().measure(&trace).unwrap();
+        assert_eq!(counts.borrow()["emission_invocations"], 1);
+
+        let local = PreEmission::new(moved.program(), moved.origin());
+        assert!(!local.measured());
+        local.measure(&trace).unwrap();
+        assert_eq!(counts.borrow()["emission_invocations"], 2);
+        let clone = moved.proposal(moved.program().clone());
         let mut p = moved.into_program();
-        assert!(!LateProgram::new(p.clone(), 0x3100).verified());
-        assert!(!LateProgram::new(p.clone(), 0x3000).verified());
+        for fresh in [
+            clone,
+            LateProgram::new(p.clone(), 0x3100),
+            LateProgram::new(p.clone(), 0x3000),
+        ] {
+            assert!(!fresh.verified());
+            assert!(!fresh.view().measured());
+            fresh.view().measure(&trace).unwrap();
+        }
+        assert_eq!(counts.borrow()["emission_invocations"], 5);
         p.runtime_helpers.push(MirRuntimeHelperDecl {
             binding: None,
             additional_results: vec![],
@@ -187,7 +223,7 @@ mod tests {
             assert_eq!(input.verify().unwrap_err(), fresh);
             assert!(input.measure(&trace).is_none());
             assert!(!input.measured());
-            assert!(!input.verified.get());
+            assert!(!input.evidence().verified.get());
         }
         let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(0x3000);
         assert_eq!(

@@ -130,11 +130,12 @@ fn argument_staging_keeps_all_stores_homes_source_reads_and_calls() {
 }
 
 #[test]
-fn restoring_staged_routines_discards_only_the_trial_check() {
+fn restoring_staged_routines_discards_the_trial_layout_and_keeps_the_baseline() {
     let source = LateProgram::new(baseline(), 0x3000);
     let p = source.program();
     let eligible = p.routines.iter().map(|r| r.id).collect();
-    let trace = crate::mir6502::trace::Trace::disabled();
+    let counts = std::rc::Rc::default();
+    let trace = crate::mir6502::trace::Trace::with_counts(std::rc::Rc::clone(&counts));
     let physical = register_copies::physical_memory_input(&source.view(), p, &trace).unwrap();
     let (proposal, _, affected) = apply(p, &physical, &eligible).unwrap();
     let keep = BTreeSet::from([*affected.first().unwrap()]);
@@ -145,16 +146,29 @@ fn restoring_staged_routines_discards_only_the_trial_check() {
         assert!(trial.verified());
         let mixed = restore_proposal(&source, trial, &affected, accepted);
         assert!(!mixed.verified());
-        mixed.view().measure(&trace).unwrap();
-        assert!(mixed.verified());
         assert!(!mixed.view().measured());
+        let refs = &[p];
+        let first = mixed.view().measure(&trace).unwrap().physical_memory(refs, &trace);
+        assert!(mixed.verified());
+        let next = mixed.view();
+        assert!(next.measured());
+        let winner = next.measure(&trace).unwrap();
+        assert_eq!(winner.physical_memory(refs, &trace), first);
+        let fresh = PreEmission::new(mixed.program(), mixed.origin());
+        let quiet = crate::mir6502::trace::Trace::disabled();
+        let expected = fresh.measure(&quiet).unwrap();
+        assert_eq!(winner.bytes(), expected.bytes());
+        assert_eq!(first, expected.physical_memory(refs, &quiet));
         for (old, actual) in p.routines.iter().zip(&mixed.program().routines) {
             assert_eq!(actual != old, accepted.contains(&old.id));
         }
-        // A later rejection still has the independent, verified baseline.
-        assert!(source.verified());
+        // A late rejection must still return the baseline's own placement.
         assert_eq!(mixed.program() == source.program(), accepted.is_empty());
+        let original = source.view();
+        assert_eq!(original.measure(&trace).unwrap().physical_memory(refs, &trace), physical);
     }
+    // One baseline, then an independent trial and restoration for each set.
+    assert_eq!(counts.borrow()["emission_invocations"], 5);
 }
 
 #[test]
