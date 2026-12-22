@@ -132,8 +132,9 @@ fn apply_with_bounded_calls_traced(
             affected.insert(r.id);
             stats.record(r.id, "pointer-retention-paged-word");
         }
-        let indexed_copy = !promote && cfg && shared_index::has_candidate(r)
-            && (DEST_POINTER_SCRATCH_LO..=POINTER_SCRATCH_HI).all(|slot| {
+        let indexed_copy = !promote && cfg && shared_index::has_candidate(r);
+        let private_pairs = indexed_copy &&
+            (DEST_POINTER_SCRATCH_LO..=POINTER_SCRATCH_HI).all(|slot| {
                 let address = u16::from(slot);
                 map.source_storage_disjoint(address)
                     && map.execution_disjoint(address)
@@ -158,16 +159,19 @@ fn apply_with_bounded_calls_traced(
                 let Some(facts) = retention::ResidentFacts::analyze(r, map, &calls) else {
                     break;
                 };
-                let (plan, stat) = match indexed_store_plan(r, &context, &facts, map, &calls) {
-                    Some(plan) => (Some(plan), "pointer-retention-indexed-store"),
-                    None if indexed_copy => (shared_index::plan(r, &context, map), "pointer-shared-index-copy"),
-                    None => break,
-                };
+                let selected = indexed_store_plan(r, &context, &facts, map, &calls)
+                    .map(|p| (p, "pointer-retention-indexed-store"))
+                    .or_else(|| {
+                        if !indexed_copy { return None; }
+                        if private_pairs && let Some(p) = shared_index::plan(r, &context, map) {
+                            return Some((p, "pointer-shared-index-copy"));
+                        }
+                        shared_index::reuse_zero(r, &context, map)
+                            .map(|p| (p, "pointer-shared-zero-index"))
+                    });
                 drop(facts);
                 drop(snapshot);
-                let Some(plan) = plan else {
-                    break;
-                };
+                let Some((plan, stat)) = selected else { break; };
                 if !plan.apply(r, generation) {
                     return None;
                 }

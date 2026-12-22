@@ -340,3 +340,49 @@ pub(super) fn plan(
     }
     None
 }
+
+// When full addresses must stay, both indirect consumers still request
+// Y = 0. Keep the load's implicit LDY and the exact pair and bus accesses.
+// Only N/Z from the store's redundant LDY can differ.
+pub(super) fn reuse_zero(
+    r: &MirRoutine,
+    c: &PostHomeRewriteContext<'_, '_>,
+    map: &MirPhysicalMemory,
+) -> Option<IndexedStorePlan> {
+    let zn = MirFlagSet {
+        n: true,
+        z: true,
+        ..MirFlagSet::default()
+    };
+    for b in &r.blocks {
+        for (i, ops) in b.ops.windows(LENGTH).enumerate() {
+            if capture(r, b, i, c, map).is_none() {
+                continue;
+            }
+            let end = c.point(MirSite::Op {
+                block: b.id,
+                op_index: i + LENGTH - 1,
+            });
+            if !matches!(c.flags_dead_after(zn, end), MirProof::Proven(())) {
+                continue;
+            }
+            let mut replacement = ops.to_vec();
+            replacement[LENGTH - 1] = MirOp::Store {
+                dst: MirAddr::FixedIndirectIndexedY {
+                    zp: MirFixedZpSlot(DEST_POINTER_SCRATCH_LO),
+                },
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            };
+            return Some(IndexedStorePlan {
+                owner: r.id,
+                generation: c.generation(),
+                block: b.id,
+                index: i,
+                original: ops.to_vec(),
+                replacement,
+            });
+        }
+    }
+    None
+}

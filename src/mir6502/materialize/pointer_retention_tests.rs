@@ -1229,3 +1229,44 @@ fn shared_index_reloads_ordinary_destination_and_rejects_unreserved_pairs() {
         crate::mir6502::ir::MirParamHome::ZeroPage(MirFixedZpSlot(0xff));
     assert!(shared_copy_plan(&broken, &map).is_none());
 }
+
+#[test]
+fn shared_index_reuses_zero_without_changing_addresses_or_live_nz() {
+    use crate::mir6502::analysis::{
+        posthome::PostHomeAnalysisSnapshot, sites::MirRoutineGeneration,
+    };
+    let p = placed_pointers(COPY_BYTES, [None, Some(0xae)]);
+    let map = memory(&p, &p, 0x3000).unwrap();
+    let r = &p.routines[0];
+    let find = |r: &MirRoutine| {
+        let snapshot = PostHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()).unwrap();
+        shared_index::reuse_zero(r, &PostHomeRewriteContext::new(&snapshot), &map)
+    };
+    let plan = find(r).unwrap();
+    assert_eq!(plan.original[..4], plan.replacement[..4]);
+    assert!(matches!(
+        plan.replacement[4],
+        MirOp::Store {
+            dst: MirAddr::FixedIndirectIndexedY {
+                zp: MirFixedZpSlot(0xaa)
+            },
+            ..
+        }
+    ));
+    for flag in [MirFlagTest::ZSet, MirFlagTest::NSet] {
+        let mut changed = r.clone();
+        let exit = changed.blocks.last().unwrap().id;
+        let b = changed
+            .blocks
+            .iter_mut()
+            .find(|b| b.id == plan.block)
+            .unwrap();
+        b.ops.truncate(plan.index + plan.original.len());
+        b.terminator = MirTerminator::Branch {
+            cond: MirCond::FlagTest(flag),
+            then_edge: MirEdge::plain(exit),
+            else_edge: MirEdge::plain(exit),
+        };
+        assert!(find(&changed).is_none());
+    }
+}

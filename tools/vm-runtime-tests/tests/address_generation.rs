@@ -487,6 +487,17 @@ fn shared_index_preserves_order_for_overlapping_byte_buffers() {
                 let (mut vm, profile) = support::vm_for(runtime);
                 vm.load_atari_object_for_execution(profile, &image).unwrap();
                 if !raw && enabled {
+                    // Unknown pointer pages retain both full addresses but use
+                    // the source load's Y = 0 for the store as well.
+                    let copy = machine::bytes(
+                        &vm,
+                        entry["Copy"],
+                        usize::from(entry["Mix"] - entry["Copy"]),
+                    );
+                    assert!(
+                        copy.windows(6)
+                            .any(|w| w == [0xa0, 0, 0xb1, 0xac, 0x91, 0xaa])
+                    );
                     // With no external observers the index and payload stores
                     // should both be gone. Source must be read before dest.
                     let mix =
