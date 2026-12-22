@@ -1,0 +1,613 @@
+case,trial,family,ids,score_change,before_min,before_max,after_min,after_max,identify_ns,score_ns,local_ns,accepted
+allocate-cart,0,RecordBases,,,,,,,,,,
+allocate-cart,0,RegisterCopies,2,-3,350,376,346,372,5000,42250,67416,True
+allocate-cart,0,PointerRetention,1,-8,281,309,271,299,5750,38166,68500,True
+allocate-cart,0,PointerPromotion,,,,,,,,,,
+allocate-cart,0,PointerBytePlusOne,,,,,,,,,,
+allocate-cart,0,PointerLoadSharing,,,,,,,,,,
+allocate-cart,0,ArgumentXForwarding,,,,,,,,,,
+allocate-cart,0,WordLoadSharing,1 2 3,-16,713,767,689,743,2291,87834,87167,True
+allocate-cart,1,RecordBases,,,,,,,,,,
+allocate-cart,1,RegisterCopies,2,-1,274,300,273,299,5334,40916,62292,True
+allocate-cart,1,PointerRetention,,,,,,,,,,
+allocate-cart,1,PointerPromotion,,,,,,,,,,
+allocate-cart,1,PointerBytePlusOne,,,,,,,,,,
+allocate-cart,1,PointerLoadSharing,,,,,,,,,,
+allocate-cart,1,ArgumentXForwarding,,,,,,,,,,
+allocate-cart,1,WordLoadSharing,3,-4,96,96,90,90,5417,12458,36167,True
+allocate-standalone,0,RecordBases,,,,,,,,,,
+allocate-standalone,0,RegisterCopies,2,-3,350,376,346,372,6250,40708,149500,True
+allocate-standalone,0,PointerRetention,1,-8,281,309,271,299,6709,43709,148042,True
+allocate-standalone,0,PointerPromotion,,,,,,,,,,
+allocate-standalone,0,PointerBytePlusOne,,,,,,,,,,
+allocate-standalone,0,PointerLoadSharing,,,,,,,,,,
+allocate-standalone,0,ArgumentXForwarding,,,,,,,,,,
+allocate-standalone,0,WordLoadSharing,1 2 3,-16,713,767,689,743,4625,85166,170292,True
+allocate-standalone,1,RecordBases,,,,,,,,,,
+allocate-standalone,1,RegisterCopies,2,-1,274,300,273,299,6917,41416,143292,True
+allocate-standalone,1,PointerRetention,,,,,,,,,,
+allocate-standalone,1,PointerPromotion,,,,,,,,,,
+allocate-standalone,1,PointerBytePlusOne,,,,,,,,,,
+allocate-standalone,1,PointerLoadSharing,,,,,,,,,,
+allocate-standalone,1,ArgumentXForwarding,,,,,,,,,,
+allocate-standalone,1,WordLoadSharing,3,-4,96,96,90,90,7833,13375,118375,True
+bench-cart,0,RecordBases,,,,,,,,,,
+bench-cart,0,RegisterCopies,14 23,-6,427,492,418,483,31459,61583,456000,True
+bench-cart,0,PointerRetention,,,,,,,,,,
+bench-cart,0,PointerPromotion,,,,,,,,,,
+bench-cart,0,PointerBytePlusOne,,,,,,,,,,
+bench-cart,0,PointerLoadSharing,,,,,,,,,,
+bench-cart,0,ArgumentXForwarding,,,,,,,,,,
+bench-cart,0,WordLoadSharing,,,,,,,,,,
+bench-cart,1,RecordBases,,,,,,,,,,
+bench-cart,1,RegisterCopies,14 23,-6,427,492,418,483,31750,59291,414000,True
+bench-cart,1,PointerRetention,,,,,,,,,,
+bench-cart,1,PointerPromotion,,,,,,,,,,
+bench-cart,1,PointerBytePlusOne,,,,,,,,,,
+bench-cart,1,PointerLoadSharing,,,,,,,,,,
+bench-cart,1,ArgumentXForwarding,,,,,,,,,,
+bench-cart,1,WordLoadSharing,,,,,,,,,,
+bench-cart,2,RecordBases,,,,,,,,,,
+bench-cart,2,RegisterCopies,14 23,-6,427,492,418,483,226250,180292,1071792,True
+bench-cart,2,PointerRetention,,,,,,,,,,
+bench-cart,2,PointerPromotion,,,,,,,,,,
+bench-cart,2,PointerBytePlusOne,,,,,,,,,,
+bench-cart,2,PointerLoadSharing,,,,,,,,,,
+bench-cart,2,ArgumentXForwarding,,,,,,,,,,
+bench-cart,2,WordLoadSharing,,,,,,,,,,
+bench-cart,3,RecordBases,,,,,,,,,,
+bench-cart,3,RegisterCopies,14 23,-6,427,492,418,483,52125,60917,414833,True
+bench-cart,3,PointerRetention,,,,,,,,,,
+bench-cart,3,PointerPromotion,,,,,,,,,,
+bench-cart,3,PointerBytePlusOne,,,,,,,,,,
+bench-cart,3,PointerLoadSharing,,,,,,,,,,
+bench-cart,3,ArgumentXForwarding,,,,,,,,,,
+bench-cart,3,WordLoadSharing,,,,,,,,,,
+bench-standalone,0,RecordBases,,,,,,,,,,
+bench-standalone,0,RegisterCopies,14 23,-6,427,492,418,483,39416,60625,563000,True
+bench-standalone,0,PointerRetention,,,,,,,,,,
+bench-standalone,0,PointerPromotion,,,,,,,,,,
+bench-standalone,0,PointerBytePlusOne,,,,,,,,,,
+bench-standalone,0,PointerLoadSharing,,,,,,,,,,
+bench-standalone,0,ArgumentXForwarding,25,-1,362,377,360,375,31791,65875,501375,True
+bench-standalone,0,WordLoadSharing,,,,,,,,,,
+bench-standalone,1,RecordBases,,,,,,,,,,
+bench-standalone,1,RegisterCopies,14 23,-6,427,492,418,483,33791,60042,555875,True
+bench-standalone,1,PointerRetention,,,,,,,,,,
+bench-standalone,1,PointerPromotion,,,,,,,,,,
+bench-standalone,1,PointerBytePlusOne,,,,,,,,,,
+bench-standalone,1,PointerLoadSharing,,,,,,,,,,
+bench-standalone,1,ArgumentXForwarding,25,-1,362,377,360,375,30958,68583,495917,True
+bench-standalone,1,WordLoadSharing,,,,,,,,,,
+bench-standalone,2,RecordBases,,,,,,,,,,
+bench-standalone,2,RegisterCopies,14 23,-6,427,492,418,483,142750,182542,1433500,True
+bench-standalone,2,PointerRetention,,,,,,,,,,
+bench-standalone,2,PointerPromotion,,,,,,,,,,
+bench-standalone,2,PointerBytePlusOne,,,,,,,,,,
+bench-standalone,2,PointerLoadSharing,,,,,,,,,,
+bench-standalone,2,ArgumentXForwarding,25,-1,354,369,352,367,32584,71042,504125,True
+bench-standalone,2,WordLoadSharing,,,,,,,,,,
+bench-standalone,3,RecordBases,,,,,,,,,,
+bench-standalone,3,RegisterCopies,14 23,-6,427,492,418,483,33583,57500,542375,True
+bench-standalone,3,PointerRetention,,,,,,,,,,
+bench-standalone,3,PointerPromotion,,,,,,,,,,
+bench-standalone,3,PointerBytePlusOne,,,,,,,,,,
+bench-standalone,3,PointerLoadSharing,,,,,,,,,,
+bench-standalone,3,ArgumentXForwarding,25,-1,354,369,352,367,31708,67125,500792,True
+bench-standalone,3,WordLoadSharing,,,,,,,,,,
+boing-cart,0,RecordBases,,,,,,,,,,
+boing-cart,0,RegisterCopies,7 8 9 11 14 15 19,-43,4233,4481,4172,4420,38833,607958,669459,True
+boing-cart,0,PointerRetention,6 8 9 17,-60,1842,1913,1766,1837,30750,263500,453375,True
+boing-cart,0,PointerPromotion,,,,,,,,,,
+boing-cart,0,PointerBytePlusOne,,,,,,,,,,
+boing-cart,0,PointerLoadSharing,,,,,,,,,,
+boing-cart,0,ArgumentXForwarding,,,,,,,,,,
+boing-cart,0,WordLoadSharing,10,-4,426,434,420,428,26542,58167,295209,True
+boing-cart,1,RecordBases,,,,,,,,,,
+boing-cart,1,RegisterCopies,7 8 9 11 14 15 19,-43,4233,4481,4172,4420,25708,603333,646375,True
+boing-cart,1,PointerRetention,6 8 9 17,-60,1810,1881,1736,1807,30292,260541,459625,True
+boing-cart,1,PointerPromotion,,,,,,,,,,
+boing-cart,1,PointerBytePlusOne,,,,,,,,,,
+boing-cart,1,PointerLoadSharing,,,,,,,,,,
+boing-cart,1,ArgumentXForwarding,,,,,,,,,,
+boing-cart,1,WordLoadSharing,10,-4,426,434,420,428,26458,57875,291166,True
+boing-cart,2,RecordBases,,,,,,,,,,
+boing-cart,2,RegisterCopies,7 8 9 11 14 15 19,-43,4233,4481,4172,4420,27000,631166,646750,True
+boing-cart,2,PointerRetention,6 8 9 17,-60,1798,1869,1724,1795,27209,267125,435167,True
+boing-cart,2,PointerPromotion,,,,,,,,,,
+boing-cart,2,PointerBytePlusOne,,,,,,,,,,
+boing-cart,2,PointerLoadSharing,,,,,,,,,,
+boing-cart,2,ArgumentXForwarding,,,,,,,,,,
+boing-cart,2,WordLoadSharing,10,-4,426,434,420,428,26833,58583,282959,True
+boing-standalone,0,RecordBases,,,,,,,,,,
+boing-standalone,0,RegisterCopies,7 8 9 11 14 15 19,-43,4233,4481,4172,4420,25916,625625,783166,True
+boing-standalone,0,PointerRetention,6 8 9 17,-60,1842,1913,1766,1837,28292,260459,576584,True
+boing-standalone,0,PointerPromotion,,,,,,,,,,
+boing-standalone,0,PointerBytePlusOne,,,,,,,,,,
+boing-standalone,0,PointerLoadSharing,,,,,,,,,,
+boing-standalone,0,ArgumentXForwarding,16 19,-2,1276,1361,1274,1359,22583,183542,457000,True
+boing-standalone,0,WordLoadSharing,10,-4,426,434,420,428,28625,58833,406042,True
+boing-standalone,1,RecordBases,,,,,,,,,,
+boing-standalone,1,RegisterCopies,7 8 9 11 14 15 19,-43,4233,4481,4172,4420,29708,624708,783083,True
+boing-standalone,1,PointerRetention,6 8 9 17,-60,1810,1881,1736,1807,32208,278917,573542,True
+boing-standalone,1,PointerPromotion,,,,,,,,,,
+boing-standalone,1,PointerBytePlusOne,,,,,,,,,,
+boing-standalone,1,PointerLoadSharing,,,,,,,,,,
+boing-standalone,1,ArgumentXForwarding,16 19,-2,1276,1361,1274,1359,22958,186208,460333,True
+boing-standalone,1,WordLoadSharing,10,-4,426,434,420,428,29333,55792,408459,True
+boing-standalone,2,RecordBases,,,,,,,,,,
+boing-standalone,2,RegisterCopies,7 8 9 11 14 15 19,-43,4233,4481,4172,4420,28750,659000,768166,True
+boing-standalone,2,PointerRetention,6 8 9 17,-60,1798,1869,1724,1795,32625,270208,561375,True
+boing-standalone,2,PointerPromotion,,,,,,,,,,
+boing-standalone,2,PointerBytePlusOne,,,,,,,,,,
+boing-standalone,2,PointerLoadSharing,,,,,,,,,,
+boing-standalone,2,ArgumentXForwarding,16 19,-2,1225,1310,1223,1308,23583,181750,453625,True
+boing-standalone,2,WordLoadSharing,10,-4,426,434,420,428,36083,59166,410292,True
+circle-dm1-cart,0,RecordBases,,,,,,,,,,
+circle-dm1-cart,0,RegisterCopies,,,,,,,,,,
+circle-dm1-cart,0,PointerRetention,,,,,,,,,,
+circle-dm1-cart,0,PointerPromotion,,,,,,,,,,
+circle-dm1-cart,0,PointerBytePlusOne,,,,,,,,,,
+circle-dm1-cart,0,PointerLoadSharing,,,,,,,,,,
+circle-dm1-cart,0,ArgumentXForwarding,,,,,,,,,,
+circle-dm1-cart,0,WordLoadSharing,,,,,,,,,,
+circle-dm1-cart,1,RecordBases,,,,,,,,,,
+circle-dm1-cart,1,RegisterCopies,,,,,,,,,,
+circle-dm1-cart,1,PointerRetention,,,,,,,,,,
+circle-dm1-cart,1,PointerPromotion,,,,,,,,,,
+circle-dm1-cart,1,PointerBytePlusOne,,,,,,,,,,
+circle-dm1-cart,1,PointerLoadSharing,,,,,,,,,,
+circle-dm1-cart,1,ArgumentXForwarding,,,,,,,,,,
+circle-dm1-cart,1,WordLoadSharing,,,,,,,,,,
+circle-dm1-standalone,0,RecordBases,,,,,,,,,,
+circle-dm1-standalone,0,RegisterCopies,,,,,,,,,,
+circle-dm1-standalone,0,PointerRetention,,,,,,,,,,
+circle-dm1-standalone,0,PointerPromotion,,,,,,,,,,
+circle-dm1-standalone,0,PointerBytePlusOne,,,,,,,,,,
+circle-dm1-standalone,0,PointerLoadSharing,,,,,,,,,,
+circle-dm1-standalone,0,ArgumentXForwarding,,,,,,,,,,
+circle-dm1-standalone,0,WordLoadSharing,,,,,,,,,,
+circle-dm1-standalone,1,RecordBases,,,,,,,,,,
+circle-dm1-standalone,1,RegisterCopies,,,,,,,,,,
+circle-dm1-standalone,1,PointerRetention,,,,,,,,,,
+circle-dm1-standalone,1,PointerPromotion,,,,,,,,,,
+circle-dm1-standalone,1,PointerBytePlusOne,,,,,,,,,,
+circle-dm1-standalone,1,PointerLoadSharing,,,,,,,,,,
+circle-dm1-standalone,1,ArgumentXForwarding,,,,,,,,,,
+circle-dm1-standalone,1,WordLoadSharing,,,,,,,,,,
+circle-dm2-cart,0,RecordBases,,,,,,,,,,
+circle-dm2-cart,0,RegisterCopies,,,,,,,,,,
+circle-dm2-cart,0,PointerRetention,,,,,,,,,,
+circle-dm2-cart,0,PointerPromotion,,,,,,,,,,
+circle-dm2-cart,0,PointerBytePlusOne,,,,,,,,,,
+circle-dm2-cart,0,PointerLoadSharing,,,,,,,,,,
+circle-dm2-cart,0,ArgumentXForwarding,,,,,,,,,,
+circle-dm2-cart,0,WordLoadSharing,,,,,,,,,,
+circle-dm2-cart,1,RecordBases,,,,,,,,,,
+circle-dm2-cart,1,RegisterCopies,,,,,,,,,,
+circle-dm2-cart,1,PointerRetention,,,,,,,,,,
+circle-dm2-cart,1,PointerPromotion,,,,,,,,,,
+circle-dm2-cart,1,PointerBytePlusOne,,,,,,,,,,
+circle-dm2-cart,1,PointerLoadSharing,,,,,,,,,,
+circle-dm2-cart,1,ArgumentXForwarding,,,,,,,,,,
+circle-dm2-cart,1,WordLoadSharing,,,,,,,,,,
+circle-dm2-standalone,0,RecordBases,,,,,,,,,,
+circle-dm2-standalone,0,RegisterCopies,,,,,,,,,,
+circle-dm2-standalone,0,PointerRetention,,,,,,,,,,
+circle-dm2-standalone,0,PointerPromotion,,,,,,,,,,
+circle-dm2-standalone,0,PointerBytePlusOne,,,,,,,,,,
+circle-dm2-standalone,0,PointerLoadSharing,,,,,,,,,,
+circle-dm2-standalone,0,ArgumentXForwarding,,,,,,,,,,
+circle-dm2-standalone,0,WordLoadSharing,,,,,,,,,,
+circle-dm2-standalone,1,RecordBases,,,,,,,,,,
+circle-dm2-standalone,1,RegisterCopies,,,,,,,,,,
+circle-dm2-standalone,1,PointerRetention,,,,,,,,,,
+circle-dm2-standalone,1,PointerPromotion,,,,,,,,,,
+circle-dm2-standalone,1,PointerBytePlusOne,,,,,,,,,,
+circle-dm2-standalone,1,PointerLoadSharing,,,,,,,,,,
+circle-dm2-standalone,1,ArgumentXForwarding,,,,,,,,,,
+circle-dm2-standalone,1,WordLoadSharing,,,,,,,,,,
+kalscope-cart,0,RecordBases,,,,,,,,,,
+kalscope-cart,0,RegisterCopies,,,,,,,,,,
+kalscope-cart,0,PointerRetention,,,,,,,,,,
+kalscope-cart,0,PointerPromotion,,,,,,,,,,
+kalscope-cart,0,PointerBytePlusOne,,,,,,,,,,
+kalscope-cart,0,PointerLoadSharing,,,,,,,,,,
+kalscope-cart,0,ArgumentXForwarding,,,,,,,,,,
+kalscope-cart,0,WordLoadSharing,,,,,,,,,,
+kalscope-cart,1,RecordBases,,,,,,,,,,
+kalscope-cart,1,RegisterCopies,,,,,,,,,,
+kalscope-cart,1,PointerRetention,,,,,,,,,,
+kalscope-cart,1,PointerPromotion,,,,,,,,,,
+kalscope-cart,1,PointerBytePlusOne,,,,,,,,,,
+kalscope-cart,1,PointerLoadSharing,,,,,,,,,,
+kalscope-cart,1,ArgumentXForwarding,,,,,,,,,,
+kalscope-cart,1,WordLoadSharing,,,,,,,,,,
+kalscope-cart,2,RecordBases,,,,,,,,,,
+kalscope-cart,2,RegisterCopies,,,,,,,,,,
+kalscope-cart,2,PointerRetention,13,-32,604,627,572,595,13042,74209,143792,True
+kalscope-cart,2,PointerPromotion,,,,,,,,,,
+kalscope-cart,2,PointerBytePlusOne,,,,,,,,,,
+kalscope-cart,2,PointerLoadSharing,,,,,,,,,,
+kalscope-cart,2,ArgumentXForwarding,,,,,,,,,,
+kalscope-cart,2,WordLoadSharing,,,,,,,,,,
+kalscope-standalone,0,RecordBases,,,,,,,,,,
+kalscope-standalone,0,RegisterCopies,,,,,,,,,,
+kalscope-standalone,0,PointerRetention,,,,,,,,,,
+kalscope-standalone,0,PointerPromotion,,,,,,,,,,
+kalscope-standalone,0,PointerBytePlusOne,,,,,,,,,,
+kalscope-standalone,0,PointerLoadSharing,,,,,,,,,,
+kalscope-standalone,0,ArgumentXForwarding,,,,,,,,,,
+kalscope-standalone,0,WordLoadSharing,,,,,,,,,,
+kalscope-standalone,1,RecordBases,,,,,,,,,,
+kalscope-standalone,1,RegisterCopies,,,,,,,,,,
+kalscope-standalone,1,PointerRetention,,,,,,,,,,
+kalscope-standalone,1,PointerPromotion,,,,,,,,,,
+kalscope-standalone,1,PointerBytePlusOne,,,,,,,,,,
+kalscope-standalone,1,PointerLoadSharing,,,,,,,,,,
+kalscope-standalone,1,ArgumentXForwarding,,,,,,,,,,
+kalscope-standalone,1,WordLoadSharing,,,,,,,,,,
+kalscope-standalone,2,RecordBases,,,,,,,,,,
+kalscope-standalone,2,RegisterCopies,,,,,,,,,,
+kalscope-standalone,2,PointerRetention,13,-32,604,627,572,595,16959,74834,307416,True
+kalscope-standalone,2,PointerPromotion,,,,,,,,,,
+kalscope-standalone,2,PointerBytePlusOne,,,,,,,,,,
+kalscope-standalone,2,PointerLoadSharing,,,,,,,,,,
+kalscope-standalone,2,ArgumentXForwarding,,,,,,,,,,
+kalscope-standalone,2,WordLoadSharing,,,,,,,,,,
+lander-cart,0,RecordBases,,,,,,,,,,
+lander-cart,0,RegisterCopies,11 20 21 28 34,-23,3026,3408,3002,3384,186209,12956708,3081333,False
+lander-cart,0,PointerRetention,,,,,,,,,,
+lander-cart,0,PointerPromotion,,,,,,,,,,
+lander-cart,0,PointerBytePlusOne,,,,,,,,,,
+lander-cart,0,PointerLoadSharing,,,,,,,,,,
+lander-cart,0,ArgumentXForwarding,22 24,-5,483,506,478,501,50167,69250,401792,True
+lander-cart,0,WordLoadSharing,,,,,,,,,,
+lander-cart,1,RecordBases,,,,,,,,,,
+lander-cart,1,RegisterCopies,11 20 21 28 34,-23,3026,3408,3002,3384,43166,416084,675417,False
+lander-cart,1,PointerRetention,14,-21,85,89,64,68,61583,13166,403834,True
+lander-cart,1,PointerPromotion,,,,,,,,,,
+lander-cart,1,PointerBytePlusOne,,,,,,,,,,
+lander-cart,1,PointerLoadSharing,,,,,,,,,,
+lander-cart,1,ArgumentXForwarding,22 24,-5,483,506,478,501,49166,70917,395250,True
+lander-cart,1,WordLoadSharing,,,,,,,,,,
+lander-cart,2,RecordBases,,,,,,,,,,
+lander-cart,2,RegisterCopies,11 20 21 28 34,-13,2993,3375,2979,3361,52125,417667,652291,False
+lander-cart,2,PointerRetention,14,-21,79,83,58,62,54959,12166,350333,True
+lander-cart,2,PointerPromotion,,,,,,,,,,
+lander-cart,2,PointerBytePlusOne,,,,,,,,,,
+lander-cart,2,PointerLoadSharing,,,,,,,,,,
+lander-cart,2,ArgumentXForwarding,22 24,-5,470,493,465,488,46375,67875,357500,True
+lander-cart,2,WordLoadSharing,,,,,,,,,,
+lander-cart,3,RecordBases,,,,,,,,,,
+lander-cart,3,RegisterCopies,11 20 21 28 34,-12,2941,3323,2928,3310,48875,385500,641500,False
+lander-cart,3,PointerRetention,14,-21,79,83,58,62,59583,12708,341958,True
+lander-cart,3,PointerPromotion,,,,,,,,,,
+lander-cart,3,PointerBytePlusOne,,,,,,,,,,
+lander-cart,3,PointerLoadSharing,,,,,,,,,,
+lander-cart,3,ArgumentXForwarding,22 24,-5,459,482,454,477,46209,64583,364416,True
+lander-cart,3,WordLoadSharing,,,,,,,,,,
+lander-standalone,0,RecordBases,,,,,,,,,,
+lander-standalone,0,RegisterCopies,11 20 21 28 34,-23,2990,3372,2966,3348,80458,378666,827250,False
+lander-standalone,0,PointerRetention,,,,,,,,,,
+lander-standalone,0,PointerPromotion,,,,,,,,,,
+lander-standalone,0,PointerBytePlusOne,,,,,,,,,,
+lander-standalone,0,PointerLoadSharing,,,,,,,,,,
+lander-standalone,0,ArgumentXForwarding,22 24,-5,472,495,467,490,208500,190792,1445542,True
+lander-standalone,0,WordLoadSharing,,,,,,,,,,
+lander-standalone,1,RecordBases,,,,,,,,,,
+lander-standalone,1,RegisterCopies,11 20 21 28 34,-23,2990,3372,2966,3348,55500,401542,812625,False
+lander-standalone,1,PointerRetention,14,-21,85,89,64,68,56125,12000,523833,True
+lander-standalone,1,PointerPromotion,,,,,,,,,,
+lander-standalone,1,PointerBytePlusOne,,,,,,,,,,
+lander-standalone,1,PointerLoadSharing,,,,,,,,,,
+lander-standalone,1,ArgumentXForwarding,22 24,-5,472,495,467,490,53125,63709,540041,True
+lander-standalone,1,WordLoadSharing,,,,,,,,,,
+lander-standalone,2,RecordBases,,,,,,,,,,
+lander-standalone,2,RegisterCopies,11 20 21 28 34,-13,2957,3339,2943,3325,55000,398000,772000,False
+lander-standalone,2,PointerRetention,14,-21,79,83,58,62,60583,13416,491334,True
+lander-standalone,2,PointerPromotion,,,,,,,,,,
+lander-standalone,2,PointerBytePlusOne,,,,,,,,,,
+lander-standalone,2,PointerLoadSharing,,,,,,,,,,
+lander-standalone,2,ArgumentXForwarding,22 24,-5,459,482,454,477,54583,66666,502167,True
+lander-standalone,2,WordLoadSharing,,,,,,,,,,
+lander-standalone,3,RecordBases,,,,,,,,,,
+lander-standalone,3,RegisterCopies,11 20 21 28 34,-12,2941,3323,2928,3310,54500,354625,783125,False
+lander-standalone,3,PointerRetention,14,-21,79,83,58,62,65292,11334,495292,True
+lander-standalone,3,PointerPromotion,,,,,,,,,,
+lander-standalone,3,PointerBytePlusOne,,,,,,,,,,
+lander-standalone,3,PointerLoadSharing,,,,,,,,,,
+lander-standalone,3,ArgumentXForwarding,22 24,-5,459,482,454,477,53542,67708,498958,True
+lander-standalone,3,WordLoadSharing,,,,,,,,,,
+music-cart,0,RecordBases,,,,,,,,,,
+music-cart,0,RegisterCopies,13 15,-5,415,440,410,435,20167,44542,199875,True
+music-cart,0,PointerRetention,,,,,,,,,,
+music-cart,0,PointerPromotion,,,,,,,,,,
+music-cart,0,PointerBytePlusOne,,,,,,,,,,
+music-cart,0,PointerLoadSharing,,,,,,,,,,
+music-cart,0,ArgumentXForwarding,,,,,,,,,,
+music-cart,0,WordLoadSharing,,,,,,,,,,
+music-cart,1,RecordBases,,,,,,,,,,
+music-cart,1,RegisterCopies,13 15,-5,402,427,397,422,20833,46125,202291,True
+music-cart,1,PointerRetention,,,,,,,,,,
+music-cart,1,PointerPromotion,,,,,,,,,,
+music-cart,1,PointerBytePlusOne,,,,,,,,,,
+music-cart,1,PointerLoadSharing,,,,,,,,,,
+music-cart,1,ArgumentXForwarding,,,,,,,,,,
+music-cart,1,WordLoadSharing,,,,,,,,,,
+music-standalone,0,RecordBases,,,,,,,,,,
+music-standalone,0,RegisterCopies,13 15,-5,415,440,410,435,23000,44792,336750,True
+music-standalone,0,PointerRetention,,,,,,,,,,
+music-standalone,0,PointerPromotion,,,,,,,,,,
+music-standalone,0,PointerBytePlusOne,,,,,,,,,,
+music-standalone,0,PointerLoadSharing,,,,,,,,,,
+music-standalone,0,ArgumentXForwarding,29,-1,48,50,47,49,22167,6500,271958,True
+music-standalone,0,WordLoadSharing,,,,,,,,,,
+music-standalone,1,RecordBases,,,,,,,,,,
+music-standalone,1,RegisterCopies,13 15,-5,402,427,397,422,23667,43375,345459,True
+music-standalone,1,PointerRetention,,,,,,,,,,
+music-standalone,1,PointerPromotion,,,,,,,,,,
+music-standalone,1,PointerBytePlusOne,,,,,,,,,,
+music-standalone,1,PointerLoadSharing,,,,,,,,,,
+music-standalone,1,ArgumentXForwarding,29,-1,48,50,47,49,21958,7167,276209,True
+music-standalone,1,WordLoadSharing,,,,,,,,,,
+pmg-dm1-cart,0,RecordBases,,,,,,,,,,
+pmg-dm1-cart,0,RegisterCopies,6 8,-5,415,440,410,435,12500,42000,146375,True
+pmg-dm1-cart,0,PointerRetention,,,,,,,,,,
+pmg-dm1-cart,0,PointerPromotion,,,,,,,,,,
+pmg-dm1-cart,0,PointerBytePlusOne,,,,,,,,,,
+pmg-dm1-cart,0,PointerLoadSharing,,,,,,,,,,
+pmg-dm1-cart,0,ArgumentXForwarding,,,,,,,,,,
+pmg-dm1-cart,0,WordLoadSharing,,,,,,,,,,
+pmg-dm1-cart,1,RecordBases,,,,,,,,,,
+pmg-dm1-cart,1,RegisterCopies,6 8,-3,373,398,370,395,14958,44416,129083,True
+pmg-dm1-cart,1,PointerRetention,9,-8,206,226,198,218,34209,94667,297959,True
+pmg-dm1-cart,1,PointerPromotion,,,,,,,,,,
+pmg-dm1-cart,1,PointerBytePlusOne,,,,,,,,,,
+pmg-dm1-cart,1,PointerLoadSharing,,,,,,,,,,
+pmg-dm1-cart,1,ArgumentXForwarding,,,,,,,,,,
+pmg-dm1-cart,1,WordLoadSharing,,,,,,,,,,
+pmg-dm1-standalone,0,RecordBases,,,,,,,,,,
+pmg-dm1-standalone,0,RegisterCopies,6 8,-5,415,440,410,435,14667,43542,235625,True
+pmg-dm1-standalone,0,PointerRetention,,,,,,,,,,
+pmg-dm1-standalone,0,PointerPromotion,,,,,,,,,,
+pmg-dm1-standalone,0,PointerBytePlusOne,,,,,,,,,,
+pmg-dm1-standalone,0,PointerLoadSharing,,,,,,,,,,
+pmg-dm1-standalone,0,ArgumentXForwarding,,,,,,,,,,
+pmg-dm1-standalone,0,WordLoadSharing,,,,,,,,,,
+pmg-dm1-standalone,1,RecordBases,,,,,,,,,,
+pmg-dm1-standalone,1,RegisterCopies,6 8,-3,373,398,370,395,14583,44000,217083,True
+pmg-dm1-standalone,1,PointerRetention,9,-8,206,226,198,218,15292,33667,211542,True
+pmg-dm1-standalone,1,PointerPromotion,,,,,,,,,,
+pmg-dm1-standalone,1,PointerBytePlusOne,,,,,,,,,,
+pmg-dm1-standalone,1,PointerLoadSharing,,,,,,,,,,
+pmg-dm1-standalone,1,ArgumentXForwarding,,,,,,,,,,
+pmg-dm1-standalone,1,WordLoadSharing,,,,,,,,,,
+pmg-dm2-cart,0,RecordBases,,,,,,,,,,
+pmg-dm2-cart,0,RegisterCopies,6 8,-5,415,440,410,435,12708,42917,146958,True
+pmg-dm2-cart,0,PointerRetention,,,,,,,,,,
+pmg-dm2-cart,0,PointerPromotion,,,,,,,,,,
+pmg-dm2-cart,0,PointerBytePlusOne,,,,,,,,,,
+pmg-dm2-cart,0,PointerLoadSharing,,,,,,,,,,
+pmg-dm2-cart,0,ArgumentXForwarding,,,,,,,,,,
+pmg-dm2-cart,0,WordLoadSharing,,,,,,,,,,
+pmg-dm2-cart,1,RecordBases,,,,,,,,,,
+pmg-dm2-cart,1,RegisterCopies,6 8,-3,373,398,370,395,14291,46375,141666,True
+pmg-dm2-cart,1,PointerRetention,9,-8,206,226,198,218,12667,32583,118458,True
+pmg-dm2-cart,1,PointerPromotion,,,,,,,,,,
+pmg-dm2-cart,1,PointerBytePlusOne,,,,,,,,,,
+pmg-dm2-cart,1,PointerLoadSharing,,,,,,,,,,
+pmg-dm2-cart,1,ArgumentXForwarding,,,,,,,,,,
+pmg-dm2-cart,1,WordLoadSharing,,,,,,,,,,
+pmg-dm2-standalone,0,RecordBases,,,,,,,,,,
+pmg-dm2-standalone,0,RegisterCopies,6 8,-5,415,440,410,435,15708,45041,245000,True
+pmg-dm2-standalone,0,PointerRetention,,,,,,,,,,
+pmg-dm2-standalone,0,PointerPromotion,,,,,,,,,,
+pmg-dm2-standalone,0,PointerBytePlusOne,,,,,,,,,,
+pmg-dm2-standalone,0,PointerLoadSharing,,,,,,,,,,
+pmg-dm2-standalone,0,ArgumentXForwarding,,,,,,,,,,
+pmg-dm2-standalone,0,WordLoadSharing,,,,,,,,,,
+pmg-dm2-standalone,1,RecordBases,,,,,,,,,,
+pmg-dm2-standalone,1,RegisterCopies,6 8,-3,373,398,370,395,48084,132958,592333,True
+pmg-dm2-standalone,1,PointerRetention,9,-8,206,226,198,218,16459,30458,218458,True
+pmg-dm2-standalone,1,PointerPromotion,,,,,,,,,,
+pmg-dm2-standalone,1,PointerBytePlusOne,,,,,,,,,,
+pmg-dm2-standalone,1,PointerLoadSharing,,,,,,,,,,
+pmg-dm2-standalone,1,ArgumentXForwarding,,,,,,,,,,
+pmg-dm2-standalone,1,WordLoadSharing,,,,,,,,,,
+robot-standalone,0,RecordBases,13 14 18 38 41,573,3166,3366,2702,2902,65250,333709,762709,True
+robot-standalone,0,RegisterCopies,14 18 36 38,-50,2114,2289,2064,2239,72125,316084,721209,True
+robot-standalone,0,PointerRetention,,,,,,,,,,
+robot-standalone,0,PointerPromotion,,,,,,,,,,
+robot-standalone,0,PointerBytePlusOne,,,,,,,,,,
+robot-standalone,0,PointerLoadSharing,,,,,,,,,,
+robot-standalone,0,ArgumentXForwarding,6 12 20 41 43 50 51 53 55,-14,2323,2595,2309,2581,69792,302917,767292,True
+robot-standalone,0,WordLoadSharing,6,-4,467,561,461,555,74792,55583,622958,True
+robot-standalone,1,RecordBases,13 14 18 38 41,573,3161,3361,2697,2897,69917,331375,747125,True
+robot-standalone,1,RegisterCopies,14 18 36 38,-50,2109,2284,2059,2234,70583,299750,722792,True
+robot-standalone,1,PointerRetention,,,,,,,,,,
+robot-standalone,1,PointerPromotion,,,,,,,,,,
+robot-standalone,1,PointerBytePlusOne,,,,,,,,,,
+robot-standalone,1,PointerLoadSharing,,,,,,,,,,
+robot-standalone,1,ArgumentXForwarding,6 12 20 41 43 50 51 53 55,-14,2323,2595,2309,2581,77666,314542,765416,True
+robot-standalone,1,WordLoadSharing,6,-4,467,561,461,555,74875,55000,610167,True
+robot-standalone,2,RecordBases,13 14 18 38 41,573,3114,3314,2650,2850,67833,348500,722708,True
+robot-standalone,2,RegisterCopies,14 18 36 38,-24,2032,2207,2009,2184,72375,346167,753166,True
+robot-standalone,2,PointerRetention,39,-276,411,421,119,129,76625,45625,514916,True
+robot-standalone,2,PointerPromotion,,,,,,,,,,
+robot-standalone,2,PointerBytePlusOne,,,,,,,,,,
+robot-standalone,2,PointerLoadSharing,,,,,,,,,,
+robot-standalone,2,ArgumentXForwarding,6 12 20 41 43 50 51 53 55,-14,2251,2523,2237,2509,69125,307750,718708,True
+robot-standalone,2,WordLoadSharing,,,,,,,,,,
+robot-standalone,3,RecordBases,13 14 18 38 41,573,3056,3256,2592,2792,61000,359542,645375,True
+robot-standalone,3,RegisterCopies,14 18 36 38,-24,1974,2149,1951,2126,72792,308417,769875,True
+robot-standalone,3,PointerRetention,39,-276,411,421,119,129,72709,46250,536666,True
+robot-standalone,3,PointerPromotion,,,,,,,,,,
+robot-standalone,3,PointerBytePlusOne,,,,,,,,,,
+robot-standalone,3,PointerLoadSharing,,,,,,,,,,
+robot-standalone,3,ArgumentXForwarding,6 12 20 41 43 50 51 53 55,-14,2251,2523,2237,2509,67042,306708,728833,True
+robot-standalone,3,WordLoadSharing,,,,,,,,,,
+sort-dm1-cart,0,RecordBases,,,,,,,,,,
+sort-dm1-cart,0,RegisterCopies,,,,,,,,,,
+sort-dm1-cart,0,PointerRetention,,,,,,,,,,
+sort-dm1-cart,0,PointerPromotion,,,,,,,,,,
+sort-dm1-cart,0,PointerBytePlusOne,,,,,,,,,,
+sort-dm1-cart,0,PointerLoadSharing,,,,,,,,,,
+sort-dm1-cart,0,ArgumentXForwarding,,,,,,,,,,
+sort-dm1-cart,0,WordLoadSharing,,,,,,,,,,
+sort-dm1-cart,1,RecordBases,,,,,,,,,,
+sort-dm1-cart,1,RegisterCopies,,,,,,,,,,
+sort-dm1-cart,1,PointerRetention,,,,,,,,,,
+sort-dm1-cart,1,PointerPromotion,,,,,,,,,,
+sort-dm1-cart,1,PointerBytePlusOne,,,,,,,,,,
+sort-dm1-cart,1,PointerLoadSharing,,,,,,,,,,
+sort-dm1-cart,1,ArgumentXForwarding,,,,,,,,,,
+sort-dm1-cart,1,WordLoadSharing,,,,,,,,,,
+sort-dm1-cart,2,RecordBases,,,,,,,,,,
+sort-dm1-cart,2,RegisterCopies,,,,,,,,,,
+sort-dm1-cart,2,PointerRetention,,,,,,,,,,
+sort-dm1-cart,2,PointerPromotion,,,,,,,,,,
+sort-dm1-cart,2,PointerBytePlusOne,,,,,,,,,,
+sort-dm1-cart,2,PointerLoadSharing,,,,,,,,,,
+sort-dm1-cart,2,ArgumentXForwarding,,,,,,,,,,
+sort-dm1-cart,2,WordLoadSharing,,,,,,,,,,
+sort-dm1-standalone,0,RecordBases,,,,,,,,,,
+sort-dm1-standalone,0,RegisterCopies,,,,,,,,,,
+sort-dm1-standalone,0,PointerRetention,,,,,,,,,,
+sort-dm1-standalone,0,PointerPromotion,,,,,,,,,,
+sort-dm1-standalone,0,PointerBytePlusOne,,,,,,,,,,
+sort-dm1-standalone,0,PointerLoadSharing,,,,,,,,,,
+sort-dm1-standalone,0,ArgumentXForwarding,,,,,,,,,,
+sort-dm1-standalone,0,WordLoadSharing,,,,,,,,,,
+sort-dm1-standalone,1,RecordBases,,,,,,,,,,
+sort-dm1-standalone,1,RegisterCopies,,,,,,,,,,
+sort-dm1-standalone,1,PointerRetention,,,,,,,,,,
+sort-dm1-standalone,1,PointerPromotion,,,,,,,,,,
+sort-dm1-standalone,1,PointerBytePlusOne,,,,,,,,,,
+sort-dm1-standalone,1,PointerLoadSharing,,,,,,,,,,
+sort-dm1-standalone,1,ArgumentXForwarding,,,,,,,,,,
+sort-dm1-standalone,1,WordLoadSharing,,,,,,,,,,
+sort-dm1-standalone,2,RecordBases,,,,,,,,,,
+sort-dm1-standalone,2,RegisterCopies,,,,,,,,,,
+sort-dm1-standalone,2,PointerRetention,,,,,,,,,,
+sort-dm1-standalone,2,PointerPromotion,,,,,,,,,,
+sort-dm1-standalone,2,PointerBytePlusOne,,,,,,,,,,
+sort-dm1-standalone,2,PointerLoadSharing,,,,,,,,,,
+sort-dm1-standalone,2,ArgumentXForwarding,,,,,,,,,,
+sort-dm1-standalone,2,WordLoadSharing,,,,,,,,,,
+sort-dm2-cart,0,RecordBases,,,,,,,,,,
+sort-dm2-cart,0,RegisterCopies,,,,,,,,,,
+sort-dm2-cart,0,PointerRetention,,,,,,,,,,
+sort-dm2-cart,0,PointerPromotion,,,,,,,,,,
+sort-dm2-cart,0,PointerBytePlusOne,,,,,,,,,,
+sort-dm2-cart,0,PointerLoadSharing,,,,,,,,,,
+sort-dm2-cart,0,ArgumentXForwarding,,,,,,,,,,
+sort-dm2-cart,0,WordLoadSharing,,,,,,,,,,
+sort-dm2-cart,1,RecordBases,,,,,,,,,,
+sort-dm2-cart,1,RegisterCopies,,,,,,,,,,
+sort-dm2-cart,1,PointerRetention,,,,,,,,,,
+sort-dm2-cart,1,PointerPromotion,,,,,,,,,,
+sort-dm2-cart,1,PointerBytePlusOne,,,,,,,,,,
+sort-dm2-cart,1,PointerLoadSharing,,,,,,,,,,
+sort-dm2-cart,1,ArgumentXForwarding,,,,,,,,,,
+sort-dm2-cart,1,WordLoadSharing,,,,,,,,,,
+sort-dm2-cart,2,RecordBases,,,,,,,,,,
+sort-dm2-cart,2,RegisterCopies,,,,,,,,,,
+sort-dm2-cart,2,PointerRetention,,,,,,,,,,
+sort-dm2-cart,2,PointerPromotion,,,,,,,,,,
+sort-dm2-cart,2,PointerBytePlusOne,,,,,,,,,,
+sort-dm2-cart,2,PointerLoadSharing,,,,,,,,,,
+sort-dm2-cart,2,ArgumentXForwarding,,,,,,,,,,
+sort-dm2-cart,2,WordLoadSharing,,,,,,,,,,
+sort-dm2-standalone,0,RecordBases,,,,,,,,,,
+sort-dm2-standalone,0,RegisterCopies,,,,,,,,,,
+sort-dm2-standalone,0,PointerRetention,,,,,,,,,,
+sort-dm2-standalone,0,PointerPromotion,,,,,,,,,,
+sort-dm2-standalone,0,PointerBytePlusOne,,,,,,,,,,
+sort-dm2-standalone,0,PointerLoadSharing,,,,,,,,,,
+sort-dm2-standalone,0,ArgumentXForwarding,,,,,,,,,,
+sort-dm2-standalone,0,WordLoadSharing,,,,,,,,,,
+sort-dm2-standalone,1,RecordBases,,,,,,,,,,
+sort-dm2-standalone,1,RegisterCopies,,,,,,,,,,
+sort-dm2-standalone,1,PointerRetention,,,,,,,,,,
+sort-dm2-standalone,1,PointerPromotion,,,,,,,,,,
+sort-dm2-standalone,1,PointerBytePlusOne,,,,,,,,,,
+sort-dm2-standalone,1,PointerLoadSharing,,,,,,,,,,
+sort-dm2-standalone,1,ArgumentXForwarding,,,,,,,,,,
+sort-dm2-standalone,1,WordLoadSharing,,,,,,,,,,
+sort-dm2-standalone,2,RecordBases,,,,,,,,,,
+sort-dm2-standalone,2,RegisterCopies,,,,,,,,,,
+sort-dm2-standalone,2,PointerRetention,,,,,,,,,,
+sort-dm2-standalone,2,PointerPromotion,,,,,,,,,,
+sort-dm2-standalone,2,PointerBytePlusOne,,,,,,,,,,
+sort-dm2-standalone,2,PointerLoadSharing,,,,,,,,,,
+sort-dm2-standalone,2,ArgumentXForwarding,,,,,,,,,,
+sort-dm2-standalone,2,WordLoadSharing,,,,,,,,,,
+tn-cart,0,RecordBases,,,,,,,,,,
+tn-cart,0,RegisterCopies,44 49 89,-15,752,842,734,824,66084,81833,570709,False
+tn-cart,0,PointerRetention,73 74,-30,951,1010,915,974,61583,108750,505875,True
+tn-cart,0,PointerPromotion,,,,,,,,,,
+tn-cart,0,PointerBytePlusOne,50,-5,125,125,120,120,67375,19834,437583,True
+tn-cart,0,PointerLoadSharing,50,-4,120,120,114,114,65875,19709,426542,True
+tn-cart,0,ArgumentXForwarding,46 50 60 61 70 71,-6,593,639,586,632,65542,69667,493125,True
+tn-cart,0,WordLoadSharing,73 74,-8,915,974,903,962,61625,125000,501208,True
+tn-cart,0,CheckedRanges,,,,,,,,,,
+tn-cart,1,RecordBases,,,,,,,,,,
+tn-cart,1,RegisterCopies,49 89,-7,677,757,669,749,72125,65708,500833,True
+tn-cart,1,PointerRetention,73 74,-30,938,997,902,961,67875,114500,517125,True
+tn-cart,1,PointerPromotion,,,,,,,,,,
+tn-cart,1,PointerBytePlusOne,50,-5,125,125,120,120,70958,23000,413292,True
+tn-cart,1,PointerLoadSharing,50,-4,120,120,114,114,67167,20875,398958,True
+tn-cart,1,ArgumentXForwarding,46 50 60 70 71,-5,497,543,492,538,66667,65166,456208,True
+tn-cart,1,WordLoadSharing,73 74,-8,902,961,890,949,64000,123375,485583,True
+tn-cart,1,CheckedRanges,,,,,,,,,,
+tn-standalone,0,RecordBases,,,,,,,,,,
+tn-standalone,0,RegisterCopies,44 49 89,-15,752,842,734,824,68792,76041,542708,False
+tn-standalone,0,PointerRetention,73 74,-30,951,1010,915,974,67000,113583,542292,True
+tn-standalone,0,PointerPromotion,,,,,,,,,,
+tn-standalone,0,PointerBytePlusOne,50,-5,125,125,120,120,70166,23958,444917,True
+tn-standalone,0,PointerLoadSharing,50,-4,120,120,114,114,68875,21833,431750,True
+tn-standalone,0,ArgumentXForwarding,46 50 60 61 70 71,-6,593,639,586,632,70416,68792,505458,True
+tn-standalone,0,WordLoadSharing,73 74,-8,915,974,903,962,63125,121042,506583,True
+tn-standalone,0,CheckedRanges,,,,,,,,,,
+tn-standalone,1,RecordBases,,,,,,,,,,
+tn-standalone,1,RegisterCopies,49 89,-7,677,757,669,749,69458,67000,509541,True
+tn-standalone,1,PointerRetention,73 74,-30,938,997,902,961,68125,112333,503167,True
+tn-standalone,1,PointerPromotion,,,,,,,,,,
+tn-standalone,1,PointerBytePlusOne,50,-5,125,125,120,120,101667,20917,433208,True
+tn-standalone,1,PointerLoadSharing,50,-4,120,120,114,114,69875,23584,414542,True
+tn-standalone,1,ArgumentXForwarding,46 50 60 70 71,-5,497,543,492,538,67375,60417,460583,True
+tn-standalone,1,WordLoadSharing,73 74,-8,902,961,890,949,188750,358292,1342083,True
+tn-standalone,1,CheckedRanges,,,,,,,,,,
+robot-cart,0,RecordBases,13 14 18 38 41,573,3166,3366,2702,2902,72625,344917,713250,True
+robot-cart,0,RegisterCopies,14 18 36 38,-50,2126,2301,2076,2251,72500,314459,718708,True
+robot-cart,0,PointerRetention,,,,,,,,,,
+robot-cart,0,PointerPromotion,,,,,,,,,,
+robot-cart,0,PointerBytePlusOne,,,,,,,,,,
+robot-cart,0,PointerLoadSharing,,,,,,,,,,
+robot-cart,0,ArgumentXForwarding,12 20 41 51 53 55,-9,1318,1423,1309,1414,82833,174333,659667,True
+robot-cart,0,WordLoadSharing,6,-4,468,562,462,556,77833,56292,588167,True
+robot-cart,1,RecordBases,13 14 18 38 41,573,3161,3361,2697,2897,71625,366792,691375,True
+robot-cart,1,RegisterCopies,14 18 36 38,-50,2121,2296,2071,2246,83042,319334,743459,True
+robot-cart,1,PointerRetention,,,,,,,,,,
+robot-cart,1,PointerPromotion,,,,,,,,,,
+robot-cart,1,PointerBytePlusOne,,,,,,,,,,
+robot-cart,1,PointerLoadSharing,,,,,,,,,,
+robot-cart,1,ArgumentXForwarding,12 20 41 51 53 55,-9,1318,1423,1309,1414,75375,187792,630791,True
+robot-cart,1,WordLoadSharing,6,-4,468,562,462,556,92042,54291,577292,True
+robot-cart,2,RecordBases,13 14 18 38 41,573,3114,3314,2650,2850,75791,377750,666084,True
+robot-cart,2,RegisterCopies,14 18 36 38,-24,2044,2219,2021,2196,73125,343334,689459,True
+robot-cart,2,PointerRetention,39,-276,411,421,119,129,261708,154625,1480542,True
+robot-cart,2,PointerPromotion,,,,,,,,,,
+robot-cart,2,PointerBytePlusOne,,,,,,,,,,
+robot-cart,2,PointerLoadSharing,,,,,,,,,,
+robot-cart,2,ArgumentXForwarding,12 20 41 51 53 55,-9,1318,1423,1309,1414,74334,188834,598459,True
+robot-cart,2,WordLoadSharing,,,,,,,,,,
+robot-cart,3,RecordBases,13 14 18 38 41,573,3056,3256,2592,2792,69875,332416,679375,True
+robot-cart,3,RegisterCopies,14 18 36 38,-24,1974,2149,1951,2126,79375,321167,688541,True
+robot-cart,3,PointerRetention,39,-276,411,421,119,129,76417,46541,534708,True
+robot-cart,3,PointerPromotion,,,,,,,,,,
+robot-cart,3,PointerBytePlusOne,,,,,,,,,,
+robot-cart,3,PointerLoadSharing,,,,,,,,,,
+robot-cart,3,ArgumentXForwarding,12 20 41 51 53 55,-9,1318,1423,1309,1414,81542,184458,594208,True
+robot-cart,3,WordLoadSharing,,,,,,,,,,
