@@ -521,6 +521,55 @@ fn modern_divmod_all_input_types_profiles_and_link_modes() {
 }
 
 #[test]
+fn widened_bytes_keep_both_product_lanes_and_wrap_before_multiplication() {
+    let source = Source::new(
+        "BYTE a=$6E0,b=$6E2,done=$6FF CARD w=$6E0 INT s=$6E2 \
+         CARD p=$600,q=$602,r=$604,t=$606,u=$608,v=$60A,wide=$60C INT signedProduct=$60E \
+         PROC Main() \
+         p=CARD(a)*CARD(b) q=255*CARD(a) r=CARD(b)*40 \
+         t=CARD(a+1)*40 u=40*CARD(b-1) v=CARD(a)*255+513 \
+         wide=w*40 signedProduct=s*40 done=$A5 RETURN",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let compiled = compile_file(
+            &source.0,
+            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
+        )
+        .unwrap();
+        let listing = compiled.source_listing();
+        assert!(listing.contains("Runtime binding: MultB"), "{runtime:?}");
+        assert!(listing.contains("Runtime binding: MultI"), "{runtime:?}");
+        for (w, s) in [
+            (0u16, 0u16),
+            (1, 255),
+            (255, 255),
+            (256, 1),
+            (0x807F, 0x8000),
+            (0xFE80, 0xFFFF),
+            (0xFFFF, 0xFE80),
+        ] {
+            let bytes = run(compiled.object_bytes(), runtime, w, s);
+            let (a, b) = (w & 255, s & 255);
+            assert_eq!(bytes[255], 0xA5);
+            assert_eq!(
+                std::array::from_fn(|i| word(&bytes, i * 2)),
+                [
+                    a * b,
+                    255 * a,
+                    b * 40,
+                    ((a + 1) & 255) * 40,
+                    ((b + 255) & 255) * 40,
+                    (a * 255).wrapping_add(513),
+                    w.wrapping_mul(40),
+                    s.wrapping_mul(40)
+                ],
+                "{runtime:?} w={w} s={s}",
+            );
+        }
+    }
+}
+
+#[test]
 fn modern_multiply_composition_constant_and_runtime_agree() {
     for constant in [false, true] {
         let operands = if constant {
