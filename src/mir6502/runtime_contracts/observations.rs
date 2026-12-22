@@ -173,8 +173,20 @@ impl Observations {
             .runtime_helpers
             .iter()
             .find(|h| h.helper == MirRuntimeHelper::SArgs);
-        if declared.is_none() && (consumer != Consumer::NamedHomes || p.machine_blocks.is_empty()) {
-            return result;
+        if declared.is_none() {
+            if consumer == Consumer::PointerReads {
+                // Incomplete or not-yet-resolved MIR has no selected body
+                // whose reads can substitute for the missing declaration.
+                result.unknown_capture = p
+                    .routines
+                    .iter()
+                    .flat_map(|r| &r.blocks)
+                    .flat_map(|b| &b.ops)
+                    .any(|op| matches!(op, MirOp::SArgsCapture { .. }));
+            }
+            if consumer != Consumer::NamedHomes || p.machine_blocks.is_empty() {
+                return result;
+            }
         }
         let entries = Entries::collect(p);
         if let Some(helper) = declared {
@@ -477,6 +489,21 @@ mod tests {
             } else {
                 assert!(homes.work.is_empty());
             }
+        }
+    }
+
+    #[test]
+    fn provider_capture_without_a_declaration_has_no_read_bound() {
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let mut p = super::super::tests::program(
+                "PROC Many(BYTE a,b,c,d,e) RETURN PROC Main() Many(1,2,3,4,5) RETURN",
+                runtime,
+            );
+            p.runtime_helpers
+                .retain(|helper| helper.helper != MirRuntimeHelper::SArgs);
+            let coverage = Observations::collect(&p, Consumer::PointerReads, &Trace::disabled());
+            assert!(coverage.unknown_capture);
+            assert!(coverage.capture_body.is_none());
         }
     }
 
