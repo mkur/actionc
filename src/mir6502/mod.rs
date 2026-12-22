@@ -1,5 +1,6 @@
 mod abi;
 mod analysis;
+mod byte_products;
 mod call_plan;
 mod classify;
 mod diagnostics;
@@ -157,8 +158,14 @@ fn materialize_program_with_origin_and_runtime_traced(
     runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    materialize_program_with_origin_and_runtime_preserving(program, config, origin, runtime,
-        trace, &mut late_cleanup::preservation::Preservation::new(false), None)
+    byte_products::select(
+        program, config, trace,
+        |program, config, trace| materialize_program_with_origin_and_runtime_preserving(
+            program, config, origin, runtime, trace,
+            &mut late_cleanup::preservation::Preservation::new(false), None),
+        |program| program,
+        |program| PreEmission::new(program, origin).image_size(runtime, trace),
+    )
 }
 
 fn materialize_program_with_origin_and_runtime_preserving(
@@ -198,7 +205,7 @@ fn materialize_program_with_origin_and_runtime_preserving(
     materialize_config.enable_pointer_loop_retention = false;
     materialize_config.enable_pointer_promotion = false;
     materialize_config.select_widening_byte_multiply =
-        runtime == crate::runtime::Runtime::Standalone;
+        runtime == crate::runtime::Runtime::Standalone || config.enable_widened_byte_products;
     let baseline = if let Some(census) = inline_census {
         materialize::inlining::materialize_traced(
             program,
@@ -602,19 +609,19 @@ fn prepare_program_for_emission(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<(MirProgram, Option<preparation::Resume>), Vec<MirDiagnostic>> {
-    let prepared = prepare_emission_input(nir, origin, config, runtime, trace)?;
+    let prepared = prepare_emission_input(nir, lower_program(nir)?, origin, config, runtime, trace)?;
     PreEmission::new(&prepared.0, origin).verify_prepared()?;
     Ok(prepared)
 }
 
 fn prepare_emission_input(
     nir: &NirProgram,
+    mir: MirProgram,
     origin: u16,
     config: &Mir6502Config,
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<(MirProgram, Option<preparation::Resume>), Vec<MirDiagnostic>> {
-    let mir = lower_program(nir)?;
     trace.bind_routines(&mir);
     trace.snapshot("lowered", &mir);
     let range_source = (config.enable_peepholes && config.enable_pointer_call_retention
@@ -656,9 +663,16 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
-    let (mir, resume) = prepare_emission_input(nir, origin, config, runtime, trace)?;
-    let baseline = finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)?;
-    let selected = parameter_homes::select_output(nir, baseline, resume, config, origin, runtime, trace);
+    let selected = byte_products::select(
+        lower_program(nir)?, config, trace,
+        |mir, config, trace| {
+            let (mir, resume) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
+            let baseline = finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)?;
+            Ok(parameter_homes::select_output(nir, baseline, resume, config, origin, runtime, trace))
+        },
+        |executable| &executable.program,
+        |executable| Some(crate::codegen::format_load_file(&executable.output).len()),
+    )?;
     trace.select_final_artifact(selected.trace_snapshot);
     Ok(selected.output)
 }

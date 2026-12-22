@@ -55,6 +55,45 @@ fn operand(
     None
 }
 
+// Use the very same operand proof when deciding whether to pay for a
+// second image. Delay the indexes until we see a nontrivial word product.
+pub(in crate::mir6502) fn might_benefit(routine: &MirRoutine) -> bool {
+    use crate::mir6502::materialize::constant_value_u16;
+    let index = std::cell::LazyCell::new(|| MirTempUseDefIndex::from_routine(routine));
+    let widths = std::cell::LazyCell::new(|| collect_routine_temp_widths(routine));
+    routine.blocks.iter().any(|block| {
+        block.ops.windows(2).enumerate().any(|(i, pair)| {
+            let [
+                MirOp::Extend { signed: false, .. },
+                MirOp::Binary {
+                    op: MirBinaryOp::Mul,
+                    width: MirWidth::Word,
+                    left,
+                    right,
+                    carry_in: None,
+                    carry_out: MirCarryOut::Ignore,
+                    ..
+                },
+            ] = pair
+            else {
+                return false;
+            };
+            if [left, right]
+                .into_iter()
+                .filter_map(constant_value_u16)
+                .any(|factor| factor == 0 || factor.is_power_of_two())
+            {
+                return false;
+            }
+            let site = MirSite::Op { block: block.id, op_index: i + 1 };
+            let before = &block.ops[..=i];
+            let Some((_, a)) = operand(left, before, site, &widths, &index) else { return false };
+            let Some((_, b)) = operand(right, before, site, &widths, &index) else { return false };
+            a.is_some() || b.is_some()
+        })
+    })
+}
+
 pub(super) fn expose(routine: &mut MirRoutine, index: &MirTempUseDefIndex) {
     if !routine
         .blocks

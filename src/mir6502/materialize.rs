@@ -73,6 +73,7 @@ mod regs;
 pub(super) mod register_copies;
 pub(super) mod pointer_retention;
 mod runtime;
+pub(super) use runtime::has_widened_byte_product;
 pub(super) mod arithmetic_homes;
 mod small_loops;
 pub(super) mod spills;

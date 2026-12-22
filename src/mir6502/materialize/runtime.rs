@@ -1,4 +1,5 @@
 mod products;
+pub(in crate::mir6502) use products::might_benefit as has_widened_byte_product;
 
 use super::layout::MaterializeLayout;
 use crate::mir6502::Mir6502Config;
