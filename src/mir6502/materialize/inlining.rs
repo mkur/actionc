@@ -18,6 +18,9 @@ const MAX_BYTES_PER_SITE: usize = 32;
 const MAX_BYTES_PER_CALLER: usize = 128;
 const MAX_BYTES_PER_PROGRAM: usize = 256;
 const MAX_COMBINED_BYTES: usize = 1280;
+// In addition to the transport credit, allow one short branch per site
+// to disappear. A close estimate always gets the full trial.
+const GROWTH_MARGIN_PER_SITE: usize = 2;
 
 #[derive(Clone, Copy)]
 struct GrowthBudget {
@@ -646,15 +649,31 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         }
         if !requested && let Some(image) = &baseline_image {
             let allowance = remaining_growth(
-                growth_budget(false), count,
+                growth_budget(false),
+                count,
                 caller_growth.get(&(caller_id, false)).copied().unwrap_or(0),
-                program_growth[policy], program_growth.iter().sum(),
+                program_growth[policy],
+                program_growth.iter().sum(),
             );
             let estimate = image.estimate_growth(&current.routines[caller_index], callee_id, count);
             trace.event("inline-growth-estimate", || serde_json::json!({
                 "caller": caller_id.0, "callee": callee_id.0, "sites": count,
                 "allowance_bytes": allowance, "estimated_growth_bytes": estimate,
             }));
+            if OPTIMIZE_TRIALS && estimate.zip(allowance).is_some_and(|(growth, limit)| {
+                growth > limit + GROWTH_MARGIN_PER_SITE * count
+            }) {
+                // Preserve the original search window. This group consumes
+                // one trial slot but no growth or helper-placement budget.
+                trials[policy] += 1;
+                trace.count("inline_early_declines", 1);
+                stats.record_many(caller_id, "leaf-inline-estimated-over-budget", count);
+                report_decision(
+                    &mut stats, &current, caller_id, callee_id,
+                    "declined-estimated-growth", None, None,
+                );
+                continue;
+            }
         }
         let mut candidate = current.clone();
         let expansion = expand_group(

@@ -38,7 +38,7 @@ fn inline_trial<const OPTIMIZE_TRIALS: bool>(
 fn inline_trial_costs_and_returned_program_follow_the_winner() {
     use crate::mir6502::trace::{Mir6502Trace, TraceOptions};
     for (source, outcomes) in [
-        (EXPENSIVE, vec!["declined-growth-budget"]),
+        (EXPENSIVE, vec!["declined-estimated-growth"]),
         (MIXED, vec!["applied", "declined-growth-budget"]),
         (SOURCE, vec!["applied"]),
         ("PROC Main() RETURN", vec![]),
@@ -60,6 +60,8 @@ fn inline_trial_costs_and_returned_program_follow_the_winner() {
             assert_eq!(calls_to(&winner, callee), usize::from(!accepted));
             if accepted {
                 assert!(decision.data["estimated_cycles_saved"].as_u64().unwrap() >= 4);
+            } else if decision.data["outcome"] == "declined-estimated-growth" {
+                assert!(decision.data["growth_bytes"].is_null());
             } else {
                 assert!(decision.data["growth_bytes"].as_u64().unwrap() > 32);
             }
@@ -67,16 +69,19 @@ fn inline_trial_costs_and_returned_program_follow_the_winner() {
         let manifest = session.manifest();
         let work = &manifest["work"];
         let count = |key: &str| work[key].as_u64().unwrap_or(0);
-        let trials = outcomes.len() as u64;
+        let groups = outcomes.len() as u64;
+        let early = u64::from(source == EXPENSIVE);
+        let trials = groups - early;
+        assert_eq!(count("inline_early_declines"), early);
         assert_eq!(count("inline_trials"), trials);
-        assert_eq!(count("inline_baseline_materializations"), u64::from(trials > 0));
+        assert_eq!(count("inline_baseline_materializations"), u64::from(groups > 0));
         assert_eq!(count("inline_candidate_materializations"), trials);
         assert_eq!(count("inline_replay_materializations"), 0);
-        assert_eq!(count("inline_winner_reuses"), u64::from(trials > 0));
+        assert_eq!(count("inline_winner_reuses"), u64::from(groups > 0));
         assert_eq!(count("materializations"), 1 + trials);
         assert_eq!(
             reference.manifest()["work"]["materializations"],
-            1 + trials + u64::from(trials > 0)
+            1 + groups + u64::from(groups > 0)
         );
         assert!(winner.checkpoint().is_some());
         let truncated = Mir6502Trace::new(TraceOptions { max_bytes: 1, ..Default::default() });
@@ -121,4 +126,47 @@ fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
             .iter()
             .any(|e| e.kind == "inline-selection" && e.data["outcome"] == "applied")
     );
+}
+
+#[test]
+fn inline_early_declines_preserve_the_search_window() {
+    use crate::mir6502::trace::Mir6502Trace;
+    // The final small leaf would win a full trial. Skipping the first
+    // sixteen groups must not promote it into the search window.
+    let mut source = String::from(
+        "BYTE input,output BYTE FUNC Either(BYTE x) RETURN(x=3 OR x=9)
+         BYTE FUNC Small(BYTE x) RETURN(x+1) ",
+    );
+    for n in 0..MAX_TRIALS {
+        source.push_str(&format!("PROC Caller{n}() output=Either(input) RETURN "));
+    }
+    source.push_str("PROC Main() output=Small(input) RETURN");
+    let session = Mir6502Trace::default();
+    let result = inline_trial::<true>(&source, &session.context());
+    let work = &session.manifest()["work"];
+    assert_eq!(work["inline_early_declines"], MAX_TRIALS);
+    assert!(work["inline_trials"].is_null());
+    assert_eq!(work["materializations"], 1);
+    assert_eq!(calls_to(&result, RoutineId(1)), 1);
+    let events = session.events();
+    let last = events.iter().rev().find(|e| e.kind == "inline-selection").unwrap();
+    assert_eq!(last.data["callee"], 1);
+    assert_eq!(last.data["outcome"], "declined-budget");
+}
+
+#[test]
+fn inline_early_decline_still_allows_later_profitable_groups() {
+    use crate::mir6502::trace::Mir6502Trace;
+    let source = "BYTE a,b,c
+        BYTE FUNC Either(BYTE x) RETURN(x=3 OR x=9)
+        BYTE FUNC Small(BYTE x) RETURN(x+1)
+        PROC Main() b=Either(a) c=Small(a) RETURN";
+    let session = Mir6502Trace::default();
+    let winner = inline_trial::<true>(source, &session.context());
+    let control = inline_trial::<false>(source, &Mir6502Trace::default().context());
+    assert_eq!(winner, control);
+    assert_eq!(session.manifest()["work"]["inline_early_declines"], 1);
+    assert_eq!(session.manifest()["work"]["inline_trials"], 1);
+    assert_eq!(calls_to(&winner, RoutineId(0)), 1);
+    assert_eq!(calls_to(&winner, RoutineId(1)), 0);
 }
