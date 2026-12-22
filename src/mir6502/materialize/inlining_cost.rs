@@ -111,6 +111,75 @@ impl Image {
         usize::from(address).checked_sub(usize::from(self.origin))
     }
 
+    /// Estimate only automatic groups whose actuals are runtime bytes already
+    /// loaded for A. Constants, computed arguments and tail transfers can
+    /// simplify substantially when the call disappears.
+    pub(super) fn estimate_growth(
+        &self,
+        caller: &MirRoutine,
+        callee: RoutineId,
+        sites: usize,
+    ) -> Option<usize> {
+        for block in &caller.blocks {
+            for (index, op) in block.ops.iter().enumerate() {
+                let MirOp::Call { target: MirCallTarget::Routine(id), args, result, .. } = op else {
+                    continue;
+                };
+                if *id != callee {
+                    continue;
+                }
+                let [MirCallArg {
+                    value: MirValue::Def(MirDef::VTemp(temp)),
+                    width: MirWidth::Byte,
+                    home: MirArgHome::Reg(MirReg::A),
+                }] = args.as_slice() else { return None };
+                let MirOp::Load {
+                    dst: MirDef::VTemp(input),
+                    src: MirAddr::Direct(MirMem::Global { .. }),
+                    width: MirWidth::Byte,
+                } = block.ops.get(index.checked_sub(1)?)? else { return None };
+                if input != temp || result.is_none() {
+                    return None;
+                }
+            }
+        }
+
+        let mut body = 0usize;
+        let mut returns = 0;
+        let mut calls = 0;
+        for (owner, _, range) in &self.blocks {
+            if *owner != callee && *owner != caller.id {
+                continue;
+            }
+            let mut pc = range.start;
+            while pc < range.end {
+                let (name, mode, size) = decode_6502_opcode(*self.bytes.get(pc)?)?;
+                if pc + size > range.end {
+                    return None;
+                }
+                if *owner == callee {
+                    match name {
+                        "JSR" => return None,
+                        "RTS" => returns += 1,
+                        "STA" if self.entries.get(&pc) == Some(&callee) => {}
+                        _ => body += size,
+                    }
+                } else if matches!(name, "JSR" | "JMP") && mode == AddressingMode::Absolute
+                    && self.target(pc).and_then(|target| self.entries.get(&target)) == Some(&callee)
+                {
+                    if name != "JSR" {
+                        return None;
+                    }
+                    calls += 1;
+                }
+                pc += size;
+            }
+        }
+        // Credit each removed JSR and up to one absolute store/reload pair
+        // for result transport. Public return-slot stores stay in the body.
+        (returns > 0 && calls == sites).then(|| sites * body.saturating_sub(3 + 6))
+    }
+
     pub fn routine_bytes(&self, id: RoutineId) -> usize {
         self.blocks
             .iter()

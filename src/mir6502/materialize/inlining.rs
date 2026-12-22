@@ -42,6 +42,19 @@ fn growth_budget(requested: bool) -> GrowthBudget {
     }
 }
 
+fn remaining_growth(
+    budget: GrowthBudget,
+    sites: usize,
+    caller: usize,
+    program: usize,
+    combined: usize,
+) -> Option<usize> {
+    Some((budget.site * sites)
+        .min(budget.caller.checked_sub(caller)?)
+        .min(budget.program.checked_sub(program)?)
+        .min(MAX_COMBINED_BYTES.checked_sub(combined)?))
+}
+
 fn within_growth_budget(
     budget: GrowthBudget,
     sites: usize,
@@ -51,11 +64,8 @@ fn within_growth_budget(
     combined: usize,
     net: usize,
 ) -> bool {
-    charged <= budget.site * sites
-        && caller.saturating_add(charged) <= budget.caller
-        && program.saturating_add(charged) <= budget.program
-        && combined.saturating_add(charged) <= MAX_COMBINED_BYTES
-        && net <= MAX_COMBINED_BYTES
+    net <= MAX_COMBINED_BYTES && remaining_growth(budget, sites, caller, program, combined)
+        .is_some_and(|allowance| charged <= allowance)
 }
 
 fn report_decision(
@@ -633,6 +643,18 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 None,
             );
             continue;
+        }
+        if !requested && let Some(image) = &baseline_image {
+            let allowance = remaining_growth(
+                growth_budget(false), count,
+                caller_growth.get(&(caller_id, false)).copied().unwrap_or(0),
+                program_growth[policy], program_growth.iter().sum(),
+            );
+            let estimate = image.estimate_growth(&current.routines[caller_index], callee_id, count);
+            trace.event("inline-growth-estimate", || serde_json::json!({
+                "caller": caller_id.0, "callee": callee_id.0, "sites": count,
+                "allowance_bytes": allowance, "estimated_growth_bytes": estimate,
+            }));
         }
         let mut candidate = current.clone();
         let expansion = expand_group(

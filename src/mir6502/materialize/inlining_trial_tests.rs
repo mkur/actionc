@@ -85,3 +85,40 @@ fn inline_trial_costs_and_returned_program_follow_the_winner() {
         assert_eq!(other, winner);
     }
 }
+
+#[test]
+fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
+    use crate::mir6502::trace::Mir6502Trace;
+    for (expr, sites) in [
+        ("Either(input)", 1),
+        ("Either(input) OR Either(input)", 2),
+        ("Either(7)", 0),
+        ("Either(input+1)", 0),
+    ] {
+        let session = Mir6502Trace::default();
+        let source = EXPENSIVE.replace("Either(input)", expr);
+        inline_trial::<false>(&source, &session.context());
+        let events = session.events();
+        let event = |name| &events.iter().find(|e| e.kind == name).unwrap().data;
+        let estimate = event("inline-growth-estimate");
+        if sites == 0 {
+            assert!(estimate["estimated_growth_bytes"].is_null());
+        } else {
+            assert_eq!(estimate["sites"], sites);
+            let growth = estimate["estimated_growth_bytes"].as_u64().unwrap();
+            assert!(growth > estimate["allowance_bytes"].as_u64().unwrap());
+            let actual = event("inline-selection");
+            assert_eq!(actual["outcome"], "declined-growth-budget");
+            assert!(growth <= actual["growth_bytes"].as_u64().unwrap());
+        }
+    }
+    let session = Mir6502Trace::default();
+    inline_trial::<false>(&EXPENSIVE.replace("BYTE FUNC", "INLINE BYTE FUNC"), &session.context());
+    assert!(!session.events().iter().any(|e| e.kind == "inline-growth-estimate"));
+    assert!(
+        session
+            .events()
+            .iter()
+            .any(|e| e.kind == "inline-selection" && e.data["outcome"] == "applied")
+    );
+}
