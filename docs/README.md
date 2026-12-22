@@ -402,6 +402,9 @@ crowding the active reference set.
 - [MIR6502 verification transfer implementation plan](MIR6502_VERIFICATION_TRANSFER_IMPLEMENTATION_PLAN.md)
   - move successful pre-emission checks with the selected MIR and measure
     the savings while keeping layout measurements local to each selector.
+- [MIR6502 layout transfer implementation plan](MIR6502_LAYOUT_TRANSFER_IMPLEMENTATION_PLAN.md)
+  - carry finalized placement with the selected MIR, rebuild each physical
+    view and verify the saved emissions against fresh measurements.
 - [Runtime and standard library contract implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
   - SArgs capture first, then arithmetic and selected library contracts, with
     focused checks and a commit after each slice.

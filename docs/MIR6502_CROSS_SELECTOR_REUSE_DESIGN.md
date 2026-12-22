@@ -3,6 +3,7 @@
 22 December 2026 · Verification implemented, layout proposed · [Emission design](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
 · [Verification transfer implementation plan](MIR6502_VERIFICATION_TRANSFER_IMPLEMENTATION_PLAN.md)
 · [Verification results](benchmarks/6502-verification-transfer/README.md)
+· [Layout transfer implementation plan](MIR6502_LAYOUT_TRANSFER_IMPLEMENTATION_PLAN.md)
 
 **Move the selected MIR, its origin and its successful verification together.**
 The next selector can use that exact program as its baseline after a
