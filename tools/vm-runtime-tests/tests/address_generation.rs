@@ -446,3 +446,82 @@ RETURN
         assert_eq!(vm.bus().ram().read_word(0x802), 0x572B);
     }
 }
+
+const INDEXED_BYTES: &str = "BYTE index=$800
+PROC Copy(BYTE POINTER dest, src)
+ BYTE i,row
+ FOR row=1 TO 2 DO
+  FOR i=0 TO 6 DO
+   dest(i)=src(i)
+  OD
+  dest==+23
+  src==+7
+ OD
+RETURN
+PROC Mix(BYTE POINTER src, dest)
+ BYTE i
+ FOR i=0 TO 4 DO
+  dest(i)==!src(i)
+ OD
+RETURN
+PROC One(BYTE POINTER dest, src)
+ BYTE i
+ i=index
+ dest(i)=src(i)
+RETURN
+PROC Main()
+ Copy($5100,$5500)
+ Mix($5500,$5100)
+ One($5100,$5500)
+RETURN
+";
+
+#[test]
+fn shared_index_preserves_order_for_overlapping_byte_buffers() {
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for raw in [false, true] {
+            for enabled in [false, true] {
+                let mut config = Mir6502Config::optimized();
+                config.enable_pointer_loop_retention = enabled;
+                let (image, entry) = compile(INDEXED_BYTES, runtime, raw, &config);
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(profile, &image).unwrap();
+                for (name, rows, width, start) in
+                    [("Copy", 2, 7, 0), ("Mix", 1, 5, 0), ("One", 1, 1, 255)]
+                {
+                    for dest in [0x5102u16, 0x54fd, 0x54fe, 0x54ff] {
+                        let src = 0x54feu16;
+                        let mut bytes: Vec<_> = (0..0x600).map(|i| (17 * i + 3) as u8).collect();
+                        vm.bus_mut().ram_mut().map(0x5000, &bytes).unwrap();
+                        vm.bus_mut().ram_mut().write(0x800, start as u8);
+                        let mut expected = Vec::new();
+                        for row in 0..rows {
+                            for col in start..start + width {
+                                let from = src + row * width + col;
+                                let to = dest + row * 23 + col;
+                                expected.push((false, from));
+                                let mut value = bytes[usize::from(from - 0x5000)];
+                                if name == "Mix" {
+                                    expected.push((false, to));
+                                    value ^= bytes[usize::from(to - 0x5000)];
+                                }
+                                expected.push((true, to));
+                                bytes[usize::from(to - 0x5000)] = value;
+                            }
+                        }
+                        let args = if name == "Mix" { [src, dest] } else { [dest, src] };
+                        let mut actual = Accesses::default();
+                        vm = machine::call(
+                            vm,
+                            &mut actual,
+                            entry[name],
+                            &args.map(u16::to_le_bytes).concat(),
+                        );
+                        assert_eq!(actual.0, expected, "{runtime:?} {name} {dest:x}");
+                        assert_eq!(machine::bytes(&vm, 0x5000, bytes.len()), bytes);
+                    }
+                }
+            }
+        }
+    }
+}
