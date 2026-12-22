@@ -33,6 +33,8 @@ pub struct Mir6502Config {
     pub select_runtime_helpers: bool,
     #[doc(hidden)]
     pub select_widening_byte_multiply: bool,
+    /// Cost word products whose byte operands were explicitly zero-extended.
+    pub enable_widened_byte_products: bool,
     pub enable_peepholes: bool,
     /// Feed captured BYTE comparisons from A, with final code/home/image costing.
     pub enable_captured_byte_comparisons: bool,
@@ -149,6 +151,7 @@ impl Default for Mir6502Config {
             enable_record_base_parameter_origins: false,
             select_runtime_helpers: true,
             select_widening_byte_multiply: false,
+            enable_widened_byte_products: false,
             enable_peepholes: true,
             enable_captured_byte_comparisons: false,
             enable_argument_staging_reduction: false,

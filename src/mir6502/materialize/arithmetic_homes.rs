@@ -100,7 +100,7 @@ pub(in crate::mir6502) fn plan(
         None if linked.is_empty() => return None,
         None => retained.clone(),
     };
-    runtime::expose_zero_extended_binary_inputs(&mut routine);
+    runtime::expose_zero_extended_binary_inputs(&mut routine, config);
     runtime::fuse_adjacent_divmod(&mut routine, config, layout, &mut linked);
     let widths = collect_routine_temp_widths(&routine);
     for block in &mut routine.blocks {

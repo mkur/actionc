@@ -1,3 +1,5 @@
+mod products;
+
 use super::layout::MaterializeLayout;
 use crate::mir6502::Mir6502Config;
 use super::values::{split_def, split_value_with_temp_widths};
@@ -314,8 +316,16 @@ pub(super) fn fuse_adjacent_divmod(
 /// This preserves the captured byte (never substitutes a memory reread), keeps
 /// the original definition for other users, and makes existing byte-range and
 /// helper rewrite proofs applicable without a second range-analysis system.
-pub(super) fn expose_zero_extended_binary_inputs(routine: &mut crate::mir6502::ir::MirRoutine) {
+pub(super) fn expose_zero_extended_binary_inputs(
+    routine: &mut crate::mir6502::ir::MirRoutine,
+    config: &Mir6502Config,
+) {
     let use_def = MirTempUseDefIndex::from_routine(routine);
+    if config.enable_widened_byte_products && config.enable_peepholes
+        && config.select_runtime_helpers && config.select_widening_byte_multiply
+    {
+        products::expose(routine, &use_def);
+    }
     for block in &mut routine.blocks {
         let mut extended = BTreeMap::new();
         for op in &mut block.ops {

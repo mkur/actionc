@@ -1580,7 +1580,7 @@ fn materialize_core(
             lower_constant_word_shift_projections(routine, &layout, &mut peephole_stats);
             lower_small_constant_word_shifts(routine, &layout, &mut peephole_stats);
             run_prehome_canonicalization_group(routine, config, &layout, &mut peephole_stats)?;
-            runtime::expose_zero_extended_binary_inputs(routine);
+            runtime::expose_zero_extended_binary_inputs(routine, config);
             let divmod_pairs =
                 runtime::fuse_adjacent_divmod(routine, config, &layout, &mut helpers);
             peephole_stats.record_many(routine.id, "shared-divmod-selected", divmod_pairs);
