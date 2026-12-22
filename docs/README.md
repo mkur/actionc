@@ -387,6 +387,9 @@ crowding the active reference set.
     and named zero-page homes.
 - [MIR6502 word products of zero-extended bytes](MIR6502_WIDENING_BYTE_MULTIPLY_IMPLEMENTATION_PLAN.md)
   - operand proofs, linked helper costs and full-word runtime checks.
+- [MIR6502 implementation plan for faster inlining decisions](MIR6502_INLINING_COST_IMPLEMENTATION_PLAN.md)
+  - reuse the selected program and measure early growth estimates against
+    full trials before skipping automatic candidates.
 - [Runtime and standard library contract implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
   - SArgs capture first, then arithmetic and selected library contracts, with
     focused checks and a commit after each slice.
