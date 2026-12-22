@@ -1,6 +1,7 @@
 //! A generated multiplier is shared by the whole image. A single cartridge
 //! site rarely pays for it, and standalone can keep MultI for other callers.
-//! Compare complete alternatives once, outside the placement search.
+//! Compare complete images. When placement owns a current checkpoint, the
+//! trial changes only helper selection at that input and reruns the core tail.
 use super::ir::*;
 use super::{Mir6502Config, MirDiagnostic, MirPeepholeReportMode, trace::Trace};
 
@@ -14,11 +15,12 @@ fn calls(program: &MirProgram, kind: MirRuntimeHelper) -> usize {
         .count()
 }
 
-pub(super) fn select<T>(
+pub(super) fn select<T, C>(
     source: MirProgram,
     config: &Mir6502Config,
     trace: &Trace,
-    build: impl Fn(MirProgram, &Mir6502Config, &Trace) -> Result<T, Vec<MirDiagnostic>>,
+    build: impl Fn(MirProgram, &Mir6502Config, bool) -> Result<(T, Option<C>), Vec<MirDiagnostic>>,
+    resume: impl Fn(&C, &T, &Mir6502Config) -> Result<T, Vec<MirDiagnostic>>,
     program: impl Fn(&T) -> &MirProgram,
     size: impl Fn(&T) -> Option<usize>,
 ) -> Result<T, Vec<MirDiagnostic>> {
@@ -28,7 +30,7 @@ pub(super) fn select<T>(
         || !config.enable_peepholes
         || !config.select_runtime_helpers
     {
-        return build(source, &off, trace);
+        return build(source, &off, false).map(|(output, _)| output);
     }
     let candidates: std::collections::BTreeSet<_> = source
         .routines
@@ -37,11 +39,11 @@ pub(super) fn select<T>(
         .map(|r| r.id)
         .collect();
     if candidates.is_empty() {
-        return build(source, &off, trace);
+        return build(source, &off, false).map(|(output, _)| output);
     }
     let report = off.peephole_report;
     off.peephole_report = MirPeepholeReportMode::Off;
-    let baseline = build(source.clone(), &off, trace)?;
+    let (baseline, checkpoint) = build(source.clone(), &off, true)?;
     let old = program(&baseline);
     let mut on = off.clone();
     on.enable_widened_byte_products = true;
@@ -52,24 +54,42 @@ pub(super) fn select<T>(
         .flat_map(|r| &r.blocks)
         .flat_map(|b| &b.ops)
         .any(|op| matches!(op, MirOp::RuntimeHelper { helper: MirRuntimeHelper::Mul, .. }));
-    let replay = (report != MirPeepholeReportMode::Off).then(|| source.clone());
+    let alternative = |config: &Mir6502Config| {
+        if let Some(checkpoint) = &checkpoint {
+            resume(checkpoint, &baseline, config)
+        } else {
+            // A guarded rewrite can make the earlier proofs inseparable from
+            // their original materialization. Reconstruct from source only here.
+            build(source.clone(), config, false).map(|(output, _)| output)
+        }
+    };
     let selected = if !remains {
         None
     } else {
         trace.count("widened_byte_product_trials", 1);
-        let trial = build(source, &on, trace);
-        trial.ok().filter(|candidate| {
+        trace.count(
+            if checkpoint.is_some() {
+                "widened_byte_product_resumes"
+            } else {
+                "widened_byte_product_rebuilds"
+            },
+            1,
+        );
+        alternative(&on).ok().filter(|candidate| {
             let new = program(candidate);
             calls(new, MirRuntimeHelper::MulByte) > calls(old, MirRuntimeHelper::MulByte)
                 && matches!((size(candidate), size(&baseline)), (Some(a), Some(b)) if a < b)
         })
     };
     trace.decision("widened-byte-products", candidates, |_| selected.is_some());
-    // Diagnostics belong to the selected compilation alone.
-    if let Some(source) = replay {
-        let mut chosen = if selected.is_some() { on } else { off };
-        chosen.peephole_report = report;
-        return build(source, &chosen, trace);
+    // Replaying the winning policy from a different input can produce a
+    // different executable. Use the same continuation for diagnostics.
+    if report != MirPeepholeReportMode::Off {
+        if selected.is_some() {
+            return alternative(config);
+        }
+        off.peephole_report = report;
+        return build(source, &off, false).map(|(output, _)| output);
     }
     Ok(selected.unwrap_or(baseline))
 }
@@ -81,8 +101,11 @@ mod tests {
     use crate::runtime::Runtime::{self, ActionCart, Standalone};
 
     fn nir(body: &str) -> crate::nir::NirProgram {
-        let source = format!("BYTE a,b CARD c,d,e,f,g,w PROC Main() {body} RETURN");
-        let ast = crate::parser::parse(&crate::lexer::tokenize(&source).unwrap()).unwrap();
+        lower(&format!("BYTE a,b CARD c,d,e,f,g,w PROC Main() {body} RETURN"))
+    }
+
+    fn lower(source: &str) -> crate::nir::NirProgram {
+        let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
         let model =
             crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
                 .unwrap();
@@ -102,6 +125,7 @@ mod tests {
         let output =
             mir6502::generate_output_with_trace(&n, 0x3000, &on, runtime, &mut session).unwrap();
         assert_eq!(session.manifest()["work"]["widened_byte_product_trials"], 1);
+        assert_eq!(session.manifest()["work"]["widened_byte_product_resumes"], 1);
         assert!(session.manifest()["final_snapshot"].is_number());
         if saves {
             assert!(
@@ -135,6 +159,67 @@ mod tests {
             4,
             true,
         );
+    }
+
+    #[test]
+    fn one_core_replay_preserves_accepted_placement_and_reported_output() {
+        let n = lower(
+            "BYTE a CARD result
+             BYTE FUNC Scan(BYTE POINTER p,q BYTE k) p==+1 q==+1 RETURN(p^+q^+k)
+             CARD FUNC Hold(CARD keep) Scan(1536,1600,1) RETURN(keep+1)
+             PROC Main() result=Hold(1)+CARD(a)*40 RETURN",
+        );
+        let config =
+            Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() };
+        let mut control = Mir6502Trace::default();
+        let off = Mir6502Config { enable_widened_byte_products: false, ..config.clone() };
+        let before =
+            mir6502::generate_output_with_trace(&n, 0x41c7, &off, Standalone, &mut control)
+                .unwrap();
+        assert!(
+            control
+                .events()
+                .iter()
+                .any(|e| e.kind.ends_with("home-result") && e.data["accepted"] == true)
+        );
+        let mut trial = Mir6502Trace::default();
+        let after =
+            mir6502::generate_output_with_trace(&n, 0x41c7, &config, Standalone, &mut trial)
+                .unwrap();
+        let a = &control.manifest()["work"];
+        let b = &trial.manifest()["work"];
+        assert_eq!(b["widened_byte_product_resumes"], 1, "{b}");
+        assert_eq!(b["materializations"], a["materializations"].as_u64().unwrap() + 1);
+        assert_eq!(b["parameter_home_trials"], a["parameter_home_trials"]);
+        assert!(
+            crate::codegen::format_load_file(&after).len()
+                < crate::codegen::format_load_file(&before).len()
+        );
+        let report = Mir6502Config { peephole_report: MirPeepholeReportMode::Aggregate, ..config };
+        let reported =
+            mir6502::generate_output_with_config_and_runtime(&n, 0x41c7, &report, Standalone)
+                .unwrap();
+        assert_eq!(after, reported);
+    }
+
+    #[test]
+    fn without_a_checkpoint_rebuild_from_the_original_source() {
+        let n = nir("c=CARD(a)*40");
+        let config =
+            Mir6502Config { enable_parameter_home_selection: false, ..Mir6502Config::optimized() };
+        let mut trial = Mir6502Trace::default();
+        let output =
+            mir6502::generate_output_with_trace(&n, 0x3000, &config, Standalone, &mut trial)
+                .unwrap();
+        assert_eq!(trial.manifest()["work"]["widened_byte_product_rebuilds"], 1);
+        let reference = mir6502::generate_output_with_config_and_runtime(
+            &n,
+            0x3000,
+            &Mir6502Config::optimized(),
+            Standalone,
+        )
+        .unwrap();
+        assert_eq!(output, reference);
     }
 
     #[test]

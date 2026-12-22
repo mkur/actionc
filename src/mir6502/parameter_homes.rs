@@ -29,7 +29,7 @@ mod zero_page;
 mod physical;
 mod indirect_subtraction;
 pub(super) mod persistent;
-pub(super) use physical::verify as verify_physical;
+pub(super) use physical::{verify as verify_physical, verify_relocation};
 #[cfg(test)]
 pub(super) use lifetimes::verify as verify_lifetimes;
 pub(super) use lifetimes::verify_with_address_control as verify_residence;

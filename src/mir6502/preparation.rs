@@ -125,11 +125,73 @@ pub(super) fn resume_output(
         config: original.config.clone(),
         helpers: original.helpers.clone(),
     };
-    let spill_source = spill_fallback.map(|_| input.program.clone());
-    let mut program = super::materialize::resume_core(input, origin, trace)?;
+    resume_image(nir, resume, input, config, origin, runtime, trace, spill_fallback, false)
+}
+
+impl SelectedCore {
+    /// Preserve the settings chosen by the earlier cost searches. Only the
+    /// product policy changes, even when the caller supplied a broader config.
+    pub fn product_input(&self, program: &MirProgram, config: &Mir6502Config) -> CoreInput {
+        let original = &self.checkpoint.input;
+        let mut settings = original.config.clone();
+        settings.enable_widened_byte_products = true;
+        settings.select_widening_byte_multiply = true;
+        settings.peephole_report = config.peephole_report;
+        CoreInput {
+            program: program.clone(),
+            config: settings,
+            helpers: original.helpers.clone(),
+        }
+    }
+}
+
+pub(super) fn resume_resolved(
+    input: CoreInput,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &super::trace::Trace,
+    report: bool,
+) -> Result<MirProgram, Vec<super::MirDiagnostic>> {
+    let mut program = super::materialize::resume_core(input, origin, report, trace)?;
     super::verify::verify_before_helper_resolution(&program, MirPhase::PostMaterialization, origin)?;
     super::runtime::resolve_helpers(&mut program, runtime)?;
     super::verify::verify_program_at_origin(&program, MirPhase::PostMaterialization, origin)?;
+    Ok(program)
+}
+
+pub(super) fn resume_products(
+    nir: &crate::nir::NirProgram,
+    resume: &Resume,
+    selected: &MirProgram,
+    control: &Executable,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &super::trace::Trace,
+) -> Result<Executable, Vec<super::MirDiagnostic>> {
+    // The accepted input already contains the chosen object homes. Spill
+    // homes are added after core lowering and cannot be copied by ID.
+    let spills = control.program.routines.iter().any(|r| !r.frame.spill_zp_slots.is_empty());
+    let input = resume.core.product_input(selected, config);
+    let candidate = resume_image(nir, resume, input, config, origin, runtime, trace,
+        spills.then_some(control), true)?;
+    super::parameter_homes::verify_relocation(control, &candidate, selected, selected)?;
+    Ok(candidate)
+}
+
+fn resume_image(
+    nir: &crate::nir::NirProgram,
+    resume: &Resume,
+    input: CoreInput,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &super::trace::Trace,
+    spill_fallback: Option<&Executable>,
+    report: bool,
+) -> Result<Executable, Vec<super::MirDiagnostic>> {
+    let spill_source = spill_fallback.map(|_| input.program.clone());
+    let mut program = resume_resolved(input, origin, runtime, trace, report)?;
     // Discover against this materialization: spill IDs are not stable across
     // core replay or coloring. Retain its unmodified layout for observation checks.
     let spill_baseline = spill_fallback.map(|_| program.clone());

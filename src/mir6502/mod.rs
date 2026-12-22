@@ -160,9 +160,23 @@ fn materialize_program_with_origin_and_runtime_traced(
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     byte_products::select(
         program, config, trace,
-        |program, config, trace| materialize_program_with_origin_and_runtime_preserving(
-            program, config, origin, runtime, trace,
-            &mut late_cleanup::preservation::Preservation::new(false), None),
+        |program, config, capture| {
+            let mut core = None;
+            let program = materialize_program_with_origin_and_runtime_preserving(
+                program, config, origin, runtime, trace,
+                &mut late_cleanup::preservation::Preservation::new(false),
+                capture.then_some(&mut core),
+            )?;
+            Ok((program, core))
+        },
+        |core, _, config| {
+            let input = core.product_input(&core.checkpoint.input.program, config);
+            let resolved = preparation::resume_resolved(input, origin, runtime, trace, true)?;
+            finish_materialization(
+                resolved, config, origin, runtime, trace,
+                &mut late_cleanup::preservation::Preservation::new(false), &core.staging_routines,
+            )
+        },
         |program| program,
         |program| PreEmission::new(program, origin).image_size(runtime, trace),
     )
@@ -665,14 +679,17 @@ fn generate_output_impl(
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
     let selected = byte_products::select(
         lower_program(nir)?, config, trace,
-        |mir, config, trace| {
+        |mir, config, _| {
             let (mir, resume) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
             let baseline = finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)?;
-            let (selected, _) = parameter_homes::select_output(
+            let (selected, input) = parameter_homes::select_output(
                 nir, baseline, resume.as_ref(), config, origin, runtime, trace,
             );
-            Ok(selected)
+            Ok((selected, resume.zip(input)))
         },
+        |(resume, input), control, config| preparation::resume_products(
+            nir, resume, input, control, config, origin, runtime, trace,
+        ),
         |executable| &executable.program,
         |executable| Some(crate::codegen::format_load_file(&executable.output).len()),
     )?;

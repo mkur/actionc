@@ -194,7 +194,7 @@ pub(super) fn check_entering_homes(
     Ok(())
 }
 
-pub(super) fn verify_relocation(
+pub(in crate::mir6502) fn verify_relocation(
     old: &super::super::preparation::Executable,
     new: &super::super::preparation::Executable,
     old_input: &MirProgram,

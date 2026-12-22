@@ -1417,10 +1417,11 @@ pub(super) fn materialize_prepared(
 }
 
 pub(super) fn resume_core(
-    input: super::preparation::CoreInput, origin: u16, trace: &crate::mir6502::trace::Trace,
+    input: super::preparation::CoreInput, origin: u16, report: bool,
+    trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     super::verify_program(&input.program, MirPhase::PreMaterialization)?;
-    materialize_core(input.program, &input.config, origin, false, trace, Some(input.helpers), None)
+    materialize_core(input.program, &input.config, origin, report, trace, Some(input.helpers), None)
 }
 
 fn materialize_core(
