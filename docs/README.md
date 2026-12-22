@@ -385,6 +385,8 @@ crowding the active reference set.
 - [MIR6502 runtime provider consistency implementation plan](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_IMPLEMENTATION_PLAN.md)
   - paired controls and shared contract checks for SArgs, pointer retention
     and named zero-page homes.
+- [MIR6502 word products of zero-extended bytes](MIR6502_WIDENING_BYTE_MULTIPLY_IMPLEMENTATION_PLAN.md)
+  - operand proofs, linked helper costs and full-word runtime checks.
 - [Runtime and standard library contract implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
   - SArgs capture first, then arithmetic and selected library contracts, with
     focused checks and a commit after each slice.
