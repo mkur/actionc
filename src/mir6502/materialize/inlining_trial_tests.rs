@@ -17,13 +17,13 @@ fn modern_trial_program(source: &str) -> MirProgram {
     mir6502::lower_program(&nir::optimize_program(&raw).unwrap()).unwrap()
 }
 
-fn inline_trial(
+fn inline_trial<const OPTIMIZE_TRIALS: bool>(
     source: &str,
     trace: &crate::mir6502::trace::Trace,
 ) -> crate::mir6502::preparation::PreparedProgram {
     let program = modern_trial_program(source);
     let census = analyze(&program);
-    materialize_traced(
+    select::<OPTIMIZE_TRIALS>(
         program,
         census,
         &Mir6502Config::optimized(),
@@ -44,7 +44,10 @@ fn inline_trial_costs_and_returned_program_follow_the_winner() {
         ("PROC Main() RETURN", vec![]),
     ] {
         let session = Mir6502Trace::default();
-        let winner = inline_trial(source, &session.context());
+        let winner = inline_trial::<true>(source, &session.context());
+        let reference = Mir6502Trace::default();
+        let replayed = inline_trial::<false>(source, &reference.context());
+        assert_eq!(winner, replayed);
         let decisions: Vec<_> =
             session.events().into_iter().filter(|e| e.kind == "inline-selection").collect();
         assert_eq!(
@@ -68,11 +71,16 @@ fn inline_trial_costs_and_returned_program_follow_the_winner() {
         assert_eq!(count("inline_trials"), trials);
         assert_eq!(count("inline_baseline_materializations"), u64::from(trials > 0));
         assert_eq!(count("inline_candidate_materializations"), trials);
-        assert_eq!(count("inline_replay_materializations"), u64::from(trials > 0));
-        assert_eq!(count("materializations"), 1 + trials + u64::from(trials > 0));
+        assert_eq!(count("inline_replay_materializations"), 0);
+        assert_eq!(count("inline_winner_reuses"), u64::from(trials > 0));
+        assert_eq!(count("materializations"), 1 + trials);
+        assert_eq!(
+            reference.manifest()["work"]["materializations"],
+            1 + trials + u64::from(trials > 0)
+        );
         assert!(winner.checkpoint().is_some());
         let truncated = Mir6502Trace::new(TraceOptions { max_bytes: 1, ..Default::default() });
-        let other = inline_trial(source, &truncated.context());
+        let other = inline_trial::<true>(source, &truncated.context());
         assert_eq!(&truncated.manifest()["work"], work);
         assert_eq!(other, winner);
     }

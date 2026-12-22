@@ -496,6 +496,18 @@ pub(in crate::mir6502) fn materialize_traced(
     runtime: Runtime,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
+    select::<true>(program, census, config, origin, runtime, trace)
+}
+
+// Tests can run the original full search and final replay as a reference.
+fn select<const OPTIMIZE_TRIALS: bool>(
+    program: MirProgram,
+    census: LeafCensus,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: Runtime,
+    trace: &crate::mir6502::trace::Trace,
+) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
     trace.run("inlining", |trace| {
     trace.snapshot("attempt-input", &program);
 
@@ -884,13 +896,21 @@ pub(in crate::mir6502) fn materialize_traced(
     }
     maybe_report_peepholes(&current, &stats, config);
     trace.snapshot("inline-selected-source", &current);
-    let replay = trace.child("inline-final-rematerialization", "selected-input-replay");
-    let mut result = trace.count_materializations("inline_replay_materializations", || {
-        crate::mir6502::materialize_resolved_program_traced(
-            current, config, origin, runtime, true, &replay,
-        )
-    })?;
-    apply_helper_placements(&mut result, &helper_placements);
+    let result = if OPTIMIZE_TRIALS && !super::stats::reporting_enabled(config) {
+        // The winning trial already owns its helper order and any checkpoint
+        // invalidation. Rejected trials never advance this pair.
+        trace.count("inline_winner_reuses", 1);
+        baseline
+    } else {
+        let replay = trace.child("inline-final-rematerialization", "selected-input-replay");
+        let mut result = trace.count_materializations("inline_replay_materializations", || {
+            crate::mir6502::materialize_resolved_program_traced(
+                current, config, origin, runtime, true, &replay,
+            )
+        })?;
+        apply_helper_placements(&mut result, &helper_placements);
+        result
+    };
     trace.event("helper-placement", || serde_json::json!({ "placements": helper_placements.iter().map(|(h,a)| (h.0,a.0)).collect::<Vec<_>>() }));
     crate::mir6502::verify_program_at_origin(&result, MirPhase::PreEmission, origin)?;
     Ok(result)

@@ -125,7 +125,7 @@ fn sessions_are_isolated_and_failures_and_truncation_are_explicit() {
 }
 
 #[test]
-fn nested_trials_have_scoped_results_and_selected_inlining_is_replayed() {
+fn nested_trials_keep_scoped_results_and_only_replay_inlining_for_reports() {
     let input = nir(
         "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN",
     );
@@ -151,12 +151,21 @@ fn nested_trials_have_scoped_results_and_selected_inlining_is_replayed() {
     );
     let events = trace.events();
     assert_eq!(trace.manifest()["status"], "complete");
-    assert!(
-        events
-            .iter()
-            .any(|e| e.kind == "attempt-start"
-                && e.data["stage"] == "inline-final-rematerialization")
-    );
+    let replay = |e: &mir6502::trace::TraceEvent| {
+        e.kind == "attempt-start" && e.data["stage"] == "inline-final-rematerialization"
+    };
+    assert!(!events.iter().any(replay));
+    assert_eq!(trace.manifest()["work"]["inline_winner_reuses"], 1);
+    let report = Mir6502Config {
+        peephole_report: mir6502::MirPeepholeReportMode::Aggregate,
+        ..config
+    };
+    let mut reported = Mir6502Trace::default();
+    let with_report = mir6502::generate_output_with_trace(
+        &input, 0x3000, &report, Runtime::ActionCart, &mut reported,
+    ).unwrap();
+    assert_eq!(output, with_report);
+    assert_eq!(reported.events().iter().filter(|e| replay(e)).count(), 1);
     assert!(events.iter().any(|e| e.kind == "inline-selection"));
     for end in events
         .iter()
