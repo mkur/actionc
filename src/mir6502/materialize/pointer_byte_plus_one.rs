@@ -1,6 +1,6 @@
 //! Adjacent fixed-pair fusion after all previous final selectors have finished.
 use super::*;
-use crate::mir6502::{PreEmission, RewriteInput, late_rewrite::restore_rejected};
+use crate::mir6502::{LateProgram, PreEmission, RewriteInput, late_rewrite::restore_proposal};
 use crate::mir6502::analysis::{
     effects::MirFlagSet, pointer_byte_plus_one as facts, sites::MirSite,
 };
@@ -150,18 +150,20 @@ pub(in crate::mir6502) fn select_costed(
     origin: u16,
     runtime: crate::runtime::Runtime,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_costed_traced(baseline, config, origin, runtime, &crate::mir6502::trace::Trace::disabled())
+    select_costed_traced(
+        LateProgram::new(baseline, origin), config, runtime, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 pub(in crate::mir6502) fn select_costed_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     config: &Mir6502Config,
-    origin: u16,
     _runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("pointer_byte_plus_one", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        let baseline = input.program();
+        trace.snapshot("attempt-input", baseline);
 
         if !baseline
             .routines
@@ -169,23 +171,24 @@ pub(in crate::mir6502) fn select_costed_traced(
             .flat_map(|r| &r.blocks)
             .any(|b| b.ops.windows(2).any(|ops| facts::shape(ops).is_ok()))
         {
-            return Ok(baseline);
+            return Ok(input);
         }
-        let callees = MirKnownCalleeSummaries::analyze_for_rewriting(&baseline);
-        let original = PreEmission::new(&baseline, origin);
-        let Some((mut proposed, mut stats, affected)) =
-            apply_traced(&baseline, &callees, None, trace)
+        let callees = MirKnownCalleeSummaries::analyze_for_rewriting(baseline);
+        let original = input.view();
+        let Some((proposed, mut stats, affected)) =
+            apply_traced(baseline, &callees, None, trace)
         else {
-            return Ok(baseline);
+            return Ok(input);
         };
         if affected.is_empty() {
-            maybe_report_peepholes(&baseline, &stats, config);
-            return Ok(baseline);
+            maybe_report_peepholes(baseline, &stats, config);
+            return Ok(input);
         }
-        let trial = PreEmission::new(&proposed, origin);
+        let mut selection = input.proposal(proposed);
+        let trial = selection.view();
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
-        let proposal = RewriteInput::new(&proposed);
+        let proposal = RewriteInput::new(selection.program());
         let exits_before_filter = proposal.summaries();
         // Keep the original decline reason even if a routine is restored.
         let declined_exits: BTreeSet<_> = affected.iter().copied()
@@ -204,15 +207,16 @@ pub(in crate::mir6502) fn select_costed_traced(
         let (candidate, proposal, retained) = if accepted == affected {
             (trial, proposal, cost)
         } else {
-            restore_rejected(&baseline, &mut proposed, &affected, &accepted);
-            (PreEmission::new(&proposed, origin), RewriteInput::new(&proposed), None)
+            selection = restore_proposal(&input, selection, &affected, &accepted);
+            (selection.view(), RewriteInput::new(selection.program()), None)
         };
+        let proposed = selection.program();
         if !accepted.is_empty() {
             // These operands are literal fixed physical pairs. Reconstruct the
             // typed proof after selection; code/data relocation cannot change
             // their disjointness and no frame or allocation may change.
-            let replay = apply_traced(&baseline, &callees, Some(&accepted), trace)
-                .is_some_and(|(p, _, _)| p == proposed);
+            let replay = apply_traced(baseline, &callees, Some(&accepted), trace)
+                .is_some_and(|(p, _, _)| &p == proposed);
             let final_callees = proposal.summaries();
             let good = replay
                 && candidate.verify().is_ok()
@@ -248,12 +252,8 @@ pub(in crate::mir6502) fn select_costed_traced(
                 stats.count_for(id, "pointer-byte-plus-one-selected"),
             );
         }
-        let result = if accepted.is_empty() {
-            baseline
-        } else {
-            proposed
-        };
-        maybe_report_peepholes(&result, &stats, config);
+        let result = if accepted.is_empty() { input } else { selection };
+        maybe_report_peepholes(result.program(), &stats, config);
         Ok(result)
     })
 }

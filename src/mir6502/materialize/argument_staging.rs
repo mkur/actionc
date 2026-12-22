@@ -1,7 +1,7 @@
 //! Retain a captured argument's high byte in X without changing its homes,
 //! stores, source reads, call, or the machine state at the call boundary.
 use super::*;
-use crate::mir6502::{PreEmission, RewriteInput, late_rewrite::restore_rejected};
+use crate::mir6502::{LateProgram, PreEmission, RewriteInput, late_rewrite::{restore_proposal, restore_rejected}};
 use crate::mir6502::analysis::{
     argument_staging::MAX_SETUP_OPS, call_predicates::ordinary_source, effects::MirFlagSet,
     known_callees::MirKnownCalleeSummaries,
@@ -367,44 +367,47 @@ pub(in crate::mir6502) fn select_costed(
     runtime: crate::runtime::Runtime,
     eligible: &BTreeSet<RoutineId>,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_costed_traced(baseline, config, origin, runtime, eligible, &crate::mir6502::trace::Trace::disabled())
+    select_costed_traced(
+        LateProgram::new(baseline, origin), config, runtime, eligible, &crate::mir6502::trace::Trace::disabled(),
+    ).map(LateProgram::into_program)
 }
 
 pub(in crate::mir6502) fn select_costed_traced(
-    baseline: MirProgram,
+    input: LateProgram,
     config: &Mir6502Config,
-    origin: u16,
     _runtime: crate::runtime::Runtime,
     eligible: &BTreeSet<RoutineId>,
     trace: &crate::mir6502::trace::Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("argument_staging", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        let baseline = input.program();
+        trace.snapshot("attempt-input", baseline);
 
         if !baseline.routines.iter().any(|r| {
             r.blocks
                 .iter()
                 .any(|b| (5..b.ops.len()).any(|i| arithmetic_capture(r, b, i).is_some()))
         }) {
-            return Ok(baseline);
+            return Ok(input);
         }
-        let original = PreEmission::new(&baseline, origin);
+        let original = input.view();
         let Some(physical) =
-            register_copies::physical_memory_input(&original, &baseline, trace)
+            register_copies::physical_memory_input(&original, baseline, trace)
         else {
-            return Ok(baseline);
+            return Ok(input);
         };
-        let source = RewriteInput::new(&baseline);
-        let Some((mut proposed, mut stats, affected)) =
+        let source = RewriteInput::new(baseline);
+        let Some((proposed, mut stats, affected)) =
             apply_traced(&source, &physical, eligible, trace)
         else {
-            return Ok(baseline);
+            return Ok(input);
         };
         if affected.is_empty() {
-            maybe_report_peepholes(&baseline, &stats, config);
-            return Ok(baseline);
+            maybe_report_peepholes(baseline, &stats, config);
+            return Ok(input);
         }
-        let trial = PreEmission::new(&proposed, origin);
+        let mut selection = input.proposal(proposed);
+        let trial = selection.view();
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
         let mut accepted = affected
@@ -419,14 +422,15 @@ pub(in crate::mir6502) fn select_costed_traced(
         let (candidate, retained) = if accepted == affected {
             (trial, cost)
         } else {
-            restore_rejected(&baseline, &mut proposed, &affected, &accepted);
-            (PreEmission::new(&proposed, origin), None)
+            selection = restore_proposal(&input, selection, &affected, &accepted);
+            (selection.view(), None)
         };
-        let replayed = register_copies::physical_memory_input(&candidate, &baseline, trace)
+        let proposed = selection.program();
+        let replayed = register_copies::physical_memory_input(&candidate, baseline, trace)
             .and_then(|map| apply_traced(&source, &map, eligible, trace))
             .is_some_and(|(mut replay, _, _)| {
-                restore_rejected(&baseline, &mut replay, &affected, &accepted);
-                replay == proposed
+                restore_rejected(baseline, &mut replay, &affected, &accepted);
+                &replay == proposed
             });
         let final_ok = replayed
             && candidate.verify().is_ok()
@@ -458,18 +462,14 @@ pub(in crate::mir6502) fn select_costed_traced(
         }
         maybe_report_peepholes(
             if accepted.is_empty() {
-                &baseline
+                baseline
             } else {
-                &proposed
+                proposed
             },
             &stats,
             config,
         );
-        Ok(if accepted.is_empty() {
-            baseline
-        } else {
-            proposed
-        })
+        Ok(if accepted.is_empty() { input } else { selection })
     })
 }
 

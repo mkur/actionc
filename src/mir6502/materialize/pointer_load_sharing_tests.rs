@@ -192,7 +192,14 @@ fn pointer_load_sharing_unknown_emission_cost_restores_the_baseline() {
         *target = MirCallTarget::Routine(RoutineId(u32::MAX));
     }
     assert!(image_size(&old, 0x3000, crate::compiler::Runtime::ActionCart).is_none());
-    assert_eq!(selected(old.clone()), old);
+    let returned = select_costed_traced(
+        LateProgram::new(old.clone(), 0x3000),
+        &Mir6502Config::optimized(),
+        crate::compiler::Runtime::ActionCart,
+        &crate::mir6502::trace::Trace::disabled(),
+    ).unwrap();
+    assert!(!returned.verified());
+    assert_eq!(returned.into_program(), old);
 }
 
 fn fragment(enabled: bool, origin: u16) -> (Vec<u8>, u16, u16) {

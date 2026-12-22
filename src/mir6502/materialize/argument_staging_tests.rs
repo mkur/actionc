@@ -114,19 +114,47 @@ fn argument_staging_keeps_all_stores_homes_source_reads_and_calls() {
     let counts = std::rc::Rc::default();
     let trace = crate::mir6502::trace::Trace::with_counts(std::rc::Rc::clone(&counts));
     let reported = select_costed_traced(
-        old,
+        LateProgram::new(old, 0x3000),
         &Mir6502Config {
             peephole_report: crate::mir6502::MirPeepholeReportMode::PerRoutine,
             ..Mir6502Config::optimized()
         },
-        0x3000,
         crate::runtime::Runtime::Standalone,
         &eligible,
         &trace,
     )
     .unwrap();
-    assert_eq!(new, reported);
+    assert!(reported.verified());
+    assert_eq!(new, reported.into_program());
     assert_eq!(counts.borrow()["emission_invocations"], 2);
+}
+
+#[test]
+fn restoring_staged_routines_discards_only_the_trial_check() {
+    let source = LateProgram::new(baseline(), 0x3000);
+    let p = source.program();
+    let eligible = p.routines.iter().map(|r| r.id).collect();
+    let trace = crate::mir6502::trace::Trace::disabled();
+    let physical = register_copies::physical_memory_input(&source.view(), p, &trace).unwrap();
+    let (proposal, _, affected) = apply(p, &physical, &eligible).unwrap();
+    let keep = BTreeSet::from([*affected.first().unwrap()]);
+    assert!(affected.len() > keep.len());
+    for accepted in [&keep, &BTreeSet::new()] {
+        let trial = source.proposal(proposal.clone());
+        trial.view().measure(&trace).unwrap();
+        assert!(trial.verified());
+        let mixed = restore_proposal(&source, trial, &affected, accepted);
+        assert!(!mixed.verified());
+        mixed.view().measure(&trace).unwrap();
+        assert!(mixed.verified());
+        assert!(!mixed.view().measured());
+        for (old, actual) in p.routines.iter().zip(&mixed.program().routines) {
+            assert_eq!(actual != old, accepted.contains(&old.id));
+        }
+        // A later rejection still has the independent, verified baseline.
+        assert!(source.verified());
+        assert_eq!(mixed.program() == source.program(), accepted.is_empty());
+    }
 }
 
 #[test]

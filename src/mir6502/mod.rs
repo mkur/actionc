@@ -283,12 +283,10 @@ fn finish_materialization(
         trace.skipped("pointer-promotion", "disabled-or-ineligible");
         baseline
     };
-    let baseline = baseline.into_program();
     let baseline = if !staging_routines.is_empty() {
         preservation.select(Family::ArgumentStaging, baseline, |baseline| materialize::argument_staging::select_costed_traced(
             baseline,
             config,
-            origin,
             runtime,
             &staging_routines,
             trace,
@@ -299,7 +297,7 @@ fn finish_materialization(
     };
     let baseline = if config.enable_peepholes && config.enable_pointer_byte_plus_one_fusion {
         preservation.select(Family::PointerBytePlusOne, baseline, |baseline| materialize::pointer_byte_plus_one::select_costed_traced(
-            baseline, config, origin, runtime, trace,
+            baseline, config, runtime, trace,
         ))?
     } else {
         trace.skipped("pointer-byte-plus-one", "disabled-or-ineligible");
@@ -307,12 +305,13 @@ fn finish_materialization(
     };
     let baseline = if config.enable_peepholes && config.enable_pointer_load_sharing {
         preservation.select(Family::PointerLoadSharing, baseline, |baseline| materialize::pointer_load_sharing::select_costed_traced(
-            baseline, config, origin, runtime, trace,
+            baseline, config, runtime, trace,
         ))?
     } else {
         trace.skipped("pointer-load-sharing", "disabled-or-ineligible");
         baseline
     };
+    let baseline = baseline.into_program();
     let baseline = if config.enable_peepholes && config.enable_argument_x_forwarding {
         preservation.select(Family::ArgumentXForwarding, baseline, |baseline| materialize::argument_staging::select_x_forwarding_costed_traced(
             baseline, config, origin, runtime, trace,
