@@ -1,0 +1,5 @@
+program,runtime,compiler,trace_status,output_identity,materializations,parameter_home_trials,cross_call_home_trials,widened_byte_product_trials,widened_byte_product_resumes,core_callee_summary_builds,rewrite_analysis_builds,emission_invocations,inner_emission_probes
+robot,standalone,previous,truncated,b17ac25acba3e950,24,4,2,1,0,48,118470,178,1424
+robot,standalone,replay,complete,b17ac25acba3e950,13,2,1,1,1,26,64385,112,896
+tn,standalone,previous,complete,2a24eefcc45ed8bc,3,1,1,0,0,6,24262,80,480
+tn,standalone,replay,complete,2a24eefcc45ed8bc,3,1,1,0,0,6,24262,80,480

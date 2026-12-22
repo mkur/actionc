@@ -8,7 +8,12 @@ and 40 in X. Both result bytes survive. In Mr. Robot's `ROOM.Change` this
 removes 16 bytes of staging, including the stores to $84 and $85. The
 multiplier still owns its documented scratch space.
 
-## Results
+The [checkpoint replay audit](../../MIR6502_BYTE_PRODUCT_COST_AUDIT.md)
+records a subsequent reduction in compiler CPU time. It also covers the
+[two additional savings in Lander](replay-changes.csv). All other images
+and assembly listings match the initial measurements below.
+
+## Initial results
 
 The [54 paired images](images.csv) cover 27 program and runtime combinations
 in each tree. Five shrank and 49 were byte-identical. All baseline hashes
@@ -90,7 +95,9 @@ opportunities against normal helper selection. It skips the alternative
 without a proven candidate and a surviving general multiply in a candidate
 routine. The alternative also permits direct byte products to share the
 generated routine on cartridge. The final executable comparison includes
-runtime dependencies, placement and branch sizes. A tie, unmeasurable
+runtime dependencies, placement and branch sizes. The alternative now
+starts from the chosen placement when a valid checkpoint is available.
+Otherwise the compiler rebuilds it from the original MIR. A tie, unmeasurable
 candidate or failed alternative retains the control. The materialized MIR
 inspection path uses its own linked size before final parameter placement.
 
@@ -112,10 +119,12 @@ XEX shrinks from 771 to 641 bytes. Both cartridge versions are 627 bytes.
 
 ### Compile-time tradeoff
 
-The implementation can perform **one additional complete backend run**
-including placement for an eligible program. This is the main remaining
-cost. A requested peephole report replays the winner for diagnostics.
-The [workspace timings](timing.csv) use a warm-up (iteration zero) and
+The initial implementation repeated the entire backend search for an
+eligible program. The [checkpoint replay measurements](../../MIR6502_BYTE_PRODUCT_COST_AUDIT.md#compiler-cost)
+show how much of that cost remains. A requested peephole report replays
+the winner for diagnostics.
+
+The original [workspace timings](timing.csv) use a warm-up (iteration zero) and
 three alternating measurements per compiler. The qualification jobs ran
 concurrently, so the table reports median process CPU seconds. All output
 files were checked against the corresponding XEX.
@@ -126,7 +135,7 @@ files were checked against the corresponding XEX.
 | TN, cartridge | 4.412 | 4.363 |
 | TN, standalone | 4.483 | 4.294 |
 
-Mr. Robot pays for the comparison. TN has direct byte products and skips
+Mr. Robot paid for the comparison. TN has direct byte products and skips
 the trial. Small timing differences on TN are within run-to-run variation.
 
 ## Reproduction and checks
@@ -146,7 +155,7 @@ eight glyph rows. For Lander use row pointers to $8000+40*i and fill the
 screen and guards with $55. Draw digit 9 at x=35 in color 3 or draw two
 lives, then compare every byte with a reference pixel update.
 
-Release qualification passed 1,759 MIR6502 library tests and 206
+Initial release qualification passed 1,759 MIR6502 library tests and 206
 integration tests across the MIR6502 and MADS targets in the workspace.
 The first library run exposed the stride-20 assertion described above.
 The full library selection passed after updating that test. The clean

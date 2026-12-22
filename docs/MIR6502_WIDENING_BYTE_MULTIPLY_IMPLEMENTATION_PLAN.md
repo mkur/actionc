@@ -1,7 +1,8 @@
 # MIR6502 word products of zero-extended bytes
 
 Implemented for optimized MIR6502 on both runtimes. See the
-[image sizes, execution times and compiler cost](benchmarks/6502-byte-products/README.md).
+[image sizes and execution times](benchmarks/6502-byte-products/README.md)
+and the [cost of replaying the alternative from the chosen placement](MIR6502_BYTE_PRODUCT_COST_AUDIT.md).
 
 ## Goal
 

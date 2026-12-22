@@ -1,0 +1,3 @@
+tree,program,runtime,origin,previous_xex,replay_xex,delta_bytes,replay_sha256
+clean,lander,cart,0x3000,7831,7776,-55,5bcb6579ab7bb316d0a708320420c62c71c7addd1c16ba68ce787c68124c7e3b
+clean,lander,standalone,0x3000,8627,8576,-51,3a3406623607049e1b026019c366fc2e02e0e01196119d4ad10045aee337cb74
