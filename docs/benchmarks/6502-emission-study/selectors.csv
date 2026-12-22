@@ -1,0 +1,51 @@
+case,trial,selector,attempt,requests,owners,returned,decision,accepted,rejected,elapsed_ns,outside_measured_ns,verify_ns,layout_ns,map_ns,write_ns,finalize_ns,package_ns,iterations,probes,replays,finalizations,packages,visits,branch_tails
+robot-standalone,initial,record_bases,9114,4,2,True,accepted,13 14 18 38 41,,60839000,6268084,16670208,31699833,3305667,2499041,396167,0,8,32,0,4,0,2664,0
+robot-standalone,initial,register_copies,9134,4,2,True,accepted,14 18 36 38,,222285166,166201957,17364917,32422667,3413917,2453291,428417,0,8,32,0,4,0,2664,0
+robot-standalone,initial,pointer_retention,9221,1,1,True,no selection,,,65392333,46084875,8653541,8300542,1648625,610958,93792,0,2,8,0,1,0,666,0
+robot-standalone,initial,pointer-promotion,9237,1,1,True,no selection,,,33599875,15045501,8372167,7826541,1640083,607833,107750,0,2,8,0,1,0,666,0
+robot-standalone,initial,pointer_byte_plus_one,9240,0,0,True,no selection,,,266333,266333,0,0,0,0,0,0,0,0,0,0,0,0,0
+robot-standalone,initial,pointer_load_sharing,9241,0,0,True,no selection,,,225708,225708,0,0,0,0,0,0,0,0,0,0,0,0,0
+robot-standalone,initial,argument_staging/x_forwarding,9242,7,2,True,accepted,6 12 20 41 43 50 51 53 55,,109624500,30928832,16712625,53767666,3329458,4233667,650794,1458,14,56,0,7,2,4662,0
+robot-standalone,initial,word_load_sharing,9278,7,2,True,accepted,6,,108172042,28821542,16562251,54631457,3288250,4180166,686751,1625,14,56,0,7,2,4662,0
+robot-standalone,parameters,record_bases,13919,4,2,True,accepted,13 14 18 38 41,,58476833,5762251,16978000,29855417,3190417,2316124,374624,0,8,32,0,4,0,2664,0
+robot-standalone,parameters,register_copies,13939,4,2,True,accepted,14 18 36 38,,205523667,152408917,17252417,29890416,3307667,2293709,370541,0,8,32,0,4,0,2664,0
+robot-standalone,parameters,pointer_retention,14024,1,1,True,no selection,,,77303083,58791125,8770709,7436125,1628958,584000,92166,0,2,8,0,1,0,666,0
+robot-standalone,parameters,pointer-promotion,14040,1,1,True,no selection,,,33908959,15117584,8936333,7329917,1692125,735583,97417,0,2,8,0,1,0,666,0
+robot-standalone,parameters,pointer_byte_plus_one,14043,0,0,True,no selection,,,274792,274792,0,0,0,0,0,0,0,0,0,0,0,0,0
+robot-standalone,parameters,pointer_load_sharing,14044,0,0,True,no selection,,,221416,221416,0,0,0,0,0,0,0,0,0,0,0,0,0
+robot-standalone,parameters,argument_staging/x_forwarding,14045,7,2,True,accepted,6 12 20 41 43 50 51 53 55,,109836166,31355582,17454000,52989667,3259917,4072958,702876,1166,14,56,0,7,2,4662,0
+robot-standalone,parameters,word_load_sharing,14081,7,2,True,accepted,6,,106240167,28441083,17295500,52469459,3296042,4062625,673917,1541,14,56,0,7,2,4662,0
+robot-standalone,cross-call,record_bases,18721,4,2,True,accepted,13 14 18 38 41,,121029708,3641583,82815583,28728209,3249541,2211667,383125,0,8,32,0,4,0,2664,0
+robot-standalone,cross-call,register_copies,18741,4,2,True,accepted,14 18 36 38,,202939667,83992334,84422542,28660833,3319333,2192541,352084,0,8,32,0,4,0,2664,0
+robot-standalone,cross-call,pointer_retention,18826,4,2,True,accepted,39,,235702792,119508625,82357250,27968041,3332709,2173917,362250,0,8,32,0,4,0,2664,0
+robot-standalone,cross-call,pointer-promotion,18861,1,1,True,no selection,,,64108500,14467166,40397709,7036750,1575375,543583,87917,0,2,8,0,1,0,666,0
+robot-standalone,cross-call,pointer_byte_plus_one,18864,0,0,True,no selection,,,236458,236458,0,0,0,0,0,0,0,0,0,0,0,0,0
+robot-standalone,cross-call,pointer_load_sharing,18865,0,0,True,no selection,,,219417,219417,0,0,0,0,0,0,0,0,0,0,0,0,0
+robot-standalone,cross-call,argument_staging/x_forwarding,18866,7,2,True,accepted,6 12 20 41 43 50 51 53 55,,167975584,30787629,80597167,48928914,3218334,3823082,618417,2041,14,56,0,7,2,4662,0
+robot-standalone,cross-call,word_load_sharing,18902,1,1,True,no selection,,,62436459,13427709,39840000,6972208,1566834,541083,88625,0,2,8,0,1,0,666,0
+robot-standalone,products,record_bases,23528,4,2,True,accepted,13 14 18 38 41,,117387541,3441207,79940832,28284751,3168917,2194168,357666,0,8,32,0,4,0,2664,0
+robot-standalone,products,register_copies,23548,4,2,True,accepted,14 18 36 38,,198175917,81737707,82372499,28195959,3302958,2209543,357251,0,8,32,0,4,0,2664,0
+robot-standalone,products,pointer_retention,23633,4,2,True,accepted,39,,232302000,117485000,80836875,28126542,3320333,2183125,350125,0,8,32,0,4,0,2664,0
+robot-standalone,products,pointer-promotion,23668,1,1,True,no selection,,,63270750,14327958,39677958,7065708,1562458,549584,87084,0,2,8,0,1,0,666,0
+robot-standalone,products,pointer_byte_plus_one,23671,0,0,True,no selection,,,241083,241083,0,0,0,0,0,0,0,0,0,0,0,0,0
+robot-standalone,products,pointer_load_sharing,23672,0,0,True,no selection,,,224042,224042,0,0,0,0,0,0,0,0,0,0,0,0,0
+robot-standalone,products,argument_staging/x_forwarding,23673,7,2,True,accepted,6 12 20 41 43 50 51 53 55,,165844084,30395039,78881875,49067250,3137208,3759501,601211,2000,14,56,0,7,2,4662,0
+robot-standalone,products,word_load_sharing,23709,1,1,True,no selection,,,62676417,13569793,39866958,7038791,1566208,545334,89333,0,2,8,0,1,0,666,0
+tn-cart,initial,record_bases,14743,1,1,True,no selection,,,12814584,1071125,5169042,4967083,1019125,494417,93792,0,2,6,0,1,0,672,0
+tn-cart,initial,register_copies,14762,2,2,True,rejected,,44 49 89,62149708,38758541,10188042,9975125,2075167,970291,182542,0,4,12,0,2,0,1344,0
+tn-cart,initial,pointer_retention,14851,4,2,True,accepted,73 74,,77924625,43746252,10143457,19682124,2059459,1921042,372291,0,8,24,0,4,0,2688,0
+tn-cart,initial,pointer-promotion,14900,1,1,True,no selection,,,24411834,12650877,5187375,4991958,1003666,485333,92625,0,2,6,0,1,0,672,0
+tn-cart,initial,pointer_byte_plus_one,14903,5,2,True,accepted,50,,63790917,24747500,10538250,25572916,0,2457417,473125,1709,10,30,0,5,2,3360,0
+tn-cart,initial,pointer_load_sharing,14916,7,2,True,accepted,50,,77134458,24950794,10566292,35396999,2083958,3476499,658292,1624,14,42,0,7,2,4704,0
+tn-cart,initial,argument_staging/x_forwarding,14933,7,2,True,accepted,46 50 60 61 70 71,,84333417,25390461,13893458,38783292,1983249,3614123,667376,1458,14,42,0,7,2,4704,0
+tn-cart,initial,word_load_sharing,14963,7,2,True,accepted,73 74,,78913250,25740669,10417458,36471541,2024750,3558624,698501,1707,14,42,0,7,2,4704,0
+tn-cart,initial,pointer_retention/checked_ranges,14983,1,1,True,no selection,,,24435167,12531917,5158833,5112292,1028000,505083,99042,0,2,6,0,1,0,672,0
+tn-cart,cross-call,record_bases,22544,1,1,True,no selection,,,43364125,984625,36120000,4697250,1015458,456500,90292,0,2,6,0,1,0,672,0
+tn-cart,cross-call,register_copies,22558,4,2,True,accepted,49 89,,131593791,35510333,73562083,18311750,2065541,1796501,347583,0,8,24,0,4,0,2688,0
+tn-cart,cross-call,pointer_retention,22651,4,2,True,accepted,73 74,,164777625,67485125,74372416,18725958,2039167,1786335,368624,0,8,24,0,4,0,2688,0
+tn-cart,cross-call,pointer-promotion,22688,1,1,True,no selection,,,55882875,12484918,37133166,4715708,1007167,452375,89541,0,2,6,0,1,0,672,0
+tn-cart,cross-call,pointer_byte_plus_one,22691,5,2,True,accepted,50,,124874584,24171668,74388583,23517708,0,2316875,478292,1458,10,30,0,5,2,3360,0
+tn-cart,cross-call,pointer_load_sharing,22704,7,2,True,accepted,50,,133171333,23870128,71853333,31763667,1974041,3083082,625582,1500,14,42,0,7,2,4704,0
+tn-cart,cross-call,argument_staging/x_forwarding,22721,7,2,True,accepted,46 50 60 70 71,,133164458,24311962,71587125,31599583,1981583,3080498,602291,1416,14,42,0,7,2,4704,0
+tn-cart,cross-call,word_load_sharing,22749,7,2,True,accepted,73 74,,133356375,24479543,71457208,31754543,1981083,3080124,602415,1459,14,42,0,7,2,4704,0
+tn-cart,cross-call,pointer_retention/checked_ranges,22769,1,1,True,no selection,,,56788958,12511709,37784375,4918333,1019916,464375,90250,0,2,6,0,1,0,672,0
