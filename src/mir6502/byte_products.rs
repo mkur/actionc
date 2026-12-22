@@ -203,6 +203,51 @@ mod tests {
     }
 
     #[test]
+    fn replay_rediscovers_cross_call_spills_and_can_keep_either_image() {
+        let fixture =
+            include_str!("../../fixtures/runtime/cross_call_spills.act").replace("\r\n", "\n");
+        let n = lower(&format!(
+            "CARD product\n{fixture}\nPROC Run() Main() product=CARD(total)*40 RETURN"
+        ));
+        let on = Mir6502Config {
+            enable_small_leaf_inlining: false,
+            ..Mir6502Config::optimized()
+        };
+        let off = Mir6502Config {
+            enable_widened_byte_products: false,
+            ..on.clone()
+        };
+        for runtime in [Standalone, ActionCart] {
+            let control =
+                mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &off, runtime)
+                    .unwrap();
+            let mut trace = Mir6502Trace::default();
+            let output =
+                mir6502::generate_output_with_trace(&n, 0x3000, &on, runtime, &mut trace).unwrap();
+            assert_eq!(trace.manifest()["work"]["widened_byte_product_resumes"], 1);
+            let events = trace.events();
+            let accepted = events
+                .iter()
+                .position(|e| e.kind == "cross-call-home-result" && e.data["accepted"] == true)
+                .unwrap();
+            // The product trial must discover the spill again after placement.
+            let hold = |e: &mir6502::trace::TraceEvent| {
+                e.kind == "cross-call-spill-home" && e.data["routine"] == "Hold"
+            };
+            assert!(events[..accepted].iter().any(hold));
+            assert!(events[accepted + 1..].iter().any(hold));
+            if runtime == Standalone {
+                assert!(
+                    crate::codegen::format_load_file(&output).len()
+                        < crate::codegen::format_load_file(&control).len()
+                );
+            } else {
+                assert_eq!(output, control);
+            }
+        }
+    }
+
+    #[test]
     fn without_a_checkpoint_rebuild_from_the_original_source() {
         let n = nir("c=CARD(a)*40");
         let config =
