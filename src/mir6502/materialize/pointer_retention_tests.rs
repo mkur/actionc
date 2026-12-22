@@ -1200,3 +1200,32 @@ fn shared_index_protects_scratch_lanes_y_and_flags() {
         }
     }
 }
+
+#[test]
+fn shared_index_reloads_ordinary_destination_and_rejects_unreserved_pairs() {
+    let p = placed_pointers(RAM_COPY, [None, Some(0xfe)]);
+    let map = memory(&p, &p, 0x3000).unwrap();
+    let r = &p.routines[0];
+    let plan = shared_copy_plan(r, &map).unwrap();
+    assert_eq!(plan.replacement.len(), 7);
+    for lane in 0..2 {
+        assert!(
+            matches!(plan.replacement[1+2*lane],MirOp::Load {src:MirAddr::Direct(MirMem::Param{offset,..}),..} if usize::from(offset)==lane)
+        );
+    }
+    assert!(matches!(
+        plan.replacement[5],
+        MirOp::Load {
+            src: MirAddr::FixedIndirectIndexedY {
+                zp: MirFixedZpSlot(0xfe)
+            },
+            ..
+        }
+    ));
+    let mut broken = r.clone();
+    broken.frame.fixed_zero_page.retain(|s| s.0 != 0xff);
+    assert!(shared_copy_plan(&broken, &map).is_none());
+    broken.frame.parameter_homes.as_mut().unwrap()[1].home =
+        crate::mir6502::ir::MirParamHome::ZeroPage(MirFixedZpSlot(0xff));
+    assert!(shared_copy_plan(&broken, &map).is_none());
+}

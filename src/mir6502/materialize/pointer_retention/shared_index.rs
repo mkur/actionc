@@ -104,7 +104,7 @@ pub(super) fn has_candidate(r: &MirRoutine) -> bool {
 // Prove the page at the access. The low byte can change on each iteration.
 // Including a possible carry, both the effective and preliminary reads
 // must stay in the RAM window [page, page + 510]. A repeated copy cannot
-// invalidate either high byte when both pointer homes are in ZP.
+// invalidate its own high byte. The source pair always resides in ZP.
 fn safe_page(
     r: &MirRoutine,
     cfg: &MirCfg,
@@ -178,7 +178,10 @@ fn safe_page(
                         return None;
                     };
                     let page = u16::from(u8::try_from(*value).ok()?) << 8;
-                    if *cell != high || !map.retention_ram_range(page, u32::from(page) + 511) {
+                    if *cell != high
+                        || address.wrapping_sub(page) < 511
+                        || !map.retention_ram_range(page, u32::from(page) + 511)
+                    {
                         return None;
                     }
                     continue 'path;
@@ -227,10 +230,45 @@ fn copy_plan(
         .then_some(pair)
     };
     let source = resident(m.source)?;
-    let destination = resident(m.destination)?;
-    if m.source != m.destination && source.0.abs_diff(destination.0) < 2 {
-        return None;
-    }
+    let mut replacement = vec![MirOp::Move {
+        dst: MirDef::Reg(MirReg::Y),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    }];
+    let destination = if let Some(pair) = resident(m.destination) {
+        if m.source != m.destination && source.0.abs_diff(pair.0) < 2 {
+            return None;
+        }
+        pair
+    } else {
+        // Keep both loads in the original window, before the source read.
+        // Scratch will hold the base instead of the full effective address.
+        let low = map.address(r.id, m.destination)?;
+        for lane in 0..2 {
+            let cell = offset_mem(m.destination, lane);
+            let address = low.checked_add(lane)?;
+            if !map.ordinary(r.id, &cell)
+                || !map.execution_disjoint(address)
+                || map.address(r.id, &cell)? != address
+                || map.address(r.id, m.index)? == address
+            {
+                return None;
+            }
+            replacement.push(MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Direct(cell),
+                width: MirWidth::Byte,
+            });
+            replacement.push(MirOp::Store {
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(
+                    DEST_POINTER_SCRATCH_LO + lane as u8,
+                ))),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            });
+        }
+        MirFixedZpSlot(DEST_POINTER_SCRATCH_LO)
+    };
     safe_page(r, c.cfg(), b, i, offset_mem(m.destination, 1), map)?;
     safe_page(r, c.cfg(), b, i, offset_mem(m.source, 1), map)?;
     let end = c.point(MirSite::Op {
@@ -245,12 +283,7 @@ fn copy_plan(
     let mut exit = MirExitStateChange::default();
     exit.flags = MirFlagSet::all();
     exit.registers.y = true;
-    let mut replacement = vec![
-        MirOp::Move {
-            dst: MirDef::Reg(MirReg::Y),
-            src: MirValue::Def(MirDef::Reg(MirReg::A)),
-            width: MirWidth::Byte,
-        },
+    replacement.extend([
         MirOp::Load {
             dst: MirDef::Reg(MirReg::A),
             src: MirAddr::FixedIndirectIndexedY { zp: source },
@@ -261,7 +294,7 @@ fn copy_plan(
             src: MirValue::Def(MirDef::Reg(MirReg::A)),
             width: MirWidth::Byte,
         },
-    ];
+    ]);
     if !matches!(
         c.exit_state_change_is_unobservable(&exit, end),
         MirProof::Proven(())

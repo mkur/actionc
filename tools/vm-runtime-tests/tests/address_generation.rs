@@ -576,3 +576,56 @@ fn shared_index_copies_every_byte_offset_with_page_carry() {
         assert!(run(true) < run(false));
     }
 }
+
+#[test]
+fn shared_index_captures_an_inline_destination_before_the_source_read() {
+    let source = "CARD address=$800
+PROC Copy(BYTE POINTER dest,src)
+ BYTE i
+ address=@dest
+ dest=$50FF
+ src=$54FE
+ FOR i=0 TO 7 DO
+  dest(i)=src(i)
+ OD
+RETURN
+PROC Main()
+ Copy(0,0)
+RETURN
+";
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let run = |enabled| {
+            let config = Mir6502Config {
+                enable_pointer_loop_retention: enabled,
+                ..Mir6502Config::optimized()
+            };
+            let (image, entry) = compile(source, runtime, false, &config);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let input = [0x11, 2, 3, 4, 5, 6, 7, 8];
+            vm.bus_mut().ram_mut().map(0x54fe, &input).unwrap();
+            let mut trace = Accesses::default();
+            vm = machine::call(vm, &mut trace, entry["Copy"], &[0, 0, 0, 0]);
+            let frame = vm.bus().ram().read_word(0x800);
+            assert!(frame >= 0x3000);
+            assert_eq!(vm.bus().ram().read_word(frame), 0x50ff);
+            assert_eq!(machine::bytes(&vm, 0x50ff, 8), input);
+            let body = machine::bytes(
+                &vm,
+                entry["Copy"],
+                usize::from(entry["Main"] - entry["Copy"]),
+            );
+            let [lo, hi] = frame.to_le_bytes();
+            let [lo1, hi1] = (frame + 1).to_le_bytes();
+            let pattern = [
+                0xa8, 0xad, lo, hi, 0x85, 0xaa, 0xad, lo1, hi1, 0x85, 0xab, 0xb1,
+            ];
+            assert_eq!(body.windows(pattern.len()).any(|w| w == pattern), enabled);
+            (image.len(), trace.0)
+        };
+        let (before, expected) = run(false);
+        let (after, actual) = run(true);
+        assert!(after < before);
+        assert_eq!(actual, expected);
+    }
+}
