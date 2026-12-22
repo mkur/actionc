@@ -1,8 +1,9 @@
 # MIR6502 implementation plan for layout transfer
 
-22 December 2026 · Proposed · [Cross-selector design](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md)
+23 December 2026 · Implemented · [Cross-selector design](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md)
 · [Verification transfer](MIR6502_VERIFICATION_TRANSFER_IMPLEMENTATION_PLAN.md)
 · [Measured baseline](benchmarks/6502-verification-transfer/README.md)
+· [Qualification and timings](benchmarks/6502-layout-transfer/README.md)
 
 **Carry a finalized measurement with the selected MIR at its fixed origin.**
 When the next selector asks about that program, it can read the length and
@@ -20,9 +21,9 @@ The [verification results at `98997ef8`](benchmarks/6502-verification-transfer/R
 record a 76-byte difference between the two Mr. Robot images.
 
 Each pair below counts **whole-program emissions / inner layout probes**.
-Slice 1 preserves the control. Slice 2 targets the [design projections](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md#expected-work-and-acceptance).
+Slice 1 preserved the control. Slice 2 matched the [design projections](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md#expected-work-and-acceptance).
 
-| Optimized build | Control and slice 1 | Slice 2 projection | Physical maps throughout |
+| Optimized build | Control and slice 1 | Slice 2 measured | Physical maps throughout |
 |---|---:|---:|---:|
 | Mr. Robot practice, standalone $3000 | 51 / 408 | 31 / 248 | 48 |
 | TN, cartridge $2C00 | 38 / 228 | 22 / 132 | 32 |

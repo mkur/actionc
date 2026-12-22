@@ -65,7 +65,7 @@ fn snapshot_cases(alias_regression_only: bool) {
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
             for crlf in [false, true] {
                 let path = Source(std::env::temp_dir().join(format!(
-                    "actionc-call-snapshots-{}-{mode:?}-{runtime:?}-{crlf}.act",
+                    "actionc-call-snapshots-{}-{alias_regression_only}-{mode:?}-{runtime:?}-{crlf}.act",
                     std::process::id()
                 )));
                 std::fs::write(

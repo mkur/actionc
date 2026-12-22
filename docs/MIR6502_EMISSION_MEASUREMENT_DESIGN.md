@@ -135,9 +135,9 @@ avoids storing a second complete instruction or fixup stream.
    comparison. Keep storage and verification attached to the existing owner.
 2. **Transfer successful verification and layout only with the selected input.**
    The [cross-selector design](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md) defines
-   ownership through acceptance, restoration and rollback. Use the
-   [verification-only results](benchmarks/6502-verification-transfer/README.md)
-   as the baseline for any future layout transfer.
+   ownership through acceptance, restoration and rollback. The
+   [layout results](benchmarks/6502-layout-transfer/README.md) measure
+   the incremental gain over [verification alone](benchmarks/6502-verification-transfer/README.md).
 3. **Defer branch replay.** It was repeatably faster, but buys about 2% over
    sharing while adding an invariant to every affected encoding. Revisit only
    if layout is still material after reuse. Counting alone has no case on time.
@@ -151,6 +151,6 @@ avoids storing a second complete instruction or fixup stream.
 
 Use paired compile time, unchanged decisions and output identity as acceptance
 criteria. A numerical emission target alone rewards performing the same work
-without writing the bytes. The subsequent implementation of the first priority
-reduced full emissions to 51 for Mr. Robot and 38 for TN. The remaining
-priorities are separate decisions.
+without writing the bytes. Local measurement sharing reduced full emissions
+to 51 for Mr. Robot and 38 for TN. Carrying finalized layout with the winner
+reduced these counts to 31 and 22 with unchanged physical map counts.

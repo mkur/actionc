@@ -1,15 +1,15 @@
 # MIR6502 verification and layout reuse across late selectors
 
-22 December 2026 · Verification implemented, layout proposed · [Emission design](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
+23 December 2026 · Implemented · [Emission design](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
 · [Verification transfer implementation plan](MIR6502_VERIFICATION_TRANSFER_IMPLEMENTATION_PLAN.md)
 · [Verification results](benchmarks/6502-verification-transfer/README.md)
 · [Layout transfer implementation plan](MIR6502_LAYOUT_TRANSFER_IMPLEMENTATION_PLAN.md)
+· [Layout results](benchmarks/6502-layout-transfer/README.md)
 
-**Move the selected MIR, its origin and its successful verification together.**
-The next selector can use that exact program as its baseline after a
-successful rewrite or a decline. The proposed second step would also carry
-the finalized layout. Each selector still decides which references to
-resolve and which proofs to run.
+**Move the selected MIR, its origin, successful verification and finalized
+layout together.** The next selector can use that exact program as its
+baseline after a successful rewrite or a decline. Each selector decides
+which references to resolve and which proofs to run.
 
 ## Why the selected program matters
 
@@ -22,37 +22,28 @@ keeping the winning proposal's evidence.
 For example, in [TN's cross-call trial](benchmarks/6502-emission-study/ACCOUNTING.md#seven-requests-two-inputs),
 word-load sharing accepts program 21 after replaying program 20's accesses
 at 21's addresses. Checked-range retention then asks about 21's own accesses.
-It reuses 21's check and measures placement again. Even with layout reuse,
-checked-range retention would still need range projection, a fresh physical
-view and a legality check. Terminal cleanup later needs eleven ordered
-witnesses and a storage layout proof.
+It reuses 21's verification and placement. It still projects ranges, builds
+a fresh physical view and checks legality. Terminal cleanup later needs
+eleven ordered witnesses and a storage layout proof.
 
 ## Ownership contract
 
-Today [`PreEmission`](../src/mir6502/pre_emission.rs) borrows the program,
-and [`SelectorMeasurement`](../src/mir6502/emit.rs) also borrows it.
-Returning a bare `MirProgram` from a selector ends both borrows. Keeping
-either borrow inside an object that owns the same program would make it
-self-referential.
-
-The private, movable `LateProgram` owns the program, its fixed origin and
-the successful verification flag. It exposes read-only access to the MIR
-and a short-lived `PreEmission` view. Each view borrows the flag and owns
-a fresh measurement cell. Ordinary `PreEmission::new` callers keep both
-cells local. The proposed second increment would move the measurement
-cell into `LateProgram` as well.
+The private, movable [`LateProgram`](../src/mir6502/pre_emission.rs)
+owns the program, its fixed origin and two initially empty cells in
+`Evidence`. Each short-lived `PreEmission` view borrows the program and
+both cells. Ordinary `PreEmission::new` callers keep both cells local.
 
 | Evidence | Publish only after | What it permits |
 |---|---|---|
 | Successful bound verification | [`verify_program_at_origin`](../src/mir6502/verify.rs) succeeds at `MirPhase::PreEmission` with bindings ready, including fixed-sharing claims | Skip that same check at the same origin |
 | Finalized measurement | Verification, converged layout and emission, then `finish_with_relocations` all succeed | Use the payload length, final block ranges, object layout, machine ranges and execution intervals |
 
-For layout transfer, store owned measurement facts without a back-reference
-to MIR. The emitter binds them to the owner's program and origin for the
-duration of a query.
-Keep that pairing private. A caller can supply historical references, but
-cannot substitute another program as the placement being measured. Drop
-the emitter, bytes and patches as today. A measurement implies verification.
+[`SelectorMeasurement`](../src/mir6502/emit.rs) owns the finalized facts
+without a back-reference to MIR. The emitter constructs a `MeasuredInput`
+from a single `PreEmission`, binding those facts to the original MIR and
+origin for the query. A caller can supply historical references but cannot
+substitute a different placement. The emitter drops the writer, bytes and
+patches. A measurement implies verification.
 A failed emission can leave a successful verification intact. Retain no
 failure or diagnostic, and retry a failed request at its normal call site.
 
@@ -117,11 +108,11 @@ and [TN](benchmarks/6502-emission-reuse/tn.csv) logs to the
 [request ledger](benchmarks/6502-emission-study/requests.csv) by workload and
 event. Each matching layout is the first request for a baseline owner.
 The pairs below are whole-program emissions / inner probes.
-The [current counts](benchmarks/6502-selector-reuse/qualification.csv)
-come from `79c415c2` and stayed unchanged with verification transfer.
-Both reuse columns are projections for layout transfer.
+The [baseline](benchmarks/6502-verification-transfer/qualification.csv)
+includes verification transfer. The [measured result](benchmarks/6502-layout-transfer/qualification.csv)
+includes unchanged pass-through. The middle column projects adjacent matches alone.
 
-| Optimized build | Current | Adjacent matches only | Including unchanged pass-through | Physical maps throughout |
+| Optimized build | Baseline | Adjacent only, projected | With pass-through, measured | Physical maps throughout |
 |---|---:|---:|---:|---:|
 | Mr. Robot standalone $3000 | 51 / 408 | 35 / 280 | 31 / 248 | 48 |
 | TN cartridge $2C00 | 38 / 228 | 22 / 132 | 22 / 132 | 32 |
@@ -136,8 +127,9 @@ confirm all 20 avoided bound pre-emission checks on Robot and 16 on TN.
 The old probe used structural equality and excluded pass-through from its
 timings.
 
-If layout transfer proceeds, charge only real emissions and probes. Count
-every map and replay as before.
+The [layout handoffs](benchmarks/6502-layout-transfer/handoffs.csv) saved
+20 and 16 full emissions respectively. Charge only real emissions and
+probes. Count every map and replay as before.
 
 For word-load sharing, keep the [two-emission test](../src/mir6502/materialize/word_load_sharing_tests.rs)
 for a fresh baseline. In a [pipeline trace](../tests/mir6502_phase_trace.rs),
