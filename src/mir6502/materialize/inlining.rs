@@ -576,13 +576,13 @@ pub(in crate::mir6502) fn materialize_traced(
          trace,));
     }
     let mut trials = [0; 2];
-    let mut baseline = trace.run("baseline-materialization", |trace| crate::mir6502::materialize_resolved_program_traced(
-        current.clone(),
-        config,
-        origin,
-        runtime,
-        false,
-     trace,))?;
+    let mut baseline = trace.count_materializations("inline_baseline_materializations", || {
+        trace.run("baseline-materialization", |trace| {
+            crate::mir6502::materialize_resolved_program_traced(
+                current.clone(), config, origin, runtime, false, trace,
+            )
+        })
+    })?;
     let mut baseline_image = Image::build_traced(&baseline, origin, trace);
     let initial_bytes = baseline_image.as_ref().map_or(0, |i| i.bytes.len());
     let mut caller_growth = BTreeMap::<(RoutineId, bool), usize>::new();
@@ -642,13 +642,14 @@ pub(in crate::mir6502) fn materialize_traced(
         crate::mir6502::verify_program(&candidate, MirPhase::PreMaterialization)?;
         trials[policy] += 1;
         stats.record(caller_id, "leaf-inline-trials");
-        let trial = trace.run("candidate-materialization", |trace| crate::mir6502::materialize_resolved_program_traced(
-            candidate.clone(),
-            config,
-            origin,
-            runtime,
-            false,
-         trace,));
+        trace.count("inline_trials", 1);
+        let trial = trace.count_materializations("inline_candidate_materializations", || {
+            trace.run("candidate-materialization", |trace| {
+                crate::mir6502::materialize_resolved_program_traced(
+                    candidate.clone(), config, origin, runtime, false, trace,
+                )
+            })
+        });
         let Some((mut trial, mut image)) = trial
             .ok()
             .map(|mut program| {
@@ -792,6 +793,7 @@ pub(in crate::mir6502) fn materialize_traced(
                     }
                     trials[policy] += 1;
                     stats.record(caller_id, "leaf-inline-layout-trials");
+                    trace.count("inline_layout_trials", 1);
                     let Some(alternative_image) = Image::build_traced(&alternative, origin, trace) else {
                         continue;
                     };
@@ -883,8 +885,11 @@ pub(in crate::mir6502) fn materialize_traced(
     maybe_report_peepholes(&current, &stats, config);
     trace.snapshot("inline-selected-source", &current);
     let replay = trace.child("inline-final-rematerialization", "selected-input-replay");
-    let mut result =
-        crate::mir6502::materialize_resolved_program_traced(current, config, origin, runtime, true, &replay)?;
+    let mut result = trace.count_materializations("inline_replay_materializations", || {
+        crate::mir6502::materialize_resolved_program_traced(
+            current, config, origin, runtime, true, &replay,
+        )
+    })?;
     apply_helper_placements(&mut result, &helper_placements);
     trace.event("helper-placement", || serde_json::json!({ "placements": helper_placements.iter().map(|(h,a)| (h.0,a.0)).collect::<Vec<_>>() }));
     crate::mir6502::verify_program_at_origin(&result, MirPhase::PreEmission, origin)?;
@@ -929,6 +934,7 @@ mod tests {
 
     include!("inlining_scalar_tests.rs");
     include!("inlining_q4_tests.rs");
+    include!("inlining_trial_tests.rs");
 
     fn lower(source: &str) -> MirProgram {
         let tokens = crate::lexer::tokenize(source).unwrap();

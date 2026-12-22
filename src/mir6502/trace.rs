@@ -273,6 +273,23 @@ impl Trace {
         }
     }
 
+    /// Attribute nested core runs even if the bounded event journal fills up.
+    pub(super) fn count_materializations<T>(&self, counter: &'static str, f: impl FnOnce() -> T) -> T {
+        let total = || {
+            #[cfg(test)]
+            if let Some(observer) = &self.observer {
+                return observer.borrow().get("materializations").copied().unwrap_or(0);
+            }
+            self.session.as_ref().and_then(|s| {
+                s.state.borrow().work.get("materializations").copied()
+            }).unwrap_or(0)
+        };
+        let before = total();
+        let result = f();
+        self.count(counter, total() - before);
+        result
+    }
+
     pub(crate) fn child(&self, stage: &'static str, purpose: &'static str) -> Self {
         let Some(session) = &self.session else {
             return self.clone();
