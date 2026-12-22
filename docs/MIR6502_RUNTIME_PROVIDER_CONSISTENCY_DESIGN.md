@@ -1,10 +1,12 @@
 # MIR6502 runtime contracts across cartridge and standalone
 
-Proposed · 22 December 2026 · Atari 6502
+Implemented for the reviewed consumers · 22 December 2026 · Atari 6502
 
 The [implementation plan](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_IMPLEMENTATION_PLAN.md)
-starts with paired controls, then applies the contract to pointer retention
-and named zero-page homes.
+covers pointer retention and named zero-page homes. The
+[qualification report](benchmarks/6502-provider-consistency/README.md)
+compares both providers. The [coverage inventory](MIR6502_RUNTIME_LIBRARY_CONTRACT_COVERAGE.md#physical-observations)
+lists the operations each consumer can use.
 
 ## Decision
 
@@ -25,7 +27,7 @@ and the [storage access contract](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#sto
 MIR6502 owns the decision. The Action! interface, NIR, calling convention,
 runtime sources, emitted descriptors and ZP allocation policy stay unchanged.
 
-## Two failures in the current compiler
+## Baseline at `c1174320`
 
 The [shared-index measurements](benchmarks/6502-shared-index/README.md#whole-calls)
 give the baseline at `c1174320`. Neither measured procedure calls a runtime
@@ -36,14 +38,14 @@ helper. Other procedures in the same executable bring in the relevant code.
 | Boing `Blit` | 42,388 cycles | 43,807 cycles | The destination pointer is outside ZP in standalone. Two absolute `ADC` instructions per element cost 1,248 extra cycles across 624 bytes. |
 | Lander `BlitXor` | 2,171 cycles | 3,041 cycles | Both pointers are in ZP. Copying the destination pair and staging the payload cost 18 extra cycles on each of 48 bytes. The other six cycles are parameter capture. |
 
-In Boing the [physical observation collector](../src/mir6502/parameter_homes/physical.rs)
+At the baseline, the Boing [physical observation collector](../src/mir6502/parameter_homes/physical.rs)
 includes literal operands from linked routines such as `MoveBlock` and
 `SetBlock`. This excludes `$A0–$A3` from placement in an unrelated leaf.
 The [block routines](../corpora/action-runtime/extracted/SYSBLK.ACT#L17)
 match the bundled [cartridge](../roms/ACTION-ROM-NOTICE.md) byte for byte.
 Both implementations need the same protection while they execute.
 
-In Lander the allocator already uses the [selected SArgs contract](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#sargs-as-parameter-capture)
+In the baseline Lander build, the allocator already uses the [selected SArgs contract](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#sargs-as-parameter-capture)
 for both providers. The [scratch read inventory](../src/mir6502/late_cleanup/mod.rs)
 independently scans the linked machine block. Its unresolved operand inventory
 leaves a possible read of any scratch byte. Without a later complete overwrite,
@@ -86,8 +88,8 @@ Keep three questions separate.
 
 ## Authority for a linked body
 
-Extend [runtime contract resolution](../src/mir6502/runtime_contracts.rs)
-with one shared query for the observations covered by a selected binding.
+The [observation query](../src/mir6502/runtime_contracts/observations.rs)
+collects all uses of a selected binding in one immutable program view.
 Use it from both the allocator and the scratch inventory. Keep the existing
 raw [machine operand inventory](../src/mir6502/analysis/known_callees/observations.rs)
 available for validation and for every access the query leaves unresolved.
@@ -176,6 +178,16 @@ Use the same rule for genuine differences. For example, `MultI` uses
 for corresponding work bytes. Keep the [shared conservative effects](../src/mir6502/runtime_contracts/signatures.rs)
 unless stronger evidence supports a narrower set for the selected binding.
 An identical public ABI alone cannot justify narrowing either set.
+
+### Scratch displacement during placement
+
+A new home can displace an existing virtual scratch slot. First-free
+allocation then shifts subsequent slots into different physical bytes.
+A byte whose previous writer was deleted can acquire a live write.
+[Cross-call discovery](../src/mir6502/materialize/zp.rs) includes both
+the reused slots after the first displacement and any new scratch bytes
+in the callee footprint. The expanded program still has to pass residence
+verification before the compiler accepts the trial.
 
 ## Acceptance
 

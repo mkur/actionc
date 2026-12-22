@@ -380,8 +380,8 @@ crowding the active reference set.
   - shared entry, result and effect guarantees for helper/library composition
     and ZP residence, with implementation bindings and caller-buffer effects.
 - [MIR6502 runtime contracts across cartridge and standalone](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md)
-  - proposed rules for distinguishing private runtime scratch from observable
-    storage in ZP placement and pointer retention.
+  - separate private runtime scratch from observable storage in ZP placement
+    and pointer retention. See the [provider measurements](benchmarks/6502-provider-consistency/README.md).
 - [MIR6502 runtime provider consistency implementation plan](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_IMPLEMENTATION_PLAN.md)
   - paired controls and shared contract checks for SArgs, pointer retention
     and named zero-page homes.

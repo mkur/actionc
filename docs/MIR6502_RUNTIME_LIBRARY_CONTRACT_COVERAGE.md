@@ -9,12 +9,33 @@ Contracts do not grant purity, instruction motion or flag provenance.
 
 | Group | Supported facts | Remaining boundary |
 | --- | --- | --- |
-| SArgs | AX Y and later ABI lanes, contiguous frame definitions, successful scratch writes, selected body/dependencies | Own-frame ZP scattering remains unsupported. Capture facts cover representable incoming ZP lanes, currently 5–96 bytes. |
+| SArgs | A, X, Y and later ABI lanes, contiguous frame definitions, successful scratch writes, selected body/dependencies | Own-frame ZP scattering remains unsupported. Capture facts cover representable incoming ZP lanes, currently 5–96 bytes. |
 | MulByte, Mul, Lsh, Rsh | Canonical inputs/results and successful writes | Source caller eligibility remains separate. |
 | Mul32, Lsh32, Rsh32 | All input/result bytes, including `$C4–$C7` | Public LONG metadata is separately supported by the [wide ABI contract](MIR6502_WIDE_ROUTINE_ABI_DESIGN.md); private helper homes remain distinct. |
 | Division/remainder, signed/unsigned, narrow/wide, shared divmod | Successful results and writes | Full effects retain Error observations and the zero-divisor stop. |
 | Fault | Existing terminal full effects | No returning result or preservation certificate. |
 | Unsupported/custom replacements | Existing conservative effects | No default-body certificate is borrowed. |
+
+## Physical observations
+
+The [provider rule](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md)
+distinguishes a reviewed call from an independent observer. The
+[collector](../src/mir6502/runtime_contracts/observations.rs) checks
+current bindings and all entrances to a shared operand. Each consumer
+can remove only the restrictions it can check independently.
+
+| Consumer | Checked at the call | Restrictions that remain |
+|---|---|---|
+| Pointer retention | Canonical SArgs captures of 5–96 bytes. The indexed read takes its first three bytes from A/X/Y after the helper stores those registers. | Preserve `$A3` through the largest supplied lane, stack, descriptor, BREAK and independent numeric reads. No SYS wrapper gains a general scratch read bound. |
+| Named parameter and local placement | MoveBlock, SetBlock and Zero use `$A0–$A3` within an invocation. | Keep incoming lanes, including `$A4/$A5`, caller buffers, redirectable destinations and live objects across writes. |
+| Named placement for graphics and CIO | SetColor, Graphics, Plot, Locate, DrawTo, Fill and the reviewed character, open/close, XIO, string and numeric output paths. Only reviewed `$A0–$A3` operands qualify. | Keep display and device state, user buffers, FPP storage and the applicable error continuation. An entry workspace alone cannot prove preservation. |
+| Named placement for memory and sound | Peek and PeekC share the read body. PokeC uses Poke's pointer. Sound needs a proven voice from 0 to 3. | Preserve the second read and redirected second store, hardware registers and incoming volume. Unknown addresses or voices provide no new preservation guarantees. |
+| Other SYS families and independent consumers | No new exemptions. | Retain physical observations for unreviewed paths and for spill placement, fixed sharing, persistent storage, terminal cleanup and pruning. |
+
+The multiplier still uses the [union of both implementations](../src/mir6502/runtime_contracts/signatures.rs).
+It covers `$82–$87`, `$C0–$C2`, `$C6/$C7` and `$D3`. ROM and standalone
+use different multiply temporaries and sign bytes. See the
+[paired measurements and controls](benchmarks/6502-provider-consistency/README.md).
 
 ## Public SYS implementations
 

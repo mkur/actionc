@@ -1,6 +1,9 @@
 # MIR6502 runtime provider consistency
 
-Implementation plan · 22 December 2026 · Atari 6502
+Implementation completed · 22 December 2026 · Atari 6502
+
+See the [qualification report](benchmarks/6502-provider-consistency/README.md)
+for the final measurements, coverage and remaining limits.
 
 Implement the [provider consistency design](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md).
 **Equal verified effects must give the same safety decision on cartridge
