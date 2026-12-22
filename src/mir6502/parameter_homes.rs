@@ -35,25 +35,27 @@ pub(super) use lifetimes::verify as verify_lifetimes;
 pub(super) use lifetimes::verify_with_address_control as verify_residence;
 pub(super) use calls::ResidenceCalls;
 
+/// Keep the accepted input paired with the executable, including when a later
+/// proposal fails or the fixed-local comparison chooses the ordinary path.
 pub(super) fn select_output(
     nir: &crate::nir::NirProgram,
     baseline: super::preparation::Executable,
-    resume: Option<super::preparation::Resume>,
+    resume: Option<&Resume>,
     config: &super::Mir6502Config,
     origin: u16,
     runtime: crate::runtime::Runtime,
     trace: &super::trace::Trace,
-) -> super::preparation::Executable {
+) -> (Executable, Option<Arc<MirProgram>>) {
     if !config.enable_peepholes {
-        return baseline;
+        return (baseline, None);
     }
     let Some(resume) = resume else {
         trace.skipped("parameter-homes", "no-current-checkpoint");
-        return baseline;
+        return (baseline, None);
     };
     if !super::analysis::storage_ownership::local_aliases_bounded(&resume.core.checkpoint.input.program) {
         trace.skipped("parameter-homes", "local-alias-extent-unresolved");
-        return baseline;
+        return (baseline, None);
     }
     let input = &resume.core.checkpoint.input.program;
     if trace.enabled() {
@@ -63,18 +65,26 @@ pub(super) fn select_output(
     let shares = if config.enable_fixed_local_parameter_sharing && config.enable_parameter_home_selection {
         fixed_sharing::candidates(input, &initial.executable.program, &initial.executable.memory, trace)
     } else { Default::default() };
-    if shares.is_empty() {
-        return select_placements(nir, initial, &resume, config, origin, runtime, trace, None);
-    }
-    let alternative = SelectedPlacement {input: initial.input.clone(), executable: initial.executable.clone()};
-    let normal = select_placements(nir, initial, &resume, config, origin, runtime, trace, Some(&Default::default()));
-    let trial = select_placements(nir, alternative, &resume, config, origin, runtime, trace, Some(&shares));
-    if trial.improves(&normal) { trial } else { normal }
+    let selected = if shares.is_empty() {
+        select_placements(nir, initial, resume, config, origin, runtime, trace, None)
+    } else {
+        let alternative = SelectedPlacement {
+            input: Arc::clone(&initial.input), executable: initial.executable.clone(),
+        };
+        let normal = select_placements(
+            nir, initial, resume, config, origin, runtime, trace, Some(&Default::default()),
+        );
+        let trial = select_placements(
+            nir, alternative, resume, config, origin, runtime, trace, Some(&shares),
+        );
+        if trial.executable.improves(&normal.executable) { trial } else { normal }
+    };
+    (selected.executable, Some(selected.input))
 }
 
 fn select_placements(nir: &crate::nir::NirProgram, mut selected: SelectedPlacement, resume: &Resume,
     config: &super::Mir6502Config, origin: u16, runtime: crate::runtime::Runtime,
-    trace: &super::trace::Trace, sharing_trial: Option<&fixed_sharing::Candidates>) -> Executable {
+    trace: &super::trace::Trace, sharing_trial: Option<&fixed_sharing::Candidates>) -> SelectedPlacement {
     // Both sides of the fixed-local comparison stay staged, including the
     // ordinary sequence with no borrowed slots.
     let empty = fixed_sharing::Candidates::default();
@@ -90,7 +100,7 @@ fn select_placements(nir: &crate::nir::NirProgram, mut selected: SelectedPlaceme
         }
     };
     if !config.enable_parameter_home_selection {
-        return elide_unused(selected).executable;
+        return elide_unused(selected);
     }
     let leaf = propose_with_layout(
         &selected.input, &selected.executable.program, Some(&selected.executable.memory),
@@ -113,7 +123,7 @@ fn select_placements(nir: &crate::nir::NirProgram, mut selected: SelectedPlaceme
             let result = try_proposal(
                 nir, selected, resume, proposal, "cross-call-homes", config, origin, runtime, trace,
             );
-            return elide_unused(result).executable;
+            return elide_unused(result);
         }
     }
     if let Some(proposal) = leaf {
@@ -160,7 +170,7 @@ fn select_placements(nir: &crate::nir::NirProgram, mut selected: SelectedPlaceme
             trace.skipped("cross-call-homes", "no-candidates");
         }
     }
-    elide_unused(selected).executable
+    elide_unused(selected)
 }
 
 #[cfg(test)]

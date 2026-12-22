@@ -306,7 +306,8 @@ mod tests {
             .iter()
             .find(|e| e.kind == "cross-call-home-result")
             .unwrap();
-        assert!(output.output.bytes.len() < before, "{:?}", result.data);
+        assert!(output.executable.output.bytes.len() < before, "{:?}", result.data);
+        assert_ne!(*output.input, resume.core.checkpoint.input.program);
     }
 
     #[test]
@@ -457,6 +458,8 @@ mod tests {
                         && e.data["fact"] == "accumulator"),
                 "{reasons:?}"
             );
+            assert_eq!(Arc::ptr_eq(&result.input, &selected.input), reject);
+            let result = result.executable;
             if reject {
                 assert_eq!(result.program, entering.program);
                 assert_eq!(result.output, entering.output);

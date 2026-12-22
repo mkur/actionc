@@ -91,7 +91,7 @@ PROC Main() RETURN";
     let runtime = crate::runtime::Runtime::ActionCart;
     let (p,resume) = mir::prepare_program_for_emission(&n,0x3000,&config,runtime,&session.context()).unwrap();
     let base = mir::finalize_output(&n,p,0x3000,runtime,&session.context()).unwrap();
-    let on = select_output(&n,base,resume,&config,0x3000,runtime,&session.context());
+    let (on, _) = select_output(&n,base,resume.as_ref(),&config,0x3000,runtime,&session.context());
     let off = mir::generate_output_with_config_and_runtime(&n,0x3000,&config,runtime).unwrap();
     assert_eq!(on.output,off);
 }

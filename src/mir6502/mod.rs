@@ -668,7 +668,10 @@ fn generate_output_impl(
         |mir, config, trace| {
             let (mir, resume) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
             let baseline = finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)?;
-            Ok(parameter_homes::select_output(nir, baseline, resume, config, origin, runtime, trace))
+            let (selected, _) = parameter_homes::select_output(
+                nir, baseline, resume.as_ref(), config, origin, runtime, trace,
+            );
+            Ok(selected)
         },
         |executable| &executable.program,
         |executable| Some(crate::codegen::format_load_file(&executable.output).len()),
