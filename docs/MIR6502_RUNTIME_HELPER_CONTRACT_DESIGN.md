@@ -2,7 +2,8 @@
 
 The shared contracts were implemented and qualified on 17 November 2026.
 [Specializing SArgs capture](#specializing-sargs-capture) is a proposal
-dated 23 December 2026.
+dated 23 December 2026. Its [implementation plan](MIR6502_SARGS_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
+starts with fixed-count copies and a shared BREAK check.
 
 The [implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
 delivers SArgs capture support first, followed by arithmetic helpers and selected
@@ -465,10 +466,11 @@ Inventory all users, including explicit calls, assembly references and
 relocations. Retain every reachable BREAK and Error dependency. A
 surviving generic user keeps the helper and its descriptor intact.
 
-The [earlier standalone trial](benchmarks/6502-codegen-after-addressing/README.md#4-specialize-standalone-argument-capture-when-few-sites-survive)
-measured the following changes against its own generic build at `b15d0a7e`.
-[Cycle savings](benchmarks/6502-codegen-after-addressing/robot.csv) cover
-64 ticks with four enemies.
+The [earlier standalone trials](benchmarks/6502-sargs/listing-trials.csv)
+compare MADS edits of the MIR6502 listings with their generic builds
+at `b15d0a7e`. The table counts static entries. The cycle columns in
+the CSV cover 64 practice ticks with four enemies. Blank cells indicate
+size-only measurements.
 
 | Earlier trial | Capture sites | XEX byte change | Cycles saved |
 |---|---:|---:|---:|
@@ -478,9 +480,9 @@ measured the following changes against its own generic build at `b15d0a7e`.
 | MUSIC, loop | 4 | +23 | Unmeasured |
 | Lander, loop | 6 | +57 | Unmeasured |
 
-For that loop layout the [measured size change](benchmarks/6502-codegen-after-addressing/images.csv)
-was `17 × sites − 45` bytes. The fixed saving depends on retiring the
-helper. In that layout the loop wins for Mr. Robot and loses for Lander.
+For that loop layout the size change was `17 × sites − 45` bytes.
+The fixed saving depends on retiring the helper. In that layout the
+loop wins for Mr. Robot and loses for Lander.
 The unrolled Mr. Robot build fails the size check despite its cycle
 savings. Direct stores remain unmeasured.
 

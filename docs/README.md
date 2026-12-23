@@ -407,6 +407,9 @@ crowding the active reference set.
 - [MIR6502 runtime and standard library contracts](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md)
   - shared entry, result and effect guarantees for helper/library composition
     and ZP residence, with implementation bindings and caller-buffer effects.
+- [MIR6502 SArgs specialization implementation plan](MIR6502_SARGS_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
+  - choose between generic capture, a fixed-count loop, direct stores and
+    unrolled copies while preserving the calling convention and BREAK handling.
 - [MIR6502 runtime contracts across cartridge and standalone](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md)
   - separate private runtime scratch from observable storage in ZP placement
     and pointer retention. See the [provider measurements](benchmarks/6502-provider-consistency/README.md).
