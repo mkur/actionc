@@ -1543,6 +1543,8 @@ fn materialize_core(
             }
         }
         let layout = MaterializeLayout::new(&program, object_origin).with_census(trace, "initial-core");
+        let boolean_inputs = (config.enable_peepholes && config.enable_boolean_returns)
+            .then(|| super::analysis::boolean_returns::private_inputs(&program));
         for routine in &mut program.routines {
             let aggregate_copies = select_aggregate_copies(routine);
             peephole_stats.record_many(
@@ -1628,7 +1630,9 @@ fn materialize_core(
             run_analyzed_widened_byte_shift_store_consumers(routine, &layout, &mut peephole_stats)?;
             lower_constant_word_shift_projections(routine, &layout, &mut peephole_stats);
             lower_small_constant_word_shifts(routine, &layout, &mut peephole_stats);
-            run_prehome_canonicalization_group(routine, config, &layout, &mut peephole_stats)?;
+            run_prehome_canonicalization_group(
+                routine, config, &layout, boolean_inputs.as_ref(), &mut peephole_stats,
+            )?;
             runtime::expose_zero_extended_binary_inputs(routine, config);
             let divmod_pairs =
                 runtime::fuse_adjacent_divmod(routine, config, &layout, &mut helpers);
@@ -2831,6 +2835,7 @@ fn run_prehome_canonicalization_group(
     routine: &mut super::ir::MirRoutine,
     config: &Mir6502Config,
     layout: &MaterializeLayout,
+    boolean_inputs: Option<&super::analysis::boolean_returns::PrivateInputs>,
     peephole_stats: &mut MirPeepholeStats,
 ) -> Result<(), Vec<MirDiagnostic>> {
     if config.enable_peepholes {
@@ -2990,6 +2995,9 @@ fn run_prehome_canonicalization_group(
     verify_cfg_after_transform(routine, "compare/branch expansion")?;
     if config.enable_peepholes && config.enable_call_predicate_arguments && config.enable_call_predicate_abi {
         call_predicates::carry_predicate_into_abi(routine, layout, peephole_stats)?;
+    }
+    if let Some(inputs) = boolean_inputs {
+        boolean_returns::expand(routine, inputs, peephole_stats);
     }
     compare_branch::expand_compare_value_consumers(routine, layout);
     verify_cfg_after_transform(routine, "comparison value expansion")?;

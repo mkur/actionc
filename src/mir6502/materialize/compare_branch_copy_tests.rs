@@ -352,7 +352,7 @@ fn compare_branch_copy_runs_before_value_expansion_and_respects_configuration() 
         let mut routine = simple();
         let layout = MaterializeLayout::new(&empty_test_program(), 0x3000);
         let mut stats = MirPeepholeStats::default();
-        run_prehome_canonicalization_group(&mut routine, &config, &layout, &mut stats).unwrap();
+        run_prehome_canonicalization_group(&mut routine, &config, &layout, None, &mut stats).unwrap();
         let has_boolean_join = routine
             .blocks
             .iter()

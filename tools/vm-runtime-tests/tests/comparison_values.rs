@@ -183,6 +183,9 @@ BYTE input=$7105,output=$7106
 
 BYTE FUNC Pair(Tile x)
 RETURN(x=Tile.Low OR x=Tile.High)
+BYTE FUNC Caller(Tile x)
+  IF Pair(x)=0 THEN RETURN(9) FI
+RETURN(14)
 BYTE FUNC Inside(BYTE x)
 RETURN(x>=127 AND x<=128)
 BYTE FUNC Ranges(BYTE x)
@@ -191,6 +194,12 @@ BYTE FUNC Grouped(BYTE x)
 RETURN((x=1 OR x=2) AND (x#1 OR x=3))
 BYTE FUNC Other(BYTE x)
 RETURN(x=1 OR (x=2 AND x#1) OR x=3)
+BYTE FUNC Far(BYTE x)
+RETURN((x=0 OR x=3 OR x=6 OR x=9 OR x=12 OR x=15 OR x=18 OR x=21) OR
+       (x=24 OR x=27 OR x=30 OR x=33 OR x=36 OR x=39 OR x=42 OR x=45) OR
+       (x=48 OR x=51 OR x=54 OR x=57 OR x=60 OR x=63 OR x=66 OR x=69) OR
+       (x=72 OR x=75 OR x=78 OR x=81 OR x=84 OR x=87 OR x=90 OR x=93) OR
+       (x=96 OR x=99 OR x=102 OR x=105 OR x=108 OR x=111 OR x=114 OR x=117))
 BYTE FUNC Mask(BYTE x)
 RETURN((x<128) OR 2)
 
@@ -211,6 +220,8 @@ RETURN(0)
 
 PROC Main()
   output=Pair(Tile.Low)
+  output=Caller(Tile.Low)
+  output=Far(input)
   output=Inside(input)
   output=Ranges(input)
   output=Grouped(input)
@@ -236,61 +247,71 @@ fn boolean_returns_preserve_grouping_abi_and_eager_evaluation() {
     let sem = actionc::semantic::ir::lower_program(&loaded.program, &model);
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let config = Mir6502Config::optimized();
-        let image =
-            mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
-                .unwrap();
-        let entry = |name| {
-            image
-                .routine_addresses
-                .iter()
-                .find(|r| r.name.eq_ignore_ascii_case(name))
-                .unwrap_or_else(|| panic!("missing {name}"))
-                .address
-        };
-        let (mut vm, profile) = support::vm_for(runtime);
-        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&image))
+        for enabled in [false, true] {
+            let config = Mir6502Config {
+                enable_boolean_returns: enabled,
+                ..Mir6502Config::optimized()
+            };
+            let image =
+                mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
+                    .unwrap();
+            let entry = |name| {
+                image
+                    .routine_addresses
+                    .iter()
+                    .find(|r| r.name.eq_ignore_ascii_case(name))
+                    .unwrap_or_else(|| panic!("missing {name}"))
+                    .address
+            };
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(
+                profile,
+                &actionc::codegen::format_load_file(&image),
+            )
             .unwrap();
-        let mut reads = Reads::default();
-        for x in 0..=u8::MAX {
-            for (name, expected) in [
-                ("Pair", u8::from(matches!(x, 22 | 23))),
-                ("Inside", u8::from(matches!(x, 127 | 128))),
-                (
-                    "Ranges",
-                    u8::from(matches!(x, 0..=2 | 34..=44 | 151..=170 | 255)),
-                ),
-                ("Grouped", u8::from(x == 2)),
-                ("Other", u8::from((1..=3).contains(&x))),
-                ("Mask", if x < 128 { 3 } else { 2 }),
-            ] {
-                vm.bus_mut().ram_mut().write(0xA0, 0xCC);
-                vm = machine::call(vm, &mut reads, entry(name), &[x]);
-                assert_eq!(
-                    (vm.cpu().registers().a, vm.bus().ram().read(0xA0)),
-                    (expected, expected),
-                    "{runtime:?} {name}({x})"
-                );
+            let mut reads = Reads::default();
+            for x in 0..=u8::MAX {
+                for (name, expected) in [
+                    ("Pair", u8::from(matches!(x, 22 | 23))),
+                    ("Caller", if matches!(x, 22 | 23) { 14 } else { 9 }),
+                    ("Far", u8::from(x <= 117 && x % 3 == 0)),
+                    ("Inside", u8::from(matches!(x, 127 | 128))),
+                    (
+                        "Ranges",
+                        u8::from(matches!(x, 0..=2 | 34..=44 | 151..=170 | 255)),
+                    ),
+                    ("Grouped", u8::from(x == 2)),
+                    ("Other", u8::from((1..=3).contains(&x))),
+                    ("Mask", if x < 128 { 3 } else { 2 }),
+                ] {
+                    vm.bus_mut().ram_mut().write(0xA0, 0xCC);
+                    vm = machine::call(vm, &mut reads, entry(name), &[x]);
+                    assert_eq!(
+                        (vm.cpu().registers().a, vm.bus().ram().read(0xA0)),
+                        (expected, expected),
+                        "{runtime:?} {name}({x})"
+                    );
+                }
             }
-        }
-        for (name, effects) in [
-            ("Eager", [2, 12, 2]),
-            ("Mutate", [2, 12, 2]),
-            ("Conditional", [1, 1, 1]),
-        ] {
-            vm.bus_mut().ram_mut().map(0x7102, &[0; 3]).unwrap();
-            vm = machine::call(vm, &mut reads, entry(name), &[]);
-            assert_eq!(
-                machine::bytes(&vm, 0x7102, 3),
-                effects,
-                "{runtime:?} {name}"
-            );
+            for (name, effects) in [
+                ("Eager", [2, 12, 2]),
+                ("Mutate", [2, 12, 2]),
+                ("Conditional", [1, 1, 1]),
+            ] {
+                vm.bus_mut().ram_mut().map(0x7102, &[0; 3]).unwrap();
+                vm = machine::call(vm, &mut reads, entry(name), &[]);
+                assert_eq!(
+                    machine::bytes(&vm, 0x7102, 3),
+                    effects,
+                    "{runtime:?} {name}"
+                );
+                assert_eq!(vm.bus().ram().read(0xA0), 1);
+            }
+            assert!(reads.0.is_empty());
+            vm.bus_mut().ram_mut().map(0x7100, &[1, 0]).unwrap();
+            vm = machine::call(vm, &mut reads, entry("Observe"), &[]);
+            assert_eq!(reads.0, [0x7100, 0x7101]);
             assert_eq!(vm.bus().ram().read(0xA0), 1);
         }
-        assert!(reads.0.is_empty());
-        vm.bus_mut().ram_mut().map(0x7100, &[1, 0]).unwrap();
-        vm = machine::call(vm, &mut reads, entry("Observe"), &[]);
-        assert_eq!(reads.0, [0x7100, 0x7101]);
-        assert_eq!(vm.bus().ram().read(0xA0), 1);
     }
 }

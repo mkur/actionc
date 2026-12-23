@@ -59,6 +59,8 @@ pub struct Mir6502Config {
     pub enable_word_load_sharing: bool,
     /// Merge two private constant stores after counter and pointer selection.
     pub enable_branchless_constant_selection: bool,
+    /// Lower private comparison trees to shared constant byte returns.
+    pub enable_boolean_returns: bool,
     /// Terminal, frame-preserving private-store cleanup with selected-proof replay.
     pub enable_late_private_store_cleanup: bool,
     /// Keep foreign invocation homes distinct from private temporary definitions.
@@ -171,6 +173,7 @@ impl Default for Mir6502Config {
             enable_pointer_load_sharing: false,
             enable_word_load_sharing: false,
             enable_branchless_constant_selection: false,
+            enable_boolean_returns: false,
             enable_late_private_store_cleanup: false,
             enable_scoped_storage_observation: false,
             enable_late_dead_register_cleanup: false,
@@ -233,6 +236,7 @@ impl Mir6502Config {
             enable_pointer_load_sharing: true,
             enable_word_load_sharing: true,
             enable_branchless_constant_selection: true,
+            enable_boolean_returns: false,
             enable_late_private_store_cleanup: true,
             enable_scoped_storage_observation: true,
             enable_late_dead_register_cleanup: true,

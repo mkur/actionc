@@ -2240,6 +2240,33 @@ Rules:
   zero, preserving the high-byte Z/N provenance across any empty intermediate
   block.
 
+### Shared Boolean returns
+
+Modern comparison values produce BYTE 0 or 1. Bitwise AND and OR on
+such results are equivalent to conjunction and disjunction. Value
+operands are eager. An early exit is legal only when every operation
+it bypasses is an unobservable load of a stable private scalar byte
+parameter, an unsigned comparison with a byte constant or a combination
+of canonical results. A truthy byte or a mask provides no such proof.
+
+Before generic comparison value expansion, a complete return tree may
+replace one contiguous block suffix. Each leaf loads the same parameter
+by identity and offset. The read can be an adjacent explicit load or
+the direct `PointerCell(Param)` operand produced by comparison folding.
+This operand reads the parameter byte itself. Indirect reads do not
+qualify. Source-address control must exclude escapes.
+All temps have one reaching definition and one use, including edge and
+terminator uses. No intervening operations or live outgoing register or
+flag obligations are allowed. The declared scalar BYTE result and the
+terminal store must agree on the exact Action result slot.
+
+Keep the prefix, block identity and incoming arguments. Branch from each
+comparison in original leaf order. AND continues on true and OR continues
+on false. Both exits use the ordinary constant result store and return.
+The result can reuse the parameter slot after its last read. A failed
+proof leaves the entire value expression for normal expansion. See the
+[implementation plan](MIR6502_BOOLEAN_EXPRESSION_LOWERING_IMPLEMENTATION_PLAN.md).
+
 ## ABI Model
 
 MIR must make call homes explicit before emission.

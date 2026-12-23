@@ -1,5 +1,4 @@
 //! Compile proven comparison trees to shared constant returns.
-#![allow(dead_code)] // Wired into pre-home canonicalization in the next slice.
 
 use super::{compare_branch::materialize_byte_compare_branch, stats::MirPeepholeStats};
 use crate::mir6502::analysis::boolean_returns::{
@@ -129,7 +128,9 @@ fn wire(
                 let id = MirBlockId(end - 1 - blocks.len() as u32);
                 (id, format!("bool_test_{}", id.0), vec![], vec![])
             };
-            ops.push((*load).clone());
+            if let Some(load) = load {
+                ops.push((*load).clone());
+            }
             let terminator = materialize_byte_compare_branch(
                 &mut ops,
                 *op,

@@ -1,5 +1,4 @@
 //! Only a complete tree of private comparisons can skip eager value operations.
-#![allow(dead_code)] // Enabled with the pre-home selector.
 
 use super::sites::{MirProgramPoint, MirSite};
 use super::storage_ownership::ObjectAddressControl;
@@ -70,7 +69,7 @@ pub(in crate::mir6502) enum Rejection {
 #[derive(Debug)]
 pub(in crate::mir6502) enum Tree<'a> {
     Test {
-        load: &'a MirOp,
+        load: Option<&'a MirOp>,
         op: MirCompareOp,
         left: &'a MirValue,
         right: &'a MirValue,
@@ -207,23 +206,32 @@ impl<'a> Matcher<'a> {
             MirOp::Compare {
                 op,
                 dst: MirCondDest::Temp(dst),
-                left: left @ MirValue::Def(MirDef::VTemp(value)),
+                left,
                 right: right @ MirValue::ConstU8(_),
                 width: MirWidth::Byte,
                 signed: false,
             } if dst == temp => {
-                let load = self.consume(c, *value, def)?;
-                let MirOp::Load {
-                    dst: MirDef::VTemp(loaded),
-                    width: MirWidth::Byte,
-                    src: MirAddr::Direct(MirMem::Param { id, offset: 0 }),
-                } = load
-                else {
-                    return Err(Rejection::Input);
+                // Earlier compare-producer folding can already have
+                // embedded the direct byte read in the comparison.
+                let (load, id) = match left {
+                    MirValue::PointerCell(MirMem::Param { id, offset: 0 }) => (None, id),
+                    MirValue::Def(MirDef::VTemp(value)) => {
+                        let load = self.consume(c, *value, def)?;
+                        let MirOp::Load {
+                            dst: MirDef::VTemp(loaded),
+                            width: MirWidth::Byte,
+                            src: MirAddr::Direct(MirMem::Param { id, offset: 0 }),
+                        } = load
+                        else {
+                            return Err(Rejection::Input);
+                        };
+                        if loaded != value {
+                            return Err(Rejection::Flow);
+                        }
+                        (Some(load), id)
+                    }
+                    _ => return Err(Rejection::Input),
                 };
-                if loaded != value {
-                    return Err(Rejection::Flow);
-                }
                 if *self.input.get_or_insert(*id) != *id {
                     return Err(Rejection::Input);
                 }

@@ -78,3 +78,50 @@ fn unsigned_boundary_uses_one_high_compare_for_an_ordinary_word() {
         assert!(!text.contains("carry_in=previous"), "{text}");
     }
 }
+
+#[test]
+fn compound_returns_need_both_switches_and_a_private_byte_operand() {
+    fn build(expr: &str, peepholes: bool, enabled: bool, runtime: Runtime) -> Vec<u8> {
+        let source = format!(
+            "BYTE input=$7100,result=$7101 BYTE FUNC Decide(BYTE x) RETURN({expr})
+             PROC Main() result=Decide(input) RETURN"
+        );
+        let ast = actionc::parser::parse(&actionc::lexer::tokenize(&source).unwrap()).unwrap();
+        let model = actionc::semantic::analyze_with_options(
+            &ast,
+            actionc::semantic::SemanticOptions::modern(),
+        )
+        .unwrap();
+        let sem = actionc::semantic::ir::lower_program(&ast, &model);
+        let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
+        let config = Mir6502Config {
+            enable_peepholes: peepholes,
+            enable_boolean_returns: enabled,
+            enable_small_leaf_inlining: false,
+            ..Mir6502Config::optimized()
+        };
+        mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
+            .unwrap()
+            .bytes
+    }
+    assert!(!Mir6502Config::default().enable_boolean_returns);
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let expr = "x<7 OR (x>=34 AND x<=44) OR x=255";
+        for master in [false, true] {
+            let before = build(expr, master, false, runtime);
+            let after = build(expr, master, true, runtime);
+            if master {
+                assert!(after.len() < before.len(), "{runtime:?}");
+            } else {
+                assert_eq!(before, after);
+            }
+        }
+        for expr in ["(x<7) OR 2", "x<7 OR input=255", "x=1 XOR x=2"] {
+            assert_eq!(
+                build(expr, true, false, runtime),
+                build(expr, true, true, runtime),
+                "{runtime:?}: {expr}"
+            );
+        }
+    }
+}
