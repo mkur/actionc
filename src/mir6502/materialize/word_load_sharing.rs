@@ -1,6 +1,6 @@
 //! Costed sharing of direct word loads between two disjoint destinations.
 use super::*;
-use crate::mir6502::{LateProgram, PreEmission, RewriteInput, late_rewrite::restore_proposal};
+use crate::mir6502::{LateProgram, PreEmission, RewriteInput, late_rewrite::{exit_facts_preserved, restore_proposal}};
 use crate::mir6502::analysis::{
     record_bases::MirPhysicalMemory, sites::MirSite, word_load_sharing as facts,
 };
@@ -136,24 +136,6 @@ fn apply_traced(
     Some((proposed, stats, affected))
 }
 
-fn exit_facts_preserved(
-    old: &MirKnownCalleeSummaries,
-    new: &MirKnownCalleeSummaries,
-    id: RoutineId,
-) -> bool {
-    let Some(a) = old.get(id) else {
-        return true;
-    };
-    let Some(b) = new.get(id) else {
-        return false;
-    };
-    (!old.accumulator_summary_is_observable(id) || a.accumulator() == b.accumulator())
-        && a.writes() == b.writes()
-        && a.reads() == b.reads()
-        && [MirReg::X, MirReg::Y]
-            .iter()
-            .all(|&r| !a.preserves_register(r) || b.preserves_register(r))
-}
 #[allow(dead_code)]
 fn image_size(p: &MirProgram, origin: u16, runtime: crate::runtime::Runtime) -> Option<usize> {
     PreEmission::new(p, origin).image_size(runtime, &crate::mir6502::trace::Trace::disabled())

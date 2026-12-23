@@ -1,7 +1,7 @@
 //! A late selector can run discovery, exit checks and replay against the
 //! same source. Only plain rewrite summaries follow that immutable borrow.
 //! The replay's physical layout and local snapshots are always independent.
-use super::{LateProgram, MirProgram, RoutineId, analysis::known_callees::MirKnownCalleeSummaries};
+use super::{ir::MirReg, LateProgram, MirProgram, RoutineId, analysis::known_callees::MirKnownCalleeSummaries};
 use std::{cell::OnceCell, collections::BTreeSet};
 
 pub(super) struct RewriteInput<'a> {
@@ -58,4 +58,23 @@ pub(super) fn restore_rejected(
                 .clone();
         }
     }
+}
+
+pub(super) fn exit_facts_preserved(
+    old: &MirKnownCalleeSummaries,
+    new: &MirKnownCalleeSummaries,
+    id: RoutineId,
+) -> bool {
+    let Some(a) = old.get(id) else {
+        return true;
+    };
+    let Some(b) = new.get(id) else {
+        return false;
+    };
+    (!old.accumulator_summary_is_observable(id) || a.accumulator() == b.accumulator())
+        && a.writes() == b.writes()
+        && a.reads() == b.reads()
+        && [MirReg::X, MirReg::Y]
+            .iter()
+            .all(|&r| !a.preserves_register(r) || b.preserves_register(r))
 }

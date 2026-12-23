@@ -1,8 +1,12 @@
 //! Fold complete adjacent diamonds after counter and address selection.
-#![allow(dead_code)] // Not scheduled until the linked-cost and replay gates are installed.
 
-use super::cfg::{estimated_edge_transfer_bytes, estimated_routine_layout_bytes};
+use super::{
+    address_values::Cost,
+    cfg::{estimated_edge_transfer_bytes, estimated_routine_layout_bytes},
+    stats::{self, MirPeepholeStats},
+};
 use crate::mir6502::{
+    LateProgram, Mir6502Config, MirDiagnostic, RewriteInput,
     analysis::{
         constant_selection::{self as facts, Decline, Proof, Selection},
         posthome::PostHomeAnalysisSnapshot,
@@ -10,8 +14,11 @@ use crate::mir6502::{
         sites::MirRoutineGeneration,
     },
     ir::*,
+    late_rewrite::exit_facts_preserved,
     rewrite::posthome::estimated_6502_cost,
+    trace::Trace,
 };
+use std::collections::BTreeSet;
 
 #[derive(Debug)]
 struct Saving {
@@ -143,6 +150,134 @@ fn rewrite(
         r.blocks = next;
         generation = generation.next();
     }
+}
+
+type Outcome = Result<(Selection, u8, [u8; 2], Saving), Decline>;
+
+fn proposal(
+    before: &MirProgram,
+    map: &MirPhysicalMemory,
+    mut record: impl FnMut(RoutineId, MirBlockId, Outcome),
+) -> Option<(MirProgram, BTreeSet<RoutineId>)> {
+    let mut next = before.clone();
+    let mut affected = BTreeSet::new();
+    for r in next.routines.iter_mut().filter(|r| facts::possible(r)) {
+        let id = r.id;
+        if rewrite(r, map, |b, result| {
+            record(
+                id,
+                b,
+                result.map(|(p, s)| (p.selection, p.mask, p.values, s)),
+            )
+        })? {
+            affected.insert(id);
+        }
+    }
+    Some((next, affected))
+}
+
+/// Replay from the input, including previously declined tests. A changed
+/// placement cannot silently choose a different subset of arms.
+pub(in crate::mir6502) fn replay(
+    before: &MirProgram,
+    selected: &MirProgram,
+    map: &MirPhysicalMemory,
+) -> bool {
+    proposal(before, map, |_, _, _| {}).is_some_and(|(p, ids)| !ids.is_empty() && p == *selected)
+}
+
+fn check(
+    original: &LateProgram,
+    proposed: &LateProgram,
+    ids: &BTreeSet<RoutineId>,
+    trace: &Trace,
+) -> Result<(), &'static str> {
+    let before = original.program();
+    let after = proposed.program();
+    let view = proposed.view();
+    view.verify().map_err(|_| "verification")?;
+    let old = Cost::measure_input(&original.view(), trace).ok_or("baseline")?;
+    let new = Cost::measure_input(&view, trace).ok_or("proposal")?;
+    if !new.improves_image(&old, ids) {
+        return Err("linked-cost");
+    }
+    let map = view
+        .measure(trace)
+        .ok_or("proposal")?
+        .protected_memory(&[before], trace);
+    if !replay(before, after, &map) {
+        return Err("placement");
+    }
+    let original = RewriteInput::new(before)
+        .summaries()
+        .clone()
+        .with_precise_entry_flags(before, ids);
+    let next = RewriteInput::new(after);
+    let exits = next.summaries();
+    if !original.entry_inputs_preserved_by(after, exits)
+        || !before
+            .routines
+            .iter()
+            .zip(&after.routines)
+            .all(|(a, b)| a.frame == b.frame && exit_facts_preserved(&original, exits, a.id))
+    {
+        return Err("callee-or-frame");
+    }
+    Ok(())
+}
+
+pub(in crate::mir6502) fn select(
+    input: LateProgram,
+    config: &Mir6502Config,
+    trace: &Trace,
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    trace.run("constant-selection", |trace| {
+        let before = input.program();
+        trace.snapshot("attempt-input", before);
+        let view = input.view();
+        let Some(measured) = view.measure(trace) else {
+            return Ok(input);
+        };
+        let map = measured.protected_memory(&[before], trace);
+        let mut sites = Vec::new();
+        let Some((p, ids)) = proposal(before, &map, |r, b, result| sites.push((r, b, result))) else {
+            return Ok(input);
+        };
+        let trial = input.proposal(p);
+        let result = if ids.is_empty() {
+            Err("no-candidate")
+        } else {
+            check(&input, &trial, &ids, trace)
+        };
+        trace.decision("constant-selection", ids.iter().copied(), |_| result.is_ok());
+        let selected = if result.is_ok() { trial } else { input };
+        let mut stats = MirPeepholeStats::with_trace(trace);
+        let reporting = stats::reporting_enabled(config);
+        for (r, b, outcome) in sites {
+            let rule = if result.is_ok() && outcome.is_ok() {
+                "constant-selection-applied"
+            } else {
+                "constant-selection-declined"
+            };
+            stats.record(r, rule);
+            if trace.wants(r) || reporting {
+                let detail = match outcome {
+                    Ok((operation, mask, [zero, nonzero], saving)) => format!(
+                        "b{} mask=${mask:02x} zero=${zero:02x} nonzero=${nonzero:02x} op={operation:?} min-bytes={} min-cycles={:?} {}",
+                        b.0, saving.bytes, saving.cycles, result.err().unwrap_or("accepted")),
+                    Err(reason) => format!("b{} {reason:?}", b.0),
+                };
+                if trace.wants(r) {
+                    trace.event("constant-selection-site", || serde_json::json!({
+                        "routine": r.0, "block": b.0, "rule": rule, "detail": detail
+                    }));
+                }
+                stats.record_site(r, rule, detail);
+            }
+        }
+        stats::maybe_report_peepholes(selected.program(), &stats, config);
+        Ok(selected)
+    })
 }
 
 #[cfg(test)]

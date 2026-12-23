@@ -332,12 +332,22 @@ fn finish_materialization(
         trace.skipped("argument-x-forwarding", "disabled-or-ineligible");
         baseline
     };
-    if config.enable_peepholes && config.enable_word_load_sharing {
+    let baseline = if config.enable_peepholes && config.enable_word_load_sharing {
         preservation.select(Family::WordLoadSharing, baseline, |baseline| materialize::word_load_sharing::select_costed_traced(
             baseline, config, runtime, trace,
-        ))
+        ))?
     } else {
         trace.skipped("word-load-sharing", "disabled-or-ineligible");
+        baseline
+    };
+    if config.enable_peepholes && config.enable_branchless_constant_selection
+        && baseline.program().routines.iter().any(analysis::constant_selection::possible)
+    {
+        preservation.select(Family::ConstantSelection, baseline, |baseline| {
+            materialize::constant_selection::select(baseline, config, trace)
+        })
+    } else {
+        trace.skipped("constant-selection", "disabled-or-ineligible");
         Ok(baseline)
     }
 }

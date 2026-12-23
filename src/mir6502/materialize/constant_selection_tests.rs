@@ -129,3 +129,142 @@ fn shrinking_the_loop_brings_its_backward_branch_to_minus_128() {
     assert_eq!(rewrite(r, &m, |_, _| {}), Some(true));
     assert!(check(&p));
 }
+
+#[test]
+fn one_measured_proposal_replays_silently_and_rollback_keeps_the_input() {
+    use crate::mir6502::{
+        late_cleanup::preservation::{Family, Preservation},
+        trace::Mir6502Trace,
+    };
+    let mut config = Mir6502Config::optimized();
+    config.enable_branchless_constant_selection = true;
+    let input = LateProgram::new(baseline(), 0x3000);
+    let unchanged = input.proposal(input.program().clone());
+    let saved = input.program().clone();
+    let session = Mir6502Trace::new(Default::default());
+    let trace = session.context();
+    input.view().measure(&trace).unwrap();
+    let emissions = || {
+        session.manifest()["work"]["emission_invocations"]
+            .as_u64()
+            .unwrap()
+    };
+    let count = emissions();
+    let mut history = Preservation::new(true);
+    let out = history
+        .select(Family::ConstantSelection, input, |input| {
+            select(input, &config, &trace)
+        })
+        .unwrap();
+    let events = session
+        .events()
+        .into_iter()
+        .filter(|e| e.kind == "constant-selection-site")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.data["rule"] == "constant-selection-applied")
+            .count(),
+        5,
+        "{events:?}"
+    );
+    assert!(out.view().measured() && out.verified());
+    assert_eq!(emissions(), count + 1);
+    let m = memory(out.program());
+    history.validate(&m, None, &config, 0x3000, &trace).unwrap();
+    assert_eq!(
+        history.validate(&MirPhysicalMemory::default(), None, &config, 0x3000, &trace),
+        Err(Family::ConstantSelection)
+    );
+    assert!(!replay(&saved, &saved, &m));
+    assert_eq!(emissions(), count + 1);
+    assert_eq!(
+        check(
+            &out,
+            &unchanged,
+            &BTreeSet::from([saved.routines[0].id]),
+            &trace
+        ),
+        Err("linked-cost")
+    );
+    assert_eq!(unchanged.program(), &saved);
+}
+
+#[test]
+fn feature_gate_and_resumed_placement_are_independent_of_pointer_controls() {
+    use crate::mir6502::{
+        analysis::constant_selection::tests::input, generate_output_with_trace, trace::Mir6502Trace,
+    };
+    use crate::runtime::Runtime;
+    let nir = input();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for (loops, calls) in [(true, true), (false, true), (false, false)] {
+            let compile = |enable| {
+                let mut session = Mir6502Trace::new(Default::default());
+                let config = Mir6502Config {
+                    enable_branchless_constant_selection: enable,
+                    enable_pointer_loop_retention: loops,
+                    enable_pointer_call_retention: calls,
+                    ..Mir6502Config::optimized()
+                };
+                let out = generate_output_with_trace(&nir, 0x3000, &config, runtime, &mut session)
+                    .unwrap();
+                (
+                    crate::codegen::format_load_file(&out),
+                    session.manifest()["work"].clone(),
+                )
+            };
+            let (before, old) = compile(false);
+            let (after, new) = compile(true);
+            for name in [
+                "parameter_home_trials",
+                "materializations",
+                "cross_call_home_trials",
+            ] {
+                assert_eq!(old[name], new[name], "{old} {new}");
+            }
+
+            assert!(
+                after.len() < before.len(),
+                "{runtime:?} loops {loops} calls {calls} {old} {new}"
+            );
+            assert!(after.windows(5).any(|s| s == [0x29, 4, 0x49, 20, 0x8d]));
+            assert_eq!(
+                after
+                    .windows(7)
+                    .any(|s| s == [0x29, 1, 0x09, 96, 0xa0, 2, 0x91]),
+                loops
+            );
+        }
+    }
+}
+
+#[test]
+fn master_gate_skips_a_ready_diamond_without_measuring() {
+    use crate::mir6502::{
+        finish_materialization, late_cleanup::preservation::Preservation, trace::Mir6502Trace,
+    };
+    // Start at the boundary under test. Disabling all earlier peepholes
+    // also disables formation of fused compare branches.
+    let p = baseline();
+    let config = Mir6502Config {
+        enable_peepholes: false,
+        enable_branchless_constant_selection: true,
+        ..Mir6502Config::optimized()
+    };
+    let session = Mir6502Trace::new(Default::default());
+    let out = finish_materialization(
+        p.clone(),
+        &config,
+        0x3000,
+        crate::runtime::Runtime::ActionCart,
+        &session.context(),
+        &mut Preservation::new(true),
+        &BTreeSet::new(),
+    )
+    .unwrap();
+    assert_eq!(out.program(), &p);
+    assert!(!out.view().measured());
+    assert!(session.manifest()["work"]["emission_invocations"].is_null());
+}

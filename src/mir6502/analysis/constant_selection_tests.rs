@@ -21,7 +21,10 @@ pub(in crate::mir6502) fn baseline() -> MirProgram {
     static PROGRAM: OnceLock<MirProgram> = OnceLock::new();
     PROGRAM
         .get_or_init(|| {
-            let config = Mir6502Config::optimized();
+            let config = Mir6502Config {
+                enable_branchless_constant_selection: false,
+                ..Mir6502Config::optimized()
+            };
             use crate::mir6502::{
                 finalize_output, parameter_homes, prepare_program_for_emission, trace::Trace,
             };

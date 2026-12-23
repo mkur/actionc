@@ -2033,6 +2033,28 @@ with the combined proposal's placement and preserve frame/home capacities,
 zero-page reservations and published callee facts. A strict final image saving
 is required. There is no general memory scheduler or new executable MIR form.
 
+### Branchless conditional constant selection
+
+After counter and pointer selection, a byte AND on A with one set mask
+bit may feed a fused equality or inequality test against zero. The actual
+Z edges determine the constants `c0` and `c1`. Each private arm must load
+one constant into A, issue the same typed byte store and jump to their
+exclusive join. The rule requires `c0 XOR c1` to equal the mask. Keep
+the AND, use A directly for a zero base, otherwise OR in a base with the
+mask bit clear or XOR in a base with that bit set.
+
+Direct stores require ordinary owned memory. An indirect store requires
+the same byte offset and complete resident pointer pair under the current
+bindings. It retains its original pointer reads, Y preparation and unknown
+write effects. No memory access changes order. Carry must be dead at the
+join because emission can omit the zero compare. Indirect selection
+also requires dead N/Z there because emission can omit a Y reload.
+
+Only adjacent arms with a saving on both paths qualify. The batch must
+replay on the proposed physical map, preserve frames and callable facts,
+and shrink the packaged image without growing an affected routine.
+Subsequent placement changes must replay the original decisions.
+
 ### Destination-aware indirect word arithmetic
 
 `IndirectWordCompound` is a post-selection MIR6502 operation for an alias-safe
