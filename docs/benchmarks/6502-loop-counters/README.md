@@ -9,6 +9,26 @@ the local Action! alternatives described in the
 [measurement notes](../../MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md#measurement-scope).
 The [28-image comparison](../6502-codegen-refresh/images.py) uses committed inputs.
 
+## Final results
+
+All four loops use ordinary Action! variables with automatic placement.
+Each row counts the selected loop once, using the final listing. The
+blitters have identical timings on cartridge and standalone. Plasma
+also measured 9,662 cycles on cartridge, with a 1,099-byte image.
+
+| Kernel | Register | Routine bytes | Call cycles | Crossing cycles | Cycles saved |
+|---|---|---:|---:|---:|---:|
+| Lander XOR | Y | 62 → 58 | 2,171 → 1,787 | 2,184 → 1,800 | 17.7% |
+| Boing copy | X | 90 → 84 | 42,388 → 37,396 | 42,396 → 37,404 | 11.8% |
+| Plasma list update | X | 102 → 89 | 13,340 → 9,662 | — | 27.6% |
+| Bobs compositor | Y | 99 → 84 | 4,036 → 2,884 | 4,041 → 2,889 | 28.5% |
+
+[Per-slice measurements](slices.csv) include linked load-file sizes.
+Rows after the baseline show only changes. The counters and pointer
+decisions are independent. Boing cannot use direct indexed indirection
+because it could introduce a hardware read during a page crossing.
+Its loop still benefits from X.
+
 ## Slice 1
 
 The read-only loop and counter ownership analysis kept all 28 images
@@ -55,3 +75,46 @@ BuildShiftedBobs.maskCarry, so the selector cannot prove a private
 store. Keeping STA and TAY costs 5 cycles per byte over the fixed-pointer
 trial's direct LDY, or 240 cycles per sprite. An independent fixture
 with a private temporary selects LDY. Both blitters kept their times.
+
+## Slice 6
+
+Bobs now loads X for the mask and pixel tables. The sprite index still
+increments in memory across the 16 rows. Y restarts at zero on each row,
+supplies the scratch write at $E3 and indexes the bitmap. This saved a
+further 528 cycles per sprite and 6 bytes. Drawing the first eight
+sprites fell from 34,815 to 25,615 cycles overall. All four shift
+variants use tables at page offset $0B. The assembly paths and demo
+defaults are unchanged.
+
+## Qualification
+
+The final counters, stack pointer and processor flags matched the
+baseline across 28 calls. Lander writes scratch values 0 through 3
+and saves 4 to the column home at each exit. Boing writes back 12.
+Plasma writes back 160. Bobs writes scratch values 0 through 2 and
+saves 3 each row, advancing the separate sprite index by 48 per call.
+
+The [image matrix](../6502-codegen-refresh/images.py) changed only
+Boing and Lander on each runtime. All 24 other MIR6502 images and all
+28 classic controls were byte-identical. The named ZP bindings also
+matched in all six measured standalone and cartridge listings. The
+[seven CPU kernels](../6502-codegen-refresh/reproduce.md#cpu-measurements)
+retained their body sizes and both local and total cycle counts.
+All 30 [compiler work measurements](../6502-multiplication-specializations/measure.py)
+kept the same materialization, emission, probe, storage inventory,
+callee analysis and placement trial counts, including TN and Mr. Robot.
+
+For a selected attempt, follow the trace's final snapshot to the loop
+or inspect the linked listing. Verbose peephole reports include placement
+trials. Summing those reports would count the same loop multiple times.
+The [self-contained regression fixtures](../../../tools/vm-runtime-tests/tests/address_generation.rs)
+cover the two demo shapes without the experimental sources. The MADS
+oracle passed all 228 listings. Reassembling the four focused loop
+fixtures at $3000 and $41C7 also reproduced direct compilation on both
+runtimes, with and without source annotations.
+
+The release run passed 1,799 MIR6502 library tests, 260 integration
+tests and 630 VM tests. The VM count includes four workspace checks
+for the experimental demos. The additional stale-map regression passed
+separately. All 16 opt-in MADS library and integration checks also passed.
+Other opt-in benchmark and historical artifact tests were outside this run.

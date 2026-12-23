@@ -1447,7 +1447,10 @@ is needed for two full address additions, X may supply A at each original
 use. Losing incidental X preservation requires dead X at every affected
 call, including forwarding callers, and no escaped entry. A conditional
 body may use X for an absolute table read if Y dies after the read.
-Both arms must preserve X and rejoin at the sole increment. The exit
+Both arms must preserve X and rejoin at the sole increment. A separate
+table index may use X for a closed sequence of absolute reads with
+direct stores when X is dead and the next Y definition supplies the
+column. Its own memory increment stays in place. The exit
 writes the normalized bound to the original home. A failed proof keeps
 the memory loop eligible for all existing pointer rewrites.
 

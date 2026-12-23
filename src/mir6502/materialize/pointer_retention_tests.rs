@@ -1312,26 +1312,39 @@ fn rotated_counter_requires_original_ownership_and_mapped_lanes() {
     use crate::mir6502::analysis::counted_loops::rotated::{CounterHomes, disjoint};
     let p = fixture(MIX_BYTES);
     let r = &p.routines[0];
-    let MirStorageBase::Local(id) = r.frame.locals[0].base else { panic!() };
+    let MirStorageBase::Local(id) = r.frame.locals[0].base else {
+        panic!()
+    };
     let cell = MirMem::Local { id, offset: 0 };
     let homes = CounterHomes::collect(&p);
     let map = memory(&p, &p, 0x3000).unwrap();
     let addr = homes.address(r, &cell, &map).unwrap();
     assert!(homes.address(r, &MirMem::Absolute(addr), &map).is_none());
-    assert!(homes.address(r, &cell, &MirPhysicalMemory::default()).is_none());
+    assert!(
+        homes
+            .address(r, &cell, &MirPhysicalMemory::default())
+            .is_none()
+    );
     let mut exposed = p.clone();
     exposed.routines[0].blocks[0].ops.push(MirOp::LeaAddr {
-        dst: MirDef::Reg(MirReg::A), width: MirWidth::Word, target: cell.clone(),
+        dst: MirDef::Reg(MirReg::A),
+        width: MirWidth::Word,
+        target: cell.clone(),
     });
-    assert!(CounterHomes::collect(&exposed).address(r, &cell, &map).is_none());
+    assert!(
+        CounterHomes::collect(&exposed)
+            .address(r, &cell, &map)
+            .is_none()
+    );
     let read = |address| MirOp::Load {
-        src: MirAddr::Direct(MirMem::Absolute(address)), dst: MirDef::Reg(MirReg::A),
+        src: MirAddr::Direct(MirMem::Absolute(address)),
+        dst: MirDef::Reg(MirReg::A),
         width: MirWidth::Word,
     };
-    assert!(!disjoint(&read(addr-1), r.id, addr, &map));
-    assert!(disjoint(&read(addr+1), r.id, addr, &map));
+    assert!(!disjoint(&read(addr - 1), r.id, addr, &map));
+    assert!(disjoint(&read(addr + 1), r.id, addr, &map));
     let mut changed = map.clone();
-    changed.protect_execution_ranges(vec![(addr, addr+1)]);
+    changed.protect_execution_ranges(vec![(addr, addr + 1)]);
     assert!(homes.address(r, &cell, &changed).is_none());
 }
 
@@ -1343,35 +1356,62 @@ fn rotated_counter_y_preserves_scratch_and_rejects_live_state() {
     let (trial, _, _) = apply(&source, &source, &map, true, false).unwrap();
     let r = &trial.routines[0];
     let homes = CounterHomes::collect(&source);
-    let select = |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map, &mut Default::default());
+    let select =
+        |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map, &mut Default::default());
     let mut selected = r.clone();
     assert_eq!(select(&mut selected), 1, "{r:#?}");
     assert_eq!(select(&mut selected), 0);
-    let body = selected.blocks.iter().find(|b| matches!(b.ops.last(),
-        Some(MirOp::UpdateReg { reg: MirReg::Y, .. }))).unwrap();
-    assert!(matches!(&body.ops[0], MirOp::Store {
-        dst: MirAddr::Direct(MirMem::ZeroPage(_)),
-        src: MirValue::Def(MirDef::Reg(MirReg::Y)), ..
-    }));
-    let exit = selected.blocks.iter().find(|b| matches!(b.terminator, MirTerminator::Return)).unwrap();
-    let MirOp::Store { dst: MirAddr::Direct(mem @ MirMem::Local{..}), .. } = &exit.ops[0] else { panic!() };
+    let body = selected
+        .blocks
+        .iter()
+        .find(|b| matches!(b.ops.last(), Some(MirOp::UpdateReg { reg: MirReg::Y, .. })))
+        .unwrap();
+    assert!(matches!(
+        &body.ops[0],
+        MirOp::Store {
+            dst: MirAddr::Direct(MirMem::ZeroPage(_)),
+            src: MirValue::Def(MirDef::Reg(MirReg::Y)),
+            ..
+        }
+    ));
+    let exit = selected
+        .blocks
+        .iter()
+        .find(|b| matches!(b.terminator, MirTerminator::Return))
+        .unwrap();
+    let MirOp::Store {
+        dst: MirAddr::Direct(mem @ MirMem::Local { .. }),
+        ..
+    } = &exit.ops[0]
+    else {
+        panic!()
+    };
     assert!(body.ops.iter().all(|op| !classify_op(op).memory.reads(mem)));
     for reg in [MirReg::A, MirReg::Y] {
         let mut changed = r.clone();
         let b = changed.blocks.iter_mut().find(|b| b.id == exit.id).unwrap();
-        b.ops.insert(0, MirOp::Store {
-            dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
-            src: MirValue::Def(MirDef::Reg(reg)), width: MirWidth::Byte,
-        });
+        b.ops.insert(
+            0,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
+                src: MirValue::Def(MirDef::Reg(reg)),
+                width: MirWidth::Byte,
+            },
+        );
         let saved = changed.clone();
         assert_eq!(select(&mut changed), 0);
         assert_eq!(changed, saved);
     }
     let mut changed = r.clone();
     let b = changed.blocks.iter_mut().find(|b| b.id == body.id).unwrap();
-    b.ops.insert(0, MirOp::LoadImm {
-        dst: MirDef::Reg(MirReg::A), value: 3, width: MirWidth::Byte,
-    });
+    b.ops.insert(
+        0,
+        MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::A),
+            value: 3,
+            width: MirWidth::Byte,
+        },
+    );
     assert_eq!(select(&mut changed), 0);
 }
 
@@ -1381,12 +1421,21 @@ fn rotated_counter_x_keeps_full_addresses_and_protects_callers() {
     let map = memory(&source, &source, 0x3000).unwrap();
     let (trial, _, _) = apply(&source, &source, &map, true, false).unwrap();
     let homes = CounterHomes::collect(&source);
-    let select = |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map, &mut Default::default());
+    let select =
+        |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map, &mut Default::default());
     let mut selected = trial.clone();
     assert_eq!(select(&mut selected.routines[0]), 1);
-    let body = selected.routines[0].blocks.iter().find(|b| matches!(b.ops.last(),
-        Some(MirOp::UpdateReg { reg: MirReg::X, .. }))).unwrap();
-    let old = &trial.routines[0].blocks.iter().find(|b| b.id==body.id).unwrap().ops;
+    let body = selected.routines[0]
+        .blocks
+        .iter()
+        .find(|b| matches!(b.ops.last(), Some(MirOp::UpdateReg { reg: MirReg::X, .. })))
+        .unwrap();
+    let old = &trial.routines[0]
+        .blocks
+        .iter()
+        .find(|b| b.id == body.id)
+        .unwrap()
+        .ops;
     assert_eq!(old[0], body.ops[1]);
     assert_eq!(old[2..5], body.ops[3..6]);
     let before = MirKnownCalleeSummaries::analyze_for_rewriting(&trial);
@@ -1394,16 +1443,30 @@ fn rotated_counter_x_keeps_full_addresses_and_protects_callers() {
     assert!(cfg::rotated::exits_preserved(&trial, &before, &after));
     let use_x = MirOp::Store {
         dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
-        src: MirValue::Def(MirDef::Reg(MirReg::X)), width: MirWidth::Byte,
+        src: MirValue::Def(MirDef::Reg(MirReg::X)),
+        width: MirWidth::Byte,
     };
     let mut changed = trial.clone();
-    let block = changed.routines[1].blocks.iter_mut().find(|b| b.ops.iter().any(|op| matches!(op,MirOp::Call{..}))).unwrap();
-    let index = block.ops.iter().position(|op| matches!(op,MirOp::Call{..})).unwrap();
-    block.ops.insert(index+1,use_x.clone());
+    let block = changed.routines[1]
+        .blocks
+        .iter_mut()
+        .find(|b| b.ops.iter().any(|op| matches!(op, MirOp::Call { .. })))
+        .unwrap();
+    let index = block
+        .ops
+        .iter()
+        .position(|op| matches!(op, MirOp::Call { .. }))
+        .unwrap();
+    block.ops.insert(index + 1, use_x.clone());
     assert!(!cfg::rotated::exits_preserved(&changed, &before, &after));
     let mut r = trial.routines[0].clone();
-    r.blocks.iter_mut().find(|b| matches!(b.terminator,MirTerminator::Return)).unwrap().ops.insert(0,use_x);
-    assert_eq!(select(&mut r),0);
+    r.blocks
+        .iter_mut()
+        .find(|b| matches!(b.terminator, MirTerminator::Return))
+        .unwrap()
+        .ops
+        .insert(0, use_x);
+    assert_eq!(select(&mut r), 0);
 }
 
 #[test]
@@ -1484,6 +1547,17 @@ RETURN
             assert_eq!(select(&mut changed), 0);
         }
     }
+    let mut stale = original.clone();
+    let test = stale.blocks.iter_mut().find(|b| b.id == branch.id).unwrap();
+    let MirTerminator::Branch {
+        cond: MirCond::FusedCompare { producer, .. },
+        ..
+    } = &mut test.terminator
+    else {
+        panic!()
+    };
+    producer.op_index -= 1;
+    assert_eq!(select(&mut stale), 0);
     let mut observed = original.clone();
     observed
         .blocks
@@ -1537,11 +1611,11 @@ fn pointer_retention_masked_merge_requires_complete_capture_and_last_use() {
     let indirect = |ops: &[MirOp], lo| {
         ops.windows(4).any(|w| {
             matches!(w, [
-        MirOp::Load { src: MirAddr::FixedIndirectIndexedY { zp: a }, .. },
-        MirOp::Binary { op: MirBinaryOp::And, .. },
-        MirOp::Binary { op: MirBinaryOp::Or, .. },
-        MirOp::Store { dst: MirAddr::FixedIndirectIndexedY { zp: b }, .. }
-    ] if a.0 == lo && a == b)
+                MirOp::Load { src: MirAddr::FixedIndirectIndexedY { zp: a }, .. },
+                MirOp::Binary { op: MirBinaryOp::And, .. },
+                MirOp::Binary { op: MirBinaryOp::Or, .. },
+                MirOp::Store { dst: MirAddr::FixedIndirectIndexedY { zp: b }, .. }
+            ] if a.0 == lo && a == b)
         })
     };
     let body = r.blocks.iter().find(|b| indirect(&b.ops, 0xa0)).unwrap();
@@ -1569,6 +1643,38 @@ fn pointer_retention_masked_merge_requires_complete_capture_and_last_use() {
         .find(|b| indirect(&b.ops, 0xac))
         .unwrap();
     let i = b.ops.windows(4).position(|w| indirect(w, 0xac)).unwrap();
+    // A later reload must retain the virtual staging store, even though
+    // both accesses can still use the resident pair.
+    let mut live = source.clone();
+    let bb = live.routines[0]
+        .blocks
+        .iter_mut()
+        .find(|bb| bb.id == b.id)
+        .unwrap();
+    let MirOp::Load {
+        src: MirAddr::Direct(tmp @ MirMem::ZeroPage(_)),
+        ..
+    } = &b.ops[i - 1]
+    else {
+        panic!()
+    };
+    bb.ops.insert(
+        i + 4,
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(tmp.clone()),
+            width: MirWidth::Byte,
+        },
+    );
+    let (count, retained) = direct(&live, &map);
+    assert_eq!(count, 1);
+    let retained = retained.blocks.iter().find(|bb| bb.id == b.id).unwrap();
+    assert!(
+        retained
+            .ops
+            .iter()
+            .any(|op| matches!(op,MirOp::Store{dst:MirAddr::Direct(mem),..} if mem==tmp))
+    );
     let changed = |at, op| {
         let mut p = source.clone();
         let block = p.routines[0]
@@ -1587,7 +1693,7 @@ fn pointer_retention_masked_merge_requires_complete_capture_and_last_use() {
             width: MirWidth::Byte,
         },
     );
-    for lane in [0xa0, 0xa1] {
+    for (lane, scratch) in [(0xa0, 0xac), (0xa1, 0xad)] {
         changed(
             i + 2,
             MirOp::Store {
@@ -1600,7 +1706,7 @@ fn pointer_retention_masked_merge_requires_complete_capture_and_last_use() {
             i + 4,
             MirOp::Load {
                 dst: MirDef::Reg(MirReg::A),
-                src: MirAddr::Direct(MirMem::Absolute(lane as u16 + 12)),
+                src: MirAddr::Direct(MirMem::Absolute(scratch)),
                 width: MirWidth::Byte,
             },
         );
@@ -1609,4 +1715,134 @@ fn pointer_retention_masked_merge_requires_complete_capture_and_last_use() {
     assert_eq!(direct(&missing, &map).0, 0);
     let moved = placed_pointers(MASK_ROWS, [Some(0xae), None]);
     assert_eq!(direct(&moved, &map).0, 0);
+}
+
+#[test]
+fn rotated_counter_column_retargets_only_a_closed_table_index_use() {
+    let source = placed_pointers(MASK_ROWS, [Some(0xa0), None]);
+    let map = memory(&source, &source, 0x3000).unwrap();
+    let homes = CounterHomes::collect(&source);
+    let (trial, _, _) = apply(&source, &source, &map, true, false).unwrap();
+    let original = &trial.routines[0];
+    let select =
+        |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map, &mut Default::default());
+    let mut r = original.clone();
+    assert_eq!(select(&mut r), 1);
+    let b = r
+        .blocks
+        .iter()
+        .find(|b| matches!(b.ops.last(), Some(MirOp::UpdateReg { reg: MirReg::Y, .. })))
+        .unwrap();
+    assert!(matches!(
+        b.ops[0],
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::X),
+            ..
+        }
+    ));
+    assert_eq!(
+        b.ops
+            .iter()
+            .filter(|op| matches!(
+                op,
+                MirOp::Load {
+                    src: MirAddr::AbsoluteIndexedX { .. },
+                    ..
+                }
+            ))
+            .count(),
+        2
+    );
+    assert_eq!(
+        b.ops
+            .iter()
+            .filter(|op| matches!(op, MirOp::UpdateMem { .. }))
+            .count(),
+        1
+    );
+    for reg in [MirReg::Y, MirReg::X] {
+        let mut changed = original.clone();
+        let body = changed.blocks.iter_mut().find(|bb| bb.id == b.id).unwrap();
+        let i = if reg == MirReg::Y {
+            3
+        } else {
+            body.ops.len() - 1
+        };
+        body.ops.insert(
+            i,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
+                src: MirValue::Def(MirDef::Reg(reg)),
+                width: MirWidth::Byte,
+            },
+        );
+        let saved = changed.clone();
+        assert_eq!(select(&mut changed), 0);
+        assert_eq!(changed, saved);
+        assert!(body_has_resident_merge(&changed));
+    }
+    fn body_has_resident_merge(r: &MirRoutine) -> bool {
+        r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+            matches!(
+                op,
+                MirOp::Store {
+                    dst: MirAddr::FixedIndirectIndexedY {
+                        zp: MirFixedZpSlot(0xa0)
+                    },
+                    ..
+                }
+            )
+        })
+    }
+}
+
+#[test]
+fn rotated_counter_replay_requires_the_original_ownership_and_current_map() {
+    use crate::mir6502::trace::Trace;
+    let input = placed_pointers(MIX_BYTES, [Some(0xa0), Some(0xa2)]);
+    let map = memory(&input, &input, 0x3000).unwrap();
+    let homes = CounterHomes::collect(&input);
+    let trace = Trace::disabled();
+    let mut config = Mir6502Config::optimized();
+    config.enable_pointer_call_retention = false;
+    let apply_candidate = |cfg| {
+        apply_with_bounded_calls_traced(
+            &input,
+            &RewriteInput::new(&input),
+            &map,
+            cfg,
+            false,
+            false,
+            &homes,
+            &trace,
+        )
+        .unwrap()
+    };
+    let (selected, stats, _) = apply_candidate(true);
+    let r = &selected.routines[0];
+    assert_eq!(stats.count_for(r.id, "rotated-counter-y"), 1);
+    let (_, call_only, _) = apply_candidate(false);
+    assert_eq!(call_only.count_for(r.id, "rotated-counter-y"), 0);
+    let replay = |map: &MirPhysicalMemory, homes: &CounterHomes| {
+        replay_selected(&input, &selected, map, &config, false, homes, &trace)
+    };
+    assert!(replay(&map, &homes));
+    assert!(!replay(&map, &CounterHomes::default()));
+    let final_store = r
+        .blocks
+        .iter()
+        .flat_map(|b| &b.ops)
+        .find_map(|op| match op {
+            MirOp::Store {
+                dst: MirAddr::Direct(m @ MirMem::Local { .. }),
+                src: MirValue::Def(MirDef::Reg(MirReg::Y)),
+                ..
+            } => Some(m),
+            _ => None,
+        })
+        .unwrap();
+    let address = map.address(r.id, final_store).unwrap();
+    let mut stale = map.clone();
+    stale.protect_execution_ranges(vec![(address, address + 1)]);
+    assert!(!replay(&stale, &homes));
 }

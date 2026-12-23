@@ -1,0 +1,15 @@
+slice,kernel,runtime,image_bytes,routine_bytes,cycles,crossing_cycles,eight_bob_draw_cycles,counter,pointer
+0,lander,cart,7755,62,2171,2184,,memory,shared Y
+0,lander,standalone,8555,62,2171,2184,,memory,shared Y
+0,boing,cart,6302,90,42388,42396,,memory,full additions
+0,boing,standalone,7033,90,42388,42396,,memory,full additions
+0,plasma,standalone,1190,102,13340,,,memory,scratch at join
+0,bobs,standalone,4376,99,4036,4041,34815,memory,scratch pair
+2,lander,cart,7751,58,1787,1800,,Y,shared Y
+2,lander,standalone,8551,58,1787,1800,,Y,shared Y
+3,boing,cart,6296,84,37396,37404,,X,full additions
+3,boing,standalone,7027,84,37396,37404,,X,full additions
+4,plasma,standalone,1185,97,11741,,,X,scratch at join
+5,plasma,standalone,1177,89,9662,,,X,resident pair
+5,bobs,standalone,4367,90,3412,3417,29823,memory,resident pair
+6,bobs,standalone,4361,84,2884,2889,25615,Y,resident pair

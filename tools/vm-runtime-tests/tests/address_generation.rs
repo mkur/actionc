@@ -823,6 +823,12 @@ RETURN
                     "{runtime:?} {code:02x?}"
                 );
             }
+            for instruction in [[0xbd, 0x0b, 0x50], [0xbd, 0x0b, 0x51], [0xc8, 0xc0, 3]] {
+                assert_eq!(
+                    code.windows(3).any(|w| w == instruction), enabled,
+                    "{runtime:?} {code:02x?}"
+                );
+            }
             for start in [0u8, 64, 128, 192, 240] {
                 let mut bytes: Vec<_> = (0..0x900).map(|i| (i * 37 + i / 256) as u8).collect();
                 vm.bus_mut().ram_mut().map(0x5000, &bytes).unwrap();

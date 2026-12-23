@@ -1,6 +1,6 @@
 # MIR6502 register-resident loop counters
 
-Proposed design · 23 December 2026 · Optimized Atari 6502 ·
+Implemented · 23 December 2026 · [Measured results](benchmarks/6502-loop-counters/README.md) ·
 [Code generation priorities](MIR6502_CODEGEN_PRIORITIES.md#current-order)
 
 **Keep a private byte counter in the register that the loop body can

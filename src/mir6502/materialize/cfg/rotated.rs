@@ -189,6 +189,115 @@ fn table_x(f: &Facts, l: &RotatedLoop, b: &mut MirBlock, addr: u16) -> Option<i3
     Some(if addr < 256 { 3 } else { 4 })
 }
 
+/// The leading table reads share one index. Give that value to X for
+/// exactly the prefix ending at the column setup. Y then stays available
+/// for the indirect operand, even when its staging store must survive.
+fn column_y(f: &Facts, l: &RotatedLoop, b: &mut MirBlock, addr: u16) -> Option<i32> {
+    let a = MirDef::Reg(MirReg::A);
+    let y = MirDef::Reg(MirReg::Y);
+    let MirOp::Load {
+        dst,
+        src: MirAddr::Direct(_),
+        width: MirWidth::Byte,
+    } = b.ops.first()?
+    else {
+        return None;
+    };
+    if *dst != y || l.arms.is_some() || !machine_register_dead_on_entry(&f.live, b.id, MirReg::X) {
+        return None;
+    }
+    let mut i = 1;
+    while let [
+        MirOp::Load {
+            dst,
+            src: MirAddr::AbsoluteIndexedY { .. },
+            width: MirWidth::Byte,
+        },
+        MirOp::Store {
+            dst: MirAddr::Direct(_),
+            src: MirValue::Def(src),
+            width: MirWidth::Byte,
+        },
+        ..,
+    ] = &b.ops[i..]
+    {
+        if *dst != a || *src != a {
+            return None;
+        }
+        i += 2;
+    }
+    if i == 1 {
+        return None;
+    }
+    let (end, scratch) = match &b.ops[i..] {
+        [
+            MirOp::Load {
+                dst,
+                src: MirAddr::Direct(index),
+                width: MirWidth::Byte,
+            },
+            ..,
+        ] if *dst == y && *index == l.induction => (i + 1, None),
+        [
+            MirOp::Load {
+                dst,
+                src: MirAddr::Direct(index),
+                width: MirWidth::Byte,
+            },
+            MirOp::Store {
+                dst: tmp @ MirAddr::Direct(MirMem::ZeroPage(_)),
+                src: MirValue::Def(src),
+                width: MirWidth::Byte,
+            },
+            MirOp::Move {
+                dst: to,
+                src: MirValue::Def(from),
+                width: MirWidth::Byte,
+            },
+            ..,
+        ] if *dst == a && *index == l.induction && *src == a && *from == a && *to == y => (
+            i + 3,
+            Some(MirOp::Store {
+                dst: tmp.clone(),
+                src: MirValue::Def(y),
+                width: MirWidth::Byte,
+            }),
+        ),
+        _ => return None,
+    };
+    if !matches!(
+        b.ops.get(end),
+        Some(MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::FixedIndirectIndexedY { .. },
+            width: MirWidth::Byte
+        })
+    ) || !load_result_flags_are_dead(&f.live, b.id, end - 1)
+        || !f
+            .live
+            .register_dead_after(
+                MirReg::X,
+                MirSite::Op {
+                    block: b.id,
+                    op_index: end - 1,
+                },
+            )
+            .ok()?
+    {
+        return None;
+    }
+    let MirOp::Load { dst, .. } = &mut b.ops[0] else {
+        return None;
+    };
+    *dst = MirDef::Reg(MirReg::X);
+    for pair in b.ops[1..i].chunks_exact_mut(2) {
+        replace_y_index_with_x(&mut pair[0]);
+    }
+    let saving = if addr < 256 { 3 } else { 4 } + if scratch.is_some() { 2 } else { 0 };
+    b.ops.splice(i..end, scratch);
+    Some(saving)
+}
+
 fn supported(op: &MirOp) -> bool {
     matches!(
         op,
@@ -215,6 +324,14 @@ fn supported(op: &MirOp) -> bool {
             right: MirValue::ConstU8(1..=7),
             width: MirWidth::Byte,
             ..
+        } | MirOp::Load {
+            dst: MirDef::Reg(MirReg::X),
+            src: MirAddr::Direct(_),
+            width: MirWidth::Byte
+        } | MirOp::UpdateMem {
+            op: MirUpdateOp::Inc,
+            mem: MirMem::Local { .. } | MirMem::Param { .. },
+            width: MirWidth::Byte
         } | MirOp::MaterializeIndexedAddress { scale: 1, .. }
             | MirOp::Move {
                 dst: MirDef::Reg(MirReg::A),
@@ -257,7 +374,24 @@ struct Choice {
     blocks: Vec<MirBlock>,
 }
 
-fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Choice> {
+fn candidate(
+    f: &Facts,
+    l: &RotatedLoop,
+    addr: u16,
+    reg: MirReg,
+    reason: &mut &'static str,
+) -> Option<Choice> {
+    // All supported Y substitutions require a straight-line body. Only
+    // consider X for a table-led diamond or two full address additions.
+    let entry = &f.r.blocks[f.cfg.block_index(l.body)?];
+    let full = matches!(
+        entry.ops.first(),
+        Some(MirOp::MaterializeIndexedAddress { .. })
+    );
+    if (l.arms.is_some() || full) != (reg == MirReg::X) {
+        return None;
+    }
+    *reason = "register or flag live on an edge";
     if !machine_register_dead_on_entry(&f.live, l.body, reg)
         || !machine_register_dead_on_entry(&f.live, l.exit, reg)
         || !machine_accumulator_dead_on_entry(&f.live, l.exit)
@@ -265,6 +399,7 @@ fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Choic
     {
         return None;
     }
+    *reason = "initial value unavailable";
     let mut blocks = f.r.blocks.clone();
     let pre = &mut blocks[f.cfg.block_index(l.preheader)?];
     // Load-immediate and store become one index load. One exit store
@@ -280,12 +415,14 @@ fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Choic
         return None;
     }
     let body = &mut blocks[f.cfg.block_index(l.body)?];
+    *reason = "index, accumulator or flag use";
     let saving = match reg {
-        MirReg::Y => indexed_y(f, l, body)?,
+        MirReg::Y => indexed_y(f, l, body).or_else(|| column_y(f, l, body, addr))?,
         MirReg::X if l.arms.is_some() => table_x(f, l, body, addr)?,
         MirReg::X => address_x(f, l, body, addr)?,
         MirReg::A => return None,
     };
+    *reason = "body clobber or physical alias";
     let prefix = l.arms.into_iter().flat_map(|[a, b]| [l.body, a, b]);
     for id in prefix.chain([l.latch]) {
         let block = &blocks[f.cfg.block_index(id)?];
@@ -320,19 +457,37 @@ fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Choic
             width: MirWidth::Byte,
         },
     );
-    // INC + LDA -> INY. Compare and exit costs cancel. The backedge
-    // only shrinks, but every taken branch could now cross a page.
-    let trips = i32::from(l.bound - l.initial);
-    // Also charge the taken arm for a new page crossing on every trip.
-    let cycles = trips * (saving + if addr < 256 { 6 } else { 8 } - i32::from(l.arms.is_some()))
-        - (trips - 1);
-    let bytes = estimated_routine_layout_bytes(&blocks);
-    (cycles > 0 && bytes < estimated_routine_layout_bytes(&f.r.blocks)).then_some(Choice {
+    *reason = "layout or cycle cost";
+    // The setup store moves to the exit. Normalize the size delta for
+    // every remaining change to the placed byte. The generic estimator
+    // counts direct locals and parameters as absolute. The latch and
+    // test lose a byte each in ZP, and some bodies also reload the byte.
+    let reload = matches!(entry.ops.first(), Some(MirOp::Load { .. })) || full;
+    let correction = if addr < 256 {
+        2 + usize::from(reload)
+    } else {
+        0
+    };
+    let bytes = estimated_routine_layout_bytes(&blocks) + correction;
+    let cycles = cycle_saving(l.bound - l.initial, addr, saving, l.arms.is_some());
+    (cycles > 0
+        && bytes < estimated_routine_layout_bytes(&f.r.blocks)
+        && estimated_layout_control_bytes(&blocks) <= estimated_layout_control_bytes(&f.r.blocks))
+    .then_some(Choice {
         reg,
         bytes,
         cycles_saved: cycles,
         blocks,
     })
+}
+
+// INC + LDA becomes INX or INY. Compare and exit costs cancel. Charge
+// a possible page crossing for every taken backedge and each diamond.
+// The pointer increment may also contain a carry branch at the join.
+fn cycle_saving(trips: u8, addr: u16, body: i32, diamond: bool) -> i32 {
+    let n = i32::from(trips);
+    let latch = if addr < 256 { 6 } else { 8 };
+    n * (body + latch - 2 * i32::from(diamond)) - (n - 1)
 }
 
 pub(in crate::mir6502::materialize) fn select(
@@ -353,29 +508,55 @@ pub(in crate::mir6502::materialize) fn select(
             r,
             map,
         };
-        let Some(choice) = r.blocks.iter().find_map(|test| {
+        // Defer rejection reports until nothing changes. An earlier
+        // rewrite invalidates both the machine facts and their diagnostics.
+        let mut rejected = Vec::new();
+        let choice = r.blocks.iter().find_map(|test| {
             let l = rotated::recognize(r, &facts.cfg, test)?;
-            let addr = homes.address(r, &l.induction, map)?;
-            [MirReg::Y, MirReg::X]
+            let Some(addr) = homes.address(r, &l.induction, map) else {
+                rejected.push((l.test, "counter ownership or placement"));
+                return None;
+            };
+            let mut reason = "register or flag live on an edge";
+            let winner = [MirReg::Y, MirReg::X]
                 .into_iter()
-                .filter_map(|reg| candidate(&facts, &l, addr, reg))
-                .min_by_key(|c| (c.bytes, -c.cycles_saved))
-        }) else {
+                .filter_map(|reg| candidate(&facts, &l, addr, reg, &mut reason))
+                .min_by_key(|c| (c.bytes, -c.cycles_saved));
+            if winner.is_none() {
+                rejected.push((l.test, reason));
+            }
+            winner.map(|c| (l.test, c))
+        });
+        let Some((test, choice)) = choice else {
+            for (id, reason) in rejected {
+                stats.record_site(
+                    r.id,
+                    "rotated-counter-declined",
+                    format!("test b{}: {reason}", id.0),
+                );
+            }
             break;
         };
-        stats.record(
+        let rule = if choice.reg == MirReg::Y {
+            "rotated-counter-y"
+        } else {
+            "rotated-counter-x"
+        };
+        stats.record(r.id, rule);
+        stats.record_site(
             r.id,
-            if choice.reg == MirReg::Y {
-                "rotated-counter-y"
-            } else {
-                "rotated-counter-x"
-            },
+            rule,
+            format!(
+                "test b{}: estimated saving {} loop cycles",
+                test.0, choice.cycles_saved
+            ),
         );
         r.blocks = choice.blocks;
         applied += 1;
     }
     applied
 }
+
 /// Late X selection can invalidate a caller's saved-register assumption.
 /// Check every affected summary (including forwarding callers) against
 /// the actual remaining uses. A routine addressed as data has no such proof.
@@ -463,4 +644,18 @@ pub(in crate::mir6502::materialize) fn exits_preserved(
         }
     }
     escaped.is_disjoint(&lost)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rotated_counter_cost_charges_taken_edges_and_rejects_losing_short_loop() {
+        use super::cycle_saving;
+        // An expensive setup cannot pay for itself on a single trip.
+        assert!(cycle_saving(1, 0xa0, -7, false) < 0);
+        assert_eq!(cycle_saving(1, 0x3000, -7, false), 1);
+        // All 159 taken backedges, the conditional and a carry branch
+        // at the join can cross a page in the new layout.
+        assert_eq!(cycle_saving(160, 0xa0, 3, true), 160 * (3 + 6 - 2) - 159);
+    }
 }

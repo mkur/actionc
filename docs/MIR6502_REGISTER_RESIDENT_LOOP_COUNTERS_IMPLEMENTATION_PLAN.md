@@ -1,6 +1,6 @@
 # MIR6502 implementation plan for register-resident loop counters
 
-23 December 2026 · Proposed · [Design](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md)
+23 December 2026 · [Implemented in six slices](benchmarks/6502-loop-counters/README.md) · [Design](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md)
 · [Code generation priorities](MIR6502_CODEGEN_PRIORITIES.md#current-order)
 · [Mad Pascal comparison](benchmarks/6502-loop-counters/calls.csv)
 

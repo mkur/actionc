@@ -8,10 +8,10 @@ use crate::mir6502::{
     },
     ir::*,
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Default, Clone)]
-pub(in crate::mir6502) struct CounterHomes(BTreeMap<(RoutineId, MirMem), MirStorageId>);
+pub(in crate::mir6502) struct CounterHomes(Arc<BTreeMap<(RoutineId, MirMem), MirStorageId>>);
 
 fn byte(slot: &MirStorageSlot) -> Option<MirMem> {
     if slot.storage_size != 1
@@ -34,17 +34,17 @@ impl CounterHomes {
     // Capture exposure before lowering can erase address references.
     pub(in crate::mir6502) fn collect(p: &MirProgram) -> Self {
         let control = ObjectAddressControl::new(p);
-        let mut homes = Self::default();
+        let mut homes = BTreeMap::new();
         for r in &p.routines {
             for s in r.frame.locals.iter().chain(&r.frame.params) {
                 if let Some(mem) = byte(s)
                     && control.compiler_controls_address(r.id, &mem)
                 {
-                    homes.0.insert((r.id, mem), s.id);
+                    homes.insert((r.id, mem), s.id);
                 }
             }
         }
-        homes
+        Self(Arc::new(homes))
     }
 
     pub(in crate::mir6502) fn address(
@@ -143,6 +143,7 @@ pub(in crate::mir6502) fn recognize(
             || !then_edge.args.is_empty()
             || !else_edge.args.is_empty()
             || producer.block != body
+            || producer.op_index.checked_add(1)? != block_by_id(r, body)?.ops.len()
             || !matches!(
                 block_by_id(r, body)?.ops.get(producer.op_index),
                 Some(MirOp::Compare {
