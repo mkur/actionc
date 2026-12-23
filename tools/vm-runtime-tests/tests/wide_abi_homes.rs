@@ -210,10 +210,14 @@ PROC Main() Receive(1,2,$3456,$12345678,9) RETURN");
                     .find(|s| s.name.ends_with("unused")).unwrap().address;
                 assert_eq!(frame, origin);
                 let generated = enabled && runtime == Runtime::Standalone;
-                let copy = output.map.routine_ranges.iter().find(|r|
-                    r.name.starts_with("ACTION.RUNTIME.ACTIONC::Capture_r"));
-                assert_eq!(copy.map(|r| r.end - r.start),
-                    generated.then_some(if direct {41} else if unroll {53} else {17}));
+                let offset = usize::from(entry - origin);
+                let code = &output.bytes[offset..];
+                // An absolute nine-byte unroll costs 53 bytes. The entry
+                // loop wins when the single-call budget cannot cover it.
+                assert_eq!(code[0], if !generated { 0x20 } else if direct { 0x8d } else { 0x85 });
+                if generated && !direct {
+                    assert_eq!(&code[6..9], &[0xa0,8,0xb9]);
+                }
                 let (mut vm, profile) = support::vm_for(runtime);
                 vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output)).unwrap();
                 vm.bus_mut().ram_mut().map(0x8ff, &[0x5a; 10]).unwrap();

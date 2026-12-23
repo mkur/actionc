@@ -163,6 +163,8 @@ pub struct RoutineRange {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodegenRoutineSignature {
+    /// The entry copies its parameter frame inline and has no descriptor.
+    pub inline_parameter_capture: bool,
     pub name: String,
     pub kind: String,
     pub params: Vec<CodegenRoutineParam>,
@@ -1426,6 +1428,7 @@ fn codegen_routine_signature_from_ast(
         ),
     };
     CodegenRoutineSignature {
+        inline_parameter_capture: false,
         name: routine.name.clone(),
         kind,
         params,

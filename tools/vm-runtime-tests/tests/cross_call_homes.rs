@@ -1437,7 +1437,7 @@ fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
 }
 
 #[test]
-fn sargs_entry_copies_unused_lanes_before_break() {
+fn sargs_entry_copies_unused_lanes_without_polling() {
     let source = support::Source::new(
         "BYTE out=$900
 PROC Receive(BYTE a CARD b BYTE c,d) out=a+d RETURN
@@ -1485,10 +1485,8 @@ PROC Main() Receive(1,2,3,4) RETURN",
                     .unwrap();
                     let descriptor = machine::bytes(&vm, entry, 6);
                     let generated = enabled && runtime == Runtime::Standalone;
-                    assert_eq!(descriptor[0], 0x20);
                     let base = if generated {
-                        let target = u16::from_le_bytes([descriptor[1], descriptor[2]]);
-                        let code = machine::bytes(&vm, target, 14);
+                        let code = machine::bytes(&vm, entry, 14);
                         if direct {
                             match code[0] {
                                 0x85 => u16::from(code[1]),
@@ -1507,6 +1505,7 @@ PROC Main() Receive(1,2,3,4) RETURN",
                             u16::from_le_bytes([code[12], code[13]])
                         }
                     } else {
+                        assert_eq!(descriptor[0], 0x20);
                         assert_eq!(descriptor[5], 4);
                         u16::from_le_bytes([descriptor[3], descriptor[4]])
                     };
@@ -1518,7 +1517,17 @@ PROC Main() Receive(1,2,3,4) RETURN",
                             .any(|b| b.helper == "SArgs"),
                         !generated
                     );
-                    let resume = entry + if generated { 3 } else { 6 };
+                    let extra = if base < 256 { 0 } else { 5 };
+                    let resume = entry
+                        + if !generated {
+                            6
+                        } else if direct {
+                            16 + extra
+                        } else if unroll {
+                            28 + extra
+                        } else {
+                            17
+                        };
                     let ram = vm.bus_mut().ram_mut();
                     ram.map(
                         0x600,
@@ -1545,7 +1554,8 @@ PROC Main() Receive(1,2,3,4) RETURN",
                     let sp = vm.cpu().registers().sp;
                     let mut writes = vec![];
                     let mut frame = vec![0; 5];
-                    let end = if key == 0 { 0x780 } else { resume };
+                    vm.bus_mut().add_watchpoint(0x11);
+                    let end = resume;
                     let mut start = None;
                     for _ in 0..200 {
                         if vm.cpu().registers().pc == entry {
@@ -1570,36 +1580,39 @@ PROC Main() Receive(1,2,3,4) RETURN",
                         }
                     );
                     assert_eq!(frame, [1, 2, 3, 4, 5]);
-                    assert_eq!(machine::bytes(&vm, 0x11, 1), [key.max(1)]);
-                    if key == 0 {
-                        assert_eq!((r.a, r.y, r.sp), (0x80, 0x80, sp.wrapping_sub(4)));
-                        assert_eq!(machine::bytes(&vm, 0x4c1, 1), [r.sp]);
-                        let stack = machine::bytes(&vm, 0x101 + u16::from(r.sp), 2);
-                        assert_eq!(u16::from_le_bytes([stack[0], stack[1]]) + 1, resume);
-                    } else {
-                        let cycles = vm.cpu().cycles() - start.unwrap();
-                        if generated {
-                            assert!(cycles < generic_cycles.unwrap());
-                            let absolute = u64::from(base >= 256);
-                            let fastest = if direct { 45 + 5 * absolute }
-                                else if unroll { 63 + 5 * absolute } else { 102 };
-                            let page_cost = if direct || unroll { 1 } else { 5 };
-                            assert!((fastest..=fastest + page_cost).contains(&cycles), "{cycles}");
+                    assert!(vm.bus().events().iter().all(|e| e.address != 0x11));
+                    let cycles = vm.cpu().cycles() - start.unwrap();
+                    if generated {
+                        assert!(cycles < generic_cycles.unwrap());
+                        let extra = u64::from(extra);
+                        let fastest = if direct {
+                            23 + extra
+                        } else if unroll {
+                            41 + extra
                         } else {
-                            assert_eq!(*generic_cycles.get_or_insert(cycles), cycles);
-                        }
-                        assert_eq!((r.a, r.x, r.y, r.sp), (key, 2, 0xff, sp.wrapping_sub(2)));
-                        assert_eq!(r.status & 0xc3, key & 0x80);
-                        for _ in 0..60 {
-                            if vm.cpu().registers().pc == 0x609 {
-                                break;
-                            }
-                            vm.step_cpu().unwrap();
-                        }
-                        assert_eq!(vm.cpu().registers().pc, 0x609);
-                        assert_eq!(machine::bytes(&vm, 0x900, 1), [6]);
-                        assert_eq!(vm.cpu().registers().sp, sp);
+                            80
+                        };
+                        let page_cost = if direct || unroll { 0 } else { 4 };
+                        assert!(
+                            (fastest..=fastest + page_cost).contains(&cycles),
+                            "{cycles}"
+                        );
+                    } else {
+                        assert_eq!(*generic_cycles.get_or_insert(cycles), cycles);
+                        assert!((154..=161).contains(&cycles), "{cycles}");
                     }
+                    assert_eq!((r.x, r.y, r.sp), (2, 0xff, sp.wrapping_sub(2)));
+                    assert_eq!(r.a, if generated && direct { 4 } else { 1 });
+                    assert_eq!(r.status & 0x82, 0x80);
+                    for _ in 0..60 {
+                        if vm.cpu().registers().pc == 0x609 {
+                            break;
+                        }
+                        vm.step_cpu().unwrap();
+                    }
+                    assert_eq!(vm.cpu().registers().pc, 0x609);
+                    assert_eq!(machine::bytes(&vm, 0x900, 1), [6]);
+                    assert_eq!(vm.cpu().registers().sp, sp);
                 }
             }
         }

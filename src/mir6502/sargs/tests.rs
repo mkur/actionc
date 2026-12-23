@@ -34,7 +34,7 @@ fn generated(runtime: Runtime) -> (MirProgram, usize) {
 }
 
 #[test]
-fn sargs_binding_requires_exact_frame_position_and_break_closure() {
+fn sargs_binding_requires_exact_frame_position_and_canonical_effects() {
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         let (mut p, i) = generated(runtime);
         p.runtime_helpers
@@ -73,22 +73,6 @@ fn sargs_binding_requires_exact_frame_position_and_break_closure() {
             }
             assert!(!valid(&bad), "case {change}");
         }
-        if runtime == Runtime::Standalone {
-            let MirOp::SArgsCapture {
-                generated: Some(g), ..
-            } = op
-            else {
-                unreachable!()
-            };
-            let id = g.handler.machines[0].id;
-            p.machine_blocks
-                .iter_mut()
-                .find(|m| m.id == id)
-                .unwrap()
-                .items
-                .push(MirMachineItem::Byte(0xea));
-            assert!(!valid(&p));
-        }
     }
 }
 
@@ -115,14 +99,8 @@ fn sargs_generated_entry_has_a_relocated_copy_and_no_descriptor() {
                     .unwrap()
                     .address
             };
-            let name = format!("ACTION.RUNTIME.ACTIONC::Capture_r{}", p.routines[i].id.0);
-            let entry = address(&name);
-            let at = |addr: u16| &output.bytes[(addr - origin) as usize..];
-            assert_eq!(
-                &at(address("Receive"))[..3],
-                &[0x20, entry as u8, (entry >> 8) as u8]
-            );
-            let copy = at(entry);
+            let entry = address(&p.routines[i].name);
+            let copy = &output.bytes[(entry - origin) as usize..];
             assert_eq!(
                 &copy[..12],
                 &[
@@ -130,58 +108,37 @@ fn sargs_generated_entry_has_a_relocated_copy_and_no_descriptor() {
                 ]
             );
             assert_eq!(&copy[14..17], &[0x88, 0x10, 0xf7]);
-            assert_eq!(address("ACTION.RUNTIME.ACTIONC::CaptureBreak"), entry + 17);
             let listing = crate::compiler::artifacts::format_listing_with_boundaries(&output);
             assert!(!listing.contains("; SArgs descriptor"));
-            assert!(listing.contains("CaptureBreak"), "{listing}");
+            assert!(!listing.contains("CaptureBreak") && !listing.contains("Capture_r"));
         }
     }
 }
 
-fn check_proof(p: MirProgram, runtime: Runtime, exits: bool) -> Result<(), &'static str> {
+fn check_proof(p: MirProgram) -> Result<(), &'static str> {
     let t = Trace::disabled();
     let input = LateProgram::new(p, 0x3000);
     let view = input.view();
     let measured = view.measure(&t).expect("measure");
     let map = measured.protected_memory(&[input.program()], &t);
-    proof::check(
-        input.program(),
-        &map,
-        &Mir6502Config {
-            initial_error_handler_exits: exits,
-            ..Mir6502Config::optimized()
-        },
-        runtime,
-        &t,
-    )
+    proof::check(input.program(), &map, &t)
 }
 
 #[test]
-fn sargs_proof_checks_handler_and_removed_scratch_for_both_providers() {
-    for rt in [Runtime::Standalone, Runtime::ActionCart] {
-        assert_eq!(check_proof(program(SOURCE, rt), rt, true), Ok(()));
-        assert_eq!(
-            check_proof(program(SOURCE, rt), rt, false),
-            Err("break-vector")
-        );
-        let observe = SOURCE
-            .replace("BYTE out", "BYTE alias=$83\nBYTE out")
-            .replace("out=a+d", "out=a+alias");
-        assert!(check_proof(program(&observe, rt), rt, true).is_err());
-    }
-}
-
-#[test]
-fn sargs_capture_allows_no_unproved_callback_or_vector_write() {
+fn sargs_capture_depends_on_scratch_and_stack_but_not_the_error_vector() {
     for (rt, vector) in [(Runtime::Standalone, "$0B"), (Runtime::ActionCart, "$04CC")] {
+        assert_eq!(check_proof(program(SOURCE, rt)), Ok(()));
         let install = format!(
             "BYTE vector={vector}\n{}",
             SOURCE.replace("Receive(1", "vector=9 Receive(1")
         );
-        assert_eq!(
-            check_proof(program(&install, rt), rt, true),
-            Err("break-vector")
-        );
+        assert_eq!(check_proof(program(&install, rt)), Ok(()));
+        for address in ["$83", "$1F0"] {
+            let observe = SOURCE
+                .replace("BYTE out", &format!("BYTE alias={address}\nBYTE out"))
+                .replace("out=a+d", "out=a+alias");
+            assert!(check_proof(program(&observe, rt)).is_err());
+        }
     }
 }
 
@@ -268,5 +225,39 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
     let listing = crate::compiler::artifacts::format_listing_with_boundaries(&output);
     assert_eq!(listing.matches("; SArgs descriptor").count(), 1);
     assert!(listing.contains("| copy 6 parameter bytes"));
-    assert!(listing.contains("JSR.A proc_actionc_Capture_r"));
+    assert!(!listing.contains("Capture_r"));
+}
+
+#[test]
+fn sargs_rejects_live_differences_in_a_carry_or_overflow() {
+    let mut p = program(SOURCE, Runtime::ActionCart);
+    let r = p.routines.iter_mut().find(|r| r.name == "Receive").unwrap();
+    r.blocks.truncate(1);
+    r.blocks[0].ops.truncate(1);
+    r.blocks[0].ops.push(MirOp::Store {
+        dst: MirAddr::Direct(MirMem::Absolute(0x900)),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    });
+    r.blocks[0].terminator = MirTerminator::Return;
+    assert!(!continuation_allows(r, Form::Direct));
+    assert!(continuation_allows(r, Form::Unrolled));
+    r.blocks.push(MirBlock {
+        id: MirBlockId(1),
+        label: "done".into(),
+        params: vec![],
+        ops: vec![],
+        terminator: MirTerminator::Return,
+    });
+    for flag in [MirFlagTest::CSet, MirFlagTest::VSet, MirFlagTest::NSet] {
+        r.blocks[0].terminator = MirTerminator::Branch {
+            cond: MirCond::FlagTest(flag.clone()),
+            then_edge: MirEdge::plain(MirBlockId(1)),
+            else_edge: MirEdge::plain(MirBlockId(1)),
+        };
+        assert_eq!(
+            continuation_allows(r, Form::Loop),
+            flag == MirFlagTest::NSet
+        );
+    }
 }

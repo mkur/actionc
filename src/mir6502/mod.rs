@@ -994,42 +994,6 @@ fn runtime_bindings(
             }
         })
         .collect::<Vec<_>>();
-    // The generated tail still enters the selected SYSLIB Break. Keep its
-    // license and exact linked address even if there are two library copies.
-    let handler = mir.routines.iter().find_map(|r| match r.blocks.first()?.ops.first()? {
-        MirOp::SArgsCapture { generated: Some(g), .. } => Some(g.handler()),
-        _ => None,
-    });
-    if let Some(MirRuntimeHelperTarget::Routine(id)) = handler
-        && let Some((_, entry)) = mir.routines.iter().zip(routine_addresses).find(|(r, _)| r.id == *id)
-    {
-        bindings.push(crate::codegen::CodegenRuntimeBinding {
-            helper: "Break".into(),
-            implementation: entry.name.clone(),
-            address: Some(entry.address),
-            reason: "BREAK dispatch after parameter capture".into(),
-            origin: "<runtime:SYSLIB.ACT>".into(),
-            suppressed_default: None,
-            kind: crate::codegen::CodegenRuntimeBindingKind::CompilerHelper,
-            license: Some(crate::codegen::CodegenRuntimeLicense::Gpl3OrLater),
-        });
-    }
-    for entry in routine_addresses {
-        if let Some(helper) = entry.name.strip_prefix("ACTION.RUNTIME.ACTIONC::")
-            && (helper.starts_with("Capture_r") || helper == "CaptureBreak")
-        {
-            bindings.push(crate::codegen::CodegenRuntimeBinding {
-                helper: helper.to_owned(),
-                implementation: entry.name.clone(),
-                address: Some(entry.address),
-                reason: "callee parameter capture".into(),
-                origin: "compiler-generated runtime".into(),
-                suppressed_default: None,
-                kind: crate::codegen::CodegenRuntimeBindingKind::CompilerHelper,
-                license: None,
-            });
-        }
-    }
     if mir
         .runtime_helpers
         .iter()

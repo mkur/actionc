@@ -651,11 +651,10 @@ pub(in crate::mir6502) fn arithmetic_bodies(p: &MirProgram) -> Option<BTreeSet<R
         }
     }
     for r in &p.routines {
-        if let Some(op @ MirOp::SArgsCapture { generated: Some(g), .. }) =
+        if let Some(op @ MirOp::SArgsCapture { generated: Some(_), .. }) =
             r.blocks.first().and_then(|b| b.ops.first())
         {
             sargs_capture(p, r, op)?;
-            bodies.extend(g.handler_routines());
         }
     }
     let entries = Entries::collect_except(p, &helpers);

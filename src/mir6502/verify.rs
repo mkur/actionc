@@ -2351,7 +2351,7 @@ impl MirVerifier<'_> {
             MirOp::SArgsCapture { generated, .. } => {
                 if self.phase == MirPhase::PreMaterialization
                     || generated.as_ref().is_some_and(|g| !self.bindings_ready
-                        || self.phase != MirPhase::PreEmission || !g.valid(self.program, routine))
+                        || self.phase != MirPhase::PreEmission || !g.valid(routine))
                     || !super::runtime_contracts::canonical_sargs_capture(routine, op)
                 {
                     self.diagnostics.push(MirDiagnostic::block(&routine.name, block,

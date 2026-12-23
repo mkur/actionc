@@ -166,7 +166,7 @@ pub(super) fn sargs_capture(
 ) -> Option<CaptureSummary> {
     let MirOp::SArgsCapture { byte_count, generated, .. } = op else { return None };
     let scratch = if let Some(binding) = generated {
-        if !binding.valid(program, routine) { return None; }
+        if !binding.valid(routine) { return None; }
         binding.scratch()
     } else {
         let helper = selected_helper(program, MirRuntimeHelper::SArgs)?;

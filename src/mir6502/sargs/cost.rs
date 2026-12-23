@@ -1,11 +1,9 @@
 //! Count a cold and a hot callee once each. No profiles, no layout search.
 use super::Form;
 
-pub(super) const BODY: usize = 64;
-// Three descriptor bytes per entry pay for the JMP at each non-final
-// copy. The last falls through. Strict improvement excludes equality.
-const TAIL: usize = 12;
-const LIMIT: usize = BODY + 3 - TAIL;
+pub(super) const BODY: usize = crate::capture6502::COPY_BODY.len() + 1;
+// Credit the helper and one call until the chooser budgets the complete group.
+const LIMIT: usize = BODY + 6;
 pub(super) fn possible(entries: usize) -> bool {
     // Even a direct five-byte ZP copy takes 16 bytes.
     entries > 0 && entries <= (LIMIT - 1) / 16
@@ -18,38 +16,36 @@ pub(super) struct Choice {
     pub cycles: usize,
 }
 pub(super) fn generic(n: usize) -> usize {
-    85 + 15 * n
+    79 + 15 * n
 }
 
 pub(super) fn choices(
     n: usize,
     zp: bool,
-    fallthrough: bool,
+    _fallthrough: bool,
     direct: bool,
     unrolled: bool,
 ) -> Vec<Choice> {
     let store = if zp { 2 } else { 3 };
-    // JSR + CLC/CLV + LDA/BNE/RTS including a possible page crossing.
-    let common = 6 + 16 + 1 + if fallthrough { 0 } else { 3 };
     let mut row = vec![Choice {
         form: Form::Loop,
         bytes: 17,
         // Three stores, LDY, indexed loop. Budget a crossing for every
         // taken BPL. $A0..$FF cannot cross for the approved extent.
-        cycles: common + 9 + 2 + 14 * n - 1 + (n - 1),
+        cycles: 9 + 2 + 14 * n - 1 + (n - 1),
     }];
     if direct {
         row.push(Choice {
             form: Form::Direct,
             bytes: n * store + (n - 3) * 2 + 2,
-            cycles: common + n * (store + 1) + (n - 3) * 3 + 2,
+            cycles: n * (store + 1) + (n - 3) * 3 + 2,
         });
     }
     if unrolled {
         row.push(Choice {
             form: Form::Unrolled,
             bytes: 6 + n * (2 + store) + 2,
-            cycles: common + 9 + n * (3 + store + 1) + 2,
+            cycles: 9 + n * (3 + store + 1) + 2,
         });
     }
     row.retain(|c| c.cycles < generic(n) && c.bytes < LIMIT);

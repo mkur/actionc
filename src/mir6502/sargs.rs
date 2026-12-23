@@ -31,7 +31,7 @@ pub(super) fn inventory(p: &MirProgram, trace: &Trace) {
     }
 }
 
-use super::runtime_contracts::{sargs_capture, selected_helper};
+use super::runtime_contracts::sargs_capture;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,39 +52,24 @@ impl Form {
 }
 
 /// A generated entry is owned by a single callee. Its code is determined
-/// entirely by this typed recipe, including the resolved Break dependency.
+/// entirely by this typed recipe. Control falls through to the callee body.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Capture {
     owner: RoutineId,
     params: Vec<MirStorageSlot>,
     homes: Option<Vec<MirParamBinding>>,
     pub(super) form: Form,
-    handler: Arc<MirRuntimeImplementation>,
 }
 
 impl std::fmt::Debug for Capture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} r{} break={:?}",
-            self.form.name(),
-            self.owner.0,
-            self.handler.target
-        )
+        write!(f, "{} r{}", self.form.name(), self.owner.0)
     }
 }
 
 impl Capture {
     pub(super) fn zero_page(&self) -> bool {
         self.homes.is_some()
-    }
-
-    pub(super) fn handler(&self) -> &MirRuntimeHelperTarget {
-        &self.handler.target
-    }
-
-    pub(super) fn handler_routines(&self) -> impl Iterator<Item = RoutineId> + '_ {
-        self.handler.routines.iter().map(|r| r.id)
     }
 
     pub(super) fn scratch(&self) -> Vec<u8> {
@@ -94,7 +79,7 @@ impl Capture {
         }
     }
 
-    pub(super) fn valid(&self, p: &MirProgram, r: &MirRoutine) -> bool {
+    pub(super) fn valid(&self, r: &MirRoutine) -> bool {
         self.owner == r.id
             && self.params == r.frame.params
             && self.homes == r.frame.parameter_homes
@@ -107,49 +92,30 @@ impl Capture {
                 .filter(|op| matches!(op, MirOp::SArgsCapture { .. }))
                 .count()
                 == 1
-            && self.handler.is_current(p, self.handler())
+            && continuation_allows(r, self.form)
     }
 }
 
-// Read the single JMP relocation from the reviewed standalone body.
-// Cartridge SArgs at $A0F5 jumps to the ROM Break entry at $A7DA.
-fn break_binding(p: &MirProgram) -> Option<Arc<MirRuntimeImplementation>> {
-    let helper = selected_helper(p, MirRuntimeHelper::SArgs)?;
-    let target = match helper.target {
-        MirRuntimeHelperTarget::KnownAbsolute(0xa0f5) => {
-            MirRuntimeHelperTarget::KnownAbsolute(0xa7da)
-        }
-        MirRuntimeHelperTarget::Routine(id) => {
-            let r = p.routines.iter().find(|r| r.id == id)?;
-            let [b] = r.blocks.as_slice() else {
-                return None;
-            };
-            let [MirOp::MachineBlock { id, .. }] = b.ops.as_slice() else {
-                return None;
-            };
-            let items = &p.machine_blocks.iter().find(|m| m.id == *id)?.items;
-            let mut targets = items.iter().filter_map(|i| {
-                if let MirMachineItem::Relocation {
-                    target: MirInlineAsmTarget::Routine(id),
-                    addend: 0,
-                    kind: crate::asm6502::InlineAsmRelocationKind::Absolute16,
-                    ..
-                } = i
-                {
-                    Some(*id)
-                } else {
-                    None
-                }
-            });
-            let id = targets.next()?;
-            if targets.next().is_some() {
-                return None;
-            }
-            MirRuntimeHelperTarget::Routine(id)
-        }
-        _ => return None,
+// Generic capture leaves X intact and Y=$FF with N set and Z clear.
+// Each candidate reproduces those values. An inline copy skips the return
+// address arithmetic (C/V), and direct stores leave a different byte in A.
+pub(super) fn continuation_allows(r: &MirRoutine, form: Form) -> bool {
+    use super::analysis::{cfg::MirCfg, machine_liveness::MirMachineLiveness, sites::MirSite};
+    let Ok(cfg) = MirCfg::from_routine(r) else {
+        return false;
     };
-    MirRuntimeImplementation::capture(p, &target, None, None)
+    let Some(block) = r.blocks.first() else {
+        return false;
+    };
+    let site = MirSite::Op {
+        block: block.id,
+        op_index: 0,
+    };
+    MirMachineLiveness::analyze(r, &cfg)
+        .live_after(site)
+        .is_ok_and(|live| {
+            !live.flags.c && !live.flags.v && (form != Form::Direct || !live.registers.a)
+        })
 }
 
 fn bind(p: &MirProgram, r: &MirRoutine, form: Form) -> Option<Arc<Capture>> {
@@ -164,12 +130,14 @@ fn bind(p: &MirProgram, r: &MirRoutine, form: Form) -> Option<Arc<Capture>> {
         return None;
     }
     sargs_capture(p, r, op)?;
+    if !continuation_allows(r, form) {
+        return None;
+    }
     Some(Arc::new(Capture {
         owner: r.id,
         params: r.frame.params.clone(),
         homes: r.frame.parameter_homes.clone(),
         form,
-        handler: break_binding(p)?,
     }))
 }
 

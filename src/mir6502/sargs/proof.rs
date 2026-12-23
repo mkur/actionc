@@ -1,13 +1,8 @@
 //! Conditions shared by the initial trial and subsequent layout replays.
 use super::*;
-use crate::{
-    mir6502::{
-        Mir6502Config,
-        analysis::record_bases::MirPhysicalMemory,
-        late_cleanup::{row_reads::RowReads, scratch_read_aliases},
-        runtime_contracts::error::ErrorVector,
-    },
-    runtime::Runtime,
+use crate::mir6502::{
+    analysis::record_bases::MirPhysicalMemory,
+    late_cleanup::{row_reads::RowReads, scratch_read_aliases},
 };
 
 type Proof = Result<(), &'static str>;
@@ -58,26 +53,15 @@ fn frame(p: &MirProgram, r: &MirRoutine, op: &MirOp, map: &MirPhysicalMemory) ->
     Ok(())
 }
 
-pub(super) fn check(
-    p: &MirProgram,
-    map: &MirPhysicalMemory,
-    config: &Mir6502Config,
-    runtime: Runtime,
-    trace: &Trace,
-) -> Proof {
+pub(super) fn check(p: &MirProgram, map: &MirPhysicalMemory, trace: &Trace) -> Proof {
     let image = map.program_image.as_ref().ok_or("image")?;
-    // On the ABI's binary-mode entry the high ADC #0 can only set V or C
-    // for a descriptor straddling $8000 or $10000. CLC/CLV reproduces
-    // its flags here. The final key load supplies N/Z, and Y ends at $FF.
-    if image.start < 0x400 || image.end <= image.start || image.end > 0x8000 {
-        return Err("return-flags");
+    if image.start < 0x400 || image.end <= image.start {
+        return Err("image");
     }
-    match crate::mir6502::runtime_contracts::error::contract(p, runtime, config) {
-        ErrorVectorContract::FixedDefault => {}
-        ErrorVectorContract::InitiallyExits
-            if ErrorVector::analyze(p, runtime, image.start, None)
-                .is_some_and(|v| v.handler.is_none()) => {}
-        _ => return Err("break-vector"),
+    // A descriptor call pushes two bytes that are dead after RTS. Do not
+    // remove it when a source object maps any part of the hardware stack.
+    if !(0x100..0x200).all(|a| map.source_storage_disjoint(a)) {
+        return Err("stack-alias");
     }
     for r in &p.routines {
         for op in r.blocks.iter().flat_map(|b| &b.ops) {

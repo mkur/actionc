@@ -392,7 +392,6 @@ fn emit_with_layout(
         for routine in &mir.routines {
             emit_routine(&mut ctx, routine, emitter);
         }
-        sargs::entries(&mut ctx, emitter);
         if ctx.diagnostics.is_empty() {
             Ok((ctx.summary, ctx.layout))
         } else {
@@ -489,7 +488,6 @@ fn emission_probe_for_layout_traced(
     for routine in &mir.routines {
         emit_routine(&mut ctx, routine, &mut emitter);
     }
-    sargs::entries(&mut ctx, &mut emitter);
     (emitter.position() as u16, ctx.measurements, ctx.diagnostics)
 }
 
@@ -2466,6 +2464,10 @@ fn emit_jump_or_return(
 
 fn mir_routine_signature(routine: &MirRoutine) -> CodegenRoutineSignature {
     CodegenRoutineSignature {
+        inline_parameter_capture: matches!(
+            routine.blocks.first().and_then(|block| block.ops.first()),
+            Some(MirOp::SArgsCapture { generated: Some(_), .. })
+        ),
         name: routine.name.clone(),
         // Final output supplies source callable facts by stable routine ID.
         // A generated/MIR-only routine has no inferred source return type.
@@ -3652,8 +3654,8 @@ fn emit_op(
                 unsupported(ctx, routine, block, "SArgs capture frame is not contiguous");
                 return;
             }
-            if generated.is_some() {
-                emitter.emit_jsr_label(sargs::label(routine), SYNTHETIC_SPAN);
+            if let Some(copy) = generated {
+                sargs::inline(ctx, emitter, routine, block, *first_param, *byte_count, copy);
                 return;
             }
             // Emit the helper and its descriptor atomically; this is never a tail call.

@@ -1,15 +1,12 @@
 //! One decision for all entries. A surviving generic user or ROM provider
 //! earns no body credit, so even the smallest replacement cannot pay for itself.
 use super::*;
-use crate::{
-    mir6502::{
-        LateProgram, Mir6502Config, MirDiagnostic, RewriteInput,
-        analysis::record_bases::MirPhysicalMemory,
-        late_cleanup::preservation::Preservation,
-        parameter_homes,
-        runtime_contracts::observations::{Consumer, Observations},
-    },
-    runtime::Runtime,
+use crate::mir6502::{
+    LateProgram, Mir6502Config, MirDiagnostic, RewriteInput,
+    analysis::record_bases::MirPhysicalMemory,
+    late_cleanup::preservation::Preservation,
+    parameter_homes,
+    runtime_contracts::observations::{Consumer, Observations},
 };
 type Decision<T> = Result<T, &'static str>;
 
@@ -82,7 +79,7 @@ fn proposal(
     config: &Mir6502Config,
     trace: &Trace,
 ) -> Decision<MirProgram> {
-    proof::check(p, map, config, Runtime::Standalone, trace)?;
+    proof::check(p, map, trace)?;
     let direct = config.enable_direct_sargs
         && match proof::direct(p, map, trace) {
             Ok(()) => true,
@@ -102,7 +99,7 @@ fn proposal(
                 n,
                 frame.parameter_homes.is_some(),
                 i == last,
-                direct,
+                direct && continuation_allows(&p.routines[i], Form::Direct),
                 config.enable_unrolled_sargs,
             ))
         })
@@ -131,9 +128,9 @@ fn proposal(
 pub(in crate::mir6502) fn current(
     p: &MirProgram,
     map: &MirPhysicalMemory,
-    config: &Mir6502Config,
+    _config: &Mir6502Config,
 ) -> bool {
-    proof::check(p, map, config, Runtime::Standalone, &Trace::disabled()).is_ok()
+    proof::check(p, map, &Trace::disabled()).is_ok()
         && parameter_homes::verify_physical(p, map).is_ok()
 }
 
@@ -225,6 +222,7 @@ pub(in crate::mir6502) fn select(
 mod tests {
     use super::super::tests::{SOURCE, program};
     use super::*;
+    use crate::runtime::Runtime;
 
     fn test_case(source: &str, count: usize) {
         let input = LateProgram::new(program(source, Runtime::Standalone), 0x3000);
@@ -244,12 +242,12 @@ mod tests {
         assert_eq!(input.program().routines.len(), p.routines.len() + 1);
         assert_eq!(
             input.view().measure(&t).unwrap().bytes() - trial.view().measure(&t).unwrap().bytes(),
-            55 - 17 * count
+            BODY + 6 * count - 17 * count
         );
         let view = trial.view();
         let mut map = view.measure(&t).unwrap().protected_memory(&[p], &t);
         assert!(replay(input.program(), p, &map, &config));
-        map.program_image = Some(0x3000..0x8002);
+        map.program_image = None;
         assert!(!replay(input.program(), p, &map, &config));
     }
 
@@ -269,7 +267,14 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN",
     fn sargs_untracked_history_and_missing_proof_preserve_the_input() {
         let t = Trace::disabled();
         for tracked in [false, true] {
-            let input = LateProgram::new(program(SOURCE, Runtime::Standalone), 0x3000);
+            let observed = SOURCE.replace("BYTE out", "BYTE alias=$83\nBYTE out");
+            let input = LateProgram::new(
+                program(
+                    if tracked { &observed } else { SOURCE },
+                    Runtime::Standalone,
+                ),
+                0x3000,
+            );
             let before = input.program().clone();
             let config = Mir6502Config {
                 initial_error_handler_exits: !tracked,
@@ -296,18 +301,14 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN",
             .find(|m| m.id == g.machine)
             .unwrap()
             .clone();
-        let mut reference = machine
-            .items
-            .iter()
-            .find(|item| matches!(item, MirMachineItem::Relocation { .. }))
-            .unwrap()
-            .clone();
-        let MirMachineItem::Relocation { target, addend, .. } = &mut reference else {
-            unreachable!()
-        };
-        *target = MirInlineAsmTarget::Routine(g.body);
-        *addend = 1;
-        machine.items = vec![reference];
+        machine.items = vec![MirMachineItem::Relocation {
+            target: MirInlineAsmTarget::Routine(g.body),
+            addend: 1,
+            kind: crate::asm6502::InlineAsmRelocationKind::Absolute16,
+            requires_zero_page: false,
+            symbol_use: None,
+            span: crate::source::Span::new(0, 0),
+        }];
         machine.id = MirMachineBlockId(9876);
         let mut other = p.routines.iter().find(|r| r.id == g.body).unwrap().clone();
         other.id = RoutineId(9876);
