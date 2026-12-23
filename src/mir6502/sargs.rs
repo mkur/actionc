@@ -37,12 +37,14 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Form {
     Loop,
+    Direct,
 }
 
 impl Form {
     pub fn name(self) -> &'static str {
         match self {
             Self::Loop => "loop",
+            Self::Direct => "direct",
         }
     }
 }
@@ -71,6 +73,10 @@ impl std::fmt::Debug for Capture {
 }
 
 impl Capture {
+    pub(super) fn zero_page(&self) -> bool {
+        self.homes.is_some()
+    }
+
     pub(super) fn handler(&self) -> &MirRuntimeHelperTarget {
         &self.handler.target
     }
@@ -82,6 +88,7 @@ impl Capture {
     pub(super) fn scratch(&self) -> Vec<u8> {
         match self.form {
             Form::Loop => vec![0xa0, 0xa1, 0xa2],
+            Form::Direct => vec![],
         }
     }
 
@@ -164,6 +171,7 @@ fn bind(p: &MirProgram, r: &MirRoutine, form: Form) -> Option<Arc<Capture>> {
     }))
 }
 
+mod cost;
 mod proof;
 mod selector;
 pub(super) use selector::{current, possible, replay, select};

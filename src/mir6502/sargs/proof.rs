@@ -19,6 +19,17 @@ fn disjoint(start: u16, count: u16) -> bool {
 fn frame(p: &MirProgram, r: &MirRoutine, op: &MirOp, map: &MirPhysicalMemory) -> Proof {
     let capture = sargs_capture(p, r, op).ok_or("binding")?;
     let n = capture.inputs.len() as u16;
+    for (i, input) in capture.inputs.iter().enumerate() {
+        let expected = match i {
+            0 => MirArgHome::Reg(MirReg::A),
+            1 => MirArgHome::Reg(MirReg::X),
+            2 => MirArgHome::Reg(MirReg::Y),
+            _ => MirArgHome::FixedZeroPage(MirFixedZpSlot(0xa0 + i as u8)),
+        };
+        if *input != expected {
+            return Err("input-order");
+        }
+    }
     let mut start = None;
     for (offset, slot) in capture.definitions.iter().enumerate() {
         let a = map.assembly_address(r.id, slot).ok_or("frame-address")?;
@@ -76,7 +87,20 @@ pub(super) fn check(
         }
     }
     let aliases = scratch_read_aliases(p, map, trace);
-    RowReads::new(p, map, &aliases).prove_lanes(&[0x82, 0x83, 0x84, 0x85])
+    let reads = RowReads::new(p, map, &aliases);
+    reads.prove_lanes(&[0x82, 0x83, 0x84, 0x85])?;
+    if p.routines.iter().any(|r| {
+        matches!(r.blocks.first().and_then(|b|b.ops.first()),
+        Some(MirOp::SArgsCapture{generated:Some(g),..}) if g.form==Form::Direct)
+    }) {
+        reads.prove_lanes(&[0xa0, 0xa1, 0xa2])?;
+    }
+    Ok(())
+}
+
+pub(super) fn direct(p: &MirProgram, map: &MirPhysicalMemory, trace: &Trace) -> Proof {
+    let aliases = scratch_read_aliases(p, map, trace);
+    RowReads::new(p, map, &aliases).prove_lanes(&[0xa0, 0xa1, 0xa2])
 }
 
 #[test]

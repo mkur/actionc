@@ -13,10 +13,7 @@ use crate::{
 };
 type Decision<T> = Result<T, &'static str>;
 
-const BODY: usize = 64;
-const TAIL: usize = 12;
-const DESCRIPTOR: usize = 3;
-const TRANSFER: usize = 3;
+use super::cost::BODY;
 
 pub(in crate::mir6502) fn possible(p: &MirProgram) -> bool {
     p.runtime_helpers.iter().any(|h| {
@@ -68,9 +65,7 @@ fn group(p: &MirProgram, trace: &Trace) -> Decision<Group> {
     if owners.is_empty() || owners.windows(2).any(|w| w[0] == w[1]) {
         return Err("owner");
     }
-    // Include a JMP on every copy except the last one.
-    if 17 * owners.len() + TAIL + TRANSFER * (owners.len() - 1) >= BODY + DESCRIPTOR * owners.len()
-    {
+    if !cost::possible(owners.len()) {
         return Err("size-bound");
     }
     Ok(Group {
@@ -88,24 +83,41 @@ fn proposal(
     trace: &Trace,
 ) -> Decision<MirProgram> {
     proof::check(p, map, config, Runtime::Standalone, trace)?;
+    let direct = config.enable_direct_sargs
+        && match proof::direct(p, map, trace) {
+            Ok(()) => true,
+            Err(reason) => {
+                trace.event("sargs-direct", || serde_json::json!({"refused":reason}));
+                false
+            }
+        };
+    let last = *group.owners.iter().max().ok_or("no-capture")?;
+    let rows = group
+        .owners
+        .iter()
+        .map(|&i| {
+            let frame = &p.routines[i].frame;
+            let n = usize::from(frame.abi_parameter_bytes().ok_or("extent")?);
+            Ok(cost::choices(
+                n,
+                frame.parameter_homes.is_some(),
+                i == last,
+                direct,
+            ))
+        })
+        .collect::<Decision<Vec<_>>>()?;
+    let plan = cost::choose(&rows).ok_or("cost")?;
     let mut trial = p.clone();
-    for &i in &group.owners {
+    for (&i, choice) in group.owners.iter().zip(plan) {
         let r = &p.routines[i];
         let n = usize::from(r.frame.abi_parameter_bytes().ok_or("extent")?);
-        // Best generic vs worst new, including both JSRs, taken branches
-        // crossing a page and the optional JMP to the common tail.
-        let old = 85 + 15 * n;
-        let new = 32 + 14 * n + (n - 1) + 1 + 3;
-        if new >= old {
-            return Err("cycles");
-        }
-        let form = Form::Loop;
+        let form = choice.form;
         let capture = bind(p, r, form).ok_or("binding")?;
         let MirOp::SArgsCapture { generated, .. } = &mut trial.routines[i].blocks[0].ops[0] else {
             return Err("entry");
         };
         *generated = Some(capture);
-        trace.event("sargs-entry",||serde_json::json!({"owner":r.id.0,"form":form.name(),"old_min":old,"new_max":new,"copy_bytes":17}));
+        trace.event("sargs-entry",||serde_json::json!({"owner":r.id.0,"form":form.name(),"old_min":cost::generic(n),"new_max":choice.cycles,"copy_bytes":choice.bytes}));
     }
     trial
         .runtime_helpers
@@ -218,6 +230,7 @@ mod tests {
         let config = Mir6502Config {
             initial_error_handler_exits: true,
             enable_sargs_specialization: true,
+            enable_direct_sargs: false,
             ..Mir6502Config::optimized()
         };
         let mut h = Preservation::new(true);
@@ -303,5 +316,54 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN",
         p.routines.push(other);
         p.machine_blocks.push(machine);
         assert!(matches!(group(&p, &t), Err("pinned-or-unbound")));
+    }
+
+    #[test]
+    fn sargs_a_staged_byte_read_blocks_only_direct_stores() {
+        for observation in [false, true] {
+            let source = if observation {
+                SOURCE
+                    .replace("BYTE out", "BYTE alias=$A1\nBYTE out")
+                    .replace("out=a+d", "out=alias+d")
+            } else {
+                SOURCE.into()
+            };
+            let input = LateProgram::new(program(&source, Runtime::Standalone), 0x3000);
+            let config = Mir6502Config {
+                enable_direct_sargs: true,
+                initial_error_handler_exits: true,
+                ..Mir6502Config::optimized()
+            };
+            let mut h = Preservation::new(true);
+            h.begin(input.program());
+            let t=Trace::disabled();
+            if !observation {
+                let view=input.view();
+                let map=view.measure(&t).unwrap().protected_memory(&[input.program()], &t);
+                assert_eq!(proof::direct(input.program(),&map,&t),Ok(()));
+            }
+            let trial = attempt(&input, &config, &t, &h).unwrap();
+            let p = trial.program();
+            let r = p.routines.iter().find(|r| r.name == "Receive").unwrap();
+            let op = &r.blocks[0].ops[0];
+            let MirOp::SArgsCapture {
+                generated: Some(g), ..
+            } = op
+            else {
+                unreachable!()
+            };
+            assert_eq!(
+                g.form,
+                if observation {
+                    Form::Loop
+                } else {
+                    Form::Direct
+                }
+            );
+            assert_eq!(
+                sargs_capture(p, r, op).unwrap().scratch.len(),
+                if observation { 3 } else { 0 }
+            );
+        }
     }
 }

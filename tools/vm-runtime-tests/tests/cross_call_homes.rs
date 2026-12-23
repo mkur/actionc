@@ -1451,10 +1451,11 @@ PROC Main() Receive(1,2,3,4) RETURN",
     ));
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for origin in [0x3000, 0x41c7] {
-            for enabled in [false, true] {
+            for (enabled, direct) in [(false, false), (true, false), (true, true)] {
                 let config = Mir6502Config {
                     enable_small_leaf_inlining: false,
                     enable_sargs_specialization: enabled,
+                    enable_direct_sargs: direct,
                     initial_error_handler_exits: true,
                     ..Mir6502Config::optimized()
                 };
@@ -1481,8 +1482,16 @@ PROC Main() Receive(1,2,3,4) RETURN",
                     let base = if generated {
                         let target = u16::from_le_bytes([descriptor[1], descriptor[2]]);
                         let code = machine::bytes(&vm, target, 14);
-                        assert_eq!(&code[8..12], &[0xb9, 0xa0, 0, 0x99]);
-                        u16::from_le_bytes([code[12], code[13]])
+                        if direct {
+                            match code[0] {
+                                0x85 => u16::from(code[1]),
+                                0x8d => u16::from_le_bytes([code[1], code[2]]),
+                                _ => panic!("invalid direct store {code:?}"),
+                            }
+                        } else {
+                            assert_eq!(&code[8..12], &[0xb9, 0xa0, 0, 0x99]);
+                            u16::from_le_bytes([code[12], code[13]])
+                        }
                     } else {
                         assert_eq!(descriptor[5], 4);
                         u16::from_le_bytes([descriptor[3], descriptor[4]])
@@ -1534,7 +1543,14 @@ PROC Main() Receive(1,2,3,4) RETURN",
                     }
                     let r = vm.cpu().registers();
                     assert_eq!(r.pc, end, "{runtime:?} key={key}");
-                    assert_eq!(writes, [4, 3, 2, 1, 0]);
+                    assert_eq!(
+                        writes,
+                        if generated && direct {
+                            [0, 1, 2, 4, 3]
+                        } else {
+                            [4, 3, 2, 1, 0]
+                        }
+                    );
                     assert_eq!(frame, [1, 2, 3, 4, 5]);
                     assert_eq!(machine::bytes(&vm, 0x11, 1), [key.max(1)]);
                     if key == 0 {

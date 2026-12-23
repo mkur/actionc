@@ -246,7 +246,11 @@ impl RowReads<'_> {
             if bodies.contains(&r.id) {
                 continue;
             }
-            if routine_return_home_uses(r).contains(MirHomeByte::FixedZeroPage(slot))
+            // The broad boundary liveness set reserves A0/A1 even for
+            // procedures. A verified void result has no ABI output. Its
+            // actual fixed reads, caller observations and escapes still count.
+            if (r.direct_result_abi != Some(MirDirectResultAbi::Void)
+                && routine_return_home_uses(r).contains(MirHomeByte::FixedZeroPage(slot)))
                 || r.frame.direct_parameter_abi.as_ref().is_some_and(|widths| {
                     crate::mir6502::abi::parameter_bytes(widths)
                         .and_then(crate::mir6502::abi::argument_lanes)

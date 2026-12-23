@@ -88,6 +88,41 @@ pub(super) fn entries(ctx: &mut MirEmitContext<'_>, out: &mut TrackedEmitter) {
             offset: 0,
         });
         match g.form {
+            Form::Direct => {
+                let zp = g.zero_page();
+                let mut store = |out: &mut TrackedEmitter, opcode: u8, offset: u16| {
+                    out.emit_u8(if zp { opcode } else { opcode + 8 });
+                    let kind = if zp {
+                        InlineAsmRelocationKind::Byte8
+                    } else {
+                        InlineAsmRelocationKind::Absolute16
+                    };
+                    emit_inline_asm_relocation(
+                        ctx,
+                        id,
+                        block,
+                        0,
+                        kind,
+                        &target,
+                        i32::from(offset),
+                        zp,
+                        SYNTHETIC_SPAN,
+                        out,
+                    );
+                };
+                // Save A before the first load. The disjoint frame proof
+                // keeps every outstanding memory input intact.
+                for (offset, code) in [0x85, 0x86, 0x84].into_iter().enumerate() {
+                    store(out, code, offset as u16);
+                }
+                for offset in (3..n).rev() {
+                    out.emit_u8(0xa5);
+                    out.emit_u8(0xa0 + offset as u8);
+                    store(out, 0x85, offset);
+                }
+                out.emit_u8(0xa0);
+                out.emit_u8(0xff);
+            }
             Form::Loop => {
                 for x in [0x85, 0xa0, 0x86, 0xa1, 0x84, 0xa2, 0xa0, (n - 1) as u8] {
                     out.emit_u8(x);

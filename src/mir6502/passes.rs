@@ -61,6 +61,8 @@ pub struct Mir6502Config {
     pub enable_branchless_constant_selection: bool,
     /// Cost a single group of placed argument captures.
     pub enable_sargs_specialization: bool,
+    /// Permit register stores to the final parameter slots.
+    pub enable_direct_sargs: bool,
     /// Use a byte column in Y after a complete word displacement.
     pub enable_row_address: bool,
     /// Substitute bounded, private row products in the same transaction.
@@ -184,6 +186,7 @@ impl Default for Mir6502Config {
             enable_word_load_sharing: false,
             enable_branchless_constant_selection: false,
             enable_sargs_specialization: false,
+            enable_direct_sargs: false,
             enable_row_address: false,
             enable_bounded_rows: false,
             enable_row_tables: false,
