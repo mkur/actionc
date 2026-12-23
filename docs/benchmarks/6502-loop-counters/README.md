@@ -118,3 +118,16 @@ tests and 630 VM tests. The VM count includes four workspace checks
 for the experimental demos. The additional stale-map regression passed
 separately. All 16 opt-in MADS library and integration checks also passed.
 Other opt-in benchmark and historical artifact tests were outside this run.
+
+## Indexed masked updates
+
+[Design](../../MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md) · [Plan](../../MIR6502_INDEXED_MASKED_UPDATES_IMPLEMENTATION_PLAN.md)
+· [Hand-edited listing trials](masked-updates.csv)
+
+The [input generator](action_compositor.py) inserts the experimental
+compositor in a temporary copy. At `81ddf61f` the generated input
+produced a byte-identical XEX to the workspace version. The 84-byte
+routine took 2,884 cycles (2,889 crossing) and the first eight-sprite
+draw took 25,615. The [guarded VM fixture](../../../tools/vm-runtime-tests/tests/fixtures/masked_rows.act)
+uses a smaller destination range to leave the code and tables at $3000
+clear on both runtimes.

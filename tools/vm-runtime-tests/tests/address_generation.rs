@@ -14,7 +14,7 @@ mod machine;
 mod support;
 
 #[derive(Default)]
-struct Accesses(Vec<(bool, u16)>);
+struct Accesses(Vec<(bool, u16)>, Vec<std::ops::Range<u16>>);
 impl VmRunHooks for Accesses {
     type Error = String;
     fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
@@ -26,12 +26,12 @@ impl VmRunHooks for Accesses {
             0xB1 | 0x91 | 0x11 | 0x51 => ram
                 .read_word(u16::from(ram.read(operand)))
                 .wrapping_add(u16::from(r.y)),
-            0xBD | 0x9D => ram.read_word(operand).wrapping_add(u16::from(r.x)),
+            0xBD | 0x9D | 0x3D | 0x1D => ram.read_word(operand).wrapping_add(u16::from(r.x)),
             0xB9 | 0x99 => ram.read_word(operand).wrapping_add(u16::from(r.y)),
             0xAD | 0x8D => ram.read_word(operand),
             _ => return Ok(()),
         };
-        if (0x4F00..0x5900).contains(&address) {
+        if (0x4F00..0x5900).contains(&address) || self.1.iter().any(|r| r.contains(&address)) {
             self.0
                 .push((matches!(op, 0x91 | 0x8D | 0x9D | 0x99), address));
         }
@@ -45,6 +45,30 @@ fn compile(
     raw: bool,
     config: &Mir6502Config,
 ) -> (Vec<u8>, std::collections::BTreeMap<String, u16>) {
+    let output = generate(
+        text,
+        runtime,
+        raw,
+        config,
+        if raw { 0x3200 } else { 0x3000 },
+    );
+    (
+        actionc::codegen::format_load_file(&output),
+        output
+            .routine_addresses
+            .iter()
+            .map(|r| (r.name.clone(), r.address))
+            .collect(),
+    )
+}
+
+fn generate(
+    text: &str,
+    runtime: Runtime,
+    raw: bool,
+    config: &Mir6502Config,
+    origin: u16,
+) -> actionc::codegen::CodegenOutput {
     let file = support::Source::new(text);
     let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
     let model = actionc::semantic::analyze_with_options(
@@ -59,21 +83,7 @@ fn compile(
     } else {
         actionc::nir::optimize_program(&nir).unwrap()
     };
-    let output = mir6502::generate_output_with_config_and_runtime(
-        &nir,
-        if raw { 0x3200 } else { 0x3000 },
-        config,
-        runtime,
-    )
-    .unwrap();
-    (
-        actionc::codegen::format_load_file(&output),
-        output
-            .routine_addresses
-            .iter()
-            .map(|r| (r.name.clone(), r.address))
-            .collect(),
-    )
+    mir6502::generate_output_with_config_and_runtime(&nir, origin, config, runtime).unwrap()
 }
 
 const RECORDS: &str = "TYPE Item=[BYTE x,y,tag CARD first,last]
@@ -853,6 +863,84 @@ RETURN
                 assert_eq!(actual.0, expected, "{runtime:?} {enabled} {start}");
                 assert_eq!(machine::bytes(&vm, 0x5000, bytes.len()), bytes);
             }
+        }
+    }
+}
+
+#[test]
+fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
+    let source = include_str!("fixtures/masked_rows.act").replace("\r\n", "\n");
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for enabled in [false, true] {
+            let mut config = Mir6502Config::optimized();
+            config.enable_pointer_loop_retention = enabled;
+            let output = generate(&source, runtime, false, &config, 0x3000);
+            let symbol = |name: &str| {
+                output
+                    .map
+                    .storage_symbols
+                    .iter()
+                    .find(|s| s.name.eq_ignore_ascii_case(name))
+                    .unwrap_or_else(|| panic!("missing {name}: {:?}", output.map.storage_symbols))
+                    .address
+            };
+            let masks = symbol("masks");
+            let pixels = symbol("pixels");
+            let entry = output
+                .routine_addresses
+                .iter()
+                .find(|r| r.name == "Merge")
+                .unwrap()
+                .address;
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(
+                profile,
+                &actionc::codegen::format_load_file(&output),
+            )
+            .unwrap();
+            let mask: Vec<_> = (0..=255u8).map(|i| i.wrapping_mul(37) ^ 0x5a).collect();
+            let pixel: Vec<_> = (0..=255u8).map(|i| i.rotate_left(3) ^ 0x35).collect();
+            vm.bus_mut().ram_mut().map(masks, &mask).unwrap();
+            vm.bus_mut().ram_mut().map(pixels, &pixel).unwrap();
+            let mut expected: Vec<_> = (0..0xa00).map(|i| (i * 117 + 11) as u8).collect();
+            vm.bus_mut().ram_mut().map(0x4f00, &expected).unwrap();
+            let mut accesses = Accesses(vec![], vec![masks..masks + 256, pixels..pixels + 256]);
+            for start in 0..=255u8 {
+                let base = [0x5000u16, 0x52fe, 0x53ff][usize::from(start) % 3];
+                for dest in [base, if start & 1 == 0 { 0x4fff } else { 0x5400 }] {
+                    let ram = vm.bus_mut().ram_mut();
+                    ram.write_word(symbol("destination"), dest);
+                    ram.write(symbol("start"), start);
+                    accesses.0.clear();
+                    vm = machine::call(vm, &mut accesses, entry, &[]);
+                    let mut order = Vec::new();
+                    if dest == base {
+                        for i in 0..48u16 {
+                            let idx = u16::from(start.wrapping_add(i as u8));
+                            let addr = dest + i / 3 * 40 + i % 3;
+                            order.extend([
+                                (false, masks + idx),
+                                (false, pixels + idx),
+                                (false, addr),
+                                (true, addr),
+                            ]);
+                            let byte = &mut expected[usize::from(addr - 0x4f00)];
+                            *byte = (*byte & mask[usize::from(idx)]) | pixel[usize::from(idx)];
+                        }
+                        let ram = vm.bus().ram();
+                        for (name, value) in
+                            [("index", start.wrapping_add(48)), ("col", 3), ("row", 17)]
+                        {
+                            assert_eq!(ram.read(symbol(name)), value, "{name}");
+                        }
+                        assert_eq!(ram.read_word(symbol("dest")), dest + 640);
+                    }
+                    assert_eq!(accesses.0, order, "{runtime:?} {enabled} {start} {dest:x}");
+                    assert_eq!(machine::bytes(&vm, 0x4f00, expected.len()), expected);
+                }
+            }
+            assert_eq!(machine::bytes(&vm, masks, 256), mask);
+            assert_eq!(machine::bytes(&vm, pixels, 256), pixel);
         }
     }
 }

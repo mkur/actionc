@@ -1,0 +1,24 @@
+BYTE ARRAY masks(256),pixels(256)
+CARD destination
+BYTE start
+
+PROC Merge()
+  BYTE POINTER dest
+  BYTE row,col,index,mask,pixel
+  IF destination<$5000 OR destination>=$5400 THEN RETURN FI
+  dest=destination
+  index=start
+  FOR row=1 TO 16 DO
+    FOR col=0 TO 2 DO
+      mask=masks(index)
+      pixel=pixels(index)
+      dest(col)=(dest(col) AND mask) OR pixel
+      index==+1
+    OD
+    dest==+40
+  OD
+RETURN
+
+PROC Main()
+  Merge()
+RETURN
