@@ -65,13 +65,20 @@ path requires dead A on body entry. It also rejects indirect accesses
 when the current disjointness test cannot exclude the counter. Both
 restrictions matter for the measured loops.
 
-Keep the [materialization order](../src/mir6502/materialize.rs).
-Allow the [direct pointer selector](../src/mir6502/materialize/pointer_retention/direct.rs)
-to remove redundant setup within an iteration under its own checks.
-Consider the resulting body for a register counter after direct updates
-are available and before final latch selection. A failed pointer rewrite
-leaves the original body eligible for X or Y. A failed counter rewrite
-leaves any independently verified pointer improvement intact.
+Keep the [core order](../src/mir6502/materialize.rs). The existing
+register selector runs before latch selection. The
+[late pipeline](../src/mir6502/mod.rs) runs pointer retention afterwards.
+Lander's direct XOR sequence becomes available only then. By this point
+both blitters already enter the body directly and test the incremented
+column on the backedge.
+
+Reuse the register selector's checks for these rotated loops at the end
+of [pointer retention](../src/mir6502/materialize/pointer_retention.rs),
+after the [direct pointer selector](../src/mir6502/materialize/pointer_retention/direct.rs)
+has considered the body. A loop can still qualify with both address
+additions intact. A locally rejected counter leaves the pointer edits
+in the proposal. The existing final placement, replay, verification and
+cost checks govern acceptance of the complete proposal.
 
 Use the existing MIR register, compare, branch, move, store and indexed
 address forms. Keep the restrictions on
@@ -212,10 +219,10 @@ Keeping the full additions avoids introducing that hardware read.
 ## Selection and fallback
 
 Compare the memory loop with at most two alternatives, one per register.
-Include the best applicable existing latch in the memory baseline. For
-the new path, rotate the proven-entered loop as part of the register
-candidate. A later pass looking for a memory increment may no longer
-recognize it. Preserve first-entry state and the original exit edge.
+Use the already selected memory latch and pointer operations as the
+baseline. Recognize the rotated form from its current edges, definitions
+and test. Preserve first-entry state and the original exit edge. Leave
+unrotated loops to the existing core selector.
 
 Require a strict reduction in `estimated_routine_layout_bytes` and a
 cycle saving for the proven trip count. Charge setup, transfers, all
@@ -229,8 +236,9 @@ Bind each candidate to typed sites, the routine generation and selected
 layout. Apply the whole edit together, rebuild the CFG and liveness,
 remap fused flag producers and verify the result. Discard stale facts
 after any rewrite or placement change. Record the chosen register or
-the first failed proof in selector diagnostics. No placement retries
-or trial emissions are needed.
+the first failed proof in selector diagnostics. Share the existing
+measurement and replay for the whole proposal. Neither register choice
+starts a placement retry or a separate emission.
 
 ## Acceptance criteria
 
