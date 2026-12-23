@@ -32,6 +32,10 @@ pub(super) struct Entries<'a> {
 
 impl<'a> Entries<'a> {
     pub(super) fn collect(p: &'a MirProgram) -> Self {
+        Self::collect_except(p, &BTreeSet::new())
+    }
+
+    fn collect_except(p: &'a MirProgram, helpers: &BTreeSet<RoutineId>) -> Self {
         let mut escaped = BTreeSet::new();
         let mut edges = BTreeSet::new();
         let mut captures = Vec::new();
@@ -115,7 +119,7 @@ impl<'a> Entries<'a> {
         }
         for helper in &p.runtime_helpers {
             if let MirRuntimeHelperTarget::Routine(id) = helper.target
-                && helper.helper != MirRuntimeHelper::SArgs
+                && helper.helper != MirRuntimeHelper::SArgs && !helpers.contains(&id)
             {
                 escaped.insert(id);
             }
@@ -627,4 +631,28 @@ mod tests {
             }
         }
     }
+}
+
+/// Only validated provider closures with no additional entry may substitute
+/// invocation inputs for their internal machine reads.
+pub(in crate::mir6502) fn arithmetic_bodies(p: &MirProgram) -> Option<BTreeSet<RoutineId>> {
+    let mut bodies = BTreeSet::new();
+    let mut helpers = BTreeSet::new();
+    for h in &p.runtime_helpers {
+        if let MirRuntimeHelperTarget::Routine(id) = h.target {
+            let b = selected_helper(p, h.helper)?.binding.as_ref()?;
+            helpers.insert(id);
+            bodies.extend(b.routines.iter().map(|r| r.id));
+        }
+    }
+    let entries = Entries::collect_except(p, &helpers);
+    for usage in &entries.calls {
+        let binding = library::current_binding(p, usage.op)?;
+        if !matches!(binding.kind, Some(MirLibraryRoutine::SetBlock | MirLibraryRoutine::MoveBlock | MirLibraryRoutine::Zero)) {
+            return None;
+        }
+        bodies.extend(binding.implementation.as_ref()?.routines.iter().map(|r| r.id));
+    }
+    entries.close(&mut bodies);
+    Some(bodies)
 }

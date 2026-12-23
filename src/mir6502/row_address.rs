@@ -90,6 +90,7 @@ use super::{
     late_rewrite::exit_facts_preserved,
     rewrite::context::{MirExitStateChange, MirProof, PostHomeRewriteContext},
 };
+mod scratch;
 mod window;
 const X: MirDef = MirDef::Reg(MirReg::X);
 const Y: MirDef = MirDef::Reg(MirReg::Y);
@@ -108,6 +109,7 @@ fn proposal(
     let source = RewriteInput::new(before);
     let observations = scratch_read_aliases(before, map, trace);
     let reads = RowReads::new(before, map, &observations);
+    let scratch = scratch::Scratch::new(&reads);
     let mut next = before.clone();
     let mut changed = false;
     for (r, output) in before.routines.iter().zip(&mut next.routines) {
@@ -130,6 +132,9 @@ fn proposal(
                     trace.event("row-address-site",||serde_json::json!({"routine":r.id.0,"block":b.id.0,"at":at,"decision":matched.as_ref().err().copied().unwrap_or("index")}));
                 }
                 let Ok(site) = matched else { continue };
+                if trace.wants(r.id) {
+                    trace.event("row-address-scratch", || serde_json::json!({"routine":r.id.0, "block":b.id.0, "outcome":scratch.check(&b.ops[..site.start]).err().unwrap_or("private")}));
+                }
                 let start = site.start;
                 let end = at + 2;
                 let ops = site.indexed();

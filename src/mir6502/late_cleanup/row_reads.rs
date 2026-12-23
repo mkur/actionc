@@ -65,8 +65,12 @@ impl<'a> RowReads<'a> {
     }
 
     fn hidden(&self, address: u16) -> bool {
-        self.memory.execution_disjoint(address)
+        self.unexposed(address)
             && (address >= 256 || !self.facts.abi_lane(MirFixedZpSlot(address as u8)))
+    }
+
+    fn unexposed(&self, address: u16) -> bool {
+        self.memory.execution_disjoint(address)
             && !self
                 .reads
                 .other
@@ -95,10 +99,10 @@ impl<'a> RowReads<'a> {
         self.hidden(a)
             && self.memory.source_storage().is_some_and(|objects| {
                 objects.iter().all(|o| {
-                    !o.contains(a)
-                        || matches!(o.object,SourceObject::Routine{owner:r,ref base,..} if r!=owner &&
+                !o.contains(a)
+                    || matches!(o.object,SourceObject::Routine{owner:r,ref base,..} if r!=owner &&
                 (self.facts.certifies_storage(o) || matches!(base,MirStorageBase::Param(_))))
-                })
+            })
             })
             && self.reads.sites.iter().all(|read| {
                 !scoped::blocks_read(read, owner, a, self.memory, Some(&self.facts))
@@ -175,5 +179,107 @@ impl<'a> RowReads<'a> {
             }
         }
         true
+    }
+}
+
+impl RowReads<'_> {
+    pub(in crate::mir6502) fn arithmetic_lane(
+        &self,
+        a: u16,
+        bodies: &BTreeSet<RoutineId>,
+    ) -> Result<(), &'static str> {
+        if !self.unexposed(a) || !self.memory.source_storage_disjoint(a) {
+            return Err("physical-alias");
+        }
+        // An ABI reservation can be the very argument we are proving.
+        // Check real invocation inputs, including helpers with unknown effects.
+        use crate::mir6502::analysis::{
+            effects::MirHomeByte, home_liveness::routine_return_home_uses,
+        };
+        let slot = MirFixedZpSlot(a as u8);
+        for r in &self.program.routines {
+            if bodies.contains(&r.id) {
+                continue;
+            }
+            if routine_return_home_uses(r).contains(MirHomeByte::FixedZeroPage(slot))
+                || r.frame.direct_parameter_abi.as_ref().is_some_and(|widths| {
+                    crate::mir6502::abi::parameter_bytes(widths)
+                        .and_then(crate::mir6502::abi::argument_lanes)
+                        .is_none_or(|lanes| lanes.contains(&MirParamLane::ZeroPage(slot)))
+                })
+            {
+                return Err("entry-or-return");
+            }
+            for b in &r.blocks {
+                for (op_index, op) in b.ops.iter().enumerate() {
+                    let uses = match op {
+                        MirOp::RuntimeHelper { .. } => {
+                            runtime_contracts::helper_invocation(self.program, op)
+                                .is_none_or(|i| i.inputs.contains(&MirArgHome::FixedZeroPage(slot)))
+                        }
+                        MirOp::Call { .. } | MirOp::SArgsCapture { .. } => classify_op(op)
+                            .homes
+                            .reads
+                            .contains(&MirHomeByte::FixedZeroPage(slot)),
+                        _ => false,
+                    };
+                    if uses
+                        && !self.fresh(
+                            &ReadObservation {
+                                owner: r.id,
+                                site: Some(MirSite::Op {
+                                    block: b.id,
+                                    op_index,
+                                }),
+                                mem: None,
+                                address: Some(a),
+                                bytes: 1,
+                            },
+                            a,
+                        )
+                    {
+                        return Err("uninitialized-input");
+                    }
+                }
+            }
+        }
+        for read in &self.reads.sites {
+            if read
+                .address
+                .is_some_and(|base| a.wrapping_sub(base) >= read.bytes)
+                || bodies.contains(&read.owner)
+            {
+                continue;
+            }
+            let Some(MirSite::Op { block, op_index }) = read.site else {
+                return Err("machine-or-buffer");
+            };
+            let r = self
+                .program
+                .routines
+                .iter()
+                .find(|r| r.id == read.owner)
+                .ok_or("owner")?;
+            let op = r
+                .blocks
+                .iter()
+                .find(|b| b.id == block)
+                .and_then(|b| b.ops.get(op_index))
+                .ok_or("site")?;
+            if matches!(op, MirOp::RuntimeHelper { .. }) {
+                let call =
+                    runtime_contracts::helper_invocation(self.program, op).ok_or("unbound-read")?;
+                if !call
+                    .inputs
+                    .contains(&MirArgHome::FixedZeroPage(MirFixedZpSlot(a as u8)))
+                {
+                    continue;
+                }
+            }
+            if !self.fresh(read, a) {
+                return Err("incoming-read");
+            }
+        }
+        Ok(())
     }
 }

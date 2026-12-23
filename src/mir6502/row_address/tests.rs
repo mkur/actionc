@@ -188,3 +188,71 @@ fn rejects_stale_metadata_and_live_output_state() {
         assert_eq!(selected.routines[i], p.routines[i]);
     }
 }
+
+fn scratch_result(p: &MirProgram, helper: MirRuntimeHelper) -> Result<(), &'static str> {
+    let input = LateProgram::new(p.clone(), 0x3000);
+    let view = input.view();
+    let t = Trace::disabled();
+    let map = view.measure(&t).unwrap().protected_memory(&[p], &t);
+    let obs = scratch_read_aliases(p, &map, &t);
+    let reads = RowReads::new(p, &map, &obs);
+    let scratch = scratch::Scratch::new(&reads);
+    p.routines
+        .iter()
+        .flat_map(|r| &r.blocks)
+        .find_map(|b| {
+            let at = b
+                .ops
+                .iter()
+                .position(|op| matches!(op,MirOp::RuntimeHelper{helper:h,..} if *h==helper))?;
+            Some(scratch.check(&b.ops[..=at]))
+        })
+        .unwrap()
+}
+
+#[test]
+fn arithmetic_arguments_need_an_independent_definition() {
+    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+        let p = program(PROBES, rt);
+        for h in [MirRuntimeHelper::MulByte, MirRuntimeHelper::Mul] {
+            assert_eq!(scratch_result(&p, h), Ok(()));
+        }
+        let mut bad = p.clone();
+        let b = bad
+            .routines
+            .iter_mut()
+            .flat_map(|r| &mut r.blocks)
+            .find(|b| {
+                b.ops.iter().any(|op| {
+                    matches!(
+                        op,
+                        MirOp::RuntimeHelper {
+                            helper: MirRuntimeHelper::Mul,
+                            ..
+                        }
+                    )
+                })
+            })
+            .unwrap();
+        let at = b
+            .ops
+            .iter()
+            .position(|op| {
+                matches!(
+                    op,
+                    MirOp::Store {
+                        dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0x84))),
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        b.ops.remove(at);
+        assert!(scratch_result(&bad, MirRuntimeHelper::MulByte).is_err());
+        let mut raw = p.clone();
+        raw.routines[0].blocks[0]
+            .ops
+            .insert(0, window::load(A, &MirMem::Absolute(0x84)));
+        assert!(scratch_result(&raw, MirRuntimeHelper::MulByte).is_err());
+    }
+}
