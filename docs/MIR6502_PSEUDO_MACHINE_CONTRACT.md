@@ -1891,6 +1891,35 @@ change it to X. If the no-wrap proof is unavailable, materialization must
 retain the independent index computations so byte-index modulo behavior is
 unchanged.
 
+For a single direct byte load, a constant displacement can move into the
+base under the same carry and no-wrap conditions. The selected guard edge
+must be unavoidable on the way to the use. Check index writes along every
+path, including any loop that can repeat the load without retesting the
+guard. The original and displaced bases must have the same fixed high byte
+so that a page crossing generates the same preliminary NMOS read. Preserve
+the load at the original use, even when A still contains an earlier read.
+Require the old Y, carry and overflow results to be dead after the load.
+
+### Unsigned word comparisons at byte boundaries
+
+After reducing a comparison to unsigned `<` or `>=`, a literal low byte of
+`$FF` on the left or `$00` on the right makes a borrow impossible. For a
+single-use branch, a complete ordinary word or fixed zero-page RAM word
+permits omission of the low read. Volatile operations, indirect sources
+and higher absolute addresses keep their reads. The high subtraction must
+start with carry set. It may become a byte comparison when both exits
+discard A and V. With decimal mode clear, `CMP` and `SEC` followed by
+`SBC` agree on carry, zero and negative.
+
+### Unsigned byte arithmetic stored as a word
+
+When a byte operation feeds only an unsigned extension and the extended
+value feeds only a direct word store, the selector may store the byte in A
+and then zero the high lane. Both lanes must belong to one ordinary scalar.
+Preserve the original input captures and carry convention. The result wraps
+at byte width even if the operation produces a carry or borrow. Verify both
+removed definitions and the outgoing machine state before assigning homes.
+
 ### Word expression stores through same-width moves
 
 Before home allocation, the existing expression-store consumer may carry a

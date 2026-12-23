@@ -127,7 +127,7 @@ pub(super) struct CanonicalStaticAffineByteIndex {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct AdjacentStaticIndexedByteCopyCandidate {
+pub(super) struct GuardedStaticByteIndexCandidate {
     pub consumed: usize,
     pub replacement: Vec<MirOp>,
     pub producer_ops: BTreeSet<usize>,
@@ -362,11 +362,68 @@ fn canonical_byte_index_expr(expr: &DelayedByteIndexExpr) -> Option<(MirValue, u
     }
 }
 
+pub(super) fn guarded_static_indexed_byte_load(
+    ops: &[MirOp],
+    index: usize,
+    indexes: &DelayedByteIndexPlan,
+    layout: &MaterializeLayout,
+) -> Option<GuardedStaticByteIndexCandidate> {
+    let MirOp::Load {
+        dst: dst @ MirDef::VTemp(_),
+        src,
+        width: MirWidth::Byte,
+    } = ops.get(index)?
+    else {
+        return None;
+    };
+    let source = canonical_static_byte_index(ops, index, src, indexes)?;
+    let delta = source.index_delta;
+    let MirValue::PointerCell(mem) = &source.root else {
+        return None;
+    };
+    if delta == 0 || source.producer_ops.is_empty() {
+        return None;
+    }
+
+    // With no index wrap the effective addresses agree. An NMOS indexed
+    // load can also read the final low byte on the original base page.
+    // Require that page to be fixed and identical before and after folding.
+    let folded = match &source.indexed_base {
+        MirMem::Absolute(address) => *address,
+        MirMem::Global { id, offset } if layout.mem_has_absolute_backing(&source.indexed_base) => {
+            layout.global_address(*id)?.checked_add(*offset)?
+        }
+        _ => return None,
+    };
+    if (folded as u8) < delta {
+        return None;
+    }
+
+    let mut replacement = Vec::new();
+    materialize_index_to_y(source.root.clone(), &mut replacement);
+    replacement.push(MirOp::Load {
+        dst: dst.clone(),
+        src: MirAddr::AbsoluteIndexedY {
+            base: source.indexed_base,
+        },
+        width: MirWidth::Byte,
+    });
+    Some(GuardedStaticByteIndexCandidate {
+        consumed: 1,
+        replacement,
+        producer_ops: source.producer_ops,
+        required_upper_bound: ByteIndexUpperBound {
+            mem: mem.clone(),
+            max: u8::MAX - delta,
+        },
+    })
+}
+
 pub(super) fn adjacent_static_indexed_byte_copy_candidate(
     ops: &[MirOp],
     index: usize,
     delayed_byte_indexes: &DelayedByteIndexPlan,
-) -> Option<AdjacentStaticIndexedByteCopyCandidate> {
+) -> Option<GuardedStaticByteIndexCandidate> {
     let MirOp::Load {
         dst: load_dst,
         src,
@@ -417,7 +474,7 @@ pub(super) fn adjacent_static_indexed_byte_copy_candidate(
     });
     let mut producer_ops = source.producer_ops;
     producer_ops.extend(destination.producer_ops);
-    Some(AdjacentStaticIndexedByteCopyCandidate {
+    Some(GuardedStaticByteIndexCandidate {
         consumed: 2,
         replacement,
         producer_ops,

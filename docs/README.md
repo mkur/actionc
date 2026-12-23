@@ -396,6 +396,8 @@ crowding the active reference set.
 - [MIR6502 implementation plan for redundant copies and comparisons](MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md)
   - direct stores after byte arithmetic, unsigned high-byte comparisons
     and guarded indexed loads that preserve the original reads.
+    [Results](benchmarks/6502-copies-and-comparisons/README.md) include all
+    seven kernels and 28 linked images.
 - [MIR6502 implementation plan for faster inlining decisions](MIR6502_INLINING_COST_IMPLEMENTATION_PLAN.md)
   - reuse the selected program and measure early growth estimates against
     full trials before skipping automatic candidates.

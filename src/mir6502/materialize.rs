@@ -616,7 +616,7 @@ pub(in crate::mir6502) fn analyzed_index_rewrite_candidates(
             );
             let fallback = primary
                 .as_ref()
-                .is_some_and(|candidate| candidate.stat == "adjacent-static-indexed-byte-copy")
+                .is_some_and(|candidate| candidate.required_upper_bound.is_some())
                 .then(|| {
                     analyzed_index_rewrite_candidate_at(
                         routine_id,
@@ -754,7 +754,7 @@ fn analyzed_index_rewrite_candidate_at(
     index: usize,
     layout: &MaterializeLayout,
     delayed_byte_indexes: &indexes::DelayedByteIndexPlan,
-    allow_adjacent_direct_copy: bool,
+    allow_guarded: bool,
 ) -> Option<IndexRewriteCandidate> {
     let selected =
         |consumed: usize, replacement: Vec<MirOp>, stat: &'static str, family_priority: u16| {
@@ -775,31 +775,17 @@ fn analyzed_index_rewrite_candidate_at(
         return Some(candidate);
     }
 
-    if allow_adjacent_direct_copy
+    if allow_guarded
         && let Some(direct) =
             indexes::adjacent_static_indexed_byte_copy_candidate(ops, index, delayed_byte_indexes)
     {
-        let producer_count = direct.producer_ops.len();
-        let mut candidate = expand_index_rewrite_window_with_producers(
+        return Some(guarded_index_rewrite(
             ops,
             index,
-            IndexRewriteCandidate {
-                start: index,
-                consumed: direct.consumed,
-                replacement: direct.replacement,
-                stat: "adjacent-static-indexed-byte-copy",
-                observations: Vec::new(),
-                family_priority: 90,
-                required_upper_bound: Some(direct.required_upper_bound),
-            },
-            direct.producer_ops,
-        );
-        if producer_count != 0 {
-            candidate
-                .observations
-                .push(("delayed-byte-index-producer", producer_count));
-        }
-        return Some(candidate);
+            direct,
+            "adjacent-static-indexed-byte-copy",
+            90,
+        ));
     }
 
     let mut replacement = Vec::new();
@@ -887,7 +873,49 @@ fn analyzed_index_rewrite_candidate_at(
         return Some(candidate);
     }
 
+    if allow_guarded
+        && let Some(load) =
+            indexes::guarded_static_indexed_byte_load(ops, index, delayed_byte_indexes, layout)
+    {
+        return Some(guarded_index_rewrite(
+            ops,
+            index,
+            load,
+            "guarded-static-indexed-byte-load",
+            145,
+        ));
+    }
     delayed_byte_index_rewrite_candidate_at(ops, index, layout, delayed_byte_indexes)
+}
+
+fn guarded_index_rewrite(
+    ops: &[MirOp],
+    index: usize,
+    direct: indexes::GuardedStaticByteIndexCandidate,
+    stat: &'static str,
+    family_priority: u16,
+) -> IndexRewriteCandidate {
+    let producer_count = direct.producer_ops.len();
+    let mut candidate = expand_index_rewrite_window_with_producers(
+        ops,
+        index,
+        IndexRewriteCandidate {
+            start: index,
+            consumed: direct.consumed,
+            replacement: direct.replacement,
+            stat,
+            observations: Vec::new(),
+            family_priority,
+            required_upper_bound: Some(direct.required_upper_bound),
+        },
+        direct.producer_ops,
+    );
+    if producer_count != 0 {
+        candidate
+            .observations
+            .push(("delayed-byte-index-producer", producer_count));
+    }
+    candidate
 }
 
 fn affine_static_byte_index_rewrite_candidate_at(
@@ -3017,7 +3045,7 @@ fn run_prehome_selection_group(
         "word-load-address-consumer-forwards",
         word_load_address_forwards,
     );
-    run_analyzed_index_rewrites(routine, layout, peephole_stats)
+    run_analyzed_index_rewrites(routine, layout, config.enable_peepholes, peephole_stats)
 }
 
 fn run_analyzed_indexed_to_indirect_word_copies(
@@ -3977,13 +4005,14 @@ fn run_analyzed_pointer_rewrites(
 fn run_analyzed_index_rewrites(
     routine: &mut super::ir::MirRoutine,
     layout: &MaterializeLayout,
+    enable_peepholes: bool,
     peephole_stats: &mut MirPeepholeStats,
 ) -> Result<(), Vec<MirDiagnostic>> {
     let mut driver = MirPreHomeRewriteDriver::default().with_trace_named(&peephole_stats.trace, "run_analyzed_index_rewrites");
     let result = driver
         .run_fixed_point_by_key(
             routine,
-            |routine, context| discover_index_rewrites(routine, context, layout),
+            |routine, context| discover_index_rewrites(routine, context, layout, enable_peepholes),
             super::rewrite::pilots::index_rewrite_rank,
         )
         .map_err(|error| {

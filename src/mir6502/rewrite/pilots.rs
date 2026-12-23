@@ -1172,30 +1172,49 @@ pub(in crate::mir6502) fn discover_index_rewrites(
     routine: &MirRoutine,
     context: &PreHomeRewriteContext<'_, '_>,
     layout: &crate::mir6502::materialize::MaterializeLayout,
+    enable_peepholes: bool,
 ) -> Vec<MirRewritePlan> {
     let mut plans = Vec::new();
     for block in &routine.blocks {
         for (index, candidate) in crate::mir6502::materialize::analyzed_index_rewrite_candidates(
             routine.id, block, layout,
         ) {
+            let mut guard_end = candidate.start;
+            if candidate.stat == "guarded-static-indexed-byte-load" {
+                guard_end = index + candidate.consumed - 1;
+                let load = MirSite::Op {
+                    block: block.id,
+                    op_index: guard_end,
+                };
+                // Both forms load the same byte into A and establish N/Z.
+                // The old addition also sets C/V and leaves i+d in Y.
+                let flags = MirFlagSet {
+                    c: true,
+                    v: true,
+                    ..Default::default()
+                };
+                if !enable_peepholes
+                    || !context.flags_dead_after(flags, load)
+                    || !context
+                        .register_dead_after(MirReg::Y, context.point(load))
+                        .is_proven()
+                {
+                    continue;
+                }
+            }
             if candidate
                 .required_upper_bound
                 .as_ref()
                 .is_some_and(|bound| {
                     !byte_index_upper_bound_is_proven(
-                        routine,
-                        context,
-                        block.id,
-                        candidate.start,
-                        bound,
-                        layout,
+                        routine, context, block.id, guard_end, bound, layout,
                     )
                 })
             {
                 continue;
             }
             let plan = match candidate.stat {
-                "affine-static-byte-index" => {
+                "affine-static-byte-index" | "guarded-static-indexed-byte-load" => {
                     index_rewrite_plan(block.id, &block.ops, index, candidate, context)
                 }
                 "delayed-byte-index-consumer" => {
@@ -1562,7 +1581,14 @@ fn byte_index_mem_is_stable_to_target(
             }
         }
     }
-    if !can_reach_target_without_guard.contains(&selected_successor) {
+    // Dominance of a successor alone does not establish dominance of
+    // the edge. The other arm may join that successor before the use.
+    if guard == target
+        || !can_reach_target_without_guard.contains(&selected_successor)
+        || cfg.successors(guard).iter().any(|next| {
+            *next != selected_successor && can_reach_target_without_guard.contains(next)
+        })
+    {
         return false;
     }
 
@@ -1579,7 +1605,13 @@ fn byte_index_mem_is_stable_to_target(
             return false;
         };
         let block = &routine.blocks[block_index];
-        let ops = if block_id == target {
+        // If a backedge can revisit the use without repeating the guard,
+        // writes after this use and along that backedge matter as well.
+        let revisited = cfg
+            .successors(block_id)
+            .iter()
+            .any(|next| can_reach_target_without_guard.contains(next));
+        let ops = if block_id == target && !revisited {
             let Some(prefix) = block.ops.get(..target_start) else {
                 return false;
             };
@@ -1593,9 +1625,7 @@ fn byte_index_mem_is_stable_to_target(
         {
             return false;
         }
-        if block_id != target {
-            work.extend(cfg.successors(block_id).iter().copied());
-        }
+        work.extend(cfg.successors(block_id).iter().copied());
     }
     visited.contains(&target)
 }
@@ -4437,7 +4467,7 @@ mod tests {
             MirPreHomeRewriteDriver::default()
                 .run_fixed_point_by_key(
                     candidate,
-                    |routine, context| discover_index_rewrites(routine, context, &layout),
+                    |routine, context| discover_index_rewrites(routine, context, &layout, true),
                     index_rewrite_rank,
                 )
                 .unwrap()
@@ -4699,7 +4729,7 @@ mod tests {
             let result = MirPreHomeRewriteDriver::default()
                 .run_fixed_point_by_key(
                     &mut candidate,
-                    |routine, context| discover_index_rewrites(routine, context, &layout),
+                    |routine, context| discover_index_rewrites(routine, context, &layout, true),
                     index_rewrite_rank,
                 )
                 .unwrap_or_else(|error| panic!("{stat}: {error:?}"));
@@ -4884,6 +4914,156 @@ mod tests {
         }
     }
 
+    fn guarded_load_routine(delta: u8, limit: u8) -> MirRoutine {
+        use crate::mir6502::ir::MirBlockId;
+        let index = crate::nir::SymbolId(11);
+        let mut ops = adjacent_static_compare_ops(crate::nir::SymbolId(10), index);
+        ops.truncate(4);
+        if let MirOp::Binary { right, .. } = &mut ops[2] {
+            *right = MirValue::ConstU8(delta);
+        }
+        routine(vec![
+            block(
+                0,
+                vec![MirOp::Compare {
+                    dst: MirCondDest::Flags,
+                    op: MirCompareOp::Lt,
+                    left: MirValue::PointerCell(MirMem::Global {
+                        id: index,
+                        offset: 0,
+                    }),
+                    right: MirValue::ConstU8(limit),
+                    width: MirWidth::Byte,
+                    signed: false,
+                }],
+                MirTerminator::Branch {
+                    cond: MirCond::FlagTest(MirFlagTest::CClear),
+                    then_edge: MirEdge::plain(MirBlockId(1)),
+                    else_edge: MirEdge::plain(MirBlockId(2)),
+                },
+            ),
+            block(1, ops, MirTerminator::Return),
+            block(2, vec![], MirTerminator::Return),
+        ])
+    }
+
+    fn select_guarded_load(mut candidate: MirRoutine, base: u16, enabled: bool) -> (bool, bool) {
+        let mut program =
+            direct_index_layout_program(crate::nir::SymbolId(10), crate::nir::SymbolId(11));
+        program.globals[0].backing = MirGlobalBacking::Absolute(base);
+        let layout = crate::mir6502::materialize::MaterializeLayout::new(&program, 0x41C7);
+        let result = MirPreHomeRewriteDriver::default()
+            .run_fixed_point_by_key(
+                &mut candidate,
+                |routine, context| discover_index_rewrites(routine, context, &layout, enabled),
+                index_rewrite_rank,
+            )
+            .unwrap();
+        (
+            result
+                .applied_by_stat
+                .contains_key("guarded-static-indexed-byte-load"),
+            result
+                .applied_by_stat
+                .contains_key("delayed-byte-index-consumer"),
+        )
+    }
+
+    #[test]
+    fn guarded_load_requires_no_byte_wrap_and_the_same_base_page() {
+        for delta in [1, 3, 7, 127, 255] {
+            let limit = 0u8.wrapping_sub(delta);
+            let r = guarded_load_routine(delta, limit);
+            assert_eq!(select_guarded_load(r.clone(), 0x7000, true), (true, false));
+            assert_eq!(select_guarded_load(r.clone(), 0x7000, false), (false, true));
+            // A crossing by the index itself is fine. A crossing by the
+            // displacement changes the page of the CPU's preliminary read.
+            assert!(select_guarded_load(r.clone(), 0x70FF - u16::from(delta), true).0);
+            assert_eq!(
+                select_guarded_load(r.clone(), 0x7100 - u16::from(delta), true),
+                (false, true)
+            );
+            assert!(!select_guarded_load(r, 0xFFFF, true).0);
+            if limit < 255 {
+                assert_eq!(
+                    select_guarded_load(guarded_load_routine(delta, limit + 1), 0x7000, true),
+                    (false, true)
+                );
+            }
+        }
+        let mut r = guarded_load_routine(1, 255);
+        if let MirOp::Binary { carry_in, .. } = &mut r.blocks[1].ops[2] {
+            *carry_in = Some(MirCarryIn::FromPrevious);
+        }
+        assert!(!select_guarded_load(r, 0x7000, true).0);
+    }
+
+    #[test]
+    fn guarded_load_checks_both_arms_backedges_and_live_values() {
+        use crate::mir6502::ir::MirBlockId;
+        let jump = |id| MirTerminator::Jump(MirEdge::plain(MirBlockId(id)));
+        let write = MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Global {
+                id: crate::nir::SymbolId(11),
+                offset: 0,
+            }),
+            src: MirValue::ConstU8(255),
+            width: MirWidth::Byte,
+        };
+        let blocked = |r| assert!(!select_guarded_load(r, 0x7000, true).0);
+        let mut r = guarded_load_routine(1, 255);
+        r.blocks[2].terminator = jump(1);
+        blocked(r);
+        let mut r = guarded_load_routine(1, 255);
+        r.blocks[0].terminator = jump(1);
+        blocked(r);
+        let mut r = guarded_load_routine(1, 255);
+        r.blocks[1].ops.push(write.clone());
+        r.blocks[1].terminator = jump(1);
+        blocked(r);
+        let mut r = guarded_load_routine(1, 255);
+        r.blocks[1].terminator = jump(3);
+        r.blocks.push(block(3, vec![write.clone()], jump(1)));
+        blocked(r);
+        let mut r = guarded_load_routine(1, 255);
+        if let MirTerminator::Branch { then_edge, .. } = &mut r.blocks[0].terminator {
+            *then_edge = MirEdge::plain(MirBlockId(3));
+        }
+        r.blocks.push(block(
+            3,
+            vec![],
+            MirTerminator::Branch {
+                cond: MirCond::FlagTest(MirFlagTest::ZClear),
+                then_edge: MirEdge::plain(MirBlockId(4)),
+                else_edge: MirEdge::plain(MirBlockId(1)),
+            },
+        ));
+        r.blocks.push(block(4, vec![], jump(1)));
+        assert!(select_guarded_load(r.clone(), 0x7000, true).0);
+        r.blocks[4].ops.push(write);
+        blocked(r);
+        for src in [MirDef::Reg(MirReg::Y), MirDef::VTemp(MirTempId(3))] {
+            let mut r = guarded_load_routine(1, 255);
+            r.blocks[1].terminator = jump(2);
+            r.blocks[2].ops.push(MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x600)),
+                src: MirValue::Def(src),
+                width: MirWidth::Byte,
+            });
+            blocked(r);
+        }
+        for flag in [MirFlagTest::CSet, MirFlagTest::VSet] {
+            let mut r = guarded_load_routine(1, 255);
+            r.blocks[1].terminator = MirTerminator::Branch {
+                cond: MirCond::FlagTest(flag),
+                then_edge: MirEdge::plain(MirBlockId(2)),
+                else_edge: MirEdge::plain(MirBlockId(3)),
+            };
+            r.blocks.push(block(3, vec![], MirTerminator::Return));
+            blocked(r);
+        }
+    }
+
     #[test]
     fn same_base_indexed_copy_selects_single_pointer_plan() {
         let base = MirValue::Word {
@@ -4929,7 +5109,7 @@ mod tests {
         let result = MirPreHomeRewriteDriver::default()
             .run_fixed_point_by_key(
                 &mut candidate,
-                |routine, context| discover_index_rewrites(routine, context, &layout),
+                |routine, context| discover_index_rewrites(routine, context, &layout, true),
                 index_rewrite_rank,
             )
             .expect("same-base byte copy selection succeeds");
@@ -4989,7 +5169,7 @@ mod tests {
         let result = MirPreHomeRewriteDriver::default()
             .run_fixed_point_by_key(
                 &mut candidate,
-                |routine, context| discover_index_rewrites(routine, context, &layout),
+                |routine, context| discover_index_rewrites(routine, context, &layout, true),
                 index_rewrite_rank,
             )
             .expect("adjacent direct copy selection succeeds");
@@ -5037,7 +5217,7 @@ mod tests {
         let result = MirPreHomeRewriteDriver::default()
             .run_fixed_point_by_key(
                 &mut candidate,
-                |routine, context| discover_index_rewrites(routine, context, &layout),
+                |routine, context| discover_index_rewrites(routine, context, &layout, true),
                 index_rewrite_rank,
             )
             .expect("wrapping fallback selection succeeds");
