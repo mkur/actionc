@@ -793,7 +793,11 @@ Selection must preserve the source read's ordering and prove that any
 source-visible operation crossed by the rewrite is unaffected. Absolute
 sources also prove that removed compiler homes cannot alias the indexed byte
 range. Absolute operands permit addition with clear carry and ignored
-carry-out. Fixed indirect operands permit initialized addition or subtraction
+carry-out. Absolute X also permits byte AND and OR with no carry input
+and ignored carry output. They read A, X and the indexed byte, update A
+and N/Z, and preserve C/V and both index registers. The absolute operand
+retains its 16-bit addressing and relocation even for a low base.
+Fixed indirect operands permit initialized addition or subtraction
 and byte OR or XOR with no carry input and ignored carry output. OR and XOR
 read A and Y, update A and N/Z, and preserve C/V and Y. Both pointer lanes
 must be contiguous within ZP. The original source read precedes the second

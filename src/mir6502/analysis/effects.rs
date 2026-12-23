@@ -2475,6 +2475,25 @@ mod tests {
     }
 
     #[test]
+    fn indexed_logic_reads_x_and_preserves_carry_and_overflow() {
+        for op in [MirBinaryOp::And, MirBinaryOp::Or] {
+            let effects = classify_op(&MirOp::BinaryDirectIndexedByte {
+                op,
+                source: MirByteIndexedSource::Absolute {
+                    base: MirMem::Absolute(0x4000), index: MirReg::X,
+                },
+                carry_in: None, carry_out: MirCarryOut::Ignore,
+            });
+            assert_eq!(effects.memory.direct_reads.len(), 1);
+            let m = effects.machine;
+            assert!(m.register_reads.a && m.register_reads.x && !m.register_reads.y);
+            assert!(m.register_writes.a && !m.register_writes.x && !m.register_writes.y);
+            assert!(m.flag_writes.n && m.flag_writes.z);
+            assert!(!m.uses_previous_carry && !m.flag_writes.c && !m.flag_writes.v);
+        }
+    }
+
+    #[test]
     fn direct_indexed_byte_binary_reads_a_index_and_memory_and_writes_a_and_flags() {
         let source = MirMem::Global {
             id: crate::nir::SymbolId(3),

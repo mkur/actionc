@@ -538,6 +538,11 @@ impl TrackedEmitter {
         self.state.load_a_unknown();
     }
 
+    pub(crate) fn emit_and_abs_x(&mut self, address: AbsoluteX) {
+        self.emitter.emit_and_absolute_x(address);
+        self.state.load_a_unknown();
+    }
+
     pub(crate) fn emit_and_zero_page(&mut self, zero_page: ZeroPage) {
         self.emitter.emit_and_zero_page(zero_page);
         self.state.load_a_unknown();
@@ -562,6 +567,11 @@ impl TrackedEmitter {
             return;
         }
         self.emitter.emit_ora_absolute(address);
+        self.state.load_a_unknown();
+    }
+
+    pub(crate) fn emit_ora_abs_x(&mut self, address: AbsoluteX) {
+        self.emitter.emit_ora_absolute_x(address);
         self.state.load_a_unknown();
     }
 

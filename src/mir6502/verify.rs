@@ -1761,10 +1761,11 @@ impl MirVerifier<'_> {
                     ),
                 }
                 let valid = match source {
-                    MirByteIndexedSource::Absolute { .. } => {
-                        *op == MirBinaryOp::Add
-                            && *carry_in == Some(MirCarryIn::Clear)
-                            && *carry_out == super::ir::MirCarryOut::Ignore
+                    MirByteIndexedSource::Absolute { index, .. } => {
+                        *carry_out == super::ir::MirCarryOut::Ignore
+                            && matches!((op, index, carry_in),
+                                (MirBinaryOp::Add, _, Some(MirCarryIn::Clear))
+                                | (MirBinaryOp::And | MirBinaryOp::Or, MirReg::X, None))
                     }
                     MirByteIndexedSource::FixedIndirectY { zp } => {
                         zp.0 < 255 && match (op, carry_in) {
@@ -1780,7 +1781,7 @@ impl MirVerifier<'_> {
                     self.diagnostics.push(MirDiagnostic::block(
                         &routine.name,
                         block,
-                        "direct indexed byte binary requires add, clear carry input, and ignored carry output; fixed indirect permits initialized add/sub carry chains or carry-free OR/XOR with a non-wrapping pair",
+                        "direct indexed byte binary requires add, clear carry input, and ignored carry output, or carry-free AND/OR with X and ignored carry output; fixed indirect permits initialized add/sub carry chains or carry-free OR/XOR with a non-wrapping pair",
                     ));
                 }
                 if !matches!(
@@ -3745,6 +3746,31 @@ mod tests {
             assert!(!check(0xFF, op, None, MirCarryOut::Ignore));
             assert!(!check(0xFE, op, Some(MirCarryIn::Clear), MirCarryOut::Ignore));
             assert!(!check(0xFE, op, None, MirCarryOut::Produce));
+        }
+    }
+
+    #[test]
+    fn indexed_logic_requires_absolute_x_and_no_carry_dependency() {
+        for op in [MirBinaryOp::And, MirBinaryOp::Or] {
+            let check = |base, index, carry_in, carry_out, phase| {
+                let operation = MirOp::BinaryDirectIndexedByte {
+                    op, source: MirByteIndexedSource::Absolute { base, index }, carry_in, carry_out,
+                };
+                let block = block_with_ops(MirBlockId(0), "entry", vec![operation], MirTerminator::Return);
+                let program = program_with_routines(vec![routine(RoutineId(0), "Main", vec![block])]);
+                verify_program(&program, phase).is_ok()
+            };
+            let base = || MirMem::Absolute(0x40fe);
+            let ignore = MirCarryOut::Ignore;
+            let post = MirPhase::PostHome;
+            assert!(check(base(), MirReg::X, None, ignore, post));
+            for reg in [MirReg::A, MirReg::Y] {
+                assert!(!check(base(), reg, None, ignore, post));
+            }
+            assert!(!check(base(), MirReg::X, Some(MirCarryIn::Clear), ignore, post));
+            assert!(!check(base(), MirReg::X, None, MirCarryOut::Produce, post));
+            assert!(!check(base(), MirReg::X, None, ignore, MirPhase::PreMaterialization));
+            assert!(!check(private_spill(7), MirReg::X, None, ignore, post));
         }
     }
 

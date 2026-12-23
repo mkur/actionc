@@ -5997,20 +5997,13 @@ fn emit_binary_direct_indexed_byte(
     index: MirReg,
     emitter: &mut TrackedEmitter,
 ) {
-    if op != MirBinaryOp::Add {
-        unsupported(
-            ctx,
-            routine,
-            block,
-            "direct indexed byte binary only supports addition",
-        );
-        return;
-    }
     let absolute = resolved_mem_absolute(source);
-    match index {
-        MirReg::X => emitter.emit_adc_abs_x(AbsoluteX::from_absolute(absolute)),
-        MirReg::Y => emitter.emit_adc_abs_y(absolute),
-        MirReg::A => unreachable!("direct indexed byte binary requires X or Y"),
+    match (op, index) {
+        (MirBinaryOp::Add, MirReg::X) => emitter.emit_adc_abs_x(AbsoluteX::from_absolute(absolute)),
+        (MirBinaryOp::Add, MirReg::Y) => emitter.emit_adc_abs_y(absolute),
+        (MirBinaryOp::And, MirReg::X) => emitter.emit_and_abs_x(AbsoluteX::from_absolute(absolute)),
+        (MirBinaryOp::Or, MirReg::X) => emitter.emit_ora_abs_x(AbsoluteX::from_absolute(absolute)),
+        _ => unsupported(ctx, routine, block, "unsupported absolute indexed byte operation"),
     }
 }
 
@@ -6959,6 +6952,33 @@ mod tests {
                 0x40
             ]
         );
+    }
+
+    #[test]
+    fn indexed_logic_keeps_absolute_width_and_relocation() {
+        let mir = MirProgram {
+            statics: vec![], globals: vec![], routines: vec![],
+            machine_blocks: vec![], runtime_helpers: vec![],
+        };
+        let mut ctx = MirEmitContext::with_layout(
+            &mir, 0x3000, MirObjectLayout::default(), MirBranchRelaxationPlan::default(),
+        );
+        let mut emitter = TrackedEmitter::with_origin(0x3000);
+        for (op, source) in [
+            (MirBinaryOp::And, ResolvedMem::ZeroPage(0xfe)),
+            (MirBinaryOp::Or, ResolvedMem::OutputRelative(0x3010)),
+        ] {
+            emit_carry(None, op, &mut emitter);
+            emit_binary_direct_indexed_byte(
+                &mut ctx, RoutineId(0), MirBlockId(0), op, source, MirReg::X, &mut emitter,
+            );
+        }
+        let out = emitter.finish_with_relocations().unwrap();
+        assert!(ctx.diagnostics.is_empty());
+        assert_eq!(out.bytes, [0x3d, 0xfe, 0, 0x1d, 0x10, 0x30]);
+        assert_eq!(out.relocations.len(), 1);
+        assert_eq!(out.relocations[0].value_offset, 4);
+        assert_eq!(out.relocations[0].kind, CodegenRelocationKind::Word16);
     }
 
     #[test]
