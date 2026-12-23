@@ -137,3 +137,50 @@ fn sargs_generated_entry_has_a_relocated_copy_and_no_descriptor() {
         }
     }
 }
+
+fn check_proof(p: MirProgram, runtime: Runtime, exits: bool) -> Result<(), &'static str> {
+    let t = Trace::disabled();
+    let input = LateProgram::new(p, 0x3000);
+    let view = input.view();
+    let measured = view.measure(&t).expect("measure");
+    let map = measured.protected_memory(&[input.program()], &t);
+    proof::check(
+        input.program(),
+        &map,
+        &Mir6502Config {
+            initial_error_handler_exits: exits,
+            ..Mir6502Config::optimized()
+        },
+        runtime,
+        &t,
+    )
+}
+
+#[test]
+fn sargs_proof_checks_handler_and_removed_scratch_for_both_providers() {
+    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+        assert_eq!(check_proof(program(SOURCE, rt), rt, true), Ok(()));
+        assert_eq!(
+            check_proof(program(SOURCE, rt), rt, false),
+            Err("break-vector")
+        );
+        let observe = SOURCE
+            .replace("BYTE out", "BYTE alias=$83\nBYTE out")
+            .replace("out=a+d", "out=a+alias");
+        assert!(check_proof(program(&observe, rt), rt, true).is_err());
+    }
+}
+
+#[test]
+fn sargs_capture_allows_no_unproved_callback_or_vector_write() {
+    for (rt, vector) in [(Runtime::Standalone, "$0B"), (Runtime::ActionCart, "$04CC")] {
+        let install = format!(
+            "BYTE vector={vector}\n{}",
+            SOURCE.replace("Receive(1", "vector=9 Receive(1")
+        );
+        assert_eq!(
+            check_proof(program(&install, rt), rt, true),
+            Err("break-vector")
+        );
+    }
+}

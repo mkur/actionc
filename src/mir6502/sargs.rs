@@ -75,6 +75,10 @@ impl Capture {
         &self.handler.target
     }
 
+    pub(super) fn handler_routines(&self) -> impl Iterator<Item = RoutineId> + '_ {
+        self.handler.routines.iter().map(|r| r.id)
+    }
+
     pub(super) fn scratch(&self) -> Vec<u8> {
         match self.form {
             Form::Loop => vec![0xa0, 0xa1, 0xa2],
@@ -159,6 +163,8 @@ fn bind(p: &MirProgram, r: &MirRoutine, form: Form) -> Option<Arc<Capture>> {
         handler: break_binding(p)?,
     }))
 }
+
+mod proof;
 
 #[cfg(test)]
 mod tests;

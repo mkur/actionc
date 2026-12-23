@@ -650,6 +650,14 @@ pub(in crate::mir6502) fn arithmetic_bodies(p: &MirProgram) -> Option<BTreeSet<R
             bodies.extend(b.routines.iter().map(|r| r.id));
         }
     }
+    for r in &p.routines {
+        if let Some(op @ MirOp::SArgsCapture { generated: Some(g), .. }) =
+            r.blocks.first().and_then(|b| b.ops.first())
+        {
+            sargs_capture(p, r, op)?;
+            bodies.extend(g.handler_routines());
+        }
+    }
     let entries = Entries::collect_except(p, &helpers);
     for usage in &entries.calls {
         let binding = library::current_binding(p, usage.op)?;

@@ -183,6 +183,51 @@ impl<'a> RowReads<'a> {
 }
 
 impl RowReads<'_> {
+    /// Each reader must be covered by an invocation or reached on every
+    /// path by an independent definition. Also check live caller temps.
+    pub(in crate::mir6502) fn prove_lanes(&self, lanes: &[u16]) -> Result<(), &'static str> {
+        let program = self.program;
+        let bodies = runtime_contracts::observations::arithmetic_bodies(program).ok_or("unbound-provider")?;
+        for r in &program.routines {
+            if bodies.contains(&r.id) {
+                continue;
+            }
+            for op in r.blocks.iter().flat_map(|b| &b.ops) {
+                match op {
+                    MirOp::MachineBlock { .. } => return Err("opaque-machine"),
+                    MirOp::RuntimeHelper { .. } => {
+                        runtime_contracts::helper_invocation(program, op).ok_or("unbound-helper")?;
+                    }
+                    MirOp::Call {
+                        target: MirCallTarget::Routine(_),
+                        abi,
+                        ..
+                    } if abi.library.is_none() => {}
+                    MirOp::SArgsCapture { .. } | MirOp::Call { .. } => {
+                        runtime_contracts::invocation(program, r, op).ok_or("opaque-call")?;
+                    }
+                    _ => {}
+                }
+                // Ordinary temporary reads are normally covered by local
+                // liveness. Here a caller can have one live across a call.
+                for x in classify_op(op).memory.direct_reads {
+                    if matches!(x.base, MirMem::ZeroPage(_) | MirMem::Spill { .. })
+                        && self
+                            .memory
+                            .address(r.id, &x.base)
+                            .is_none_or(|a| lanes.iter().any(|b| b.wrapping_sub(a) < x.bytes))
+                    {
+                        return Err("temporary");
+                    }
+                }
+            }
+        }
+        for &a in lanes {
+            self.arithmetic_lane(a, &bodies)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::mir6502) fn arithmetic_lane(
         &self,
         a: u16,
