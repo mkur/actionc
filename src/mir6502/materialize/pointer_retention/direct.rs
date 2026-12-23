@@ -40,6 +40,103 @@ pub(super) fn owned_pair(
     Some(lo)
 }
 
+/// A single captured pair may serve an entire read/modify/write. There
+/// are no intervening stores, index changes or calls. Only the final
+/// operand can write through the pointer, after its last address read.
+fn complete_byte_access(
+    ops: &[MirOp],
+    lo: MirFixedZpSlot,
+    id: RoutineId,
+    map: &MirPhysicalMemory,
+) -> Option<(usize, Vec<MirOp>)> {
+    let a = MirDef::Reg(MirReg::A);
+    let prefix = match ops.first()? {
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirAddr::Direct(mem),
+            width: MirWidth::Byte,
+        } if independent(mem, id, map) => 1,
+        MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::Y),
+            width: MirWidth::Byte,
+            ..
+        } => 1,
+        _ => 0,
+    };
+    let scratch = MirAddr::FixedIndirectIndexedY {
+        zp: MirFixedZpSlot(POINTER_SCRATCH_LO),
+    };
+    let binary = |op: &MirOp, expected| {
+        matches!(op, MirOp::Binary {
+        op, dst, left: MirValue::Def(lhs), right: MirValue::PointerCell(mem),
+        width: MirWidth::Byte, carry_in: None, carry_out: MirCarryOut::Ignore,
+    } if *op == expected && *dst == a && *lhs == a && independent(mem,id,map))
+    };
+    let (tail, indirect) = match &ops[prefix..] {
+        [
+            MirOp::Load {
+                dst,
+                src,
+                width: MirWidth::Byte,
+            },
+            mask,
+            pixel,
+            ..,
+        ] if *dst == a
+            && *src == scratch
+            && binary(mask, MirBinaryOp::And)
+            && binary(pixel, MirBinaryOp::Or) =>
+        {
+            (3, true)
+        }
+        [
+            MirOp::Load {
+                dst,
+                src: MirAddr::Direct(mem),
+                width: MirWidth::Byte,
+            },
+            MirOp::Binary {
+                op: MirBinaryOp::Rsh,
+                dst: out,
+                left: MirValue::Def(lhs),
+                right: MirValue::ConstU8(1..=7),
+                width: MirWidth::Byte,
+                carry_in: None,
+                carry_out: MirCarryOut::Ignore,
+            },
+            ..,
+        ] if *dst == a && *out == a && *lhs == a && independent(mem, id, map) => (2, false),
+        _ => return None,
+    };
+    let last = prefix + tail;
+    let MirOp::Store {
+        dst,
+        src: MirValue::Def(src),
+        width: MirWidth::Byte,
+    } = ops.get(last)?
+    else {
+        return None;
+    };
+    if *src != a || *dst != scratch {
+        return None;
+    }
+    let resident = MirAddr::FixedIndirectIndexedY { zp: lo };
+    let mut rewritten = ops[..=last].to_vec();
+    if indirect {
+        rewritten[prefix] = MirOp::Load {
+            dst: a.clone(),
+            src: resident.clone(),
+            width: MirWidth::Byte,
+        };
+    }
+    rewritten[last] = MirOp::Store {
+        dst: resident,
+        src: MirValue::Def(a),
+        width: MirWidth::Byte,
+    };
+    Some((last + 1, rewritten))
+}
+
 fn access(ops: &[MirOp], lo: MirFixedZpSlot) -> Option<(usize, Vec<MirOp>)> {
     let pair = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo });
     let a = MirDef::Reg(MirReg::A);
@@ -216,7 +313,9 @@ fn plan(
     private: bool,
 ) -> Option<MirPostHomeRewritePlan> {
     let lo = resident_pair(r, map, b.ops.get(i..i + 4)?)?;
-    let (len, replacement) = access(&b.ops[i + 4..], lo)?;
+    let ops = &b.ops[i + 4..];
+    let (len, replacement) =
+        complete_byte_access(ops, lo, r.id, map).or_else(|| access(ops, lo))?;
     let end = i + 4 + len;
     if let MirOp::Load {
         src: MirAddr::Direct(mem),
@@ -421,16 +520,78 @@ pub(super) fn transfer_index(
     )
 }
 
+/// Save the two staging operations only when the physical byte has
+/// no observers and the virtual definition has no other readers. The
+/// following indirect load replaces A, and LDY sets the same N/Z.
+fn direct_index(
+    r: &MirRoutine,
+    b: &MirBlock,
+    i: usize,
+    c: &PostHomeRewriteContext<'_, '_>,
+    map: &MirPhysicalMemory,
+    unobserved: &impl Fn(u16) -> bool,
+) -> Option<MirPostHomeRewritePlan> {
+    let [
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(column),
+            width: MirWidth::Byte,
+        },
+        MirOp::Store {
+            dst: MirAddr::Direct(tmp @ MirMem::ZeroPage(_)),
+            ..
+        },
+        _,
+        _,
+        MirOp::Binary {
+            op: MirBinaryOp::And,
+            ..
+        },
+        ..,
+    ] = &b.ops[i..]
+    else {
+        return None;
+    };
+    let address = map.address(r.id, tmp)?;
+    if !matches!(column, MirMem::Local { .. } | MirMem::Param { .. })
+        || !map.source_storage_disjoint(address)
+        || !unobserved(address)
+        || !independent(column, r.id, map)
+    {
+        return None;
+    }
+    transfer_index(r, b, i + 1, c, map)?;
+    let mut change = MirExitStateChange::default();
+    change.registers.a = true;
+    crate::mir6502::rewrite::posthome::structural_plan(
+        r,
+        c,
+        b.id,
+        i..i + 3,
+        vec![MirOp::Load {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirAddr::Direct(column.clone()),
+            width: MirWidth::Byte,
+        }],
+        change,
+        "pointer-direct-index",
+        0,
+    )
+}
+
 pub(super) fn discover(
     r: &MirRoutine,
     c: &PostHomeRewriteContext<'_, '_>,
     map: &MirPhysicalMemory,
     private: bool,
+    unobserved: impl Fn(u16) -> bool,
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for b in &r.blocks {
         for i in 0..b.ops.len().saturating_sub(2) {
             if let Some(p) = plan(r, b, i, c, map, private) {
+                plans.push(p);
+            } else if let Some(p) = direct_index(r, b, i, c, map, &unobserved) {
                 plans.push(p);
             } else if let Some(p) = transfer_index(r, b, i, c, map) {
                 plans.push(p);

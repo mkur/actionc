@@ -39,3 +39,19 @@ Plasma's Action! update dropped from 102 to 97 bytes and 13,340 to
 The standalone image is 1,185 bytes. The pointer setup after the join
 is still present. Both lists, all wave bytes and stray pointer bits
 passed the VM checks. The other three kernels kept their slice 3 times.
+
+## Slice 5
+
+The joined store through Plasma's resident pair saved another 8 bytes
+and 2,079 cycles. The standalone image is 1,177 bytes, the routine 89
+bytes and the update 9,662 cycles. The row still uses X.
+
+Bobs still has two memory counters. Using the resident pair for all 48
+masked merges brought the routine to 90 bytes, the image to 4,367 bytes,
+the call to 3,412 cycles (3,417 crossing) and the first eight sprites
+to 29,823. Removing the pair copy saves 12 cycles per byte. Replacing
+the index reload with TAY saves one more. The temporary at $E3 overlaps
+BuildShiftedBobs.maskCarry, so the selector cannot prove a private
+store. Keeping STA and TAY costs 5 cycles per byte over the fixed-pointer
+trial's direct LDY, or 240 cycles per sprite. An independent fixture
+with a private temporary selects LDY. Both blitters kept their times.

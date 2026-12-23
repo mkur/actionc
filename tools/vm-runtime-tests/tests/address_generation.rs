@@ -783,3 +783,70 @@ RETURN
         }
     }
 }
+
+#[test]
+fn masked_merge_keeps_read_order_row_resets_and_wrapping_table_index() {
+    let source = "BYTE ARRAY masks(256)=$500B, pixels(256)=$510B
+BYTE start=$0800
+PROC Merge(BYTE POINTER dest)
+ BYTE row,col,index,mask,pixel
+ index=start
+ FOR row=1 TO 16 DO
+  FOR col=0 TO 2 DO
+   mask=masks(index)
+   pixel=pixels(index)
+   dest(col)=(dest(col) AND mask) OR pixel
+   index==+1
+  OD
+  dest==+40
+ OD
+RETURN
+PROC Main()
+ Merge($54FE)
+RETURN
+";
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for enabled in [false, true] {
+            let mut config = Mir6502Config::optimized();
+            config.enable_pointer_loop_retention = enabled;
+            let (image, entry) = compile(source, runtime, false, &config);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let code = machine::bytes(
+                &vm,
+                entry["Merge"],
+                usize::from(entry["Main"] - entry["Merge"]),
+            );
+            if enabled {
+                assert!(
+                    code.windows(2).any(|w| w[0] == 0xb1 && w[1] != 0xac),
+                    "{runtime:?} {code:02x?}"
+                );
+            }
+            for start in [0u8, 64, 128, 192, 240] {
+                let mut bytes: Vec<_> = (0..0x900).map(|i| (i * 37 + i / 256) as u8).collect();
+                vm.bus_mut().ram_mut().map(0x5000, &bytes).unwrap();
+                vm.bus_mut().ram_mut().write(0x800, start);
+                let mut expected = Vec::new();
+                for i in 0..48u16 {
+                    let index = u16::from(start.wrapping_add(i as u8));
+                    let dest = 0x54fe + i / 3 * 40 + i % 3;
+                    expected.extend([
+                        (false, 0x500b + index),
+                        (false, 0x510b + index),
+                        (false, dest),
+                        (true, dest),
+                    ]);
+                    let mask = bytes[usize::from(0x0b + index)];
+                    let pixel = bytes[usize::from(0x10b + index)];
+                    let out = &mut bytes[usize::from(dest - 0x5000)];
+                    *out = (*out & mask) | pixel;
+                }
+                let mut actual = Accesses::default();
+                vm = machine::call(vm, &mut actual, entry["Merge"], &[0xfe, 0x54]);
+                assert_eq!(actual.0, expected, "{runtime:?} {enabled} {start}");
+                assert_eq!(machine::bytes(&vm, 0x5000, bytes.len()), bytes);
+            }
+        }
+    }
+}

@@ -1501,3 +1501,112 @@ RETURN
         );
     assert_eq!(select(&mut observed), 0);
 }
+
+const MASK_ROWS: &str = "BYTE ARRAY masks(256)=$500B, pixels(256)=$510B
+BYTE start=$0800
+PROC Merge(BYTE POINTER dest, unused)
+ BYTE row,col,index,mask,pixel
+ index=start
+ FOR row=1 TO 16 DO
+  FOR col=0 TO 2 DO
+   mask=masks(index)
+   pixel=pixels(index)
+   dest(col)=(dest(col) AND mask) OR pixel
+   index==+1
+  OD
+  dest==+40
+ OD
+RETURN
+PROC Main()
+ Merge($54FE,$5500)
+RETURN
+";
+
+#[test]
+fn pointer_retention_masked_merge_requires_complete_capture_and_last_use() {
+    let source = placed_pointers(MASK_ROWS, [Some(0xa0), None]);
+    let map = memory(&source, &source, 0x3000).unwrap();
+    let direct = |p: &MirProgram, map: &MirPhysicalMemory| {
+        let (p, stats, _) = apply(p, p, map, true, false).unwrap();
+        let r = &p.routines[0];
+        let count = stats.count_for(r.id, "pointer-direct-home");
+        (count, r.clone())
+    };
+    let (count, r) = direct(&source, &map);
+    assert_eq!(count, 1, "{r:?}");
+    let indirect = |ops: &[MirOp], lo| {
+        ops.windows(4).any(|w| {
+            matches!(w, [
+        MirOp::Load { src: MirAddr::FixedIndirectIndexedY { zp: a }, .. },
+        MirOp::Binary { op: MirBinaryOp::And, .. },
+        MirOp::Binary { op: MirBinaryOp::Or, .. },
+        MirOp::Store { dst: MirAddr::FixedIndirectIndexedY { zp: b }, .. }
+    ] if a.0 == lo && a == b)
+        })
+    };
+    let body = r.blocks.iter().find(|b| indirect(&b.ops, 0xa0)).unwrap();
+    assert!(
+        body.ops.windows(2).any(|w| matches!(
+            w,
+            [
+                MirOp::Load {
+                    dst: MirDef::Reg(MirReg::Y),
+                    src: MirAddr::Direct(MirMem::Local { .. }),
+                    ..
+                },
+                MirOp::Load {
+                    src: MirAddr::FixedIndirectIndexedY { .. },
+                    ..
+                },
+            ]
+        )),
+        "{:?}",
+        body.ops
+    );
+    let b = source.routines[0]
+        .blocks
+        .iter()
+        .find(|b| indirect(&b.ops, 0xac))
+        .unwrap();
+    let i = b.ops.windows(4).position(|w| indirect(w, 0xac)).unwrap();
+    let changed = |at, op| {
+        let mut p = source.clone();
+        let block = p.routines[0]
+            .blocks
+            .iter_mut()
+            .find(|bb| bb.id == b.id)
+            .unwrap();
+        block.ops.insert(at, op);
+        assert_eq!(direct(&p, &map).0, 0);
+    };
+    changed(
+        i + 2,
+        MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::Y),
+            value: 42,
+            width: MirWidth::Byte,
+        },
+    );
+    for lane in [0xa0, 0xa1] {
+        changed(
+            i + 2,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(lane))),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+        );
+        changed(
+            i + 4,
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Direct(MirMem::Absolute(lane as u16 + 12)),
+                width: MirWidth::Byte,
+            },
+        );
+    }
+    let missing = placed_pointers(MASK_ROWS, [None, None]);
+    assert_eq!(direct(&missing, &map).0, 0);
+    let moved = placed_pointers(MASK_ROWS, [Some(0xae), None]);
+    assert_eq!(direct(&moved, &map).0, 0);
+}

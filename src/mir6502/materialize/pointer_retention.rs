@@ -312,7 +312,7 @@ fn apply_with_bounded_calls_traced(
                         map.source_storage_disjoint(u16::from(slot)))
                 {
                     let plans = direct::discover(r, c, map, [POINTER_SCRATCH_LO, POINTER_SCRATCH_HI]
-                        .into_iter().all(|slot| scratch_is_unobserved(u16::from(slot))));
+                        .into_iter().all(|slot| scratch_is_unobserved(u16::from(slot))), scratch_is_unobserved);
                     if !plans.is_empty() { return plans; }
                 }
                 if retained && let Some(plan) = result_reload_plan(r, c) {
