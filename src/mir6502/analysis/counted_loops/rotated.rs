@@ -82,6 +82,7 @@ pub(in crate::mir6502) struct RotatedLoop {
     pub preheader: MirBlockId,
     pub body: MirBlockId,
     pub latch: MirBlockId,
+    pub arms: Option<[MirBlockId; 2]>,
     pub test: MirBlockId,
     pub exit: MirBlockId,
     pub induction: MirMem,
@@ -119,9 +120,53 @@ pub(in crate::mir6502) fn recognize(
     }
     let preheader = *cfg.predecessors(body).iter().find(|&&id| id != test.id)?;
     let latch = *cfg.predecessors(test.id).first()?;
-    if latch != body || BTreeSet::from([preheader, body, test.id, exit]).len() != 4 {
+    let mut ids = BTreeSet::from([preheader, body, test.id, exit]);
+    if ids.len() != 4 || !block_by_id(r, body)?.params.is_empty() {
         return None;
     }
+    // A diamond has no side entrances or side exits. Both arms rejoin
+    // immediately before the unique increment and the same test.
+    let arms = if latch == body {
+        None
+    } else {
+        let MirTerminator::Branch {
+            cond: MirCond::FusedCompare { producer, .. },
+            then_edge,
+            else_edge,
+        } = &block_by_id(r, body)?.terminator
+        else {
+            return None;
+        };
+        let arms = [then_edge.target, else_edge.target];
+        if !ids.insert(latch)
+            || cfg.entry() == Some(latch)
+            || !then_edge.args.is_empty()
+            || !else_edge.args.is_empty()
+            || producer.block != body
+            || !matches!(
+                block_by_id(r, body)?.ops.get(producer.op_index),
+                Some(MirOp::Compare {
+                    dst: MirCondDest::Flags,
+                    ..
+                })
+            )
+            || cfg.predecessors(latch) != &BTreeSet::from(arms)
+        {
+            return None;
+        }
+        for arm in arms {
+            let b = block_by_id(r, arm)?;
+            if !ids.insert(arm)
+                || cfg.entry() == Some(arm)
+                || !b.params.is_empty()
+                || cfg.predecessors(arm) != &BTreeSet::from([body])
+                || b.terminator != MirTerminator::Jump(MirEdge::plain(latch))
+            {
+                return None;
+            }
+        }
+        Some(arms)
+    };
     let update = block_by_id(r, latch)?;
     if !update.params.is_empty()
         || latch_update(update, test.id, &induction)? != (MirCountDirection::Ascending, 1)
@@ -136,7 +181,11 @@ pub(in crate::mir6502) fn recognize(
     if initial >= bound {
         return None;
     }
-    for op in &update.ops[..update.ops.len() - 1] {
+    let prefix = arms.into_iter().flat_map(|[a, b]| [body, a, b]);
+    for op in prefix
+        .flat_map(|id| &block_by_id(r, id).unwrap().ops)
+        .chain(&update.ops[..update.ops.len() - 1])
+    {
         let memory = classify_op(op).memory;
         if memory.definitely_writes(&induction)
             || memory.address_references.contains(&induction)
@@ -158,6 +207,7 @@ pub(in crate::mir6502) fn recognize(
         preheader,
         body,
         latch,
+        arms,
         test: test.id,
         exit,
         induction,
@@ -174,6 +224,18 @@ pub(in crate::mir6502) fn disjoint(
     addr: u16,
     map: &MirPhysicalMemory,
 ) -> bool {
+    if let MirOp::Load {
+        src: MirAddr::AbsoluteIndexedX { base } | MirAddr::AbsoluteIndexedY { base },
+        ..
+    } = op
+    {
+        let Some(start) = map.address(owner, base) else {
+            return false;
+        };
+        if start.checked_add(255).is_none() || addr.wrapping_sub(start) < 256 {
+            return false;
+        }
+    }
     let effects = classify_op(op);
     let memory = &effects.memory;
     if memory.opaque || memory.ordered_access || !memory.address_references.is_empty() {

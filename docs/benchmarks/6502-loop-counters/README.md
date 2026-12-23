@@ -31,3 +31,11 @@ fell from 42,388 to 37,396 cycles and crossing calls from 42,396 to
 Both address additions and their scratch outputs remain. Tests with
 overlapping buffers in both directions preserved sequential copy order.
 Lander and the two demo inputs kept their slice 2 results.
+
+## Slice 4
+
+Plasma's Action! update dropped from 102 to 97 bytes and 13,340 to
+11,741 cycles using X for the row and Y for display-list offsets.
+The standalone image is 1,185 bytes. The pointer setup after the join
+is still present. Both lists, all wave bytes and stray pointer bits
+passed the VM checks. The other three kernels kept their slice 3 times.

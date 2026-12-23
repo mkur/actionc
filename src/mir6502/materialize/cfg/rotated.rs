@@ -10,24 +10,25 @@ use crate::mir6502::{
 };
 
 pub(in crate::mir6502::materialize) fn possible(r: &MirRoutine) -> bool {
-    r.blocks.iter().any(|b| {
-        matches!(
-            b.ops.last(),
-            Some(MirOp::UpdateMem {
-                op: MirUpdateOp::Inc,
-                mem: MirMem::Param { .. } | MirMem::Local { .. },
-                width: MirWidth::Byte
-            })
-        ) && b.ops.iter().any(|op| {
+    r.direct_result_abi == Some(crate::mir6502::ir::MirDirectResultAbi::Void)
+        && r.blocks.iter().any(|b| {
             matches!(
-                op,
-                MirOp::Store {
-                    dst: MirAddr::FixedIndirectIndexedY { .. },
-                    ..
-                }
-            )
+                b.ops.last(),
+                Some(MirOp::UpdateMem {
+                    op: MirUpdateOp::Inc,
+                    mem: MirMem::Param { .. } | MirMem::Local { .. },
+                    width: MirWidth::Byte
+                })
+            ) && b.ops.iter().any(|op| {
+                matches!(
+                    op,
+                    MirOp::Store {
+                        dst: MirAddr::FixedIndirectIndexedY { .. },
+                        ..
+                    }
+                )
+            })
         })
-    })
 }
 
 struct Facts<'a> {
@@ -145,10 +146,76 @@ fn address_x(f: &Facts, l: &RotatedLoop, b: &mut MirBlock, addr: u16) -> Option<
     Some(if addr < 256 { -1 } else { 0 })
 }
 
+/// Y holds the index for a single absolute load. All paths must
+/// redefine it before any further use, including after the join.
+fn table_x(f: &Facts, l: &RotatedLoop, b: &mut MirBlock, addr: u16) -> Option<i32> {
+    let [
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirAddr::Direct(index),
+            width: MirWidth::Byte,
+        },
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::AbsoluteIndexedY { .. },
+            width: MirWidth::Byte,
+        },
+        ..,
+    ] = b.ops.as_slice()
+    else {
+        return None;
+    };
+    if *index != l.induction
+        || !load_result_flags_are_dead(&f.live, b.id, 0)
+        || !f
+            .live
+            .register_dead_after(
+                MirReg::Y,
+                MirSite::Op {
+                    block: b.id,
+                    op_index: 1,
+                },
+            )
+            .ok()?
+    {
+        return None;
+    }
+    let mapping: Vec<_> = (0..b.ops.len()).map(|i| i.checked_sub(1)).collect();
+    if !remap_fused_producer(&mut b.terminator, b.id, &mapping) {
+        return None;
+    }
+    b.ops.remove(0);
+    replace_y_index_with_x(&mut b.ops[0]);
+    Some(if addr < 256 { 3 } else { 4 })
+}
+
 fn supported(op: &MirOp) -> bool {
     matches!(
         op,
-        MirOp::MaterializeIndexedAddress { scale: 1, .. }
+        MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::A | MirReg::Y),
+            width: MirWidth::Byte,
+            ..
+        } | MirOp::Compare {
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(_),
+            width: MirWidth::Byte,
+            signed: false,
+            ..
+        } | MirOp::StoreIndirect {
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            ..
+        } | MirOp::AddByteToWordMem {
+            value: MirValue::ConstU8(_),
+            ..
+        } | MirOp::Binary {
+            op: MirBinaryOp::Rsh,
+            dst: MirDef::Reg(MirReg::A),
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(1..=7),
+            width: MirWidth::Byte,
+            ..
+        } | MirOp::MaterializeIndexedAddress { scale: 1, .. }
             | MirOp::Move {
                 dst: MirDef::Reg(MirReg::A),
                 src: MirValue::Def(MirDef::Reg(MirReg::X)),
@@ -160,7 +227,9 @@ fn supported(op: &MirOp) -> bool {
             }
             | MirOp::Load {
                 dst: MirDef::Reg(MirReg::A),
-                src: MirAddr::FixedIndirectIndexedY { .. } | MirAddr::Direct(_),
+                src: MirAddr::FixedIndirectIndexedY { .. }
+                    | MirAddr::Direct(_)
+                    | MirAddr::AbsoluteIndexedX { .. },
                 width: MirWidth::Byte
             }
             | MirOp::Store {
@@ -213,15 +282,24 @@ fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Choic
     let body = &mut blocks[f.cfg.block_index(l.body)?];
     let saving = match reg {
         MirReg::Y => indexed_y(f, l, body)?,
+        MirReg::X if l.arms.is_some() => table_x(f, l, body, addr)?,
         MirReg::X => address_x(f, l, body, addr)?,
         MirReg::A => return None,
     };
-    for op in &body.ops[..body.ops.len() - 1] {
-        if !supported(op)
-            || !rotated::disjoint(op, f.r.id, addr, f.map)
-            || register_written_or_clobbered(&classify_op(op).machine, reg)
-        {
+    let prefix = l.arms.into_iter().flat_map(|[a, b]| [l.body, a, b]);
+    for id in prefix.chain([l.latch]) {
+        let block = &blocks[f.cfg.block_index(id)?];
+        let end = block.ops.len() - usize::from(id == l.latch);
+        if terminator_conflicts_with_carrier(&block.terminator, reg) {
             return None;
+        }
+        for op in &block.ops[..end] {
+            if !supported(op)
+                || !rotated::disjoint(op, f.r.id, addr, f.map)
+                || register_written_or_clobbered(&classify_op(op).machine, reg)
+            {
+                return None;
+            }
         }
     }
     *blocks[f.cfg.block_index(l.latch)?].ops.last_mut()? = MirOp::UpdateReg {
@@ -245,7 +323,9 @@ fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Choic
     // INC + LDA -> INY. Compare and exit costs cancel. The backedge
     // only shrinks, but every taken branch could now cross a page.
     let trips = i32::from(l.bound - l.initial);
-    let cycles = trips * (saving + if addr < 256 { 6 } else { 8 }) - (trips - 1);
+    // Also charge the taken arm for a new page crossing on every trip.
+    let cycles = trips * (saving + if addr < 256 { 6 } else { 8 } - i32::from(l.arms.is_some()))
+        - (trips - 1);
     let bytes = estimated_routine_layout_bytes(&blocks);
     (cycles > 0 && bytes < estimated_routine_layout_bytes(&f.r.blocks)).then_some(Choice {
         reg,

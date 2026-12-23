@@ -1437,7 +1437,9 @@ only with a matching first entry and backedge. A scratch store can use Y
 at the original site before a shared indirect read and update. When Y
 is needed for two full address additions, X may supply A at each original
 use. Losing incidental X preservation requires dead X at every affected
-call, including forwarding callers, and no escaped entry. The exit
+call, including forwarding callers, and no escaped entry. A conditional
+body may use X for an absolute table read if Y dies after the read.
+Both arms must preserve X and rejoin at the sole increment. The exit
 writes the normalized bound to the original home. A failed proof keeps
 the memory loop eligible for all existing pointer rewrites.
 

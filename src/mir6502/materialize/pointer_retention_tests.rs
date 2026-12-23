@@ -1405,3 +1405,99 @@ fn rotated_counter_x_keeps_full_addresses_and_protects_callers() {
     r.blocks.iter_mut().find(|b| matches!(b.terminator,MirTerminator::Return)).unwrap().ops.insert(0,use_x);
     assert_eq!(select(&mut r),0);
 }
+
+#[test]
+fn rotated_counter_diamond_requires_both_paths_and_remaps_compare() {
+    let source = fixture(
+        "BYTE ARRAY wave(160)=$5301
+CARD base=$0800
+PROC WriteRows()
+ BYTE POINTER dest
+ BYTE row,pixels
+ dest=base
+ FOR row=0 TO 159 DO
+  pixels=wave(row) RSH 2
+  IF pixels AND 1 THEN dest(2)=97 ELSE dest(2)=96 FI
+  dest(1)=pixels RSH 1
+  dest==+3
+ OD
+RETURN
+PROC Main()
+ WriteRows()
+RETURN
+",
+    );
+    let homes = CounterHomes::collect(&source);
+    let map = memory(&source, &source, 0x3000).unwrap();
+    let select =
+        |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map, &mut Default::default());
+    let original = &source.routines[0];
+    let mut r = original.clone();
+    assert_eq!(select(&mut r), 1, "{original:?}");
+    let branch = r
+        .blocks
+        .iter()
+        .find(|b| {
+            matches!(
+                b.ops.first(),
+                Some(MirOp::Load {
+                    src: MirAddr::AbsoluteIndexedX { .. },
+                    ..
+                })
+            )
+        })
+        .unwrap();
+    let MirTerminator::Branch {
+        cond: crate::mir6502::ir::MirCond::FusedCompare { producer, .. },
+        then_edge,
+        else_edge,
+    } = &branch.terminator
+    else {
+        panic!()
+    };
+    assert!(matches!(
+        branch.ops[producer.op_index],
+        MirOp::Compare { .. }
+    ));
+    let latch = original
+        .blocks
+        .iter()
+        .find(|b| matches!(b.ops.last(), Some(MirOp::UpdateMem { .. })))
+        .unwrap();
+    for id in [then_edge.target, else_edge.target] {
+        for op in [
+            MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::X),
+                value: 0,
+                width: MirWidth::Byte,
+            },
+            latch.ops.last().unwrap().clone(),
+        ] {
+            let mut changed = original.clone();
+            changed
+                .blocks
+                .iter_mut()
+                .find(|b| b.id == id)
+                .unwrap()
+                .ops
+                .push(op);
+            assert_eq!(select(&mut changed), 0);
+        }
+    }
+    let mut observed = original.clone();
+    observed
+        .blocks
+        .iter_mut()
+        .find(|b| b.id == then_edge.target)
+        .unwrap()
+        .ops
+        .insert(
+            0,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
+                src: MirValue::Def(MirDef::Reg(MirReg::Y)),
+                width: MirWidth::Byte,
+            },
+        );
+    assert_eq!(select(&mut observed), 0);
+}

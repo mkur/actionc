@@ -719,3 +719,67 @@ RETURN"
         }
     }
 }
+
+#[test]
+fn rotated_row_counter_preserves_both_arms_and_crossing_writes() {
+    let source = "BYTE ARRAY wave(160)=$5301
+CARD base=$0800
+PROC WriteRows()
+ BYTE POINTER dest
+ BYTE row,pixels
+ dest=base
+ FOR row=0 TO 159 DO
+  pixels=wave(row) RSH 2
+  IF pixels AND 1 THEN dest(2)=97 ELSE dest(2)=96 FI
+  dest(1)=pixels RSH 1
+  dest==+3
+ OD
+RETURN
+PROC Main()
+ WriteRows()
+RETURN
+";
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for enabled in [false, true] {
+            let mut config = Mir6502Config::optimized();
+            config.enable_pointer_loop_retention = enabled;
+            let (image, entry) = compile(source, runtime, false, &config);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let code = machine::bytes(
+                &vm,
+                entry["WriteRows"],
+                usize::from(entry["Main"] - entry["WriteRows"]),
+            );
+            assert_eq!(
+                code.windows(3).any(|w| w == [0xbd, 1, 0x53]),
+                enabled,
+                "{runtime:?} {code:02x?}"
+            );
+            for seed in [0u8, 160] {
+                let mut bytes = vec![0x5a; 0x900];
+                let mut expected = Vec::new();
+                for i in 0..160u16 {
+                    let value = seed.wrapping_add(i as u8);
+                    bytes[0x301 + usize::from(i)] = value;
+                    expected.extend([
+                        (false, 0x5301 + i),
+                        (true, 0x54ff + 3 * i),
+                        (true, 0x54fe + 3 * i),
+                    ]);
+                }
+                vm.bus_mut().ram_mut().map(0x5000, &bytes).unwrap();
+                vm.bus_mut().ram_mut().map(0x800, &[0xfd, 0x54]).unwrap();
+                for i in 0..160usize {
+                    let pixels = bytes[0x301 + i] >> 2;
+                    bytes[0x4fe + i * 3] = pixels >> 1;
+                    bytes[0x4ff + i * 3] = 96 + (pixels & 1);
+                }
+                let mut actual = Accesses::default();
+                vm = machine::call(vm, &mut actual, entry["WriteRows"], &[]);
+                assert_eq!(actual.0, expected);
+                assert_eq!(machine::bytes(&vm, 0x5000, bytes.len()), bytes);
+            }
+        }
+    }
+}
