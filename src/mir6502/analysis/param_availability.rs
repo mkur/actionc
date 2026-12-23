@@ -284,9 +284,20 @@ fn apply_op(state: &mut MirParamAvailabilityState, op: &MirOp) {
                 ..
             }
         );
+    // A byte reload into the register already holding that exact
+    // parameter lane preserves the fact. Otherwise a chain of redundant
+    // loads can only be removed one fixed-point round at a time.
+    let reload = match op {
+        MirOp::Load {
+            dst: crate::mir6502::ir::MirDef::Reg(dst),
+            src: MirAddr::Direct(src),
+            width: MirWidth::Byte,
+        } => MirParamHomeByte::from_mem(src).map(|home| (home, *dst)),
+        _ => None,
+    };
     state.available.homes.retain(|home, reg| {
         !((materializes_temp_through_a || materializes_store_through_a) && *reg == MirReg::A)
-            && !register_invalidated(&effects, *reg)
+            && (reload == Some((*home, *reg)) || !register_invalidated(&effects, *reg))
             && !param_home_may_be_written(&effects, *home)
     });
 
@@ -449,6 +460,30 @@ mod tests {
             ),
             Ok(None)
         );
+    }
+
+    #[test]
+    fn exact_reloads_preserve_only_an_existing_parameter_lane() {
+        let load = |offset| MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(param(0, offset)),
+            width: MirWidth::Byte,
+        };
+        let r = routine(vec![
+            block(
+                0,
+                vec![capture(0, 0, MirReg::A), load(0)],
+                MirTerminator::Jump(MirEdge::plain(MirBlockId(1))),
+            ),
+            block(1, vec![load(0), load(1), load(0)], MirTerminator::Return),
+        ]);
+        let facts = analyze(&r);
+        let at = |op_index| MirSite::Op { block: MirBlockId(1), op_index };
+        assert_eq!(facts.register_at(home(0, 0), at(1)), Ok(Some(MirReg::A)));
+        assert_eq!(facts.register_at(home(0, 0), at(2)), Ok(None));
+        assert_eq!(facts.register_at(home(0, 1), at(2)), Ok(None));
+        let end = MirSite::Terminator { block: MirBlockId(1) };
+        assert_eq!(facts.register_at(home(0, 0), end), Ok(None));
     }
 
     #[test]
