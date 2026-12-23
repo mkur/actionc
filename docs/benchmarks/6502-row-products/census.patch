@@ -1,0 +1,112 @@
+--- a/src/mir6502/byte_products.rs
++++ b/src/mir6502/byte_products.rs
+@@ -106,2 +106,14 @@
+             if !private(winner, MirRuntimeHelper::MulByte) {
++                let mut experiment = policy.clone();
++                experiment.byte_product_shift = Some(group.shift);
++                let candidate =
++                    resume(checkpoint, winner, &experiment).map_err(|_| "audit failed")?;
++                let shifted = MirRuntimeHelper::MulByteShiftAdd { shift: group.shift };
++                eprintln!(
++                    "AUDIT {:?} {:?} group_match={} private={}",
++                    size(winner),
++                    size(&candidate),
++                    factors::group(program(&candidate), shifted)? == group,
++                    private(&candidate, shifted)
++                );
+                 return Err("unproven scratch or binding");
+--- a/src/mir6502/byte_products/factors.rs
++++ b/src/mir6502/byte_products/factors.rs
+@@ -256,26 +256,69 @@
+     };
+-    program.routines.iter().filter(|r| r.id != body).all(|r| {
+-        r.blocks.iter().all(|b| {
+-            b.ops.iter().all(|op| match op {
+-                MirOp::RuntimeHelper { helper: h, .. } => {
+-                    *h == helper && runtime_contracts::helper_invocation(program, op).is_some()
+-                }
+-                MirOp::LoadImm { .. }
+-                | MirOp::Move { .. }
+-                | MirOp::Load {
+-                    src: MirAddr::Direct(_),
+-                    ..
+-                }
+-                | MirOp::Store {
+-                    dst: MirAddr::Direct(_),
+-                    ..
++    let mut refused = std::collections::BTreeMap::new();
++    let mut other = std::collections::BTreeMap::new();
++    let mut count = 0;
++    for r in program.routines.iter().filter(|r| r.id != body) {
++        for b in &r.blocks {
++            for op in &b.ops {
++                let allowed = match op {
++                    MirOp::RuntimeHelper { helper: h, .. } => {
++                        *h == helper && runtime_contracts::helper_invocation(program, op).is_some()
++                    }
++                    MirOp::LoadImm { .. }
++                    | MirOp::Move { .. }
++                    | MirOp::Load {
++                        src: MirAddr::Direct(_),
++                        ..
++                    }
++                    | MirOp::Store {
++                        dst: MirAddr::Direct(_),
++                        ..
++                    }
++                    | MirOp::Binary { .. }
++                    | MirOp::Unary { .. }
++                    | MirOp::UpdateReg { .. }
++                    | MirOp::Compare { .. } => safe(r.id, classify_op(op).memory),
++                    _ => false,
++                };
++                let name = format!("{op:?}")
++                    .split_whitespace()
++                    .next()
++                    .unwrap()
++                    .to_string();
++                let m = classify_op(op).memory;
++                count += 1;
++                if !allowed {
++                    *refused.entry(name.clone()).or_insert(0) += 1;
+                 }
+-                | MirOp::Binary { .. }
+-                | MirOp::Unary { .. }
+-                | MirOp::UpdateReg { .. }
+-                | MirOp::Compare { .. } => safe(r.id, classify_op(op).memory),
+-                _ => false,
+-            }) && safe(r.id, classify_terminator(&b.terminator).memory)
+-        })
+-    })
++                for (what, ranges) in [("read", &m.direct_reads), ("write", &m.direct_writes)] {
++                    for range in ranges {
++                        match memory.address(r.id, &range.base) {
++                            None => *other.entry("unknown direct").or_insert(0) += 1,
++                            Some(base)
++                                if CHANGED.iter().any(|a| a.wrapping_sub(base) < range.bytes) =>
++                            {
++                                *other.entry(what).or_insert(0) += 1;
++                                eprintln!("LANE {} {name} {what} {base:X}/{}", r.name, range.bytes);
++                            }
++                            _ => {}
++                        }
++                    }
++                }
++                for (label, active) in [
++                    ("indirect read", m.indirect_reads),
++                    ("indirect write", m.indirect_writes),
++                    ("barrier", m.blocks_motion()),
++                ] {
++                    if active {
++                        *other.entry(label).or_insert(0) += 1;
++                    }
++                }
++            }
++            if !safe(r.id, classify_terminator(&b.terminator).memory) {
++                *refused.entry("terminator".to_owned()).or_insert(0) += 1;
++            }
++        }
++    }
++    eprintln!("CENSUS {helper:?} {count} {refused:?} {other:?}");
++    refused.is_empty()
+ }

@@ -21,6 +21,7 @@ use pre_emission::{LateProgram, PreEmission};
 mod printer;
 mod rewrite;
 mod runtime;
+mod row_address;
 mod runtime_contracts;
 pub mod trace;
 pub(crate) mod standalone;
@@ -720,6 +721,7 @@ fn generate_output_impl(
         |executable| Some(crate::codegen::format_load_file(&executable.output).len()),
         |image, helper| byte_products::factors::scratch_private(&image.program, helper, &image.memory),
     )?;
+    row_address::inventory(&selected.program, trace);
     trace.select_final_artifact(selected.trace_snapshot);
     Ok(selected.output)
 }

@@ -1,19 +1,21 @@
 # MIR6502 code generation priorities
 
-23 December 2026 · Updated after the copy and comparison work
+23 December 2026 · Row address and multiplier audit at `1015da56`
 
 **Priorities 1, 2 and 4 are implemented.** The multiplication
 [qualification results](benchmarks/6502-multiplication-specializations/README.md)
 confirm eight smaller images, twenty byte-identical images and a 40.5%
 cycle reduction in MONTECARLO. The shared constant helper qualifies for
 the rectangle workload. Mr. Robot retains the general multiplier because
-the compiler cannot exclude scratch reads through pointers.
+its whole-image scratch check also rejects calls, machine blocks and
+other helper uses.
 
 The [copy and comparison results](benchmarks/6502-copies-and-comparisons/README.md)
-show a further 41 bytes saved in the suite on each runtime. Bounded row
-arithmetic remains a separate opportunity from the [audit](benchmarks/6502-codegen-refresh/README.md).
-Measure it against the faster general helper from the
-[multiplication design](MIR6502_MULTIPLICATION_SPECIALIZATION_DESIGN.md).
+show a further 41 bytes saved in the suite on each runtime. The
+[row address audit](benchmarks/6502-row-products/README.md) measures the
+remaining opportunity against the faster general helper. In four-enemy
+practice the specialized multiplier alone saves 4.78% of cycles. After
+the five indexed table loads it saves just 0.10% of the remaining cycles.
 
 ## Current order
 
@@ -21,7 +23,7 @@ Measure it against the faster general helper from the
 |---|---|---|
 | 1. Shorten generated MultB (done) | 290 → 171 cycles on average, 43 → 32 bytes. LIPSUM saves 20–28%, Lander DrawDigit 11%, standalone TN SwapWin 9% and four-enemy practice 4.2%. | Rotate the partial product through A and the low byte. Preserve scratch and the ABI. Check flag consumers, all 65,536 pairs and linked decisions on both runtimes. |
 | 2. Recognize an unsigned extension followed by the other byte load (done) | MONTECARLO improves 14.6% alone and 40.5% with priority 1. | Use the same proof in candidate discovery and selection. Preserve both original reads and compare linked sizes. |
-| 3. Scale a bounded index and add the column directly | Two Mr. Robot row calculations save 14.4% on clean HEAD and 6.75% over pending loop work. | Prove the bound through the use, including backedges. Keep the low byte in A through the addition. Measure against priority 1 because the savings overlap. |
+| 3. [Scale a bounded index and use Y for the column](MIR6502_ROW_ADDRESS_IMPLEMENTATION_PLAN.md) | Five Mr. Robot loads save 131 bytes with the original products. A shared table and Y save 100 bytes and 14.81% of four-enemy cycles. | Start with Y and the existing word result. Prove bounds through backedges and check arithmetic scratch lifetimes before removing calls. |
 | 4. [Remove copies and simplify comparisons](MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md) (done) | Direct stores save 20% in GUESSING. High-byte comparisons save about 8% in both sieves. Folding the index saves 11.2% in BSORT while keeping the read. | Check both result lanes and preserve observable reads. The BSORT swap still reads its right operand twice. |
 | 5. [Carry private loop counters in registers](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md) | Boing saves 11.8% using X while retaining both full addresses. Lander saves 17.7% using Y. | Prove counter privacy and register liveness across the loop and on exit. Keep the existing scratch and bus restrictions. |
 
