@@ -117,9 +117,10 @@ impl Image {
     pub(super) fn estimate_growth(
         &self,
         caller: &MirRoutine,
-        callee: RoutineId,
+        template: &MirRoutine,
         sites: usize,
     ) -> Option<usize> {
+        let callee = template.id;
         for block in &caller.blocks {
             for (index, op) in block.ops.iter().enumerate() {
                 let MirOp::Call { target: MirCallTarget::Routine(id), args, result, .. } = op else {
@@ -173,6 +174,24 @@ impl Image {
                     calls += 1;
                 }
                 pc += size;
+            }
+        }
+        // A straight-line Boolean template with two emitted returns
+        // gained shared exits. Inlining replaces Return with a jump to
+        // the caller's continuation, losing that terminal optimization.
+        // Price the numeric comparisons that the clone will materialize.
+        if returns == 2
+            && let [block] = template.blocks.as_slice()
+            && crate::mir6502::analysis::boolean_returns::candidate(block)
+        {
+            let leaves = block.ops.iter().filter(|op| matches!(op, MirOp::Compare { .. })).count();
+            // n loads, n comparisons, n-1 logical operations and one store.
+            if leaves >= 2 && block.ops.len() == 3 * leaves {
+                // CMP #k, branch, two LDA # / STA abs arms and a JMP.
+                const TEST: usize = 2 + 2 + 2 * (2 + 3) + 3;
+                // Reload the parameter, combine the two spill bytes, store.
+                const COMBINE: usize = 2 + 3 + 3 + 2;
+                body = body.max(leaves * TEST + (leaves - 1) * COMBINE);
             }
         }
         // Credit each removed JSR and up to one absolute store/reload pair

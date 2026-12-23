@@ -1,6 +1,6 @@
 # MIR6502 implementation plan for Boolean expression lowering
 
-23 December 2026 · Proposed · Baseline `234bd31d`
+23 December 2026 · Implemented · Baseline `234bd31d` · [Generated results](benchmarks/6502-boolean-returns/README.md#generated-results)
 
 **Compute the Boolean result once, at the return.** For a tree of
 comparisons on one stable byte parameter, branch from each comparison
@@ -12,6 +12,18 @@ case, and the return already provides a destination for the result.
 Assignments, arguments and arithmetic consumers would need a merge and
 separate profitability evidence. Commit each of the five slices below
 with its tests. Keep the change in MIR6502.
+
+## Implementation outcome
+
+The optimized backend now selects both functions. The proof accepts a
+private parameter load either as a separate instruction or folded into
+the comparison. A long expression exposed two additional problems.
+We corrected unknown N/Z handling after a register store and preserved
+parameter availability across an identical reload. Automatic inlining
+also accounts for the cost of recreating a numeric result when a copied
+return jumps to a continuation. See the [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#condition-model)
+for eligibility and the [measurements](benchmarks/6502-boolean-returns/README.md#generated-results)
+for the effect on callers.
 
 ## Evidence from Mr. Robot
 

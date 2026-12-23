@@ -236,7 +236,7 @@ impl Mir6502Config {
             enable_pointer_load_sharing: true,
             enable_word_load_sharing: true,
             enable_branchless_constant_selection: true,
-            enable_boolean_returns: false,
+            enable_boolean_returns: true,
             enable_late_private_store_cleanup: true,
             enable_scoped_storage_observation: true,
             enable_late_dead_register_cleanup: true,

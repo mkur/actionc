@@ -655,7 +655,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 program_growth[policy],
                 program_growth.iter().sum(),
             );
-            let estimate = image.estimate_growth(&current.routines[caller_index], callee_id, count);
+            let estimate = image.estimate_growth(
+                &current.routines[caller_index], &census.leaves[&callee_id].routine, count,
+            );
             trace.event("inline-growth-estimate", || serde_json::json!({
                 "caller": caller_id.0, "callee": callee_id.0, "sites": count,
                 "allowance_bytes": allowance, "estimated_growth_bytes": estimate,

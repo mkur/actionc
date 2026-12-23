@@ -105,6 +105,7 @@ fn compound_returns_need_both_switches_and_a_private_byte_operand() {
             .bytes
     }
     assert!(!Mir6502Config::default().enable_boolean_returns);
+    assert!(Mir6502Config::optimized().enable_boolean_returns);
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         let expr = "x<7 OR (x>=34 AND x<=44) OR x=255";
         for master in [false, true] {

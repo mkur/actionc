@@ -262,7 +262,10 @@ Automatic groups can be declined before expansion when the current emitted
 body suggests excessive growth. This requires a direct global byte load for
 each single argument in A, a bound result, and matching ordinary calls in
 the emitted caller. Account for removable entry, return, call and result
-transport instructions. Keep a margin for simplification. Unknown costs,
+transport instructions. When a straight-line comparison tree acquired
+two shared terminal exits, estimate its inline copy with numeric comparison
+results. The cloned return jumps to a continuation and loses the terminal
+optimization. Keep a margin for simplification. Unknown costs,
 close estimates and explicit `INLINE` requests retain the full trial.
 An estimated decline consumes a trial slot and charges no growth. It cannot
 approve an expansion. Reports distinguish it from measured growth.

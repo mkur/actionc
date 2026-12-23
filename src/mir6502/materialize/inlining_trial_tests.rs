@@ -117,15 +117,23 @@ fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
             assert!(growth <= actual["growth_bytes"].as_u64().unwrap());
         }
     }
-    let session = Mir6502Trace::default();
-    inline_trial::<false>(&EXPENSIVE.replace("BYTE FUNC", "INLINE BYTE FUNC"), &session.context());
-    assert!(!session.events().iter().any(|e| e.kind == "inline-growth-estimate"));
-    assert!(
-        session
-            .events()
-            .iter()
-            .any(|e| e.kind == "inline-selection" && e.data["outcome"] == "applied")
-    );
+    // Explicit requests always get measured. A shared-return callee is
+    // faster than the numeric expression copied into the caller.
+    for (enabled, expected) in [(false, "applied"), (true, "declined-non-improvement")] {
+        let session = Mir6502Trace::default();
+        let program = modern_trial_program(&EXPENSIVE.replace("BYTE FUNC", "INLINE BYTE FUNC"));
+        let census = analyze(&program);
+        let config = Mir6502Config { enable_boolean_returns: enabled, ..Mir6502Config::optimized() };
+        let winner = select::<true>(
+            program, census, &config, 0x3000, Runtime::Standalone, &session.context(),
+        ).unwrap();
+        let events = session.events();
+        assert!(!events.iter().any(|e| e.kind == "inline-growth-estimate"));
+        assert_eq!(session.manifest()["work"]["inline_trials"], 1);
+        let decision = events.iter().find(|e| e.kind == "inline-selection").unwrap();
+        assert_eq!(decision.data["outcome"], expected);
+        assert_eq!(calls_to(&winner, RoutineId(0)), usize::from(enabled));
+    }
 }
 
 #[test]
