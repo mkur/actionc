@@ -283,3 +283,19 @@ impl RowReads<'_> {
         Ok(())
     }
 }
+
+pub(in crate::mir6502) fn machine_writes_disjoint(
+    p: &MirProgram,
+    map: &MirPhysicalMemory,
+    overlaps: impl Fn(u16, u16) -> bool,
+) -> bool {
+    // A verified SArgs capture writes just the selected parameter frame,
+    // already included in source_storage, the stack and low scratch.
+    use runtime_contracts::observations::{Consumer, Observations};
+    let coverage = Observations::collect(p, Consumer::PointerReads, &Trace::disabled());
+    !coverage.unknown_capture
+        && machine_observations(p, map, true)
+            .iter()
+            .filter(|w| Some(w.owner) != coverage.capture_body)
+            .all(|w| w.address.is_some_and(|x| !overlaps(x, w.bytes)))
+}

@@ -354,8 +354,8 @@ fn finish_materialization(
     if config.enable_peepholes && config.enable_row_address
         && baseline.program().routines.iter().any(row_address::possible)
     {
-        preservation.select(Family::RowAddress, baseline, |input| {
-            row_address::select(input, config, trace)
+        preservation.select_with_history(Family::RowAddress, baseline, |input, history| {
+            row_address::select_with_history(input, config, trace, history)
         })
     } else {
         Ok(baseline)

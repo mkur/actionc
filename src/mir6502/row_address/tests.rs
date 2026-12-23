@@ -41,6 +41,7 @@ fn source(text: &str) -> crate::nir::NirProgram {
 fn program(text: &str, rt: Runtime) -> MirProgram {
     let config = Mir6502Config {
         enable_small_leaf_inlining: false,
+        enable_row_address: false,
         ..Mir6502Config::optimized()
     };
     mir6502::materialize_program_with_origin_and_runtime(
@@ -117,6 +118,7 @@ fn selects_a_complete_pair_without_replacing_the_helper() {
         let old = program(PROBES, rt);
         let config = Mir6502Config {
             enable_row_address: true,
+            enable_bounded_rows: false,
             ..Mir6502Config::optimized()
         };
         let t = super::super::trace::Mir6502Trace::default();
@@ -152,6 +154,7 @@ fn rejects_stale_metadata_and_live_output_state() {
     let old = program(PROBES, Runtime::Standalone);
     let config = Mir6502Config {
         enable_row_address: true,
+        enable_bounded_rows: false,
         ..Mir6502Config::optimized()
     };
     let t = Trace::disabled();
@@ -261,6 +264,7 @@ fn bounded_config() -> Mir6502Config {
     Mir6502Config {
         enable_row_address: true,
         enable_bounded_rows: true,
+        enable_row_tables: false,
         ..Mir6502Config::optimized()
     }
 }
@@ -317,7 +321,10 @@ PROC Main() x=Read(7) RETURN"
             ),
             Runtime::Standalone,
         );
-        assert_eq!(products(&p, MirRuntimeHelper::Mul), usize::from(stride != 32));
+        assert_eq!(
+            products(&p, MirRuntimeHelper::Mul),
+            usize::from(stride != 32)
+        );
         let q = select(
             LateProgram::new(p, 0x3000),
             &bounded_config(),
@@ -330,4 +337,71 @@ PROC Main() x=Read(7) RETURN"
             "{guard}, {stride}"
         );
     }
+}
+
+fn table_config() -> Mir6502Config {
+    Mir6502Config {
+        enable_row_tables: true,
+        ..bounded_config()
+    }
+}
+fn shared_source(limit: u8) -> String {
+    format!(
+        "BYTE ARRAY cells(20,40) BYTE c,x
+BYTE FUNC First(INT row)
+ IF row<0 OR row>=10 THEN RETURN(0) FI
+ RETURN(cells(row,c))
+BYTE FUNC Second(INT row)
+ IF row<0 OR row>={limit} THEN RETURN(0) FI
+ RETURN(cells(row,c))
+PROC Main() x=First(7)+Second(8) RETURN"
+    )
+}
+#[test]
+fn shared_prefix_is_relocated_and_rechecked_as_part_of_the_decision() {
+    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+        let p = program(&shared_source(11), rt);
+        for origin in [0x3000, 0x41c7] {
+            let config = table_config();
+            let t = super::super::trace::Mir6502Trace::default();
+            let out = select(LateProgram::new(p.clone(), origin), &config, &t.context()).unwrap();
+            let q = out.program();
+            assert_eq!(
+                q.statics.len(),
+                p.statics.len() + 1,
+                "{:?}",
+                t.events()
+                    .iter()
+                    .filter(|e| format!("{e:?}").contains("row-address-"))
+                    .collect::<Vec<_>>()
+            );
+            let data = &q.statics.last().unwrap().image.bytes;
+            assert_eq!(data.len(), 22);
+            for n in 0..11 {
+                assert_eq!(u16::from_le_bytes([data[n], data[n + 11]]), 40 * n as u16);
+            }
+            let map = out
+                .view()
+                .measure(&Trace::disabled())
+                .unwrap()
+                .protected_memory(&[&p], &Trace::disabled());
+            assert!(replay(&p, q, &map, &config));
+            let mut corrupted = q.clone();
+            corrupted.statics.last_mut().unwrap().image.bytes[15] ^= 1;
+            assert!(!replay(&p, &corrupted, &map, &config));
+        }
+    }
+}
+
+#[test]
+fn an_unprofitable_prefix_cannot_survive_as_unused_data() {
+    let p = program(&shared_source(90), Runtime::Standalone);
+    let out = select(
+        LateProgram::new(p.clone(), 0x3000),
+        &table_config(),
+        &Trace::disabled(),
+    )
+    .unwrap();
+    assert_eq!(p.statics, out.program().statics);
+    assert_eq!(products(out.program(), MirRuntimeHelper::Mul), 1);
 }

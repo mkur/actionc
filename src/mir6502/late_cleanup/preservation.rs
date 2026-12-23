@@ -69,8 +69,17 @@ impl Preservation {
         before: P,
         select: impl FnOnce(P) -> Result<P, Vec<MirDiagnostic>>,
     ) -> Result<P, Vec<MirDiagnostic>> {
+        self.select_with_history(family, before, |input, _| select(input))
+    }
+
+    pub fn select_with_history<P: std::borrow::Borrow<MirProgram>>(
+        &mut self,
+        family: Family,
+        before: P,
+        select: impl FnOnce(P, &Self) -> Result<P, Vec<MirDiagnostic>>,
+    ) -> Result<P, Vec<MirDiagnostic>> {
         if !self.enabled {
-            return select(before);
+            return select(before, self);
         }
         if self.core.is_none() {
             self.begin(before.borrow());
@@ -79,7 +88,7 @@ impl Preservation {
             self.untracked = true;
         }
         let witness = before.borrow().clone();
-        let selected = select(before)?;
+        let selected = select(before, self)?;
         let program = selected.borrow();
         if &witness != program {
             let routines = witness

@@ -78,6 +78,7 @@ pub(crate) struct Product {
     pub stride: u8,
 }
 
+use super::late_cleanup::preservation::Preservation;
 use super::{
     LateProgram, Mir6502Config, MirDiagnostic, RewriteInput,
     analysis::{
@@ -93,6 +94,7 @@ use super::{
 mod bounds;
 mod inline;
 mod scratch;
+mod table;
 mod window;
 const X: MirDef = MirDef::Reg(MirReg::X);
 const Y: MirDef = MirDef::Reg(MirReg::Y);
@@ -117,9 +119,8 @@ fn proposal(
     let objects = std::cell::LazyCell::new(|| {
         super::analysis::storage_ownership::ObjectAddressControl::new(before)
     });
-    let mut next = before.clone();
-    let mut changed = false;
-    for (r, output) in before.routines.iter().zip(&mut next.routines) {
+    let mut edits = vec![];
+    for (routine, r) in before.routines.iter().enumerate() {
         if !possible(r) {
             continue;
         }
@@ -129,7 +130,7 @@ fn proposal(
             source.summaries(),
         )
         .ok()?;
-        for (b, dst) in r.blocks.iter().zip(&mut output.blocks) {
+        for (block, b) in r.blocks.iter().enumerate() {
             for (at, w) in b.ops.windows(2).enumerate().rev() {
                 if !candidate(w) {
                     continue;
@@ -139,44 +140,46 @@ fn proposal(
                     trace.event("row-address-site",||serde_json::json!({"routine":r.id.0,"block":b.id.0,"at":at,"decision":matched.as_ref().err().copied().unwrap_or("index")}));
                 }
                 let Ok(site) = matched else { continue };
-                let mut start = site.start;
-                let end = at + 2;
-                let mut ops = site.indexed();
-                if let Some(scratch) = &scratch {
-                    let result = (|| {
+                let product=scratch.as_ref().and_then(|scratch| {
+                    let result=(||{
                         scratch.check(&b.ops[..site.start])?;
-                        let product =
-                            bounds::prove(r, b, &site, snapshot.cfg(), map, source.summaries())?;
-                        if !objects.compiler_controls_address(r.id, &product.row) {
-                            return Err("escaped-row");
-                        }
-                        let mut code = inline::expand(&product).ok_or("factor")?;
-                        start = product.start;
-                        code.append(&mut ops);
-                        ops = code;
-                        Ok(product.maximum)
+                        let product=bounds::prove(r,b,&site,snapshot.cfg(),map,source.summaries())?;
+                        if !objects.compiler_controls_address(r.id,&product.row){return Err("escaped-row")}
+                        if super::byte_products::factors::decode(product.stride).is_none(){return Err("factor")}
+                        Ok(product)
                     })();
                     if trace.wants(r.id) {
-                        trace.event("row-address-product", || serde_json::json!({"routine":r.id.0,"block":b.id.0,"decision":result.err().unwrap_or("inline"),"maximum":result.ok()}));
+                        trace.event("row-address-product", || serde_json::json!({"routine":r.id.0,"block":b.id.0,"decision":result.as_ref().err().copied().unwrap_or("bounded"),"maximum":result.as_ref().ok().map(|p|p.maximum)}));
                     }
-                }
-                if let MirTerminator::Branch {
-                    cond: MirCond::FusedCompare { producer, .. },
-                    ..
-                } = &mut dst.terminator
-                {
-                    if producer.op_index >= end {
-                        producer.op_index = producer.op_index - (end - start) + ops.len()
-                    } else if producer.op_index >= start {
-                        return None;
-                    }
-                }
-                dst.ops.splice(start..end, ops);
-                changed = true;
+                    result.ok()
+                });
+                let c = PostHomeRewriteContext::new(&snapshot);
+                let mut exit = MirExitStateChange::default();
+                exit.registers.x = true;
+                let x_dead = matches!(
+                    c.exit_state_change_is_unobservable(
+                        &exit,
+                        c.point(MirSite::Op {
+                            block: b.id,
+                            op_index: at + 1
+                        })
+                    ),
+                    MirProof::Proven(())
+                );
+                edits.push(table::Edit {
+                    routine,
+                    block,
+                    start: product.as_ref().map_or(site.start, |p| p.start),
+                    end: at + 2,
+                    index_start: site.start,
+                    product,
+                    x_dead,
+                    indexed: site.indexed(),
+                });
             }
         }
     }
-    changed.then_some(next)
+    table::apply(before, edits, config.enable_row_tables, trace)
 }
 
 pub(super) fn replay(
@@ -185,12 +188,26 @@ pub(super) fn replay(
     map: &MirPhysicalMemory,
     config: &Mir6502Config,
 ) -> bool {
-    proposal(a, map, config, &Trace::disabled()).as_ref() == Some(b)
+    if proposal(a, map, config, &Trace::disabled()).as_ref() == Some(b) {
+        return table::placed(a, b, map);
+    }
+    config.enable_bounded_rows
+        && a.statics == b.statics
+        && proposal(a, map, &index_only(config), &Trace::disabled()).as_ref() == Some(b)
+}
+
+fn index_only(config: &Mir6502Config) -> Mir6502Config {
+    Mir6502Config {
+        enable_bounded_rows: false,
+        enable_row_tables: false,
+        ..config.clone()
+    }
 }
 
 fn check(
     input: &LateProgram,
     trial: &LateProgram,
+    history: &Preservation,
     config: &Mir6502Config,
     trace: &Trace,
 ) -> Result<(), &'static str> {
@@ -203,7 +220,10 @@ fn check(
     if crate::codegen::load_file_len(measured.bytes()) >= crate::codegen::load_file_len(cost) {
         return Err("linked-size");
     }
-    let map = measured.protected_memory(&[old], trace);
+    let map = measured.protected_memory(&history.references(old), trace);
+    history
+        .validate(&map, None, config, input.origin(), trace)
+        .map_err(|_| "earlier-decision")?;
     if !replay(old, new, &map, config) {
         return Err("changed-layout");
     }
@@ -223,10 +243,20 @@ fn check(
     Ok(())
 }
 
-pub(super) fn select(
+#[cfg(test)]
+fn select(
     input: LateProgram,
     config: &Mir6502Config,
     trace: &Trace,
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    select_with_history(input, config, trace, &Preservation::new(false))
+}
+
+pub(super) fn select_with_history(
+    input: LateProgram,
+    config: &Mir6502Config,
+    trace: &Trace,
+    history: &Preservation,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("row-address", |trace| {
         let p = input.program();
@@ -235,26 +265,35 @@ pub(super) fn select(
             return Ok(input);
         };
         let map = m.protected_memory(&[p], trace);
-        let Some(changed) = proposal(p, &map, config, trace) else {
-            return Ok(input);
-        };
-        let trial = input.proposal(changed);
-        trace.count("row_address_trials", 1);
-        let result = check(&input, &trial, config, trace);
-        trace.event(
-            "row-address-link",
-            || serde_json::json!({"outcome":result.err().unwrap_or("accepted")}),
-        );
-        trace.decision(
-            "row-address",
-            p.routines
-                .iter()
-                .zip(&trial.program().routines)
-                .filter(|(r, s)| r != s)
-                .map(|(r, _)| r.id),
-            |_| result.is_ok(),
-        );
-        Ok(if result.is_ok() { trial } else { input })
+        let fallback = index_only(config);
+        for (i, option) in [config, &fallback].into_iter().enumerate() {
+            let Some(changed) = proposal(p, &map, option, trace) else {
+                return Ok(input);
+            };
+            let trial = input.proposal(changed);
+            trace.count("row_address_trials", 1);
+            let result = check(&input, &trial, history, option, trace);
+            trace.event(
+                "row-address-link",
+                || serde_json::json!({"outcome":result.err().unwrap_or("accepted")}),
+            );
+            trace.decision(
+                "row-address",
+                p.routines
+                    .iter()
+                    .zip(&trial.program().routines)
+                    .filter(|(r, s)| r != s)
+                    .map(|(r, _)| r.id),
+                |_| result.is_ok(),
+            );
+            if result.is_ok() {
+                return Ok(trial);
+            }
+            if i != 0 || !config.enable_bounded_rows || products(p) == products(trial.program()) {
+                break;
+            }
+        }
+        Ok(input)
     })
 }
 
@@ -293,4 +332,21 @@ fn preserved(
         && [MirReg::X, MirReg::Y]
             .iter()
             .all(|&reg| !a.preserves_register(reg) || b.preserves_register(reg))
+}
+
+fn products(p: &MirProgram) -> usize {
+    p.routines
+        .iter()
+        .flat_map(|r| &r.blocks)
+        .flat_map(|b| &b.ops)
+        .filter(|op| {
+            matches!(
+                op,
+                MirOp::RuntimeHelper {
+                    helper: MirRuntimeHelper::MulByte | MirRuntimeHelper::Mul,
+                    ..
+                }
+            )
+        })
+        .count()
 }
