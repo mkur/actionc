@@ -9,10 +9,11 @@ cycle reduction in MONTECARLO. The shared constant helper qualifies for
 the rectangle workload. Mr. Robot retains the general multiplier because
 the compiler cannot exclude scratch reads through pointers.
 
-The next opportunity from the [audit](benchmarks/6502-codegen-refresh/README.md)
-is bounded row arithmetic. Measure it against the faster general helper.
-The [multiplication design](MIR6502_MULTIPLICATION_SPECIALIZATION_DESIGN.md)
-keeps this separate from byte multiplication.
+The [next implementation plan](MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md)
+covers priority 4 in three independent slices. Bounded row arithmetic
+remains a separate opportunity from the [audit](benchmarks/6502-codegen-refresh/README.md).
+Measure it against the faster general helper from the
+[multiplication design](MIR6502_MULTIPLICATION_SPECIALIZATION_DESIGN.md).
 
 ## Current order
 
@@ -21,7 +22,7 @@ keeps this separate from byte multiplication.
 | 1. Shorten generated MultB (done) | 290 → 171 cycles on average, 43 → 32 bytes. LIPSUM saves 20–28%, Lander DrawDigit 11%, standalone TN SwapWin 9% and four-enemy practice 4.2%. | Rotate the partial product through A and the low byte. Preserve scratch and the ABI. Check flag consumers, all 65,536 pairs and linked decisions on both runtimes. |
 | 2. Recognize an unsigned extension followed by the other byte load (done) | MONTECARLO improves 14.6% alone and 40.5% with priority 1. | Use the same proof in candidate discovery and selection. Preserve both original reads and compare linked sizes. |
 | 3. Scale a bounded index and add the column directly | Two Mr. Robot row calculations save 14.4% on clean HEAD and 6.75% over pending loop work. | Prove the bound through the use, including backedges. Keep the low byte in A through the addition. Measure against priority 1 because the savings overlap. |
-| 4. Remove copies and simplify comparisons | Direct word stores recover GUESSING's regression. Reusing a read saves 16.8% in BSORT. High-byte bounds save about 8% in both sieves. | Start with the two dead staging bytes in a zero extension. Handle comparison bounds and adjacent reads separately. |
+| 4. [Remove copies and simplify comparisons](MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md) | Direct stores save 20% in GUESSING. High-byte comparisons save about 8% in both sieves. Folding the index saves 11.2% in BSORT while keeping the read. | Start with stores of zero-extended byte results. Handle comparison bounds and indexed loads separately. |
 | 5. Carry private loop counters in registers | Boing saves 11.8% using X while retaining both full addresses. Lander saves 17.7% using Y. | Prove counter privacy and register liveness across the loop and on exit. Keep the existing scratch and bus restrictions. |
 
 For **image size**, the largest measured opportunities are still

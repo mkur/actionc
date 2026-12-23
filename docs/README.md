@@ -393,6 +393,9 @@ crowding the active reference set.
 - [MIR6502 multiplication specialization implementation plan](MIR6502_MULTIPLICATION_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
   - seven slices covering generated MultB, widening, a shared constant
     helper and linked qualification on both runtimes.
+- [MIR6502 implementation plan for redundant copies and comparisons](MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md)
+  - direct stores after byte arithmetic, unsigned high-byte comparisons
+    and guarded indexed loads that preserve the original reads.
 - [MIR6502 implementation plan for faster inlining decisions](MIR6502_INLINING_COST_IMPLEMENTATION_PLAN.md)
   - reuse the selected program and measure early growth estimates against
     full trials before skipping automatic candidates.

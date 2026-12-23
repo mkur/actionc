@@ -1466,6 +1466,71 @@ fn store_expr_low_value(expr: &StoreExpr, layout: &MaterializeLayout) -> Option<
     store_expr_word_byte_values(expr, layout).map(|(lo, _)| lo)
 }
 
+/// Compute the byte in A before either store. In particular a carry or
+/// borrow out of the byte operation must never become the high byte.
+pub(super) fn widened_byte_binary_store(
+    ops: &[MirOp],
+    routine: RoutineId,
+    layout: &MaterializeLayout,
+    out: &mut Vec<MirOp>,
+) -> bool {
+    let [
+        MirOp::Binary {
+            op,
+            dst: MirDef::VTemp(byte),
+            left,
+            right,
+            width: MirWidth::Byte,
+            carry_in,
+            carry_out: MirCarryOut::Ignore,
+        },
+        MirOp::Extend {
+            dst: MirDef::VTemp(word),
+            src: MirValue::Def(MirDef::VTemp(input)),
+            from_width: MirWidth::Byte,
+            to_width: MirWidth::Word,
+            signed: false,
+        },
+        MirOp::Store {
+            dst: MirAddr::Direct(dst),
+            src: MirValue::Def(MirDef::VTemp(result)),
+            width: MirWidth::Word,
+        },
+        ..,
+    ] = ops
+    else {
+        return false;
+    };
+    if byte != input
+        || word != result
+        || byte == word
+        || !store_expr_binary_op_is_supported(*op, MirWidth::Byte)
+        || !store_expr_binary_carry_is_safe(*op, MirWidth::Byte, *carry_in)
+        || ![left, right]
+            .into_iter()
+            .all(|v| matches!(v, MirValue::ConstU8(_) | MirValue::Def(MirDef::VTemp(_))))
+        || !layout.ordinary_range_is_outside_zero_page(routine, dst, 2)
+    {
+        return false;
+    }
+
+    materialize_byte_binary_to_a(
+        *op,
+        left.clone(),
+        right.clone(),
+        explicit_byte_carry(*op, *carry_in),
+        MirCarryOut::Ignore,
+        out,
+    );
+    out.push(MirOp::Store {
+        dst: MirAddr::Direct(dst.clone()),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    });
+    materialize_value_to_mem(MirValue::ConstU8(0), offset_mem(dst, 1), out);
+    true
+}
+
 pub(super) fn try_fuse_cast_store_consumer(
     ops: &[MirOp],
     index: usize,

@@ -2,11 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use crate::mir6502::analysis::effects::{MirTempAccess, classify_op, classify_terminator};
+use crate::mir6502::analysis::effects::{MirFlagSet, MirTempAccess, classify_op, classify_terminator};
 use crate::mir6502::analysis::prehome::PreHomeAnalysisSnapshot;
 use crate::mir6502::analysis::sites::{MirRoutineGeneration, MirSite};
 use crate::mir6502::analysis::use_def::MirTempLane;
-use crate::mir6502::ir::{MirDef, MirOp, MirRoutine, MirValue};
+use crate::mir6502::ir::{MirDef, MirOp, MirReg, MirRoutine, MirValue};
 use crate::mir6502::rewrite::context::{MirProof, PreHomeRewriteContext};
 use crate::mir6502::rewrite::plan::{
     MirChangeSet, MirEffectDelta, MirRemovedDefinition, MirRewritePlan,
@@ -959,6 +959,18 @@ pub(in crate::mir6502) fn discover_store_consumers(
                 }
                 "cast-store-consumer" => {
                     cast_store_consumer_plan(block.id, &block.ops, index, candidate, context)
+                }
+                "widened-byte-binary-store" => {
+                    let end = MirSite::Op {
+                        block: block.id,
+                        op_index: index + candidate.consumed - 1,
+                    };
+                    if !context.flags_dead_after(MirFlagSet::all(), end)
+                        || !context.register_dead_after(MirReg::A, context.point(end)).is_proven()
+                    {
+                        continue;
+                    }
+                    store_consumer_plan(block.id, &block.ops, index, candidate, context)
                 }
                 "word-carry-chain-store-consumer" => {
                     store_consumer_plan(block.id, &block.ops, index, candidate, context)
@@ -3886,6 +3898,108 @@ mod tests {
         });
         let mut later_use = routine(vec![block(0, later_ops, MirTerminator::Return)]);
         assert_eq!(run(&mut later_use), 0);
+    }
+
+    #[test]
+    fn widened_byte_store_requires_dead_lanes_and_an_ordinary_word() {
+        let id = crate::nir::SymbolId(1);
+        let program = MirProgram {
+            globals: vec![MirGlobal {
+                id,
+                name: "result".into(),
+                kind: "word".into(),
+                width: Some(MirWidth::Word),
+                storage_size: 2,
+                backing: MirGlobalBacking::Ordinary { offset: 0 },
+                init: None,
+            }],
+            ..empty_layout_program()
+        };
+        let layout = crate::mir6502::materialize::MaterializeLayout::new(&program, 0x3000);
+        let ops = vec![
+            MirOp::Binary {
+                op: MirBinaryOp::Sub,
+                dst: MirDef::VTemp(MirTempId(1)),
+                left: MirValue::ConstU8(100),
+                right: MirValue::ConstU8(101),
+                width: MirWidth::Byte,
+                carry_in: Some(MirCarryIn::Set),
+                carry_out: MirCarryOut::Ignore,
+            },
+            MirOp::Extend {
+                dst: MirDef::VTemp(MirTempId(2)),
+                src: MirValue::Def(MirDef::VTemp(MirTempId(1))),
+                from_width: MirWidth::Byte,
+                to_width: MirWidth::Word,
+                signed: false,
+            },
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Global { id, offset: 0 }),
+                src: MirValue::Def(MirDef::VTemp(MirTempId(2))),
+                width: MirWidth::Word,
+            },
+        ];
+        let selected = |body, tail, enabled| {
+            let mut candidate = routine(vec![
+                block(
+                    0,
+                    body,
+                    MirTerminator::Jump(MirEdge::plain(crate::mir6502::ir::MirBlockId(1))),
+                ),
+                block(1, tail, MirTerminator::Return),
+            ]);
+            let mut config = crate::mir6502::passes::Mir6502Config::optimized();
+            config.enable_peepholes = enabled;
+            MirPreHomeRewriteDriver::default()
+                .run_fixed_point_by_key(
+                    &mut candidate,
+                    |routine, context| discover_store_consumers(routine, context, &config, &layout),
+                    store_consumer_rank,
+                )
+                .unwrap()
+                .applied_by_stat
+                .contains_key("widened-byte-binary-store")
+        };
+        assert!(selected(ops.clone(), vec![], true));
+        assert!(!selected(ops.clone(), vec![], false));
+        for src in [
+            MirDef::VTemp(MirTempId(1)),
+            MirDef::VTempByte {
+                id: MirTempId(2),
+                byte: 1,
+            },
+            MirDef::Reg(MirReg::A),
+        ] {
+            let read = MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x4000)),
+                src: MirValue::Def(src),
+                width: MirWidth::Byte,
+            };
+            assert!(!selected(ops.clone(), vec![read], true));
+        }
+        assert!(!selected(ops.clone(), vec![ops[2].clone()], true));
+        for mem in [MirMem::Absolute(0xD000), MirMem::Global { id, offset: 1 }] {
+            let mut bad = ops.clone();
+            if let MirOp::Store { dst, .. } = &mut bad[2] {
+                *dst = MirAddr::Direct(mem);
+            }
+            assert!(!selected(bad, vec![], true));
+        }
+        let mut signed_ops = ops.clone();
+        if let MirOp::Extend { signed, .. } = &mut signed_ops[1] {
+            *signed = true;
+        }
+        assert!(!selected(signed_ops, vec![], true));
+        let mut interrupted = ops;
+        interrupted.insert(
+            1,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0xD000)),
+                src: MirValue::ConstU8(1),
+                width: MirWidth::Byte,
+            },
+        );
+        assert!(!selected(interrupted, vec![], true));
     }
 
     #[test]

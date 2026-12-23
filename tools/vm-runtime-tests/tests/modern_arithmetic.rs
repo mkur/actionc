@@ -144,6 +144,64 @@ fn run_with_observer(image: &[u8], runtime: Runtime, a: u16, b: u16, observe: bo
     bytes
 }
 
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
+
+#[test]
+fn widened_byte_arithmetic_wraps_before_storing_both_bytes() {
+    let source = Source::new(
+        "BYTE input=$6E0 CARD difference,sum,first=$602,second=$604,third=$606 \
+         PROC Main() difference=100-input sum=13+input \
+         first=difference second=sum difference=7-BYTE(difference) third=difference DO OD RETURN",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let compiled = compile_file(
+            &source.0,
+            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
+        )
+        .unwrap();
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, compiled.object_bytes())
+            .unwrap();
+        vm.bus_mut().add_watchpoint(0x6E0);
+        for input in 0..=u8::MAX {
+            let mut case = vm.clone();
+            case.bus_mut().ram_mut().write(0x6E0, input);
+            case.bus_mut().ram_mut().map(0x601, &[0xCC; 8]).unwrap();
+            let result = VmRunner::new(case).run(RunRequest {
+                max_steps: 200,
+                ..Default::default()
+            });
+            let bytes = (0x601..=0x608)
+                .map(|address| result.memory().read(address))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                bytes,
+                [
+                    0xCC,
+                    100u8.wrapping_sub(input),
+                    0,
+                    13u8.wrapping_add(input),
+                    0,
+                    7u8.wrapping_sub(100u8.wrapping_sub(input)),
+                    0,
+                    0xCC
+                ],
+                "{runtime:?} input {input}"
+            );
+            let case = result.into_vm();
+            let reads = case
+                .bus()
+                .events()
+                .iter()
+                .filter(|e| e.address == 0x6E0 && e.access == actionc_vm::BusAccess::Read)
+                .count();
+            assert_eq!(reads, 2);
+        }
+    }
+}
+
 #[test]
 fn error_handler_observes_state_before_the_failed_operation() {
     for operation in ["/", "MOD", "==/", "==MOD"] {

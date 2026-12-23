@@ -1173,6 +1173,23 @@ fn analyzed_store_consumer_candidate_at(
         });
     }
 
+    if config.enable_peepholes
+        && store_consumers::widened_byte_binary_store(
+            &ops[index..],
+            routine_id,
+            layout,
+            &mut replacement,
+        )
+    {
+        return Some(StoreConsumerRewriteCandidate {
+            start: index,
+            consumed: 3,
+            replacement,
+            stat: "widened-byte-binary-store",
+            family_priority: 109,
+        });
+    }
+
     let consumed = try_fuse_cast_store_consumer(ops, index, layout, &mut replacement);
     if consumed > 0 {
         return Some(StoreConsumerRewriteCandidate {

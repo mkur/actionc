@@ -7,6 +7,43 @@ use actionc::nir;
 use actionc::semantic::{analyze, ir};
 
 #[test]
+fn unsigned_byte_results_go_straight_to_the_word_destination() {
+    let source = "BYTE input=$6E0 CARD difference,sum \
+                  PROC Main() difference=100-input sum=13+input RETURN";
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
+    let model =
+        actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
+            .unwrap();
+    let nir = nir::optimize_program(&nir::lower_program(&ir::lower_program(&ast, &model))).unwrap();
+    for runtime in [
+        actionc::compiler::Runtime::ActionCart,
+        actionc::compiler::Runtime::Standalone,
+    ] {
+        let program = mir6502::materialize_program_with_origin_and_runtime(
+            mir6502::lower_program(&nir).unwrap(),
+            &mir6502::Mir6502Config::optimized(),
+            CODE_ORIGIN,
+            runtime,
+        )
+        .unwrap();
+        mir6502::verify_program(&program, mir6502::MirPhase::PreEmission).unwrap();
+        let text = mir6502::format_program(&program);
+        let lines: Vec<_> = text.lines().map(str::trim_start).collect();
+        for (op, dst) in [("sub", "g1"), ("add", "g2")] {
+            assert!(
+                lines.windows(4).any(|w| {
+                    w[0].starts_with(&format!("a =.b a {op} "))
+                        && w[1] == format!("store.b global {dst}+0, a")
+                        && w[2] == "a =.b #0"
+                        && w[3] == format!("store.b global {dst}+1, a")
+                }),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn word_store_consumer_materializes_directly_without_spills() {
     let (formatted, bytes) = compile_materialized_mir6502_fixture("word_arithmetic.act");
 
