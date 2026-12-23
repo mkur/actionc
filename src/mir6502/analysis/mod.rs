@@ -7,6 +7,7 @@ pub(super) mod pointer_byte_plus_one;
 pub(super) mod pointer_load_sharing;
 pub(super) mod word_load_sharing;
 pub(super) mod bounded_pointers;
+pub(super) mod boolean_returns;
 pub(super) mod call_predicates;
 pub(super) mod cfg;
 pub(super) mod constant_selection;
