@@ -112,13 +112,25 @@ fn load_defines(load: &MirOp, value: &MirValue) -> bool {
 
 /// All operations between the earliest removed extension and the product
 /// must belong to these captures. Never search past a barrier or extra load.
-fn adjacent(before: &[MirOp], remove: [Option<usize>; 2]) -> bool {
+fn adjacent(
+    before: &[MirOp],
+    remove: [Option<usize>; 2],
+    inputs: [&MirValue; 2],
+) -> bool {
     let Some(first) = remove.into_iter().flatten().min() else {
         return false;
     };
     match &before[first + 1..] {
         [] => true,
-        [_] => remove.contains(&Some(first + 1)),
+        [MirOp::Extend { .. }] => remove.contains(&Some(first + 1)),
+        // CARD(a) * b may capture b after extending a. This load must
+        // supply the other operand unchanged. Volatile reads have their
+        // own operation or explicit ordering barriers in lowered MIR.
+        [load] => match remove {
+            [Some(_), None] => load_defines(load, inputs[1]),
+            [None, Some(_)] => load_defines(load, inputs[0]),
+            _ => false,
+        },
         [load, MirOp::Extend { src, .. }] => {
             remove.contains(&Some(first + 2)) && load_defines(load, src)
         }
@@ -144,7 +156,10 @@ fn products<'a>(
             return None;
         };
         let before = &block.ops[..at];
-        if !matches!(before.last(), Some(MirOp::Extend { signed: false, .. }))
+        if !matches!(before,
+            [.., MirOp::Extend { signed: false, .. }]
+            | [.., MirOp::Extend { signed: false, .. }, MirOp::Load { width: MirWidth::Byte, .. }]
+        )
             || [left, right]
                 .into_iter()
                 .filter_map(constant_value_u16)
@@ -156,7 +171,7 @@ fn products<'a>(
         let (a, first) = captures.operand(left, before, at)?;
         let (b, second) = captures.operand(right, before, at)?;
         let remove = [first, second];
-        adjacent(before, remove).then_some((
+        adjacent(before, remove, [left, right]).then_some((
             at,
             Product {
                 inputs: [a, b],
@@ -287,6 +302,7 @@ mod tests {
     }
 
     fn unchanged(mut r: MirRoutine) {
+        assert!(!might_benefit(&r));
         let before = r.clone();
         expose_inputs(&mut r);
         assert_eq!(r, before);
@@ -352,6 +368,51 @@ mod tests {
         r.blocks[0].ops.push(capture);
         assert!(!might_benefit(&r));
         unchanged(r);
+    }
+
+    #[test]
+    fn only_a_load_capturing_the_peer_can_follow_the_extension() {
+        for expr in ["CARD(a)*b", "CARD(a)*a", "CARD(a+1)*b"] {
+            for swapped in [false, true] {
+                let mut r = routine(expr);
+                let ops = &mut r.blocks[0].ops;
+                let at = ops.iter().position(|op| matches!(op, MirOp::Binary { op: MirBinaryOp::Mul, .. })).unwrap();
+                let MirOp::Load { dst: peer, .. } = &ops[at - 1] else { panic!("{expr}") };
+                let peer = MirValue::Def(peer.clone());
+                let MirOp::Extend { src, .. } = &ops[at - 2] else { panic!() };
+                let widened = MirValue::Word { lo: Box::new(src.clone()), hi: Box::new(MirValue::ConstU8(0)) };
+                if swapped {
+                    let MirOp::Binary { left, right, .. } = &mut ops[at] else { panic!() };
+                    std::mem::swap(left, right);
+                }
+                let mut expected = ops.clone();
+                expected.remove(at - 2);
+                let MirOp::Binary { left, right, .. } = &mut expected[at - 1] else { panic!() };
+                (*left, *right) = if swapped { (peer, widened) } else { (widened, peer) };
+                assert!(might_benefit(&r));
+                expose_inputs(&mut r);
+                assert_eq!(r.blocks[0].ops, expected);
+            }
+        }
+        let base = routine("CARD(a)*b");
+        let mut r = base.clone();
+        let MirOp::Binary { right, .. } = &mut r.blocks[0].ops[3] else { panic!() };
+        *right = MirValue::ConstU8(40);
+        unchanged(r);
+        let mut r = base.clone();
+        let MirOp::Load { src, .. } = &mut r.blocks[0].ops[2] else { panic!() };
+        *src = MirAddr::PointerCell { ptr: MirMem::Absolute(0x600), offset: 0 };
+        unchanged(r);
+        for extra in [
+            MirOp::Barrier { effects: MirEffects::default() },
+            MirOp::ReadVolatileByte { source: MirMem::Absolute(0xd20a) },
+            MirOp::MachineBlock { id: MirMachineBlockId(0), effects: MirEffects::default() },
+            base.blocks[0].ops[4].clone(),
+        ] {
+            let mut r = base.clone();
+            r.blocks[0].ops.insert(2, extra);
+            unchanged(r);
+        }
     }
 
     #[test]

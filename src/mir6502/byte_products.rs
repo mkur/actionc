@@ -162,6 +162,21 @@ mod tests {
     }
 
     #[test]
+    fn captured_peer_uses_the_same_grouped_trial_as_a_redundant_cast() {
+        for runtime in [Standalone, ActionCart] {
+            let config = Mir6502Config::optimized();
+            let build = |rhs: &str| {
+                let mut trace = Mir6502Trace::default();
+                let n = nir(&format!("c=CARD(a)*{rhs} d=CARD(b)*{rhs} e=CARD(a+1)*{rhs} f=CARD(b+1)*{rhs}"));
+                let output = mir6502::generate_output_with_trace(&n, 0x3000, &config, runtime, &mut trace).unwrap();
+                assert_eq!(trace.manifest()["work"]["widened_byte_product_trials"], 1);
+                crate::codegen::format_load_file(&output)
+            };
+            assert_eq!(build("b"), build("CARD(b)"));
+        }
+    }
+
+    #[test]
     fn one_core_replay_preserves_accepted_placement_and_reported_output() {
         let n = lower(
             "BYTE a CARD result

@@ -521,6 +521,34 @@ fn modern_divmod_all_input_types_profiles_and_link_modes() {
 }
 
 #[test]
+fn a_second_byte_load_preserves_word_results_across_consumers() {
+    let source = Source::new(
+        "BYTE a=$6E0,b=$6E2,positive=$6FE,done=$6FF CARD p=$600,q=$602,r=$604,s=$606,t=$608 \
+         PROC Save(CARD n) t=n RETURN \
+         PROC Main() p=CARD(a)*b q=CARD(a)*a r=CARD(a+1)*b s=CARD(b)*a+513 \
+         Save(CARD(a)*b) IF CARD(a)*b>255 THEN positive=1 ELSE positive=0 FI \
+         IF CARD(CARD(a)*b)>CARD(255) THEN done=1 ELSE done=0 FI RETURN",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let compiled = compile_file(
+            &source.0,
+            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
+        ).unwrap();
+        assert!(compiled.source_listing().contains("Runtime binding: MultB"));
+        for (a, b) in [(0, 255), (1, 255), (2, 128), (37, 11), (255, 255)] {
+            let bytes = run(compiled.object_bytes(), runtime, a, b);
+            assert_eq!(
+                std::array::from_fn(|i| word(&bytes, i * 2)),
+                [a * b, a * a, ((a + 1) & 255) * b, (b * a).wrapping_add(513), a * b],
+            );
+            // The product has INT type until explicitly converted to CARD.
+            assert_eq!(bytes[254], u8::from((a * b) as i16 > 255));
+            assert_eq!(bytes[255], u8::from(a * b > 255));
+        }
+    }
+}
+
+#[test]
 fn widened_bytes_keep_both_product_lanes_and_wrap_before_multiplication() {
     let source = Source::new(
         "BYTE a=$6E0,b=$6E2,done=$6FF CARD w=$6E0 INT s=$6E2 \
