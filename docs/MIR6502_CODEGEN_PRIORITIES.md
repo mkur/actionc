@@ -8,6 +8,10 @@
 every unsigned input pair in the measured layout and reduced eight
 linked images. The change needs no new analysis or placement trials.
 
+The [multiplication design](MIR6502_MULTIPLICATION_SPECIALIZATION_DESIGN.md)
+covers priorities 1 and 2 together and shows how to add specializations
+for constant factors.
+
 ## Current order
 
 | Priority | Observed opportunity | First step |

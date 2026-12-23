@@ -387,6 +387,9 @@ crowding the active reference set.
     and named zero-page homes.
 - [MIR6502 word products of zero-extended bytes](MIR6502_WIDENING_BYTE_MULTIPLY_IMPLEMENTATION_PLAN.md)
   - operand proofs, linked helper costs and full-word runtime checks.
+- [MIR6502 multiplication specializations](MIR6502_MULTIPLICATION_SPECIALIZATION_DESIGN.md)
+  - shared operand proofs, faster generated MultB and the conditions for
+    specializing constant factors.
 - [MIR6502 implementation plan for faster inlining decisions](MIR6502_INLINING_COST_IMPLEMENTATION_PLAN.md)
   - reuse the selected program and measure early growth estimates against
     full trials before skipping automatic candidates.
