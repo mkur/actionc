@@ -209,8 +209,7 @@ impl<'a> ResidenceCalls<'a> {
             [MirReg::A, MirReg::X, MirReg::Y].map(MirParamLane::Reg).to_vec()
         };
         let (mut inputs, mut writes) = self.callback_accesses(caller, handler, &supplied, kind != ErrorEntry::Panic)?;
-        if runtime == crate::runtime::Runtime::Standalone { inputs.extend([0x0a, 0x0b]); }
-        if kind == ErrorEntry::Break { writes.push(MirMem::Absolute(0x04c1)); }
+        error::returning_dispatch(kind, runtime, &mut inputs, &mut writes);
         Ok((inputs, MirKnownMemoryWrites::Exact(writes)))
     }
 

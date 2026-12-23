@@ -235,3 +235,50 @@ fn explicit_checks_acknowledge_before_dispatch_and_can_resume() {
         }
     }
 }
+
+#[test]
+fn check_break_preserves_the_no_event_path_and_live_values_across_callbacks() {
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (vector, opcode) = match runtime {
+            Runtime::ActionCart => ("$4CC", "jump=$4C"),
+            Runtime::Standalone => ("$A", ""),
+        };
+        for installed in [false, true] {
+            let setup = if installed {
+                format!("{opcode} vec=@Callback")
+            } else {
+                String::new()
+            };
+            let source = support::Source::new(&format!(
+                ";@actionc error-vector default\nMODULE App USE SYS
+                BYTE scratch=$E0, jump=$4CB, out=$900 CARD vec={vector}
+                PROC Callback() scratch==+1 RETURN
+                BYTE FUNC Across(BYTE keep) SYS.CheckBreak() RETURN(keep+1)
+                PROC Main() {setup} out=Across(23) DO OD ENDMODULE"
+            ));
+            let image = compile_file(
+                &source.0,
+                &CompileOptions::for_mode(CompileMode::Mir6502)
+                    .with_origin(0x3000)
+                    .with_runtime(runtime),
+            )
+            .unwrap();
+            for key in [1, 0] {
+                if !installed && key == 0 {
+                    continue;
+                }
+                let mut vm = start(image.object_bytes(), runtime, image.run_address(), key);
+                vm.bus_mut().ram_mut().write(0xe0, 0x39);
+                for _ in 0..500 {
+                    if vm.bus().ram().read(0x900) == 24 {
+                        break;
+                    }
+                    vm.step_cpu().unwrap();
+                }
+                assert_eq!(vm.bus().ram().read(0x900), 24);
+                assert_eq!(vm.bus().ram().read(0xe0), 0x39 + u8::from(key == 0));
+                assert_eq!(vm.bus().ram().read(0x11), 1);
+            }
+        }
+    }
+}

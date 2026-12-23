@@ -110,13 +110,8 @@ fn dispatch_accesses(
     match continuation {
         Some(Continuation::Returns(handler)) if kind != ErrorEntry::Error || handler.accepts(call) => {
             let mut inputs = handler.inputs.clone();
-            if runtime == crate::runtime::Runtime::Standalone {
-                inputs.extend([0x0a, 0x0b]);
-            }
             let mut writes = if kind == ErrorEntry::Panic { vec![] } else { handler.writes.clone() };
-            if kind == ErrorEntry::Break {
-                writes.push(MirMem::Absolute(0x04c1));
-            }
+            error::returning_dispatch(kind, runtime, &mut inputs, &mut writes);
             Some((inputs, writes))
         }
         Some(Continuation::Exits) => Some(((0..=u8::MAX).collect(), vec![])),

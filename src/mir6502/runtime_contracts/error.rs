@@ -30,8 +30,6 @@ pub(in crate::mir6502) fn entry(
     let SysReview::Error(entry) = abi.library.as_ref()?.sys_review? else {
         return None;
     };
-    // Use ordinary opaque call effects until conditional dispatch is modeled.
-    if entry == ErrorEntry::CheckBreak { return None; }
     let binding = super::library::current_binding(program, call)?;
     let interface = &binding.interface;
     let params = interface.frame.direct_parameter_abi.as_ref()?;
@@ -52,6 +50,27 @@ pub(in crate::mir6502) fn entry(
     crate::mir6502::abi::canonical_argument_lanes(params.get(..args.len())?, args).ok()?;
     crate::mir6502::abi::validate_direct_call_result(interface, call).ok()?;
     Some((entry, binding.runtime))
+}
+
+/// Add the dispatcher's accesses on a path through a returning handler.
+/// These are possible writes, never definite definitions on the no-key path.
+pub(in crate::mir6502) fn returning_dispatch(
+    kind: ErrorEntry,
+    runtime: Runtime,
+    inputs: &mut BTreeSet<u8>,
+    writes: &mut Vec<MirMem>,
+) {
+    if runtime == Runtime::Standalone {
+        inputs.extend([0x0a, 0x0b]);
+    }
+    if kind == ErrorEntry::CheckBreak {
+        let key = crate::codegen::runtime_zp::BRKKEY.address();
+        inputs.insert(key);
+        writes.push(MirMem::FixedZeroPage(MirFixedZpSlot(key)));
+    }
+    if matches!(kind, ErrorEntry::Break | ErrorEntry::CheckBreak) {
+        writes.push(MirMem::Absolute(0x04c1));
+    }
 }
 
 fn vector(runtime: Runtime) -> &'static [u16] {
@@ -620,7 +639,9 @@ pub(in crate::mir6502) fn apply(
     for (r, routine) in program.routines.iter().enumerate() {
         for (b, block) in routine.blocks.iter().enumerate() {
             for (i, op) in block.ops.iter().enumerate() {
-                if let Some((entry, _)) = entry(program, op) {
+                if let Some((entry, _)) = entry(program, op)
+                    && entry.exits(true)
+                {
                     calls.push((r, b, i, entry));
                 }
             }
