@@ -1,6 +1,8 @@
 # MIR6502 runtime and standard library contracts
 
-Status: implemented and qualified, 2026-11-17.
+The shared contracts were implemented and qualified on 17 November 2026.
+[Specializing SArgs capture](#specializing-sargs-capture) is a proposal
+dated 23 December 2026.
 
 The [implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
 delivers SArgs capture support first, followed by arithmetic helpers and selected
@@ -317,12 +319,13 @@ clobbers registers/flags; these physical effects remain separate from the
 parameter definitions. An incidental scratch write cannot initialize a caller
 local. The Break state read remains program state, not an extra argument.
 
-Keep the emitted helper call and three-byte descriptor unchanged. Return-address
-handling stays inside the runtime implementation and emission; analyses consume
-the capture summary. Preserve the existing contiguous frame, its ownership and
-physical checks, and the supported binding contract. Unknown/custom helper
-bindings do not gain capture guarantees merely from the SArgs name. Apply the
-normal-return rule above to Break/Error without analyzing handler clobbers.
+The generic implementation emits a helper call and a three-byte descriptor.
+The runtime adjusts the return address to skip the descriptor. Analyses
+consume the capture summary. Preserve the contiguous frame, its ownership,
+physical checks and the selected binding contract. Unknown or custom helpers
+cannot gain capture guarantees from the SArgs name alone. Apply the
+[error-vector rules](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md) when
+deciding whether Break/Error can return.
 
 The ZP-home allocator takes fixed program-state addresses from the selected
 SArgs contract in both runtimes. It records the BREAK flag at `$11`. Each
@@ -373,6 +376,144 @@ frame/count and unsupported-binding negatives. Reuse the existing capture
 emission and cartridge/standalone VM controls to confirm unchanged descriptor
 bytes and parameter values. These checks are sufficient for this slice; a full
 library audit or new test matrix is not a prerequisite.
+
+### Specializing SArgs capture
+
+**Proposed for optimized MIR6502.** Choose how each callee copies its
+arguments once its frame has been placed. The caller still supplies the
+same bytes in the same order. Keep the existing direct path through four
+bytes. For 5–96 bytes, start with generic capture and replace it only
+when the complete program gets smaller and the affected entries get faster.
+
+For example, [DrawRow](../samples/mr-robot/machine.act#L158) receives
+`left`, `y` and `glyph` in A, X and Y, followed by the low and high
+bytes of `shape` at `$A3` and `$A4`. Its frame address and last byte index
+are fixed after placement. [Compose](../samples/mr-robot/machine.act#L143)
+receives three pointers, so its last index is five. In the earlier
+64-tick practice run, DrawRow executed 136 times and Compose 264 times.
+Those 400 calls need just two specialized entries.
+
+#### One entry contract, four choices
+
+| Choice | How the callee captures the arguments |
+|---|---|
+| Generic SArgs | Keep the [existing call and descriptor](../src/mir6502/emit.rs#L3633). The descriptor holds the frame address and byte count minus one. The helper decodes it using the stacked return address. |
+| Fixed-count loop | Call a generated entry for this frame. Save A/X/Y to `$A0–$A2`, load Y with the last index and copy from `$00A0,Y` to `frame,Y` down through zero. Both addresses are encoded directly. |
+| Unrolled copy | Keep the same staging and descending order. Emit one load and store per byte, accounting for the actual addressing modes and required exit state. |
+| Direct stores | Store incoming registers into their final slots and copy the remaining ABI bytes directly. Require a safe schedule for every lane and proof that the omitted staging writes and changed order are unobservable. |
+
+Start with the fixed-count loop. All three alternatives use a regular
+`JSR` without inline data and can share a tail that checks BREAK. The
+callee resumes at the instruction after the call. Keep the original
+caller setup, callee signature, frame extent, parameter addresses and
+little-endian byte order, including unused lanes. A direct store into
+the placed frame gives no permission to split the frame, change ZP
+allocation or skip the BREAK check.
+
+#### Where the decision lives
+
+Keep one typed `SArgsCapture` at routine entry. Attach the selected form
+and its binding to that capture in MIR6502. Use the owning routine,
+parameter IDs, ABI offsets and current physical homes. Require the
+[canonical capture checks](../src/mir6502/runtime_contracts.rs#L155)
+and a reviewed provider before considering a replacement. Preserve
+generic overrides and unresolved or unrecognized implementations.
+Malformed MIR still fails verification.
+
+Give generated entries their own verified implementation identity,
+effects and relocations. The [verifier](../src/mir6502/verify.rs#L2352)
+must check the selected form against the complete frame and its actual
+dependencies, even if the generic helper is no longer linked. Keep the
+shared incoming reads and parameter definitions. Derive scratch, stack,
+register, flag and control effects from the implementation that executes.
+Emission writes the selected form. Only generic calls carry descriptor
+bytes, relocations for those bytes and descriptor annotations in listings.
+SemIR, NIR and the runtime sources stay unchanged.
+
+#### Conditions for a safe replacement
+
+* **Incoming values.** Use the [canonical argument lanes](../src/mir6502/abi.rs#L25).
+  There are no caller mirrors at `$A0–$A2`. A load from `$A3` into A
+  destroys the first argument unless it has already been saved. Check
+  every physical source and destination against outstanding reads,
+  including partial overlap, page crossings and the full ZP extent.
+  Preserve the generic copy's observable order. Check that the frame
+  occupies writable RAM and that indexed accesses remain safe at page
+  boundaries. Decline an unproved schedule even when the frame is contiguous.
+* **Scratch and state.** The generic helper uses `$82–$85` for the
+  destination and return address. Direct stores can also remove writes
+  to `$A0–$A2`. Apply the [observation rules](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md#what-a-contract-must-distinguish)
+  to each changed definition. Check aliases, ABI uses, live homes,
+  machine code and callbacks on every path before an independent overwrite.
+  A normal-return write summary alone cannot justify deleting a write.
+  Preserve live registers and flags at the continuation and handler entry.
+* **BREAK and stack.** Complete the frame, then test `BRKKEY` at
+  `$11` once. A nonzero value returns normally. On zero, preserve
+  `INC $11` and the transfer to the selected `Break` path. Jump to the
+  shared check without pushing another return address.
+  [Break records the stack pointer](ATARI_RUNTIME_ERRORS.md#error-handlers-and-zero-page-homes)
+  at `$04C1`. Preserve the stack depth, valid return address and any
+  reachable continuation through a returning handler. Keep generic
+  capture if the target or its observable behavior cannot be established.
+
+#### One linked decision
+
+Use the [same safety rules on both runtimes](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md#decision).
+The cartridge entry at `$A0F5` costs no linked body bytes. Standalone
+can recover the generic body only when its last reference disappears.
+Inventory all users, including explicit calls, assembly references and
+relocations. Retain every reachable BREAK and Error dependency. A
+surviving generic user keeps the helper and its descriptor intact.
+
+The [earlier standalone trial](benchmarks/6502-codegen-after-addressing/README.md#4-specialize-standalone-argument-capture-when-few-sites-survive)
+measured the following changes against its own generic build at `b15d0a7e`.
+[Cycle savings](benchmarks/6502-codegen-after-addressing/robot.csv) cover
+64 ticks with four enemies.
+
+| Earlier trial | Capture sites | XEX byte change | Cycles saved |
+|---|---:|---:|---:|
+| Ten single-site programs, loop | 1 each | −28 each | Unmeasured |
+| Mr. Robot, loop | 2 | −11 | 22,752 |
+| Mr. Robot, unrolled | 2 | +20 | 39,704 |
+| MUSIC, loop | 4 | +23 | Unmeasured |
+| Lander, loop | 6 | +57 | Unmeasured |
+
+For that loop layout the [measured size change](benchmarks/6502-codegen-after-addressing/images.csv)
+was `17 × sites − 45` bytes. The fixed saving depends on retiring the
+helper. In that layout the loop wins for Mr. Robot and loses for Lander.
+The unrolled Mr. Robot build fails the size check despite its cycle
+savings. Direct stores remain unmeasured.
+
+Compare all choices against the same placed generic program. Estimate
+instruction bytes and normal-path cycles per entry, including calls,
+staging, page penalties, BREAK and return. Count the shared tail once.
+When the generic body must stay, skip the trial if every replacement
+costs more bytes. This normally retains the cartridge entry.
+
+Build one complete proposal from legal choices that save cycles at each
+changed entry. Prefer the greatest estimated cycle saving within the
+size budget, then fewer bytes and stable routine order. Count each
+entry once. Avoid a link per site or subset and keep sample execution
+counts out of the compiler.
+
+Require a strictly smaller measured image and recheck each cycle saving
+at the resulting layout. Revalidate bindings, effects, frame addresses
+and prior placement proofs after relocation.
+Use the [late selector rollback rules](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md#selection-and-rollback)
+to retain the exact generic program on failure. Skip the trial when no
+choice can win. Do not start a new placement search.
+
+#### Evidence required before enabling specialization
+
+Compare with generic capture on both providers at two origins. Cover
+four-byte controls, five- and six-byte mixed frames, a LONG plus BYTE,
+the 96-byte limit, inline and ZP frames, overlap, live scratch and
+overrides. Exercise normal return, BREAK with an exiting handler and
+a returning handler. Check each lane, guard bytes, stack, continuation,
+listing and relocation. Include a remaining generic reference and a
+program that can drop the last one. Remeasure the [practice workload](../tools/vm-runtime-tests/tests/mr_robot.rs#L377)
+and image matrix with the same compiler and inputs on both sides.
+Report linked bytes, cycles, capture forms and additional emissions.
 
 ## Standard library coverage
 

@@ -150,9 +150,15 @@ the owning frame, ABI inputs, definitions, fixed scratch and BREAK state.
 For a verified capture of `n` bytes, Y starts at `n − 1` and counts down
 through zero. The indexed read spans `$A0` through `$A0 + n − 1`. The
 helper first stores A, X and Y in `$A0–$A2`. Later input bytes arrive in
-ZP starting at `$A3`. Preserve the descriptor reads, contiguous destination
-frame writes, `$82–$85` scratch, stack effects and BREAK state at `$11`.
-Use the existing capture validity checks, including the 5–96 byte limit.
+ZP starting at `$A3`. For generic capture, account for the descriptor
+reads, contiguous destination frame writes, `$82–$85` scratch, stack
+effects and BREAK state at `$11`. Use the existing capture validity
+checks, including the 5–96 byte limit.
+
+The [SArgs specialization proposal](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
+keeps the same incoming lanes, frame and BREAK behavior. A generated
+copy must prove every changed observation against the selected provider.
+Only the standalone link can recover bytes by removing the generic body.
 
 Lander's six descriptors copy five to eight bytes, so their indexed reads
 end at or below `$A7`. This removes one possible reason to protect
