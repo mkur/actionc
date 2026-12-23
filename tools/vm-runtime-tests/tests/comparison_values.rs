@@ -144,3 +144,153 @@ fn modern_comparison_values_preserve_widths_effects_and_destinations() {
         }
     }
 }
+
+fn root() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[allow(dead_code)]
+#[path = "support/tn_machine.rs"]
+mod machine;
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
+
+#[derive(Default)]
+struct Reads(Vec<u16>);
+
+impl actionc_vm::VmRunHooks for Reads {
+    type Error = String;
+
+    fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+        let pc = vm.cpu().registers().pc;
+        let ram = vm.bus().ram();
+        // Direct absolute byte reads of the two observable inputs.
+        if matches!(ram.read(pc), 0xAD | 0xAE | 0xAC | 0xCD | 0xCC | 0xEC) {
+            let address = ram.read_word(pc.wrapping_add(1));
+            if matches!(address, 0x7100 | 0x7101) {
+                self.0.push(address);
+            }
+        }
+        Ok(())
+    }
+}
+
+const RETURNS: &str = r#"
+TYPE Tile=ENUM [Low=22 High]
+BYTE first=$7100,second=$7101,calls=$7102,sequence=$7103,changed=$7104
+BYTE input=$7105,output=$7106
+
+BYTE FUNC Pair(Tile x)
+RETURN(x=Tile.Low OR x=Tile.High)
+BYTE FUNC Inside(BYTE x)
+RETURN(x>=127 AND x<=128)
+BYTE FUNC Ranges(BYTE x)
+RETURN(x<3 OR (x>=34 AND x<=44) OR (x>150 AND x<171) OR x=255)
+BYTE FUNC Grouped(BYTE x)
+RETURN((x=1 OR x=2) AND (x#1 OR x=3))
+BYTE FUNC Other(BYTE x)
+RETURN(x=1 OR (x=2 AND x#1) OR x=3)
+BYTE FUNC Mask(BYTE x)
+RETURN((x<128) OR 2)
+
+BYTE FUNC Touch(BYTE n)
+  calls==+1
+  sequence=BYTE(sequence*10+n)
+  changed=n
+RETURN(n)
+BYTE FUNC Eager()
+RETURN(Touch(1)=1 OR (Touch(2)=2 AND changed=2))
+BYTE FUNC Mutate()
+RETURN(Touch(1)=0 OR (Touch(2)=2 AND changed=2))
+BYTE FUNC Observe()
+RETURN(first=1 OR second=2)
+BYTE FUNC Conditional()
+  IF Touch(1)=1 OR Touch(2)=2 THEN RETURN(1) FI
+RETURN(0)
+
+PROC Main()
+  output=Pair(Tile.Low)
+  output=Inside(input)
+  output=Ranges(input)
+  output=Grouped(input)
+  output=Other(input)
+  output=Mask(input)
+  output=Eager()
+  output=Mutate()
+  output=Observe()
+  output=Conditional()
+RETURN
+"#;
+
+#[test]
+fn boolean_returns_preserve_grouping_abi_and_eager_evaluation() {
+    use actionc::mir6502::{self, Mir6502Config};
+    let source = support::Source::new(RETURNS);
+    let loaded = actionc::includes::load_program_with_expanded_source(&source.0).unwrap();
+    let model = actionc::semantic::analyze_with_options(
+        &loaded.program,
+        actionc::semantic::SemanticOptions::modern(),
+    )
+    .unwrap();
+    let sem = actionc::semantic::ir::lower_program(&loaded.program, &model);
+    let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let config = Mir6502Config::optimized();
+        let image =
+            mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
+                .unwrap();
+        let entry = |name| {
+            image
+                .routine_addresses
+                .iter()
+                .find(|r| r.name.eq_ignore_ascii_case(name))
+                .unwrap_or_else(|| panic!("missing {name}"))
+                .address
+        };
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&image))
+            .unwrap();
+        let mut reads = Reads::default();
+        for x in 0..=u8::MAX {
+            for (name, expected) in [
+                ("Pair", u8::from(matches!(x, 22 | 23))),
+                ("Inside", u8::from(matches!(x, 127 | 128))),
+                (
+                    "Ranges",
+                    u8::from(matches!(x, 0..=2 | 34..=44 | 151..=170 | 255)),
+                ),
+                ("Grouped", u8::from(x == 2)),
+                ("Other", u8::from((1..=3).contains(&x))),
+                ("Mask", if x < 128 { 3 } else { 2 }),
+            ] {
+                vm.bus_mut().ram_mut().write(0xA0, 0xCC);
+                vm = machine::call(vm, &mut reads, entry(name), &[x]);
+                assert_eq!(
+                    (vm.cpu().registers().a, vm.bus().ram().read(0xA0)),
+                    (expected, expected),
+                    "{runtime:?} {name}({x})"
+                );
+            }
+        }
+        for (name, effects) in [
+            ("Eager", [2, 12, 2]),
+            ("Mutate", [2, 12, 2]),
+            ("Conditional", [1, 1, 1]),
+        ] {
+            vm.bus_mut().ram_mut().map(0x7102, &[0; 3]).unwrap();
+            vm = machine::call(vm, &mut reads, entry(name), &[]);
+            assert_eq!(
+                machine::bytes(&vm, 0x7102, 3),
+                effects,
+                "{runtime:?} {name}"
+            );
+            assert_eq!(vm.bus().ram().read(0xA0), 1);
+        }
+        assert!(reads.0.is_empty());
+        vm.bus_mut().ram_mut().map(0x7100, &[1, 0]).unwrap();
+        vm = machine::call(vm, &mut reads, entry("Observe"), &[]);
+        assert_eq!(reads.0, [0x7100, 0x7101]);
+        assert_eq!(vm.bus().ram().read(0xA0), 1);
+    }
+}
