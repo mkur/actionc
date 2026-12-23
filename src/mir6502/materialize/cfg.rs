@@ -3261,7 +3261,7 @@ fn estimated_layout_control_bytes(blocks: &[MirBlock]) -> usize {
         .sum()
 }
 
-fn estimated_routine_layout_bytes(blocks: &[MirBlock]) -> usize {
+pub(super) fn estimated_routine_layout_bytes(blocks: &[MirBlock]) -> usize {
     blocks
         .iter()
         .map(estimated_block_body_bytes)
@@ -3336,7 +3336,7 @@ fn branch_has_native_condition(cond: &MirCond) -> bool {
     matches!(cond, MirCond::FlagTest(_) | MirCond::AnyFlagTest(_))
 }
 
-fn estimated_edge_transfer_bytes(blocks: &[MirBlock], target: MirBlockId) -> usize {
+pub(super) fn estimated_edge_transfer_bytes(blocks: &[MirBlock], target: MirBlockId) -> usize {
     if blocks.iter().any(|block| {
         block.id == target
             && block.params.is_empty()

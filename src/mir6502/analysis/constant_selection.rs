@@ -1,5 +1,4 @@
 //! A masked accumulator and two private constant-store arms.
-#![allow(dead_code)] // Read-only until the layout transaction is connected.
 
 use super::{
     call_predicates::ordinary_source,
