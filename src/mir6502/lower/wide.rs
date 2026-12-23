@@ -254,6 +254,7 @@ impl Builder<'_> {
             });
         }
         self.ops.push(MirOp::RuntimeHelper {
+            factor: None,
             helper,
             args: super::super::materialize::helper_args(&helper),
             result: Some(MirResultHome::FixedZeroPage(MirFixedZpSlot(0xC4))),

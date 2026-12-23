@@ -703,6 +703,7 @@ mod tests {
             ..MirEffects::default()
         };
         let helper = |result| MirOp::RuntimeHelper {
+            factor: None,
             helper: MirRuntimeHelper::Mul,
             args: vec![],
             result,

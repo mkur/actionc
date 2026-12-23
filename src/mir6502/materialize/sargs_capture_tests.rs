@@ -42,6 +42,7 @@ fn sargs_capture_preserves_bytes_relocations_and_frame_protection() {
             MirMachineItem::AddressByte { high: true, name }, MirMachineItem::Byte(4),
         ] });
         r.blocks[0].ops.splice(0..1, [MirOp::RuntimeHelper {
+            factor: None,
             helper: MirRuntimeHelper::SArgs,
             args: super::helper_args(&MirRuntimeHelper::SArgs), result: None,
             additional_results: vec![], effects: effects.clone(),

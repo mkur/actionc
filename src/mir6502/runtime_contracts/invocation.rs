@@ -98,8 +98,9 @@ pub(in crate::mir6502) fn entry_invocation(
 }
 
 pub(in crate::mir6502) fn helper_invocation(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
-    let MirOp::RuntimeHelper { helper, args, result, additional_results, effects } = op else { return None; };
-    if !matches!(helper, MirRuntimeHelper::MulByte | MirRuntimeHelper::Mul | MirRuntimeHelper::Lsh | MirRuntimeHelper::Rsh
+    let MirOp::RuntimeHelper { factor, helper, args, result, additional_results, effects } = op else { return None; };
+    if !crate::mir6502::byte_products::factors::valid(*helper, *factor) { return None; }
+    if !matches!(helper, MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. } | MirRuntimeHelper::Mul | MirRuntimeHelper::Lsh | MirRuntimeHelper::Rsh
         | MirRuntimeHelper::Mul32 | MirRuntimeHelper::Lsh32 | MirRuntimeHelper::Rsh32
         | MirRuntimeHelper::Div | MirRuntimeHelper::Mod | MirRuntimeHelper::UDiv | MirRuntimeHelper::UMod
         | MirRuntimeHelper::DivMod | MirRuntimeHelper::UDivMod

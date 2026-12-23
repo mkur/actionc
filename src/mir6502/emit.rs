@@ -3651,6 +3651,7 @@ fn emit_op(
             }
             // Emit the helper and its descriptor atomically; this is never a tail call.
             let helper = MirOp::RuntimeHelper {
+                factor: None,
                 helper: super::ir::MirRuntimeHelper::SArgs,
                 args: super::materialize::helper_args(&super::ir::MirRuntimeHelper::SArgs),
                 result: None, additional_results: Vec::new(),

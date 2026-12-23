@@ -36,7 +36,7 @@ pub use ir::{
     MirMemoryEffect, MirMemoryRegion, MirMemoryRegionKind, MirOp, MirOpRef, MirPhase,
     MirParamBinding, MirParamHome, MirParamLane, MirParamHandoff, MirLocalBinding, MirLocalHome,
     MirPointerPair, MirProgram, MirReg, MirRegisterSet, MirResultHome, MirRoutine, MirRoutineAbi,
-    MirRuntimeHelper, MirRuntimeHelperDecl, MirRuntimeHelperTarget, MirSpillId, MirStatic,
+    MirMulFactor, MirRuntimeHelper, MirRuntimeHelperDecl, MirRuntimeHelperTarget, MirSpillId, MirStatic,
     MirStoragePurpose, MirStorageBase, MirStorageClass, MirStorageId, MirStorageSlot, MirTemp, MirTempId,
     MirTerminator, MirUnaryOp, MirUpdateOp, MirValue, MirWidth, MirZpAllocation, MirZpSlot,
     RoutineId,
@@ -1023,6 +1023,7 @@ fn runtime_selection_reason(helper: MirRuntimeHelper) -> &'static str {
         MirRuntimeHelper::Mul32 | MirRuntimeHelper::Div32 | MirRuntimeHelper::Mod32
         | MirRuntimeHelper::UDiv32 | MirRuntimeHelper::UMod32 | MirRuntimeHelper::Lsh32 | MirRuntimeHelper::Rsh32 => "32-bit arithmetic legalized to a compiler-owned helper",
         MirRuntimeHelper::SArgs => "call frame exceeds four direct argument bytes",
+        MirRuntimeHelper::MulByteShiftAdd { .. } => "shared shift/add multiplication by a two-bit constant",
         MirRuntimeHelper::MulByte => "unsigned byte multiplication produces a word result",
         MirRuntimeHelper::Mul => "integer multiplication requires a runtime helper",
         MirRuntimeHelper::Div => "integer division requires a runtime helper",
@@ -8148,6 +8149,7 @@ mod tests {
                     label: "bb0".to_string(),
                     params: Vec::new(),
                     ops: vec![MirOp::RuntimeHelper {
+                        factor: None,
                         additional_results: Vec::new(),
                         helper: MirRuntimeHelper::Mul,
                         args: materialize::helper_args(&MirRuntimeHelper::Mul),

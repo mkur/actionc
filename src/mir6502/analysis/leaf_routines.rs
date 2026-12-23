@@ -262,7 +262,7 @@ fn arithmetic_helper_ops(block: &MirBlock) -> Option<BTreeSet<usize>> {
     use crate::mir6502::materialize::{helper_args, helper_additional_results, helper_effects};
     let mut covered = BTreeSet::new();
     for (index, op) in block.ops.iter().enumerate() {
-        let MirOp::RuntimeHelper { helper, args, result, additional_results, effects } = op else { continue; };
+        let MirOp::RuntimeHelper { factor: None, helper, args, result, additional_results, effects } = op else { continue; };
         if !helper.is_wide() || *args != helper_args(helper)
             || *additional_results != helper_additional_results(*helper)
             || *result != Some(MirResultHome::FixedZeroPage(MirFixedZpSlot(0xC4)))

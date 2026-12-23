@@ -14,11 +14,11 @@ impl ArithmeticHomes {
     fn agrees_with(&self, selected: &MirRoutine) -> bool {
         fn sites(
             routine: &MirRoutine,
-        ) -> impl Iterator<Item = (MirBlockId, MirRuntimeHelper)> + '_ {
+        ) -> impl Iterator<Item = (MirBlockId, MirRuntimeHelper, Option<crate::mir6502::MirMulFactor>)> + '_ {
             routine.blocks.iter().flat_map(|block| {
                 block.ops.iter().filter_map(move |op| {
-                    if let MirOp::RuntimeHelper { helper, .. } = op {
-                        Some((block.id, *helper))
+                    if let MirOp::RuntimeHelper { helper, factor, .. } = op {
+                        Some((block.id, *helper, *factor))
                     } else {
                         None
                     }

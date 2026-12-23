@@ -2,6 +2,8 @@
 //! site rarely pays for it, and standalone can keep MultI for other callers.
 //! Compare complete images. When placement owns a current checkpoint, the
 //! trial changes only helper selection at that input and reruns the core tail.
+pub(super) mod factors;
+
 use super::ir::*;
 use super::{Mir6502Config, MirDiagnostic, MirPeepholeReportMode, trace::Trace};
 
@@ -26,6 +28,7 @@ pub(super) fn select<T, C>(
 ) -> Result<T, Vec<MirDiagnostic>> {
     let mut off = config.clone();
     off.enable_widened_byte_products = false;
+    off.byte_product_shift = None;
     if !config.enable_widened_byte_products
         || !config.enable_peepholes
         || !config.select_runtime_helpers
@@ -113,6 +116,42 @@ mod tests {
             &crate::semantic::ir::lower_program(&ast, &model),
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn shift_add_uses_one_checked_body_for_both_operand_orders() {
+        let config = Mir6502Config { byte_product_shift: Some(3), ..Mir6502Config::optimized() };
+        let build = |source, runtime| {
+            let input = mir6502::lower_program(&lower(source)).unwrap();
+            let trace = Trace::disabled();
+            let program = mir6502::materialize_program_with_origin_and_runtime_preserving(
+                input, &config, 0x3000, runtime, &trace,
+                &mut mir6502::late_cleanup::preservation::Preservation::new(false), None,
+            ).unwrap().into_program();
+            let view = mir6502::PreEmission::new(&program, 0x3000);
+            let memory = view.measure(&trace).unwrap().physical_memory(&[&program], &trace);
+            (program, memory)
+        };
+        let helper = MirRuntimeHelper::MulByteShiftAdd { shift: 3 };
+        for runtime in [Standalone, ActionCart] {
+            let (mut p, memory) = build("BYTE a,b CARD c,d PROC Main() c=CARD(a)*40 d=24*CARD(b)+1 RETURN", runtime);
+            assert_eq!(calls(&p, helper), 2);
+            assert!(factors::scratch_private(&p, helper, &memory));
+            let ops = &mut p.routines[0].blocks[0].ops;
+            let at = ops.iter().position(|op| matches!(op, MirOp::RuntimeHelper { .. })).unwrap();
+            ops[at-1] = MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::X), value: 1, width: MirWidth::Byte,
+            };
+            assert!(mir6502::verify_program_at_origin(&p, MirPhase::PreEmission, 0x3000).is_err());
+        }
+        for source in [
+            "BYTE a,b=$82 CARD c,d PROC Main() c=CARD(a)*40 d=b RETURN",
+            "BYTE a BYTE POINTER ptr CARD c,d PROC Main() c=CARD(a)*40 d=ptr^ RETURN",
+        ] {
+            let (p, memory) = build(source, Standalone);
+            assert_eq!(calls(&p, helper), 1);
+            assert!(!factors::scratch_private(&p, helper, &memory));
+        }
     }
 
     fn paired(body: &str, runtime: Runtime, general: usize, byte: usize, saves: bool) {

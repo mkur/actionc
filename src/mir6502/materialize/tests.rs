@@ -891,6 +891,7 @@ fn runtime_helper_effects_use_documented_zero_page_ranges() {
         }])
     );
     let classified = crate::mir6502::analysis::effects::classify_op(&MirOp::RuntimeHelper {
+        factor: None,
         additional_results: Vec::new(),
         helper: MirRuntimeHelper::Rsh,
         args: helper_args(&MirRuntimeHelper::Rsh),
@@ -972,6 +973,7 @@ fn word_rsh8_high_projection_test_routine(terminator: MirTerminator) -> MirRouti
                 width: MirWidth::Byte,
             },
             MirOp::RuntimeHelper {
+                factor: None,
                 additional_results: Vec::new(),
                 helper: MirRuntimeHelper::Rsh,
                 args: helper_args(&MirRuntimeHelper::Rsh),
@@ -1529,6 +1531,7 @@ fn helper_indexed_store_test_program(helper: MirRuntimeHelper, consumer_lo: u8) 
             width: MirWidth::Byte,
         },
         MirOp::RuntimeHelper {
+            factor: None,
             additional_results: Vec::new(),
             args: helper_args(&helper),
             effects: helper_effects(&helper),

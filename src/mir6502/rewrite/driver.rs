@@ -1104,15 +1104,25 @@ fn runtime_helper_source_is_preserved(original: &[MirOp], replacement: &[MirOp],
     let [MirOp::Binary { op, width, left, right, .. }, MirOp::Store { .. }] = original else {
         return false;
     };
-    let helpers = replacement
-        .iter()
-        .filter_map(|op| match op {
-            MirOp::RuntimeHelper { helper, .. } => Some(helper),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    matches!(helpers.as_slice(), [helper] if crate::mir6502::materialize::helper_implements_binary(
-        **helper, *op, *width, left, right, widths))
+    use crate::mir6502::{byte_products::factors, ir::MirRuntimeHelper};
+    let mut helpers = replacement.iter().enumerate().filter_map(|(i, op)| match op {
+        MirOp::RuntimeHelper { helper, factor, .. } => Some((i, *helper, *factor)),
+        _ => None,
+    });
+    let Some((at, helper, factor)) = helpers.next() else { return false };
+    if helpers.next().is_some() || !factors::valid(helper, factor) { return false; }
+    let base = if let MirRuntimeHelper::MulByteShiftAdd { shift } = helper {
+        let Some((value, expected)) = factors::arguments(left, right, shift) else { return false };
+        let low = match value { MirValue::Word { lo, .. } => lo.as_ref(), _ => value };
+        if factor != Some(expected)
+            || !matches!(&replacement[..at], [MirOp::Move { dst: crate::mir6502::MirDef::Reg(MirReg::A), src, width: MirWidth::Byte }, count]
+                if src == low && factors::immediate(count, MirReg::X) == Some(expected.count))
+        {
+            return false;
+        }
+        MirRuntimeHelper::MulByte
+    } else { helper };
+    crate::mir6502::materialize::helper_implements_binary(base, *op, *width, left, right, widths)
 }
 
 fn strip_runtime_helper_projection(effects: &mut ObservableEffects, ops: &[MirOp]) {

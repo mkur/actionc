@@ -213,6 +213,7 @@ mod trace_tests {
             (Some(store), "covering-overwrite", false),
             (
                 Some(MirOp::RuntimeHelper {
+                    factor: None,
                     helper: MirRuntimeHelper::Mul,
                     args: vec![],
                     result: None,

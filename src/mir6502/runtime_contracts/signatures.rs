@@ -44,7 +44,7 @@ pub(in crate::mir6502) fn helper_abi_for(helper: MirRuntimeHelper) -> MirCallAbi
     }
     abi.params = if matches!(
         helper,
-        MirRuntimeHelper::MulByte | MirRuntimeHelper::DivU8 | MirRuntimeHelper::ModU8
+        MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. } | MirRuntimeHelper::DivU8 | MirRuntimeHelper::ModU8
     ) {
         vec![MirArgHome::Reg(MirReg::A), MirArgHome::Reg(MirReg::X)]
     } else {
@@ -146,7 +146,7 @@ pub(in crate::mir6502) fn helper_return_effects(helper: &MirRuntimeHelper) -> Mi
             zero_page_effect(&[(0x84, 1)]),
             zero_page_effect(&[(0x85, 1)]),
         ),
-        MirRuntimeHelper::MulByte => (
+        MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. } => (
             zero_page_effect(&[(0x82, 6)]),
             zero_page_effect(&[(0x82, 6)]),
         ),
@@ -235,7 +235,7 @@ mod tests {
             let result = primary_result(helper).unwrap();
             assert_eq!(result.width, MirWidth::Word);
             assert_eq!(result_lanes(helper), (0xc4..=0xc7).map(|b| MirParamLane::ZeroPage(MirFixedZpSlot(b))).collect::<Vec<_>>());
-            let op = MirOp::RuntimeHelper { helper, args: helper_args(&helper), result: Some(result.home),
+            let op = MirOp::RuntimeHelper { factor: None, helper, args: helper_args(&helper), result: Some(result.home),
                 additional_results: helper_additional_results(helper), effects: helper_effects(&helper) };
             let effects = classify_op(&op);
             for byte in 0xc4..=0xc7 {

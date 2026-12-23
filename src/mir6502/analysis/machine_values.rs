@@ -1522,6 +1522,7 @@ mod tests {
 
         let helper = MirRuntimeHelper::MulByte;
         let call = MirOp::RuntimeHelper {
+            factor: None,
             helper,
             args: materialize::helper_args(&helper),
             result: None,

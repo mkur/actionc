@@ -2102,7 +2102,7 @@ pub(super) fn select_word_helper_store_consumer(
     ) else {
         return 0;
     };
-    let helper = selection.helper;
+    let helper = crate::mir6502::byte_products::factors::choose(selection.helper, &ops[index], config);
     let Some(MirOp::Store {
         dst: MirAddr::Direct(store_dst),
         src: MirValue::Def(store_src),

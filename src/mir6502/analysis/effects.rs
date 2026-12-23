@@ -2360,6 +2360,7 @@ mod tests {
             (
                 MirOpKind::RuntimeHelper,
                 MirOp::RuntimeHelper {
+                    factor: None,
                     additional_results: Vec::new(),
                     helper: MirRuntimeHelper::Mul,
                     args: vec![MirArgHome::FixedZeroPage(MirFixedZpSlot(0x80))],
@@ -2791,6 +2792,7 @@ mod tests {
             MirMemoryEffect::Unknown,
         ] {
             let effects = classify_op(&MirOp::RuntimeHelper {
+                factor: None,
                 helper: MirRuntimeHelper::Mul32,
                 args: crate::mir6502::materialize::helper_args(&MirRuntimeHelper::Mul32),
                 result: Some(MirResultHome::FixedZeroPage(MirFixedZpSlot(0xc4))),

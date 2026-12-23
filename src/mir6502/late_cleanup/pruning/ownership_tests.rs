@@ -221,6 +221,7 @@ fn explicit_physical_regions_and_abi_homes_retain_allocations() {
         observed.routines[0].blocks[0]
             .ops
             .push(MirOp::RuntimeHelper {
+                factor: None,
                 helper: MirRuntimeHelper::SArgs,
                 args: if write {
                     vec![]

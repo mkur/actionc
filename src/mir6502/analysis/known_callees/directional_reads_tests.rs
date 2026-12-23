@@ -121,7 +121,7 @@ fn directional_read_projection_keeps_real_unknowns_and_unexpanded_inputs() {
         MirOp::IndirectByteCompound { op: MirBinaryOp::Add, target: pointer(0xae), source, offset: 0 },
         MirOp::Barrier { effects: MirEffects::default() },
         MirOp::MachineBlock { id: MirMachineBlockId(99), effects: MirEffects::default() },
-        MirOp::RuntimeHelper { helper: MirRuntimeHelper::SArgs, args: vec![], result: None, additional_results: vec![],
+        MirOp::RuntimeHelper { factor: None, helper: MirRuntimeHelper::SArgs, args: vec![], result: None, additional_results: vec![],
             effects: MirEffects { opaque: true, ..Default::default() } },
         store(source, MirValue::Def(MirDef::VTemp(MirTempId(0)))),
         store(source, MirValue::PointerCell(MirMem::ZeroPage(MirZpSlot(99)))),
@@ -179,7 +179,7 @@ fn directional_read_facts_compose_and_keep_structured_uncertainty_separate() {
         (finite.clone(), finite.clone(), true, false, false),
     ] {
         let effects = MirEffects { memory_reads: read_effect, memory_writes: write_effect, opaque, ..Default::default() };
-        for op in [call(99, effects.clone()), MirOp::RuntimeHelper { helper: MirRuntimeHelper::SArgs, args: vec![], result: None, additional_results: vec![], effects }] {
+        for op in [call(99, effects.clone()), MirOp::RuntimeHelper { factor: None, helper: MirRuntimeHelper::SArgs, args: vec![], result: None, additional_results: vec![], effects }] {
             let (reads, writes) = read_facts(op);
             if finite_reads { exact(&reads, vec![absolute_mem(0xe4), absolute_mem(0xe5)]); }
             else { assert_eq!(reads, MirKnownMemoryReads::Unknown); }

@@ -255,6 +255,10 @@ impl MirVerifier<'_> {
             }
         }
         for helper in &program.runtime_helpers {
+            if matches!(helper.helper, super::ir::MirRuntimeHelper::MulByteShiftAdd { shift: 7.. }) {
+                self.diagnostics.push(MirDiagnostic::routine("runtime_helpers",
+                    "two-set-bit byte factor cannot have more than six trailing zeros"));
+            }
             if helper.abi != super::materialize::helper_abi_for(helper.helper)
                 || helper.effects != super::materialize::helper_effects(&helper.helper) {
                 self.diagnostics.push(MirDiagnostic::routine("runtime_helpers",
@@ -578,7 +582,15 @@ impl MirVerifier<'_> {
                     "materialized MIR cannot contain block parameters",
                 ));
             }
-            for op in &block.ops {
+            for (at, op) in block.ops.iter().enumerate() {
+                if let MirOp::RuntimeHelper { helper, factor, .. } = op
+                    && !super::byte_products::factors::valid_site(
+                        *helper, *factor, &block.ops[..at], self.program, self.bindings_ready, self.phase,
+                    )
+                {
+                    self.diagnostics.push(MirDiagnostic::block(&routine.name, &block.label,
+                        "invalid multiplication factor, count setup or helper binding"));
+                }
                 self.verify_op(
                     routine,
                     block.label.as_str(),
@@ -2343,7 +2355,7 @@ impl MirVerifier<'_> {
                         "SArgs capture requires a contiguous ABI frame, valid target/count and canonical effects after materialization"));
                 }
             }
-            MirOp::RuntimeHelper { helper, args, result, effects, additional_results } => {
+            MirOp::RuntimeHelper { helper, args, result, effects, additional_results, .. } => {
                 if self.phase == MirPhase::PreEmission
                     && (*args != super::materialize::helper_args(helper)
                         || *effects != super::materialize::helper_effects(helper)) {
@@ -3680,6 +3692,7 @@ mod tests {
     fn private_scratch_verifier_keeps_abi_homes_external_and_unknown_writes_are_not_definitions() {
         use crate::mir6502::{MirResultHome, MirZpSlot};
         let helper = MirOp::RuntimeHelper {
+            factor: None,
             additional_results: Vec::new(),
             helper: MirRuntimeHelper::UDiv,
             args: super::super::materialize::helper_args(&MirRuntimeHelper::UDiv),

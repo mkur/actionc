@@ -805,14 +805,16 @@ fn op_summary(op: &MirOp) -> String {
         MirOp::SArgsCapture { first_param, byte_count, effects } => format!(
             "sargs-capture param p{} bytes={} effects={}", first_param.0, byte_count, effects_summary(effects)),
         MirOp::RuntimeHelper {
+            factor,
             helper,
             args,
             result,
             additional_results,
             effects,
         } => format!(
-            "helper {} args=[{}] result={}{} effects={}",
+            "helper {}{} args=[{}] result={}{} effects={}",
             helper_summary(helper),
+            factor.map_or_else(String::new, |f| format!(" factor={} count={}", f.literal, f.count)),
             args.iter()
                 .map(arg_home_summary)
                 .collect::<Vec<_>>()
@@ -1100,6 +1102,7 @@ fn helper_summary(helper: &MirRuntimeHelper) -> &'static str {
         MirRuntimeHelper::Lsh32 => "lsh32",
         MirRuntimeHelper::Rsh32 => "rsh32",
         MirRuntimeHelper::MulByte => "mulb",
+        MirRuntimeHelper::MulByteShiftAdd { .. } => super::runtime::helper_name(*helper),
         MirRuntimeHelper::Mul => "mul",
         MirRuntimeHelper::Div => "div",
         MirRuntimeHelper::Mod => "mod",

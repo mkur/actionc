@@ -37,6 +37,11 @@ pub(super) fn resolve_helpers(
         .filter(|d| matches!(d.target, MirRuntimeHelperTarget::Deferred))
         .map(|d| d.helper).collect::<Vec<_>>();
     bind_generated_byte_multiply(program);
+    for &helper in &defaults {
+        if let MirRuntimeHelper::MulByteShiftAdd { shift } = helper {
+            bind_generated_helper(program, helper, shift_add_body(shift));
+        }
+    }
     for helper in [MirRuntimeHelper::Mul32, MirRuntimeHelper::Lsh32, MirRuntimeHelper::Rsh32] {
         if !program.runtime_helpers.iter().any(|decl| decl.helper == helper) { continue; }
         let body = match helper {
@@ -192,6 +197,10 @@ pub(super) const fn helper_name(helper: MirRuntimeHelper) -> &'static str {
         MirRuntimeHelper::Lsh32 => "LShift32",
         MirRuntimeHelper::Rsh32 => "RShift32",
         MirRuntimeHelper::MulByte => "MultB",
+        MirRuntimeHelper::MulByteShiftAdd { shift } => match shift {
+            0 => "MultBShift0", 1 => "MultBShift1", 2 => "MultBShift2", 3 => "MultBShift3",
+            4 => "MultBShift4", 5 => "MultBShift5", 6 => "MultBShift6", _ => "invalid-byte-product",
+        },
         MirRuntimeHelper::Mul => "MultI",
         MirRuntimeHelper::Div => "DivI",
         MirRuntimeHelper::Mod => "RemI",
@@ -215,7 +224,7 @@ fn cartridge_address(helper: MirRuntimeHelper) -> u16 {
     match helper {
         MirRuntimeHelper::Mul32 | MirRuntimeHelper::Div32 | MirRuntimeHelper::Mod32
         | MirRuntimeHelper::UDiv32 | MirRuntimeHelper::UMod32 | MirRuntimeHelper::Lsh32 | MirRuntimeHelper::Rsh32
-        | MirRuntimeHelper::MulByte | MirRuntimeHelper::Div | MirRuntimeHelper::Mod
+        | MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. } | MirRuntimeHelper::Div | MirRuntimeHelper::Mod
         | MirRuntimeHelper::UDiv | MirRuntimeHelper::UMod
         | MirRuntimeHelper::DivU8 | MirRuntimeHelper::ModU8 | MirRuntimeHelper::DivU16U8 | MirRuntimeHelper::ModU16U8
         | MirRuntimeHelper::DivMod | MirRuntimeHelper::UDivMod | MirRuntimeHelper::Fault(_) => {
@@ -226,6 +235,28 @@ fn cartridge_address(helper: MirRuntimeHelper) -> u16 {
         MirRuntimeHelper::Rsh => runtime_helper::CARTRIDGE_RSH.address(),
         MirRuntimeHelper::SArgs => runtime_helper::CARTRIDGE_SARGS.address(),
     }
+}
+
+// Multiply A by (1 + 2^X) << shift. A nonzero count at most seven
+// leaves carry clear after the last ROL, so ADC adds exactly the input.
+pub(super) fn shift_add_body(shift: u8) -> Vec<MirMachineItem> {
+    let mut bytes = vec![
+        0x85, 0x82, // STA $82
+        0xA0, 0x00, // LDY #0
+        0x84, 0x83, // STY $83
+        0x0A,       // loop: ASL A
+        0x26, 0x83, // ROL $83
+        0xCA,       // DEX
+        0xD0, 0xFA, // BNE loop
+        0x65, 0x82, // ADC $82
+        0x90, 0x02, // BCC shifts
+        0xE6, 0x83, // INC $83
+    ];
+    for _ in 0..shift {
+        bytes.extend([0x0A, 0x26, 0x83]); // ASL A, ROL $83
+    }
+    bytes.extend([0xA6, 0x83]); // LDX $83
+    bytes.into_iter().map(MirMachineItem::Byte).collect()
 }
 
 fn bind_generated_byte_multiply(program: &mut MirProgram) {
@@ -390,19 +421,45 @@ mod tests {
 
     #[test]
     fn generated_byte_multiply_returns_every_unsigned_product() {
+        let mut code = GENERATED_BYTE_MULTIPLY_BYTES.to_vec();
+        code.push(0x60);
         for left in 0..=u8::MAX {
             for right in 0..=u8::MAX {
                 for carry in [false, true] {
-                    let result = run_generated_byte_multiply(left, right, carry);
+                    let result = run_multiply(&code, left, right, carry, false);
                     assert_eq!(result, u16::from(left) * u16::from(right), "{left} * {right}");
                 }
             }
         }
     }
 
-    fn run_generated_byte_multiply(left: u8, right: u8, mut carry: bool) -> u16 {
-        let mut code = GENERATED_BYTE_MULTIPLY_BYTES.to_vec();
-        code.push(0x60);
+    #[test]
+    fn shift_add_matches_every_factor_and_unsigned_multiplicand() {
+        let mut factors = 0;
+        for literal in 0..=u8::MAX {
+            let Some((factor, shift)) = crate::mir6502::byte_products::factors::decode(literal) else {
+                assert_ne!(literal.count_ones(), 2);
+                continue;
+            };
+            factors += 1;
+            assert_eq!(u16::from(literal), ((1u16 << factor.count) + 1) << shift);
+            let mut code = shift_add_body(shift).into_iter().map(|item| {
+                let MirMachineItem::Byte(byte) = item else { panic!() };
+                byte
+            }).collect::<Vec<_>>();
+            code.push(0x60);
+            assert_eq!(code.len(), 21 + 3 * usize::from(shift));
+            for a in 0..=u8::MAX {
+                for carry in [false, true] {
+                    let result = run_multiply(&code, a, factor.count, carry, true);
+                    assert_eq!(result, u16::from(a) * u16::from(literal));
+                }
+            }
+        }
+        assert_eq!(factors, 28);
+    }
+
+    fn run_multiply(code: &[u8], left: u8, right: u8, mut carry: bool, shifted: bool) -> u16 {
         let seed: u8 = if carry { 0x5a } else { 0xa5 };
         let mut memory = [seed; 256];
         let (mut a, mut x, mut y) = (left, right, 159u8);
@@ -418,6 +475,25 @@ mod tests {
                     carry = memory[address] & 0x80 != 0;
                     memory[address] <<= 1;
                     zero = memory[address] == 0;
+                }
+                0x0A => {
+                    carry = a & 0x80 != 0;
+                    a <<= 1;
+                    zero = a == 0;
+                }
+                0x84 => {
+                    memory[code[pc] as usize] = y;
+                    pc += 1;
+                }
+                0xCA => {
+                    x = x.wrapping_sub(1);
+                    zero = x == 0;
+                }
+                0xE6 => {
+                    let byte = &mut memory[code[pc] as usize];
+                    pc += 1;
+                    *byte = byte.wrapping_add(1);
+                    zero = *byte == 0;
                 }
                 0x18 => carry = false,
                 0x26 => {
@@ -437,7 +513,12 @@ mod tests {
                 }
                 0x60 => {
                     assert_eq!(y, 0);
-                    assert_eq!(memory[0x81..=0x88], [seed, 0, left, 0, seed, a, x, seed]);
+                    let expected = if shifted {
+                        [seed, left, x, seed, seed, seed, seed, seed]
+                    } else {
+                        [seed, 0, left, 0, seed, a, x, seed]
+                    };
+                    assert_eq!(memory[0x81..=0x88], expected);
                     return u16::from_le_bytes([a, x]);
                 }
                 0x66 | 0x6A => {

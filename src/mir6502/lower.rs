@@ -1954,6 +1954,7 @@ fn lower_ops(
                 if let crate::nir::NirCallee::Fault(kind) = callee {
                     let helper = MirRuntimeHelper::Fault(*kind);
                     lowered.push(MirOp::RuntimeHelper {
+                        factor: None,
                         helper, args: Vec::new(), result: None, additional_results: Vec::new(),
                         effects: super::materialize::helper_effects(&helper),
                     });

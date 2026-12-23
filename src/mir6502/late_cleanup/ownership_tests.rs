@@ -382,6 +382,7 @@ fn explicit_physical_and_abi_readers_keep_all_private_placements() {
     // memory effects are empty. Being used as pointer scratch elsewhere does
     // not erase that argument use.
     p.routines[0].blocks[0].ops[4] = MirOp::RuntimeHelper {
+        factor: None,
         helper: MirRuntimeHelper::SArgs,
         args: vec![MirArgHome::FixedZeroPage(MirFixedZpSlot(0xac))],
         result: None,

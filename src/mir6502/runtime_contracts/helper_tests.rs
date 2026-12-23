@@ -12,7 +12,7 @@ fn multiply_and_shift_contracts_keep_inputs_results_clobbers_and_binding_identit
         p.runtime_helpers = helpers.iter().copied().map(crate::mir6502::materialize::deferred_helper_decl).collect();
         crate::mir6502::runtime::resolve_helpers(&mut p, runtime).unwrap();
         for helper in helpers {
-            let op = MirOp::RuntimeHelper { helper, args: signatures::helper_args(&helper),
+            let op = MirOp::RuntimeHelper { factor: None, helper, args: signatures::helper_args(&helper),
                 result: None, additional_results: signatures::helper_additional_results(helper),
                 effects: signatures::helper_effects(&helper) };
             let summary = helper_invocation(&p, &op).unwrap();
@@ -88,7 +88,7 @@ fn division_contracts_preserve_full_fault_effects_and_publish_only_returning_res
         p.runtime_helpers = helpers.iter().copied().chain([fault]).map(crate::mir6502::materialize::deferred_helper_decl).collect();
         crate::mir6502::runtime::resolve_helpers(&mut p, runtime).unwrap();
         for helper in helpers.into_iter().chain([fault]) {
-            let op = MirOp::RuntimeHelper { helper, args: signatures::helper_args(&helper), result: None,
+            let op = MirOp::RuntimeHelper { factor: None, helper, args: signatures::helper_args(&helper), result: None,
                 additional_results: signatures::helper_additional_results(helper), effects: signatures::helper_effects(&helper) };
             let MirOp::RuntimeHelper { effects, .. } = &op else { unreachable!() };
             assert!(effects.may_call_os);

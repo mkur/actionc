@@ -3087,6 +3087,7 @@ fn materialize_byte_mul_expr_to_ax(
         width: MirWidth::Byte,
     });
     out.push(MirOp::RuntimeHelper {
+        factor: None,
         additional_results: Vec::new(),
         helper: MirRuntimeHelper::Mul,
         args: super::helper_args(&MirRuntimeHelper::Mul),

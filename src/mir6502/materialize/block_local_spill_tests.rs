@@ -65,6 +65,7 @@ fn placed(ops: Vec<MirOp>, free: usize) -> bool {
 #[test]
 fn block_local_spill_redefinitions_can_cross_dead_call_sites() {
     let helper = MirOp::RuntimeHelper {
+        factor: None,
         helper: MirRuntimeHelper::Mul,
         args: vec![],
         result: None,

@@ -33,6 +33,9 @@ pub struct Mir6502Config {
     pub select_runtime_helpers: bool,
     #[doc(hidden)]
     pub select_widening_byte_multiply: bool,
+    /// Internal replay policy. Set only for a checked group of byte products.
+    #[doc(hidden)]
+    pub byte_product_shift: Option<u8>,
     /// Cost word products whose byte operands were explicitly zero-extended.
     pub enable_widened_byte_products: bool,
     pub enable_peepholes: bool,
@@ -151,6 +154,7 @@ impl Default for Mir6502Config {
             enable_record_base_parameter_origins: false,
             select_runtime_helpers: true,
             select_widening_byte_multiply: false,
+            byte_product_shift: None,
             enable_widened_byte_products: false,
             enable_peepholes: true,
             enable_captured_byte_comparisons: false,

@@ -1063,6 +1063,8 @@ pub enum MirOp {
         effects: MirEffects,
     },
     RuntimeHelper {
+        /// Per-invocation evidence for MulByteShiftAdd. The helper is shared by trailing shift.
+        factor: Option<MirMulFactor>,
         helper: MirRuntimeHelper,
         args: Vec<MirArgHome>,
         result: Option<MirResultHome>,
@@ -1614,6 +1616,12 @@ pub enum MirResultHome {
     ReturnSlot { offset: u16 },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MirMulFactor {
+    pub literal: u8,
+    pub count: u8,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MirRuntimeHelper {
     Fault(crate::runtime_fault::RuntimeFault),
@@ -1625,6 +1633,7 @@ pub enum MirRuntimeHelper {
     Lsh32,
     Rsh32,
     MulByte,
+    MulByteShiftAdd { shift: u8 },
     Mul,
     Div,
     Mod,

@@ -473,7 +473,7 @@ pub(super) fn expand_binary_helper(
         _ => helper_for_typed_binary(*op, *width, left, right, widths,
             config.select_widening_byte_multiply, config.enable_peepholes, linked)?,
     };
-    let helper = selection.helper;
+    let helper = crate::mir6502::byte_products::factors::choose(selection.helper, binary, config);
     let result_width = runtime_helper_result_width(&helper, *width, dst);
     materialize_runtime_helper_binary(helper, Some(dst.clone()), left.clone(), right.clone(),
         selection.input_widths, result_width, layout, widths, out);
@@ -491,11 +491,19 @@ pub(super) fn materialize_runtime_helper_binary(
     temp_widths: &BTreeMap<MirTempId, MirWidth>,
     out: &mut Vec<MirOp>,
 ) {
+    let (left, right, factor) = match helper {
+        MirRuntimeHelper::MulByteShiftAdd { shift } => {
+            let (byte, factor) = crate::mir6502::byte_products::factors::arguments(&left, &right, shift)
+                .expect("selected shift/add arguments");
+            (byte.clone(), MirValue::ConstU8(factor.count), Some(factor))
+        }
+        _ => (left, right, None),
+    };
     let (left_lo, left_hi) = split_value_for_width(left, input_widths[0], layout, temp_widths);
     let (right_lo, right_hi) = split_value_for_width(right, input_widths[1], layout, temp_widths);
 
     match helper {
-        MirRuntimeHelper::MulByte | MirRuntimeHelper::DivU8 | MirRuntimeHelper::ModU8 => {}
+        MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. } | MirRuntimeHelper::DivU8 | MirRuntimeHelper::ModU8 => {}
         MirRuntimeHelper::Mul
         | MirRuntimeHelper::Div
         | MirRuntimeHelper::Mod
@@ -535,7 +543,7 @@ pub(super) fn materialize_runtime_helper_binary(
     materialize_helper_arg_to_reg(left_lo, MirReg::A, out);
     if matches!(
         helper,
-        MirRuntimeHelper::MulByte | MirRuntimeHelper::DivU8 | MirRuntimeHelper::ModU8
+        MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. } | MirRuntimeHelper::DivU8 | MirRuntimeHelper::ModU8
     ) {
         materialize_helper_arg_to_reg(right_lo, MirReg::X, out);
     } else {
@@ -544,6 +552,7 @@ pub(super) fn materialize_runtime_helper_binary(
     let effects = helper_effects(&helper);
     let args = helper_args(&helper);
     out.push(MirOp::RuntimeHelper {
+        factor,
         helper,
         args,
         result: None,
@@ -623,7 +632,7 @@ pub(super) fn runtime_helper_result_width(
     dst: &MirDef,
 ) -> MirWidth {
     match (helper, width) {
-        (MirRuntimeHelper::MulByte, _) => MirWidth::Word,
+        (MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. }, _) => MirWidth::Word,
         (MirRuntimeHelper::Mul, MirWidth::Byte) if split_def(dst.clone()).is_some() => {
             MirWidth::Word
         }

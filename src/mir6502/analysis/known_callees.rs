@@ -2574,7 +2574,7 @@ mod tests {
             MirOp::StoreIndirect { consumer: source, src: MirValue::Def(MirDef::Reg(MirReg::A)), offset: 0 },
             MirOp::IndirectByteCompound { op: MirBinaryOp::Add, target: other, source, offset: 0 },
             MirOp::Barrier { effects: MirEffects::default() },
-            MirOp::RuntimeHelper { helper: crate::mir6502::ir::MirRuntimeHelper::SArgs,
+            MirOp::RuntimeHelper { factor: None, helper: crate::mir6502::ir::MirRuntimeHelper::SArgs,
                 args: vec![], result: None, additional_results: vec![],
                 effects: MirEffects { opaque: true, ..Default::default() } },
             MirOp::Store { dst: MirAddr::Direct(MirMem::ZeroPage(MirZpSlot(99))),

@@ -728,6 +728,17 @@ particular, an unsigned byte multiply with a word consumer uses the target-owned
 This decision is derived from typed MIR values, not from source syntax, and is
 selected only when the chosen runtime makes the additional helper profitable.
 
+The generated `MulByteShiftAdd { shift: q }` variant shares a body across
+calls with the same trailing shift. Each call carries a typed
+`MirMulFactor { literal: k, count: p }` satisfying
+`k = (1 + 2^p) << q`, `1 <= p` and `p + q <= 7`. The captured byte goes in
+A. The immediately preceding operation must set X to the literal count
+`p` in the same block. Other helpers must carry no factor. The verifier
+checks the count and selected implementation after binding. The product
+returns in A/X with the same conservative scratch and flag effects as
+`MultB`. Replacing a whole group additionally requires a physical proof
+that callers cannot observe changed exit bytes `$82–$84` and `$86–$87`.
+
 It should contain:
 
 - byte-expanded word operations;
@@ -1743,6 +1754,7 @@ pub enum MirOp {
         effects: MirEffects,
     },
     RuntimeHelper {
+        factor: Option<MirMulFactor>,
         helper: MirRuntimeHelper,
         args: Vec<MirArgHome>,
         result: Option<MirResultHome>,
@@ -2498,6 +2510,8 @@ Known runtime helpers should be represented explicitly before emission.
 
 ```rust
 pub enum MirRuntimeHelper {
+    MulByte,
+    MulByteShiftAdd { shift: u8 },
     Mul,
     Div,
     Mod,
