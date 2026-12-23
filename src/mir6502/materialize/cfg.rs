@@ -1,3 +1,4 @@
+pub(super) mod rotated;
 use crate::mir6502::analysis::cfg::MirCfg;
 use crate::mir6502::analysis::counted_loops::{
     MirCountDirection, MirCountedLoop, MirCountedLoopShape, analyze_counted_loops,

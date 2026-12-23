@@ -133,6 +133,7 @@ impl Preservation {
                         memory,
                         config,
                         d.family == PointerPromotion,
+                        &self.counters,
                         &t,
                     )
                 }

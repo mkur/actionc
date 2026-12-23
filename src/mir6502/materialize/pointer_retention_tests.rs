@@ -231,7 +231,7 @@ fn promotion_receives_the_verified_retention_winner_with_or_without_witnesses() 
         let mut log = Preservation::new(enabled);
         let input = LateProgram::new(program.clone(), 0x3000);
         let selected = log.select(Family::PointerRetention, input, |p| {
-            select_costed_traced(p, &config, false, &trace)
+            select_costed_traced(p, &config, false, &CounterHomes::default(), &trace)
         }).unwrap();
         assert_ne!(selected.program(), &program);
         assert!(selected.verified());
@@ -251,7 +251,7 @@ fn pointer_selectors_leave_an_ineligible_input_unchecked() {
     let counts = std::rc::Rc::default();
     let trace = crate::mir6502::trace::Trace::with_counts(std::rc::Rc::clone(&counts));
     let input = LateProgram::new(fixture("PROC Main()\nRETURN\n"), 0x3000);
-    let retained = select_costed_traced(input, &config, false, &trace).unwrap();
+    let retained = select_costed_traced(input, &config, false, &CounterHomes::default(), &trace).unwrap();
     let promoted = select_promotion_costed_traced(retained, &config, false, &trace).unwrap();
     assert!(!promoted.verified());
     assert!(!counts.borrow().contains_key("emission_invocations"));
@@ -897,7 +897,7 @@ fn replay_uses_proposal_writes_even_when_all_routine_ids_match() {
     let changed = RewriteInput::new(&proposal);
     let trace = crate::mir6502::trace::Trace::disabled();
     let replay = |proofs: &RewriteInput<'_>| {
-        apply_with_bounded_calls_traced(&baseline, proofs, &layout, false, false, false, &trace)
+        apply_with_bounded_calls_traced(&baseline, proofs, &layout, false, false, false, &CounterHomes::default(), &trace)
             .unwrap().0
     };
     assert!(baseline.routines.iter().map(|r| r.id).eq(proposal.routines.iter().map(|r| r.id)));
@@ -1333,4 +1333,44 @@ fn rotated_counter_requires_original_ownership_and_mapped_lanes() {
     let mut changed = map.clone();
     changed.protect_execution_ranges(vec![(addr, addr+1)]);
     assert!(homes.address(r, &cell, &changed).is_none());
+}
+
+#[test]
+fn rotated_counter_y_preserves_scratch_and_rejects_live_state() {
+    use crate::mir6502::analysis::effects::classify_op;
+    let source = placed_pointers(MIX_BYTES, [Some(0xa0), Some(0xa2)]);
+    let map = memory(&source, &source, 0x3000).unwrap();
+    let (trial, _, _) = apply(&source, &source, &map, true, false).unwrap();
+    let r = &trial.routines[0];
+    let homes = CounterHomes::collect(&source);
+    let select = |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map);
+    let mut selected = r.clone();
+    assert_eq!(select(&mut selected), 1, "{r:#?}");
+    assert_eq!(select(&mut selected), 0);
+    let body = selected.blocks.iter().find(|b| matches!(b.ops.last(),
+        Some(MirOp::UpdateReg { reg: MirReg::Y, .. }))).unwrap();
+    assert!(matches!(&body.ops[0], MirOp::Store {
+        dst: MirAddr::Direct(MirMem::ZeroPage(_)),
+        src: MirValue::Def(MirDef::Reg(MirReg::Y)), ..
+    }));
+    let exit = selected.blocks.iter().find(|b| matches!(b.terminator, MirTerminator::Return)).unwrap();
+    let MirOp::Store { dst: MirAddr::Direct(mem @ MirMem::Local{..}), .. } = &exit.ops[0] else { panic!() };
+    assert!(body.ops.iter().all(|op| !classify_op(op).memory.reads(mem)));
+    for reg in [MirReg::A, MirReg::Y] {
+        let mut changed = r.clone();
+        let b = changed.blocks.iter_mut().find(|b| b.id == exit.id).unwrap();
+        b.ops.insert(0, MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
+            src: MirValue::Def(MirDef::Reg(reg)), width: MirWidth::Byte,
+        });
+        let saved = changed.clone();
+        assert_eq!(select(&mut changed), 0);
+        assert_eq!(changed, saved);
+    }
+    let mut changed = r.clone();
+    let b = changed.blocks.iter_mut().find(|b| b.id == body.id).unwrap();
+    b.ops.insert(0, MirOp::LoadImm {
+        dst: MirDef::Reg(MirReg::A), value: 3, width: MirWidth::Byte,
+    });
+    assert_eq!(select(&mut changed), 0);
 }

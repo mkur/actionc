@@ -1427,6 +1427,17 @@ machine blocks, address-taken homes, unproved aliases, hardware-backed homes,
 and conflicting register uses. When the final induction value may be read
 after the loop, the canonical exit writes the carrier back before that read.
 
+After pointer retention, a rotated ascending byte loop can already have
+a direct first entry, one increment and a separate test block. The
+[late counter selector](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md)
+reconstructs that shape from current edges. It uses pre-placement address
+control for the induction byte and checks physical aliases again on the
+proposed layout. The body may consume the incoming column through A
+only with a matching first entry and backedge. A scratch store can use Y
+at the original site before a shared indirect read and update. The exit
+writes the normalized bound to the original home. A failed proof keeps
+the memory loop eligible for all existing pointer rewrites.
+
 The same target-owned analysis recognizes the otherwise overflow-sensitive
 inclusive unsigned range `0 TO 255` as a distinct full-range shape. When all
 loop paths preserve a free index register, MIR6502 may remove the always-true

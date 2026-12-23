@@ -13,3 +13,12 @@ The [28-image comparison](../6502-codegen-refresh/images.py) uses committed inpu
 
 The read-only loop and counter ownership analysis kept all 28 images
 byte-identical, including procedure sizes and the classic controls.
+
+## Slice 2
+
+Lander's BlitXor fell from 62 to 58 bytes. The two measured calls fell
+from 2,171 to 1,787 cycles and from 2,184 to 1,800 on each runtime.
+The cartridge and standalone images fell to 7,751 and 8,551 bytes.
+The scratch store remains before the three indirect accesses. The
+column now has one write per row. The three other kernels kept
+their previous times.

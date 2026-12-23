@@ -280,7 +280,10 @@ fn finish_materialization(
     let baseline = if config.enable_peepholes
         && (config.enable_pointer_call_retention || config.enable_pointer_loop_retention)
     {
-        preservation.select(Family::PointerRetention, baseline, |baseline| materialize::pointer_retention::select_costed_traced(baseline, config, true, trace))?
+        let counters = preservation.counters.clone();
+        preservation.select(Family::PointerRetention, baseline, |baseline| {
+            materialize::pointer_retention::select_costed_traced(baseline, config, true, &counters, trace)
+        })?
     } else {
         trace.skipped("pointer-retention", "disabled-or-ineligible");
         baseline

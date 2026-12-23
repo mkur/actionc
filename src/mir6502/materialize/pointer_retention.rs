@@ -1,6 +1,7 @@
 //! Costed complete-base retention after all earlier home/placement decisions.
 use super::*;
 use crate::mir6502::{LateProgram, PreEmission, RewriteInput};
+use crate::mir6502::analysis::counted_loops::rotated::CounterHomes;
 mod direct;
 mod paged_word;
 mod promotion;
@@ -65,7 +66,7 @@ fn apply_traced(
     promote: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, false, trace)
+    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, false, &CounterHomes::default(), trace)
 }
 
 #[allow(dead_code)]
@@ -77,7 +78,7 @@ fn apply_with_bounded_calls(
     promote: bool,
     bounded_calls: bool,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, bounded_calls, &crate::mir6502::trace::Trace::disabled())
+    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, bounded_calls, &CounterHomes::default(), &crate::mir6502::trace::Trace::disabled())
 }
 
 fn apply_with_bounded_calls_traced(
@@ -87,6 +88,7 @@ fn apply_with_bounded_calls_traced(
     cfg: bool,
     promote: bool,
     bounded_calls: bool,
+    counters: &CounterHomes,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
     let proofs = source.program();
@@ -125,7 +127,7 @@ fn apply_with_bounded_calls_traced(
                     && map.execution_disjoint(address)
                     && scratch_is_unobserved(address)
             });
-        if !has_setup(r) && !indexed_copy {
+        if !has_setup(r) && !indexed_copy && !(cfg && !promote && cfg::rotated::possible(r)) {
             continue;
         }
         if promote {
@@ -323,6 +325,13 @@ fn apply_with_bounded_calls_traced(
             affected.insert(r.id);
         }
         record_prehome_rewrite_result(r.id, result, &mut stats);
+        if cfg {
+            let carried = cfg::rotated::select(r, counters, map);
+            if carried != 0 {
+                affected.insert(r.id);
+                stats.record_many(r.id, "rotated-counter-y", carried);
+            }
+        }
     }
     Some((proposed, stats, affected))
 }
@@ -628,7 +637,7 @@ pub(in crate::mir6502) fn select_costed(
     report: bool,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     select_costed_traced(
-        LateProgram::new(baseline, origin), config, report, &crate::mir6502::trace::Trace::disabled(),
+        LateProgram::new(baseline, origin), config, report, &CounterHomes::default(), &crate::mir6502::trace::Trace::disabled(),
     ).map(LateProgram::into_program)
 }
 
@@ -636,12 +645,13 @@ pub(in crate::mir6502) fn select_costed_traced(
     input: LateProgram,
     config: &Mir6502Config,
     report: bool,
+    counters: &CounterHomes,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("pointer_retention", |trace| {
         trace.snapshot("attempt-input", input.program());
 
-        select_traced(input, config, report, false, trace)
+        select_traced(input, config, report, false, counters, trace)
     })
 }
 
@@ -666,7 +676,7 @@ pub(in crate::mir6502) fn select_promotion_costed_traced(
     trace.run("pointer-promotion", |trace| {
         trace.snapshot("attempt-input", input.program());
 
-        select_traced(input, config, report, true, trace)
+        select_traced(input, config, report, true, &CounterHomes::default(), trace)
     })
 }
 
@@ -679,7 +689,7 @@ fn select(
     promote: bool,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     select_traced(
-        LateProgram::new(baseline, origin), config, report, promote, &crate::mir6502::trace::Trace::disabled(),
+        LateProgram::new(baseline, origin), config, report, promote, &CounterHomes::default(), &crate::mir6502::trace::Trace::disabled(),
     ).map(LateProgram::into_program)
 }
 
@@ -688,6 +698,7 @@ fn select_traced(
     config: &Mir6502Config,
     report: bool,
     promote: bool,
+    counters: &CounterHomes,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
     let baseline = input.program();
@@ -695,7 +706,8 @@ fn select_traced(
         config.enable_pointer_call_retention && config.enable_bounded_call_pointer_retention;
     if !baseline.routines.iter().any(|r| {
         has_setup(r) || (!promote && bounded_calls && paged_word::has_candidate(r))
-            || (!promote && config.enable_pointer_loop_retention && shared_index::has_candidate(r))
+            || (!promote && config.enable_pointer_loop_retention
+                && (shared_index::has_candidate(r) || cfg::rotated::possible(r)))
     }) {
         return Ok(input);
     }
@@ -711,6 +723,7 @@ fn select_traced(
         config.enable_pointer_loop_retention,
         promote,
         bounded_calls,
+        counters,
         trace,
     ) else {
         return Ok(input);
@@ -742,6 +755,7 @@ fn select_traced(
                     config.enable_pointer_loop_retention,
                     promote,
                     bounded_calls,
+                    counters,
                     trace,
                 )
             })
@@ -782,10 +796,10 @@ mod tests;
 
 pub(in crate::mir6502) fn replay_selected(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
-    config: &Mir6502Config, promote: bool, trace: &crate::mir6502::trace::Trace,
+    config: &Mir6502Config, promote: bool, counters: &CounterHomes, trace: &crate::mir6502::trace::Trace,
 ) -> bool {
     apply_with_bounded_calls_traced(before, &RewriteInput::new(selected), map,
         config.enable_pointer_loop_retention, promote,
         config.enable_pointer_call_retention && config.enable_bounded_call_pointer_retention,
-        trace).is_some_and(|(p, _, _)| p == *selected)
+        counters, trace).is_some_and(|(p, _, _)| p == *selected)
 }
