@@ -31,6 +31,28 @@ driver = driver.replace('let costs = routine_costs(&lf, &cycles);', '''
            .map(|(pc,c)| format!("{pc},{},{c}\\n",visits[pc])).collect();
         std::fs::write(dir.join(format!("visits-{actors}.csv")), trace).unwrap();
         let costs = routine_costs(&lf, &cycles);''')
+if '--state' in sys.argv:
+    sys.argv.remove('--state')
+    driver = driver.replace('let mut visits =', r'''
+        let mut state = Vec::new();
+        let base = game.listing.lines()
+            .find_map(|s| s.strip_prefix("ACTIONC_ORIGIN = $")).unwrap();
+        let bots = game.listing.lines()
+            .find_map(|s| s.strip_prefix("global_PLAY_bots = ACTIONC_ORIGIN + $")).unwrap();
+        let bots = u16::from_str_radix(base,16).unwrap() + u16::from_str_radix(bots,16).unwrap();
+        let player = game.addr("PLAY_robot")..=game.addr("PLAY_burning");
+        let cells = game.word("ROOM_cells");
+        let mut visits =''')
+    driver = driver.replace('peak = peak.max(end - start);', r'''
+            peak = peak.max(end - start);
+            state.extend(player.clone().map(|addr| game.read(addr)));
+            for range in [bots..bots+28, cells..cells+800, 0xa000..0xb000] {
+                state.extend(range.map(|addr| game.read(addr)));
+            }''')
+    driver = driver.replace('let trace: String =', r'''
+        assert!(!state.is_empty());
+        std::fs::write(dir.join(format!("state-{actors}.bin")), state).unwrap();
+        let trace: String =''')
 assert 'let mut game = Game {vm,listing};' in driver and 'let bytes = image.len()' in driver
 (out / 'driver.rs').write_text(driver)
 args = []

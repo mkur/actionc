@@ -184,3 +184,89 @@ fn sargs_capture_allows_no_unproved_callback_or_vector_write() {
         );
     }
 }
+
+#[test]
+fn sargs_scratch_overwrite_must_reach_the_join_on_both_paths() {
+    let runtime = Runtime::Standalone;
+    // Isolate the reaching-definition query from instruction selection.
+    // These synthetic reads and stores have fixed addresses in every layout.
+    use crate::mir6502::late_cleanup::{row_reads::RowReads, scratch_read_aliases};
+    let t = Trace::disabled();
+    let input = LateProgram::new(program(SOURCE, runtime), 0x3000);
+    let view = input.view();
+    let map = view
+        .measure(&t)
+        .unwrap()
+        .protected_memory(&[input.program()], &t);
+    let check = |p: &MirProgram| {
+        let aliases = scratch_read_aliases(p, &map, &t);
+        RowReads::new(p, &map, &aliases).prove_lanes(&[0x84])
+    };
+    let mut p = input.into_program();
+    let r = p.routines.iter_mut().find(|r| r.name == "Receive").unwrap();
+    let lane = MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0x84)));
+    let store = MirOp::Store {
+        dst: lane.clone(),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    };
+    let load = MirOp::Load {
+        dst: MirDef::Reg(MirReg::A),
+        src: lane,
+        width: MirWidth::Byte,
+    };
+    let edge = |id| MirEdge::plain(MirBlockId(id));
+    let block = |id, ops, terminator| MirBlock {
+        id: MirBlockId(id),
+        label: format!("arm{id}"),
+        params: vec![],
+        ops,
+        terminator,
+    };
+    r.blocks.truncate(1);
+    r.blocks[0].ops.truncate(1);
+    r.blocks[0].terminator = MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::ZSet),
+        then_edge: edge(101),
+        else_edge: edge(102),
+    };
+    r.blocks.extend([
+        block(101, vec![store.clone()], MirTerminator::Jump(edge(103))),
+        block(102, vec![store], MirTerminator::Jump(edge(103))),
+        block(103, vec![load], MirTerminator::Return),
+    ]);
+    assert_eq!(check(&p), Ok(()));
+    let r = p.routines.iter_mut().find(|r| r.name == "Receive").unwrap();
+    r.blocks[2].ops.clear();
+    assert_eq!(check(&p), Err("incoming-read"));
+}
+
+#[test]
+fn sargs_binding_controls_each_call_payload_independently() {
+    let source = "BYTE out=$900
+PROC Receive(BYTE a CARD b BYTE c,d) out=a+d RETURN
+PROC Second(BYTE a CARD b BYTE c,d,e) out=a+e RETURN
+PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
+    let runtime = Runtime::Standalone;
+    let mut p = program(source, runtime);
+    let i = p.routines.iter().position(|r| r.name == "Receive").unwrap();
+    let binding = bind(&p, &p.routines[i], Form::Loop).unwrap();
+    let MirOp::SArgsCapture { generated, .. } = &mut p.routines[i].blocks[0].ops[0] else {
+        unreachable!()
+    };
+    *generated = Some(binding);
+    let origin = 0x3000;
+    let mut out = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
+    let summary = emit::emit_program(&p, origin, &mut out).unwrap();
+    let output = codegen_output(
+        out.finish_with_relocations().unwrap(),
+        origin,
+        summary,
+        runtime,
+        &p,
+    );
+    let listing = crate::compiler::artifacts::format_listing_with_boundaries(&output);
+    assert_eq!(listing.matches("; SArgs descriptor").count(), 1);
+    assert!(listing.contains("| copy 6 parameter bytes"));
+    assert!(listing.contains("JSR.A proc_actionc_Capture_r"));
+}

@@ -3128,4 +3128,11 @@ the owner, frame, dependency or entry position invalidates that binding.
 The shared invocation summary reads all ABI lanes and defines every
 destination byte on normal return. Only the selected implementation
 contributes scratch writes. Both forms test BRKKEY after capture.
+A staged loop or descending unroll uses the incoming register staging
+bytes at `$A0–$A2`. Direct copies store A/X/Y to their placed slots
+before loading the remaining inputs. No generated entry writes
+`$82–$85`. The copy leaves Y at `$FF`. The shared tail reproduces C/V
+for the proven binary-mode return address range. A jump to the bound Break entry preserves the capture call's
+stack depth. The original generic path remains available to overrides,
+cartridge builds and applications with unproved handler effects.
 See the [specialization contract](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture).

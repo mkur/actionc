@@ -1451,6 +1451,7 @@ PROC Main() Receive(1,2,3,4) RETURN",
     ));
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for origin in [0x3000, 0x41c7] {
+            let mut generic_cycles = None;
             for (enabled, direct, unroll) in [
                 (false, false, false),
                 (true, false, false),
@@ -1545,7 +1546,11 @@ PROC Main() Receive(1,2,3,4) RETURN",
                     let mut writes = vec![];
                     let mut frame = vec![0; 5];
                     let end = if key == 0 { 0x780 } else { resume };
+                    let mut start = None;
                     for _ in 0..200 {
+                        if vm.cpu().registers().pc == entry {
+                            start = Some(vm.cpu().cycles());
+                        }
                         if vm.cpu().registers().pc == end {
                             break;
                         }
@@ -1572,6 +1577,17 @@ PROC Main() Receive(1,2,3,4) RETURN",
                         let stack = machine::bytes(&vm, 0x101 + u16::from(r.sp), 2);
                         assert_eq!(u16::from_le_bytes([stack[0], stack[1]]) + 1, resume);
                     } else {
+                        let cycles = vm.cpu().cycles() - start.unwrap();
+                        if generated {
+                            assert!(cycles < generic_cycles.unwrap());
+                            let absolute = u64::from(base >= 256);
+                            let fastest = if direct { 45 + 5 * absolute }
+                                else if unroll { 63 + 5 * absolute } else { 102 };
+                            let page_cost = if direct || unroll { 1 } else { 5 };
+                            assert!((fastest..=fastest + page_cost).contains(&cycles), "{cycles}");
+                        } else {
+                            assert_eq!(*generic_cycles.get_or_insert(cycles), cycles);
+                        }
                         assert_eq!((r.a, r.x, r.y, r.sp), (key, 2, 0xff, sp.wrapping_sub(2)));
                         assert_eq!(r.status & 0xc3, key & 0x80);
                         for _ in 0..60 {

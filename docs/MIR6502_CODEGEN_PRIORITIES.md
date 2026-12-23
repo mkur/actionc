@@ -1,6 +1,6 @@
 # MIR6502 code generation priorities
 
-23 December 2026 · Bounded row address qualification
+23 December 2026 · Argument capture qualification
 
 **Priorities 1 through 4 are implemented.** The multiplication
 [qualification results](benchmarks/6502-multiplication-specializations/README.md)
@@ -18,6 +18,14 @@ practice the specialized multiplier alone saves 4.78% of cycles. After
 the five indexed table loads it saves just 0.10% of the remaining cycles.
 The [compiler results](benchmarks/6502-row-products/compiler.md) measure
 the five generated loads, including the compiler's own placement choices.
+
+[SArgs specialization](benchmarks/6502-sargs/README.md) is enabled.
+The stock matrix is byte-identical. With an explicit default-vector
+promise, four-enemy practice saves six bytes and 4.65% of its cycles.
+The next question for wide calls is whether the compiler can prove
+vector preservation across more bounded writes and cover the remaining
+runtime scratch readers. Expanding the copy strategies alone cannot
+address either refusal.
 
 ## Current order
 

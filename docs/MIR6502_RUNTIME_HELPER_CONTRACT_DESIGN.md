@@ -1,9 +1,9 @@
 # MIR6502 runtime and standard library contracts
 
 The shared contracts were implemented and qualified on 17 November 2026.
-[Specializing SArgs capture](#specializing-sargs-capture) is a proposal
-dated 23 December 2026. Its [implementation plan](MIR6502_SARGS_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
-starts with fixed-count copies and a shared BREAK check.
+[Specializing SArgs capture](#specializing-sargs-capture) was implemented
+on 23 December 2026. See the [implementation plan](MIR6502_SARGS_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
+and [qualification results](benchmarks/6502-sargs/README.md#selection-results).
 
 The [implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
 delivers SArgs capture support first, followed by arithmetic helpers and selected
@@ -380,7 +380,7 @@ library audit or new test matrix is not a prerequisite.
 
 ### Specializing SArgs capture
 
-**Proposed for optimized MIR6502.** Choose how each callee copies its
+**Enabled for optimized MIR6502.** Choose how each callee copies its
 arguments once its frame has been placed. The caller still supplies the
 same bytes in the same order. Keep the existing direct path through four
 bytes. For 5–96 bytes, start with generic capture and replace it only
@@ -403,7 +403,7 @@ Those 400 calls need just two specialized entries.
 | Unrolled copy | Keep the same staging and descending order. Emit one load and store per byte, accounting for the actual addressing modes and required exit state. |
 | Direct stores | Store incoming registers into their final slots and copy the remaining ABI bytes directly. Require a safe schedule for every lane and proof that the omitted staging writes and changed order are unobservable. |
 
-Start with the fixed-count loop. All three alternatives use a regular
+All three generated forms use a regular
 `JSR` without inline data and can share a tail that checks BREAK. The
 callee resumes at the instruction after the call. Keep the original
 caller setup, callee signature, frame extent, parameter addresses and
@@ -484,7 +484,20 @@ For that loop layout the size change was `17 × sites − 45` bytes.
 The fixed saving depends on retiring the helper. In that layout the
 loop wins for Mr. Robot and loses for Lander.
 The unrolled Mr. Robot build fails the size check despite its cycle
-savings. Direct stores remain unmeasured.
+savings. Direct stores were outside that trial.
+
+The [implemented selector](../src/mir6502/sargs/selector.rs) requires an
+exiting BREAK vector under the existing error contract. An unresolved
+or program-installed handler retains generic capture. The argument
+window must be disjoint from the complete destination. The linked budget
+allows fewer than 55 bytes for the individual copies. The three-byte
+descriptor credits pay for all jumps with one fallthrough, and the
+shared tail costs 12 bytes. The [cost table](../src/mir6502/sargs/cost.rs)
+compares the fastest generic path to a conservative generated bound
+including all possible branch page penalties. Each owner is scored once.
+The [measured comparison](benchmarks/6502-sargs/README.md#isolating-the-break-vector-condition)
+separates the unchanged stock practice image from the declared-vector
+experiment.
 
 Compare all choices against the same placed generic program. Estimate
 instruction bytes and normal-path cycles per entry, including calls,

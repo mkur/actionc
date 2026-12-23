@@ -177,3 +177,54 @@ PROC Main() RETURN");
         }
     }
 }
+
+#[test]
+fn sargs_split_pointer_and_long_cross_a_page_with_an_unused_leading_byte() {
+    let n = nir("BYTE first=$0900,last=$0907
+CARD pointerValue=$0901
+LONGCARD number=$0903
+PROC Receive(BYTE unused,tag BYTE POINTER ptr LONGCARD value BYTE tail)
+ first=tag pointerValue=ptr number=value last=tail
+RETURN
+PROC Main() Receive(1,2,$3456,$12345678,9) RETURN");
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for origin in [0x3000, 0x30fe, 0x41c7] {
+            for (enabled, direct, unroll) in [
+                (false, false, false), (true, false, false),
+                (true, true, false), (true, false, true),
+            ] {
+                let opts = Mir6502Config {
+                    initial_error_handler_exits: true,
+                    enable_sargs_specialization: enabled,
+                    enable_direct_sargs: direct,
+                    enable_unrolled_sargs: unroll,
+                    enable_parameter_home_selection: false,
+                    ..config()
+                };
+                let output = mir6502::generate_output_with_config_and_runtime(
+                    &n, origin, &opts, runtime,
+                ).unwrap();
+                let entry = output.routine_addresses.iter()
+                    .find(|r| r.name == "Receive").unwrap().address;
+                let frame = output.map.storage_symbols.iter()
+                    .find(|s| s.name.ends_with("unused")).unwrap().address;
+                assert_eq!(frame, origin);
+                let generated = enabled && runtime == Runtime::Standalone;
+                let copy = output.map.routine_ranges.iter().find(|r|
+                    r.name.starts_with("ACTION.RUNTIME.ACTIONC::Capture_r"));
+                assert_eq!(copy.map(|r| r.end - r.start),
+                    generated.then_some(if direct {41} else if unroll {53} else {17}));
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output)).unwrap();
+                vm.bus_mut().ram_mut().map(0x8ff, &[0x5a; 10]).unwrap();
+                let args = [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0, 0x43];
+                vm = machine::call(vm, &mut Observe, entry, &args);
+                assert_eq!(machine::bytes(&vm, frame, 9), args);
+                assert_eq!(machine::bytes(&vm, 0x900, 8), args[1..]);
+                for guard in [0x8ff, 0x908] {
+                    assert_eq!(machine::bytes(&vm, guard, 1), [0x5a]);
+                }
+            }
+        }
+    }
+}

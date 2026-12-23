@@ -155,7 +155,7 @@ reads, contiguous destination frame writes, `$82–$85` scratch, stack
 effects and BREAK state at `$11`. Use the existing capture validity
 checks, including the 5–96 byte limit.
 
-The [SArgs specialization proposal](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
+The [SArgs specialization contract](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
 keeps the same incoming lanes, frame and BREAK behavior. A generated
 copy must prove every changed observation against the selected provider.
 Only the standalone link can recover bytes by removing the generic body.

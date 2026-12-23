@@ -1,7 +1,13 @@
 # MIR6502 implementation plan for SArgs specialization
 
-23 December 2026 · Proposed · [Capture design](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
+23 December 2026 · Implemented and qualified · [Capture design](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
 · [Provider rules](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md#sargs-and-the-destination-scratch-pair)
+
+All eight slices are complete. [Qualification](benchmarks/6502-sargs/README.md)
+separates the unchanged 28 stock images from the declared-vector
+practice run. Optimized MIR6502 enables all three generated forms.
+Program-installed or unresolved callbacks keep generic capture.
+The following steps record the implementation order.
 
 **Make the fixed-count loop the first complete optimization.** Prove it
 against the generic helper, including BREAK, then add direct stores and

@@ -168,3 +168,15 @@ unique physical objects or byte savings. No candidate emission or proof replay i
 performed by this diagnostic. Candidate attribution additionally covers local
 selectors for direct fixed-pointer placement, direct word-to-indirect copying
 and word-array value staging; shared structural analysis remains separate.
+
+## Wide argument capture
+
+The `sargs` selector reports the first refusal or acceptance of each
+candidate group in `sargs-link`. An optional `sargs-direct` refusal can
+still allow a staged copy. `sargs-entry` records the owner, form, copy
+bytes and normal-return cycle bounds including the call. `sargs-size`
+records measured packaged bytes before and after the proposal.
+`sargs_trials` counts proposals sent to emission across all selector
+inputs. The selected image's `sargs-final` records identify the actual
+static entries, including generic cartridge calls. Dynamic visits come
+from [VM measurements](benchmarks/6502-sargs/README.md).

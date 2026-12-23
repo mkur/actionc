@@ -265,6 +265,10 @@ for runtime in cart standalone; do
     run_reorigin_case "$fixture-mir6502-$runtime" "mir6502" "modern" "mir6502" \
       "fixtures/runtime/$fixture.act" '$3000' '$41C7' ast "$runtime"
   done
+  for fixture in listing/mads_generated_capture runtime/standalone_sargs; do
+    run_reorigin_case "${fixture##*/}-mir6502-$runtime" "mir6502" "modern" "mir6502" \
+      "fixtures/$fixture.act" '$3000' '$41C7' ast "$runtime"
+  done
   for fixture in mads_sargs mads_sargs_override mads_runtime_summary mads_user_names mads_module_names; do
     run_reorigin_case "$fixture-compatibility-$runtime" "compatibility" "legacy" "classic" \
       "fixtures/listing/$fixture.act" '$3000' '$41C7' ast "$runtime"

@@ -996,34 +996,28 @@ fn mir6502_standalone_without_helpers_adds_no_runtime_routines() {
 }
 
 #[test]
-fn mir6502_standalone_links_only_the_sargs_dependency_group() {
-    let fixture =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sargs.act");
-    let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
-        .args([
-            "--profile",
-            "modern",
-            "--backend",
-            "mir6502",
-            "--runtime",
-            "standalone",
-            "--emit-map",
-        ])
-        .arg(&fixture)
-        .output()
-        .expect("emit standalone SArgs map");
-    assert!(
-        output.status.success(),
-        "standalone SArgs compilation failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let map = String::from_utf8_lossy(&output.stdout);
-    assert!(map.contains("runtime-binding SArgs"));
-    assert!(map.contains("ACTION.RUNTIME.SYSLIB::SArgs"));
-    assert!(map.contains("ACTION.RUNTIME.SYSLIB::Break"));
-    assert!(map.contains("ACTION.RUNTIME.SYSLIB::Error"));
-    for unused in ["LShift", "RShift", "MultI", "DivI", "RemI"] {
-        assert!(!map.contains(&format!("ACTION.RUNTIME.SYSLIB::{unused}")));
+fn mir6502_standalone_links_only_the_selected_capture_and_break_dependencies() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sargs.act");
+    for generic in [false, true] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_actionc-emit"));
+        cmd.args(["--profile", "modern", "--backend", "mir6502", "--runtime", "standalone", "--emit-map"]);
+        if generic {
+            cmd.arg("--initial-error-handler-may-return");
+        }
+        let output = cmd.arg(&fixture).output().unwrap();
+        let warnings = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{warnings}");
+        let map = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(map.contains("runtime-binding SArgs"), generic);
+        assert_eq!(map.contains("ACTION.RUNTIME.SYSLIB::SArgs"), generic);
+        assert_eq!(map.matches("runtime-binding Capture_r").count(), usize::from(!generic));
+        assert_eq!(map.contains("runtime-binding CaptureBreak"), !generic);
+        assert_eq!(map.contains("runtime-binding Break "), !generic);
+        assert!(map.contains("ACTION.RUNTIME.SYSLIB::Break"));
+        assert!(map.contains("ACTION.RUNTIME.SYSLIB::Error"));
+        for unused in ["LShift", "RShift", "MultI", "DivI", "RemI"] {
+            assert!(!map.contains(&format!("ACTION.RUNTIME.SYSLIB::{unused}")));
+        }
     }
 }
 

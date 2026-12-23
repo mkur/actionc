@@ -1,0 +1,9 @@
+BYTE out=$0600
+CARD saved=$0700
+PROC Receive(BYTE a CARD b BYTE c,d)
+  saved=@b out=a+d
+RETURN
+PROC Main()
+  Receive(1,2,3,4)
+  DO OD
+RETURN

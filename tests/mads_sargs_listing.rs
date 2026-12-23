@@ -191,3 +191,27 @@ impl Drop for TestDir {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+#[test]
+fn generated_capture_keeps_inline_parameter_names_and_decodes_the_continuation() {
+    let path = fixture().with_file_name("mads_generated_capture.act");
+    for origin in [0x3000, 0x30fe, 0x41c7] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(Runtime::Standalone)
+            .with_origin(origin);
+        let selected = compile_file(&path, &options).unwrap();
+        assert!(!selected.warnings().is_empty(), "the linked Break still uses SYSLIB");
+        let listing = selected.source_listing();
+        assert_payloads(&listing, 0);
+        assert_parameter(&listing, "param_Receive_a:", ".BYTE $00", "a");
+        assert_parameter(&listing, "param_Receive_b:", ".WORD $0000", "b");
+        assert_parameter(&listing, "param_Receive_d:", ".BYTE $00", "d");
+        let mut lines = listing.lines();
+        lines.find(|l| l.trim_start().starts_with("JSR.A proc_actionc_Capture_r")).unwrap();
+        assert!(lines.next().unwrap().trim_start().starts_with("LDA #<(param_Receive_b)"));
+        assert!(!listing.contains("proc_syslib_SArgs"));
+        let generic = compile_file(&path, &options.with_initial_error_handler_exits(false)).unwrap();
+        assert_payloads(&generic.source_listing(), 1);
+        assert!(selected.object_bytes().len() < generic.object_bytes().len());
+    }
+}
