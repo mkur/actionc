@@ -872,7 +872,7 @@ pub(super) fn append_runtime_helper_requirements(
         .flat_map(|block| &block.ops)
         .filter_map(|op| match op {
             MirOp::RuntimeHelper { helper, .. } => Some(*helper),
-            MirOp::SArgsCapture { .. } => Some(MirRuntimeHelper::SArgs),
+            MirOp::SArgsCapture { generated: None, .. } => Some(MirRuntimeHelper::SArgs),
             _ => None,
         })
         .collect::<BTreeSet<_>>();

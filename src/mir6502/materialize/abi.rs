@@ -790,6 +790,7 @@ fn action_abi_sargs_param_prologue(
     }
     helpers.push(MirRuntimeHelper::SArgs);
     vec![MirOp::SArgsCapture {
+        generated: None,
         first_param: *first_param,
         byte_count: arg_bytes,
         effects: helper_effects(&MirRuntimeHelper::SArgs),

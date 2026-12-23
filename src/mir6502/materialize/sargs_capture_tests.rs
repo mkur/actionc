@@ -64,7 +64,7 @@ fn sargs_capture_rejects_invalid_targets_counts_frames_and_effects() {
     for case in 0..6 {
         let mut invalid = p.clone();
         let r = invalid.routines.iter_mut().find(|r| r.name == "Capture").unwrap();
-        let MirOp::SArgsCapture { first_param, byte_count, effects } = &mut r.blocks[0].ops[0]
+        let MirOp::SArgsCapture { first_param, byte_count, effects, .. } = &mut r.blocks[0].ops[0]
             else { panic!() };
         match case {
             0 => *first_param = crate::nir::ParamId(999),

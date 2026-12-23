@@ -736,6 +736,7 @@ mod tests {
             ),
             (
                 MirOp::SArgsCapture {
+                    generated: None,
                     first_param: crate::nir::ParamId(0),
                     byte_count: 2,
                     effects: effects.clone(),

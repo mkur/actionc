@@ -181,12 +181,17 @@ impl Observations {
             if consumer == Consumer::PointerReads {
                 // Incomplete or not-yet-resolved MIR has no selected body
                 // whose reads can substitute for the missing declaration.
-                result.unknown_capture = p
-                    .routines
-                    .iter()
-                    .flat_map(|r| &r.blocks)
-                    .flat_map(|b| &b.ops)
-                    .any(|op| matches!(op, MirOp::SArgsCapture { .. }));
+                for r in &p.routines {
+                    for op in r.blocks.iter().flat_map(|b| &b.ops) {
+                        if let MirOp::SArgsCapture { .. } = op {
+                            if let Some(capture) = sargs_capture(p, r, op) {
+                                result.capture_bytes = result.capture_bytes.max(capture.inputs.len() as u16);
+                            } else {
+                                result.unknown_capture = true;
+                            }
+                        }
+                    }
+                }
             }
             if consumer != Consumer::NamedHomes || p.machine_blocks.is_empty() {
                 return result;

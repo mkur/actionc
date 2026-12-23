@@ -1069,8 +1069,9 @@ pub enum MirOp {
         additional_results: Vec<MirCallResult>,
         effects: MirEffects,
     },
-    /// Atomic SArgs call and inline frame descriptor, introduced by ABI capture.
+    /// One callee entry. Only the generic binding consumes inline descriptor data.
     SArgsCapture {
+        generated: Option<std::sync::Arc<super::sargs::Capture>>,
         first_param: ParamId,
         byte_count: u16,
         effects: MirEffects,

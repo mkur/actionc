@@ -802,8 +802,9 @@ fn op_summary(op: &MirOp) -> String {
             register_set_summary(&abi.preserves),
             effects_summary(effects)
         ),
-        MirOp::SArgsCapture { first_param, byte_count, effects } => format!(
-            "sargs-capture param p{} bytes={} effects={}", first_param.0, byte_count, effects_summary(effects)),
+        MirOp::SArgsCapture { first_param, byte_count, generated, effects } => format!(
+            "sargs-capture param p{} bytes={}{} effects={}", first_param.0, byte_count,
+            generated.as_ref().map_or_else(String::new, |g| format!(" {:?}", g)), effects_summary(effects)),
         MirOp::RuntimeHelper {
             factor,
             helper,

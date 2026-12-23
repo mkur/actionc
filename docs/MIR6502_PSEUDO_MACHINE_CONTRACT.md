@@ -3116,3 +3116,16 @@ block this initial proof. Source record/pointer reads are not moved, narrowed
 or removed. Zero-trip loops still execute the original capture and arithmetic.
 The final code, home, image and occupied zero-page budgets cannot increase.
 This is MIR6502 target strategy; SemIR meaning and verified NIR stay unchanged.
+
+### Bound argument capture
+
+MIR6502 keeps one typed `SArgsCapture` at entry for a wide, contiguous
+parameter frame. Its generic form calls the selected SArgs provider and
+consumes the three-byte frame descriptor. A generated form binds a copy
+strategy to the owning routine, ordered parameter IDs, offsets, homes and
+reviewed Break closure. It uses a plain call with no descriptor. Changing
+the owner, frame, dependency or entry position invalidates that binding.
+The shared invocation summary reads all ABI lanes and defines every
+destination byte on normal return. Only the selected implementation
+contributes scratch writes. Both forms test BRKKEY after capture.
+See the [specialization contract](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture).

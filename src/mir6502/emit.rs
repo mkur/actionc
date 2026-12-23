@@ -3630,6 +3630,9 @@ fn emit_op(
             emitter,
         ),
         MirOp::Call { target, .. } => emit_call(ctx, routine, block, target, emitter),
+        MirOp::SArgsCapture { generated: Some(_), .. } => {
+            unsupported(ctx, routine, block, "generated capture requires a bound entry");
+        }
         MirOp::SArgsCapture { first_param, byte_count, .. } => {
             // The descriptor copies a contiguous frame; validate actual layout too.
             let target_mem = MirMem::Param { id: *first_param, offset: 0 };

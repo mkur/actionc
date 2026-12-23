@@ -73,6 +73,7 @@ fn block_local_spill_redefinitions_can_cross_dead_call_sites() {
         effects: MirEffects::default(),
     };
     let capture = MirOp::SArgsCapture {
+        generated: None,
         first_param: ParamId(0),
         byte_count: 1,
         effects: MirEffects::default(),

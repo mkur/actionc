@@ -153,7 +153,7 @@ pub(super) const SARGS_STATE: &[crate::codegen::ZeroPage] = &[crate::codegen::ru
 
 /// Structural facts also checked before a deferred helper binding is resolved.
 pub(super) fn canonical_sargs_capture(routine: &MirRoutine, op: &MirOp) -> bool {
-    let MirOp::SArgsCapture { first_param, byte_count, effects } = op else { return false };
+    let MirOp::SArgsCapture { first_param, byte_count, effects, .. } = op else { return false };
     matches!(routine.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry)
         && routine.frame.params.first().is_some_and(|p| p.base == MirStorageBase::Param(*first_param))
         && (crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES + 1..=256).contains(byte_count)
@@ -169,8 +169,14 @@ pub(super) fn sargs_capture(
     routine: &MirRoutine,
     op: &MirOp,
 ) -> Option<CaptureSummary> {
-    let MirOp::SArgsCapture { byte_count, .. } = op else { return None };
-    selected_helper(program, MirRuntimeHelper::SArgs)?;
+    let MirOp::SArgsCapture { byte_count, generated, .. } = op else { return None };
+    let scratch = if let Some(binding) = generated {
+        if !binding.valid(program, routine) { return None; }
+        binding.scratch()
+    } else {
+        selected_helper(program, MirRuntimeHelper::SArgs)?;
+        (0x82..=0x85).chain(0xa0..=0xa2).collect()
+    };
     // All incoming bytes must fit in the ABI's $A0-based window.
     if *byte_count > 96 || !canonical_sargs_capture(routine, op) { return None; }
     let mut definitions = Vec::new();
@@ -193,8 +199,7 @@ pub(super) fn sargs_capture(
             .map(|offset| super::abi::action_arg_home(offset, MirWidth::Byte))
             .collect(),
         definitions,
-        scratch: (0x82..=0x85)
-            .chain(0xa0..=0xa2)
+        scratch: scratch.into_iter()
             .map(|b| MirMem::FixedZeroPage(MirFixedZpSlot(b)))
             .collect(),
         state_reads: SARGS_STATE.iter()
