@@ -321,12 +321,17 @@ pub(super) fn expose_zero_extended_binary_inputs(
     routine: &mut crate::mir6502::ir::MirRoutine,
     config: &Mir6502Config,
 ) {
-    let use_def = MirTempUseDefIndex::from_routine(routine);
     if config.enable_widened_byte_products && config.enable_peepholes
         && config.select_runtime_helpers && config.select_widening_byte_multiply
     {
-        products::expose(routine, &use_def);
+        products::expose(routine);
     }
+    if !routine.blocks.iter().flat_map(|b| &b.ops).any(|op| matches!(op,
+        MirOp::Binary { op: MirBinaryOp::UDiv | MirBinaryOp::UMod, width: MirWidth::Word, .. }))
+    {
+        return;
+    }
+    let use_def = MirTempUseDefIndex::from_routine(routine);
     for block in &mut routine.blocks {
         let mut extended = BTreeMap::new();
         for op in &mut block.ops {

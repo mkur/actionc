@@ -1,149 +1,218 @@
 //! Expose unsigned operand widths to the regular word helper selector.
 //! Never reload the byte's original storage or change its computation.
-use super::{MirTempUseDefIndex, single_captured_value, value_is_known_byte};
-use crate::mir6502::analysis::sites::MirSite;
+use super::{MirTempUseDefIndex, value_is_known_byte};
+use crate::mir6502::analysis::{sites::MirSite, use_def::{MirTempLane, MirTempRequirement}};
 use crate::mir6502::ir::*;
-use crate::mir6502::materialize::collect_routine_temp_widths;
-use std::collections::BTreeMap;
+use crate::mir6502::materialize::{collect_routine_temp_widths, constant_value_u16};
+use std::cell::LazyCell;
+use std::collections::{BTreeMap, BTreeSet};
 
-fn operand(
-    value: &MirValue,
-    preceding: &[MirOp],
-    site: MirSite,
-    widths: &BTreeMap<MirTempId, MirWidth>,
-    index: &MirTempUseDefIndex,
-) -> Option<(MirValue, Option<usize>)> {
-    if value_is_known_byte(value, widths) && single_captured_value(value, index) {
-        return Some((value.clone(), None));
-    }
-    let MirValue::Def(MirDef::VTemp(id)) = value else {
-        return None;
-    };
-    if !single_captured_value(value, index)
-        || !index.uses_of_temp(*id).iter().all(|u| u.site == site)
-    {
-        return None;
-    }
-    // CARD(a) * CARD(b) can capture b between the two extensions. The
-    // load stays exactly where it was and must feed the second extension.
-    let mut second = None;
-    for (i, op) in preceding.iter().enumerate().rev().take(3) {
-        match op {
-            MirOp::Extend {
-                dst: MirDef::VTemp(dst),
-                src,
-                from_width: MirWidth::Byte,
-                to_width: MirWidth::Word,
-                signed: false,
-            } if single_captured_value(src, index) && value_is_known_byte(src, widths) => {
-                if dst == id {
-                    return Some((
-                        MirValue::Word {
-                            lo: Box::new(src.clone()),
-                            hi: Box::new(MirValue::ConstU8(0)),
-                        },
-                        Some(i),
-                    ));
-                }
-                second = Some(src);
-            }
-            MirOp::Load { dst, width: MirWidth::Byte, .. } if matches!(second, Some(MirValue::Def(def)) if def == dst) =>
-                {}
-            _ => break,
-        }
-    }
-    None
+/// A full word product on the original block. Constants and zero high
+/// lanes stay in the operands so helper selection can use the typed values.
+struct Product {
+    inputs: [MirValue; 2],
+    remove: [Option<usize>; 2],
 }
 
-// Use the very same operand proof when deciding whether to pay for a
-// second image. Delay the indexes until we see a nontrivial word product.
-pub(in crate::mir6502) fn might_benefit(routine: &MirRoutine) -> bool {
-    use crate::mir6502::materialize::constant_value_u16;
-    let index = std::cell::LazyCell::new(|| MirTempUseDefIndex::from_routine(routine));
-    let widths = std::cell::LazyCell::new(|| collect_routine_temp_widths(routine));
-    routine.blocks.iter().any(|block| {
-        block.ops.windows(2).enumerate().any(|(i, pair)| {
-            let [
-                MirOp::Extend { signed: false, .. },
-                MirOp::Binary {
-                    op: MirBinaryOp::Mul,
-                    width: MirWidth::Word,
-                    left,
-                    right,
-                    carry_in: None,
-                    carry_out: MirCarryOut::Ignore,
-                    ..
-                },
-            ] = pair
-            else {
-                return false;
-            };
-            if [left, right]
+struct Captures<'a> {
+    widths: &'a BTreeMap<MirTempId, MirWidth>,
+    index: &'a MirTempUseDefIndex,
+    block: MirBlockId,
+}
+
+impl Captures<'_> {
+    fn byte(&self, value: &MirValue, before: usize) -> bool {
+        if !value_is_known_byte(value, self.widths) {
+            return false;
+        }
+        let lane = match value {
+            MirValue::ConstU8(_) | MirValue::ConstU16(_) => return true,
+            MirValue::Word { lo, .. } => return self.byte(lo, before),
+            MirValue::Def(MirDef::VTemp(temp)) => MirTempLane {
+                temp: *temp,
+                byte: 0,
+            },
+            MirValue::Def(MirDef::VTempByte { id, byte }) => MirTempLane {
+                temp: *id,
+                byte: *byte,
+            },
+            _ => return false,
+        };
+        self.index
+            .unique_definition(lane)
+            .is_some_and(|def| match def.site {
+                MirSite::BlockEntry { block } => block == self.block,
+                MirSite::Op { block, op_index } => block == self.block && op_index < before,
+                MirSite::Terminator { .. } => false,
+            })
+    }
+
+    fn operand(
+        &self,
+        value: &MirValue,
+        ops: &[MirOp],
+        at: usize,
+    ) -> Option<(MirValue, Option<usize>)> {
+        if self.byte(value, at) {
+            return Some((value.clone(), None));
+        }
+        let MirValue::Def(MirDef::VTemp(id)) = value else {
+            return None;
+        };
+        let product = MirSite::Op {
+            block: self.block,
+            op_index: at,
+        };
+        let definition = |byte| {
+            self.index
+                .unique_definition(MirTempLane { temp: *id, byte })
+        };
+        let source = definition(0)?.site;
+        let MirSite::Op { block, op_index } = source else {
+            return None;
+        };
+        if block != self.block
+            || op_index >= at
+            || definition(1)?.site != source
+            || self
+                .index
+                .uses_of_temp(*id)
+                .iter()
+                .any(|u| u.site != product || u.requirement != MirTempRequirement::Full(*id))
+        {
+            return None;
+        }
+        let MirOp::Extend {
+            dst: MirDef::VTemp(dst),
+            src,
+            from_width: MirWidth::Byte,
+            to_width: MirWidth::Word,
+            signed: false,
+        } = &ops[op_index]
+        else {
+            return None;
+        };
+        if dst != id || !self.byte(src, op_index) {
+            return None;
+        }
+        let word = MirValue::Word {
+            lo: Box::new(src.clone()),
+            hi: Box::new(MirValue::ConstU8(0)),
+        };
+        Some((word, Some(op_index)))
+    }
+}
+
+fn load_defines(load: &MirOp, value: &MirValue) -> bool {
+    matches!((load, value), (
+        MirOp::Load { dst, width: MirWidth::Byte, src: MirAddr::Direct(_) },
+        MirValue::Def(def)
+    ) if dst == def)
+}
+
+/// All operations between the earliest removed extension and the product
+/// must belong to these captures. Never search past a barrier or extra load.
+fn adjacent(before: &[MirOp], remove: [Option<usize>; 2]) -> bool {
+    let Some(first) = remove.into_iter().flatten().min() else {
+        return false;
+    };
+    match &before[first + 1..] {
+        [] => true,
+        [_] => remove.contains(&Some(first + 1)),
+        [load, MirOp::Extend { src, .. }] => {
+            remove.contains(&Some(first + 2)) && load_defines(load, src)
+        }
+        _ => false,
+    }
+}
+
+fn products<'a>(
+    block: &'a MirBlock,
+    captures: impl Fn() -> Captures<'a> + 'a,
+) -> impl Iterator<Item = (usize, Product)> + 'a {
+    block.ops.iter().enumerate().filter_map(move |(at, op)| {
+        let MirOp::Binary {
+            op: MirBinaryOp::Mul,
+            width: MirWidth::Word,
+            left,
+            right,
+            carry_in: None,
+            carry_out: MirCarryOut::Ignore,
+            ..
+        } = op
+        else {
+            return None;
+        };
+        let before = &block.ops[..at];
+        if !matches!(before.last(), Some(MirOp::Extend { signed: false, .. }))
+            || [left, right]
                 .into_iter()
                 .filter_map(constant_value_u16)
                 .any(|factor| factor == 0 || factor.is_power_of_two())
-            {
-                return false;
-            }
-            let site = MirSite::Op { block: block.id, op_index: i + 1 };
-            let before = &block.ops[..=i];
-            let Some((_, a)) = operand(left, before, site, &widths, &index) else { return false };
-            let Some((_, b)) = operand(right, before, site, &widths, &index) else { return false };
-            a.is_some() || b.is_some()
-        })
+        {
+            return None;
+        }
+        let captures = captures();
+        let (a, first) = captures.operand(left, before, at)?;
+        let (b, second) = captures.operand(right, before, at)?;
+        let remove = [first, second];
+        adjacent(before, remove).then_some((
+            at,
+            Product {
+                inputs: [a, b],
+                remove,
+            },
+        ))
     })
 }
 
-pub(super) fn expose(routine: &mut MirRoutine, index: &MirTempUseDefIndex) {
-    if !routine
-        .blocks
-        .iter()
-        .flat_map(|b| &b.ops)
-        .any(|op| matches!(op, MirOp::Binary { op: MirBinaryOp::Mul, width: MirWidth::Word, .. }))
-    {
-        return;
+pub(in crate::mir6502) fn might_benefit(routine: &MirRoutine) -> bool {
+    let index = LazyCell::new(|| MirTempUseDefIndex::from_routine(routine));
+    let widths = LazyCell::new(|| collect_routine_temp_widths(routine));
+    routine.blocks.iter().any(|block| {
+        products(block, || Captures {
+            widths: &widths,
+            index: &index,
+            block: block.id,
+        })
+        .next()
+        .is_some()
+    })
+}
+
+pub(super) fn expose(routine: &mut MirRoutine) {
+    // All proofs refer to one immutable routine. Applying a batch cannot
+    // change the sites used to prove another product or its outgoing uses.
+    let index = LazyCell::new(|| MirTempUseDefIndex::from_routine(routine));
+    let widths = LazyCell::new(|| collect_routine_temp_widths(routine));
+    let mut changes = Vec::new();
+    for (i, block) in routine.blocks.iter().enumerate() {
+        let batch: Vec<_> = products(block, || Captures {
+            widths: &widths,
+            index: &index,
+            block: block.id,
+        })
+        .collect();
+        if !batch.is_empty() {
+            changes.push((i, batch));
+        }
     }
-    let widths = collect_routine_temp_widths(routine);
-    for block in &mut routine.blocks {
-        let mut removed = std::collections::BTreeSet::new();
-        for i in 1..block.ops.len() {
-            let (before, tail) = block.ops.split_at_mut(i);
-            let MirOp::Binary {
-                op: MirBinaryOp::Mul,
-                width: MirWidth::Word,
-                left,
-                right,
-                carry_in: None,
-                carry_out: MirCarryOut::Ignore,
-                ..
-            } = &mut tail[0]
-            else {
-                continue;
+    for (i, batch) in changes {
+        let ops = &mut routine.blocks[i].ops;
+        let mut removed = BTreeSet::new();
+        for (at, product) in batch {
+            let MirOp::Binary { left, right, .. } = &mut ops[at] else {
+                unreachable!()
             };
-            let site = MirSite::Op { block: block.id, op_index: i };
-            let (Some((a, first)), Some((b, second))) = (
-                operand(left, before, site, &widths, index),
-                operand(right, before, site, &widths, index),
-            ) else {
-                continue;
-            };
-            if first.is_none() && second.is_none() {
-                continue;
-            }
-            *left = a;
-            *right = b;
-            removed.extend(first);
-            removed.extend(second);
+            [*left, *right] = product.inputs;
+            removed.extend(product.remove.into_iter().flatten());
         }
-        // Keep site indices stable until all queries on the original block finish.
-        if !removed.is_empty() {
-            let mut i = 0;
-            block.ops.retain(|_| {
-                let keep = !removed.contains(&i);
-                i += 1;
-                keep
-            });
-        }
+        let mut site = 0;
+        ops.retain(|_| {
+            let keep = !removed.contains(&site);
+            site += 1;
+            keep
+        });
     }
 }
 
@@ -221,6 +290,68 @@ mod tests {
         let before = r.clone();
         expose_inputs(&mut r);
         assert_eq!(r, before);
+    }
+
+    #[test]
+    fn one_extension_can_supply_both_operands_but_not_an_edge() {
+        let mut r = routine("CARD(a)*40");
+        let MirOp::Binary { left, right, .. } = &mut r.blocks[0].ops[2] else {
+            panic!()
+        };
+        *right = left.clone();
+        let MirValue::Def(MirDef::VTemp(id)) = *left else {
+            panic!()
+        };
+        // Even a lane read at the same site would dangle after removal.
+        let mut partial = r.clone();
+        let MirOp::Binary { right, .. } = &mut partial.blocks[0].ops[2] else { panic!() };
+        *right = MirValue::Def(MirDef::VTempByte { id, byte: 0 });
+        assert!(!might_benefit(&partial));
+        unchanged(partial);
+        let mut other = r.clone();
+        other.blocks[0].terminator = MirTerminator::Jump(MirEdge {
+            target: MirBlockId(1),
+            args: vec![MirEdgeArg {
+                value: MirValue::Def(MirDef::VTempByte { id, byte: 1 }),
+                width: MirWidth::Byte,
+            }],
+        });
+        assert!(!might_benefit(&other));
+        unchanged(other);
+        assert!(might_benefit(&r));
+        expose_inputs(&mut r);
+        assert!(
+            matches!(&r.blocks[0].ops[1], MirOp::Binary { left, right, .. }
+            if left == right && matches!(left, MirValue::Word { .. }))
+        );
+    }
+
+    #[test]
+    fn prove_the_whole_block_before_removing_extensions() {
+        let mut r = routine("CARD(a)*40 d=CARD(b)*24");
+        assert!(might_benefit(&r));
+        expose_inputs(&mut r);
+        assert!(!might_benefit(&r));
+        let ops = &r.blocks[0].ops;
+        assert_eq!(
+            ops.iter()
+                .filter(|op| matches!(
+                    op,
+                    MirOp::Binary {
+                        op: MirBinaryOp::Mul,
+                        ..
+                    }
+                ))
+                .count(),
+            2
+        );
+        assert!(!ops.iter().any(|op| matches!(op, MirOp::Extend { .. })));
+
+        let mut r = routine("CARD(a)*40");
+        let capture = r.blocks[0].ops.remove(0);
+        r.blocks[0].ops.push(capture);
+        assert!(!might_benefit(&r));
+        unchanged(r);
     }
 
     #[test]
