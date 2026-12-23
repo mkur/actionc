@@ -503,11 +503,25 @@ impl Generator {
         });
         for reference in &mut self.emitter.resolved_references {
             adjust_position_after_delete(&mut reference.value_offset, start, len);
+            let old_target = reference.target_address;
             adjust_address_after_delete(
                 &mut reference.target_address,
                 self.emitter.origin.wrapping_add(start as u16),
                 len as u16,
             );
+            // These operands were encoded at emission time. Only label patches
+            // get written during finalization, so keep the bytes in sync here.
+            if reference.target_address != old_target {
+                let offset = reference.value_offset;
+                let end = offset + usize::from(reference.kind.width());
+                let operand = &mut self.emitter.bytes[offset..end];
+                if reference.encode(operand).is_err() {
+                    self.diagnostics.push(Diagnostic::new(
+                        Span::new(0, 0),
+                        "output-relative address overflow after removing code",
+                    ));
+                }
+            }
         }
         self.emitter
             .jsr_instruction_offsets

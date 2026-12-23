@@ -36,6 +36,24 @@ pub(super) struct ResolvedReference {
     pub(super) kind: CodegenRelocationKind,
 }
 
+impl ResolvedReference {
+    pub(super) fn encode(self, operand: &mut [u8]) -> Result<(), ()> {
+        let value = i32::from(self.target_address)
+            .checked_add(self.addend)
+            .and_then(|value| u16::try_from(value).ok())
+            .ok_or(())?;
+        match self.kind {
+            CodegenRelocationKind::Address8 | CodegenRelocationKind::Low8 => {
+                operand[0] = value as u8;
+            }
+            CodegenRelocationKind::High8 => operand[0] = (value >> 8) as u8,
+            CodegenRelocationKind::Word16 => operand.copy_from_slice(&value.to_le_bytes()),
+            CodegenRelocationKind::Relative8 => return Err(()),
+        }
+        Ok(())
+    }
+}
+
 impl Emitter {
     pub fn new() -> Self {
         Self::with_origin(CODE_ORIGIN)
@@ -70,25 +88,17 @@ impl Emitter {
         addend: i32,
         kind: CodegenRelocationKind,
     ) -> Result<(), ()> {
-        let value = i32::from(target_address)
-            .checked_add(addend)
-            .and_then(|value| u16::try_from(value).ok())
-            .ok_or(())?;
-        let value_offset = self.position();
-        match kind {
-            CodegenRelocationKind::Address8 | CodegenRelocationKind::Low8 => {
-                self.emit_u8(value as u8)
-            }
-            CodegenRelocationKind::High8 => self.emit_u8((value >> 8) as u8),
-            CodegenRelocationKind::Word16 => self.emit_u16_le(value),
-            CodegenRelocationKind::Relative8 => return Err(()),
-        }
-        self.resolved_references.push(ResolvedReference {
-            value_offset,
+        let reference = ResolvedReference {
+            value_offset: self.position(),
             target_address,
             addend,
             kind,
-        });
+        };
+        let mut buffer = [0; 2];
+        let operand = &mut buffer[..usize::from(kind.width())];
+        reference.encode(operand)?;
+        self.bytes.extend_from_slice(operand);
+        self.resolved_references.push(reference);
         Ok(())
     }
 

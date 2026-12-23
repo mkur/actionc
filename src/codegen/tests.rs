@@ -16244,6 +16244,72 @@ fn modern_profile_adjusts_machine_block_metadata_after_late_branch_inversion() {
 }
 
 #[test]
+fn deleting_code_moves_resolved_targets_independently_of_their_operands() {
+    let mut generator = test_generator(CodegenProfile::Modern);
+    generator.emitter = Emitter::with_origin(0x80);
+    // A forward reference before the gap and a backward one after it.
+    generator
+        .emitter
+        .emit_output_relative(0x86, 1, CodegenRelocationKind::Address8)
+        .unwrap();
+    generator
+        .emitter
+        .emit_output_relative(0x80, 0, CodegenRelocationKind::Word16)
+        .unwrap();
+    generator
+        .emitter
+        .emit_lda_absolute(Absolute::output_relative(0x80));
+    generator.emitter.emit_lda_abs(0x86);
+
+    generator.delete_emitted_bytes(1, 2);
+    let emission = generator.emitter.finish_with_relocations().unwrap();
+    assert_eq!(
+        emission.bytes,
+        [0x85, opcode::LDA_ABS, 0x80, 0, opcode::LDA_ABS, 0x86, 0]
+    );
+    assert_eq!(emission.relocations.len(), 2);
+    assert_eq!(emission.relocations[0].target_offset, 4);
+    assert_eq!(emission.relocations[1].value_offset, 2);
+}
+
+#[test]
+fn modern_branch_inversion_relocates_inline_asm_operand_bytes() {
+    let source = r#"
+BYTE result=$4000
+PROC Main()
+  IF result=0 THEN
+ASM OPAQUE
+    lda #$34
+    sta operand
+    lda operand:$12FF
+    sta result
+    lda #<operand
+    sta $4001
+    lda #>operand
+    sta $4002
+ENDASM
+  FI
+RETURN
+"#;
+    // Removing the JMP moves the operand from $3101 to $30FE. Both
+    // selectors and the absolute store must follow it across the page.
+    let output =
+        generate_profile_source_with_origin(source, 0x30F3, CodegenProfile::Modern).unwrap();
+    assert!(output.optimizations.iter().any(|opt| {
+        opt.kind == CodegenOptimizationKind::BranchInverted && opt.bytes_saved == 3
+    }));
+    let mut memory = [0u8; 65536];
+    let origin = usize::from(output.origin);
+    memory[origin..origin + output.bytes.len()].copy_from_slice(&output.bytes);
+    memory[0x1234] = 0x55;
+    memory[0x12FF] = 0xAA;
+    indexed_test_cpu::run_memory(&mut memory, usize::from(output.run_address));
+    assert_eq!(memory[0x4000], 0x55);
+    assert_eq!(&memory[0x4001..0x4003], &0x30FEu16.to_le_bytes());
+    assert_eq!(&memory[0x30FE..0x3100], &0x1234u16.to_le_bytes());
+}
+
+#[test]
 fn modern_profile_does_not_delete_labeled_jump_instruction() {
     let mut generator = test_generator(CodegenProfile::Modern);
     let span = Span::new(0, 0);
