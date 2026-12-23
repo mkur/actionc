@@ -256,36 +256,74 @@ impl DirectWordRelationalCompareCandidate {
         }
     }
 
-    pub(in crate::mir6502) fn proof_replacement(&self) -> Vec<MirOp> {
+    /// After normalization only < and >= remain. A literal low byte
+    /// of $FF on the left or $00 on the right makes a borrow impossible.
+    pub(in crate::mir6502) fn can_compare_high_only(
+        &self,
+        routine: crate::mir6502::ir::RoutineId,
+        layout: &MaterializeLayout,
+    ) -> bool {
+        let WordConsumerSource::Values { lo, hi } = &self.left else {
+            return false;
+        };
+        use MirValue::{ConstU8, PointerCell};
+        let (low, high) = match (lo, hi, &self.right_lo, &self.right_hi) {
+            (ConstU8(0xFF), ConstU8(_), PointerCell(low), PointerCell(high))
+            | (PointerCell(low), PointerCell(high), ConstU8(0), ConstU8(_)) => (low, high),
+            _ => return false,
+        };
+        // A decomposed word can also contain unrelated lanes. Require one
+        // ordinary scalar or two bytes in fixed ZP RAM. Volatile reads are
+        // separate operations or protected by barriers during lowering.
+        high == &super::values::offset_mem(low, 1)
+            && (layout
+                .fixed_zero_page_address(low)
+                .is_some_and(|addr| addr < 0xFF)
+                || layout.ordinary_range_is_outside_zero_page(routine, low, 2))
+    }
+
+    fn emit_comparison(&self, width: MirWidth, out: &mut Vec<MirOp>) {
         let pointer_consumer = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed {
             lo: MirFixedZpSlot(super::POINTER_SCRATCH_LO),
         });
-        let mut replacement = Vec::new();
         if let WordConsumerSource::Indirect { pointer, .. } = &self.left {
-            replacement.push(MirOp::MaterializeAddress {
+            out.push(MirOp::MaterializeAddress {
                 consumer: pointer_consumer,
                 value: pointer.clone(),
             });
         }
-        push_word_consumer_source_load(&mut replacement, &self.left, 0, pointer_consumer);
-        replacement.push(MirOp::Compare {
-            dst: MirCondDest::Flags,
-            op: MirCompareOp::Lt,
-            left: MirValue::Def(MirDef::Reg(MirReg::A)),
-            right: self.right_lo.clone(),
-            width: MirWidth::Byte,
-            signed: false,
-        });
-        push_word_consumer_source_load(&mut replacement, &self.left, 1, pointer_consumer);
-        replacement.push(MirOp::Binary {
+        let carry = if width == MirWidth::Word {
+            push_word_consumer_source_load(out, &self.left, 0, pointer_consumer);
+            out.push(MirOp::Compare {
+                dst: MirCondDest::Flags,
+                op: MirCompareOp::Lt,
+                left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                right: self.right_lo.clone(),
+                width: MirWidth::Byte,
+                signed: false,
+            });
+            // LDA preserves the borrow from the low-byte comparison for SBC.
+            MirCarryIn::FromPrevious
+        } else {
+            // No borrow is possible. Preserve A and all flags from the original
+            // high subtraction until the post-home check can prove them dead.
+            MirCarryIn::Set
+        };
+        push_word_consumer_source_load(out, &self.left, 1, pointer_consumer);
+        out.push(MirOp::Binary {
             op: MirBinaryOp::Sub,
             dst: MirDef::Reg(MirReg::A),
             left: MirValue::Def(MirDef::Reg(MirReg::A)),
             right: self.right_hi.clone(),
             width: MirWidth::Byte,
-            carry_in: Some(MirCarryIn::FromPrevious),
+            carry_in: Some(carry),
             carry_out: MirCarryOut::Ignore,
         });
+    }
+
+    pub(in crate::mir6502) fn proof_replacement(&self, width: MirWidth) -> Vec<MirOp> {
+        let mut replacement = Vec::new();
+        self.emit_comparison(width, &mut replacement);
         // The actual CFG rewrite branches directly on carry. Retain the
         // logical condition definition in this proof-only replacement; the
         // pilot separately proves that its sole use is the rewritten branch.
@@ -1455,14 +1493,12 @@ pub(super) fn expand_proven_direct_word_equality_compare_branches(
 
 pub(super) fn expand_proven_direct_word_relational_compare_branches(
     blocks: &mut [MirBlock],
-    proven_sites: &BTreeSet<(MirBlockId, usize)>,
-) -> usize {
+    proven_sites: &BTreeMap<MirBlockId, (usize, MirWidth)>,
+) -> (usize, usize) {
     let mut expanded = 0usize;
+    let mut high_only = 0usize;
     for block in blocks {
-        let Some(start) = proven_sites
-            .iter()
-            .find_map(|(candidate_block, start)| (*candidate_block == block.id).then_some(*start))
-        else {
+        let Some(&(start, width)) = proven_sites.get(&block.id) else {
             continue;
         };
         let Some(candidate) = direct_word_relational_compare_candidate(&block.ops, start) else {
@@ -1487,37 +1523,9 @@ pub(super) fn expand_proven_direct_word_relational_compare_branches(
             continue;
         }
 
-        let pointer_consumer = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed {
-            lo: MirFixedZpSlot(super::POINTER_SCRATCH_LO),
-        });
         block.ops.truncate(start);
-        if let WordConsumerSource::Indirect { pointer, .. } = &candidate.left {
-            block.ops.push(MirOp::MaterializeAddress {
-                consumer: pointer_consumer,
-                value: pointer.clone(),
-            });
-        }
-        push_word_consumer_source_load(&mut block.ops, &candidate.left, 0, pointer_consumer);
-        block.ops.push(MirOp::Compare {
-            dst: MirCondDest::Flags,
-            op: MirCompareOp::Lt,
-            left: MirValue::Def(MirDef::Reg(MirReg::A)),
-            right: candidate.right_lo,
-            width: MirWidth::Byte,
-            signed: false,
-        });
-        // LDA and LDA (zp),Y preserve carry, so the borrow produced by the
-        // low-byte CMP reaches this high-byte SBC unchanged.
-        push_word_consumer_source_load(&mut block.ops, &candidate.left, 1, pointer_consumer);
-        block.ops.push(MirOp::Binary {
-            op: MirBinaryOp::Sub,
-            dst: MirDef::Reg(MirReg::A),
-            left: MirValue::Def(MirDef::Reg(MirReg::A)),
-            right: candidate.right_hi,
-            width: MirWidth::Byte,
-            carry_in: Some(MirCarryIn::FromPrevious),
-            carry_out: MirCarryOut::Ignore,
-        });
+        candidate.emit_comparison(width, &mut block.ops);
+        high_only += usize::from(width == MirWidth::Byte);
         let flag = match candidate.compare_op {
             MirCompareOp::Lt => MirFlagTest::CClear,
             MirCompareOp::Ge => MirFlagTest::CSet,
@@ -1526,7 +1534,7 @@ pub(super) fn expand_proven_direct_word_relational_compare_branches(
         block.terminator = branch_terminator(MirCond::FlagTest(flag), then_block, else_block);
         expanded += 1;
     }
-    expanded
+    (expanded, high_only)
 }
 
 pub(super) fn expand_proven_signed_word_zero_compare_branches(
@@ -4165,17 +4173,18 @@ struct PostHomeSignedRelationRewrite {
     replaced_sign_dispatch: bool,
 }
 
-pub(super) fn fold_posthome_signed_word_relations(
+pub(super) fn fold_posthome_word_relations(
     routine: &mut MirRoutine,
     layout: &MaterializeLayout,
     known_callees: Option<&MirKnownCalleeSummaries>,
-) -> Result<(usize, usize), ()> {
+    enable_peepholes: bool,
+) -> Result<(usize, usize, usize), ()> {
     let empty_summaries = MirKnownCalleeSummaries::default();
     let known_callees = known_callees.unwrap_or(&empty_summaries);
     let mut direct_relations = 0usize;
     let mut overflow_corrections = 0usize;
 
-    loop {
+    let compares = loop {
         let snapshot = PostHomeAnalysisSnapshot::new_with_known_callees(
             routine,
             MirRoutineGeneration::initial(),
@@ -4185,10 +4194,14 @@ pub(super) fn fold_posthome_signed_word_relations(
         let context = PostHomeRewriteContext::new(&snapshot);
         let rewrite = discover_posthome_signed_dispatch(routine, &context, layout)
             .or_else(|| discover_posthome_signed_overflow(routine, &context, layout));
-        drop(context);
-        drop(snapshot);
         let Some(rewrite) = rewrite else {
-            break;
+            // Use this final snapshot. Earlier selection can see conservative
+            // flag clobbers where the chosen instructions now define V.
+            break if enable_peepholes {
+                carry_branch_compares(routine, &context)
+            } else {
+                Vec::new()
+            };
         };
 
         if rewrite.replaced_sign_dispatch {
@@ -4196,9 +4209,68 @@ pub(super) fn fold_posthome_signed_word_relations(
         }
         overflow_corrections += 1;
         apply_posthome_signed_relation(routine, rewrite)?;
-    }
+    };
 
-    Ok((direct_relations, overflow_corrections))
+    let count = compares.len();
+    for (index, compare) in compares {
+        *routine.blocks[index].ops.last_mut().unwrap() = compare;
+    }
+    Ok((direct_relations, overflow_corrections, count))
+}
+
+/// In binary mode CMP and SEC/SBC agree on C, N and Z. CMP leaves A and
+/// V unchanged, so both results of the subtraction must be dead on both exits.
+fn carry_branch_compares(
+    routine: &MirRoutine,
+    context: &PostHomeRewriteContext<'_, '_>,
+) -> Vec<(usize, MirOp)> {
+    let mut compares = Vec::new();
+    for (index, block) in routine.blocks.iter().enumerate() {
+        let MirTerminator::Branch {
+            cond: MirCond::FlagTest(MirFlagTest::CClear | MirFlagTest::CSet),
+            ..
+        } = &block.terminator
+        else {
+            continue;
+        };
+        let Some(MirOp::Binary {
+            op: MirBinaryOp::Sub,
+            dst: MirDef::Reg(MirReg::A),
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: right @ (MirValue::ConstU8(_) | MirValue::PointerCell(_)),
+            width: MirWidth::Byte,
+            carry_in: Some(MirCarryIn::Set),
+            carry_out: MirCarryOut::Ignore,
+        }) = block.ops.last()
+        else {
+            continue;
+        };
+        let exit = context.point(MirSite::Terminator { block: block.id });
+        if context.register_dead_after(MirReg::A, exit).is_proven()
+            && context
+                .flags_dead_after(
+                    MirFlagSet {
+                        v: true,
+                        ..Default::default()
+                    },
+                    exit,
+                )
+                .is_proven()
+        {
+            compares.push((
+                index,
+                MirOp::Compare {
+                    dst: MirCondDest::Flags,
+                    op: MirCompareOp::Lt,
+                    left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                    right: right.clone(),
+                    width: MirWidth::Byte,
+                    signed: false,
+                },
+            ));
+        }
+    }
+    compares
 }
 
 fn discover_posthome_signed_dispatch(

@@ -53,3 +53,28 @@ fn captured_byte_comparisons_reduce_neutral_images_and_routines() {
         }
     }
 }
+
+#[test]
+fn unsigned_boundary_uses_one_high_compare_for_an_ordinary_word() {
+    let source = "CARD input=$620,x BYTE result=$600 PROC Main() \
+                  x=input IF x<=$1FFF THEN result=1 ELSE result=0 FI RETURN";
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
+    let model =
+        actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
+            .unwrap();
+    let raw = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(&ast, &model));
+    actionc::nir::verify_program(&raw).unwrap();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let program = mir6502::materialize_program_with_origin_and_runtime(
+            mir6502::lower_program(&raw).unwrap(),
+            &Mir6502Config::optimized(),
+            0x41C7,
+            runtime,
+        )
+        .unwrap();
+        mir6502::verify_program(&program, mir6502::MirPhase::PreEmission).unwrap();
+        let text = mir6502::format_program(&program);
+        assert!(text.contains("flags = cmp.b a lt *global g1+1"), "{text}");
+        assert!(!text.contains("carry_in=previous"), "{text}");
+    }
+}

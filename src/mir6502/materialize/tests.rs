@@ -3042,6 +3042,193 @@ fn direct_word_equality_proof_keeps_operand_live_in_successor() {
     assert!(proven.is_empty());
 }
 
+fn boundary_program(op: MirCompareOp, bound: u16, reversed: bool, signed: bool) -> MirProgram {
+    let mut program = empty_test_program();
+    program.globals.push(MirGlobal {
+        id: SymbolId(0),
+        name: "value".into(),
+        kind: "word".into(),
+        width: Some(MirWidth::Word),
+        storage_size: 2,
+        backing: MirGlobalBacking::Absolute(0xE2),
+        init: None,
+    });
+    let r = &mut program.routines[0];
+    r.temps = (0..3).map(|id| MirTemp { id: MirTempId(id) }).collect();
+    r.blocks = direct_word_compare_blocks(direct_word_local(0), direct_word_local(1), op, signed);
+    let value = MirValue::PointerCell(MirMem::Global {
+        id: SymbolId(0),
+        offset: 0,
+    });
+    let literal = MirValue::ConstU16(bound);
+    let (left, right) = if reversed {
+        (literal, value)
+    } else {
+        (value, literal)
+    };
+    r.blocks[0].ops = vec![MirOp::Compare {
+        dst: MirCondDest::Temp(MirTempId(2)),
+        op,
+        left,
+        right,
+        width: MirWidth::Word,
+        signed,
+    }];
+    program
+}
+
+#[test]
+fn direct_word_boundaries_exhaust_unsigned_domain_in_both_orders() {
+    use crate::mir6502::rewrite::pilots::proven_direct_word_relational_compare_branches as prove;
+    use MirCompareOp::{Ge, Gt, Le, Lt};
+    for high in [0, 0x1F, 0x80, 0xFF] {
+        for (op, reverse, low) in [(Lt, Gt, 0), (Ge, Le, 0), (Le, Ge, 255), (Gt, Lt, 255)] {
+            let bound = u16::from_le_bytes([low, high]);
+            for reversed in [false, true] {
+                let mut program =
+                    boundary_program(if reversed { reverse } else { op }, bound, reversed, false);
+                let layout = MaterializeLayout::new(&program, 0x3000);
+                let r = &mut program.routines[0];
+                let sites = prove(r, Some(&layout)).unwrap();
+                assert_eq!(
+                    expand_proven_direct_word_relational_compare_branches(&mut r.blocks, &sites),
+                    (1, 1)
+                );
+                assert_eq!(
+                    fold_posthome_word_relations(r, &layout, None, true)
+                        .unwrap()
+                        .2,
+                    1
+                );
+                let [
+                    MirOp::Move {
+                        src,
+                        dst: MirDef::Reg(MirReg::A),
+                        width: MirWidth::Byte,
+                    },
+                    MirOp::Compare {
+                        left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                        right,
+                        dst: MirCondDest::Flags,
+                        width: MirWidth::Byte,
+                        signed: false,
+                        ..
+                    },
+                ] = r.blocks[0].ops.as_slice()
+                else {
+                    panic!("{:?}", r.blocks[0])
+                };
+                let MirTerminator::Branch {
+                    cond: MirCond::FlagTest(flag),
+                    then_edge,
+                    else_edge,
+                } = &r.blocks[0].terminator
+                else {
+                    panic!()
+                };
+                assert_eq!(
+                    (then_edge.target, else_edge.target),
+                    (MirBlockId(1), MirBlockId(2))
+                );
+                let byte = |v: &MirValue, x: u16| match v {
+                    MirValue::ConstU8(n) => *n,
+                    MirValue::PointerCell(MirMem::Global {
+                        id: SymbolId(0),
+                        offset: 1,
+                    }) => (x >> 8) as u8,
+                    _ => panic!("{v:?}"),
+                };
+                for x in 0..=u16::MAX {
+                    let carry = byte(src, x) >= byte(right, x);
+                    let taken = match flag {
+                        MirFlagTest::CSet => carry,
+                        MirFlagTest::CClear => !carry,
+                        _ => panic!("{flag:?}"),
+                    };
+                    let expected = match op {
+                        Lt => x < bound,
+                        Ge => x >= bound,
+                        Le => x <= bound,
+                        Gt => x > bound,
+                        _ => unreachable!(),
+                    };
+                    assert_eq!(taken, expected, "{x} {op:?} {bound}, reversed={reversed}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn direct_word_boundary_requires_safe_reads_and_dead_exit_state() {
+    use crate::mir6502::rewrite::pilots::proven_direct_word_relational_compare_branches as prove;
+    use MirCompareOp::{Eq, Ge, Gt, Le, Lt, Ne};
+    let selected = |p: &MirProgram| {
+        let layout = MaterializeLayout::new(p, 0x3000);
+        let mut r = p.routines[0].clone();
+        let sites = prove(&r, Some(&layout)).unwrap();
+        let (_, narrowed) =
+            expand_proven_direct_word_relational_compare_branches(&mut r.blocks, &sites);
+        if narrowed == 0 {
+            return false;
+        }
+        assert!(matches!(
+            r.blocks[0].ops.last(),
+            Some(MirOp::Binary {
+                op: MirBinaryOp::Sub,
+                carry_in: Some(MirCarryIn::Set),
+                ..
+            })
+        ));
+        assert_eq!(
+            fold_posthome_word_relations(&mut r, &layout, None, false)
+                .unwrap()
+                .2,
+            0
+        );
+        fold_posthome_word_relations(&mut r, &layout, None, true)
+            .unwrap()
+            .2
+            == 1
+    };
+    for (op, bound) in [
+        (Le, 0x1FFE),
+        (Gt, 0x1FFE),
+        (Ge, 0x2001),
+        (Lt, 0x2001),
+        (Eq, 0x1FFF),
+        (Ne, 0x2000),
+    ] {
+        assert!(!selected(&boundary_program(op, bound, false, false)));
+    }
+    assert!(!selected(&boundary_program(Le, 0x1FFF, false, true)));
+    let original = boundary_program(Le, 0x1FFF, false, false);
+    assert!(prove(&original.routines[0], None).unwrap().is_empty());
+    for address in [0x00FF, 0x4000, 0xD000] {
+        let mut p = original.clone();
+        p.globals[0].backing = MirGlobalBacking::Absolute(address);
+        assert!(!selected(&p));
+    }
+    for exit in [1, 2] {
+        for src in [MirDef::Reg(MirReg::A), MirDef::VTemp(MirTempId(2))] {
+            let mut p = original.clone();
+            p.routines[0].blocks[exit].ops.push(MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x4000)),
+                src: MirValue::Def(src),
+                width: MirWidth::Byte,
+            });
+            assert!(!selected(&p));
+        }
+        let mut p = original.clone();
+        p.routines[0].blocks[exit].terminator = MirTerminator::Branch {
+            cond: MirCond::FlagTest(MirFlagTest::VSet),
+            then_edge: MirEdge::plain(MirBlockId(1)),
+            else_edge: MirEdge::plain(MirBlockId(2)),
+        };
+        assert!(!selected(&p));
+    }
+}
+
 #[test]
 fn direct_word_compare_proof_keeps_condition_live_in_successor() {
     let mut blocks = direct_word_compare_blocks(
@@ -3072,7 +3259,7 @@ fn direct_word_compare_proof_keeps_condition_live_in_successor() {
     };
 
     let proven =
-        crate::mir6502::rewrite::pilots::proven_direct_word_relational_compare_branches(&routine)
+        crate::mir6502::rewrite::pilots::proven_direct_word_relational_compare_branches(&routine, None)
             .expect("analysis succeeds");
 
     assert!(proven.is_empty());
@@ -3086,10 +3273,10 @@ fn direct_word_lt_branch_preserves_cmp_to_sbc_carry_chain() {
         MirCompareOp::Lt,
         false,
     );
-    let proven = [(MirBlockId(0), 0)].into_iter().collect();
+    let proven = [(MirBlockId(0), (0, MirWidth::Word))].into_iter().collect();
 
     assert_eq!(
-        expand_proven_direct_word_relational_compare_branches(&mut blocks, &proven),
+        expand_proven_direct_word_relational_compare_branches(&mut blocks, &proven).0,
         1
     );
     assert!(matches!(
@@ -3136,10 +3323,10 @@ fn direct_word_ge_branch_uses_final_carry_set() {
         MirCompareOp::Ge,
         false,
     );
-    let proven = [(MirBlockId(0), 0)].into_iter().collect();
+    let proven = [(MirBlockId(0), (0, MirWidth::Word))].into_iter().collect();
 
     assert_eq!(
-        expand_proven_direct_word_relational_compare_branches(&mut blocks, &proven),
+        expand_proven_direct_word_relational_compare_branches(&mut blocks, &proven).0,
         1
     );
     assert!(matches!(
@@ -3159,10 +3346,10 @@ fn direct_word_gt_and_le_reverse_a_safe_indirect_rhs() {
     ] {
         let mut blocks =
             direct_word_compare_blocks(direct_word_local(0), direct_word_indirect(1, 9), op, false);
-        let proven = [(MirBlockId(0), 0)].into_iter().collect();
+        let proven = [(MirBlockId(0), (0, MirWidth::Word))].into_iter().collect();
 
         assert_eq!(
-            expand_proven_direct_word_relational_compare_branches(&mut blocks, &proven),
+            expand_proven_direct_word_relational_compare_branches(&mut blocks, &proven).0,
             1
         );
         assert!(matches!(

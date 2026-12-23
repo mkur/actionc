@@ -1,12 +1,12 @@
 #![allow(dead_code)] // Families become live incrementally during Slice 6.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::mir6502::analysis::effects::{MirFlagSet, MirTempAccess, classify_op, classify_terminator};
 use crate::mir6502::analysis::prehome::PreHomeAnalysisSnapshot;
 use crate::mir6502::analysis::sites::{MirRoutineGeneration, MirSite};
 use crate::mir6502::analysis::use_def::MirTempLane;
-use crate::mir6502::ir::{MirDef, MirOp, MirReg, MirRoutine, MirValue};
+use crate::mir6502::ir::{MirBlockId, MirDef, MirOp, MirReg, MirRoutine, MirValue, MirWidth};
 use crate::mir6502::rewrite::context::{MirProof, PreHomeRewriteContext};
 use crate::mir6502::rewrite::plan::{
     MirChangeSet, MirEffectDelta, MirRemovedDefinition, MirRewritePlan,
@@ -659,11 +659,12 @@ pub(in crate::mir6502) fn proven_direct_word_equality_compare_branches(
 
 pub(in crate::mir6502) fn proven_direct_word_relational_compare_branches(
     routine: &MirRoutine,
-) -> Result<std::collections::BTreeSet<(crate::mir6502::ir::MirBlockId, usize)>, ()> {
+    layout: Option<&crate::mir6502::materialize::MaterializeLayout>,
+) -> Result<BTreeMap<MirBlockId, (usize, MirWidth)>, ()> {
     let snapshot =
         PreHomeAnalysisSnapshot::new(routine, MirRoutineGeneration::initial()).map_err(|_| ())?;
     let context = PreHomeRewriteContext::new(&snapshot);
-    let mut sites = std::collections::BTreeSet::new();
+    let mut sites = BTreeMap::new();
     for block in &routine.blocks {
         for index in 0..block.ops.len() {
             let Some(candidate) =
@@ -676,22 +677,50 @@ pub(in crate::mir6502) fn proven_direct_word_relational_compare_branches(
             let Some(condition_temp) = candidate.condition_temp() else {
                 continue;
             };
-            if !temp_is_used_only_by_block_terminator(routine, block.id, condition_temp) {
+            let end = index + candidate.consumed;
+            if end != block.ops.len()
+                || !temp_is_used_only_by_block_terminator(routine, block.id, condition_temp)
+            {
                 continue;
             }
-            let end = index + candidate.consumed;
-            if prove_removed_window_definitions(
+            let exit = MirSite::Terminator { block: block.id };
+            let width = if layout.is_some_and(|l| candidate.can_compare_high_only(routine.id, l)) {
+                MirWidth::Byte
+            } else {
+                MirWidth::Word
+            };
+            // Operand forwarding may have already consumed the load. In
+            // that case only the Boolean disappears, with no producer lanes
+            // for the window proof. Leave other comparisons to the usual path.
+            if candidate.consumed == 1 {
+                if width == MirWidth::Word
+                    || !context
+                        .exclusive_byte_temp_flow(
+                            condition_temp,
+                            MirSite::Op {
+                                block: block.id,
+                                op_index: index,
+                            },
+                            exit,
+                        )
+                        .is_proven()
+                {
+                    continue;
+                }
+            } else if prove_removed_window_definitions(
                 block.id,
                 &block.ops,
                 index,
                 end,
-                &candidate.proof_replacement(),
+                &candidate.proof_replacement(width),
                 &context,
             )
-            .is_some()
+            .is_none()
             {
-                sites.insert((block.id, index));
+                continue;
             }
+            sites.insert(block.id, (index, width));
+            break;
         }
     }
     Ok(sites)

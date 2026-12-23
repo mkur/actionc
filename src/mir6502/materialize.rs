@@ -144,7 +144,7 @@ use compare_branch::{
     expand_proven_direct_word_equality_compare_branches,
     expand_proven_direct_word_relational_compare_branches,
     expand_proven_signed_word_zero_compare_branches,
-    expand_proven_word_arithmetic_compare_branches, fold_posthome_signed_word_relations,
+    expand_proven_word_arithmetic_compare_branches, fold_posthome_word_relations,
     inclusive_compare_reversal_candidate, signed_word_zero_compare_candidate,
     word_arithmetic_compare_candidate,
 };
@@ -2903,23 +2903,27 @@ fn run_prehome_canonicalization_group(
         direct_word_equality_compares,
     );
     let direct_word_relational_sites =
-        super::rewrite::pilots::proven_direct_word_relational_compare_branches(routine).map_err(
-            |_| {
-                vec![MirDiagnostic::routine(
-                    &routine.name,
-                    "direct word relational compare analysis failed",
-                )]
-            },
-        )?;
-    let direct_word_relational_compares = expand_proven_direct_word_relational_compare_branches(
-        &mut routine.blocks,
-        &direct_word_relational_sites,
-    );
+        super::rewrite::pilots::proven_direct_word_relational_compare_branches(
+            routine,
+            config.enable_peepholes.then_some(layout),
+        )
+        .map_err(|_| {
+            vec![MirDiagnostic::routine(
+                &routine.name,
+                "direct word relational compare analysis failed",
+            )]
+        })?;
+    let (direct_word_relational_compares, high_only) =
+        expand_proven_direct_word_relational_compare_branches(
+            &mut routine.blocks,
+            &direct_word_relational_sites,
+        );
     peephole_stats.record_many(
         routine.id,
         "word-load-relational-compare-branch",
         direct_word_relational_compares,
     );
+    peephole_stats.record_many(routine.id, "word-boundary-high-compare-branch", high_only);
     let word_arithmetic_compare_sites =
         super::rewrite::pilots::proven_word_arithmetic_compare_branches(routine).map_err(|_| {
             vec![MirDiagnostic::routine(
@@ -3101,7 +3105,13 @@ fn run_posthome_structural_group(
     known_callees: Option<&MirKnownCalleeSummaries>,
     peephole_stats: &mut MirPeepholeStats,
 ) -> Result<(), Vec<MirDiagnostic>> {
-    run_posthome_signed_word_relations(routine, layout, known_callees, peephole_stats)?;
+    run_posthome_word_relations(
+        routine,
+        layout,
+        known_callees,
+        config.enable_peepholes,
+        peephole_stats,
+    )?;
     if config.enable_peepholes && config.enable_indexed_address_values {
         if let Some(known_callees) = known_callees {
             address_values::forward_saved_byte_indexes(routine, layout, known_callees, peephole_stats)?;
@@ -3185,19 +3195,22 @@ fn run_analyzed_static_indexed_byte_stores(
     Ok(())
 }
 
-fn run_posthome_signed_word_relations(
+fn run_posthome_word_relations(
     routine: &mut super::ir::MirRoutine,
     layout: &MaterializeLayout,
     known_callees: Option<&MirKnownCalleeSummaries>,
+    enable_peepholes: bool,
     peephole_stats: &mut MirPeepholeStats,
 ) -> Result<(), Vec<MirDiagnostic>> {
-    let (direct_relations, overflow_corrections) =
-        fold_posthome_signed_word_relations(routine, layout, known_callees).map_err(|_| {
-            vec![MirDiagnostic::routine(
-                &routine.name,
-                "post-home signed word relation rewrite failed",
-            )]
-        })?;
+    let (direct_relations, overflow_corrections, compares) =
+        fold_posthome_word_relations(routine, layout, known_callees, enable_peepholes).map_err(
+            |_| {
+                vec![MirDiagnostic::routine(
+                    &routine.name,
+                    "post-home word relation rewrite failed",
+                )]
+            },
+        )?;
     peephole_stats.record_many(
         routine.id,
         "posthome-signed-word-direct-compare",
@@ -3208,6 +3221,7 @@ fn run_posthome_signed_word_relations(
         "posthome-signed-overflow-correction",
         overflow_corrections,
     );
+    peephole_stats.record_many(routine.id, "carry-branch-subtract-to-compare", compares);
     Ok(())
 }
 

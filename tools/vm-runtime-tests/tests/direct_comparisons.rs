@@ -388,3 +388,44 @@ fn captured_comparisons_preserve_parameter_aliases_scratch_and_hardware_reads() 
         }
     }
 }
+
+#[test]
+fn unsigned_word_boundaries_preserve_observable_reads_and_branch_directions() {
+    let source = "CARD x=$E4,y=$620 VOLATILE CARD z=$E8 \
+                  BYTE a=$600,b=$601,c=$602,d=$603 PROC Main() \
+                  IF x<=$1FFF THEN a=1 ELSE a=0 FI \
+                  IF $8000>x THEN b=1 ELSE b=0 FI \
+                  IF y>$1FFF THEN c=1 ELSE c=0 FI \
+                  IF z>=$8000 THEN d=1 ELSE d=0 FI DO OD RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let output = compile(source, true, runtime, true);
+        let mut vm = load(&output, runtime);
+        for address in [0xE4, 0xE5, 0x620, 0x621, 0xE8, 0xE9] {
+            vm.bus_mut().add_watchpoint(address);
+        }
+        for x in [0, 0x1FFE, 0x1FFF, 0x2000, 0x7FFF, 0x8000, 0x8001, 0xFFFF] {
+            let mut case = vm.clone();
+            for address in [0xE4, 0x620, 0xE8] {
+                case.bus_mut().ram_mut().write_word(address, x);
+            }
+            let result = actionc_vm::VmRunner::new(case).run(actionc_vm::RunRequest {
+                max_steps: 300,
+                ..Default::default()
+            });
+            assert_eq!(
+                [0x600, 0x601, 0x602, 0x603].map(|a| result.memory().read(a)),
+                [x <= 0x1FFF, 0x8000 > x, x > 0x1FFF, x >= 0x8000].map(u8::from),
+                "{runtime:?} {x:04X}"
+            );
+            let case = result.into_vm();
+            let reads: Vec<_> = case
+                .bus()
+                .events()
+                .iter()
+                .filter(|e| e.access == BusAccess::Read)
+                .map(|e| e.address)
+                .collect();
+            assert_eq!(reads, [0xE5, 0xE5, 0x620, 0x621, 0xE8, 0xE9]);
+        }
+    }
+}
