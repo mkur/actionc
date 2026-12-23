@@ -626,6 +626,9 @@ fn select_definitions(
             let new = measure_input(&candidate, &references, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
             if apply_traced(&source, Some(&new.memory), remove_producers, reuse_registers, trace, "final-placement-deletion-replay", facts.as_ref())?.program != proposed { return Err(Declined::DeletionReplay); }
             preservation.validate(&new.memory, ranges, config, origin, trace).map_err(Declined::EarlierDecision)?;
+            if !preservation.captures_preserved(&proposed, &new.memory, config) {
+                return Err(Declined::EarlierDecision(preservation::Family::SArgs));
+            }
             if !improves_cost(&old, &new) {
                 return Err(Declined::Cost);
             }

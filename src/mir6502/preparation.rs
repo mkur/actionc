@@ -202,7 +202,7 @@ fn resume_image(
     } else { Vec::new() };
     super::verify::verify_program_at_origin(&program, MirPhase::PostMaterialization, origin)?;
     let mut preservation = super::late_cleanup::preservation::Preservation::new(
-        config.enable_peepholes && config.enable_late_private_store_cleanup,
+        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization),
     );
     preservation.counters = resume.core.counters.clone().for_runtime(runtime);
     let program = super::finish_materialization(

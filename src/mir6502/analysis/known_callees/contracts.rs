@@ -8,6 +8,15 @@ pub(in crate::mir6502) struct MirCalleeContractChange {
 }
 
 impl MirKnownCalleeSummaries {
+    /// The capture selector has independently ruled out all other entries
+    /// into this retired body. Keep every surviving caller's guarantees.
+    pub(in crate::mir6502) fn without_retired_body(mut self, retired: RoutineId) -> Self {
+        self.routines.remove(&retired);
+        self.entry_flags.remove(&retired);
+        self.scalar_entries_ignoring_flags.remove(&retired);
+        self
+    }
+
     /// `new` must be analyzed independently from `proposed` under the same
     /// publication policy. Owners separately validate interfaces, identity domains
     /// and placement/replay; this query does not make old source witnesses current.

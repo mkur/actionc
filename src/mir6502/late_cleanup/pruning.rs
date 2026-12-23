@@ -323,6 +323,9 @@ pub(super) fn select(
             preservation
                 .validate(&replay_memory, ranges, config, origin, trace)
                 .map_err(Rejection::EarlierDecision)?;
+            if !preservation.captures_preserved(&proposed, &replay_memory, config) {
+                return Err(Rejection::EarlierDecision(Family::SArgs));
+            }
             if !improves_cost(&old, &new) {
                 return Err(Rejection::Cost);
             }

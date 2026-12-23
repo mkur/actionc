@@ -159,6 +159,11 @@ pub(in crate::mir6502) fn select_costed_traced(
         });
         let candidate = trial.view();
         let replay = memory_traced(&candidate, baseline, trace)
+            .filter(|m| {
+                !proposed.routines.iter().any(|r| matches!(r.blocks.first().and_then(|b| b.ops.first()),
+                    Some(MirOp::SArgsCapture { generated: Some(_), .. })))
+                    || crate::mir6502::sargs::current(proposed, m, config)
+            })
             .and_then(|m| apply_ranges(baseline, &proposal, &m, ranges))
             .is_some_and(|(p, a)| &p == proposed && a == affected);
         let accepted = exits

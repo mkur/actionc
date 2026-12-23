@@ -18,6 +18,7 @@ pub(in crate::mir6502) enum Family {
     WordLoadSharing,
     ConstantSelection,
     RowAddress,
+    SArgs,
     CheckedRanges,
 }
 
@@ -91,12 +92,16 @@ impl Preservation {
         let selected = select(before, self)?;
         let program = selected.borrow();
         if &witness != program {
-            let routines = witness
-                .routines
-                .iter()
-                .zip(&program.routines)
-                .filter_map(|(a, b)| (a != b).then_some(a.id))
-                .collect();
+            let routines = if family == Family::SArgs {
+                // Capture can retire one helper. Never pair shifted neighbors.
+                let current = program.routines.iter().map(|r| (r.id, r))
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                witness.routines.iter().filter(|r| current.get(&r.id) != Some(r))
+                    .map(|r| r.id).collect()
+            } else {
+                witness.routines.iter().zip(&program.routines)
+                    .filter_map(|(a, b)| (a != b).then_some(a.id)).collect()
+            };
             self.decisions.push(SelectedDecision {
                 family,
                 before: witness,
@@ -113,6 +118,11 @@ impl Preservation {
         std::iter::once(baseline)
             .chain(self.decisions.iter().flat_map(|d| [&d.before, &d.selected]))
             .collect()
+    }
+
+    pub fn captures_preserved(&self, current: &MirProgram, memory: &MirPhysicalMemory, config: &Mir6502Config) -> bool {
+        !self.decisions.iter().any(|d| d.family == Family::SArgs)
+            || crate::mir6502::sargs::current(current, memory, config)
     }
 
     pub fn validate(
@@ -165,6 +175,7 @@ impl Preservation {
                 WordLoadSharing => {
                     materialize::word_load_sharing::replay_selected(a, b, memory, ids, &t)
                 }
+                SArgs => crate::mir6502::sargs::replay(a, b, memory, config),
                 RowAddress => crate::mir6502::row_address::replay(a, b, memory, config),
                 ConstantSelection => materialize::constant_selection::replay(a, b, memory),
                 CheckedRanges => ranges.is_some_and(|ranges| {

@@ -1,11 +1,11 @@
 use super::*;
 use crate::{mir6502::*, runtime::Runtime};
 
-const SOURCE: &str = "BYTE out=$900
+pub(super) const SOURCE: &str = "BYTE out=$900
 PROC Receive(BYTE a CARD b BYTE c,d) out=a+d RETURN
 PROC Main() Receive(1,2,3,4) RETURN";
 
-fn program(source: &str, runtime: Runtime) -> MirProgram {
+pub(super) fn program(source: &str, runtime: Runtime) -> MirProgram {
     let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
     let model = crate::semantic::analyze(&ast).unwrap();
     let nir = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));

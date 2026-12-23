@@ -166,7 +166,7 @@ fn materialize_program_with_origin_and_runtime_traced(
             let mut core = None;
             let program = materialize_program_with_origin_and_runtime_preserving(
                 program, config, origin, runtime, trace,
-                &mut late_cleanup::preservation::Preservation::new(false),
+                &mut late_cleanup::preservation::Preservation::new(config.enable_peepholes && config.enable_sargs_specialization),
                 capture.then_some(&mut core),
             )?;
             Ok((program.into_program(), core))
@@ -174,7 +174,7 @@ fn materialize_program_with_origin_and_runtime_traced(
         |core, _, config| {
             let input = core.product_input(&core.checkpoint.input.program, config);
             let resolved = preparation::resume_resolved(input, origin, runtime, trace, true)?;
-            let mut preservation = late_cleanup::preservation::Preservation::new(false);
+            let mut preservation = late_cleanup::preservation::Preservation::new(config.enable_peepholes && config.enable_sargs_specialization);
             preservation.counters = core.counters.clone();
             finish_materialization(
                 resolved, config, origin, runtime, trace,
@@ -352,11 +352,20 @@ fn finish_materialization(
         trace.skipped("constant-selection", "disabled-or-ineligible");
         Ok(baseline)
     }?;
-    if config.enable_peepholes && config.enable_row_address
+    let baseline = if config.enable_peepholes && config.enable_row_address
         && baseline.program().routines.iter().any(row_address::possible)
     {
         preservation.select_with_history(Family::RowAddress, baseline, |input, history| {
             row_address::select_with_history(input, config, trace, history)
+        })
+    } else {
+        Ok(baseline)
+    }?;
+    if config.enable_peepholes && config.enable_sargs_specialization
+        && runtime == crate::runtime::Runtime::Standalone && sargs::possible(baseline.program())
+    {
+        preservation.select_with_history(Family::SArgs, baseline, |input, history| {
+            sargs::select(input, config, trace, history)
         })
     } else {
         Ok(baseline)
@@ -675,7 +684,7 @@ fn prepare_emission_input(
     let range_source = (config.enable_peepholes && config.enable_pointer_call_retention
         && config.enable_checked_range_pointer_retention && !mir.machine_blocks.is_empty()).then(|| mir.clone());
     let mut preservation = late_cleanup::preservation::Preservation::new(
-        config.enable_peepholes && config.enable_late_private_store_cleanup);
+        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization));
     let mut core = None;
     let mir = materialize_program_with_origin_and_runtime_preserving(
         mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
@@ -985,6 +994,26 @@ fn runtime_bindings(
             }
         })
         .collect::<Vec<_>>();
+    // The generated tail still enters the selected SYSLIB Break. Keep its
+    // license and exact linked address even if there are two library copies.
+    let handler = mir.routines.iter().find_map(|r| match r.blocks.first()?.ops.first()? {
+        MirOp::SArgsCapture { generated: Some(g), .. } => Some(g.handler()),
+        _ => None,
+    });
+    if let Some(MirRuntimeHelperTarget::Routine(id)) = handler
+        && let Some((_, entry)) = mir.routines.iter().zip(routine_addresses).find(|(r, _)| r.id == *id)
+    {
+        bindings.push(crate::codegen::CodegenRuntimeBinding {
+            helper: "Break".into(),
+            implementation: entry.name.clone(),
+            address: Some(entry.address),
+            reason: "BREAK dispatch after parameter capture".into(),
+            origin: "<runtime:SYSLIB.ACT>".into(),
+            suppressed_default: None,
+            kind: crate::codegen::CodegenRuntimeBindingKind::CompilerHelper,
+            license: Some(crate::codegen::CodegenRuntimeLicense::Gpl3OrLater),
+        });
+    }
     for entry in routine_addresses {
         if let Some(helper) = entry.name.strip_prefix("ACTION.RUNTIME.ACTIONC::")
             && (helper.starts_with("Capture_r") || helper == "CaptureBreak")

@@ -165,6 +165,8 @@ fn bind(p: &MirProgram, r: &MirRoutine, form: Form) -> Option<Arc<Capture>> {
 }
 
 mod proof;
+mod selector;
+pub(super) use selector::{current, possible, replay, select};
 
 #[cfg(test)]
 mod tests;
