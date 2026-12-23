@@ -1,10 +1,38 @@
 # MIR6502 code generation priorities
 
-21 December 2026 · Recommended order for Atari 6502 code size and execution speed
+23 December 2026 · Reassessed at `b6a2cf4b`
 
-**Start with indexed records.** Then make better use of pointers already in
-zero page. Both changes let programmers keep readable Action! records and
-array expressions in fast loops. Keep the current ZP placement order.
+**Start with the compiler-generated unsigned byte multiplier.** The
+[latest audit](benchmarks/6502-codegen-refresh/README.md) found a
+32-byte implementation that handles the full word result. It ran faster for
+every unsigned input pair in the measured layout and reduced eight
+linked images. The change needs no new analysis or placement trials.
+
+## Current order
+
+| Priority | Observed opportunity | First step |
+|---|---|---|
+| 1. Shorten generated MultB | 290 → 171 cycles on average, 43 → 32 bytes. LIPSUM saves 20–28%, Lander DrawDigit 11%, standalone TN SwapWin 9% and four-enemy practice 4.2%. | Rotate the partial product through A and the low byte. Preserve scratch and the ABI. Check flag consumers, all 65,536 pairs and linked decisions on both runtimes. |
+| 2. Recognize an unsigned extension followed by the other byte load | MONTECARLO improves 14.6% alone and 40.5% with priority 1. | Use the same proof in candidate discovery and selection. Preserve both original reads and compare linked sizes. |
+| 3. Scale a bounded index and add the column directly | Two Mr. Robot row calculations save 14.4% on clean HEAD and 6.75% over pending loop work. | Prove the bound through the use, including backedges. Keep the low byte in A through the addition. Measure against priority 1 because the savings overlap. |
+| 4. Remove copies and simplify comparisons | Direct word stores recover GUESSING's regression. Reusing a read saves 16.8% in BSORT. High-byte bounds save about 8% in both sieves. | Start with the two dead staging bytes in a zero extension. Handle comparison bounds and adjacent reads separately. |
+| 5. Carry private loop counters in registers | Boing saves 11.8% using X while retaining both full addresses. Lander saves 17.7% using Y. | Prove counter privacy and register liveness across the loop and on exit. Keep the existing scratch and bus restrictions. |
+
+For **image size**, the largest measured opportunities are still
+[reachability around assembly and pure Boolean returns](benchmarks/6502-codegen-refresh/README.md#image-size).
+Keep these separate from arithmetic. Leave general zero-page placement
+and compile-time tuning alone.
+
+The [shared-index selector](benchmarks/6502-shared-index/README.md),
+[runtime consistency work](benchmarks/6502-provider-consistency/README.md)
+and [widened byte products](benchmarks/6502-byte-products/README.md)
+are in the baseline. Both blitters now have their pointer pairs in ZP.
+Boing still computes both addresses. Its large conditional savings need
+proofs about scratch writes and hardware reads.
+
+## Earlier address-generation priorities
+
+The following ranking predates the address-generation changes.
 
 The [address generation and reuse design](MIR6502_ADDRESS_GENERATION_DESIGN.md)
 defines the shared correctness and cost rules for priorities 1–3.
@@ -25,7 +53,7 @@ ticks with four enemies. The experiments overlap.
 | 5 | Prune unused routines around inline assembly | [PMG](../samples/toolkit/modern/PMG.ACT) saved 114–664 bytes in exploratory links across two demos and two runtimes. | Treat this as a separate linker project. Prove complete dependencies and layout independence before dropping a routine. |
 | 6 | Reuse expired parameter slots under pressure | [CIRCLE](benchmarks/6502-intra-routine-zp-sharing/README.md#circle-has-two-useful-lifetimes-at-entry) saved 32 bytes per image and 1.7% inside `Circle`. The same approach gave little benefit elsewhere. | Revisit when a frame runs out of legal slots. Verify lifetimes through final placement, including spills and ABI capture. |
 
-## What to do first
+### Original implementation order
 
 1. **Record indexing.** Use a small array of ordinary records to expose
    the cost of constructing `base + index × stride`. Compare a bounded
@@ -47,7 +75,7 @@ ticks with four enemies. The experiments overlap.
    and its callees. The workspace result includes several pending changes,
    so measure each contribution before attributing the gain.
 
-## Why pointer work comes before more row arithmetic
+### Why pointer work comes before more row arithmetic
 
 The [Mr. Robot measurements](benchmarks/6502-mr-robot-codegen/routines.csv)
 show a large row arithmetic cost. The working tree already removes the
@@ -68,7 +96,7 @@ destination started at `$7000` and `$9000`. Repeating with `$70FF` and
 were unchanged. Both runs checked output, row gaps, buffer guards,
 source preservation and stack balance.
 
-## What can wait
+### Earlier deferrals
 
 - **General ZP retuning.** Only three of 161 inline byte and word
   declarations lost a legal slot to competition in the
