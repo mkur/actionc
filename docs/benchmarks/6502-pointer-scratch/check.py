@@ -1,6 +1,7 @@
 """Exercise Boing and read the last copied byte through two physical aliases."""
 import argparse
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -42,6 +43,12 @@ RETURN
 """
 
 
+def counters(listing):
+    return {name: int(address, 16) for name, address in re.findall(
+        r"^; ===== DATA BOING\.Blit\.(row|col) \$([0-9A-Fa-f]+) =====$",
+        listing.replace("\r\n", "\n"), re.M)}
+
+
 def check(compiler, root, name, source, runtime):
     case = f"{name}-{runtime}"
     stem = root / case
@@ -73,6 +80,11 @@ def check(compiler, root, name, source, runtime):
         expected[at:at + 12] = payload[row * 12:row * 12 + 12]
     assert ram[dest - 1:dest - 1 + len(expected)] == expected, case
     assert ram[src:src + len(payload)] == payload, case
+    if full:
+        listing = stem.with_suffix(".asm").read_bytes().decode().replace("\r\n", "\n")
+        homes = counters(listing)
+        assert homes == counters(listing.replace("\n", "\r\n"))
+        assert ram[homes["row"]] == 53 and ram[homes["col"]] == 12, case
     # Both aliases name the final byte of the destination, $50FF + 11.
     if observed:
         assert ram[0x900] == payload[-1], (case, ram[0x900], payload[-1])

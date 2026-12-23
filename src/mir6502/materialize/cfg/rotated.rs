@@ -33,6 +33,7 @@ pub(in crate::mir6502::materialize) fn possible(r: &MirRoutine) -> bool {
 }
 
 struct Facts<'a> {
+    native_copy: bool,
     r: &'a MirRoutine,
     cfg: MirCfg,
     live: MirMachineLiveness,
@@ -45,6 +46,48 @@ struct Facts<'a> {
 fn indexed_y(f: &Facts, l: &RotatedLoop, b: &mut MirBlock) -> Option<i32> {
     let a = MirDef::Reg(MirReg::A);
     let y = MirDef::Reg(MirReg::Y);
+    // The resident byte copy has no staging store. Its LDA overwrites A
+    // and N/Z. The two indirect operands still fetch both bases each time.
+    if f.native_copy
+        && let [
+            MirOp::Move {
+                dst,
+                src: MirValue::Def(index),
+                width: MirWidth::Byte,
+            },
+            MirOp::Load {
+                dst: load,
+                src: MirAddr::FixedIndirectIndexedY { .. },
+                width: MirWidth::Byte,
+            },
+            MirOp::Store {
+                dst: MirAddr::FixedIndirectIndexedY { .. },
+                src: MirValue::Def(payload),
+                width: MirWidth::Byte,
+            },
+            MirOp::UpdateMem {
+                op: MirUpdateOp::Inc,
+                ..
+            },
+        ] = b.ops.as_slice()
+    {
+        let start = MirSite::Op {
+            block: l.body,
+            op_index: 0,
+        };
+        if *dst != y
+            || *index != a
+            || *load != a
+            || *payload != a
+            || f.values.accumulator_at(start).ok()??
+                != MirMachineValue::DirectMem(l.induction.clone())
+            || !load_result_flags_are_dead(&f.live, b.id, 0)
+        {
+            return None;
+        }
+        b.ops.remove(0);
+        return Some(2);
+    }
     let [
         MirOp::Store {
             dst: MirAddr::Direct(tmp @ MirMem::ZeroPage(_)),
@@ -504,7 +547,7 @@ pub(in crate::mir6502::materialize) fn select(
     map: &MirPhysicalMemory,
     stats: &mut crate::mir6502::materialize::MirPeepholeStats,
 ) -> usize {
-    select_with_reads(r, homes, map, stats, &|| None, &|_| false)
+    select_with_reads(r, homes, map, stats, false, &|| None, &|_| false)
 }
 
 pub(in crate::mir6502::materialize) fn select_with_reads<'a>(
@@ -512,6 +555,7 @@ pub(in crate::mir6502::materialize) fn select_with_reads<'a>(
     homes: &CounterHomes,
     map: &MirPhysicalMemory,
     stats: &mut crate::mir6502::materialize::MirPeepholeStats,
+    native_copy: bool,
     reads: &dyn Fn() -> Option<&'a crate::mir6502::late_cleanup::MaskedReads<'a>>,
     x_dead: &dyn Fn(crate::mir6502::ir::RoutineId) -> bool,
 ) -> usize {
@@ -521,6 +565,7 @@ pub(in crate::mir6502::materialize) fn select_with_reads<'a>(
             break;
         };
         let facts = Facts {
+            native_copy,
             live: MirMachineLiveness::analyze(r, &cfg),
             values: MirMachineValueAvailability::analyze(r, &cfg),
             cfg,

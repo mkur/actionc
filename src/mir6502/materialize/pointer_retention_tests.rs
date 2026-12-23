@@ -2176,6 +2176,7 @@ fn masked_scratch_keeps_one_guarded_write_and_declines_observers() {
             &CounterHomes::collect(p),
             &map,
             &mut stats,
+            false,
             &|| Some(&reads),
             &|_| true,
         );
@@ -2445,4 +2446,89 @@ fn shared_index_native_selection_requires_both_bindings_and_both_gates() {
         missing.routines[0].frame.indexed_bases.remove(n);
         assert!(!direct(&missing, true, true));
     }
+}
+
+#[test]
+fn shared_index_y_counter_requires_dead_y_and_the_original_induction_value() {
+    let source = placed_pointers(COPY_BYTES, [Some(0xa0), Some(0xa2)]);
+    let map = memory(&source, &source, 0x3000).unwrap();
+    let homes = CounterHomes::collect(&source);
+    let (trial, _, _) = apply_with_bounded_calls_traced(
+        &source,
+        &RewriteInput::new(&source),
+        &map,
+        true,
+        false,
+        false,
+        true,
+        &CounterHomes::default(),
+        &crate::mir6502::trace::Trace::disabled(),
+    )
+    .unwrap();
+    let select = |r: &mut MirRoutine| {
+        cfg::rotated::select_with_reads(
+            r,
+            &homes,
+            &map,
+            &mut Default::default(),
+            true,
+            &|| None,
+            &|_| false,
+        )
+    };
+    let mut r = trial.routines[0].clone();
+    assert_eq!(select(&mut r), 1);
+    let b = r
+        .blocks
+        .iter()
+        .find(|b| matches!(b.ops.last(), Some(MirOp::UpdateReg { reg: MirReg::Y, .. })))
+        .unwrap();
+    assert!(matches!(
+        b.ops.as_slice(),
+        [
+            MirOp::Load {
+                src: MirAddr::FixedIndirectIndexedY {
+                    zp: MirFixedZpSlot(0xa2)
+                },
+                ..
+            },
+            MirOp::Store {
+                dst: MirAddr::FixedIndirectIndexedY {
+                    zp: MirFixedZpSlot(0xa0)
+                },
+                ..
+            },
+            MirOp::UpdateReg { .. }
+        ]
+    ));
+    let mut changed = trial.routines[0].clone();
+    let body = changed
+        .blocks
+        .iter_mut()
+        .find(|other| other.id == b.id)
+        .unwrap();
+    body.ops.insert(
+        0,
+        MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::A),
+            width: MirWidth::Byte,
+            value: 1,
+        },
+    );
+    assert_eq!(select(&mut changed), 0);
+    let mut changed = trial.routines[0].clone();
+    let exit = changed
+        .blocks
+        .iter_mut()
+        .find(|b| matches!(b.terminator, MirTerminator::Return))
+        .unwrap();
+    exit.ops.insert(
+        0,
+        MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
+            src: MirValue::Def(MirDef::Reg(MirReg::Y)),
+            width: MirWidth::Byte,
+        },
+    );
+    assert_eq!(select(&mut changed), 0);
 }

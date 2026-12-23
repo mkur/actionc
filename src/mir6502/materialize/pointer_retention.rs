@@ -334,7 +334,7 @@ fn apply_with_bounded_calls_traced(
         record_prehome_rewrite_result(r.id, result, &mut stats);
         if cfg {
             let carried = cfg::rotated::select_with_reads(
-                r, counters, map, &mut stats, &|| Some(&local_reads), &|id| !observed_x.contains(&id),
+                r, counters, map, &mut stats, native_copy, &|| Some(&local_reads), &|id| !observed_x.contains(&id),
             );
             if carried != 0 {
                 affected.insert(r.id);
