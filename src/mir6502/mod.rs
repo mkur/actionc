@@ -22,6 +22,7 @@ mod printer;
 mod rewrite;
 mod runtime;
 mod row_address;
+mod sargs;
 mod runtime_contracts;
 pub mod trace;
 pub(crate) mod standalone;
@@ -731,6 +732,7 @@ fn generate_output_impl(
         |image, helper| byte_products::factors::scratch_private(&image.program, helper, &image.memory),
     )?;
     row_address::inventory(&selected.program, trace);
+    sargs::inventory(&selected.program, trace);
     trace.select_final_artifact(selected.trace_snapshot);
     Ok(selected.output)
 }

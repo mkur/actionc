@@ -1435,3 +1435,104 @@ fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
         }
     }
 }
+
+#[test]
+fn sargs_entry_copies_unused_lanes_before_break() {
+    let source = support::Source::new(
+        "BYTE out=$900
+PROC Receive(BYTE a CARD b BYTE c,d) out=a+d RETURN
+PROC Main() Receive(1,2,3,4) RETURN",
+    );
+    let loaded = actionc::includes::load_program_with_expanded_source(&source.0).unwrap();
+    let model = actionc::semantic::analyze(&loaded.program).unwrap();
+    let nir = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(
+        &loaded.program,
+        &model,
+    ));
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for origin in [0x3000, 0x41c7] {
+            let config = Mir6502Config {
+                enable_small_leaf_inlining: false,
+                enable_sargs_specialization: false,
+                ..Mir6502Config::optimized()
+            };
+            let output =
+                mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, runtime)
+                    .unwrap();
+            let entry = output
+                .routine_addresses
+                .iter()
+                .find(|r| r.name == "Receive")
+                .unwrap()
+                .address;
+            for key in [0, 1, 0xff] {
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(
+                    profile,
+                    &actionc::codegen::format_load_file(&output),
+                )
+                .unwrap();
+                let descriptor = machine::bytes(&vm, entry, 6);
+                assert_eq!((descriptor[0], descriptor[5]), (0x20, 4));
+                let base = u16::from_le_bytes([descriptor[3], descriptor[4]]);
+                let ram = vm.bus_mut().ram_mut();
+                ram.map(
+                    0x600,
+                    &[
+                        0xa9,
+                        1,
+                        0xa2,
+                        2,
+                        0xa0,
+                        3,
+                        0x20,
+                        entry as u8,
+                        (entry >> 8) as u8,
+                        0xea,
+                    ],
+                )
+                .unwrap();
+                ram.map(0xa3, &[4, 5]).unwrap();
+                ram.map(base, &[0; 5]).unwrap();
+                ram.write(0x11, key);
+                ram.map(0x4cb, &[0x4c, 0x80, 7]).unwrap();
+                ram.map(0xa, &[0x80, 7]).unwrap();
+                vm.set_pc(0x600);
+                let sp = vm.cpu().registers().sp;
+                let mut writes = vec![];
+                let mut frame = vec![0; 5];
+                let end = if key == 0 { 0x780 } else { entry + 6 };
+                for _ in 0..200 {
+                    if vm.cpu().registers().pc == end {
+                        break;
+                    }
+                    vm.step_cpu().unwrap();
+                    let now = machine::bytes(&vm, base, 5);
+                    writes.extend((0..5).filter(|&i| now[i] != frame[i]));
+                    frame = now;
+                }
+                let r = vm.cpu().registers();
+                assert_eq!(r.pc, end, "{runtime:?} key={key}");
+                assert_eq!(writes, [4, 3, 2, 1, 0]);
+                assert_eq!(frame, [1, 2, 3, 4, 5]);
+                assert_eq!(machine::bytes(&vm, 0x11, 1), [key.max(1)]);
+                if key == 0 {
+                    assert_eq!((r.a, r.y, r.sp), (0x80, 0x80, sp.wrapping_sub(4)));
+                    assert_eq!(machine::bytes(&vm, 0x4c1, 1), [r.sp]);
+                } else {
+                    assert_eq!((r.a, r.x, r.y, r.sp), (key, 2, 0xff, sp.wrapping_sub(2)));
+                    assert_eq!(r.status & 0x82, key & 0x80);
+                    for _ in 0..60 {
+                        if vm.cpu().registers().pc == 0x609 {
+                            break;
+                        }
+                        vm.step_cpu().unwrap();
+                    }
+                    assert_eq!(vm.cpu().registers().pc, 0x609);
+                    assert_eq!(machine::bytes(&vm, 0x900, 1), [6]);
+                    assert_eq!(vm.cpu().registers().sp, sp);
+                }
+            }
+        }
+    }
+}

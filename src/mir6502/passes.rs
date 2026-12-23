@@ -59,6 +59,8 @@ pub struct Mir6502Config {
     pub enable_word_load_sharing: bool,
     /// Merge two private constant stores after counter and pointer selection.
     pub enable_branchless_constant_selection: bool,
+    /// Cost a single group of placed argument captures.
+    pub enable_sargs_specialization: bool,
     /// Use a byte column in Y after a complete word displacement.
     pub enable_row_address: bool,
     /// Substitute bounded, private row products in the same transaction.
@@ -181,6 +183,7 @@ impl Default for Mir6502Config {
             enable_pointer_load_sharing: false,
             enable_word_load_sharing: false,
             enable_branchless_constant_selection: false,
+            enable_sargs_specialization: false,
             enable_row_address: false,
             enable_bounded_rows: false,
             enable_row_tables: false,
