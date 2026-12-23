@@ -27,6 +27,7 @@ struct SelectedDecision {
 }
 
 pub(in crate::mir6502) struct Preservation {
+    pub(in crate::mir6502) counters: super::super::analysis::counted_loops::rotated::CounterHomes,
     enabled: bool,
     core: Option<MirProgram>,
     untracked: bool,
@@ -36,6 +37,7 @@ pub(in crate::mir6502) struct Preservation {
 impl Preservation {
     pub fn new(enabled: bool) -> Self {
         Self {
+            counters: Default::default(),
             enabled,
             core: None,
             untracked: false,

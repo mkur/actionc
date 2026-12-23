@@ -5348,6 +5348,49 @@ mod tests {
     }
 
     #[test]
+    fn rotated_counter_facts_require_an_entered_single_update_loop() {
+        use crate::mir6502::analysis::counted_loops::rotated;
+        let analyze = |r: &MirRoutine| {
+            let cfg = MirCfg::from_routine(r).unwrap();
+            r.blocks.iter().find_map(|b| rotated::recognize(r, &cfg, b))
+        };
+        for (start, bound) in [(0, 1), (12, 254), (254, 255)] {
+            let mut r = ascending_head_tested_loop(start, bound);
+            assert!(analyze(&r).is_none());
+            let layout = layout_for(&r);
+            assert_eq!(select_counted_loop_latches(&mut r, &layout), 1);
+            let fact = analyze(&r).unwrap();
+            assert_eq!((fact.initial, fact.bound), (start, bound));
+            assert_eq!(fact.body, fact.latch);
+            assert_eq!(fact.induction, MirMem::Absolute(0x80));
+            assert_eq!((fact.preheader, fact.test, fact.exit), (MirBlockId(0), MirBlockId(1), MirBlockId(3)));
+            let mut changed = r.clone();
+            let update = changed.blocks[1].ops.last().unwrap().clone();
+            changed.blocks[1].ops.insert(0, update);
+            assert!(analyze(&changed).is_none());
+            let mut changed = r.clone();
+            if let MirOp::Compare { signed, .. } = &mut changed.blocks[2].ops[1] {
+                *signed = true;
+            }
+            assert!(analyze(&changed).is_none());
+            let mut changed = r.clone();
+            changed.blocks[1].terminator = MirTerminator::Return;
+            assert!(analyze(&changed).is_none());
+            let mut changed = r.clone();
+            changed.blocks[0].ops[0] = MirOp::Store {
+                dst: MirAddr::Direct(fact.induction),
+                src: MirValue::ConstU8(bound),
+                width: MirWidth::Byte,
+            };
+            assert!(analyze(&changed).is_none());
+            r.blocks[3].terminator = MirTerminator::Jump(MirEdge::plain(MirBlockId(2)));
+            assert!(analyze(&r).is_none());
+        }
+        assert!(analyze(&full_range_ascending_loop(vec![], vec![])).is_none());
+        assert!(analyze(&descending_head_tested_loop(4, 1)).is_none());
+    }
+
+    #[test]
     fn ascending_counted_loops_rotate_inc_latches_after_proven_entry() {
         for (initial, bound) in [(0, 1), (0, 127), (127, 128), (254, 255)] {
             let mut routine = ascending_head_tested_loop(initial, bound);

@@ -172,9 +172,11 @@ fn materialize_program_with_origin_and_runtime_traced(
         |core, _, config| {
             let input = core.product_input(&core.checkpoint.input.program, config);
             let resolved = preparation::resume_resolved(input, origin, runtime, trace, true)?;
+            let mut preservation = late_cleanup::preservation::Preservation::new(false);
+            preservation.counters = core.counters.clone();
             finish_materialization(
                 resolved, config, origin, runtime, trace,
-                &mut late_cleanup::preservation::Preservation::new(false), &core.staging_routines,
+                &mut preservation, &core.staging_routines,
             ).map(LateProgram::into_program)
         },
         |program| program,
@@ -198,6 +200,9 @@ fn materialize_program_with_origin_and_runtime_preserving(
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
     verify::verify_program(&program, MirPhase::PreMaterialization)
         .map_err(|diagnostics| phase_diagnostics("pre-materialization", diagnostics))?;
+    if config.enable_peepholes && config.enable_pointer_loop_retention {
+        preservation.counters = analysis::counted_loops::rotated::CounterHomes::collect(&program);
+    }
     let staging_routines = if config.enable_peepholes && config.enable_argument_staging_reduction {
         materialize::argument_staging::eligible_routines_traced(&program, trace)
     } else {
@@ -246,7 +251,7 @@ fn materialize_program_with_origin_and_runtime_preserving(
     };
     if let Some(selected_core) = selected_core {
         *selected_core = baseline.checkpoint().map(|checkpoint| preparation::SelectedCore {
-            checkpoint, staging_routines: staging_routines.clone(),
+            checkpoint, staging_routines: staging_routines.clone(), counters: preservation.counters.clone(),
         });
     }
     finish_materialization(baseline.program, config, origin, runtime, trace, preservation, &staging_routines)

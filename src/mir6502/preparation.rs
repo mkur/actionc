@@ -73,6 +73,7 @@ impl std::borrow::Borrow<MirProgram> for PreparedProgram {
 }
 
 pub(super) struct SelectedCore {
+    pub counters: super::analysis::counted_loops::rotated::CounterHomes,
     pub checkpoint: Arc<Checkpoint>,
     pub staging_routines: std::collections::BTreeSet<RoutineId>,
 }
@@ -203,6 +204,7 @@ fn resume_image(
     let mut preservation = super::late_cleanup::preservation::Preservation::new(
         config.enable_peepholes && config.enable_late_private_store_cleanup,
     );
+    preservation.counters = resume.core.counters.clone();
     let program = super::finish_materialization(
         program,
         config,

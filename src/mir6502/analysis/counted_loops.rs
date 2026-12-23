@@ -1,3 +1,4 @@
+pub(in crate::mir6502) mod rotated;
 use crate::mir6502::analysis::cfg::MirCfg;
 use crate::mir6502::analysis::effects::{classify_op, classify_terminator};
 use crate::mir6502::analysis::sites::MirSite;

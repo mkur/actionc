@@ -189,6 +189,9 @@ crowding the active reference set.
 - [MIR6502 register-resident loop counters](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md)
   - proposed X and Y selection for byte loops, with separate pointer
     safety checks and measurements against Mad Pascal.
+- [MIR6502 loop counter implementation plan](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_IMPLEMENTATION_PLAN.md)
+  - six slices covering rotated byte loops, X and Y selection, direct
+    pointer use and checks in Lander, Boing, Plasma and Unlimited Bobs.
 - [MIR6502 address generation and reuse](MIR6502_ADDRESS_GENERATION_DESIGN.md)
   - rules for scaling record indices, using resident pointers and
     sharing row calculations safely.

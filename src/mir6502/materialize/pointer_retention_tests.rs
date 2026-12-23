@@ -1306,3 +1306,31 @@ fn shared_index_reuses_zero_without_changing_addresses_or_live_nz() {
         assert!(find(&changed).is_none());
     }
 }
+
+#[test]
+fn rotated_counter_requires_original_ownership_and_mapped_lanes() {
+    use crate::mir6502::analysis::counted_loops::rotated::{CounterHomes, disjoint};
+    let p = fixture(MIX_BYTES);
+    let r = &p.routines[0];
+    let MirStorageBase::Local(id) = r.frame.locals[0].base else { panic!() };
+    let cell = MirMem::Local { id, offset: 0 };
+    let homes = CounterHomes::collect(&p);
+    let map = memory(&p, &p, 0x3000).unwrap();
+    let addr = homes.address(r, &cell, &map).unwrap();
+    assert!(homes.address(r, &MirMem::Absolute(addr), &map).is_none());
+    assert!(homes.address(r, &cell, &MirPhysicalMemory::default()).is_none());
+    let mut exposed = p.clone();
+    exposed.routines[0].blocks[0].ops.push(MirOp::LeaAddr {
+        dst: MirDef::Reg(MirReg::A), width: MirWidth::Word, target: cell.clone(),
+    });
+    assert!(CounterHomes::collect(&exposed).address(r, &cell, &map).is_none());
+    let read = |address| MirOp::Load {
+        src: MirAddr::Direct(MirMem::Absolute(address)), dst: MirDef::Reg(MirReg::A),
+        width: MirWidth::Word,
+    };
+    assert!(!disjoint(&read(addr-1), r.id, addr, &map));
+    assert!(disjoint(&read(addr+1), r.id, addr, &map));
+    let mut changed = map.clone();
+    changed.protect_execution_ranges(vec![(addr, addr+1)]);
+    assert!(homes.address(r, &cell, &changed).is_none());
+}
