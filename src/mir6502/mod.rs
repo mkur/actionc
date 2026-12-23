@@ -179,6 +179,11 @@ fn materialize_program_with_origin_and_runtime_traced(
         },
         |program| program,
         |program| PreEmission::new(program, origin).image_size(runtime, trace),
+        |program, helper| PreEmission::new(program, origin).measure(trace).is_some_and(|view| {
+            byte_products::factors::scratch_private(
+                program, helper, &view.physical_memory(&[program], trace),
+            )
+        }),
     )
 }
 
@@ -695,6 +700,7 @@ fn generate_output_impl(
         ),
         |executable| &executable.program,
         |executable| Some(crate::codegen::format_load_file(&executable.output).len()),
+        |image, helper| byte_products::factors::scratch_private(&image.program, helper, &image.memory),
     )?;
     trace.select_final_artifact(selected.trace_snapshot);
     Ok(selected.output)

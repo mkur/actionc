@@ -134,8 +134,9 @@ impl SelectedCore {
     pub fn product_input(&self, program: &MirProgram, config: &Mir6502Config) -> CoreInput {
         let original = &self.checkpoint.input;
         let mut settings = original.config.clone();
-        settings.enable_widened_byte_products = true;
-        settings.select_widening_byte_multiply = true;
+        settings.enable_widened_byte_products = config.enable_widened_byte_products;
+        settings.select_widening_byte_multiply |= config.enable_widened_byte_products;
+        settings.byte_product_shift = config.byte_product_shift;
         settings.peephole_report = config.peephole_report;
         CoreInput {
             program: program.clone(),

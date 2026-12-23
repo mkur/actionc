@@ -113,11 +113,115 @@ pub(in crate::mir6502) fn valid_site(
         && (!bindings_ready || runtime_contracts::selected_helper(program, helper).is_some())
 }
 
+/// Only a prefilter. Late cleanup can change which products survive.
+pub(super) fn possible(program: &MirProgram) -> bool {
+    program
+        .routines
+        .iter()
+        .flat_map(|r| &r.blocks)
+        .flat_map(|b| &b.ops)
+        .any(|op| {
+            let MirOp::Binary {
+                op: MirBinaryOp::Mul,
+                width: MirWidth::Word,
+                left,
+                right,
+                ..
+            } = op
+            else {
+                return false;
+            };
+            [left, right].into_iter().any(|value| {
+                let k = match value {
+                    MirValue::ConstU8(n) => Some(*n),
+                    MirValue::ConstU16(n) => u8::try_from(*n).ok(),
+                    _ => None,
+                };
+                matches!(k.and_then(decode), Some((_, 0..=3)))
+            })
+        })
+}
+
+// Compare surviving calls in order, never their op indices, spill IDs or
+// resolved addresses. For a swap, a direct LDX becomes a direct LDA.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Group {
+    pub shift: u8,
+    pub sites: Vec<(RoutineId, MirBlockId, MirMulFactor)>,
+}
+
+fn setup(before: &[MirOp]) -> Option<u8> {
+    let (last, prefix) = before.split_last()?;
+    if let Some(literal) = immediate(last, MirReg::X) {
+        return Some(literal);
+    }
+    if matches!(
+        last,
+        MirOp::Load {
+            src: MirAddr::Direct(_),
+            dst: MirDef::Reg(MirReg::X),
+            width: MirWidth::Byte,
+        }
+    ) {
+        return immediate(prefix.last()?, MirReg::A);
+    }
+    None
+}
+
+pub(super) fn group(
+    program: &MirProgram,
+    expected: MirRuntimeHelper,
+) -> Result<Group, &'static str> {
+    let is_product = |h| {
+        matches!(
+            h,
+            MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. }
+        )
+    };
+    let mut declarations = program
+        .runtime_helpers
+        .iter()
+        .filter(|d| is_product(d.helper));
+    if declarations.next().map(|d| d.helper) != Some(expected) || declarations.next().is_some() {
+        return Err("missing or mixed generated multipliers");
+    }
+    let mut sites = Vec::new();
+    let mut common = None;
+    for routine in &program.routines {
+        for block in &routine.blocks {
+            for (at, op) in block.ops.iter().enumerate() {
+                let MirOp::RuntimeHelper { helper, factor, .. } = op else {
+                    continue;
+                };
+                if !is_product(*helper) {
+                    continue;
+                }
+                if *helper != expected || !valid(*helper, *factor) {
+                    return Err("incomplete replacement");
+                }
+                let (factor, shift) = match factor {
+                    Some(factor) => decode(factor.literal),
+                    None => setup(&block.ops[..at]).and_then(decode),
+                }
+                .ok_or("dynamic or unsupported factor")?;
+                if shift > 3 || common.replace(shift).is_some_and(|q| q != shift) {
+                    return Err("large or mixed trailing shifts");
+                }
+                sites.push((routine.id, block.id, factor));
+            }
+        }
+    }
+    Ok(Group {
+        shift: common.ok_or("no remaining calls")?,
+        sites,
+    })
+}
+
 /// A sufficient whole-image proof for the first constant family. Check
 /// *every* block (including successor and return paths). Only the bound
 /// multiplier may see these bytes. An unknown address, foreign effect or
 /// opaque call is a veto, even if a later overwrite looks likely.
-pub(super) fn scratch_private(
+pub(in crate::mir6502) fn scratch_private(
     program: &MirProgram,
     helper: MirRuntimeHelper,
     memory: &crate::mir6502::analysis::record_bases::MirPhysicalMemory,

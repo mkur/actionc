@@ -25,13 +25,12 @@ pub(super) fn select<T, C>(
     resume: impl Fn(&C, &T, &Mir6502Config) -> Result<T, Vec<MirDiagnostic>>,
     program: impl Fn(&T) -> &MirProgram,
     size: impl Fn(&T) -> Option<usize>,
+    private: impl Fn(&T, MirRuntimeHelper) -> bool,
 ) -> Result<T, Vec<MirDiagnostic>> {
     let mut off = config.clone();
     off.enable_widened_byte_products = false;
     off.byte_product_shift = None;
-    if !config.enable_widened_byte_products
-        || !config.enable_peepholes
-        || !config.select_runtime_helpers
+    if !config.enable_widened_byte_products || !config.enable_peepholes || !config.select_runtime_helpers
     {
         return build(source, &off, false).map(|(output, _)| output);
     }
@@ -41,7 +40,8 @@ pub(super) fn select<T, C>(
         .filter(|r| super::materialize::has_widened_byte_product(r))
         .map(|r| r.id)
         .collect();
-    if candidates.is_empty() {
+    let constants = config.enable_constant_byte_products && factors::possible(&source);
+    if candidates.is_empty() && !constants {
         return build(source, &off, false).map(|(output, _)| output);
     }
     let report = off.peephole_report;
@@ -56,7 +56,15 @@ pub(super) fn select<T, C>(
         .filter(|r| candidates.contains(&r.id))
         .flat_map(|r| &r.blocks)
         .flat_map(|b| &b.ops)
-        .any(|op| matches!(op, MirOp::RuntimeHelper { helper: MirRuntimeHelper::Mul, .. }));
+        .any(|op| {
+            matches!(
+                op,
+                MirOp::RuntimeHelper {
+                    helper: MirRuntimeHelper::Mul,
+                    ..
+                }
+            )
+        });
     let alternative = |config: &Mir6502Config| {
         if let Some(checkpoint) = &checkpoint {
             resume(checkpoint, &baseline, config)
@@ -84,15 +92,69 @@ pub(super) fn select<T, C>(
                 && matches!((size(candidate), size(&baseline)), (Some(a), Some(b)) if a < b)
         })
     };
-    trace.decision("widened-byte-products", candidates, |_| selected.is_some());
-    // Replaying the winning policy from a different input can produce a
-    // different executable. Use the same continuation for diagnostics.
-    if report != MirPeepholeReportMode::Off {
-        if selected.is_some() {
-            return alternative(config);
+    if !candidates.is_empty() {
+        trace.decision("widened-byte-products", candidates, |_| selected.is_some());
+    }
+
+    let winner = selected.as_ref().unwrap_or(&baseline);
+    let mut policy = if selected.is_some() { on } else { off };
+    if constants {
+        let stage = "constant-byte-products";
+        let trial = || -> Result<_, &'static str> {
+            let group = factors::group(program(winner), MirRuntimeHelper::MulByte)?;
+            let checkpoint = checkpoint.as_ref().ok_or("no continuation")?;
+            if !private(winner, MirRuntimeHelper::MulByte) {
+                return Err("unproven scratch or binding");
+            }
+            let old = size(winner).ok_or("missing control cost")?;
+            let mut special = policy.clone();
+            special.byte_product_shift = Some(group.shift);
+            trace.event("constant-byte-product-group", || {
+                serde_json::json!({
+                    "shift": group.shift, "calls": group.sites.len(), "widened": selected.is_some()
+                })
+            });
+            trace.count("constant_byte_product_trials", 1);
+            trace.count("constant_byte_product_resumes", 1);
+            let candidate = resume(checkpoint, winner, &special).map_err(|_| "replay failed")?;
+            let helper = MirRuntimeHelper::MulByteShiftAdd { shift: group.shift };
+            if factors::group(program(&candidate), helper)? != group {
+                return Err("changed factor sequence");
+            }
+            if !private(&candidate, helper) {
+                return Err("unproven replacement scratch or binding");
+            }
+            let new = size(&candidate).ok_or("missing candidate cost")?;
+            if new >= old {
+                return Err("no linked saving");
+            }
+            trace.event("constant-byte-product-result", || {
+                serde_json::json!({
+                    "outcome": "accepted", "before": old, "after": new,
+                })
+            });
+            Ok((candidate, checkpoint, special))
+        };
+        match trial() {
+            Ok((candidate, checkpoint, mut special)) => {
+                if report == MirPeepholeReportMode::Off {
+                    return Ok(candidate);
+                }
+                trace.count("constant_byte_product_reports", 1);
+                special.peephole_report = report;
+                return resume(checkpoint, winner, &special);
+            }
+            Err(reason) => trace.skipped(stage, reason),
         }
-        off.peephole_report = report;
-        return build(source, &off, false).map(|(output, _)| output);
+    }
+
+    // Replay diagnostics from the same input with the same winning policy.
+    if report != MirPeepholeReportMode::Off {
+        policy.peephole_report = report;
+        if selected.is_some() {
+            return alternative(&policy);
+        }
+        return build(source, &policy, true).map(|(output, _)| output);
     }
     Ok(selected.unwrap_or(baseline))
 }
@@ -112,35 +174,53 @@ mod tests {
         let model =
             crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
                 .unwrap();
-        crate::nir::optimize_program(&crate::nir::lower_program(
-            &crate::semantic::ir::lower_program(&ast, &model),
-        ))
+        crate::nir::optimize_program(&crate::nir::lower_program(&crate::semantic::ir::lower_program(
+            &ast, &model,
+        )))
         .unwrap()
     }
 
     #[test]
     fn shift_add_uses_one_checked_body_for_both_operand_orders() {
-        let config = Mir6502Config { byte_product_shift: Some(3), ..Mir6502Config::optimized() };
+        let config = Mir6502Config {
+            byte_product_shift: Some(3),
+            ..Mir6502Config::optimized()
+        };
         let build = |source, runtime| {
             let input = mir6502::lower_program(&lower(source)).unwrap();
             let trace = Trace::disabled();
             let program = mir6502::materialize_program_with_origin_and_runtime_preserving(
-                input, &config, 0x3000, runtime, &trace,
-                &mut mir6502::late_cleanup::preservation::Preservation::new(false), None,
-            ).unwrap().into_program();
+                input,
+                &config,
+                0x3000,
+                runtime,
+                &trace,
+                &mut mir6502::late_cleanup::preservation::Preservation::new(false),
+                None,
+            )
+            .unwrap()
+            .into_program();
             let view = mir6502::PreEmission::new(&program, 0x3000);
             let memory = view.measure(&trace).unwrap().physical_memory(&[&program], &trace);
             (program, memory)
         };
         let helper = MirRuntimeHelper::MulByteShiftAdd { shift: 3 };
         for runtime in [Standalone, ActionCart] {
-            let (mut p, memory) = build("BYTE a,b CARD c,d PROC Main() c=CARD(a)*40 d=24*CARD(b)+1 RETURN", runtime);
+            let (mut p, memory) = build(
+                "BYTE a,b CARD c,d PROC Main() c=CARD(a)*40 d=24*CARD(b)+1 RETURN",
+                runtime,
+            );
             assert_eq!(calls(&p, helper), 2);
             assert!(factors::scratch_private(&p, helper, &memory));
             let ops = &mut p.routines[0].blocks[0].ops;
-            let at = ops.iter().position(|op| matches!(op, MirOp::RuntimeHelper { .. })).unwrap();
-            ops[at-1] = MirOp::LoadImm {
-                dst: MirDef::Reg(MirReg::X), value: 1, width: MirWidth::Byte,
+            let at = ops
+                .iter()
+                .position(|op| matches!(op, MirOp::RuntimeHelper { .. }))
+                .unwrap();
+            ops[at - 1] = MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::X),
+                value: 1,
+                width: MirWidth::Byte,
             };
             assert!(mir6502::verify_program_at_origin(&p, MirPhase::PreEmission, 0x3000).is_err());
         }
@@ -154,9 +234,186 @@ mod tests {
         }
     }
 
+    fn constants() -> Mir6502Config {
+        Mir6502Config {
+            enable_constant_byte_products: true,
+            ..Mir6502Config::optimized()
+        }
+    }
+
+    #[test]
+    fn one_group_replays_the_generic_winner_without_another_home_search() {
+        for (body, runtime, widened) in [
+            ("c=a*40 d=24*b", Standalone, false),
+            ("c=CARD(a)*40 d=24*CARD(b)", Standalone, true),
+            (
+                "c=CARD(a)*40 d=24*CARD(b) e=CARD(a)*24 f=CARD(b)*40",
+                ActionCart,
+                true,
+            ),
+        ] {
+            let config = constants();
+            let n = nir(body);
+            let generic = Mir6502Config {
+                enable_constant_byte_products: false,
+                ..config.clone()
+            };
+            let mut reference = Mir6502Trace::default();
+            let before =
+                mir6502::generate_output_with_trace(&n, 0x3000, &generic, runtime, &mut reference)
+                    .unwrap();
+            let mut trace = Mir6502Trace::default();
+            let after =
+                mir6502::generate_output_with_trace(&n, 0x3000, &config, runtime, &mut trace).unwrap();
+            let old = &reference.manifest()["work"];
+            let new = &trace.manifest()["work"];
+            let events = trace
+                .events()
+                .into_iter()
+                .filter(|e| {
+                    e.kind.starts_with("constant-byte") || e.data["stage"] == "constant-byte-products"
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(new["constant_byte_product_trials"], 1, "{body} {events:?}");
+            assert_eq!(new["constant_byte_product_resumes"], 1);
+            assert_eq!(new["widened_byte_product_trials"].is_number(), widened);
+            assert_eq!(new["parameter_home_trials"], old["parameter_home_trials"]);
+            assert_eq!(
+                new["materializations"],
+                old["materializations"].as_u64().unwrap() + 1
+            );
+            assert!(
+                crate::codegen::format_load_file(&after).len()
+                    < crate::codegen::format_load_file(&before).len(),
+                "{body} {events:?}"
+            );
+            let program = mir6502::materialize_program_with_origin_and_runtime(
+                mir6502::lower_program(&n).unwrap(),
+                &config,
+                0x3000,
+                runtime,
+            )
+            .unwrap();
+            assert_eq!(calls(&program, MirRuntimeHelper::MulByte), 0);
+            let helper = MirRuntimeHelper::MulByteShiftAdd { shift: 3 };
+            assert_eq!(calls(&program, helper), if runtime == Standalone { 2 } else { 4 });
+            let reported = Mir6502Config {
+                peephole_report: MirPeepholeReportMode::Aggregate,
+                ..config.clone()
+            };
+            let mut reports = Mir6502Trace::default();
+            assert_eq!(
+                after,
+                mir6502::generate_output_with_trace(&n, 0x3000, &reported, runtime, &mut reports)
+                    .unwrap()
+            );
+            assert_eq!(reports.manifest()["work"]["constant_byte_product_reports"], 1);
+            let mut short = Mir6502Trace::new(mir6502::trace::TraceOptions {
+                max_bytes: 32,
+                ..Default::default()
+            });
+            assert_eq!(
+                after,
+                mir6502::generate_output_with_trace(&n, 0x3000, &config, runtime, &mut short).unwrap()
+            );
+            assert_eq!(
+                after,
+                mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config, runtime).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn ineligible_groups_keep_the_generic_program_without_replay() {
+        for (body, runtime) in [
+            ("c=CARD(a)*40", ActionCart),
+            ("c=a*40 d=b*12", Standalone),
+            ("c=a*48", Standalone),
+            ("c=a*40 d=b*a", Standalone),
+            ("c=CARD(a)*40 d=w*40", Standalone),
+            ("c=a*40 d=w*40", Standalone),
+        ] {
+            let config = constants();
+            let input = nir(body);
+            let mut trace = Mir6502Trace::default();
+            let output =
+                mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, &mut trace)
+                    .unwrap();
+            assert!(
+                trace.manifest()["work"]["constant_byte_product_trials"].is_null(),
+                "{body}"
+            );
+            let generic = Mir6502Config {
+                enable_constant_byte_products: false,
+                ..config
+            };
+            assert_eq!(
+                output,
+                mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &generic, runtime)
+                    .unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn incomplete_reordered_or_uncosted_replays_cannot_replace_the_winner() {
+        let n = nir("c=a*40 d=b*24");
+        let source = mir6502::lower_program(&n).unwrap();
+        let lower = |enabled| {
+            mir6502::materialize_program_with_origin_and_runtime(
+                source.clone(),
+                &Mir6502Config {
+                    enable_constant_byte_products: enabled,
+                    ..constants()
+                },
+                0x3000,
+                Standalone,
+            )
+            .unwrap()
+        };
+        let baseline = lower(false);
+        let candidate = lower(true);
+        assert_eq!(calls(&baseline, MirRuntimeHelper::MulByte), 2);
+        let helper = MirRuntimeHelper::MulByteShiftAdd { shift: 3 };
+        assert_eq!(calls(&candidate, helper), 2);
+        let run = |alternative: Option<&MirProgram>, cost, checkpoint: bool| {
+            select(
+                source.clone(),
+                &constants(),
+                &Trace::disabled(),
+                |_, _, _| Ok(((&baseline, Some(100)), checkpoint.then_some(()))),
+                |_, _, _| Ok((alternative.ok_or_else(Vec::new)?, cost)),
+                |(p, _)| p,
+                |(_, bytes)| *bytes,
+                |_, _| true,
+            )
+            .unwrap()
+            .0 == &baseline
+        };
+        assert!(!run(Some(&candidate), Some(99), true));
+        assert!(run(Some(&candidate), Some(99), false));
+        assert!(run(None, Some(99), true));
+        for cost in [None, Some(100), Some(101)] {
+            assert!(run(Some(&candidate), cost, true));
+        }
+        let mut partial = candidate.clone();
+        let ops = &mut partial.routines[0].blocks[0].ops;
+        let sites = ops
+            .iter()
+            .enumerate()
+            .filter_map(|(i, op)| matches!(op, MirOp::RuntimeHelper { .. }).then_some(i))
+            .collect::<Vec<_>>();
+        let [a, b] = sites[..] else { panic!() };
+        ops.swap(a, b);
+        ops.swap(a - 1, b - 1);
+        assert!(run(Some(&partial), Some(99), true));
+        partial.routines[0].blocks[0].ops.remove(b);
+        assert!(run(Some(&partial), Some(99), true));
+    }
+
     fn paired(body: &str, runtime: Runtime, general: usize, byte: usize, saves: bool) {
         let n = nir(body);
-        let on = Mir6502Config::optimized();
+        let on = Mir6502Config { enable_constant_byte_products: false, ..Mir6502Config::optimized() };
         let off = Mir6502Config { enable_widened_byte_products: false, ..on.clone() };
         let baseline =
             mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &off, runtime).unwrap();
@@ -305,16 +562,17 @@ mod tests {
     fn without_a_checkpoint_rebuild_from_the_original_source() {
         let n = nir("c=CARD(a)*40");
         let config =
-            Mir6502Config { enable_parameter_home_selection: false, ..Mir6502Config::optimized() };
+            Mir6502Config { enable_parameter_home_selection: false, ..constants() };
         let mut trial = Mir6502Trace::default();
         let output =
             mir6502::generate_output_with_trace(&n, 0x3000, &config, Standalone, &mut trial)
                 .unwrap();
         assert_eq!(trial.manifest()["work"]["widened_byte_product_rebuilds"], 1);
+        assert!(trial.manifest()["work"]["constant_byte_product_trials"].is_null());
         let reference = mir6502::generate_output_with_config_and_runtime(
             &n,
             0x3000,
-            &Mir6502Config::optimized(),
+            &Mir6502Config { enable_constant_byte_products: false, ..Mir6502Config::optimized() },
             Standalone,
         )
         .unwrap();
