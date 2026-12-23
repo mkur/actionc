@@ -447,7 +447,8 @@ fn byte_multiply_into_word_store_keeps_runtime_high_result() {
     assert!(formatted.contains("store.b global g2+0, a"));
     assert_multiply_high_byte_reloaded_into_a(&formatted);
     assert!(formatted.contains("store.b global g2+1, a"));
-    assert!(bytes.windows(2).any(|bytes| bytes == [0x86, 0x84]));
+    // MultB returns both lanes via LDA $86, LDX $87, RTS.
+    assert!(bytes.windows(5).any(|bytes| bytes == [0xA5, 0x86, 0xA6, 0x87, 0x60]));
 }
 
 #[test]
@@ -499,7 +500,8 @@ fn byte_multiply_word_call_arg_keeps_runtime_high_result() {
     assert!(formatted.contains("store.b fixed_zp $A1, x"));
     assert!(formatted.contains("store.b global g3+0, a"));
     assert!(formatted.contains("store.b global g3+1, a"));
-    assert!(bytes.windows(2).any(|bytes| bytes == [0x86, 0x84]));
+    // MultB returns both lanes via LDA $86, LDX $87, RTS.
+    assert!(bytes.windows(5).any(|bytes| bytes == [0xA5, 0x86, 0xA6, 0x87, 0x60]));
 }
 
 #[test]
