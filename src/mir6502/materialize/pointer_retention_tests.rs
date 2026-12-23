@@ -2310,3 +2310,31 @@ fn masked_replay_reconsiders_the_winner_when_a_table_moves() {
     assert!(replay(&fallback, &moved));
     assert!(!replay(&fallback, &map));
 }
+
+#[test]
+fn shared_index_preserves_address_restrictions_across_arguments_and_joins() {
+    fn allowed(text: &str) -> [bool; 2] {
+        let p = fixture(text);
+        let r = &p.routines[0];
+        let map = memory(&p, &p, 0x3000).unwrap();
+        [0, 1].map(|i| {
+            let MirStorageBase::Param(id) = r.frame.params[i].base else { panic!() };
+            shared_index::native_base(r, &MirMem::Param { id, offset: 0 }, &map) == Some(true)
+        })
+    }
+    assert_eq!(allowed(COPY_BYTES), [true; 2]);
+    for (old, bad) in [("$5100", [false,true]), ("$5500", [true,false])] {
+        for address in ["$D0FF","$D500","$FFFF","$7FFF"] {
+            assert_eq!(allowed(&COPY_BYTES.replace(old, address)), bad);
+        }
+        let passed = COPY_BYTES.replace(old, "regs");
+        assert_eq!(allowed(&format!("VOLATILE BYTE ARRAY regs(16)=$6000\n{passed}")), bad);
+        assert_eq!(allowed(&format!("BYTE ARRAY regs(16)=$6000\n{passed}")), [true; 2]);
+    }
+    for (value, ok) in [("$D0FF",false), ("@reg",false), ("@alias",false), ("screen",true)] {
+        let text = format!("VOLATILE CARD screen=$58\nVOLATILE BYTE reg=$6000\nBYTE alias=reg\nBYTE flag\n{}",
+            COPY_BYTES.replace("PROC Main()", "PROC Via(BYTE POINTER q)\n Copy(q,$5500)\nRETURN\nPROC Main()\n BYTE POINTER p")
+                .replace(" Copy($5100,$5500)", &format!(" Copy($5100,$5500)\n p=$5100 IF flag THEN p={value} FI Via(p)")));
+        assert_eq!(allowed(&text), [ok,true], "{value}");
+    }
+}

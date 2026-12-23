@@ -399,8 +399,20 @@ impl MirDirectParamAbi {
     }
 }
 
+/// Original indexed operand identity and any explicit base pages to
+/// recheck after placement. An absent binding supplies no permission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MirIndexedBase {
+    pub owner: RoutineId,
+    pub storage: MirStorageId,
+    pub base: MirStorageBase,
+    pub pages: Vec<u16>,
+    pub exposed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MirFrame {
+    pub(crate) indexed_bases: Vec<MirIndexedBase>,
     pub block_reviews: std::collections::BTreeMap<MirMachineBlockId, crate::callee6502::block::Review>,
     /// Optional reviewed caller obligation. Validate against the current body
     /// and ABI before using it in source-home selection or verification.

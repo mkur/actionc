@@ -211,6 +211,35 @@ fn safe_page(
     Some(())
 }
 
+/// A missing binding or stale ID cannot authorize a different bus sequence.
+/// A known physical origin retains its page obligation in both layouts.
+pub(super) fn native_base(r: &MirRoutine, low: &MirMem, map: &MirPhysicalMemory) -> Option<bool> {
+    let base = match *low {
+        MirMem::Param { id, offset: 0 } => MirStorageBase::Param(id),
+        MirMem::Local { id, offset: 0 } => MirStorageBase::Local(id),
+        _ => return None,
+    };
+    let cell = r
+        .frame
+        .params
+        .iter()
+        .chain(&r.frame.locals)
+        .find(|s| s.base == base)?;
+    let fact = r
+        .frame
+        .indexed_bases
+        .iter()
+        .find(|f| f.owner == r.id && f.storage == cell.id && f.base == cell.base)?;
+    if !fact
+        .pages
+        .iter()
+        .all(|&a| map.retention_ram_range(a, u32::from(a) + 511))
+    {
+        return None;
+    }
+    Some(!fact.exposed)
+}
+
 fn copy_plan(
     r: &MirRoutine,
     b: &MirBlock,

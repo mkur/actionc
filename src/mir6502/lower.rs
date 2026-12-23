@@ -1,6 +1,7 @@
 use super::ir::{MirFixedLocal, MirStoragePurpose, absolute_zero_page_bytes};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod indexed_bases;
 mod wide;
 
 use crate::ast::machine_address_symbolic_offset;
@@ -796,6 +797,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                     MirRoutineAbi::Action
                 },
                 frame: MirFrame {
+                    indexed_bases: vec![],
                     block_reviews,
                     contains_source_asm: routine.blocks.iter().flat_map(|b| &b.ops).any(|op|
                         matches!(op, NirOpKind::ForeignCode { code, .. } if matches!(code.kind, nir::NirForeignCodeKind::InlineAssembly | nir::NirForeignCodeKind::ReviewedInlineAssembly(_)))),
@@ -942,6 +944,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
     }
 
     program.routines = routines;
+    indexed_bases::collect(nir_program, &mut program);
     program.machine_blocks = machine_blocks;
     Ok(program)
 }
