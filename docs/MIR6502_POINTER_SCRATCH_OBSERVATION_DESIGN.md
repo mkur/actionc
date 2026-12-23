@@ -1,6 +1,6 @@
 # MIR6502 pointer scratch and native indexed accesses
 
-Policy decided · [Implementation plan](MIR6502_POINTER_SCRATCH_OBSERVATION_IMPLEMENTATION_PLAN.md) · 23 December 2026 · Audited at `844cf2c6`
+Implemented · [Compiler results](benchmarks/6502-pointer-scratch/README.md) · [Implementation plan](MIR6502_POINTER_SCRATCH_OBSERVATION_IMPLEMENTATION_PLAN.md) · 23 December 2026 · Audited at `844cf2c6`
 
 **Use unguarded `(zp),Y` for eligible ordinary byte copies.** A runtime
 pointer may cross a page. Its address need not be known at compile time.
@@ -38,8 +38,9 @@ covers compiler-chosen homes, and the
 [observation contract](MIR6502_STORAGE_OBSERVATION_DESIGN.md#semantic-boundary)
 covers active compiler scratch. The decision here clarifies the treatment
 of explicit numeric references to that workspace. At the audited revision
-the compiler still accepts the two $AA examples and conservatively preserves
-their reads. No new diagnostic or optimization has been enabled.
+the compiler accepted the two $AA examples and conservatively preserved
+their reads. The optimizer now checks the live uses of both scratch
+pairs before deleting their setup. The compiler adds no diagnostic.
 
 | Access | What MIR6502 must preserve |
 |---|---|
@@ -104,12 +105,12 @@ on that store alone cannot discharge a known hardware obligation.
 
 Use typed access, storage and argument facts through copies, aliases
 and joins. SemIR owns qualifier meaning and NIR carries that meaning
-to MIR6502. Preserve [volatile lowering](../src/mir6502/lower.rs#L1604)
+to MIR6502. Preserve [volatile lowering](../src/mir6502/lower.rs#L1607)
 and fall back where a known restriction cannot be tracked. Do not
 recover qualifiers from source names. Syntax for pointers to volatile
 data is separate language work.
 
-## What blocks Boing today
+## Boing at the audited revision
 
 [Blit](../samples/reaction/boing.act#L170) copies 52 rows of 12 bytes.
 On both runtimes the selected homes are $A0/$A1 for the destination and
@@ -198,7 +199,7 @@ only the two Boing images reached this specific five-operation copy
 window with a matching index. Removing the scratch veto alone saved
 zero bytes in the original corpus. The fixed row isolates the opportunity.
 
-## Proposed proof for an indexed copy
+## Proof for an indexed copy
 
 1. **Identify the changed definitions.** At the current post-home site
    recover both complete scratch pairs, their producers and consumers.
@@ -276,9 +277,10 @@ These are assembled experiments at $3000. All three passed the
 [call and overlap checks](benchmarks/6502-codegen-refresh/calls.py)
 and the 120-frame bitmap hash on both runtimes. The unguarded loop
 saves **26 bytes and 59% of standalone update cycles** against stock.
-It fits the existing size policy. Treat its costs as targets until
-compiler output also passes the live-state and layout checks. The VM
-timings do not establish device bus behavior or hardware frame rates.
+The [compiler measurements](benchmarks/6502-pointer-scratch/README.md)
+confirm the same loop size and call costs with both live-state and
+layout checks enabled. VM timings do not establish device bus behavior
+or hardware frame rates.
 
 ## Reproduction and acceptance
 
@@ -302,8 +304,8 @@ by byte, owner, site and operand kind. Resolve foreign local reads with
 `InvocationHomes::read_object` and `certifies_storage`. Count each
 materialization separately to avoid counting repeated trials as sites.
 
-Split the [selector tests](../src/mir6502/materialize/pointer_retention_tests.rs)
-that currently group unknown parameter pages with explicit hardware.
+The [selector tests](../src/mir6502/materialize/pointer_retention_tests.rs)
+separate unknown parameter pages from explicit hardware addresses.
 Require direct indexing for eligible ordinary parameters, including
 crossing rows. Check both operands separately for volatile storage,
 forwarded device addresses and mixed joins. Keep negative controls for

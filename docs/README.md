@@ -208,8 +208,9 @@ crowding the active reference set.
   - rules for scaling record indices, using resident pointers and
     sharing row calculations safely.
 - [MIR6502 pointer scratch and native indexed accesses](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
-  - proposed unguarded byte copies for ordinary pointers, protection of
-    volatile and explicit hardware accesses, and measured Boing variants.
+  - unguarded byte copies for ordinary pointers and protection of
+    volatile and explicit hardware accesses. [Boing measurements](benchmarks/6502-pointer-scratch/README.md)
+    show how direct indexing and a Y counter reduce the cost of Blit.
 - [MIR6502 pointer scratch and native indexed copy implementation plan](MIR6502_POINTER_SCRATCH_OBSERVATION_IMPLEMENTATION_PLAN.md)
   - seven slices covering volatile address tracking, scratch lifetimes,
     direct byte copies and Boing's column counter in Y.

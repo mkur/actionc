@@ -121,7 +121,7 @@ impl<'a> ObjectAddressControl<'a> {
 /// Walk the original declaration order even when checking a proposed binding.
 /// Removing any slot between the anchor and the end of a view can change which
 /// byte an alias observes, including slots skipped by a positive alias offset.
-fn visit_local_alias_storage(frame: &MirFrame, mut expose: impl FnMut(LocalId)) -> bool {
+pub(in crate::mir6502) fn visit_local_alias_storage(frame: &MirFrame, mut expose: impl FnMut(LocalId)) -> bool {
     if !frame.locals.iter().any(|s| matches!(s.base, MirStorageBase::LocalAlias { .. })) {
         return true;
     }

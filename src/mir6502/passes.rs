@@ -250,7 +250,7 @@ impl Mir6502Config {
             enable_pointer_call_retention: true,
             enable_bounded_call_pointer_retention: true,
             enable_pointer_loop_retention: true,
-            enable_native_indexed_copy: false,
+            enable_native_indexed_copy: true,
             enable_pointer_promotion: true,
             enable_record_base_writes: true,
             enable_record_base_parameter_origins: true,

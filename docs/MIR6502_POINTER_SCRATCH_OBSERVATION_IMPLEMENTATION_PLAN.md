@@ -1,6 +1,6 @@
 # MIR6502 implementation plan for pointer scratch and native indexed copies
 
-23 December 2026 · Proposed · Baseline `844cf2c6` · [Design and measurements](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
+23 December 2026 · Implemented · [Results and reproduction](benchmarks/6502-pointer-scratch/README.md) · Baseline `844cf2c6` · [Design and measurements](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
 
 **Generate one indexed load and one indexed store per byte of an
 ordinary copy, even when both base addresses are unknown at entry.**
@@ -74,7 +74,7 @@ may therefore contain no volatile operation identifying the object.
   folding it to a bare constant would lose the fact.
 * Preserve the distinction through address simplification, expression
   equality, copying, inlining and argument preparation. Keep direct
-  volatile operations and their [MIR barriers](../src/mir6502/lower.rs#L1604).
+  volatile operations and their [MIR barriers](../src/mir6502/lower.rs#L1607).
   Taking an address performs no extra read. Loading a value from a
   volatile cell does not qualify the memory addressed by that value.
   Add no pointer syntax or target-specific rule to NIR.
@@ -173,7 +173,7 @@ unchanged frames and observable exits, no growth in any affected routine
 and a strictly smaller image. Roll back on any failure. Test changed
 bindings, missing sites and cost rejection through final selection.
 
-With the switch on, account for [all scratch reads](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md#what-blocks-boing-today)
+With the switch on, account for [all scratch reads](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md#boing-at-the-audited-revision)
 in Blit's linked image, 15 at $AA and 14 at $AB. Require a smaller,
 faster fixed row on both runtimes. Aim for 43 bytes and 386 cycles.
 The original Blit should still use full addresses at this stage.

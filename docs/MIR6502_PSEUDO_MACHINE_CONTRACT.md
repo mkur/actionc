@@ -496,7 +496,7 @@ only when the shared machine-value query proves exact A equality and the
 structural exit-state proof establishes dead N/Z. Raw absolute readbacks retain
 their original reads.
 
-For the [proposed shared-index byte copy](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md#native-indexed-accesses),
+For the [shared-index byte copy](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md#native-indexed-accesses),
 MIR6502 may use `(zp),Y` on ordinary pointers with unknown runtime
 addresses. Its inherent preliminary and page-crossing reads are permitted.
 Preserve the effective addresses, widths, access count and order of all
@@ -505,6 +505,15 @@ references on their conservative paths, including through identified aliases.
 Unknown pointer values alone require no RAM or page guard. This permission
 does not establish pair stability, scratch ownership, bounds for reuse
 or the safety of moving an access.
+
+The optimized selector can delete both address setups when the resident
+pairs still name the original operands and the same byte index reaches
+both uses. Check each scratch lane against the original operations and
+both layouts. A certified foreign home or a generated read with its own
+complete pair setup need not observe the removed writes. Both scratch
+pairs must be dead after the copy. Fetch both resident pointers again
+on each iteration. Keeping the index in Y across iterations requires
+the separate counter, liveness and cost checks.
 
 A captured pair may also serve a complete byte operation through a
 resident home. Between capture and the final store the selector permits

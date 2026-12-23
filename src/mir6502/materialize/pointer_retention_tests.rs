@@ -2383,6 +2383,26 @@ fn shared_index_context_is_bound_to_the_source_window_and_layout() {
         facts.can_remove_copy_setup(plan.owner, plan.block, plan.index, &plan.original)
     };
     assert!(check(&p, &map));
+    let mut incomplete = map.clone();
+    incomplete.protect_source_storage(None);
+    assert!(!check(&p, &incomplete));
+    // A foreign declaration alone cannot certify even a single byte.
+    let mut missing = map.clone();
+    let mut objects = map.source_storage().unwrap().to_vec();
+    let local = &p.routines[0].frame.locals[0];
+    objects.push(record_bases::SourceStorage {
+        object: record_bases::SourceObject::Routine {
+            owner: p.routines[1].id,
+            slot: local.id,
+            base: local.base.clone(),
+        },
+        binding: None,
+        offset: 0,
+        address: 0xab,
+        bytes: 1,
+    });
+    missing.protect_source_storage(Some(objects));
+    assert!(!check(&p, &missing));
     for lane in 0xaa..=0xad {
         let mut moved = map.clone();
         moved.protect_execution_ranges(vec![(lane, lane + 1)]);
