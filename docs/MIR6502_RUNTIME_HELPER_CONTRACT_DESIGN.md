@@ -380,6 +380,10 @@ library audit or new test matrix is not a prerequisite.
 
 ### Specializing SArgs capture
 
+The [proposed Atari BREAK policy](ATARI_BREAK_POLICY_DESIGN.md) would
+remove implicit polling from modern capture. The contract below describes
+the current implementation.
+
 **Enabled for optimized MIR6502.** Choose how each callee copies its
 arguments once its frame has been placed. The caller still supplies the
 same bytes in the same order. Keep the existing direct path through four
