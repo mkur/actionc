@@ -433,6 +433,106 @@ RETURN
 }
 
 #[test]
+fn guarded_rows_use_the_current_descriptor_and_an_unsigned_column() {
+    let source = "BYTE ARRAY cells(20,40)
+BYTE c
+BYTE FUNC First(INT row)
+ IF row<0 OR row>=10 THEN RETURN(0) FI
+ RETURN(cells(row,c))
+BYTE FUNC Second(INT row)
+ IF row<0 OR row>=11 THEN RETURN(0) FI
+ RETURN(cells(row,c))
+PROC Main()
+RETURN
+";
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let mut crossing = None;
+        for (origin, enabled) in [(Some(0x3000), false), (Some(0x3000), true), (None, true)] {
+            let origin = origin.or(crossing).unwrap();
+            let config = Mir6502Config {
+                enable_small_leaf_inlining: false,
+                enable_row_address: enabled,
+                ..Mir6502Config::optimized()
+            };
+            let output = generate(source, runtime, false, &config, origin);
+            let symbol = |name: &str| {
+                output
+                    .map
+                    .storage_symbols
+                    .iter()
+                    .find(|s| s.name.eq_ignore_ascii_case(name))
+                    .unwrap()
+                    .address
+            };
+            let table: Vec<_> = (0..11)
+                .map(|r| (r * 40) as u8)
+                .chain((0..11).map(|r| (r * 40 >> 8) as u8))
+                .collect();
+            assert_eq!(
+                output
+                    .bytes
+                    .windows(table.len())
+                    .filter(|w| *w == table)
+                    .count(),
+                usize::from(enabled)
+            );
+            if enabled {
+                // Relocate the same image so the low plane straddles a page.
+                let offset = output
+                    .bytes
+                    .windows(table.len())
+                    .position(|w| w == table)
+                    .unwrap() as u16;
+                if crossing.is_some() {
+                    assert_eq!(origin + offset, 0x40fc);
+                } else {
+                    crossing = Some(0x40fc - offset);
+                }
+            }
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(
+                profile,
+                &actionc::codegen::format_load_file(&output),
+            )
+            .unwrap();
+            for (name, limit) in [("First", 10), ("Second", 11)] {
+                let entry = output
+                    .routine_addresses
+                    .iter()
+                    .find(|r| r.name == name)
+                    .unwrap()
+                    .address;
+                for row in [0u16, 6, 7, 9, 10, 11, 0x100, 0x8001, 0xffff] {
+                    for col in [0u8, 15, 16, 39, 128, 255] {
+                        let base = if col & 1 != 0 { 0x50ff } else { 0x54f0 };
+                        let addr = base + (row % 12) * 40 + u16::from(col);
+                        let ram = vm.bus_mut().ram_mut();
+                        ram.write_word(symbol("cells"), base);
+                        ram.write(symbol("c"), col);
+                        ram.write(addr, 0xb7);
+                        ram.write(addr - 1, 0x22);
+                        ram.write(addr + 1, 0x33);
+                        let mut accesses = Accesses::default();
+                        vm = machine::call(vm, &mut accesses, entry, &row.to_le_bytes());
+                        let ram = vm.bus().ram();
+                        assert_eq!(ram.read(0xa0), if row < limit { 0xb7 } else { 0 });
+                        assert_eq!(
+                            accesses.0,
+                            if row < limit {
+                                vec![(false, addr)]
+                            } else {
+                                vec![]
+                            }
+                        );
+                        assert_eq!([ram.read(addr - 1), ram.read(addr + 1)], [0x22, 0x33]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn final_word_lane_wraps_at_the_end_of_address_space() {
     let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
 Item ARRAY items(1)=$FEFE

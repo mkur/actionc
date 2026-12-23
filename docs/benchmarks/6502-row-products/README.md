@@ -1,6 +1,6 @@
 # MIR6502 bounded row addresses and multiplier scratch
 
-23 December 2026 · Clean `1015da56` · [Measurements](rows.csv) · [Independent replay](crosscheck.csv) · [Reproduction](reproduce.md)
+23 December 2026 · Clean `1015da56` · [Subsequent compiler results](compiler.md) · [Measurements](rows.csv) · [Independent replay](crosscheck.csv) · [Reproduction](reproduce.md)
 
 **Start with the column in Y. Then optimize the row product.** In Mr. Robot,
 five loads can use the existing multiply result directly and save 131 bytes.

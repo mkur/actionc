@@ -1,6 +1,6 @@
 # MIR6502 implementation plan for bounded row addresses
 
-23 December 2026 · Proposed · [Audit and measurements](benchmarks/6502-row-products/README.md) · [Code generation priorities](MIR6502_CODEGEN_PRIORITIES.md)
+23 December 2026 · Implemented · [Compiler results and limits](benchmarks/6502-row-products/compiler.md) · [Audit and measurements](benchmarks/6502-row-products/README.md) · [Code generation priorities](MIR6502_CODEGEN_PRIORITIES.md)
 
 **Use Y for the column first. Remove a multiply only when its input
 range and scratch effects are proved at that load.** Compare inline

@@ -187,8 +187,8 @@ crowding the active reference set.
   - ranked size and speed improvements for indexed records, pointers, row
     arithmetic, zero-page placement and linking.
 - [MIR6502 bounded row address implementation plan](MIR6502_ROW_ADDRESS_IMPLEMENTATION_PLAN.md)
-  - use Y for the column, prove arithmetic scratch lifetimes and compare
-    inline arithmetic with shared tables for bounded rows.
+  - use Y for the column and choose between the original product,
+    inline arithmetic and shared tables. See the [compiler measurements](benchmarks/6502-row-products/compiler.md).
 - [MIR6502 register-resident loop counters](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md)
   - implemented X and Y selection for byte loops, with separate pointer
     safety checks and measurements against Mad Pascal.

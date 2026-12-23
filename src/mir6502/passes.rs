@@ -228,6 +228,9 @@ impl Default for Mir6502Config {
 impl Mir6502Config {
     pub fn optimized() -> Self {
         Self {
+            enable_row_address: true,
+            enable_bounded_rows: true,
+            enable_row_tables: true,
             enable_parameter_home_selection: true,
             enable_widened_byte_products: true,
             enable_constant_byte_products: true,

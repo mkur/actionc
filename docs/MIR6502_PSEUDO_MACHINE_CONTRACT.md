@@ -761,6 +761,21 @@ discarded spill values, pair contents, Y and changed carry and overflow
 unobservable on every exit. The typed load identity permits an indexed
 preliminary read only for ordinary, nonvolatile origins.
 
+A bounded alternative must re-establish the helper operands, accepted
+guard edges and unchanged row at the placed use. Removing the invocation
+requires a current provider binding and a read-before-definition proof
+for every changed scratch lane, including any removed argument stores.
+A separate call cannot supply a kill. Capture and arithmetic bodies can
+use their invocation contracts only while every entry is accounted for.
+
+A static row table contains two adjacent byte arrays of equal length.
+The first contains low bytes, the second high bytes. X must be bounded
+for both absolute indexed loads. Y may temporarily carry the high byte
+through address preparation before the column load. Require dead X on
+every successor in this case. Each linked layout must preserve the
+complete data image, ordinary RAM placement and disjointness from
+observable writes. See the [qualified forms](benchmarks/6502-row-products/compiler.md).
+
 Runtime-helper selection may distinguish operand width from result width. In
 particular, an unsigned byte multiply with a word consumer uses the target-owned
 `MultB` contract: byte operands in A/X and the complete word result in A/X.

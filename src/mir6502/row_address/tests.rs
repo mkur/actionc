@@ -172,19 +172,28 @@ fn rejects_stale_metadata_and_live_output_state() {
     let mut stale = old.clone();
     stale.routines[i].frame.row_reads.clear();
     assert!(!replay(&stale, &changed, &map, &config));
-    {
+    for consumer in [
+        MirOp::Move {
+            dst: A,
+            src: MirValue::Def(Y),
+            width: BYTE,
+        },
+        MirOp::Binary {
+            op: MirBinaryOp::Add,
+            dst: A,
+            left: MirValue::Def(A),
+            right: MirValue::ConstU8(0),
+            width: BYTE,
+            carry_in: Some(MirCarryIn::FromPrevious),
+            carry_out: MirCarryOut::Ignore,
+        },
+        window::load(A, &MirMem::FixedZeroPage(MirFixedZpSlot(0xac))),
+    ] {
         let mut p = old.clone();
         let r = &mut p.routines[i];
         for b in &mut r.blocks {
             if let Some(at) = b.ops.windows(2).position(candidate) {
-                b.ops.insert(
-                    at + 2,
-                    MirOp::Move {
-                        dst: A,
-                        src: MirValue::Def(Y),
-                        width: BYTE,
-                    },
-                );
+                b.ops.insert(at + 2, consumer.clone());
             }
         }
         let selected = proposal(&p, &map, &config, &t).unwrap_or(p.clone());
@@ -220,6 +229,14 @@ fn arithmetic_arguments_need_an_independent_definition() {
         for h in [MirRuntimeHelper::MulByte, MirRuntimeHelper::Mul] {
             assert_eq!(scratch_result(&p, h), Ok(()));
         }
+        let mut unbound = p.clone();
+        unbound
+            .runtime_helpers
+            .iter_mut()
+            .find(|h| h.helper == MirRuntimeHelper::Mul)
+            .unwrap()
+            .binding = None;
+        assert!(scratch_result(&unbound, MirRuntimeHelper::Mul).is_err());
         let mut bad = p.clone();
         let b = bad
             .routines
@@ -386,6 +403,21 @@ fn shared_prefix_is_relocated_and_rechecked_as_part_of_the_decision() {
                 .unwrap()
                 .protected_memory(&[&p], &Trace::disabled());
             assert!(replay(&p, q, &map, &config));
+            let mut aliases = map.source_storage().unwrap().to_vec();
+            let id = q.statics.last().unwrap().id;
+            let address = aliases
+                .iter()
+                .find(|o| o.object == mir6502::analysis::record_bases::SourceObject::Static(id))
+                .unwrap()
+                .address;
+            let other = aliases
+                .iter_mut()
+                .find(|o| o.object != mir6502::analysis::record_bases::SourceObject::Static(id))
+                .unwrap();
+            other.address = address + 21;
+            let mut collision = map.clone();
+            collision.protect_source_storage(Some(aliases));
+            assert!(!replay(&p, q, &collision, &config));
             let mut corrupted = q.clone();
             corrupted.statics.last_mut().unwrap().image.bytes[15] ^= 1;
             assert!(!replay(&p, &corrupted, &map, &config));
@@ -404,4 +436,20 @@ fn an_unprofitable_prefix_cannot_survive_as_unused_data() {
     .unwrap();
     assert_eq!(p.statics, out.program().statics);
     assert_eq!(products(out.program(), MirRuntimeHelper::Mul), 1);
+}
+
+#[test]
+fn separate_strides_cannot_subsidize_each_others_tables() {
+    let text = shared_source(11)
+        .replace("cells(20,40)", "cells(20,40),tiles(20,24)")
+        .replacen("RETURN(cells(row,c))", "RETURN(tiles(row,c))", 1);
+    let p = program(&text, Runtime::Standalone);
+    let out = select(
+        LateProgram::new(p.clone(), 0x3000),
+        &table_config(),
+        &Trace::disabled(),
+    )
+    .unwrap();
+    assert_eq!(p.statics, out.program().statics);
+    assert_eq!(products(out.program(), MirRuntimeHelper::Mul), 0);
 }
