@@ -201,7 +201,7 @@ fn materialize_program_with_origin_and_runtime_preserving(
     verify::verify_program(&program, MirPhase::PreMaterialization)
         .map_err(|diagnostics| phase_diagnostics("pre-materialization", diagnostics))?;
     if config.enable_peepholes && config.enable_pointer_loop_retention {
-        preservation.counters = analysis::counted_loops::rotated::CounterHomes::collect(&program);
+        preservation.counters = analysis::counted_loops::rotated::CounterHomes::collect(&program).for_runtime(runtime);
     }
     let staging_routines = if config.enable_peepholes && config.enable_argument_staging_reduction {
         materialize::argument_staging::eligible_routines_traced(&program, trace)

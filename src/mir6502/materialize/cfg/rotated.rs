@@ -525,6 +525,15 @@ pub(in crate::mir6502::materialize) fn select(
             if winner.is_none() {
                 rejected.push((l.test, reason));
             }
+            if winner.is_some()
+                && let Some(rows) = rotated::masked::analyze(r, &facts.cfg, &l, homes, map)
+            {
+                stats.record_site(r.id, "masked-rows", format!(
+                    "setup {:?} exit {:?} row {:?} bound {} rows {} index {:?} from {:?} tables {:?} locals {:?} staging {:?} reorder {}",
+                    rows.setup, rows.exit, rows.row, rows.bound, rows.rows, rows.index,
+                    rows.start, rows.tables, rows.locals, rows.scratch, rows.reorder,
+                ));
+            }
             winner.map(|c| (l.test, c))
         });
         let Some((test, choice)) = choice else {

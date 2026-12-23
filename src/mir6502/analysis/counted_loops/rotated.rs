@@ -10,8 +10,13 @@ use crate::mir6502::{
 };
 use std::{collections::BTreeMap, sync::Arc};
 
+pub(in crate::mir6502) mod masked;
+
 #[derive(Default, Clone)]
-pub(in crate::mir6502) struct CounterHomes(Arc<BTreeMap<(RoutineId, MirMem), MirStorageId>>);
+pub(in crate::mir6502) struct CounterHomes {
+    bytes: Arc<BTreeMap<(RoutineId, MirMem), MirStorageId>>,
+    runtime: crate::runtime::Runtime,
+}
 
 fn byte(slot: &MirStorageSlot) -> Option<MirMem> {
     if slot.storage_size != 1
@@ -44,7 +49,12 @@ impl CounterHomes {
                 }
             }
         }
-        Self(Arc::new(homes))
+        Self { bytes: Arc::new(homes), ..Self::default() }
+    }
+
+    pub(in crate::mir6502) fn for_runtime(mut self, runtime: crate::runtime::Runtime) -> Self {
+        self.runtime = runtime;
+        self
     }
 
     pub(in crate::mir6502) fn address(
@@ -53,7 +63,7 @@ impl CounterHomes {
         mem: &MirMem,
         map: &MirPhysicalMemory,
     ) -> Option<u16> {
-        let id = self.0.get(&(r.id, mem.clone()))?;
+        let id = self.bytes.get(&(r.id, mem.clone()))?;
         let slot = r
             .frame
             .locals

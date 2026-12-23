@@ -1846,3 +1846,71 @@ fn rotated_counter_replay_requires_the_original_ownership_and_current_map() {
     stale.protect_execution_ranges(vec![(address, address + 1)]);
     assert!(!replay(&stale, &homes));
 }
+
+const MASKED_GUARD: &str =
+    include_str!("../../../tools/vm-runtime-tests/tests/fixtures/masked_rows.act");
+
+fn placed_rows() -> MirProgram {
+    use crate::mir6502::ir::{MirLocalBinding, MirLocalHome};
+    let mut p = fixture(MASKED_GUARD);
+    let frame = &mut p.routines[0].frame;
+    let mut bindings = vec![];
+    for (n, start) in [0xa0, 0xa2, 0xa3, 0xc0, 0xc1, 0xc2].into_iter().enumerate() {
+        let MirStorageBase::Local(local) = frame.locals[n].base else {
+            panic!()
+        };
+        for i in 0..frame.locals[n].storage_size {
+            frame.reserve_named_lane(MirFixedZpSlot(start + i as u8));
+        }
+        bindings.push(MirLocalBinding {
+            local,
+            home: MirLocalHome::ZeroPage(MirFixedZpSlot(start)),
+        });
+    }
+    frame.local_homes = Some(bindings);
+    p
+}
+
+#[test]
+fn masked_rows_require_complete_guard_and_current_pair() {
+    use crate::mir6502::analysis::{cfg::MirCfg, counted_loops::rotated};
+    let source = placed_rows();
+    let map = memory(&source, &source, 0x3000).unwrap();
+    let homes = CounterHomes::collect(&source);
+    let (trial, _, _) = apply(&source, &source, &map, true, false).unwrap();
+    let original = &trial.routines[0];
+    let analyze = |r: &MirRoutine, map: &MirPhysicalMemory| {
+        let cfg = MirCfg::from_routine(r).unwrap();
+        r.blocks.iter().find_map(|test| {
+            let inner = rotated::recognize(r, &cfg, test)?;
+            rotated::masked::analyze(r, &cfg, &inner, &homes, map)
+        })
+    };
+    let rows = analyze(original, &map)
+        .unwrap_or_else(|| panic!("{}", crate::mir6502::printer::format_routine(original)));
+    assert!(rows.reorder);
+    assert_eq!(rows.rows, 16);
+    let mut stale = map.clone();
+    stale.protect_execution_ranges(vec![(0x5658, 0x5659)]);
+    assert!(analyze(original, &stale).is_none());
+    let mut invalid = original.clone();
+    let setup = invalid
+        .blocks
+        .iter_mut()
+        .find(|b| b.id == rows.setup)
+        .unwrap();
+    setup.ops.insert(0, setup.ops[3].clone());
+    assert!(analyze(&invalid, &map).is_none());
+    let mut invalid = original.clone();
+    let setup = invalid
+        .blocks
+        .iter_mut()
+        .find(|b| b.id == rows.setup)
+        .unwrap();
+    setup.ops.swap(0, 2);
+    assert!(analyze(&invalid, &map).is_none());
+    let mut invalid = original.clone();
+    invalid.blocks[0].terminator =
+        crate::mir6502::ir::MirTerminator::Jump(MirEdge::plain(rows.setup));
+    assert!(analyze(&invalid, &map).is_none());
+}

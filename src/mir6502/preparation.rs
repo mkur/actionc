@@ -204,7 +204,7 @@ fn resume_image(
     let mut preservation = super::late_cleanup::preservation::Preservation::new(
         config.enable_peepholes && config.enable_late_private_store_cleanup,
     );
-    preservation.counters = resume.core.counters.clone();
+    preservation.counters = resume.core.counters.clone().for_runtime(runtime);
     let program = super::finish_materialization(
         program,
         config,
