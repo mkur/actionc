@@ -9,6 +9,9 @@ final compiler beat the verification-only control in all six rounds on
 both primary programs. Median paired savings were **189 ms on Mr. Robot**
 and **69 ms on TN**. Every selected image was byte-identical.
 
+The [follow-up compile-time audit](../6502-post-layout/README.md) separates
+the remaining emission cost from verification, analysis and placement trials.
+
 ## Work eliminated
 
 A successful measurement stays with the exact selected program at its

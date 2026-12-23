@@ -1,0 +1,11 @@
+case,kind,first,second,third
+robot-standalone,summaries/distinct/hits,6,5,
+robot-standalone,summaries/distinct/hits,6,5,
+robot-standalone,summaries/distinct/hits,6,5,
+robot-standalone,summaries/distinct/hits,6,5,
+robot-standalone,home_hits,14,,
+robot-standalone,queries/prefix/skipped,82950,1100733,872734
+tn-cart,summaries/distinct/hits,9,15,
+tn-cart,summaries/distinct/hits,10,15,
+tn-cart,home_hits,7,,
+tn-cart,queries/prefix/skipped,47933,293977,172166
