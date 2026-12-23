@@ -1,0 +1,15 @@
+; Four corners of a 40 by 24 tile rectangle in both storage orders.
+BYTE left=$0600,top=$0601,right=$0602,bottom=$0603
+CARD rowTL=$0610,rowTR=$0612,rowBL=$0614,rowBR=$0616,
+     colTL=$0618,colTR=$061A,colBL=$061C,colBR=$061E
+
+PROC Main()
+  rowTL=CARD(top)*40+left
+  rowTR=CARD(top)*40+right
+  rowBL=CARD(bottom)*40+left
+  rowBR=CARD(bottom)*40+right
+  colTL=CARD(left)*24+top
+  colTR=CARD(right)*24+top
+  colBL=CARD(left)*24+bottom
+  colBR=CARD(right)*24+bottom
+RETURN
