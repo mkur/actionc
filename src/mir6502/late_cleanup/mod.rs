@@ -115,6 +115,7 @@ fn observable_reads(program: &MirProgram, memory: &MirPhysicalMemory) -> Vec<(Op
 }
 
 pub(in crate::mir6502) struct PointerReads {
+    capture_body: Option<RoutineId>,
     sites: Vec<ReadObservation>,
     other: Vec<(Option<u16>, u16)>,
 }
@@ -156,7 +157,7 @@ pub(super) fn scratch_read_aliases(
             .into_iter()
             .map(|(address, bytes)| (Some(address), bytes)),
     );
-    PointerReads { sites, other: reads }
+    PointerReads { sites, other: reads, capture_body: coverage.capture_body }
 }
 
 #[derive(Debug)]

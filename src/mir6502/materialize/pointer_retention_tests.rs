@@ -2085,3 +2085,150 @@ fn masked_index_protects_x_forwarded_by_tail_call() {
     p.routines[1].abi = MirRoutineAbi::ActionObservable;
     assert!(observed(&p));
 }
+
+#[test]
+fn masked_scratch_keeps_one_guarded_write_and_declines_observers() {
+    use crate::mir6502::ir::*;
+    use crate::mir6502::late_cleanup::{MaskedReads, scratch_read_aliases};
+    let source = placed_rows();
+    let map = memory(&source, &source, 0x3000).unwrap();
+    let (mut input, _, _) = apply(&source, &source, &map, true, false).unwrap();
+    // The simple fixture normally loses private scratch during pointer
+    // retention. Exercise the other legal input to the counter selector.
+    let r = &mut input.routines[0];
+    let allocation = &r.frame.zero_page_allocations[0];
+    let tmp = MirMem::ZeroPage(allocation.slot);
+    let addr = u16::from(allocation.start.0);
+    let a = MirDef::Reg(MirReg::A);
+    let y = MirDef::Reg(MirReg::Y);
+    let save = |src| MirOp::Store {
+        dst: MirAddr::Direct(tmp.clone()),
+        src: MirValue::Def(src),
+        width: MirWidth::Byte,
+    };
+    let body = r
+        .blocks
+        .iter_mut()
+        .find(|b| {
+            matches!(
+                b.ops.get(6),
+                Some(MirOp::Load {
+                    src: MirAddr::FixedIndirectIndexedY { .. },
+                    ..
+                })
+            )
+        })
+        .unwrap();
+    let MirOp::Load { dst, .. } = &mut body.ops[5] else {
+        panic!()
+    };
+    assert_eq!(*dst, y);
+    *dst = a.clone();
+    body.ops.splice(
+        6..6,
+        [
+            save(a.clone()),
+            MirOp::Move {
+                dst: y.clone(),
+                src: MirValue::Def(a.clone()),
+                width: MirWidth::Byte,
+            },
+        ],
+    );
+    let run = |p: &MirProgram, expected| {
+        let trace = crate::mir6502::trace::Trace::disabled();
+        let aliases = scratch_read_aliases(p, &map, &trace);
+        let reads = MaskedReads::new(p, p, &map, &aliases);
+        let mut stats = MirPeepholeStats::with_trace(&trace);
+        let mut trial = p.routines[0].clone();
+        cfg::rotated::select_with_reads(
+            &mut trial,
+            &CounterHomes::collect(p),
+            &map,
+            &mut stats,
+            &|| Some(&reads),
+            &|_| true,
+        );
+        assert_eq!(
+            stats.count_for(trial.id, "masked-scratch-entry"),
+            expected,
+            "{}",
+            crate::mir6502::printer::format_routine(&trial)
+        );
+        trial
+    };
+    for width in [1, 3] {
+        let mut p = input.clone();
+        let test = p.routines[0]
+            .blocks
+            .iter_mut()
+            .find(|b| {
+                matches!(
+                    b.ops.get(1),
+                    Some(MirOp::Compare {
+                        right: MirValue::ConstU8(3),
+                        ..
+                    })
+                )
+            })
+            .unwrap();
+        let MirOp::Compare { right, .. } = &mut test.ops[1] else {
+            unreachable!()
+        };
+        *right = MirValue::ConstU8(width);
+        let trial = run(&p, 1);
+        let stores: Vec<_> = trial
+            .blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .filter(|op| {
+                matches!(op, MirOp::Store { dst: MirAddr::Direct(mem), .. } if mem == &tmp)
+            })
+            .collect();
+        assert_eq!(stores, [&save(a.clone())]);
+        assert!(trial.blocks.iter().any(|b| b.ops.windows(3).any(
+            |ops| matches!(ops[0],MirOp::LoadImm{value,..} if value==u16::from(width-1))
+                && ops[1] == save(a.clone())
+                && matches!(ops[2], MirOp::LoadImm { value: 1, .. })
+        )));
+    }
+    let mut p = input.clone();
+    p.routines[1].blocks[0].ops.insert(
+        0,
+        MirOp::Load {
+            dst: a.clone(),
+            src: MirAddr::Direct(MirMem::Absolute(addr)),
+            width: MirWidth::Byte,
+        },
+    );
+    let trial = run(&p, 0);
+    assert!(
+        trial
+            .blocks
+            .iter()
+            .any(|b| b.ops.contains(&save(y.clone())))
+    );
+    p.routines[1].blocks[0].ops[0] = MirOp::Store {
+        dst: MirAddr::Direct(MirMem::Absolute(addr)),
+        src: MirValue::Def(a.clone()),
+        width: MirWidth::Byte,
+    };
+    run(&p, 0);
+    for op in [
+        save(a.clone()),
+        MirOp::Load {
+            dst: a,
+            src: MirAddr::Direct(tmp.clone()),
+            width: MirWidth::Byte,
+        },
+    ] {
+        let mut p = input.clone();
+        let transition = p.routines[0]
+            .blocks
+            .iter_mut()
+            .find(|b| matches!(b.ops.first(), Some(MirOp::AddByteToWordMem { .. })))
+            .unwrap();
+        transition.ops.insert(1, op);
+        run(&p, 0);
+    }
+}

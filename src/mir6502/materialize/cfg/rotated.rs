@@ -626,62 +626,46 @@ pub(in crate::mir6502::materialize) fn observed_x(
     old: &crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries,
     lost: Option<&BTreeSet<crate::mir6502::ir::RoutineId>>,
 ) -> BTreeSet<crate::mir6502::ir::RoutineId> {
-    use crate::mir6502::{ir::*, standalone::*};
+    use crate::mir6502::ir::*;
     let mut forwards: BTreeMap<RoutineId, Vec<RoutineId>> = BTreeMap::new();
-    let mut escaped = BTreeSet::new();
-    for item in program.machine_blocks.iter().flat_map(|m| &m.items) {
-        if let MirMachineItem::Relocation {
-            target: MirInlineAsmTarget::Routine(id),
-            ..
-        } = item
-        {
-            escaped.insert(*id);
-        }
-    }
-    for h in &program.runtime_helpers {
-        if let MirRuntimeHelperTarget::Routine(id) = h.target {
-            escaped.insert(id);
-        }
-    }
-    for data in &program.statics {
-        visit_data_image_routines(&data.image, &mut escaped);
-    }
-    for g in &program.globals {
-        if let Some(init) = &g.init {
-            visit_global_init_routines(init, &mut escaped);
-        }
-    }
+    let mut escaped = crate::mir6502::materialize::escaped_routines(program);
     for r in &program.routines {
-        for slot in r.frame.params.iter().chain(&r.frame.locals) {
-            if let Some(init) = &slot.init {
-                visit_storage_init_routines(init, &mut escaped);
-            }
-        }
-        if lost.is_none() && (!matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry)
-            || r.direct_result_abi != Some(MirDirectResultAbi::Void))
+        if lost.is_none()
+            && (!matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry)
+                || r.direct_result_abi != Some(MirDirectResultAbi::Void))
         {
             escaped.insert(r.id);
         }
         let cfg = std::cell::LazyCell::new(|| MirCfg::from_routine(r).ok());
-        let analyze = |x| cfg.as_ref().map(|cfg| {
-            MirMachineLiveness::analyze_with_return_registers_and_known_callees(
-                r, cfg, MirRegisterSet { x, ..Default::default() }, old,
-            )
-        });
+        let analyze = |x| {
+            cfg.as_ref().map(|cfg| {
+                MirMachineLiveness::analyze_with_return_registers_and_known_callees(
+                    r,
+                    cfg,
+                    MirRegisterSet {
+                        x,
+                        ..Default::default()
+                    },
+                    old,
+                )
+            })
+        };
         let live = std::cell::LazyCell::new(|| analyze(false));
         let with_return = std::cell::LazyCell::new(|| analyze(true));
         for b in &r.blocks {
-            visit_terminator_routines(&b.terminator, &mut escaped);
             for (op_index, op) in b.ops.iter().enumerate() {
-                visit_op_routines(op, &mut escaped);
                 if let MirOp::Call {
                     target: MirCallTarget::Routine(id),
                     ..
                 } = op
                     && lost.is_none_or(|ids| ids.contains(id))
                 {
-                    let site = MirSite::Op { block: b.id, op_index };
-                    let dead = |l: &MirMachineLiveness| l.register_dead_after(MirReg::X, site) == Ok(true);
+                    let site = MirSite::Op {
+                        block: b.id,
+                        op_index,
+                    };
+                    let dead =
+                        |l: &MirMachineLiveness| l.register_dead_after(MirReg::X, site) == Ok(true);
                     if !live.as_ref().is_some_and(dead) {
                         escaped.insert(*id);
                     } else if lost.is_none() && !with_return.as_ref().is_some_and(dead) {

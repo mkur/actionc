@@ -1472,8 +1472,19 @@ Only Y resets and controls the inner test. The full nest requires X
 to survive the row advance, including pointer carry. A live X result
 blocks a changed exit value even when the routine already clobbers X.
 This includes observations through callers that forward register state.
-The memory increment remains available with either operand form. A failed proof keeps
-the memory loop eligible for all existing pointer rewrites.
+The memory increment remains available with either operand form.
+
+In a fully entered zero-based nest, a staging store of Y to one
+compiler ZP byte may instead write the final column (width minus one)
+once. This requires an ordinary row counter, a single normal exit,
+no intervening access or escape and disjoint physical lanes on the
+current map. Uncertified sibling storage, ABI uses, raw observers and
+explicit machine writes block movement. The entry store follows the
+guard and precedes the row load that replaces A and N/Z. An exit store
+must repeat the original row load and compare to restore machine state.
+Keep the final physical value and leave scratch untouched on rejection.
+A failed proof keeps the per-byte store and the independent X and
+operand choices available.
 
 The same target-owned analysis recognizes the otherwise overflow-sensitive
 inclusive unsigned range `0 TO 255` as a distinct full-range shape. When all

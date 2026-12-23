@@ -7,6 +7,7 @@ use std::ops::Range;
 #[derive(Debug)]
 pub(in crate::mir6502) struct Rows {
     pub setup: MirBlockId,
+    pub row_test: MirBlockId,
     pub exit: MirBlockId,
     pub rows: u8,
     pub row: MirMem,
@@ -321,6 +322,9 @@ pub(in crate::mir6502) fn analyze(
     {
         return None;
     }
+    // Trip count and exit-state restoration both depend on an ordinary,
+    // compiler-controlled row byte that reads back what the latch wrote.
+    homes.address(r, &row, map)?;
     let pages = checked_pages(r, cfg, setup.id, high)?;
     let screen = bitmap(map, pages, rows, *step, l.bound)?;
     let word = global(map, homes.runtime, r.id, low, 2)?;
@@ -360,6 +364,7 @@ pub(in crate::mir6502) fn analyze(
     }
     Some(Rows {
         setup: setup.id,
+        row_test: test.id,
         exit,
         rows,
         row,

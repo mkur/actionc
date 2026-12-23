@@ -142,3 +142,11 @@ reported 3,992 single-blank intervals on PAL and 2,396 doubles on NTSC.
 Slice 5 kept X across rows. The 73-byte routine took 2,020 cycles
 (2,025 crossing), with one final STX. The draw took 18,703 cycles.
 The PAL and NTSC publication intervals remained unchanged from slice 4.
+
+Slice 6 writes the final scratch value once after both guard branches.
+At 75 bytes this beat the 73-byte loop by 139 cycles per sprite.
+One sprite took 1,881 cycles (1,886 crossing) and the draw took 17,591.
+Forcing the exit alternative in a diagnostic build produced 79 bytes,
+1,886 cycles (1,891 crossing) and a 17,631-cycle draw. The exit form
+reloads the row and repeats its comparison. Normal selection prefers
+entry when both placements fit.

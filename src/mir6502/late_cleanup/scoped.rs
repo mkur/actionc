@@ -78,6 +78,7 @@ pub(in crate::mir6502) struct MaskedReads<'a> {
     reads: &'a PointerReads,
     facts: InvocationHomes<'a>,
     indexed: Vec<Option<u16>>,
+    writers: Vec<(Option<u16>, u16)>,
 }
 
 impl<'a> MaskedReads<'a> {
@@ -88,8 +89,20 @@ impl<'a> MaskedReads<'a> {
         reads: &'a PointerReads,
     ) -> Self {
         let mut indexed = vec![];
+        // Explicit assembly accesses can occur in an interrupt. The
+        // certified capture helper is accounted for by its typed homes.
+        let mut writers: Vec<_> = machine_observations(source, memory, true)
+            .into_iter()
+            .filter(|w| Some(w.owner) != reads.capture_body)
+            .map(|w| (w.address, w.bytes))
+            .collect();
         for r in &source.routines {
             for op in r.blocks.iter().flat_map(|b| &b.ops) {
+                for w in classify_op(op).memory.direct_writes {
+                    if matches!(w.base, MirMem::Absolute(_) | MirMem::FixedZeroPage(_)) {
+                        writers.push((memory.address(r.id, &w.base), w.bytes));
+                    }
+                }
                 if let MirOp::Load {
                     src: MirAddr::AbsoluteIndexedX { base } | MirAddr::AbsoluteIndexedY { base },
                     ..
@@ -118,7 +131,48 @@ impl<'a> MaskedReads<'a> {
             reads,
             facts,
             indexed,
+            writers,
         }
+    }
+
+    fn unclassified_read(&self, address: u16) -> bool {
+        self.reads
+            .other
+            .iter()
+            .any(|&(base, n)| base.is_none_or(|a| address.wrapping_sub(a) < n))
+            || self
+                .indexed
+                .iter()
+                .any(|base| base.is_none_or(|a| address.wrapping_sub(a) < 256))
+    }
+
+    // The checked interval contains no calls, no other accesses to this
+    // byte and no control-flow escapes. Protect peers and raw readers
+    // even though the last physical value will be preserved.
+    pub(in crate::mir6502) fn can_move_scratch(&self, owner: RoutineId, mem: &MirMem) -> bool {
+        let Some(address) = self.memory.address(owner, mem) else {
+            return false;
+        };
+        matches!(mem, MirMem::ZeroPage(_))
+            && address < 256
+            && !self.facts.abi_lane(MirFixedZpSlot(address as u8))
+            && !self
+                .writers
+                .iter()
+                .any(|&(base, n)| base.is_none_or(|a| address.wrapping_sub(a) < n))
+            && !self.unclassified_read(address)
+            && self.memory.source_storage().is_some_and(|objects| {
+                objects.iter().all(|obj|
+                !obj.contains(address) || (
+                    matches!(obj.object, SourceObject::Routine { owner: r, .. } if r != owner)
+                    && self.facts.certifies_storage(obj)
+                ))
+            })
+            && !self
+                .reads
+                .sites
+                .iter()
+                .any(|r| blocks_read(r, owner, address, self.memory, Some(&self.facts)))
     }
 
     pub(in crate::mir6502) fn only_use(
@@ -151,17 +205,7 @@ impl<'a> MaskedReads<'a> {
                 return false;
             }
         }
-        if !declared
-            || self
-                .reads
-                .other
-                .iter()
-                .any(|&(base, n)| base.is_none_or(|a| address.wrapping_sub(a) < n))
-            || self
-                .indexed
-                .iter()
-                .any(|base| base.is_none_or(|a| address.wrapping_sub(a) < 256))
-        {
+        if !declared || self.unclassified_read(address) {
             return false;
         }
         let mut consumed = false;

@@ -127,10 +127,93 @@ fn carry(
     Some(saving)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stage {
+    Keep,
+    Entry,
+    Exit,
+}
+
+/// Each removed STY costs three cycles. Both alternatives keep one
+/// physical store, including when a later invocation can read the byte.
+fn stage(
+    blocks: &mut [MirBlock],
+    f: &Facts,
+    l: &RotatedLoop,
+    rows: &Rows,
+    site: Stage,
+) -> Option<Saving> {
+    let scratch = rows.scratch.as_ref()?;
+    let body = &mut blocks[f.cfg.block_index(l.body)?].ops;
+    let pos = body.len().checked_sub(7)?;
+    if !matches!(&body[pos], MirOp::Store {
+        dst: MirAddr::Direct(m), src: MirValue::Def(MirDef::Reg(MirReg::Y)), width: MirWidth::Byte,
+    } if m == scratch)
+    {
+        return None;
+    }
+    let a = MirDef::Reg(MirReg::A);
+    let mut ops = vec![
+        MirOp::LoadImm {
+            dst: a.clone(),
+            value: u16::from(l.bound.checked_sub(1)?),
+            width: MirWidth::Byte,
+        },
+        MirOp::Store {
+            dst: MirAddr::Direct(scratch.clone()),
+            src: MirValue::Def(a),
+            width: MirWidth::Byte,
+        },
+    ];
+    let mut delta = Saving {
+        bytes: -2,
+        cycles: 3 * i32::from(l.bound) * i32::from(rows.rows) - 5,
+    };
+    body.remove(pos);
+    let (target, at) = match site {
+        Stage::Keep => return None,
+        Stage::Entry => {
+            // The final two ops initialize the row. The load overwrites
+            // A/N/Z whether the index was initialized in memory or X.
+            let i = f.cfg.block_index(rows.setup)?;
+            let previous = f.r.blocks[i].ops.len().checked_sub(3)?;
+            if !load_result_flags_are_dead(&f.live, rows.setup, previous)
+                || !f
+                    .live
+                    .register_dead_after(
+                        MirReg::A,
+                        MirSite::Op {
+                            block: rows.setup,
+                            op_index: previous,
+                        },
+                    )
+                    .ok()?
+            {
+                return None;
+            }
+            (i, blocks[i].ops.len().checked_sub(2)?)
+        }
+        Stage::Exit => {
+            // Recreate A and all comparison flags from the unchanged row
+            // byte. The optional index writeback does not affect them.
+            let zp = f.map.address(f.r.id, &rows.row)? < 256;
+            delta.bytes -= if zp { 4 } else { 5 };
+            delta.cycles -= if zp { 5 } else { 6 };
+            ops.extend_from_slice(&f.r.blocks[f.cfg.block_index(rows.row_test)?].ops);
+            (f.cfg.block_index(rows.exit)?, 0)
+        }
+    };
+    let b = &mut blocks[target];
+    shift_fused_producer_after_insert(&mut b.terminator, b.id, at, ops.len());
+    b.ops.splice(at..at, ops);
+    Some(delta)
+}
+
 struct Variant {
     choice: Choice,
     direct: bool,
     index: Index,
+    stage: Stage,
 }
 
 pub(super) fn choose(
@@ -167,6 +250,14 @@ pub(super) fn choose(
             },
         );
     }
+    let movable = rows
+        .scratch
+        .as_ref()
+        .is_some_and(|m| reads.can_move_scratch(id, m));
+    if rows.scratch.is_some() && !movable {
+        stats.record_site(id, "masked-scratch-declined", "observable scratch lane");
+    }
+    let layout = estimated_layout_control_bytes(&y.blocks);
     let mut best: Option<Variant> = None;
     for fused in [false, true] {
         let saving = if fused {
@@ -207,10 +298,30 @@ pub(super) fn choose(
                 delta.bytes += s.bytes;
             }
             delta.cycles -= crossing_budget(n, w);
+            let mut selected = Stage::Keep;
+            if movable && delta.bytes >= 2 {
+                // In cost order. The exit form can still fit if entry
+                // insertion would lengthen another branch.
+                for site in [Stage::Entry, Stage::Exit] {
+                    let mut trial = blocks.clone();
+                    let Some(extra) = stage(&mut trial, f, l, &rows, site) else {
+                        continue;
+                    };
+                    if extra.cycles > 0
+                        && delta.bytes + extra.bytes >= 0
+                        && estimated_layout_control_bytes(&trial) <= layout
+                    {
+                        delta.bytes += extra.bytes;
+                        delta.cycles += extra.cycles;
+                        blocks = trial;
+                        selected = site;
+                        break;
+                    }
+                }
+            }
             if delta.bytes < 0
                 || delta.cycles <= 0
-                || estimated_layout_control_bytes(&blocks)
-                    > estimated_layout_control_bytes(&y.blocks)
+                || estimated_layout_control_bytes(&blocks) > layout
             {
                 stats.record_site(
                     id,
@@ -221,10 +332,10 @@ pub(super) fn choose(
             }
             let bytes = y.bytes.checked_sub(delta.bytes as usize)?;
             let cycles_saved = y.cycles_saved * n + delta.cycles;
-            if best
-                .as_ref()
-                .is_none_or(|v| (cycles_saved, v.choice.bytes) > (v.choice.cycles_saved, bytes))
-            {
+            if best.as_ref().is_none_or(|v| {
+                cycles_saved > v.choice.cycles_saved
+                    || (cycles_saved == v.choice.cycles_saved && bytes < v.choice.bytes)
+            }) {
                 best = Some(Variant {
                     choice: Choice {
                         reg: MirReg::Y,
@@ -234,6 +345,7 @@ pub(super) fn choose(
                     },
                     direct: fused,
                     index: mode,
+                    stage: selected,
                 });
             }
         }
@@ -252,17 +364,23 @@ pub(super) fn choose(
             },
         );
     }
+    match v.stage {
+        Stage::Entry => stats.record(id, "masked-scratch-entry"),
+        Stage::Exit => stats.record(id, "masked-scratch-exit"),
+        Stage::Keep => {}
+    }
     stats.record_site(
         id,
         "masked-update",
         format!(
-            "direct={} X={:?} row {:?} bound {} staging {:?} saving {} bytes vs Y",
+            "direct={} X={:?} row {:?} bound {} staging {:?} saving {} bytes and {} cycles vs Y",
             v.direct,
             v.index,
             rows.row,
             rows.bound,
-            rows.scratch,
-            y.bytes - v.choice.bytes
+            v.stage,
+            y.bytes - v.choice.bytes,
+            v.choice.cycles_saved - y.cycles_saved * n
         ),
     );
     Some(v.choice)

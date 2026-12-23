@@ -150,6 +150,10 @@ impl<'a> InvocationHomes<'a> {
 
     /// There is no API accepting another body or generation: every site below
     /// is looked up in this immutable source, never in an edited candidate.
+    pub(in crate::mir6502) fn abi_lane(&self, slot: MirFixedZpSlot) -> bool {
+        self.abi.contains(&slot)
+    }
+
     pub fn certifies_storage(&self, record: &SourceStorage) -> bool {
         let SourceObject::Routine { owner, slot, base } = &record.object else { return false; };
         let Some(r) = self.source.routines.iter().find(|r| r.id == *owner) else { return false; };
