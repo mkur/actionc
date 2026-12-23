@@ -1,6 +1,6 @@
 # MIR6502 multiplication specializations
 
-Proposed · 23 December 2026 · [Code generation priorities 1 and 2](MIR6502_CODEGEN_PRIORITIES.md)
+Implemented · 23 December 2026 · [Code generation priorities 1 and 2](MIR6502_CODEGEN_PRIORITIES.md)
 · [Implementation plan](MIR6502_MULTIPLICATION_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
 
 **Use one proof of the operands and result for every multiplication
@@ -8,12 +8,12 @@ choice.** Replace the body of the existing unsigned byte helper and
 recognize a second byte captured after an unsigned extension. These
 two changes work together and require no new MIR operation or helper
 identity. A specialization with a different input convention needs
-its own typed identity. The first proposed example is a shared helper
-for constants with two set bits.
+its own typed identity. The first such helper serves constants
+with two set bits. See the [linked results and eligibility limits](benchmarks/6502-multiplication-specializations/README.md).
 
 In the [audit](benchmarks/6502-codegen-refresh/README.md), the combined
 changes cut MONTECARLO cycles by **40.5%** with identical Action! source.
-The current selector misses both squares. Replacing the helper alone
+The earlier selector missed both squares. Replacing the helper alone
 leaves those calls on the general word path.
 
 | Compiler | Suite cart bytes | Suite standalone bytes | MONTECARLO cycles, standalone |
@@ -134,7 +134,7 @@ Store the high result in `$87`, then load A from `$86` and X from `$87`.
 The add's ninth bit enters bit seven of A. Each rotation moves one
 finished result bit into the low byte while shifting out one remaining
 multiplier bit. After eight rounds no multiplier bits remain. The
-[tested body](benchmarks/6502-codegen-refresh/probes.py) occupies 31
+[generated body](../src/mir6502/runtime.rs) occupies 31
 bytes plus RTS. It preserves the previous final scratch contents,
 including untouched `$85`. These contents grant no new result lanes or
 allocation permissions.
@@ -178,11 +178,12 @@ Group constants by the trailing shift `q`. For example, 24 and 40 share
 seven generated MultB call sites load 40 into X and one loads 24.
 All eight could share a single body without a separate routine per literal.
 
-The proposed helper key includes `q`. A receives the captured byte and
+The `MulByteShiftAdd` key includes `q`. A receives the captured byte and
 X receives the **shift count** `p`. This is a different contract from
 MulByte even though the same registers are involved. Derive both counts
 from the typed literal and verify the bounds and reconstruction of `k`
-in wider arithmetic. Retain the literal and count through setup verification
+using its two set-bit positions. Check reconstruction independently in
+wider arithmetic. Retain the literal and count through setup verification
 so the verifier can check that the correct immediate reaches X unchanged.
 An A/X signature alone cannot establish this. Reject zero or unknown
 `p` because DEX would wrap from zero. A zero `q` simply omits the final
@@ -226,8 +227,8 @@ game coordinate or change to the row optimization is needed.
    remaining MultI dependencies, placement, staging and branch changes.
    The [materialized MIR view](../src/mir6502/mod.rs) uses its own measured
    comparison before final placement.
-3. If the constant family proceeds, start from the winning generic
-   program. Initially consider only a single common `q` covering **all**
+3. Start the constant trial from the winning generic program. Consider
+   a single common `q` covering **all**
    remaining generated MultB calls, with a smaller body (`q ≤ 3`) and no
    larger argument setup. Skip mixed groups. Permit at most one extra grouped
    comparison for this family, never one per site, factor or subset.
@@ -244,6 +245,24 @@ optional specialization when a safe replay is unavailable. A failed
 proof, missing cost, tie, growth or rejected verification retains the
 preceding winner intact. Diagnostics must reproduce that winner.
 
+### Current constant eligibility
+
+The [group check](../src/mir6502/byte_products/factors.rs) matches the ordered
+sequence of routine IDs, block IDs and factors in the generic winner and
+the replay. A literal X load or an immediate A followed by a direct X load
+is a cheap eligibility filter. Only the original typed product authorizes
+the new arguments. Each call must retain the immediate count in X and the
+[checked helper binding](MIR6502_PSEUDO_MACHINE_CONTRACT.md#runtime-helpers).
+
+The first implementation proves scratch privacy across the entire image.
+It resolves all source objects and all direct accesses outside the bound
+multiplier against each version's physical layout. It rejects indirect
+accesses, opaque code, other calls and any possible alias with the changed
+bytes. This covers successors and return paths conservatively. A future
+path-sensitive proof could admit more programs by establishing definite
+overwrites before all possible reads. Group selection needs no such
+assumption today.
+
 ## Acceptance
 
 * Exercise both operand orders, different bytes, repeated values,
@@ -252,7 +271,7 @@ preceding winner intact. Diagnostics must reproduce that winner.
   inputs, another use on an outgoing edge, ambiguous definitions, live
   carry, barriers and ordered hardware reads. Test the original source
   against the redundant-cast control.
-* Extend the [helper test interpreter](../src/mir6502/runtime.rs#L406)
+* Extend the [helper test interpreter](../src/mir6502/runtime.rs#L423)
   for accumulator and zero-page ROR. Check every byte pair with carry
   both ways, scratch seeds and guards, return registers and stack.
   Check actual linked routines on both providers and across page

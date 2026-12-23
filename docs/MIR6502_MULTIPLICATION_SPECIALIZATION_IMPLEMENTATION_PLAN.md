@@ -1,8 +1,13 @@
 # MIR6502 multiplication specialization implementation plan
 
-23 December 2026 · Proposed · [Design](MIR6502_MULTIPLICATION_SPECIALIZATION_DESIGN.md)
+23 December 2026 · Implemented · [Design](MIR6502_MULTIPLICATION_SPECIALIZATION_DESIGN.md)
 · [Priorities 1 and 2](MIR6502_CODEGEN_PRIORITIES.md)
 · [Compiler experiments](benchmarks/6502-codegen-refresh/README.md)
+
+The [qualification report](benchmarks/6502-multiplication-specializations/README.md)
+records the linked results, checks, replay counts and limits of the
+whole-image scratch proof. The optimized compiler enables all three
+changes. The steps below retain the original acceptance criteria.
 
 **Deliver the faster general multiplier and the missing widening case
 first.** Both fit the existing grouped widening trial. Then evaluate

@@ -5,13 +5,21 @@ import sys
 from py65.devices.mpu6502 import MPU
 
 
-def multiply(folder):
-    asm = (folder / 'robot-standalone.asm').read_text()
-    image = (folder / 'robot-standalone.xex').read_bytes()
+def multiply(folder, runtime, crossing):
+    asm = (folder / f'robot-{runtime}.asm').read_text()
+    image = (folder / f'robot-{runtime}.xex').read_bytes()
     code = bytearray(65536)
     assert image[2:4] == b'\x00\x30'
     code[0x3000:0x3000+len(image)-12] = image[6:-6]
-    pc = int(re.search(r'^; ===== PROC ACTION.RUNTIME.ACTIONC::MultB \$(\w+)', asm, re.M)[1], 16)
+    match = re.search(r'^; ===== PROC ACTION.RUNTIME.ACTIONC::MultB \$(\w+)\.\.\$(\w+)', asm, re.M)
+    pc, end = (int(value, 16) for value in match.groups())
+    if crossing:
+        # Both versions are position independent. Place the backward
+        # branch and its target on opposite sides of the $6100 boundary.
+        body = code[pc:end]
+        assert len(body) in (32, 43) and body[-1] == 0x60
+        pc = 0x60ed
+        code[pc:pc+len(body)] = body
     cpu = MPU(memory=code, pc=pc)
     code[0x1fe:0x200] = b'\xff\x1f'
     seed = bytes(range(0x81, 0x89))
@@ -38,8 +46,11 @@ def multiply(folder):
 if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('Run without -O')
-    before, after = [multiply(Path(d)) for d in sys.argv[1:]]
-    assert all(x < y for x, y in zip(after[0], before[0]))
-    changes = [x ^ y for x, y in zip(before[1], after[1])]
-    assert all(c in (0, MPU.OVERFLOW) for c in changes)
-    print('V differs for', sum(c != 0 for c in changes), 'pairs')
+    for runtime in ('cart', 'standalone'):
+        for crossing in (False, True):
+            print(runtime, 'page crossing' if crossing else 'linked')
+            before, after = [multiply(Path(d), runtime, crossing) for d in sys.argv[1:]]
+            assert all(x < y for x, y in zip(after[0], before[0]))
+            changes = [x ^ y for x, y in zip(before[1], after[1])]
+            assert all(c in (0, MPU.OVERFLOW) for c in changes)
+            print('V differs for', sum(c != 0 for c in changes), 'pairs')

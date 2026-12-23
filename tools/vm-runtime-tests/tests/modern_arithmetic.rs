@@ -549,6 +549,30 @@ fn a_second_byte_load_preserves_word_results_across_consumers() {
 }
 
 #[test]
+fn shared_shift_add_returns_both_lanes_for_different_counts_in_either_order() {
+    let source = Source::new(
+        "BYTE a=$6E0,b=$6E2,done=$6FF CARD p=$600,q=$602,r=$604,s=$606 \
+         PROC Main() p=CARD(a)*40 q=24*CARD(b) r=CARD(a)*24 s=40*CARD(b) done=$A5 RETURN",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let compiled = compile_file(
+            &source.0,
+            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
+        )
+        .unwrap();
+        assert!(compiled.source_listing().contains("Runtime binding: MultBShift3"), "{runtime:?}");
+        for (a, b) in [(0, 1), (255, 0), (127, 128), (1, 255), (255, 255)] {
+            let bytes = run(compiled.object_bytes(), runtime, a, b);
+            assert_eq!(bytes[255], 0xA5);
+            assert_eq!(
+                std::array::from_fn(|i| word(&bytes, i * 2)),
+                [a * 40, b * 24, a * 24, b * 40]
+            );
+        }
+    }
+}
+
+#[test]
 fn widened_bytes_keep_both_product_lanes_and_wrap_before_multiplication() {
     let source = Source::new(
         "BYTE a=$6E0,b=$6E2,done=$6FF CARD w=$6E0 INT s=$6E2 \

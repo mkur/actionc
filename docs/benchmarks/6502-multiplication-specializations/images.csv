@@ -1,0 +1,31 @@
+case,baseline,helper_only,operand_only,combined,final,baseline_calls,final_calls,final_sha256
+allocate-cart,827,827,827,827,827,-,-,80223281ddeda4d76e9a0a6818cab6093fc2c7f832612e5c69559b588215e50d
+allocate-standalone,1313,1313,1313,1313,1313,-,-,cbf4a9db441024becf6b836661c7471e5dd5877e4bafba9402cb7ab1feb3fd07
+bench-cart,5085,5081,5049,5038,5038,MultI-rom=7,MultB=5 MultI-rom=2,a36564e52209aee724961fd78c3fe30137f7788560052dca3583a80c7721bda6
+bench-standalone,5884,5873,5841,5830,5830,MultB=3 MultI-syslib=4 MultB-syslib=2,MultB=5 MultI-syslib=2 MultB-syslib=2,2abc6b511375ba941e6a7224cb93d66bc39d546c3e055bb693446f024a2450a1
+boing-cart,6305,6305,6305,6305,6305,MultI-rom=10,MultI-rom=10,fd342ea6bfbce099a34dd72e998cc87a952476445a06bc9512891364b0f3c1c7
+boing-standalone,7036,7036,7036,7036,7036,MultI-syslib=10 MultB-syslib=2,MultI-syslib=10 MultB-syslib=2,b27e423ce93f97a17c9c1144f5ae85d50f90be8eca421043cb6a58cc25a284cb
+circle-dm1-cart,517,517,517,517,517,-,-,a4efc900b84acb5317355776dc81d44d25f065f3a5c53768d402e3aa72fc92cd
+circle-dm1-standalone,969,969,969,969,969,-,-,2ca3fda1eca785cb9a890aa8d6fea470eca2be0aa065f427fe8d0ce8cc471ba7
+circle-dm2-cart,786,786,786,786,786,-,-,e52a6d33b714a226d705ace28557265978ae44d146a2f3612f0f2f77eef7a225
+circle-dm2-standalone,1467,1467,1467,1467,1467,-,-,fcf28f7cc500c9962bcc2345f237dd913e1909a9b6e563b03ce875d172992f36
+kalscope-cart,3069,3069,3069,3069,3069,MultI-rom=1,MultI-rom=1,1dff7a8d719b5cc3e6bd6d72bcd4383e0ede1ec1780a9497dc283661e800ed3f
+kalscope-standalone,3990,3990,3990,3990,3990,MultI-syslib=1 MultB-syslib=2,MultI-syslib=1 MultB-syslib=2,cd45218c6ea90dadec391317dc05d2713bcaa3f7d019854f01cb2adf92e8a659
+lander-cart,7776,7765,7776,7765,7765,MultB=7 MultI-rom=10,MultB=7 MultI-rom=10,40b2891a91920ba8accf76dcfd805c38a6699907fcfc389b591e46b6fcbf5fb2
+lander-standalone,8576,8565,8576,8565,8565,MultB=7 MultI-syslib=10 MultB-syslib=2,MultB=7 MultI-syslib=10 MultB-syslib=2,783f9d094a7cdce3ddc4f615765bc42ceea9aaa2b403f7cd287e6e35fc67f731
+music-cart,3117,3117,3117,3117,3117,MultI-rom=2,MultI-rom=2,4c7d601d95da233f142ad11bd238b99851e267579eab913693da04a5afd440c8
+music-standalone,3829,3818,3829,3818,3818,MultB=1 MultI-syslib=1 MultB-syslib=2,MultB=1 MultI-syslib=1 MultB-syslib=2,dbe124f95af4fc5fe1e3715a12fd0062acd4bc20cf4b6c90be7dc75556ed2dd7
+pmg-dm1-cart,1612,1612,1612,1612,1612,MultI-rom=1,MultI-rom=1,edecac9c64cd53d693aa745847015a55bb8acb3c829bac2d5ea5dd7493c714fa
+pmg-dm1-standalone,2164,2164,2164,2164,2164,MultI-syslib=1 MultB-syslib=2,MultI-syslib=1 MultB-syslib=2,6af4fc1c1da8ceb845bce63511aa7869d8337a7df495a8a879bdc0de3d4eb508
+pmg-dm2-cart,1667,1667,1667,1667,1667,MultI-rom=1,MultI-rom=1,bce73a22aa08ada6fd44deebf4d44675c2b8d68649394295740e004c975e6b85
+pmg-dm2-standalone,2353,2353,2353,2353,2353,MultI-syslib=1 MultB-syslib=2,MultI-syslib=1 MultB-syslib=2,b765ec27d55b3ff4ebfbc9345edbb3f35f7e74aaa9c426dd7fa0ff23e56c03a2
+robot-cart,12602,12591,12602,12591,12591,MultB=8 MultI-rom=6,MultB=8 MultI-rom=6,03b3a89e734c2e14cc58e077f3d4edc0add72b6e3e69df52fb225506cb736bd9
+robot-standalone,12948,12937,12948,12937,12937,MultB=8 MultI-syslib=6 MultB-syslib=2,MultB=8 MultI-syslib=6 MultB-syslib=2,9463371c405cb21d12f7e72cc40d209d9209a8ab38d80538a7a7f6674e7db590
+sort-dm1-cart,3855,3855,3855,3855,3855,-,-,61ae2be04791fc4ea6ef2369b19fc4df018db77a7d6151d096330afbd0f781ce
+sort-dm1-standalone,4722,4722,4722,4722,4722,-,-,4a81505205c710bfdc71686213fc5ab9c268d073bce493249145e71c4f525f93
+sort-dm2-cart,2205,2205,2205,2205,2205,-,-,949947cfb453f6f0d85742344e4b99bfe94cd0246ac41fc044ab668f4438325b
+sort-dm2-standalone,2696,2696,2696,2696,2696,-,-,cbe6c20d435eb4d9c6bc78c19ce94fa62b0cae95edd03be094230470f3c0add7
+tn-cart,9427,9427,9427,9427,9427,MultI-rom=3,MultI-rom=3,aad79b0e8e4598b2e7aa18e7cb82ce4b56f62d7922475ccaf3c5f6627af4e451
+tn-standalone,9566,9555,9566,9555,9555,MultB=3,MultB=3,8dad836720b528cbec211e3e1247d7cf0c9e1a97bb6b65361f5363fbeadda4d5
+rectangle-cart,312,301,312,301,299,MultB=8,MultBShift3=8,0d104b19837d40c76ba2e8d8cfa8462e9da4a3e8a3be87e47150af6edee27b70
+rectangle-standalone,312,301,312,301,299,MultB=8,MultBShift3=8,0d104b19837d40c76ba2e8d8cfa8462e9da4a3e8a3be87e47150af6edee27b70
