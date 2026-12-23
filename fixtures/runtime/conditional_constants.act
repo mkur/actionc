@@ -1,0 +1,27 @@
+BYTE seed,choice,rev,top,bitValue
+BYTE ARRAY wave(160)=$5301
+CARD base=$0800
+
+PROC Pick()
+ IF seed AND 1 THEN choice=97 ELSE choice=96 FI
+ IF seed AND 4 THEN rev=16 ELSE rev=20 FI
+ IF seed AND 2 THEN bitValue=2 ELSE bitValue=0 FI
+ IF seed AND 128 THEN top=131 ELSE top=3 FI
+RETURN
+
+PROC WriteRows()
+ BYTE POINTER dest
+ BYTE row,pixels
+ dest=base
+ FOR row=0 TO 159 DO
+  pixels=wave(row) RSH 2
+  IF pixels AND 1 THEN dest(2)=97 ELSE dest(2)=96 FI
+  dest(1)=pixels RSH 1
+  dest==+3
+ OD
+RETURN
+
+PROC Main()
+ Pick()
+ WriteRows()
+RETURN

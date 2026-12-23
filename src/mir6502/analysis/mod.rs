@@ -9,6 +9,7 @@ pub(super) mod word_load_sharing;
 pub(super) mod bounded_pointers;
 pub(super) mod call_predicates;
 pub(super) mod cfg;
+pub(super) mod constant_selection;
 pub(super) mod counted_loops;
 pub(super) mod loop_motion;
 pub(super) mod comparison_loops;
