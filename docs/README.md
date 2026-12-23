@@ -186,6 +186,9 @@ crowding the active reference set.
 - [MIR6502 code generation priorities](MIR6502_CODEGEN_PRIORITIES.md)
   - ranked size and speed improvements for indexed records, pointers, row
     arithmetic, zero-page placement and linking.
+- [MIR6502 register-resident loop counters](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md)
+  - proposed X and Y selection for byte loops, with separate pointer
+    safety checks and measurements against Mad Pascal.
 - [MIR6502 address generation and reuse](MIR6502_ADDRESS_GENERATION_DESIGN.md)
   - rules for scaling record indices, using resident pointers and
     sharing row calculations safely.

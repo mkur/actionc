@@ -23,7 +23,7 @@ Measure it against the faster general helper from the
 | 2. Recognize an unsigned extension followed by the other byte load (done) | MONTECARLO improves 14.6% alone and 40.5% with priority 1. | Use the same proof in candidate discovery and selection. Preserve both original reads and compare linked sizes. |
 | 3. Scale a bounded index and add the column directly | Two Mr. Robot row calculations save 14.4% on clean HEAD and 6.75% over pending loop work. | Prove the bound through the use, including backedges. Keep the low byte in A through the addition. Measure against priority 1 because the savings overlap. |
 | 4. [Remove copies and simplify comparisons](MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md) (done) | Direct stores save 20% in GUESSING. High-byte comparisons save about 8% in both sieves. Folding the index saves 11.2% in BSORT while keeping the read. | Check both result lanes and preserve observable reads. The BSORT swap still reads its right operand twice. |
-| 5. Carry private loop counters in registers | Boing saves 11.8% using X while retaining both full addresses. Lander saves 17.7% using Y. | Prove counter privacy and register liveness across the loop and on exit. Keep the existing scratch and bus restrictions. |
+| 5. [Carry private loop counters in registers](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md) | Boing saves 11.8% using X while retaining both full addresses. Lander saves 17.7% using Y. | Prove counter privacy and register liveness across the loop and on exit. Keep the existing scratch and bus restrictions. |
 
 For **image size**, the largest measured opportunities are still
 [reachability around assembly and pure Boolean returns](benchmarks/6502-codegen-refresh/README.md#image-size).
