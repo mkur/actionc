@@ -300,7 +300,7 @@ fn address_formation_is_distinct_from_escape_but_does_not_imply_privacy() {
                 format_program(&program)
             );
             for (index, op) in main.blocks[0].ops.iter().enumerate() {
-                if let NirOp::AddrOf { dest, ty, place } = op {
+                if let NirOp::AddrOf { dest, ty, place, .. } = op {
                     let deref = NirPlace {
                         kind: NirPlaceKind::Deref {
                             addr: NirValue::Temp {

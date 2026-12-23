@@ -426,9 +426,10 @@ fn op_summary(op: &NirOp) -> String {
                 place_summary(place)
             )
         }
-        NirOp::AddrOf { dest, ty, place } => {
+        NirOp::AddrOf { dest, ty, place, pointee_volatile } => {
+            let qualifier = if *pointee_volatile { "volatile " } else { "" };
             format!(
-                "{}:{} = addr {}",
+                "{}:{} = addr {qualifier}{}",
                 temp_summary(*dest),
                 ty.summary,
                 place_summary(place)

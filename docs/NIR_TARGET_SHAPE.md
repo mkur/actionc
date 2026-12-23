@@ -922,6 +922,7 @@ pub enum NirOp {
         source_volatile: bool,
     },
     AddrOf {
+        pointee_volatile: bool,
         dest: TempId,
         place: NirPlace,
     },
@@ -984,6 +985,13 @@ does not need to recover language meaning from SemIR. A volatile load or store
 executes exactly once and is a conservative memory-ordering barrier. It may
 use the same target instruction as an ordinary access; the distinction limits
 legal transformations rather than prescribing an opcode.
+
+`AddrOf.pointee_volatile` records the qualifier of the addressed storage,
+including inherited aliases and array decay. Forming the address remains
+pure. Preserve the fact when comparing expressions or forwarding addresses.
+A qualified address cannot collapse to an unqualified literal. A parameter
+cell cannot itself be volatile. A volatile load of a numeric address
+preserves the load barrier and gives no qualifier to the referenced bytes.
 
 Whole-record assignment lowers to `CopyBytes`, not to a scalar load/store or a
 source-shaped field walk. Both operands are typed addressable record places and

@@ -918,6 +918,7 @@ fn exact_internal_addresses_work_but_escaped_addresses_block_fresh_facts() {
                 ty: pointer_ty.clone(),
             };
             let mut ops = vec![NirOp::AddrOf {
+                pointee_volatile: false,
                 dest: TempId(99),
                 ty: pointer_ty.clone(),
                 place: field(&local, 3),

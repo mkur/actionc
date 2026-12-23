@@ -4619,6 +4619,7 @@ fn optimizer_keeps_non_identity_subtraction_and_pointer_arithmetic() {
                         ty: byte.clone(),
                     },
                     NirOp::AddrOf {
+                        pointee_volatile: false,
                         dest: TempId(2),
                         ty: pointer.clone(),
                         place: byte_place("x"),
@@ -4997,3 +4998,48 @@ fn scalar_capture_and_pattern_provenance_survives_lowering() {
 }
 
 mod labeled_data;
+
+#[test]
+fn volatile_addresses_keep_the_qualifier_without_reading_the_object() {
+    let source = "VOLATILE BYTE ARRAY regs(16)=$6000, other(16)
+        VOLATILE BYTE reg=$6000
+        BYTE alias=reg
+        BYTE plain=$6000
+        BYTE sink
+        PROC Via(BYTE POINTER p)
+          sink=p^
+        RETURN
+        PROC Main()
+          VOLATILE BYTE local
+          Via(regs) Via(other) Via(@reg) Via(@alias) Via(@plain) Via(@local)
+        RETURN";
+    let p = lower_modern_source(source);
+    for program in [&p, &optimize_program(&p).unwrap()] {
+        verify_program(program).unwrap();
+        let main = program.routines.last().unwrap();
+        let mut flags = vec![];
+        for op in main.blocks.iter().flat_map(|b| &b.ops) {
+            match op {
+                NirOp::AddrOf { pointee_volatile, .. } => flags.push(*pointee_volatile),
+                NirOp::VolatileLoad { .. } => panic!("address formation read its pointee"),
+                _ => {}
+            }
+        }
+        let text = format_program(program);
+        assert_eq!(flags, [true, true, true, true, false, true], "{text}");
+        assert_eq!(text.matches("addr volatile ").count(), 5);
+    }
+}
+
+#[test]
+fn verifier_rejects_volatile_parameter_cell_address() {
+    let mut p = lower_modern_source("BYTE POINTER q PROC Via(BYTE a) q=@a RETURN PROC Main() Via(0) RETURN");
+    verify_program(&p).unwrap();
+    for op in p.routines[0].blocks.iter_mut().flat_map(|b| &mut b.ops) {
+        if let NirOp::AddrOf { pointee_volatile, .. } = op {
+            *pointee_volatile = true;
+        }
+    }
+    assert!(verify_program(&p).unwrap_err().iter().any(|d|
+        d.message.contains("parameter cell cannot be volatile")));
+}

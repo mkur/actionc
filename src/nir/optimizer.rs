@@ -249,6 +249,7 @@ fn uniform_value_dominates(
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum PureExpression {
     AddrOf {
+        pointee_volatile: bool,
         ty: NirType,
         place: NirPlace,
     },
@@ -386,7 +387,8 @@ fn pure_expression(op: &NirOp) -> Option<PureExpression> {
         return None;
     }
     match op {
-        NirOp::AddrOf { ty, place, .. } => Some(PureExpression::AddrOf {
+        NirOp::AddrOf { ty, place, pointee_volatile, .. } => Some(PureExpression::AddrOf {
+            pointee_volatile: *pointee_volatile,
             ty: ty.clone(),
             place: place.clone(),
         }),
@@ -1724,11 +1726,13 @@ mod value_fact_tests {
                 params: Vec::new(),
                 ops: vec![
                     NirOp::AddrOf {
+                        pointee_volatile: false,
                         dest: TempId(0),
                         ty: pointer.clone(),
                         place: place.clone(),
                     },
                     NirOp::AddrOf {
+                        pointee_volatile: false,
                         dest: TempId(1),
                         ty: pointer.clone(),
                         place,

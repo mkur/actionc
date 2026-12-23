@@ -1572,7 +1572,14 @@ impl NirVerifier {
                     ));
                 }
             }
-            NirOp::AddrOf { dest, ty, place } => {
+            NirOp::AddrOf { dest, ty, place, pointee_volatile } => {
+                if *pointee_volatile && matches!(place.kind, NirPlaceKind::Param { .. }) {
+                    self.diagnostics.push(NirDiagnostic::block(
+                        &routine.name,
+                        &block.label,
+                        "address of a parameter cell cannot be volatile",
+                    ));
+                }
                 self.op_type(routine, block, ty, "address result");
                 if !ty.kind.is_pointer() {
                     self.diagnostics.push(NirDiagnostic::block(

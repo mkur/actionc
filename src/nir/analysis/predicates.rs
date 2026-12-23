@@ -768,6 +768,7 @@ mod tests {
         );
 
         let address_taken = NirOp::AddrOf {
+            pointee_volatile: false,
             dest: TempId(9),
             ty: NirType {
                 kind: NirTypeKind::Pointer {

@@ -1853,6 +1853,7 @@ mod tests {
             0,
             vec![
                 NirOp::AddrOf {
+                    pointee_volatile: false,
                     dest: TempId(0),
                     ty: byte_pointer_type(),
                     place: local_place(),

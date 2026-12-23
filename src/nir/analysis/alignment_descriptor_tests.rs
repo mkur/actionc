@@ -141,6 +141,7 @@ fn descriptor_regions_distinguish_pointer_bytes_size_word_and_backing_writes() {
                             *pointee = Some(Box::new(byte.kind.clone()));
                         }
                         ops.push(NirOp::AddrOf {
+                            pointee_volatile: false,
                             dest: temp,
                             ty: pointer.clone(),
                             place: place.clone(),

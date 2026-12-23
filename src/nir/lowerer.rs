@@ -2977,10 +2977,9 @@ impl NirBuilder {
                 Some(NirValue::Temp { id: dest, ty })
             }
             SemExprKind::AddressOf(lvalue) => {
-                let source_symbol = lvalue_symbol(lvalue);
                 let place = self.lower_place(lvalue);
                 let ty = NirFacts::type_from_value(&expr.ty);
-                Some(self.addr_of_place(place, ty, source_symbol))
+                Some(self.lvalue_address(lvalue, place, ty))
             }
             SemExprKind::AddressOfSymbol(symbol) => {
                 if symbol.class == SymbolClass::Data {
@@ -3022,10 +3021,9 @@ impl NirBuilder {
                 Some(self.addr_of_place(place, ty, Some(symbol)))
             }
             SemExprKind::ImplicitAddressOf(address) => {
-                let source_symbol = lvalue_symbol(&address.place);
                 let place = self.lower_place(&address.place);
                 let ty = NirFacts::type_from_value(&expr.ty);
-                Some(self.addr_of_place(place, ty, source_symbol))
+                Some(self.lvalue_address(&address.place, place, ty))
             }
             SemExprKind::ArrayDecay(decay) => {
                 if decay.origin == SemArrayOrigin::Parameter
@@ -3033,12 +3031,18 @@ impl NirBuilder {
                 {
                     let place = self.lower_place(&decay.array);
                     let ty = NirFacts::type_from_value(&expr.ty);
-                    return Some(self.load_place_value(place, ty));
+                    let addr = self.load_place_value(place, ty.clone());
+                    if decay.array.is_volatile {
+                        // The descriptor contains the address of volatile elements.
+                        // Form &*addr without reading an element.
+                        let pointee = NirPlace { kind: NirPlaceKind::Deref { addr }, ty: Some(self.storage_type_for_value(&decay.element_type)) };
+                        return Some(self.address_temp(pointee, ty, true));
+                    }
+                    return Some(addr);
                 }
-                let source_symbol = lvalue_symbol(&decay.array);
                 let place = self.lower_place(&decay.array);
                 let ty = NirFacts::type_from_value(&expr.ty);
-                Some(self.addr_of_place(place, ty, source_symbol))
+                Some(self.lvalue_address(&decay.array, place, ty))
             }
             SemExprKind::Call(call) if NirClassifier::is_index_call_syntax(call) => {
                 let is_volatile = matches!(
@@ -3115,12 +3119,21 @@ impl NirBuilder {
         NirValue::StaticAddr { id, name, ty }
     }
 
+    fn lvalue_address(&mut self, lvalue: &SemLValue, place: NirPlace, ty: NirType) -> NirValue {
+        let symbol = lvalue_symbol(lvalue);
+        if lvalue.is_volatile && symbol.is_none() {
+            return self.address_temp(place, ty, true);
+        }
+        self.addr_of_place(place, ty, symbol)
+    }
+
     fn addr_of_place(
         &mut self,
         place: NirPlace,
         ty: NirType,
         source_symbol: Option<&SemSymbolRef>,
     ) -> NirValue {
+        let pointee_volatile = source_symbol.is_some_and(|s| s.is_volatile);
         if let Some(symbol) = source_symbol
             && let Some(address) = self
                 .semantic_absolute_array_value_addresses
@@ -3128,10 +3141,22 @@ impl NirBuilder {
                 .copied()
                 .or_else(|| resident_array_address(&symbol.name))
         {
-            return self.absolute_index_base_value(address);
+            if !pointee_volatile {
+                return self.absolute_index_base_value(address);
+            }
+            let fixed = NirPlace {
+                kind: NirPlaceKind::Absolute(AddressValue::data(u64::from(address))),
+                ty: place.ty,
+            };
+            return self.address_temp(fixed, ty, true);
         }
+        self.address_temp(place, ty, pointee_volatile)
+    }
+
+    fn address_temp(&mut self, place: NirPlace, ty: NirType, pointee_volatile: bool) -> NirValue {
         let dest = self.next_temp();
         self.push(NirOp::AddrOf {
+            pointee_volatile,
             dest,
             ty: ty.clone(),
             place,

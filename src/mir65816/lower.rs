@@ -917,7 +917,7 @@ fn lower_op(
                 volatile: matches!(op, NirOp::VolatileLoad { .. }),
             })
         }
-        NirOp::AddrOf { dest, ty, place } => Some(Mir65816Op::AddressOf {
+        NirOp::AddrOf { dest, ty, place, .. } => Some(Mir65816Op::AddressOf {
             dest: *dest,
             address: lower_place(
                 place,

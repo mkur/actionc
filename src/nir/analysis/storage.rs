@@ -1337,6 +1337,7 @@ mod tests {
                         },
                     },
                     NirOp::AddrOf {
+                        pointee_volatile: false,
                         dest: TempId(1),
                         ty: pointer_ty,
                         place: local_place(3, "v3"),
@@ -1466,6 +1467,7 @@ mod tests {
                         place: param_place(1, "items"),
                     },
                     NirOp::AddrOf {
+                        pointee_volatile: false,
                         dest: TempId(4),
                         ty: NirType {
                             kind: NirTypeKind::Pointer {

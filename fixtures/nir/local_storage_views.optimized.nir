@@ -13,7 +13,7 @@ routine r0 Main signature=s2726028260 convention=target-public activation=classi
 bb0:
   store volatile value = 2
   store volatile alias = 3
-  %t0:Byte* = addr value
+  %t0:Byte* = addr volatile value
   store itemPointer = %t0
   %t1:Byte* = load itemPointer
   store escaped = %t1

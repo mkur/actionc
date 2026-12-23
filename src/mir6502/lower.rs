@@ -1773,7 +1773,7 @@ fn lower_ops(
                     ));
                 }
             }
-            NirOpKind::AddrOf { dest, ty, place } => {
+            NirOpKind::AddrOf { dest, ty, place, .. } => {
                 let Some(width) = mir_width(ty) else {
                     diagnostics.push(MirDiagnostic::block(
                         routine,

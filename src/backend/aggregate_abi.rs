@@ -126,6 +126,7 @@ impl Expansion {
         let ty = self.pointer(place.ty.as_ref().expect("verified aggregate place type"));
         let value = self.temp(ty.clone());
         ops.push(NirOp::AddrOf {
+            pointee_volatile: false,
             dest: value.temp().unwrap(),
             ty,
             place,

@@ -535,6 +535,7 @@ mod tests {
                         place: indexed_place,
                     },
                     NirOp::AddrOf {
+                        pointee_volatile: false,
                         dest: TempId(2),
                         ty: byte_type(),
                         place: deref_place(22),

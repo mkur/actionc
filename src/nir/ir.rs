@@ -678,6 +678,8 @@ pub enum NirOp {
         place: NirPlace,
     },
     AddrOf {
+        /// Qualifies the addressed storage. Forming the address is still pure.
+        pointee_volatile: bool,
         dest: TempId,
         ty: NirType,
         place: NirPlace,
