@@ -1,6 +1,7 @@
 # MIR6502 compile time after layout transfer
 
 23 December 2026 · Workspace at `47957c3e` · [Previous measurements](../6502-layout-transfer/README.md)
+· [Production results](production.md)
 
 **Pass the flag writes already computed in `apply_op` to its two Z/N
 helpers.** This removes two identical effect classifications per reachable
@@ -17,7 +18,9 @@ These are the [four paired rounds](flags.csv) for the flag experiment.
 Each measurement series has its own release control. Wall times drifted
 between series, so compare builds within a round. All 128 timed and warm-up
 compiles across the audit reproduced their release XEX. The checked runs
-also matched listings and diagnostics. Production sources are unchanged.
+also matched listings and diagnostics. This audit used disposable builds.
+The [implementation](production.md) subsequently adopted flag reuse and
+remeasured the source-home opportunity.
 
 ### Priorities
 
@@ -83,11 +86,11 @@ These are overlapping views of the table.
 [Machine-value transfer](../../../src/mir6502/analysis/machine_values.rs#L402)
 computes the [effects of an operation](../../../src/mir6502/analysis/effects.rs#L367)
 to invalidate register and memory facts. Two more calls in
-[`explicit_zn_result`](../../../src/mir6502/analysis/machine_values.rs#L996)
-and [`explicit_zn_register_result`](../../../src/mir6502/analysis/machine_values.rs#L1061)
-build the same summary again, just to read `machine.flag_writes`.
-This happens in the dataflow solver and when reconstructing values at an
-instruction. The two helpers have a single caller each.
+[`explicit_zn_result`](../../../src/mir6502/analysis/machine_values.rs#L997)
+and [`explicit_zn_register_result`](../../../src/mir6502/analysis/machine_values.rs#L1062)
+used to build the same summary again, just to read `machine.flag_writes`.
+This happened in the dataflow solver and when reconstructing values at
+an instruction. The two helpers have a single caller each.
 
 | Per compilation | Mr. Robot | TN |
 |---|---:|---:|
@@ -266,9 +269,11 @@ by SHA-256. A clean checkout can have different inputs and results.
   before adopting any of the experiments. All three source generators
   also produced equivalent Rust text from LF and CRLF copies of the sources.
 
-Run from the measured source root on a POSIX host with Python 3.10 or
-newer. Use a fresh absolute output directory. Keep unrelated builds idle
-while timing. The generators copy `src` and link other build inputs.
+Run the original experiment from the pre-change sources (`0e4429df` plus
+the workspace edits) on a POSIX host with Python 3.10 or newer. The flag
+probe expects both old classification calls. Use a fresh absolute output
+directory and keep unrelated builds idle while timing. The generators
+copy `src` and link other build inputs.
 
 ```sh
 set -eu

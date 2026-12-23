@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::analysis::dataflow::{DataflowDirection, DataflowProblem, solve_dataflow};
 use crate::mir6502::analysis::cfg::MirCfg;
-use crate::mir6502::analysis::effects::classify_op;
+use crate::mir6502::analysis::effects::{MirFlagSet, classify_op};
 use crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries;
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{
@@ -471,8 +471,9 @@ fn apply_op(
     {
         state.zn_register = None;
     }
-    let zn_register = explicit_zn_register_result(op, known_callees);
-    if let Some(value) = explicit_zn_result(op, &before, known_callees) {
+    let flag_writes = effects.machine.flag_writes;
+    let zn_register = explicit_zn_register_result(op, flag_writes, known_callees);
+    if let Some(value) = explicit_zn_result(op, flag_writes, &before, known_callees) {
         state.zn = Some(value);
         state.zn_register = zn_register;
     } else if effects.machine.possible_flag_writes().z
@@ -995,11 +996,11 @@ fn explicit_index_register_result(
 
 fn explicit_zn_result(
     op: &MirOp,
+    flag_writes: MirFlagSet,
     before: &MirMachineValueState,
     known_callees: &MirKnownCalleeSummaries,
 ) -> Option<MirMachineValue> {
-    let flags = classify_op(op).machine.flag_writes;
-    if !matches!(op, MirOp::Call { .. }) && !(flags.z && flags.n) {
+    if !matches!(op, MirOp::Call { .. }) && !(flag_writes.z && flag_writes.n) {
         return None;
     }
     match op {
@@ -1060,10 +1061,10 @@ fn indexed_machine_value(base: &MirMem, index: MirMachineValue) -> Option<MirMac
 
 fn explicit_zn_register_result(
     op: &MirOp,
+    flag_writes: MirFlagSet,
     known_callees: &MirKnownCalleeSummaries,
 ) -> Option<MirReg> {
-    let flags = classify_op(op).machine.flag_writes;
-    if !matches!(op, MirOp::Call { .. }) && !(flags.z && flags.n) {
+    if !matches!(op, MirOp::Call { .. }) && !(flag_writes.z && flag_writes.n) {
         return None;
     }
     match op {
@@ -1292,6 +1293,7 @@ mod tests {
         let after = MirSite::Terminator { block: MirBlockId(0) };
         assert_eq!(values.register_at(after, MirReg::A), Ok(Some(MirMachineValue::ConstU8(7))));
         assert_eq!(values.zn_value_at(after), Ok(Some(MirMachineValue::ConstU8(0))));
+        assert_eq!(values.state_at(after).unwrap().zn_register, Some(MirReg::X));
     }
 
     fn analyze_caller_with_known_callee(
@@ -2215,6 +2217,28 @@ mod tests {
     }
 
     #[test]
+    fn known_callee_can_establish_zn_from_a_without_explicit_call_flag_writes() {
+        let invoke = call(1);
+        assert!(!classify_op(&invoke).machine.flag_writes.any());
+        let caller = routine(vec![block(0, vec![invoke], MirTerminator::Return)]);
+        let mut callee = routine(vec![block(
+            1,
+            vec![MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::A),
+                value: 42,
+                width: MirWidth::Byte,
+            }],
+            MirTerminator::Return,
+        )]);
+        callee.id = RoutineId(1);
+
+        let values = analyze_caller_with_known_callee(caller, callee);
+        let exit = values.block_by_id(MirBlockId(0)).unwrap();
+        assert_eq!(exit.zn_out, Some(MirMachineValue::ConstU8(42)));
+        assert_eq!(exit.zn_register_out, Some(MirReg::A));
+    }
+
+    #[test]
     fn known_callee_establishes_its_exact_accumulator_and_zn_exit_values() {
         let return_slot = MirMem::FixedZeroPage(MirFixedZpSlot(0xA0));
         let caller = routine(vec![block(0, vec![call(1)], MirTerminator::Return)]);
@@ -2250,6 +2274,7 @@ mod tests {
             values.zn_value_at(after_call),
             Ok(Some(MirMachineValue::ConstU8(9)))
         );
+        assert_eq!(values.state_at(after_call).unwrap().zn_register, None);
     }
 
     #[test]
