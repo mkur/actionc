@@ -110,6 +110,7 @@ pub(super) struct RuntimeHelperTargets {
     div: RuntimeHelperTarget,
     rem: RuntimeHelperTarget,
     sargs: RuntimeHelperTarget,
+    pub(super) sargs_override: bool,
 }
 
 impl RuntimeHelperTargets {
@@ -121,6 +122,7 @@ impl RuntimeHelperTargets {
                 mul: runtime_helper::CARTRIDGE_MUL.into(),
                 div: RuntimeHelperTarget::Label(RuntimeHelperSlot::Div.owned_label()),
                 rem: RuntimeHelperTarget::Label(RuntimeHelperSlot::Mod.owned_label()),
+                sargs_override: false,
                 sargs: runtime_helper::CARTRIDGE_SARGS.into(),
             },
             RuntimeTarget::StandaloneSlots => Self {
@@ -129,6 +131,7 @@ impl RuntimeHelperTargets {
                 mul: runtime_helper::MUL_SLOT.into(),
                 div: RuntimeHelperTarget::Label(RuntimeHelperSlot::Div.owned_label()),
                 rem: RuntimeHelperTarget::Label(RuntimeHelperSlot::Mod.owned_label()),
+                sargs_override: false,
                 sargs: runtime_helper::SARGS_SLOT.into(),
             },
         }
@@ -141,7 +144,10 @@ impl RuntimeHelperTargets {
             address if address == runtime_helper::MUL_SLOT.address() => self.mul = value,
             address if address == runtime_helper::DIV_SLOT.address() => self.div = value,
             address if address == runtime_helper::MOD_SLOT.address() => self.rem = value,
-            address if address == runtime_helper::SARGS_SLOT.address() => self.sargs = value,
+            address if address == runtime_helper::SARGS_SLOT.address() => {
+                self.sargs_override = true;
+                self.sargs = value;
+            }
             _ => {}
         }
     }

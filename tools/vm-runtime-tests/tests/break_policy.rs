@@ -133,3 +133,59 @@ fn explicit_cartridge_sargs_keeps_polling_even_at_default_rom_address() {
         assert_eq!(vm.bus().ram().read(0x900), 5);
     }
 }
+
+#[path = "../../../src/capture6502.rs"]
+mod capture6502;
+
+#[test]
+fn shared_copy_skips_descriptor_even_across_a_page() {
+    // Invoke the shared instruction body directly, with no ROM or linker.
+    for (base, n) in [(0xe0, 5), (0x20fd, 6), (0x22ff, 96)] {
+        let mut vm = CompilerVm::default();
+        let ram = vm.bus_mut().ram_mut();
+        let mut body = capture6502::COPY_BODY.to_vec();
+        body.push(0x60);
+        ram.map(0x800, &body).unwrap();
+        ram.map(
+            0x6f6,
+            &[
+                0xa9,
+                1,
+                0xa2,
+                2,
+                0xa0,
+                3,
+                0x20,
+                0,
+                8,
+                base as u8,
+                (base >> 8) as u8,
+                n - 1,
+            ],
+        )
+        .unwrap();
+        ram.map(0xa3, &(4..=n).collect::<Vec<_>>()).unwrap();
+        ram.write(base - 1, 0xdb);
+        ram.write(base + u16::from(n), 0xcd);
+        vm.bus_mut().add_watchpoint(0x11);
+        vm.set_pc(0x6f6);
+        let sp = vm.cpu().registers().sp;
+        for _ in 0..500 {
+            if vm.cpu().registers().pc == 0x702 {
+                break;
+            }
+            vm.step_cpu().unwrap();
+        }
+        let r = vm.cpu().registers();
+        assert_eq!((r.pc, r.sp), (0x702, sp));
+        assert!(vm.bus().events().iter().all(|e| e.address != 0x11));
+        let mem = vm.bus().ram();
+        for index in 0..n {
+            assert_eq!(mem.read(base + u16::from(index)), index + 1);
+        }
+        assert_eq!(
+            (mem.read(base - 1), mem.read(base + u16::from(n))),
+            (0xdb, 0xcd)
+        );
+    }
+}

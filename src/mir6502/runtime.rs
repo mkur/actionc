@@ -259,6 +259,11 @@ pub(super) fn shift_add_body(shift: u8) -> Vec<MirMachineItem> {
     bytes.into_iter().map(MirMachineItem::Byte).collect()
 }
 
+fn bind_copy_only_sargs(program: &mut MirProgram) {
+    bind_generated_helper(program, MirRuntimeHelper::SArgs,
+        crate::capture6502::COPY_BODY.iter().copied().map(MirMachineItem::Byte).collect());
+}
+
 fn bind_generated_byte_multiply(program: &mut MirProgram) {
     bind_generated_helper(
         program,
@@ -302,6 +307,7 @@ fn bind_generated_helper(
     effects.reads = MirRegisterSet {
         a: !helper.is_wide(),
         x: !helper.is_wide(),
+        y: helper == MirRuntimeHelper::SArgs,
         ..MirRegisterSet::default()
     };
 
@@ -342,6 +348,23 @@ fn bind_generated_helper(
 mod tests {
     use super::*;
     use crate::mir6502::ir::MirRuntimeHelperDecl;
+
+    #[test]
+    fn generated_sargs_uses_all_three_registers_and_only_replaces_defaults() {
+        let mut p = MirProgram {
+            statics: vec![], globals: vec![], routines: vec![], machine_blocks: vec![],
+            runtime_helpers: vec![crate::mir6502::materialize::deferred_helper_decl(MirRuntimeHelper::SArgs)],
+        };
+        let mut explicit = p.clone();
+        explicit.runtime_helpers[0].target = MirRuntimeHelperTarget::KnownAbsolute(0xa0f5);
+        bind_copy_only_sargs(&mut explicit);
+        assert!(explicit.routines.is_empty());
+        bind_copy_only_sargs(&mut p);
+        let regs = &p.routines[0].effects.reads;
+        assert!(regs.a && regs.x && regs.y);
+        assert_eq!(p.machine_blocks[0].items.len(), 44);
+        assert_eq!(p.routines[0].blocks[0].terminator, MirTerminator::Return);
+    }
 
     #[test]
     fn cart_resolution_preserves_services_but_replaces_legacy_division() {

@@ -1,4 +1,5 @@
 mod action_abi;
+mod capture6502;
 pub mod callee6502;
 mod analysis;
 pub(crate) mod integer6502;
