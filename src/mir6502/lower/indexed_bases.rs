@@ -246,9 +246,14 @@ fn origins<'a>(
                         _ => return None,
                     }
                 }
-                NirValue::IntegerConst { bits, .. } => {
+                NirValue::IntegerConst { bits, ty } => {
                     let address = u16::try_from(*bits).ok()?;
-                    if !displacement || address >= 0x8000 {
+                    // A folded signed velocity or decrement in the offset
+                    // expression is not an absolute base on page $FF.
+                    if !displacement
+                        || (!ty.signed && address >= 0x8000)
+                        || (0xd000..0xd800).contains(&address)
+                    {
                         pages.insert(address & 0xff00);
                     }
                 }

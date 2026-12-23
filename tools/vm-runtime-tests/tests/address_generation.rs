@@ -493,20 +493,20 @@ fn shared_index_preserves_order_for_overlapping_byte_buffers() {
             for enabled in [false, true] {
                 let mut config = Mir6502Config::optimized();
                 config.enable_pointer_loop_retention = enabled;
+                config.enable_native_indexed_copy = true;
                 let (image, entry) = compile(INDEXED_BYTES, runtime, raw, &config);
                 let (mut vm, profile) = support::vm_for(runtime);
                 vm.load_atari_object_for_execution(profile, &image).unwrap();
                 if !raw && enabled {
-                    // Unknown pointer pages retain both full addresses but use
-                    // the source load's Y = 0 for the store as well.
+                    // Ordinary runtime bases use both resident pairs directly.
                     let copy = machine::bytes(
                         &vm,
                         entry["Copy"],
                         usize::from(entry["Mix"] - entry["Copy"]),
                     );
                     assert!(
-                        copy.windows(6)
-                            .any(|w| w == [0xa0, 0, 0xb1, 0xac, 0x91, 0xaa])
+                        copy.windows(4).any(|w| w == [0xb1, 0xa2, 0x91, 0xa0]),
+                        "{runtime:?} {copy:02x?}"
                     );
                     // With no external observers the index and payload stores
                     // should both be gone. Source must be read before dest.
@@ -1012,5 +1012,102 @@ fn conditional_byte_constants_use_the_correct_edge_and_store_order() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn shared_index_keeps_full_addresses_for_forwarded_device_and_volatile_operands() {
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let config = Mir6502Config {
+            enable_native_indexed_copy: true,
+            ..Mir6502Config::optimized()
+        };
+        for call in [
+            "Copy($D0FF,$5500)",
+            "Copy($5100,$D500)",
+            "Copy(regs,$5500)",
+            "Copy($5100,regs)",
+        ] {
+            let text = format!(
+                "VOLATILE BYTE ARRAY regs(16)=$6000\n{}",
+                INDEXED_BYTES.replace("Copy($5100,$5500)", call)
+            );
+            let (image, entry) = compile(&text, runtime, false, &config);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let copy = machine::bytes(
+                &vm,
+                entry["Copy"],
+                usize::from(entry["Mix"] - entry["Copy"]),
+            );
+            // An effective-address trace would miss incidental bus reads.
+            assert!(
+                copy.windows(6)
+                    .any(|w| w == [0xa0, 0, 0xb1, 0xac, 0x91, 0xaa]),
+                "{runtime:?} {call} {copy:02x?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn shared_index_fetches_both_pointer_lanes_again_after_each_store() {
+    let source = "PROC Copy(BYTE POINTER dest,src)
+    BYTE i
+    FOR i=0 TO 3 DO dest(i)=src(i) OD
+    RETURN
+    PROC Main()
+      Copy($5100,$5500)
+    RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let mut config = Mir6502Config::optimized();
+        for enabled in [false, true] {
+            config.enable_native_indexed_copy = enabled;
+            let (image, entry) = compile(source, runtime, false, &config);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            let body = machine::bytes(
+                &vm,
+                entry["Copy"],
+                usize::from(entry["Main"] - entry["Copy"]),
+            );
+            assert_eq!(
+                body.windows(4).any(|w| w == [0xb1, 0xa2, 0x91, 0xa0]),
+                enabled,
+                "{body:02x?}"
+            );
+            // First store redirects dest from $00A0 to $00C0. Remaining
+            // stores must use the changed low byte even with Y resident.
+            vm.bus_mut()
+                .ram_mut()
+                .map(0x54fe, &[0xc0, 0x21, 0x22, 0x23])
+                .unwrap();
+            vm = machine::call(
+                vm,
+                &mut Accesses::default(),
+                entry["Copy"],
+                &[0xa0, 0, 0xfe, 0x54],
+            );
+            assert_eq!(machine::bytes(&vm, 0xc1, 3), [0x21, 0x22, 0x23]);
+        }
+    }
+}
+
+#[test]
+fn shared_index_runtime_address_wraps_modulo_65536() {
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let config = Mir6502Config {
+            enable_native_indexed_copy: true,
+            ..Mir6502Config::optimized()
+        };
+        let (image, entry) = compile(INDEXED_BYTES, runtime, false, &config);
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        vm.bus_mut().ram_mut().write(0x800, 1);
+        vm.bus_mut().ram_mut().write(0, 0x75);
+        let mut accesses = Accesses(vec![], vec![0..1]);
+        let vm = machine::call(vm, &mut accesses, entry["One"], &[0xff, 0x50, 0xff, 0xff]);
+        assert_eq!(accesses.0, [(false, 0), (true, 0x5100)]);
+        assert_eq!(vm.bus().ram().read(0x5100), 0x75);
     }
 }

@@ -2327,6 +2327,13 @@ fn shared_index_preserves_address_restrictions_across_arguments_and_joins() {
         })
     }
     assert_eq!(allowed(COPY_BYTES), [true; 2]);
+    let offset = format!(
+        "VOLATILE CARD screen=$58\n{}",
+        COPY_BYTES
+            .replace("PROC Main()", "PROC Main()\n INT delta\n delta=-1")
+            .replace("$5100", "screen+delta")
+    );
+    assert_eq!(allowed(&offset), [true; 2]);
     for (old, bad) in [("$5100", [false, true]), ("$5500", [true, false])] {
         for address in ["$D0FF", "$D500", "$FFFF", "$7FFF"] {
             assert_eq!(allowed(&COPY_BYTES.replace(old, address)), bad);
@@ -2393,4 +2400,49 @@ fn shared_index_context_is_bound_to_the_source_window_and_layout() {
         .unwrap();
     b.ops.remove(plan.index);
     assert!(!check(&p, &map));
+}
+
+#[test]
+fn shared_index_native_selection_requires_both_bindings_and_both_gates() {
+    let p = placed_pointers(COPY_BYTES, [Some(0xa0), Some(0xa2)]);
+    let direct = |p: &MirProgram, enabled, peepholes| {
+        let config = Mir6502Config {
+            enable_native_indexed_copy: enabled,
+            enable_peepholes: peepholes,
+            ..Mir6502Config::optimized()
+        };
+        let selected = select_costed(p.clone(), &config, 0x3000, false).unwrap();
+        selected.routines[0].blocks.iter().any(|b| {
+            b.ops.windows(2).any(|ops| {
+                matches!(
+                    ops,
+                    [
+                        MirOp::Load {
+                            src: MirAddr::FixedIndirectIndexedY {
+                                zp: MirFixedZpSlot(0xa2)
+                            },
+                            ..
+                        },
+                        MirOp::Store {
+                            dst: MirAddr::FixedIndirectIndexedY {
+                                zp: MirFixedZpSlot(0xa0)
+                            },
+                            ..
+                        }
+                    ]
+                )
+            })
+        })
+    };
+    assert!(direct(&p, true, true));
+    assert!(!direct(&p, true, false));
+    assert!(!direct(&p, false, true));
+    for n in 0..2 {
+        let mut stale = p.clone();
+        stale.routines[0].frame.indexed_bases[n].owner = RoutineId(999);
+        assert!(!direct(&stale, true, true));
+        let mut missing = p.clone();
+        missing.routines[0].frame.indexed_bases.remove(n);
+        assert!(!direct(&missing, true, true));
+    }
 }

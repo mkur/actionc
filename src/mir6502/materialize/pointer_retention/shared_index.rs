@@ -299,20 +299,30 @@ fn copy_plan(
         }
         MirFixedZpSlot(DEST_POINTER_SCRATCH_LO)
     };
+    let mut native = false;
     if let Some((reads, private)) = policy {
-        native_base(r, m.destination, map)?;
-        native_base(r, m.source, map)?;
+        let dest_unexposed = native_base(r, m.destination, map)?;
+        let src_unexposed = native_base(r, m.source, map)?;
         if destination.0 == DEST_POINTER_SCRATCH_LO {
             // The mixed path still changes the contents of the destination pair.
             if !private {
                 return None;
             }
-        } else if !reads.can_remove_copy_setup(r.id, b.id, i, &b.ops[i..i + LENGTH]) {
-            return None;
+        } else {
+            if !reads.can_remove_copy_setup(r.id, b.id, i, &b.ops[i..i + LENGTH]) {
+                return None;
+            }
+            // The exact window contains no calls or writes between destination
+            // capture and the ordinary source read except the removed scratch
+            // setups. Both bases are disjoint from scratch and the index.
+            // STA fetches the same destination, and re-fetches it next time.
+            native = dest_unexposed && src_unexposed;
         }
     }
-    safe_page(r, c.cfg(), b, i, offset_mem(m.destination, 1), map)?;
-    safe_page(r, c.cfg(), b, i, offset_mem(m.source, 1), map)?;
+    if !native {
+        safe_page(r, c.cfg(), b, i, offset_mem(m.destination, 1), map)?;
+        safe_page(r, c.cfg(), b, i, offset_mem(m.source, 1), map)?;
+    }
     let end = c.point(MirSite::Op {
         block: b.id,
         op_index: i + LENGTH - 1,
