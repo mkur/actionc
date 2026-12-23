@@ -6,27 +6,25 @@ use super::ir::{
 };
 use crate::runtime::Runtime;
 
-const GENERATED_BYTE_MULTIPLY_BYTES: [u8; 42] = [
-    0x85, 0x82, // STA $82: multiplicand low
-    0x86, 0x84, // STX $84: multiplier
+// A holds the high partial product. Rotate the ninth bit of each sum
+// through A into the low byte, shifting the next multiplier bit into C.
+// Keep the original scratch exit values and let the terminator supply RTS.
+const GENERATED_BYTE_MULTIPLY_BYTES: [u8; 31] = [
+    0x85, 0x83, // STA $83: multiplicand
+    0x86, 0x86, // STX $86: multiplier, then product low
     0xA9, 0x00, // LDA #0
-    0x85, 0x83, // multiplicand high
-    0x85, 0x86, // result low
-    0x85, 0x87, // result high
+    0x85, 0x82, // STA $82
+    0x85, 0x84, // STA $84
     0xA0, 0x08, // LDY #8
-    0x46, 0x84, // loop: LSR $84
-    0x90, 0x0D, // BCC no_add
+    0x46, 0x86, // LSR $86
+    0x90, 0x03, // loop: BCC rotate
     0x18, // CLC
-    0xA5, 0x86, // LDA $86
-    0x65, 0x82, // ADC $82
-    0x85, 0x86, // STA $86
-    0xA5, 0x87, // LDA $87
     0x65, 0x83, // ADC $83
-    0x85, 0x87, // STA $87
-    0x06, 0x82, // no_add: ASL $82
-    0x26, 0x83, // ROL $83
+    0x6A, // rotate: ROR A
+    0x66, 0x86, // ROR $86
     0x88, // DEY
-    0xD0, 0xE8, // BNE loop
+    0xD0, 0xF5, // BNE loop
+    0x85, 0x87, // STA $87
     0xA5, 0x86, // LDA $86
     0xA6, 0x87, // LDX $87
 ];
@@ -394,21 +392,21 @@ mod tests {
     fn generated_byte_multiply_returns_every_unsigned_product() {
         for left in 0..=u8::MAX {
             for right in 0..=u8::MAX {
-                assert_eq!(
-                    run_generated_byte_multiply(left, right),
-                    u16::from(left) * u16::from(right),
-                    "{left} * {right}"
-                );
+                for carry in [false, true] {
+                    let result = run_generated_byte_multiply(left, right, carry);
+                    assert_eq!(result, u16::from(left) * u16::from(right), "{left} * {right}");
+                }
             }
         }
     }
 
-    fn run_generated_byte_multiply(left: u8, right: u8) -> u16 {
+    fn run_generated_byte_multiply(left: u8, right: u8, mut carry: bool) -> u16 {
         let mut code = GENERATED_BYTE_MULTIPLY_BYTES.to_vec();
         code.push(0x60);
-        let mut memory = [0u8; 256];
-        let (mut a, mut x, mut y) = (left, right, 0u8);
-        let (mut carry, mut zero) = (false, false);
+        let seed: u8 = if carry { 0x5a } else { 0xa5 };
+        let mut memory = [seed; 256];
+        let (mut a, mut x, mut y) = (left, right, 159u8);
+        let mut zero = false;
         let mut pc = 0usize;
         for _ in 0..256 {
             let opcode = code[pc];
@@ -437,7 +435,23 @@ mod tests {
                     memory[address] >>= 1;
                     zero = memory[address] == 0;
                 }
-                0x60 => return u16::from_le_bytes([a, x]),
+                0x60 => {
+                    assert_eq!(y, 0);
+                    assert_eq!(memory[0x81..=0x88], [seed, 0, left, 0, seed, a, x, seed]);
+                    return u16::from_le_bytes([a, x]);
+                }
+                0x66 | 0x6A => {
+                    let byte = if opcode == 0x6A {
+                        &mut a
+                    } else {
+                        pc += 1;
+                        &mut memory[code[pc - 1] as usize]
+                    };
+                    let incoming = u8::from(carry) << 7;
+                    carry = *byte & 1 != 0;
+                    *byte = (*byte >> 1) | incoming;
+                    zero = *byte == 0;
+                }
                 0x65 => {
                     let address = code[pc] as usize;
                     pc += 1;

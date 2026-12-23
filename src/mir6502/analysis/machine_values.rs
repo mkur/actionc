@@ -1516,6 +1516,36 @@ mod tests {
     }
 
     #[test]
+    fn generated_byte_multiply_invalidates_caller_flags() {
+        use crate::mir6502::{ir::MirRuntimeHelper, materialize};
+        use crate::mir6502::analysis::effects::{MirFlagSet, classify_op};
+
+        let helper = MirRuntimeHelper::MulByte;
+        let call = MirOp::RuntimeHelper {
+            helper,
+            args: materialize::helper_args(&helper),
+            result: None,
+            additional_results: materialize::helper_additional_results(helper),
+            effects: materialize::helper_effects(&helper),
+        };
+        // The helper may change V even when its result and scratch match.
+        assert_eq!(classify_op(&call).machine.flag_clobbers, MirFlagSet::all());
+        let caller = routine(vec![block(
+            0,
+            vec![
+                MirOp::LoadImm { dst: MirDef::Reg(MirReg::A), value: 7, width: MirWidth::Byte },
+                MirOp::LoadImm { dst: MirDef::Reg(MirReg::X), value: 3, width: MirWidth::Byte },
+                call,
+            ],
+            MirTerminator::Return,
+        )]);
+        let values = analyze(&caller);
+        let block = MirBlockId(0);
+        assert!(values.zn_value_at(MirSite::Op { block, op_index: 2 }).unwrap().is_some());
+        assert_eq!(values.zn_value_at(MirSite::Terminator { block }), Ok(None));
+    }
+
+    #[test]
     fn unknown_calls_kill_exact_zn_provenance() {
         let routine = routine(vec![block(
             0,
