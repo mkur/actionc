@@ -87,8 +87,13 @@ pub(super) fn entries(ctx: &mut MirEmitContext<'_>, out: &mut TrackedEmitter) {
             id: param,
             offset: 0,
         });
+        if g.form != Form::Direct {
+            for x in [0x85, 0xa0, 0x86, 0xa1, 0x84, 0xa2] {
+                out.emit_u8(x);
+            }
+        }
         match g.form {
-            Form::Direct => {
+            Form::Direct | Form::Unrolled => {
                 let zp = g.zero_page();
                 let mut store = |out: &mut TrackedEmitter, opcode: u8, offset: u16| {
                     out.emit_u8(if zp { opcode } else { opcode + 8 });
@@ -112,10 +117,15 @@ pub(super) fn entries(ctx: &mut MirEmitContext<'_>, out: &mut TrackedEmitter) {
                 };
                 // Save A before the first load. The disjoint frame proof
                 // keeps every outstanding memory input intact.
-                for (offset, code) in [0x85, 0x86, 0x84].into_iter().enumerate() {
-                    store(out, code, offset as u16);
-                }
-                for offset in (3..n).rev() {
+                let first = if g.form == Form::Direct {
+                    for (offset, code) in [0x85, 0x86, 0x84].into_iter().enumerate() {
+                        store(out, code, offset as u16);
+                    }
+                    3
+                } else {
+                    0
+                };
+                for offset in (first..n).rev() {
                     out.emit_u8(0xa5);
                     out.emit_u8(0xa0 + offset as u8);
                     store(out, 0x85, offset);
@@ -124,9 +134,8 @@ pub(super) fn entries(ctx: &mut MirEmitContext<'_>, out: &mut TrackedEmitter) {
                 out.emit_u8(0xff);
             }
             Form::Loop => {
-                for x in [0x85, 0xa0, 0x86, 0xa1, 0x84, 0xa2, 0xa0, (n - 1) as u8] {
-                    out.emit_u8(x);
-                }
+                out.emit_u8(0xa0);
+                out.emit_u8((n - 1) as u8);
                 let lp = format!("mir_capture_copy_r{}", id.0);
                 bind_label(ctx, out, id, None, lp.clone());
                 // LDA $00A0,Y / STA frame,Y / DEY / BPL

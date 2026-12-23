@@ -103,6 +103,7 @@ fn proposal(
                 frame.parameter_homes.is_some(),
                 i == last,
                 direct,
+                config.enable_unrolled_sargs,
             ))
         })
         .collect::<Decision<Vec<_>>>()?;
@@ -231,6 +232,7 @@ mod tests {
             initial_error_handler_exits: true,
             enable_sargs_specialization: true,
             enable_direct_sargs: false,
+            enable_unrolled_sargs: false,
             ..Mir6502Config::optimized()
         };
         let mut h = Preservation::new(true);
@@ -331,16 +333,20 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN",
             let input = LateProgram::new(program(&source, Runtime::Standalone), 0x3000);
             let config = Mir6502Config {
                 enable_direct_sargs: true,
+                enable_unrolled_sargs: false,
                 initial_error_handler_exits: true,
                 ..Mir6502Config::optimized()
             };
             let mut h = Preservation::new(true);
             h.begin(input.program());
-            let t=Trace::disabled();
+            let t = Trace::disabled();
             if !observation {
-                let view=input.view();
-                let map=view.measure(&t).unwrap().protected_memory(&[input.program()], &t);
-                assert_eq!(proof::direct(input.program(),&map,&t),Ok(()));
+                let view = input.view();
+                let map = view
+                    .measure(&t)
+                    .unwrap()
+                    .protected_memory(&[input.program()], &t);
+                assert_eq!(proof::direct(input.program(), &map, &t), Ok(()));
             }
             let trial = attempt(&input, &config, &t, &h).unwrap();
             let p = trial.program();

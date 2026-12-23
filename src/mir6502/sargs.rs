@@ -38,6 +38,7 @@ use std::sync::Arc;
 pub(super) enum Form {
     Loop,
     Direct,
+    Unrolled,
 }
 
 impl Form {
@@ -45,6 +46,7 @@ impl Form {
         match self {
             Self::Loop => "loop",
             Self::Direct => "direct",
+            Self::Unrolled => "unrolled",
         }
     }
 }
@@ -87,7 +89,7 @@ impl Capture {
 
     pub(super) fn scratch(&self) -> Vec<u8> {
         match self.form {
-            Form::Loop => vec![0xa0, 0xa1, 0xa2],
+            Form::Loop | Form::Unrolled => vec![0xa0, 0xa1, 0xa2],
             Form::Direct => vec![],
         }
     }

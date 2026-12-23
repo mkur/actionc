@@ -1451,11 +1451,17 @@ PROC Main() Receive(1,2,3,4) RETURN",
     ));
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for origin in [0x3000, 0x41c7] {
-            for (enabled, direct) in [(false, false), (true, false), (true, true)] {
+            for (enabled, direct, unroll) in [
+                (false, false, false),
+                (true, false, false),
+                (true, true, false),
+                (true, false, true),
+            ] {
                 let config = Mir6502Config {
                     enable_small_leaf_inlining: false,
                     enable_sargs_specialization: enabled,
                     enable_direct_sargs: direct,
+                    enable_unrolled_sargs: unroll,
                     initial_error_handler_exits: true,
                     ..Mir6502Config::optimized()
                 };
@@ -1487,6 +1493,13 @@ PROC Main() Receive(1,2,3,4) RETURN",
                                 0x85 => u16::from(code[1]),
                                 0x8d => u16::from_le_bytes([code[1], code[2]]),
                                 _ => panic!("invalid direct store {code:?}"),
+                            }
+                        } else if unroll {
+                            assert_eq!(&code[6..8], &[0xa5, 0xa4]);
+                            match code[8] {
+                                0x85 => u16::from(code[9]) - 4,
+                                0x8d => u16::from_le_bytes([code[9], code[10]]) - 4,
+                                _ => panic!("invalid staged store {code:?}"),
                             }
                         } else {
                             assert_eq!(&code[8..12], &[0xb9, 0xa0, 0, 0x99]);
