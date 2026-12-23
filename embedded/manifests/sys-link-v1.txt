@@ -1,8 +1,9 @@
 ACTIONC-SYS-LINK-MANIFEST	1
-source	binding:sys-standalone.act	6aeade6eae21aab8bbc8de351d9ba930615d4a460300b6986858084a64425975
-source	runtime:actionc.act	18831c3d840fac25811540cb8ed8b9b7f0f31cc92a8d739bac226b1eb483c821
+source	binding:sys-standalone.act	748f40d551e63f08b457f59450a0eb048da8ff45887b4262971ad813335c7d50
+source	runtime:actionc.act	452340c0311a2d70a75a18113ff1ce1cdc902c1bae9010a12b31f7a16b700475
 source	runtime:sysall.act	3e417df3b1fe14468dc261aaca6d3f5bc23172f2a3c1d0da9f9dc7d442ce260e
 source	runtime:sysblk.act	019f479d2595712d32068fc733cf5c0aad4acaf22454d7c69cebb50065ddcbe7
+source	runtime:sysbreak.act	27474043fbe65eb1bcd06a38eef2fd6b46946b7c9c4e5b538f8574328478be3e
 source	runtime:sysgr.act	0b592fa6ea3285761371f351fa3a6c6aa40ad0a9145272f3bf0f2ce7d99a4e53
 source	runtime:sysio.act	079faaa0775bd6cff1a213c2742f2488a71bc54357d3f2f458add324b0a13b29
 source	runtime:syslib.act	a1fa4a79a447abe63bff9347d76bcf2b6e9cd47e9636c55efed5cb5e4d4a7dc7
@@ -14,6 +15,7 @@ source	runtime:sysrealc.act	4789b19cc3f1f260f95b75ecb8ae4f2c1b225640913f19aa8bd7
 source	runtime:sysstr.act	4eb152fba0970e303f82e76fc7e4816a0fed7959edc752474b9836fe2c8ebe92
 node	routine	BREAK
 node	routine	BREAK1
+node	routine	CARTCHECKBREAK
 node	routine	CARTINPUTLC
 node	routine	CARTINPUTLCD
 node	routine	CARTINPUTLI
@@ -135,6 +137,7 @@ node	routine	STRB
 node	routine	STRC
 node	routine	STRI
 node	routine	STRIG
+node	routine	SYSCHECKBREAK
 node	routine	SYSINPUTLC
 node	routine	SYSINPUTLCD
 node	routine	SYSINPUTLI
@@ -325,6 +328,7 @@ edge	routine	STRB	routine	STRC	machine-fallthrough
 edge	routine	STRC	routine	CTOSTR	machine-relocation
 edge	routine	STRI	routine	CTOSTR	machine-relocation
 edge	routine	STRI	routine	STRC	required-prefix
+edge	routine	SYSCHECKBREAK	routine	BREAK	machine-relocation
 edge	routine	SYSINPUTLC	routine	SYSINPUTLCD	direct-call
 edge	routine	SYSINPUTLCD	routine	INPUTMD	direct-call
 edge	routine	SYSINPUTLCD	routine	SYSLONGERROR	direct-call

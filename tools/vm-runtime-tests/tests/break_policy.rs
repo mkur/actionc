@@ -189,3 +189,49 @@ fn shared_copy_skips_descriptor_even_across_a_page() {
         );
     }
 }
+
+#[test]
+fn explicit_checks_acknowledge_before_dispatch_and_can_resume() {
+    for (mode, runtime) in support::lanes().filter(|(m, _)| *m != CompileMode::Compatibility) {
+        for (calls, key, expected, final_key, tests) in [
+            ("SYS.CheckBreak() SYS.CheckBreak()", 0, 1, 1, 2),
+            ("SYS.CheckBreak() SYS.CheckBreak()", 0xff, 0, 0xff, 2),
+            ("SYS.CheckBreak() key=0 SYS.CheckBreak()", 0, 2, 1, 2),
+            ("SYS.Break()", 0, 1, 0, 0),
+        ] {
+            let source = support::Source::new(&format!(
+                "MODULE App USE SYS VOLATILE BYTE key=$11 BYTE done=$900 PROC Main() {calls} done=7 RETURN ENDMODULE"
+            ));
+            let image = compile_file(
+                &source.0,
+                &CompileOptions::for_mode(mode)
+                    .with_origin(0x3000)
+                    .with_runtime(runtime)
+                    .with_initial_error_handler_exits(false),
+            )
+            .unwrap();
+            let mut vm = start(image.object_bytes(), runtime, image.run_address(), key);
+            // Snapshot BRKKEY before doing any work in the returning handler.
+            vm.bus_mut()
+                .ram_mut()
+                .map(0x780, &[0xa5, 0x11, 0x8d, 0x11, 9, 0xee, 0x10, 9, 0x60])
+                .unwrap();
+            execute(&mut vm, expected);
+            let mem = vm.bus().ram();
+            assert_eq!(mem.read(0x900), 7);
+            assert_eq!(mem.read(0x11), final_key);
+            if expected > 0 {
+                assert_eq!(mem.read(0x911), final_key);
+            }
+            // INC and the probe in the callback each perform one additional read.
+            let reads = vm
+                .bus()
+                .events()
+                .iter()
+                .filter(|e| e.address == 0x11 && e.access == BusAccess::Read)
+                .count();
+            let extra = if tests == 0 { expected } else { 2 * expected };
+            assert_eq!(reads, tests + extra, "{mode:?} {runtime:?} {calls}");
+        }
+    }
+}

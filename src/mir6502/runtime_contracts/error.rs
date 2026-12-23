@@ -30,6 +30,8 @@ pub(in crate::mir6502) fn entry(
     let SysReview::Error(entry) = abi.library.as_ref()?.sys_review? else {
         return None;
     };
+    // Use ordinary opaque call effects until conditional dispatch is modeled.
+    if entry == ErrorEntry::CheckBreak { return None; }
     let binding = super::library::current_binding(program, call)?;
     let interface = &binding.interface;
     let params = interface.frame.direct_parameter_abi.as_ref()?;

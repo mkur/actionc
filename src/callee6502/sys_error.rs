@@ -11,6 +11,7 @@ use crate::semantic::{ValueType, ValueTypeBase};
 pub(crate) enum ErrorEntry {
     Error,
     Break,
+    CheckBreak,
     Panic,
 }
 
@@ -18,13 +19,13 @@ impl ErrorEntry {
     pub(crate) fn arity(self) -> usize {
         match self {
             Self::Error => 3,
-            Self::Break => 0,
+            Self::Break | Self::CheckBreak => 0,
             Self::Panic => 1,
         }
     }
 
     pub(crate) fn exits(self, handler_exits: bool) -> bool {
-        self == Self::Panic || handler_exits
+        self == Self::Panic || (self != Self::CheckBreak && handler_exits)
     }
 
     pub(crate) fn matches_signature(self, sig: &SemRoutineSignature) -> bool {
@@ -48,7 +49,7 @@ impl ErrorEntry {
                         &[0xba, 0x8e, 0xc1, 0x04, 0xa0, 0x80, 0x98, 0x4c, 0xcb, 0x04],
                     )
             }
-            Self::Panic => false, // linked on both runtimes
+            Self::Panic | Self::CheckBreak => false, // linked on both runtimes
         }
     }
 
@@ -64,6 +65,15 @@ impl ErrorEntry {
                     && name.eq_ignore_ascii_case("Break")
                     && linked_body_matches(image, unit, "BREAK", "ba 8e 4c1 80a0 98 4c @ERROR")
                     && Self::Error.matches_linked(image, unit, "ERROR")
+            }
+            Self::CheckBreak => {
+                unit == "SYSBREAK" && match name.to_ascii_uppercase().as_str() {
+                    "CARTCHECKBREAK" => Self::Break.matches_cart(0xa7da)
+                        && linked_body_matches(image, unit, "CARTCHECKBREAK", "11a5 5d0 11e6 4c a7da 60"),
+                    "SYSCHECKBREAK" => Self::Break.matches_linked(image, "SYSLIB", "Break")
+                        && linked_body_matches(image, unit, "SYSCHECKBREAK", "11a5 5d0 11e6 4c @BREAK 60"),
+                    _ => false,
+                }
             }
             Self::Panic => {
                 // Both reviewed shims issue JSR, then CLD/PLA/LDX/TAY/SEC/BCS self.

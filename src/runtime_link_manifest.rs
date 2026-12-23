@@ -11,6 +11,7 @@ const SYS_LINK_SOURCE_KEYS: &[&str] = &[
     "runtime:actionc.act",
     "runtime:sysall.act",
     "runtime:sysblk.act",
+    "runtime:sysbreak.act",
     "runtime:sysgr.act",
     "runtime:sysio.act",
     "runtime:syslib.act",

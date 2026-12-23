@@ -1,0 +1,9 @@
+MODULE ; SYSBREAK.ACT
+
+; LDA BRKKEY / BNE return / INC BRKKEY / JMP Break / RTS
+; The tail jump lets a returning handler resume the caller directly.
+PROC SysCheckBreak=*()
+[$11A5 $05D0 $11E6 $4C Break $60]
+
+PROC CartCheckBreak=*()
+[$11A5 $05D0 $11E6 $4C $A7DA $60]

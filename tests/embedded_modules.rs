@@ -936,11 +936,12 @@ fn implicit_sys_public_routines_share_the_compatibility_symbol_ids() {
             })
             .collect::<Vec<_>>();
 
-        assert_eq!(public_routines.len(), 96, "complete SYS API");
+        assert_eq!(public_routines.len(), 97, "complete SYS API");
         for (symbol_id, symbol) in public_routines {
             if matches!(
                 symbol.name.to_ascii_uppercase().as_str(),
-                "STRR"
+                "CHECKBREAK"
+                    | "STRR"
                     | "VALR"
                     | "PRINTR"
                     | "PRINTRE"
@@ -1378,6 +1379,28 @@ fn fujinet_example_compiles_in_both_atari_backends_and_runtimes() {
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
             )
             .unwrap();
+        }
+    }
+}
+
+#[test]
+fn check_break_is_qualified_and_linked_only_on_use() {
+    let dir = TestDir::new();
+    let local = dir.source("legacy-check.act", "PROC CheckBreak() RETURN PROC Main() CheckBreak() RETURN");
+    compile_file(&local, &CompileOptions::for_mode(CompileMode::Compatibility)).unwrap();
+    let invalid = dir.source("arity.act", "MODULE App USE SYS PROC Main() SYS.CheckBreak(1) RETURN ENDMODULE");
+    let unused = dir.source("empty.act", "MODULE App USE SYS PROC Main() RETURN ENDMODULE");
+    let used = dir.source("used.act", "MODULE App USE SYS PROC Main() SYS.CheckBreak() RETURN ENDMODULE");
+    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
+        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+            let opts = CompileOptions::for_mode(mode).with_runtime(runtime);
+            assert!(compile_file(&invalid, &opts).is_err());
+            for (file, wanted) in [(&unused, false), (&used, true)] {
+                let image = compile_file(file, &opts).unwrap();
+                // LDA BRKKEY / BNE / INC BRKKEY / JMP
+                assert_eq!(image.object_bytes().windows(7)
+                    .filter(|b| *b == [0xa5,0x11,0xd0,5,0xe6,0x11,0x4c]).count(), usize::from(wanted));
+            }
         }
     }
 }

@@ -27,6 +27,7 @@ SET SYS.PokeC=SYSMISC_PokeC
 SET SYS.Error=SYSLIB_Error
 SET SYS.Panic=SYSLONG_SysLongError
 SET SYS.Break=SYSLIB_Break
+SET SYS.CheckBreak=SYSBREAK_SysCheckBreak
 SET SYS.Graphics=SYSGR_Graphics
 SET SYS.Position=SYSGR_Position
 SET SYS.DrawTo=SYSGR_DrawTo

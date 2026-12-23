@@ -906,7 +906,7 @@ impl Analyzer {
             if !routine.is_external || routine.visibility != Visibility::Public {
                 continue;
             }
-            // Modern numeric extensions must not reserve new routine names
+            // Modern SYS extensions must not reserve new routine names
             // in the compatibility prelude. These members are qualified-only,
             // installed through MODULE SYS rather than the legacy prelude.
             if is_qualified_only_sys_extension(&routine.name) {
@@ -5862,7 +5862,7 @@ fn module_for_scope(symbols: &SymbolTable, scope: ScopeId) -> Option<ModuleId> {
 fn is_qualified_only_sys_extension(name: &str) -> bool {
     matches!(
         name.to_ascii_uppercase().as_str(),
-        "STRR" | "VALR" | "PRINTR" | "PRINTRE" | "PRINTRD" | "PRINTRDE" | "INPUTR" | "INPUTRD"
+        "CHECKBREAK" | "STRR" | "VALR" | "PRINTR" | "PRINTRE" | "PRINTRD" | "PRINTRDE" | "INPUTR" | "INPUTRD"
         | "STRLC" | "STRLI" | "VALLC" | "VALLI"
         | "PRINTLC" | "PRINTLCE" | "PRINTLCD" | "PRINTLCDE"
         | "PRINTLI" | "PRINTLIE" | "PRINTLID" | "PRINTLIDE"

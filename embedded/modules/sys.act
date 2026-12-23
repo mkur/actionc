@@ -46,6 +46,8 @@ PUBLIC EXTERNAL PROC Error(BYTE code, x, y)
 ; Report code through Error with A/Y=code and X=0; never return to the caller.
 PUBLIC EXTERNAL PROC Panic(BYTE code)
 PUBLIC EXTERNAL PROC Break()
+; Qualified-only. A pending BREAK is acknowledged before entering Break.
+PUBLIC EXTERNAL PROC CheckBreak()
 
 ; Graphics color index consumed by Plot, DrawTo, and Fill.
 PUBLIC VOLATILE BYTE COLOR=$02FD

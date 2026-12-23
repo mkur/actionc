@@ -34,6 +34,7 @@ impl SysReview {
     pub(crate) fn for_interface(name: &str) -> Option<Self> {
         match crate::runtime_bindings::binding_key(name).as_str() {
             "SYS.ERROR" => return Some(Self::Error(ErrorEntry::Error)),
+            "SYS.CHECKBREAK" => return Some(Self::Error(ErrorEntry::CheckBreak)),
             "SYS.BREAK" => return Some(Self::Error(ErrorEntry::Break)),
             "SYS.PANIC" => return Some(Self::Error(ErrorEntry::Panic)),
             "SYS.PRINTF" => return Some(Self::Formatted(FormattedOutput::PrintF)),
