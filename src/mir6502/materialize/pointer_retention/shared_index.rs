@@ -246,6 +246,7 @@ fn copy_plan(
     i: usize,
     c: &PostHomeRewriteContext<'_, '_>,
     map: &MirPhysicalMemory,
+    policy: Option<(&crate::mir6502::late_cleanup::MaskedReads<'_>, bool)>,
 ) -> Option<IndexedStorePlan> {
     let m = capture(r, b, i, c, map)?;
     let resident = |low: &MirMem| {
@@ -298,6 +299,18 @@ fn copy_plan(
         }
         MirFixedZpSlot(DEST_POINTER_SCRATCH_LO)
     };
+    if let Some((reads, private)) = policy {
+        native_base(r, m.destination, map)?;
+        native_base(r, m.source, map)?;
+        if destination.0 == DEST_POINTER_SCRATCH_LO {
+            // The mixed path still changes the contents of the destination pair.
+            if !private {
+                return None;
+            }
+        } else if !reads.can_remove_copy_setup(r.id, b.id, i, &b.ops[i..i + LENGTH]) {
+            return None;
+        }
+    }
     safe_page(r, c.cfg(), b, i, offset_mem(m.destination, 1), map)?;
     safe_page(r, c.cfg(), b, i, offset_mem(m.source, 1), map)?;
     let end = c.point(MirSite::Op {
@@ -359,10 +372,11 @@ pub(super) fn plan(
     r: &MirRoutine,
     c: &PostHomeRewriteContext<'_, '_>,
     map: &MirPhysicalMemory,
+    policy: Option<(&crate::mir6502::late_cleanup::MaskedReads<'_>, bool)>,
 ) -> Option<IndexedStorePlan> {
     for b in &r.blocks {
         for (i, _) in b.ops.windows(LENGTH).enumerate() {
-            if let Some(plan) = copy_plan(r, b, i, c, map) {
+            if let Some(plan) = copy_plan(r, b, i, c, map, policy) {
                 return Some(plan);
             }
         }

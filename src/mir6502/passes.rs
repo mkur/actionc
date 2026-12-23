@@ -85,6 +85,8 @@ pub struct Mir6502Config {
     pub enable_checked_range_pointer_retention: bool,
     /// Extend retention to CFG edges and invariant loops.
     pub enable_pointer_loop_retention: bool,
+    /// Allow ordinary byte copies through resident pairs with a shared Y.
+    pub enable_native_indexed_copy: bool,
     /// Promote auditable changing local pointer homes into existing pairs.
     pub enable_pointer_promotion: bool,
     pub enable_constructor_store_elision: bool,
@@ -186,6 +188,7 @@ impl Default for Mir6502Config {
             enable_bounded_call_pointer_retention: false,
             enable_checked_range_pointer_retention: false,
             enable_pointer_loop_retention: false,
+            enable_native_indexed_copy: false,
             enable_pointer_promotion: false,
             enable_constructor_store_elision: true,
             enable_constructor_home_elision: true,
@@ -247,6 +250,7 @@ impl Mir6502Config {
             enable_pointer_call_retention: true,
             enable_bounded_call_pointer_retention: true,
             enable_pointer_loop_retention: true,
+            enable_native_indexed_copy: false,
             enable_pointer_promotion: true,
             enable_record_base_writes: true,
             enable_record_base_parameter_origins: true,

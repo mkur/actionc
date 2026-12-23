@@ -66,7 +66,7 @@ fn apply_traced(
     promote: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, false, &CounterHomes::default(), trace)
+    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, false, false, &CounterHomes::default(), trace)
 }
 
 #[allow(dead_code)]
@@ -78,7 +78,7 @@ fn apply_with_bounded_calls(
     promote: bool,
     bounded_calls: bool,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
-    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, bounded_calls, &CounterHomes::default(), &crate::mir6502::trace::Trace::disabled())
+    apply_with_bounded_calls_traced(baseline, &RewriteInput::new(proofs), map, cfg, promote, bounded_calls, false, &CounterHomes::default(), &crate::mir6502::trace::Trace::disabled())
 }
 
 fn apply_with_bounded_calls_traced(
@@ -88,6 +88,7 @@ fn apply_with_bounded_calls_traced(
     cfg: bool,
     promote: bool,
     bounded_calls: bool,
+    native_copy: bool,
     counters: &CounterHomes,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(MirProgram, MirPeepholeStats, BTreeSet<RoutineId>)> {
@@ -154,7 +155,9 @@ fn apply_with_bounded_calls_traced(
                     .map(|p| (p, "pointer-retention-indexed-store"))
                     .or_else(|| {
                         if !indexed_copy { return None; }
-                        if private_pairs && let Some(p) = shared_index::plan(r, &context, map) {
+                        let policy = native_copy.then(|| (&*local_reads, private_pairs));
+                        if (native_copy || private_pairs)
+                            && let Some(p) = shared_index::plan(r, &context, map, policy) {
                             return Some((p, "pointer-shared-index-copy"));
                         }
                         shared_index::reuse_zero(r, &context, map)
@@ -728,6 +731,7 @@ fn select_traced(
         config.enable_pointer_loop_retention,
         promote,
         bounded_calls,
+        config.enable_peepholes && config.enable_native_indexed_copy,
         counters,
         trace,
     ) else {
@@ -763,6 +767,7 @@ fn select_traced(
                     config.enable_pointer_loop_retention,
                     promote,
                     bounded_calls,
+                    config.enable_peepholes && config.enable_native_indexed_copy,
                     counters,
                     trace,
                 )
@@ -809,5 +814,6 @@ pub(in crate::mir6502) fn replay_selected(
     apply_with_bounded_calls_traced(before, &RewriteInput::new(selected), map,
         config.enable_pointer_loop_retention, promote,
         config.enable_pointer_call_retention && config.enable_bounded_call_pointer_retention,
+        config.enable_peepholes && config.enable_native_indexed_copy,
         counters, trace).is_some_and(|(p, _, _)| p == *selected)
 }

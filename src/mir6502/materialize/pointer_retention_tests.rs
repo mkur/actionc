@@ -897,7 +897,7 @@ fn replay_uses_proposal_writes_even_when_all_routine_ids_match() {
     let changed = RewriteInput::new(&proposal);
     let trace = crate::mir6502::trace::Trace::disabled();
     let replay = |proofs: &RewriteInput<'_>| {
-        apply_with_bounded_calls_traced(&baseline, proofs, &layout, false, false, false, &CounterHomes::default(), &trace)
+        apply_with_bounded_calls_traced(&baseline, proofs, &layout, false, false, false, false, &CounterHomes::default(), &trace)
             .unwrap().0
     };
     assert!(baseline.routines.iter().map(|r| r.id).eq(proposal.routines.iter().map(|r| r.id)));
@@ -1099,7 +1099,7 @@ fn shared_copy_plan(r: &MirRoutine, map: &MirPhysicalMemory) -> Option<IndexedSt
         posthome::PostHomeAnalysisSnapshot, sites::MirRoutineGeneration,
     };
     let snapshot = PostHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()).unwrap();
-    shared_index::plan(r, &PostHomeRewriteContext::new(&snapshot), map)
+    shared_index::plan(r, &PostHomeRewriteContext::new(&snapshot), map, None)
 }
 
 #[test]
@@ -1841,6 +1841,7 @@ fn rotated_counter_replay_requires_the_original_ownership_and_current_map() {
             cfg,
             false,
             false,
+            false,
             &homes,
             &trace,
         )
@@ -1949,6 +1950,7 @@ fn masked_trial(input: &MirProgram, map: &MirPhysicalMemory) -> (MirProgram, Mir
         &RewriteInput::new(input),
         map,
         true,
+        false,
         false,
         false,
         &CounterHomes::collect(input),
@@ -2318,23 +2320,77 @@ fn shared_index_preserves_address_restrictions_across_arguments_and_joins() {
         let r = &p.routines[0];
         let map = memory(&p, &p, 0x3000).unwrap();
         [0, 1].map(|i| {
-            let MirStorageBase::Param(id) = r.frame.params[i].base else { panic!() };
+            let MirStorageBase::Param(id) = r.frame.params[i].base else {
+                panic!()
+            };
             shared_index::native_base(r, &MirMem::Param { id, offset: 0 }, &map) == Some(true)
         })
     }
     assert_eq!(allowed(COPY_BYTES), [true; 2]);
-    for (old, bad) in [("$5100", [false,true]), ("$5500", [true,false])] {
-        for address in ["$D0FF","$D500","$FFFF","$7FFF"] {
+    for (old, bad) in [("$5100", [false, true]), ("$5500", [true, false])] {
+        for address in ["$D0FF", "$D500", "$FFFF", "$7FFF"] {
             assert_eq!(allowed(&COPY_BYTES.replace(old, address)), bad);
         }
         let passed = COPY_BYTES.replace(old, "regs");
-        assert_eq!(allowed(&format!("VOLATILE BYTE ARRAY regs(16)=$6000\n{passed}")), bad);
-        assert_eq!(allowed(&format!("BYTE ARRAY regs(16)=$6000\n{passed}")), [true; 2]);
+        assert_eq!(
+            allowed(&format!("VOLATILE BYTE ARRAY regs(16)=$6000\n{passed}")),
+            bad
+        );
+        assert_eq!(
+            allowed(&format!("BYTE ARRAY regs(16)=$6000\n{passed}")),
+            [true; 2]
+        );
     }
-    for (value, ok) in [("$D0FF",false), ("@reg",false), ("@alias",false), ("screen",true)] {
-        let text = format!("VOLATILE CARD screen=$58\nVOLATILE BYTE reg=$6000\nBYTE alias=reg\nBYTE flag\n{}",
-            COPY_BYTES.replace("PROC Main()", "PROC Via(BYTE POINTER q)\n Copy(q,$5500)\nRETURN\nPROC Main()\n BYTE POINTER p")
-                .replace(" Copy($5100,$5500)", &format!(" Copy($5100,$5500)\n p=$5100 IF flag THEN p={value} FI Via(p)")));
-        assert_eq!(allowed(&text), [ok,true], "{value}");
+    for (value, ok) in [
+        ("$D0FF", false),
+        ("@reg", false),
+        ("@alias", false),
+        ("screen", true),
+    ] {
+        let text = format!(
+            "VOLATILE CARD screen=$58\nVOLATILE BYTE reg=$6000\nBYTE alias=reg\nBYTE flag\n{}",
+            COPY_BYTES
+                .replace(
+                    "PROC Main()",
+                    "PROC Via(BYTE POINTER q)\n Copy(q,$5500)\nRETURN\nPROC Main()\n BYTE POINTER p"
+                )
+                .replace(
+                    " Copy($5100,$5500)",
+                    &format!(" Copy($5100,$5500)\n p=$5100 IF flag THEN p={value} FI Via(p)")
+                )
+        );
+        assert_eq!(allowed(&text), [ok, true], "{value}");
     }
+}
+
+#[test]
+fn shared_index_context_is_bound_to_the_source_window_and_layout() {
+    use crate::mir6502::late_cleanup::{MaskedReads, scratch_read_aliases};
+    let mut p = placed_pointers(RAM_COPY, [Some(0xa0), Some(0xa2)]);
+    let map = memory(&p, &p, 0x3000).unwrap();
+    let plan = shared_copy_plan(&p.routines[0], &map).unwrap();
+    let check = |p: &MirProgram, map: &MirPhysicalMemory| {
+        let reads = scratch_read_aliases(p, map, &crate::mir6502::trace::Trace::disabled());
+        let facts = MaskedReads::new(p, p, map, &reads);
+        facts.can_remove_copy_setup(plan.owner, plan.block, plan.index, &plan.original)
+    };
+    assert!(check(&p, &map));
+    for lane in 0xaa..=0xad {
+        let mut moved = map.clone();
+        moved.protect_execution_ranges(vec![(lane, lane + 1)]);
+        assert!(!check(&p, &moved));
+        let mut unreserved = p.clone();
+        unreserved.routines[0]
+            .frame
+            .fixed_zero_page
+            .retain(|s| u16::from(s.0) != lane);
+        assert!(!check(&unreserved, &map));
+    }
+    let b = p.routines[0]
+        .blocks
+        .iter_mut()
+        .find(|b| b.id == plan.block)
+        .unwrap();
+    b.ops.remove(plan.index);
+    assert!(!check(&p, &map));
 }

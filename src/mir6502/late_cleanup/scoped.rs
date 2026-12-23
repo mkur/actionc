@@ -77,6 +77,7 @@ pub(in crate::mir6502) struct MaskedReads<'a> {
     memory: &'a MirPhysicalMemory,
     reads: &'a PointerReads,
     facts: InvocationHomes<'a>,
+    ownership: std::cell::OnceCell<StorageOwnership<'a>>,
     indexed: Vec<Option<u16>>,
     writers: Vec<(Option<u16>, u16)>,
 }
@@ -130,6 +131,7 @@ impl<'a> MaskedReads<'a> {
             memory,
             reads,
             facts,
+            ownership: Default::default(),
             indexed,
             writers,
         }
@@ -231,5 +233,141 @@ impl<'a> MaskedReads<'a> {
             consumed = true;
         }
         consumed
+    }
+}
+
+impl MaskedReads<'_> {
+    /// Resolve each fixed-pair reader in the unedited program. The candidate
+    /// used for layout replay may no longer contain the window or its reads.
+    pub(in crate::mir6502) fn can_remove_copy_setup(
+        &self,
+        owner: RoutineId,
+        block: MirBlockId,
+        at: usize,
+        original: &[MirOp],
+    ) -> bool {
+        use crate::mir6502::analysis::{sites::MirSite, storage_ownership::*};
+        let Some(r) = self.source.routines.iter().find(|r| r.id == owner) else {
+            return false;
+        };
+        let Some(b) = r.blocks.iter().find(|b| b.id == block) else {
+            return false;
+        };
+        if b.ops.get(at..at + original.len()) != Some(original) {
+            return false;
+        }
+        let ownership = self
+            .ownership
+            .get_or_init(|| StorageOwnership::new(self.source));
+        (DEST_POINTER_SCRATCH_LO..=POINTER_SCRATCH_HI).all(|lane| {
+            let addr = u16::from(lane);
+            let slot = MirFixedZpSlot(lane);
+            let mem = MirMem::FixedZeroPage(slot);
+            if ownership.role(owner, &mem) != StorageRole::PointerScratch
+                || self.facts.abi_lane(slot)
+                || !self.memory.execution_disjoint(addr)
+                || self.unclassified_read(addr)
+                || !self.memory.source_storage().is_some_and(|objects| objects.iter().all(|obj|
+                    !obj.contains(addr) || (
+                        matches!(obj.object, SourceObject::Routine { owner: other, .. } if other != owner)
+                        && self.facts.certifies_storage(obj)
+                    )))
+            {
+                return false;
+            }
+            self.reads.sites.iter().all(|read| {
+                if !blocks_read(read, owner, addr, self.memory, Some(&self.facts)) {
+                    return true;
+                }
+                let Some(MirSite::Op { block: id, op_index }) = read.site else { return false };
+                if read.mem.as_ref() != Some(&mem) || read.bytes != 1 {
+                    return false;
+                }
+                if read.owner == owner && id == block && (at..at + original.len()).contains(&op_index) {
+                    // The exact window consumes each prepared pair once.
+                    return matches!(b.ops[op_index], MirOp::LoadIndirect { .. } | MirOp::StoreIndirect { .. });
+                }
+                let Some(reader) = self.source.routines.iter().find(|r| r.id == read.owner)
+                    .and_then(|r| r.blocks.iter().find(|b| b.id == id)) else { return false };
+                ownership.role(read.owner, &mem) == StorageRole::PointerScratch
+                    && independent_pair_read(&reader.ops, op_index, lane & !1)
+            })
+        })
+    }
+}
+
+/// A generated consumer may use the same physical pair after defining
+/// both bytes. Only register stores and direct reloads can form this suffix.
+fn independent_pair_read(ops: &[MirOp], at: usize, low: u8) -> bool {
+    use crate::mir6502::analysis::effects::MirHomeByte;
+    let Some(op) = ops.get(at) else { return false };
+    let reads = classify_op(op).addresses.pair_reads;
+    if !(low..=low + 1).all(|s| reads.contains(&MirHomeByte::FixedZeroPage(MirFixedZpSlot(s)))) {
+        return false;
+    }
+    let mut defined = [false; 2];
+    for op in ops[..at].iter().rev() {
+        match op {
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(slot))),
+                src: MirValue::Def(MirDef::Reg(_)),
+                width: MirWidth::Byte,
+            } if (low..=low + 1).contains(slot) => {
+                defined[usize::from(*slot - low)] = true;
+                if defined == [true, true] {
+                    return true;
+                }
+            }
+            MirOp::Load {
+                src: MirAddr::Direct(_),
+                width: MirWidth::Byte,
+                ..
+            }
+            | MirOp::LoadImm {
+                width: MirWidth::Byte,
+                ..
+            } => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
+#[test]
+fn shared_index_foreign_read_requires_a_complete_local_setup() {
+    let store = |lane| MirOp::Store {
+        dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(lane))),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    };
+    let load = MirOp::Load {
+        src: MirAddr::Direct(MirMem::Absolute(0x7000)),
+        dst: MirDef::Reg(MirReg::A),
+        width: MirWidth::Byte,
+    };
+    let use_pair = MirOp::PackedRealCopy {
+        source: MirAddr::Direct(MirMem::Absolute(0x6000)),
+        destination: MirAddr::FixedIndirectIndexedY {
+            zp: MirFixedZpSlot(0xaa),
+        },
+        source_offset: 0,
+        destination_offset: 0,
+        negate: false,
+    };
+    let ops = [store(0xaa), load, store(0xab), use_pair];
+    assert!(independent_pair_read(&ops, 3, 0xaa));
+    assert!(!independent_pair_read(&ops, 3, 0xac));
+    assert!(!independent_pair_read(&ops, 4, 0xaa));
+    for n in 0..3 {
+        let mut bad = ops.clone();
+        bad[n] = MirOp::Barrier {
+            effects: MirEffects::default(),
+        };
+        assert!(!independent_pair_read(&bad, 3, 0xaa));
+    }
+    for n in [0, 2] {
+        let mut bad = ops.to_vec();
+        bad.remove(n);
+        assert!(!independent_pair_read(&bad, 2, 0xaa));
     }
 }
