@@ -69,3 +69,123 @@ pub(super) fn trace_rejections(
         }
     }
 }
+
+/// Shared by the eligible loops in one pointer transaction. Look up original
+/// readers, including the two operations which the proposal may already lack.
+pub(in crate::mir6502) struct MaskedReads<'a> {
+    source: &'a MirProgram,
+    memory: &'a MirPhysicalMemory,
+    reads: &'a PointerReads,
+    facts: InvocationHomes<'a>,
+    indexed: Vec<Option<u16>>,
+}
+
+impl<'a> MaskedReads<'a> {
+    pub(in crate::mir6502) fn new(
+        source: &'a MirProgram,
+        references: &MirProgram,
+        memory: &'a MirPhysicalMemory,
+        reads: &'a PointerReads,
+    ) -> Self {
+        let mut indexed = vec![];
+        for r in &source.routines {
+            for op in r.blocks.iter().flat_map(|b| &b.ops) {
+                if let MirOp::Load {
+                    src: MirAddr::AbsoluteIndexedX { base } | MirAddr::AbsoluteIndexedY { base },
+                    ..
+                }
+                | MirOp::BinaryDirectIndexedByte {
+                    source: MirByteIndexedSource::Absolute { base, .. },
+                    ..
+                } = op
+                {
+                    indexed.push(memory.address(r.id, base));
+                } else if let MirOp::CompareDirectIndexedBytes { left, right, .. } = op {
+                    indexed.extend([left, right].map(|m| memory.address(r.id, m)));
+                }
+            }
+        }
+        let mut facts = InvocationHomes::with_references_and_calls(
+            source,
+            &[references],
+            true,
+            memory.program_image.as_ref().map_or(0, |r| r.start),
+        );
+        facts.include_captured_parameters(references);
+        Self {
+            source,
+            memory,
+            reads,
+            facts,
+            indexed,
+        }
+    }
+
+    pub(in crate::mir6502) fn only_use(
+        &self,
+        owner: RoutineId,
+        block: MirBlockId,
+        local: &MirMem,
+        address: u16,
+        kind: MirBinaryOp,
+    ) -> bool {
+        use crate::mir6502::analysis::sites::MirSite;
+        let MirMem::Local { id, offset: 0 } = *local else {
+            return false;
+        };
+        let Some(objects) = self.memory.source_storage() else {
+            return false;
+        };
+        let mut declared = false;
+        for obj in objects.iter().filter(|o| o.contains(address)) {
+            if matches!(obj.object, SourceObject::Routine {owner:r,base:MirStorageBase::Local(l),..} if r==owner && l==id)
+                && obj.address == address
+                && obj.bytes == 1
+            {
+                declared = true;
+                if address >= 256 {
+                    continue;
+                }
+            }
+            if !self.facts.certifies_storage(obj) {
+                return false;
+            }
+        }
+        if !declared
+            || self
+                .reads
+                .other
+                .iter()
+                .any(|&(base, n)| base.is_none_or(|a| address.wrapping_sub(a) < n))
+            || self
+                .indexed
+                .iter()
+                .any(|base| base.is_none_or(|a| address.wrapping_sub(a) < 256))
+        {
+            return false;
+        }
+        let mut consumed = false;
+        for read in &self.reads.sites {
+            if !blocks_read(read, owner, address, self.memory, Some(&self.facts)) {
+                continue;
+            }
+            let Some(MirSite::Op { block: b, op_index }) = read.site else {
+                return false;
+            };
+            if consumed
+                || b != block
+                || read.owner != owner
+                || read.bytes != 1
+                || read.mem.as_ref() != Some(local)
+                || !matches!(self.source.routines.iter().find(|r|r.id==owner)
+                    .and_then(|r|r.blocks.iter().find(|b|b.id==block))
+                    .and_then(|b|b.ops.get(op_index)), Some(MirOp::Binary {
+                        op,right:MirValue::PointerCell(m),width:MirWidth::Byte,..}) if *op==kind && m==local)
+            {
+                return false;
+            }
+            consumed = true;
+        }
+        consumed
+    }
+}

@@ -238,6 +238,8 @@ pub(in crate::mir6502) fn disjoint(
     if let MirOp::Load {
         src: MirAddr::AbsoluteIndexedX { base } | MirAddr::AbsoluteIndexedY { base },
         ..
+    } | MirOp::BinaryDirectIndexedByte {
+        source: MirByteIndexedSource::Absolute { base, .. }, ..
     } = op
     {
         let Some(start) = map.address(owner, base) else {

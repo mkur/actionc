@@ -2,6 +2,7 @@
 pub(super) mod preservation;
 mod producers;
 mod scoped;
+pub(in crate::mir6502) use scoped::MaskedReads;
 use super::parameter_homes::InvocationHomes;
 mod pruning;
 mod register_reuse;
@@ -113,17 +114,27 @@ fn observable_reads(program: &MirProgram, memory: &MirPhysicalMemory) -> Vec<(Op
     read_aliases(program, memory, false)
 }
 
-/// Reuse the terminal cleanup inventory for explicit observations outside a
-/// compiler scratch lifetime, including assembly and declared ABI reads.
+pub(in crate::mir6502) struct PointerReads {
+    sites: Vec<ReadObservation>,
+    other: Vec<(Option<u16>, u16)>,
+}
+
+impl PointerReads {
+    pub(in crate::mir6502) fn ranges(&self) -> impl Iterator<Item=(Option<u16>, u16)> + '_ {
+        self.sites.iter().map(|r| (r.address, r.bytes)).chain(self.other.iter().copied())
+    }
+}
+
+/// Preserve individual read sites for rewrites which consume a named local.
 pub(super) fn scratch_read_aliases(
     program: &MirProgram,
     memory: &MirPhysicalMemory,
     trace: &Trace,
-) -> Vec<(Option<u16>, u16)> {
+) -> PointerReads {
     use super::runtime_contracts::observations::{Consumer, Observations};
     let coverage = Observations::collect(program, Consumer::PointerReads, trace);
-    let mut reads: Vec<_> = collect_reads(program, memory, true, coverage.capture_body)
-        .into_iter().map(|r| (r.address, r.bytes)).collect();
+    let sites = collect_reads(program, memory, true, coverage.capture_body);
+    let mut reads = Vec::new();
     if coverage.unknown_capture {
         reads.push((None, 1));
     } else if coverage.capture_bytes != 0 {
@@ -145,7 +156,7 @@ pub(super) fn scratch_read_aliases(
             .into_iter()
             .map(|(address, bytes)| (Some(address), bytes)),
     );
-    reads
+    PointerReads { sites, other: reads }
 }
 
 #[derive(Debug)]

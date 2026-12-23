@@ -131,3 +131,10 @@ routine took 2,884 cycles (2,889 crossing) and the first eight-sprite
 draw took 25,615. The [guarded VM fixture](../../../tools/vm-runtime-tests/tests/fixtures/masked_rows.act)
 uses a smaller destination range to leave the code and tables at $3000
 clear on both runtimes.
+
+Slices 2 and 3 kept the guarded fixture and compositor byte-identical.
+The 28-image matrix also matched the baseline after slice 3. Slice 4
+retained the per-byte X load, memory increment and staging write. Direct
+operands reduced the routine to 76 bytes and 2,308 cycles (2,313 crossing).
+The eight-sprite draw took 21,007 cycles. Across four effects Atari800
+reported 3,992 single-blank intervals on PAL and 2,396 doubles on NTSC.

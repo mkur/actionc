@@ -695,7 +695,7 @@ fn provider_capture_projection_is_exclusive_to_pointer_reads() {
         lower_program(&nir).unwrap(), &Mir6502Config::default(), 0x3000, crate::runtime::Runtime::Standalone,
     ).unwrap();
     let memory = MirPhysicalMemory::default();
-    let aliases = |p: &MirProgram| scratch_read_aliases(p, &memory, &Trace::disabled());
+    let aliases = |p: &MirProgram| scratch_read_aliases(p, &memory, &Trace::disabled()).ranges().collect::<Vec<_>>();
     let id = p.runtime_helpers.iter().find_map(|h| match h.target {
         MirRuntimeHelperTarget::Routine(id) if h.helper == MirRuntimeHelper::SArgs => Some(id),
         _ => None,
@@ -712,4 +712,66 @@ fn provider_capture_projection_is_exclusive_to_pointer_reads() {
     assert!(aliases(&p).contains(&(Some(0xad), 1)));
     p.runtime_helpers.iter_mut().find(|h| h.helper == MirRuntimeHelper::SArgs).unwrap().binding = None;
     assert!(aliases(&p).contains(&(None, 1)));
+}
+
+#[test]
+fn masked_reads_require_proven_leaf_capture_before_sharing_parameter_bytes() {
+    use crate::mir6502::{lower_program, materialize_program_with_origin_and_runtime};
+    let text =
+        "BYTE out PROC Capture(BYTE a,b,c,d,e) out=b RETURN PROC Main() Capture(1,2,3,4,5) RETURN";
+    let ast = crate::parser::parse(&crate::lexer::tokenize(text).unwrap()).unwrap();
+    let model = crate::semantic::analyze(&ast).unwrap();
+    let nir = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
+    let mut p = materialize_program_with_origin_and_runtime(
+        lower_program(&nir).unwrap(),
+        &Mir6502Config::default(),
+        0x3000,
+        crate::runtime::Runtime::Standalone,
+    )
+    .unwrap();
+    let r = &mut p.routines[0];
+    let mut bindings = vec![];
+    for i in 0..5 {
+        let MirStorageBase::Param(param) = r.frame.params[i].base else {
+            panic!()
+        };
+        let slot = MirFixedZpSlot(0xe0 + i as u8);
+        r.frame.reserve_named_lane(slot);
+        bindings.push(MirParamBinding {
+            param,
+            home: MirParamHome::ZeroPage(slot),
+        });
+    }
+    r.frame.parameter_homes = Some(bindings);
+    let id = r.id;
+    let m = measure(
+        &p,
+        &[],
+        0x3000,
+        crate::runtime::Runtime::Standalone,
+        &Trace::disabled(),
+    )
+    .unwrap();
+    let param=m.memory.source_storage().unwrap().iter().find(|obj|obj.contains(0xe1) && matches!(obj.object,crate::mir6502::analysis::record_bases::SourceObject::Routine{owner,..} if owner==id)).unwrap();
+    let certified = |p: &MirProgram| {
+        let mut facts = InvocationHomes::new(p);
+        assert!(!facts.certifies_storage(param));
+        facts.include_captured_parameters(p);
+        facts.certifies_storage(param)
+    };
+    assert!(certified(&p));
+    let mut changed = p.clone();
+    changed.routines[0].blocks[0].ops.swap(0, 1);
+    assert!(!certified(&changed));
+    let mut changed = p.clone();
+    changed.routines[0].blocks[0]
+        .ops
+        .push(p.routines[0].blocks[0].ops[0].clone());
+    assert!(!certified(&changed));
+    p.runtime_helpers
+        .iter_mut()
+        .find(|h| h.helper == MirRuntimeHelper::SArgs)
+        .unwrap()
+        .binding = None;
+    assert!(!certified(&p));
 }

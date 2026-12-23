@@ -106,10 +106,13 @@ fn apply_with_bounded_calls_traced(
         crate::mir6502::late_cleanup::scratch_read_aliases(baseline, map, trace)
     });
     let scratch_is_unobserved = |address: u16| {
-        scratch_reads.iter().all(|&(base, bytes)| {
+        scratch_reads.ranges().all(|(base, bytes)| {
             base.is_some_and(|base| address.wrapping_sub(base) >= bytes)
         })
     };
+    let local_reads = std::cell::LazyCell::new(|| {
+        crate::mir6502::late_cleanup::MaskedReads::new(baseline, proofs, map, &scratch_reads)
+    });
     for r in &mut proposed.routines {
         if !promote
             && bounded_calls
@@ -326,7 +329,9 @@ fn apply_with_bounded_calls_traced(
         }
         record_prehome_rewrite_result(r.id, result, &mut stats);
         if cfg {
-            let carried = cfg::rotated::select(r, counters, map, &mut stats);
+            let carried = cfg::rotated::select_with_reads(
+                r, counters, map, &mut stats, &|| Some(&local_reads),
+            );
             if carried != 0 {
                 affected.insert(r.id);
             }

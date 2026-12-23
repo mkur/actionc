@@ -804,6 +804,16 @@ must be contiguous within ZP. The original source read precedes the second
 read even for commutative operations. A store ends the proof for the next
 access unless its entire footprint is disjoint from the pointer bytes.
 
+A [guarded masked update](MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md)
+may read the destination before the two table bytes within one iteration.
+The three reads must commute on the selected map, including wrong-page
+bus reads, pointer lanes and staging writes. Both tables retain their
+relative order. The bitmap read and write retain their addresses and
+order across every iteration. Each removed local must have a single
+consumed read and no other physical observer. A sibling's captured
+parameter can be discounted only with a verified complete entry capture,
+no intervening call and an unexposed home. Recheck all proofs on replay.
+
 ### Pointer byte increment fusion
 
 `OffsetPointerByIndirectBytePlusOne` is a selected post-home MIR6502 operation

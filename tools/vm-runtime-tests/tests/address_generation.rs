@@ -918,12 +918,14 @@ fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
                         for i in 0..48u16 {
                             let idx = u16::from(start.wrapping_add(i as u8));
                             let addr = dest + i / 3 * 40 + i % 3;
-                            order.extend([
-                                (false, masks + idx),
-                                (false, pixels + idx),
-                                (false, addr),
-                                (true, addr),
-                            ]);
+                            if enabled {
+                                order.push((false, addr));
+                            }
+                            order.extend([(false, masks + idx), (false, pixels + idx)]);
+                            if !enabled {
+                                order.push((false, addr));
+                            }
+                            order.push((true, addr));
                             let byte = &mut expected[usize::from(addr - 0x4f00)];
                             *byte = (*byte & mask[usize::from(idx)]) | pixel[usize::from(idx)];
                         }

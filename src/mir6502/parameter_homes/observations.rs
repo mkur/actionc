@@ -108,6 +108,37 @@ impl<'a> InvocationHomes<'a> {
         facts
     }
 
+    /// For an observation outside a leaf, a verified entry capture defines
+    /// the complete parameter before any body read. No call may interleave
+    /// the other routine with those reads. Never certify the leaf's locals.
+    pub(in crate::mir6502) fn include_captured_parameters(&mut self, reference: &MirProgram) {
+        use crate::mir6502::runtime_contracts::sargs_capture;
+        let addresses = std::cell::LazyCell::new(|| ObjectAddressControl::for_home_placement(self.source));
+        let original = std::cell::LazyCell::new(|| ObjectAddressControl::for_home_placement(reference));
+        for r in &self.source.routines {
+            let Some(first) = r.blocks.first().and_then(|b| b.ops.first()) else { continue };
+            let Some(capture) = sargs_capture(self.source, r, first) else { continue };
+            if r.frame.parameter_handoff.is_some() || !verify_bindings(r).is_empty()
+                || r.blocks.iter().flat_map(|b| &b.ops).skip(1).any(|op| matches!(op,
+                    MirOp::Call { .. } | MirOp::SArgsCapture { .. } | MirOp::RuntimeHelper { .. }
+                    | MirOp::MachineBlock { .. } | MirOp::Barrier { .. }))
+            { continue; }
+            for slot in &r.frame.params {
+                let MirStorageBase::Param(id) = slot.base else { continue };
+                let mem = MirMem::Param { id, offset: 0 };
+                if !addresses.compiler_controls_address(r.id, &mem)
+                    || !original.compiler_controls_address(r.id, &mem) { continue; }
+                let Some(MirParamHome::ZeroPage(start)) = r.frame.parameter_home(id) else { continue };
+                let lanes: Vec<_> = (0..slot.storage_size)
+                    .map(|n| MirFixedZpSlot(start.0 + n as u8)).collect();
+                if lanes.iter().all(|s| !self.abi.contains(s)
+                    && capture.definitions.contains(&MirMem::FixedZeroPage(*s))) {
+                    self.objects.entry(r.id).or_default().push((slot.base.clone(), lanes));
+                }
+            }
+        }
+    }
+
     pub fn storage_rejection(&self, record: &SourceStorage) -> Option<&'static str> {
         if !matches!(&record.binding, Some(SourceBinding::Parameter(MirParamHome::ZeroPage(_)))
             | Some(SourceBinding::Local(MirLocalHome::ZeroPage(_)))) {

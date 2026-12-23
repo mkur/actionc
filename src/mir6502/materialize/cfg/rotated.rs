@@ -1,6 +1,7 @@
 //! Register selection on the rotated loops left by the core. Work on
 //! the pointer selector's proposed body, keeping its layout and replay.
 use super::*;
+mod masked;
 use crate::mir6502::{
     analysis::{
         counted_loops::rotated::{self, CounterHomes, RotatedLoop},
@@ -355,6 +356,12 @@ fn supported(op: &MirOp) -> bool {
                 width: MirWidth::Byte
             }
             | MirOp::BinaryDirectIndexedByte {
+                source: MirByteIndexedSource::Absolute { index: MirReg::X, .. },
+                op: MirBinaryOp::And | MirBinaryOp::Or,
+                carry_in: None,
+                carry_out: crate::mir6502::ir::MirCarryOut::Ignore,
+            }
+            | MirOp::BinaryDirectIndexedByte {
                 source: MirByteIndexedSource::FixedIndirectY { .. },
                 op: MirBinaryOp::And | MirBinaryOp::Or | MirBinaryOp::Xor,
                 ..
@@ -490,11 +497,22 @@ fn cycle_saving(trips: u8, addr: u16, body: i32, diamond: bool) -> i32 {
     n * (body + latch - 2 * i32::from(diamond)) - (n - 1)
 }
 
+#[cfg(test)]
 pub(in crate::mir6502::materialize) fn select(
     r: &mut MirRoutine,
     homes: &CounterHomes,
     map: &MirPhysicalMemory,
     stats: &mut crate::mir6502::materialize::MirPeepholeStats,
+) -> usize {
+    select_with_reads(r, homes, map, stats, &|| None)
+}
+
+pub(in crate::mir6502::materialize) fn select_with_reads<'a>(
+    r: &mut MirRoutine,
+    homes: &CounterHomes,
+    map: &MirPhysicalMemory,
+    stats: &mut crate::mir6502::materialize::MirPeepholeStats,
+    reads: &dyn Fn() -> Option<&'a crate::mir6502::late_cleanup::MaskedReads<'a>>,
 ) -> usize {
     let mut applied = 0;
     while possible(r) {
@@ -525,14 +543,13 @@ pub(in crate::mir6502::materialize) fn select(
             if winner.is_none() {
                 rejected.push((l.test, reason));
             }
-            if winner.is_some()
+            if let Some(y) = &winner
+                && y.reg == MirReg::Y
                 && let Some(rows) = rotated::masked::analyze(r, &facts.cfg, &l, homes, map)
+                && let Some(reads) = reads()
             {
-                stats.record_site(r.id, "masked-rows", format!(
-                    "setup {:?} exit {:?} row {:?} bound {} rows {} index {:?} from {:?} tables {:?} locals {:?} staging {:?} reorder {}",
-                    rows.setup, rows.exit, rows.row, rows.bound, rows.rows, rows.index,
-                    rows.start, rows.tables, rows.locals, rows.scratch, rows.reorder,
-                ));
+                return Some((l.test, masked::choose(&facts, &l, homes, addr, rows, y, reads, stats)
+                    .unwrap_or_else(|| winner.unwrap())));
             }
             winner.map(|c| (l.test, c))
         });

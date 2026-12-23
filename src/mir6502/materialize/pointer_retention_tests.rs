@@ -1914,3 +1914,66 @@ fn masked_rows_require_complete_guard_and_current_pair() {
         crate::mir6502::ir::MirTerminator::Jump(MirEdge::plain(rows.setup));
     assert!(analyze(&invalid, &map).is_none());
 }
+
+fn masked_trial(input: &MirProgram, map: &MirPhysicalMemory) -> (MirProgram, MirPeepholeStats) {
+    let (trial, stats, _) = apply_with_bounded_calls_traced(
+        input,
+        &RewriteInput::new(input),
+        map,
+        true,
+        false,
+        false,
+        &CounterHomes::collect(input),
+        &crate::mir6502::trace::Trace::disabled(),
+    )
+    .unwrap();
+    (trial, stats)
+}
+
+#[test]
+fn masked_direct_protects_later_local_reads_and_physical_observers() {
+    use crate::mir6502::ir::*;
+    let input = placed_rows();
+    let map = memory(&input, &input, 0x3000).unwrap();
+    let id = input.routines[0].id;
+    let selected =
+        |p: &MirProgram, m: &MirPhysicalMemory| masked_trial(p, m).1.count_for(id, "masked-direct");
+    assert_eq!(selected(&input, &map), 1);
+    let mut stale = map.clone();
+    stale.protect_execution_ranges(vec![(0x5000, 0x5100)]);
+    assert_eq!(selected(&input, &stale), 0);
+    for mem in [
+        MirMem::Local {
+            id: crate::nir::LocalId(4),
+            offset: 0,
+        },
+        MirMem::Absolute(0xc2),
+        MirMem::FixedZeroPage(MirFixedZpSlot(0xc1)),
+    ] {
+        let mut p = input.clone();
+        let other = usize::from(!matches!(mem, MirMem::Local { .. }));
+        p.routines[other]
+            .blocks
+            .last_mut()
+            .unwrap()
+            .ops
+            .push(MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Direct(mem),
+                width: MirWidth::Byte,
+            });
+        assert_eq!(selected(&p, &map), 0);
+    }
+    let mut p = input.clone();
+    p.routines[1].blocks[0].ops.insert(
+        0,
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::AbsoluteIndexedX {
+                base: MirMem::Absolute(0x80),
+            },
+            width: MirWidth::Byte,
+        },
+    );
+    assert_eq!(selected(&p, &map), 0);
+}
