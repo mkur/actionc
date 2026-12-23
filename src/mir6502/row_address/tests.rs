@@ -256,3 +256,78 @@ fn arithmetic_arguments_need_an_independent_definition() {
         assert!(scratch_result(&raw, MirRuntimeHelper::MulByte).is_err());
     }
 }
+
+fn bounded_config() -> Mir6502Config {
+    Mir6502Config {
+        enable_row_address: true,
+        enable_bounded_rows: true,
+        ..Mir6502Config::optimized()
+    }
+}
+fn products(p: &MirProgram, helper: MirRuntimeHelper) -> usize {
+    p.routines
+        .iter()
+        .flat_map(|r| &r.blocks)
+        .flat_map(|b| &b.ops)
+        .filter(|op| matches!(op,MirOp::RuntimeHelper{helper:h,..} if *h==helper))
+        .count()
+}
+
+#[test]
+fn guarded_products_use_the_whole_word_and_leave_open_rows_alone() {
+    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+        let p = program(PROBES, rt);
+        let t = super::super::trace::Mir6502Trace::default();
+        let out = select(
+            LateProgram::new(p.clone(), 0x3000),
+            &bounded_config(),
+            &t.context(),
+        )
+        .unwrap();
+        let q = out.program();
+        assert_eq!(
+            products(q, MirRuntimeHelper::Mul),
+            0,
+            "{}\n{:?}",
+            mir6502::printer::format_program(&p),
+            t.events()
+                .iter()
+                .filter(|e| format!("{e:?}").contains("row-address-"))
+                .collect::<Vec<_>>()
+        );
+        assert!(products(q, MirRuntimeHelper::MulByte) > 0);
+    }
+}
+
+#[test]
+fn signed_input_needs_both_guards_and_a_supported_factor() {
+    for (guard, stride, remaining) in [
+        ("row<0 OR row>=20", 24, 0),
+        ("row<0 OR row>=20", 32, 0),
+        ("row>=20", 40, 1),
+        ("row<0 OR row>=70", 40, 1),
+    ] {
+        let p = program(
+            &format!(
+                "BYTE ARRAY cells(20,{stride}) BYTE c,x
+BYTE FUNC Read(INT row)
+ IF {guard} THEN RETURN(0) FI
+ RETURN(cells(row,c))
+PROC Main() x=Read(7) RETURN"
+            ),
+            Runtime::Standalone,
+        );
+        assert_eq!(products(&p, MirRuntimeHelper::Mul), usize::from(stride != 32));
+        let q = select(
+            LateProgram::new(p, 0x3000),
+            &bounded_config(),
+            &Trace::disabled(),
+        )
+        .unwrap();
+        assert_eq!(
+            products(q.program(), MirRuntimeHelper::Mul),
+            remaining,
+            "{guard}, {stride}"
+        );
+    }
+}

@@ -90,6 +90,8 @@ use super::{
     late_rewrite::exit_facts_preserved,
     rewrite::context::{MirExitStateChange, MirProof, PostHomeRewriteContext},
 };
+mod bounds;
+mod inline;
 mod scratch;
 mod window;
 const X: MirDef = MirDef::Reg(MirReg::X);
@@ -103,13 +105,18 @@ pub(super) fn possible(r: &MirRoutine) -> bool {
 fn proposal(
     before: &MirProgram,
     map: &MirPhysicalMemory,
-    _config: &Mir6502Config,
+    config: &Mir6502Config,
     trace: &Trace,
 ) -> Option<MirProgram> {
     let source = RewriteInput::new(before);
     let observations = scratch_read_aliases(before, map, trace);
     let reads = RowReads::new(before, map, &observations);
-    let scratch = scratch::Scratch::new(&reads);
+    let scratch = config
+        .enable_bounded_rows
+        .then(|| scratch::Scratch::new(&reads));
+    let objects = std::cell::LazyCell::new(|| {
+        super::analysis::storage_ownership::ObjectAddressControl::new(before)
+    });
     let mut next = before.clone();
     let mut changed = false;
     for (r, output) in before.routines.iter().zip(&mut next.routines) {
@@ -132,12 +139,27 @@ fn proposal(
                     trace.event("row-address-site",||serde_json::json!({"routine":r.id.0,"block":b.id.0,"at":at,"decision":matched.as_ref().err().copied().unwrap_or("index")}));
                 }
                 let Ok(site) = matched else { continue };
-                if trace.wants(r.id) {
-                    trace.event("row-address-scratch", || serde_json::json!({"routine":r.id.0, "block":b.id.0, "outcome":scratch.check(&b.ops[..site.start]).err().unwrap_or("private")}));
-                }
-                let start = site.start;
+                let mut start = site.start;
                 let end = at + 2;
-                let ops = site.indexed();
+                let mut ops = site.indexed();
+                if let Some(scratch) = &scratch {
+                    let result = (|| {
+                        scratch.check(&b.ops[..site.start])?;
+                        let product =
+                            bounds::prove(r, b, &site, snapshot.cfg(), map, source.summaries())?;
+                        if !objects.compiler_controls_address(r.id, &product.row) {
+                            return Err("escaped-row");
+                        }
+                        let mut code = inline::expand(&product).ok_or("factor")?;
+                        start = product.start;
+                        code.append(&mut ops);
+                        ops = code;
+                        Ok(product.maximum)
+                    })();
+                    if trace.wants(r.id) {
+                        trace.event("row-address-product", || serde_json::json!({"routine":r.id.0,"block":b.id.0,"decision":result.err().unwrap_or("inline"),"maximum":result.ok()}));
+                    }
+                }
                 if let MirTerminator::Branch {
                     cond: MirCond::FusedCompare { producer, .. },
                     ..

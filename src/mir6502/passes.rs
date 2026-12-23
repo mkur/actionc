@@ -61,6 +61,8 @@ pub struct Mir6502Config {
     pub enable_branchless_constant_selection: bool,
     /// Use a byte column in Y after a complete word displacement.
     pub enable_row_address: bool,
+    /// Substitute bounded, private row products in the same transaction.
+    pub enable_bounded_rows: bool,
     /// Lower private comparison trees to shared constant byte returns.
     pub enable_boolean_returns: bool,
     /// Terminal, frame-preserving private-store cleanup with selected-proof replay.
@@ -178,6 +180,7 @@ impl Default for Mir6502Config {
             enable_word_load_sharing: false,
             enable_branchless_constant_selection: false,
             enable_row_address: false,
+            enable_bounded_rows: false,
             enable_boolean_returns: false,
             enable_late_private_store_cleanup: false,
             enable_scoped_storage_observation: false,

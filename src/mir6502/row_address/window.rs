@@ -45,7 +45,7 @@ fn pair(value: &MirValue) -> Option<(&MirMem, &MirMem)> {
     };
     Some((lo, hi))
 }
-fn store(dst: &MirMem, reg: MirDef) -> MirOp {
+pub(super) fn store(dst: &MirMem, reg: MirDef) -> MirOp {
     MirOp::Store {
         dst: MirAddr::Direct(dst.clone()),
         src: MirValue::Def(reg),
@@ -101,7 +101,7 @@ fn start(ops: &[MirOp], lo: &MirMem, hi: &MirMem, col: &MirMem) -> Option<usize>
     Some(head.len())
 }
 
-fn ordinary(r: &MirRoutine, mem: &MirMem, map: &MirPhysicalMemory) -> Option<u16> {
+pub(super) fn ordinary(r: &MirRoutine, mem: &MirMem, map: &MirPhysicalMemory) -> Option<u16> {
     let addr = map.address(r.id, mem)?;
     (map.execution_disjoint(addr) && (map.ordinary(r.id,mem) || matches!(r.frame.object_lane(mem,0),
         Some(MirParamLane::ZeroPage(slot)) if u16::from(slot.0)==addr && r.frame.fixed_zero_page.contains(&slot)))).then_some(addr)
