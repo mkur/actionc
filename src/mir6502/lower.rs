@@ -798,6 +798,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                 },
                 frame: MirFrame {
                     indexed_bases: vec![],
+                    row_reads: vec![],
                     block_reviews,
                     contains_source_asm: routine.blocks.iter().flat_map(|b| &b.ops).any(|op|
                         matches!(op, NirOpKind::ForeignCode { code, .. } if matches!(code.kind, nir::NirForeignCodeKind::InlineAssembly | nir::NirForeignCodeKind::ReviewedInlineAssembly(_)))),

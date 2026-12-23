@@ -58,3 +58,22 @@ pub(super) fn inventory(p: &MirProgram, trace: &Trace) {
 
 #[cfg(test)]
 mod tests;
+
+/// Source identities, never a promise that the current machine code still
+/// implements this access. Selection rechecks the operands and the live CFG.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Read {
+    pub owner: RoutineId,
+    pub block: MirBlockId,
+    pub base: MirMem,
+    pub col: MirMem,
+    pub product: Option<Product>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Product {
+    pub row: MirMem,
+    pub width: MirWidth,
+    pub adjustment: i8,
+    pub stride: u8,
+}

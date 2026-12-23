@@ -413,6 +413,7 @@ pub(crate) struct MirIndexedBase {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MirFrame {
     pub(crate) indexed_bases: Vec<MirIndexedBase>,
+    pub(crate) row_reads: Vec<super::row_address::Read>,
     pub block_reviews: std::collections::BTreeMap<MirMachineBlockId, crate::callee6502::block::Review>,
     /// Optional reviewed caller obligation. Validate against the current body
     /// and ABI before using it in source-home selection or verification.

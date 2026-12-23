@@ -5,6 +5,7 @@ use crate::mir6502::analysis::storage_ownership::visit_local_alias_storage;
 use crate::mir6502::ir::{MirIndexedBase, MirProgram, MirStorageBase};
 use crate::nir::*;
 use std::collections::BTreeSet;
+mod rows;
 
 fn definition(r: &NirRoutine, id: TempId) -> Option<&NirOp> {
     let def = &r.temps.iter().find(|t| t.id == id)?.def;
@@ -45,6 +46,7 @@ pub(super) fn collect(p: &NirProgram, mir: &mut MirProgram) {
         }
         Some(exposed)
     });
+    let reads = rows::collect(p, &aliases);
     let mut bindings = vec![];
     for (i, (r, lowered)) in p.routines.iter().zip(&mir.routines).enumerate() {
         let mut cells = BTreeSet::new();
@@ -95,6 +97,9 @@ pub(super) fn collect(p: &NirProgram, mir: &mut MirProgram) {
                 ));
             }
         }
+    }
+    for (i, read) in reads {
+        mir.routines[i].frame.row_reads.push(read);
     }
     for (i, fact) in bindings {
         mir.routines[i].frame.indexed_bases.push(fact);
