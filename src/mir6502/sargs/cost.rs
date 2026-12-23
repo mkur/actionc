@@ -2,11 +2,15 @@
 use super::Form;
 
 pub(super) const BODY: usize = crate::capture6502::COPY_BODY.len() + 1;
-// Credit the helper and one call until the chooser budgets the complete group.
-const LIMIT: usize = BODY + 6;
+// Only a complete replacement can pay for any inline copy. Each retired
+// JSR and its descriptor contribute six bytes to the strict linked budget.
+const CALL: usize = 6;
+fn budget(entries: usize) -> usize {
+    BODY + CALL * entries
+}
 pub(super) fn possible(entries: usize) -> bool {
     // Even a direct five-byte ZP copy takes 16 bytes.
-    entries > 0 && entries <= (LIMIT - 1) / 16
+    entries > 0 && entries <= (BODY - 1) / (16 - CALL)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,16 +20,12 @@ pub(super) struct Choice {
     pub cycles: usize,
 }
 pub(super) fn generic(n: usize) -> usize {
+    // JSR (6), setup (68), descending moves (15n - 1), RTS (6).
+    // Page crossings can only increase the cost of the generic path.
     79 + 15 * n
 }
 
-pub(super) fn choices(
-    n: usize,
-    zp: bool,
-    _fallthrough: bool,
-    direct: bool,
-    unrolled: bool,
-) -> Vec<Choice> {
+pub(super) fn choices(n: usize, zp: bool, direct: bool, unrolled: bool) -> Vec<Choice> {
     let store = if zp { 2 } else { 3 };
     let mut row = vec![Choice {
         form: Form::Loop,
@@ -48,7 +48,7 @@ pub(super) fn choices(
             cycles: 9 + n * (3 + store + 1) + 2,
         });
     }
-    row.retain(|c| c.cycles < generic(n) && c.bytes < LIMIT);
+    row.retain(|c| c.cycles < generic(n));
     row
 }
 
@@ -80,9 +80,10 @@ pub(super) fn choose(rows: &[Vec<Choice>]) -> Option<Vec<Choice>> {
     if !possible(rows.len()) {
         return None;
     }
+    let limit = budget(rows.len());
     let mut plans = vec![Plan::default()];
     for row in rows {
-        let mut table: [Option<Plan>; LIMIT] = std::array::from_fn(|_| None);
+        let mut table: Vec<Option<Plan>> = vec![None; limit];
         for plan in &plans {
             for &c in row {
                 let Some(slot) = table.get_mut(plan.bytes + c.bytes) else {
@@ -113,45 +114,45 @@ pub(super) fn choose(rows: &[Vec<Choice>]) -> Option<Vec<Choice>> {
 
 #[test]
 fn sargs_direct_copy_pays_for_all_lanes_and_the_transfer() {
-    let rows = [
-        choices(5, false, false, true, true),
-        choices(6, true, true, true, true),
-    ];
+    let rows = [choices(5, false, true, true), choices(6, true, true, true)];
     let plan = choose(&rows).unwrap();
     assert_eq!(
         plan.iter().map(|c| (c.form, c.bytes)).collect::<Vec<_>>(),
         [(Form::Direct, 21), (Form::Direct, 20)]
     );
     assert!(plan[0].cycles < generic(5) && plan[1].cycles < generic(6));
-    let large = choices(96, false, true, true, true);
+    let large = choose(&[choices(96, false, true, true)]).unwrap();
     assert_eq!(large.len(), 1);
     assert_eq!(large[0].form, Form::Loop);
-    assert!(!possible(4));
+    assert!(possible(4));
+    let loops = vec![choices(5, false, false, false); 4];
+    assert_eq!(
+        choose(&loops)
+            .unwrap()
+            .iter()
+            .map(|c| c.bytes)
+            .sum::<usize>()
+            + 1,
+        budget(4)
+    );
+    assert!(!possible(5));
 }
 
 #[test]
 fn sargs_mixed_copies_match_exhaustive_search() {
     fn exhaustive(rows: &[Vec<Choice>], plan: Plan) -> Option<Plan> {
         let Some((row, rest)) = rows.split_first() else {
-            return (plan.bytes < LIMIT).then_some(plan);
+            return (plan.bytes < budget(plan.copies.len())).then_some(plan);
         };
         row.iter()
             .filter_map(|&c| exhaustive(rest, plan.add(c)))
             .min_by_key(Plan::rank)
     }
     for n in 5..=12 {
-        for mask in 0..64 {
-            for count in 1..=3 {
+        for mask in 0..256 {
+            for count in 1..=4 {
                 let rows = (0..count)
-                    .map(|i| {
-                        choices(
-                            n + i,
-                            mask & (1 << i) != 0,
-                            i + 1 == count,
-                            mask & (8 << i) != 0,
-                            true,
-                        )
-                    })
+                    .map(|i| choices(n + i, mask & (1 << i) != 0, mask & (16 << i) != 0, true))
                     .collect::<Vec<_>>();
                 assert_eq!(
                     choose(&rows),
@@ -162,14 +163,14 @@ fn sargs_mixed_copies_match_exhaustive_search() {
     }
     // Both unrolled copies would cost 65 bytes. Unroll the six-byte one.
     let rows = [
-        choices(5, false, false, false, true),
-        choices(6, true, true, false, true),
+        choices(5, false, false, true),
+        choices(6, true, false, true),
     ];
     let plan = choose(&rows).unwrap();
     assert_eq!([plan[0].form, plan[1].form], [Form::Loop, Form::Unrolled]);
     let tie = Choice {
         form: Form::Direct,
-        bytes: LIMIT,
+        bytes: budget(1),
         cycles: 1,
     };
     assert!(choose(&[vec![tie]]).is_none());

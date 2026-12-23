@@ -362,7 +362,7 @@ fn finish_materialization(
         Ok(baseline)
     }?;
     if config.enable_peepholes && config.enable_sargs_specialization
-        && runtime == crate::runtime::Runtime::Standalone && sargs::possible(baseline.program())
+        && sargs::possible(baseline.program())
     {
         preservation.select_with_history(Family::SArgs, baseline, |input, history| {
             sargs::select(input, config, trace, history)

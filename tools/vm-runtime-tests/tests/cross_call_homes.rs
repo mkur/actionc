@@ -1484,7 +1484,7 @@ PROC Main() Receive(1,2,3,4) RETURN",
                     )
                     .unwrap();
                     let descriptor = machine::bytes(&vm, entry, 6);
-                    let generated = enabled && runtime == Runtime::Standalone;
+                    let generated = enabled;
                     let base = if generated {
                         let code = machine::bytes(&vm, entry, 14);
                         if direct {

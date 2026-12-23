@@ -1,4 +1,4 @@
-//! One decision for all entries. A surviving generic user or ROM provider
+//! One decision for all entries. A surviving generic user
 //! earns no body credit, so even the smallest replacement cannot pay for itself.
 use super::*;
 use crate::mir6502::{
@@ -88,7 +88,6 @@ fn proposal(
                 false
             }
         };
-    let last = *group.owners.iter().max().ok_or("no-capture")?;
     let rows = group
         .owners
         .iter()
@@ -98,7 +97,6 @@ fn proposal(
             Ok(cost::choices(
                 n,
                 frame.parameter_homes.is_some(),
-                i == last,
                 direct && continuation_allows(&p.routines[i], Form::Direct),
                 config.enable_unrolled_sargs,
             ))
@@ -210,10 +208,27 @@ pub(in crate::mir6502) fn select(
     trace: &Trace,
     h: &Preservation,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
-    trace.run("sargs",|t|{
-        let result=attempt(&input,config,t,h);
-        t.event("sargs-link",||serde_json::json!({"outcome":result.as_ref().err().copied().unwrap_or("accepted"),"retained":result.is_err()}));
-        t.decision("sargs",input.program().routines.iter().filter_map(|r| matches!(r.blocks.first()?.ops.first()?,MirOp::SArgsCapture{..}).then_some(r.id)),|_|result.is_ok());
+    trace.run("sargs", |t| {
+        let result = attempt(&input, config, t, h);
+        t.event("sargs-link", || {
+            let helper = input
+                .program()
+                .runtime_helpers
+                .iter()
+                .find(|h| h.helper == MirRuntimeHelper::SArgs);
+            serde_json::json!({
+                "target": format!("{:?}", helper.map(|h| &h.target)),
+                "outcome": result.as_ref().err().copied().unwrap_or("accepted"),
+                "retained": result.is_err(),
+            })
+        });
+        t.decision(
+            "sargs",
+            input.program().routines.iter().filter_map(|r| {
+                matches!(r.blocks.first()?.ops.first()?, MirOp::SArgsCapture { .. }).then_some(r.id)
+            }),
+            |_| result.is_ok(),
+        );
         Ok(result.unwrap_or(input))
     })
 }
@@ -225,7 +240,13 @@ mod tests {
     use crate::runtime::Runtime;
 
     fn test_case(source: &str, count: usize) {
-        let input = LateProgram::new(program(source, Runtime::Standalone), 0x3000);
+        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+            test_runtime(source, count, runtime);
+        }
+    }
+
+    fn test_runtime(source: &str, count: usize, runtime: Runtime) {
+        let input = LateProgram::new(program(source, runtime), 0x3000);
         let config = Mir6502Config {
             initial_error_handler_exits: true,
             enable_sargs_specialization: true,
@@ -236,6 +257,17 @@ mod tests {
         let mut h = Preservation::new(true);
         h.begin(input.program());
         let t = Trace::disabled();
+        if count == 5 {
+            assert!(matches!(
+                attempt(&input, &config, &t, &h),
+                Err("size-bound")
+            ));
+            let before = input.program().clone();
+            let kept = select(input, &config, &t, &h).unwrap();
+            assert_eq!(kept.program(), &before);
+            assert!(!kept.view().measured());
+            return;
+        }
         let trial = attempt(&input, &config, &t, &h).unwrap();
         let p = trial.program();
         assert!(!possible(p));
@@ -261,6 +293,21 @@ PROC Second(BYTE a CARD b BYTE c,d,e) out=a+e RETURN
 PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN",
             2,
         );
+    }
+
+    #[test]
+    fn sargs_four_loops_save_one_byte_and_five_keep_the_helper() {
+        for count in [4, 5] {
+            let mut source = String::from("BYTE out=$900\n");
+            let mut main = String::from("PROC Main() ");
+            for i in 0..count {
+                source.push_str(&format!(
+                    "PROC P{i}(BYTE a CARD b BYTE c,d) out=a+d RETURN\n"
+                ));
+                main.push_str(&format!("P{i}(1,2,3,4) "));
+            }
+            test_case(&format!("{source}{main}RETURN"), count);
+        }
     }
 
     #[test]

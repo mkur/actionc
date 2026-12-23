@@ -209,7 +209,7 @@ PROC Main() Receive(1,2,$3456,$12345678,9) RETURN");
                 let frame = output.map.storage_symbols.iter()
                     .find(|s| s.name.ends_with("unused")).unwrap().address;
                 assert_eq!(frame, origin);
-                let generated = enabled && runtime == Runtime::Standalone;
+                let generated = enabled;
                 let offset = usize::from(entry - origin);
                 let code = &output.bytes[offset..];
                 // An absolute nine-byte unroll costs 53 bytes. The entry
