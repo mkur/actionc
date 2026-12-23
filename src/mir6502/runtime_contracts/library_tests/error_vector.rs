@@ -63,7 +63,7 @@ fn color_byte_preserves_the_launch_handler_without_opening_page_two() {
 #[test]
 fn capture_requires_the_selected_helper_and_a_complete_disjoint_frame() {
     for runtime in RUNTIMES {
-        let mut p = program(
+        let mut p = super::super::tests::program(
             "BYTE out=$680
             PROC Wide(CARD x,y,r,c) out=x RETURN
             PROC Main() Wide(1,2,3,4) RETURN",

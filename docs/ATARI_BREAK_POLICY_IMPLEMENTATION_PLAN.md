@@ -1,7 +1,7 @@
 # Implementation plan for Atari 6502 BREAK handling
 
-24 December 2026 · Planned · [Design and migration policy](ATARI_BREAK_POLICY_DESIGN.md)
-· [Current SArgs measurements](benchmarks/6502-sargs/README.md)
+24 December 2026 · Implemented · [Design and migration policy](ATARI_BREAK_POLICY_DESIGN.md)
+· [Measurements and reproduction](benchmarks/6502-break/README.md)
 
 **Make explicit polling available before changing the modern default.**
 Switch modern classic and MIR6502 together, on cartridge and standalone.
@@ -18,6 +18,20 @@ needs more work.
 Keep the public calling convention, supported widths, program entry rules
 and explicit `SET $4EE` bindings. No new CLI flag, source annotation,
 SemIR or NIR operation, ROM patch or edits to the archived runtime.
+
+## Outcome
+
+Both modern backends use the same 45-byte generic copy on both providers.
+Optimized MIR6502 enables the loop, unroll and direct forms. No form was
+deferred. Live C and V can cost one instruction each. A live V in an
+image spanning `$8000` keeps the descriptor call.
+
+Across 28 MIR6502 images, 26 matched the modern generic image exactly.
+The two Mr. Robot images saved seven bytes each through inline capture.
+Relative to polling, Mr. Robot standalone saved 40 bytes and cartridge
+grew 38. The four-enemy VM run fell from 754,376 to 710,152 cycles with
+identical state at all 64 ticks. See the [results](benchmarks/6502-break/README.md)
+for individual decisions, timing and the size cost of the new policy.
 
 ## 1. Pin the polling controls
 

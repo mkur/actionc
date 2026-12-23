@@ -59,6 +59,7 @@ pub struct Capture {
     params: Vec<MirStorageSlot>,
     homes: Option<Vec<MirParamBinding>>,
     pub(super) form: Form,
+    pub(super) restore: Restore,
 }
 
 impl std::fmt::Debug for Capture {
@@ -92,30 +93,44 @@ impl Capture {
                 .filter(|op| matches!(op, MirOp::SArgsCapture { .. }))
                 .count()
                 == 1
-            && continuation_allows(r, self.form)
+            && continuation(r, self.form) == Some(self.restore)
     }
 }
 
 // Generic capture leaves X intact and Y=$FF with N set and Z clear.
 // Each candidate reproduces those values. An inline copy skips the return
 // address arithmetic (C/V), and direct stores leave a different byte in A.
-pub(super) fn continuation_allows(r: &MirRoutine, form: Form) -> bool {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct Restore {
+    pub c: bool,
+    pub v: bool,
+}
+
+impl Restore {
+    fn bytes(self) -> usize {
+        usize::from(self.c) + usize::from(self.v)
+    }
+
+    fn supported(self, image: &std::ops::Range<u16>) -> bool {
+        // The last ADC adds the carry from advancing the return PC by 3
+        // to its high byte. No valid descriptor wraps $FFFF. Overflow
+        // can only be set by an adjustment from $7Fxx to $80xx.
+        !self.v || image.start >= 0x8000 || image.end <= 0x8000
+    }
+}
+
+fn continuation(r: &MirRoutine, form: Form) -> Option<Restore> {
     use super::analysis::{cfg::MirCfg, machine_liveness::MirMachineLiveness, sites::MirSite};
-    let Ok(cfg) = MirCfg::from_routine(r) else {
-        return false;
-    };
-    let Some(block) = r.blocks.first() else {
-        return false;
-    };
+    let cfg = MirCfg::from_routine(r).ok()?;
     let site = MirSite::Op {
-        block: block.id,
+        block: r.blocks.first()?.id,
         op_index: 0,
     };
-    MirMachineLiveness::analyze(r, &cfg)
-        .live_after(site)
-        .is_ok_and(|live| {
-            !live.flags.c && !live.flags.v && (form != Form::Direct || !live.registers.a)
-        })
+    let live = MirMachineLiveness::analyze(r, &cfg).live_after(site).ok()?;
+    (form != Form::Direct || !live.registers.a).then_some(Restore {
+        c: live.flags.c,
+        v: live.flags.v,
+    })
 }
 
 fn bind(p: &MirProgram, r: &MirRoutine, form: Form) -> Option<Arc<Capture>> {
@@ -130,10 +145,8 @@ fn bind(p: &MirProgram, r: &MirRoutine, form: Form) -> Option<Arc<Capture>> {
         return None;
     }
     sargs_capture(p, r, op)?;
-    if !continuation_allows(r, form) {
-        return None;
-    }
     Some(Arc::new(Capture {
+        restore: continuation(r, form)?,
         owner: r.id,
         params: r.frame.params.clone(),
         homes: r.frame.parameter_homes.clone(),

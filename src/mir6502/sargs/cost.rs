@@ -25,7 +25,13 @@ pub(super) fn generic(n: usize) -> usize {
     79 + 15 * n
 }
 
-pub(super) fn choices(n: usize, zp: bool, direct: bool, unrolled: bool) -> Vec<Choice> {
+pub(super) fn choices(
+    n: usize,
+    zp: bool,
+    direct: bool,
+    unrolled: bool,
+    restore: usize,
+) -> Vec<Choice> {
     let store = if zp { 2 } else { 3 };
     let mut row = vec![Choice {
         form: Form::Loop,
@@ -47,6 +53,10 @@ pub(super) fn choices(n: usize, zp: bool, direct: bool, unrolled: bool) -> Vec<C
             bytes: 6 + n * (2 + store) + 2,
             cycles: 9 + n * (3 + store + 1) + 2,
         });
+    }
+    for choice in &mut row {
+        choice.bytes += restore;
+        choice.cycles += 2 * restore;
     }
     row.retain(|c| c.cycles < generic(n));
     row
@@ -114,18 +124,21 @@ pub(super) fn choose(rows: &[Vec<Choice>]) -> Option<Vec<Choice>> {
 
 #[test]
 fn sargs_direct_copy_pays_for_all_lanes_and_the_transfer() {
-    let rows = [choices(5, false, true, true), choices(6, true, true, true)];
+    let rows = [
+        choices(5, false, true, true, 0),
+        choices(6, true, true, true, 0),
+    ];
     let plan = choose(&rows).unwrap();
     assert_eq!(
         plan.iter().map(|c| (c.form, c.bytes)).collect::<Vec<_>>(),
         [(Form::Direct, 21), (Form::Direct, 20)]
     );
     assert!(plan[0].cycles < generic(5) && plan[1].cycles < generic(6));
-    let large = choose(&[choices(96, false, true, true)]).unwrap();
+    let large = choose(&[choices(96, false, true, true, 0)]).unwrap();
     assert_eq!(large.len(), 1);
     assert_eq!(large[0].form, Form::Loop);
     assert!(possible(4));
-    let loops = vec![choices(5, false, false, false); 4];
+    let loops = vec![choices(5, false, false, false, 0); 4];
     assert_eq!(
         choose(&loops)
             .unwrap()
@@ -135,6 +148,10 @@ fn sargs_direct_copy_pays_for_all_lanes_and_the_transfer() {
             + 1,
         budget(4)
     );
+    let mut tied = loops.clone();
+    tied[0] = choices(5, false, false, false, 1);
+    assert_eq!(tied[0][0].cycles, loops[0][0].cycles + 2);
+    assert!(choose(&tied).is_none());
     assert!(!possible(5));
 }
 
@@ -152,7 +169,7 @@ fn sargs_mixed_copies_match_exhaustive_search() {
         for mask in 0..256 {
             for count in 1..=4 {
                 let rows = (0..count)
-                    .map(|i| choices(n + i, mask & (1 << i) != 0, mask & (16 << i) != 0, true))
+                    .map(|i| choices(n + i, mask & (1 << i) != 0, mask & (16 << i) != 0, true, 0))
                     .collect::<Vec<_>>();
                 assert_eq!(
                     choose(&rows),
@@ -163,8 +180,8 @@ fn sargs_mixed_copies_match_exhaustive_search() {
     }
     // Both unrolled copies would cost 65 bytes. Unroll the six-byte one.
     let rows = [
-        choices(5, false, false, true),
-        choices(6, true, false, true),
+        choices(5, false, false, true, 0),
+        choices(6, true, false, true, 0),
     ];
     let plan = choose(&rows).unwrap();
     assert_eq!([plan[0].form, plan[1].form], [Form::Loop, Form::Unrolled]);

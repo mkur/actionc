@@ -238,7 +238,7 @@ impl Mir6502Config {
     pub fn optimized() -> Self {
         Self {
             enable_row_address: true,
-            enable_sargs_specialization: false,
+            enable_sargs_specialization: true,
             enable_direct_sargs: true,
             enable_unrolled_sargs: true,
             enable_bounded_rows: true,

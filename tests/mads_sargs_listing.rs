@@ -56,23 +56,21 @@ fn sargs_descriptors_and_parameter_storage_are_typed_and_named() {
                 )
                 .unwrap();
                 let listing = compiled.source_listing();
-                assert_payloads(
-                    &listing,
-                    if mode == CompileMode::Compatibility {
-                        3
-                    } else {
-                        2
-                    },
-                );
-                assert!(listing.contains("; SArgs descriptor for parameters: first, word, last, extra"));
-                assert!(listing.contains("; SArgs descriptor for parameters: tag, ptr, items"));
-                assert_eq!(listing.matches("| copy 5 parameter bytes").count(), 2);
+                if mode == CompileMode::Mir6502 {
+                    assert_payloads(&listing, 0);
+                    for name in ["param_SumFrame_first", "param_Indirect_tag"] {
+                        assert!(listing.contains(&format!("STA.Z {name} ")), "{listing}");
+                    }
+                } else {
+                    assert_payloads(&listing, if mode == CompileMode::Compatibility { 3 } else { 2 });
+                    assert!(listing.contains("; SArgs descriptor for parameters: first, word, last, extra"));
+                    assert!(listing.contains("; SArgs descriptor for parameters: tag, ptr, items"));
+                    assert_eq!(listing.matches("| copy 5 parameter bytes").count(), 2);
+                }
                 if mode == CompileMode::Mir6502 {
                     for label in ["param_SumFrame_first", "param_SumFrame_word", "param_Indirect_ptr", "param_Indirect_items"] {
                         assert!(listing.lines().any(|l| l.starts_with(&format!("{label} = $00E"))), "{label}");
                     }
-                    assert!(listing.lines().any(|l| l.trim_start().starts_with(".WORD param_SumFrame_first ")));
-                    assert!(listing.lines().any(|l| l.trim_start().starts_with(".WORD param_Indirect_tag ")));
                 } else {
                     assert_parameter(&listing, "param_SumFrame_first:", ".BYTE $00", "first");
                     assert_parameter(&listing, "param_SumFrame_word:", ".WORD $0000", "word");
@@ -106,6 +104,9 @@ fn long_parameter_labels_keep_payload_comments_aligned_with_lf_and_crlf() {
     let source = std::fs::read_to_string(fixture())
         .unwrap()
         .replace("\r\n", "\n")
+        // Observe descriptor scratch to keep the generic MIR6502 control.
+        .replace("BYTE sink=", "BYTE control=$83 BYTE sink=")
+        .replace("saved=@", "sink=control saved=@")
         .replace("SumFrame", "SumWithALongRoutineName")
         .replace("first", "firstParameterWithALongName");
     for newline in ["\n", "\r\n"] {
@@ -202,7 +203,7 @@ fn modern_capture_keeps_inline_parameter_names_and_decodes_the_continuation() {
         let selected = compile_file(&path, &options).unwrap();
         assert!(selected.warnings().is_empty());
         let listing = selected.source_listing();
-        assert_payloads(&listing, 1);
+        assert_payloads(&listing, 0);
         assert_parameter(&listing, "param_Receive_a:", ".BYTE $00", "a");
         assert_parameter(&listing, "param_Receive_b:", ".WORD $0000", "b");
         assert_parameter(&listing, "param_Receive_d:", ".BYTE $00", "d");

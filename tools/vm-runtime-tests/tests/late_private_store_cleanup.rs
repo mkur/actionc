@@ -133,11 +133,7 @@ fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
                 }
                 images.push(lf.unwrap());
             }
-            match runtime {
-                Runtime::ActionCart => assert!(images[1].len() < images[0].len()),
-                // The physical alias check rejects this cleanup in the standalone layout.
-                Runtime::Standalone => assert_eq!(images[1], images[0]),
-            }
+            assert!(images[1].len() < images[0].len(), "{runtime:?} at {origin:04x}");
         }
     }
 }

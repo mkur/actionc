@@ -183,6 +183,7 @@ pub(crate) fn generate_semir_standalone_profile_at_origin(
     )?;
     append_runtime_binding_metadata(
         &mut output,
+        profile,
         &helper_roots,
         &syslib_names,
         &external_roots,
@@ -646,6 +647,7 @@ fn remove_external_routines_named<'a>(
 
 fn append_runtime_binding_metadata(
     output: &mut CodegenOutput,
+    profile: CodegenProfile,
     helpers: &BTreeSet<String>,
     syslib_names: &BTreeMap<String, String>,
     external_roots: &BTreeMap<String, ExternalRuntimeRoot>,
@@ -701,7 +703,11 @@ fn append_runtime_binding_metadata(
             address,
             reason: "source-level local helper override".to_string(),
             origin: "application".to_string(),
-            suppressed_default: Some(format!("{INTERNAL_SYSLIB_MODULE}::{}", helper.name())),
+            suppressed_default: Some(if *helper == RuntimeHelperSlot::SArgs && profile.enables_modern_optimizations() {
+                helper.owned_label()
+            } else {
+                format!("{INTERNAL_SYSLIB_MODULE}::{}", helper.name())
+            }),
             kind: CodegenRuntimeBindingKind::LocalOverride,
             license: None,
         });

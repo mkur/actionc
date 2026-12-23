@@ -229,7 +229,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
 }
 
 #[test]
-fn sargs_rejects_live_differences_in_a_carry_or_overflow() {
+fn sargs_rejects_live_a_and_restores_only_live_descriptor_flags() {
     let mut p = program(SOURCE, Runtime::ActionCart);
     let r = p.routines.iter_mut().find(|r| r.name == "Receive").unwrap();
     r.blocks.truncate(1);
@@ -240,8 +240,8 @@ fn sargs_rejects_live_differences_in_a_carry_or_overflow() {
         width: MirWidth::Byte,
     });
     r.blocks[0].terminator = MirTerminator::Return;
-    assert!(!continuation_allows(r, Form::Direct));
-    assert!(continuation_allows(r, Form::Unrolled));
+    assert!(continuation(r, Form::Direct).is_none());
+    assert!(continuation(r, Form::Unrolled).is_some());
     r.blocks.push(MirBlock {
         id: MirBlockId(1),
         label: "done".into(),
@@ -255,9 +255,11 @@ fn sargs_rejects_live_differences_in_a_carry_or_overflow() {
             then_edge: MirEdge::plain(MirBlockId(1)),
             else_edge: MirEdge::plain(MirBlockId(1)),
         };
-        assert_eq!(
-            continuation_allows(r, Form::Loop),
-            flag == MirFlagTest::NSet
-        );
+        let restore = continuation(r, Form::Loop).unwrap();
+        assert_eq!(restore.c, flag == MirFlagTest::CSet);
+        assert_eq!(restore.v, flag == MirFlagTest::VSet);
+        assert!(restore.supported(&(0x3000..0x8000)));
+        assert!(restore.supported(&(0x8000..0x9000)));
+        assert_eq!(restore.supported(&(0x7ff0..0x8010)), !restore.v);
     }
 }

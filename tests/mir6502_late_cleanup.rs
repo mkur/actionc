@@ -50,18 +50,11 @@ fn late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence() {
                 .find(|e| e.kind == "late-cleanup-result")
                 .unwrap()
                 .data;
-            let cost_emissions = if runtime == Runtime::ActionCart {
-                assert_eq!(result["accepted"], true, "{result}");
-                assert!(actionc::codegen::format_load_file(&after).len()
-                    < actionc::codegen::format_load_file(&before).len());
-                2
-            } else {
-                // In the standalone layout the physical alias check retains the stores.
-                assert_eq!(result["accepted"], false, "{result}");
-                assert_eq!(result["reason"], "ObservableAlias");
-                assert_eq!(after, before);
-                1
-            };
+            // The decodable copy body now permits the same cleanup in both layouts.
+            assert_eq!(result["accepted"], true, "{result}");
+            assert!(actionc::codegen::format_load_file(&after).len()
+                < actionc::codegen::format_load_file(&before).len());
+            let cost_emissions = 2;
             assert_eq!(
                 after,
                 mir6502::generate_output_with_config_and_runtime(&input, origin, &on, runtime)

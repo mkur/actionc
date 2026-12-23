@@ -278,3 +278,106 @@ fn check_break_preserves_the_no_event_path_and_live_values_across_callbacks() {
         }
     }
 }
+
+#[test]
+fn exiting_break_handler_observes_completed_capture_or_explicit_checkpoint() {
+    for (mode, runtime) in support::lanes() {
+        let legacy = mode == CompileMode::Compatibility;
+        let source = support::Source::new(if legacy {
+            "BYTE done=$900 PROC Receive(BYTE a CARD b BYTE c,d) done=d RETURN PROC Main() Receive(1,2,3,4) RETURN"
+        } else {
+            "MODULE App USE SYS BYTE done=$900 PROC Main() SYS.CheckBreak() done=7 RETURN ENDMODULE"
+        });
+        let image = compile_file(
+            &source.0,
+            &CompileOptions::for_mode(mode)
+                .with_runtime(runtime)
+                .with_origin(0x3000),
+        )
+        .unwrap();
+        let entry = if legacy {
+            symbols::routine_address(&image.source_listing(), "Receive")
+        } else {
+            image.run_address()
+        };
+        let mut vm = start(image.object_bytes(), runtime, entry, 0);
+        let ram = vm.bus_mut().ram_mut();
+        ram.map(0x780, &[0x4c, 0x80, 7]).unwrap(); // Terminal handler.
+        ram.write(0x900, 0xdb);
+        let frame = legacy.then(|| {
+            assert_eq!(ram.read(entry), 0x4c); // Classic entry jumps over local data.
+            let call = ram.read_word(entry + 1);
+            assert_eq!(ram.read(call), 0x20);
+            let base = ram.read_word(call + 3);
+            assert_eq!(ram.read(call + 5), 4);
+            (base, ram.read(base - 1), ram.read(base + 5))
+        });
+        let sp = vm.cpu().registers().sp;
+        for _ in 0..500 {
+            if vm.cpu().registers().pc == 0x780 {
+                break;
+            }
+            vm.step_cpu().unwrap();
+        }
+        let r = vm.cpu().registers();
+        let ram = vm.bus().ram();
+        assert_eq!((r.pc, r.a, r.y), (0x780, 0x80, 0x80));
+        assert_eq!(r.sp, sp.wrapping_sub(4));
+        assert_eq!(ram.read(0x4c1), r.sp);
+        assert_eq!(ram.read(0x11), 1);
+        assert_eq!(ram.read(0x900), 0xdb);
+        if let Some((base, left, right)) = frame {
+            assert_eq!((ram.read(base - 1), ram.read(base + 5)), (left, right));
+            for i in 0..5 {
+                assert_eq!(ram.read(base + i), i as u8 + 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn live_overflow_is_restored_unless_the_descriptor_can_cross_8000() {
+    // The path to MoveBlock keeps V live. At $7FFD the last ADC in the
+    // helper increments the high byte from $7F to $80 and sets overflow.
+    let source = support::Source::new(
+        "BYTE out=$900
+         PROC Receive(BYTE POINTER source,mask,dest)
+           IF source=$A400 THEN MoveBlock(dest,mask,8)
+           ELSE dest^=source^ % mask^ FI
+         RETURN
+         PROC Main() Receive($910,$920,$930) RETURN",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
+        let probe = compile_file(&source.0, &options.clone().with_origin(0x7f90)).unwrap();
+        let offset = symbols::routine_address(&probe.source_listing(), "Receive") - 0x7f90;
+        for (origin, crossing) in [(0x3000, false), (0x7ffb - offset, true)] {
+            let image = compile_file(&source.0, &options.clone().with_origin(origin)).unwrap();
+            let entry = symbols::routine_address(&image.source_listing(), "Receive");
+            let mut vm = start(image.object_bytes(), runtime, entry, 0);
+            let ram = vm.bus_mut().ram_mut();
+            // BIT $70 sets V before the call. Keep the same argument registers.
+            ram.map(0x5fe, &[0x24, 0x70]).unwrap();
+            ram.write(0x70, 0x40);
+            let resume = if crossing {
+                assert_eq!((entry, ram.read(entry)), (0x7ffb, 0x20));
+                entry + 6
+            } else {
+                assert_eq!(ram.read(entry), 0x85);
+                assert_eq!(ram.read(entry + 20), 0xb8);
+                entry + 21
+            };
+            vm.set_pc(0x5fe);
+            for _ in 0..200 {
+                if vm.cpu().registers().pc == resume {
+                    break;
+                }
+                vm.step_cpu().unwrap();
+            }
+            let r = vm.cpu().registers();
+            assert_eq!(r.pc, resume);
+            assert_eq!(r.status & 0x40 != 0, crossing);
+            assert!(vm.bus().events().iter().all(|e| e.address != 0x11));
+        }
+    }
+}

@@ -22,6 +22,7 @@ const MODULE_AWARE_FIXTURES: &[&str] = &[
     "fixtures/runtime/native_real_trig.act",
     "fixtures/runtime/oscar64/mbfixed.act",
     "fixtures/runtime/real_output_error.act",
+    "fixtures/runtime/resident_check_break.act",
     "fixtures/runtime/resident_console_input.act",
     "fixtures/runtime/resident_formatted_hex.act",
     "fixtures/runtime/resident_native_numeric_io.act",

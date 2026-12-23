@@ -161,9 +161,9 @@ fn lib_like_pointer_machine_block_fixtures_materialize_and_emit() {
     ] {
         let (formatted, bytes) = compile_materialized_mir6502_fixture(fixture);
         assert_eq!(
-            formatted.contains("machine m"),
-            has_machine_data,
-            "{fixture}: only source machine data belongs in a machine block"
+            formatted.lines().filter(|line| line.starts_with("machine m")).count(),
+            usize::from(has_machine_data) + usize::from(has_capture),
+            "{fixture}: a source menu and the shared copy each own a machine block"
         );
         assert_eq!(
             formatted.contains("sargs-capture param p0 bytes=6"),

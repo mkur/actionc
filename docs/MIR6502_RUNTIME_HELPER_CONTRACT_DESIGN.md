@@ -3,7 +3,9 @@
 The shared contracts were implemented and qualified on 17 November 2026.
 [Specializing SArgs capture](#specializing-sargs-capture) was implemented
 on 23 December 2026. See the [implementation plan](MIR6502_SARGS_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
-and [qualification results](benchmarks/6502-sargs/README.md#selection-results).
+and [original results](benchmarks/6502-sargs/README.md#selection-results).
+The [modern BREAK policy](ATARI_BREAK_POLICY_DESIGN.md) superseded the polling
+implementation on 24 December. See the [new results](benchmarks/6502-break/README.md).
 
 The [implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
 delivers SArgs capture support first, followed by arithmetic helpers and selected
@@ -318,22 +320,22 @@ byte defined on normal return, preserving the byte order of words and pointers.
 Apply reads before definitions. The helper also writes fixed scratch and
 clobbers registers/flags; these physical effects remain separate from the
 parameter definitions. An incidental scratch write cannot initialize a caller
-local. The Break state read remains program state, not an extra argument.
+local.
 
-The generic implementation emits a helper call and a three-byte descriptor.
-The runtime adjusts the return address to skip the descriptor. Analyses
-consume the capture summary. Preserve the contiguous frame, its ownership,
-physical checks and the selected binding contract. Unknown or custom helpers
-cannot gain capture guarantees from the SArgs name alone. Apply the
-[error-vector rules](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md) when
-deciding whether Break/Error can return.
+The modern generic implementation emits a helper call and a three-byte
+descriptor. The [shared copy routine](../src/capture6502.rs) adjusts the
+stacked return address to skip the descriptor. It reads no BREAK flag and
+has no handler edge. Both runtimes use this generated binding. The physical
+inventory can skip its machine block only while the binding is current.
+Unknown or custom helpers get no guarantees from the SArgs name or address.
+Legacy classic retains its polling implementation.
 
-The ZP-home allocator takes fixed program-state addresses from the selected
-SArgs contract in both runtimes. It records the BREAK flag at `$11`. Each
-capture accounts for its argument lanes, destination frame and scratch. When
-the selected helper is linked into the executable, the allocator skips its
-body and still inventories the separate Break and Error routines. A missing
-or stale binding leaves the linked routine subject to ordinary assembly checks.
+The [Atari BREAK contract](ATARI_BREAK_POLICY_DESIGN.md) puts the key read
+and conditional acknowledgement in `SYS.CheckBreak()`. Apply the
+[error-vector rules](MIR6502_ERROR_VECTOR_PRESERVATION_DESIGN.md) to its
+dispatch path. The no-event continuation remains reachable even with a
+known exiting handler. Include separately reachable Break and Error routines
+in the physical inventory.
 
 ### Separate capture strategy from ABI knowledge
 
@@ -380,159 +382,68 @@ library audit or new test matrix is not a prerequisite.
 
 ### Specializing SArgs capture
 
-The [proposed Atari BREAK policy](ATARI_BREAK_POLICY_DESIGN.md) would
-remove implicit polling from modern capture. The contract below describes
-the current implementation.
-
-**Enabled for optimized MIR6502.** Choose how each callee copies its
-arguments once its frame has been placed. The caller still supplies the
-same bytes in the same order. Keep the existing direct path through four
-bytes. For 5–96 bytes, start with generic capture and replace it only
-when the complete program gets smaller and the affected entries get faster.
-
-For example, [DrawRow](../samples/mr-robot/machine.act#L158) receives
-`left`, `y` and `glyph` in A, X and Y, followed by the low and high
-bytes of `shape` at `$A3` and `$A4`. Its frame address and last byte index
-are fixed after placement. [Compose](../samples/mr-robot/machine.act#L143)
-receives three pointers, so its last index is five. In the earlier
-64-tick practice run, DrawRow executed 136 times and Compose 264 times.
-Those 400 calls need just two specialized entries.
+Optimized MIR6502 selects all entries using the verified copy-only helper
+together. The [measurements](benchmarks/6502-break/README.md) separate the
+effect of removing implicit polling from the effect of replacing that helper.
+The [earlier measurements](benchmarks/6502-sargs/README.md) used polling
+and a shared tail.
 
 #### One entry contract, four choices
 
-| Choice | How the callee captures the arguments |
-|---|---|
-| Generic SArgs | Keep the [existing call and descriptor](../src/mir6502/emit.rs#L3633). The descriptor holds the frame address and byte count minus one. The helper decodes it using the stacked return address. |
-| Fixed-count loop | Call a generated entry for this frame. Save A/X/Y to `$A0–$A2`, load Y with the last index and copy from `$00A0,Y` to `frame,Y` down through zero. Both addresses are encoded directly. |
-| Unrolled copy | Keep the same staging and descending order. Emit one load and store per byte, accounting for the actual addressing modes and required exit state. |
-| Direct stores | Store incoming registers into their final slots and copy the remaining ABI bytes directly. Require a safe schedule for every lane and proof that the omitted staging writes and changed order are unobservable. |
-
-All three generated forms use a regular
-`JSR` without inline data and can share a tail that checks BREAK. The
-callee resumes at the instruction after the call. Keep the original
-caller setup, callee signature, frame extent, parameter addresses and
-little-endian byte order, including unused lanes. A direct store into
-the placed frame gives no permission to split the frame, change ZP
-allocation or skip the BREAK check.
+| Form | Entry instructions |
+| --- | --- |
+| Generic | `JSR`, frame address and last index. One 45-byte helper per linked image. |
+| Loop | Stage A/X/Y at `$A0–$A2`, copy down from `$00A0,Y` to the frame. |
+| Unrolled | Stage A/X/Y and copy every byte in descending order. |
+| Direct | Store A/X/Y in the first three slots and copy higher lanes in descending order. |
 
 #### Where the decision lives
 
-Keep one typed `SArgsCapture` at routine entry. Attach the selected form
-and its binding to that capture in MIR6502. Use the owning routine,
-parameter IDs, ABI offsets and current physical homes. Require the
-[canonical capture checks](../src/mir6502/runtime_contracts.rs#L155)
-and a reviewed provider before considering a replacement. Preserve
-generic overrides and unresolved or unrecognized implementations.
-Malformed MIR still fails verification.
-
-Give generated entries their own verified implementation identity,
-effects and relocations. The [verifier](../src/mir6502/verify.rs#L2352)
-must check the selected form against the complete frame and its actual
-dependencies, even if the generic helper is no longer linked. Keep the
-shared incoming reads and parameter definitions. Derive scratch, stack,
-register, flag and control effects from the implementation that executes.
-Emission writes the selected form. Only generic calls carry descriptor
-bytes, relocations for those bytes and descriptor annotations in listings.
-SemIR, NIR and the runtime sources stay unchanged.
+Keep the typed [capture](../src/mir6502/sargs.rs) at the owning entry.
+The recipe binds its routine ID, ordered parameter slots, homes and form.
+Validate the original helper before substitution and the recipe after
+retiring the helper. [Emission](../src/mir6502/emit/sargs.rs) writes inline
+operands with their own relocations. All inline forms fall through. Only a
+generic call has a descriptor. Listing metadata identifies inline frames.
 
 #### Conditions for a safe replacement
 
-* **Incoming values.** Use the [canonical argument lanes](../src/mir6502/abi.rs#L25).
-  There are no caller mirrors at `$A0–$A2`. A load from `$A3` into A
-  destroys the first argument unless it has already been saved. Check
-  every physical source and destination against outstanding reads,
-  including partial overlap, page crossings and the full ZP extent.
-  Preserve the generic copy's observable order. Check that the frame
-  occupies writable RAM and that indexed accesses remain safe at page
-  boundaries. Decline an unproved schedule even when the frame is contiguous.
-* **Scratch and state.** The generic helper uses `$82–$85` for the
-  destination and return address. Direct stores can also remove writes
-  to `$A0–$A2`. Apply the [observation rules](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md#what-a-contract-must-distinguish)
-  to each changed definition. Check aliases, ABI uses, live homes,
-  machine code and callbacks on every path before an independent overwrite.
-  A normal-return write summary alone cannot justify deleting a write.
-  Preserve live registers and flags at the continuation and handler entry.
-* **BREAK and stack.** Complete the frame, then test `BRKKEY` at
-  `$11` once. A nonzero value returns normally. On zero, preserve
-  `INC $11` and the transfer to the selected `Break` path. Jump to the
-  shared check without pushing another return address.
-  [Break records the stack pointer](ATARI_RUNTIME_ERRORS.md#error-handlers-and-zero-page-homes)
-  at `$04C1`. Preserve the stack depth, valid return address and any
-  reachable continuation through a returning handler. Keep generic
-  capture if the target or its observable behavior cannot be established.
+* Bind only a current, private compiler-generated body. Explicit overrides,
+  interior references, other uses and shared machine blocks prevent removal.
+* [Check each frame](../src/mir6502/sargs/proof.rs) for canonical lanes,
+  contiguous writable storage and separation from outstanding arguments.
+  Include indexed dummy reads, aliases of stack storage and possible reads
+  of the removed `$82–$85` scratch writes. Direct stores additionally need
+  proof that the staging writes to `$A0–$A2` can disappear.
+* Preserve X and reproduce Y = `$FF`, N set and Z clear. Loop and unrolled
+  forms also preserve the final A. Decline direct stores when A is live.
+  Restore live carry with `CLC` and live overflow with `CLV`. A valid
+  descriptor ends before the address space wraps. Advancing its return
+  address can set overflow only when the high byte moves from `$7F` to
+  `$80`. If V is live and the image spans that boundary, keep the helper.
+  Charge one byte and two cycles for each required flag instruction.
+* Revalidate the proposal, parameter homes and prior placement decisions
+  against the final physical layout. Fall back to the measured generic
+  program whenever a check fails.
 
 #### One linked decision
 
-Use the [same safety rules on both runtimes](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md#decision).
-The cartridge entry at `$A0F5` costs no linked body bytes. Standalone
-can recover the generic body only when its last reference disappears.
-Inventory all users, including explicit calls, assembly references and
-relocations. Retain every reachable BREAK and Error dependency. A
-surviving generic user keeps the helper and its descriptor intact.
-
-The [earlier standalone trials](benchmarks/6502-sargs/listing-trials.csv)
-compare MADS edits of the MIR6502 listings with their generic builds
-at `b15d0a7e`. The table counts static entries. The cycle columns in
-the CSV cover 64 practice ticks with four enemies. Blank cells indicate
-size-only measurements.
-
-| Earlier trial | Capture sites | XEX byte change | Cycles saved |
-|---|---:|---:|---:|
-| Ten single-site programs, loop | 1 each | −28 each | Unmeasured |
-| Mr. Robot, loop | 2 | −11 | 22,752 |
-| Mr. Robot, unrolled | 2 | +20 | 39,704 |
-| MUSIC, loop | 4 | +23 | Unmeasured |
-| Lander, loop | 6 | +57 | Unmeasured |
-
-For that loop layout the size change was `17 × sites − 45` bytes.
-The fixed saving depends on retiring the helper. In that layout the
-loop wins for Mr. Robot and loses for Lander.
-The unrolled Mr. Robot build fails the size check despite its cycle
-savings. Direct stores were outside that trial.
-
-The [implemented selector](../src/mir6502/sargs/selector.rs) requires an
-exiting BREAK vector under the existing error contract. An unresolved
-or program-installed handler retains generic capture. The argument
-window must be disjoint from the complete destination. The linked budget
-allows fewer than 55 bytes for the individual copies. The three-byte
-descriptor credits pay for all jumps with one fallthrough, and the
-shared tail costs 12 bytes. The [cost table](../src/mir6502/sargs/cost.rs)
-compares the fastest generic path to a conservative generated bound
-including all possible branch page penalties. Each owner is scored once.
-The [measured comparison](benchmarks/6502-sargs/README.md#isolating-the-break-vector-condition)
-separates the unchanged stock practice image from the declared-vector
-experiment.
-
-Compare all choices against the same placed generic program. Estimate
-instruction bytes and normal-path cycles per entry, including calls,
-staging, page penalties, BREAK and return. Count the shared tail once.
-When the generic body must stay, skip the trial if every replacement
-costs more bytes. This normally retains the cartridge entry.
-
-Build one complete proposal from legal choices that save cycles at each
-changed entry. Prefer the greatest estimated cycle saving within the
-size budget, then fewer bytes and stable routine order. Count each
-entry once. Avoid a link per site or subset and keep sample execution
-counts out of the compiler.
-
-Require a strictly smaller measured image and recheck each cycle saving
-at the resulting layout. Revalidate bindings, effects, frame addresses
-and prior placement proofs after relocation.
-Use the [late selector rollback rules](MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md#selection-and-rollback)
-to retain the exact generic program on failure. Skip the trial when no
-choice can win. Do not start a new placement search.
+The [selector](../src/mir6502/sargs/selector.rs) credits the helper once
+and each removed call and descriptor six bytes. The smallest candidate
+requires 16 bytes, so five entries cannot win. Four 17-byte loops can save
+one byte. The [chooser](../src/mir6502/sargs/cost.rs) minimizes aggregate
+cycles with each static entry counted once, then bytes, inside the strict
+budget. Include the worst possible branch page crossing on each taken
+iteration. Each changed entry must beat the generic minimum of
+`79 + 15 × byte_count` cycles. Measure at most one proposal for each input
+and require a strictly smaller linked load file.
 
 #### Evidence required before enabling specialization
 
-Compare with generic capture on both providers at two origins. Cover
-four-byte controls, five- and six-byte mixed frames, a LONG plus BYTE,
-the 96-byte limit, inline and ZP frames, overlap, live scratch and
-overrides. Exercise normal return, BREAK with an exiting handler and
-a returning handler. Check each lane, guard bytes, stack, continuation,
-listing and relocation. Include a remaining generic reference and a
-program that can drop the last one. Remeasure the [practice workload](../tools/vm-runtime-tests/tests/mr_robot.rs#L377)
-and image matrix with the same compiler and inputs on both sides.
-Report linked bytes, cycles, capture forms and additional emissions.
+Check both providers, ZP and absolute frames, relocated operands, page
+crossings, stale bindings and live continuations. Compare the chooser with
+exhaustive enumeration. Use the VM to compare complete frames, guards,
+caller storage, stack balance, key accesses and the resumed instruction.
 
 ## Standard library coverage
 
@@ -675,16 +586,11 @@ Keep existing conservative effect ranges until a separate verified refinement
 justifies narrowing them. Shared shapes do not imply identical entry flags,
 clobbers or target evidence across helper families.
 
-Include division/remainder and `SArgs` as follow-on slices of this design.
-Their possible program stop is not a reason to defer their contracts. Division
-uses its existing normal-return scratch effects and the appropriate result
-layout, while retaining the divide-by-zero observation boundary. `Fault`
+Division and remainder use their normal-return scratch effects and result
+layout while retaining the divide-by-zero observation boundary. `Fault`
 contributes a terminal boundary and has no normal result.
-
-Implement [SArgs as parameter capture](#sargs-as-parameter-capture) through the
-existing structured operation and shared analyses. It can be delivered as a
-narrow slice without waiting for the entire helper/library catalog. Its frame
-and emitted capture remain unchanged.
+[SArgs capture](#sargs-as-parameter-capture) defines a complete frame and
+returns normally for the compiler-owned copy.
 
 Keep the following Huffman findings separate:
 
@@ -726,7 +632,7 @@ equivalent configurations:
   zero division still stops with an unused result and retains prior observable
   state. Reuse the existing returning-Error-handler control. Check `SArgs`
   defines its complete frame on normal return, preserves a disjoint caller
-  home, retains the Break check and rejects an invalid descriptor or unsupported
+  home, leaves BRKKEY untouched and rejects an invalid descriptor or unsupported
   overlap. No full Error clobber map is required for these continuation proofs.
 - For library calls, check qualified/prelude identity, user-name shadowing,
   shared-address entries with different result widths, and independent cart

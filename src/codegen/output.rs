@@ -175,7 +175,11 @@ impl Generator {
                 address,
                 reason: "parameter-frame capture".to_string(),
                 origin: "application".to_string(),
-                suppressed_default: Some("Action! cartridge SArgs".to_string()),
+                suppressed_default: Some(if self.profile.enables_modern_optimizations() {
+                    copy.owned_label()
+                } else {
+                    "Action! cartridge SArgs".to_string()
+                }),
                 kind: CodegenRuntimeBindingKind::LocalOverride,
                 license: None,
             }

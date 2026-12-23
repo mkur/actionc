@@ -2318,6 +2318,15 @@ mod tests {
                     "Break trap marker with {runtime:?}/{mode:?}"
                 );
 
+                let check =
+                    run_exception_fixture("resident_check_break.act", mode, runtime, max_steps);
+                assert_eq!(check.stop_reason(), StopReason::StepLimit { max_steps });
+                assert_eq!(check.memory().read(0x11), 1);
+                assert_eq!(check.memory().read(0x0600), 0x80);
+                assert_eq!(check.memory().read(0x0602), 0x80);
+                assert_eq!(check.memory().read(0x0603), 0xA5);
+                assert_eq!(check.memory().read(0x0604), 0x42);
+
                 let panic = run_exception_fixture("panic.act", mode, runtime, max_steps);
                 assert_eq!(panic.stop_reason(), StopReason::StepLimit { max_steps });
                 assert_eq!(

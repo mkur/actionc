@@ -88,14 +88,20 @@ fn turtle_exposes_the_expected_codegen_baseline() {
 
     let output = mir6502::generate_output(&nir_program, CODE_ORIGIN)
         .unwrap_or_else(|err| panic!("emit MIR6502 for {}: {err:?}", fixture.display()));
-    // Correct division/remainder now travel with cartridge-linked programs.
-    // Preserve the existing application budget; account separately for the
-    // two selectively linked bodies (RemI: 138 bytes, RemU8: 57 bytes).
-    // Each includes 10 extra bytes for Error dispatch and its non-return guard.
-    let owned_bytes: usize = output.map.routine_ranges.iter()
-        .filter(|range| range.name.starts_with("ACTION.RUNTIME.ACTIONC::"))
-        .map(|range| usize::from(range.end - range.start)).sum();
-    assert!(owned_bytes <= 195, "TURTLE arithmetic helpers grew to {owned_bytes} bytes");
+    // Keep the 195-byte remainder budget independent of the shared copy.
+    let mut arithmetic_bytes = 0;
+    let mut copy_bytes = 0;
+    for range in &output.map.routine_ranges {
+        let bytes = usize::from(range.end - range.start);
+        if range.name == "ACTION.RUNTIME.ACTIONC::SArgs" {
+            copy_bytes += bytes;
+        } else if range.name.starts_with("ACTION.RUNTIME.ACTIONC::") {
+            arithmetic_bytes += bytes;
+        }
+    }
+    assert!(arithmetic_bytes <= 195, "TURTLE arithmetic helpers grew to {arithmetic_bytes} bytes");
+    assert!(copy_bytes <= 45, "TURTLE capture grew to {copy_bytes} bytes");
+    let owned_bytes = arithmetic_bytes + copy_bytes;
     assert!(
         output.bytes.len() - owned_bytes <= 1_078,
         "expected TURTLE1 application no larger than 1078 bytes, got {} (plus {owned_bytes} helper bytes)",

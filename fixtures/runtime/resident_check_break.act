@@ -1,0 +1,15 @@
+MODULE App
+USE SYS
+VOLATILE BYTE key=$11
+BYTE marker=$0604
+
+PROC Main()
+  key=$FF
+  SYS.CheckBreak()
+  marker=$42
+  key=0
+  SYS.CheckBreak()
+  marker=0
+  DO OD
+RETURN
+ENDMODULE

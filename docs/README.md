@@ -411,11 +411,11 @@ crowding the active reference set.
   - choose between generic capture, a fixed-count loop, direct stores and
     unrolled copies while preserving the calling convention and BREAK handling.
 - [Atari 6502 BREAK handling at routine entry](ATARI_BREAK_POLICY_DESIGN.md)
-  - proposed explicit `SYS.CheckBreak()` in modern programs and preservation
+  - explicit `SYS.CheckBreak()` in modern programs and preservation
     of legacy SArgs polling on cartridge and standalone.
 - [Atari 6502 BREAK implementation plan](ATARI_BREAK_POLICY_IMPLEMENTATION_PLAN.md)
-  - add explicit polling, switch modern parameter capture on both backends
-    and measure inline copies against the shared copy routine.
+  - [linked sizes, compiler work and Mr. Robot cycles](benchmarks/6502-break/README.md)
+    for polling, shared copy and inline capture.
 - [MIR6502 runtime contracts across cartridge and standalone](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md)
   - separate private runtime scratch from observable storage in ZP placement
     and pointer retention. See the [provider measurements](benchmarks/6502-provider-consistency/README.md).

@@ -66,6 +66,13 @@ pub(super) fn check(p: &MirProgram, map: &MirPhysicalMemory, trace: &Trace) -> P
     for r in &p.routines {
         for op in r.blocks.iter().flat_map(|b| &b.ops) {
             if matches!(op, MirOp::SArgsCapture { .. }) {
+                if let MirOp::SArgsCapture {
+                    generated: Some(g), ..
+                } = op
+                    && !g.restore.supported(image)
+                {
+                    return Err("descriptor-overflow");
+                }
                 frame(p, r, op, map)?;
             }
         }

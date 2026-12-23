@@ -87,4 +87,10 @@ pub(super) fn inline(
             out.emit_branch_label(0x10, lp, SYNTHETIC_SPAN);
         }
     }
+    if g.restore.c {
+        out.emit_u8(0x18); // CLC
+    }
+    if g.restore.v {
+        out.emit_u8(0xb8); // CLV
+    }
 }

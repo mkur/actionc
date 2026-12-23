@@ -534,7 +534,7 @@ mod tests {
                 let obs = read(&p);
                 assert!(!obs.unknown_capture, "{runtime:?} {n}");
                 assert_eq!(obs.capture_bytes, n);
-                assert_eq!(obs.capture_body.is_some(), runtime == Runtime::Standalone);
+                assert!(obs.capture_body.is_some());
                 let r = p.routines.iter_mut().find(|r| r.name == "Small").unwrap();
                 for op in r.blocks.iter_mut().flat_map(|b| &mut b.ops) {
                     if let MirOp::SArgsCapture { byte_count, .. } = op {

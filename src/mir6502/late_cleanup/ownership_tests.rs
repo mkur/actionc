@@ -700,13 +700,15 @@ fn provider_capture_projection_is_exclusive_to_pointer_reads() {
         MirRuntimeHelperTarget::Routine(id) if h.helper == MirRuntimeHelper::SArgs => Some(id),
         _ => None,
     }).unwrap();
-    // Raw read and write scans are still used by cleanup and spill pruning.
+    // The copy body has no data tail. Raw scans see the indexed source
+    // and the staging stores. Only pointer analysis projects ABI lanes.
     for writes in [false, true] {
-        assert!(machine_observations(&p, &memory, writes).iter().any(|o|
-            o.owner == id && o.address.is_none()));
+        let accesses: Vec<_> = machine_observations(&p, &memory, writes).into_iter()
+            .filter(|o| o.owner == id).map(|o| (o.address, o.bytes)).collect();
+        assert!(accesses.iter().any(|(a, _)| *a == Some(0xa0)), "{writes}: {accesses:?}");
     }
     assert!(read_observations(&p, &memory, true).iter().any(|o|
-        o.owner == id && o.site.is_none() && o.address.is_none()));
+        o.owner == id && o.site.is_none() && o.address == Some(0xa0)));
     assert!(aliases(&p).contains(&(Some(0xa3), 2)));
     p.routines[0].blocks[0].ops.push(load(MirMem::Absolute(0xad)));
     assert!(aliases(&p).contains(&(Some(0xad), 1)));

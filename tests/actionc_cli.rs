@@ -1007,8 +1007,8 @@ fn mir6502_standalone_links_only_the_selected_capture_and_break_dependencies() {
         let warnings = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{warnings}");
         let map = String::from_utf8_lossy(&output.stdout);
-        assert!(map.contains("runtime-binding SArgs"));
-        assert!(map.contains("ACTION.RUNTIME.ACTIONC::SArgs"));
+        assert!(!map.contains("runtime-binding SArgs"));
+        assert!(!map.contains("ACTION.RUNTIME.ACTIONC::SArgs"));
         for unused in ["CaptureBreak", "Capture_r", "SYSLIB::SArgs", "SYSLIB::Break", "SYSLIB::Error"] {
             assert!(!map.contains(unused), "{unused}: {map}");
         }
@@ -1356,6 +1356,22 @@ fn referenced_external_without_selected_binding_fails_closed() {
 }
 
 #[test]
+fn modern_cartridge_sargs_explicit_rom_target_suppresses_the_owned_default() {
+    let temp = TestDir::new();
+    let source = temp.path().join("absolute-sargs.act");
+    fs::write(&source, "SET $4EE=$A0F5\nPROC Five(BYTE a,b,c,d,e) RETURN\nPROC Main() Five(1,2,3,4,5) RETURN\n").unwrap();
+    for backend in ["classic", "mir6502"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+            .args(["--profile", "modern", "--backend", backend, "--runtime", "cart", "--emit-map"])
+            .arg(&source).output().unwrap();
+        assert!(output.status.success());
+        let map = String::from_utf8_lossy(&output.stdout);
+        assert!(map.contains("runtime-binding SArgs $A0F5 origin=application"), "{map}");
+        assert!(map.contains("suppressed-default=ACTION.RUNTIME.ACTIONC::SArgs"), "{map}");
+    }
+}
+
+#[test]
 fn standalone_sargs_local_override_suppresses_the_embedded_default() {
     let temp = TestDir::new();
     let source = temp.path().join("local-sargs.act");
@@ -1385,7 +1401,7 @@ fn standalone_sargs_local_override_suppresses_the_embedded_default() {
     let map = String::from_utf8_lossy(&output.stdout);
     assert!(map.contains("runtime-binding SArgs"));
     assert!(map.contains("LocalSArgs"));
-    assert!(map.contains("suppressed-default=ACTION.RUNTIME.SYSLIB::SArgs"));
+    assert!(map.contains("suppressed-default=ACTION.RUNTIME.ACTIONC::SArgs"));
     assert!(!map.contains("$A0F5"));
 }
 
@@ -1419,7 +1435,7 @@ fn classic_standalone_honors_a_local_sargs_override() {
     let map = String::from_utf8_lossy(&output.stdout);
     assert!(map.contains("runtime-binding SArgs"));
     assert!(map.contains("LocalSArgs"));
-    assert!(map.contains("suppressed-default=ACTION.RUNTIME.SYSLIB::SArgs"));
+    assert!(map.contains("suppressed-default=ACTION.RUNTIME.ACTIONC::SArgs"));
     assert!(!map.contains("M_ACTION_RUNTIME_SYSLIB_SARGS_"));
 }
 

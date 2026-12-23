@@ -366,6 +366,8 @@ fn sargs_homes_require_room_for_the_entire_abi_frame() {
             0x3000,
             &Mir6502Config {
                 enable_small_leaf_inlining: false,
+                // Inspect the descriptor of the shared copy.
+                enable_sargs_specialization: false,
                 ..Mir6502Config::optimized()
             },
             Runtime::ActionCart,

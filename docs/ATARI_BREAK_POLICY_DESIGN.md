@@ -1,22 +1,22 @@
 # Atari 6502 BREAK handling at routine entry
 
-**Proposed · 23 December 2026.** In the modern profile, copying arguments
+**Implemented · 24 December 2026.** In the modern profile, copying arguments
 into a routine's parameters must leave a pending BREAK alone. Give programs
 an explicit `SYS.CheckBreak()` to handle it at a predictable point. Keep the
 original entry behavior in the legacy profile.
 
-[Implementation plan](ATARI_BREAK_POLICY_IMPLEMENTATION_PLAN.md)
+[Implementation plan](ATARI_BREAK_POLICY_IMPLEMENTATION_PLAN.md) · [Results](benchmarks/6502-break/README.md)
 
 ## Why change it
 
-Today a modern routine taking four BYTEs can start with direct stores. Add
-a fifth BYTE and [SArgs](../corpora/action-runtime/extracted/SYSLIB.ACT#L92)
-copies the frame, tests the OS flag `BRKKEY` at `$11` and, on zero, increments
-it and jumps to `Break`. A change to a parameter list can therefore make a
+Previously a modern routine taking four BYTEs could start with direct
+stores. Adding a fifth BYTE selected [SArgs](../corpora/action-runtime/extracted/SYSLIB.ACT#L92),
+which copied the frame, tested the OS flag `BRKKEY` at `$11` and, on zero,
+incremented it and jumped to `Break`. Changing a parameter list could make a
 program enter its error handler before executing the first statement.
-Inlining can remove that opportunity again.
+Inlining could remove that opportunity again.
 
-This also makes every such copy a potential callback. In the
+This made every such copy a potential callback. In the
 [28-image study](benchmarks/6502-sargs/README.md#selection-results), nine
 of fourteen standalone programs first failed specialization because the
 compiler could not prove the error vector stayed unchanged. None of the
@@ -49,7 +49,7 @@ an explicit call into ROM.
 ## Choosing where to handle BREAK
 
 A modern compute loop that relied on SArgs to stop may now run indefinitely
-with BREAK pending. Expose `SYS.CheckBreak()` through [SYS](../embedded/modules/sys.act#L48)
+with BREAK pending. Use `SYS.CheckBreak()` through [SYS](../embedded/modules/sys.act)
 as a qualified, argumentless modern Atari procedure. With `USE SYS`, a game
 can call it once per frame after updating shared state. A long computation
 can call it once per completed batch. Programs that need the historical
@@ -79,9 +79,8 @@ exiting handler leaves the no-event continuation reachable.
 
 ## Implementing modern capture
 
-**Provide a compact, copy-only fallback first.** Share one compiler-owned
-helper per image when needed, with the same implementation available to
-classic and MIR6502 on both runtimes. Keep the three-byte descriptor
+The [shared helper](../src/capture6502.rs) occupies 45 bytes including
+the final `RTS`. Classic and MIR6502 use the same body on both runtimes. Keep the three-byte descriptor
 (frame address and byte count minus one), stacked return-address adjustment,
 staging at `$A0–$A2`, scratch at `$82–$85` and descending copy. Return
 directly after the copy. The cartridge's `$A0F5` and the archived standalone
@@ -96,10 +95,12 @@ SArgs both poll and cannot serve as this fallback. Leave both intact.
   verified bindings. No new SemIR or NIR operation is needed.
 * Derive effects from the selected code. Copy-only capture has no `$11`
   access, handler edge or dependency on `Break` or `Error`. Retain those
-  dependencies for actual users. Remove the [vector proof](../src/mir6502/sargs/proof.rs#L75)
-  requirement for copy-only capture. Keep `$11` reserved for the OS. Account
+  dependencies for actual users. The [copy proof](../src/mir6502/sargs/proof.rs)
+  is independent of the error vector. Keep `$11` reserved for the OS. Account
   for register and flag clobbers, including the loss of the final `LDA $11`.
-  Check live values at the continuation.
+  Check live values at the continuation. Charge `CLC` and `CLV` when needed.
+  Keep a generic call if V is live and the image spans `$8000`, where
+  advancing the return address can set overflow.
 * MIR6502 may place a fixed-count loop, unrolled copy or direct stores
   inline at the callee entry. Keep the existing checks for outstanding
   reads, physical overlap, writable memory, page boundaries and observable
@@ -110,7 +111,7 @@ Compare optional specializations with the **linked modern copy-only
 baseline**. Count actual helper retention, call and descriptor bytes,
 fallthrough, and page penalties. Require a smaller image and fewer cycles
 at every changed entry. If a trial fails, retain copy-only capture. Report
-cartridge growth against today's ROM call separately. A smaller ROM call
+cartridge growth against the previous ROM call separately. A smaller ROM call
 cannot justify restoring implicit polling.
 
 ## Acceptance

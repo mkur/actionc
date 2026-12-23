@@ -44,6 +44,7 @@ const EXECUTED: &[(&str, &str)] = &[
     ("Error", "resident_error.act"),
     ("Panic", "panic.act"),
     ("Break", "resident_break.act"),
+    ("CheckBreak", "resident_check_break.act"),
     ("Graphics", "resident_graphics_io.act"),
     ("Position", "standalone_sys_graphics_runtime.act"),
     ("DrawTo", "resident_graphics_io.act"),

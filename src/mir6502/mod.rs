@@ -925,6 +925,15 @@ fn runtime_bindings(
             let reason = runtime_selection_reason(declaration.helper).to_string();
             let (implementation, address, origin, suppressed_default, kind, license) =
                 match declaration.target {
+                    MirRuntimeHelperTarget::KnownAbsolute(address)
+                        if declaration.helper == MirRuntimeHelper::SArgs => (
+                            format!("${address:04X}"),
+                            Some(address),
+                            "application source".to_string(),
+                            Some("ACTION.RUNTIME.ACTIONC::SArgs".to_string()),
+                            crate::codegen::CodegenRuntimeBindingKind::LocalOverride,
+                            None,
+                        ),
                     MirRuntimeHelperTarget::KnownAbsolute(address) => (
                         "absolute runtime entry".to_string(),
                         Some(address),
@@ -967,7 +976,11 @@ fn runtime_bindings(
                                 name,
                                 address,
                                 "application source".to_string(),
-                                Some(format!("ACTION.RUNTIME.SYSLIB::{helper}")),
+                                Some(if declaration.helper == MirRuntimeHelper::SArgs {
+                                    "ACTION.RUNTIME.ACTIONC::SArgs".to_string()
+                                } else {
+                                    format!("ACTION.RUNTIME.SYSLIB::{helper}")
+                                }),
                                 crate::codegen::CodegenRuntimeBindingKind::LocalOverride,
                                 None,
                             )

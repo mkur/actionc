@@ -277,7 +277,10 @@ RETURN
     before.enable_pointer_loop_retention = false;
     for runtime in [Runtime::Standalone, Runtime::ActionCart] {
         let run = |options: &Mir6502Config| {
-            let (image, entry) = compile(source, runtime, false, options);
+            let output = generate(source, runtime, false, options, 0x3000);
+            let image = actionc::codegen::format_load_file(&output);
+            let entry = |name| output.routine_addresses.iter()
+                .find(|r| r.name == name).unwrap().address;
             let (mut vm, profile) = support::vm_for(runtime);
             vm.load_atari_object_for_execution(profile, &image).unwrap();
             let ram = vm.bus_mut().ram_mut();
@@ -287,30 +290,30 @@ RETURN
             vm = machine::call(
                 vm,
                 &mut accesses,
-                entry["Test"],
+                entry("Test"),
                 &[0xff, 0x50, 0xff, 0x52, 0x00, 0x51],
             );
             assert_eq!(machine::bytes(&vm, 0x800, 1), [0x24]);
             assert_eq!(machine::bytes(&vm, 0x50ff, 4), [0x42, 0x43, 0x4b, 0xbb]);
             // Repoint the first parameter by writing its own low byte.
-            // The second read must use the changed pointer. The SArgs
-            // descriptor contains the actual contiguous parameter frame.
-            let descriptor = entry["Test"] + 3;
-            let frame = vm.bus().ram().read_word(descriptor);
+            // Use the actual parameter address for both inline and shared copies.
+            let frame = output.map.storage_symbols.iter()
+                .find(|symbol| symbol.name.eq_ignore_ascii_case("src"))
+                .expect("source parameter").address;
             assert!((0xe0..=0xea).contains(&frame));
             vm.bus_mut().ram_mut().write(0x5044, 0x77);
             vm = machine::call(
                 vm,
                 &mut accesses,
-                entry["Test"],
+                entry("Test"),
                 &[0xff, 0x50, 0xff, 0x52, frame as u8, 0],
             );
             assert_eq!(machine::bytes(&vm, frame, 2), [0x43, 0x7f]);
             if options.enable_pointer_loop_retention {
                 let body = machine::bytes(
                     &vm,
-                    entry["Test"],
-                    usize::from(entry["Main"] - entry["Test"]),
+                    entry("Test"),
+                    usize::from(entry("Main") - entry("Test")),
                 );
                 assert!(body.windows(2).any(|w| w == [0x11, frame as u8 + 2]));
                 assert!(body.windows(2).any(|w| w == [0x51, frame as u8 + 2]));
@@ -798,6 +801,8 @@ PROC Main()
 RETURN"
         );
         let config = Mir6502Config {
+            // Exercise the linked provider even when the frame could inline.
+            enable_sargs_specialization: false,
             enable_small_leaf_inlining: false,
             ..Mir6502Config::optimized()
         };

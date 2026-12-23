@@ -94,11 +94,16 @@ fn proposal(
         .map(|&i| {
             let frame = &p.routines[i].frame;
             let n = usize::from(frame.abi_parameter_bytes().ok_or("extent")?);
+            let restore = continuation(&p.routines[i], Form::Loop).ok_or("liveness")?;
+            if !restore.supported(map.program_image.as_ref().ok_or("image")?) {
+                return Err("descriptor-overflow");
+            }
             Ok(cost::choices(
                 n,
                 frame.parameter_homes.is_some(),
-                direct && continuation_allows(&p.routines[i], Form::Direct),
+                direct && continuation(&p.routines[i], Form::Direct).is_some(),
                 config.enable_unrolled_sargs,
+                restore.bytes(),
             ))
         })
         .collect::<Decision<Vec<_>>>()?;
@@ -112,8 +117,9 @@ fn proposal(
         let MirOp::SArgsCapture { generated, .. } = &mut trial.routines[i].blocks[0].ops[0] else {
             return Err("entry");
         };
+        let restore = capture.restore.bytes();
         *generated = Some(capture);
-        trace.event("sargs-entry",||serde_json::json!({"owner":r.id.0,"form":form.name(),"old_min":cost::generic(n),"new_max":choice.cycles,"copy_bytes":choice.bytes}));
+        trace.event("sargs-entry",||serde_json::json!({"owner":r.id.0,"form":form.name(),"old_min":cost::generic(n),"new_max":choice.cycles,"copy_bytes":choice.bytes,"restore_bytes":restore}));
     }
     trial
         .runtime_helpers

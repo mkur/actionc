@@ -212,7 +212,10 @@ mod tests {
             &crate::semantic::ir::lower_program(&ast, &model))).unwrap();
         crate::mir6502::materialize_program_with_origin_and_runtime(
             crate::mir6502::lower_program(&nir).unwrap(),
-            &super::super::Mir6502Config { enable_small_leaf_inlining: false,
+            &super::super::Mir6502Config {
+                // Exercise the shared helper and its binding before inline selection.
+                enable_small_leaf_inlining: false,
+                enable_sargs_specialization: false,
                 ..super::super::Mir6502Config::optimized() },
             0x3000, runtime).unwrap()
 
