@@ -198,6 +198,9 @@ crowding the active reference set.
 - [MIR6502 indexed masked byte updates implementation plan](MIR6502_INDEXED_MASKED_UPDATES_IMPLEMENTATION_PLAN.md)
   - seven slices covering guarded memory accesses, direct AND/ORA,
     X across rows, scratch writes and verification of generated code.
+- [MIR6502 branchless conditional constant selection plan](MIR6502_BRANCHLESS_CONSTANT_SELECTION_IMPLEMENTATION_PLAN.md)
+  - fold one-bit tests selecting two constant bytes after register
+    selection and qualify Plasma's display-list update on PAL and NTSC.
 - [MIR6502 address generation and reuse](MIR6502_ADDRESS_GENERATION_DESIGN.md)
   - rules for scaling record indices, using resident pointers and
     sharing row calculations safely.

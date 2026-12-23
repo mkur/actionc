@@ -960,3 +960,65 @@ fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
         }
     }
 }
+
+#[test]
+fn conditional_byte_constants_use_the_correct_edge_and_store_order() {
+    let source = "BYTE seed,choice,rev,top,bitValue
+PROC Pick()
+ IF seed AND 1 THEN choice=97 ELSE choice=96 FI
+ IF seed AND 4 THEN rev=16 ELSE rev=20 FI
+ IF seed AND 2 THEN bitValue=2 ELSE bitValue=0 FI
+ IF seed AND 128 THEN top=131 ELSE top=3 FI
+RETURN
+PROC Main()
+ Pick()
+RETURN
+";
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let output = generate(source, runtime, false, &Mir6502Config::optimized(), 0x3000);
+        let [seed, choice, rev, bit, top] =
+            ["seed", "choice", "rev", "bitValue", "top"].map(|name| {
+                output
+                    .map
+                    .storage_symbols
+                    .iter()
+                    .find(|s| s.name.eq_ignore_ascii_case(name))
+                    .unwrap()
+                    .address
+            });
+        let entry = output
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "Pick")
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+            .unwrap();
+        for n in 0..=255u8 {
+            vm.bus_mut().ram_mut().map(seed, &[n]).unwrap();
+            let destinations = [choice, rev, bit, top];
+            let mut accesses = Accesses(
+                Vec::new(),
+                [seed, choice, rev, bit, top].map(|a| a..a + 1).to_vec(),
+            );
+            vm = machine::call(vm, &mut accesses, entry, &[]);
+            assert_eq!(
+                accesses.0,
+                destinations
+                    .into_iter()
+                    .flat_map(|a| [(false, seed), (true, a)])
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                destinations.map(|a| vm.bus().ram().read(a)),
+                [
+                    96 + (n & 1),
+                    if n & 4 == 0 { 20 } else { 16 },
+                    n & 2,
+                    3 + (n & 128)
+                ]
+            );
+        }
+    }
+}
