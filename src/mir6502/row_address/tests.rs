@@ -110,3 +110,81 @@ PROC Main() out=view(row,col) SetView() RETURN"
         );
     }
 }
+
+#[test]
+fn selects_a_complete_pair_without_replacing_the_helper() {
+    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+        let old = program(PROBES, rt);
+        let config = Mir6502Config {
+            enable_row_address: true,
+            ..Mir6502Config::optimized()
+        };
+        let t = super::super::trace::Mir6502Trace::default();
+        let p = select(LateProgram::new(old.clone(), 0x3000), &config, &t.context()).unwrap();
+        let n = p
+            .program()
+            .routines
+            .iter()
+            .flat_map(|r| &r.blocks)
+            .flat_map(|b| &b.ops)
+            .filter(|op| {
+                matches!(
+                    op,
+                    MirOp::LoadIndirect {
+                        consumer: MirAddressConsumer::LiveIndirectIndexedY(_),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert!(
+            n > 0,
+            "{:#?}\n{}",
+            t.events(),
+            mir6502::printer::format_program(&old)
+        );
+        assert_eq!(p.program().runtime_helpers, old.runtime_helpers);
+    }
+}
+
+#[test]
+fn rejects_stale_metadata_and_live_output_state() {
+    let old = program(PROBES, Runtime::Standalone);
+    let config = Mir6502Config {
+        enable_row_address: true,
+        ..Mir6502Config::optimized()
+    };
+    let t = Trace::disabled();
+    let input = LateProgram::new(old.clone(), 0x3000);
+    let view = input.view();
+    let map = view.measure(&t).unwrap().protected_memory(&[&old], &t);
+    let changed = proposal(&old, &map, &config, &t).unwrap();
+    assert!(replay(&old, &changed, &map, &config));
+    let i = old
+        .routines
+        .iter()
+        .zip(&changed.routines)
+        .position(|(r, s)| r != s)
+        .unwrap();
+    let mut stale = old.clone();
+    stale.routines[i].frame.row_reads.clear();
+    assert!(!replay(&stale, &changed, &map, &config));
+    {
+        let mut p = old.clone();
+        let r = &mut p.routines[i];
+        for b in &mut r.blocks {
+            if let Some(at) = b.ops.windows(2).position(candidate) {
+                b.ops.insert(
+                    at + 2,
+                    MirOp::Move {
+                        dst: A,
+                        src: MirValue::Def(Y),
+                        width: BYTE,
+                    },
+                );
+            }
+        }
+        let selected = proposal(&p, &map, &config, &t).unwrap_or(p.clone());
+        assert_eq!(selected.routines[i], p.routines[i]);
+    }
+}

@@ -341,7 +341,7 @@ fn finish_materialization(
         trace.skipped("word-load-sharing", "disabled-or-ineligible");
         baseline
     };
-    if config.enable_peepholes && config.enable_branchless_constant_selection
+    let baseline = if config.enable_peepholes && config.enable_branchless_constant_selection
         && baseline.program().routines.iter().any(analysis::constant_selection::possible)
     {
         preservation.select(Family::ConstantSelection, baseline, |baseline| {
@@ -349,6 +349,15 @@ fn finish_materialization(
         })
     } else {
         trace.skipped("constant-selection", "disabled-or-ineligible");
+        Ok(baseline)
+    }?;
+    if config.enable_peepholes && config.enable_row_address
+        && baseline.program().routines.iter().any(row_address::possible)
+    {
+        preservation.select(Family::RowAddress, baseline, |input| {
+            row_address::select(input, config, trace)
+        })
+    } else {
         Ok(baseline)
     }
 }

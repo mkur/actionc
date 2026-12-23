@@ -2,6 +2,7 @@
 pub(super) mod preservation;
 mod producers;
 mod scoped;
+pub(in crate::mir6502) mod row_reads;
 pub(in crate::mir6502) use scoped::MaskedReads;
 use super::parameter_homes::InvocationHomes;
 mod pruning;

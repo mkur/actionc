@@ -17,6 +17,7 @@ pub(in crate::mir6502) enum Family {
     ArgumentXForwarding,
     WordLoadSharing,
     ConstantSelection,
+    RowAddress,
     CheckedRanges,
 }
 
@@ -155,6 +156,7 @@ impl Preservation {
                 WordLoadSharing => {
                     materialize::word_load_sharing::replay_selected(a, b, memory, ids, &t)
                 }
+                RowAddress => crate::mir6502::row_address::replay(a, b, memory, config),
                 ConstantSelection => materialize::constant_selection::replay(a, b, memory),
                 CheckedRanges => ranges.is_some_and(|ranges| {
                     materialize::pointer_retention::checked_ranges::replay_selected(

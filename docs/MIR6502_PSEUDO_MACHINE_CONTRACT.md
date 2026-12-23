@@ -752,6 +752,15 @@ either a `Compare` op result or a lowered flag-producing sequence.
 Post-materialization MIR is closer to legal 6502 work, but it is still MIR, not
 emitted assembly.
 
+A placed ordinary byte load can split its offset between an A/X word
+and an unsigned column in Y. The existing scale-one
+`MaterializeIndexedAddress` adds A low and X high to the current
+descriptor with carry, preserves Y and defines the complete pair.
+`LiveIndirectIndexedY` consumes it once. Selection must prove the
+discarded spill values, pair contents, Y and changed carry and overflow
+unobservable on every exit. The typed load identity permits an indexed
+preliminary read only for ordinary, nonvolatile origins.
+
 Runtime-helper selection may distinguish operand width from result width. In
 particular, an unsigned byte multiply with a word consumer uses the target-owned
 `MultB` contract: byte operands in A/X and the complete word result in A/X.
