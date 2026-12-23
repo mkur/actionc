@@ -490,7 +490,11 @@ fn apply_op(
     } = op
     {
         state.set_register(*reg, Some(MirMachineValue::DirectMem(mem.clone())));
-        if before.zn == before.register(*reg).cloned() || before.zn_register == Some(*reg) {
+        // STA/STX/STY preserve flags. Two unknown values at entry
+        // cannot establish that the flags describe this register.
+        if before.zn_register == Some(*reg)
+            || before.zn.as_ref().is_some_and(|zn| before.register(*reg) == Some(zn))
+        {
             state.zn = Some(MirMachineValue::DirectMem(mem.clone()));
             state.zn_register = Some(*reg);
         }
@@ -1567,6 +1571,27 @@ mod tests {
             }),
             Ok(None)
         );
+    }
+
+    #[test]
+    fn storing_an_incoming_register_does_not_define_zn() {
+        for reg in [MirReg::A, MirReg::X, MirReg::Y] {
+            let home = MirMem::FixedZeroPage(MirFixedZpSlot(0xa0));
+            let routine = routine(vec![block(
+                0,
+                vec![MirOp::Store {
+                    dst: MirAddr::Direct(home.clone()),
+                    src: MirValue::Def(MirDef::Reg(reg)),
+                    width: MirWidth::Byte,
+                }],
+                MirTerminator::Return,
+            )]);
+            let values = analyze(&routine);
+            let site = MirSite::Terminator { block: MirBlockId(0) };
+            assert_eq!(values.register_at(site, reg), Ok(Some(MirMachineValue::DirectMem(home))));
+            assert_eq!(values.zn_value_at(site), Ok(None));
+            assert_eq!(values.state_at(site).unwrap().zn_register, None);
+        }
     }
 
     #[test]
