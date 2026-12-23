@@ -1464,8 +1464,15 @@ body may use X for an absolute table read if Y dies after the read.
 Both arms must preserve X and rejoin at the sole increment. A separate
 table index may use X for a closed sequence of absolute reads with
 direct stores when X is dead and the next Y definition supplies the
-column. Its own memory increment stays in place. The exit
-writes the normalized bound to the original home. A failed proof keeps
+column. The column exit writes the normalized bound to the original home.
+
+For a guarded row loop, an independent packed index may advance with
+INX at the original increment and write back at row or nest exit.
+Only Y resets and controls the inner test. The full nest requires X
+to survive the row advance, including pointer carry. A live X result
+blocks a changed exit value even when the routine already clobbers X.
+This includes observations through callers that forward register state.
+The memory increment remains available with either operand form. A failed proof keeps
 the memory loop eligible for all existing pointer rewrites.
 
 The same target-owned analysis recognizes the otherwise overflow-sensitive

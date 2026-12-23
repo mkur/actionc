@@ -929,6 +929,11 @@ fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
                             let byte = &mut expected[usize::from(addr - 0x4f00)];
                             *byte = (*byte & mask[usize::from(idx)]) | pixel[usize::from(idx)];
                         }
+                        if enabled {
+                            let r = vm.cpu().registers();
+                            assert_eq!((r.a, r.x, r.y), (17, start.wrapping_add(48), 3));
+                            assert_eq!(r.status & 0x83, 3); // CMP #17 leaves C and Z set.
+                        }
                         let ram = vm.bus().ram();
                         for (name, value) in
                             [("index", start.wrapping_add(48)), ("col", 3), ("row", 17)]

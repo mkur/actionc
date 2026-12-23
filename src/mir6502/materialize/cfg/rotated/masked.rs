@@ -54,6 +54,85 @@ fn crossing_budget(rows: i32, width: i32) -> i32 {
     rows * (width - 1) + rows + rows - 1
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Index {
+    Memory,
+    Row,
+    Nest,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Saving {
+    bytes: i32,
+    cycles: i32,
+}
+
+fn carry(
+    blocks: &mut [MirBlock],
+    cfg: &MirCfg,
+    l: &RotatedLoop,
+    rows: &Rows,
+    mode: Index,
+    addr: u16,
+) -> Option<Saving> {
+    let x = MirDef::Reg(MirReg::X);
+    let load = |m: &MirMem| MirOp::Load {
+        dst: x.clone(),
+        src: MirAddr::Direct(m.clone()),
+        width: MirWidth::Byte,
+    };
+    let store = MirOp::Store {
+        dst: MirAddr::Direct(rows.index.clone()),
+        src: MirValue::Def(x.clone()),
+        width: MirWidth::Byte,
+    };
+    let body = &mut blocks[cfg.block_index(l.body)?].ops;
+    if body.first()? != &load(&rows.index) {
+        return None;
+    }
+    body.remove(0);
+    let inc = body.len() - 2;
+    body[inc] = MirOp::UpdateReg {
+        op: MirUpdateOp::Inc,
+        reg: MirReg::X,
+    };
+    let (size, access) = if addr < 256 { (2, 3) } else { (3, 4) };
+    let n = i32::from(rows.rows);
+    let mut saving = Saving {
+        bytes: 2 * size - 1,
+        cycles: 2 * access * n * i32::from(l.bound),
+    };
+    let exit = match mode {
+        Index::Memory => return None,
+        Index::Row => {
+            // LDY #0 immediately after this load replaces N and Z.
+            blocks[cfg.block_index(l.preheader)?]
+                .ops
+                .insert(0, load(&rows.index));
+            saving.bytes -= 2 * size;
+            saving.cycles -= 2 * access * n;
+            l.exit
+        }
+        Index::Nest => {
+            let init = &mut blocks[cfg.block_index(rows.setup)?].ops;
+            // The following initial row load defines A and N/Z. The
+            // original initial STA moves to the sole exit as STX.
+            init.splice(4..6, [load(&rows.start)]);
+            rows.exit
+        }
+    };
+    let b = &mut blocks[cfg.block_index(exit)?];
+    shift_fused_producer_after_insert(&mut b.terminator, b.id, 0, 1);
+    b.ops.insert(0, store);
+    Some(saving)
+}
+
+struct Variant {
+    choice: Choice,
+    direct: bool,
+    index: Index,
+}
+
 pub(super) fn choose(
     f: &Facts,
     l: &RotatedLoop,
@@ -62,46 +141,129 @@ pub(super) fn choose(
     rows: Rows,
     y: &Choice,
     reads: &MaskedReads,
+    x_dead: bool,
     stats: &mut MirPeepholeStats,
 ) -> Option<Choice> {
     let id = f.r.id;
-    let (bytes, per_byte) = match direct_saving(f, l, homes, &rows, reads) {
-        Ok(x) => x,
-        Err(reason) => {
-            stats.record_site(id, "masked-direct-declined", reason.to_string());
-            return None;
-        }
-    };
+    let operands = direct_saving(f, l, homes, &rows, reads);
+    if let Err(reason) = operands {
+        stats.record_site(id, "masked-direct-declined", reason);
+    }
     let n = i32::from(rows.rows);
     let w = i32::from(l.bound);
-    let mut blocks = y.blocks.clone();
-    let b = &mut blocks[f.cfg.block_index(l.body)?];
-    direct(&mut b.ops, &rows);
-    if b.ops[..b.ops.len()-1]
-        .iter()
-        .any(|op| !supported(op) || !rotated::disjoint(op, id, addr, f.map))
-    {
-        return None;
+    let body = f.cfg.block_index(l.body)?;
+    let index = homes.address(f.r, &rows.index, f.map);
+    let can_carry = index.is_some()
+        && (rows.row_clobber
+            || (x_dead && machine_register_dead_on_entry(&f.live, rows.exit, MirReg::X)));
+    if !can_carry {
+        stats.record_site(
+            id,
+            "masked-index-declined",
+            if index.is_none() {
+                "index ownership"
+            } else {
+                "observable exit X"
+            },
+        );
     }
-    let saved = per_byte * n * w - crossing_budget(n, w);
-    if saved <= 0
-        || estimated_layout_control_bytes(&blocks) > estimated_layout_control_bytes(&y.blocks)
-    {
-        return None;
+    let mut best: Option<Variant> = None;
+    for fused in [false, true] {
+        let saving = if fused {
+            let Ok((bytes, per_byte)) = operands else {
+                continue;
+            };
+            Saving {
+                bytes,
+                cycles: n * w * per_byte,
+            }
+        } else {
+            Saving::default()
+        };
+        for mode in [Index::Memory, Index::Row, Index::Nest] {
+            if mode == Index::Memory && !fused
+                || mode != Index::Memory && !can_carry
+                || mode == Index::Nest && rows.row_clobber
+            {
+                continue;
+            }
+            let mut blocks = y.blocks.clone();
+            let ops = &mut blocks[body].ops;
+            if fused {
+                direct(ops, &rows);
+            }
+            if ops[..ops.len() - 1]
+                .iter()
+                .any(|op| !supported(op) || !rotated::disjoint(op, id, addr, f.map))
+            {
+                continue;
+            }
+            let mut delta = saving;
+            if mode != Index::Memory {
+                let Some(s) = carry(&mut blocks, &f.cfg, l, &rows, mode, index?) else {
+                    continue;
+                };
+                delta.cycles += s.cycles;
+                delta.bytes += s.bytes;
+            }
+            delta.cycles -= crossing_budget(n, w);
+            if delta.bytes < 0
+                || delta.cycles <= 0
+                || estimated_layout_control_bytes(&blocks)
+                    > estimated_layout_control_bytes(&y.blocks)
+            {
+                stats.record_site(
+                    id,
+                    "masked-cost-declined",
+                    format!("direct={fused} X={mode:?}"),
+                );
+                continue;
+            }
+            let bytes = y.bytes.checked_sub(delta.bytes as usize)?;
+            let cycles_saved = y.cycles_saved * n + delta.cycles;
+            if best
+                .as_ref()
+                .is_none_or(|v| (cycles_saved, v.choice.bytes) > (v.choice.cycles_saved, bytes))
+            {
+                best = Some(Variant {
+                    choice: Choice {
+                        reg: MirReg::Y,
+                        bytes,
+                        cycles_saved,
+                        blocks,
+                    },
+                    direct: fused,
+                    index: mode,
+                });
+            }
+        }
     }
-    stats.record(id, "masked-direct");
+    let v = best?;
+    if v.direct {
+        stats.record(id, "masked-direct");
+    }
+    if v.index != Index::Memory {
+        stats.record(
+            id,
+            if v.index == Index::Nest {
+                "masked-index-nest"
+            } else {
+                "masked-index-row"
+            },
+        );
+    }
     stats.record_site(
         id,
-        "masked-direct",
+        "masked-update",
         format!(
-            "setup {:?} exit {:?} row {:?} bound {} index {:?} from {:?} staging {:?}",
-            rows.setup, rows.exit, rows.row, rows.bound, rows.index, rows.start, rows.scratch
+            "direct={} X={:?} row {:?} bound {} staging {:?} saving {} bytes vs Y",
+            v.direct,
+            v.index,
+            rows.row,
+            rows.bound,
+            rows.scratch,
+            y.bytes - v.choice.bytes
         ),
     );
-    Some(Choice {
-        reg: MirReg::Y,
-        bytes: y.bytes.checked_sub(bytes as usize)?,
-        cycles_saved: y.cycles_saved * n + saved,
-        blocks,
-    })
+    Some(v.choice)
 }

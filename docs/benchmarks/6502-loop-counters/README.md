@@ -138,3 +138,7 @@ retained the per-byte X load, memory increment and staging write. Direct
 operands reduced the routine to 76 bytes and 2,308 cycles (2,313 crossing).
 The eight-sprite draw took 21,007 cycles. Across four effects Atari800
 reported 3,992 single-blank intervals on PAL and 2,396 doubles on NTSC.
+
+Slice 5 kept X across rows. The 73-byte routine took 2,020 cycles
+(2,025 crossing), with one final STX. The draw took 18,703 cycles.
+The PAL and NTSC publication intervals remained unchanged from slice 4.

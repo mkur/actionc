@@ -17,6 +17,7 @@ pub(in crate::mir6502) struct Rows {
     pub locals: [MirMem; 2],
     pub scratch: Option<MirMem>,
     pub reorder: bool,
+    pub row_clobber: bool,
 }
 
 fn load(op: &MirOp, reg: MirReg) -> Option<&MirMem> {
@@ -227,10 +228,24 @@ pub(in crate::mir6502) fn analyze(
             mem: ptr,
             value: MirValue::ConstU8(step),
         },
+        between @ ..,
         _,
     ] = advance.ops.as_slice()
     else {
         return None;
+    };
+    // A row-local X definition can stay between the final store and
+    // the next reload. It rules out a continuous register lifetime.
+    let row_clobber = match between {
+        [] => false,
+        [
+            MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::X),
+                width: MirWidth::Byte,
+                ..
+            },
+        ] => true,
+        _ => return None,
     };
     let MirTerminator::Jump(edge) = &advance.terminator else {
         return None;
@@ -355,6 +370,7 @@ pub(in crate::mir6502) fn analyze(
         locals,
         scratch,
         reorder,
+        row_clobber,
     })
 }
 

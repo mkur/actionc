@@ -504,7 +504,7 @@ pub(in crate::mir6502::materialize) fn select(
     map: &MirPhysicalMemory,
     stats: &mut crate::mir6502::materialize::MirPeepholeStats,
 ) -> usize {
-    select_with_reads(r, homes, map, stats, &|| None)
+    select_with_reads(r, homes, map, stats, &|| None, &|_| false)
 }
 
 pub(in crate::mir6502::materialize) fn select_with_reads<'a>(
@@ -513,6 +513,7 @@ pub(in crate::mir6502::materialize) fn select_with_reads<'a>(
     map: &MirPhysicalMemory,
     stats: &mut crate::mir6502::materialize::MirPeepholeStats,
     reads: &dyn Fn() -> Option<&'a crate::mir6502::late_cleanup::MaskedReads<'a>>,
+    x_dead: &dyn Fn(crate::mir6502::ir::RoutineId) -> bool,
 ) -> usize {
     let mut applied = 0;
     while possible(r) {
@@ -547,9 +548,11 @@ pub(in crate::mir6502::materialize) fn select_with_reads<'a>(
                 && y.reg == MirReg::Y
                 && let Some(rows) = rotated::masked::analyze(r, &facts.cfg, &l, homes, map)
                 && let Some(reads) = reads()
+                && let Some(choice) = masked::choose(
+                    &facts, &l, homes, addr, rows, y, reads, x_dead(r.id), stats,
+                )
             {
-                return Some((l.test, masked::choose(&facts, &l, homes, addr, rows, y, reads, stats)
-                    .unwrap_or_else(|| winner.unwrap())));
+                return Some((l.test, choice));
             }
             winner.map(|c| (l.test, c))
         });
@@ -591,7 +594,7 @@ pub(in crate::mir6502::materialize) fn exits_preserved(
     old: &crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries,
     new: &crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries,
 ) -> bool {
-    use crate::mir6502::{ir::*, standalone::*};
+    use crate::mir6502::ir::*;
     let mut lost = BTreeSet::new();
     for r in &program.routines {
         let Some(a) = old.get(r.id) else { continue };
@@ -611,6 +614,20 @@ pub(in crate::mir6502::materialize) fn exits_preserved(
     if lost.is_empty() {
         return true;
     }
+    observed_x(program, old, Some(&lost)).is_disjoint(&lost)
+}
+
+/// With a set of lost preservation summaries we only need the matching
+/// call sites. With an exact change to X, a caller can forward a changed
+/// value even when both summaries call X clobbered. Propagate observations
+/// through every call which can reach a return without defining X.
+pub(in crate::mir6502::materialize) fn observed_x(
+    program: &crate::mir6502::MirProgram,
+    old: &crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries,
+    lost: Option<&BTreeSet<crate::mir6502::ir::RoutineId>>,
+) -> BTreeSet<crate::mir6502::ir::RoutineId> {
+    use crate::mir6502::{ir::*, standalone::*};
+    let mut forwards: BTreeMap<RoutineId, Vec<RoutineId>> = BTreeMap::new();
     let mut escaped = BTreeSet::new();
     for item in program.machine_blocks.iter().flat_map(|m| &m.items) {
         if let MirMachineItem::Relocation {
@@ -640,11 +657,19 @@ pub(in crate::mir6502::materialize) fn exits_preserved(
                 visit_storage_init_routines(init, &mut escaped);
             }
         }
-        let live = std::cell::LazyCell::new(|| {
-            MirCfg::from_routine(r)
-                .ok()
-                .map(|cfg| MirMachineLiveness::analyze_with_known_callees(r, &cfg, old))
+        if lost.is_none() && (!matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry)
+            || r.direct_result_abi != Some(MirDirectResultAbi::Void))
+        {
+            escaped.insert(r.id);
+        }
+        let cfg = std::cell::LazyCell::new(|| MirCfg::from_routine(r).ok());
+        let analyze = |x| cfg.as_ref().map(|cfg| {
+            MirMachineLiveness::analyze_with_return_registers_and_known_callees(
+                r, cfg, MirRegisterSet { x, ..Default::default() }, old,
+            )
         });
+        let live = std::cell::LazyCell::new(|| analyze(false));
+        let with_return = std::cell::LazyCell::new(|| analyze(true));
         for b in &r.blocks {
             visit_terminator_routines(&b.terminator, &mut escaped);
             for (op_index, op) in b.ops.iter().enumerate() {
@@ -653,23 +678,28 @@ pub(in crate::mir6502::materialize) fn exits_preserved(
                     target: MirCallTarget::Routine(id),
                     ..
                 } = op
-                    && lost.contains(id)
-                    && !live.as_ref().is_some_and(|l| {
-                        l.register_dead_after(
-                            MirReg::X,
-                            MirSite::Op {
-                                block: b.id,
-                                op_index,
-                            },
-                        ) == Ok(true)
-                    })
+                    && lost.is_none_or(|ids| ids.contains(id))
                 {
-                    return false;
+                    let site = MirSite::Op { block: b.id, op_index };
+                    let dead = |l: &MirMachineLiveness| l.register_dead_after(MirReg::X, site) == Ok(true);
+                    if !live.as_ref().is_some_and(dead) {
+                        escaped.insert(*id);
+                    } else if lost.is_none() && !with_return.as_ref().is_some_and(dead) {
+                        forwards.entry(r.id).or_default().push(*id);
+                    }
                 }
             }
         }
     }
-    escaped.is_disjoint(&lost)
+    let mut work: Vec<_> = escaped.iter().copied().collect();
+    while let Some(caller) = work.pop() {
+        for &callee in forwards.get(&caller).into_iter().flatten() {
+            if escaped.insert(callee) {
+                work.push(callee);
+            }
+        }
+    }
+    escaped
 }
 
 #[cfg(test)]

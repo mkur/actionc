@@ -110,6 +110,7 @@ fn apply_with_bounded_calls_traced(
             base.is_some_and(|base| address.wrapping_sub(base) >= bytes)
         })
     };
+    let observed_x = std::cell::LazyCell::new(|| cfg::rotated::observed_x(proofs, known, None));
     let local_reads = std::cell::LazyCell::new(|| {
         crate::mir6502::late_cleanup::MaskedReads::new(baseline, proofs, map, &scratch_reads)
     });
@@ -330,7 +331,7 @@ fn apply_with_bounded_calls_traced(
         record_prehome_rewrite_result(r.id, result, &mut stats);
         if cfg {
             let carried = cfg::rotated::select_with_reads(
-                r, counters, map, &mut stats, &|| Some(&local_reads),
+                r, counters, map, &mut stats, &|| Some(&local_reads), &|id| !observed_x.contains(&id),
             );
             if carried != 0 {
                 affected.insert(r.id);

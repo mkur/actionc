@@ -1977,3 +1977,111 @@ fn masked_direct_protects_later_local_reads_and_physical_observers() {
     );
     assert_eq!(selected(&p, &map), 0);
 }
+
+#[test]
+fn masked_index_lifetime_is_independent_of_direct_operands() {
+    use crate::mir6502::ir::*;
+    let input = placed_rows();
+    let map = memory(&input, &input, 0x3000).unwrap();
+    let id = input.routines[0].id;
+    let check = |p: &MirProgram, expected: [usize; 3]| {
+        let (_, stats) = masked_trial(p, &map);
+        assert_eq!(
+            ["masked-direct", "masked-index-row", "masked-index-nest"]
+                .map(|rule| stats.count_for(id, rule)),
+            expected
+        );
+    };
+    check(&input, [1, 0, 1]);
+    let mut row = input.clone();
+    let transition = row.routines[0]
+        .blocks
+        .iter_mut()
+        .find(|b| matches!(b.ops.first(), Some(MirOp::AddByteToWordMem { .. })))
+        .unwrap();
+    transition.ops.insert(
+        1,
+        MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::X),
+            value: 7,
+            width: MirWidth::Byte,
+        },
+    );
+    check(&row, [1, 1, 0]);
+    let mut persistent = input.clone();
+    let read = MirOp::Load {
+        dst: MirDef::Reg(MirReg::A),
+        src: MirAddr::Direct(MirMem::Absolute(0xc2)),
+        width: MirWidth::Byte,
+    };
+    persistent.routines[1].blocks[0].ops.insert(0, read.clone());
+    check(&persistent, [0, 0, 1]);
+    row.routines[1].blocks[0].ops.insert(0, read);
+    check(&row, [0, 0, 0]); // loading and storing X per row alone would grow the loop
+
+    let mut changed = input.clone();
+    let consume = MirOp::Store {
+        dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
+        src: MirValue::Def(MirDef::Reg(MirReg::X)),
+        width: MirWidth::Byte,
+    };
+    changed.routines[0]
+        .blocks
+        .last_mut()
+        .unwrap()
+        .ops
+        .push(consume.clone());
+    // X is live through the original Y-indexed loads, so even the
+    // earlier column-in-Y substitution must leave this loop alone.
+    check(&changed, [0, 0, 0]);
+    let mut changed = input.clone();
+    let caller = &mut changed.routines[1];
+    let b = caller
+        .blocks
+        .iter_mut()
+        .find(|b| b.ops.iter().any(|op| matches!(op, MirOp::Call { .. })))
+        .unwrap();
+    b.ops.push(consume);
+    check(&changed, [1, 0, 0]);
+}
+
+#[test]
+fn masked_index_protects_x_forwarded_by_tail_call() {
+    use crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries;
+    use crate::mir6502::ir::*;
+    let mut p = fixture(
+        "BYTE i PROC First() i==+1 RETURN PROC Next() First() RETURN PROC Main() Next() RETURN",
+    );
+    let id = p.routines[0].id;
+    let observed = |p: &MirProgram| {
+        cfg::rotated::observed_x(p, &MirKnownCalleeSummaries::analyze_for_rewriting(p), None)
+            .contains(&id)
+    };
+    assert!(!observed(&p));
+    p.routines[2]
+        .blocks
+        .last_mut()
+        .unwrap()
+        .ops
+        .push(MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
+            src: MirValue::Def(MirDef::Reg(MirReg::X)),
+            width: MirWidth::Byte,
+        });
+    assert!(observed(&p));
+    p.routines[1]
+        .blocks
+        .last_mut()
+        .unwrap()
+        .ops
+        .push(MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::X),
+            value: 3,
+            width: MirWidth::Byte,
+        });
+    assert!(!observed(&p));
+    p.routines[1].blocks.last_mut().unwrap().ops.pop();
+    p.routines[2].blocks.last_mut().unwrap().ops.pop();
+    p.routines[1].abi = MirRoutineAbi::ActionObservable;
+    assert!(observed(&p));
+}
