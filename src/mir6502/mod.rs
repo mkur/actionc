@@ -985,6 +985,22 @@ fn runtime_bindings(
             }
         })
         .collect::<Vec<_>>();
+    for entry in routine_addresses {
+        if let Some(helper) = entry.name.strip_prefix("ACTION.RUNTIME.ACTIONC::")
+            && (helper.starts_with("Capture_r") || helper == "CaptureBreak")
+        {
+            bindings.push(crate::codegen::CodegenRuntimeBinding {
+                helper: helper.to_owned(),
+                implementation: entry.name.clone(),
+                address: Some(entry.address),
+                reason: "callee parameter capture".into(),
+                origin: "compiler-generated runtime".into(),
+                suppressed_default: None,
+                kind: crate::codegen::CodegenRuntimeBindingKind::CompilerHelper,
+                license: None,
+            });
+        }
+    }
     if mir
         .runtime_helpers
         .iter()

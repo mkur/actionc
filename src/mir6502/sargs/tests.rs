@@ -91,3 +91,49 @@ fn sargs_binding_requires_exact_frame_position_and_break_closure() {
         }
     }
 }
+
+#[test]
+fn sargs_generated_entry_has_a_relocated_copy_and_no_descriptor() {
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (p, i) = generated(runtime);
+        for origin in [0x3000, 0x41c7] {
+            let mut out = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
+            let summary = emit::emit_program(&p, origin, &mut out).unwrap();
+            let output = codegen_output(
+                out.finish_with_relocations().unwrap(),
+                origin,
+                summary,
+                runtime,
+                &p,
+            );
+            let address = |name: &str| {
+                output
+                    .map
+                    .routine_addresses
+                    .iter()
+                    .find(|r| r.name == name)
+                    .unwrap()
+                    .address
+            };
+            let name = format!("ACTION.RUNTIME.ACTIONC::Capture_r{}", p.routines[i].id.0);
+            let entry = address(&name);
+            let at = |addr: u16| &output.bytes[(addr - origin) as usize..];
+            assert_eq!(
+                &at(address("Receive"))[..3],
+                &[0x20, entry as u8, (entry >> 8) as u8]
+            );
+            let copy = at(entry);
+            assert_eq!(
+                &copy[..12],
+                &[
+                    0x85, 0xa0, 0x86, 0xa1, 0x84, 0xa2, 0xa0, 4, 0xb9, 0xa0, 0, 0x99
+                ]
+            );
+            assert_eq!(&copy[14..17], &[0x88, 0x10, 0xf7]);
+            assert_eq!(address("ACTION.RUNTIME.ACTIONC::CaptureBreak"), entry + 17);
+            let listing = crate::compiler::artifacts::format_listing_with_boundaries(&output);
+            assert!(!listing.contains("; SArgs descriptor"));
+            assert!(listing.contains("CaptureBreak"), "{listing}");
+        }
+    }
+}

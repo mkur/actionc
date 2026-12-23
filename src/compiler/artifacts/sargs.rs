@@ -57,6 +57,23 @@ impl SArgsListing {
                 .collect(),
             ..Self::default()
         };
+        // The generated call carries no inline data. Recover its frame from
+        // the owning signature and parameter symbols, never from code bytes.
+        let generated: BTreeSet<_> = output.map.runtime_bindings.iter()
+            .filter(|binding| binding.helper.starts_with("Capture_r"))
+            .filter_map(|binding| binding.address)
+            .collect();
+        if !generated.is_empty() {
+            for call in instructions.iter().filter(|i| i.mnemonic == "JSR") {
+                if call.bytes.get(1..).and_then(le_u16_from_slice)
+                    .is_some_and(|target| generated.contains(&target))
+                {
+                    for param in parameters_at(output, call.address, None).unwrap_or_default() {
+                        listing.parameters.insert(param.address, param);
+                    }
+                }
+            }
+        }
         for pair in instructions.windows(2) {
             let [call, data] = pair else { unreachable!() };
             // The disassembler marks the three-byte payload only for a known
@@ -222,20 +239,28 @@ fn frame_parameters(
     output: &CodegenOutput,
     data: &DisassembledInstruction,
 ) -> Option<Vec<FrameParameter>> {
+    let base = le_u16_from_slice(&data.bytes)?;
+    let count = u16::from(data.bytes[2]) + 1;
+    parameters_at(output, data.address, Some((base, count)))
+}
+
+fn parameters_at(
+    output: &CodegenOutput,
+    address: u16,
+    descriptor: Option<(u16, u16)>,
+) -> Option<Vec<FrameParameter>> {
     let owner = output
         .map
         .routine_ranges
         .iter()
-        .find(|routine| data.address >= routine.start && data.address < routine.end)?;
+        .find(|routine| address >= routine.start && address < routine.end)?;
     let signature = output
         .map
         .routine_signatures
         .iter()
         .find(|signature| signature.name.eq_ignore_ascii_case(&owner.name))?;
-    let base = le_u16_from_slice(&data.bytes)?;
-    let count = u16::from(data.bytes[2]) + 1;
     let names = ListingNames::from_output(output);
-    let mut cursor = base;
+    let mut cursor = descriptor.map(|(base, _)| base);
     let mut params = Vec::new();
     for param in &signature.params {
         let name = strip_routine_lexical_prefix(&param.name, &owner.name);
@@ -246,11 +271,11 @@ fn frame_parameters(
             symbol.kind == CodegenSymbolKind::Parameter
                 && matches!(&symbol.scope, CodegenSymbolScope::Routine(routine) if routine.eq_ignore_ascii_case(&owner.name))
                 && strip_routine_lexical_prefix(&symbol.name, &owner.name).eq_ignore_ascii_case(name)
-                && symbol.address == cursor
+                && cursor.is_none_or(|a| symbol.address == a)
                 && storage_listing_size(symbol) == param.width
         })?;
         params.push(FrameParameter {
-            address: cursor,
+            address: symbol.address,
             width: param.width,
             name: names.parameter_name(&owner.name, name).to_string(),
             // Array parameters carry an address, not an array element.
@@ -260,9 +285,14 @@ fn frame_parameters(
                 param.type_name.clone()
             },
         });
-        cursor = cursor.checked_add(param.width)?;
+        cursor = Some(symbol.address.checked_add(param.width)?);
     }
-    (cursor.checked_sub(base)? == count).then_some(params)
+    if let Some((base, count)) = descriptor {
+        if cursor?.checked_sub(base)? != count {
+            return None;
+        }
+    }
+    Some(params)
 }
 
 fn word_directive(

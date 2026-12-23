@@ -1,3 +1,4 @@
+mod sargs;
 use std::collections::{HashMap, HashSet};
 
 use crate::asm6502::InlineAsmRelocationKind;
@@ -391,6 +392,7 @@ fn emit_with_layout(
         for routine in &mir.routines {
             emit_routine(&mut ctx, routine, emitter);
         }
+        sargs::entries(&mut ctx, emitter);
         if ctx.diagnostics.is_empty() {
             Ok((ctx.summary, ctx.layout))
         } else {
@@ -487,6 +489,7 @@ fn emission_probe_for_layout_traced(
     for routine in &mir.routines {
         emit_routine(&mut ctx, routine, &mut emitter);
     }
+    sargs::entries(&mut ctx, &mut emitter);
     (emitter.position() as u16, ctx.measurements, ctx.diagnostics)
 }
 
@@ -3630,10 +3633,7 @@ fn emit_op(
             emitter,
         ),
         MirOp::Call { target, .. } => emit_call(ctx, routine, block, target, emitter),
-        MirOp::SArgsCapture { generated: Some(_), .. } => {
-            unsupported(ctx, routine, block, "generated capture requires a bound entry");
-        }
-        MirOp::SArgsCapture { first_param, byte_count, .. } => {
+        MirOp::SArgsCapture { first_param, byte_count, generated, .. } => {
             // The descriptor copies a contiguous frame; validate actual layout too.
             let target_mem = MirMem::Param { id: *first_param, offset: 0 };
             let start = ctx.layout.direct_mem(routine, &target_mem).map(resolved_mem_address);
@@ -3650,6 +3650,10 @@ fn emit_op(
             });
             if !contiguous || !(1..=256).contains(byte_count) {
                 unsupported(ctx, routine, block, "SArgs capture frame is not contiguous");
+                return;
+            }
+            if generated.is_some() {
+                emitter.emit_jsr_label(sargs::label(routine), SYNTHETIC_SPAN);
                 return;
             }
             // Emit the helper and its descriptor atomically; this is never a tail call.
