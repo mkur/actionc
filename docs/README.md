@@ -207,6 +207,12 @@ crowding the active reference set.
 - [MIR6502 address generation and reuse](MIR6502_ADDRESS_GENERATION_DESIGN.md)
   - rules for scaling record indices, using resident pointers and
     sharing row calculations safely.
+- [MIR6502 pointer scratch and native indexed accesses](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
+  - proposed unguarded byte copies for ordinary pointers, protection of
+    volatile and explicit hardware accesses, and measured Boing variants.
+- [MIR6502 pointer scratch and native indexed copy implementation plan](MIR6502_POINTER_SCRATCH_OBSERVATION_IMPLEMENTATION_PLAN.md)
+  - seven slices covering volatile address tracking, scratch lifetimes,
+    direct byte copies and Boing's column counter in Y.
 - [MIR6502 address generation implementation plan](MIR6502_ADDRESS_GENERATION_IMPLEMENTATION_PLAN.md)
   - staged record, pointer and row optimizations with per-slice correctness,
     image size and cycle checks.

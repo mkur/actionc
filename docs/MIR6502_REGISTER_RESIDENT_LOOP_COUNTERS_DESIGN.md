@@ -45,8 +45,8 @@ Two experiments separate the effects.
   Lander with Y took 1,787 cycles in 58 bytes (17.7% fewer cycles),
   retaining the scratch store. Boing with X took 37,396 cycles in 84
   bytes (11.8% fewer cycles), retaining both address additions.
-  The faster 13,696-cycle Boing trial also changed bus accesses and
-  scratch writes. Its safety remains unproved.
+  The 13,696-cycle Boing trial is the target of the subsequent
+  [native indexed access design](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md#boing-selection-and-measured-alternatives).
 
 Explicit placement alone is a poor selection rule. In the fixed Action!
 Boing build extra pointer copies raise the cost from 42,388 to 61,123
@@ -131,7 +131,8 @@ to the byte whose stores would disappear.
 2. Account for every logical use and definition. An ordinary pointer
    access cannot observe that private byte by guessing its address. Limit
    this exception to that byte. The source and destination may overlap
-   each other. Preserve their order, access count and bus effects.
+   each other. Preserve their access count and order. The counter
+   rewrite alone grants no permission to change addressing modes.
 3. Check [physical observations](../src/mir6502/analysis/record_bases.rs)
    and the expanded instruction effects against the actual layout.
    Reject conflicting numeric accesses, ABI uses, scratch, wider accesses
@@ -173,7 +174,7 @@ flag at each use, including the first iteration. Removing `TAY` can
 change N and Z, `STY` sets neither, and `CPY` supplies C, N and Z while
 preserving V. A matching branch alone proves too little.
 
-**Boing uses X for the column.** Supply A with `TXA` at each of the two
+**Boing uses X while both address additions remain.** Supply A with `TXA` at each of the two
 address additions. Retain the additions, scratch writes, Y equal to zero
 and original indirect accesses. Use `INX`, `CPX` and a final `STX`.
 Check transfer flags and carry inputs to both additions. The 6502 has
@@ -210,11 +211,14 @@ can reach a fixed cell. An earlier snapshot may differ from a fresh read.
 Prove discarded scratch writes, A and flag results dead or preserve them.
 Recheck after row updates. No pointer is hoisted out of the loop.
 
-Changing the effective address calculation requires its own
-[scratch and bus proofs](benchmarks/6502-shared-index/README.md#why-boing-keeps-the-additions).
-Boing's `$AA/$AB` pair also has named uses. With an unrestricted base,
-indexing `$D0FF` by one can read `$D000` before reaching `$D100`.
-Keeping the full additions avoids introducing that hardware read.
+The [original selector](benchmarks/6502-shared-index/README.md#why-boing-keeps-the-additions)
+requires known RAM pages. Under the [native indexed access policy](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md#native-indexed-accesses),
+ordinary copies may use the incidental bus reads of `(zp),Y`. Select
+the pointer operands first, then consider Y for the column across
+the whole row. Boing needs no page guard or special last iteration
+to restore scratch. Keep X and the full additions when the operand
+proof fails. Preserve live counter, register and flag results in both
+forms.
 
 ## Selection and fallback
 

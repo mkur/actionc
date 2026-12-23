@@ -12,6 +12,12 @@ It has a [separate implementation plan](MIR6502_UNEXPOSED_OBJECT_STORAGE_IMPLEME
 its [qualification](benchmarks/6502-unexposed-object-storage/README.md) records
 TN at 9,838 bytes. The historical scope and evidence below remain unchanged.
 
+The [pointer scratch and indexing policy](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
+reserves the MIR6502 pointer workspace for compiler use. Residual bytes
+are unspecified. Ordinary indexed copies permit native incidental reads.
+Which definition a read consumes and whether the addressing mode is
+legal remain separate questions.
+
 This note refines the interaction between
 [parameter/local home selection](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#proposed-extension-zp-homes-across-ordinary-calls)
 and [terminal cleanup](MIR6502_LATE_CLEANUP_DESIGN.md). It defines a narrow
@@ -97,7 +103,9 @@ callee invocation, and ABI bytes intentionally pass values between routines.
 
 The existing rule for active compiler temporaries and scratch remains in force:
 ordinary source pointer access does not expose compiler implementation storage.
-Explicit absolute storage, raw physical/assembly observations, ABI access and
+The [pointer workspace policy](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md#what-an-action-pointer-can-observe)
+excludes user reliance on incidental scratch contents.
+Supported absolute storage, physical and assembly observations, ABI access and
 escaped source objects retain their existing protection. This proposal grants
 no new permission to remove, merge or reorder pointee reads.
 

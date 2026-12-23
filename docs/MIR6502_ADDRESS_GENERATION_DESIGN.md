@@ -114,13 +114,22 @@ capture and right-hand-side evaluation order. If either can overwrite a
 pointer byte before use, retain the protective copy. A store through the
 pair can itself change a pointer cell. Recheck the next access against
 the entire write footprint, including both lanes of a word. Never replace
-two ordered accesses with an instruction that changes observable bus
-behavior. Preserve volatile and hardware accesses exactly.
+two ordered accesses with an instruction that changes their count or
+order. Preserve volatile and explicit hardware access semantics.
+
+**Ordinary byte copies may use native indexed addressing.** The
+[indexed access policy](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md#native-indexed-accesses)
+permits the incidental reads of `(zp),Y` even when the pointer value is
+unknown at compile time. No RAM-range proof or page guard is needed
+solely to select that addressing mode. The pair itself still needs
+valid ZP storage. Keep the existing fallback for volatile operations,
+known device addresses and unresolved physical restrictions.
 
 For a loop such as [Boing's Blit](../samples/reaction/boing.act#L170),
-the destination base changes between rows. A pair may survive the inner
-loop while the column advances in Y. Establish the base on first entry,
-check every backedge and invalidate or update it at the row boundary.
+prefer reading both resident pairs afresh as the column advances in Y.
+This keeps pointer updates visible on each iteration. A cached base
+requires a separate proof on first entry, every backedge and each row
+transition. The native addressing policy does not supply that proof.
 Moving a load before a zero-trip loop requires a separate safety proof.
 Use [pointer retention](MIR6502_POINTER_RETENTION_PLAN.md) for edges and
 calls. Joins require agreement on every incoming path. Unknown calls,

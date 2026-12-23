@@ -1157,8 +1157,36 @@ fn shared_index_selects_only_proved_ram_and_rechecks_layout() {
     let selected = select_costed(p.clone(), &config, 0x3000, false).unwrap();
     assert_ne!(selected, p);
     assert_eq!(selected.routines[0].frame, r.frame);
+}
+
+#[test]
+fn shared_index_parameters_with_and_without_an_exposed_destination() {
+    let exposed = format!(
+        "CARD address=$800\n{}",
+        COPY_BYTES.replace(" BYTE i", " BYTE i\n address=@dest")
+    );
+    for (text, dest) in [(COPY_BYTES, Some(0xa0)), (exposed.as_str(), None)] {
+        let p = placed_pointers(text, [dest, Some(0xa2)]);
+        let map = memory(&p, &p, 0x3000).unwrap();
+        let r = &p.routines[0];
+        let pair = |i: usize| {
+            let MirStorageBase::Param(id) = r.frame.params[i].base else {
+                panic!()
+            };
+            r.frame
+                .object_pointer_pair(&MirMem::Param { id, offset: 0 })
+                .map(|zp| zp.0)
+        };
+        assert_eq!((pair(0), pair(1)), (dest, Some(0xa2)));
+        assert!(shared_index::has_candidate(r));
+        assert!(shared_copy_plan(r, &map).is_none());
+    }
+}
+
+#[test]
+fn shared_index_rejects_explicit_device_and_unresolved_ranges() {
+    let residents = [Some(0xa0), Some(0xa2)];
     for text in [
-        COPY_BYTES.to_string(),
         RAM_COPY.replace("$50FF", "$D0FF"),
         RAM_COPY.replace("$54FE", "$D0FF"),
         RAM_COPY.replace("$50FF", "$FFFF"),
