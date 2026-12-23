@@ -144,8 +144,6 @@ pub(super) fn scratch_read_aliases(
         // lowered. The first three arguments were captured from A/X/Y.
         reads.push((Some(0xa3), coverage.capture_bytes - 3));
         reads.push((Some(0x100), 0x100));
-        reads.extend(super::runtime_contracts::SARGS_STATE.iter()
-            .map(|state| (Some(u16::from(state.address())), 1)));
     }
     for routine in &program.routines {
         for block in &routine.blocks {

@@ -1948,16 +1948,17 @@ impl Generator {
             && (!self.profile.enables_modern_optimizations()
                 || arg_bytes > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES)
         {
-            debug_assert_sargs_helper_abi(
-                &self.runtime_helpers.target(RuntimeHelperSlot::SArgs),
-                frame_base,
-                arg_bytes,
-            );
-            self.emit_jsr_runtime_helper(
-                RuntimeHelperSlot::SArgs,
-                self.runtime_helpers.target(RuntimeHelperSlot::SArgs),
-                routine.span,
-            );
+            let helper = RuntimeHelperSlot::SArgs;
+            let target = if self.profile.enables_modern_optimizations()
+                && !self.runtime_helpers.sargs_override
+            {
+                self.used_default_runtime_helpers.insert(helper);
+                RuntimeHelperTarget::Label(helper.owned_label())
+            } else {
+                self.runtime_helpers.target(helper)
+            };
+            debug_assert_sargs_helper_abi(&target, frame_base, arg_bytes);
+            self.emit_jsr_runtime_helper(helper, target, routine.span);
             let _ = self
                 .emitter
                 .emit_output_relative(frame_base, 0, CodegenRelocationKind::Word16);

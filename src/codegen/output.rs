@@ -49,6 +49,21 @@ impl Generator {
             });
         }
 
+        let copy = RuntimeHelperSlot::SArgs;
+        let copy_used = self.profile.enables_modern_optimizations()
+            && self.used_default_runtime_helpers.contains(&copy);
+        if copy_used {
+            let start = self.current_absolute_address();
+            let name = copy.owned_label();
+            self.emitter.bind_label(name.clone(), Span::new(0, 0)).map_err(|e| vec![e])?;
+            for &byte in crate::capture6502::COPY_BODY {
+                self.emitter.emit_u8(byte);
+            }
+            self.emitter.emit_u8(0x60);
+            self.routine_addresses.push(RoutineAddress { name: name.clone(), address: start });
+            self.routine_ranges.push(RoutineRange { name, start, end: self.current_absolute_address() });
+        }
+
         for helper in &self.used_wide_helpers {
             let start = self.current_absolute_address();
             self.emitter.bind_label(helper.label(), Span::new(0, 0)).map_err(|error| vec![error])?;
@@ -122,14 +137,16 @@ impl Generator {
             })
             .collect::<Vec<_>>();
         runtime_bindings.extend(self.used_default_runtime_helpers.iter().copied()
-            .filter(|helper| helper.is_owned_division())
+            .filter(|helper| helper.is_owned_division() || (copy_used && *helper == copy))
             .map(|helper| CodegenRuntimeBinding {
                 helper: helper.name().to_string(),
                 implementation: helper.owned_label(),
                 address: self.emitter.labels.get(&helper.owned_label())
                     .map(|offset| origin.wrapping_add(*offset as u16)),
-                reason: "modern integer division/remainder".to_string(),
-                origin: "compiler-owned 6502 arithmetic".to_string(),
+                reason: if helper == copy { "parameter-frame capture" }
+                    else { "modern integer division/remainder" }.to_string(),
+                origin: if helper == copy { "compiler-generated runtime" }
+                    else { "compiler-owned 6502 arithmetic" }.to_string(),
                 suppressed_default: None,
                 kind: CodegenRuntimeBindingKind::CompilerHelper,
                 license: None,
@@ -165,6 +182,7 @@ impl Generator {
         }));
         let mut classic_runtime_requirements: Vec<String> = self.used_default_runtime_helpers
             .iter()
+            .filter(|helper| !copy_used || **helper != copy)
             .map(|helper| {
                 if helper.is_owned_division() { "Error" } else { helper.name() }.to_string()
             })

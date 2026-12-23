@@ -79,7 +79,7 @@ fn sargs_descriptors_and_parameter_storage_are_typed_and_named() {
                     assert_parameter(&listing, "param_Indirect_ptr:", ".WORD $0000", "ptr");
                     assert_parameter(&listing, "param_Indirect_items:", ".WORD $0000", "items");
                 }
-                if runtime == Runtime::Standalone {
+                if runtime == Runtime::Standalone && mode == CompileMode::Compatibility {
                     let lines = listing.lines().collect::<Vec<_>>();
                     let at = lines
                         .iter()
@@ -193,25 +193,22 @@ impl Drop for TestDir {
 }
 
 #[test]
-fn generated_capture_keeps_inline_parameter_names_and_decodes_the_continuation() {
+fn modern_capture_keeps_inline_parameter_names_and_decodes_the_continuation() {
     let path = fixture().with_file_name("mads_generated_capture.act");
     for origin in [0x3000, 0x30fe, 0x41c7] {
         let options = CompileOptions::for_mode(CompileMode::Mir6502)
             .with_runtime(Runtime::Standalone)
             .with_origin(origin);
         let selected = compile_file(&path, &options).unwrap();
-        assert!(!selected.warnings().is_empty(), "the linked Break still uses SYSLIB");
+        assert!(selected.warnings().is_empty());
         let listing = selected.source_listing();
-        assert_payloads(&listing, 0);
+        assert_payloads(&listing, 1);
         assert_parameter(&listing, "param_Receive_a:", ".BYTE $00", "a");
         assert_parameter(&listing, "param_Receive_b:", ".WORD $0000", "b");
         assert_parameter(&listing, "param_Receive_d:", ".BYTE $00", "d");
-        let mut lines = listing.lines();
-        lines.find(|l| l.trim_start().starts_with("JSR.A proc_actionc_Capture_r")).unwrap();
-        assert!(lines.next().unwrap().trim_start().starts_with("LDA #<(param_Receive_b)"));
         assert!(!listing.contains("proc_syslib_SArgs"));
-        let generic = compile_file(&path, &options.with_initial_error_handler_exits(false)).unwrap();
-        assert_payloads(&generic.source_listing(), 1);
-        assert!(selected.object_bytes().len() < generic.object_bytes().len());
+        assert!(listing.contains("LDA #<(param_Receive_b)"));
+        let returning = compile_file(&path, &options.with_initial_error_handler_exits(false)).unwrap();
+        assert_eq!(selected.object_bytes(), returning.object_bytes());
     }
 }

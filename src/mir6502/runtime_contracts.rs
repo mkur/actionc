@@ -144,12 +144,7 @@ pub(super) struct CaptureSummary {
     pub inputs: Vec<MirArgHome>,
     pub definitions: Vec<MirMem>,
     pub scratch: Vec<MirMem>,
-    pub state_reads: Vec<MirMem>,
 }
-
-/// Fixed program state observed by SArgs. ABI lanes and scratch belong to
-/// each invocation. On BREAK the helper also increments BRKKEY.
-pub(super) const SARGS_STATE: &[crate::codegen::ZeroPage] = &[crate::codegen::runtime_zp::BRKKEY];
 
 /// Structural facts also checked before a deferred helper binding is resolved.
 pub(super) fn canonical_sargs_capture(routine: &MirRoutine, op: &MirOp) -> bool {
@@ -174,7 +169,9 @@ pub(super) fn sargs_capture(
         if !binding.valid(program, routine) { return None; }
         binding.scratch()
     } else {
-        selected_helper(program, MirRuntimeHelper::SArgs)?;
+        let helper = selected_helper(program, MirRuntimeHelper::SArgs)?;
+        // Only a compiler-owned default can carry the copy-only contract.
+        if !matches!(helper.target, MirRuntimeHelperTarget::Routine(_)) { return None; }
         (0x82..=0x85).chain(0xa0..=0xa2).collect()
     };
     // All incoming bytes must fit in the ABI's $A0-based window.
@@ -201,9 +198,6 @@ pub(super) fn sargs_capture(
         definitions,
         scratch: scratch.into_iter()
             .map(|b| MirMem::FixedZeroPage(MirFixedZpSlot(b)))
-            .collect(),
-        state_reads: SARGS_STATE.iter()
-            .map(|state| MirMem::FixedZeroPage(MirFixedZpSlot(state.address())))
             .collect(),
     })
 }
@@ -261,10 +255,6 @@ mod tests {
                 offset: 1
             }));
             assert_eq!(summary.scratch.len(), 7);
-            assert_eq!(
-                summary.state_reads,
-                vec![MirMem::FixedZeroPage(MirFixedZpSlot(0x11))]
-            );
             for count in [0, 4, 6, 97, 256] {
                 let mut bad = op.clone();
                 if let MirOp::SArgsCapture { byte_count, .. } = &mut bad {

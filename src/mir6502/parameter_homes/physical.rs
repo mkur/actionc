@@ -8,7 +8,6 @@ use crate::mir6502::analysis::{
     known_callees::{fixed_storage_address, machine_storage_observations},
     record_bases::{MirPhysicalMemory, SourceBinding, SourceObject, SourceStorage},
 };
-use crate::mir6502::runtime_contracts::{SARGS_STATE, selected_helper};
 
 fn needs_proof(p: &MirProgram, r: &MirRoutine) -> bool {
     r.frame.local_homes.iter().flatten().any(|b| matches!(b.home, MirLocalHome::PersistentZeroPage(_)))
@@ -425,18 +424,12 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
     use crate::mir6502::analysis::sites::MirSite;
     use crate::mir6502::runtime_contracts::{buffers, library, library_invocation};
     let mut out = Vec::new();
-    let sargs = selected_helper(p, MirRuntimeHelper::SArgs).map(|helper| &helper.target);
     use crate::mir6502::runtime_contracts::observations::{Consumer, Observations};
     let coverage = match homes {
         Some(trace) => Observations::collect(p, Consumer::NamedHomes, trace),
         None => Observations::collect(p, Consumer::CaptureOnly, &Trace::disabled()),
     };
-    if sargs.is_some() {
-        out.extend(SARGS_STATE.iter().map(|state| (u16::from(state.address()), 1)));
-    }
     for r in &p.routines {
-        // The selected helper's only fixed program state is recorded above.
-        // Its BREAK dependencies remain separate routines in this inventory.
         if coverage.capture_body == Some(r.id) {
             continue;
         }
@@ -676,7 +669,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_sargs_exposes_program_state_in_both_runtimes() {
+    fn selected_sargs_only_exposes_argument_inputs_in_both_runtimes() {
         use crate::mir6502::{Mir6502Config, lower_program, materialize_program_with_origin_and_runtime};
         use crate::runtime::Runtime;
 
@@ -689,17 +682,14 @@ mod tests {
                 lower_program(&nir).unwrap(), &Mir6502Config::default(), 0x3000, runtime,
             ).unwrap();
             let seen = numeric_observations(&p, None).unwrap();
-            assert!(seen.contains(&(0x11, 1)));
-            // The indexed copy from $A0 exposes only the ABI lanes for this call.
-            assert!(!seen.iter().any(|&(base, bytes)| 0xe4u16.wrapping_sub(base) < bytes));
-            if runtime == Runtime::Standalone {
-                assert!(seen.contains(&(0x04c1, 1))); // Break saves the stack pointer.
-                assert!(seen.contains(&(0x000a, 1)) && seen.contains(&(0x000b, 1))); // Error's DOSVEC.
-                let helper = p.runtime_helpers.iter_mut().find(|h| h.helper == MirRuntimeHelper::SArgs).unwrap();
-                let MirRuntimeHelperTarget::Routine(owner) = helper.target else { panic!("expected linked SArgs") };
-                helper.binding = None;
-                assert_eq!(numeric_observations(&p, None).unwrap_err().routine_id, owner.0);
+            for address in [0x11, 0x04c1, 0x000a, 0x000b, 0xe4] {
+                assert!(!seen.iter().any(|&(base, bytes)| (address as u16).wrapping_sub(base) < bytes));
             }
+            let helper = p.runtime_helpers.iter_mut().find(|h| h.helper == MirRuntimeHelper::SArgs).unwrap();
+            helper.binding = None;
+            // Without the binding, the assembly inventory must include the
+            // entire indexed $A0,Y range instead of just the five ABI lanes.
+            assert!(numeric_observations(&p, None).unwrap().contains(&(0xa0, 256)));
         }
     }
 

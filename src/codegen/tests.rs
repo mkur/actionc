@@ -2187,15 +2187,11 @@ fn modern_parameter_prologue_uses_sargs_beyond_four_argument_bytes() {
     )
     .unwrap();
 
-    assert!(output.bytes.windows(6).any(|bytes| bytes
-        == [
-            opcode::JSR_ABS,
-            runtime_helper::CARTRIDGE_SARGS.low(),
-            runtime_helper::CARTRIDGE_SARGS.high(),
-            0x00,
-            0x30,
-            0x04,
-        ]));
+    let helper = output.map.runtime_bindings.iter().find(|b| b.helper == "SArgs").unwrap();
+    let [lo, hi] = helper.address.unwrap().to_le_bytes();
+    assert_eq!(helper.kind, CodegenRuntimeBindingKind::CompilerHelper);
+    assert!(output.bytes.windows(6).any(|bytes| bytes == [opcode::JSR_ABS, lo, hi, 0, 0x30, 4]));
+    assert!(output.bytes.ends_with(&[crate::capture6502::COPY_BODY, &[opcode::RTS]].concat()));
 }
 
 #[test]

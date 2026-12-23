@@ -91,6 +91,19 @@ Both standalone linking paths omit the four bytes following the jump. The
 resident runtime adapter declares the raw A/X/Y entry so the DOS handler
 receives all three register arguments directly.
 
+### Explicit BREAK checks
+
+In a modern Atari module with `USE SYS`, call `SYS.CheckBreak()` at a safe
+point. Each call tests BRKKEY (`$11`). Any nonzero value returns unchanged.
+On zero the routine increments BRKKEY to 1 and enters `SYS.Break()`.
+A returning handler resumes after the check. Calling `SYS.Break()`
+directly always dispatches and leaves BRKKEY alone.
+
+Only the legacy profile still checks for BREAK during ordinary SArgs
+parameter capture. A custom capture routine can implement its own policy.
+CIO status `$80` still invokes the existing status handler in both profiles.
+See the [migration guidance](CODEGEN_PROFILES.md#break-on-atari).
+
 ### Error handlers and zero-page homes
 
 The cartridge entry at `$04CB` is a writable three-byte jump. The standalone

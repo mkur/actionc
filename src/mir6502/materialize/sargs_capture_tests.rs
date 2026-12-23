@@ -17,7 +17,7 @@ fn sargs_capture_preserves_bytes_relocations_and_frame_protection() {
     for origin in [0x3000, 0x41c7] {
         let p = program(origin);
         mir6502::verify_program(&p, MirPhase::PreEmission).unwrap();
-        assert!(p.machine_blocks.is_empty());
+        assert_eq!(p.machine_blocks.len(), 1); // compiler-owned capture body
         let r = p.routines.iter().find(|r| r.name == "Capture").unwrap();
         let [MirOp::SArgsCapture { byte_count: 5, effects, .. }, ..] = &r.blocks[0].ops[..]
             else { panic!("missing typed capture"); };
@@ -36,7 +36,7 @@ fn sargs_capture_preserves_bytes_relocations_and_frame_protection() {
         let mut old = p.clone();
         let r = old.routines.iter_mut().find(|r| r.name == "Capture").unwrap();
         let name = r.frame.params[0].name.clone().unwrap();
-        let id = MirMachineBlockId(0);
+        let id = MirMachineBlockId(1);
         old.machine_blocks.push(MirMachineBlock { id, source_span: None, items: vec![
             MirMachineItem::AddressByte { high: false, name: name.clone() },
             MirMachineItem::AddressByte { high: true, name }, MirMachineItem::Byte(4),

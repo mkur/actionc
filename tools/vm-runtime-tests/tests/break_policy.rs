@@ -82,11 +82,7 @@ fn parameter_capture_key_access_by_profile() {
             )
             .unwrap();
             let entry = symbols::routine_address(&image.source_listing(), "Receive");
-            let polling = if mode == CompileMode::Compatibility {
-                n >= 3
-            } else {
-                n > 4
-            };
+            let polling = mode == CompileMode::Compatibility && n >= 3;
             for key in [0, 1, 0xff] {
                 let mut vm = start(image.object_bytes(), runtime, entry, key);
                 let dispatch = polling && key == 0;

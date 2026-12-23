@@ -37,6 +37,7 @@ pub(super) fn resolve_helpers(
         .filter(|d| matches!(d.target, MirRuntimeHelperTarget::Deferred))
         .map(|d| d.helper).collect::<Vec<_>>();
     bind_generated_byte_multiply(program);
+    bind_copy_only_sargs(program);
     for &helper in &defaults {
         if let MirRuntimeHelper::MulByteShiftAdd { shift } = helper {
             bind_generated_helper(program, helper, shift_add_body(shift));
@@ -401,14 +402,14 @@ mod tests {
             .filter_map(|decl| match decl.target {
                 MirRuntimeHelperTarget::KnownAbsolute(address) => Some(address),
                 MirRuntimeHelperTarget::Routine(_)
-                    if matches!(decl.helper, MirRuntimeHelper::Div | MirRuntimeHelper::Mod) =>
+                    if matches!(decl.helper, MirRuntimeHelper::Div | MirRuntimeHelper::Mod | MirRuntimeHelper::SArgs) =>
                 {
                     None
                 }
                 _ => panic!("cart service or owned helper not resolved"),
             })
             .collect::<Vec<_>>();
-        assert_eq!(addresses, vec![0xA000, 0xB5C0, 0xA0E6, 0xA0F5]);
+        assert_eq!(addresses, vec![0xA000, 0xB5C0, 0xA0E6]);
     }
 
     #[test]

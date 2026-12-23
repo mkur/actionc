@@ -571,7 +571,8 @@ fn assert_sargs_address_of_c(formatted: &str, bytes: &[u8], frame_low: u8, c_low
     assert!(
         bytes
             .windows(6)
-            .any(|bytes| bytes == [0x20, 0xF5, 0xA0, frame_low, 0x30, 0x04])
+            .any(|bytes| bytes[0] == 0x20 && bytes[3..] == [frame_low, 0x30, 0x04]
+                && bytes[1..3] != [0xF5, 0xA0])
     );
     assert!(
         bytes

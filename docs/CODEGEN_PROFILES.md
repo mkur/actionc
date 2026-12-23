@@ -80,6 +80,16 @@ generally produce the smallest binaries.
 Modern is also the profile used by maintained modernized sources under
 `samples/`, such as Toolkit and TN ports.
 
+### BREAK on Atari
+
+Modern classic and MIR6502 leave pending BREAK events alone when copying
+parameters, on cartridge and standalone. A compute loop that relied on
+the old entry check can now run indefinitely. With `USE SYS`, call
+[`SYS.CheckBreak()`](ATARI_RUNTIME_ERRORS.md#explicit-break-checks)
+once per frame or batch, when the program is ready to handle an event.
+Use `compatibility` to preserve the original SArgs polling points.
+An explicit `SET $4EE` still selects the program's own helper.
+
 ## Source Surface Changes
 
 Most syntax extensions documented in

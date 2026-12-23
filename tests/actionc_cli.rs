@@ -805,11 +805,9 @@ fn classic_standalone_links_sargs_for_five_byte_frames() {
         let map = String::from_utf8_lossy(&output.stdout);
         for sargs_dependency in ["ERROR", "BREAK", "SARGS"] {
             let linked = map.contains(&format!("M_ACTION_RUNTIME_SYSLIB_{sargs_dependency}_"));
-            assert!(
-                linked,
-                "missing {sargs_dependency} linkage for {profile}: {map}"
-            );
+            assert_eq!(linked, profile == "legacy", "{sargs_dependency} linkage for {profile}: {map}");
         }
+        assert_eq!(map.contains("ACTION.RUNTIME.ACTIONC::SArgs"), profile == "modern");
         for unused in ["LSHIFT", "RSHIFT", "MULTI", "DIVI", "REMI"] {
             assert!(
                 !map.contains(&format!("M_ACTION_RUNTIME_SYSLIB_{unused}_")),
@@ -868,7 +866,7 @@ fn standalone_source_listings_omit_library_source_annotations() {
         assert!(listing.contains("STA.Z $A0"), "{backend}: {listing}");
         assert!(!listing.contains("PUBLIC EXTERNAL PROC Poke"));
         assert!(
-            listing.contains("proc_syslib_SArgs:"),
+            !listing.contains("proc_syslib_SArgs:"),
             "{backend}: {listing}"
         );
         assert!(
@@ -883,7 +881,8 @@ fn standalone_source_listings_omit_library_source_annotations() {
         );
         assert!(!listing.contains("loc_m_action_runtime_"));
         assert!(!listing.contains("loc_action_runtime_"));
-        assert!(listing.contains("param_syslib_Error_err"));
+        let error = if backend == "classic" { "param_syslib_Error_err" } else { "param_resident_Error_err" };
+        assert!(listing.contains(error));
         assert!(!listing.contains("param_m_action_runtime_"));
         assert!(!listing.contains("param_action_runtime_"));
         if backend == "classic" {
@@ -998,23 +997,21 @@ fn mir6502_standalone_without_helpers_adds_no_runtime_routines() {
 #[test]
 fn mir6502_standalone_links_only_the_selected_capture_and_break_dependencies() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sargs.act");
-    for generic in [false, true] {
+    for returning in [false, true] {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_actionc-emit"));
         cmd.args(["--profile", "modern", "--backend", "mir6502", "--runtime", "standalone", "--emit-map"]);
-        if generic {
+        if returning {
             cmd.arg("--initial-error-handler-may-return");
         }
         let output = cmd.arg(&fixture).output().unwrap();
         let warnings = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{warnings}");
         let map = String::from_utf8_lossy(&output.stdout);
-        assert_eq!(map.contains("runtime-binding SArgs"), generic);
-        assert_eq!(map.contains("ACTION.RUNTIME.SYSLIB::SArgs"), generic);
-        assert_eq!(map.matches("runtime-binding Capture_r").count(), usize::from(!generic));
-        assert_eq!(map.contains("runtime-binding CaptureBreak"), !generic);
-        assert_eq!(map.contains("runtime-binding Break "), !generic);
-        assert!(map.contains("ACTION.RUNTIME.SYSLIB::Break"));
-        assert!(map.contains("ACTION.RUNTIME.SYSLIB::Error"));
+        assert!(map.contains("runtime-binding SArgs"));
+        assert!(map.contains("ACTION.RUNTIME.ACTIONC::SArgs"));
+        for unused in ["CaptureBreak", "Capture_r", "SYSLIB::SArgs", "SYSLIB::Break", "SYSLIB::Error"] {
+            assert!(!map.contains(unused), "{unused}: {map}");
+        }
         for unused in ["LShift", "RShift", "MultI", "DivI", "RemI"] {
             assert!(!map.contains(&format!("ACTION.RUNTIME.SYSLIB::{unused}")));
         }

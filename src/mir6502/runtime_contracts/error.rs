@@ -551,11 +551,8 @@ impl ErrorVector {
                         continue;
                     }
                     if matches!(op, MirOp::SArgsCapture { .. }) {
-                        // SArgs can dispatch BREAK. Its capture summary describes
-                        // normal return, not a program-installed callback.
-                        if handler.is_some() {
-                            return None;
-                        }
+                        // A verified copy cannot dispatch. Its stores must still
+                        // preserve the vector and the installed callback.
                         let capture = super::sargs_capture(program, r, op)?;
                         if !capture.definitions.iter().chain(&capture.scratch)
                             .all(|mem| fixed_write_is_safe(program, r, mem, 1, vector, origin))
