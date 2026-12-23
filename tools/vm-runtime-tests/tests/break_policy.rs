@@ -1,0 +1,135 @@
+//! Observe only accesses performed by the executable, including reads of a released key.
+use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+use actionc_vm::{BusAccess, CompilerVm};
+
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
+#[allow(dead_code)]
+#[path = "support/tn_symbols.rs"]
+mod symbols;
+
+fn start(image: &[u8], runtime: Runtime, entry: u16, key: u8) -> CompilerVm {
+    let (mut vm, profile) = support::vm_for(runtime);
+    vm.load_atari_object_for_execution(profile, image).unwrap();
+    let ram = vm.bus_mut().ram_mut();
+    ram.map(
+        0x600,
+        &[
+            0xa9,
+            1,
+            0xa2,
+            2,
+            0xa0,
+            3,
+            0x20,
+            entry as u8,
+            (entry >> 8) as u8,
+            0xea,
+        ],
+    )
+    .unwrap();
+    ram.map(0xa3, &[4, 5]).unwrap();
+    ram.map(0x4cb, &[0x4c, 0x80, 7]).unwrap();
+    ram.map(0xa, &[0x80, 7]).unwrap();
+    ram.map(0x780, &[0xee, 0x10, 9, 0x60]).unwrap(); // INC $910 / RTS
+    ram.write(0x910, 0);
+    ram.write(0x11, key);
+    vm.set_pc(0x600);
+    vm.bus_mut().add_watchpoint(0x11);
+    vm
+}
+
+fn execute(vm: &mut CompilerVm, expected: usize) {
+    let sp = vm.cpu().registers().sp;
+    let mut dispatched = 0;
+    for _ in 0..1000 {
+        let r = vm.cpu().registers();
+        if r.pc == 0x609 {
+            assert_eq!(r.sp, sp);
+            assert_eq!(dispatched, expected);
+            assert_eq!(vm.bus().ram().read(0x910), expected as u8);
+            return;
+        }
+        if r.pc == 0x780 {
+            assert_eq!((r.a, r.y), (0x80, 0x80));
+            assert_eq!(vm.bus().ram().read(0x4c1), r.sp);
+            assert_eq!(r.sp, sp.wrapping_sub(4));
+            dispatched += 1;
+        }
+        vm.step_cpu().unwrap();
+    }
+    panic!("failed to return at {:?}", vm.cpu().registers());
+}
+
+#[test]
+fn parameter_capture_key_access_by_profile() {
+    for (mode, runtime) in support::lanes() {
+        for (n, params, args, value) in [
+            (0, "", "", "7"),
+            (3, "BYTE a,b,c", "1,2,3", "c"),
+            (4, "BYTE a,b,c,d", "1,2,3,4", "d"),
+            (5, "BYTE a CARD b BYTE c,d", "1,2,3,4", "d"),
+        ] {
+            let source = support::Source::new(&format!(
+                "BYTE output=$900 CARD entry=$904\nPROC Receive({params}) output={value} RETURN\nPROC Main() entry=@Receive Receive({args}) RETURN"
+            ));
+            let image = compile_file(
+                &source.0,
+                &CompileOptions::for_mode(mode)
+                    .with_origin(0x3000)
+                    .with_runtime(runtime),
+            )
+            .unwrap();
+            let entry = symbols::routine_address(&image.source_listing(), "Receive");
+            let polling = if mode == CompileMode::Compatibility {
+                n >= 3
+            } else {
+                n > 4
+            };
+            for key in [0, 1, 0xff] {
+                let mut vm = start(image.object_bytes(), runtime, entry, key);
+                let dispatch = polling && key == 0;
+                execute(&mut vm, usize::from(dispatch));
+                let events: Vec<_> = vm
+                    .bus()
+                    .events()
+                    .iter()
+                    .filter(|e| e.address == 0x11)
+                    .collect();
+                assert_eq!(
+                    events.iter().any(|e| e.access == BusAccess::Read),
+                    polling,
+                    "{mode:?} {runtime:?} {n} {events:?}"
+                );
+                assert_eq!(
+                    events.iter().any(|e| e.access == BusAccess::Write),
+                    dispatch
+                );
+                assert_eq!(vm.bus().ram().read(0x11), if dispatch { 1 } else { key });
+                assert_eq!(vm.bus().ram().read(0x900), if n == 0 { 7 } else { n });
+            }
+        }
+    }
+}
+
+#[test]
+fn explicit_cartridge_sargs_keeps_polling_even_at_default_rom_address() {
+    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
+        let source = support::Source::new(
+            "BYTE output=$900 CARD entry=$904\nSET $4EE=$A0F5\nPROC Receive(BYTE a,b,c,d,e) output=e RETURN\nPROC Main() entry=@Receive Receive(1,2,3,4,5) RETURN",
+        );
+        let image = compile_file(
+            &source.0,
+            &CompileOptions::for_mode(mode)
+                .with_runtime(Runtime::ActionCart)
+                .with_origin(0x3000),
+        )
+        .unwrap();
+        let entry = symbols::routine_address(&image.source_listing(), "Receive");
+        let mut vm = start(image.object_bytes(), Runtime::ActionCart, entry, 0);
+        execute(&mut vm, 1);
+        assert_eq!(vm.bus().ram().read(0x11), 1);
+        assert_eq!(vm.bus().ram().read(0x900), 5);
+    }
+}
