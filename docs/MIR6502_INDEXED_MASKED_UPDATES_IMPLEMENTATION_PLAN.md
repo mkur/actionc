@@ -1,6 +1,7 @@
 # MIR6502 implementation plan for indexed masked byte updates
 
-23 December 2026 · Proposed · [Design](MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md)
+23 December 2026 · Implemented · [Design](MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md)
+· [Generated results](benchmarks/6502-loop-counters/README.md#generated-results)
 · [Listing trials](benchmarks/6502-loop-counters/masked-updates.csv)
 · [Current loop results](benchmarks/6502-loop-counters/README.md)
 
@@ -33,9 +34,9 @@ correctness control.
 | 6. Scratch once on entry | 75 | 1,881 | 1,886 | 17,591 | 50 / 60 |
 | 6. Alternative exit store | 79 | 1,886 | 1,891 | 17,631 | 50 / 60 |
 
-Only the first row is compiler output. The other rows are targets from
-hand-edited listings at origin $8000 with both tables at page offset
-$0B. Keep generated results separate. Record actual addresses, branch
+At planning time only the first row was compiler output. The other
+rows were targets from hand-edited listings at origin $8000 with both
+tables at page offset $0B. Keep generated results separate. Record actual addresses, branch
 crossings, selected homes, image size and the first failed proof for any
 missed opportunity. A different layout can change the cycle counts.
 

@@ -871,9 +871,18 @@ RETURN
 fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
     let source = include_str!("fixtures/masked_rows.act").replace("\r\n", "\n");
     for runtime in [Runtime::Standalone, Runtime::ActionCart] {
-        for enabled in [false, true] {
+        for (peepholes, retention, calls) in [
+            (false, false, false),
+            (false, true, false),
+            (true, false, false),
+            (true, false, true),
+            (true, true, true),
+        ] {
+            let enabled = peepholes && retention;
             let mut config = Mir6502Config::optimized();
-            config.enable_pointer_loop_retention = enabled;
+            config.enable_peepholes = peepholes;
+            config.enable_pointer_loop_retention = retention;
+            config.enable_bounded_call_pointer_retention = calls;
             let output = generate(&source, runtime, false, &config, 0x3000);
             let symbol = |name: &str| {
                 output

@@ -250,6 +250,8 @@ for runtime in cart standalone; do
     "fixtures/listing/mads_storage_runtime.act" '$3000' '$41C7' ast "$runtime"
   run_reorigin_case "register-copy-mir6502-$runtime" "mir6502" "modern" "mir6502" \
     "fixtures/runtime/register_copy_forwarding.act" '$3000' '$41C7' ast "$runtime"
+  run_reorigin_case "masked-rows-mir6502-$runtime" "mir6502" "modern" "mir6502" \
+    "tools/vm-runtime-tests/tests/fixtures/masked_rows.act" '$3000' '$41C7' ast "$runtime"
   for fixture in pointer_retention pointer_invariant_loop; do
     run_reorigin_case "$fixture-mir6502-$runtime" "mir6502" "modern" "mir6502" \
       "fixtures/runtime/$fixture.act" '$3000' '$41C7' ast "$runtime"
@@ -268,4 +270,4 @@ for runtime in cart standalone; do
     "fixtures/listing/mads_lexical_names.act" '$3000' '$41C7' ast "$runtime"
 done
 
-echo "MADS listing oracle passed: 59 compiler cases, 228 assembled listings"
+echo "MADS listing oracle passed: 61 compiler cases, 236 assembled listings"

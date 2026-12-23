@@ -193,8 +193,8 @@ crowding the active reference set.
   - six slices covering rotated byte loops, X and Y selection, direct
     pointer use and checks in Lander, Boing, Plasma and Unlimited Bobs.
 - [MIR6502 indexed masked byte updates with X and Y](MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md)
-  - proposed direct table operands, a second counter across rows and
-    scratch preservation, with PAL and NTSC timing trials in Unlimited Bobs.
+  - direct table operands, a second counter across rows and scratch
+    preservation, with [generated PAL and NTSC results](benchmarks/6502-loop-counters/README.md#generated-results).
 - [MIR6502 indexed masked byte updates implementation plan](MIR6502_INDEXED_MASKED_UPDATES_IMPLEMENTATION_PLAN.md)
   - seven slices covering guarded memory accesses, direct AND/ORA,
     X across rows, scratch writes and verification of generated code.

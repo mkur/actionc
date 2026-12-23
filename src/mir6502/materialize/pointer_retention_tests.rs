@@ -2232,3 +2232,53 @@ fn masked_scratch_keeps_one_guarded_write_and_declines_observers() {
         run(&p, 0);
     }
 }
+
+#[test]
+fn masked_replay_reconsiders_the_winner_when_a_table_moves() {
+    use crate::mir6502::ir::*;
+    let input = placed_rows();
+    let map = memory(&input, &input, 0x3000).unwrap();
+    let homes = CounterHomes::collect(&input);
+    let id = input.routines[0].id;
+    let (selected, stats) = masked_trial(&input, &map);
+    assert_eq!(stats.count_for(id, "masked-direct"), 1);
+    let config = Mir6502Config::optimized();
+    let replay = |p: &MirProgram, m: &MirPhysicalMemory| {
+        replay_selected(
+            &input,
+            p,
+            m,
+            &config,
+            false,
+            &homes,
+            &crate::mir6502::trace::Trace::disabled(),
+        )
+    };
+    assert!(replay(&selected, &map));
+    let table = selected.routines[0]
+        .blocks
+        .iter()
+        .flat_map(|b| &b.ops)
+        .find_map(|op| match op {
+            MirOp::BinaryDirectIndexedByte {
+                source:
+                    MirByteIndexedSource::Absolute {
+                        base: MirMem::Global { id, .. },
+                        ..
+                    },
+                ..
+            } => Some(*id),
+            _ => None,
+        })
+        .unwrap();
+    let mut moved = map.clone();
+    moved.global(table, 0x500b, 256, true);
+    assert!(!replay(&selected, &moved));
+    // Aliasing the screen rules out moving the bitmap read. The separate
+    // counter can still be carried and the weaker choice must replay.
+    let (fallback, stats) = masked_trial(&input, &moved);
+    assert_eq!(stats.count_for(id, "masked-direct"), 0);
+    assert_eq!(stats.count_for(id, "masked-index-nest"), 1);
+    assert!(replay(&fallback, &moved));
+    assert!(!replay(&fallback, &map));
+}

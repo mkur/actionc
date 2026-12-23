@@ -150,3 +150,96 @@ Forcing the exit alternative in a diagnostic build produced 79 bytes,
 1,886 cycles (1,891 crossing) and a 17,631-cycle draw. The exit form
 reloads the row and repeats its comparison. Normal selection prefers
 entry when both placements fit.
+
+### Generated results
+
+The [generated measurements](masked-generated.csv) cover the standalone
+Action! compositor at $8000. Each image uses mask and pixel tables at
+$810B and $820B. The pointer occupies $A0–$A1, row and column $A2–$A3,
+index $E0, mask and pixel $E1–$E2 and staging byte $E3. All 44 named
+local and parameter ZP bindings stayed the same.
+
+| Compiler choice | XEX bytes | Sprite bytes | Sprite cycles | Crossing | Draw eight | PAL / NTSC active rate |
+|---|---:|---:|---:|---:|---:|---:|
+| Original Y column | 4,361 | 84 | 2,884 | 2,889 | 25,615 | 25 / 30 Hz |
+| Direct AND/ORA | 4,353 | 76 | 2,308 | 2,313 | 21,007 | 50 / 30 Hz |
+| Carry X across rows | 4,350 | 73 | 2,020 | 2,025 | 18,703 | 50 / 30 Hz |
+| Write scratch on exit, diagnostic | 4,356 | 79 | 1,886 | 1,891 | 17,631 | 50 / 60 Hz |
+| **Write scratch on entry** | **4,352** | **75** | **1,881** | **1,886** | **17,591** | **50 / 60 Hz** |
+
+The generated loop saved 8,024 cycles per draw (31.3%). The shipped
+assembly compositor at `81ddf61f` took 1,781 cycles per sprite (1,793
+crossing) and 16,657 for the first draw. Action! now takes 934 extra
+cycles for eight sprites (5.6%). The 75-byte Action! procedure is five
+bytes shorter than the assembly procedure. The experimental XEX contains
+both procedures, so its total size still exceeds the 4,231-byte shipped
+build. Both builds produced identical shifted tables and frame bytes.
+
+The Action! compositor had no page-crossing branches. All five Action!
+draws include 16 indexed read crossings in StampBob and seven taken
+branches crossing a page in DrawFrame. Those account for the difference between the
+fixed-cost VM's 17,568 and py65's 17,591 cycles. CPU timings exclude
+DMA, interrupts and the caller.
+
+Atari800 used normal demo DMA and the XL AltirraOS. Across the first
+four effects, the entry build published at all 3,992 active PAL and
+4,792 active NTSC intervals. Neither system had a double or longer gap.
+Each run sampled 5,100 blanks at the linked branch after the ready flag
+load. Counts exclude startup, screen clears and the last black
+publication of each effect. The results are specific to this layout and emulator.
+The demo continues to use assembly by default.
+
+### Reproduce the compositor run
+
+From the repository root, build with the locked dependencies. The
+[generator](action_compositor.py) accepts the committed demo and the
+workspace variant with the compositor switch off. The
+[measurement script](measure_masked.py) needs Python 3.10 or later,
+py65 1.2.0 and, for `--frames`, Atari800 7.3.1 on PATH. Emulator runs
+use a temporary home and configuration to isolate ROM discovery.
+
+```sh
+cargo build --locked --release --bin actionc
+bench=docs/benchmarks/6502-loop-counters
+work=$(mktemp -d)
+python3 "$bench/action_compositor.py" "$work/bobs.act"
+target/release/actionc --mode mir6502 --runtime standalone \
+  --listing "$work/bobs.asm" -o "$work/bobs.xex" "$work/bobs.act"
+git show 81ddf61f:samples/demoscene/unlimited-bobs.act > "$work/assembly.act"
+target/release/actionc --mode mir6502 --runtime standalone \
+  --listing "$work/assembly.asm" -o "$work/assembly.xex" "$work/assembly.act"
+python3 "$bench/measure_masked.py" --frames --assembly "$work/assembly" "$work/bobs"
+```
+
+Use the committed assembly-default source for the assembly control.
+To compare Action! versions, keep the same generated input and pass multiple
+listing and XEX stems in build order to the script. It checks all 256
+starting indices at five accepted and rejected addresses, the complete
+bitmap and guard area, final counters, staging byte, stack and comparison
+flags. It compares both shifted tables and the full first frame across
+builds. To reproduce the diagnostic exit row, temporarily restrict the
+[selector's](../../../src/mir6502/materialize/cfg/rotated/masked.rs)
+placement loop to `[Stage::Exit]` in a separate build of `2ea0be78`.
+The other four results use the unmodified compiler at the indicated
+commits. All measurements use unedited compiler output.
+
+### Regression checks
+
+The [matrix](../6502-codegen-refresh/images.py) matched `81ddf61f`
+byte-for-byte in all 28 MIR6502 cases and 26 available classic controls.
+Classic cannot build the two Robot cases. Named ZP placements matched
+throughout. All seven CPU kernels retained their body sizes and local
+and total cycles. The 30 work records, including TN and Mr. Robot,
+matched across materializations, emissions, probes, inventories, callee
+analysis and placement trials. Lander, Boing and Plasma retained their
+[previous timings](#final-results) on both runtimes.
+
+Release checks passed 1,810 MIR6502 library tests, 247 integration
+tests, 627 VM tests and 16 opt-in MADS tests. The
+[MADS oracle](../../../tools/check-mads-listings.sh) matched all 236
+listings, including both runtimes and both origins ($3000 and $41C7)
+for the guarded fixture. The additional changed-winner replay regression,
+15 tracked emitter tests and four workspace demo checks passed separately.
+The input generator, listing reader and rebuilt embedded fixture passed
+with both LF and CRLF text. Unrelated opt-in artifact and benchmark
+tests were outside this run.

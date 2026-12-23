@@ -1,7 +1,8 @@
 # MIR6502 indexed masked byte updates with X and Y
 
-Proposed design · 23 December 2026 · [Implementation plan](MIR6502_INDEXED_MASKED_UPDATES_IMPLEMENTATION_PLAN.md)
+Implemented · 23 December 2026 · [Implementation plan](MIR6502_INDEXED_MASKED_UPDATES_IMPLEMENTATION_PLAN.md)
 · [Current loop selector](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md)
+· [Generated results](benchmarks/6502-loop-counters/README.md#generated-results)
 · [Listing trials](benchmarks/6502-loop-counters/masked-updates.csv)
 
 **Select the masked update first.** Reading the tables directly with
@@ -288,7 +289,7 @@ entry-store trial had 3,992 single intervals on PAL and 4,792 on NTSC,
 with no doubles. These are emulator observations for this layout and OS.
 They do not guarantee timing on other machines.
 
-Before enabling the optimization, require the following checks.
+The optimization requires the following checks.
 
 * Use independent [Action! and VM fixtures](../tools/vm-runtime-tests/tests/address_generation.rs)
   on cartridge and standalone. Keep the existing exact read-order check
