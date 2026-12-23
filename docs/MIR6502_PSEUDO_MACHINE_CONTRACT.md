@@ -1434,7 +1434,10 @@ reconstructs that shape from current edges. It uses pre-placement address
 control for the induction byte and checks physical aliases again on the
 proposed layout. The body may consume the incoming column through A
 only with a matching first entry and backedge. A scratch store can use Y
-at the original site before a shared indirect read and update. The exit
+at the original site before a shared indirect read and update. When Y
+is needed for two full address additions, X may supply A at each original
+use. Losing incidental X preservation requires dead X at every affected
+call, including forwarding callers, and no escaped entry. The exit
 writes the normalized bound to the original home. A failed proof keeps
 the memory loop eligible for all existing pointer rewrites.
 

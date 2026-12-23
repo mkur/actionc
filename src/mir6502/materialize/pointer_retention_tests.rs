@@ -1343,7 +1343,7 @@ fn rotated_counter_y_preserves_scratch_and_rejects_live_state() {
     let (trial, _, _) = apply(&source, &source, &map, true, false).unwrap();
     let r = &trial.routines[0];
     let homes = CounterHomes::collect(&source);
-    let select = |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map);
+    let select = |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map, &mut Default::default());
     let mut selected = r.clone();
     assert_eq!(select(&mut selected), 1, "{r:#?}");
     assert_eq!(select(&mut selected), 0);
@@ -1373,4 +1373,35 @@ fn rotated_counter_y_preserves_scratch_and_rejects_live_state() {
         dst: MirDef::Reg(MirReg::A), value: 3, width: MirWidth::Byte,
     });
     assert_eq!(select(&mut changed), 0);
+}
+
+#[test]
+fn rotated_counter_x_keeps_full_addresses_and_protects_callers() {
+    let source = placed_pointers(COPY_BYTES, [None, Some(0xae)]);
+    let map = memory(&source, &source, 0x3000).unwrap();
+    let (trial, _, _) = apply(&source, &source, &map, true, false).unwrap();
+    let homes = CounterHomes::collect(&source);
+    let select = |r: &mut MirRoutine| cfg::rotated::select(r, &homes, &map, &mut Default::default());
+    let mut selected = trial.clone();
+    assert_eq!(select(&mut selected.routines[0]), 1);
+    let body = selected.routines[0].blocks.iter().find(|b| matches!(b.ops.last(),
+        Some(MirOp::UpdateReg { reg: MirReg::X, .. }))).unwrap();
+    let old = &trial.routines[0].blocks.iter().find(|b| b.id==body.id).unwrap().ops;
+    assert_eq!(old[0], body.ops[1]);
+    assert_eq!(old[2..5], body.ops[3..6]);
+    let before = MirKnownCalleeSummaries::analyze_for_rewriting(&trial);
+    let after = MirKnownCalleeSummaries::analyze_for_rewriting(&selected);
+    assert!(cfg::rotated::exits_preserved(&trial, &before, &after));
+    let use_x = MirOp::Store {
+        dst: MirAddr::Direct(MirMem::Absolute(0x7000)),
+        src: MirValue::Def(MirDef::Reg(MirReg::X)), width: MirWidth::Byte,
+    };
+    let mut changed = trial.clone();
+    let block = changed.routines[1].blocks.iter_mut().find(|b| b.ops.iter().any(|op| matches!(op,MirOp::Call{..}))).unwrap();
+    let index = block.ops.iter().position(|op| matches!(op,MirOp::Call{..})).unwrap();
+    block.ops.insert(index+1,use_x.clone());
+    assert!(!cfg::rotated::exits_preserved(&changed, &before, &after));
+    let mut r = trial.routines[0].clone();
+    r.blocks.iter_mut().find(|b| matches!(b.terminator,MirTerminator::Return)).unwrap().ops.insert(0,use_x);
+    assert_eq!(select(&mut r),0);
 }

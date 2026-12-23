@@ -88,30 +88,107 @@ fn indexed_y(f: &Facts, l: &RotatedLoop, b: &mut MirBlock) -> Option<i32> {
     Some(2)
 }
 
+/// Y is busy with the indirect operands. Both full address calculations
+/// still consume A, first on entry and then from a reload in the body.
+fn address_x(f: &Facts, l: &RotatedLoop, b: &mut MirBlock, addr: u16) -> Option<i32> {
+    let uses_a = |op: &MirOp| {
+        matches!(
+            op,
+            MirOp::MaterializeIndexedAddress {
+                index: MirValue::Def(MirDef::Reg(MirReg::A)),
+                scale: 1,
+                base: MirValue::Word { .. },
+                ..
+            }
+        )
+    };
+    let [
+        first,
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(column),
+            width: MirWidth::Byte,
+        },
+        second,
+        MirOp::LoadIndirect { .. },
+        MirOp::Store {
+            dst: MirAddr::FixedIndirectIndexedY { .. },
+            ..
+        },
+        _,
+    ] = b.ops.as_slice()
+    else {
+        return None;
+    };
+    if !uses_a(first)
+        || !uses_a(second)
+        || column != &l.induction
+        || f.values
+            .accumulator_at(MirSite::Op {
+                block: l.body,
+                op_index: 0,
+            })
+            .ok()??
+            != MirMachineValue::DirectMem(l.induction.clone())
+    {
+        return None;
+    }
+    let transfer = MirOp::Move {
+        dst: MirDef::Reg(MirReg::A),
+        src: MirValue::Def(MirDef::Reg(MirReg::X)),
+        width: MirWidth::Byte,
+    };
+    b.ops[1] = transfer.clone();
+    b.ops.insert(0, transfer);
+    // Two TXAs replace a single column reload. The two additions and
+    // scratch writes are identical so even page-crossing costs cancel.
+    Some(if addr < 256 { -1 } else { 0 })
+}
+
 fn supported(op: &MirOp) -> bool {
     matches!(
         op,
-        MirOp::Load {
-            dst: MirDef::Reg(MirReg::A),
-            src: MirAddr::FixedIndirectIndexedY { .. } | MirAddr::Direct(_),
-            width: MirWidth::Byte
-        } | MirOp::Store {
-            dst: MirAddr::FixedIndirectIndexedY { .. } | MirAddr::Direct(_),
-            src: MirValue::Def(MirDef::Reg(MirReg::A | MirReg::Y)),
-            width: MirWidth::Byte
-        } | MirOp::BinaryDirectIndexedByte {
-            source: MirByteIndexedSource::FixedIndirectY { .. },
-            op: MirBinaryOp::And | MirBinaryOp::Or | MirBinaryOp::Xor,
-            ..
-        } | MirOp::Binary {
-            op: MirBinaryOp::And | MirBinaryOp::Or | MirBinaryOp::Xor,
-            width: MirWidth::Byte,
-            ..
-        }
+        MirOp::MaterializeIndexedAddress { scale: 1, .. }
+            | MirOp::Move {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirValue::Def(MirDef::Reg(MirReg::X)),
+                width: MirWidth::Byte
+            }
+            | MirOp::LoadIndirect {
+                dst: MirDef::Reg(MirReg::A),
+                ..
+            }
+            | MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::FixedIndirectIndexedY { .. } | MirAddr::Direct(_),
+                width: MirWidth::Byte
+            }
+            | MirOp::Store {
+                dst: MirAddr::FixedIndirectIndexedY { .. } | MirAddr::Direct(_),
+                src: MirValue::Def(MirDef::Reg(MirReg::A | MirReg::Y)),
+                width: MirWidth::Byte
+            }
+            | MirOp::BinaryDirectIndexedByte {
+                source: MirByteIndexedSource::FixedIndirectY { .. },
+                op: MirBinaryOp::And | MirBinaryOp::Or | MirBinaryOp::Xor,
+                ..
+            }
+            | MirOp::Binary {
+                op: MirBinaryOp::And | MirBinaryOp::Or | MirBinaryOp::Xor,
+                width: MirWidth::Byte,
+                ..
+            }
     )
 }
 
-fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Vec<MirBlock>> {
+struct Choice {
+    reg: MirReg,
+    bytes: usize,
+    cycles_saved: i32,
+    blocks: Vec<MirBlock>,
+}
+
+fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Choice> {
     if !machine_register_dead_on_entry(&f.live, l.body, reg)
         || !machine_register_dead_on_entry(&f.live, l.exit, reg)
         || !machine_accumulator_dead_on_entry(&f.live, l.exit)
@@ -134,7 +211,11 @@ fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Vec<M
         return None;
     }
     let body = &mut blocks[f.cfg.block_index(l.body)?];
-    let saving = indexed_y(f, l, body)?;
+    let saving = match reg {
+        MirReg::Y => indexed_y(f, l, body)?,
+        MirReg::X => address_x(f, l, body, addr)?,
+        MirReg::A => return None,
+    };
     for op in &body.ops[..body.ops.len() - 1] {
         if !supported(op)
             || !rotated::disjoint(op, f.r.id, addr, f.map)
@@ -165,15 +246,20 @@ fn candidate(f: &Facts, l: &RotatedLoop, addr: u16, reg: MirReg) -> Option<Vec<M
     // only shrinks, but every taken branch could now cross a page.
     let trips = i32::from(l.bound - l.initial);
     let cycles = trips * (saving + if addr < 256 { 6 } else { 8 }) - (trips - 1);
-    (cycles > 0
-        && estimated_routine_layout_bytes(&blocks) < estimated_routine_layout_bytes(&f.r.blocks))
-    .then_some(blocks)
+    let bytes = estimated_routine_layout_bytes(&blocks);
+    (cycles > 0 && bytes < estimated_routine_layout_bytes(&f.r.blocks)).then_some(Choice {
+        reg,
+        bytes,
+        cycles_saved: cycles,
+        blocks,
+    })
 }
 
 pub(in crate::mir6502::materialize) fn select(
     r: &mut MirRoutine,
     homes: &CounterHomes,
     map: &MirPhysicalMemory,
+    stats: &mut crate::mir6502::materialize::MirPeepholeStats,
 ) -> usize {
     let mut applied = 0;
     while possible(r) {
@@ -187,15 +273,114 @@ pub(in crate::mir6502::materialize) fn select(
             r,
             map,
         };
-        let Some(blocks) = r.blocks.iter().find_map(|test| {
+        let Some(choice) = r.blocks.iter().find_map(|test| {
             let l = rotated::recognize(r, &facts.cfg, test)?;
             let addr = homes.address(r, &l.induction, map)?;
-            candidate(&facts, &l, addr, MirReg::Y)
+            [MirReg::Y, MirReg::X]
+                .into_iter()
+                .filter_map(|reg| candidate(&facts, &l, addr, reg))
+                .min_by_key(|c| (c.bytes, -c.cycles_saved))
         }) else {
             break;
         };
-        r.blocks = blocks;
+        stats.record(
+            r.id,
+            if choice.reg == MirReg::Y {
+                "rotated-counter-y"
+            } else {
+                "rotated-counter-x"
+            },
+        );
+        r.blocks = choice.blocks;
         applied += 1;
     }
     applied
+}
+/// Late X selection can invalidate a caller's saved-register assumption.
+/// Check every affected summary (including forwarding callers) against
+/// the actual remaining uses. A routine addressed as data has no such proof.
+pub(in crate::mir6502::materialize) fn exits_preserved(
+    program: &crate::mir6502::MirProgram,
+    old: &crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries,
+    new: &crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries,
+) -> bool {
+    use crate::mir6502::{ir::*, standalone::*};
+    let mut lost = BTreeSet::new();
+    for r in &program.routines {
+        let Some(a) = old.get(r.id) else { continue };
+        let Some(b) = new.get(r.id) else { return false };
+        if a.zn().is_some() && a.zn() != b.zn()
+            || a.preserves_register(MirReg::Y) && !b.preserves_register(MirReg::Y)
+        {
+            return false;
+        }
+        if a.preserves_register(MirReg::X) && !b.preserves_register(MirReg::X) {
+            if !matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry) {
+                return false;
+            }
+            lost.insert(r.id);
+        }
+    }
+    if lost.is_empty() {
+        return true;
+    }
+    let mut escaped = BTreeSet::new();
+    for item in program.machine_blocks.iter().flat_map(|m| &m.items) {
+        if let MirMachineItem::Relocation {
+            target: MirInlineAsmTarget::Routine(id),
+            ..
+        } = item
+        {
+            escaped.insert(*id);
+        }
+    }
+    for h in &program.runtime_helpers {
+        if let MirRuntimeHelperTarget::Routine(id) = h.target {
+            escaped.insert(id);
+        }
+    }
+    for data in &program.statics {
+        visit_data_image_routines(&data.image, &mut escaped);
+    }
+    for g in &program.globals {
+        if let Some(init) = &g.init {
+            visit_global_init_routines(init, &mut escaped);
+        }
+    }
+    for r in &program.routines {
+        for slot in r.frame.params.iter().chain(&r.frame.locals) {
+            if let Some(init) = &slot.init {
+                visit_storage_init_routines(init, &mut escaped);
+            }
+        }
+        let live = std::cell::LazyCell::new(|| {
+            MirCfg::from_routine(r)
+                .ok()
+                .map(|cfg| MirMachineLiveness::analyze_with_known_callees(r, &cfg, old))
+        });
+        for b in &r.blocks {
+            visit_terminator_routines(&b.terminator, &mut escaped);
+            for (op_index, op) in b.ops.iter().enumerate() {
+                visit_op_routines(op, &mut escaped);
+                if let MirOp::Call {
+                    target: MirCallTarget::Routine(id),
+                    ..
+                } = op
+                    && lost.contains(id)
+                    && !live.as_ref().is_some_and(|l| {
+                        l.register_dead_after(
+                            MirReg::X,
+                            MirSite::Op {
+                                block: b.id,
+                                op_index,
+                            },
+                        ) == Ok(true)
+                    })
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    escaped.is_disjoint(&lost)
 }

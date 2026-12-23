@@ -22,3 +22,12 @@ The cartridge and standalone images fell to 7,751 and 8,551 bytes.
 The scratch store remains before the three indirect accesses. The
 column now has one write per row. The three other kernels kept
 their previous times.
+
+## Slice 3
+
+Boing's blitter fell from 90 to 84 bytes on both runtimes. Aligned calls
+fell from 42,388 to 37,396 cycles and crossing calls from 42,396 to
+37,404. The cartridge image is 6,296 bytes and standalone is 7,027.
+Both address additions and their scratch outputs remain. Tests with
+overlapping buffers in both directions preserved sequential copy order.
+Lander and the two demo inputs kept their slice 2 results.

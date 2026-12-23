@@ -326,10 +326,9 @@ fn apply_with_bounded_calls_traced(
         }
         record_prehome_rewrite_result(r.id, result, &mut stats);
         if cfg {
-            let carried = cfg::rotated::select(r, counters, map);
+            let carried = cfg::rotated::select(r, counters, map, &mut stats);
             if carried != 0 {
                 affected.insert(r.id);
-                stats.record_many(r.id, "rotated-counter-y", carried);
             }
         }
     }
@@ -739,7 +738,10 @@ fn select_traced(
     let proposal = RewriteInput::new(proposed);
     let old_callees = source.summaries();
     let new_callees = proposal.summaries();
-    let exits = baseline.routines.iter().all(|r| {
+    let carries = affected.iter().any(|id| stats.count_for(*id, "rotated-counter-x") != 0
+        || stats.count_for(*id, "rotated-counter-y") != 0);
+    let exits = (!carries || cfg::rotated::exits_preserved(baseline, old_callees, new_callees))
+        && baseline.routines.iter().all(|r| {
         !old_callees.accumulator_summary_is_observable(r.id)
             || old_callees.get(r.id).and_then(|s| s.accumulator())
                 == new_callees.get(r.id).and_then(|s| s.accumulator())
