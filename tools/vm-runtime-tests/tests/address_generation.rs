@@ -732,28 +732,14 @@ RETURN"
 
 #[test]
 fn rotated_row_counter_preserves_both_arms_and_crossing_writes() {
-    let source = "BYTE ARRAY wave(160)=$5301
-CARD base=$0800
-PROC WriteRows()
- BYTE POINTER dest
- BYTE row,pixels
- dest=base
- FOR row=0 TO 159 DO
-  pixels=wave(row) RSH 2
-  IF pixels AND 1 THEN dest(2)=97 ELSE dest(2)=96 FI
-  dest(1)=pixels RSH 1
-  dest==+3
- OD
-RETURN
-PROC Main()
- WriteRows()
-RETURN
-";
+    let source =
+        include_str!("../../../fixtures/runtime/conditional_constants.act").replace("\r\n", "\n");
     for runtime in [Runtime::Standalone, Runtime::ActionCart] {
-        for enabled in [false, true] {
+        for (enabled, select) in [(false, true), (true, false), (true, true)] {
             let mut config = Mir6502Config::optimized();
             config.enable_pointer_loop_retention = enabled;
-            let (image, entry) = compile(source, runtime, false, &config);
+            config.enable_branchless_constant_selection = select;
+            let (image, entry) = compile(&source, runtime, false, &config);
             let (mut vm, profile) = support::vm_for(runtime);
             vm.load_atari_object_for_execution(profile, &image).unwrap();
             let code = machine::bytes(
@@ -764,6 +750,12 @@ RETURN
             assert_eq!(
                 code.windows(3).any(|w| w == [0xbd, 1, 0x53]),
                 enabled,
+                "{runtime:?} {code:02x?}"
+            );
+            assert_eq!(
+                code.windows(7)
+                    .any(|w| w == [0x29, 1, 0x09, 96, 0xa0, 2, 0x91]),
+                enabled && select,
                 "{runtime:?} {code:02x?}"
             );
             for seed in [0u8, 160] {
@@ -963,62 +955,62 @@ fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
 
 #[test]
 fn conditional_byte_constants_use_the_correct_edge_and_store_order() {
-    let source = "BYTE seed,choice,rev,top,bitValue
-PROC Pick()
- IF seed AND 1 THEN choice=97 ELSE choice=96 FI
- IF seed AND 4 THEN rev=16 ELSE rev=20 FI
- IF seed AND 2 THEN bitValue=2 ELSE bitValue=0 FI
- IF seed AND 128 THEN top=131 ELSE top=3 FI
-RETURN
-PROC Main()
- Pick()
-RETURN
-";
+    let source =
+        include_str!("../../../fixtures/runtime/conditional_constants.act").replace("\r\n", "\n");
     for runtime in [Runtime::Standalone, Runtime::ActionCart] {
-        let output = generate(source, runtime, false, &Mir6502Config::optimized(), 0x3000);
-        let [seed, choice, rev, bit, top] =
-            ["seed", "choice", "rev", "bitValue", "top"].map(|name| {
-                output
-                    .map
-                    .storage_symbols
-                    .iter()
-                    .find(|s| s.name.eq_ignore_ascii_case(name))
-                    .unwrap()
-                    .address
-            });
-        let entry = output
-            .routine_addresses
-            .iter()
-            .find(|r| r.name == "Pick")
-            .unwrap()
-            .address;
-        let (mut vm, profile) = support::vm_for(runtime);
-        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+        for select in [false, true] {
+            let config = Mir6502Config {
+                enable_branchless_constant_selection: select,
+                ..Mir6502Config::optimized()
+            };
+            let output = generate(&source, runtime, false, &config, 0x3000);
+            let [seed, choice, rev, bit, top] =
+                ["seed", "choice", "rev", "bitValue", "top"].map(|name| {
+                    output
+                        .map
+                        .storage_symbols
+                        .iter()
+                        .find(|s| s.name.eq_ignore_ascii_case(name))
+                        .unwrap()
+                        .address
+                });
+            let entry = output
+                .routine_addresses
+                .iter()
+                .find(|r| r.name == "Pick")
+                .unwrap()
+                .address;
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(
+                profile,
+                &actionc::codegen::format_load_file(&output),
+            )
             .unwrap();
-        for n in 0..=255u8 {
-            vm.bus_mut().ram_mut().map(seed, &[n]).unwrap();
-            let destinations = [choice, rev, bit, top];
-            let mut accesses = Accesses(
-                Vec::new(),
-                [seed, choice, rev, bit, top].map(|a| a..a + 1).to_vec(),
-            );
-            vm = machine::call(vm, &mut accesses, entry, &[]);
-            assert_eq!(
-                accesses.0,
-                destinations
-                    .into_iter()
-                    .flat_map(|a| [(false, seed), (true, a)])
-                    .collect::<Vec<_>>()
-            );
-            assert_eq!(
-                destinations.map(|a| vm.bus().ram().read(a)),
-                [
-                    96 + (n & 1),
-                    if n & 4 == 0 { 20 } else { 16 },
-                    n & 2,
-                    3 + (n & 128)
-                ]
-            );
+            for n in 0..=255u8 {
+                vm.bus_mut().ram_mut().map(seed, &[n]).unwrap();
+                let destinations = [choice, rev, bit, top];
+                let mut accesses = Accesses(
+                    Vec::new(),
+                    [seed, choice, rev, bit, top].map(|a| a..a + 1).to_vec(),
+                );
+                vm = machine::call(vm, &mut accesses, entry, &[]);
+                assert_eq!(
+                    accesses.0,
+                    destinations
+                        .into_iter()
+                        .flat_map(|a| [(false, seed), (true, a)])
+                        .collect::<Vec<_>>()
+                );
+                assert_eq!(
+                    destinations.map(|a| vm.bus().ram().read(a)),
+                    [
+                        96 + (n & 1),
+                        if n & 4 == 0 { 20 } else { 16 },
+                        n & 2,
+                        3 + (n & 128)
+                    ]
+                );
+            }
         }
     }
 }

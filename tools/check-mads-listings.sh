@@ -124,6 +124,9 @@ rewrite_origin_definition() {
   fi
 }
 
+case_count=0
+listing_count=0
+
 run_case() {
   local name="$1"
   local mode="$2"
@@ -147,6 +150,8 @@ run_case() {
   "$mads_bin" "$source_asm" "-o:$source_load" -s
   compare_load_files "$actionc_load" "$source_load" "$name source listing"
 
+  case_count=$((case_count + 1))
+  listing_count=$((listing_count + 2))
   echo "PASS  $name"
 }
 
@@ -202,6 +207,8 @@ run_reorigin_case() {
   "$mads_bin" "$source_b" "-o:$source_b_load" -s
   compare_load_files "$actionc_b" "$source_b_load" "$name re-originated source listing"
 
+  case_count=$((case_count + 1))
+  listing_count=$((listing_count + 4))
   echo "PASS  $name ($origin_a -> $origin_b)"
 }
 
@@ -250,6 +257,8 @@ for runtime in cart standalone; do
     "fixtures/listing/mads_storage_runtime.act" '$3000' '$41C7' ast "$runtime"
   run_reorigin_case "register-copy-mir6502-$runtime" "mir6502" "modern" "mir6502" \
     "fixtures/runtime/register_copy_forwarding.act" '$3000' '$41C7' ast "$runtime"
+  run_reorigin_case "conditional-constants-mir6502-$runtime" "mir6502" "modern" "mir6502" \
+    "fixtures/runtime/conditional_constants.act" '$3000' '$41C7' ast "$runtime"
   run_reorigin_case "masked-rows-mir6502-$runtime" "mir6502" "modern" "mir6502" \
     "tools/vm-runtime-tests/tests/fixtures/masked_rows.act" '$3000' '$41C7' ast "$runtime"
   for fixture in pointer_retention pointer_invariant_loop; do
@@ -270,4 +279,4 @@ for runtime in cart standalone; do
     "fixtures/listing/mads_lexical_names.act" '$3000' '$41C7' ast "$runtime"
 done
 
-echo "MADS listing oracle passed: 61 compiler cases, 236 assembled listings"
+echo "MADS listing oracle passed: $case_count compiler cases, $listing_count assembled listings"

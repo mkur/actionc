@@ -243,3 +243,117 @@ for the guarded fixture. The additional changed-winner replay regression,
 The input generator, listing reader and rebuilt embedded fixture passed
 with both LF and CRLF text. Unrelated opt-in artifact and benchmark
 tests were outside this run.
+
+## Branchless conditional constant selection
+
+The [five-slice plan](../../MIR6502_BRANCHLESS_CONSTANT_SELECTION_IMPLEMENTATION_PLAN.md)
+keeps the Action! `IF` and runs after X counter selection. The generated
+Plasma loop now uses `AND #$01`, `ORA #$60`, `LDY #$02` and one
+`STA (lms),Y`. The masked bit selects the ramp page. The low byte still
+comes from the saved pixel displacement. The shipped demo keeps the
+assembly updater and raster kernel.
+
+### Generated Plasma measurements
+
+These are unedited compiler outputs from the [experimental Action!
+input](action_lms.py) with the modern profile. The baseline is `28ff560c`.
+Each image contains the 52-byte assembly control and the Action! routine.
+The assembly control took 6,756 cycles. Timings include all 160 rows
+through RTS with the low byte of `17 × row` as the wave input.
+
+| Runtime | Origin | Action! entry | XEX bytes | Routine bytes | CPU cycles |
+|---|---|---|---:|---:|---:|
+| Cart, baseline | $3000 | $32A2 | 1,099 | 89 | 9,662 |
+| Cart, selected | $3000 | $32A2 | 1,088 | 78 | 9,022 |
+| Standalone, baseline | $3000 | $32A3 | 1,177 | 89 | 9,662 |
+| Standalone, selected | $3000 | $32A3 | 1,166 | 78 | 9,022 |
+| Cart, selected | $41C7 | $4469 | 1,088 | 78 | 9,022 |
+| Standalone, selected | $41C7 | $446A | 1,166 | 78 | 9,022 |
+
+Both list bases gave the same timings with zero branch page crossings.
+There is one carry in the list pointer. The zero and nonzero paths saved
+three and five cycles respectively, each taken 80 times. The 640-cycle
+saving matches the earlier listing trial. The local estimate deliberately
+allows for the emitter to omit a Y reload in the original code.
+
+The [runner](measure_lms.py) also checks all 256 input bytes and both
+lists with stray address bits set. It observes 160 wave reads and 320
+ordered writes per call, verifies both complete list areas and their
+guards, and compares local homes, registers, flags and stack on return.
+Assembly stores low then high and Action! stores high then low. Both
+produce identical operands.
+
+| Standalone at $3000 | Raster arrival, physical lines | Single-tick intervals | Two-tick intervals |
+|---|---:|---:|---:|
+| PAL, baseline | 299–301 | 1,024 | 0 |
+| PAL, selected | 294 | 1,024 | 0 |
+| NTSC, baseline | 37–39 | 0 | 1,024 |
+| NTSC, selected | 32 | 1,024 | 0 |
+
+Atari800 7.3.1 ran the XL AltirraOS configuration with BASIC off, normal
+DMA and refresh 1. The breakpoint at $3218 samples the first compare
+after the VCOUNT load in Raster. The monitor recorded scanline, A and
+three-byte RTCLOK at 1,026 entries per system. Discarding the first
+entry leaves 1,024 intervals. PAL arrives before the frame wraps.
+NTSC now arrives four scanlines before the line-36 lead pair.
+These margins depend on the linked layout and emulated machine.
+
+### Reproduce the Plasma run
+
+Use Python 3.10+ with py65 1.2.0 and Atari800 on PATH. The generator
+leaves the demo untouched. To compare the baseline, compile the same
+generated file with the compiler from `28ff560c` into a separate pair
+of files and supply its filename stem with `--baseline`.
+
+```sh
+cargo build --locked --release --bin actionc-emit
+bench=docs/benchmarks/6502-loop-counters
+work=$(mktemp -d)
+python3 "$bench/action_lms.py" "$work/plasma.act"
+for runtime in cart standalone; do
+  for kind in listing load; do
+    ext=asm
+    if test "$kind" = load; then ext=xex; fi
+    target/release/actionc-emit --profile modern --backend mir6502 \
+      --runtime "$runtime" --origin 0x3000 "--emit-$kind" "$work/plasma.act" \
+      > "$work/$runtime.$ext"
+  done
+done
+python3 "$bench/measure_lms.py" "$work/cart"
+python3 "$bench/measure_lms.py" --frames "$work/standalone"
+```
+
+### Scope and compiler work
+
+The selected Plasma build adds one measured proposal in the winning
+home trial on each runtime. Emission requests rose from 9 to 10 and
+inner probes from 36 to 40. Both builds used three materializations,
+two parameter-home trials and one cross-call trial. There was one
+selected site. The selector and its replay added no placement trial.
+
+All 28 MIR6502 images and 26 available classic controls in the
+[image comparison](../6502-codegen-refresh/images.py) matched the
+baseline byte-for-byte. The [seven VM kernels](../6502-codegen-refresh/kernels.rs)
+retained body size and both local and total cycles. The 28 cases plus
+the two generated Bobs builds retained their load bytes and trace work
+counts. Boing and Lander retained the [blitter timings](#final-results).
+Standalone Bobs retained its [75-byte compositor](#generated-results),
+17,591-cycle draw and one-tick active updates on both TV systems.
+
+The [regression fixture](../../../fixtures/runtime/conditional_constants.act)
+exercises consecutive selections, reversed constants, a high-bit mask,
+a direct use of A and a pointer crossing a page. Toggle
+`enable_branchless_constant_selection` on `Mir6502Config::optimized()`
+for an executable comparison. Disabling all peepholes leaves virtual
+temps and abstract Boolean branches in this fixture on both runtimes,
+with identical diagnostics for both feature settings. The master-switch
+test therefore feeds already materialized branches into the late pipeline.
+
+Release checks passed 1,821 MIR6502 library tests, 15 tracked-emitter
+tests, 209 backend and listing integration tests, 17 additional CLI,
+ABI and sample checks, 628 Atari VM tests and 16 opt-in MADS tests.
+The [listing oracle](../../../tools/check-mads-listings.sh) matched 268
+assemblies in 69 cases. The generated Plasma input separately matched
+eight plain and annotated assemblies across both runtimes and origins.
+The generator, listing reader and rebuilt embedded fixtures passed
+with LF and CRLF. Unrelated opt-in artifact tests were outside this run.

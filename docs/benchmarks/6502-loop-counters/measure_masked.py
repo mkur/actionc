@@ -108,8 +108,7 @@ def measure(stem, assembly=False):
     return (tables, ram[0x3010:0x4e10]), branch
 
 
-def frames(stem, branch, system):
-    monitor = f"bpc {branch:04X}\n" + "cont\n" * 5100 + "quit\n"
+def monitor_output(stem, system, monitor):
     # Some Atari800 builds rewrite the configuration during ROM discovery
     # even with automatic saving disabled. Isolate that initialization too.
     with tempfile.TemporaryDirectory() as home:
@@ -125,8 +124,13 @@ def frames(stem, branch, system):
                            "SDL_AUDIODRIVER": "dummy"},
             check=True, timeout=420,
         )
+    return run.stdout.decode(errors="replace")
+
+
+def frames(stem, branch, system):
+    monitor = f"bpc {branch:04X}\n" + "cont\n" * 5100 + "quit\n"
     samples = re.findall(r"A=(\w\w) X=\w\w Y=\w\w S=\w\w P=\S+ PC=" + f"{branch:04X}",
-                         run.stdout.decode(errors="replace"))
+                         monitor_output(stem, system, monitor))
     assert len(samples) == 5100 and set(samples) == {"00", "01"}
     ready = [n for n, a in enumerate(samples) if a == "01"]
     # The last ready frame in each timed effect is its black publication.

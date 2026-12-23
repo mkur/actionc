@@ -1,11 +1,11 @@
 # MIR6502 implementation plan for branchless conditional constant selection
 
-23 December 2026 · Proposed · [Loop measurements](benchmarks/6502-loop-counters/README.md)
-· [Machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#counted-loop-facts-and-latch-selection)
+23 December 2026 · Implemented · [Generated results](benchmarks/6502-loop-counters/README.md#branchless-conditional-constant-selection)
+· [Machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#branchless-conditional-constant-selection)
 
 **Replace a branch between two constant stores with at most one
 logical operation and a single store.** Keep the readable Action! `IF`. In
-Plasma this should bring the display-list updater within the NTSC
+Plasma this brings the display-list updater within the measured NTSC
 deadline while retaining the row in X. The scanline raster kernel and
 the demo's assembly default stay unchanged.
 
@@ -24,9 +24,9 @@ values select $60. It then writes `pixels RSH 1` to `lms(1)` and
 advances the pointer by three.
 
 The measurements compare the assembly control with the workspace
-variant using `ACTION_LMS=1`, standalone at $3000. The last row is a hand-edited MADS
-listing of compiler output and remains a target until reproduced by the
-compiler. Each timing covers all 160 rows, from entry through RTS.
+variant using `ACTION_LMS=1`, standalone at $3000. The last row is a
+hand-edited MADS listing of compiler output. The generated code reproduced
+this target. Each timing covers all 160 rows, from entry through RTS.
 
 | Updater | Routine bytes | CPU cycles | PAL / NTSC updates per second |
 |---|---:|---:|---:|
