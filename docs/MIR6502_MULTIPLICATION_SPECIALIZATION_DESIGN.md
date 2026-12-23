@@ -1,6 +1,7 @@
 # MIR6502 multiplication specializations
 
 Proposed · 23 December 2026 · [Code generation priorities 1 and 2](MIR6502_CODEGEN_PRIORITIES.md)
+· [Implementation plan](MIR6502_MULTIPLICATION_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
 
 **Use one proof of the operands and result for every multiplication
 choice.** Replace the body of the existing unsigned byte helper and
