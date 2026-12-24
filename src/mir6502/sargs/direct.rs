@@ -160,7 +160,6 @@ pub(super) fn validate(
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
 pub(in crate::mir6502) fn unobserved_capture(
     rows: &crate::mir6502::late_cleanup::row_reads::RowReads<'_>,
     byte: u8,
@@ -169,7 +168,6 @@ pub(in crate::mir6502) fn unobserved_capture(
     prove_removed(rows, &[u16::from(byte)], owners).map_err(|error| error.reason)
 }
 
-#[cfg(test)]
 pub(in crate::mir6502) fn private_capture(
     rows: &crate::mir6502::late_cleanup::row_reads::RowReads<'_>,
     byte: u8,

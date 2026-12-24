@@ -285,6 +285,14 @@ fn dispatchers(program: &MirProgram, origin: u16) -> Vec<Dispatcher<'_>> {
 // against the final placement, including the target bodies, on replay.
 type Edits = BTreeMap<(RoutineId, MirBlockId), BTreeSet<usize>>;
 
+fn observes_nz(target: &MirRoutine) -> bool {
+    !MirKnownCalleeEntryFlags::analyze(target).unobserved(MirFlagSet {
+        n: true,
+        z: true,
+        ..Default::default()
+    })
+}
+
 fn reloads(
     p: &MirProgram,
     ds: &[Dispatcher<'_>],
@@ -313,11 +321,7 @@ fn reloads(
                     let Some(target) = p.routines.iter().find(|r| r.id == tail.target) else {
                         return true;
                     };
-                    !MirKnownCalleeEntryFlags::analyze(target).unobserved(MirFlagSet {
-                        n: true,
-                        z: true,
-                        ..Default::default()
-                    })
+                    observes_nz(target)
                 });
             // Only a contiguous suffix of native loads. A retained load
             // supplies both N and Z. Deleted loads supply neither.
@@ -536,12 +540,16 @@ fn remove_stores(p: &mut MirProgram, stores: &Stores) {
     erase(p, &edits);
 }
 
-fn forward(
+pub(super) fn possible_in(program: &MirProgram, origin: u16) -> bool {
+    !dispatchers(program, origin).is_empty()
+}
+
+pub(super) fn forward(
     program: &mut MirProgram,
     memory: &MirPhysicalMemory,
     config: &Mir6502Config,
     trace: &Trace,
-) -> (usize, usize) {
+) -> Result<(usize, usize), Declined> {
     let origin = memory.program_image.as_ref().map_or(0, |image| image.start);
     let ds = dispatchers(program, origin);
     let loads = reloads(
@@ -552,17 +560,66 @@ fn forward(
         trace,
     );
     if loads.is_empty() {
-        return (0, 0);
+        return Ok((0, 0));
     }
-    let mut stores = if config.enable_scoped_storage_observation {
+    let stores = if config.enable_scoped_storage_observation {
         candidates(&ds, &loads, memory)
     } else {
         Stores::new()
     };
+    // A dispatcher can itself be another dispatcher's destination. Remember
+    // which jumps lost the final flag producer before editing either body.
+    let mut jumps = Vec::new();
+    for d in &ds {
+        for t in &d.tails {
+            if let Some(indices) = loads.get(&(d.routine.id, t.block)) {
+                let b = &d.routine.blocks[d.cfg.block_index(t.block).ok_or(Declined::Analysis)?];
+                jumps.push((
+                    d.routine.id,
+                    t.block,
+                    t.target,
+                    indices.contains(&(b.ops.len() - 2)),
+                ));
+            }
+        }
+    }
     let count = loads.values().map(BTreeSet::len).sum();
     erase(program, &loads);
+    let removed = prune_captures(program, stores, memory, trace);
+    let mut entries = MirAcyclicEntryAnalysis::at_origin(program, origin);
+    for (owner, block, target, changed_flags) in jumps {
+        let r = program
+            .routines
+            .iter()
+            .find(|r| r.id == owner)
+            .ok_or(Declined::InvalidChange)?;
+        let b = r
+            .blocks
+            .iter()
+            .find(|b| b.id == block)
+            .ok_or(Declined::InvalidChange)?;
+        if tail(r, b, &mut entries).is_none_or(|t| t.target != target)
+            || (changed_flags
+                && program
+                    .routines
+                    .iter()
+                    .find(|r| r.id == target)
+                    .is_none_or(observes_nz))
+        {
+            return Err(Declined::CalleeContract);
+        }
+    }
+    Ok((count, removed))
+}
+
+fn prune_captures(
+    program: &mut MirProgram,
+    mut stores: Stores,
+    memory: &MirPhysicalMemory,
+    trace: &Trace,
+) -> usize {
     if stores.is_empty() {
-        return (count, 0);
+        return 0;
     }
     // No outgoing load precedes the entry prefix. Removing loads leaves
     // the capture indices intact. Rebuild the exact subset once if a store was refused.
@@ -575,16 +632,16 @@ fn forward(
             !sites.is_empty()
         });
         if stores.is_empty() {
-            return (count, 0);
+            return 0;
         }
         candidate.clone_from(program);
         remove_stores(&mut candidate, &stores);
         if !check_stores(&candidate, &stores, memory, trace).is_empty() {
-            return (count, 0);
+            return 0;
         }
     }
     *program = candidate;
-    (count, stores.values().map(Vec::len).sum())
+    stores.values().map(Vec::len).sum()
 }
 
 #[cfg(test)]

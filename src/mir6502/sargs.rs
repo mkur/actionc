@@ -167,7 +167,6 @@ fn direct_owners(p: &MirProgram) -> impl Iterator<Item = RoutineId> + '_ {
 
 mod cost;
 mod direct;
-#[cfg(test)]
 pub(super) use direct::{private_capture, unobserved_capture};
 mod proof;
 mod selector;

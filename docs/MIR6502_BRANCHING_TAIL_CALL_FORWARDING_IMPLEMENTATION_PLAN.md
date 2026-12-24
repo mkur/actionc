@@ -258,3 +258,11 @@ commits.
    The remaining stores survive. All four builds retain their 22 reload
    savings in the inert rewrite. The observation and entry suite passed
    111 tests including the SORT inventory.
+5. With the new gate explicitly enabled, cleanup selected reductions of
+   28 bytes on the neutral fixture and 46 or 44 bytes on SORT. The
+   control keeps forwarding off. A changed target must still satisfy
+   the tail ABI and any entry flag proof after joint editing. Replay
+   uses the final physical map, and successful forwarding skips optional
+   spill pruning. Both disabled master gates preserve the existing output
+   or diagnostic. Disabling all peepholes leaves abstract branch conditions
+   on the neutral fixture in both builds.

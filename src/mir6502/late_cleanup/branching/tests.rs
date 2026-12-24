@@ -5,7 +5,7 @@ use crate::{
 };
 
 const SOURCE: &str = "fixtures/runtime/branching_tail_calls.act";
-fn image(source: &str, rt: Runtime) -> Executable {
+fn image(source: &str, rt: Runtime, enabled: bool) -> Executable {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
     let loaded = crate::includes::load_compilation(&path, &Default::default()).unwrap();
     let model = crate::semantic::analyze_compilation_with_options(
@@ -20,7 +20,10 @@ fn image(source: &str, rt: Runtime) -> Executable {
     let mut x = mir6502::select_image(
         &nir,
         0x3000,
-        &Mir6502Config::optimized(),
+        &Mir6502Config {
+            enable_branching_tail_call_forwarding: enabled,
+            ..Mir6502Config::optimized()
+        },
         rt,
         &Trace::disabled(),
     )
@@ -37,7 +40,7 @@ fn image(source: &str, rt: Runtime) -> Executable {
 }
 fn neutral() -> Executable {
     static BASE: std::sync::OnceLock<Executable> = std::sync::OnceLock::new();
-    BASE.get_or_init(|| image(SOURCE, Runtime::ActionCart))
+    BASE.get_or_init(|| image(SOURCE, Runtime::ActionCart, false))
         .clone()
 }
 fn shape(p: &MirProgram) -> Vec<(&str, usize)> {
@@ -72,12 +75,27 @@ fn sort_dispatch_inventory() {
             "samples/toolkit/modern/SORT.DM1",
             "samples/toolkit/modern/SORT.DM2",
         ] {
-            let x = image(file, rt);
+            let x = image(file, rt, false);
             assert_eq!(shape(&x.program), [("Compare", 8), ("Swap", 3)]);
             assert_eq!(count(&plan(&x, true)), 22, "{file} {rt:?}");
+            let optimized = image(file, rt, true);
             let mut x = x;
             let stores = usize::from(rt == Runtime::ActionCart);
             assert_eq!(run(&mut x), (22, stores), "{file} {rt:?}");
+            assert_eq!(
+                x.output.bytes.len() - optimized.output.bytes.len(),
+                44 + 2 * stores,
+                "{file} {rt:?}"
+            );
+            for name in ["Compare", "Swap"] {
+                let actual = optimized
+                    .program
+                    .routines
+                    .iter()
+                    .find(|r| r.name == name)
+                    .unwrap();
+                assert_eq!(actual, named(&mut x.program, name));
+            }
         }
     }
 }
@@ -206,6 +224,7 @@ fn run(x: &mut Executable) -> (usize, usize) {
         &Mir6502Config::optimized(),
         &Trace::disabled(),
     )
+    .unwrap()
 }
 #[test]
 fn removes_the_captures_together_with_fused_producer_repair() {

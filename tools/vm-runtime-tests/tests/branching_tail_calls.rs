@@ -25,7 +25,7 @@ impl VmRunHooks for Entry {
     }
 }
 
-fn check(source: &str, runtime: Runtime, origin: u16) {
+fn check(source: &str, runtime: Runtime, origin: u16, enabled: bool) {
     let file = support::Source::new(source);
     let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
     let model = actionc::semantic::analyze_with_options(
@@ -40,7 +40,10 @@ fn check(source: &str, runtime: Runtime, origin: u16) {
     let out = mir6502::generate_output_with_config_and_runtime(
         &nir,
         origin,
-        &Mir6502Config::optimized(),
+        &Mir6502Config {
+            enable_branching_tail_call_forwarding: enabled,
+            ..Mir6502Config::optimized()
+        },
         runtime,
     )
     .unwrap();
@@ -129,7 +132,9 @@ fn branch_targets_receive_both_words_and_the_original_return_address() {
     let lf =
         include_str!("../../../fixtures/runtime/branching_tail_calls.act").replace("\r\n", "\n");
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        check(&lf, runtime, 0x3000);
-        check(&lf.replace('\n', "\r\n"), runtime, 0x41c7);
+        for enabled in [false, true] {
+            check(&lf, runtime, 0x3000, enabled);
+            check(&lf.replace('\n', "\r\n"), runtime, 0x41c7, enabled);
+        }
     }
 }

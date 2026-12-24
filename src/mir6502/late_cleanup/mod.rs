@@ -1,6 +1,5 @@
 //! Terminal store/producer cleanup and preservation of selected late decisions.
 pub(super) mod preservation;
-#[cfg(test)]
 mod branching;
 mod producers;
 mod scoped;
@@ -402,13 +401,13 @@ struct CleanupCandidate {
     program: MirProgram,
     deletions: MirProgram,
     reuse: register_reuse::ReuseStats,
+    forwarded: (usize, usize),
 }
 
 fn apply_traced(
     source: &RewriteInput<'_>,
     memory: Option<&MirPhysicalMemory>,
-    remove_producers: bool,
-    reuse_registers: bool,
+    config: &Mir6502Config,
     trace: &Trace,
     purpose: &'static str,
     facts: Option<&InvocationHomes<'_>>,
@@ -417,15 +416,20 @@ fn apply_traced(
     let result = apply_with_observations(
         source,
         memory,
-        remove_producers,
+        config.enable_late_dead_register_cleanup,
         &t,
         facts,
     ).and_then(|deletions| {
         let mut program = deletions.clone();
-        let reuse = if reuse_registers {
+        let reuse = if config.enable_late_register_reuse {
             register_reuse::apply(&mut program, memory, &t)?
         } else { register_reuse::ReuseStats::default() };
-        Ok(CleanupCandidate { program, deletions, reuse })
+        let forwarded = match memory {
+            Some(m) if config.enable_branching_tail_call_forwarding =>
+                branching::forward(&mut program, m, config, &t)?,
+            _ => (0, 0),
+        };
+        Ok(CleanupCandidate { program, deletions, reuse, forwarded })
     });
     t.event("attempt-end", || {
         serde_json::json!({
@@ -546,11 +550,11 @@ pub(super) fn select(
             origin,
             runtime,
             trace,
-        );
+        ).map(|(program, _)| program);
     }
     // Keep the original proof references alive without treating them as storage.
     let references = preservation.references(&baseline);
-    let cleaned = select_definitions(
+    let (cleaned, forwarded) = select_definitions(
         baseline.clone(),
         preservation,
         ranges,
@@ -559,6 +563,10 @@ pub(super) fn select(
         runtime,
         trace,
     )?;
+    if forwarded {
+        trace.skipped("late-spill-pruning", "tail-forwarding-layout");
+        return Ok(cleaned);
+    }
     pruning::select(
         cleaned,
         &references,
@@ -579,11 +587,11 @@ fn select_definitions(
     origin: u16,
     runtime: crate::runtime::Runtime,
     trace: &Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    trace.run("late-private-store-cleanup", |trace| {
+) -> Result<(MirProgram, bool), Vec<MirDiagnostic>> {
+    let mut forwarded_any = false;
+    let program = trace.run("late-private-store-cleanup", |trace| {
         trace.snapshot("attempt-input", &baseline);
         let remove_producers = config.enable_late_dead_register_cleanup;
-        let reuse_registers = config.enable_late_register_reuse;
         let reject = |reason: Declined| {
             trace.event("late-cleanup-result", || serde_json::json!({"accepted": false, "reason": format!("{reason:?}")}));
         };
@@ -593,8 +601,12 @@ fn select_definitions(
         }
         // No cost emission for programs whose definitions are all still live.
         let source = RewriteInput::new(&baseline);
-        match apply_traced(&source, None, remove_producers, reuse_registers, trace, "logical-discovery", None) {
-            Ok(p) if p.program == baseline => { reject(if remove_producers { Declined::NoDeadDefinitions } else { Declined::NoDeadStores }); return Ok(baseline); }
+        match apply_traced(&source, None, config, trace, "logical-discovery", None) {
+            Ok(p) if p.program == baseline && !(config.enable_branching_tail_call_forwarding
+                && branching::possible_in(&p.program, origin)) => {
+                reject(if remove_producers { Declined::NoDeadDefinitions } else { Declined::NoDeadStores });
+                return Ok(baseline);
+            }
             Err(reason) => { reject(reason); return Ok(baseline); }
             _ => {}
         }
@@ -607,7 +619,7 @@ fn select_definitions(
                 InvocationHomes::with_references_and_calls(&baseline, &references, config.acyclic_call_homes_enabled(), origin)
             });
         let old = measure(&baseline, &references, origin, runtime, trace)?;
-        let CleanupCandidate { program: proposed, deletions, reuse } = match apply_traced(&source, Some(&old.memory), remove_producers, reuse_registers, trace, "physical-deletion", facts.as_ref()) {
+        let CleanupCandidate { program: proposed, deletions, reuse, forwarded } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
             Ok(p) if p.program != baseline => p,
             Ok(_) => { reject(Declined::ObservableAlias); return Ok(baseline); }
             Err(reason) => { reject(reason); return Ok(baseline); }
@@ -624,7 +636,7 @@ fn select_definitions(
             }
             if !callee_contracts_preserved(&source, &proposed) { return Err(Declined::CalleeContract); }
             let new = measure_input(&candidate, &references, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
-            if apply_traced(&source, Some(&new.memory), remove_producers, reuse_registers, trace, "final-placement-deletion-replay", facts.as_ref())?.program != proposed { return Err(Declined::DeletionReplay); }
+            if apply_traced(&source, Some(&new.memory), config, trace, "final-placement-deletion-replay", facts.as_ref())?.program != proposed { return Err(Declined::DeletionReplay); }
             preservation.validate(&new.memory, ranges, config, origin, trace).map_err(Declined::EarlierDecision)?;
             if !preservation.captures_preserved(&proposed, &new.memory, config) {
                 return Err(Declined::EarlierDecision(preservation::Family::SArgs));
@@ -642,17 +654,20 @@ fn select_definitions(
                     "removed_producers": count_ops(&baseline) - count_ops(&deletions) - (count_stores(&baseline) - count_stores(&deletions)),
                     "expanded_operations": reuse.expanded_operations,
                     "removed_reloads": reuse.removed_reloads,
+                    "tail_reloads": forwarded.0, "tail_captures": forwarded.1,
                     "register_transfers": reuse.register_transfers,
                     "accepted": true, "image_bytes_before": old.image_bytes, "image_bytes_after": new.image_bytes,
                     "instruction_bytes_before": old.instruction_bytes.values().sum::<usize>(),
                     "instruction_bytes_after": new.instruction_bytes.values().sum::<usize>(),
                     "routines": affected.iter().map(|id| id.0).collect::<Vec<_>>(),
                 }));
+                forwarded_any = forwarded.0 > 0;
                 Ok(proposed)
             }
             Err(reason) => { reject(reason); Ok(baseline) }
         }
-    })
+    })?;
+    Ok((program, forwarded_any))
 }
 
 #[cfg(test)]
