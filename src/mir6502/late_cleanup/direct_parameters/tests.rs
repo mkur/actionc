@@ -3,7 +3,14 @@ use crate::{mir6502::preparation::Executable, runtime::Runtime};
 
 const SOURCE: &str = "fixtures/runtime/direct_parameter_bytes.act";
 fn image(source: &str, rt: Runtime) -> Executable {
-    super::super::tests::linked_image(source, rt, &Mir6502Config::optimized())
+    super::super::tests::linked_image(
+        source,
+        rt,
+        &Mir6502Config {
+            enable_direct_parameter_byte_consumption: false,
+            ..Mir6502Config::optimized()
+        },
+    )
 }
 fn neutral() -> Executable {
     static BASE: std::sync::OnceLock<Executable> = std::sync::OnceLock::new();
@@ -70,6 +77,14 @@ fn sort_index_inventory() {
         ] {
             let x = image(source, rt);
             checkpoint(x.clone(), ["BAscend", "CAscend", "IAscend", "SAscend"]);
+            for name in ["BSwap", "CSwap", "ISwap"] {
+                let expected = if rt == Runtime::ActionCart {
+                    vec![MirReg::A, MirReg::X]
+                } else {
+                    vec![MirReg::X]
+                };
+                assert_eq!(sources(&x, name), expected, "{name} {rt:?}");
+            }
             let mut probe = x.clone();
             let stores = run(&mut probe);
             assert_eq!(
@@ -304,4 +319,54 @@ fn a_flag_branch_immediately_after_the_copy_cannot_lose_its_load() {
     let original = b.clone();
     run(&mut x);
     assert_eq!(named(&mut x.program, "Matching").blocks[0], original);
+}
+
+#[test]
+#[ignore = "four linked SORT builds with independent forwarding switches"]
+fn sort_uses_and_tail_forwarding_compose() {
+    let source = "samples/toolkit/modern/SORT.DM1";
+    let size = |direct, tail| {
+        let config = Mir6502Config {
+            enable_direct_parameter_byte_consumption: direct,
+            enable_branching_tail_call_forwarding: tail,
+            ..Mir6502Config::optimized()
+        };
+        let x = super::super::tests::linked_image(source, Runtime::ActionCart, &config);
+        x.output.bytes.len()
+    };
+    let both = size(true, true);
+    let tails = size(false, true);
+    let direct = size(true, false);
+    let neither = size(false, false);
+    assert_eq!(
+        (neither - tails, neither - direct, neither - both),
+        (46, 45, 91)
+    );
+}
+
+#[test]
+fn the_final_map_and_a_new_read_can_each_invalidate_a_deletion() {
+    let mut x = neutral();
+    let changes = consume(&mut x.program, &x.memory, true, &Trace::disabled());
+    assert!(changes.preserved(&x.program, &x.memory, &Trace::disabled()));
+    let mut other = x.memory.clone();
+    other.protect_execution_ranges(vec![(0xa1, 0xa2)]);
+    assert!(!changes.preserved(&x.program, &other, &Trace::disabled()));
+    named(&mut x.program, "Main").blocks[0].ops.push(read(0xe3));
+    assert!(!changes.preserved(&x.program, &x.memory, &Trace::disabled()));
+}
+
+#[test]
+fn the_first_pointer_write_may_invalidate_a_later_saved_index() {
+    let mut x = neutral();
+    let ops = &mut named(&mut x.program, "Earlier").blocks[0].ops;
+    let MirOp::MaterializeIndexedAddress {
+        consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo }),
+        ..
+    } = &mut ops[3]
+    else {
+        unreachable!()
+    };
+    lo.0 = 0xa2;
+    assert!(!sources(&x, "Earlier").contains(&MirReg::Y));
 }

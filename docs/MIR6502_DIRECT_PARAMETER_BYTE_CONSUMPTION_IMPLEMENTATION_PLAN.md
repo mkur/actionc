@@ -275,3 +275,10 @@ search, general provider expansion and type specialization for later work.
    keeps the original copy. In both SORT string bodies the independent
    X edit survives. The later call and its outgoing setup remain intact.
    All 19 ABI and home integration checks and 37 related VM tests passed.
+5. With the new switch explicitly enabled, both neutral images save 38
+   bytes. Cartridge DM1 saves 45 bytes independently of the 46-byte
+   dispatcher improvement. This includes three first-index substitutions
+   in swap bodies. The joint result saves 91 bytes with both gates on.
+   A miss adds no measurement. Each selected placement shares cleanup's
+   emission pair. The two switches passed 1,536 direct VM calls across
+   the two origins and runtimes with consumption off and on.

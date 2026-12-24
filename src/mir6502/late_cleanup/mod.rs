@@ -2,7 +2,6 @@
 pub(super) mod preservation;
 mod branching;
 mod entry;
-#[cfg(test)]
 mod direct_parameters;
 mod producers;
 mod scoped;
@@ -405,6 +404,7 @@ struct CleanupCandidate {
     deletions: MirProgram,
     reuse: register_reuse::ReuseStats,
     forwarded: (usize, usize),
+    direct: direct_parameters::Changes,
 }
 
 fn apply_traced(
@@ -427,12 +427,24 @@ fn apply_traced(
         let reuse = if config.enable_late_register_reuse {
             register_reuse::apply(&mut program, memory, &t)?
         } else { register_reuse::ReuseStats::default() };
+        let direct = match memory {
+            Some(m) if config.enable_direct_parameter_byte_consumption =>
+                direct_parameters::consume(&mut program, m, config.enable_scoped_storage_observation, &t),
+            _ => direct_parameters::Changes::default(),
+        };
+        // Branching discovery sees the actual edited targets. If it changes
+        // the program, also replay the earlier proof on that combined body.
         let forwarded = match memory {
             Some(m) if config.enable_branching_tail_call_forwarding =>
                 branching::forward(&mut program, m, config, &t)?,
             _ => (0, 0),
         };
-        Ok(CleanupCandidate { program, deletions, reuse, forwarded })
+        if forwarded.0 != 0 && let Some(map) = memory
+            && !direct.preserved(&program, map, &t)
+        {
+            return Err(Declined::InvalidChange);
+        }
+        Ok(CleanupCandidate { program, deletions, reuse, forwarded, direct })
     });
     t.event("attempt-end", || {
         serde_json::json!({
@@ -606,7 +618,9 @@ fn select_definitions(
         let source = RewriteInput::new(&baseline);
         match apply_traced(&source, None, config, trace, "logical-discovery", None) {
             Ok(p) if p.program == baseline && !(config.enable_branching_tail_call_forwarding
-                && branching::possible_in(&p.program, origin)) => {
+                && branching::possible_in(&p.program, origin))
+                && !(config.enable_direct_parameter_byte_consumption
+                    && p.program.routines.iter().any(direct_parameters::possible)) => {
                 reject(if remove_producers { Declined::NoDeadDefinitions } else { Declined::NoDeadStores });
                 return Ok(baseline);
             }
@@ -622,7 +636,7 @@ fn select_definitions(
                 InvocationHomes::with_references_and_calls(&baseline, &references, config.acyclic_call_homes_enabled(), origin)
             });
         let old = measure(&baseline, &references, origin, runtime, trace)?;
-        let CleanupCandidate { program: proposed, deletions, reuse, forwarded } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
+        let CleanupCandidate { program: proposed, deletions, reuse, forwarded, direct } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
             Ok(p) if p.program != baseline => p,
             Ok(_) => { reject(Declined::ObservableAlias); return Ok(baseline); }
             Err(reason) => { reject(reason); return Ok(baseline); }
@@ -658,13 +672,15 @@ fn select_definitions(
                     "expanded_operations": reuse.expanded_operations,
                     "removed_reloads": reuse.removed_reloads,
                     "tail_reloads": forwarded.0, "tail_captures": forwarded.1,
+                    "direct_register_bytes": direct.registers, "direct_fourth_bytes": direct.copies,
+                    "direct_captures": direct.stores.values().map(Vec::len).sum::<usize>(),
                     "register_transfers": reuse.register_transfers,
                     "accepted": true, "image_bytes_before": old.image_bytes, "image_bytes_after": new.image_bytes,
                     "instruction_bytes_before": old.instruction_bytes.values().sum::<usize>(),
                     "instruction_bytes_after": new.instruction_bytes.values().sum::<usize>(),
                     "routines": affected.iter().map(|id| id.0).collect::<Vec<_>>(),
                 }));
-                forwarded_any = forwarded.0 > 0;
+                forwarded_any = forwarded.0 > 0 || direct.registers > 0 || direct.copies > 0;
                 Ok(proposed)
             }
             Err(reason) => { reject(reason); Ok(baseline) }

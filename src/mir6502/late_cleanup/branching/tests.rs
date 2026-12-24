@@ -8,6 +8,7 @@ fn image(source: &str, rt: Runtime, enabled: bool) -> Executable {
         rt,
         &Mir6502Config {
             enable_branching_tail_call_forwarding: enabled,
+            enable_direct_parameter_byte_consumption: false,
             ..Mir6502Config::optimized()
         },
     )
@@ -69,6 +70,22 @@ fn sort_dispatch_inventory() {
                     .find(|r| r.name == name)
                     .unwrap();
                 assert_eq!(actual, named(&mut x.program, name));
+            }
+            if rt == Runtime::ActionCart {
+                // A proof about a target before direct-index substitution
+                // must never justify a caller deletion on the new body.
+                let owner = named(&mut x.program, "Swap").id;
+                let defines = |p: &MirProgram| {
+                    let aliases = scratch_read_aliases(p, &x.memory, &Trace::disabled());
+                    overwritten(
+                        &row_reads::RowReads::new(p, &x.memory, &aliases),
+                        owner,
+                        0xa2,
+                    )
+                };
+                assert!(defines(&x.program));
+                named(&mut x.program, "BSwap").blocks[0].ops.remove(2);
+                assert!(!defines(&x.program));
             }
         }
     }

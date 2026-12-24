@@ -51,7 +51,10 @@ fn body<'a>(mir: &'a str, name: &str) -> &'a str {
 #[test]
 fn captured_indexes_have_both_consumer_orders_and_a_later_call() {
     let source = FIXTURE.replace("\r\n", "\n");
-    let config = Mir6502Config::optimized();
+    let config = Mir6502Config {
+        enable_direct_parameter_byte_consumption: false,
+        ..Mir6502Config::optimized()
+    };
     for rt in [Runtime::ActionCart, Runtime::Standalone] {
         let (control, mir, _) = compile(&source, rt, &config);
         let (other, crlf, _) = compile(&source.replace('\n', "\r\n"), rt, &config);
@@ -83,5 +86,125 @@ fn captured_indexes_have_both_consumer_orders_and_a_later_call() {
             assert_eq!(uses[0].contains("load fixed_zp $A3"), name == "Matching");
             assert_eq!(uses[2].contains("  call r"), name == "Matching");
         }
+    }
+}
+
+#[test]
+fn the_complete_candidate_is_measured_once_and_replayed_with_its_final_layout() {
+    assert!(!Mir6502Config::default().enable_direct_parameter_byte_consumption);
+    let source = FIXTURE.replace("\r\n", "\n");
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let control = Mir6502Config {
+            enable_direct_parameter_byte_consumption: false,
+            ..Mir6502Config::optimized()
+        };
+        let enabled = Mir6502Config {
+            enable_direct_parameter_byte_consumption: true,
+            ..control.clone()
+        };
+        let (old, _, before) = compile(&source, runtime, &control);
+        let (new, mir, after) = compile(&source, runtime, &enabled);
+        let results = after
+            .events()
+            .into_iter()
+            .filter(|e| e.kind == "late-cleanup-result" || e.kind == "late-cleanup-verification")
+            .map(|e| e.data)
+            .collect::<Vec<_>>();
+        assert!(
+            results.iter().any(|e| e["accepted"] == true
+                && e["direct_register_bytes"] == 10
+                && e["direct_captures"] == 11
+                && e["direct_fourth_bytes"] == 1),
+            "{results:?}"
+        );
+        assert_eq!(old.bytes.len() - new.bytes.len(), 38);
+        assert!(body(&mir, "Earlier").contains("word(a, x)*1"));
+        assert!(body(&mir, "Lower").contains("word(y, *param p1+1)*2"));
+        assert!(body(&mir, "Sequential").contains("word(*param p1+0, *param p1+1)*2"));
+        let last = body(&mir, "Matching");
+        assert!(
+            last.contains("word(*param p1+0, *fixed_zp $A3)*2"),
+            "{last}"
+        );
+        assert!(last.contains("store.b fixed_zp $A3, a"));
+        assert!(!last.contains("load fixed_zp $A3"));
+        for field in [
+            "materializations",
+            "parameter_home_trials",
+            "cross_call_home_trials",
+        ] {
+            assert_eq!(
+                before.manifest()["work"][field],
+                after.manifest()["work"][field]
+            );
+        }
+        let emissions = |t: &Mir6502Trace| {
+            t.manifest()["work"]["emission_invocations"]
+                .as_u64()
+                .unwrap()
+        };
+        // The selector can clean more than one placement. Each newly active
+        // transaction may measure its input and candidate once.
+        let trials = results
+            .iter()
+            .filter(|e| {
+                e["accepted"] == true && e["direct_register_bytes"].as_u64().unwrap_or_default() > 0
+            })
+            .count() as u64;
+        assert!(
+            emissions(&after) <= emissions(&before) + 2 * trials,
+            "{results:?}, {} -> {}",
+            emissions(&before),
+            emissions(&after)
+        );
+        let retained = Mir6502Config {
+            enable_scoped_storage_observation: false,
+            enable_late_register_reuse: false,
+            enable_late_spill_pruning: true,
+            ..enabled
+        };
+        let (partial, mir, _) = compile(&source, runtime, &retained);
+        assert_eq!(old.bytes.len() - partial.bytes.len(), 12);
+        assert!(body(&mir, "Matching").contains("load fixed_zp $A3"));
+    }
+}
+
+#[test]
+fn misses_and_disabled_parents_keep_the_image_and_measurement_count() {
+    let source = FIXTURE.replace("\r\n", "\n");
+    for (src, peepholes, cleanup) in [
+        ("PROC Main() RETURN", true, true),
+        (&source, false, true),
+        (&source, true, false),
+    ] {
+        let run = |enabled| {
+            let config = Mir6502Config {
+                enable_direct_parameter_byte_consumption: enabled,
+                enable_peepholes: peepholes,
+                enable_late_private_store_cleanup: cleanup,
+                ..Mir6502Config::optimized()
+            };
+            // Some unoptimized branches have pre-existing diagnostics.
+            // Compare the entire result with and without this pass.
+            let mut trace = Mir6502Trace::default();
+            let out = mir6502::generate_output_with_trace(
+                &input(src),
+                0x3000,
+                &config,
+                Runtime::ActionCart,
+                &mut trace,
+            );
+            assert!(
+                !trace
+                    .events()
+                    .iter()
+                    .any(|e| e.kind.starts_with("direct-parameter"))
+            );
+            (
+                out,
+                trace.manifest()["work"]["emission_invocations"].clone(),
+            )
+        };
+        assert_eq!(run(false), run(true));
     }
 }

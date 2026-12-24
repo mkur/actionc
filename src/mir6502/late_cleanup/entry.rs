@@ -172,11 +172,11 @@ impl CaptureProof {
                     }
                 };
                 trace.event(self.event, || {
-                serde_json::json!({
-                    "byte": byte, "owner": owner.0, "outcome": outcome,
-                    "private": decision.is_ok() || private, "unexposed": rows.unexposed(byte.into())
-                })
-            });
+                    serde_json::json!({
+                        "byte": byte, "owner": owner.0, "outcome": outcome,
+                        "private": decision.is_ok() || private, "unexposed": rows.unexposed(byte.into())
+                    })
+                });
             }
         }
         blocked

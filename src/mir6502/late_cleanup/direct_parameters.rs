@@ -48,7 +48,7 @@ fn index_parts(op: &MirOp) -> Option<(u8, &MirValue, &MirMem, &MirMem)> {
     (id == other && pair.0 != 255).then_some((pair.0, base, low, high))
 }
 
-fn possible(r: &MirRoutine) -> bool {
+pub(super) fn possible(r: &MirRoutine) -> bool {
     r.abi == MirRoutineAbi::Action
         && r.frame.parameter_handoff.is_none()
         && r.frame.parameter_homes.is_some()

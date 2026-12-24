@@ -25,7 +25,7 @@ impl VmRunHooks for Recorded {
     }
 }
 
-fn check(src: &str, rt: Runtime, origin: u16) {
+fn check(src: &str, rt: Runtime, origin: u16, enabled: bool) {
     let file = support::Source::new(src);
     let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
     let model = actionc::semantic::analyze_with_options(
@@ -40,7 +40,10 @@ fn check(src: &str, rt: Runtime, origin: u16) {
     let out = mir6502::generate_output_with_config_and_runtime(
         &nir,
         origin,
-        &Mir6502Config::optimized(),
+        &Mir6502Config {
+            enable_direct_parameter_byte_consumption: enabled,
+            ..Mir6502Config::optimized()
+        },
         rt,
     )
     .unwrap();
@@ -171,7 +174,9 @@ fn independent_index_carries_and_outgoing_word_arguments() {
     let src =
         include_str!("../../../fixtures/runtime/direct_parameter_bytes.act").replace("\r\n", "\n");
     for rt in [Runtime::ActionCart, Runtime::Standalone] {
-        check(&src, rt, 0x3000);
-        check(&src.replace('\n', "\r\n"), rt, 0x41c7);
+        for enabled in [false, true] {
+            check(&src, rt, 0x3000, enabled);
+            check(&src.replace('\n', "\r\n"), rt, 0x41c7, enabled);
+        }
     }
 }

@@ -145,6 +145,13 @@ calculation immediately after the pair to redefine A and N/Z. Recompute
 register availability without the pair. If any dependent edit fails,
 restore the copy and repeat independent register substitution.
 
+Run direct substitution after register reuse. Discover tail forwarding
+against these edited callees. If forwarding changes the program, validate
+direct capture removals again on that combined result. Replay from the
+original input with the final physical map, and require the identical
+program before accepting a smaller image. Either forwarding family
+precludes subsequent spill movement.
+
 ## Instruction exposure and register reuse
 
 The terminal transaction may expose a selected compound operation as explicit
