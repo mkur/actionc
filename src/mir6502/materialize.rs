@@ -1821,9 +1821,7 @@ fn finish_core_callee_tail(
         }
     }
     if config.enable_peepholes && config.enable_private_memory_shifts {
-        for routine in &mut program.routines {
-            memory_shifts::run(routine, peephole_stats)?;
-        }
+        memory_shifts::run_program(program, &layout, peephole_stats)?;
     }
     let zp_before = trace.snapshot("before-zp-remapping", program);
     let zero_page_remaps =

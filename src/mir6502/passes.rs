@@ -141,7 +141,7 @@ pub struct Mir6502Config {
     pub enable_comparison_loop_fusion: bool,
     /// Carry bounded private comparison induction in Y.
     pub enable_comparison_loop_y: bool,
-    /// Select native right shifts/rotates on private scratch when A is dead.
+    /// Select native right shifts and widened left shifts on private scratch.
     pub enable_private_memory_shifts: bool,
     /// Remove pure register bitwise work only when its result and N/Z are dead.
     pub enable_dead_register_arithmetic: bool,

@@ -144,7 +144,16 @@ requires a preceding memory ASL or one-bit left shift producing carry
 in the same block. Direct byte stores and loads may preserve the chain.
 The tracker invalidates register facts tied to the old memory contents.
 
-MIR6502 selects these operations from an exact same-byte
+An unsigned byte shifted left two or three places in a WORD may keep
+the high byte in A. The first low shift is in A. Each subsequent
+memory ASL updates the same private low byte and supplies carry to ROL A.
+Both homes must be distinct, owned and unexposed. Preserve their live
+definitions, store order and all observed register and flag results.
+A live V blocks replacing the high ADC unless a following equivalent
+addition restores it. A page-aligned add may consume the high byte
+directly. Forwarding through X requires dead changed exit state.
+
+MIR6502 selects the right shifts from an exact same-byte
 load-A/shift-A/store-A chain on a private spill or virtual zero-page home.
 Shared machine liveness must prove A dead after the chain, including successor
 blocks. The final home value and C/N/Z match the original chain, so live flags
@@ -155,7 +164,7 @@ is moved, duplicated or removed, and full WORD carry chains remain intact.
 Selection precedes physical zero-page coloring and runs only with peepholes
 and `enable_private_memory_shifts` enabled. Optimized configuration enables it;
 default and explicit feature-off configurations preserve fallback. Emission
-writes native memory LSR/ROR instructions. Their read/modify/write bus behavior
+writes native memory ASL/LSR/ROR instructions. Their read/modify/write bus behavior
 is why the selector requires owned private storage. The emission tracker
 forgets register facts that refer to the byte's previous contents without
 changing the physical registers. SemIR and NIR contracts are unchanged.

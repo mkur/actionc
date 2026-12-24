@@ -1,4 +1,5 @@
-//! Native right shifts of captured private bytes, before physical ZP coloring.
+//! Native shifts of captured private bytes, before physical ZP coloring.
+mod widened;
 use super::*;
 use crate::mir6502::ir::{MirRegisterSet, MirRoutine};
 use crate::mir6502::rewrite::context::{MirExitStateChange, PostHomeRewriteContext};
@@ -45,11 +46,17 @@ fn shape(ops: &[MirOp]) -> Option<(MirMem, MirUpdateOp)> {
 
 fn discover_private_memory_shifts(
     r: &MirRoutine,
+    layout: &MaterializeLayout,
+    owned: &BTreeSet<MirMem>,
     c: &PostHomeRewriteContext<'_, '_>,
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for b in &r.blocks {
         for (index, ops) in b.ops.windows(3).enumerate() {
+            if let Some(plan) = widened::select(r, b, index, c, layout, owned) {
+                plans.push(plan);
+                continue;
+            }
             let Some((mem, op)) = shape(ops) else {
                 continue;
             };
@@ -82,21 +89,38 @@ fn discover_private_memory_shifts(
     plans
 }
 
-pub(super) fn run(
+pub(super) fn run_program(
+    program: &mut MirProgram,
+    layout: &MaterializeLayout,
+    stats: &mut MirPeepholeStats,
+) -> Result<(), Vec<MirDiagnostic>> {
+    // Resolve ownership on the original program, including machine relocations.
+    // These rewrites cannot create a new exposed address.
+    let lanes = widened::owned_lanes(program);
+    let empty = BTreeSet::new();
+    for r in &mut program.routines {
+        run(r, layout, lanes.get(&r.id).unwrap_or(&empty), stats)?;
+    }
+    Ok(())
+}
+
+fn run(
     r: &mut MirRoutine,
+    layout: &MaterializeLayout,
+    owned: &BTreeSet<MirMem>,
     stats: &mut MirPeepholeStats,
 ) -> Result<(), Vec<MirDiagnostic>> {
     // Avoid rebuilding the full shared snapshot for unrelated routines.
-    if !r
-        .blocks
-        .iter()
-        .any(|b| b.ops.windows(3).any(|o| shape(o).is_some()))
-    {
+    if !r.blocks.iter().any(|b| {
+        b.ops.windows(3).any(|o| shape(o).is_some()) || b.ops.windows(11).any(widened::possible)
+    }) {
         return Ok(());
     }
     let mut driver = MirPostHomeRewriteDriver::default().with_trace(&stats.trace);
     let result = driver
-        .run_fixed_point(r, discover_private_memory_shifts)
+        .run_fixed_point(r, |r, c| {
+            discover_private_memory_shifts(r, layout, owned, c)
+        })
         .map_err(|error| {
             vec![MirDiagnostic::routine(
                 &r.name,
@@ -114,7 +138,32 @@ mod tests {
     use crate::mir6502::ir::*;
     use crate::nir::{LocalId, ParamId, SymbolId};
 
-    fn routine(mem: MirMem, carry: bool, live_a: bool) -> MirRoutine {
+    fn layout() -> MaterializeLayout {
+        MaterializeLayout::new(
+            &MirProgram {
+                statics: vec![],
+                globals: vec![],
+                routines: vec![],
+                machine_blocks: vec![],
+                runtime_helpers: vec![],
+            },
+            0x3000,
+        )
+    }
+
+    pub(super) fn check(r: &mut MirRoutine) {
+        let mut p = MirProgram {
+            statics: vec![],
+            globals: vec![],
+            routines: vec![r.clone()],
+            machine_blocks: vec![],
+            runtime_helpers: vec![],
+        };
+        run_program(&mut p, &layout(), &mut MirPeepholeStats::default()).unwrap();
+        *r = p.routines.pop().unwrap();
+    }
+
+    pub(super) fn routine(mem: MirMem, carry: bool, live_a: bool) -> MirRoutine {
         let mut r = MirRoutine {
             id: RoutineId(0),
             name: "Shift".into(),
@@ -182,7 +231,7 @@ mod tests {
                 offset: 0,
             };
             let mut r = routine(mem.clone(), carry, false);
-            run(&mut r, &mut MirPeepholeStats::default()).unwrap();
+            check(&mut r);
             assert!(
                 matches!(r.blocks[0].ops.first(),Some(MirOp::UpdateMem{op,mem:home,..})
                 if *op==(if carry {MirUpdateOp::Ror} else {MirUpdateOp::Lsr}) && home==&mem)
@@ -198,7 +247,7 @@ mod tests {
             assert_eq!(effects.machine.uses_previous_carry, carry);
             let mut live = routine(mem, carry, true);
             let original = live.clone();
-            run(&mut live, &mut MirPeepholeStats::default()).unwrap();
+            check(&mut live);
             assert_eq!(live, original);
         }
         for mem in [
@@ -219,7 +268,7 @@ mod tests {
         ] {
             let mut r = routine(mem, false, false);
             let original = r.clone();
-            run(&mut r, &mut MirPeepholeStats::default()).unwrap();
+            check(&mut r);
             assert_eq!(r, original);
         }
         for bad in 0..3 {
@@ -252,7 +301,7 @@ mod tests {
                 }
             }
             let original = r.clone();
-            run(&mut r, &mut MirPeepholeStats::default()).unwrap();
+            check(&mut r);
             assert_eq!(r, original);
         }
     }
@@ -277,7 +326,7 @@ mod tests {
             terminator: MirTerminator::Return,
         });
         let original = r.clone();
-        run(&mut r, &mut MirPeepholeStats::default()).unwrap();
+        check(&mut r);
         assert_eq!(r, original);
         let mut r = routine(mem, false, false);
         r.blocks[0].ops.pop();
@@ -299,7 +348,7 @@ mod tests {
             ops: vec![],
             terminator: MirTerminator::Return,
         });
-        run(&mut r, &mut MirPeepholeStats::default()).unwrap();
+        check(&mut r);
         assert!(matches!(
             r.blocks[0].ops.as_slice(),
             [MirOp::UpdateMem {
@@ -347,25 +396,37 @@ mod tests {
             width: MirWidth::Byte,
         };
         let effects = classify_op(&update);
-        assert!(effects.machine.flag_writes.c && effects.machine.flag_writes.n
-            && effects.machine.flag_writes.z && !effects.machine.flag_writes.v);
+        assert!(
+            effects.machine.flag_writes.c
+                && effects.machine.flag_writes.n
+                && effects.machine.flag_writes.z
+                && !effects.machine.flag_writes.v
+        );
         assert!(!effects.machine.flag_reads.c);
         assert_eq!(effects.machine.register_writes, MirRegisterSet::default());
         let ops = &mut shifted.routines[0].blocks[0].ops;
         ops[1] = update;
         ops.push(MirOp::LoadImm {
-            dst: MirDef::Reg(MirReg::A), width: MirWidth::Byte, value: 0,
+            dst: MirDef::Reg(MirReg::A),
+            width: MirWidth::Byte,
+            value: 0,
         });
         ops.push(MirOp::Binary {
-            op: MirBinaryOp::Lsh, width: MirWidth::Byte, dst: MirDef::Reg(MirReg::A),
-            left: MirValue::Def(MirDef::Reg(MirReg::A)), right: MirValue::ConstU8(1),
-            carry_in: Some(MirCarryIn::FromPrevious), carry_out: MirCarryOut::Ignore,
+            op: MirBinaryOp::Lsh,
+            width: MirWidth::Byte,
+            dst: MirDef::Reg(MirReg::A),
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(1),
+            carry_in: Some(MirCarryIn::FromPrevious),
+            carry_out: MirCarryOut::Ignore,
         });
         verify_program(&shifted, MirPhase::PostHome).unwrap();
         assert!(crate::mir6502::format_program(&shifted).contains("asl.b"));
         assert!(verify_program(&shifted, MirPhase::PreMaterialization).is_err());
         let mut interrupted = shifted.clone();
-        interrupted.routines[0].blocks[0].ops.insert(2, p.routines[0].blocks[0].ops[1].clone());
+        interrupted.routines[0].blocks[0]
+            .ops
+            .insert(2, p.routines[0].blocks[0].ops[1].clone());
         assert!(verify_program(&interrupted, MirPhase::PostHome).is_err());
         shifted.routines[0].blocks[0].ops.remove(1);
         assert!(verify_program(&shifted, MirPhase::PostHome).is_err());
