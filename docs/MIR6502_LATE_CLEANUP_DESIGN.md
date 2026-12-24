@@ -138,6 +138,13 @@ aliases too. An unknown edge, a cycle without a definition, or an exit
 with the byte still live defeats this proof. A result declaration alone
 never counts as a write. Preserve all result stores and frame bindings.
 
+The canonical fourth-byte load and store may disappear together only
+when the incoming slot survives through the redirected high read and
+the copied destination passes the joint test. Require a full index
+calculation immediately after the pair to redefine A and N/Z. Recompute
+register availability without the pair. If any dependent edit fails,
+restore the copy and repeat independent register substitution.
+
 ## Instruction exposure and register reuse
 
 The terminal transaction may expose a selected compound operation as explicit

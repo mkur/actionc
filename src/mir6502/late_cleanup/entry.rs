@@ -120,17 +120,21 @@ pub(super) fn erase(p: &mut MirProgram, edits: &Edits) {
             let Some(indices) = edits.get(&(r.id, b.id)) else {
                 continue;
             };
-            if let MirTerminator::Branch {
-                cond: MirCond::FusedCompare { producer, .. },
-                ..
-            } = &mut b.terminator
-            {
-                producer.op_index -= indices.range(..producer.op_index).count();
-            }
-            for &i in indices.iter().rev() {
-                b.ops.remove(i);
-            }
+            erase_block(b, indices);
         }
+    }
+}
+
+pub(super) fn erase_block(b: &mut MirBlock, indices: &BTreeSet<usize>) {
+    if let MirTerminator::Branch {
+        cond: MirCond::FusedCompare { producer, .. },
+        ..
+    } = &mut b.terminator
+    {
+        producer.op_index -= indices.range(..producer.op_index).count();
+    }
+    for &i in indices.iter().rev() {
+        b.ops.remove(i);
     }
 }
 

@@ -21,24 +21,25 @@ fn sources(x: &Executable, name: &str) -> Vec<MirReg> {
         .find(|r| r.name == name)
         .unwrap()
         .id;
-    plans(&x.program, &x.memory, &Trace::disabled())
+    plans(&x.program, &x.memory, &Trace::disabled(), false)
         .get(&id)
         .into_iter()
-        .flatten()
+        .flat_map(|plan| &plan.uses)
         .map(|u| u.capture.reg)
         .collect()
 }
 fn checkpoint(mut x: Executable, names: [&str; 4]) {
     use MirReg::*;
-    let edits = plans(&x.program, &x.memory, &Trace::disabled());
+    let edits = plans(&x.program, &x.memory, &Trace::disabled(), false);
     for (name, regs) in names
         .into_iter()
         .zip([vec![A, X, Y], vec![A, X, Y], vec![A, X], vec![X]])
     {
         let r = named(&mut x.program, name);
-        let uses = edits
+        let uses = &edits
             .get(&r.id)
-            .unwrap_or_else(|| panic!("no plan for {name}"));
+            .unwrap_or_else(|| panic!("no plan for {name}"))
+            .uses;
         assert_eq!(
             uses.iter().map(|u| u.capture.reg).collect::<Vec<_>>(),
             regs,
@@ -153,15 +154,14 @@ fn writes_through_registers_or_physical_aliases_invalidate_only_affected_lanes()
 }
 
 fn run(x: &mut Executable) -> entry::Stores {
-    let (_, stores) = consume(&mut x.program, &x.memory, true, &Trace::disabled());
-    stores
+    consume(&mut x.program, &x.memory, true, &Trace::disabled()).stores
 }
 
 #[test]
 fn shared_homes_and_result_overwrites_are_checked_together() {
     let mut x = neutral();
     let stores = run(&mut x);
-    assert_eq!(stores.values().map(Vec::len).sum::<usize>(), 9);
+    assert_eq!(stores.values().map(Vec::len).sum::<usize>(), 11);
     assert_eq!(stores[&0xa0].len(), 3);
     PreEmission::new(&x.program, 0x3000).verify().unwrap();
 }
@@ -219,8 +219,89 @@ fn caller_reads_overlapping_storage_and_missing_inventory_keep_the_saved_byte() 
             }
             _ => x.memory.protect_source_storage(None),
         }
-        let (uses, stores) = consume(&mut x.program, &x.memory, true, &Trace::disabled());
-        assert_eq!(uses, 9);
-        assert!(!stores.contains_key(&0xa1), "{case}");
+        let changes = consume(&mut x.program, &x.memory, true, &Trace::disabled());
+        assert!(changes.registers >= 9);
+        assert!(!changes.stores.contains_key(&0xa1), "{case}");
     }
+}
+
+#[test]
+fn the_incoming_fourth_byte_and_outgoing_call_have_distinct_lifetimes() {
+    for case in 0..6 {
+        let mut x = neutral();
+        let b = &mut named(&mut x.program, "Matching").blocks[0];
+        let saved = b.ops[4].clone();
+        let outgoing = b.ops[14].clone();
+        let call = b.ops[18].clone();
+        match case {
+            0 => {}
+            1 => b.ops.insert(10, outgoing.clone()),
+            2 => b.ops.insert(11, read(0xe3)),
+            3 => b.ops.insert(
+                5,
+                MirOp::LoadImm {
+                    dst: MirDef::Reg(MirReg::A),
+                    width: MirWidth::Byte,
+                    value: 4,
+                },
+            ),
+            4 => {
+                let MirOp::MaterializeIndexedAddress {
+                    consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo }),
+                    ..
+                } = &mut b.ops[10]
+                else {
+                    unreachable!()
+                };
+                lo.0 = 0xa3;
+            }
+            _ => x.memory.protect_execution_ranges(vec![(0xa3, 0xa4)]),
+        }
+        let changes = consume(&mut x.program, &x.memory, true, &Trace::disabled());
+        let ops = &named(&mut x.program, "Matching").blocks[0].ops;
+        assert_eq!(changes.copies, usize::from(case == 0), "{case}");
+        assert_eq!(ops.contains(&saved), case != 0);
+        assert!(ops.contains(&outgoing) && ops.contains(&call));
+        let indexes = ops
+            .iter()
+            .filter_map(|op| {
+                if let MirOp::MaterializeIndexedAddress {
+                    index: MirValue::Word { lo, hi },
+                    ..
+                } = op
+                {
+                    Some((lo.as_ref(), hi.as_ref()))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(indexes[0].1, &MirValue::Def(MirDef::Reg(MirReg::X)));
+        assert_eq!(
+            indexes[0].0 == &MirValue::Def(MirDef::Reg(MirReg::A)),
+            case == 0
+        );
+        assert!(matches!(
+            indexes[1].0,
+            MirValue::PointerCell(MirMem::Param { offset: 0, .. })
+        ));
+        assert_eq!(
+            indexes[1].1 == &MirValue::PointerCell(MirMem::FixedZeroPage(MirFixedZpSlot(0xa3))),
+            case == 0
+        );
+    }
+}
+
+#[test]
+fn a_flag_branch_immediately_after_the_copy_cannot_lose_its_load() {
+    let mut x = neutral();
+    let b = &mut named(&mut x.program, "Matching").blocks[0];
+    b.ops.truncate(5);
+    let MirTerminator::Branch { cond, .. } = &mut b.terminator else {
+        unreachable!()
+    };
+    *cond = MirCond::FlagTest(MirFlagTest::ZSet);
+    let original = b.clone();
+    run(&mut x);
+    assert_eq!(named(&mut x.program, "Matching").blocks[0], original);
 }

@@ -10,6 +10,13 @@ use crate::mir6502::{
     runtime_contracts::observations::alternate_entries,
 };
 
+mod fourth;
+
+struct Plan {
+    uses: Vec<Use>,
+    copy: Option<fourth::Copy>,
+}
+
 struct Use {
     op: usize,
     high: bool,
@@ -93,7 +100,8 @@ fn discover(
     addresses: &ObjectAddressControl<'_>,
     memory: &MirPhysicalMemory,
     trace: &Trace,
-) -> Option<Vec<Use>> {
+    copies: bool,
+) -> Option<Plan> {
     if !abi::direct_parameter_frame_matches(r) {
         return None;
     }
@@ -103,6 +111,18 @@ fn discover(
         return None;
     }
     let (prefix, captures) = entry::prologue(r, addresses)?;
+    let copy = copies.then(|| fourth::find(r, prefix, memory)).flatten();
+    // Removing the ABI copy changes A. Rebuild both availability analyses
+    // with all register saves present and the original index operands.
+    let mut tentative;
+    let (r, prefix) = if let Some(c) = &copy {
+        tentative = r.clone();
+        c.erase(&mut tentative);
+        (&tentative, prefix - 2)
+    } else {
+        (r, prefix)
+    };
+    let b = &r.blocks[0];
     let facts = RegisterFacts::new(r, &cfg, memory);
     let mut uses = vec![];
     for (op_index, op) in b.ops.iter().enumerate().skip(prefix) {
@@ -158,7 +178,7 @@ fn discover(
             }));
         }
     }
-    Some(uses)
+    Some(Plan { uses, copy })
 }
 
 fn apply_uses(r: &mut MirRoutine, uses: &[Use]) {
@@ -183,7 +203,8 @@ fn plans(
     p: &MirProgram,
     memory: &MirPhysicalMemory,
     trace: &Trace,
-) -> BTreeMap<RoutineId, Vec<Use>> {
+    copies: bool,
+) -> BTreeMap<RoutineId, Plan> {
     if !p.routines.iter().any(possible) {
         return BTreeMap::new();
     }
@@ -193,8 +214,8 @@ fn plans(
         .iter()
         .filter(|r| possible(r) && !alternate.contains(&r.id))
         .filter_map(|r| {
-            let uses = discover(r, &addresses, memory, trace)?;
-            (!uses.is_empty()).then_some((r.id, uses))
+            let plan = discover(r, &addresses, memory, trace, copies)?;
+            (!plan.uses.is_empty() || plan.copy.is_some()).then_some((r.id, plan))
         })
         .collect()
 }
@@ -282,32 +303,91 @@ fn overwritten(rows: &row_reads::RowReads<'_>, owner: RoutineId, byte: u8) -> bo
     cfg.entry().is_some_and(|id| safe.contains(&id))
 }
 
-fn consume(
+#[derive(Default)]
+pub(super) struct Changes {
+    pub(super) registers: usize,
+    pub(super) copies: usize,
+    pub(super) stores: entry::Stores,
+}
+
+impl Changes {
+    pub(super) fn preserved(
+        &self,
+        p: &MirProgram,
+        memory: &MirPhysicalMemory,
+        trace: &Trace,
+    ) -> bool {
+        self.stores.is_empty()
+            || PROOF
+                .check_stores(p, &self.stores, memory, trace)
+                .is_empty()
+    }
+}
+
+pub(super) fn consume(
     p: &mut MirProgram,
     memory: &MirPhysicalMemory,
     scoped: bool,
     trace: &Trace,
-) -> (usize, entry::Stores) {
-    let edits = plans(p, memory, trace);
+) -> Changes {
+    let edits = plans(p, memory, trace, scoped);
+    if edits.values().any(|plan| plan.copy.is_some()) {
+        // Keep the copy, the redirected read and the dependent A use
+        // atomic. Recheck all dropped bytes on the same candidate.
+        let mut candidate = p.clone();
+        let changes = apply(&mut candidate, edits, memory, scoped, trace);
+        if changes.preserved(&candidate, memory, trace) {
+            *p = candidate;
+            return changes;
+        }
+        trace.event(
+            "direct-parameter-copy",
+            || serde_json::json!({"outcome":"restore"}),
+        );
+        return apply(p, plans(p, memory, trace, false), memory, scoped, trace);
+    }
+    apply(p, edits, memory, scoped, trace)
+}
+
+fn apply(
+    p: &mut MirProgram,
+    edits: BTreeMap<RoutineId, Plan>,
+    memory: &MirPhysicalMemory,
+    scoped: bool,
+    trace: &Trace,
+) -> Changes {
+    let mut changes = Changes::default();
     let mut stores = entry::Stores::new();
-    let mut count = 0;
     for r in &mut p.routines {
-        let Some(uses) = edits.get(&r.id) else {
+        let Some(plan) = edits.get(&r.id) else {
             continue;
         };
-        apply_uses(r, uses);
-        count += uses.len();
+        if let Some(copy) = &plan.copy {
+            copy.apply(r, trace);
+            changes.copies += 1;
+            changes.stores.entry(copy.slot.0).or_default().push((
+                r.id,
+                r.blocks[0].id,
+                copy.load + 1,
+            ));
+        }
+        apply_uses(r, &plan.uses);
+        changes.registers += plan.uses.len();
         if scoped && let Some(records) = memory.source_storage() {
-            for u in uses {
+            for u in &plan.uses {
                 let c = &u.capture;
                 let site = (r.id, r.blocks[0].id, c.index);
-                let sites = stores.entry(c.slot.0).or_default();
-                if !sites.contains(&site) && entry::owns_byte(r, &c.mem, c.slot, records) {
-                    sites.push(site);
+                if entry::owns_byte(r, &c.mem, c.slot, records) {
+                    let sites = stores.entry(c.slot.0).or_default();
+                    if !sites.contains(&site) {
+                        sites.push(site);
+                    }
                 }
             }
         }
     }
-    stores.retain(|_, sites| !sites.is_empty());
-    (count, PROOF.prune_captures(p, stores, memory, trace))
+    for (byte, sites) in PROOF.prune_captures(p, stores, memory, trace) {
+        changes.stores.entry(byte).or_default().extend(sites);
+    }
+    changes
 }

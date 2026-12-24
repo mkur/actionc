@@ -270,3 +270,8 @@ search, general provider expansion and type specialization for later work.
    result writes. Both standalone builds kept all captures. The saved
    operand substitutions survived every refusal. The tests cover missing
    results, reads in the body and caller, and overlapping declarations.
+4. Matching can drop the fourth-byte copy and use A again. An early
+   overwrite, pointer alias, surviving read, flag use or missing proof
+   keeps the original copy. In both SORT string bodies the independent
+   X edit survives. The later call and its outgoing setup remain intact.
+   All 19 ABI and home integration checks and 37 related VM tests passed.
