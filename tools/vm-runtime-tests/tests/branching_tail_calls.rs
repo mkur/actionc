@@ -138,3 +138,189 @@ fn branch_targets_receive_both_words_and_the_original_return_address() {
         }
     }
 }
+
+#[allow(dead_code)]
+#[path = "support/tn_machine.rs"]
+mod machine;
+
+fn root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+const DATA: u16 = 0x6ff7;
+const POOL: u16 = 0x7400;
+struct NoHooks;
+impl VmRunHooks for NoHooks {
+    type Error = String;
+}
+
+fn guarded_call(mut vm: CompilerVm, target: u16, args: &[u8], data: &[u8]) -> CompilerVm {
+    let end = DATA + data.len() as u16;
+    let ram = vm.bus_mut().ram_mut();
+    ram.write(DATA - 1, 0x5a);
+    ram.write(end, 0xa5);
+    if !data.is_empty() {
+        ram.map(DATA, data).unwrap();
+    }
+    vm = machine::call(vm, &mut NoHooks, target, args);
+    assert_eq!(vm.bus().ram().read(DATA - 1), 0x5a);
+    assert_eq!(vm.bus().ram().read(end), 0xa5);
+    vm
+}
+
+fn sort_boundaries(mut vm: CompilerVm, entry: u16, strings: bool) -> CompilerVm {
+    let mut seed = 1u32;
+    for n in [0u16, 1, 2, 3, 7, 17, 31, if strings { 63 } else { 257 }] {
+        for pattern in 0..6 {
+            let keys: Vec<u8> = (0..n)
+                .map(|i| match pattern {
+                    0 => 72,
+                    1 => i as u8,
+                    2 => !(i as u8),
+                    3 => {
+                        if i % 2 == 0 {
+                            0
+                        } else {
+                            255
+                        }
+                    }
+                    4 => (i * 7 % 5) as u8,
+                    _ => {
+                        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        (seed >> 24) as u8
+                    }
+                })
+                .collect();
+            let mut data = vec![];
+            let mut pool = vec![];
+            if strings {
+                for &key in &keys {
+                    data.extend((POOL + pool.len() as u16).to_le_bytes());
+                    pool.push(3);
+                    pool.extend(format!("{key:03}").bytes());
+                }
+                if !pool.is_empty() {
+                    vm.bus_mut().ram_mut().map(POOL, &pool).unwrap();
+                }
+            } else {
+                data.extend_from_slice(&keys);
+            }
+            let mut expected = keys.clone();
+            expected.sort_unstable();
+            let [lo, hi] = n.to_le_bytes();
+            for order in [0, 1] {
+                if order == 1 {
+                    expected.reverse();
+                }
+                vm = guarded_call(
+                    vm,
+                    entry,
+                    &[DATA as u8, (DATA >> 8) as u8, lo, hi, order],
+                    &data,
+                );
+                let mut actual = machine::bytes(&vm, DATA, data.len());
+                if strings {
+                    let mut indices: Vec<_> = actual
+                        .chunks_exact(2)
+                        .map(|b| {
+                            let offset =
+                                u16::from_le_bytes([b[0], b[1]]).checked_sub(POOL).unwrap();
+                            assert_eq!(offset % 4, 0);
+                            offset / 4
+                        })
+                        .collect();
+                    actual = indices.iter().map(|&i| keys[usize::from(i)]).collect();
+                    indices.sort_unstable();
+                    assert_eq!(indices, (0..n).collect::<Vec<_>>());
+                    assert_eq!(machine::bytes(&vm, POOL, pool.len()), pool);
+                }
+                assert_eq!(
+                    actual, expected,
+                    "strings={strings} n={n} pattern={pattern} order={order}"
+                );
+            }
+        }
+    }
+    vm
+}
+
+// The entry-reachable link omits SortC and SortI. Set up exactly their
+// globals and call the shared QuickSort body in the same measured XEX.
+fn word_arms(mut vm: CompilerVm, labels: &str) {
+    let addr = |name| {
+        let line = labels
+            .lines()
+            .find(|line| line.split_whitespace().last() == Some(name))
+            .unwrap();
+        u16::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+    };
+    let words = [
+        0x8000u16, 2, 0x7fff, 0xffff, 0, 0x8001, 0x100, 255, 0x8000, 0x1234,
+    ];
+    let bytes = |words: &[u16]| {
+        words
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect::<Vec<_>>()
+    };
+    for (kind, array) in [(1, "GLOBAL_CARRAY"), (2, "GLOBAL_IARRAY")] {
+        for order in [0, 1] {
+            let ram = vm.bus_mut().ram_mut();
+            ram.write(addr("GLOBAL_SORTKIND"), kind);
+            ram.write(addr("GLOBAL_SORTDESCENDING"), order);
+            ram.map(addr(array), &DATA.to_le_bytes()).unwrap();
+            vm = guarded_call(
+                vm,
+                addr("PROC_QUICKSORT"),
+                &(words.len() as u16).to_le_bytes(),
+                &bytes(&words),
+            );
+            let mut expected = words;
+            if kind == 1 {
+                expected.sort_unstable();
+            } else {
+                expected.sort_unstable_by_key(|&n| n as i16);
+            }
+            if order == 1 {
+                expected.reverse();
+            }
+            assert_eq!(
+                machine::bytes(&vm, DATA, 2 * words.len()),
+                bytes(&expected),
+                "kind={kind} order={order}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires measured images and MADS labels from 6502-branching-tail-calls/measure.py"]
+fn sort_covers_page_boundaries_duplicates_and_all_comparison_arms() {
+    let dir = std::path::PathBuf::from(std::env::var_os("ACTIONC_PLACEMENT_IMAGES").unwrap());
+    for (runtime, name) in [
+        (Runtime::ActionCart, "cart"),
+        (Runtime::Standalone, "standalone"),
+    ] {
+        for demo in ["Sort", "Sort2"] {
+            let base = dir.join(format!("{demo}-{name}"));
+            let (mut vm, profile) = support::vm_for(runtime);
+            if runtime == Runtime::Standalone {
+                vm.load_bundled_altirra_os().unwrap();
+            }
+            vm.load_atari_object_for_execution(
+                profile,
+                &std::fs::read(base.with_extension("xex")).unwrap(),
+            )
+            .unwrap();
+            let entry = std::fs::read_to_string(base.with_extension("entry"))
+                .unwrap()
+                .parse()
+                .unwrap();
+            let vm = sort_boundaries(vm, entry, demo == "Sort2");
+            word_arms(
+                vm,
+                &std::fs::read_to_string(base.with_extension("lab")).unwrap(),
+            );
+        }
+    }
+}

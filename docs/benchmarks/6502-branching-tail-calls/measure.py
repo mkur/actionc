@@ -37,10 +37,17 @@ def measure(tools, out, case, source, names, symbol, runtime):
                             "-o:" + str(obj), "-s"], check=True)
             if obj.read_bytes() != data:
                 raise ValueError(f"{key} MADS mismatch")
+        with (trace / "events.jsonl").open() as events:
+            captures = sorted({(d["owner"], d["byte"], d["outcome"], d["private"], d["unexposed"])
+                               for event in map(json.loads, events) if event["kind"] == "tail-captures"
+                               for d in [event["data"]]})
         if symbol:
+            xex.with_suffix(".lab").write_bytes(lab.read_bytes())
             entry, = [int(line.split()[1], 16) for line in lab.read_text().splitlines()
                       if line.split()[-1:] == [symbol]]
             xex.with_suffix(".entry").write_text(str(entry))
+    observations = " ".join(f"r{owner}/${byte:02X}/{reason}/{int(private)}/{int(hidden)}"
+                            for owner, byte, reason, private, hidden in captures)
     fields = []
     for name in names:
         lo, hi = re.search(rf"^; ===== PROC {name} \$(\w+)\.\.\$(\w+)", text, re.M).groups()
@@ -52,7 +59,7 @@ def measure(tools, out, case, source, names, symbol, runtime):
     return [key, hashlib.sha256(Path(source).read_bytes()).hexdigest(), len(data),
             hashlib.sha256(data).hexdigest(), final, *fields, *[work.get(k, 0) for k in
             ("materializations", "parameter_home_trials", "cross_call_home_trials",
-             "emission_invocations", "inner_emission_probes")]]
+             "emission_invocations", "inner_emission_probes")], observations]
 
 
 if __name__ == "__main__":
@@ -62,7 +69,7 @@ if __name__ == "__main__":
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow("case source_sha256 bytes sha256 snapshot first size1 calls1 reloads1 captures1 "
                     "second size2 calls2 reloads2 captures2 materializations home_trials cross_trials "
-                    "emissions probes".split())
+                    "emissions probes capture_attempts".split())
     for spec in [("Neutral", "fixtures/runtime/branching_tail_calls.act", ["Evaluate", "Arrange"], None),
                  ("Sort", "samples/toolkit/modern/SORT.DM1", ["Compare", "Swap"], "PROC_SORTB"),
                  ("Sort2", "samples/toolkit/modern/SORT.DM2", ["Compare", "Swap"], "PROC_SORTS")]:

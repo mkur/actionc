@@ -318,8 +318,9 @@ crowding the active reference set.
   physical proofs; [measured results](benchmarks/6502-argument-x-forwarding/README.md)
   save one or two bytes per site, including four bytes in TN.
 - [MIR6502 register forwarding across branching tail calls](MIR6502_BRANCHING_TAIL_CALL_FORWARDING_IMPLEMENTATION_PLAN.md)
-  - planned removal of redundant X and Y reloads and unobserved entry
-    stores, with both Toolkit SORT demos as performance controls.
+  - optimized builds keep X and Y across direct tail dispatch. Both
+    [Toolkit SORT demos](benchmarks/6502-branching-tail-calls/README.md)
+    save 46 bytes on cartridge and 44 standalone.
 - [MIR6502 callee entry flag summaries](MIR6502_CALLEE_ENTRY_FLAG_SUMMARIES_PLAN.md)
   - implemented per-flag incoming requirements, conservative call boundaries
   and final validation against proposed callees; [measured results](benchmarks/6502-callee-entry-flags/README.md)

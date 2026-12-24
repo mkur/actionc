@@ -74,14 +74,14 @@ fn optimized_dispatch_has_five_direct_tails_with_two_return_shapes() {
 fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
     assert!(!Mir6502Config::default().enable_branching_tail_call_forwarding);
     let source = include_str!("../fixtures/runtime/branching_tail_calls.act").replace("\r\n", "\n");
-    let mut cfg = Mir6502Config::optimized();
-    cfg.enable_branching_tail_call_forwarding = true;
+    let cfg = Mir6502Config::optimized();
+    assert!(cfg.enable_branching_tail_call_forwarding);
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         let off = Mir6502Config {
             enable_branching_tail_call_forwarding: false,
             ..cfg.clone()
         };
-        let (base, _, _) = compile(&source, runtime, &off);
+        let (base, _, control) = compile(&source, runtime, &off);
         let (on, mir, trace) = compile(&source, runtime, &cfg);
         let results = trace
             .events()
@@ -96,6 +96,36 @@ fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
             "{results:?}"
         );
         assert_eq!(base.bytes.len() - on.bytes.len(), 28);
+        let before = &control.manifest()["work"];
+        let after = &trace.manifest()["work"];
+        for field in [
+            "materializations",
+            "parameter_home_trials",
+            "cross_call_home_trials",
+        ] {
+            assert_eq!(before[field], after[field], "{field}");
+        }
+        assert_eq!(
+            after["emission_invocations"].as_u64().unwrap(),
+            before["emission_invocations"].as_u64().unwrap() + 2
+        );
+        // BCS skips both inner arms. Its displacement shrinks by four
+        // loads, independent of the two removed stores before the branch.
+        let skip = |out: &actionc::codegen::CodegenOutput| {
+            let start = out
+                .routine_addresses
+                .iter()
+                .find(|r| r.name == "Evaluate")
+                .unwrap()
+                .address;
+            let index = usize::from(start - 0x3000);
+            let branch = out.bytes[index..]
+                .windows(4)
+                .find(|b| b[..3] == [0xc9, 2, 0xb0])
+                .unwrap();
+            branch[3]
+        };
+        assert_eq!(skip(&base) - skip(&on), 8);
         for name in ["Evaluate", "Arrange"] {
             let body = mir
                 .split_once(&format!(" {name}\n"))
@@ -167,4 +197,20 @@ fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
         }
         assert_eq!(control, run(true));
     }
+}
+
+#[test]
+fn no_dispatcher_adds_no_cost_emission() {
+    let source = include_str!("../fixtures/runtime/argument_staging.act").replace("\r\n", "\n");
+    let mut config = Mir6502Config::optimized();
+    config.enable_branching_tail_call_forwarding = false;
+    let (control, _, before) = compile(&source, Runtime::ActionCart, &config);
+    config.enable_branching_tail_call_forwarding = true;
+    let (output, _, after) = compile(&source, Runtime::ActionCart, &config);
+    assert_eq!(control, output);
+    assert_eq!(
+        before.manifest()["work"]["emission_invocations"],
+        after.manifest()["work"]["emission_invocations"]
+    );
+    assert!(!after.events().iter().any(|e| e.kind == "tail-reload"));
 }

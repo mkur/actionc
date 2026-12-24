@@ -1,6 +1,6 @@
 # MIR6502 implementation plan for register forwarding across branching tail calls
 
-Prepared 24 December 2026. Planned in six independently checked commits.
+Prepared 24 December 2026. Implemented in six independently checked commits.
 The [SORT audit](benchmarks/6502-sort/README.md#1-preserve-x-and-y-through-tail-calls)
 provides the performance target. A fresh build of the working tree at
 `2ccbfa84`, including pending compiler edits, reproduced all four
@@ -66,7 +66,7 @@ rejected placement attempts from final counts. Keep compiler output unchanged.
 
 ## 2. Identify eligible dispatchers and arguments
 
-* Share the pure [tail-position query](../src/mir6502/emit.rs#L2422)
+* Share the pure [tail-position query](../src/mir6502/emit.rs#L2421)
   between analysis and emission. Preserve existing emission behavior
   for all targets. Require a last `MirOp::Call` to a known Action routine
   with direct return or an argument-free jump to a parameterless, empty
@@ -266,3 +266,14 @@ commits.
    spill pruning. Both disabled master gates preserve the existing output
    or diagnostic. Disabling all peepholes leaves abstract branch conditions
    on the neutral fixture in both builds.
+6. [Qualification](benchmarks/6502-branching-tail-calls/README.md)
+   enabled forwarding for optimized builds. The fresh controls and
+   optimized SORT binaries passed the full DM1 output check, 768 byte
+   and string boundary cases and 32 further word sorts. Only four SORT
+   images changed across 28 builds. The emission/load sweep passed
+   170 inputs and MADS reproduced all 284 listings across 73 cases.
+   The 40 MIR6502 and listing test targets passed 2,108 tests and
+   the 143 Atari VM targets passed 646. The separate SORT inventory,
+   measured-image tests and three opt-in MADS unit checks also passed.
+   Rebuilding the four demos with the pending local compiler changes
+   reproduced all four optimized XEX files byte for byte.

@@ -1,0 +1,13 @@
+case,build,order,cycles
+Sort-cart,before,0,1706715
+Sort-cart,before,1,1449954
+Sort2-cart,before,0,201528
+Sort-standalone,before,0,1736277
+Sort-standalone,before,1,1471110
+Sort2-standalone,before,0,203154
+Sort-cart,after,0,1651500
+Sort-cart,after,1,1405017
+Sort2-cart,after,0,198942
+Sort-standalone,after,0,1684977
+Sort-standalone,after,1,1428684
+Sort2-standalone,after,0,200772

@@ -1,0 +1,17 @@
+case,pair,first,before_seconds,after_seconds
+robot-cart,1,before,7.162,7.168
+robot-cart,2,after,7.106,7.103
+robot-standalone,1,before,7.275,7.311
+robot-standalone,2,after,7.397,7.698
+sort-dm1-cart,1,before,0.836,0.989
+sort-dm1-cart,2,after,0.841,0.984
+sort-dm1-standalone,1,before,0.908,1.027
+sort-dm1-standalone,2,after,0.909,1.023
+sort-dm2-cart,1,before,0.419,0.510
+sort-dm2-cart,2,after,0.421,0.504
+sort-dm2-standalone,1,before,0.462,0.544
+sort-dm2-standalone,2,after,0.462,0.538
+tn-cart,1,before,2.872,2.825
+tn-cart,2,after,2.799,2.836
+tn-standalone,1,before,2.761,2.762
+tn-standalone,2,after,2.752,2.764
