@@ -275,7 +275,7 @@ impl Mir6502Config {
             enable_late_dead_register_cleanup: true,
             enable_late_register_reuse: true,
             enable_branching_tail_call_forwarding: true,
-            enable_direct_parameter_byte_consumption: false,
+            enable_direct_parameter_byte_consumption: true,
             enable_late_spill_pruning: false,
             enable_record_base_reuse: true,
             enable_register_copy_forwarding: true,

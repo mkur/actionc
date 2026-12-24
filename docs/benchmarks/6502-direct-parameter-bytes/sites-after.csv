@@ -1,0 +1,53 @@
+case,snapshot,routine,bytes,home1,home2,captures,first,second,subsequent
+Neutral-cart,5202,Earlier,44,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),,"word(a, x)*1","word(y, *param p1+1)*1",
+Neutral-cart,5202,Lower,57,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),,"word(a, x)*2","word(y, *param p1+1)*2",
+Neutral-cart,5202,Sequential,78,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Neutral-cart,5202,Matching,81,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p1+0, y","word(a, x)*2","word(*param p1+0, *fixed_zp $A3)*2",
+Neutral-standalone,5202,Earlier,44,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),,"word(a, x)*1","word(y, *param p1+1)*1",
+Neutral-standalone,5202,Lower,57,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),,"word(a, x)*2","word(y, *param p1+1)*2",
+Neutral-standalone,5202,Sequential,78,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Neutral-standalone,5202,Matching,81,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p1+0, y","word(a, x)*2","word(*param p1+0, *fixed_zp $A3)*2",
+Sort-cart,19715,BAscend,48,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*1","word(y, *param p1+1)*1",
+Sort-cart,19715,BDescend,48,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*1","word(y, *param p1+1)*1",
+Sort-cart,19715,CAscend,61,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*2","word(y, *param p1+1)*2",
+Sort-cart,19715,CDescend,61,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*2","word(y, *param p1+1)*2",
+Sort-cart,19715,IAscend,85,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort-cart,19715,IDescend,85,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort-cart,19715,SAscend,91,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort-cart,19715,SDescend,97,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort-cart,19715,BSwap,94,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*1","word(*param p0+0, *param p0+1)*1","word(*param p1+0, *param p1+1)*1 | word(*param p1+0, *param p1+1)*1"
+Sort-cart,19715,CSwap,115,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(*param p0+0, *param p0+1)*2","word(*param p1+0, *param p1+1)*2 | word(*param p1+0, *param p1+1)*2"
+Sort-cart,19715,ISwap,115,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(*param p0+0, *param p0+1)*2","word(*param p1+0, *param p1+1)*2 | word(*param p1+0, *param p1+1)*2"
+Sort-standalone,39471,BAscend,50,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*1","word(y, *param p1+1)*1",
+Sort-standalone,39471,BDescend,50,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*1","word(y, *param p1+1)*1",
+Sort-standalone,39471,CAscend,63,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(y, *param p1+1)*2",
+Sort-standalone,39471,CDescend,63,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(y, *param p1+1)*2",
+Sort-standalone,39471,IAscend,87,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort-standalone,39471,IDescend,87,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort-standalone,39471,SAscend,91,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort-standalone,39471,SDescend,97,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort-standalone,39471,BSwap,100,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*1","word(*param p0+0, *param p0+1)*1","word(*param p1+0, *param p1+1)*1 | word(*param p1+0, *param p1+1)*1"
+Sort-standalone,39471,CSwap,121,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p0+0, *param p0+1)*2","word(*param p1+0, *param p1+1)*2 | word(*param p1+0, *param p1+1)*2"
+Sort-standalone,39471,ISwap,121,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p0+0, *param p0+1)*2","word(*param p1+0, *param p1+1)*2 | word(*param p1+0, *param p1+1)*2"
+Sort2-cart,19685,BAscend,48,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*1","word(y, *param p1+1)*1",
+Sort2-cart,19685,BDescend,48,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*1","word(y, *param p1+1)*1",
+Sort2-cart,19685,CAscend,61,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*2","word(y, *param p1+1)*2",
+Sort2-cart,19685,CDescend,61,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*2","word(y, *param p1+1)*2",
+Sort2-cart,19685,IAscend,85,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort2-cart,19685,IDescend,85,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+1, x | p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort2-cart,19685,SAscend,91,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort2-cart,19685,SDescend,97,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort2-cart,19685,BSwap,94,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*1","word(*param p0+0, *param p0+1)*1","word(*param p1+0, *param p1+1)*1 | word(*param p1+0, *param p1+1)*1"
+Sort2-cart,19685,CSwap,115,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(*param p0+0, *param p0+1)*2","word(*param p1+0, *param p1+1)*2 | word(*param p1+0, *param p1+1)*2"
+Sort2-cart,19685,ISwap,115,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(*param p0+0, *param p0+1)*2","word(*param p1+0, *param p1+1)*2 | word(*param p1+0, *param p1+1)*2"
+Sort2-standalone,31463,BAscend,50,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*1","word(y, *param p1+1)*1",
+Sort2-standalone,31463,BDescend,50,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*1","word(y, *param p1+1)*1",
+Sort2-standalone,31463,CAscend,63,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(y, *param p1+1)*2",
+Sort2-standalone,31463,CDescend,63,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(y, *param p1+1)*2",
+Sort2-standalone,31463,IAscend,87,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort2-standalone,31463,IDescend,87,ZeroPage(MirFixedZpSlot(160)),ZeroPage(MirFixedZpSlot(162)),"p0+0, a | p0+1, x | p1+0, y","word(a, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort2-standalone,31463,SAscend,91,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort2-standalone,31463,SDescend,97,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p1+0, *param p1+1)*2",
+Sort2-standalone,31463,BSwap,100,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*1","word(*param p0+0, *param p0+1)*1","word(*param p1+0, *param p1+1)*1 | word(*param p1+0, *param p1+1)*1"
+Sort2-standalone,31463,CSwap,121,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p0+0, *param p0+1)*2","word(*param p1+0, *param p1+1)*2 | word(*param p1+0, *param p1+1)*2"
+Sort2-standalone,31463,ISwap,121,ZeroPage(MirFixedZpSlot(224)),ZeroPage(MirFixedZpSlot(226)),"p0+0, a | p0+1, x | p1+0, y | p1+1, a","word(*param p0+0, x)*2","word(*param p0+0, *param p0+1)*2","word(*param p1+0, *param p1+1)*2 | word(*param p1+0, *param p1+1)*2"

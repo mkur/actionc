@@ -92,6 +92,7 @@ fn captured_indexes_have_both_consumer_orders_and_a_later_call() {
 #[test]
 fn the_complete_candidate_is_measured_once_and_replayed_with_its_final_layout() {
     assert!(!Mir6502Config::default().enable_direct_parameter_byte_consumption);
+    assert!(Mir6502Config::optimized().enable_direct_parameter_byte_consumption);
     let source = FIXTURE.replace("\r\n", "\n");
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         let control = Mir6502Config {
@@ -207,4 +208,53 @@ fn misses_and_disabled_parents_keep_the_image_and_measurement_count() {
         };
         assert_eq!(run(false), run(true));
     }
+}
+
+#[test]
+fn resuming_placement_reserves_the_entry_writes_that_cleanup_will_remove_again() {
+    // At the first placement Write loses its A/X stores. The next trial
+    // expands both stores again before reaching terminal cleanup.
+    let source = "BYTE ARRAY data(512), ptr
+        CARD seen=$0900, next=$0902, idx=$0904
+        PROC Write(CARD i,j) ptr(i)=21 ptr(j)=42 RETURN
+        PROC Runner(CARD keep)
+            ptr=data Write(1,idx) seen=keep next=keep+1
+        RETURN
+        PROC Main() Runner(1) RETURN";
+    let config = Mir6502Config {
+        enable_small_leaf_inlining: false,
+        enable_parameter_argument_handoff: false,
+        ..Mir6502Config::optimized()
+    };
+    let (control, _, before) = compile(
+        source,
+        Runtime::ActionCart,
+        &Mir6502Config {
+            enable_direct_parameter_byte_consumption: false,
+            ..config.clone()
+        },
+    );
+    let (out, mir, after) = compile(source, Runtime::ActionCart, &config);
+    let home = |out: &actionc::codegen::CodegenOutput| {
+        out.map
+            .storage_symbols
+            .iter()
+            .find(|s| s.name == "keep")
+            .unwrap()
+            .address
+    };
+    assert!(home(&control) < 255);
+    assert_eq!(home(&out), home(&control));
+    assert!(body(&mir, "Write").contains("word(a, x)*1"));
+    assert!(out.bytes.len() < control.bytes.len());
+    assert_eq!(
+        before.manifest()["work"]["cross_call_home_trials"],
+        after.manifest()["work"]["cross_call_home_trials"]
+    );
+    assert!(
+        after
+            .events()
+            .iter()
+            .any(|e| e.kind == "cross-call-home-result" && e.data["accepted"] == true)
+    );
 }

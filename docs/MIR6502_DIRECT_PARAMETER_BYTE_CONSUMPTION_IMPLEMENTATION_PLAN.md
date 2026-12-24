@@ -1,7 +1,7 @@
 # MIR6502 implementation plan for direct consumption of incoming parameter bytes
 
-Prepared 24 December 2026 against `cf0941c9`. Planned in six independently
-checked commits. This follows [branching tail calls](MIR6502_BRANCHING_TAIL_CALL_FORWARDING_IMPLEMENTATION_PLAN.md)
+Prepared 24 December 2026 against `cf0941c9`. Implemented in six independently
+checked commits. See the [measured results](benchmarks/6502-direct-parameter-bytes/README.md). This follows [branching tail calls](MIR6502_BRANCHING_TAIL_CALL_FORWARDING_IMPLEMENTATION_PLAN.md)
 and addresses [the second SORT recommendation](benchmarks/6502-sort/README.md#2-consume-argument-bytes-directly-in-the-comparison-routines).
 
 ## Decision
@@ -89,7 +89,7 @@ entry copy before implementing any rewrite.
 ## 2. Substitute available register bytes with captures retained
 
 * Add a small sibling of [register reuse](../src/mir6502/late_cleanup/register_reuse.rs).
-  Share the canonical prefix walk with [branching](../src/mir6502/late_cleanup/branching.rs#L77)
+  Share the [canonical prefix walk](../src/mir6502/late_cleanup/entry.rs#L23) with branching
   where useful. Derive lanes from [the ABI](../src/mir6502/abi/param_capture.rs),
   including reordered stores and omitted self-copies. Preserve the
   dispatcher's existing eligibility rules.
@@ -146,7 +146,7 @@ and stale layout. Verify the estimated sites in SORT. Explain misses.
   [storage contract](MIR6502_STORAGE_OBSERVATION_DESIGN.md). A possible
   write or a result declaration alone proves nothing. Preserve the
   result stores even when a parameter occupies the same address.
-  The [dispatcher overwrite proof](../src/mir6502/late_cleanup/branching.rs#L432)
+  The [dispatcher overwrite proof](../src/mir6502/late_cleanup/branching.rs#L321)
   assumes a much narrower body and cannot be applied unchanged here.
 * Validate all removals together. Restore blocked stores and recheck
   the exact remainder once. Fall back to the retained-store substitutions
@@ -190,7 +190,7 @@ round trip in the Swap dispatcher outside this change.
   under peepholes and terminal cleanup. Include a cheap logical shape
   test before `NoDeadDefinitions`. A miss adds no measurement. Keep
   this independent of compound expansion and the tail-forwarding gate.
-* In [cleanup selection](../src/mir6502/late_cleanup/mod.rs#L407) apply
+* In [cleanup selection](../src/mir6502/late_cleanup/mod.rs#L410) apply
   direct uses after existing deletion and reuse, before branching
   forwarding. Rebuild target facts on edited bodies. A removed callee
   store cannot justify deleting a dispatcher store. Validate both sets
@@ -282,3 +282,12 @@ search, general provider expansion and type specialization for later work.
    A miss adds no measurement. Each selected placement shares cleanup's
    emission pair. The two switches passed 1,536 direct VM calls across
    the two origins and runtimes with consumption off and on.
+6. Optimized builds enable [direct consumption](../src/mir6502/late_cleanup/direct_parameters.rs#L327).
+   The [qualification](benchmarks/6502-direct-parameter-bytes/README.md)
+   reports gains of 45 bytes on cartridge and 27 standalone in both SORT
+   images. DM1 saves 116,400 and 69,537 cycles. DM2 saves 601 and 397.
+   Only those four images changed in the 28-image comparison. One earlier
+   SORT placement unexpectedly qualifies before dispatcher forwarding,
+   adding one measurement pair. No placement trial was added. Qualification
+   also caught an assumption that a deleted capture would stay absent when
+   resuming placement. Cross-call planning now reserves its write again.

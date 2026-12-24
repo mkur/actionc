@@ -152,6 +152,14 @@ original input with the final physical map, and require the identical
 program before accepting a smaller image. Either forwarding family
 precludes subsequent spill movement.
 
+A later placement trial expands direct captures again before it verifies
+the caller's home. [Cross-call planning](../src/mir6502/parameter_homes/cross_call.rs)
+must include the physical destinations of missing canonical captures in
+the planned callee writes, including transitive calls. This preserves
+the reservations of the selected frame. Identity lanes and register-only
+arguments have no capture to restore. The final callee summary continues
+to describe the actual body.
+
 ## Instruction exposure and register reuse
 
 The terminal transaction may expose a selected compound operation as explicit

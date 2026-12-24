@@ -57,6 +57,33 @@ pub(super) fn propose_with_scope(
     propose_configured(input, selected, None, &config, 0x3000, trace)
 }
 
+// A resumed placement expands canonical captures again *before* terminal
+// cleanup. A missing store in the selected image does not free its destination
+// for a caller whose value is live across that expansion. Keep this footprint
+// local to planning. ABI self-copies and register-only lanes have no store.
+fn resumed_captures(selected: &MirProgram) -> BTreeMap<RoutineId, BTreeSet<u8>> {
+    let mut writes = BTreeMap::<_, BTreeSet<_>>::new();
+    for r in &selected.routines {
+        if r.abi != MirRoutineAbi::Action || r.frame.parameter_homes.is_none()
+            || r.frame.parameter_handoff.is_some()
+            || !matches!(r.frame.abi_parameter_bytes(), Some(1..=4))
+        {
+            continue;
+        }
+        let Some(entry) = r.blocks.first() else { continue };
+        for capture in crate::mir6502::abi::direct_param_capture(r) {
+            let MirOp::Store { dst: MirAddr::Direct(mem), .. } = capture else { continue };
+            let Some(MirParamLane::ZeroPage(slot)) = r.frame.object_lane(&mem, 0) else { continue };
+            if !entry.ops.iter().any(|op| matches!(op,
+                MirOp::Store { dst: MirAddr::Direct(m), .. } if *m == mem))
+            {
+                writes.entry(r.id).or_default().insert(slot.0);
+            }
+        }
+    }
+    writes
+}
+
 pub(super) fn propose_configured(
     input: &MirProgram, selected: &MirProgram,
     memory: Option<&super::super::analysis::record_bases::MirPhysicalMemory>,
@@ -149,14 +176,17 @@ pub(super) fn propose_configured(
     let order = chains.as_ref().map(|c| c.order.clone())
         .unwrap_or_else(|| candidates.iter().map(|(_, r, _, _)| r.id).collect());
     let mut candidates: BTreeMap<_, _> = candidates.into_iter().map(|c| (c.1.id, c)).collect();
-    let mut planned = BTreeMap::new();
+    let mut planned = resumed_captures(selected);
     let mut facts = if acyclic { ResidenceCalls::at_origin(selected, MirCalleeEntryStage::ActualEntry, origin) }
         else { ResidenceCalls::new(selected, MirCalleeEntryStage::ActualEntry) };
     let fixed = facts.fixed_storage();
     let mut proposal = None;
     'caller: for id in order {
         // Propagate through inline/otherwise ineligible middle routines too.
-        if let Some(chains) = &chains { planned.insert(id, chains.inherited(id, &planned)); }
+        if let Some(chains) = &chains {
+            let inherited = chains.inherited(id, &planned);
+            planned.entry(id).or_default().extend(inherited);
+        }
         let Some((index, routine, calls, observed_zp)) = candidates.remove(&id) else { continue; };
         let logical = if lifetimes {
             let Some(logical) = logical::LogicalHomes::new(routine) else { continue; };
@@ -183,6 +213,11 @@ pub(super) fn propose_configured(
                 };
                 if !chains.supports(*target) { return Err("recursive or missing retained call dependency"); }
                 if let Some(subtree) = planned.get(target) { bytes.extend(subtree); }
+            } else if chains.is_none()
+                && let MirOp::Call { target: MirCallTarget::Routine(target), .. } = call
+                && let Some(captures) = planned.get(target)
+            {
+                bytes.extend(captures);
             }
             Ok(bytes)
         };
@@ -350,7 +385,7 @@ pub(super) fn propose_configured(
                 "local_bindings": format!("{:?}", candidate.frame.local_homes),
                 "call_count": calls.len(),
             }));
-            if let Some(bytes) = planned.get_mut(&id) {
+            if acyclic && let Some(bytes) = planned.get_mut(&id) {
                 facts.plan_writer_homes(actual, &candidate);
                 bytes.extend(candidate.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
                 let displaced = super::super::materialize::displaced_scratch_bytes(input, &actual.frame, &candidate.frame);

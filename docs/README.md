@@ -322,8 +322,8 @@ crowding the active reference set.
     [Toolkit SORT demos](benchmarks/6502-branching-tail-calls/README.md)
     save 46 bytes on cartridge and 44 standalone.
 - [MIR6502 direct consumption of incoming parameter bytes](MIR6502_DIRECT_PARAMETER_BYTE_CONSUMPTION_IMPLEMENTATION_PLAN.md)
-  - planned use of individual argument bytes in indexed address calculations,
-    with separate checks for removing entry stores and the fourth-byte copy.
+  - optimized indexed address calculations, entry stores and fourth-byte
+    copies with [SORT measurements](benchmarks/6502-direct-parameter-bytes/README.md).
 - [MIR6502 callee entry flag summaries](MIR6502_CALLEE_ENTRY_FLAG_SUMMARIES_PLAN.md)
   - implemented per-flag incoming requirements, conservative call boundaries
   and final validation against proposed callees; [measured results](benchmarks/6502-callee-entry-flags/README.md)
