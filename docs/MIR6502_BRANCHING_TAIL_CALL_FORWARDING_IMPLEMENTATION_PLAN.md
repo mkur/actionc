@@ -246,3 +246,6 @@ commits.
 1. [Baseline controls](benchmarks/6502-branching-tail-calls/README.md)
    cover both return shapes, all five neutral exits and both SORT demos.
    The neutral VM test makes 280 calls across both runtimes and origins.
+2. The shared emission query and inert dispatcher analysis recognized the
+   three and two neutral sites and all eight and three SORT sites in each
+   runtime. The focused library run included the ignored SORT inventory.

@@ -161,6 +161,15 @@ impl<'a> Entries<'a> {
     }
 }
 
+/// Entries that may be reached without a direct native ABI call.
+#[cfg(test)]
+pub(in crate::mir6502) fn alternate_entries(p: &MirProgram) -> BTreeSet<RoutineId> {
+    let entries = Entries::scan(p, &BTreeSet::new(), Some(&mut BTreeMap::new()));
+    let mut alternate = entries.escaped;
+    alternate.extend(entries.edges.into_iter().map(|(_, target)| target));
+    alternate
+}
+
 /// Direct native calls are known edges for this query. The provider
 /// closure above still treats them as uncovered entrances.
 pub(in crate::mir6502) fn native_callers(

@@ -2347,8 +2347,7 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             Some(block.id),
             ctx.layout.block_label(routine.id, block.id),
         );
-        let tail_call =
-            block.ops.last().is_some_and(is_tail_call_op) && block_exits_via_return(routine, block);
+        let tail_call = is_tail_call(routine, block);
         for (op_index, op) in block.ops.iter().enumerate() {
             let start = emitter.position();
             if tail_call
@@ -2417,6 +2416,10 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             summary,
         });
     }
+}
+
+pub(super) fn is_tail_call(routine: &MirRoutine, block: &MirBlock) -> bool {
+    block.ops.last().is_some_and(is_tail_call_op) && block_exits_via_return(routine, block)
 }
 
 fn block_exits_via_return(routine: &MirRoutine, block: &MirBlock) -> bool {
