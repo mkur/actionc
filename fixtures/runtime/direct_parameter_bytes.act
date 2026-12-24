@@ -1,0 +1,49 @@
+; Compare parallel samples at two full-width positions.
+BYTE ARRAY Samples
+CARD ARRAY Levels
+CARD first=$0670, second=$0672, seenLeft=$0674, seenRight=$0676
+BYTE result=$0678
+
+BYTE FUNC Earlier(CARD i,j)
+  IF Samples(i)<Samples(j) THEN
+    RETURN(1)
+  FI
+RETURN(0)
+
+BYTE FUNC Lower(CARD i,j)
+  IF Levels(i)<Levels(j) THEN
+    RETURN(1)
+  FI
+RETURN(0)
+
+BYTE FUNC Sequential(CARD i,j)
+  CARD left,right
+  left=Levels(i)
+  right=Levels(j)
+  IF left>right THEN
+    RETURN(1)
+  FI
+RETURN(0)
+
+BYTE FUNC Recorded(CARD left,right)
+  seenLeft=left
+  seenRight=right
+  IF left=right THEN
+    RETURN(1)
+  FI
+RETURN(0)
+
+BYTE FUNC Matching(CARD i,j)
+  IF Recorded(Levels(i),Levels(j)) THEN
+    RETURN(1)
+  FI
+RETURN(0)
+
+PROC Main()
+  Samples=$6FF7
+  Levels=$75F7
+  result=Earlier(first,second)
+  result=Lower(first,second)
+  result=Sequential(first,second)
+  result=Matching(first,second)
+RETURN

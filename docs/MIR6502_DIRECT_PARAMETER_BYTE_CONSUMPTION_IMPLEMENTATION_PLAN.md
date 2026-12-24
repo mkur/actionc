@@ -254,3 +254,10 @@ CRLF through actual fixture loading and listing assembly. Compare binary
 and ATASCII output exactly. Update this plan with results and commit each
 slice separately. Leave broader register residence, cross-block consumer
 search, general provider expansion and type specialization for later work.
+
+## Implementation record
+
+1. The [controls](benchmarks/6502-direct-parameter-bytes/README.md)
+   reproduce all four SORT images. Both neutral images are 456 bytes.
+   The compiler and VM checks passed, including 768 direct calls on
+   the two runtimes and origins and 19 address generation tests.
