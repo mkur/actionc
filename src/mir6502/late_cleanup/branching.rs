@@ -411,6 +411,26 @@ pub(super) struct Changes {
 }
 
 impl Changes {
+    pub(super) fn forwarded(&self, owner: RoutineId, block: MirBlockId, target: RoutineId) -> bool {
+        self.jumps
+            .get(&(owner, block))
+            .is_some_and(|&(id, _)| id == target)
+    }
+
+    pub(super) fn preserved(
+        &self,
+        p: &MirProgram,
+        memory: &MirPhysicalMemory,
+        trace: &Trace,
+    ) -> bool {
+        let origin = memory.program_image.as_ref().map_or(0, |image| image.start);
+        self.check_jumps(p, origin).is_ok()
+            && (self.stores.is_empty()
+                || PROOF
+                    .check_stores(p, &self.stores, memory, trace)
+                    .is_empty())
+    }
+
     fn check_jumps(&self, program: &MirProgram, origin: u16) -> Result<(), Declined> {
         let mut entries = MirAcyclicEntryAnalysis::at_origin(program, origin);
         for (&(owner, block), &(target, changed_flags)) in &self.jumps {

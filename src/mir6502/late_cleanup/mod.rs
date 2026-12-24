@@ -1,6 +1,7 @@
 //! Terminal store/producer cleanup and preservation of selected late decisions.
 pub(super) mod preservation;
 mod branching;
+mod caller_captures;
 mod entry;
 mod direct_parameters;
 mod producers;
@@ -423,6 +424,7 @@ struct CleanupCandidate {
     reuse: register_reuse::ReuseStats,
     forwarded: branching::Changes,
     direct: direct_parameters::Changes,
+    captures: caller_captures::Decisions,
 }
 
 fn apply_traced(
@@ -462,7 +464,9 @@ fn apply_traced(
         {
             return Err(Declined::InvalidChange);
         }
-        Ok(CleanupCandidate { program, deletions, reuse, forwarded, direct })
+        let captures = memory.map_or_else(Default::default, |map|
+            caller_captures::prune(&mut program, map, &direct, &forwarded, &t));
+        Ok(CleanupCandidate { program, deletions, reuse, forwarded, direct, captures })
     });
     t.event("attempt-end", || {
         serde_json::json!({
@@ -654,7 +658,7 @@ fn select_definitions(
                 InvocationHomes::with_references_and_calls(&baseline, &references, config.acyclic_call_homes_enabled(), origin)
             });
         let old = measure(&baseline, &references, origin, runtime, trace)?;
-        let CleanupCandidate { program: proposed, deletions, reuse, forwarded, direct } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
+        let CleanupCandidate { program: proposed, deletions, reuse, forwarded, direct, captures } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
             Ok(p) if p.program != baseline => p,
             Ok(_) => { reject(Declined::ObservableAlias); return Ok(baseline); }
             Err(reason) => { reject(reason); return Ok(baseline); }
@@ -671,7 +675,9 @@ fn select_definitions(
             }
             if !callee_contracts_preserved(&source, &proposed) { return Err(Declined::CalleeContract); }
             let new = measure_input(&candidate, &references, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
-            if apply_traced(&source, Some(&new.memory), config, trace, "final-placement-deletion-replay", facts.as_ref())?.program != proposed { return Err(Declined::DeletionReplay); }
+            let replay = apply_traced(&source, Some(&new.memory), config, trace, "final-placement-deletion-replay", facts.as_ref())?;
+            if replay.program != proposed || replay.captures != captures { return Err(Declined::DeletionReplay); }
+            drop(replay);
             preservation.validate(&new.memory, ranges, config, origin, trace).map_err(Declined::EarlierDecision)?;
             if !preservation.captures_preserved(&proposed, &new.memory, config) {
                 return Err(Declined::EarlierDecision(preservation::Family::SArgs));
@@ -691,6 +697,7 @@ fn select_definitions(
                     "removed_reloads": reuse.removed_reloads,
                     "tail_reloads": forwarded.reloads, "tail_captures": forwarded.stores.values().map(Vec::len).sum::<usize>(),
                     "direct_register_bytes": direct.registers, "direct_fourth_bytes": direct.copies,
+                    "caller_captures": captures.len(),
                     "direct_captures": direct.stores.values().map(Vec::len).sum::<usize>(),
                     "register_transfers": reuse.register_transfers,
                     "accepted": true, "image_bytes_before": old.image_bytes, "image_bytes_after": new.image_bytes,
