@@ -285,7 +285,7 @@ impl Mir6502Config {
             enable_scoped_storage_observation: true,
             enable_late_dead_register_cleanup: true,
             enable_late_register_reuse: true,
-            enable_register_value_reuse: false,
+            enable_register_value_reuse: true,
             enable_branching_tail_call_forwarding: true,
             enable_direct_parameter_byte_consumption: true,
             enable_late_spill_pruning: false,

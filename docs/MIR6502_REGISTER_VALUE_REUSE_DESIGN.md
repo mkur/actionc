@@ -1,15 +1,16 @@
 # MIR6502 register-value reuse
 
-Proposed · 24 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+Implemented · 24 December 2026 · Optimized Atari 6502 · Cartridge and standalone
 · [Implementation plan](MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md)
 · [Loop layout](MIR6502_LOOP_LAYOUT_DESIGN.md#independent-follow-ups)
 · [Linked controls](benchmarks/6502-loop-layout/qualification.md)
 · [Listing experiments](benchmarks/6502-loop-layout/register-reuse.csv)
+· [Release qualification](benchmarks/6502-register-value-reuse/README.md)
 
-**Extend the existing late register-reuse pass.** Reuse a byte already
+**The late register-reuse pass can reuse a byte already
 in A or Y when a selected MIR6502 operation guarantees that byte and
-the next consumer can use it without changing observable behavior.
-Start with three short sequences. Keep the existing register allocation,
+the next consumer can use it without changing observable behavior.**
+Limit this to three short sequences. Keep the existing register allocation,
 loop structure, memory homes, pointer setup and source-visible stores.
 
 The key distinction is between knowing a register's numeric value and
@@ -61,9 +62,9 @@ image before drawing conclusions from a local saving.
   that is the element at `i+1`. The loop-carried X has no single exact
   value at the join, so this lookup alone cannot discharge the proof.
 * [Late register reuse](../src/mir6502/late_cleanup/register_reuse.rs)
-  currently starts only in routines with a supported fixed-pair
-  `OffsetPointerByIndirectByte` expansion. Its consumers are direct
-  fixed-ZP byte loads. Neither restriction describes these loops.
+  first handles fixed-pair `OffsetPointerByIndirectByte` expansion
+  and direct fixed-ZP byte loads. The [indexed rules](../src/mir6502/late_cleanup/register_reuse/values.rs)
+  run independently, including in routines without an expansion.
   [Earlier copy forwarding](../src/mir6502/materialize/register_copies.rs)
   also has a different direct-load and store contract.
 * The [paged-Y emitter](../src/mir6502/emit.rs#L4972) finishes by
@@ -142,7 +143,7 @@ prevents the next optimization because Y then contains a sum.
 ## 2. Use the indexed byte already in A on a branch edge
 
 Accept the unsigned, flags-producing
-[indexed compare](../src/mir6502/emit.rs#L5993) immediately feeding
+[indexed compare](../src/mir6502/emit.rs#L5997) immediately feeding
 its own conditional branch. The swap successor begins with a byte
 load into A from the same left base, displacement and absolute indexed
 mode, using the same X or Y. Require a single incoming edge from that
@@ -253,6 +254,15 @@ and scale. Decline wrap, unknown layout, an unproved guard, a pointer
 or index overlapping scratch, and any store that may hit the reloaded
 byte. Keep these questions separate from call-site range projection.
 
+The [implemented range checks](../src/mir6502/late_cleanup/register_reuse/ranges.rs)
+accept declared globals with ordinary placement or fixed addresses.
+A guard can narrow the range only at the first operation on its unique
+continuation. Y forwarding also needs a fixed page-aligned base and a
+coherent word. Unresolved volatile accesses block these read removals.
+For direct volatile transfers with known addresses, exclude the actual
+bytes touched, including both bytes of a word. Keep the general alias
+and barrier rules unchanged.
+
 ## Selection and rollback
 
 Use the [late cleanup transaction](MIR6502_LATE_CLEANUP_DESIGN.md#instruction-exposure-and-register-reuse)
@@ -262,7 +272,7 @@ under the peephole, late cleanup and register-reuse gates. Disabling
 this extension must preserve the existing fixed-pair optimization.
 
 * Add a cheap typed shape check for the new families. The
-  [logical discovery path](../src/mir6502/late_cleanup/mod.rs#L619)
+  [logical discovery path](../src/mir6502/late_cleanup/mod.rs#L670)
   can return early before a physical map exists. Let a plausible
   physical candidate reach that map even in a routine with no dead
   stores or fixed-pair expansion. Leave unrelated routines untouched.
@@ -277,10 +287,14 @@ this extension must preserve the existing fixed-pair optimization.
   A failed transaction restores the complete control. Reuse its
   existing measurements. No extra selector, per-site emission, new
   placement search or per-loop retry.
-* Run [loop layout](../src/mir6502/mod.rs#L721) once on the selected
+* Run [loop layout](../src/mir6502/mod.rs#L733) once on the selected
   image with its new offsets. Keep its equal-size acceptance rule
   independent. Include changes in layout decisions and branch page
   costs in runtime qualification.
+
+Enable `enable_register_value_reuse` in `Mir6502Config::optimized()`.
+The default configuration leaves it off. A placement-dependent edit
+excludes subsequent spill pruning that could invalidate its proof.
 
 Report the producer and consumer sites, operation kind, chosen
 replacement, refusal reason and final acceptance in the existing

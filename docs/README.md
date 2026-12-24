@@ -210,7 +210,7 @@ crowding the active reference set.
     for a proved low-byte reload, with linked cycle measurements.
 - [MIR6502 register-value reuse implementation plan](MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md)
   - eight slices covering the three reuse rules, guarded memory accesses,
-    placement replay and linked qualification on both runtimes.
+    placement replay and [linked qualification on both runtimes](benchmarks/6502-register-value-reuse/README.md).
 - [MIR6502 indexed masked byte updates with X and Y](MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md)
   - direct table operands, a second counter across rows and scratch
     preservation, with [generated PAL and NTSC results](benchmarks/6502-loop-counters/README.md#generated-results).

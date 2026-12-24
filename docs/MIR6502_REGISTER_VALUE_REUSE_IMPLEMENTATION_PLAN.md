@@ -1,8 +1,9 @@
 # MIR6502 register-value reuse implementation plan
 
-Proposed · 24 December 2026 · [Design](MIR6502_REGISTER_VALUE_REUSE_DESIGN.md)
+Implemented · 24 December 2026 · [Design](MIR6502_REGISTER_VALUE_REUSE_DESIGN.md)
 · [Linked controls](benchmarks/6502-loop-layout/qualification.md)
 · [Listing experiments](benchmarks/6502-loop-layout/register-reuse.csv)
+· [Release qualification](benchmarks/6502-register-value-reuse/README.md)
 
 **Start with the redundant zero load.** It needs no memory-read proof.
 Then use one bounded address analysis for the indexed compare and the
@@ -116,7 +117,7 @@ guards and changed placement. Confirm no new rewrites in this slice.
 
 ## 4. Remove the indexed reload on a compare edge
 
-Wire a cheap, gated shape check into [logical discovery](../src/mir6502/late_cleanup/mod.rs#L619).
+Wire a cheap, gated shape check into [logical discovery](../src/mir6502/late_cleanup/mod.rs#L670).
 A plausible memory-dependent candidate must reach physical analysis
 even if there are no dead stores or fixed-pair expansions. Defer the
 read proof until a physical map exists. Reuse this path for slices 5–6.
@@ -171,14 +172,14 @@ last case reads the newly stored value. Inspect SIEVE1899 in both modes.
 
 ## 6. Forward Y into the compound word addition
 
-Give [AddByteToWordMem](../src/mir6502/ir.rs#L926) a typed low-byte
+Give [AddByteToWordMem](../src/mir6502/ir.rs#L934) a typed low-byte
 input, `Memory` or `Y`. Existing constructors select `Memory`. Audit
 [materialization](../src/mir6502/materialize) and remapping so rebuilding
 an operation preserves its choice. Leave `SubByteFromWordMem` unchanged.
 
 * Select `Y` only with the slice 5 proof for the destination word.
   Check the required producer, store and matching operand in the
-  [verifier](../src/mir6502/verify.rs#L1382). Require physical validation
+  [verifier](../src/mir6502/verify.rs#L2528). Require physical validation
   at selection and replay. A structurally valid operation alone cannot
   authorize the read removal.
 * Update [printing](../src/mir6502/printer.rs#L612), the pseudo-machine
@@ -211,7 +212,7 @@ Use this slice to cover interactions across passes and selection trials.
   complete control on failure. Exercise optional spill pruning explicitly.
 * Use the existing control and proposal measurements. Add no selector,
   per-site emission, placement search or retry. Distinguish a newly
-  reached physical measurement from repeated work. Run [loop layout](../src/mir6502/mod.rs#L721)
+  reached physical measurement from repeated work. Run [loop layout](../src/mir6502/mod.rs#L733)
   once on the selected image with fresh offsets and its existing
   equal-size rule.
 * Extend [tracing](../src/mir6502/trace.rs) and [trace tests](../tests/mir6502_phase_trace.rs).
