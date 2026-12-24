@@ -90,8 +90,28 @@ pub(super) struct SelectedPlacement {
     pub executable: Executable,
 }
 
+/// Offsets belong to the finalized payload, including any leading storage.
+/// Kept with the winning image, never with a resumable input checkpoint.
+pub(super) struct LinkedLayout {
+    pub storage: super::emit::MirStorageLayoutProof,
+    pub blocks: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
+    pub terminators: Vec<Option<usize>>,
+}
+
+impl LinkedLayout {
+    pub fn take(summary: &mut super::emit::MirEmissionSummary) -> Option<Arc<Self>> {
+        (summary.block_ranges.len() == summary.terminators.len()).then_some(())?;
+        Some(Arc::new(Self {
+            storage: summary.storage_layout.take()?,
+            blocks: std::mem::take(&mut summary.block_ranges),
+            terminators: std::mem::take(&mut summary.terminators),
+        }))
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Executable {
+    pub layout: Option<Arc<LinkedLayout>>,
     pub program: MirProgram,
     pub memory: super::analysis::record_bases::MirPhysicalMemory,
     pub output: crate::codegen::CodegenOutput,

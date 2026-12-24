@@ -9,6 +9,7 @@ mod interfaces;
 mod card_output;
 mod ir;
 mod lower;
+mod loop_layout;
 mod late_cleanup;
 mod late_rewrite;
 use late_rewrite::RewriteInput;
@@ -790,7 +791,7 @@ fn finalize_image(
     let trace_snapshot = trace.snapshot("pre-emission", &mir);
     let final_emission = trace.child("final-emission", "final-artifact")
         .with_artifact_snapshot(trace_snapshot);
-    let summary = emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?;
+    let mut summary = emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?;
     let emission = emitter.finish_with_relocations().map_err(|diagnostics| {
         diagnostics
             .into_iter()
@@ -802,6 +803,7 @@ fn finalize_image(
             .collect::<Vec<_>>()
     })?;
     let costs = emit::routine_costs(&mir, &summary);
+    let layout = preparation::LinkedLayout::take(&mut summary);
     let memory = summary.physical_memory.clone();
     parameter_homes::verify_physical(&mir, &memory)?;
     let mut output = codegen_output(emission, origin, summary, runtime, &mir);
@@ -822,7 +824,7 @@ fn finalize_image(
         }
         span.is_some()
     });
-    Ok(preparation::Executable { output, costs, memory, program: mir, trace_snapshot })
+    Ok(preparation::Executable { layout, output, costs, memory, program: mir, trace_snapshot })
 }
 
 /// Diagnostic metadata only. Callable meaning comes from verified NIR by ID;

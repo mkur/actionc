@@ -54,6 +54,8 @@ pub(super) struct MirEmissionSummary {
     /// Final instruction ranges, after layout and branch relaxation. Internal
     /// proof consumers use IDs, never listing labels or source names.
     pub block_ranges: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
+    /// Parallel to block_ranges for a physical emission. None denotes a tail call.
+    pub terminators: Vec<Option<usize>>,
     pub routine_addresses: Vec<RoutineAddress>,
     pub routine_ranges: Vec<RoutineRange>,
     pub routine_signatures: Vec<CodegenRoutineSignature>,
@@ -2394,6 +2396,9 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             emitter.position(),
             tail_call,
         );
+        if ctx.summary.storage_layout.is_some() {
+            ctx.summary.terminators.push((!tail_call).then_some(start));
+        }
         ctx.summary
             .block_ranges
             .push((routine.id, block.id, block_start..emitter.position()));
