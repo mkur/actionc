@@ -414,7 +414,9 @@ generic call has a descriptor. Listing metadata identifies inline frames.
   contiguous writable storage and separation from outstanding arguments.
   Include indexed dummy reads, aliases of stack storage and possible reads
   of the removed `$82–$85` scratch writes. Direct stores additionally need
-  proof that the staging writes to `$A0–$A2` can disappear.
+  proof that the staging writes to `$A0–$A2` can disappear. The
+  [proposed joint proof](MIR6502_SARGS_DIRECT_STORES_DESIGN.md) checks
+  all selected direct entries and their callers together.
 * Preserve X and reproduce Y = `$FF`, N set and Z clear. Loop and unrolled
   forms also preserve the final A. Decline direct stores when A is live.
   Restore live carry with `CLC` and live overflow with `CLV`. A valid

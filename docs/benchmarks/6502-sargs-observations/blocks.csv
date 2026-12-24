@@ -1,0 +1,13 @@
+program,provider_sites,outside_list,missing_general,other_opaque_calls,machine_blocks
+bench,33,29,29,0,0
+boing,13,9,4,21,0
+circle-dm1,10,10,9,0,0
+circle-dm2,17,17,13,0,0
+kalscope,21,20,18,0,2
+music,26,19,14,1,3
+pmg-dm1,9,3,2,0,2
+pmg-dm2,10,4,2,0,2
+robot,34,0,0,0,0
+sort-dm1,12,12,9,0,0
+sort-dm2,6,6,4,0,0
+tn,0,0,0,0,32

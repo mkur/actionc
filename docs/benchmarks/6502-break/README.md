@@ -101,6 +101,10 @@ The same decision held for cartridge and standalone on each program.
 | TN | An opaque machine block prevents the scratch proof. |
 | BENCH, Boing, both CIRCLE demos, KALSCOPE, MUSIC, both PMG and both SORT demos | The scratch proof lacks coverage for a provider. The helper stays. MUSIC has four entries, so it passes the size bound. |
 
+The [scratch observation audit](../6502-sargs-observations/README.md)
+identifies the calls behind those refusals and measures how many would
+remain after broader SYS coverage.
+
 The four-loop control in the [selector tests](../../../src/mir6502/sargs/selector.rs)
 saves exactly one byte on either provider. Five entries retain the generic
 image. Direct copies are enabled and covered by the [VM](../../../tools/vm-runtime-tests/tests/cross_call_homes.rs).

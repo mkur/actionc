@@ -1,0 +1,13 @@
+runtime,capture,lane,entry_contexts,pc_stack_pairs,indirect_sites,first_writes
+cart,MACHINE.Compose,$A0,4,1611,38,MACHINE.Number MACHINE.WaitBlank MoveBlock SetBlock
+cart,MACHINE.Compose,$A1,4,1660,38,MACHINE.Number MoveBlock SetBlock
+cart,MACHINE.Compose,$A2,4,1639,34,MACHINE.Number MoveBlock PLAY.PlayTick SetBlock
+cart,MACHINE.DrawRow,$A0,4,1611,38,MACHINE.Number MACHINE.WaitBlank MoveBlock SetBlock
+cart,MACHINE.DrawRow,$A1,4,1660,38,MACHINE.Number MoveBlock SetBlock
+cart,MACHINE.DrawRow,$A2,4,1639,34,MACHINE.Number MoveBlock PLAY.PlayTick SetBlock
+standalone,MACHINE.Compose,$A0,4,1617,38,MACHINE.Number MACHINE.WaitBlank MoveBlock SetBlock
+standalone,MACHINE.Compose,$A1,4,1674,38,MACHINE.Number MoveBlock SetBlock
+standalone,MACHINE.Compose,$A2,4,1657,34,MACHINE.Number MoveBlock PLAY.PlayTick SetBlock
+standalone,MACHINE.DrawRow,$A0,4,1617,38,MACHINE.Number MACHINE.WaitBlank MoveBlock SetBlock
+standalone,MACHINE.DrawRow,$A1,4,1674,38,MACHINE.Number MoveBlock SetBlock
+standalone,MACHINE.DrawRow,$A2,4,1657,34,MACHINE.Number MoveBlock PLAY.PlayTick SetBlock

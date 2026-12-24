@@ -1,0 +1,23 @@
+routine,reads_a0,reads_a1,reads_a2,stores_a0,stores_a1,stores_a2,proven_abi_results
+MACHINE.Label,2,1,1,1,1,1,
+MACHINE.Number,3,5,4,1,3,1,
+MACHINE.PrepareSparks,0,0,4,0,0,1,
+MACHINE.WaitBlank,1,0,0,1,0,0,
+PLAY.Climb,2,0,0,0,0,0,
+PLAY.Covered,2,1,4,3,1,1,$A0
+PLAY.Credit,1,1,0,1,1,0,
+PLAY.Horizontal,1,0,0,4,3,0,$A0 $A1
+PLAY.Jump,0,0,1,0,0,1,
+PLAY.Ladder,0,0,0,2,0,0,$A0
+PLAY.MoveAcross,1,0,2,0,0,1,
+PLAY.MoveEnemy,0,0,3,0,0,1,
+PLAY.PlayTick,0,0,0,5,0,1,$A0
+PLAY.Resolve,0,0,0,5,0,0,$A0
+PLAY.SelectPad,0,1,1,2,1,1,$A0
+PLAY.Support,0,0,0,3,0,0,$A0
+ROOM.Change,0,0,1,0,0,1,
+ROOM.IndexMarkers,8,5,8,5,1,1,$A0
+ROOM.Known,0,0,0,2,0,0,$A0
+ROOM.Load,0,0,0,1,0,1,$A0
+ROOM.Mark,0,0,2,1,1,1,
+ROOM.Unpack,0,0,2,8,0,1,$A0

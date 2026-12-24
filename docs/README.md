@@ -416,6 +416,18 @@ crowding the active reference set.
 - [Atari 6502 BREAK implementation plan](ATARI_BREAK_POLICY_IMPLEMENTATION_PLAN.md)
   - [linked sizes, compiler work and Mr. Robot cycles](benchmarks/6502-break/README.md)
     for polling, shared copy and inline capture.
+- [MIR6502 SArgs scratch observation audit](benchmarks/6502-sargs-observations/README.md)
+  - which calls prevent inline capture, what broader SYS coverage would
+    buy and how explicit buffer reads interact with scratch.
+- [Mr. Robot direct parameter store audit](benchmarks/6502-sargs-direct/README.md)
+  - which reads can see the three staging bytes, how the two entries
+    share a size budget and what direct stores save over 64 ticks.
+- [MIR6502 direct SArgs parameter stores](MIR6502_SARGS_DIRECT_STORES_DESIGN.md)
+  - proposed proof for removing staging stores together, including caller
+    reachability, physical entry facts and fallback during selection and replay.
+- [MIR6502 direct SArgs parameter stores implementation plan](MIR6502_SARGS_DIRECT_STORES_IMPLEMENTATION_PLAN.md)
+  - six slices covering candidate binding, callers, physical reads,
+    joint validation, selector replay and qualification on both runtimes.
 - [MIR6502 runtime contracts across cartridge and standalone](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_DESIGN.md)
   - separate private runtime scratch from observable storage in ZP placement
     and pointer retention. See the [provider measurements](benchmarks/6502-provider-consistency/README.md).
