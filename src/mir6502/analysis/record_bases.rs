@@ -146,9 +146,13 @@ impl MirPhysicalMemory {
             })
     }
     pub(in crate::mir6502) fn execution_disjoint(&self, address: u16) -> bool {
-        self.execution_ranges
-            .as_ref()
-            .is_some_and(|ranges| !ranges.iter().any(|&(a, b)| (a..b).contains(&address)))
+        self.execution_range_disjoint(address, address)
+    }
+    /// Inclusive access bounds against half-open executable ranges.
+    pub(in crate::mir6502) fn execution_range_disjoint(&self, first: u16, last: u16) -> bool {
+        first <= last && self.execution_ranges.as_ref().is_some_and(|ranges| {
+            !ranges.iter().any(|&(a, b)| a < b && a <= last && first < b)
+        })
     }
     pub(in crate::mir6502) fn global(
         &mut self,
