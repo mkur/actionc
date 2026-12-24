@@ -131,3 +131,104 @@ fn tail_call_and_empty_fallthrough_have_distinct_evidence() {
     assert_eq!(other.terminators[0], Some(other.blocks[0].2.start));
     assert_eq!(image.output.bytes, second.output.bytes);
 }
+
+fn jump(id: u32) -> MirTerminator {
+    MirTerminator::Jump(MirEdge::plain(MirBlockId(id)))
+}
+fn branch(a: u32, b: u32) -> MirTerminator {
+    MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::CClear),
+        then_edge: MirEdge::plain(MirBlockId(a)),
+        else_edge: MirEdge::plain(MirBlockId(b)),
+    }
+}
+fn graph(edges: Vec<(u32, MirTerminator)>) -> MirRoutine {
+    let mut r = lower_program(&nir(MARK)).unwrap().routines.remove(0);
+    r.blocks = edges
+        .into_iter()
+        .map(|(id, terminator)| MirBlock {
+            id: MirBlockId(id),
+            label: format!("b{id}"),
+            params: vec![],
+            ops: vec![],
+            terminator,
+        })
+        .collect();
+    r
+}
+
+#[test]
+fn orders_keep_block_identity_and_shared_exit_edges() {
+    for (mut r, order) in [
+        (
+            graph(vec![
+                (0, jump(8)),
+                (8, branch(3, 10)),
+                (3, branch(5, 7)),
+                (5, jump(7)),
+                (7, jump(8)),
+                (10, MirTerminator::Return),
+            ]),
+            vec![0, 3, 5, 7, 8, 10],
+        ),
+        (
+            graph(vec![
+                (0, branch(3, 9)),
+                (3, jump(8)),
+                (8, branch(7, 6)),
+                (6, jump(9)),
+                (9, MirTerminator::Return),
+                (7, jump(8)),
+            ]),
+            vec![0, 3, 7, 8, 6, 9],
+        ),
+    ] {
+        let old = r.clone();
+        let plans = super::discover(&r);
+        assert_eq!(plans.len(), 1);
+        assert!(plans[0].apply(&mut r));
+        assert_eq!(r.blocks.iter().map(|b| b.id.0).collect::<Vec<_>>(), order);
+        for b in &old.blocks {
+            assert!(r.blocks.contains(b));
+        }
+        assert!(!plans[0].apply(&mut r));
+        assert!(super::discover(&r).is_empty());
+    }
+}
+
+#[test]
+fn refuse_unmodeled_effects_side_entries_early_exits_and_cycles() {
+    let r = graph(vec![
+        (0, jump(1)),
+        (1, jump(2)),
+        (2, branch(3, 6)),
+        (3, branch(4, 5)),
+        (4, jump(5)),
+        (5, jump(2)),
+        (6, MirTerminator::Exit),
+    ]);
+    assert_eq!(super::discover(&r).len(), 1);
+    for (idx, change) in [
+        (0, branch(1, 4)),
+        (3, branch(4, 6)),
+        (4, MirTerminator::Return),
+        (4, jump(2)),
+        (4, jump(3)),
+        (5, branch(2, 6)),
+    ] {
+        let mut changed = r.clone();
+        changed.blocks[idx].terminator = change;
+        assert!(super::discover(&changed).is_empty(), "{idx}");
+    }
+    let mut barrier = r.clone();
+    barrier.blocks[4].ops.push(MirOp::Barrier {
+        effects: MirEffects::default(),
+    });
+    assert!(super::discover(&barrier).is_empty());
+    let mut composite = r;
+    let MirTerminator::Branch { cond, .. } = &mut composite.blocks[2].terminator else {
+        panic!()
+    };
+    *cond = MirCond::AnyFlagTest([MirFlagTest::CSet, MirFlagTest::ZSet]);
+    assert!(super::discover(&composite).is_empty());
+}
