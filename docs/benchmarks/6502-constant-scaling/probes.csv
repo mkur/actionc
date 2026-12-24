@@ -1,0 +1,17 @@
+probe,runtime,build,xex_bytes,routine_bytes,provider,min_cycles,max_cycles
+shift3,standalone,base,57,45,-,70,70
+shift3,standalone,final,40,28,-,50,50
+wide8,standalone,base,57,45,-,70,70
+wide8,standalone,final,40,28,-,50,50
+wide7,standalone,base,63,19,MultB,199,199
+wide7,standalone,final,51,39,-,65,65
+low20,standalone,base,54,15,MultBShift2,86,90
+low20,standalone,final,31,19,-,34,34
+wide255,standalone,base,63,19,MultB,219,219
+wide255,standalone,final,41,29,-,45,45
+low20,cart,base,43,31,MultI,169,382
+low20,cart,final,31,19,-,34,34
+wide7,cart,base,39,27,MultI,162,359
+wide7,cart,final,39,27,MultI,162,359
+wide40,standalone,base,61,19,MultBShift3,99,103
+wide40,standalone,final,61,19,MultBShift3,99,103

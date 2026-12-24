@@ -1,7 +1,8 @@
 # MIR6502 constant scaling and widened shifts
 
-Proposed · 24 December 2026 · Optimized Atari 6502
+Implemented · 24 December 2026 · Optimized Atari 6502
 · [Implementation plan](MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_IMPLEMENTATION_PLAN.md)
+· [Qualification results](benchmarks/6502-constant-scaling/README.md)
 
 **Keep the high byte in A across repeated shifts. Compute a scaled index
 once before adding the base.** Start with these two changes because both
@@ -16,8 +17,7 @@ access have different costs and live state.
 
 ## Evidence and priorities
 
-The [code quality audit](benchmarks/6502-codegen-after-dispatch/README.md)
-at `a22b3e1d` changed generated assembly and ran the resulting programs.
+The code quality audit at `a22b3e1d` changed generated assembly and ran the resulting programs.
 These are independent experiments. Their savings cannot be added.
 
 | Candidate | Sites per runtime | XEX saving, cart / standalone | Standalone cycles before → after |
@@ -29,8 +29,7 @@ These are independent experiments. Their savings cannot be added.
 | Full seven-byte record offset, Mr. Robot | 22 | 330 / 330 | 698,428 → 679,192 over the same ticks |
 | Low byte of a product by 20, TN | 1 | 4 / −4 | 874 → 719 in SwapWin |
 
-The [record trial](benchmarks/6502-codegen-after-dispatch/experiments.csv)
-also cut the busiest tick from 12,161 to 11,857 cycles. It works for
+The record trial also cut the busiest tick from 12,161 to 11,857 cycles. It works for
 **every byte index**. A separate 748-byte saving required assuming all
 22 indices were at most 36. Treat that figure as an upper bound until
 each use has a proof.
@@ -256,7 +255,7 @@ policy grants no permission to change observable runtime workspace.
    replay. Record selected sites, rejection reasons, helper inventory,
    XEX bytes, cycles and compiler trial counts. A program with no
    qualifying sites should incur no extra emission.
-4. Repeat the [audit workloads](benchmarks/6502-codegen-after-dispatch/reproduce.md)
+4. Repeat the [audit workloads](benchmarks/6502-constant-scaling/README.md#execution-costs)
    with compiler output. Compare both practice states tick by tick,
    peak cycles, Lander pixels, Boing setup, LIPSUM rows and TN panels.
    Report missed sites separately from measured gains. Keep signed

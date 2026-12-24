@@ -1,12 +1,20 @@
 # MIR6502 constant scaling and widened shifts implementation plan
 
-Proposed · 24 December 2026 · [Design](MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_DESIGN.md)
-· [Code quality audit](benchmarks/6502-codegen-after-dispatch/README.md)
+Implemented · 24 December 2026 · [Design](MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_DESIGN.md)
+· [Qualification results](benchmarks/6502-constant-scaling/README.md)
 
 **Deliver repeated shifts and full-width record offsets first.** Both
 improve existing inline arithmetic without a new whole-program comparison.
 Evaluate replacing multiply calls separately against the best linked
 program the existing selector can produce.
+
+The eight slices are complete. Optimized builds enable all three
+families. The inline proposal edits a copy of the retained typed input
+before helper setup. Both normal consumers and arithmetic home
+reconstruction therefore see the same operations. A separate rewrite
+in each consumer proved unnecessary.
+
+## Scope
 
 Commit each numbered slice separately with its focused checks. Keep
 selection inside optimized MIR6502. Preserve Action! evaluation order,
@@ -17,8 +25,8 @@ and sample sources. Keep the existing fallbacks available throughout.
 
 Record revision, pending compiler and sample changes, runtimes, origins
 and release options. Keep the clean `a22b3e1d` audit separate from the
-working baseline. Run the [image driver](benchmarks/6502-codegen-after-dispatch/extend.py)
-in `workspace` mode with the same inputs for each comparison. Retain
+working baseline. Build the [image matrix](benchmarks/6502-constant-scaling/images.csv)
+with the same inputs for each comparison. Retain
 XEX files, listings, helper inventories and [phase traces](MIR6502_PHASE_TRACING.md)
 under an ignored build directory.
 
@@ -270,7 +278,7 @@ Run the affected VM targets during development with `--test`, including
 Check LF and CRLF through changed fixture or instrumentation paths.
 Rebuild embedded text fixtures in an isolated CRLF checkout where needed.
 
-Repeat the [audit workloads](benchmarks/6502-codegen-after-dispatch/reproduce.md)
+Repeat the [audit workloads](benchmarks/6502-constant-scaling/README.md#execution-costs)
 using actual compiler output. Compare the 28 paired-runtime images plus
 Bobs standalone and Plasma cartridge. Check a second origin for affected
 cases. Record XEX size and hash, site decisions and refusals, helper

@@ -459,6 +459,8 @@ crowding the active reference set.
 - [MIR6502 constant scaling and widened shifts implementation plan](MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_IMPLEMENTATION_PLAN.md)
   - eight slices covering private shifts, record offsets, inline products
     and verification on cartridge and standalone.
+    [Results](benchmarks/6502-constant-scaling/README.md) cover the 30 linked
+    images, arithmetic probes and individual practice sites.
 - [MIR6502 implementation plan for redundant copies and comparisons](MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md)
   - direct stores after byte arithmetic, unsigned high-byte comparisons
     and guarded indexed loads that preserve the original reads.

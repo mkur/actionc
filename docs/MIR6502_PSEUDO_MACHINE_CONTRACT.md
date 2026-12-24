@@ -812,6 +812,22 @@ returns in A/X with the same conservative scratch and flag effects as
 `MultB`. Replacing a whole group additionally requires a physical proof
 that callers cannot observe changed exit bytes `$82–$84` and `$86–$87`.
 
+Optimized MIR6502 may replace independent multiplication of an unsigned
+captured byte by a literal with typed shifts and one addition or
+subtraction. The result remains a word unless the use/def proof covers
+every discarded high lane. A removed zero extension must have no other
+use. Preserve all source captures and all low-to-high carries or borrows.
+
+With `enable_inline_byte_products`, at most one grouped proposal may
+resume from the winning placement. Require the current default provider,
+balanced stack and dead changed flags and Y at each replaced call. Prove
+changed scratch unobservable in both images, including the argument
+writes and extra workspace of a word multiply. The proof still applies
+after the last helper disappears. Rebind the remaining helpers and
+recheck their order, static data, placement and relocation. Only a
+strictly smaller linked image may replace the winner. See the
+[selection rules](MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_DESIGN.md#selection-and-cost).
+
 It should contain:
 
 - byte-expanded word operations;

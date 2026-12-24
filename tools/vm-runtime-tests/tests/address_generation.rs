@@ -1303,3 +1303,73 @@ RETURN
         }
     }
 }
+
+#[test]
+fn linked_inline_products_preserve_captured_reads_and_result_width() {
+    for (runtime, statement, factor, full) in [
+        (Runtime::Standalone, "wide=7*CARD(input)", 7u16, true),
+        (Runtime::Standalone, "wide=CARD(input)*255", 255, true),
+        (Runtime::Standalone, "low=input*20+1", 20, false),
+        (Runtime::ActionCart, "low=CARD(input)*20+1", 20, false),
+    ] {
+        let source = format!(
+            "BYTE input=$800,low=$804 CARD wide=$802
+             PROC Scale() {statement} RETURN
+             PROC Main() RETURN"
+        );
+        let mut config = Mir6502Config::optimized();
+        config.enable_inline_byte_products = false;
+        let (control, _) = compile(&source, runtime, false, &config);
+        config.enable_inline_byte_products = true;
+        let (image, entry) = compile(&source, runtime, false, &config);
+        assert!(image.len() < control.len(), "{runtime:?} {statement}");
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        for n in 0..=255u16 {
+            vm.bus_mut().ram_mut().map(0x800, &[n as u8, 29, 0x5A, 0xA5, 37, 91]).unwrap();
+            let mut reads = Accesses(vec![], vec![0x800..0x801]);
+            vm = machine::call(vm, &mut reads, entry["Scale"], &[]);
+            assert_eq!(reads.0, [(false, 0x800)]);
+            let ram = vm.bus().ram();
+            assert_eq!((ram.read(0x801), ram.read(0x805)), (29, 91));
+            assert_eq!(ram.read_word(0x802), if full { n * factor } else { 0xA55A });
+            assert_eq!(ram.read(0x804), if full { 37 } else { (n * factor + 1) as u8 });
+        }
+    }
+}
+
+#[test]
+fn inline_subtraction_reuses_the_first_volatile_capture_only() {
+    struct Port(u8, usize);
+    impl VmRunHooks for Port {
+        type Error = String;
+
+        fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+            let pc = vm.cpu().registers().pc;
+            let ram = vm.bus_mut().ram_mut();
+            if ram.read(pc) == 0xAD && ram.read_word(pc.wrapping_add(1)) == 0x5000 {
+                ram.write(0x5000, if self.1 == 0 { self.0 } else { !self.0 });
+                self.1 += 1;
+            }
+            Ok(())
+        }
+    }
+
+    let source = "VOLATILE BYTE port=$5000 BYTE after=$4600 CARD wide=$4602
+        PROC Scale() wide=7*CARD(port) after=port RETURN
+        PROC Main() RETURN";
+    let runtime = Runtime::Standalone;
+    let mut config = Mir6502Config::optimized();
+    let (image, entry) = compile(source, runtime, false, &config);
+    config.enable_inline_byte_products = false;
+    assert!(image.len() < compile(source, runtime, false, &config).0.len());
+    let (mut vm, profile) = support::vm_for(runtime);
+    vm.load_atari_object_for_execution(profile, &image).unwrap();
+    for n in 0..=u8::MAX {
+        let mut port = Port(n, 0);
+        vm = machine::call(vm, &mut port, entry["Scale"], &[]);
+        assert_eq!(port.1, 2);
+        assert_eq!(vm.bus().ram().read_word(0x4602), u16::from(n) * 7);
+        assert_eq!(vm.bus().ram().read(0x4600), !n);
+    }
+}

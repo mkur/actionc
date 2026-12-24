@@ -1,0 +1,9 @@
+case,build,materializations,emissions,inner_probes,parameter_home_trials,inline_trials
+practice-cart,base,5,39,312,2,0
+practice-cart,final,5,39,312,2,0
+practice-standalone,base,5,39,312,2,0
+practice-standalone,final,5,39,312,2,0
+tn-cart,base,3,22,132,1,0
+tn-cart,final,3,22,132,1,0
+tn-standalone,base,3,22,132,1,0
+tn-standalone,final,3,22,132,1,0

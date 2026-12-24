@@ -255,6 +255,7 @@ impl Mir6502Config {
             enable_parameter_home_selection: true,
             enable_widened_byte_products: true,
             enable_constant_byte_products: true,
+            enable_inline_byte_products: true,
             enable_placement_consolidation: true,
             enable_delayed_callee_analysis: true,
             enable_fixed_local_parameter_sharing: false,
