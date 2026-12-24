@@ -166,7 +166,6 @@ fn direct_owners(p: &MirProgram) -> impl Iterator<Item = RoutineId> + '_ {
 }
 
 mod cost;
-#[cfg(test)]
 mod direct;
 mod proof;
 mod selector;

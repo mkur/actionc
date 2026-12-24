@@ -80,17 +80,18 @@ fn proposal(
     trace: &Trace,
 ) -> Decision<MirProgram> {
     proof::check(p, map, trace)?;
-    let direct = config.enable_direct_sargs
-        && match proof::direct(p, map, trace) {
-            Ok(()) => true,
-            Err(reason) => {
-                trace.event("sargs-direct", || serde_json::json!({"refused":reason}));
-                false
-            }
-        };
-    let rows = choices(p, group, map, config, direct)?;
-    let plan = cost::choose(&rows).ok_or("cost")?;
-    let trial = bind_plan(p, group, &plan)?;
+    // Bind before proving the three staging lanes so a second direct
+    // entry cannot supply a definition which it also removes.
+    let mut rows = choices(p, group, map, config, config.enable_direct_sargs)?;
+    let mut plan = cost::choose(&rows).ok_or("cost")?;
+    let mut trial = bind_plan(p, group, &plan)?;
+    if direct_owners(&trial).next().is_some() && proof::direct(&trial, map, trace).is_err() {
+        for row in &mut rows {
+            row.retain(|c| c.form != Form::Direct);
+        }
+        plan = cost::choose(&rows).ok_or("cost")?;
+        trial = bind_plan(p, group, &plan)?;
+    }
     if trace.enabled() {
         for (&i, choice) in group.owners.iter().zip(plan) {
             let r = &p.routines[i];
@@ -503,6 +504,145 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
                 sargs_capture(p, r, op).unwrap().scratch.len(),
                 if observation { 3 } else { 0 }
             );
+        }
+    }
+
+    #[test]
+    fn sargs_failed_preservation_keeps_the_measured_generic_image() {
+        use crate::mir6502::{
+            late_cleanup::preservation::Family,
+            trace::{Mir6502Trace, TraceOptions},
+        };
+        let p = program(SOURCE, Runtime::Standalone);
+        let mut h = Preservation::new(true);
+        // A prior range-dependent decision cannot be replayed without
+        // its ranges. This failure occurs after measuring the proposal.
+        let mut before = p.clone();
+        before.routines[0].name.push('_');
+        h.select(Family::CheckedRanges, before, |_| Ok(p.clone()))
+            .unwrap();
+        let input = LateProgram::new(p.clone(), 0x3000);
+        let session = Mir6502Trace::new(TraceOptions::default());
+        let t = session.context();
+        let bytes = input.view().measure(&t).unwrap().bytes();
+        let result = select(input, &Mir6502Config::optimized(), &t, &h).unwrap();
+        assert_eq!(result.program(), &p);
+        assert!(result.view().measured());
+        assert_eq!(result.view().measure(&t).unwrap().bytes(), bytes);
+        assert_eq!(session.manifest()["work"]["sargs_trials"], 1);
+        assert!(
+            session
+                .events()
+                .iter()
+                .any(|e| e.kind == "sargs-link" && e.data["outcome"] == "earlier-decision")
+        );
+    }
+
+    #[test]
+    fn sargs_joint_selection_and_fallback_measure_one_plan_and_recheck_observers() {
+        use crate::mir6502::trace::{Mir6502Trace, TraceOptions};
+        let source = "BYTE out=$900
+PROC Receive(BYTE a,b,c,d,e) out=a+e RETURN
+BYTE FUNC Value() RETURN (out)
+PROC Reader() out=Value()+1 RETURN
+PROC Main() Receive(1,2,3,4,5) Reader() RETURN";
+        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+            for blocked in [false, true] {
+                let p = if blocked {
+                    let with_read = source
+                        .replace("BYTE out", "BYTE alias=$A1\nBYTE out")
+                        .replace("Reader() RETURN", "Reader() out=alias RETURN");
+                    program(&with_read, runtime)
+                } else {
+                    program(source, runtime)
+                };
+                let observe = MirOp::Load {
+                    dst: MirDef::Reg(MirReg::A),
+                    src: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xa1))),
+                    width: MirWidth::Byte,
+                };
+                let input = LateProgram::new(p, 0x3000);
+                input.view().verify().unwrap();
+                let mut h = Preservation::new(true);
+                h.begin(input.program());
+                let session = Mir6502Trace::new(TraceOptions::default());
+                let t = session.context();
+                let config = Mir6502Config {
+                    initial_error_handler_exits: true,
+                    ..Mir6502Config::optimized()
+                };
+                let selected = attempt(&input, &config, &t, &h).unwrap();
+                let q = selected.program();
+                let map = selected
+                    .view()
+                    .measure(&t)
+                    .unwrap()
+                    .protected_memory(&[input.program(), q], &t);
+                assert_eq!(session.manifest()["work"]["sargs_trials"], 1);
+                assert_eq!(
+                    session
+                        .events()
+                        .iter()
+                        .filter(|e| e.kind == "sargs-entry")
+                        .count(),
+                    1
+                );
+                assert_eq!(direct_owners(q).count(), usize::from(!blocked));
+                assert!(session.events().iter().any(|e| e.kind == "sargs-direct"
+                    && e.data["outcome"] == if blocked { "staged" } else { "joint" }));
+                assert!(replay(input.program(), q, &map, &config));
+                let untraced = Mir6502Config {
+                    enable_direct_sargs: !blocked,
+                    ..config.clone()
+                };
+                let control = attempt(&input, &untraced, &Trace::disabled(), &h).unwrap();
+                assert_eq!(q, control.program());
+                if !blocked {
+                    let mut changed = q.clone();
+                    changed
+                        .routines
+                        .iter_mut()
+                        .find(|r| r.name == "Main")
+                        .unwrap()
+                        .blocks[0]
+                        .ops
+                        .push(observe);
+                    assert!(!current(&changed, &map, &config));
+                    let mut stale = q.clone();
+                    let entry = direct_owners(q).next().unwrap();
+                    let mut edge = q.clone();
+                    let call = q.routines.iter().flat_map(|r| &r.blocks)
+                        .flat_map(|b| &b.ops)
+                        .find(|op| matches!(op, MirOp::Call { target: MirCallTarget::Routine(id), .. } if *id == entry))
+                        .unwrap();
+                    edge.routines
+                        .iter_mut()
+                        .find(|r| r.name == "Value")
+                        .unwrap()
+                        .blocks[0]
+                        .ops
+                        .push(call.clone());
+                    assert!(!current(&edge, &map, &config));
+                    let op = &mut stale
+                        .routines
+                        .iter_mut()
+                        .find(|r| r.id == entry)
+                        .unwrap()
+                        .blocks[0]
+                        .ops[0];
+                    let MirOp::SArgsCapture {
+                        generated: Some(g), ..
+                    } = op
+                    else {
+                        unreachable!()
+                    };
+                    Arc::make_mut(g).owner = RoutineId(999);
+                    assert!(!current(&stale, &map, &config));
+                    let mut other = map.clone();
+                    other.protect_execution_ranges(vec![(0xa0, 0xa3)]);
+                    assert!(!replay(input.program(), q, &other, &config));
+                }
+            }
         }
     }
 }

@@ -15,8 +15,11 @@ use crate::mir6502::{
 fn private_homes(p: &MirProgram, map: &MirPhysicalMemory) -> Result<(), &'static str> {
     let addresses = ObjectAddressControl::new(p);
     let mut checked = BTreeSet::new();
-    let mut calls =
-        parameter_homes::ResidenceCalls::with_acyclic(p, MirCalleeEntryStage::ActualEntry);
+    let mut calls = parameter_homes::ResidenceCalls::at_origin(
+        p,
+        MirCalleeEntryStage::ActualEntry,
+        map.program_image.as_ref().map_or(0, |image| image.start),
+    );
     for o in map.source_storage().ok_or("missing-storage")? {
         if !LANES.iter().any(|&a| o.contains(a)) {
             continue;

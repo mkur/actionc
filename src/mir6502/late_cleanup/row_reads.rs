@@ -248,7 +248,6 @@ impl RowReads<'_> {
 
     /// Keep provenance when a consumer needs to distinguish an actual
     /// operand from an explicit region or a machine observation.
-    #[cfg(test)]
     pub(in crate::mir6502) fn lane_sites(
         &self,
         a: u16,

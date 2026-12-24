@@ -81,14 +81,14 @@ pub(super) fn check(p: &MirProgram, map: &MirPhysicalMemory, trace: &Trace) -> P
     let reads = RowReads::new(p, map, &aliases);
     reads.prove_lanes(&[0x82, 0x83, 0x84, 0x85])?;
     if direct_owners(p).next().is_some() {
-        reads.prove_lanes(&[0xa0, 0xa1, 0xa2])?;
+        direct::validate(&reads, trace)?;
     }
     Ok(())
 }
 
 pub(super) fn direct(p: &MirProgram, map: &MirPhysicalMemory, trace: &Trace) -> Proof {
     let aliases = scratch_read_aliases(p, map, trace);
-    RowReads::new(p, map, &aliases).prove_lanes(&[0xa0, 0xa1, 0xa2])
+    direct::validate(&RowReads::new(p, map, &aliases), trace)
 }
 
 #[test]

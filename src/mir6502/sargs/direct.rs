@@ -83,8 +83,6 @@ fn affected(
     Ok(affected)
 }
 
-#[cfg(test)]
-mod tests;
 /// All proof dependencies are borrowed from this candidate and rebuilt for
 /// each replay. Entry composition already checks incoming call lanes before
 /// applying a callee's guaranteed definitions.
@@ -112,3 +110,34 @@ pub(super) fn prove(
     }
     Ok(())
 }
+
+/// A refusal of the shared test only selects which proof to try. The
+/// narrower proof inventories every observer again on the bound candidate.
+pub(super) fn validate(
+    rows: &crate::mir6502::late_cleanup::row_reads::RowReads<'_>,
+    trace: &Trace,
+) -> Result<(), &'static str> {
+    let reason = match rows.prove_lanes(&LANES) {
+        Ok(()) => {
+            trace.event("sargs-direct", || serde_json::json!({"outcome":"fast"}));
+            return Ok(());
+        }
+        Err(reason) => reason,
+    };
+    let result = match reason {
+        "entry-or-return" | "physical-alias" => prove(rows),
+        _ => Err(Refusal::from(reason)),
+    };
+    trace.event("sargs-direct", || match &result {
+        Ok(()) => serde_json::json!({"outcome":"joint","initial":reason}),
+        Err(e) => serde_json::json!({
+            "outcome":"staged", "initial":reason, "refused":e.reason,
+            "owner":e.read.map(|r| r.owner.0), "byte":e.read.map(|r| r.byte),
+            "site":e.read.map(|r| r.site.map_or_else(||"return".into(), |site|format!("{site:?}"))),
+        }),
+    });
+    result.map_err(|e| e.reason)
+}
+
+#[cfg(test)]
+mod tests;
