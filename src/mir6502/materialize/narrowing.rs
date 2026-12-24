@@ -123,25 +123,7 @@ fn narrow_discarded_high_operations(
                 continue;
             }
 
-            let Some(MirOp::Truncate {
-                dst: truncated,
-                src: MirValue::Def(MirDef::VTemp(source)),
-                from_width: MirWidth::Word,
-                to_width: MirWidth::Byte,
-            }) = ops.get(index + 1)
-            else {
-                stats.blocked_high_lane_live += 1;
-                out.push(ops[index].clone());
-                index += 1;
-                continue;
-            };
-            if source != product {
-                stats.blocked_high_lane_live += 1;
-                out.push(ops[index].clone());
-                index += 1;
-                continue;
-            }
-            let MirDef::VTemp(low_only_result) = truncated else {
+            let Some(low_only_result) = truncation_of(ops.get(index + 1), *product) else {
                 stats.blocked_high_lane_live += 1;
                 out.push(ops[index].clone());
                 index += 1;
@@ -160,7 +142,7 @@ fn narrow_discarded_high_operations(
 
             out.push(MirOp::Binary {
                 op: *op,
-                dst: truncated.clone(),
+                dst: MirDef::VTemp(*low_only_result),
                 left,
                 right,
                 width: MirWidth::Byte,
@@ -175,6 +157,19 @@ fn narrow_discarded_high_operations(
     }
 
     stats
+}
+
+/// Callers establish that this is the sole use of a unique definition.
+pub(super) fn truncation_of(next: Option<&MirOp>, product: MirTempId) -> Option<&MirTempId> {
+    match next? {
+        MirOp::Truncate {
+            dst: MirDef::VTemp(result),
+            src: MirValue::Def(MirDef::VTemp(source)),
+            from_width: MirWidth::Word,
+            to_width: MirWidth::Byte,
+        } if *source == product => Some(result),
+        _ => None,
+    }
 }
 
 fn low_integer_value(value: &MirValue, widths: &BTreeMap<MirTempId, MirWidth>) -> Option<MirValue> {

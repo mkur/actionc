@@ -69,6 +69,8 @@ mod machine_value_census;
 mod memory;
 mod memory_shifts;
 mod narrowing;
+#[cfg(test)]
+pub(super) mod inline_products;
 pub(super) mod peepholes;
 mod pointers;
 mod regs;

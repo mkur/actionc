@@ -103,6 +103,27 @@ impl Captures<'_> {
     }
 }
 
+#[cfg(test)]
+pub(in crate::mir6502::materialize) fn captured_byte(
+    widths: &BTreeMap<MirTempId, MirWidth>, index: &MirTempUseDefIndex,
+    block: &MirBlock, at: usize, value: &MirValue,
+) -> Option<(MirDef, bool)> {
+    let (value, remove) = Captures { widths, index, block: block.id }
+        .operand(value, &block.ops, at)?;
+    if remove.is_some_and(|i| i + 1 != at) {
+        return None;
+    }
+    let low = match value {
+        MirValue::Word {lo, ..} => *lo,
+        other => other,
+    };
+    match low {
+        MirValue::Def(def @ (MirDef::VTemp(_) | MirDef::VTempByte { .. })) =>
+            Some((def, remove.is_some())),
+        _ => None,
+    }
+}
+
 fn load_defines(load: &MirOp, value: &MirValue) -> bool {
     matches!((load, value), (
         MirOp::Load { dst, width: MirWidth::Byte, src: MirAddr::Direct(_) },

@@ -161,12 +161,12 @@ pub(super) fn select<T, C>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::mir6502::{self, trace::Mir6502Trace};
     use crate::runtime::Runtime::{self, ActionCart, Standalone};
 
-    fn nir(body: &str) -> crate::nir::NirProgram {
+    pub(in crate::mir6502) fn nir(body: &str) -> crate::nir::NirProgram {
         lower(&format!("BYTE a,b CARD c,d,e,f,g,w PROC Main() {body} RETURN"))
     }
 
