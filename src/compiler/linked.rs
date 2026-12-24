@@ -120,8 +120,11 @@ fn refine(
                 .then_some(id)
         })
         .collect();
-    let Some(mut fold) =
-        nir::interprocedural::fold(crate::backend::verify_program(&program)?, &extra)?
+    let Some(mut fold) = nir::interprocedural::fold(
+        crate::backend::verify_program(&program)?,
+        nir::interprocedural::UnexposedObjects,
+        &extra,
+    )?
     else {
         return Ok(program);
     };
@@ -176,6 +179,32 @@ mod tests {
             Some(map)
         );
     }
+    #[test]
+    fn both_sort_programs_keep_their_actual_entries() {
+        for (demo, removed) in [("SORT.DM1", 8), ("SORT.DM2", 0)] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("samples/toolkit/modern")
+                .join(demo);
+            let loaded = crate::includes::load_compilation(&path, &Default::default()).unwrap();
+            let model = crate::semantic::analyze_compilation_with_options(
+                &loaded,
+                SemanticOptions::modern(),
+            )
+            .unwrap();
+            let sem = ir::lower_compilation(&loaded, &model);
+            let (selected, mut plan) =
+                crate::linker::select_semir_with_plan(&sem, SemLinkPolicy::EntryReachable).unwrap();
+            let (raw, ids) = nir::lower_with_origins(&selected);
+            let p = nir::optimize_program(&raw).unwrap();
+            let origins = checked_origins(&plan, &p, selected.entry_routine, ids).unwrap();
+            let result = refine(&mut plan, p.clone(), &origins).unwrap();
+            assert_eq!(p.routines.len() - result.routines.len(), removed);
+            if removed == 0 {
+                assert_eq!(p, result);
+            }
+        }
+    }
+
     #[test]
     fn selection_survives_synthetic_entry_and_rejects_bad_origins() {
         let mut sem = source("PROC Leaf() RETURN PROC Dead() RETURN PROC Start() Leaf() RETURN");

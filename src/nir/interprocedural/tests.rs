@@ -48,7 +48,7 @@ fn candidate_is_a_question_about_a_branch() {
         let index = Index::new(&p, &BTreeSet::new()).expect("one candidate");
         assert_eq!(index.constants.len(), 1);
         assert!(index.calls.len() > 0 && !index.entries.is_empty());
-        assert_eq!(index.routines.len(), index.storage.routines.len());
+        assert_eq!(index.routines.len(), index.storage.len());
         assert!(index.blocks.len() >= index.routines.len());
     }
 }
@@ -139,7 +139,12 @@ fn joins_are_independent_of_caller_order_and_nonreturning_paths() {
 }
 
 fn folded(p: &NirProgram) -> Option<Fold> {
-    fold(crate::backend::verify_program(p).unwrap(), &BTreeSet::new()).unwrap()
+    fold(
+        crate::backend::verify_program(p).unwrap(),
+        UnexposedObjects,
+        &BTreeSet::new(),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -199,4 +204,28 @@ fn one_remaining_call_keeps_the_pair() {
     assert!(result.lost.is_empty());
     assert_eq!(result.surviving, calls(&p));
     assert!(folded(&specimen("Pick() mode=1")).is_none());
+}
+
+#[test]
+fn ordinary_addresses_must_reach_every_pointer_reload() {
+    for (setup, write, ok) in [
+        ("p=@data", "p^=8 p^=9", true),
+        ("p=$9000", "p^=8", false),
+        ("p=@data", "p^=8 p=$9000 p^=9", false),
+        ("p=@data IF out THEN p=$9000 FI", "p^=8", false),
+        ("p=@data", "p^=8 PrintE(\"x\") p^=9", false),
+    ] {
+        let p=program(&format!("BYTE mode,out,data BYTE POINTER p PROC Put() {write} RETURN
+          PROC Pick() IF mode=1 THEN out=3 FI RETURN PROC Start() mode=1 {setup} Put() Pick() RETURN"));
+        assert_eq!(proves(&p), ok, "{setup} {write}");
+    }
+}
+
+#[test]
+fn byte_dispatch_folds_and_string_provider_blocks_the_next_iteration() {
+    let p = demo("SORT.DM1");
+    let result = folded(&p).expect("loop preserved kind");
+    assert_eq!(result.lost.len(), 8);
+    assert_eq!(result.program.routines.len(), p.routines.len());
+    assert!(folded(&demo("SORT.DM2")).is_none());
 }

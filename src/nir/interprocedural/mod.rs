@@ -29,7 +29,8 @@ struct Index<'a> {
     calls: BTreeSet<Pair>,
     entries: BTreeSet<RoutineId>,
     constants: BTreeMap<SymbolId, NirValue>,
-    storage: NirProgramStorageAnalysis,
+    storage: BTreeMap<RoutineId, NirRoutineStorageAnalysis>,
+    excluded: BTreeSet<SymbolId>,
 }
 
 fn compared(b: &NirBlock, defs: &NirUseDef) -> Vec<TempId> {
@@ -123,6 +124,15 @@ fn candidates(program: &NirProgram) -> BTreeMap<SymbolId, NirValue> {
 fn excluded(program: &NirProgram, storage: &NirProgramStorageAnalysis) -> BTreeSet<SymbolId> {
     let mut bad = BTreeSet::new();
     for g in &program.globals {
+        // The declared width of an unsized array is its element width.
+        // Its pointer cell has the descriptor's storage width instead.
+        if g.array.as_ref().is_some_and(|a| {
+            !a.pointer_backed
+                || a.length.is_some()
+                || g.storage_size != program.target_layout.data_pointer.size_bytes
+        }) {
+            bad.insert(g.id);
+        }
         if let NirGlobalBacking::Alias { target, .. } = g.backing {
             bad.insert(target);
         }
@@ -221,10 +231,20 @@ impl<'a> Index<'a> {
             calls: calls(p),
             entries,
             constants,
-            storage,
+            storage: p
+                .routines
+                .iter()
+                .map(|r| r.id)
+                .zip(storage.routines)
+                .collect(),
+            excluded: bad,
         })
     }
 }
+
+/// The driver guarantees that ordinary computed pointers cannot designate
+/// an undisclosed compiler-chosen object. Exposure is checked per object.
+pub(crate) struct UnexposedObjects;
 
 pub(crate) struct Fold {
     pub program: NirProgram,
@@ -237,6 +257,7 @@ pub(crate) struct Fold {
 /// substitution can make another candidate's proof succeed.
 pub(crate) fn fold(
     input: crate::backend::VerifiedNir<'_>,
+    _policy: UnexposedObjects,
     extra: &BTreeSet<RoutineId>,
 ) -> Result<Option<Fold>, Vec<NirDiagnostic>> {
     let original = input.program();
