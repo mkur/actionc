@@ -120,6 +120,24 @@ register stores. Keep uncertain stores and recheck the remainder together.
 Final layout replay includes both proofs. Decline optional spill movement
 after successful forwarding.
 
+### Direct parameter bytes in index calculations
+
+[Direct index consumption](MIR6502_DIRECT_PARAMETER_BYTE_CONSUMPTION_IMPLEMENTATION_PLAN.md)
+can replace a saved byte in a scale-one or scale-two word index in the
+unique entry block. Check the canonical capture, current parameter and
+machine values, resolved base, pointer writes and instruction order at
+each use. A survives only to the low addition. X and Y remain independent.
+Keep the capture when any later observer still needs it.
+
+Only a private, physically identified capture with a replaced read can
+be deleted. Use the same joint observation test as branching forwarding.
+A separate local proof can close every path at a definite register store
+to that physical byte. Before that store allow only ordinary indexed
+reads, direct byte operations and closed control flow. Check temporary
+aliases too. An unknown edge, a cycle without a definition, or an exit
+with the byte still live defeats this proof. A result declaration alone
+never counts as a write. Preserve all result stores and frame bindings.
+
 ## Instruction exposure and register reuse
 
 The terminal transaction may expose a selected compound operation as explicit

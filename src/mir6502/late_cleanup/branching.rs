@@ -1,14 +1,14 @@
 //! Forward canonical X/Y arguments through a closed dispatcher. The original
 //! frame remains reserved even when all consumers of a saved byte disappear.
 use super::{
-    entry::{Capture, RegisterFacts, prologue},
+    entry::{Capture, CaptureProof, Edits, RegisterFacts, Stores, erase, prologue},
     *,
 };
 use crate::mir6502::{
     abi,
     analysis::{
         cfg::MirCfg, effects::MirFlagSet, entry_flags::MirKnownCalleeEntryFlags,
-        known_callees::MirAcyclicEntryAnalysis, record_bases::SourceObject, sites::MirSite,
+        known_callees::MirAcyclicEntryAnalysis, sites::MirSite,
         storage_ownership::ObjectAddressControl,
     },
     runtime_contracts::observations::alternate_entries,
@@ -222,10 +222,6 @@ fn dispatchers(program: &MirProgram, origin: u16) -> Vec<Dispatcher<'_>> {
         .collect()
 }
 
-// Edits use indices only within a single immutable input. Repeat discovery
-// against the final placement, including the target bodies, on replay.
-type Edits = BTreeMap<(RoutineId, MirBlockId), BTreeSet<usize>>;
-
 fn observes_nz(target: &MirRoutine) -> bool {
     !MirKnownCalleeEntryFlags::analyze(target).unobserved(MirFlagSet {
         n: true,
@@ -291,30 +287,6 @@ fn reloads(
     edits
 }
 
-fn erase(p: &mut MirProgram, edits: &Edits) {
-    for r in &mut p.routines {
-        for b in &mut r.blocks {
-            let Some(indices) = edits.get(&(r.id, b.id)) else {
-                continue;
-            };
-            if let MirTerminator::Branch {
-                cond: MirCond::FusedCompare { producer, .. },
-                ..
-            } = &mut b.terminator
-            {
-                producer.op_index -= indices.range(..producer.op_index).count();
-            }
-            for &i in indices.iter().rev() {
-                b.ops.remove(i);
-            }
-        }
-    }
-}
-
-// Keep the address reserved. Only a store with a proved forwarded consumer
-// is eligible. All other reads (including surviving reloads) are observers.
-type Stores = BTreeMap<u8, Vec<(RoutineId, MirBlockId, usize)>>;
-
 fn candidates(ds: &[Dispatcher<'_>], loads: &Edits, memory: &MirPhysicalMemory) -> Stores {
     let mut stores = Stores::new();
     let Some(records) = memory.source_storage() else {
@@ -323,17 +295,7 @@ fn candidates(ds: &[Dispatcher<'_>], loads: &Edits, memory: &MirPhysicalMemory) 
     for d in ds {
         let r = d.routine;
         for c in &d.captures {
-            let MirMem::Param { id, offset } = c.mem else {
-                continue;
-            };
-            let byte = u16::from(c.slot.0);
-            let owner = records.iter().any(|o| {
-                matches!(o.object, SourceObject::Routine { owner, base: MirStorageBase::Param(param), .. }
-                    if owner == r.id && param == id)
-                    && o.address.checked_add(offset) == Some(byte)
-                    && o.contains(byte)
-            });
-            if owner
+            if entry::owns_byte(r, &c.mem, c.slot, records)
                 && r.blocks.iter().any(|b| {
                     loads.get(&(r.id, b.id)).is_some_and(|indices| {
                         indices
@@ -426,47 +388,6 @@ fn overwritten(rows: &row_reads::RowReads<'_>, owner: RoutineId, byte: u8) -> bo
     true
 }
 
-fn check_stores(
-    p: &MirProgram,
-    stores: &Stores,
-    memory: &MirPhysicalMemory,
-    trace: &Trace,
-) -> BTreeSet<(RoutineId, u8)> {
-    let aliases = scratch_read_aliases(p, memory, trace);
-    let rows = row_reads::RowReads::new(p, memory, &aliases);
-    let mut blocked = BTreeSet::new();
-    for (&byte, sites) in stores {
-        let owners = sites.iter().map(|(owner, _, _)| *owner).collect();
-        let decision = crate::mir6502::sargs::unobserved_capture(&rows, byte, owners);
-        let private = decision.is_err() && crate::mir6502::sargs::private_capture(&rows, byte);
-        for &(owner, _, _) in sites {
-            let outcome = match decision {
-                Ok(()) => "unobserved",
-                Err(_) if private && overwritten(&rows, owner, byte) => "overwritten",
-                Err(reason) => {
-                    blocked.insert((owner, byte));
-                    reason
-                }
-            };
-            trace.event("tail-captures", || {
-                serde_json::json!({
-                    "byte": byte, "owner": owner.0, "outcome": outcome,
-                    "private": decision.is_ok() || private, "unexposed": rows.unexposed(byte.into())
-                })
-            });
-        }
-    }
-    blocked
-}
-
-fn remove_stores(p: &mut MirProgram, stores: &Stores) {
-    let mut edits = Edits::new();
-    for &(id, b, i) in stores.values().flatten() {
-        edits.entry((id, b)).or_default().insert(i);
-    }
-    erase(p, &edits);
-}
-
 pub(super) fn possible_in(program: &MirProgram, origin: u16) -> bool {
     !dispatchers(program, origin).is_empty()
 }
@@ -512,7 +433,11 @@ pub(super) fn forward(
     }
     let count = loads.values().map(BTreeSet::len).sum();
     erase(program, &loads);
-    let removed = prune_captures(program, stores, memory, trace);
+    let removed = CaptureProof {
+        event: "tail-captures",
+        overwritten,
+    }
+    .prune_captures(program, stores, memory, trace);
     let mut entries = MirAcyclicEntryAnalysis::at_origin(program, origin);
     for (owner, block, target, changed_flags) in jumps {
         let r = program
@@ -536,39 +461,7 @@ pub(super) fn forward(
             return Err(Declined::CalleeContract);
         }
     }
-    Ok((count, removed))
-}
-
-fn prune_captures(
-    program: &mut MirProgram,
-    mut stores: Stores,
-    memory: &MirPhysicalMemory,
-    trace: &Trace,
-) -> usize {
-    if stores.is_empty() {
-        return 0;
-    }
-    // No outgoing load precedes the entry prefix. Removing loads leaves
-    // the capture indices intact. Rebuild the exact subset once if a store was refused.
-    let mut candidate = program.clone();
-    remove_stores(&mut candidate, &stores);
-    let blocked = check_stores(&candidate, &stores, memory, trace);
-    if !blocked.is_empty() {
-        stores.retain(|byte, sites| {
-            sites.retain(|(owner, _, _)| !blocked.contains(&(*owner, *byte)));
-            !sites.is_empty()
-        });
-        if stores.is_empty() {
-            return 0;
-        }
-        candidate.clone_from(program);
-        remove_stores(&mut candidate, &stores);
-        if !check_stores(&candidate, &stores, memory, trace).is_empty() {
-            return 0;
-        }
-    }
-    *program = candidate;
-    stores.values().map(Vec::len).sum()
+    Ok((count, removed.values().map(Vec::len).sum()))
 }
 
 #[cfg(test)]

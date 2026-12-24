@@ -109,3 +109,134 @@ impl<'a> RegisterFacts<'a> {
             && matches!(self.values.register_at(site,c.reg), Ok(Some(MirMachineValue::DirectMem(ref mem))) if mem==&c.mem)
     }
 }
+
+// Edits use indices only within a single immutable input. Repeat discovery
+// against the final placement, including the target bodies, on replay.
+pub(super) type Edits = BTreeMap<(RoutineId, MirBlockId), BTreeSet<usize>>;
+
+pub(super) fn erase(p: &mut MirProgram, edits: &Edits) {
+    for r in &mut p.routines {
+        for b in &mut r.blocks {
+            let Some(indices) = edits.get(&(r.id, b.id)) else {
+                continue;
+            };
+            if let MirTerminator::Branch {
+                cond: MirCond::FusedCompare { producer, .. },
+                ..
+            } = &mut b.terminator
+            {
+                producer.op_index -= indices.range(..producer.op_index).count();
+            }
+            for &i in indices.iter().rev() {
+                b.ops.remove(i);
+            }
+        }
+    }
+}
+
+// Keep the address reserved. Only a store with a proved forwarded consumer
+// is eligible. All other reads (including surviving reloads) are observers.
+pub(super) type Stores = BTreeMap<u8, Vec<(RoutineId, MirBlockId, usize)>>;
+
+pub(super) struct CaptureProof {
+    pub(super) event: &'static str,
+    pub(super) overwritten: fn(&row_reads::RowReads<'_>, RoutineId, u8) -> bool,
+}
+
+impl CaptureProof {
+    pub(super) fn check_stores(
+        &self,
+        p: &MirProgram,
+        stores: &Stores,
+        memory: &MirPhysicalMemory,
+        trace: &Trace,
+    ) -> BTreeSet<(RoutineId, u8)> {
+        let aliases = scratch_read_aliases(p, memory, trace);
+        let rows = row_reads::RowReads::new(p, memory, &aliases);
+        let mut blocked = BTreeSet::new();
+        for (&byte, sites) in stores {
+            let owners = sites.iter().map(|(owner, _, _)| *owner).collect();
+            let decision = crate::mir6502::sargs::unobserved_capture(&rows, byte, owners);
+            let private = decision.is_err() && crate::mir6502::sargs::private_capture(&rows, byte);
+            for &(owner, _, _) in sites {
+                let outcome = match decision {
+                    Ok(()) => "unobserved",
+                    Err(_) if private && (self.overwritten)(&rows, owner, byte) => "overwritten",
+                    Err(reason) => {
+                        blocked.insert((owner, byte));
+                        reason
+                    }
+                };
+                trace.event(self.event, || {
+                serde_json::json!({
+                    "byte": byte, "owner": owner.0, "outcome": outcome,
+                    "private": decision.is_ok() || private, "unexposed": rows.unexposed(byte.into())
+                })
+            });
+            }
+        }
+        blocked
+    }
+
+    fn remove_stores(p: &mut MirProgram, stores: &Stores) {
+        let mut edits = Edits::new();
+        for &(id, b, i) in stores.values().flatten() {
+            edits.entry((id, b)).or_default().insert(i);
+        }
+        erase(p, &edits);
+    }
+
+    pub(super) fn prune_captures(
+        &self,
+        program: &mut MirProgram,
+        mut stores: Stores,
+        memory: &MirPhysicalMemory,
+        trace: &Trace,
+    ) -> Stores {
+        if stores.is_empty() {
+            return Stores::new();
+        }
+        // The edits so far preserve register capture indices. Rebuild the
+        // exact subset once if a store was refused.
+        let mut candidate = program.clone();
+        Self::remove_stores(&mut candidate, &stores);
+        let blocked = self.check_stores(&candidate, &stores, memory, trace);
+        if !blocked.is_empty() {
+            stores.retain(|byte, sites| {
+                sites.retain(|(owner, _, _)| !blocked.contains(&(*owner, *byte)));
+                !sites.is_empty()
+            });
+            if stores.is_empty() {
+                return Stores::new();
+            }
+            candidate.clone_from(program);
+            Self::remove_stores(&mut candidate, &stores);
+            if !self
+                .check_stores(&candidate, &stores, memory, trace)
+                .is_empty()
+            {
+                return Stores::new();
+            }
+        }
+        *program = candidate;
+        stores
+    }
+}
+pub(super) fn owns_byte(
+    r: &MirRoutine,
+    mem: &MirMem,
+    slot: MirFixedZpSlot,
+    records: &[crate::mir6502::analysis::record_bases::SourceStorage],
+) -> bool {
+    use crate::mir6502::analysis::record_bases::SourceObject;
+    let MirMem::Param { id, offset } = *mem else {
+        return false;
+    };
+    let byte = u16::from(slot.0);
+    records.iter().any(|o| {
+        matches!(o.object, SourceObject::Routine { owner, base: MirStorageBase::Param(param), .. }
+                    if owner == r.id && param == id)
+            && o.address.checked_add(offset) == Some(byte)
+            && o.contains(byte)
+    })
+}

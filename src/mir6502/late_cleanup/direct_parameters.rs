@@ -201,3 +201,113 @@ fn plans(
 
 #[cfg(test)]
 mod tests;
+
+const PROOF: entry::CaptureProof = entry::CaptureProof {
+    event: "direct-parameter-capture",
+    overwritten,
+};
+
+// A closed path to a definite overwrite also suffices when an unrelated
+// opaque provider prevents the whole-program proof. The lane must already
+// be private. Ordinary indirect data reads cannot name an unexposed home.
+// Direct reads include temporary aliases omitted from the shared inventory.
+fn overwritten(rows: &row_reads::RowReads<'_>, owner: RoutineId, byte: u8) -> bool {
+    let a = u16::from(byte);
+    if !rows.unexposed(a)
+        || rows
+            .lane_sites(a)
+            .any(|(id, site, _)| id == owner || site.is_none())
+    {
+        return false;
+    }
+    let Some(r) = rows.program.routines.iter().find(|r| r.id == owner) else {
+        return false;
+    };
+    let Ok(cfg) = MirCfg::from_routine(r) else {
+        return false;
+    };
+    let mut safe = BTreeSet::new();
+    'blocks: for &id in cfg.postorder() {
+        let b = &r.blocks[cfg.block_index(id).unwrap()];
+        for op in &b.ops {
+            match op {
+                MirOp::Store {
+                    dst: MirAddr::Direct(m),
+                    src: MirValue::Def(MirDef::Reg(_)),
+                    width: MirWidth::Byte,
+                } => {
+                    if rows.memory.address(owner, m) == Some(a) {
+                        safe.insert(id);
+                        continue 'blocks;
+                    }
+                }
+                MirOp::MaterializeIndexedAddress {
+                    consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { .. }),
+                    scale: 1 | 2,
+                    ..
+                }
+                | MirOp::LoadIndirect { .. }
+                | MirOp::CompareIndirectBytes { .. }
+                | MirOp::CompareIndirectWords { .. }
+                | MirOp::Load {
+                    src: MirAddr::Direct(_),
+                    ..
+                }
+                | MirOp::LoadImm { .. }
+                | MirOp::Compare { .. }
+                | MirOp::Binary { .. } => {}
+                _ => continue 'blocks,
+            }
+            if classify_op(op).memory.direct_reads.iter().any(|read| {
+                rows.memory
+                    .address(owner, &read.base)
+                    .is_none_or(|base| a.wrapping_sub(base) < read.bytes)
+            }) {
+                continue 'blocks;
+            }
+        }
+        let plain = match &b.terminator {
+            MirTerminator::Jump(e) => e.args.is_empty(),
+            MirTerminator::Branch {
+                cond: MirCond::FlagTest(_) | MirCond::FusedCompare { .. },
+                then_edge,
+                else_edge,
+            } => then_edge.args.is_empty() && else_edge.args.is_empty(),
+            _ => false,
+        };
+        if plain && cfg.successors(id).is_subset(&safe) {
+            safe.insert(id);
+        }
+    }
+    cfg.entry().is_some_and(|id| safe.contains(&id))
+}
+
+fn consume(
+    p: &mut MirProgram,
+    memory: &MirPhysicalMemory,
+    scoped: bool,
+    trace: &Trace,
+) -> (usize, entry::Stores) {
+    let edits = plans(p, memory, trace);
+    let mut stores = entry::Stores::new();
+    let mut count = 0;
+    for r in &mut p.routines {
+        let Some(uses) = edits.get(&r.id) else {
+            continue;
+        };
+        apply_uses(r, uses);
+        count += uses.len();
+        if scoped && let Some(records) = memory.source_storage() {
+            for u in uses {
+                let c = &u.capture;
+                let site = (r.id, r.blocks[0].id, c.index);
+                let sites = stores.entry(c.slot.0).or_default();
+                if !sites.contains(&site) && entry::owns_byte(r, &c.mem, c.slot, records) {
+                    sites.push(site);
+                }
+            }
+        }
+    }
+    stores.retain(|_, sites| !sites.is_empty());
+    (count, PROOF.prune_captures(p, stores, memory, trace))
+}

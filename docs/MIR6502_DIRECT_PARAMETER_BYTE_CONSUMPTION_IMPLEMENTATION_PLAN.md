@@ -265,3 +265,8 @@ search, general provider expansion and type specialization for later work.
    the eight comparison bodies in each SORT build. The neutral and SORT
    MIR passed pre-emission verification. Alias, entry, scale, clobber,
    effect and branching-forwarding checks passed with the shared prefix.
+3. The joint proof removed nine register stores in the neutral case.
+   Both cartridge demos could drop six `$A0` captures before definite
+   result writes. Both standalone builds kept all captures. The saved
+   operand substitutions survived every refusal. The tests cover missing
+   results, reads in the body and caller, and overlapping declarations.
