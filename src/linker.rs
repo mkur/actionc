@@ -312,10 +312,19 @@ pub(crate) fn select_semir(
     select_semir_with_plan(program, policy).map(|(program, _)| program)
 }
 
+/// Keep the graph as well as the first explanation for each selected node.
+/// A direct call and an independent relocation may name the same target.
+pub(crate) struct SemLinkPlan {
+    pub policy: SemLinkPolicy,
+    pub roots: BTreeSet<SemLinkNode>,
+    pub graph: LinkGraph<SemLinkNode>,
+    pub selection: LinkSelection<SemLinkNode>,
+}
+
 pub(crate) fn select_semir_with_plan(
     program: &SemProgram,
     policy: SemLinkPolicy,
-) -> Result<(SemProgram, LinkSelection<SemLinkNode>), String> {
+) -> Result<(SemProgram, SemLinkPlan), String> {
     let graph = semir_link_graph(program);
     let roots = match policy {
         SemLinkPolicy::RetainAll => graph.nodes().iter().copied().collect::<BTreeSet<_>>(),
@@ -345,7 +354,7 @@ pub(crate) fn select_semir_with_plan(
         }
     };
     let selection = graph
-        .closure(roots)
+        .closure(roots.iter().copied())
         .map_err(|node| format!("SemIR link root or dependency {node:?} is missing"))?;
     let mut selected = program.clone();
     for module in &mut selected.modules {
@@ -392,7 +401,7 @@ pub(crate) fn select_semir_with_plan(
     if !retained_entry {
         return Err("SemIR link selection removed the program entry".to_string());
     }
-    Ok((selected, selection))
+    Ok((selected, SemLinkPlan { policy, roots, graph, selection }))
 }
 
 struct SemGraphBuilder {

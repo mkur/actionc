@@ -666,7 +666,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     } else {
         crate::linker::SemLinkPolicy::RetainAll
     };
-    let (semir, link_selection) =
+    let (semir, mut plan) =
         match crate::linker::select_semir_with_plan(&full_semir, link_policy) {
             Ok(selection) => selection,
             Err(message) => {
@@ -708,14 +708,14 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
                 policy,
             )
         };
-        let selected = match compile(None) {
+        let (selected, link_selection) = match compile(None) {
             Ok(compiled) => compiled,
             Err(error) => {
                 print_compile_error(&error, diagnostic_byte_ranges);
                 phase_trace::exit(trace_artifact.as_ref(), 1);
             }
         };
-        let baseline = match compile(Some(crate::linker::SemLinkPolicy::RetainAll)) {
+        let (baseline, _) = match compile(Some(crate::linker::SemLinkPolicy::RetainAll)) {
             Ok(compiled) => compiled,
             Err(error) => {
                 print_compile_error(&error, diagnostic_byte_ranges);
@@ -768,6 +768,14 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
         return;
     }
 
+    let modern_mir = backend == Backend::Mir6502
+        && profile == CodegenProfile::Modern && target == TargetId::Atari6502;
+    let mut prepare = |trace: Option<&phase_trace::Artifact>| {
+        crate::compiler::linked::prepare(&semir, &mut plan, modern_mir).unwrap_or_else(|diagnostics| {
+            print_nir_diagnostics(diagnostics);
+            phase_trace::exit(trace, 1)
+        })
+    };
     if emit_optimized_nir || emit_nir_stats {
         reject_nir_unsupported_legacy_routine_retargeting_or_exit(
             program,
@@ -775,8 +783,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             Some(&loaded.source_map),
             diagnostic_byte_ranges,
         );
-        let lowered = nir::lower_program(&semir);
-        let optimized = optimize_nir_or_exit(lowered.clone());
+        let (lowered, optimized) = prepare(None);
         if emit_nir_stats {
             print!("{}", nir::format_stats_comparison(&lowered, &optimized));
         } else {
@@ -792,7 +799,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             Some(&loaded.source_map),
             diagnostic_byte_ranges,
         );
-        let nir = optimize_nir_or_exit(nir::lower_program(&semir));
+        let (_, nir) = prepare(None);
         let mir = match mir6502::lower_program(&nir) {
             Ok(mir) => mir,
             Err(diagnostics) => {
@@ -869,8 +876,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
                 diagnostic_byte_ranges,
                 trace_artifact.as_ref(),
             );
-            let nir =
-                optimize_nir_traced_or_exit(nir::lower_program(&semir), trace_artifact.as_ref());
+            let (_, nir) = prepare(trace_artifact.as_ref());
             let mir_origin = if origin_explicit {
                 origin
             } else {
@@ -1770,23 +1776,6 @@ fn format_optimization_kind(kind: CodegenOptimizationKind) -> &'static str {
         CodegenOptimizationKind::TailCall => "tail-call",
         CodegenOptimizationKind::JumpToRtsRemoved => "jump-to-rts-removed",
         CodegenOptimizationKind::CallFactPreserved => "call-fact-preserved",
-    }
-}
-
-fn optimize_nir_or_exit(program: nir::NirProgram) -> nir::NirProgram {
-    optimize_nir_traced_or_exit(program, None)
-}
-
-fn optimize_nir_traced_or_exit(
-    program: nir::NirProgram,
-    trace: Option<&phase_trace::Artifact>,
-) -> nir::NirProgram {
-    match nir::optimize_program(&program) {
-        Ok(program) => program,
-        Err(diagnostics) => {
-            print_nir_diagnostics(diagnostics);
-            phase_trace::exit(trace, 1);
-        }
     }
 }
 

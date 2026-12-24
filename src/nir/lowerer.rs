@@ -34,6 +34,7 @@ mod selection;
 
 #[derive(Default)]
 pub(super) struct NirLowerer {
+    pub(super) origins: Option<Vec<(RoutineId, Option<SemSymbolId>)>>,
     target_layout: TargetLayout,
     next_label: usize,
     next_global: u32,
@@ -202,6 +203,9 @@ impl NirLowerer {
                             .routine_ids
                             .get(&storage_key(&routine.symbol.name))
                             .expect("collected routine must have a stable NIR id");
+                        if let Some(origins) = &mut self.origins {
+                            origins.push((routine_id, Some(routine.symbol.id)));
+                        }
                         let convention = NirCallConvention::TargetPublic;
                         let mut signature = nir_callable_signature(&routine.callable_type, convention);
                         complete_aggregate_signature(&mut signature, &record_storage_sizes);
@@ -525,6 +529,12 @@ impl NirLowerer {
             statics.extend(routine_statics);
             for binding in routine_bindings {
                 record_runtime_binding(&mut runtime_bindings, binding);
+            }
+            if let Some(origins) = &mut self.origins {
+                for (id, _) in &mut *origins {
+                    *id = increment_routine_id(*id);
+                }
+                origins.push((routine.id, None));
             }
             routines.insert(0, routine);
             for routine in &mut routines[1..] {

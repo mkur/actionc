@@ -1,5 +1,6 @@
 pub(crate) mod artifacts;
 mod diagnostics;
+pub(crate) mod linked;
 pub mod native;
 pub mod native65816;
 pub(crate) mod settings;
@@ -269,14 +270,14 @@ pub(crate) fn compile_file_with_request(
     path: &Path,
     request: &CompileRequest,
 ) -> Result<CompiledProgram, CompileError> {
-    compile_file_with_request_and_link_policy(path, request, None)
+    compile_file_with_request_and_link_policy(path, request, None).map(|(compiled, _)| compiled)
 }
 
 pub(crate) fn compile_file_with_request_and_link_policy(
     path: &Path,
     request: &CompileRequest,
     link_policy: Option<crate::linker::SemLinkPolicy>,
-) -> Result<CompiledProgram, CompileError> {
+) -> Result<(CompiledProgram, crate::linker::LinkSelection<crate::linker::SemLinkNode>), CompileError> {
     let module_options = ModuleLoadOptions {
         project_root: request.project_root.clone(),
         module_paths: request.module_paths.clone(),
@@ -320,7 +321,7 @@ pub(crate) fn compile_file_with_request_and_link_policy(
             crate::linker::SemLinkPolicy::RetainAll
         }
     });
-    let semir = crate::linker::select_semir(&semir, link_policy).map_err(|message| {
+    let (semir, mut plan) = crate::linker::select_semir_with_plan(&semir, link_policy).map_err(|message| {
         CompileError::from_source_diagnostics(
             CompilerPhase::Semantic,
             vec![crate::diagnostic::Diagnostic::new(
@@ -385,6 +386,7 @@ pub(crate) fn compile_file_with_request_and_link_policy(
         )?,
         Backend::Mir6502 => compile_mir6502(
             program,
+            &mut plan,
             &semir,
             request,
             &loaded.source,
@@ -396,12 +398,12 @@ pub(crate) fn compile_file_with_request_and_link_policy(
     let warnings = compile_warnings(&semir, &output);
     let object = format_load_file(&output);
 
-    Ok(CompiledProgram {
+    Ok((CompiledProgram {
         object,
         output,
         expanded_source: loaded.source,
         warnings,
-    })
+    }, plan.selection))
 }
 
 fn compile_warnings(program: &ir::SemProgram, output: &CodegenOutput) -> Vec<CompileWarning> {
@@ -576,6 +578,7 @@ fn compile_classic(
 
 fn compile_mir6502(
     program: &crate::ast::Program,
+    plan: &mut crate::linker::SemLinkPlan,
     semir: &ir::SemProgram,
     request: ResolvedCompileRequest,
     source: &str,
@@ -596,8 +599,8 @@ fn compile_mir6502(
     let origin = request
         .origin
         .unwrap_or_else(|| program_default_origin_from_semir(semir, CODE_ORIGIN));
-    let nir = nir::lower_program(semir);
-    let nir = nir::optimize_program(&nir).map_err(CompileError::from_nir_diagnostics)?;
+    let (_, nir) = linked::prepare(semir, plan, request.profile == CodegenProfile::Modern)
+        .map_err(CompileError::from_nir_diagnostics)?;
     let mut config = if request.profile == CodegenProfile::Modern {
         mir6502::Mir6502Config::optimized()
     } else {

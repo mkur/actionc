@@ -67,6 +67,15 @@ pub fn lower_program(program: &SemProgram) -> NirProgram {
     lowerer.program(program)
 }
 
+pub(crate) fn lower_with_origins(
+    program: &SemProgram,
+) -> (NirProgram, Vec<(RoutineId, Option<crate::semantic::SymbolId>)>) {
+    let mut lowerer = lowerer::NirLowerer::default();
+    lowerer.origins = Some(Vec::new());
+    let nir = lowerer.program(program);
+    (nir, lowerer.origins.unwrap())
+}
+
 pub fn format_program(program: &NirProgram) -> String {
     let mut printer = printer::NirPrinter::default();
     printer.program(program);
