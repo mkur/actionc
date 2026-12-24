@@ -131,12 +131,18 @@ unassigned virtual temps. It is ready to feed tracked emission helpers.
 
 ### Private memory right shifts
 
-Post-home `UpdateMem` additionally supports BYTE `Lsr` and `Ror`. Each reads
+Post-home `UpdateMem` supports BYTE `Asl`, `Lsr` and `Ror`. Each reads
 and writes one direct byte, preserves A/X/Y, writes C/N/Z and preserves V.
 `Lsr` shifts in zero; `Ror` reads incoming C and rotates it into bit 7. Neither
 is a WORD update, register update, indexed update or pre-home computation.
 The verifier rejects those unsupported forms. Printed operations are
-`lsr.b` and `ror.b`; the original INC/DEC contracts are unchanged.
+`asl.b`, `lsr.b` and `ror.b`. INC/DEC retain their original contracts.
+
+`Asl` shifts in zero and sends bit 7 to C. A one-bit accumulator `Lsh`
+with `FromPrevious` rotates that carry into the high byte. The verifier
+requires a preceding memory ASL or one-bit left shift producing carry
+in the same block. Direct byte stores and loads may preserve the chain.
+The tracker invalidates register facts tied to the old memory contents.
 
 MIR6502 selects these operations from an exact same-byte
 load-A/shift-A/store-A chain on a private spill or virtual zero-page home.

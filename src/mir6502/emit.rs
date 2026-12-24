@@ -5439,6 +5439,15 @@ fn emit_update_mem(op: MirUpdateOp, mem: ResolvedMem, emitter: &mut TrackedEmitt
         (MirUpdateOp::Dec, ResolvedMem::ZeroPage(address)) => {
             emitter.emit_dec_zero_page(ZeroPage::new(address));
         }
+        (MirUpdateOp::Asl, ResolvedMem::Absolute(address)) => {
+            emitter.emit_asl_absolute(Absolute::new(address))
+        }
+        (MirUpdateOp::Asl, ResolvedMem::OutputRelative(address)) => {
+            emitter.emit_asl_absolute(Absolute::output_relative(address))
+        }
+        (MirUpdateOp::Asl, ResolvedMem::ZeroPage(address)) => {
+            emitter.emit_asl_zero_page(ZeroPage::new(address))
+        }
         (MirUpdateOp::Lsr, ResolvedMem::Absolute(address)) => {
             emitter.emit_lsr_absolute(Absolute::new(address))
         }

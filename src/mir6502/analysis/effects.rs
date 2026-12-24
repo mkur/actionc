@@ -615,7 +615,7 @@ pub(in crate::mir6502) fn classify_op(op: &MirOp) -> MirOpEffectSummary {
             if *width == MirWidth::Word && *op == MirUpdateOp::Dec {
                 summary.machine.register_writes.a = true;
             }
-            if matches!(op, MirUpdateOp::Lsr | MirUpdateOp::Ror) {
+            if matches!(op, MirUpdateOp::Asl | MirUpdateOp::Lsr | MirUpdateOp::Ror) {
                 summary.machine.flag_writes.c = true;
                 if *op == MirUpdateOp::Ror {
                     summary.machine.flag_reads.c = true;

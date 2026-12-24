@@ -15,6 +15,26 @@ use super::ir::{
 };
 use crate::nir::{LocalId, ParamId, SymbolId};
 
+/// A high-byte ROL consumes the preceding low shift, even when storing
+/// that byte and loading the high byte are separate MIR operations.
+fn left_shift_carry(before: &[MirOp]) -> bool {
+    use super::ir::{MirCarryOut, MirUpdateOp};
+    for op in before.iter().rev() {
+        match op {
+            MirOp::LoadImm { width: MirWidth::Byte, .. }
+            | MirOp::Load { src: MirAddr::Direct(_), width: MirWidth::Byte, .. }
+            | MirOp::Store { dst: MirAddr::Direct(_), width: MirWidth::Byte, .. } => {}
+            MirOp::UpdateMem { op: MirUpdateOp::Asl, width: MirWidth::Byte, .. }
+            | MirOp::Binary {
+                op: MirBinaryOp::Lsh, width: MirWidth::Byte,
+                right: MirValue::ConstU8(1), carry_out: MirCarryOut::Produce, ..
+            } => return true,
+            _ => return false,
+        }
+    }
+    false
+}
+
 pub(super) fn verify_program(
     program: &MirProgram,
     phase: MirPhase,
@@ -583,6 +603,16 @@ impl MirVerifier<'_> {
                 ));
             }
             for (at, op) in block.ops.iter().enumerate() {
+                if self.phase != MirPhase::PreMaterialization
+                    && let MirOp::Binary {
+                        op: MirBinaryOp::Lsh, width: MirWidth::Byte, right,
+                        carry_in: Some(MirCarryIn::FromPrevious), ..
+                    } = op
+                    && (*right != MirValue::ConstU8(1) || !left_shift_carry(&block.ops[..at]))
+                {
+                    self.diagnostics.push(MirDiagnostic::block(&routine.name, &block.label,
+                        "byte rotate left requires carry from the preceding one-bit left shift"));
+                }
                 if let MirOp::RuntimeHelper { helper, factor, .. } = op
                     && !super::byte_products::factors::valid_site(
                         *helper, *factor, &block.ops[..at], self.program, self.bindings_ready, self.phase,
@@ -1275,7 +1305,7 @@ impl MirVerifier<'_> {
                 }
             }
             MirOp::UpdateMem { op, mem, width } => {
-                if matches!(op, super::ir::MirUpdateOp::Lsr | super::ir::MirUpdateOp::Ror)
+                if matches!(op, super::ir::MirUpdateOp::Asl | super::ir::MirUpdateOp::Lsr | super::ir::MirUpdateOp::Ror)
                     && !matches!(
                         self.phase,
                         MirPhase::PostHome | MirPhase::PostMaterialization | MirPhase::PreEmission

@@ -1389,6 +1389,8 @@ pub enum MirBinaryOp {
 pub enum MirUpdateOp {
     Inc,
     Dec,
+    /// Post-home BYTE left shift. Preserves A/X/Y/V and writes C/N/Z.
+    Asl,
     /// Post-home BYTE logical right shift. Preserves A/X/Y and writes C/N/Z.
     Lsr,
     /// Post-home BYTE rotate right through incoming C. Writes C/N/Z.

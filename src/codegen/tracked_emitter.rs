@@ -668,7 +668,12 @@ impl TrackedEmitter {
 
     pub(crate) fn emit_asl_zero_page(&mut self, zero_page: ZeroPage) {
         self.emitter.emit_asl_zero_page(zero_page);
-        self.state.mutate_memory(u16::from(zero_page.address()));
+        self.state.shift_memory(u16::from(zero_page.address()));
+    }
+
+    pub(crate) fn emit_asl_absolute(&mut self, absolute: Absolute) {
+        self.emitter.emit_asl_absolute(absolute);
+        self.state.shift_memory(absolute.address());
     }
 
     pub(crate) fn emit_lsr_a(&mut self) {
@@ -782,6 +787,27 @@ mod tests {
     use super::super::emitter::opcode;
     use super::super::native_state::{NativeMemoryFact, NativeValue};
     use super::*;
+
+    #[test]
+    fn memory_asl_invalidates_register_aliases_and_encodes_both_addresses() {
+        for address in [0xE0, 0x3100] {
+            let mut emitter = TrackedEmitter::with_origin(0x3000);
+            emitter.state.load_a_memory(address);
+            emitter.state.load_x_memory(address);
+            emitter.state.load_y_memory(address);
+            let expected = if address == 0xE0 {
+                emitter.emit_asl_zero_page(ZeroPage::new(0xE0));
+                vec![opcode::ASL_ZP, 0xE0]
+            } else {
+                emitter.emit_asl_absolute(Absolute::output_relative(address));
+                vec![opcode::ASL_ABS, 0, 0x31]
+            };
+            assert_eq!(emitter.state().a(), NativeValue::Unknown);
+            assert_eq!(emitter.state().x(), NativeValue::Unknown);
+            assert_eq!(emitter.state().snapshot().y, NativeValue::Unknown);
+            assert_eq!(emitter.finish().unwrap(), expected);
+        }
+    }
 
     #[test]
     fn tracked_emitter_tracks_load_store_aliases() {

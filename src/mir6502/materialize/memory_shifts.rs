@@ -340,6 +340,35 @@ mod tests {
         verify_program(&p, MirPhase::PostHome).unwrap();
         assert!(verify_program(&p, MirPhase::PreMaterialization).is_err());
         assert!(crate::mir6502::format_program(&p).contains("lsr.b"));
+        let mut shifted = p.clone();
+        let update = MirOp::UpdateMem {
+            op: MirUpdateOp::Asl,
+            mem: mem.clone(),
+            width: MirWidth::Byte,
+        };
+        let effects = classify_op(&update);
+        assert!(effects.machine.flag_writes.c && effects.machine.flag_writes.n
+            && effects.machine.flag_writes.z && !effects.machine.flag_writes.v);
+        assert!(!effects.machine.flag_reads.c);
+        assert_eq!(effects.machine.register_writes, MirRegisterSet::default());
+        let ops = &mut shifted.routines[0].blocks[0].ops;
+        ops[1] = update;
+        ops.push(MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::A), width: MirWidth::Byte, value: 0,
+        });
+        ops.push(MirOp::Binary {
+            op: MirBinaryOp::Lsh, width: MirWidth::Byte, dst: MirDef::Reg(MirReg::A),
+            left: MirValue::Def(MirDef::Reg(MirReg::A)), right: MirValue::ConstU8(1),
+            carry_in: Some(MirCarryIn::FromPrevious), carry_out: MirCarryOut::Ignore,
+        });
+        verify_program(&shifted, MirPhase::PostHome).unwrap();
+        assert!(crate::mir6502::format_program(&shifted).contains("asl.b"));
+        assert!(verify_program(&shifted, MirPhase::PreMaterialization).is_err());
+        let mut interrupted = shifted.clone();
+        interrupted.routines[0].blocks[0].ops.insert(2, p.routines[0].blocks[0].ops[1].clone());
+        assert!(verify_program(&interrupted, MirPhase::PostHome).is_err());
+        shifted.routines[0].blocks[0].ops.remove(1);
+        assert!(verify_program(&shifted, MirPhase::PostHome).is_err());
         for op in [
             MirOp::UpdateMem {
                 op: MirUpdateOp::Ror,
