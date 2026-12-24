@@ -9,6 +9,7 @@ use crate::mir6502::analysis::posthome::PostHomeAnalysisSnapshot;
 use crate::mir6502::analysis::sites::{MirRoutineGeneration, MirSite};
 use crate::mir6502::ir::{MirAddr, MirDef, MirMem, MirOp, MirProgram, MirReg, MirValue, MirWidth};
 use crate::mir6502::rewrite::context::{MirProof, PostHomeRewriteContext};
+use crate::mir6502::rewrite::driver::shift_fused_compare_producer_after_splice;
 
 use super::layout::MaterializeLayout;
 use super::stats::MirPeepholeStats;
@@ -138,6 +139,12 @@ pub(super) fn fold_redundant_register_reloads(
             removed.sort_unstable_by_key(|(op_index, _)| *op_index);
             for (op_index, reg) in removed.into_iter().rev() {
                 block.ops.remove(op_index);
+                shift_fused_compare_producer_after_splice(
+                    block.id,
+                    &mut block.terminator,
+                    &(op_index..op_index + 1),
+                    0,
+                );
                 stats.record(routine.id, reload_elision_rule(reg));
             }
         }
@@ -400,6 +407,54 @@ mod tests {
             stats.count_for(RoutineId(0), "machine-value-x-reload-elided"),
             1
         );
+    }
+
+    #[test]
+    fn fold_rebases_fused_compare_after_multiple_reload_deletions() {
+        let branch = |op_index| MirTerminator::Branch {
+            cond: MirCond::FusedCompare {
+                producer: crate::mir6502::ir::MirOpRef { block: MirBlockId(0), op_index },
+                flag_test: MirFlagTest::CClear,
+            },
+            then_edge: MirEdge::plain(MirBlockId(1)),
+            else_edge: MirEdge::plain(MirBlockId(2)),
+        };
+        let exit = |id| MirBlock {
+            id: MirBlockId(id),
+            label: format!("exit{id}"),
+            params: Vec::new(),
+            ops: Vec::new(),
+            terminator: MirTerminator::Return,
+        };
+        let mut program = store_reload_program(branch(4), vec![exit(1), exit(2)]);
+        let load = |reg| MirOp::LoadImm {
+            dst: MirDef::Reg(reg),
+            value: 7,
+            width: MirWidth::Byte,
+        };
+        let compare = MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Lt,
+            left: MirValue::Def(MirDef::Reg(MirReg::X)),
+            right: MirValue::ConstU8(8),
+            width: MirWidth::Byte,
+            signed: false,
+        };
+        let x = load(MirReg::X);
+        let a = load(MirReg::A);
+        program.routines[0].blocks[0].ops =
+            vec![x.clone(), x.clone(), a.clone(), a.clone(), compare.clone()];
+        let layout = MaterializeLayout::new(&program, 0x3000);
+        let known = MirKnownCalleeSummaries::analyze_for_rewriting(&program);
+        let mut stats = MirPeepholeStats::default();
+        fold_redundant_register_reloads(&mut program, &layout, &known, &mut stats);
+
+        let block = &program.routines[0].blocks[0];
+        assert_eq!(block.ops, vec![x, a, compare]);
+        assert_eq!(block.terminator, branch(2));
+        for reg in [MirReg::A, MirReg::X] {
+            assert_eq!(stats.count_for(RoutineId(0), reload_elision_rule(reg)), 1);
+        }
     }
 
     #[test]

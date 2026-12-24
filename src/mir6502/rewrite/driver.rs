@@ -529,7 +529,9 @@ impl MirPostHomeRewriteDriver {
     }
 }
 
-fn shift_fused_compare_producer_after_splice(
+/// Rebase a surviving compare after editing earlier operations in its block.
+/// A rewrite that replaces the compare itself must supply the new condition.
+pub(in crate::mir6502) fn shift_fused_compare_producer_after_splice(
     block: MirBlockId,
     terminator: &mut MirTerminator,
     range: &std::ops::Range<usize>,
