@@ -723,7 +723,21 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
-    let selected = byte_products::select(
+    let selected = select_image(nir, origin, config, runtime, trace)?;
+    row_address::inventory(&selected.program, trace);
+    sargs::inventory(&selected.program, trace);
+    trace.select_final_artifact(selected.trace_snapshot);
+    Ok(selected.output)
+}
+
+fn select_image(
+    nir: &NirProgram,
+    origin: u16,
+    config: &Mir6502Config,
+    runtime: crate::runtime::Runtime,
+    trace: &trace::Trace,
+) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
+    byte_products::select(
         lower_program(nir)?, config, trace,
         |mir, config, _| {
             let (mir, resume) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
@@ -739,11 +753,7 @@ fn generate_output_impl(
         |executable| &executable.program,
         |executable| Some(crate::codegen::format_load_file(&executable.output).len()),
         |image, helper| byte_products::factors::scratch_private(&image.program, helper, &image.memory),
-    )?;
-    row_address::inventory(&selected.program, trace);
-    sargs::inventory(&selected.program, trace);
-    trace.select_final_artifact(selected.trace_snapshot);
-    Ok(selected.output)
+    )
 }
 
 // Raw callers include independent spill images and edited trial programs.

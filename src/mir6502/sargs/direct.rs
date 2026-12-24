@@ -85,3 +85,30 @@ fn affected(
 
 #[cfg(test)]
 mod tests;
+/// All proof dependencies are borrowed from this candidate and rebuilt for
+/// each replay. Entry composition already checks incoming call lanes before
+/// applying a callee's guaranteed definitions.
+pub(super) fn prove(
+    rows: &crate::mir6502::late_cleanup::row_reads::RowReads<'_>,
+) -> Result<(), Refusal> {
+    use crate::mir6502::analysis::known_callees::MirAcyclicEntryAnalysis;
+    let p = rows.program;
+    let providers = rows.checked_bodies(&LANES)?;
+    let callers = affected(p, &providers)?;
+    let mut entries = MirAcyclicEntryAnalysis::new(p);
+    for read in reads::collect(rows, &providers)? {
+        if callers.contains(&read.owner) {
+            return Err(read.refuse("caller-read"));
+        }
+        let fact = entries
+            .analyze(read.owner)
+            .ok_or_else(|| read.refuse("missing-entry"))?;
+        if fact.observed_zp().any(|a| a == read.byte) {
+            return Err(read.refuse("incoming-read"));
+        }
+        if read.site.is_none() && !fact.defined_results.contains(&read.byte) {
+            return Err(read.refuse("missing-result"));
+        }
+    }
+    Ok(())
+}
