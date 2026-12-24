@@ -1,6 +1,6 @@
 # MIR6502 implementation plan for direct SArgs parameter stores
 
-Proposed · 24 December 2026 · [Design](MIR6502_SARGS_DIRECT_STORES_DESIGN.md)
+Completed · 24 December 2026 · [Design](MIR6502_SARGS_DIRECT_STORES_DESIGN.md)
 · [Direct store audit](benchmarks/6502-sargs-direct/README.md)
 · [Scratch observations](benchmarks/6502-sargs-observations/README.md)
 
@@ -9,6 +9,14 @@ Keep the existing fast path on cartridge and standalone. Use the extra
 proof only when an ABI reservation or an overlapping private home stands
 in the way. Decide once for the exact combination of direct and staged
 entries chosen for a placed program.
+
+[Production qualification](benchmarks/6502-sargs-joint/README.md)
+matched both experimental XEX hashes. `Compose` and `DrawRow` use direct
+stores on both runtimes. Together they save eight bytes per image.
+With four enemies the standalone run saved 11,724 cycles over 64 ticks.
+The other 26 images, placement counts and emission counts stayed unchanged.
+The selector binds the provisional forms before applying either direct
+proof so that both proofs inspect the same candidate.
 
 Commit each numbered slice with its tests. Keep production selection
 unchanged through slice 4. Exercise the new proof on bound candidates in

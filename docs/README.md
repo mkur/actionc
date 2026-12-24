@@ -423,8 +423,9 @@ crowding the active reference set.
   - which reads can see the three staging bytes, how the two entries
     share a size budget and what direct stores save over 64 ticks.
 - [MIR6502 direct SArgs parameter stores](MIR6502_SARGS_DIRECT_STORES_DESIGN.md)
-  - proposed proof for removing staging stores together, including caller
-    reachability, physical entry facts and fallback during selection and replay.
+  - joint proof for removing staging stores, including caller reachability,
+    physical entry facts and fallback during selection and replay. See the
+    [results for both runtimes](benchmarks/6502-sargs-joint/README.md).
 - [MIR6502 direct SArgs parameter stores implementation plan](MIR6502_SARGS_DIRECT_STORES_IMPLEMENTATION_PLAN.md)
   - six slices covering candidate binding, callers, physical reads,
     joint validation, selector replay and qualification on both runtimes.

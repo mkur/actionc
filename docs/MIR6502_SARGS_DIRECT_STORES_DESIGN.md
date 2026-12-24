@@ -1,7 +1,8 @@
 # MIR6502 direct SArgs parameter stores
 
-Proposed · 24 December 2026 · Atari modern profile · Cartridge and standalone
+Implemented · 24 December 2026 · Atari modern profile · Cartridge and standalone
 · [Implementation plan](MIR6502_SARGS_DIRECT_STORES_IMPLEMENTATION_PLAN.md)
+· [Qualification](benchmarks/6502-sargs-joint/README.md)
 
 **Decide whether the selected captures can omit their staging stores
 together.** The [existing direct form](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
@@ -28,17 +29,19 @@ continuation. Keep the new proof local to SArgs. Leave shared
 [row address checks](../src/mir6502/late_cleanup/row_reads.rs), placement,
 the ABI and emission unchanged.
 
-1. Keep the existing whole-image proof as the fast path. When direct
-   stores are enabled and a home overlap or ABI reservation blocks that
-   proof, let the [chooser](../src/mir6502/sargs/cost.rs) consider direct
-   stores provisionally at every otherwise eligible entry.
+1. After the common checks, let the [chooser](../src/mir6502/sargs/cost.rs)
+   consider direct stores provisionally at every otherwise eligible
+   entry when the configuration permits them.
 2. Bind the winning forms in an unmeasured MIR candidate. Collect the
    `RoutineId`s whose bound form is direct. Remove all their staging
    effects together and retain the actual effects of every staged copy.
    An empty set needs no additional proof.
 3. Check all three bytes against this candidate and the current physical
-   map. A refusal code alone cannot authorize an overlap. In particular,
-   `physical-alias` also covers executable storage and indexed accesses.
+   map using the existing whole-image proof first. Try the
+   [joint proof](../src/mir6502/sargs/direct.rs) only for a possible home
+   overlap or ABI reservation. A refusal code alone cannot authorize an
+   overlap. For example, `physical-alias` also covers executable storage
+   and indexed accesses.
    Recheck every possible observer, including those hidden by an earlier
    refusal. Never count a deleted store as an independent definition.
 
@@ -86,6 +89,13 @@ coverage or an unresolved overlap vetoes the proof. For a runtime call,
 credit a store before a possible buffer read only when the bound provider
 and call site establish that order on every relevant path. A summary of
 possible writes gives no ordering guarantee.
+
+The [read inventory](../src/mir6502/sargs/direct/reads.rs) uses the image
+origin to revalidate home placement. The separate read proof relies
+only on entry facts that hold independently of origin. For `MoveBlock`, the
+verified invocation and the bound cartridge or standalone entry must
+establish that the three register stores precede any source buffer read.
+This exception is confined to the three staging bytes.
 
 ## Fallback and replay
 

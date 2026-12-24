@@ -172,8 +172,16 @@ and word-array value staging; shared structural analysis remains separate.
 ## Wide argument capture
 
 The `sargs` selector reports the first refusal or acceptance of each
-candidate group in `sargs-link`. An optional `sargs-direct` refusal can
-still allow a staged copy. `sargs-entry` records the owner, form, copy
+candidate group in `sargs-link`. When the provisional plan contains a
+direct entry, `sargs-direct.outcome` records `fast` for the shared
+whole-image proof, `joint` for the [additional proof](MIR6502_SARGS_DIRECT_STORES_DESIGN.md)
+or `staged` when the selector retries the choice with direct stores disabled.
+`initial` gives the shared refusal. On fallback, `refused` gives the
+reason and `owner`, `site` and `byte` locate a known observation. A
+`return` site denotes a promised result. An unsuccessful staged choice
+keeps the generic helper.
+
+`sargs-entry` records only the chosen proposal's owner, form, copy
 bytes and normal-return cycle bounds including the call. `sargs-size`
 records measured packaged bytes before and after the proposal.
 `sargs_trials` counts proposals sent to emission across all selector

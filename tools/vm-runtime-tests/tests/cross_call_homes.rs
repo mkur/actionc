@@ -1654,3 +1654,114 @@ PROC Main() Receive(1,2,3,4) RETURN",
         }
     }
 }
+
+#[test]
+fn sargs_joint_direct_entries_preserve_split_frames_and_the_returning_caller() {
+    use mir6502::trace::{Mir6502Trace, TraceOptions};
+    for blocked in [false, true] {
+        let (declaration, observation) = if blocked {
+            ("BYTE staged=$A1", "saved=staged")
+        } else {
+            ("", "saved=live")
+        };
+        let source = support::Source::new(&format!(
+            "BYTE first=$900,second=$901,saved=$902,after=$903
+{declaration}
+PROC One(BYTE tag,unused CARD n BYTE last) first=tag+last RETURN
+PROC Two(BYTE tag,unused CARD n BYTE last) second=n+last RETURN
+BYTE FUNC Value() RETURN (first)
+PROC Reader() first=Value()+1 RETURN
+PROC Run(BYTE live)
+ One(1,2,$0403,5) Two(6,7,$0908,10)
+ {observation} Reader() after=live
+RETURN
+PROC Main() Run(42) RETURN"
+        ));
+        let loaded = actionc::includes::load_program_with_expanded_source(&source.0).unwrap();
+        let model = actionc::semantic::analyze(&loaded.program).unwrap();
+        let nir = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(
+            &loaded.program,
+            &model,
+        ));
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for zp in [false, true] {
+                let mut staged = None;
+                for (enabled, direct) in [(false, false), (true, false), (true, true)] {
+                    let config = Mir6502Config {
+                        enable_small_leaf_inlining: false,
+                        enable_parameter_home_selection: zp,
+                        enable_sargs_specialization: enabled,
+                        enable_direct_sargs: direct,
+                        initial_error_handler_exits: true,
+                        ..Mir6502Config::optimized()
+                    };
+                    let mut trace = Mir6502Trace::new(TraceOptions::default());
+                    let image = mir6502::generate_output_with_trace(
+                        &nir, 0x3000, &config, runtime, &mut trace,
+                    )
+                    .unwrap();
+                    let object = actionc::codegen::format_load_file(&image);
+                    let events = trace.events();
+                    let entries: Vec<_> =
+                        events.iter().filter(|e| e.kind == "sargs-final").collect();
+                    assert_eq!(entries.len(), 2);
+                    if direct {
+                        let outcome = if blocked { "staged" } else { "joint" };
+                        assert!(
+                            events
+                                .iter()
+                                .any(|e| e.kind == "sargs-direct" && e.data["outcome"] == outcome),
+                            "{runtime:?} zp={zp} blocked={blocked} {entries:?}"
+                        );
+                        if blocked {
+                            assert_eq!(staged.as_ref(), Some(&object));
+                        }
+                    } else if enabled {
+                        staged = Some(object.clone());
+                    }
+                    let addr = |name| {
+                        image
+                            .routine_addresses
+                            .iter()
+                            .find(|r| r.name == name)
+                            .unwrap()
+                            .address
+                    };
+                    let (mut vm, profile) = support::vm_for(runtime);
+                    vm.load_atari_object_for_execution(profile, &object)
+                        .unwrap();
+                    vm.bus_mut().ram_mut().map(0x8ff, &[0x5a; 6]).unwrap();
+                    vm.bus_mut().ram_mut().write(0x11, 0);
+                    vm.bus_mut().add_watchpoint(0x11);
+                    for (name, args) in [("One", [1, 2, 3, 4, 5]), ("Two", [6, 7, 8, 9, 10])] {
+                        let entry = addr(name);
+                        let capture = entries.iter().find(|e| e.data["name"] == name).unwrap();
+                        let form = capture.data["form"].as_str().unwrap();
+                        assert_eq!(form == "direct", direct && !blocked);
+                        assert_eq!(form == "generic", !enabled);
+                        let code = machine::bytes(&vm, entry, 14);
+                        let word = |i: usize| u16::from_le_bytes([code[i], code[i + 1]]);
+                        let frame = match form {
+                            "generic" => word(3),
+                            "loop" => word(12),
+                            "unrolled" if code[8] == 0x85 => u16::from(code[9]) - 4,
+                            "unrolled" => word(9) - 4,
+                            "direct" if code[0] == 0x85 => u16::from(code[1]),
+                            "direct" => word(1),
+                            _ => unreachable!(),
+                        };
+                        assert_eq!(frame < 256, zp, "{name} {form} {frame:04x}");
+                        vm = machine::call(vm, &mut NoHooks, entry, &args);
+                        assert_eq!(machine::bytes(&vm, frame, 5), args);
+                    }
+                    vm = machine::call(vm, &mut NoHooks, addr("Run"), &[42]);
+                    assert_eq!(
+                        machine::bytes(&vm, 0x8ff, 6),
+                        [0x5a, 7, 18, if blocked { 7 } else { 42 }, 42, 0x5a]
+                    );
+                    assert!(vm.bus().events().iter().all(|e| e.address != 0x11));
+                }
+            }
+        }
+    }
+}
