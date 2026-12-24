@@ -421,7 +421,7 @@ struct CleanupCandidate {
     program: MirProgram,
     deletions: MirProgram,
     reuse: register_reuse::ReuseStats,
-    forwarded: (usize, usize),
+    forwarded: branching::Changes,
     direct: direct_parameters::Changes,
 }
 
@@ -455,9 +455,9 @@ fn apply_traced(
         let forwarded = match memory {
             Some(m) if config.enable_branching_tail_call_forwarding =>
                 branching::forward(&mut program, m, config, &t)?,
-            _ => (0, 0),
+            _ => branching::Changes::default(),
         };
-        if forwarded.0 != 0 && let Some(map) = memory
+        if forwarded.reloads != 0 && let Some(map) = memory
             && !direct.preserved(&program, map, &t)
         {
             return Err(Declined::InvalidChange);
@@ -689,7 +689,7 @@ fn select_definitions(
                     "removed_producers": count_ops(&baseline) - count_ops(&deletions) - (count_stores(&baseline) - count_stores(&deletions)),
                     "expanded_operations": reuse.expanded_operations,
                     "removed_reloads": reuse.removed_reloads,
-                    "tail_reloads": forwarded.0, "tail_captures": forwarded.1,
+                    "tail_reloads": forwarded.reloads, "tail_captures": forwarded.stores.values().map(Vec::len).sum::<usize>(),
                     "direct_register_bytes": direct.registers, "direct_fourth_bytes": direct.copies,
                     "direct_captures": direct.stores.values().map(Vec::len).sum::<usize>(),
                     "register_transfers": reuse.register_transfers,
@@ -698,7 +698,7 @@ fn select_definitions(
                     "instruction_bytes_after": new.instruction_bytes.values().sum::<usize>(),
                     "routines": affected.iter().map(|id| id.0).collect::<Vec<_>>(),
                 }));
-                forwarded_any = forwarded.0 > 0 || direct.registers > 0 || direct.copies > 0;
+                forwarded_any = forwarded.reloads > 0 || direct.registers > 0 || direct.copies > 0;
                 Ok(proposed)
             }
             Err(reason) => { reject(reason); Ok(baseline) }

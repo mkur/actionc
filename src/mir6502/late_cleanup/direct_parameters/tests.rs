@@ -216,6 +216,21 @@ fn separate_machine_reader_cannot_see_the_capture_before_both_result_writes() {
     let changes = consume(&mut x.program, &x.memory, true, &session.context());
     assert!(changes.stores[&0xa0].iter().any(|s| s.0 == owner));
     assert!(!changes.stores.contains_key(&0xa1));
+    let remaining = &changes.remaining[&owner];
+    assert_eq!(
+        remaining
+            .iter()
+            .map(|c| (c.slot.0, c.index))
+            .collect::<Vec<_>>(),
+        [(0xa1, 0), (0xa2, 1)]
+    );
+    for c in remaining {
+        assert!(
+            matches!(&named(&mut x.program, "Earlier").blocks[0].ops[c.index],
+            MirOp::Store { dst: MirAddr::Direct(m), src: MirValue::Def(MirDef::Reg(r)), .. }
+            if *m == c.mem && *r == c.reg)
+        );
+    }
     let events = session.events();
     let decision = |byte: u8| {
         &events

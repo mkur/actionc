@@ -209,13 +209,14 @@ fn changed_callee_cannot_borrow_deleted_y_flags() {
 }
 
 fn run(x: &mut Executable) -> (usize, usize) {
-    forward(
+    let changes = forward(
         &mut x.program,
         &x.memory,
         &Mir6502Config::optimized(),
         &Trace::disabled(),
     )
-    .unwrap()
+    .unwrap();
+    (changes.reloads, changes.stores.values().map(Vec::len).sum())
 }
 #[test]
 fn removes_the_captures_together_with_fused_producer_repair() {

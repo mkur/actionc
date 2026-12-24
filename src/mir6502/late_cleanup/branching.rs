@@ -392,12 +392,59 @@ pub(super) fn possible_in(program: &MirProgram, origin: u16) -> bool {
     !dispatchers(program, origin).is_empty()
 }
 
+const PROOF: CaptureProof = CaptureProof {
+    event: "tail-captures",
+    overwritten: |rows, owner, byte| {
+        overwritten(rows, owner, byte)
+            .then_some(())
+            .ok_or("tail-overwrite")
+    },
+};
+
+#[derive(Default)]
+pub(super) struct Changes {
+    pub(super) reloads: usize,
+    pub(super) stores: Stores,
+    // The final load may have supplied N/Z. Recheck that particular
+    // obligation after any further change to a target body.
+    jumps: BTreeMap<(RoutineId, MirBlockId), (RoutineId, bool)>,
+}
+
+impl Changes {
+    fn check_jumps(&self, program: &MirProgram, origin: u16) -> Result<(), Declined> {
+        let mut entries = MirAcyclicEntryAnalysis::at_origin(program, origin);
+        for (&(owner, block), &(target, changed_flags)) in &self.jumps {
+            let r = program
+                .routines
+                .iter()
+                .find(|r| r.id == owner)
+                .ok_or(Declined::InvalidChange)?;
+            let b = r
+                .blocks
+                .iter()
+                .find(|b| b.id == block)
+                .ok_or(Declined::InvalidChange)?;
+            if tail(r, b, &mut entries).is_none_or(|t| t.target != target)
+                || (changed_flags
+                    && program
+                        .routines
+                        .iter()
+                        .find(|r| r.id == target)
+                        .is_none_or(observes_nz))
+            {
+                return Err(Declined::CalleeContract);
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn forward(
     program: &mut MirProgram,
     memory: &MirPhysicalMemory,
     config: &Mir6502Config,
     trace: &Trace,
-) -> Result<(usize, usize), Declined> {
+) -> Result<Changes, Declined> {
     let origin = memory.program_image.as_ref().map_or(0, |image| image.start);
     let ds = dispatchers(program, origin);
     let loads = reloads(
@@ -408,7 +455,7 @@ pub(super) fn forward(
         trace,
     );
     if loads.is_empty() {
-        return Ok((0, 0));
+        return Ok(Changes::default());
     }
     let stores = if config.enable_scoped_storage_observation {
         candidates(&ds, &loads, memory)
@@ -417,53 +464,27 @@ pub(super) fn forward(
     };
     // A dispatcher can itself be another dispatcher's destination. Remember
     // which jumps lost the final flag producer before editing either body.
-    let mut jumps = Vec::new();
+    let mut jumps = BTreeMap::new();
     for d in &ds {
         for t in &d.tails {
             if let Some(indices) = loads.get(&(d.routine.id, t.block)) {
                 let b = &d.routine.blocks[d.cfg.block_index(t.block).ok_or(Declined::Analysis)?];
-                jumps.push((
-                    d.routine.id,
-                    t.block,
-                    t.target,
-                    indices.contains(&(b.ops.len() - 2)),
-                ));
+                jumps.insert(
+                    (d.routine.id, t.block),
+                    (t.target, indices.contains(&(b.ops.len() - 2))),
+                );
             }
         }
     }
     let count = loads.values().map(BTreeSet::len).sum();
     erase(program, &loads);
-    let removed = CaptureProof {
-        event: "tail-captures",
-        overwritten: |rows, owner, byte| {
-            overwritten(rows, owner, byte).then_some(()).ok_or("tail-overwrite")
-        },
-    }
-    .prune_captures(program, stores, memory, trace);
-    let mut entries = MirAcyclicEntryAnalysis::at_origin(program, origin);
-    for (owner, block, target, changed_flags) in jumps {
-        let r = program
-            .routines
-            .iter()
-            .find(|r| r.id == owner)
-            .ok_or(Declined::InvalidChange)?;
-        let b = r
-            .blocks
-            .iter()
-            .find(|b| b.id == block)
-            .ok_or(Declined::InvalidChange)?;
-        if tail(r, b, &mut entries).is_none_or(|t| t.target != target)
-            || (changed_flags
-                && program
-                    .routines
-                    .iter()
-                    .find(|r| r.id == target)
-                    .is_none_or(observes_nz))
-        {
-            return Err(Declined::CalleeContract);
-        }
-    }
-    Ok((count, removed.values().map(Vec::len).sum()))
+    let changes = Changes {
+        reloads: count,
+        stores: PROOF.prune_captures(program, stores, memory, trace),
+        jumps,
+    };
+    changes.check_jumps(program, origin)?;
+    Ok(changes)
 }
 
 #[cfg(test)]

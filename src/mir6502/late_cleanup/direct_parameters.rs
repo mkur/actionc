@@ -330,6 +330,9 @@ pub(super) struct Changes {
     pub(super) registers: usize,
     pub(super) copies: usize,
     pub(super) stores: entry::Stores,
+    // Only canonical saves whose read was actually replaced. The expanded
+    // prefix may no longer be recognizable after the first pruning round.
+    pub(super) remaining: BTreeMap<RoutineId, Vec<Capture>>,
 }
 
 impl Changes {
@@ -403,6 +406,7 @@ fn apply(
                     let sites = stores.entry(c.slot.0).or_default();
                     if !sites.contains(&site) {
                         sites.push(site);
+                        changes.remaining.entry(r.id).or_default().push(c.clone());
                     }
                 }
             }
@@ -411,5 +415,24 @@ fn apply(
     for (byte, sites) in PROOF.prune_captures(p, stores, memory, trace) {
         changes.stores.entry(byte).or_default().extend(sites);
     }
+    // Register saves precede the optional fourth-byte copy. Only removed
+    // register saves can change their indices.
+    changes.remaining.retain(|owner, captures| {
+        let mut removed = 0;
+        captures.sort_by_key(|c| c.index);
+        captures.retain_mut(|c| {
+            if changes
+                .stores
+                .get(&c.slot.0)
+                .is_some_and(|sites| sites.iter().any(|&(id, _, i)| id == *owner && i == c.index))
+            {
+                removed += 1;
+                return false;
+            }
+            c.index -= removed;
+            true
+        });
+        !captures.is_empty()
+    });
     changes
 }
