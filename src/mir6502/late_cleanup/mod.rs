@@ -594,7 +594,7 @@ pub(super) fn select(
     }
     // Keep the original proof references alive without treating them as storage.
     let references = preservation.references(&baseline);
-    let (cleaned, forwarded) = select_definitions(
+    let (cleaned, skip) = select_definitions(
         baseline.clone(),
         preservation,
         ranges,
@@ -603,8 +603,8 @@ pub(super) fn select(
         runtime,
         trace,
     )?;
-    if forwarded {
-        trace.skipped("late-spill-pruning", "tail-forwarding-layout");
+    if let Some(reason) = skip {
+        trace.skipped("late-spill-pruning", reason);
         return Ok(cleaned);
     }
     pruning::select(
@@ -627,8 +627,8 @@ fn select_definitions(
     origin: u16,
     runtime: crate::runtime::Runtime,
     trace: &Trace,
-) -> Result<(MirProgram, bool), Vec<MirDiagnostic>> {
-    let mut forwarded_any = false;
+) -> Result<(MirProgram, Option<&'static str>), Vec<MirDiagnostic>> {
+    let mut skip_pruning = None;
     let program = trace.run("late-private-store-cleanup", |trace| {
         trace.snapshot("attempt-input", &baseline);
         let remove_producers = config.enable_late_dead_register_cleanup;
@@ -644,6 +644,8 @@ fn select_definitions(
         match apply_traced(&source, None, config, trace, "logical-discovery", None) {
             Ok(p) if p.program == baseline && !(config.enable_branching_tail_call_forwarding
                 && branching::possible_in(&p.program, origin))
+                && !(register_reuse::values::enabled(config)
+                    && p.program.routines.iter().any(register_reuse::values::possible_physical))
                 && !(config.enable_direct_parameter_byte_consumption
                     && p.program.routines.iter().any(direct_parameters::possible)) => {
                 reject(if remove_producers { Declined::NoDeadDefinitions } else { Declined::NoDeadStores });
@@ -709,13 +711,17 @@ fn select_definitions(
                     "instruction_bytes_after": new.instruction_bytes.values().sum::<usize>(),
                     "routines": affected.iter().map(|id| id.0).collect::<Vec<_>>(),
                 }));
-                forwarded_any = forwarded.reloads > 0 || direct.registers > 0 || direct.copies > 0;
+                if forwarded.reloads > 0 || direct.registers > 0 || direct.copies > 0 {
+                    skip_pruning = Some("tail-forwarding-layout");
+                } else if reuse.edits.iter().any(|e| e.rule != "late-paged-zero") {
+                    skip_pruning = Some("register-reuse-layout");
+                }
                 Ok(proposed)
             }
             Err(reason) => { reject(reason); Ok(baseline) }
         }
     })?;
-    Ok((program, forwarded_any))
+    Ok((program, skip_pruning))
 }
 
 #[cfg(test)]

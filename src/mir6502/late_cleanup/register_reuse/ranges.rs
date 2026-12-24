@@ -25,6 +25,7 @@ pub(super) struct Access<'a> {
 }
 
 impl<'a> Access<'a> {
+    #[cfg(test)]
     pub(super) fn new(program: &'a MirProgram, memory: &'a MirPhysicalMemory) -> Self {
         Self::from_parts(&program.globals, &program.routines, memory)
     }
@@ -275,17 +276,20 @@ pub(super) fn word_max(r: &MirRoutine, cfg: &MirCfg, body: &MirBlock, hi: &MirMe
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::mir6502::late_cleanup::tests::{imm, program};
 
-    fn glob(offset: u16) -> MirMem {
+    pub(in crate::mir6502::late_cleanup::register_reuse) fn glob(offset: u16) -> MirMem {
         MirMem::Global {
             id: crate::nir::SymbolId(0),
             offset,
         }
     }
-    fn object(address: u16, size: u16) -> (MirProgram, MirPhysicalMemory) {
+    pub(in crate::mir6502::late_cleanup::register_reuse) fn object(
+        address: u16,
+        size: u16,
+    ) -> (MirProgram, MirPhysicalMemory) {
         let mut p = program(vec![]);
         let id = crate::nir::SymbolId(0);
         p.globals.push(MirGlobal {

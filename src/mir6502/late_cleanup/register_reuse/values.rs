@@ -51,11 +51,13 @@ pub(in crate::mir6502::late_cleanup) fn apply(
     trace: &Trace,
 ) -> Result<Vec<Edit>, Declined> {
     let mut edits = Vec::new();
-    if !program.routines.iter().any(possible) {
+    let candidate = |r: &MirRoutine| possible(r) || (memory.is_some() && possible_physical(r));
+    if !program.routines.iter().any(candidate) {
         return Ok(edits);
     }
+    let access = memory.map(|m| ranges::Access::from_parts(&program.globals, &program.routines, m));
     let known = MirKnownCalleeSummaries::analyze_for_rewriting(program);
-    for routine in program.routines.iter_mut().filter(|r| possible(r)) {
+    for routine in program.routines.iter_mut().filter(|r| candidate(r)) {
         // Each rewrite consumes exactly one load and creates none.
         let rounds = 1 + routine
             .blocks
@@ -75,7 +77,7 @@ pub(in crate::mir6502::late_cleanup) fn apply(
                     })
                 },
                 |r, c| {
-                    let Some((edit, plan)) = discover(r, c) else {
+                    let Some((edit, plan)) = discover(r, c, access.as_ref()) else {
                         return vec![];
                     };
                     edits.push(edit);
@@ -90,11 +92,128 @@ pub(in crate::mir6502::late_cleanup) fn apply(
     Ok(edits)
 }
 
+// Match only the producer's left operand. The last compare and its
+// branch preserve both A and the *current* index, even at a loop join.
+fn indexed_match<'a>(
+    pred: &'a MirBlock,
+    body: &MirBlock,
+) -> Option<(MirReg, &'a MirMem, &'a MirMem)> {
+    let MirTerminator::Branch {
+        cond: MirCond::FusedCompare { producer, .. },
+        then_edge,
+        else_edge,
+    } = &pred.terminator
+    else {
+        return None;
+    };
+    if producer.block != pred.id
+        || Some(producer.op_index) != pred.ops.len().checked_sub(1)
+        || (then_edge.target != body.id && else_edge.target != body.id)
+    {
+        return None;
+    }
+    let MirOp::CompareDirectIndexedBytes {
+        dst: MirCondDest::Flags,
+        left,
+        right,
+        index,
+        signed: false,
+        ..
+    } = pred.ops.last()?
+    else {
+        return None;
+    };
+    let MirOp::Load {
+        dst: MirDef::Reg(MirReg::A),
+        src,
+        width: MirWidth::Byte,
+    } = body.ops.first()?
+    else {
+        return None;
+    };
+    let base = match (index, src) {
+        (MirReg::X, MirAddr::AbsoluteIndexedX { base })
+        | (MirReg::Y, MirAddr::AbsoluteIndexedY { base }) => base,
+        _ => return None,
+    };
+    (base == left).then_some((*index, left, right))
+}
+
+pub(in crate::mir6502::late_cleanup) fn possible_physical(r: &MirRoutine) -> bool {
+    r.blocks.iter().any(|b| {
+        if !matches!(
+            b.ops.last(),
+            Some(MirOp::CompareDirectIndexedBytes {
+                dst: MirCondDest::Flags,
+                signed: false,
+                ..
+            })
+        ) {
+            return false;
+        }
+        let MirTerminator::Branch {
+            then_edge,
+            else_edge,
+            ..
+        } = &b.terminator
+        else {
+            return false;
+        };
+        r.blocks.iter().any(|body| {
+            (body.id == then_edge.target || body.id == else_edge.target)
+                && indexed_match(b, body).is_some()
+        })
+    })
+}
+
+fn indexed(
+    r: &MirRoutine,
+    c: &PostHomeRewriteContext<'_, '_>,
+    b: &MirBlock,
+    a: &ranges::Access<'_>,
+) -> Option<(Edit, MirPostHomeRewritePlan)> {
+    let pred = ranges::predecessor(r, c.cfg(), b)?;
+    let (index, left, right) = indexed_match(pred, b)?;
+    // No instruction may separate the guard edge from the guarded access.
+    let max = if pred.ops.len() == 1 {
+        ranges::byte_max(r, c.cfg(), pred, index)
+    } else {
+        None
+    }
+    .unwrap_or(255);
+    a.indexed(r.id, left, max).ok()?;
+    a.indexed(r.id, right, max).ok()?;
+    let rule = "late-indexed-accumulator";
+    let mut exit = MirExitStateChange::default();
+    exit.flags.n = true;
+    exit.flags.z = true;
+    let plan = structural_plan(r, c, b.id, 0..1, vec![], exit, rule, 0)?;
+    Some((
+        Edit {
+            routine: r.id,
+            producer: MirOpRef {
+                block: pred.id,
+                op_index: pred.ops.len() - 1,
+            },
+            consumer: MirOpRef {
+                block: b.id,
+                op_index: 0,
+            },
+            rule,
+        },
+        plan,
+    ))
+}
+
 fn discover(
     r: &MirRoutine,
     c: &PostHomeRewriteContext<'_, '_>,
+    access: Option<&ranges::Access<'_>>,
 ) -> Option<(Edit, MirPostHomeRewritePlan)> {
     for b in &r.blocks {
+        if let Some(edit) = access.and_then(|a| indexed(r, c, b, a)) {
+            return Some(edit);
+        }
         for (i, ops) in b.ops.windows(3).enumerate() {
             if zero_store(ops) {
                 let rule = "late-paged-zero";
@@ -210,3 +329,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod indexed_tests;

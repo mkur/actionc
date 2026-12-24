@@ -72,7 +72,10 @@ fn paged_zero_only_replaces_the_immediate_even_across_page_carry() {
                 2
             );
             assert_eq!(count(&after.bytes, &[0xa9, 0, 0x85, 0xac, 0x91, 0xac]), 2);
-            assert_eq!(before.bytes.len() - after.bytes.len(), 4);
+            let indexed = &[0xbd, 1, 0x80];
+            assert_eq!(count(&before.bytes, indexed), 2);
+            assert_eq!(count(&after.bytes, indexed), 1);
+            assert_eq!(before.bytes.len() - after.bytes.len(), 7);
         }
     }
 }

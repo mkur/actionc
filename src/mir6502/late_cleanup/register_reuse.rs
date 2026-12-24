@@ -12,7 +12,6 @@ use crate::mir6502::{
     },
 };
 
-#[cfg(test)]
 mod ranges;
 pub(super) mod values;
 
