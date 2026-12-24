@@ -17,14 +17,23 @@ fn image(source: &str, rt: Runtime) -> Executable {
     let linked =
         crate::linker::select_semir(&sem, crate::linker::SemLinkPolicy::EntryReachable).unwrap();
     let nir = crate::nir::optimize_program(&crate::nir::lower_program(&linked)).unwrap();
-    mir6502::select_image(
+    let mut x = mir6502::select_image(
         &nir,
         0x3000,
         &Mir6502Config::optimized(),
         rt,
         &Trace::disabled(),
     )
-    .unwrap()
+    .unwrap();
+    x.memory.protect_execution_ranges(
+        x.output
+            .map
+            .source_ranges
+            .iter()
+            .map(|r| (r.start, r.end))
+            .collect(),
+    );
+    x
 }
 fn neutral() -> Executable {
     static BASE: std::sync::OnceLock<Executable> = std::sync::OnceLock::new();
@@ -65,6 +74,7 @@ fn sort_dispatch_inventory() {
         ] {
             let x = image(file, rt);
             assert_eq!(shape(&x.program), [("Compare", 8), ("Swap", 3)]);
+            assert_eq!(count(&plan(&x, true)), 22, "{file} {rt:?}");
         }
     }
 }
@@ -95,4 +105,85 @@ fn rejects_bad_returns_loops_and_call_boundaries() {
         }
         assert_eq!(shape(&p), [("Evaluate", 3)], "change {change}");
     }
+}
+
+fn plan(x: &Executable, precise: bool) -> Edits {
+    let ds = dispatchers(&x.program, 0x3000);
+    reloads(&x.program, &ds, &x.memory, precise, &Trace::disabled())
+}
+fn count(edits: &Edits) -> usize {
+    edits.values().map(BTreeSet::len).sum()
+}
+
+#[test]
+fn forwards_only_matching_physical_lanes_and_preserves_captures() {
+    let mut x = neutral();
+    let edits = plan(&x, true);
+    assert_eq!(count(&edits), 10);
+    assert_eq!(count(&plan(&x, false)), 5);
+    x.memory.protect_execution_ranges(vec![(0xe1, 0xe2)]);
+    assert_eq!(count(&plan(&x, true)), 5);
+    let r = named(&mut x.program, "Evaluate");
+    let prefix = r.blocks[0].clone();
+    erase(&mut x.program, &edits);
+    assert_eq!(named(&mut x.program, "Evaluate").blocks[0], prefix);
+    assert_eq!(count(&plan(&x, true)), 0);
+}
+
+#[test]
+fn one_clobber_only_blocks_its_own_reload_and_join() {
+    let mut x = neutral();
+    let r = named(&mut x.program, "Evaluate");
+    let path = r.blocks[1].id;
+    let tail = r.blocks[4].id;
+    let mut leg = r.blocks[1].clone();
+    leg.id = MirBlockId(99);
+    leg.ops = vec![MirOp::LoadImm {
+        dst: MirDef::Reg(MirReg::X),
+        width: MirWidth::Byte,
+        value: 4,
+    }];
+    leg.terminator = MirTerminator::Jump(MirEdge::plain(tail));
+    let MirTerminator::Branch { else_edge, .. } = &mut r.blocks[0].terminator else {
+        panic!()
+    };
+    else_edge.target = leg.id;
+    r.blocks.push(leg);
+    assert_eq!(count(&plan(&x, true)), 9);
+    // Reach that same exit from the other arm with the original X.
+    let r = named(&mut x.program, "Evaluate");
+    let MirTerminator::Branch { then_edge, .. } = &mut r
+        .blocks
+        .iter_mut()
+        .find(|b| b.id == path)
+        .unwrap()
+        .terminator
+    else {
+        panic!()
+    };
+    then_edge.target = tail;
+    r.blocks.remove(2);
+    assert_eq!(count(&plan(&x, true)), 7);
+}
+
+#[test]
+fn changed_callee_cannot_borrow_deleted_y_flags() {
+    let mut x = neutral();
+    let before = plan(&x, true);
+    let r = named(&mut x.program, "Plus");
+    r.effects.reads.flags = true;
+    let after = plan(&x, true);
+    assert_ne!(before, after);
+    assert_eq!(count(&after), 9);
+    let r = named(&mut x.program, "Arrange");
+    let ops = &mut r.blocks[1].ops;
+    let n = ops.len();
+    let (a, b) = ops.split_at_mut(n - 2);
+    let (MirOp::Load { src: left, .. }, MirOp::Load { src: right, .. }) =
+        (&mut a[n - 3], &mut b[0])
+    else {
+        panic!()
+    };
+    std::mem::swap(left, right);
+    assert_eq!(count(&plan(&x, true)), 7);
 }

@@ -249,3 +249,6 @@ commits.
 2. The shared emission query and inert dispatcher analysis recognized the
    three and two neutral sites and all eight and three SORT sites in each
    runtime. The focused library run included the ignored SORT inventory.
+3. The inert rewrite proved all 22 fixed reloads in each SORT image
+   with the stores retained. The neutral controls cover a conflicting
+   join, changed target flags, physical overlap and swapped lanes.

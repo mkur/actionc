@@ -274,5 +274,112 @@ fn dispatchers(program: &MirProgram, origin: u16) -> Vec<Dispatcher<'_>> {
         .collect()
 }
 
+use crate::mir6502::analysis::{
+    effects::MirFlagSet,
+    entry_flags::MirKnownCalleeEntryFlags,
+    machine_values::{MirMachineMemoryMap, MirMachineValue, MirMachineValueAvailability},
+    param_availability::{MirParamHomeByte, MirParamRegisterAvailability},
+    sites::MirSite,
+};
+
+// Edits use indices only within a single immutable input. Repeat discovery
+// against the final placement, including the target bodies, on replay.
+type Edits = BTreeMap<(RoutineId, MirBlockId), BTreeSet<usize>>;
+
+fn reloads(
+    p: &MirProgram,
+    ds: &[Dispatcher<'_>],
+    memory: &MirPhysicalMemory,
+    precise: bool,
+    trace: &Trace,
+) -> Edits {
+    let mut edits = Edits::new();
+    let mut flags = BTreeMap::new();
+    for d in ds {
+        let r = d.routine;
+        let params = MirParamRegisterAvailability::analyze(r, &d.cfg);
+        let map = MirMachineMemoryMap::from_routine(r, |m| memory.address(r.id, m));
+        // No calls precede a tail, so no callee exit summaries are needed.
+        let values = MirMachineValueAvailability::analyze_with_known_callees_and_memory_map(
+            r,
+            &d.cfg,
+            &MirKnownCalleeSummaries::default(),
+            &map,
+        );
+        for tail in &d.tails {
+            let block = tail.block;
+            let b = &r.blocks[d.cfg.block_index(block).unwrap()];
+            let mut observed = !precise
+                || *flags.entry(tail.target).or_insert_with(|| {
+                    let Some(target) = p.routines.iter().find(|r| r.id == tail.target) else {
+                        return true;
+                    };
+                    !MirKnownCalleeEntryFlags::analyze(target).unobserved(MirFlagSet {
+                        n: true,
+                        z: true,
+                        ..Default::default()
+                    })
+                });
+            // Only a contiguous suffix of native loads. A retained load
+            // supplies both N and Z. Deleted loads supply neither.
+            for (op_index, op) in b.ops[..b.ops.len() - 1].iter().enumerate().rev() {
+                let Some((reg, slot)) = reload(op) else { break };
+                let site = MirSite::Op { block, op_index };
+                let address = u16::from(slot.0);
+                let proved = d.captures.iter().any(|c| {
+                    c.reg == reg
+                        && c.slot == slot
+                        && memory.address(r.id, &c.mem) == Some(address)
+                        && memory.execution_disjoint(address)
+                        && MirParamHomeByte::from_mem(&c.mem)
+                            .is_some_and(|home| params.register_at(home, site) == Ok(Some(reg)))
+                        && matches!(values.register_at(site, reg),
+                            Ok(Some(MirMachineValue::DirectMem(ref mem))) if mem == &c.mem)
+                });
+                let reason = if observed {
+                    "entry-flags"
+                } else if !proved {
+                    "unavailable-byte"
+                } else {
+                    "forward"
+                };
+                trace.event("tail-reload", || {
+                    serde_json::json!({
+                        "owner": r.id.0, "target": tail.target.0, "block": block.0,
+                        "op": op_index, "register": format!("{reg:?}"),
+                        "byte": address, "outcome": reason
+                    })
+                });
+                if proved && !observed {
+                    edits.entry((r.id, block)).or_default().insert(op_index);
+                } else {
+                    observed = false;
+                }
+            }
+        }
+    }
+    edits
+}
+
+fn erase(p: &mut MirProgram, edits: &Edits) {
+    for r in &mut p.routines {
+        for b in &mut r.blocks {
+            let Some(indices) = edits.get(&(r.id, b.id)) else {
+                continue;
+            };
+            if let MirTerminator::Branch {
+                cond: MirCond::FusedCompare { producer, .. },
+                ..
+            } = &mut b.terminator
+            {
+                producer.op_index -= indices.range(..producer.op_index).count();
+            }
+            for &i in indices.iter().rev() {
+                b.ops.remove(i);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
