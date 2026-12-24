@@ -185,3 +185,123 @@ fn either_byte_can_be_read_later_in_the_block_a_successor_or_on_a_backedge() {
         check(cycle, true, true, false);
     }
 }
+
+fn bitwise(op: MirBinaryOp) -> MirProgram {
+    let mut p = program(op);
+    let ops = &mut p.routines[0].blocks[0].ops;
+    for i in [1, 4] {
+        let MirOp::Binary {
+            carry_in,
+            carry_out,
+            ..
+        } = &mut ops[i]
+        else {
+            unreachable!()
+        };
+        *carry_in = None;
+        *carry_out = MirCarryOut::Ignore;
+    }
+    p
+}
+
+#[test]
+fn bitwise_results_require_matching_lanes_and_dead_temporaries() {
+    for op in [MirBinaryOp::And, MirBinaryOp::Or, MirBinaryOp::Xor] {
+        let p = bitwise(op);
+        check(p.clone(), true, true, true);
+        for i in [6, 8] {
+            let mut live = p.clone();
+            let ops = &mut live.routines[0].blocks[0].ops;
+            ops.push(ops[i].clone());
+            check(live, true, true, false);
+        }
+        let mut interrupted = p.clone();
+        interrupted.routines[0].blocks[0].ops.insert(
+            5,
+            MirOp::WriteVolatileByte {
+                destination: MirMem::FixedZeroPage(MirFixedZpSlot(0x82)),
+            },
+        );
+        check(interrupted, true, true, false);
+        let mut mismatch = p;
+        let MirOp::Binary { op: low, .. } = &mut mismatch.routines[0].blocks[0].ops[1] else {
+            unreachable!()
+        };
+        *low = if op == MirBinaryOp::And {
+            MirBinaryOp::Or
+        } else {
+            MirBinaryOp::And
+        };
+        check(mismatch, true, true, false);
+    }
+}
+
+#[test]
+fn doubling_requires_one_shift_and_the_same_high_input_twice() {
+    let mut p = program(MirBinaryOp::Add);
+    let ops = &mut p.routines[0].blocks[0].ops;
+    let MirOp::Binary {
+        op,
+        carry_in,
+        right,
+        ..
+    } = &mut ops[1]
+    else {
+        unreachable!()
+    };
+    *op = MirBinaryOp::Lsh;
+    *carry_in = None;
+    *right = MirValue::ConstU8(1);
+    check(p.clone(), true, true, false);
+    let MirOp::Binary { right, .. } = &mut p.routines[0].blocks[0].ops[4] else {
+        unreachable!()
+    };
+    *right = MirValue::PointerCell(MirMem::Spill {
+        id: MirSpillId(0),
+        offset: 0,
+    });
+    check(p.clone(), true, true, true);
+    let MirOp::Binary { right, .. } = &mut p.routines[0].blocks[0].ops[1] else {
+        unreachable!()
+    };
+    *right = MirValue::ConstU8(2);
+    check(p, true, true, false);
+}
+
+#[test]
+fn preserves_the_high_result_and_flags_for_branch_consumers() {
+    for p in [
+        program(MirBinaryOp::Add),
+        program(MirBinaryOp::Sub),
+        bitwise(MirBinaryOp::Xor),
+    ] {
+        for flag in [
+            MirFlagTest::ZSet,
+            MirFlagTest::NSet,
+            MirFlagTest::CSet,
+            MirFlagTest::VSet,
+        ] {
+            let mut branch = p.clone();
+            let blocks = &mut branch.routines[0].blocks;
+            blocks[0].terminator = MirTerminator::Branch {
+                cond: MirCond::FlagTest(flag),
+                then_edge: MirEdge::plain(MirBlockId(1)),
+                else_edge: MirEdge::plain(MirBlockId(2)),
+            };
+            for id in [1, 2] {
+                blocks.push(MirBlock {
+                    id: MirBlockId(id),
+                    label: format!("exit{id}"),
+                    params: vec![],
+                    ops: vec![MirOp::Store {
+                        dst: MirAddr::Direct(MirMem::Absolute(0x600 + id as u16)),
+                        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                        width: MirWidth::Byte,
+                    }],
+                    terminator: MirTerminator::Return,
+                });
+            }
+            check(branch, true, true, true);
+        }
+    }
+}

@@ -27,12 +27,7 @@ pub(super) fn direct_result_at(
         return None;
     }
 
-    let (low_op, _) = word_chain_first_binary_lane(&block.ops[index.checked_sub(1)?])?;
-    let (high_op, rhs) =
-        word_chain_binary_lane(&w[2], MirCarryIn::FromPrevious, MirCarryOut::Ignore)?;
-    if high_op != low_op {
-        return None;
-    }
+    let rhs = high_operand(&block.ops[index.checked_sub(1)?], &w[1], &w[2])?;
 
     // Only private bytes and ordinary storage have unobservable bus accesses.
     // Require bounded global roots (an alias may have a different identity).
@@ -79,4 +74,51 @@ pub(super) fn direct_result_at(
         "direct-word-result",
         7,
     )
+}
+
+fn high_operand<'a>(low: &MirOp, load: &MirOp, high: &'a MirOp) -> Option<&'a MirValue> {
+    if let Some((high_op, rhs)) =
+        word_chain_binary_lane(high, MirCarryIn::FromPrevious, MirCarryOut::Ignore)
+    {
+        if let Some((low_op, _)) = word_chain_first_binary_lane(low) {
+            return (high_op == low_op).then_some(rhs);
+        }
+        // A doubled word can use ASL for its low byte and ADC h for h+h+C.
+        if high_op == MirBinaryOp::Add
+            && matches!(
+                low,
+                MirOp::Binary {
+                    op: MirBinaryOp::Lsh,
+                    dst: MirDef::Reg(MirReg::A),
+                    left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                    right: MirValue::ConstU8(1),
+                    width: MirWidth::Byte,
+                    carry_in: None,
+                    carry_out: MirCarryOut::Produce,
+                }
+            )
+            && let MirValue::PointerCell(mem) = rhs
+            && *mem == load_a_direct_byte(load)?
+        {
+            return Some(rhs);
+        }
+        return None;
+    }
+
+    fn bitwise(op: &MirOp) -> Option<(MirBinaryOp, &MirValue)> {
+        match op {
+            MirOp::Binary {
+                op: kind @ (MirBinaryOp::And | MirBinaryOp::Or | MirBinaryOp::Xor),
+                dst: MirDef::Reg(MirReg::A),
+                left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                right,
+                width: MirWidth::Byte,
+                carry_in: None,
+                carry_out: MirCarryOut::Ignore,
+            } => Some((*kind, right)),
+            _ => None,
+        }
+    }
+    let (kind, rhs) = bitwise(high)?;
+    (bitwise(low)?.0 == kind).then_some(rhs)
 }
