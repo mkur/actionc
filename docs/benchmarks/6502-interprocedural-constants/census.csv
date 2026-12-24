@@ -1,0 +1,15 @@
+sample,routines,branches,calls,params,globals,loads,param_branches_removed,param_calls_removed,global_branches_removed,global_calls_removed,lost_before_probe,lost_param,lost_global
+allocate,6,9,5,0,0,0,0,0,0,0,0,0,0
+bench,38,114,107,4,0,4,0,0,0,0,0,0,0
+boing,20,53,28,0,0,0,0,0,0,0,0,0,0
+circle-dm1,6,4,13,0,0,0,0,0,0,0,0,0,0
+circle-dm2,9,3,20,0,0,0,0,0,0,0,0,0,0
+kalscope,21,23,49,0,0,0,0,0,0,0,0,0,0
+lander,36,106,109,0,0,0,0,0,0,0,0,0,0
+music,31,23,60,0,0,0,0,0,0,0,0,0,0
+pmg-dm1,13,24,20,3,0,6,0,0,0,0,0,0,0
+pmg-dm2,13,23,23,0,0,0,0,0,0,0,0,0,0
+robot,59,247,145,0,0,0,0,0,0,0,0,0,0
+sort-dm1,23,32,43,1,1,6,0,0,8,8,0,0,8
+sort-dm2,24,31,36,1,1,6,0,0,8,8,0,0,8
+tn,96,193,356,1,0,1,0,0,0,0,0,0,0

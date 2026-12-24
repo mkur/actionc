@@ -1,0 +1,13 @@
+sample,kind,callee_or_writers,object,bits,calls_or_stores,loads
+bench,param,M_BENCH_CHESSBOARD_RUN_A423FCC0,M_BENCH_CHESSBOARD_RUN_A423FCC0.M_BENCH_CHESSBOARD_RUN_RESULTINDEX_35718B8A,3,1,1
+bench,param,M_BENCH_LIPSUM_WRITEGRAPHICS8_19A584E3,M_BENCH_LIPSUM_WRITEGRAPHICS8_19A584E3.M_BENCH_LIPSUM_WRITEGRAPHICS8_X_2FBF18FE,0,1,1
+bench,param,M_BENCH_QR_1D_RUN_C3832AB7,M_BENCH_QR_1D_RUN_C3832AB7.M_BENCH_QR_1D_RUN_RESULTINDEX_F74E00C9,5,1,1
+bench,param,M_BENCH_YOSHPLUS_RUN_330268A3,M_BENCH_YOSHPLUS_RUN_330268A3.M_BENCH_YOSHPLUS_RUN_RESULTINDEX_C8DDDACD,13,1,1
+pmg-dm1,param,PMCreate,PMCreate.len,8,2,1
+pmg-dm1,param,PMCreate,PMCreate.x,0,2,2
+pmg-dm1,param,PMCreate,PMCreate.y,0,2,3
+sort-dm1,param,SortB,SortB.len,500,2,1
+sort-dm1,global,SortB,SortKind,0,1,5
+sort-dm2,param,SortS,SortS.order,0,1,1
+sort-dm2,global,SortS,SortKind,3,1,5
+tn,param,Position,Position.x,0,5,1
