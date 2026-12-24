@@ -7,6 +7,7 @@ use super::analysis::{
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod flow;
 #[cfg(test)]
 mod tests;
 

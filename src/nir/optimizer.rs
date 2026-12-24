@@ -864,7 +864,7 @@ fn eliminate_dead_pure_temps(routine: &mut NirRoutine) {
     }
 }
 
-fn folded_constant(op: &NirOp) -> Option<(TempId, NirValue)> {
+pub(super) fn folded_constant(op: &NirOp) -> Option<(TempId, NirValue)> {
     match op {
         NirOp::Unary { dest, ty, op, src } => {
             let value = const_integer_bits(src)?;
