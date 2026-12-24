@@ -3,6 +3,8 @@ use super::*;
 mod block_local_spill_tests;
 #[path = "word_result_proof_tests.rs"]
 mod word_result_proof_tests;
+#[path = "direct_word_result_tests.rs"]
+mod direct_word_result_tests;
 #[path = "pointer_setup_proof_tests.rs"]
 mod pointer_setup_proof_tests;
 #[path = "arithmetic_tests.rs"]
@@ -8532,7 +8534,7 @@ fn analyzed_committed_word_forward_reuses_the_committed_home() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
+            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
         })
         .unwrap();
 
@@ -8606,7 +8608,7 @@ fn analyzed_committed_word_forward_keeps_a_staging_home_read_later() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
+            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
         })
         .unwrap();
 
@@ -8712,7 +8714,7 @@ fn analyzed_staged_word_inc_updates_the_committed_home_directly() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
+            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
         })
         .unwrap();
 
@@ -8765,7 +8767,7 @@ fn analyzed_staged_word_inc_keeps_a_live_staging_definition() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
+            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
         })
         .unwrap();
 
@@ -16921,7 +16923,7 @@ fn analyzed_byte_destination_forward_places_value_in_fixed_abi_home() {
                 routine,
                 context,
                 &MaterializeLayout::new(&empty_test_program(), 0x3000),
-                true,
+                &Mir6502Config::optimized(),
             )
         })
         .unwrap();
@@ -16991,7 +16993,7 @@ fn analyzed_byte_destination_forward_rejects_physical_target_alias_read() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
+            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
         })
         .unwrap();
 

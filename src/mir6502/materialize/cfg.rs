@@ -1401,7 +1401,7 @@ fn same_physical_byte(
             .is_some_and(|(left, right)| left == right)
 }
 
-fn physical_mem_address(
+pub(super) fn physical_mem_address(
     routine: &MirRoutine,
     layout: &MaterializeLayout,
     mem: &MirMem,

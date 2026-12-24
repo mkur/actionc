@@ -125,6 +125,8 @@ pub struct Mir6502Config {
     pub enable_scalar_capture_pointer_elision: bool,
     pub enable_word_inc_update: bool,
     pub enable_direct_byte_word_update: bool,
+    /// Commit final bytewise word results without a private round trip.
+    pub enable_direct_word_results: bool,
     /// Allow bounded code growth for exact small counted loops. The selector
     /// retains its own trip-count and growth limits; this is intentionally
     /// enabled only by the optimized configuration.
@@ -232,6 +234,7 @@ impl Default for Mir6502Config {
             enable_scalar_capture_pointer_elision: true,
             enable_word_inc_update: true,
             enable_direct_byte_word_update: false,
+            enable_direct_word_results: false,
             enable_small_loop_unrolling: false,
             enable_small_leaf_inlining: false,
             enable_address_values: false,
@@ -300,6 +303,7 @@ impl Mir6502Config {
             enable_record_base_parameter_origins: true,
             enable_word_inc_update: true,
             enable_direct_byte_word_update: true,
+            enable_direct_word_results: false,
             enable_small_loop_unrolling: true,
             enable_small_leaf_inlining: true,
             enable_address_values: true,

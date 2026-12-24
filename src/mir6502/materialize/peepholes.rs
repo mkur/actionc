@@ -12,6 +12,8 @@ use crate::mir6502::rewrite::context::{
 use crate::mir6502::rewrite::plan::MirPostHomeRewritePlan;
 use crate::mir6502::rewrite::posthome::structural_plan;
 
+mod word_results;
+
 #[cfg(test)]
 fn fold_direct_inc_dec_updates(ops: Vec<MirOp>, terminator: &MirTerminator) -> Vec<MirOp> {
     let mut out = Vec::new();
@@ -1058,7 +1060,7 @@ pub(in crate::mir6502) fn discover_staged_word_forwards(
     routine: &MirRoutine,
     context: &PostHomeRewriteContext<'_, '_>,
     layout: &MaterializeLayout,
-    enable_direct_byte_word_update: bool,
+    config: &Mir6502Config,
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for block in &routine.blocks {
@@ -1068,7 +1070,7 @@ pub(in crate::mir6502) fn discover_staged_word_forwards(
                 index,
                 routine.id,
                 layout,
-                enable_direct_byte_word_update,
+                config.enable_direct_byte_word_update,
             ) && let Some(plan) = structural_plan(
                 routine,
                 context,
@@ -1167,6 +1169,13 @@ pub(in crate::mir6502) fn discover_staged_word_forwards(
                     clobbered_accumulator_exit(),
                     "staged-byte-destination-forward",
                     6,
+                )
+            {
+                plans.push(plan);
+            }
+            if config.enable_peepholes && config.enable_direct_word_results
+                && let Some(plan) = word_results::direct_result_at(
+                    routine, context, layout, block, index,
                 )
             {
                 plans.push(plan);
