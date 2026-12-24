@@ -36,6 +36,14 @@ impl<'a> Entries<'a> {
     }
 
     fn collect_except(p: &'a MirProgram, helpers: &BTreeSet<RoutineId>) -> Self {
+        Self::scan(p, helpers, None)
+    }
+
+    fn scan(
+        p: &'a MirProgram,
+        helpers: &BTreeSet<RoutineId>,
+        mut callers: Option<&mut BTreeMap<RoutineId, Vec<RoutineId>>>,
+    ) -> Self {
         let mut escaped = BTreeSet::new();
         let mut edges = BTreeSet::new();
         let mut captures = Vec::new();
@@ -75,7 +83,11 @@ impl<'a> Entries<'a> {
                             if abi.library.is_some() && library::current_binding(p, op).is_some() {
                                 calls.push(usage);
                             } else if let MirCallTarget::Routine(target) = target {
-                                escaped.insert(*target);
+                                if abi.library.is_none() && let Some(map) = &mut callers {
+                                    map.entry(*target).or_default().push(owner.id);
+                                } else {
+                                    escaped.insert(*target);
+                                }
                             }
                         }
                         MirOp::MachineBlock { id, .. } => {
@@ -147,6 +159,23 @@ impl<'a> Entries<'a> {
             }
         }
     }
+}
+
+/// Direct native calls are known edges for this query. The provider
+/// closure above still treats them as uncovered entrances.
+#[cfg(test)]
+pub(in crate::mir6502) fn native_callers(
+    p: &MirProgram,
+    providers: &BTreeSet<RoutineId>,
+) -> Option<BTreeMap<RoutineId, Vec<RoutineId>>> {
+    let mut callers = BTreeMap::new();
+    let entries = Entries::scan(p, providers, Some(&mut callers));
+    if !entries.escaped.is_empty()
+        || entries.edges.iter().any(|(from, to)| !providers.contains(from) || !providers.contains(to))
+    {
+        return None;
+    }
+    Some(callers)
 }
 
 use crate::mir6502::trace::Trace;
