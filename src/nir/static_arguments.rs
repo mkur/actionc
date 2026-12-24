@@ -115,7 +115,7 @@ pub(in crate::nir) fn propagate(program: &mut NirProgram, storage: &NirProgramSt
     }
 }
 
-fn exposed_entries(program: &NirProgram) -> BTreeSet<RoutineId> {
+pub(in crate::nir) fn exposed_entries(program: &NirProgram) -> BTreeSet<RoutineId> {
     let mut exposed = BTreeSet::new();
     for binding in &program.runtime_bindings {
         if let Some(NirRuntimeTarget::Routine(id)) = binding.target {
