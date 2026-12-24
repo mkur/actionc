@@ -186,6 +186,9 @@ crowding the active reference set.
 - [MIR6502 code generation priorities](MIR6502_CODEGEN_PRIORITIES.md)
   - ranked size and speed improvements for indexed records, pointers, row
     arithmetic, zero-page placement and linking.
+- [Toolkit SORT code generation audit](benchmarks/6502-sort/README.md)
+  - measured effects of register forwarding, zero-page placement and
+    selecting the element type in both demos on both Atari runtimes.
 - [MIR6502 bounded row address implementation plan](MIR6502_ROW_ADDRESS_IMPLEMENTATION_PLAN.md)
   - use Y for the column and choose between the original product,
     inline arithmetic and shared tables. See the [compiler measurements](benchmarks/6502-row-products/compiler.md).
@@ -314,6 +317,9 @@ crowding the active reference set.
   - implemented retained-store forwarding across setup with typed X/N/Z and
   physical proofs; [measured results](benchmarks/6502-argument-x-forwarding/README.md)
   save one or two bytes per site, including four bytes in TN.
+- [MIR6502 register forwarding across branching tail calls](MIR6502_BRANCHING_TAIL_CALL_FORWARDING_IMPLEMENTATION_PLAN.md)
+  - planned removal of redundant X and Y reloads and unobserved entry
+    stores, with both Toolkit SORT demos as performance controls.
 - [MIR6502 callee entry flag summaries](MIR6502_CALLEE_ENTRY_FLAG_SUMMARIES_PLAN.md)
   - implemented per-flag incoming requirements, conservative call boundaries
   and final validation against proposed callees; [measured results](benchmarks/6502-callee-entry-flags/README.md)
