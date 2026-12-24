@@ -45,9 +45,16 @@ fn binary(
     }
 }
 
-// Preserve the general expansion's exact scratch value (4*i), including
-// the high lane. The final addition in the wide case also reproduces C/V.
-fn seven(index: &MirOp, lo: MirValue, hi: MirValue, bounded: bool) -> Vec<MirOp> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Offset {
+    // Match the general expansion's 4*i scratch result and last addition.
+    Exact,
+    Bounded,
+    // Both lanes of (i << p) - i, without changing the index scratch.
+    Subtract(u8),
+}
+
+fn seven(index: &MirOp, lo: MirValue, hi: MirValue, mode: Offset) -> Vec<MirOp> {
     use MirBinaryOp::{Add, Lsh, Rsh, Sub};
     use MirCarryIn::{Clear, FromPrevious, Set};
     use MirCarryOut::{Ignore, Produce};
@@ -56,10 +63,23 @@ fn seven(index: &MirOp, lo: MirValue, hi: MirValue, bounded: bool) -> Vec<MirOp>
     let (pl, ph) = (POINTER_SCRATCH_LO, POINTER_SCRATCH_HI);
     let (il, ih) = (POINTER_INDEX_SCRATCH_LO, POINTER_INDEX_SCRATCH_HI);
     let mut ops = vec![index.clone(), save(pl)];
+    let bounded = mode == Offset::Bounded;
+    let (shift, high) = match mode {
+        Offset::Subtract(p) => (p, ph),
+        Offset::Exact | Offset::Bounded => (2, ih),
+    };
     if !bounded {
-        ops.extend([binary(Rsh, a(), K(6), None, Ignore), save(ih), read(pl)]);
+        // Extract the upper bits first so no shift destroys the low borrow.
+        ops.extend([
+            binary(Rsh, a(), K(8 - shift), None, Ignore),
+            save(high),
+            read(pl),
+        ]);
     }
-    ops.extend([binary(Lsh, a(), K(2), None, Ignore), save(il)]);
+    ops.push(binary(Lsh, a(), K(shift), None, Ignore));
+    if high == ih {
+        ops.push(save(il));
+    }
     if bounded {
         // Only the result (7*i) must fit. 8*i is intentionally modulo 256.
         ops.extend([
@@ -74,11 +94,11 @@ fn seven(index: &MirOp, lo: MirValue, hi: MirValue, bounded: bool) -> Vec<MirOp>
             save(ih),
         ]);
     } else {
-        // Form 3*i = 4*i - i with a full-width borrow, then add base and 4*i.
+        // Propagate the borrow even when the low shift wrapped.
         ops.extend([
             binary(Sub, a(), cell(pl), Some(Set), Produce),
             save(pl),
-            read(ih),
+            read(high),
             binary(Sub, a(), K(0), Some(FromPrevious), Ignore),
             save(ph),
         ]);
@@ -95,7 +115,7 @@ fn seven(index: &MirOp, lo: MirValue, hi: MirValue, bounded: bool) -> Vec<MirOp>
         ),
         save(ph),
     ]);
-    if !bounded {
+    if mode == Offset::Exact {
         ops.extend([
             read(pl),
             binary(Add, a(), cell(il), Some(Clear), Produce),
@@ -292,10 +312,51 @@ pub(super) fn select(
         .scaled_window(&block.ops[..start], routine.id, map)
         .is_some()
         && flags_dead;
+    // AdvanceAddress implicitly uses $AE/$AF. Its logical pointer pair
+    // alone does not establish that the workspace is safe to leave changed.
+    use crate::mir6502::analysis::effects::MirHomeByte;
+    use crate::mir6502::byte_products::scales::{self, Scale};
+    let mut changed = MirExitStateChange {
+        flags: cv,
+        homes: [POINTER_INDEX_SCRATCH_LO, POINTER_INDEX_SCRATCH_HI]
+            .map(|s| MirHomeByte::FixedZeroPage(MirFixedZpSlot(s)))
+            .into(),
+        ..Default::default()
+    };
+    let mode = if bounded {
+        Offset::Bounded
+    } else if !reuse
+        && flags_dead
+        && let Some(Scale::Sub { p, q: 0 }) = scales::forms(7).next()
+        && [POINTER_INDEX_SCRATCH_LO, POINTER_INDEX_SCRATCH_HI]
+            .into_iter()
+            .all(|s| map.source_storage_disjoint(s.into()))
+        && map
+            .program_image
+            .as_ref()
+            .is_some_and(|image| image.start >= 0x100)
+        && matches!(
+            context.exit_state_change_is_unobservable(&changed, end),
+            MirProof::Proven(())
+        )
+    {
+        Offset::Subtract(p)
+    } else {
+        Offset::Exact
+    };
+    if !matches!(mode, Offset::Subtract(_)) {
+        changed.homes.clear();
+    }
+    if reuse {
+        changed.flags = MirFlagSet::all();
+        changed.registers.a = true;
+    } else if mode == Offset::Exact {
+        changed.flags = MirFlagSet::default();
+    }
     let replacement = if reuse {
         Vec::new()
     } else {
-        seven(index, lo, hi, bounded)
+        seven(index, lo, hi, mode)
     };
     Some(MirPostHomeRewritePlan {
         witness: None,
@@ -304,25 +365,14 @@ pub(super) fn select(
         range: start..start + 6,
         replacement,
         removed_homes: vec![],
-        exit_state_change: MirExitStateChange {
-            flags: if reuse {
-                MirFlagSet::all()
-            } else if bounded {
-                cv
-            } else {
-                MirFlagSet::default()
-            },
-            registers: crate::mir6502::ir::MirRegisterSet {
-                a: reuse,
-                ..Default::default()
-            },
-            ..MirExitStateChange::default()
-        },
+        exit_state_change: changed,
         change_set: MirChangeSet::posthome_operation_change(),
         stat: if reuse {
             "record-index-reuse"
         } else if bounded {
             "record-index-bounded"
+        } else if matches!(mode, Offset::Subtract(_)) {
+            "record-index-subtract"
         } else {
             "record-index-full-byte"
         },
@@ -332,6 +382,8 @@ pub(super) fn select(
             63
         } else if bounded {
             32
+        } else if matches!(mode, Offset::Subtract(_)) {
+            23
         } else {
             8
         },
@@ -339,6 +391,8 @@ pub(super) fn select(
             101
         } else if bounded {
             56
+        } else if matches!(mode, Offset::Subtract(_)) {
+            39
         } else {
             16
         },
@@ -385,6 +439,63 @@ mod tests {
                 src: MirValue::Def(MirDef::Reg(MirReg::A)),
             };
             assert!(resident(id, &changed, 8, &map).is_none());
+        }
+    }
+
+    #[test]
+    fn subtract_needs_dead_index_scratch_and_a_disjoint_final_layout() {
+        use crate::mir6502::analysis::record_bases::{SourceObject, SourceStorage};
+        use crate::mir6502::ir::*;
+        let text = "TYPE Item=[BYTE a,b,c,d,e,f,g] Item ARRAY tab(256) BYTE i=$800,v=$801 PROC Main() v=tab(i).g RETURN";
+        let ast = crate::parser::parse(&crate::lexer::tokenize(text).unwrap()).unwrap();
+        let model =
+            crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
+                .unwrap();
+        let sem = crate::semantic::ir::lower_program(&ast, &model);
+        let raw = crate::mir6502::lower_program(&crate::nir::lower_program(&sem)).unwrap();
+        let mut config = Mir6502Config::optimized();
+        config.enable_record_base_reuse = false;
+        let input = crate::mir6502::materialize_program_with_origin_and_runtime(
+            raw,
+            &config,
+            0x3000,
+            crate::runtime::Runtime::Standalone,
+        )
+        .unwrap();
+        let map = super::memory(&input, 0x3000).unwrap();
+        let options = RecordBaseOptions {
+            writes: true,
+            parameter_origins: true,
+        };
+        let apply = |p: &MirProgram, memory: &MirPhysicalMemory| {
+            let (program, _, _, _) =
+                super::apply_reuse(p, memory, options, &config, &trace::Trace::disabled()).unwrap();
+            let ops = &program.routines[0].blocks[0].ops;
+            assert!(ops.iter().any(|op| matches!(
+                op,
+                MirOp::Binary {
+                    op: MirBinaryOp::Sub,
+                    ..
+                }
+            )));
+            ops.contains(&save(POINTER_INDEX_SCRATCH_LO))
+        };
+        assert!(!apply(&input, &map));
+        for slot in [POINTER_INDEX_SCRATCH_LO, POINTER_INDEX_SCRATCH_HI] {
+            let mut observed = input.clone();
+            observed.routines[0].blocks[0].ops.push(read(slot));
+            assert!(apply(&observed, &map));
+            let mut alias = map.clone();
+            let mut objects = alias.source_storage().unwrap().to_vec();
+            objects.push(SourceStorage {
+                object: SourceObject::Global(crate::nir::SymbolId(99)),
+                binding: None,
+                offset: 0,
+                address: slot.into(),
+                bytes: 1,
+            });
+            alias.protect_source_storage(Some(objects));
+            assert!(apply(&input, &alias));
         }
     }
 }

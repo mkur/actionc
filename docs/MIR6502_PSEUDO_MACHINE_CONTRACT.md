@@ -412,12 +412,16 @@ indexes and dynamic bases retain the general address path. This recipe does
 not license reusing an address across a potentially aliased store or call.
 
 After placement a scale-seven advance from a captured byte and an immediate
-base may expand to typed byte arithmetic. Both forms leave the complete
-address in `$AC/$AD` and the complete `4*i` in `$AE/$AF`. The general form
+base may expand to typed byte arithmetic. All forms leave the complete
+address in `$AC/$AD`. The general and bounded forms leave the complete
+`4*i` in `$AE/$AF`. The general form
 adds `3*i` to the base and then adds `4*i`, including both carries. The
 short form computes `8*i-i` modulo 256 only when the exact captured
 definition proves that the product fits and C/V are dead. The array length
-supplies no bound. These rules leave ordered field operations untouched.
+supplies no bound. When C/V and both index scratch bytes are dead and
+disjoint from source storage and the image, the full-width form subtracts
+`i` from `8*i` with borrow before adding the base once. It leaves
+`$AE/$AF` untouched. These rules leave ordered field operations untouched.
 Adjacent reads may skip an identical setup only if both pairs and the
 index agree, the next read defines A/N/Z and C/V are dead. Replay these
 proofs against final physical placement.
