@@ -198,6 +198,13 @@ crowding the active reference set.
 - [MIR6502 loop counter implementation plan](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_IMPLEMENTATION_PLAN.md)
   - six slices covering rotated byte loops, X and Y selection, direct
     pointer use and checks in Lander, Boing, Plasma and Unlimited Bobs.
+- [MIR6502 loop layout with the entry test preserved](MIR6502_LOOP_LAYOUT_DESIGN.md)
+  - move the jump to loop entry and check branch costs at the linked
+    address. The [loop audit](benchmarks/6502-loop-layout/README.md)
+    compares BSORT and both sieves with Oscar64 and Mad Pascal.
+- [MIR6502 loop layout implementation plan](MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md)
+  - seven slices covering linked layout evidence, candidate selection,
+    one grouped trial, rollback and qualification on both runtimes.
 - [MIR6502 indexed masked byte updates with X and Y](MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md)
   - direct table operands, a second counter across rows and scratch
     preservation, with [generated PAL and NTSC results](benchmarks/6502-loop-counters/README.md#generated-results).

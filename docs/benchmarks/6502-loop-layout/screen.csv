@@ -1,0 +1,31 @@
+case,backward,short_compare,repeat_zero,compare_reload,sites
+allocate-cart,4,0,0,0,
+allocate-standalone,4,0,0,0,
+bench-cart,40,13,2,1,BENCH.SUPPORT.PrintResult@253A BENCH.FLAMES_DISPLAY.Start@264E BENCH.LANDSCAPE.Run@2A00 BENCH.LANDSCAPE.Run@2A33 BENCH.LIPSUM.WriteGraphics8@2CD4 BENCH.SIEVE1028.Run@2EE4 BENCH.SIEVE1028.Run@2F06 BENCH.SIEVE1028.Run@2F25 BENCH.SIEVE1899.Run@2FB5 BENCH.SIEVE1899.Run@2FD6 BENCH.BSORT.Run@3012 BENCH.BSORT.Run@301D BENCH.YOSHPLUS.Run@3134
+bench-standalone,40,13,2,1,BENCH.SUPPORT.PrintResult@2594 BENCH.FLAMES_DISPLAY.Start@26A8 BENCH.LANDSCAPE.Run@2A5A BENCH.LANDSCAPE.Run@2A8D BENCH.LIPSUM.WriteGraphics8@2D2C BENCH.SIEVE1028.Run@2F3C BENCH.SIEVE1028.Run@2F5E BENCH.SIEVE1028.Run@2F7D BENCH.SIEVE1899.Run@300D BENCH.SIEVE1899.Run@302E BENCH.BSORT.Run@306A BENCH.BSORT.Run@3075 BENCH.YOSHPLUS.Run@318C
+boing-cart,13,1,0,0,ATARI.REAL.TruncateForFloor@3300
+boing-standalone,13,1,0,0,ATARI.REAL.TruncateForFloor@3350
+circle-dm1-cart,2,1,0,0,CircleDemo@31F3
+circle-dm1-standalone,2,1,0,0,CircleDemo@322E
+circle-dm2-cart,2,0,0,0,
+circle-dm2-standalone,2,0,0,0,
+kalscope-cart,6,4,0,0,InitGr8@547B InitGr8@559A InitGr8@55B9 Kal3@5B9B
+kalscope-standalone,6,4,0,0,InitGr8@54D5 InitGr8@55F4 InitGr8@5613 Kal3@5BF5
+lander-cart,23,2,0,0,LANDER.AnyKey@4453 LANDER.NewGround@4538
+lander-standalone,23,2,0,0,LANDER.AnyKey@44AA LANDER.NewGround@458F
+music-cart,2,1,0,0,PMClear@361A
+music-standalone,2,1,0,0,PMClear@3659
+pmg-dm1-cart,3,1,0,0,PMClear@32F6
+pmg-dm1-standalone,3,1,0,0,PMClear@3322
+pmg-dm2-cart,3,1,0,0,PMClear@32F2
+pmg-dm2-standalone,3,1,0,0,PMClear@331C
+robot-cart,28,2,0,0,PLAY.TakeItem@43B9 PLAY.TakeItem@43F8
+robot-standalone,28,2,0,0,PLAY.TakeItem@43C4 PLAY.TakeItem@4403
+sort-dm1-cart,9,0,0,0,
+sort-dm1-standalone,9,0,0,0,
+sort-dm2-cart,7,0,0,0,
+sort-dm2-standalone,7,0,0,0,
+tn-cart,39,15,0,0,Window@3482 Window@34C8 Window@3502 Range@35D7 Init@391C Sort@3B4B Path@3C24 Draw@3CB3 Convert@3E50 TagAll@3F66 SetWin@4220 SetWin@4287 PrintNonzeroDigit@434C View@4823 Handle@4DEF
+tn-standalone,39,15,0,0,Window@3480 Window@34C6 Window@3500 Range@35D5 Init@391A Sort@3B49 Path@3C22 Draw@3CB1 Convert@3E46 TagAll@3F5C SetWin@4216 SetWin@427D PrintNonzeroDigit@433A View@4811 Handle@4DDD
+plasma-cart,5,4,0,0,PLASMA.BuildHues@30B0 PLASMA.BuildDList@3143 PLASMA.BuildDList@319D PLASMA.RunPlasma@3350
+bobs-standalone,10,5,0,0,UNLIMITED_BOBS.BuildRowOffsets@85AA UNLIMITED_BOBS.BuildShiftedBobs@8630 UNLIMITED_BOBS.BuildShiftedBobs@8685 UNLIMITED_BOBS.BuildDList@86B7 UNLIMITED_BOBS.BuildFadeLookup@8E95
