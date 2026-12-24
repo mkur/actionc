@@ -214,6 +214,9 @@ crowding the active reference set.
 - [MIR6502 fused-compare reference repair](MIR6502_FUSED_COMPARE_REPAIR_IMPLEMENTATION_PLAN.md)
   - keep compare references current through operation removal and loop
     splitting and verify which instruction supplies the branch flag.
+- [MIR6502 direct word-result store audit](benchmarks/6502-word-results/README.md)
+  - identify live temporary bytes and measure direct stores after arithmetic,
+    shifts and bitwise operations across 30 Atari images.
 - [MIR6502 indexed masked byte updates with X and Y](MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md)
   - direct table operands, a second counter across rows and scratch
     preservation, with [generated PAL and NTSC results](benchmarks/6502-loop-counters/README.md#generated-results).
