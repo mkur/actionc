@@ -158,8 +158,9 @@ fn realized(old: &Image<'_>, new: &Image<'_>, change: &Change) -> Option<()> {
         (2, old_taken)
     };
     let entry = 3 + 2 - old_exit;
-    let saving =
-        3 + old_body - cost::taken(origin, test, b.start) - cost::body_penalty(old, rot, &delta)?;
+    let saving = 3 + old_body
+        - cost::taken(origin, test, b.start)
+        - cost::body_penalty(old, rot, &delta)?.worst;
     (entry == change.cost.entry && saving == change.cost.saving && change.cost.profitable())
         .then_some(())
 }

@@ -1,9 +1,9 @@
 # MIR6502 loop layout with the entry test preserved
 
-Proposed · 24 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+Implemented · 24 December 2026 · Optimized Atari 6502 · Cartridge and standalone
 · [Implementation plan](MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md)
 · [Loop audit](benchmarks/6502-loop-layout/README.md)
-· [Measurements](benchmarks/6502-loop-layout/results.csv)
+· [Qualification](benchmarks/6502-loop-layout/qualification.md)
 
 **Pay for one unconditional jump on entry instead of one on every
 iteration.** Place the body immediately before the existing test. Enter
@@ -106,6 +106,9 @@ H, the body and L back to H. Include branch changes inside expanded
 operations as well as MIR terminators. For a conditional body take the
 less favorable path. Reject a new page penalty outside these paths,
 including on an edge entering the exit from elsewhere.
+A skip inside a word update in P that used to end at H still ends at
+P’s terminator, now the entry jump. A skip to the old jump at L now
+reaches H. Preserve the logical targets even when offsets coincide.
 
 For `n` trips the lower bound on cycles saved is `n × G − F`. With
 unchanged body costs this also predicts total savings over many entries
@@ -124,22 +127,26 @@ penalty and reports 393,090. Its outer scan is a useful rejection case.
 Moving that test pushes an unrelated branch out of range, adds three
 bytes and loses 4,881 cycles standalone.
 
-**Initial policy.** Require positive G. Decline loops known to run at most
+**Selection policy.** Require positive G. Decline loops known to run at most
 once. Use an exact count or a proven minimum of at least two iterations
-when available and require a strict saving. Otherwise try only loops that
+when available and require a strict saving. With an unknown count, require an
+indexed memory access in the emitted body. Also require the loop to
 pay back by the second trip (`2 × G > F`) and cost at most three extra
 cycles on an empty entry. Two is the first trip count that can amortize
 one entry jump over multiple updates.
 
-This last rule is a speed heuristic. A workload dominated by empty or
-single-trip entries can regress. Report unknown counts separately and
-qualify that policy on real programs before enabling it by default. Never
-use benchmark names, trace visits or a guessed count as a proof.
+The indexed memory requirement limits the scope of the heuristic.
+It covers scans and marking passes. It excludes unbounded scalar
+reductions such as repeated subtraction, where the entry test can
+dominate execution. Indexed access alone establishes no trip count.
+Empty and single-trip entries can still regress. Report unknown counts
+separately. Never use benchmark names, trace visits or a guessed count
+as a proof.
 
 ## Selection and rollback
 
 Make the decision once in MIR6502, on the executable returned by
-[`select_image`](../src/mir6502/mod.rs#L734), before publishing the final
+[`select_image`](../src/mir6502/mod.rs#L742), before publishing the final
 artifact. This lets existing inlining, register, placement, cleanup and
 helper decisions settle first. Leave their size comparisons and the
 general reverse-postorder tie rule unchanged. Apply the same policy in
@@ -148,9 +155,9 @@ both runtimes under optimized code generation.
 1. Retain the winning image as the control. Carry the minimum private
    evidence from its ordinary [final emission](../src/mir6502/emit.rs#L51)
    for block ranges, terminator locations and storage placement. The
-   current [executable](../src/mir6502/preparation.rs#L94) drops some of
-   these facts. Obtain them independently of tracing. Never parse an
-   assembly listing or repeat emission to recover the control.
+   [executable](../src/mir6502/preparation.rs#L113) owns these facts
+   independently of tracing. Never parse an assembly listing or repeat
+   emission to recover the control.
 2. Predict the alternative using those lengths, moving the three-byte
    jump from L to P. Check all affected branches, including branches
    inside word updates, branches into the interval and branches across
@@ -178,13 +185,13 @@ both runtimes under optimized code generation.
 Keep the following decisions out of the layout comparison. Measure each
 against the selected order so that changed page costs are counted once.
 
-* **Reuse A.** The [indexed compare](../src/mir6502/emit.rs#L5988)
+* **Reuse A.** The [indexed compare](../src/mir6502/emit.rs#L5993)
   leaves one byte in A. Dropping the swap reload saved 129,540 cycles.
   Prove the same index and ordinary repeatable read on every incoming
   path. A reload sets N/Z from the byte while the compare sets them from
   the difference. Require dead or equivalent flags. Preserve observable
   reads and the swap temporary's stores.
-* **Reuse zero and Y.** The [paged address expansion](../src/mir6502/emit.rs#L4967)
+* **Reuse zero and Y.** The [paged address expansion](../src/mir6502/emit.rs#L4972)
   can leave A zero and Y equal to the index low byte. Expose guaranteed
   register and flag results to MIR6502. Suppressing the second zero load
   and using `TYA` saved 439,470 and 450,060 cycles in the two sieves.

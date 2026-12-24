@@ -398,25 +398,47 @@ PROC Main()
   OD
 RETURN
 "#);
-    let mut image = control(&n, 0x3000);
-    image.trace_snapshot = Some(27);
-    let changes = priced(&image);
-    assert_eq!(changes.len(), 2);
     for failure in 0..3 {
-        let mut calls = 0;
-        let selected = super::select(image.clone(), &Trace::disabled(), |program, t| {
-            calls += 1;
+        let session = trace::Mir6502Trace::default();
+        let trace = session.context();
+        let image = select_image(
+            &n,
+            0x3000,
+            &Mir6502Config::optimized(),
+            Runtime::Standalone,
+            &trace,
+        )
+        .unwrap();
+        let changes = priced(&image);
+        assert_eq!(changes.len(), 2);
+        let before = session.manifest()["work"]["emission_invocations"]
+            .as_u64()
+            .unwrap();
+        let selected = super::select(image.clone(), &trace, |program, t| {
+            let mut trial = finalize_output(&n, program, 0x3000, Runtime::Standalone, t)?;
             if failure == 1 {
                 return Err(vec![]);
             }
-            let mut trial = finalize_output(&n, program, 0x3000, Runtime::Standalone, t)?;
             if failure == 2 {
                 trial.output.bytes[changes[1].rotation.head] ^= 1;
             }
             Ok(trial)
         });
-        assert_eq!(calls, 1);
+        trace.select_final_artifact(selected.trace_snapshot);
+        session.finish(&Ok(selected.output.clone()));
+        let manifest = session.manifest();
+        assert_eq!(manifest["work"]["emission_invocations"], before + 1);
+        assert_eq!(manifest["work"]["loop_layout_trials"], 1);
+        assert_eq!(manifest["final_snapshot"], selected.trace_snapshot.unwrap());
+        let events = session.events();
+        let group = events
+            .iter()
+            .find(|e| e.kind == "loop-layout-group")
+            .unwrap();
+        assert_eq!(group.data["sites"].as_array().unwrap().len(), 2);
         if failure == 0 {
+            assert_eq!(group.data["outcome"], "accepted");
+            assert_ne!(selected.trace_snapshot, image.trace_snapshot);
             assert_ne!(selected.output.bytes, image.output.bytes);
             assert!(
                 selected
@@ -430,7 +452,11 @@ RETURN
         } else {
             assert_eq!(selected.output, image.output);
             assert_eq!(selected.program, image.program);
-            assert_eq!(selected.trace_snapshot, Some(27));
+            assert_eq!(group.data["outcome"], "rejected");
+            assert_eq!(selected.trace_snapshot, image.trace_snapshot);
+            assert!(events.iter().any(|e| e.kind == "final-layout"
+                && e.data["snapshot"] == manifest["final_snapshot"]
+                && e.id == manifest["final_layout"]));
         }
     }
     let n = nir("BYTE result=$0600\nPROC Main() result=7 RETURN");
@@ -451,4 +477,80 @@ fn interacting_candidates_are_both_excluded() {
         )
         .is_empty()
     );
+}
+
+#[test]
+fn unknown_scalar_trip_counts_keep_the_control_without_a_trial() {
+    let n = nir("CARD input=$0600, remaining=$E2
+         BYTE count=$E4
+         PROC Main()
+           count=0 remaining=input
+           WHILE remaining>=100 DO remaining==-100 count==+1 OD
+         RETURN");
+    let image = control(&n, 0x3000);
+    let r = &image.program.routines[0];
+    let plan = super::discover(r).remove(0);
+    let facts = super::cost::Image::new(&image).unwrap();
+    assert_eq!(
+        super::cost::price(&facts, r, plan).unwrap_err(),
+        "unknown-scalar"
+    );
+    super::select(image, &Trace::disabled(), |_, _| {
+        panic!("unnecessary trial")
+    });
+}
+
+#[test]
+fn a_newly_long_incoming_branch_disqualifies_a_local_win() {
+    // Model an external branch just in reach of a moved header. Prepend
+    // enough stationary code for the incoming PC to be outside the loop.
+    let mut image = control(&nir(MARK), 0x3000);
+    let old = priced(&image).remove(0).rotation;
+    let prefix = 160;
+    let mut payload = vec![0xea; prefix];
+    payload.extend_from_slice(&image.output.bytes);
+    image.output.bytes = payload;
+    for fix in &mut image.output.relocations {
+        fix.value_offset += prefix as u16;
+        fix.target_offset += prefix as u16;
+    }
+    let head = old.head + prefix;
+    let jump = old.jump + prefix;
+    image.output.bytes[jump + 1..jump + 3].copy_from_slice(&(0x3000 + head as u16).to_le_bytes());
+    let layout = std::sync::Arc::get_mut(image.layout.as_mut().unwrap()).unwrap();
+    for (_, _, block) in &mut layout.blocks {
+        block.start += prefix;
+        block.end += prefix;
+    }
+    for term in layout.terminators.iter_mut().flatten() {
+        *term += prefix;
+    }
+    let mut facts = super::cost::Image::new(&image).unwrap();
+    let r = &image.program.routines[0];
+    let plan = super::discover(r).remove(0);
+    assert!(super::cost::price(&facts, r, plan.clone()).is_ok());
+    facts.branches.insert(head - 129, head);
+    assert_eq!(
+        super::cost::price(&facts, r, plan).unwrap_err(),
+        "branch-reach"
+    );
+}
+
+#[test]
+fn preheader_increment_skip_still_reaches_the_entry_jump() {
+    let n = nir("BYTE ARRAY flags(8192)=$8000
+         CARD k=$E4, stride=$0602
+         PROC Main()
+           k==+1
+           WHILE k<=8191 DO flags(k)=0 k==+stride OD
+         RETURN");
+    let image = control(&n, 0x3000);
+    let facts = super::cost::Image::new(&image).unwrap();
+    let changes = priced(&image);
+    let rot = &changes[0].rotation;
+    let (&skip, &target) = facts.branches.range(..rot.head).next_back().unwrap();
+    assert_eq!(target, rot.head);
+    assert_eq!(rot.target(skip, target), target);
+    let trial = proposed(&n, &image, &changes);
+    super::validation::check(&facts, &trial, &changes).unwrap();
 }

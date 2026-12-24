@@ -1,13 +1,18 @@
 # MIR6502 loop layout implementation plan
 
-Proposed · 24 December 2026 · [Design](MIR6502_LOOP_LAYOUT_DESIGN.md)
+Implemented · 24 December 2026 · [Design](MIR6502_LOOP_LAYOUT_DESIGN.md)
 · [Audit](benchmarks/6502-loop-layout/README.md)
 · [Measured controls](benchmarks/6502-loop-layout/results.csv)
+· [Qualification and rollout decision](benchmarks/6502-loop-layout/qualification.md)
 
 **Move the unconditional jump from the update to loop entry.** Preserve
 the first test and every CFG edge. Use the actual linked addresses to
 choose between equal-size orders. Spend at most one extra whole-program
 emission on all qualifying loops together.
+
+Qualification narrowed the unknown-count rule from slice 4 to loops
+with indexed memory accesses. The [design](MIR6502_LOOP_LAYOUT_DESIGN.md)
+records the policy enabled by slice 7.
 
 Commit each numbered slice separately with its focused tests. Keep the
 feature off by default through slice 6. Use the same policy for cartridge and
@@ -44,17 +49,17 @@ including the number of empty marking entries, on both runtimes at `$2000`.
 ## 2. Retain the winning executable's layout evidence
 
 Use the existing finalization of every candidate that can win
-[`select_image`](../src/mir6502/mod.rs#L734), including resumed product
+[`select_image`](../src/mir6502/mod.rs#L742), including resumed product
 and parameter or spill trials.
 
-* In [emit_routine](../src/mir6502/emit.rs#L2319), retain the offset before
+* In [emit_routine](../src/mir6502/emit.rs#L2321), retain the offset before
   the terminator alongside each final block range, keyed by routine and
   block ID. Distinguish a fallthrough, an absorbed tail call and an empty
   block. Keep offsets relative to the payload, excluding the entry
   prologue from the first block. Record only the converged emission.
-* In [finalize_image](../src/mir6502/mod.rs#L780), retain those ranges
+* In [finalize_image](../src/mir6502/mod.rs#L788), retain those ranges
   and the existing `MirStorageLayoutProof` before consuming the summary.
-  Keep the facts private to the matching [Executable](../src/mir6502/preparation.rs#L94).
+  Keep the facts private to the matching [Executable](../src/mir6502/preparation.rs#L113).
   Use its existing bytes, relocations, physical memory and map. Avoid
   duplicating the image or copying large tables on speculative clones.
   Missing facts make an image ineligible.
@@ -112,7 +117,7 @@ provides the edges and operation identities.
 1. Confirm P has no transfer bytes, L has a three-byte absolute jump to
    H and H has a single two-byte branch to the nonadjacent successor.
    Move three bytes from L to P in the projection. Use the normal
-   [branch sense rules](../src/mir6502/emit.rs#L4472). Require unchanged
+   [branch sense rules](../src/mir6502/emit.rs#L4477). Require unchanged
    interval length and unchanged encodings outside the intended changes.
 2. Map each affected instruction and target to its projected position.
    Include branches inside expanded operations, including a skip to the
@@ -173,7 +178,7 @@ Verify that an unchanged total size cannot hide an unrelated change.
 
 ## 6. Select once after the linked winner is known
 
-In [generate_output_impl](../src/mir6502/mod.rs#L720), call the selector
+In [generate_output_impl](../src/mir6502/mod.rs#L721), call the selector
 after `select_image` succeeds and before row and SArgs inventories and
 `select_final_artifact`. Leave materialization-only inspection and the
 existing strict size tests alone.
@@ -183,7 +188,7 @@ existing strict size tests alone.
   edges. Group disjoint accepted plans. Empty groups return the original
   executable without cloning MIR or requesting another emission.
 * Permute one copy of the winning MIR. Use the existing
-  [finalization path](../src/mir6502/mod.rs#L768) once. Do not recurse
+  [finalization path](../src/mir6502/mod.rs#L776) once. Do not recurse
   into selection, retry subsets, restart placement or rebuild the
   control. Retain the control through validation and return the entire
   winning executable. Propagate original compilation errors unchanged.

@@ -216,9 +216,11 @@ fn proposals(image: &Image<'_>, plans: Vec<Plan>, trace: &Trace) -> Vec<Change> 
             Ok(c) => {
                 trace.event("loop-layout-price", || {
                     serde_json::json!({
-                    "routine": id.0, "header": h.0, "before": c.plan.original.iter().map(|b|b.0).collect::<Vec<_>>(),
-                    "after": c.plan.order().map(|b|b.0).collect::<Vec<_>>(),
-                    "trips": c.cost.trips, "entry_cost": c.cost.entry, "trip_saving": c.cost.saving
+                        "routine": id.0, "header": h.0,
+                        "before": c.plan.original.iter().map(|b| b.0).collect::<Vec<_>>(),
+                        "after": c.plan.order().map(|b| b.0).collect::<Vec<_>>(),
+                        "trips": c.cost.trips, "entry_cost": c.cost.entry,
+                        "trip_saving": c.cost.saving
                     })
                 });
                 candidates.push(c);
@@ -240,14 +242,21 @@ fn proposals(image: &Image<'_>, plans: Vec<Plan>, trace: &Trace) -> Vec<Change> 
             }
         }
     }
-    candidates.into_iter().zip(excluded).filter_map(|(c, overlap)| {
-        if overlap {
+    candidates
+        .into_iter()
+        .zip(excluded)
+        .filter_map(|(c, overlap)| {
+            if !overlap {
+                return Some(c);
+            }
             trace.event("loop-layout-refusal", || {
-                    serde_json::json!({"routine": c.plan.routine.0, "header": c.plan.header.0, "reason": "conflict"})
-                });
+                serde_json::json!({
+                    "routine": c.plan.routine.0, "header": c.plan.header.0, "reason": "conflict"
+                })
+            });
             None
-        } else {Some(c)}
-    }).collect()
+        })
+        .collect()
 }
 
 /// Only finalization of the group is speculative. Never replay any of the

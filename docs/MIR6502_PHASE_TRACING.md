@@ -110,6 +110,16 @@ reads; speculative records remain available as history. A missing snapshot after
 trace truncation is never replaced by an earlier trial's ID. This selection uses
 the existing emitted artifact and does not request another emission.
 
+The [loop layout selector](MIR6502_LOOP_LAYOUT_DESIGN.md) runs after
+image selection. Each `loop-layout-price` gives the routine and header
+IDs, old and proposed orders, entry cost and least saving per trip.
+A null `trips` means the count is unknown. A `loop-layout-refusal`
+records a declined candidate, including a conflict after pricing.
+`loop_layout_trials` counts grouped emissions and is absent when no
+group runs. The single `loop-layout-group` event gives the outcome,
+any rejection reason and the verified costs for each accepted site.
+The selected snapshot still identifies the winner after a rollback.
+
 Parameter placement has two bounded trials: leaf selection and the optional
 terminal parameter-to-argument handoff. `parameter_home_trials` counts both;
 `parameter_argument_handoff_trials` identifies the handoff subset. Its

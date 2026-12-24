@@ -1,6 +1,7 @@
 # MIR6502 loop layout compared with Oscar64 and Mad Pascal
 
 24 December 2026 · [Measurements](results.csv) · [Wider survey](screen.csv) · [Reproduction](#reproduction)
+· [Implemented selector and release measurements](qualification.md)
 
 **Try moving the unconditional jump from the end of the loop to its
 entry.** All three inner loops get faster at unchanged size, including a
@@ -127,14 +128,14 @@ Two checks limit how broadly to apply this result.
 | SIEVE1028, pointer change, Y reuse and entry through the test | 1,316,490 (16.65%) | −1 |
 | SIEVE1899, same combination | 1,198,260 (8.56%) | −1 |
 
-In BSORT the [indexed comparison](../../../src/mir6502/emit.rs#L5988)
+In BSORT the [indexed comparison](../../../src/mir6502/emit.rs#L5993)
 loads the right element into A, then compares it to the left. The swap
 path reloads the same element 32,385 times. Reuse needs an unchanged
 index, ordinary repeatable memory, and compatible live flags. Oscar64's
 Y temporary also removes stores to the source-level swap variable.
 The trial keeps those stores.
 
-In both sieves the [paged address expansion](../../../src/mir6502/emit.rs#L4967)
+In both sieves the [paged address expansion](../../../src/mir6502/emit.rs#L4972)
 ends with `LDA #0 / STA $AC`. The next MIR operation loads zero again
 for `STA ($AC),Y`. The first pair leaves A zero with matching N/Z.
 The store leaves Y holding the low index, so `TYA` can replace a
@@ -186,6 +187,8 @@ cycles (0.26%).
 
 ## Reproduction
 
+The historical assembly probes require the control compiler with loop
+layout disabled. For current output use the [paired comparison](qualification.md#reproduction).
 The inputs are the [Action! suite](../../../samples/benchmarks/suite-compat.act),
 [native C](loops.c) and [Pascal](loops.pas). The Action! images match
 the recorded final hashes at `17539e64`. Tools used were Oscar64
