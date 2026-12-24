@@ -7,6 +7,7 @@ use super::ir::*;
 mod cost;
 #[cfg(test)]
 mod tests;
+mod validation;
 
 /// The moved interval begins with H and ends with L. Rotating it left to B
 /// keeps both the body and the (possibly empty) strip after H in order.

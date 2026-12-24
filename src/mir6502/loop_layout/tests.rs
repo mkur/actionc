@@ -316,3 +316,66 @@ fn projected_swap_costs_account_for_both_sides_of_page_boundaries() {
         }
     }
 }
+
+fn proposed(
+    n: &crate::nir::NirProgram,
+    image: &Executable,
+    changes: &[super::cost::Change],
+) -> Executable {
+    let mut program = image.program.clone();
+    for c in changes {
+        assert!(
+            c.plan.apply(
+                program
+                    .routines
+                    .iter_mut()
+                    .find(|r| r.id == c.plan.routine)
+                    .unwrap()
+            )
+        );
+    }
+    finalize_output(
+        n,
+        program,
+        image.output.origin,
+        Runtime::Standalone,
+        &Trace::disabled(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn validate_real_permutations_and_refuse_bad_fixups_or_unrelated_changes() {
+    for source in [MARK, SWAP] {
+        let n = nir(source);
+        let image = control(&n, 0x3000);
+        let facts = super::cost::Image::new(&image).unwrap();
+        let changes = priced(&image);
+        let trial = proposed(&n, &image, &changes);
+        let check = |t: &Executable| super::validation::check(&facts, t, &changes);
+        check(&trial).unwrap();
+        assert!(check(&image).is_err());
+        let mut bad = trial.clone();
+        let rot = &changes[0].rotation;
+        bad.output.bytes[rot.position(rot.test)] ^= 0x20;
+        assert!(check(&bad).is_err());
+        bad = trial.clone();
+        bad.output.bytes[rot.position(rot.test) + 1] ^= 1;
+        assert!(check(&bad).is_err());
+        bad = trial.clone();
+        bad.output.relocations.pop();
+        assert!(check(&bad).is_err());
+        bad = trial.clone();
+        bad.output.bytes[0] ^= 1;
+        assert!(check(&bad).is_err());
+        bad = trial.clone();
+        bad.output.bytes.push(0);
+        assert!(check(&bad).is_err());
+        bad = trial.clone();
+        bad.program.routines[0].blocks[0].ops.clear();
+        assert!(check(&bad).is_err());
+        bad = trial.clone();
+        bad.memory.own_data(0x7000, 17);
+        assert!(check(&bad).is_err());
+    }
+}

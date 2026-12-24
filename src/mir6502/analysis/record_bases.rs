@@ -4,7 +4,7 @@ use super::{
     sites::{MirRoutineGeneration, MirSite},
 };
 use crate::mir6502::ir::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::mir6502) mod retention;
 
@@ -53,6 +53,27 @@ pub(in crate::mir6502) struct MirPhysicalMemory {
     retired_private: std::collections::BTreeSet<(RoutineId, MirSpillId)>,
 }
 impl MirPhysicalMemory {
+    /// Block order may reorder first encounters of the same memory operands.
+    /// All addresses, observation flags and protected intervals must agree.
+    pub(in crate::mir6502) fn same_layout(&self, other: &Self) -> bool {
+        self.program_image == other.program_image
+            && self.machine_blocks == other.machine_blocks
+            && self.owned_data == other.owned_data
+            && self.globals == other.globals
+            && self.execution_ranges == other.execution_ranges
+            && self.source_storage == other.source_storage
+            && self.retired_private == other.retired_private
+            && self.entries.len() == other.entries.len()
+            && self.entries.iter().collect::<BTreeSet<_>>() == other.entries.iter().collect()
+    }
+
+    pub(in crate::mir6502) fn no_direct_observer(&self, range: std::ops::Range<u16>) -> bool {
+        self.source_storage.as_ref().is_some_and(|objects| objects.iter().all(|obj| {
+            !range.contains(&obj.address) && !obj.contains(range.start)
+        })) && self.entries.iter().all(|(_, _, address, _)| !range.contains(address))
+    }
+
+
     pub(in crate::mir6502) fn record_machine_block(
         &mut self,
         owner: RoutineId,
