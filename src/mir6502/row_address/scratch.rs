@@ -13,6 +13,15 @@ pub(super) struct Scratch<'a> {
 const BYTE_LANES: &[u16] = &[0x82, 0x83, 0x84, 0x86, 0x87];
 const EXTRA: &[u16] = &[0x85, 0xc0, 0xc1, 0xc2, 0xc6, 0xc7, 0xd3];
 
+// This proof also runs when the last multiply has disappeared.
+pub(in crate::mir6502) fn prove_product(reads: &RowReads<'_>, word: bool) -> Proof {
+    reads.prove_lanes(BYTE_LANES)?;
+    if word {
+        reads.prove_lanes(EXTRA)?;
+    }
+    Ok(())
+}
+
 impl<'a> Scratch<'a> {
     pub fn new(reads: &RowReads<'a>) -> Self {
         let program = reads.program;

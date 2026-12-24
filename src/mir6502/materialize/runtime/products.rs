@@ -103,7 +103,6 @@ impl Captures<'_> {
     }
 }
 
-#[cfg(test)]
 pub(in crate::mir6502::materialize) fn captured_byte(
     widths: &BTreeMap<MirTempId, MirWidth>, index: &MirTempUseDefIndex,
     block: &MirBlock, at: usize, value: &MirValue,

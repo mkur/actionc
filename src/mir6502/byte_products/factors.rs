@@ -148,7 +148,7 @@ pub(super) struct Group {
     pub sites: Vec<(RoutineId, MirBlockId, MirMulFactor)>,
 }
 
-fn setup(before: &[MirOp]) -> Option<u8> {
+pub(super) fn setup(before: &[MirOp]) -> Option<u8> {
     let (last, prefix) = before.split_last()?;
     if let Some(literal) = immediate(last, MirReg::X) {
         return Some(literal);
@@ -271,6 +271,7 @@ pub(in crate::mir6502) fn scratch_private(
                 | MirOp::Binary { .. }
                 | MirOp::Unary { .. }
                 | MirOp::UpdateReg { .. }
+                | MirOp::UpdateMem { op: MirUpdateOp::Asl, width: MirWidth::Byte, .. }
                 | MirOp::Compare { .. } => safe(r.id, classify_op(op).memory),
                 _ => false,
             }) && safe(r.id, classify_terminator(&b.terminator).memory)

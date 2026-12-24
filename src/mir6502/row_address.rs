@@ -93,7 +93,7 @@ use super::{
 };
 mod bounds;
 mod inline;
-mod scratch;
+pub(super) mod scratch;
 mod table;
 mod window;
 const X: MirDef = MirDef::Reg(MirReg::X);

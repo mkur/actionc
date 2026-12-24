@@ -9,7 +9,7 @@ use crate::runtime::Runtime;
 // A holds the high partial product. Rotate the ninth bit of each sum
 // through A into the low byte, shifting the next multiplier bit into C.
 // Keep the original scratch exit values and let the terminator supply RTS.
-const GENERATED_BYTE_MULTIPLY_BYTES: [u8; 31] = [
+pub(super) const GENERATED_BYTE_MULTIPLY_BYTES: [u8; 31] = [
     0x85, 0x83, // STA $83: multiplicand
     0x86, 0x86, // STX $86: multiplier, then product low
     0xA9, 0x00, // LDA #0

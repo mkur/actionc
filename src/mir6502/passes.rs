@@ -40,6 +40,8 @@ pub struct Mir6502Config {
     pub enable_widened_byte_products: bool,
     /// Compare a single shared shift/add helper with the generic winner.
     pub enable_constant_byte_products: bool,
+    /// Compare one grouped expansion with the selected linked multiplier.
+    pub enable_inline_byte_products: bool,
     pub enable_peepholes: bool,
     /// Feed captured BYTE comparisons from A, with final code/home/image costing.
     pub enable_captured_byte_comparisons: bool,
@@ -181,6 +183,7 @@ impl Default for Mir6502Config {
             byte_product_shift: None,
             enable_widened_byte_products: false,
             enable_constant_byte_products: false,
+            enable_inline_byte_products: false,
             enable_peepholes: true,
             enable_captured_byte_comparisons: false,
             enable_argument_staging_reduction: false,

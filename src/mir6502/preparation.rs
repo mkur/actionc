@@ -164,6 +164,7 @@ pub(super) fn resume_resolved(
 pub(super) fn resume_products(
     nir: &crate::nir::NirProgram,
     resume: &Resume,
+    retained: &MirProgram,
     selected: &MirProgram,
     control: &Executable,
     config: &Mir6502Config,
@@ -177,7 +178,7 @@ pub(super) fn resume_products(
     let input = resume.core.product_input(selected, config);
     let candidate = resume_image(nir, resume, input, config, origin, runtime, trace,
         spills.then_some(control), true)?;
-    super::parameter_homes::verify_relocation(control, &candidate, selected, selected)?;
+    super::parameter_homes::verify_relocation(control, &candidate, retained, selected)?;
     Ok(candidate)
 }
 

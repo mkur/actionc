@@ -171,8 +171,9 @@ fn materialize_program_with_origin_and_runtime_traced(
             )?;
             Ok((program.into_program(), core))
         },
-        |core, _, config| {
-            let input = core.product_input(&core.checkpoint.input.program, config);
+        |core| &core.checkpoint.input.program,
+        |core, _, config, changed| {
+            let input = core.product_input(changed.unwrap_or(&core.checkpoint.input.program), config);
             let resolved = preparation::resume_resolved(input, origin, runtime, trace, true)?;
             let mut preservation = late_cleanup::preservation::Preservation::new(config.enable_peepholes && config.enable_sargs_specialization);
             preservation.counters = core.counters.clone();
@@ -183,11 +184,11 @@ fn materialize_program_with_origin_and_runtime_traced(
         },
         |program| program,
         |program| PreEmission::new(program, origin).image_size(runtime, trace),
-        |program, helper| PreEmission::new(program, origin).measure(trace).is_some_and(|view| {
-            byte_products::factors::scratch_private(
-                program, helper, &view.physical_memory(&[program], trace),
-            )
-        }),
+        |program, check| {
+            let input = PreEmission::new(program, origin);
+            let view = input.measure(trace).ok_or("missing layout")?;
+            check.prove(program, &view.protected_memory(&[program], trace), trace)
+        },
     )
 }
 
@@ -747,12 +748,18 @@ fn select_image(
             );
             Ok((selected, resume.zip(input)))
         },
-        |(resume, input), control, config| preparation::resume_products(
-            nir, resume, input, control, config, origin, runtime, trace,
+        |(_, input)| input,
+        |(resume, input), control, config, changed| preparation::resume_products(
+            nir, resume, input, changed.unwrap_or(input), control, config, origin, runtime, trace,
         ),
         |executable| &executable.program,
         |executable| Some(crate::codegen::format_load_file(&executable.output).len()),
-        |image, helper| byte_products::factors::scratch_private(&image.program, helper, &image.memory),
+        |image, check| {
+            let mut memory = image.memory.clone();
+            memory.protect_execution_ranges(image.output.map.source_ranges.iter()
+                .map(|r| (r.start, r.end)).collect());
+            check.prove(&image.program, &memory, trace)
+        },
     )
 }
 
