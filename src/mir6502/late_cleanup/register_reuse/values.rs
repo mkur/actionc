@@ -1,6 +1,6 @@
 //! Reuse short-lived indexed results after the existing fixed-pair pass.
 use super::*;
-use crate::mir6502::analysis::machine_values::paged_y_result;
+use crate::mir6502::analysis::machine_values::{PagedIndex, paged_index, paged_y_result};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::mir6502::late_cleanup) struct Edit {
@@ -141,6 +141,9 @@ fn indexed_match<'a>(
 
 pub(in crate::mir6502::late_cleanup) fn possible_physical(r: &MirRoutine) -> bool {
     r.blocks.iter().any(|b| {
+        if y_candidate(b).is_some() {
+            return true;
+        }
         if !matches!(
             b.ops.last(),
             Some(MirOp::CompareDirectIndexedBytes {
@@ -205,13 +208,89 @@ fn indexed(
     ))
 }
 
+fn y_candidate(b: &MirBlock) -> Option<PagedIndex<'_>> {
+    let index = paged_index(&b.ops)?;
+    let MirOp::Load {
+        dst: MirDef::Reg(MirReg::A),
+        src: MirAddr::Direct(mem),
+        width: MirWidth::Byte,
+    } = b.ops.get(index.next)?
+    else {
+        return None;
+    };
+    (mem == index.lo).then_some(index)
+}
+
+fn preserves_index(
+    r: &MirRoutine,
+    c: &PostHomeRewriteContext<'_, '_>,
+    b: &MirBlock,
+    a: &ranges::Access<'_>,
+    index: &PagedIndex<'_>,
+) -> Result<(), ranges::Blocker> {
+    let word = a.word(r.id, index.lo, index.hi)?;
+    let max = ranges::word_max(r, c.cfg(), b, index.hi)?;
+    let writes = ranges::span(index.base, max)?;
+    let scratch = ranges::span(u16::from(index.pair), 1)?;
+    if word
+        .clone()
+        .any(|byte| writes.contains(&byte) || scratch.contains(&byte))
+    {
+        return Err(ranges::Blocker::Overlap);
+    }
+    a.ram(&writes)
+}
+
+fn from_y(
+    r: &MirRoutine,
+    c: &PostHomeRewriteContext<'_, '_>,
+    b: &MirBlock,
+    a: &ranges::Access<'_>,
+) -> Option<(Edit, MirPostHomeRewritePlan)> {
+    let index = y_candidate(b)?;
+    preserves_index(r, c, b, a, &index).ok()?;
+    let rule = "late-index-low-y";
+    let k = index.next;
+    let replacement = MirOp::Move {
+        dst: MirDef::Reg(MirReg::A),
+        src: MirValue::Def(MirDef::Reg(MirReg::Y)),
+        width: MirWidth::Byte,
+    };
+    let plan = structural_plan(
+        r,
+        c,
+        b.id,
+        k..k + 1,
+        vec![replacement],
+        MirExitStateChange::default(),
+        rule,
+        0,
+    )?;
+    Some((
+        Edit {
+            routine: r.id,
+            producer: MirOpRef {
+                block: b.id,
+                op_index: 0,
+            },
+            consumer: MirOpRef {
+                block: b.id,
+                op_index: k,
+            },
+            rule,
+        },
+        plan,
+    ))
+}
+
 fn discover(
     r: &MirRoutine,
     c: &PostHomeRewriteContext<'_, '_>,
     access: Option<&ranges::Access<'_>>,
 ) -> Option<(Edit, MirPostHomeRewritePlan)> {
     for b in &r.blocks {
-        if let Some(edit) = access.and_then(|a| indexed(r, c, b, a)) {
+        if let Some(edit) = access.and_then(|a| indexed(r, c, b, a).or_else(|| from_y(r, c, b, a)))
+        {
             return Some(edit);
         }
         for (i, ops) in b.ops.windows(3).enumerate() {

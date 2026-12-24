@@ -131,3 +131,101 @@ fn indexed_identity_requires_the_exact_left_operand_and_edge() {
         assert_eq!(count(&q, &m), 0, "change {change}");
     }
 }
+
+fn marking() -> (MirProgram, MirPhysicalMemory) {
+    use crate::mir6502::late_cleanup::tests::{imm, load};
+    let (mut p, m) = object(0xe2, 2);
+    let b = &mut p.routines[0].blocks;
+    let mut body = b[0].clone();
+    body.id = MirBlockId(1);
+    let mut end = b[0].clone();
+    end.id = MirBlockId(2);
+    b[0].ops = vec![
+        imm(31),
+        MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Lt,
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::PointerCell(glob(1)),
+            signed: false,
+            width: MirWidth::Byte,
+        },
+    ];
+    b[0].terminator = branch(MirCond::FlagTest(MirFlagTest::CSet), 1, 2);
+    let consumer = MirAddressConsumer::PagedIndirectIndexedY(MirPointerPair::Fixed {
+        lo: MirFixedZpSlot(0xac),
+    });
+    body.ops = vec![
+        MirOp::MaterializeIndexedAddress {
+            consumer,
+            base: MirValue::ConstU16(0x8000),
+            index: MirValue::Word {
+                lo: Box::new(MirValue::PointerCell(glob(0))),
+                hi: Box::new(MirValue::PointerCell(glob(1))),
+            },
+            scale: 1,
+        },
+        MirOp::StoreIndirect {
+            consumer,
+            offset: 0,
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        },
+        load(glob(0)),
+    ];
+    b.extend([body, end]);
+    (p, m)
+}
+
+#[test]
+fn y_proof_requires_an_unchanged_word_and_fixed_page_alignment() {
+    use crate::mir6502::late_cleanup::tests::{imm, load};
+    let (p, m) = marking();
+    assert_eq!(count(&p, &m), 1);
+    let mut q = p.clone();
+    q.routines[0].blocks[1].ops.insert(1, imm(0));
+    assert_eq!(count(&q, &m), 2);
+    for change in 0..7 {
+        let mut q = p.clone();
+        let ops = &mut q.routines[0].blocks[1].ops;
+        match change {
+            0 | 1 | 2 => {
+                if let MirOp::MaterializeIndexedAddress { base, .. } = &mut ops[0] {
+                    *base = [
+                        MirValue::ConstU16(0x8001),
+                        MirValue::GlobalAddr(crate::nir::SymbolId(0)),
+                        MirValue::ConstU16(0xe000),
+                    ][change]
+                        .clone();
+                }
+            }
+            3 => ops.insert(
+                2,
+                MirOp::LoadImm {
+                    dst: MirDef::Reg(MirReg::Y),
+                    value: 7,
+                    width: MirWidth::Byte,
+                },
+            ),
+            4 => ops[2] = load(glob(1)),
+            5 => {
+                let pair = MirAddressConsumer::PagedIndirectIndexedY(MirPointerPair::Fixed {
+                    lo: MirFixedZpSlot(0xe1),
+                });
+                for op in ops {
+                    if let MirOp::MaterializeIndexedAddress { consumer, .. }
+                    | MirOp::StoreIndirect { consumer, .. } = op
+                    {
+                        *consumer = pair;
+                    }
+                }
+            }
+            _ => ops.insert(
+                2,
+                MirOp::Barrier {
+                    effects: Default::default(),
+                },
+            ),
+        }
+        assert_eq!(count(&q, &m), 0, "change {change}");
+    }
+}

@@ -37,6 +37,70 @@ pub(in crate::mir6502) fn paged_y_result(
     consumer.uses_paged_y().then_some((*consumer, MirMachineValue::ConstU8(0)))
 }
 
+/// Structural Y provenance for the first consumer after a paged store.
+/// Whether the store aliases the word is a separate physical obligation.
+pub(in crate::mir6502) struct PagedIndex<'a> {
+    pub base: u16,
+    pub pair: u8,
+    pub lo: &'a MirMem,
+    pub hi: &'a MirMem,
+    pub next: usize,
+}
+
+pub(in crate::mir6502) fn paged_index(ops: &[MirOp]) -> Option<PagedIndex<'_>> {
+    use crate::mir6502::ir::{MirAddressConsumer, MirPointerPair};
+    let MirOp::MaterializeIndexedAddress {
+        consumer:
+            prepared @ MirAddressConsumer::PagedIndirectIndexedY(MirPointerPair::Fixed { lo: pair }),
+        base: MirValue::ConstU16(base),
+        index: MirValue::Word { lo, hi },
+        scale: 1,
+    } = ops.first()?
+    else {
+        return None;
+    };
+    if base & 255 != 0 || pair.0 == 255 {
+        return None;
+    }
+    let (MirValue::PointerCell(lo), MirValue::PointerCell(hi)) = (&**lo, &**hi) else {
+        return None;
+    };
+    let (MirMem::Global { id: a, offset: x }, MirMem::Global { id: b, offset: y }) = (lo, hi)
+    else {
+        return None;
+    };
+    if a != b || x.checked_add(1) != Some(*y) {
+        return None;
+    }
+    let store = if matches!(
+        ops.get(1),
+        Some(MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::A),
+            width: MirWidth::Byte,
+            value: 0
+        })
+    ) {
+        2
+    } else {
+        1
+    };
+    let MirOp::StoreIndirect {
+        consumer,
+        offset: 0,
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+    } = ops.get(store)?
+    else {
+        return None;
+    };
+    (consumer == prepared).then_some(PagedIndex {
+        base: *base,
+        pair: pair.0,
+        lo,
+        hi,
+        next: store + 1,
+    })
+}
+
 /// Optional final-layout addresses used to disambiguate memory writes.
 ///
 /// The generic analysis remains conservative when this map is empty or an

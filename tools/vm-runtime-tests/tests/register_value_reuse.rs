@@ -92,3 +92,44 @@ fn swap_and_marking_preserve_memory_and_stack() {
         }
     }
 }
+
+#[test]
+fn indirect_write_to_the_index_changes_the_following_addition() {
+    // At k=$80, marks(k) aliases k.low. Reusing the old Y would give $281.
+    let source = "
+    BYTE ARRAY marks(512)=$8000
+    CARD k=$8080,stepW=$0604
+    PROC Main()
+      k=128
+      WHILE k<=511 DO
+        marks(k)=0
+        k==+stepW
+      OD
+    RETURN";
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let config = Mir6502Config {
+            enable_register_value_reuse: true,
+            ..Mir6502Config::optimized()
+        };
+        let output = compile(source, runtime, &config);
+        let entry = output
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "Main")
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+            .unwrap();
+        let ram = vm.bus_mut().ram_mut();
+        ram.map(0x680, &[0x20, entry as u8, (entry >> 8) as u8, 0xea])
+            .unwrap();
+        ram.write_word(0x604, 513);
+        vm.set_pc(0x680);
+        while vm.cpu().registers().pc != 0x683 {
+            assert!(vm.cpu().cycles() < 100000);
+            vm.step_cpu().unwrap();
+        }
+        assert_eq!(vm.bus().ram().read_word(0x8080), 513);
+    }
+}
