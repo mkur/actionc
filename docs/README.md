@@ -211,6 +211,9 @@ crowding the active reference set.
 - [MIR6502 register-value reuse implementation plan](MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md)
   - eight slices covering the three reuse rules, guarded memory accesses,
     placement replay and [linked qualification on both runtimes](benchmarks/6502-register-value-reuse/README.md).
+- [MIR6502 fused-compare reference repair](MIR6502_FUSED_COMPARE_REPAIR_IMPLEMENTATION_PLAN.md)
+  - keep compare references current through operation removal and loop
+    splitting and verify which instruction supplies the branch flag.
 - [MIR6502 indexed masked byte updates with X and Y](MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md)
   - direct table operands, a second counter across rows and scratch
     preservation, with [generated PAL and NTSC results](benchmarks/6502-loop-counters/README.md#generated-results).

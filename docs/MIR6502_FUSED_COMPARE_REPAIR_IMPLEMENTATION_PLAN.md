@@ -52,3 +52,63 @@ reference to validate the proposed deletions.
   checks. If code generation changes, broaden to the backend release
   suite and recheck execution, listing relocation and cycle effects for
   changed images. Preserve historical qualification data.
+
+## Qualification
+
+The [30 paired builds](benchmarks/6502-register-value-reuse/fused-compare-repair.csv)
+had **36 stale references in 11 images** before the repair and **none**
+after it. In block 4 of `WriteGraphics8`, the branch now points to slot
+31 of 32 after reload folding. The count of fused branches fell from
+929 to 927 because one compare against zero in each Lander build
+became a flag test on the preceding load.
+
+| XEX | Cartridge bytes | Standalone bytes | Cleanup now accepted |
+|---|---:|---:|---|
+| Benchmark suite | 4,994 unchanged | 5,708 → 5,705 | One spill store in `WriteGraphics8` |
+| Lander | 7,771 → 7,742 | 8,493 → 8,464 | Unused loads in `Play` |
+| Mr. Robot | 11,777 → 11,748 | 12,045 → 12,014 | Redundant loads and stores, including 21 bytes in `MoveEnemy` |
+
+The other 25 images matched the [previous optimized hashes](benchmarks/6502-register-value-reuse/images.csv).
+All five changed listings assembled with MADS to the exact compiler
+output at their original origins and again at offsets of `+$0200`.
+
+* The standalone [graphics check](benchmarks/6502-codegen-refresh/graphics.py)
+  covered all 24 rows. Output and guards matched. Row 0 saved 1,280
+  cycles and each other row saved 1,287.
+* Lander passed the flight replay on both runtimes. After the first
+  frame, the next 119 updates saved 524 cycles on cartridge and 532
+  standalone.
+* Standalone Mr. Robot reproduced both 64-tick practice state traces
+  byte-for-byte. The four-enemy run fell from 664,656 to 663,040 cycles.
+  The empty room stayed at 293,753.
+
+Each runtime now prices four cleanup proposals that previously failed
+validation in Lander and Mr. Robot. Emissions rose from 23 to 27 for
+Lander and 39 to 43 for Mr. Robot. The suite retained five register
+reuse edits and the same emission counts, 21 on cartridge and 25
+standalone.
+
+Across [six reuse configurations](../src/mir6502/late_cleanup/register_reuse/values/qualification.rs)
+at `$2000` and `$20F2`, all 12 cartridge images stayed byte-identical.
+All 12 standalone images lost the same three-byte store, including
+the controls with reuse off. The VM and py65 agreed on all 72 linked
+kernel cycle counts. No kernel timing changed at `$2000`. At `$20F2`
+the three-byte shift added nine branch page crossings to standalone
+SIEVE1028 in every configuration (7,004,756 → 7,004,765 cycles with
+all rules enabled). SIEVE1899 lost 150,020 page crossings in four
+configurations, including the control. Its optimized total stayed
+at 13,479,746.
+
+The comparison uses the [same release inputs](benchmarks/6502-register-value-reuse/README.md#reproduction)
+as the optimized baseline at `fa7a521b`, including the same pending
+workspace changes. The counts come from `--emit-materialized-mir6502`.
+For each fused branch, check the owning block, slot and flags compare
+against the printed operations. The MIR verifier separately checks
+which flag reaches the branch.
+
+The MIR6502 and code generation library filters passed in debug
+(2,783 tests) and release (2,773). Release integration checks passed
+224 tests, plus 14 MADS checks and the LF/CRLF relocation case. All
+663 active VM tests and the optional TN panel check passed. An isolated
+build without pending changes passed its 2,780 selected debug tests
+and reproduced both optimized suite images at `$2000` byte-for-byte.

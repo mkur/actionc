@@ -136,14 +136,13 @@ nor the store can clobber the index. Direct volatile transfers exclude
 their resolved bytes. An unresolved volatile footprint blocks read
 reuse. A nonzero base low byte still permits the immediate deletion.
 
-Some existing MIR reaches late cleanup with a stale fused-compare
-producer index. In the control for `BENCH.LIPSUM.WriteGraphics8`, the
-first load in block 4 disappears while the compare still refers to its
-old slot. The [earlier reload fold](../../../src/mir6502/materialize/machine_value_census.rs#L132)
-removes operations without remapping those references. An edit in that
-block would invalidate the entire proposal. Grouped cleanup skips such
-blocks and still verifies and replays its other edits. Repairing the
-earlier pass remains separate so disabling reuse preserves the control.
+During this qualification, the earlier reload fold removed the first
+load in block 4 of `BENCH.LIPSUM.WriteGraphics8` and left its fused
+branch referring to the old slot. Grouped cleanup skipped such blocks
+to avoid invalidating the proposal. The [subsequent repair](../../MIR6502_FUSED_COMPARE_REPAIR_IMPLEMENTATION_PLAN.md)
+updates the producer where the operations change, verifies the source
+of the tested flag and removes that workaround. The tables here retain
+the original qualification measurements.
 
 ## Verification
 
