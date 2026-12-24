@@ -26,7 +26,7 @@ pub(super) fn blocks_read(
     if read.address.is_some_and(|a| address.wrapping_sub(a) >= read.bytes) { return false; }
     let Some(facts) = facts else { return true; };
     if read.owner == owner { return true; }
-    let (Some(start), Some(site), Some(mem)) = (read.address, read.site, &read.mem) else { return true; };
+    let (Some(start), Some(site), Some(mem)) = (read.address, read.site(), &read.mem) else { return true; };
     let delta = address.wrapping_sub(start);
     let byte = match mem {
         MirMem::Param { id, offset } => offset.checked_add(delta).map(|offset| MirMem::Param { id: *id, offset }),
@@ -215,7 +215,7 @@ impl<'a> MaskedReads<'a> {
             if !blocks_read(read, owner, address, self.memory, Some(&self.facts)) {
                 continue;
             }
-            let Some(MirSite::Op { block: b, op_index }) = read.site else {
+            let Some(MirSite::Op { block: b, op_index }) = read.site() else {
                 return false;
             };
             if consumed
@@ -279,7 +279,7 @@ impl MaskedReads<'_> {
                 if !blocks_read(read, owner, addr, self.memory, Some(&self.facts)) {
                     return true;
                 }
-                let Some(MirSite::Op { block: id, op_index }) = read.site else { return false };
+                let Some(MirSite::Op { block: id, op_index }) = read.site() else { return false };
                 if read.mem.as_ref() != Some(&mem) || read.bytes != 1 {
                     return false;
                 }

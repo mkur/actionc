@@ -544,7 +544,10 @@ fn scratch_reads_keep_explicit_observers_without_transitive_summary_reads() {
     let observations = |scratch| {
         read_observations(&p, &memory, scratch).into_iter()
             .filter(|o| o.address == Some(0x680))
-            .map(|o| (o.owner.0, o.site.is_some())).collect::<Vec<_>>()
+            .map(|o| {
+                assert_eq!(o.origin == ObservationOrigin::Unscoped, o.site().is_none());
+                (o.owner.0, o.site().is_some())
+            }).collect::<Vec<_>>()
     };
     assert_eq!(observations(true), [(1, true)]);
     assert_eq!(observations(false), [(1, true), (0, false), (1, false)]);
@@ -560,8 +563,14 @@ fn scratch_reads_keep_explicit_observers_without_transitive_summary_reads() {
     });
     for mode in [false, true] {
         assert!(read_observations(&p, &memory, mode).iter()
-            .any(|o| o.site.is_none() && o.address == Some(0xac)));
+            .any(|o| o.origin == ObservationOrigin::MachineOperand
+                && o.site().is_none() && o.address == Some(0xac)));
     }
+    p.machine_blocks.clear();
+    let unknown = machine_observations(&p, &memory, false);
+    assert_eq!(unknown.len(), 1);
+    assert_eq!(unknown[0].origin, ObservationOrigin::Unscoped);
+    assert_eq!(unknown[0].address, None);
 }
 
 #[test]
@@ -708,7 +717,7 @@ fn provider_capture_projection_is_exclusive_to_pointer_reads() {
         assert!(accesses.iter().any(|(a, _)| *a == Some(0xa0)), "{writes}: {accesses:?}");
     }
     assert!(read_observations(&p, &memory, true).iter().any(|o|
-        o.owner == id && o.site.is_none() && o.address == Some(0xa0)));
+        o.owner == id && o.site().is_none() && o.address == Some(0xa0)));
     assert!(aliases(&p).contains(&(Some(0xa3), 2)));
     p.routines[0].blocks[0].ops.push(load(MirMem::Absolute(0xad)));
     assert!(aliases(&p).contains(&(Some(0xad), 1)));

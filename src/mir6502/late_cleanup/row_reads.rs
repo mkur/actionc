@@ -119,7 +119,7 @@ impl<'a> RowReads<'a> {
     // of this lane. Calls can re-enter a modified routine. No deleted spill
     // or pointer materialization is allowed to serve as a definition.
     fn fresh(&self, read: &ReadObservation, a: u16) -> bool {
-        let Some(MirSite::Op { block, op_index }) = read.site else {
+        let Some(MirSite::Op { block, op_index }) = read.site() else {
             return false;
         };
         let Some(r) = self.program.routines.iter().find(|r| r.id == read.owner) else {
@@ -257,7 +257,7 @@ impl RowReads<'_> {
             if offset.is_some_and(|n| n >= read.bytes) {
                 return None;
             }
-            Some((read.owner, read.site, read.mem.as_ref().zip(offset)))
+            Some((read.owner, read.site(), read.mem.as_ref().zip(offset)))
         })
     }
 
@@ -309,7 +309,7 @@ impl RowReads<'_> {
                         && !self.fresh(
                             &ReadObservation {
                                 owner: r.id,
-                                site: Some(MirSite::Op {
+                                origin: ObservationOrigin::Operation(MirSite::Op {
                                     block: b.id,
                                     op_index,
                                 }),
@@ -333,7 +333,7 @@ impl RowReads<'_> {
             {
                 continue;
             }
-            let Some(MirSite::Op { block, op_index }) = read.site else {
+            let Some(MirSite::Op { block, op_index }) = read.site() else {
                 return Err("machine-or-buffer");
             };
             let r = self

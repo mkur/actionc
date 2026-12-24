@@ -162,14 +162,32 @@ pub(super) fn scratch_read_aliases(
     PointerReads { sites, other: reads, capture_body: coverage.capture_body }
 }
 
+// A decoded operand has a known owner but no individual MIR site.
+// Buffer spans, unavailable inventories and transitive summaries cannot
+// establish that the access belongs to a specific instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ObservationOrigin {
+    Operation(super::analysis::sites::MirSite),
+    MachineOperand,
+    Unscoped,
+}
+
 #[derive(Debug)]
 struct ReadObservation {
     owner: RoutineId,
-    site: Option<super::analysis::sites::MirSite>,
-    // None is an explicit physical region; a missing site is a machine summary.
+    origin: ObservationOrigin,
     mem: Option<MirMem>,
     address: Option<u16>,
     bytes: u16,
+}
+
+impl ReadObservation {
+    fn site(&self) -> Option<super::analysis::sites::MirSite> {
+        match self.origin {
+            ObservationOrigin::Operation(site) => Some(site),
+            ObservationOrigin::MachineOperand | ObservationOrigin::Unscoped => None,
+        }
+    }
 }
 
 fn read_aliases(program: &MirProgram, memory: &MirPhysicalMemory, scratch_lifetimes: bool) -> Vec<(Option<u16>, u16)> {
@@ -203,7 +221,7 @@ fn collect_reads(
                         && ownership.role(r.id, &MirMem::FixedZeroPage(slot))
                             != StorageRole::PointerScratch
                     {
-                        reads.push(ReadObservation { owner: r.id, site: Some(site), mem: Some(MirMem::FixedZeroPage(slot)), address: Some(u16::from(slot.0)), bytes: 1 });
+                        reads.push(ReadObservation { owner: r.id, origin: ObservationOrigin::Operation(site), mem: Some(MirMem::FixedZeroPage(slot)), address: Some(u16::from(slot.0)), bytes: 1 });
                     }
                 }
                 match effects.memory.structured_reads {
@@ -213,9 +231,9 @@ fn collect_reads(
                                 region.kind,
                                 MirMemoryRegionKind::ZeroPage | MirMemoryRegionKind::AbsoluteRange
                             ) {
-                                reads.push(ReadObservation { owner: r.id, site: Some(site), mem: None, address: Some(region.offset), bytes: region.size });
+                                reads.push(ReadObservation { owner: r.id, origin: ObservationOrigin::Operation(site), mem: None, address: Some(region.offset), bytes: region.size });
                             } else if region.kind == MirMemoryRegionKind::Stack {
-                                reads.push(ReadObservation { owner: r.id, site: Some(site), mem: None, address: Some(0x100), bytes: 0x100 });
+                                reads.push(ReadObservation { owner: r.id, origin: ObservationOrigin::Operation(site), mem: None, address: Some(0x100), bytes: 0x100 });
                             }
                         }
                     }
@@ -235,7 +253,7 @@ fn collect_reads(
                 if !matches!(read.base, MirMem::Spill { .. } | MirMem::ZeroPage(_))
                     && !pointer_scratch_read
                 {
-                    reads.push(ReadObservation { owner: r.id, site: Some(site), address: memory.address(r.id, &read.base), mem: Some(read.base), bytes: read.bytes });
+                    reads.push(ReadObservation { owner: r.id, origin: ObservationOrigin::Operation(site), address: memory.address(r.id, &read.base), mem: Some(read.base), bytes: read.bytes });
                 }
             }
         }
@@ -259,7 +277,7 @@ fn collect_reads(
         {
             for cell in cells {
                 if matches!(cell, MirMem::Absolute(_) | MirMem::FixedZeroPage(_)) {
-                    reads.push(ReadObservation { owner: r.id, site: None, address: memory.address(r.id, cell), mem: Some(cell.clone()), bytes: 1 });
+                    reads.push(ReadObservation { owner: r.id, origin: ObservationOrigin::Unscoped, address: memory.address(r.id, cell), mem: Some(cell.clone()), bytes: 1 });
                 }
             }
         }
@@ -283,7 +301,7 @@ fn collect_machine_observations(
 ) -> Vec<ReadObservation> {
     let mut observations: Vec<_> = crate::mir6502::analysis::known_callees::numeric_buffer_observations(program)
         .into_iter().filter(|(_, _, _, write)| *write == writes)
-        .map(|(owner, address, bytes, _)| ReadObservation { owner, site: None,
+        .map(|(owner, address, bytes, _)| ReadObservation { owner, origin: ObservationOrigin::Unscoped,
             mem: None, address: Some(address), bytes }).collect();
     for routine in &program.routines {
         if !writes && Some(routine.id) == capture_body {
@@ -296,7 +314,7 @@ fn collect_machine_observations(
             let Some(inventory) = inventory else {
                 // An undecodable explicit operand is still a physical observer.
                 observations.push(ReadObservation {
-                    owner: routine.id, site: None, mem: None, address: None, bytes: 1,
+                    owner: routine.id, origin: ObservationOrigin::Unscoped, mem: None, address: None, bytes: 1,
                 });
                 continue;
             };
@@ -304,13 +322,13 @@ fn collect_machine_observations(
                 if let Some(ranges) = access.resolve(program, routine.id, Some(memory)) {
                     // Include the full physical extent, even beyond the named object.
                     for range in ranges {
-                        observations.push(ReadObservation { owner: routine.id, site: None,
+                        observations.push(ReadObservation { owner: routine.id, origin: ObservationOrigin::MachineOperand,
                             address: memory.address(routine.id, &range.base),
                             mem: Some(range.base), bytes: range.bytes });
                     }
                 } else {
                     observations.push(ReadObservation {
-                        owner: routine.id, site: None, mem: None, address: None, bytes: 1,
+                        owner: routine.id, origin: ObservationOrigin::Unscoped, mem: None, address: None, bytes: 1,
                     });
                 }
             }
