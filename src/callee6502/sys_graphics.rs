@@ -240,7 +240,7 @@ impl GraphicsRoutine {
     }
 }
 
-pub(super) fn cart_matches(entry: u16, bytes: &[u8]) -> bool {
+pub(crate) fn cart_matches(entry: u16, bytes: &[u8]) -> bool {
     const CART: &[u8] = include_bytes!("../../roms/action.rom");
     // OSS type 15's initial bank containing the public runtime entries.
     let start = match entry {

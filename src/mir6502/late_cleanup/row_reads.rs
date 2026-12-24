@@ -69,7 +69,7 @@ impl<'a> RowReads<'a> {
             && (address >= 256 || !self.facts.abi_lane(MirFixedZpSlot(address as u8)))
     }
 
-    fn unexposed(&self, address: u16) -> bool {
+    pub(in crate::mir6502) fn unexposed(&self, address: u16) -> bool {
         self.memory.execution_disjoint(address)
             && !self
                 .reads
@@ -186,6 +186,17 @@ impl RowReads<'_> {
     /// Each reader must be covered by a call contract or reached on every
     /// path by an independent definition. Also check live caller temps.
     pub(in crate::mir6502) fn prove_lanes(&self, lanes: &[u16]) -> Result<(), &'static str> {
+        let bodies = self.checked_bodies(lanes)?;
+        for &a in lanes {
+            self.arithmetic_lane(a, &bodies)?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::mir6502) fn checked_bodies(
+        &self,
+        lanes: &[u16],
+    ) -> Result<BTreeSet<RoutineId>, &'static str> {
         let program = self.program;
         let bodies = runtime_contracts::observations::arithmetic_bodies(program).ok_or("unbound-provider")?;
         for r in &program.routines {
@@ -232,10 +243,23 @@ impl RowReads<'_> {
                 }
             }
         }
-        for &a in lanes {
-            self.arithmetic_lane(a, &bodies)?;
-        }
-        Ok(())
+        Ok(bodies)
+    }
+
+    /// Keep provenance when a consumer needs to distinguish an actual
+    /// operand from an explicit region or a machine observation.
+    #[cfg(test)]
+    pub(in crate::mir6502) fn lane_sites(
+        &self,
+        a: u16,
+    ) -> impl Iterator<Item = (RoutineId, Option<MirSite>, Option<(&MirMem, u16)>)> {
+        self.reads.sites.iter().filter_map(move |read| {
+            let offset = read.address.map(|base| a.wrapping_sub(base));
+            if offset.is_some_and(|n| n >= read.bytes) {
+                return None;
+            }
+            Some((read.owner, read.site, read.mem.as_ref().zip(offset)))
+        })
     }
 
     pub(in crate::mir6502) fn arithmetic_lane(

@@ -1,8 +1,41 @@
 //! A physical entry fact describes a routine's incoming bytes. It cannot
 //! rule out observing a changed capture executed inside that routine.
 use super::*;
+use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::runtime_contracts::observations;
 use std::collections::BTreeSet;
+mod reads;
+
+const LANES: [u16; 3] = [0xa0, 0xa1, 0xa2];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Read {
+    owner: RoutineId,
+    // A missing site denotes a promised result on normal return.
+    site: Option<MirSite>,
+    byte: u8,
+}
+
+#[derive(Debug)]
+pub(super) struct Refusal {
+    reason: &'static str,
+    read: Option<Read>,
+}
+
+impl From<&'static str> for Refusal {
+    fn from(reason: &'static str) -> Self {
+        Self { reason, read: None }
+    }
+}
+
+impl Read {
+    fn refuse(self, reason: &'static str) -> Refusal {
+        Refusal {
+            reason,
+            read: Some(self),
+        }
+    }
+}
 
 fn affected(
     p: &MirProgram,
@@ -29,7 +62,9 @@ fn affected(
                 } if MirAtariFppService::from_canonical_call(op).is_some() => {}
                 MirOp::Call { .. }
                     if crate::mir6502::runtime_contracts::library_invocation(p, op).is_some() => {}
-                MirOp::Call { .. } | MirOp::MachineBlock { .. } | MirOp::Barrier { .. } => {
+                // A compiler fence emits no call. Its volatile accesses are
+                // separate MIR operations and still participate in the read proof.
+                MirOp::Call { .. } | MirOp::MachineBlock { .. } => {
                     return Err("unknown-edge");
                 }
                 _ => {}
