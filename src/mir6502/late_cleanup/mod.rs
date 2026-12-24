@@ -344,12 +344,24 @@ fn apply(baseline: &MirProgram, memory: Option<&MirPhysicalMemory>, remove_produ
     apply_with_observations(&RewriteInput::new(baseline), memory, remove_producers, trace, None)
 }
 
+#[cfg(test)]
 fn apply_with_observations(
     source: &RewriteInput<'_>,
     memory: Option<&MirPhysicalMemory>,
     remove_producers: bool,
     trace: &Trace,
     facts: Option<&InvocationHomes<'_>>,
+) -> Result<MirProgram, Declined> {
+    apply_deletions(source, memory, remove_producers, trace, facts, false)
+}
+
+fn apply_deletions(
+    source: &RewriteInput<'_>,
+    memory: Option<&MirPhysicalMemory>,
+    remove_producers: bool,
+    trace: &Trace,
+    facts: Option<&InvocationHomes<'_>>,
+    grouped_reuse: bool,
 ) -> Result<MirProgram, Declined> {
     let baseline = source.program();
     if facts.is_some_and(|f| !f.is_current(baseline)) { return Err(Declined::Analysis); }
@@ -412,6 +424,13 @@ fn apply_with_observations(
                         |op| producers::pure_register(op, r.id, memory),
                     ));
                 }
+                // Some earlier lowering paths retain a stale producer slot.
+                // A deletion in that block would be impossible to rebase and
+                // would invalidate the entire proposal during delta checking.
+                if grouped_reuse {
+                    plans.retain(|plan| c.cfg().block_index(plan.block)
+                        .is_some_and(|i| register_reuse::values::can_rebase(&r.blocks[i])));
+                }
                 plans
             })
             .map_err(|_| Declined::Analysis)?;
@@ -437,12 +456,15 @@ fn apply_traced(
     facts: Option<&InvocationHomes<'_>>,
 ) -> Result<CleanupCandidate, Declined> {
     let t = trace.child("late-cleanup-analysis", purpose);
-    let result = apply_with_observations(
+    let grouped_reuse = register_reuse::values::enabled(config)
+        && source.program().routines.iter().any(register_reuse::values::possible_in);
+    let result = apply_deletions(
         source,
         memory,
         config.enable_late_dead_register_cleanup,
         &t,
         facts,
+        grouped_reuse,
     ).and_then(|deletions| {
         let mut program = deletions.clone();
         let mut reuse = if config.enable_late_register_reuse {

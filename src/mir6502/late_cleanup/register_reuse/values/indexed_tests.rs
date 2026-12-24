@@ -342,3 +342,81 @@ fn physical_only_candidate_measures_once_and_respects_lost_disjointness() {
             .any(|e| e.kind == "register-reuse-accepted")
     );
 }
+
+#[test]
+fn an_unrelated_stale_compare_or_ordered_store_cannot_poison_the_group() {
+    use crate::mir6502::late_cleanup::{
+        select,
+        tests::{clean, imm, store},
+    };
+    use crate::mir6502::trace::Mir6502Trace;
+    let (mut p, m) = comparison(MirReg::X);
+    let barrier = MirOp::Barrier {
+        effects: MirEffects {
+            memory_reads: MirMemoryEffect::All,
+            memory_writes: MirMemoryEffect::All,
+            opaque: true,
+            ..Default::default()
+        },
+    };
+    let ordered = |address| {
+        vec![
+            barrier.clone(),
+            imm(1),
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(address)),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+            barrier.clone(),
+        ]
+    };
+    p.routines[0].blocks[2].ops = ordered(0x8001);
+    assert_eq!(count(&p, &m), 0);
+    p.routines[0].blocks[2].ops.pop();
+    assert_eq!(count(&p, &m), 0);
+    p.routines[0].blocks[2].ops = ordered(0xd400);
+    assert_eq!(count(&p, &m), 1);
+    let block = &mut p.routines[0].blocks[2];
+    block.ops.extend([
+        imm(0),
+        store(),
+        MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Lt,
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(1),
+            width: MirWidth::Byte,
+            signed: false,
+        },
+    ]);
+    block.terminator = branch(
+        MirCond::FusedCompare {
+            producer: MirOpRef {
+                block: block.id,
+                op_index: block.ops.len(),
+            },
+            flag_test: MirFlagTest::CClear,
+        },
+        3,
+        3,
+    );
+    assert!(!can_rebase(block));
+    let session = Mir6502Trace::default();
+    let config = Mir6502Config {
+        enable_register_value_reuse: true,
+        ..Mir6502Config::optimized()
+    };
+    let selected = select(
+        p.clone(),
+        &clean(&p),
+        None,
+        &config,
+        0x3000,
+        crate::runtime::Runtime::Standalone,
+        &session.context(),
+    )
+    .unwrap();
+    assert_eq!(selected.routines[0].blocks[2], p.routines[0].blocks[2]);
+    assert!(selected.routines[0].blocks[1].ops.is_empty());
+}

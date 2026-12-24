@@ -41,20 +41,52 @@ impl<'a> Access<'a> {
         let volatile = (|| {
             let mut addresses = BTreeSet::new();
             for r in routines {
-                for op in r.blocks.iter().flat_map(|b| &b.ops) {
-                    match op {
-                        MirOp::ReadVolatileByte { source: mem }
-                        | MirOp::WriteVolatileByte { destination: mem } => {
-                            addresses.insert(memory.address(r.id, mem)?);
+                for b in &r.blocks {
+                    let mut ordered = false;
+                    for op in &b.ops {
+                        match op {
+                            MirOp::ReadVolatileByte { source: mem }
+                            | MirOp::WriteVolatileByte { destination: mem } => {
+                                addresses.insert(memory.address(r.id, mem)?);
+                            }
+                            // Non-ZP volatile stores and wider volatile operations
+                            // are bracketed by full memory barriers. Restrict
+                            // their alias footprint only for fully resolved
+                            // straight-line direct transfers.
+                            MirOp::Barrier { effects }
+                                if effects.opaque
+                                    && effects.memory_reads == MirMemoryEffect::All
+                                    && effects.memory_writes == MirMemoryEffect::All =>
+                            {
+                                ordered = !ordered
+                            }
+                            MirOp::Load {
+                                src: MirAddr::Direct(mem),
+                                width,
+                                ..
+                            }
+                            | MirOp::Store {
+                                dst: MirAddr::Direct(mem),
+                                width,
+                                ..
+                            } if ordered => {
+                                let first = memory.address(r.id, mem)?;
+                                addresses.insert(first);
+                                if *width == MirWidth::Word {
+                                    addresses.insert(first.checked_add(1)?);
+                                }
+                            }
+                            MirOp::LoadImm { .. }
+                            | MirOp::Move {
+                                src: MirValue::Def(MirDef::Reg(_)),
+                                ..
+                            } => {}
+                            _ if ordered => return None,
+                            _ => {}
                         }
-                        MirOp::Barrier { effects }
-                            if effects.opaque
-                                && effects.memory_reads == MirMemoryEffect::All
-                                && effects.memory_writes == MirMemoryEffect::All =>
-                        {
-                            return None;
-                        }
-                        _ => {}
+                    }
+                    if ordered {
+                        return None;
                     }
                 }
             }

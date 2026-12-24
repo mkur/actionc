@@ -124,6 +124,40 @@ fn zero_store(ops: &[MirOp]) -> bool {
     paged_y_result(prep) == Some((*consumer, MirMachineValue::ConstU8(0)))
 }
 
+pub(in crate::mir6502::late_cleanup) fn can_rebase(b: &MirBlock) -> bool {
+    match &b.terminator {
+        MirTerminator::Branch {
+            cond: MirCond::FusedCompare { producer, .. },
+            ..
+        } => {
+            producer.block == b.id
+                && b.ops.get(producer.op_index).is_some_and(|op| {
+                    matches!(
+                        op,
+                        MirOp::Compare {
+                            dst: MirCondDest::Flags,
+                            ..
+                        } | MirOp::CompareDirectIndexedBytes {
+                            dst: MirCondDest::Flags,
+                            ..
+                        } | MirOp::CompareIndirectBytes {
+                            dst: MirCondDest::Flags,
+                            ..
+                        } | MirOp::CompareIndirectWords {
+                            dst: MirCondDest::Flags,
+                            ..
+                        }
+                    )
+                })
+        }
+        _ => true,
+    }
+}
+
+pub(in crate::mir6502::late_cleanup) fn possible_in(routine: &MirRoutine) -> bool {
+    possible(routine) || possible_physical(routine)
+}
+
 fn possible(routine: &MirRoutine) -> bool {
     routine
         .blocks
@@ -392,6 +426,9 @@ fn discover(
     trace: &Trace,
 ) -> Option<(Edit, MirPostHomeRewritePlan)> {
     for b in &r.blocks {
+        if !can_rebase(b) {
+            continue;
+        }
         if let Some(edit) =
             access.and_then(|a| indexed(r, c, b, a, trace).or_else(|| from_y(r, c, b, a, trace)))
         {
