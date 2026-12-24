@@ -3103,7 +3103,7 @@ fn materialize_word_binary_store_consumer(
                 return;
             }
             Some(WordMemUpdateValue::AddByte(value)) => {
-                out.push(MirOp::AddByteToWordMem { mem: dst, value });
+                out.push(MirOp::AddByteToWordMem { mem: dst, value, low: crate::mir6502::MirWordLowInput::Memory });
                 return;
             }
             Some(WordMemUpdateValue::SubByte(value)) => {
@@ -3198,7 +3198,7 @@ fn materialize_word_byte_binary_store_consumer(
                 return;
             }
             Some(WordMemUpdateValue::AddByte(value)) => {
-                out.push(MirOp::AddByteToWordMem { mem: dst, value });
+                out.push(MirOp::AddByteToWordMem { mem: dst, value, low: crate::mir6502::MirWordLowInput::Memory });
                 return;
             }
             Some(WordMemUpdateValue::SubByte(value)) => {

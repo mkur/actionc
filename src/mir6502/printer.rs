@@ -609,9 +609,10 @@ fn op_summary(op: &MirOp) -> String {
         MirOp::UpdateIndexedMem { op, base } => {
             format!("{}.b {},x", update_summary(*op), mem_summary(base))
         }
-        MirOp::AddByteToWordMem { mem, value } => {
+        MirOp::AddByteToWordMem { mem, value, low } => {
             format!(
-                "add_byte_to_word {} {}",
+                "add_byte_to_word{} {} {}",
+                if *low == super::MirWordLowInput::Y { "_from_y" } else { "" },
                 mem_summary(mem),
                 value_summary(value)
             )

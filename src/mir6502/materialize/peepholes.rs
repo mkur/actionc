@@ -1677,7 +1677,7 @@ fn key_style_updated_pointer_deref_forward_at(
         return None;
     }
     match ops.get(index + 8)? {
-        MirOp::AddByteToWordMem { mem, value }
+        MirOp::AddByteToWordMem { mem, value, low: crate::mir6502::MirWordLowInput::Memory }
             if mem == &target_lo && value == &MirValue::PointerCell(value_slot.clone()) => {}
         _ => return None,
     }
@@ -1914,10 +1914,12 @@ fn next_style_word_store_forward_at(
                 width: MirWidth::Byte,
             },
             MirOp::AddByteToWordMem {
+                low: crate::mir6502::MirWordLowInput::Memory,
                 mem: target_lo.clone(),
                 value: MirValue::PointerCell(value_slot),
             },
             MirOp::AddByteToWordMem {
+                low: crate::mir6502::MirWordLowInput::Memory,
                 mem: target_lo,
                 value: MirValue::ConstU8(const_value),
             },
@@ -2239,6 +2241,7 @@ fn staged_byte_word_update_at(
 
     let update = match op {
         MirBinaryOp::Add => MirOp::AddByteToWordMem {
+            low: crate::mir6502::MirWordLowInput::Memory,
             mem: target,
             value: MirValue::PointerCell(value_source),
         },
@@ -2278,6 +2281,7 @@ fn direct_byte_word_update_at(
 
     let update = match op {
         MirBinaryOp::Add => MirOp::AddByteToWordMem {
+            low: crate::mir6502::MirWordLowInput::Memory,
             mem: target,
             value: MirValue::PointerCell(value_source),
         },
@@ -2344,6 +2348,7 @@ fn forwarded_staged_byte_word_update_at(
 
     let update = match op {
         MirBinaryOp::Add => MirOp::AddByteToWordMem {
+            low: crate::mir6502::MirWordLowInput::Memory,
             mem: target,
             value: MirValue::PointerCell(value_source),
         },

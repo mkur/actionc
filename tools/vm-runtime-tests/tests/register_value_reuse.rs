@@ -133,3 +133,54 @@ fn indirect_write_to_the_index_changes_the_following_addition() {
         assert_eq!(vm.bus().ram().read_word(0x8080), 513);
     }
 }
+
+#[test]
+fn compound_update_preserves_flags_and_the_conditional_high_write() {
+    // Execute the selected update in isolation to cover wrap and zero
+    // addends which the loop would exclude or run indefinitely.
+    let tail = [0x18, 0x6d, 0, 6, 0x85, 0xe2, 0x90, 2, 0xe6, 0xe3];
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let run = |enabled| {
+            let config = Mir6502Config {
+                enable_register_value_reuse: enabled,
+                ..Mir6502Config::optimized()
+            };
+            let output = compile(SOURCE, runtime, &config);
+            let low: &[u8] = if enabled { &[0x98] } else { &[0xa5, 0xe2] };
+            let update = [low, &tail].concat();
+            assert!(output.bytes.windows(update.len()).any(|w| w == update));
+            let (mut vm, _) = support::vm_for(runtime);
+            let mut observed = Vec::new();
+            for index in [0u16, 127, 255, 0x7fff, 0xffff] {
+                for add in [0u8, 1, 255] {
+                    let ram = vm.bus_mut().ram_mut();
+                    ram.map(0x680, &[0xa4, 0xe2]).unwrap(); // Y = low
+                    ram.map(0x682, &update).unwrap();
+                    ram.write_word(0xe2, index);
+                    ram.write(0x600, add);
+                    vm.set_pc(0x680);
+                    let end = 0x682 + update.len() as u16;
+                    let mut increment = false;
+                    for _ in 0..8 {
+                        let pc = vm.cpu().registers().pc;
+                        if pc == end {
+                            break;
+                        }
+                        increment |= pc == end - 2;
+                        vm.step_cpu().unwrap();
+                    }
+                    let r = vm.cpu().registers();
+                    assert_eq!(r.pc, end);
+                    assert_eq!(increment, (index & 255) + u16::from(add) > 255);
+                    assert_eq!(
+                        vm.bus().ram().read_word(0xe2),
+                        index.wrapping_add(u16::from(add))
+                    );
+                    observed.push((r.a, r.y, r.status & 0xc3));
+                }
+            }
+            observed
+        };
+        assert_eq!(run(false), run(true));
+    }
+}

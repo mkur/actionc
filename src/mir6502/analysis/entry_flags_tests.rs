@@ -75,6 +75,7 @@ fn callee_entry_flags_distinguish_masks_missing_facts_and_nested_inputs() {
 #[test]
 fn callee_entry_flags_do_not_kill_inputs_at_may_clobbers() {
     let op = MirOp::AddByteToWordMem {
+        low: crate::mir6502::MirWordLowInput::Memory,
         mem: MirMem::FixedZeroPage(MirFixedZpSlot(0xA0)),
         value: MirValue::ConstU8(1),
     };

@@ -821,6 +821,14 @@ pub struct MirBlockParam {
     pub width: MirWidth,
 }
 
+/// Only late cleanup can select Y, after proving the preceding paged
+/// store left the destination's low byte unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MirWordLowInput {
+    Memory,
+    Y,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MirOp {
     LoadImm {
@@ -924,6 +932,7 @@ pub enum MirOp {
         carry_out: MirCarryOut,
     },
     AddByteToWordMem {
+        low: MirWordLowInput,
         mem: MirMem,
         value: MirValue,
     },

@@ -75,7 +75,7 @@ fn paged_zero_only_replaces_the_immediate_even_across_page_carry() {
             let indexed = &[0xbd, 1, 0x80];
             assert_eq!(count(&before.bytes, indexed), 2);
             assert_eq!(count(&after.bytes, indexed), 1);
-            let transfers = usize::from(base == "$8200");
+            let transfers = 2 * usize::from(base == "$8200");
             assert_eq!(count(&after.bytes, &[0x91, 0xac, 0x98]), transfers);
             assert_eq!(before.bytes.len() - after.bytes.len(), 7 + transfers);
         }

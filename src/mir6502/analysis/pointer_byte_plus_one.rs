@@ -72,6 +72,7 @@ pub(in crate::mir6502) fn shape(ops: &[MirOp]) -> Result<Shape, Blocker> {
             offset,
         },
         MirOp::AddByteToWordMem {
+            low: crate::mir6502::MirWordLowInput::Memory,
             mem: MirMem::FixedZeroPage(next),
             value: MirValue::ConstU8(1),
         },

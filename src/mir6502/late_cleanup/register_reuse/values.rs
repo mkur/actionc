@@ -58,12 +58,22 @@ pub(in crate::mir6502::late_cleanup) fn apply(
     let access = memory.map(|m| ranges::Access::from_parts(&program.globals, &program.routines, m));
     let known = MirKnownCalleeSummaries::analyze_for_rewriting(program);
     for routine in program.routines.iter_mut().filter(|r| candidate(r)) {
-        // Each rewrite consumes exactly one load and creates none.
+        // Each edit consumes one explicit or implicit load and creates none.
         let rounds = 1 + routine
             .blocks
             .iter()
             .flat_map(|b| &b.ops)
-            .filter(|op| matches!(op, MirOp::LoadImm { .. } | MirOp::Load { .. }))
+            .filter(|op| {
+                matches!(
+                    op,
+                    MirOp::LoadImm { .. }
+                        | MirOp::Load { .. }
+                        | MirOp::AddByteToWordMem {
+                            low: MirWordLowInput::Memory,
+                            ..
+                        }
+                )
+            })
             .count();
         let start = edits.len();
         let result = MirPostHomeRewriteDriver::with_max_rounds(rounds)
@@ -210,13 +220,18 @@ fn indexed(
 
 fn y_candidate(b: &MirBlock) -> Option<PagedIndex<'_>> {
     let index = paged_index(&b.ops)?;
-    let MirOp::Load {
-        dst: MirDef::Reg(MirReg::A),
-        src: MirAddr::Direct(mem),
-        width: MirWidth::Byte,
-    } = b.ops.get(index.next)?
-    else {
-        return None;
+    let mem = match b.ops.get(index.next)? {
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(mem),
+            width: MirWidth::Byte,
+        }
+        | MirOp::AddByteToWordMem {
+            mem,
+            low: MirWordLowInput::Memory,
+            ..
+        } => mem,
+        _ => return None,
     };
     (mem == index.lo).then_some(index)
 }
@@ -249,12 +264,24 @@ fn from_y(
 ) -> Option<(Edit, MirPostHomeRewritePlan)> {
     let index = y_candidate(b)?;
     preserves_index(r, c, b, a, &index).ok()?;
-    let rule = "late-index-low-y";
     let k = index.next;
-    let replacement = MirOp::Move {
-        dst: MirDef::Reg(MirReg::A),
-        src: MirValue::Def(MirDef::Reg(MirReg::Y)),
-        width: MirWidth::Byte,
+    let (rule, replacement) = match &b.ops[k] {
+        MirOp::AddByteToWordMem { mem, value, .. } => (
+            "late-word-add-y",
+            MirOp::AddByteToWordMem {
+                mem: mem.clone(),
+                value: value.clone(),
+                low: MirWordLowInput::Y,
+            },
+        ),
+        _ => (
+            "late-index-low-y",
+            MirOp::Move {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirValue::Def(MirDef::Reg(MirReg::Y)),
+                width: MirWidth::Byte,
+            },
+        ),
     };
     let plan = structural_plan(
         r,

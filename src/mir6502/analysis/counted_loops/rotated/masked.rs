@@ -226,6 +226,7 @@ pub(in crate::mir6502) fn analyze(
     let advance = block_by_id(r, l.exit)?;
     let [
         MirOp::AddByteToWordMem {
+            low: crate::mir6502::MirWordLowInput::Memory,
             mem: ptr,
             value: MirValue::ConstU8(step),
         },

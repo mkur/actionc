@@ -2558,6 +2558,7 @@ fn materialize_pointer_byte_offset_to_action_staging(
     for (op, value) in tail {
         out.push(match op {
             MirBinaryOp::Add => MirOp::AddByteToWordMem {
+                low: crate::mir6502::MirWordLowInput::Memory,
                 mem: accumulator.clone(),
                 value: MirValue::ConstU8(*value),
             },

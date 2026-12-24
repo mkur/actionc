@@ -1757,6 +1757,16 @@ between address materialization and the indirect access:
   contains the scaled low-byte index. It supports only byte offsets zero and
   one under the verifier's ordered-access protocol.
 
+After a scale-one paged store, late cleanup may select the Y low-byte
+input of `AddByteToWordMem` for the same index word. The default input
+is memory. The Y form requires a fixed page-aligned base, coherent word
+lanes and an adjacent matching pair. The guarded write range and pointer
+writes must exclude both index bytes at selection and final replay.
+The operation reads Y in place of its implicit low-byte read. It still
+reads the addend, even if the addend aliases the destination. Both forms
+clear carry, add, write low and increment high only on carry. The high
+byte remains an input on either path. Subtraction always reads memory.
+
 These consumers are MIR6502 addressing decisions. NIR continues to describe the
 typed base, index, element size, and byte offset without encoding A/X/Y or a
 6502 pointer-pair strategy. Pointer-backed and otherwise dynamic bases do not

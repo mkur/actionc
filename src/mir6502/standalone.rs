@@ -439,7 +439,7 @@ pub(super) fn visit_op_storage(
             source: MirByteIndexedSource::FixedIndirectY { .. },
             ..
         } => {}
-        MirOp::AddByteToWordMem { mem: target, value }
+        MirOp::AddByteToWordMem { mem: target, value, .. }
         | MirOp::SubByteFromWordMem { mem: target, value } => {
             record_mem_storage(target, globals, statics);
             visit_value_storage(value, globals, statics);
@@ -699,7 +699,7 @@ fn rebase_op(
             source: MirByteIndexedSource::FixedIndirectY { .. },
             ..
         } => {}
-        MirOp::AddByteToWordMem { mem, value } | MirOp::SubByteFromWordMem { mem, value } => {
+        MirOp::AddByteToWordMem { mem, value, .. } | MirOp::SubByteFromWordMem { mem, value } => {
             rebase_mem(mem, globals, statics)?;
             rebase_value(value, routines, globals, statics)?;
         }

@@ -127,6 +127,7 @@ fn pointer_byte_plus_one_facts_reject_live_machine_state_and_incomplete_source()
         "a declared may-write is not initialization"
     );
     r.blocks[0].ops[i] = MirOp::AddByteToWordMem {
+        low: crate::mir6502::MirWordLowInput::Memory,
         mem: MirMem::FixedZeroPage(MirFixedZpSlot(0xAE)),
         value: MirValue::ConstU8(0),
     };

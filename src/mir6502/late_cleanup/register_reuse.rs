@@ -13,6 +13,7 @@ use crate::mir6502::{
 };
 
 mod ranges;
+pub(in crate::mir6502) use ranges::guarded_word_input;
 pub(super) mod values;
 
 #[derive(Default)]

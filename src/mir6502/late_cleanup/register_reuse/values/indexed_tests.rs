@@ -229,3 +229,59 @@ fn y_proof_requires_an_unchanged_word_and_fixed_page_alignment() {
         assert_eq!(count(&q, &m), 0, "change {change}");
     }
 }
+
+#[test]
+fn compound_low_input_is_explicit_and_needs_the_same_proof() {
+    let (mut p, m) = marking();
+    for value in [
+        MirValue::ConstU8(0),
+        MirValue::ConstU8(1),
+        MirValue::ConstU8(255),
+        MirValue::PointerCell(glob(0)),
+    ] {
+        p.routines[0].blocks[1].ops[2] = MirOp::AddByteToWordMem {
+            mem: glob(0),
+            value: value.clone(),
+            low: MirWordLowInput::Memory,
+        };
+        let mut q = p.clone();
+        let edits = apply(&mut q, Some(&m), &Trace::disabled()).unwrap();
+        assert_eq!(edits.len(), 1);
+        let op = &q.routines[0].blocks[1].ops[2];
+        assert_eq!(
+            op,
+            &MirOp::AddByteToWordMem {
+                mem: glob(0),
+                value: value.clone(),
+                low: MirWordLowInput::Y
+            }
+        );
+        let effects = classify_op(op);
+        assert!(effects.reads_reg(MirReg::Y));
+        assert_eq!(
+            effects.memory.reads(&glob(0)),
+            matches!(value, MirValue::PointerCell(_))
+        );
+        assert!(effects.memory.reads(&glob(1)) && effects.memory.may_write(&glob(1)));
+        assert!(effects.memory.definitely_writes(&glob(0)));
+        assert!(!effects.memory.definitely_writes(&glob(1)));
+        assert_eq!(count(&q, &m), 0);
+        let mut bad = q.clone();
+        bad.routines[0].blocks[1].ops.remove(0);
+        assert!(
+            crate::mir6502::verify_program(&bad, MirPhase::PreEmission)
+                .unwrap_err()
+                .iter()
+                .any(|e| e.message.contains("Y word input"))
+        );
+        if let MirOp::AddByteToWordMem { mem, .. } = &mut q.routines[0].blocks[1].ops[2] {
+            *mem = glob(1);
+        }
+        assert!(
+            crate::mir6502::verify_program(&q, MirPhase::PreEmission)
+                .unwrap_err()
+                .iter()
+                .any(|e| e.message.contains("Y word input"))
+        );
+    }
+}

@@ -2720,9 +2720,9 @@ fn emit_op(
                 "word memory update target is not emit-ready",
             ),
         },
-        MirOp::AddByteToWordMem { mem, value } => match ctx.layout.direct_mem(routine, mem) {
+        MirOp::AddByteToWordMem { mem, value, low } => match ctx.layout.direct_mem(routine, mem) {
             Some(mem) => {
-                emit_byte_to_word_mem(ctx, routine, block, MirBinaryOp::Add, mem, value, emitter)
+                emit_byte_to_word_mem(ctx, routine, block, MirBinaryOp::Add, mem, *low, value, emitter)
             }
             None => unsupported(
                 ctx,
@@ -2733,7 +2733,7 @@ fn emit_op(
         },
         MirOp::SubByteFromWordMem { mem, value } => match ctx.layout.direct_mem(routine, mem) {
             Some(mem) => {
-                emit_byte_to_word_mem(ctx, routine, block, MirBinaryOp::Sub, mem, value, emitter)
+                emit_byte_to_word_mem(ctx, routine, block, MirBinaryOp::Sub, mem, super::MirWordLowInput::Memory, value, emitter)
             }
             None => unsupported(
                 ctx,
@@ -5519,10 +5519,14 @@ fn emit_byte_to_word_mem(
     block: MirBlockId,
     op: MirBinaryOp,
     mem: ResolvedMem,
+    low: super::MirWordLowInput,
     value: &MirValue,
     emitter: &mut TrackedEmitter,
 ) {
-    emit_lda_mem(mem, emitter);
+    match low {
+        super::MirWordLowInput::Memory => emit_lda_mem(mem, emitter),
+        super::MirWordLowInput::Y => emitter.emit_tya(),
+    }
     emit_carry(
         Some(match op {
             MirBinaryOp::Add => MirCarryIn::Clear,

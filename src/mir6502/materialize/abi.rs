@@ -663,7 +663,7 @@ fn op_references_param_storage(op: &MirOp) -> bool {
             source: MirByteIndexedSource::FixedIndirectY { .. },
             ..
         } => false,
-        MirOp::AddByteToWordMem { mem, value } | MirOp::SubByteFromWordMem { mem, value } => {
+        MirOp::AddByteToWordMem { mem, value, .. } | MirOp::SubByteFromWordMem { mem, value } => {
             mem_references_param_storage(mem) || value_references_param_storage(value)
         }
         MirOp::OffsetPointerByIndirectByte { dst, .. }

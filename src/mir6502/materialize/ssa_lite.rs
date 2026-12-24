@@ -3181,9 +3181,9 @@ fn rewrite_mir_copy_prop_const_op(
                 count,
             )
         }
-        MirOp::AddByteToWordMem { mem, value } => {
+        MirOp::AddByteToWordMem { mem, value, low } => {
             let (value, count) = rewrite_mir_copy_prop_const_value(value, env);
-            (MirOp::AddByteToWordMem { mem, value }, count)
+            (MirOp::AddByteToWordMem { mem, value, low }, count)
         }
         MirOp::SubByteFromWordMem { mem, value } => {
             let (value, count) = rewrite_mir_copy_prop_const_value(value, env);

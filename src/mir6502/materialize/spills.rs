@@ -2506,7 +2506,7 @@ fn remap_op_spills(op: &mut MirOp, remap: &BTreeMap<MirSpillId, MirSpillId>) {
             source: MirByteIndexedSource::FixedIndirectY { .. },
             ..
         } => {}
-        MirOp::AddByteToWordMem { mem, value } | MirOp::SubByteFromWordMem { mem, value } => {
+        MirOp::AddByteToWordMem { mem, value, .. } | MirOp::SubByteFromWordMem { mem, value } => {
             remap_mem_spills(mem, remap);
             remap_value_spills(value, remap);
         }
@@ -2663,7 +2663,7 @@ pub(in crate::mir6502) fn remap_op_spills_to_zero_page(op: &mut MirOp, remap: &B
             source: MirByteIndexedSource::FixedIndirectY { .. },
             ..
         } => {}
-        MirOp::AddByteToWordMem { mem, value } | MirOp::SubByteFromWordMem { mem, value } => {
+        MirOp::AddByteToWordMem { mem, value, .. } | MirOp::SubByteFromWordMem { mem, value } => {
             remap_mem_spills_to_zero_page(mem, remap);
             remap_value_spills_to_zero_page(value, remap);
         }
@@ -2826,7 +2826,7 @@ where
             source: MirByteIndexedSource::FixedIndirectY { .. },
             ..
         } => {}
-        MirOp::AddByteToWordMem { mem, value } | MirOp::SubByteFromWordMem { mem, value } => {
+        MirOp::AddByteToWordMem { mem, value, .. } | MirOp::SubByteFromWordMem { mem, value } => {
             visitor(mem);
             visit_value_mems(value, visitor);
         }
@@ -2967,7 +2967,7 @@ fn collect_op_spills(op: &MirOp, spills: &mut Vec<MirSpillId>) {
             source: MirByteIndexedSource::FixedIndirectY { .. },
             ..
         } => {}
-        MirOp::AddByteToWordMem { mem, value } | MirOp::SubByteFromWordMem { mem, value } => {
+        MirOp::AddByteToWordMem { mem, value, .. } | MirOp::SubByteFromWordMem { mem, value } => {
             collect_mem_spills(mem, spills);
             collect_value_spills(value, spills);
         }

@@ -659,7 +659,7 @@ impl MirVerifier<'_> {
                     ));
                 }
             }
-            self.verify_scaled_y_protocol(routine, block.label.as_str(), &block.ops);
+            self.verify_scaled_y_protocol(routine, block);
 
             match &block.terminator {
                 MirTerminator::Jump(edge) => self.verify_edge(
@@ -1378,7 +1378,7 @@ impl MirVerifier<'_> {
                     ));
                 }
             }
-            MirOp::AddByteToWordMem { mem, value } | MirOp::SubByteFromWordMem { mem, value } => {
+            MirOp::AddByteToWordMem { mem, value, .. } | MirOp::SubByteFromWordMem { mem, value } => {
                 self.verify_mem(routine, block, &routine.frame, mem, static_ids, global_ids);
                 if let super::ir::MirValue::PointerCell(value_mem) = value {
                     self.verify_mem(
@@ -2516,12 +2516,22 @@ impl MirVerifier<'_> {
         }
     }
 
-    fn verify_scaled_y_protocol(&mut self, routine: &MirRoutine, block: &str, ops: &[MirOp]) {
+    fn verify_scaled_y_protocol(&mut self, routine: &MirRoutine, body: &super::ir::MirBlock) {
+        let block = body.label.as_str();
+        let ops = &body.ops;
         let mut prepared = Vec::<(MirPointerPair, MirValue)>::new();
         let mut active_index = None::<MirValue>;
         let mut active_offset = 0u16;
 
         for (op_index, op) in ops.iter().enumerate() {
+            if let MirOp::AddByteToWordMem { mem, low: super::MirWordLowInput::Y, .. } = op
+                && (self.phase != MirPhase::PreEmission
+                    || !super::late_cleanup::guarded_word_input(routine, body, op_index, mem))
+            {
+                self.diagnostics.push(MirDiagnostic::block(
+                    &routine.name, block, "Y word input needs an adjacent matching paged store",
+                ));
+            }
             match op {
                 MirOp::MaterializeIndexedAddress {
                     consumer: MirAddressConsumer::PagedIndirectIndexedY(pair),

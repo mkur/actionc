@@ -11,6 +11,7 @@ pub(in crate::mir6502) use scoped::MaskedReads;
 use super::parameter_homes::InvocationHomes;
 mod pruning;
 mod register_reuse;
+pub(super) use register_reuse::guarded_word_input;
 
 use super::{
     Mir6502Config, MirDiagnostic, PreEmission, RewriteInput,

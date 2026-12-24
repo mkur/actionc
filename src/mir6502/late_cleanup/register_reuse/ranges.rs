@@ -430,3 +430,20 @@ pub(super) mod tests {
         }
     }
 }
+
+/// Recheck structure on the final CFG. Physical disjointness and RAM
+/// eligibility are proved separately by the transaction's placement replay.
+pub(in crate::mir6502) fn guarded_word_input(
+    r: &MirRoutine,
+    b: &MirBlock,
+    k: usize,
+    mem: &MirMem,
+) -> bool {
+    let Some(index) = crate::mir6502::analysis::machine_values::paged_index(&b.ops) else {
+        return false;
+    };
+    if index.next != k || mem != index.lo {
+        return false;
+    }
+    MirCfg::from_routine(r).is_ok_and(|cfg| word_max(r, &cfg, b, index.hi).is_ok())
+}

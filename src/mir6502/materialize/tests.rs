@@ -7028,6 +7028,7 @@ fn word_memory_update_commuted_add_const_uses_byte_to_word_update() {
         matches!(
             ops.as_slice(),
             [MirOp::AddByteToWordMem {
+                low: crate::mir6502::MirWordLowInput::Memory,
                 mem,
                 value: MirValue::ConstU8(2),
             }] if mem == &update_mem
@@ -8903,6 +8904,7 @@ fn key_style_updated_pointer_deref_keeps_pointer_in_scratch_pair() {
                 width: MirWidth::Byte,
             },
             MirOp::AddByteToWordMem {
+                low: crate::mir6502::MirWordLowInput::Memory,
                 mem: param_lo.clone(),
                 value: MirValue::PointerCell(value_slot.clone()),
             },
@@ -9150,6 +9152,7 @@ fn next_style_binary_word_store_producer_initializes_return_word_directly() {
             MirOp::Store { .. },
             MirOp::AddByteToWordMem { mem: add_mem, .. },
             MirOp::AddByteToWordMem {
+                low: crate::mir6502::MirWordLowInput::Memory,
                 mem: const_mem,
                 value: MirValue::ConstU8(5),
             },
@@ -19739,6 +19742,7 @@ fn mir_copy_prop_forwards_const_temp_into_byte_to_word_mem_update() {
                 width: MirWidth::Byte,
             },
             MirOp::AddByteToWordMem {
+                low: crate::mir6502::MirWordLowInput::Memory,
                 mem: MirMem::ZeroPage(MirZpSlot(1)),
                 value: MirValue::Def(value),
             },

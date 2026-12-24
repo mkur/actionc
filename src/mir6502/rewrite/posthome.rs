@@ -129,6 +129,7 @@ fn estimated_op_cost(op: &MirOp) -> (u16, u16) {
         }
         MirOp::UpdateReg { .. } => (1, 2),
         MirOp::UpdateIndexedMem { .. } => (3, 7),
+        MirOp::AddByteToWordMem { low: crate::mir6502::MirWordLowInput::Y, .. } => (7, 11),
         MirOp::AddByteToWordMem { .. } | MirOp::SubByteFromWordMem { .. } => (8, 12),
         MirOp::OffsetPointerByIndirectByte { .. } => (15, 24),
         MirOp::OffsetPointerByIndirectBytePlusOne { .. } => (21, 34),

@@ -174,6 +174,8 @@ pub(in crate::mir6502) struct MirMemoryEffects {
     /// Point identities retained by the block-local compatibility queries.
     pub reads: Vec<MirMem>,
     pub definite_writes: Vec<MirMem>,
+    /// A one-byte write executed only on the carry path.
+    pub conditional_write: Option<MirMem>,
     pub may_write_any: bool,
     /// Aggregate uncertainty for ordering/both-direction barriers. A directional
     /// footprint must consult its own read/write fields instead.
@@ -211,11 +213,11 @@ impl MirMemoryEffects {
     }
 
     pub(in crate::mir6502) fn may_write(&self, mem: &MirMem) -> bool {
-        self.may_write_any || self.definitely_writes(mem)
+        self.may_write_any || self.definitely_writes(mem) || self.conditional_write.as_ref() == Some(mem)
     }
 
     pub(in crate::mir6502) fn may_write_compat(&self, mem: &MirMem) -> bool {
-        self.may_write_any_compat || self.definitely_writes(mem)
+        self.may_write_any_compat || self.definitely_writes(mem) || self.conditional_write.as_ref() == Some(mem)
     }
 }
 
@@ -635,13 +637,27 @@ pub(in crate::mir6502) fn classify_op(op: &MirOp) -> MirOpEffectSummary {
             set_register(&mut summary.machine.register_reads, MirReg::X);
             write_zn(&mut summary.machine.flag_writes);
         }
-        MirOp::AddByteToWordMem { mem, value } | MirOp::SubByteFromWordMem { mem, value } => {
+        MirOp::AddByteToWordMem { mem, value, .. } | MirOp::SubByteFromWordMem { mem, value } => {
             let high = offset_mem(mem, 1);
-            record_memory_read(mem, &mut summary);
+            let from_y = matches!(op, MirOp::AddByteToWordMem {
+                low: crate::mir6502::MirWordLowInput::Y, ..
+            });
+            if from_y {
+                set_register(&mut summary.machine.register_reads, MirReg::Y);
+            } else {
+                record_memory_read(mem, &mut summary);
+            }
             record_memory_read(&high, &mut summary);
             record_value(value, &mut summary);
             record_definite_memory_write(mem, &mut summary);
-            record_definite_memory_write(&high, &mut summary);
+            if from_y {
+                // A proved Y input can only target a global. INC touches
+                // its high byte only on carry. Retain the old high input.
+                push_unique_range(&mut summary.memory.direct_writes, &high, 1);
+                summary.memory.conditional_write = Some(high);
+            } else {
+                record_definite_memory_write(&high, &mut summary);
+            }
             summary.machine.conservative_register_clobbers.a = true;
             summary.machine.flag_clobbers = MirFlagSet::all();
         }
@@ -2284,6 +2300,7 @@ mod tests {
             (
                 MirOpKind::AddByteToWordMem,
                 MirOp::AddByteToWordMem {
+                    low: crate::mir6502::MirWordLowInput::Memory,
                     mem: spill(1, 0),
                     value: temp_value(2),
                 },
