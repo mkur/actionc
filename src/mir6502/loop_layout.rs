@@ -1,5 +1,4 @@
 //! Size-neutral loop layout at the selected origin.
-#![allow(dead_code)] // Selection is connected once linked validation is in place.
 
 use super::analysis::{cfg::MirCfg, dominance::MirDominance};
 use super::ir::*;
@@ -51,7 +50,7 @@ impl Plan {
 }
 
 fn direct_jump(block: &MirBlock, to: MirBlockId) -> bool {
-    matches!(&block.terminator,MirTerminator::Jump(e) if e.target==to && e.args.is_empty())
+    matches!(&block.terminator, MirTerminator::Jump(e) if e.target == to && e.args.is_empty())
 }
 
 fn movable(block: &MirBlock) -> bool {
@@ -186,4 +185,131 @@ fn discover(r: &MirRoutine) -> Vec<Plan> {
             })
         })
         .collect()
+}
+
+use super::{preparation::Executable, trace::Trace};
+use cost::{Change, Image};
+
+fn conflict(a: &Change, b: &Change) -> bool {
+    // Shared incoming fixups also couple otherwise disjoint intervals.
+    !a.edges.is_disjoint(&b.edges)
+        || a.edges.iter().any(|&pc| b.rotation.contains(pc))
+        || b.edges.iter().any(|&pc| a.rotation.contains(pc))
+        || (a.plan.routine == b.plan.routine
+            && (a.plan.original.contains(&b.plan.entry)
+                || b.plan.original.contains(&a.plan.entry)
+                || a.plan
+                    .original
+                    .iter()
+                    .any(|id| b.plan.original.contains(id))))
+}
+
+fn proposals(image: &Image<'_>, plans: Vec<Plan>, trace: &Trace) -> Vec<Change> {
+    let mut candidates = Vec::new();
+    for plan in plans {
+        let id = plan.routine;
+        let h = plan.header;
+        let Some(r) = image.exe.program.routines.iter().find(|r| r.id == id) else {
+            continue;
+        };
+        match cost::price(image, r, plan) {
+            Ok(c) => {
+                trace.event("loop-layout-price", || {
+                    serde_json::json!({
+                    "routine": id.0, "header": h.0, "before": c.plan.original.iter().map(|b|b.0).collect::<Vec<_>>(),
+                    "after": c.plan.order().map(|b|b.0).collect::<Vec<_>>(),
+                    "trips": c.cost.trips, "entry_cost": c.cost.entry, "trip_saving": c.cost.saving
+                    })
+                });
+                candidates.push(c);
+            }
+            Err(reason) => {
+                trace.event(
+                    "loop-layout-refusal",
+                    || serde_json::json!({"routine": id.0, "header": h.0, "reason": reason}),
+                );
+            }
+        }
+    }
+    let mut excluded = vec![false; candidates.len()];
+    for (i, c) in candidates.iter().enumerate() {
+        for j in 0..i {
+            if conflict(c, &candidates[j]) {
+                excluded[i] = true;
+                excluded[j] = true;
+            }
+        }
+    }
+    candidates.into_iter().zip(excluded).filter_map(|(c, overlap)| {
+        if overlap {
+            trace.event("loop-layout-refusal", || {
+                    serde_json::json!({"routine": c.plan.routine.0, "header": c.plan.header.0, "reason": "conflict"})
+                });
+            None
+        } else {Some(c)}
+    }).collect()
+}
+
+/// Only finalization of the group is speculative. Never replay any of the
+/// earlier helper, home or inline choices to price a block order.
+pub(super) fn select(
+    control: Executable,
+    trace: &Trace,
+    finalize: impl FnOnce(MirProgram, &Trace) -> Result<Executable, Vec<super::MirDiagnostic>>,
+) -> Executable {
+    let mut plans: Vec<_> = control.program.routines.iter().flat_map(discover).collect();
+    if plans.is_empty() {
+        trace.skipped("loop-layout", "no-loop");
+        return control;
+    }
+    plans.sort_by_key(|p| (p.routine, p.header));
+    let Some(image) = Image::new(&control) else {
+        trace.skipped("loop-layout", "missing-layout");
+        return control;
+    };
+    let changes = proposals(&image, plans, trace);
+    if changes.is_empty() {
+        trace.skipped("loop-layout", "no-profitable-group");
+        return control;
+    }
+    let mut program = control.program.clone();
+    for c in &changes {
+        if !program
+            .routines
+            .iter_mut()
+            .find(|r| r.id == c.plan.routine)
+            .is_some_and(|r| c.plan.apply(r))
+        {
+            trace.skipped("loop-layout", "stale-order");
+            return control;
+        }
+    }
+    trace.count("loop_layout_trials", 1);
+    let attempt = trace.child("loop-layout", "grouped-finalization");
+    let result = finalize(program, &attempt)
+        .map_err(|_| "finalization")
+        .and_then(|trial| {
+            validation::check(&image, &trial, &changes)?;
+            Ok(trial)
+        });
+    let outcome = match &result {
+        Ok(_) => "accepted",
+        Err(_) => "rejected",
+    };
+    attempt.event("loop-layout-group", || {
+        serde_json::json!({
+            "outcome": outcome, "reason": result.as_ref().err(),
+            "sites": changes.iter().map(|c| serde_json::json!({
+                "routine": c.plan.routine.0, "header": c.plan.header.0, "trips": c.cost.trips,
+                // Validation requires measured and predicted costs to agree.
+                "verified_entry_cost": result.is_ok().then_some(c.cost.entry),
+                "verified_trip_saving": result.is_ok().then_some(c.cost.saving),
+            })).collect::<Vec<_>>()
+        })
+    });
+    attempt.event(
+        "attempt-end",
+        || serde_json::json!({"scope":"attempt", "status": outcome}),
+    );
+    result.unwrap_or(control)
 }

@@ -379,3 +379,76 @@ fn validate_real_permutations_and_refuse_bad_fixups_or_unrelated_changes() {
         assert!(check(&bad).is_err());
     }
 }
+
+#[test]
+fn one_attempt_for_two_loops_and_exact_rollback_on_failure() {
+    let n = nir(r#"
+BYTE ARRAY flags(8192)=$8000
+CARD first=$0600, stride=$0602, k=$E4
+PROC Main()
+  k=first
+  WHILE k<=8191 DO
+    flags(k)=0
+    k==+stride
+  OD
+  k=first
+  WHILE k<=4095 DO
+    flags(k)=1
+    k==+stride
+  OD
+RETURN
+"#);
+    let mut image = control(&n, 0x3000);
+    image.trace_snapshot = Some(27);
+    let changes = priced(&image);
+    assert_eq!(changes.len(), 2);
+    for failure in 0..3 {
+        let mut calls = 0;
+        let selected = super::select(image.clone(), &Trace::disabled(), |program, t| {
+            calls += 1;
+            if failure == 1 {
+                return Err(vec![]);
+            }
+            let mut trial = finalize_output(&n, program, 0x3000, Runtime::Standalone, t)?;
+            if failure == 2 {
+                trial.output.bytes[changes[1].rotation.head] ^= 1;
+            }
+            Ok(trial)
+        });
+        assert_eq!(calls, 1);
+        if failure == 0 {
+            assert_ne!(selected.output.bytes, image.output.bytes);
+            assert!(
+                selected
+                    .program
+                    .routines
+                    .iter()
+                    .flat_map(super::discover)
+                    .next()
+                    .is_none()
+            );
+        } else {
+            assert_eq!(selected.output, image.output);
+            assert_eq!(selected.program, image.program);
+            assert_eq!(selected.trace_snapshot, Some(27));
+        }
+    }
+    let n = nir("BYTE result=$0600\nPROC Main() result=7 RETURN");
+    super::select(control(&n, 0x3000), &Trace::disabled(), |_, _| {
+        panic!("unnecessary trial")
+    });
+}
+
+#[test]
+fn interacting_candidates_are_both_excluded() {
+    let image = control(&nir(MARK), 0x3000);
+    let plan = super::discover(&image.program.routines[0]).remove(0);
+    assert!(
+        super::proposals(
+            &super::cost::Image::new(&image).unwrap(),
+            vec![plan.clone(), plan],
+            &Trace::disabled()
+        )
+        .is_empty()
+    );
+}

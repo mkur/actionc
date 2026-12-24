@@ -661,3 +661,79 @@ fn selected_artifact_ranges_and_homes_follow_acceptance_and_rollback() {
         }
     }
 }
+
+#[test]
+fn loop_layout_uses_one_finalization_and_selects_its_own_snapshot() {
+    let input = nir("BYTE ARRAY flags(8192)=$8000
+         CARD first=$0600, stride=$0602, k=$E4
+         PROC Main()
+           k=first
+           WHILE k<=8191 DO flags(k)=0 k==+stride OD
+         RETURN");
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let run = |enabled, peepholes| {
+            let config = Mir6502Config {
+                enable_loop_layout: enabled,
+                enable_peepholes: peepholes,
+                ..Mir6502Config::optimized()
+            };
+            let mut trace = Mir6502Trace::default();
+            let output =
+                mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, &mut trace)
+                    .unwrap();
+            assert_eq!(
+                output,
+                mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime)
+                    .unwrap()
+            );
+            let mut truncated = Mir6502Trace::new(TraceOptions {
+                max_bytes: 1,
+                ..TraceOptions::default()
+            });
+            assert_eq!(
+                output,
+                mir6502::generate_output_with_trace(
+                    &input,
+                    0x3000,
+                    &config,
+                    runtime,
+                    &mut truncated
+                )
+                .unwrap()
+            );
+            if enabled && peepholes {
+                let events = trace.events();
+                let group = events
+                    .iter()
+                    .find(|e| e.kind == "loop-layout-group")
+                    .unwrap();
+                assert_eq!(group.data["outcome"], "accepted");
+                let last = events
+                    .iter()
+                    .rev()
+                    .find(|e| e.kind == "snapshot" && e.data["stage"] == "pre-emission")
+                    .unwrap();
+                assert_eq!(trace.manifest()["final_snapshot"], last.id);
+                assert_eq!(trace.manifest()["work"]["loop_layout_trials"], 1);
+            } else {
+                assert!(trace.manifest()["work"]["loop_layout_trials"].is_null());
+            }
+            (output, trace.manifest()["work"].clone())
+        };
+        let (control, before) = run(false, true);
+        let (chosen, after) = run(true, true);
+        assert_ne!(control.bytes, chosen.bytes);
+        assert_eq!(
+            after["emission_invocations"],
+            before["emission_invocations"].as_u64().unwrap() + 1
+        );
+        for key in [
+            "materializations",
+            "parameter_home_trials",
+            "widened_byte_product_trials",
+        ] {
+            assert_eq!(before[key], after[key]);
+        }
+        assert_eq!(run(false, false), run(true, false));
+    }
+}
