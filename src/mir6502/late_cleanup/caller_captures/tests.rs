@@ -17,6 +17,10 @@ fn named<'a>(p: &'a mut MirProgram, name: &str) -> &'a mut MirRoutine {
     p.routines.iter_mut().find(|r| r.name == name).unwrap()
 }
 
+fn calls(op: &MirOp, target: RoutineId) -> bool {
+    matches!(op, MirOp::Call { target: MirCallTarget::Routine(id), .. } if *id == target)
+}
+
 #[test]
 fn equality_needs_the_surviving_save_and_every_edge() {
     let mut x = image(
@@ -71,10 +75,7 @@ fn equality_needs_the_surviving_save_and_every_edge() {
         .blocks
         .iter()
         .flat_map(|b| &b.ops)
-        .find(|op| {
-            matches!(op,
-        MirOp::Call {target:MirCallTarget::Routine(id),..} if *id==target)
-        })
+        .find(|op| calls(op, target))
         .unwrap()
         .clone();
     named(&mut changed, "Main").blocks[0].ops.push(call);
@@ -106,10 +107,31 @@ fn sort_caller_inventory() {
                 &trace,
             )
             .unwrap();
+            let mut observed = x.program.clone();
+            let compare = named(&mut observed, "Compare").id;
+            let block = named(&mut observed, "Partition")
+                .blocks
+                .iter_mut()
+                .rfind(|b| b.ops.iter().any(|op| calls(op, compare)))
+                .unwrap();
+            let site = block.ops.iter().rposition(|op| calls(op, compare)).unwrap();
+            block
+                .ops
+                .insert(site + 1, super::super::tests::load(MirMem::Absolute(0xa1)));
+            let retained = prune(&mut observed, &x.memory, &direct, &forwarded, &trace);
             let result = prune(&mut x.program, &x.memory, &direct, &forwarded, &trace);
             let mut expected = Decisions::new();
             for name in ["BAscend", "BDescend", "CAscend", "CDescend"] {
                 expected.insert((named(&mut x.program, name).id, 0xa2), Proof::Equal);
+            }
+            assert_eq!(
+                retained, expected,
+                "one observing continuation must retain all X saves"
+            );
+            for name in [
+                "BAscend", "BDescend", "CAscend", "CDescend", "IAscend", "IDescend",
+            ] {
+                expected.insert((named(&mut x.program, name).id, 0xa1), Proof::Dead);
             }
             assert_eq!(
                 result,
@@ -124,5 +146,136 @@ fn sort_caller_inventory() {
             );
             PreEmission::new(&x.program, 0x3000).verify().unwrap();
         }
+    }
+}
+
+#[test]
+fn string_result_needs_a_current_write_before_either_read() {
+    use crate::mir6502::runtime_contracts::{library_invocation, result_before_buffer};
+    use std::sync::Arc;
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let mut p = image("fixtures/runtime/standalone_sys_strings.act", runtime).program;
+        let mut call=p.routines.iter().flat_map(|r|&r.blocks).flat_map(|b|&b.ops).find(|op| {
+            matches!(op,MirOp::Call { abi,.. } if abi.library.as_ref().and_then(|b|b.kind) == Some(MirLibraryRoutine::SCompare))
+        }).unwrap().clone();
+        assert!(result_before_buffer(&p, &call, 0xa1));
+        assert!(!result_before_buffer(&p, &call, 0xa2));
+        let MirOp::Call { target, abi, .. } = &call else {
+            unreachable!()
+        };
+        if let MirCallTarget::Routine(id) = target {
+            let target = MirRuntimeHelperTarget::Routine(*id);
+            let r = p.routines.iter().find(|r| r.id == *id).unwrap();
+            let MirOp::MachineBlock { id, .. } = r.blocks[0].ops[0] else {
+                unreachable!()
+            };
+            let m = p.machine_blocks.iter_mut().find(|m| m.id == id).unwrap();
+            // LDA ($A4),Y before the independent write. First the binding
+            // is stale, then the new body matches its binding but reads early.
+            m.items.splice(
+                0..0,
+                [MirMachineItem::Byte(0xb1), MirMachineItem::Byte(0xa4)],
+            );
+            assert!(!result_before_buffer(&p, &call, 0xa1));
+            let MirOp::Call { abi, .. } = &mut call else {
+                unreachable!()
+            };
+            Arc::make_mut(abi.library.as_mut().unwrap()).implementation =
+                MirRuntimeImplementation::capture(&p, &target, None, None);
+            assert!(library_invocation(&p, &call).is_some());
+        } else {
+            assert_eq!(abi.library.as_ref().unwrap().runtime, Runtime::ActionCart);
+            let MirOp::Call {
+                target: MirCallTarget::Runtime { address, .. },
+                ..
+            } = &mut call
+            else {
+                unreachable!()
+            };
+            *address = None;
+        }
+        assert!(!result_before_buffer(&p, &call, 0xa1));
+    }
+}
+
+#[test]
+fn direct_return_needs_a_later_result_write_on_every_path() {
+    use super::super::tests::{imm, load};
+
+    let mut x = image(
+        "fixtures/runtime/direct_parameter_bytes.act",
+        Runtime::ActionCart,
+    );
+    let id = named(&mut x.program, "Earlier").id;
+    let r = named(&mut x.program, "Main");
+    let call = r
+        .blocks
+        .iter()
+        .flat_map(|b| &b.ops)
+        .find(|op| calls(op, id))
+        .unwrap()
+        .clone();
+    let write = |byte| MirOp::Store {
+        dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(byte))),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    };
+    r.abi = MirRoutineAbi::Action;
+    r.direct_result_abi = Some(MirDirectResultAbi::Scalar(MirAbiIntegerWidth::Word));
+    r.blocks.truncate(1);
+    let mut end = r.blocks[0].clone();
+    end.id = MirBlockId(1);
+    end.ops = vec![write(0xa1), load(MirMem::Absolute(0xa1))];
+    end.terminator = MirTerminator::Return;
+    let mut other = end.clone();
+    other.id = MirBlockId(2);
+    r.blocks[0].ops = vec![imm(0), write(0xa1), call.clone(), imm(1), write(0xa0)];
+    r.blocks[0].terminator = MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::ZSet),
+        then_edge: MirEdge::plain(end.id),
+        else_edge: MirEdge::plain(other.id),
+    };
+    r.blocks.extend([end, other]);
+    let valid = |p: &MirProgram| {
+        let target = p.routines.iter().find(|r| r.id == id).unwrap();
+        let incoming = Calls::new(p);
+        let edges = incoming.edges(target).ok_or("call-contract")?;
+        let mut analysis = continuation::Analysis::new(p, &x.memory, 0x3000);
+        analysis.prove(
+            &incoming,
+            edges,
+            id,
+            MirFixedZpSlot(0xa1),
+            &branching::Changes::default(),
+        )
+    };
+    assert_eq!(valid(&x.program), Ok(()));
+    for case in 0..4 {
+        let mut p = x.program.clone();
+        let r = named(&mut p, "Main");
+        match case {
+            0 => r.blocks[2].ops.clear(), // The only write on this path preceded the call.
+            1 => r.blocks[2].ops.reverse(),
+            2 => {
+                let MirOp::Call { result, abi, .. } = &mut r.blocks[0].ops[2] else {
+                    unreachable!()
+                };
+                abi.result = Some(MirResultHome::ReturnSlot { offset: 0 });
+                *result = Some(MirCallResult {
+                    dst: MirDef::Reg(MirReg::A),
+                    width: MirWidth::Byte,
+                    home: MirResultHome::ReturnSlot { offset: 0 },
+                });
+            }
+            _ => {
+                let mut unknown = call.clone();
+                let MirOp::Call { target, .. } = &mut unknown else {
+                    unreachable!()
+                };
+                *target = MirCallTarget::Routine(RoutineId(999));
+                r.blocks[2].ops.insert(0, unknown);
+            }
+        }
+        assert!(valid(&p).is_err(), "case {case}");
     }
 }

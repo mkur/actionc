@@ -96,41 +96,7 @@ pub(super) fn stores_before_buffer(op: &MirOp) -> bool {
     let Some(body) = &binding.implementation else {
         return false;
     };
-    match body.target {
-        MirRuntimeHelperTarget::KnownAbsolute(a) => {
-            crate::callee6502::sys_graphics::cart_matches(a, &PREFIX)
-        }
-        MirRuntimeHelperTarget::Routine(id) => {
-            let Some(MirOp::MachineBlock { id, .. }) = body
-                .routines
-                .iter()
-                .find(|r| r.id == id)
-                .and_then(|r| r.blocks.first())
-                .and_then(|b| b.ops.first())
-            else {
-                return false;
-            };
-            body.machines.iter().find(|m| m.id == *id).is_some_and(|m| {
-                let mut rest = PREFIX.as_slice();
-                for item in &m.items {
-                    let head = match item {
-                        MirMachineItem::Byte(v) => rest.strip_prefix(&[*v]),
-                        MirMachineItem::Word(v) => rest.strip_prefix(&v.to_le_bytes()),
-                        _ => None,
-                    };
-                    let Some(next) = head else {
-                        return false;
-                    };
-                    if next.is_empty() {
-                        return true;
-                    }
-                    rest = next;
-                }
-                false
-            })
-        }
-        _ => false,
-    }
+    body.starts_with(&PREFIX)
 }
 
 pub(super) fn collect(

@@ -468,7 +468,8 @@ fn sort_uses_and_tail_forwarding_compose() {
     let neither = size(false, false);
     assert_eq!(
         (neither - tails, neither - direct, neither - both),
-        (46, 45, 91)
+        // Ten more saves need the substituted reads and the validated jumps.
+        (46, 45, 111)
     );
 }
 

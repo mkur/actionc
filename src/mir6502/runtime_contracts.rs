@@ -103,6 +103,46 @@ impl MirRuntimeImplementation {
         }))
     }
 
+    /// Match literal instructions at the selected ROM bank or linked entry.
+    /// The caller must also validate the binding against the current program.
+    pub(super) fn starts_with(&self, prefix: &[u8]) -> bool {
+        match self.target {
+            MirRuntimeHelperTarget::KnownAbsolute(a) => {
+                crate::callee6502::sys_graphics::cart_matches(a, prefix)
+            }
+            MirRuntimeHelperTarget::Routine(id) => {
+                let Some(MirOp::MachineBlock { id, .. }) = self
+                    .routines
+                    .iter()
+                    .find(|r| r.id == id)
+                    .and_then(|r| r.blocks.first())
+                    .and_then(|b| b.ops.first())
+                else {
+                    return false;
+                };
+                self.machines.iter().find(|m| m.id == *id).is_some_and(|m| {
+                    let mut rest = prefix;
+                    for item in &m.items {
+                        let head = match item {
+                            MirMachineItem::Byte(v) => rest.strip_prefix(&[*v]),
+                            MirMachineItem::Word(v) => rest.strip_prefix(&v.to_le_bytes()),
+                            _ => None,
+                        };
+                        let Some(next) = head else {
+                            return false;
+                        };
+                        if next.is_empty() {
+                            return true;
+                        }
+                        rest = next;
+                    }
+                    false
+                })
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn is_current(&self, program: &MirProgram, target: &MirRuntimeHelperTarget) -> bool {
         self.target == *target
             && self.adjacent_entries.iter().all(|(from, to)| program.routines.windows(2)
@@ -116,6 +156,20 @@ impl MirRuntimeImplementation {
                 .iter()
                 .all(|m| program.machine_blocks.iter().any(|now| now == m))
     }
+}
+
+/// SCompare saves its arguments and clears both result bytes before
+/// dereferencing either counted string. A result contract by itself only
+/// guarantees the write on return. Check the actual implementation too.
+pub(super) fn result_before_buffer(program: &MirProgram, op: &MirOp, byte: u8) -> bool {
+    const PREFIX: &[u8] = &[
+        0x85, 0xa4, 0x86, 0xa5, 0x84, 0xa2, // STA, STX, STY
+        0xa0, 0x00, 0x84, 0xa0, 0x84, 0xa1, // LDY #0, STY, STY
+    ];
+    let Some(binding) = library::current_binding(program, op) else { return false };
+    binding.kind == Some(MirLibraryRoutine::SCompare)
+        && matches!(byte, 0xa0 | 0xa1)
+        && binding.implementation.as_ref().is_some_and(|body| body.starts_with(PREFIX))
 }
 
 pub(super) fn selected_helper(

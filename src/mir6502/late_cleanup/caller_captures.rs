@@ -14,10 +14,13 @@ use crate::mir6502::{
     runtime_contracts::observations::alternate_entries,
 };
 
+mod continuation;
+
 type Key = (RoutineId, u8);
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub(super) enum Proof {
     Equal,
+    Dead,
 }
 pub(super) type Decisions = BTreeMap<Key, Proof>;
 type Saves<'a> = BTreeMap<Key, (MirBlockId, &'a Capture)>;
@@ -64,9 +67,18 @@ fn plain(op: &MirOp) -> bool {
 }
 
 fn reads(op: &MirOp, owner: RoutineId, slot: MirFixedZpSlot, map: &MirPhysicalMemory) -> bool {
-    let effects = classify_op(op);
+    let effects = crate::mir6502::analysis::effects::classify_posthome_op(op);
     let home = MirHomeByte::FixedZeroPage(slot);
-    effects.addresses.pair_reads.contains(&home)
+    // A virtual pair shares one allocation identity. direct_reads alone
+    // names its base twice and would miss an alias at offset one.
+    (!matches!(op, MirOp::Call { .. }) && effects.homes.unknown_reads)
+        || effects.addresses.pair_reads.iter().any(|pair| match *pair {
+            MirHomeByte::VirtualZeroPage { slot: zp, offset } => map
+                .address(owner, &MirMem::ZeroPage(zp))
+                .is_none_or(|a| a.wrapping_add(offset) == u16::from(slot.0)),
+            MirHomeByte::FixedZeroPage(_) => *pair == home,
+            MirHomeByte::Spill { .. } => true,
+        })
         || effects.homes.reads.contains(&home)
         || effects.memory.direct_reads.iter().any(|r| {
             map.address(owner, &r.base)
@@ -79,18 +91,46 @@ fn eligible(r: &MirRoutine, c: &Capture, map: &MirPhysicalMemory) -> bool {
         return false;
     };
     let a = u16::from(c.slot.0);
-    map.source_storage().is_some_and(|s| entry::owns_byte(r, &c.mem, c.slot, s))
-        && map.address(r.id, &c.mem) == Some(a)
-        && r.direct_result_abi.is_some_and(|result| !abi::direct_result_slots(result).contains(&c.slot.0))
-        && matches!(b.ops.get(c.index), Some(MirOp::Store { dst: MirAddr::Direct(m),
-            src: MirValue::Def(MirDef::Reg(reg)), width: MirWidth::Byte }) if *m == c.mem && *reg == c.reg)
-        // The register and the destination must survive the prefix even
-        // when a sibling deletion is refused.
-        && b.ops[..c.index].iter().all(|op| matches!(op,
-            MirOp::Store { dst: MirAddr::Direct(m), src: MirValue::Def(MirDef::Reg(_)),
-                width: MirWidth::Byte } if map.address(r.id,m).is_some_and(|p| p!=a)))
-        && r.blocks.iter().all(|b| closed(b) && b.ops.iter().all(|op|
-            plain(op) && !reads(op,r.id,c.slot,map)))
+    let Some(MirOp::Store {
+        dst: MirAddr::Direct(mem),
+        src: MirValue::Def(MirDef::Reg(reg)),
+        width: MirWidth::Byte,
+    }) = b.ops.get(c.index)
+    else {
+        return false;
+    };
+    if *mem != c.mem
+        || *reg != c.reg
+        || map.address(r.id, mem) != Some(a)
+        || !map
+            .source_storage()
+            .is_some_and(|s| entry::owns_byte(r, mem, c.slot, s))
+        || r.direct_result_abi
+            .is_none_or(|abi| abi::direct_result_slots(abi).contains(&c.slot.0))
+    {
+        return false;
+    }
+    // The register and the destination must survive the prefix even
+    // when a sibling deletion is refused.
+    for op in &b.ops[..c.index] {
+        let MirOp::Store {
+            dst: MirAddr::Direct(m),
+            src: MirValue::Def(MirDef::Reg(_)),
+            width: MirWidth::Byte,
+        } = op
+        else {
+            return false;
+        };
+        if map.address(r.id, m).is_none_or(|address| address == a) {
+            return false;
+        }
+    }
+    r.blocks.iter().all(|b| {
+        closed(b)
+            && b.ops
+                .iter()
+                .all(|op| plain(op) && !reads(op, r.id, c.slot, map))
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -223,7 +263,7 @@ fn check(
 ) -> Decisions {
     let origin = memory.program_image.as_ref().map_or(0, |m| m.start);
     let mut old = MirAcyclicEntryAnalysis::at_origin(before, origin);
-    let mut entries = MirAcyclicEntryAnalysis::at_origin(p, origin);
+    let mut continuations = continuation::Analysis::new(p, memory, origin);
     let aliases = scratch_read_aliases(p, memory, trace);
     let rows = RowReads::new(p, memory, &aliases);
     let calls = Calls::new(p);
@@ -242,7 +282,7 @@ fn check(
                 return Err("leaf-read");
             }
             let prior = old.analyze(owner).ok_or("old-entry")?;
-            let fact = entries.analyze(owner).ok_or("new-entry")?;
+            let fact = continuations.entries.analyze(owner).ok_or("new-entry")?;
             if fact.inputs != prior.inputs
                 || fact.defined_results != prior.defined_results
                 || fact
@@ -255,11 +295,17 @@ fn check(
             if equal(edges, owner, c, forwarded, &addresses, memory) {
                 return Ok(Proof::Equal);
             }
-            Err("unequal")
+            continuations.prove(&calls, edges, owner, c.slot, forwarded)?;
+            Ok(Proof::Dead)
         })();
-        trace.event("direct-parameter-caller", ||serde_json::json!({
-            "owner":owner.0,"byte":byte,"outcome":match proof {Ok(Proof::Equal)=>"equal",Err(reason)=>reason}
-        }));
+        trace.event("direct-parameter-caller", || {
+            let outcome = match proof {
+                Ok(Proof::Equal) => "equal",
+                Ok(Proof::Dead) => "dead-after-return",
+                Err(reason) => reason,
+            };
+            serde_json::json!({"owner":owner.0,"byte":byte,"outcome":outcome})
+        });
         if let Ok(reason) = proof {
             decisions.insert(key, reason);
         }
@@ -274,7 +320,7 @@ pub(super) fn prune(
     forwarded: &branching::Changes,
     trace: &Trace,
 ) -> Decisions {
-    if direct.remaining.is_empty() || forwarded.reloads == 0 {
+    if direct.remaining.is_empty() {
         return Decisions::new();
     }
     let mut saves = Saves::new();
@@ -287,6 +333,8 @@ pub(super) fn prune(
             }
         }
     }
+    // Restoring a rejected store changes the evidence for other stores.
+    // Rebuild once with the exact remaining set, without searching subsets.
     for _ in 0..2 {
         if saves.is_empty() {
             break;
