@@ -75,6 +75,9 @@ fn sort_dispatch_inventory() {
             let x = image(file, rt);
             assert_eq!(shape(&x.program), [("Compare", 8), ("Swap", 3)]);
             assert_eq!(count(&plan(&x, true)), 22, "{file} {rt:?}");
+            let mut x = x;
+            let stores = usize::from(rt == Runtime::ActionCart);
+            assert_eq!(run(&mut x), (22, stores), "{file} {rt:?}");
         }
     }
 }
@@ -175,6 +178,14 @@ fn changed_callee_cannot_borrow_deleted_y_flags() {
     let after = plan(&x, true);
     assert_ne!(before, after);
     assert_eq!(count(&after), 9);
+    let mut partial = x.clone();
+    let saved = named(&mut x.program, "Evaluate").blocks[0].ops[2].clone();
+    assert_eq!(run(&mut partial).0, 9);
+    assert!(
+        named(&mut partial.program, "Evaluate").blocks[0]
+            .ops
+            .contains(&saved)
+    );
     let r = named(&mut x.program, "Arrange");
     let ops = &mut r.blocks[1].ops;
     let n = ops.len();
@@ -186,4 +197,52 @@ fn changed_callee_cannot_borrow_deleted_y_flags() {
     };
     std::mem::swap(left, right);
     assert_eq!(count(&plan(&x, true)), 7);
+}
+
+fn run(x: &mut Executable) -> (usize, usize) {
+    forward(
+        &mut x.program,
+        &x.memory,
+        &Mir6502Config::optimized(),
+        &Trace::disabled(),
+    )
+}
+#[test]
+fn removes_the_captures_together_with_fused_producer_repair() {
+    let mut x = neutral();
+    assert_eq!(run(&mut x), (10, 4));
+    assert!(PreEmission::new(&x.program, 0x3000).verify().is_ok());
+}
+
+#[test]
+fn independent_sibling_definitions_but_not_explicit_observations_justify_deletion() {
+    use crate::mir6502::analysis::record_bases::{SourceObject, SourceStorage};
+    for what in 0..4 {
+        let mut x = neutral();
+        let byte = 0xe1;
+        let load = MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(byte))),
+            width: MirWidth::Byte,
+        };
+        match what {
+            0 => named(&mut x.program, "Plus").blocks[0].ops.insert(0, load),
+            1 => named(&mut x.program, "Main").blocks[0].ops.push(load),
+            2 => {
+                let mut records = x.memory.source_storage().unwrap().to_vec();
+                records.push(SourceStorage {
+                    address: u16::from(byte) - 1,
+                    bytes: 2,
+                    offset: 0,
+                    binding: None,
+                    object: SourceObject::Global(crate::nir::SymbolId(9000)),
+                });
+                x.memory.protect_source_storage(Some(records));
+            }
+            _ => x.memory.protect_source_storage(None),
+        }
+        let (loads, stores) = run(&mut x);
+        assert!(loads > 0);
+        assert!(stores <= 2, "{what} {stores}");
+    }
 }

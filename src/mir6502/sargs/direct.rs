@@ -37,7 +37,8 @@ impl Read {
     }
 }
 
-fn affected(
+fn affected_from(
+    mut pending: Vec<RoutineId>,
     p: &MirProgram,
     providers: &BTreeSet<RoutineId>,
 ) -> Result<BTreeSet<RoutineId>, &'static str> {
@@ -71,7 +72,6 @@ fn affected(
             }
         }
     }
-    let mut pending: Vec<_> = direct_owners(p).collect();
     let mut affected = BTreeSet::new();
     while let Some(id) = pending.pop() {
         if affected.insert(id)
@@ -83,18 +83,36 @@ fn affected(
     Ok(affected)
 }
 
+#[cfg(test)]
+fn affected(
+    p: &MirProgram,
+    providers: &BTreeSet<RoutineId>,
+) -> Result<BTreeSet<RoutineId>, &'static str> {
+    affected_from(direct_owners(p).collect(), p, providers)
+}
+
 /// All proof dependencies are borrowed from this candidate and rebuilt for
 /// each replay. Entry composition already checks incoming call lanes before
 /// applying a callee's guaranteed definitions.
 pub(super) fn prove(
     rows: &crate::mir6502::late_cleanup::row_reads::RowReads<'_>,
 ) -> Result<(), Refusal> {
+    prove_removed(rows, &LANES, direct_owners(rows.program).collect())
+}
+
+/// Check the full candidate after removing captures. Each owner and its
+/// returning callers must remain independent of the affected bytes.
+fn prove_removed(
+    rows: &crate::mir6502::late_cleanup::row_reads::RowReads<'_>,
+    lanes: &[u16],
+    owners: Vec<RoutineId>,
+) -> Result<(), Refusal> {
     use crate::mir6502::analysis::known_callees::MirAcyclicEntryAnalysis;
     let p = rows.program;
-    let providers = rows.checked_bodies(&LANES)?;
-    let callers = affected(p, &providers)?;
+    let providers = rows.checked_bodies(lanes)?;
+    let callers = affected_from(owners, p, &providers)?;
     let mut entries = MirAcyclicEntryAnalysis::new(p);
-    for read in reads::collect(rows, &providers)? {
+    for read in reads::collect(rows, &providers, lanes)? {
         if callers.contains(&read.owner) {
             return Err(read.refuse("caller-read"));
         }
@@ -141,3 +159,20 @@ pub(super) fn validate(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(in crate::mir6502) fn unobserved_capture(
+    rows: &crate::mir6502::late_cleanup::row_reads::RowReads<'_>,
+    byte: u8,
+    owners: Vec<RoutineId>,
+) -> Result<(), &'static str> {
+    prove_removed(rows, &[u16::from(byte)], owners).map_err(|error| error.reason)
+}
+
+#[cfg(test)]
+pub(in crate::mir6502) fn private_capture(
+    rows: &crate::mir6502::late_cleanup::row_reads::RowReads<'_>,
+    byte: u8,
+) -> bool {
+    reads::private_homes(rows.program, rows.memory, &[u16::from(byte)]).is_ok()
+}

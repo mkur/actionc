@@ -252,3 +252,9 @@ commits.
 3. The inert rewrite proved all 22 fixed reloads in each SORT image
    with the stores retained. The neutral controls cover a conflicting
    join, changed target flags, physical overlap and swapped lanes.
+4. The joint physical-read proof removes all four neutral captures.
+   SORT's providers fall outside that proof. A separate proof of
+   overwrite at every target entry removes the cartridge Swap Y store.
+   The remaining stores survive. All four builds retain their 22 reload
+   savings in the inert rewrite. The observation and entry suite passed
+   111 tests including the SORT inventory.

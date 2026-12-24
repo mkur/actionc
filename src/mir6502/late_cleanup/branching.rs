@@ -4,7 +4,14 @@ use super::*;
 use crate::mir6502::{
     abi,
     analysis::{
-        cfg::MirCfg, known_callees::MirAcyclicEntryAnalysis,
+        cfg::MirCfg,
+        effects::MirFlagSet,
+        entry_flags::MirKnownCalleeEntryFlags,
+        known_callees::MirAcyclicEntryAnalysis,
+        machine_values::{MirMachineMemoryMap, MirMachineValue, MirMachineValueAvailability},
+        param_availability::{MirParamHomeByte, MirParamRegisterAvailability},
+        record_bases::SourceObject,
+        sites::MirSite,
         storage_ownership::ObjectAddressControl,
     },
     runtime_contracts::observations::alternate_entries,
@@ -274,14 +281,6 @@ fn dispatchers(program: &MirProgram, origin: u16) -> Vec<Dispatcher<'_>> {
         .collect()
 }
 
-use crate::mir6502::analysis::{
-    effects::MirFlagSet,
-    entry_flags::MirKnownCalleeEntryFlags,
-    machine_values::{MirMachineMemoryMap, MirMachineValue, MirMachineValueAvailability},
-    param_availability::{MirParamHomeByte, MirParamRegisterAvailability},
-    sites::MirSite,
-};
-
 // Edits use indices only within a single immutable input. Repeat discovery
 // against the final placement, including the target bodies, on replay.
 type Edits = BTreeMap<(RoutineId, MirBlockId), BTreeSet<usize>>;
@@ -379,6 +378,213 @@ fn erase(p: &mut MirProgram, edits: &Edits) {
             }
         }
     }
+}
+
+// Keep the address reserved. Only a store with a proved forwarded consumer
+// is eligible. All other reads (including surviving reloads) are observers.
+type Stores = BTreeMap<u8, Vec<(RoutineId, MirBlockId, usize)>>;
+
+fn candidates(ds: &[Dispatcher<'_>], loads: &Edits, memory: &MirPhysicalMemory) -> Stores {
+    let mut stores = Stores::new();
+    let Some(records) = memory.source_storage() else {
+        return stores;
+    };
+    for d in ds {
+        let r = d.routine;
+        for c in &d.captures {
+            let MirMem::Param { id, offset } = c.mem else {
+                continue;
+            };
+            let byte = u16::from(c.slot.0);
+            let owner = records.iter().any(|o| {
+                matches!(o.object, SourceObject::Routine { owner, base: MirStorageBase::Param(param), .. }
+                    if owner == r.id && param == id)
+                    && o.address.checked_add(offset) == Some(byte)
+                    && o.contains(byte)
+            });
+            if owner
+                && r.blocks.iter().any(|b| {
+                    loads.get(&(r.id, b.id)).is_some_and(|indices| {
+                        indices
+                            .iter()
+                            .any(|&i| reload(&b.ops[i]) == Some((c.reg, c.slot)))
+                    })
+                })
+            {
+                stores
+                    .entry(c.slot.0)
+                    .or_default()
+                    .push((r.id, r.blocks[0].id, c.index));
+            }
+        }
+    }
+    stores
+}
+
+// A second, local proof for programs with unrelated opaque providers.
+// The closed wrapper has only direct byte loads and flag tests before its
+// jump. If every target overwrites the byte in its initial register stores,
+// the old value cannot escape through a later call or a returning caller.
+fn overwritten(rows: &row_reads::RowReads<'_>, owner: RoutineId, byte: u8) -> bool {
+    let a = u16::from(byte);
+    if !rows.unexposed(a)
+        || rows
+            .lane_sites(a)
+            .any(|(id, site, _)| id == owner || site.is_none())
+    {
+        return false;
+    }
+    let Some(r) = rows.program.routines.iter().find(|r| r.id == owner) else {
+        return false;
+    };
+    for b in &r.blocks {
+        for op in &b.ops {
+            match op {
+                MirOp::Load {
+                    src: MirAddr::Direct(m),
+                    ..
+                } if rows
+                    .memory
+                    .address(owner, m)
+                    .is_none_or(|address| address == a) =>
+                {
+                    return false;
+                }
+                MirOp::Call {
+                    target: MirCallTarget::Routine(id),
+                    args,
+                    ..
+                } => {
+                    let Some(callee) = rows.program.routines.iter().find(|c| c.id == *id) else {
+                        return false;
+                    };
+                    if !abi::canonical_call_lanes(callee, args)
+                        .is_ok_and(|ls| !ls.contains(&MirParamLane::ZeroPage(MirFixedZpSlot(byte))))
+                    {
+                        return false;
+                    }
+                    let Some(entry) = callee.blocks.first() else {
+                        return false;
+                    };
+                    let mut defined = false;
+                    for op in &entry.ops {
+                        let MirOp::Store {
+                            dst: MirAddr::Direct(m @ MirMem::Param { .. }),
+                            src: MirValue::Def(MirDef::Reg(_)),
+                            width: MirWidth::Byte,
+                        } = op
+                        else {
+                            break;
+                        };
+                        if rows.memory.address(*id, m) == Some(a)
+                            && callee.frame.object_lane(m, 0)
+                                == Some(MirParamLane::ZeroPage(MirFixedZpSlot(byte)))
+                        {
+                            defined = true;
+                            break;
+                        }
+                    }
+                    if !defined {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    true
+}
+
+fn check_stores(
+    p: &MirProgram,
+    stores: &Stores,
+    memory: &MirPhysicalMemory,
+    trace: &Trace,
+) -> BTreeSet<(RoutineId, u8)> {
+    let aliases = scratch_read_aliases(p, memory, trace);
+    let rows = row_reads::RowReads::new(p, memory, &aliases);
+    let mut blocked = BTreeSet::new();
+    for (&byte, sites) in stores {
+        let owners = sites.iter().map(|(owner, _, _)| *owner).collect();
+        let decision = crate::mir6502::sargs::unobserved_capture(&rows, byte, owners);
+        let private = decision.is_err() && crate::mir6502::sargs::private_capture(&rows, byte);
+        for &(owner, _, _) in sites {
+            let outcome = match decision {
+                Ok(()) => "unobserved",
+                Err(_) if private && overwritten(&rows, owner, byte) => "overwritten",
+                Err(reason) => {
+                    blocked.insert((owner, byte));
+                    reason
+                }
+            };
+            trace.event("tail-captures", || {
+                serde_json::json!({
+                    "byte": byte, "owner": owner.0, "outcome": outcome,
+                    "private": decision.is_ok() || private, "unexposed": rows.unexposed(byte.into())
+                })
+            });
+        }
+    }
+    blocked
+}
+
+fn remove_stores(p: &mut MirProgram, stores: &Stores) {
+    let mut edits = Edits::new();
+    for &(id, b, i) in stores.values().flatten() {
+        edits.entry((id, b)).or_default().insert(i);
+    }
+    erase(p, &edits);
+}
+
+fn forward(
+    program: &mut MirProgram,
+    memory: &MirPhysicalMemory,
+    config: &Mir6502Config,
+    trace: &Trace,
+) -> (usize, usize) {
+    let origin = memory.program_image.as_ref().map_or(0, |image| image.start);
+    let ds = dispatchers(program, origin);
+    let loads = reloads(
+        program,
+        &ds,
+        memory,
+        config.enable_precise_callee_entry_flags,
+        trace,
+    );
+    if loads.is_empty() {
+        return (0, 0);
+    }
+    let mut stores = if config.enable_scoped_storage_observation {
+        candidates(&ds, &loads, memory)
+    } else {
+        Stores::new()
+    };
+    let count = loads.values().map(BTreeSet::len).sum();
+    erase(program, &loads);
+    if stores.is_empty() {
+        return (count, 0);
+    }
+    // No outgoing load precedes the entry prefix. Removing loads leaves
+    // the capture indices intact. Rebuild the exact subset once if a store was refused.
+    let mut candidate = program.clone();
+    remove_stores(&mut candidate, &stores);
+    let blocked = check_stores(&candidate, &stores, memory, trace);
+    if !blocked.is_empty() {
+        stores.retain(|byte, sites| {
+            sites.retain(|(owner, _, _)| !blocked.contains(&(*owner, *byte)));
+            !sites.is_empty()
+        });
+        if stores.is_empty() {
+            return (count, 0);
+        }
+        candidate.clone_from(program);
+        remove_stores(&mut candidate, &stores);
+        if !check_stores(&candidate, &stores, memory, trace).is_empty() {
+            return (count, 0);
+        }
+    }
+    *program = candidate;
+    (count, stores.values().map(Vec::len).sum())
 }
 
 #[cfg(test)]

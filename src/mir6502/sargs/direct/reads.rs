@@ -12,7 +12,11 @@ use crate::mir6502::{
     parameter_homes, runtime_contracts,
 };
 
-fn private_homes(p: &MirProgram, map: &MirPhysicalMemory) -> Result<(), &'static str> {
+pub(super) fn private_homes(
+    p: &MirProgram,
+    map: &MirPhysicalMemory,
+    lanes: &[u16],
+) -> Result<(), &'static str> {
     let addresses = ObjectAddressControl::new(p);
     let mut checked = BTreeSet::new();
     let mut calls = parameter_homes::ResidenceCalls::at_origin(
@@ -21,7 +25,7 @@ fn private_homes(p: &MirProgram, map: &MirPhysicalMemory) -> Result<(), &'static
         map.program_image.as_ref().map_or(0, |image| image.start),
     );
     for o in map.source_storage().ok_or("missing-storage")? {
-        if !LANES.iter().any(|&a| o.contains(a)) {
+        if !lanes.iter().any(|&a| o.contains(a)) {
             continue;
         }
         let SourceObject::Routine {
@@ -132,12 +136,13 @@ pub(super) fn stores_before_buffer(op: &MirOp) -> bool {
 pub(super) fn collect(
     rows: &RowReads<'_>,
     providers: &BTreeSet<RoutineId>,
+    lanes: &[u16],
 ) -> Result<Vec<Read>, Refusal> {
     let p = rows.program;
     let map = rows.memory;
-    private_homes(p, map)?;
+    private_homes(p, map, lanes)?;
     let mut reads = Vec::new();
-    for a in LANES {
+    for &a in lanes {
         if !rows.unexposed(a) {
             return Err("physical-exposure".into());
         }
@@ -202,7 +207,7 @@ pub(super) fn collect(
                 };
                 if let MirOp::UpdateIndexedMem { base, .. } = op
                     && !map.ordinary(owner, base)
-                    && LANES.iter().any(|a| {
+                    && lanes.iter().any(|a| {
                         map.address(owner, base)
                             .is_none_or(|b| a.wrapping_sub(b) < 256)
                     })
@@ -216,7 +221,7 @@ pub(super) fn collect(
                     continue;
                 }
                 let effects = classify_posthome_op(op);
-                for a in LANES {
+                for &a in lanes {
                     if effects
                         .homes
                         .reads
@@ -231,10 +236,11 @@ pub(super) fn collect(
                         if n == 0 {
                             continue;
                         }
-                        if let Some(a) = LANES
-                            .into_iter()
+                        if let Some(a) = lanes
+                            .iter()
+                            .copied()
                             .find(|a| base.is_none_or(|b| a.wrapping_sub(b) < n))
-                            && !stores_before_buffer(op)
+                            && !(LANES.contains(&a) && stores_before_buffer(op))
                         {
                             return Err(read(a as u8).refuse("caller-buffer"));
                         }
@@ -244,7 +250,7 @@ pub(super) fn collect(
         }
         let result = r.direct_result_abi.ok_or("unknown-result")?;
         for &byte in crate::mir6502::abi::direct_result_slots(result) {
-            if LANES.contains(&u16::from(byte)) {
+            if lanes.contains(&u16::from(byte)) {
                 reads.push(Read {
                     owner,
                     site: None,

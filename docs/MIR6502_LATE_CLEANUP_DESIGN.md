@@ -101,6 +101,25 @@ transaction. The optional allocation experiment has its own declaration-only
 acceptance and rollback boundary, described below. Do not invoke the whole core
 cleanup group or materialize the program again.
 
+### Branching tail calls
+
+[Register forwarding](MIR6502_BRANCHING_TAIL_CALL_FORWARDING_IMPLEMENTATION_PLAN.md)
+has a separate exception for a canonical X or Y parameter capture. The
+ordinary scratch predicate stays unchanged. A closed acyclic dispatcher
+may lose a fixed reload only if the logical parameter and current physical
+byte still agree with the outgoing register on all paths. Preserve the final
+load when a target may observe its flags. Never move a frame binding.
+
+After forwarding, check the candidate without **all** proposed captures.
+Each saved byte needs private, verified overlapping homes and either an
+independent definition before every potential observation, including in
+returning callers, or a guaranteed overwrite on every exit. The latter
+proof admits no intervening read, ABI input, exposed range or unknown
+machine observation. Each target must write the same byte in its initial
+register stores. Keep uncertain stores and recheck the remainder together.
+Final layout replay includes both proofs. Decline optional spill movement
+after successful forwarding.
+
 ## Instruction exposure and register reuse
 
 The terminal transaction may expose a selected compound operation as explicit

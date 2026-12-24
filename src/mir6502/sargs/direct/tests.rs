@@ -119,7 +119,7 @@ fn inventory(p: &MirProgram, map: &MirPhysicalMemory) -> Result<Vec<Read>, Refus
     let aliases = scratch_read_aliases(p, map, &Trace::disabled());
     let rows = RowReads::new(p, map, &aliases);
     let providers = rows.checked_bodies(&LANES)?;
-    reads::collect(&rows, &providers)
+    reads::collect(&rows, &providers, &LANES)
 }
 
 fn load(mem: MirMem) -> MirOp {
