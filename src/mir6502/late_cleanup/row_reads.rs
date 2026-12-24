@@ -183,7 +183,7 @@ impl<'a> RowReads<'a> {
 }
 
 impl RowReads<'_> {
-    /// Each reader must be covered by an invocation or reached on every
+    /// Each reader must be covered by a call contract or reached on every
     /// path by an independent definition. Also check live caller temps.
     pub(in crate::mir6502) fn prove_lanes(&self, lanes: &[u16]) -> Result<(), &'static str> {
         let program = self.program;
@@ -197,6 +197,16 @@ impl RowReads<'_> {
                     MirOp::MachineBlock { .. } => return Err("opaque-machine"),
                     MirOp::RuntimeHelper { .. } => {
                         runtime_contracts::helper_invocation(program, op).ok_or("unbound-helper")?;
+                    }
+                    MirOp::Call {
+                        target: MirCallTarget::AtariFpp(_),
+                        ..
+                    } => {
+                        // FPP operands are implicit reads of the package workspace.
+                        MirAtariFppService::from_canonical_call(op).ok_or("opaque-call")?;
+                        if MirAtariFppService::workspace().any(|a| lanes.contains(&u16::from(a))) {
+                            return Err("fpp-workspace");
+                        }
                     }
                     MirOp::Call {
                         target: MirCallTarget::Routine(_),

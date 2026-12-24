@@ -26,6 +26,7 @@ can remove only the restrictions it can check independently.
 
 | Consumer | Checked at the call | Restrictions that remain |
 |---|---|---|
+| [SArgs and row address scratch checks](../src/mir6502/late_cleanup/row_reads.rs) | A canonical [Atari FPP call](../src/mir6502/ir.rs#L1464) confines its zero-page reads and writes to `$D4–$FF`. | Every changed byte must be outside that workspace. A matching ROM address alone gives no guarantee. The call remains a barrier when tracing earlier definitions. |
 | Pointer retention | Canonical SArgs captures of 5–96 bytes. The indexed read takes its first three bytes from A/X/Y after the helper stores those registers. | Preserve `$A3` through the largest supplied lane, stack, descriptor, BREAK and independent numeric reads. No SYS wrapper gains a general scratch read bound. |
 | Named parameter and local placement | MoveBlock, SetBlock and Zero use `$A0–$A3` within an invocation. | Keep incoming lanes, including `$A4/$A5`, caller buffers, redirectable destinations and live objects across writes. |
 | Named placement for graphics and CIO | SetColor, Graphics, Plot, Locate, DrawTo, Fill and the reviewed character, open/close, XIO, string and numeric output paths. Only reviewed `$A0–$A3` operands qualify. | Keep display and device state, user buffers, FPP storage and the applicable error continuation. An entry workspace alone cannot prove preservation. |

@@ -143,6 +143,49 @@ fn sargs_capture_depends_on_scratch_and_stack_but_not_the_error_vector() {
 }
 
 #[test]
+fn sargs_scratch_proof_respects_the_canonical_fpp_workspace() {
+    use crate::mir6502::late_cleanup::{row_reads::RowReads, scratch_read_aliases};
+
+    let t = Trace::disabled();
+    let input = LateProgram::new(program(SOURCE, Runtime::Standalone), 0x3000);
+    let map = input
+        .view()
+        .measure(&t)
+        .unwrap()
+        .protected_memory(&[input.program()], &t);
+    // Exercise the read proof directly, including calls the verifier would reject.
+    let check = |call: MirOp, lanes: &[u16]| {
+        let mut p = input.program().clone();
+        let r = p.routines.iter_mut().find(|r| r.name == "Receive").unwrap();
+        r.blocks[0].ops.insert(1, call);
+        let aliases = scratch_read_aliases(&p, &map, &t);
+        RowReads::new(&p, &map, &aliases).prove_lanes(lanes)
+    };
+    let service = MirAtariFppService::Multiply;
+    assert_eq!(check(service.call(), &[0x82, 0x85, 0xd3]), Ok(()));
+    for lane in [0xd4, 0xff] {
+        assert_eq!(check(service.call(), &[0x82, lane]), Err("fpp-workspace"));
+    }
+
+    let mut stale = service.call();
+    let MirOp::Call { effects, .. } = &mut stale else {
+        unreachable!()
+    };
+    effects.memory_reads = MirMemoryEffect::None;
+    assert_eq!(check(stale, &[0x82]), Err("opaque-call"));
+
+    let mut lookalike = service.call();
+    let MirOp::Call { target, .. } = &mut lookalike else {
+        unreachable!()
+    };
+    *target = MirCallTarget::Builtin {
+        name: service.name().into(),
+        address: Some(service.address()),
+    };
+    assert_eq!(check(lookalike, &[0x82]), Err("opaque-call"));
+}
+
+#[test]
 fn sargs_scratch_overwrite_must_reach_the_join_on_both_paths() {
     let runtime = Runtime::Standalone;
     // Isolate the reaching-definition query from instruction selection.

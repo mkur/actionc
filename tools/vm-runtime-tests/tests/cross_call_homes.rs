@@ -1188,6 +1188,42 @@ fn fpp_products_preserve_homes_outside_the_package_workspace() {
 }
 
 #[test]
+fn sargs_capture_inlines_and_preserves_all_five_bytes_across_fpp_multiply() {
+    let source = "REAL left=$700,right=$706,product=$70C
+        CARD first=$720,second=$722 BYTE last=$724
+        PROC Receive(CARD a,b BYTE c)
+          product=left*right
+          first=a second=b last=c
+        RETURN
+        PROC Main() RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let output = arithmetic_output(source, runtime);
+        let bindings = &output.map.runtime_bindings;
+        assert!(bindings.iter().any(|b| b.helper == "ATARI_FPP_FMULT"));
+        assert!(!bindings.iter().any(|b| b.helper == "SArgs"), "{runtime:?}");
+        let entry = output
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "Receive")
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        if runtime == Runtime::Standalone {
+            vm.load_bundled_altirra_os().unwrap();
+        }
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+            .unwrap();
+        let ram = vm.bus_mut().ram_mut();
+        ram.map(0x700, &[0x40, 2, 0, 0, 0, 0]).unwrap();
+        ram.map(0x706, &[0x40, 3, 0, 0, 0, 0]).unwrap();
+        let args = [0x12, 0x34, 0x56, 0x78, 0x9a];
+        vm = machine::call(vm, &mut NoHooks, entry, &args);
+        assert_eq!(machine::bytes(&vm, 0x70c, 6), [0x40, 6, 0, 0, 0, 0]);
+        assert_eq!(machine::bytes(&vm, 0x720, 5), args);
+    }
+}
+
+#[test]
 fn reviewed_conversion_through_a_native_wrapper_preserves_a_live_home() {
     let ast = actionc::includes::load_program_with_includes(
         root().join("fixtures/runtime/reviewed_conversion_home.act"),
