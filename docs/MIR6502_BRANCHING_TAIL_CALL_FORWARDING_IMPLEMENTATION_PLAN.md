@@ -240,3 +240,9 @@ CRLF through actual fixture loading and listing assembly. Compare XEX,
 ATASCII and VM data as exact bytes. Update this plan with results and
 commit each slice separately. Keep unrelated workspace edits out of the
 commits.
+
+## Implementation record
+
+1. [Baseline controls](benchmarks/6502-branching-tail-calls/README.md)
+   cover both return shapes, all five neutral exits and both SORT demos.
+   The neutral VM test makes 280 calls across both runtimes and origins.

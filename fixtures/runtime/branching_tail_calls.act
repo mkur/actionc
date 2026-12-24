@@ -1,0 +1,45 @@
+; An externally selected operation on two words. All exits use the same ABI.
+BYTE choice=$0670, mark=$0671
+CARD left=$0672, right=$0674
+
+BYTE FUNC Plus(CARD p,q)
+  left=p right=q mark=11
+RETURN(BYTE(p+q))
+
+BYTE FUNC Minus(CARD p,q)
+  left=p right=q mark=12
+RETURN(BYTE(p-q))
+
+BYTE FUNC Either(CARD p,q)
+  left=p right=q mark=13
+RETURN(BYTE(p % q))
+
+BYTE FUNC Evaluate(CARD first,second)
+  IF choice<2 THEN
+    IF choice=0 THEN
+      RETURN(Plus(first,second))
+    FI
+    RETURN(Minus(first,second))
+  FI
+RETURN(Either(first,second))
+
+PROC Natural(CARD p,q)
+  left=p right=q mark=21
+RETURN
+
+PROC Reverse(CARD p,q)
+  left=q right=p mark=22
+RETURN
+
+PROC Arrange(CARD first,second)
+  IF choice=0 THEN
+    Natural(first,second)
+  ELSE
+    Reverse(first,second)
+  FI
+RETURN
+
+PROC Main()
+  mark=Evaluate(left,right)
+  Arrange(left,right)
+RETURN
