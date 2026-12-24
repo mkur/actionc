@@ -8534,7 +8534,7 @@ fn analyzed_committed_word_forward_reuses_the_committed_home() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
+            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
         })
         .unwrap();
 
@@ -8608,7 +8608,7 @@ fn analyzed_committed_word_forward_keeps_a_staging_home_read_later() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
+            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
         })
         .unwrap();
 
@@ -8714,7 +8714,7 @@ fn analyzed_staged_word_inc_updates_the_committed_home_directly() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
+            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
         })
         .unwrap();
 
@@ -8767,7 +8767,7 @@ fn analyzed_staged_word_inc_keeps_a_live_staging_definition() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
+            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
         })
         .unwrap();
 
@@ -16421,6 +16421,7 @@ fn analyzed_pointer_placement_bypasses_dead_private_word_home() {
                 routine,
                 context,
                 &MaterializeLayout::new(&empty_test_program(), 0x3000),
+                true,
             )
         })
         .unwrap();
@@ -16484,7 +16485,7 @@ fn analyzed_pointer_placement_preserves_source_storage_in_either_lane() {
             let layout = MaterializeLayout::new(&empty_test_program(), 0x3000);
             let result = MirPostHomeRewriteDriver::default()
                 .run_fixed_point(&mut routine, |routine, context| {
-                    peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout)
+                    peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout, true)
                 })
                 .unwrap();
             assert!(!result.applied_by_stat.contains_key("direct-fixed-pointer-placement"));
@@ -16583,7 +16584,7 @@ fn analyzed_word_bitwise_rhs_placement_reads_the_ordinary_word_directly() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout)
+            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout, true)
         })
         .unwrap();
 
@@ -16635,7 +16636,7 @@ fn analyzed_word_bitwise_rhs_placement_rejects_absolute_memory() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout)
+            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout, true)
         })
         .unwrap();
 
@@ -16699,7 +16700,7 @@ fn analyzed_word_chain_entry_uses_direct_first_operands() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout)
+            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout, true)
         })
         .unwrap();
 
@@ -16798,7 +16799,7 @@ fn analyzed_word_chain_exit_places_result_and_reloads_durable_home() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout)
+            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout, true)
         })
         .unwrap();
 
@@ -16865,7 +16866,7 @@ fn analyzed_word_chain_placement_rejects_accumulator_aliases() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout)
+            peepholes::discover_rhs_and_adjacent_reloads(routine, context, &layout, true)
         })
         .unwrap();
 
@@ -16923,7 +16924,7 @@ fn analyzed_byte_destination_forward_places_value_in_fixed_abi_home() {
                 routine,
                 context,
                 &MaterializeLayout::new(&empty_test_program(), 0x3000),
-                &Mir6502Config::optimized(),
+                true,
             )
         })
         .unwrap();
@@ -16993,7 +16994,7 @@ fn analyzed_byte_destination_forward_rejects_physical_target_alias_read() {
 
     let result = MirPostHomeRewriteDriver::default()
         .run_fixed_point(&mut routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, &layout, &Mir6502Config::optimized())
+            peepholes::discover_staged_word_forwards(routine, context, &layout, true)
         })
         .unwrap();
 

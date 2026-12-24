@@ -3166,7 +3166,12 @@ fn run_posthome_structural_group(
     run_analyzed_param_home_reloads(routine, layout, peephole_stats)?;
     run_analyzed_spill_forwards(routine, layout, peephole_stats)?;
     run_analyzed_direct_inc_dec_updates(routine, layout, peephole_stats)?;
-    run_analyzed_staged_word_forwards(routine, layout, config, peephole_stats)?;
+    run_analyzed_staged_word_forwards(
+        routine,
+        layout,
+        config.enable_direct_byte_word_update,
+        peephole_stats,
+    )?;
     run_analyzed_indirect_constant_stores(routine, layout, peephole_stats)?;
     run_analyzed_word_array_value_staging(routine, layout, peephole_stats)?;
     run_analyzed_word_rsh8_high_projections(routine, layout, peephole_stats)?;
@@ -3179,7 +3184,7 @@ fn run_posthome_structural_group(
     }
     run_analyzed_static_indexed_byte_stores(routine, layout, peephole_stats)?;
     run_analyzed_direct_indexed_byte_binaries(routine, layout, peephole_stats)?;
-    run_analyzed_rhs_and_adjacent_reloads(routine, layout, peephole_stats)?;
+    run_analyzed_rhs_and_adjacent_reloads(routine, layout, config, peephole_stats)?;
     if !config.delay_callee_analysis() {
         run_analyzed_known_callee_word_result_placements(
             routine,
@@ -3358,13 +3363,18 @@ fn run_analyzed_redundant_indexed_address_materializations(
 fn run_analyzed_staged_word_forwards(
     routine: &mut super::ir::MirRoutine,
     layout: &MaterializeLayout,
-    config: &Mir6502Config,
+    enable_direct_byte_word_update: bool,
     peephole_stats: &mut MirPeepholeStats,
 ) -> Result<(), Vec<MirDiagnostic>> {
     let mut driver = MirPostHomeRewriteDriver::default().with_trace_named(&peephole_stats.trace, "run_analyzed_staged_word_forwards");
     let result = driver
         .run_fixed_point(routine, |routine, context| {
-            peepholes::discover_staged_word_forwards(routine, context, layout, config)
+            peepholes::discover_staged_word_forwards(
+                routine,
+                context,
+                layout,
+                enable_direct_byte_word_update,
+            )
         })
         .map_err(|error| {
             vec![MirDiagnostic::routine(
@@ -3614,12 +3624,18 @@ fn run_analyzed_ssa_lite_byte_rewrites(
 fn run_analyzed_rhs_and_adjacent_reloads(
     routine: &mut super::ir::MirRoutine,
     layout: &MaterializeLayout,
+    config: &Mir6502Config,
     peephole_stats: &mut MirPeepholeStats,
 ) -> Result<(), Vec<MirDiagnostic>> {
     let mut driver = MirPostHomeRewriteDriver::default().with_trace_named(&peephole_stats.trace, "run_analyzed_rhs_and_adjacent_reloads");
     let result = driver
         .run_fixed_point(routine, |routine, context| {
-            peepholes::discover_rhs_and_adjacent_reloads(routine, context, layout)
+            peepholes::discover_rhs_and_adjacent_reloads(
+                routine,
+                context,
+                layout,
+                config.enable_peepholes && config.enable_direct_word_results,
+            )
         })
         .map_err(|error| {
             vec![MirDiagnostic::routine(

@@ -27,15 +27,38 @@ pub(super) fn direct_result_at(
         return None;
     }
 
-    let rhs = high_operand(&block.ops[index.checked_sub(1)?], &w[1], &w[2])?;
+    let (low, prefix) = block.ops[..index].split_last()?;
+    let rhs = high_operand(low, &w[1], &w[2])?;
+    // Leave repeated ASL/ADC steps intact for the widened-shift selector.
+    // It can keep the upper byte in a register across the entire chain.
+    if matches!(
+        low,
+        MirOp::Binary {
+            op: MirBinaryOp::Lsh,
+            ..
+        }
+    ) && let [.., shift, prev_lo, _, _, prev_hi, _] = prefix
+        && shift == low
+        && prev_lo == &w[0]
+        && prev_hi == &w[3]
+    {
+        return None;
+    }
+
+    // A word immediately copied into the indirect pointer pair is still
+    // address setup. Discounting that intermediate copy can make the
+    // indexed-address selector retain a multiply and its linked helper.
+    if block.ops[index + 8..].starts_with(&stage_fixed_pointer_ops(dst.clone(), end.clone())) {
+        return None;
+    }
 
     // Only private bytes and ordinary storage have unobservable bus accesses.
     // Require bounded global roots (an alias may have a different identity).
     // Frame lookup bounds local, parameter and spill offsets and accounts for
     // ZP homes. Check allocation addresses even for distinct virtual slots.
     let address = |mem: &MirMem| {
-        if matches!(mem, MirMem::Global { .. })
-            && !layout.ordinary_range_is_outside_zero_page(routine.id, mem, 1)
+        if let MirMem::Global { id, offset } = mem
+            && !layout.ordinary_global_byte_in_bounds(*id, *offset)
         {
             return None;
         }

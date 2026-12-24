@@ -47,17 +47,27 @@ fn program(op: MirBinaryOp) -> MirProgram {
 fn check(mut p: MirProgram, enabled: bool, peepholes: bool, expected: bool) {
     let layout = MaterializeLayout::new(&p, 0x3000);
     let r = &mut p.routines[0];
-    let mut before = r.blocks.clone();
-    if expected {
-        let ops = &mut before[0].ops;
-        *ops = [0, 1, 7, 3, 4, 9].map(|i| ops[i].clone()).into();
-    }
     let mut config = Mir6502Config::optimized();
+    let mut reference = r.clone();
+    if expected {
+        let ops = &mut reference.blocks[0].ops;
+        *ops = [0, 1, 7, 3, 4, 9].map(|i| ops[i].clone()).into();
+    } else {
+        // Independent folds such as an adjacent STA/LDA can still apply.
+        config.enable_direct_word_results = false;
+        run_analyzed_rhs_and_adjacent_reloads(
+            &mut reference,
+            &layout,
+            &config,
+            &mut MirPeepholeStats::default(),
+        )
+        .unwrap();
+    }
     config.enable_direct_word_results = enabled;
     config.enable_peepholes = peepholes;
     let mut stats = MirPeepholeStats::default();
-    run_analyzed_staged_word_forwards(r, &layout, &config, &mut stats).unwrap();
-    assert_eq!(r.blocks, before);
+    run_analyzed_rhs_and_adjacent_reloads(r, &layout, &config, &mut stats).unwrap();
+    assert_eq!(r.blocks, reference.blocks);
     assert_eq!(
         stats.aggregate_counts().get("direct-word-result").copied(),
         expected.then_some(1)
@@ -261,6 +271,20 @@ fn doubling_requires_one_shift_and_the_same_high_input_twice() {
         offset: 0,
     });
     check(p.clone(), true, true, true);
+    let mut chain = p.clone();
+    let ops = &mut chain.routines[0].blocks[0].ops;
+    let mut step = ops[..6].to_vec();
+    step[3] = MirOp::LoadImm {
+        dst: MirDef::Reg(MirReg::A),
+        value: 0,
+        width: MirWidth::Byte,
+    };
+    let MirOp::Binary { right, .. } = &mut step[4] else {
+        unreachable!()
+    };
+    *right = MirValue::ConstU8(0);
+    ops.splice(..0, step);
+    check(chain, true, true, false);
     let MirOp::Binary { right, .. } = &mut p.routines[0].blocks[0].ops[1] else {
         unreachable!()
     };
@@ -304,4 +328,91 @@ fn preserves_the_high_result_and_flags_for_branch_consumers() {
             check(branch, true, true, true);
         }
     }
+}
+
+#[test]
+fn ordinary_record_field_must_fit_the_declared_extent() {
+    let mut p = bitwise(MirBinaryOp::And);
+    p.globals[0].width = None;
+    for op in &mut p.routines[0].blocks[0].ops {
+        if let MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Global { offset, .. }),
+            ..
+        } = op
+        {
+            *offset += 3;
+        }
+    }
+    p.globals[0].storage_size = 5;
+    check(p.clone(), true, true, true);
+    p.globals[0].storage_size = 4;
+    check(p, true, true, false);
+}
+
+#[test]
+fn bitwise_operand_placement_precedes_result_forwarding() {
+    let mut p = bitwise(MirBinaryOp::Xor);
+    let r = &mut p.routines[0];
+    r.frame
+        .spills
+        .extend([MirSpillId(1), MirSpillId(2), MirSpillId(3)]);
+    let spill = |id| MirMem::Spill {
+        id: MirSpillId(id),
+        offset: 0,
+    };
+    let mut ops = staged_word_store_ops(&spill(1), &spill(0), &target(0));
+    let mut prefix = vec![];
+    for (offset, i) in [(0, 1), (1, 4)] {
+        let operand = spill(2 + u32::from(offset));
+        prefix.push(MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            width: MirWidth::Byte,
+            src: MirAddr::Direct(MirMem::Local {
+                id: LocalId(0),
+                offset,
+            }),
+        });
+        prefix.push(MirOp::Store {
+            dst: MirAddr::Direct(operand.clone()),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        });
+        ops[i] = r.blocks[0].ops[i].clone();
+        let MirOp::Binary { right, .. } = &mut ops[i] else {
+            unreachable!()
+        };
+        *right = MirValue::PointerCell(operand);
+    }
+    prefix.extend(ops);
+    r.blocks[0].ops = prefix;
+    let layout = MaterializeLayout::new(&p, 0x3000);
+    let mut stats = MirPeepholeStats::default();
+    let r = &mut p.routines[0];
+    run_analyzed_rhs_and_adjacent_reloads(r, &layout, &Mir6502Config::optimized(), &mut stats)
+        .unwrap();
+    for stat in ["word-bitwise-rhs-placement", "direct-word-result"] {
+        assert_eq!(stats.aggregate_counts().get(stat), Some(&1));
+    }
+    assert_eq!(r.blocks[0].ops.len(), 6);
+}
+
+#[test]
+fn leaves_a_result_feeding_indirect_pointer_setup_to_address_selection() {
+    let mut p = program(MirBinaryOp::Add);
+    let ops = &mut p.routines[0].blocks[0].ops;
+    for (offset, slot) in [(0, POINTER_SCRATCH_LO), (1, POINTER_SCRATCH_HI)] {
+        ops.extend([
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                width: MirWidth::Byte,
+                src: MirAddr::Direct(target(offset)),
+            },
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(slot))),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+        ]);
+    }
+    check(p, true, true, false);
 }

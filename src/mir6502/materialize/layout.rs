@@ -11,7 +11,7 @@ use ordinary::OrdinaryStorageBounds;
 #[derive(Clone)]
 pub(in crate::mir6502) struct MaterializeLayout {
     origin: u16,
-    globals: Vec<(SymbolId, MirGlobalBacking, bool)>,
+    globals: Vec<(SymbolId, MirGlobalBacking, bool, u16)>,
     statics: Vec<(SymbolId, u16, u16)>,
     routine_storage: Vec<(RoutineId, MaterializeRoutineStorage)>,
     ordinary_bounds: OrdinaryStorageBounds,
@@ -256,6 +256,7 @@ impl MaterializeLayout {
                         global.id,
                         global.backing.clone(),
                         matches!(global.init, Some(MirGlobalInit::Descriptor { .. })),
+                        global.storage_size,
                     )
                 })
                 .collect(),
@@ -335,7 +336,7 @@ impl MaterializeLayout {
     }
 
     fn global_address_raw(&self, id: SymbolId) -> Option<u16> {
-        for (global_id, backing, _) in &self.globals {
+        for (global_id, backing, ..) in &self.globals {
             if *global_id == id {
                 return match backing {
                     MirGlobalBacking::Ordinary { offset } => {
@@ -352,7 +353,7 @@ impl MaterializeLayout {
     }
 
     pub(super) fn global_allows_idempotent_store_removal(&self, id: SymbolId) -> bool {
-        for (global_id, backing, _) in &self.globals {
+        for (global_id, backing, ..) in &self.globals {
             if *global_id == id {
                 return match backing {
                     MirGlobalBacking::Ordinary { .. } => true,
@@ -369,8 +370,8 @@ impl MaterializeLayout {
     fn global_has_absolute_backing(&self, id: SymbolId) -> bool {
         self.globals
             .iter()
-            .find(|(global_id, _, _)| *global_id == id)
-            .is_some_and(|(_, backing, _)| match backing {
+            .find(|(global_id, ..)| *global_id == id)
+            .is_some_and(|(_, backing, ..)| match backing {
                 MirGlobalBacking::Absolute(_) => true,
                 MirGlobalBacking::Alias { target, .. } => self.global_has_absolute_backing(*target),
                 MirGlobalBacking::Ordinary { .. } => false,
@@ -454,10 +455,20 @@ impl MaterializeLayout {
         self.mem_allows_pure_read_reordering(mem)
     }
 
+    /// Includes fields in ordinary records, which have no scalar width.
+    /// Descriptor payloads and aliases do not share the declared byte extent.
+    pub(super) fn ordinary_global_byte_in_bounds(&self, id: SymbolId, offset: u16) -> bool {
+        self.globals.iter().any(|(global_id, backing, descriptor, size)| {
+            *global_id == id && !descriptor && offset < *size
+                && matches!(backing, MirGlobalBacking::Ordinary { offset: base }
+                    if self.origin.checked_add(*base).and_then(|a| a.checked_add(offset)).is_some())
+        })
+    }
+
     fn global_has_ordinary_backing(&self, id: SymbolId) -> bool {
         self.globals
             .iter()
-            .find_map(|(global_id, backing, _)| {
+            .find_map(|(global_id, backing, ..)| {
                 (*global_id == id).then(|| match backing {
                     MirGlobalBacking::Ordinary { .. } => true,
                     MirGlobalBacking::Alias { target, .. } => {
@@ -474,7 +485,7 @@ impl MaterializeLayout {
             MirMem::Global { id, offset } if *offset == 0 => self
                 .globals
                 .iter()
-                .find_map(|(global_id, _, descriptor)| (*global_id == *id).then_some(*descriptor))
+                .find_map(|(global_id, _, descriptor, _)| (*global_id == *id).then_some(*descriptor))
                 .unwrap_or(false),
             MirMem::Local { id, offset } if *offset == 0 => self
                 .routine_storage(routine_id)

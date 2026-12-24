@@ -857,25 +857,38 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn inline_declines_growth_in_the_linked_image() {
+    fn inline_profitability_accounts_for_direct_word_results() {
         let n = nir("c=a*7 d=b*255");
-        let mut trace = Mir6502Trace::default();
-        let after =
-            mir6502::generate_output_with_trace(&n, 0x4101, &inline(), Standalone, &mut trace)
-                .unwrap();
-        assert_eq!(trace.manifest()["work"]["inline_byte_product_trials"], 1);
-        assert!(trace.manifest()["work"]["inline_byte_product_selected"].is_null());
-        let before = mir6502::generate_output_with_config_and_runtime(
-            &n,
-            0x4101,
-            &Mir6502Config {
-                enable_inline_byte_products: false,
+        for direct in [false, true] {
+            let config = Mir6502Config {
+                enable_direct_word_results: direct,
                 ..inline()
-            },
-            Standalone,
-        )
-        .unwrap();
-        assert_eq!(before, after);
+            };
+            let mut trace = Mir6502Trace::default();
+            let after =
+                mir6502::generate_output_with_trace(&n, 0x4101, &config, Standalone, &mut trace)
+                    .unwrap();
+            assert_eq!(trace.manifest()["work"]["inline_byte_product_trials"], 1);
+            let before = mir6502::generate_output_with_config_and_runtime(
+                &n,
+                0x4101,
+                &Mir6502Config {
+                    enable_inline_byte_products: false,
+                    ..config
+                },
+                Standalone,
+            )
+            .unwrap();
+            let selected = &trace.manifest()["work"]["inline_byte_product_selected"];
+            if direct {
+                assert_eq!(selected, 2);
+                assert!(crate::codegen::format_load_file(&after).len()
+                    < crate::codegen::format_load_file(&before).len());
+            } else {
+                assert!(selected.is_null());
+                assert_eq!(before, after);
+            }
+        }
     }
 
     #[test]

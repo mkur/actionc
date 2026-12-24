@@ -3,6 +3,10 @@
 25 December 2026 · [Audit](benchmarks/6502-word-results/README.md)
 · [Control sizes](benchmarks/6502-word-results/sizes.csv)
 
+**Implemented.** The [compiler qualification](benchmarks/6502-word-results/qualification.md)
+explains the final pass order, address and shift exclusions, and measured
+changes in the 30 linked images.
+
 **Forward the word into its final destination when both private result
 bytes die at the copy.** Extend the existing post-home fixed point.
 Keep the older constant-update and committed-store rules available.

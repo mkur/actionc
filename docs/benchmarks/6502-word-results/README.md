@@ -2,6 +2,9 @@
 
 25 December 2026 · `b01475ac` · [Sites](sites.csv) · [Linked sizes](sizes.csv) · [VM traces](vm.csv) · [py65 timings](demos.csv)
 
+The [compiler qualification](qualification.md) reports the implemented rule,
+its two excluded sites and the linked execution results.
+
 **Extend the existing post-home store forwarding rule.** Start with
 addition and subtraction. They cover 31 of 45 promising sites and every
 affected program. Include bitwise results as a separately measured step.
@@ -42,10 +45,10 @@ bytes. All three combinations occur.
 
 ### Why these copies survive
 
-The [current matcher](../../../src/mir6502/materialize/peepholes.rs#L1952)
+The [current matcher](../../../src/mir6502/materialize/peepholes.rs#L1964)
 expects a direct load, an immediate low-byte update and a high-byte
 update by zero. All seven surviving sites that match this narrower
-form have later readers. The [chain exit rule](../../../src/mir6502/materialize/peepholes.rs#L3998)
+form have later readers. The [chain exit rule](../../../src/mir6502/materialize/peepholes.rs#L4010)
 also expects a following arithmetic operation. Neither handles the
 common case of computing a word and finishing the assignment.
 
@@ -152,7 +155,7 @@ same control.
 
 ## Recommendation
 
-1. Extend [staged word forwarding](../../../src/mir6502/materialize/peepholes.rs#L1057)
+1. Extend [staged word forwarding](../../../src/mir6502/materialize/peepholes.rs#L1069)
    in the [existing fixed point](../../../src/mir6502/materialize.rs#L3363).
    Keep the current cases. Match the shared eight-operation tail after
    the low result is ready. Allow ordinary direct and immediate high

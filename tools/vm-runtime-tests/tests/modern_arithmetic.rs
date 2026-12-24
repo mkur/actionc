@@ -757,3 +757,88 @@ fn modern_fault_survives_dead_result_elimination_but_not_unexecuted_branch() {
         }
     }
 }
+
+#[test]
+fn direct_word_results_keep_both_bytes_and_neighboring_storage() {
+    let source = Source::new(
+        "CARD left=$6E0,right=$6E2
+         CARD x,y,total,diff,either,both,changed,twice
+         CARD o0=$602,o1=$604,o2=$606,o3=$608,o4=$60A,o5=$60C
+         BYTE flags=$60E,done=$6FF
+         PROC Main()
+           x=left y=right
+           total=BYTE(x)+y diff=BYTE(x)-y
+           either=x%y both=x&y changed=x!y twice=x+x
+           o0=total o1=diff o2=either o3=both o4=changed o5=twice
+           flags=0
+           IF total<y THEN flags=1 FI
+           IF x<y THEN flags==+2 FI
+           IF changed=0 THEN flags==+4 FI
+           done=1
+         RETURN",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let compiled = compile_file(
+            &source.0,
+            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
+        )
+        .unwrap();
+        // Both stores should immediately follow their byte operations.
+        let listing = compiled.source_listing();
+        let instructions: Vec<_> = listing
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                let op = fields.next()?.split('.').next()?;
+                (op.len() == 3 && op.bytes().all(|c| c.is_ascii_uppercase()))
+                    .then(|| (op, fields.next().unwrap_or("")))
+            })
+            .collect();
+        for (op, name) in [
+            ("ADC", "total"),
+            ("SBC", "diff"),
+            ("ORA", "either"),
+            ("AND", "both"),
+            ("EOR", "changed"),
+            ("ADC", "twice"),
+        ] {
+            for suffix in ["", "+1"] {
+                let dst = format!("global_{name}{suffix}");
+                assert!(
+                    instructions
+                        .windows(2)
+                        .any(|w| w[0].0 == op && w[1] == ("STA", dst.as_str())),
+                    "{runtime:?} missing {op} followed by a store to {dst}"
+                );
+            }
+        }
+        for (x, y) in [
+            (0u16, 0u16),
+            (0, 1),
+            (255, 1),
+            (0x80, 0x7fff),
+            (0x8000, 0x8000),
+            (0xabcd, 0x12ef),
+            (0xffff, 0xffff),
+            (1, 0xffff),
+        ] {
+            let bytes = run(compiled.object_bytes(), runtime, x, y);
+            let low = x & 255;
+            let sum = low.wrapping_add(y);
+            let words = [
+                sum,
+                low.wrapping_sub(y),
+                x | y,
+                x & y,
+                x ^ y,
+                x.wrapping_add(x),
+            ];
+            let flags = u8::from(sum < y) | (u8::from(x < y) << 1) | (u8::from(x == y) << 2);
+            let mut expected = vec![0xcc];
+            expected.extend(words.into_iter().flat_map(u16::to_le_bytes));
+            expected.extend([flags, 0xcc]);
+            assert_eq!(bytes[0xff], 1);
+            assert_eq!(&bytes[1..16], expected, "{runtime:?} x={x} y={y}");
+        }
+    }
+}

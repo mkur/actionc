@@ -118,6 +118,7 @@ pub(in crate::mir6502) fn discover_rhs_and_adjacent_reloads(
     routine: &MirRoutine,
     context: &PostHomeRewriteContext<'_, '_>,
     layout: &MaterializeLayout,
+    enable_direct_word_results: bool,
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for block in &routine.blocks {
@@ -223,6 +224,15 @@ pub(in crate::mir6502) fn discover_rhs_and_adjacent_reloads(
                     MirExitStateChange::default(),
                     "word-chain-exit-placement",
                     6,
+                )
+            {
+                plans.push(plan);
+            }
+            // Operand placement can need the original private stores. Let it
+            // win overlaps, then forward the result on the next iteration.
+            if enable_direct_word_results
+                && let Some(plan) = word_results::direct_result_at(
+                    routine, context, layout, block, index,
                 )
             {
                 plans.push(plan);
@@ -1060,7 +1070,7 @@ pub(in crate::mir6502) fn discover_staged_word_forwards(
     routine: &MirRoutine,
     context: &PostHomeRewriteContext<'_, '_>,
     layout: &MaterializeLayout,
-    config: &Mir6502Config,
+    enable_direct_byte_word_update: bool,
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for block in &routine.blocks {
@@ -1070,7 +1080,7 @@ pub(in crate::mir6502) fn discover_staged_word_forwards(
                 index,
                 routine.id,
                 layout,
-                config.enable_direct_byte_word_update,
+                enable_direct_byte_word_update,
             ) && let Some(plan) = structural_plan(
                 routine,
                 context,
@@ -1169,13 +1179,6 @@ pub(in crate::mir6502) fn discover_staged_word_forwards(
                     clobbered_accumulator_exit(),
                     "staged-byte-destination-forward",
                     6,
-                )
-            {
-                plans.push(plan);
-            }
-            if config.enable_peepholes && config.enable_direct_word_results
-                && let Some(plan) = word_results::direct_result_at(
-                    routine, context, layout, block, index,
                 )
             {
                 plans.push(plan);

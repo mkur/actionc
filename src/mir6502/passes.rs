@@ -303,7 +303,7 @@ impl Mir6502Config {
             enable_record_base_parameter_origins: true,
             enable_word_inc_update: true,
             enable_direct_byte_word_update: true,
-            enable_direct_word_results: false,
+            enable_direct_word_results: true,
             enable_small_loop_unrolling: true,
             enable_small_leaf_inlining: true,
             enable_address_values: true,

@@ -133,6 +133,22 @@ def branch_penalty(folder, case, part):
     return extra
 
 
+if sys.argv[2:] == ['--alternate-origin']:
+    # The control PCs in sites.csv only apply at the original origins.
+    # Keep raw counts and page penalties separate at the second origin.
+    work = work / 'alt'
+    run_test('reaction')
+    assert len(rows) == 8
+    with (work/'vm.csv').open('w', newline='') as stream:
+        writer = csv.writer(stream, lineterminator='\n')
+        writer.writerow(['case', 'phase', *variants, *('page_'+v for v in variants)])
+        for (case, part), costs in sorted(rows.items()):
+            assert len(costs) == 3
+            pages = [branch_penalty(work/v, case, part) for v in variants]
+            writer.writerow([case, part, *costs, *pages])
+    sys.exit(0)
+
+
 run_test('circle')
 run_test('reaction')
 run_test('kalscope')
