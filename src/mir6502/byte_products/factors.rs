@@ -4,12 +4,10 @@ use crate::mir6502::ir::*;
 use crate::mir6502::{Mir6502Config, runtime_contracts};
 
 pub(in crate::mir6502) fn decode(literal: u8) -> Option<(MirMulFactor, u8)> {
-    if literal.count_ones() != 2 {
-        return None;
-    }
-    let shift = literal.trailing_zeros() as u8;
-    let count = 7 - literal.leading_zeros() as u8 - shift;
-    Some((MirMulFactor { literal, count }, shift))
+    super::scales::forms(literal).find_map(|form| match form {
+        super::scales::Scale::Add { p, q } => Some((MirMulFactor { literal, count: p }, q)),
+        _ => None,
+    })
 }
 
 pub(in crate::mir6502) fn valid(helper: MirRuntimeHelper, factor: Option<MirMulFactor>) -> bool {

@@ -3,6 +3,7 @@
 //! Compare complete images. When placement owns a current checkpoint, the
 //! trial changes only helper selection at that input and reruns the core tail.
 pub(super) mod factors;
+pub(super) mod scales;
 
 use super::ir::*;
 use super::{Mir6502Config, MirDiagnostic, MirPeepholeReportMode, trace::Trace};
