@@ -780,3 +780,6 @@ mod tests {
         assert_eq!(retained, BTreeSet::from(["Hidden", "Machine", "Start"]));
     }
 }
+
+#[cfg(test)]
+mod reselect;

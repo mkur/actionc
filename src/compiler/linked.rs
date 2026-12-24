@@ -62,6 +62,83 @@ pub(crate) fn prepare(
 }
 
 #[cfg(test)]
+fn reduced_selection(
+    plan: &SemLinkPlan,
+    origins: &BTreeMap<RoutineId, Option<SymbolId>>,
+    fold: &nir::interprocedural::Fold,
+) -> Option<crate::linker::LinkSelection<SemLinkNode>> {
+    let mut permanent = BTreeSet::new();
+    for r in &fold.program.routines {
+        if (fold.exposed.contains(&r.id) || r.entry.external)
+            && let Some(source) = origins.get(&r.id)?
+        {
+            permanent.insert(*source);
+        }
+    }
+    let mut lost = BTreeSet::new();
+    for &(from, to) in &fold.lost {
+        if let (Some(a), Some(b)) = (*origins.get(&from)?, *origins.get(&to)?) {
+            lost.insert((a, b));
+        }
+    }
+    let mut live = BTreeSet::new();
+    for &(from, to) in &fold.surviving {
+        let target = (*origins.get(&to)?)?;
+        if let Some(source) = origins.get(&from)? {
+            live.insert((*source, target));
+        } else {
+            permanent.insert(target);
+        }
+    }
+    plan.after_folding(&lost, &live, &permanent)
+}
+
+#[cfg(test)]
+fn refine(
+    plan: &mut SemLinkPlan,
+    program: NirProgram,
+    origins: &BTreeMap<RoutineId, Option<SymbolId>>,
+) -> Result<NirProgram, Vec<NirDiagnostic>> {
+    use crate::linker::LinkReason;
+    if plan.policy != SemLinkPolicy::EntryReachable {
+        return Ok(program);
+    }
+    let mut independent = BTreeSet::new();
+    for (owner, edge) in plan.graph.edges() {
+        if plan.selection.retained.contains(owner)
+            && edge.reason != LinkReason::DirectCall
+            && let SemLinkNode::Routine(id) = edge.target
+        {
+            independent.insert(id);
+        }
+    }
+    let extra = origins
+        .iter()
+        .filter_map(|(&id, origin)| {
+            origin
+                .is_none_or(|s| independent.contains(&s))
+                .then_some(id)
+        })
+        .collect();
+    let Some(mut fold) =
+        nir::interprocedural::fold(crate::backend::verify_program(&program)?, &extra)?
+    else {
+        return Ok(program);
+    };
+    if !fold.lost.is_empty() {
+        let Some(selection) = reduced_selection(plan, origins, &fold) else {
+            return Ok(program);
+        };
+        fold.program.routines.retain(|r| {
+            origins[&r.id].is_none_or(|id| selection.retained.contains(&SemLinkNode::Routine(id)))
+        });
+        nir::verify_program(&fold.program)?;
+        plan.selection = selection;
+    }
+    Ok(fold.program)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
@@ -143,6 +220,49 @@ mod tests {
                 prepare(&selected, &mut plan, true).unwrap(),
                 (raw, expected)
             );
+        }
+    }
+
+    #[test]
+    fn only_the_last_call_releases_a_body_and_sparse_ids_reach_mir() {
+        let sem = source(
+            "BYTE mode,out PROC A() out=2 RETURN PROC B() out=3 RETURN PROC Pick() IF mode=1 THEN A() ELSE B() FI RETURN PROC Start() mode=1 Pick() RETURN",
+        );
+        for policy in [SemLinkPolicy::EntryReachable, SemLinkPolicy::RetainAll] {
+            let (selected, mut plan) = crate::linker::select_semir_with_plan(&sem, policy).unwrap();
+            let (raw, ids) = nir::lower_with_origins(&selected);
+            let optimized = nir::optimize_program(&raw).unwrap();
+            let origins = checked_origins(&plan, &optimized, selected.entry_routine, ids).unwrap();
+            let dead = optimized
+                .routines
+                .iter()
+                .find(|r| r.name == "B")
+                .unwrap()
+                .id;
+            let ids = optimized
+                .routines
+                .iter()
+                .map(|r| r.id)
+                .filter(|id| *id != dead || policy == SemLinkPolicy::RetainAll)
+                .collect::<Vec<_>>();
+            let result = refine(&mut plan, optimized, &origins).unwrap();
+            assert_eq!(
+                ids,
+                result.routines.iter().map(|r| r.id).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                plan.selection
+                    .retained
+                    .contains(&SemLinkNode::Routine(origins[&dead].unwrap())),
+                policy == SemLinkPolicy::RetainAll
+            );
+            crate::mir6502::generate_output_with_config_and_runtime(
+                &result,
+                0x3000,
+                &crate::mir6502::Mir6502Config::optimized(),
+                crate::runtime::Runtime::ActionCart,
+            )
+            .unwrap();
         }
     }
 }
