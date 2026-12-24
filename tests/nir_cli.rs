@@ -206,3 +206,48 @@ fn optimized_nir_from_library(fixture: &Path) -> String {
         .unwrap_or_else(|err| panic!("optimize NIR for {}: {err:?}", fixture.display()));
     nir::format_program(&optimized)
 }
+
+#[test]
+fn linked_dispatch_folding_is_specific_to_proven_optimized_mir6502() {
+    let inspect = |backend: &str, view: &str, demo: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+            .args(["--profile", "modern", "--backend", backend, view])
+            .arg(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("samples/toolkit/modern")
+                    .join(demo),
+            )
+            .output()
+            .expect("inspect SORT");
+        assert!(
+            output.status.success(),
+            "{backend} {view} {demo}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let optimized = inspect("mir6502", "--emit-optimized-nir", "SORT.DM1");
+    assert!(optimized.contains("store SortKind = 0"));
+    assert!(optimized.contains("load SortDescending"));
+    assert!(!optimized.contains("load SortKind"));
+    let routines: Vec<_> = optimized
+        .lines()
+        .filter(|line| line.starts_with("routine "))
+        .filter_map(|line| line.split_whitespace().nth(2))
+        .collect();
+    for kept in ["BAscend", "BDescend", "BSwap"] {
+        assert!(routines.contains(&kept), "missing {kept}");
+    }
+    for removed in [
+        "CAscend", "CDescend", "IAscend", "IDescend", "SAscend", "SDescend", "CSwap", "ISwap",
+    ] {
+        assert!(!routines.contains(&removed), "unexpected {removed}");
+    }
+    for unchanged in [
+        inspect("mir6502", "--emit-nir", "SORT.DM1"),
+        inspect("classic", "--emit-optimized-nir", "SORT.DM1"),
+        inspect("mir6502", "--emit-optimized-nir", "SORT.DM2"),
+    ] {
+        assert!(unchanged.contains("load SortKind"));
+    }
+}

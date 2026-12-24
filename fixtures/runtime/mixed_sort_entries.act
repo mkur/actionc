@@ -1,0 +1,14 @@
+; Exercise the signed and unsigned entries in one entry-reachable image.
+INCLUDE "../../samples/toolkit/modern/SORT.ACT"
+
+BYTE kind=$6800, order=$6801
+CARD ARRAY words(10)=$6FF7
+INT ARRAY signedWords(10)=$6FF7
+
+PROC Run()
+  IF kind=1 THEN
+    SortC(words,10,order)
+  ELSE
+    SortI(signedWords,10,order)
+  FI
+RETURN

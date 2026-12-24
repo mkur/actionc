@@ -781,5 +781,4 @@ mod tests {
     }
 }
 
-#[cfg(test)]
 mod reselect;

@@ -244,16 +244,26 @@ fn sort_boundaries(mut vm: CompilerVm, entry: u16, strings: bool) -> CompilerVm 
     vm
 }
 
-// The entry-reachable link omits SortC and SortI. Set up exactly their
-// globals and call the shared QuickSort body in the same measured XEX.
-fn word_arms(mut vm: CompilerVm, labels: &str) {
-    let addr = |name| {
-        let line = labels
-            .lines()
-            .find(|line| line.split_whitespace().last() == Some(name))
+#[test]
+fn mixed_sort_calls_the_signed_and_unsigned_entries() {
+    use actionc::compiler::{CompileMode, CompileOptions, compile_file};
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let image = compile_file(
+            root().join("fixtures/runtime/mixed_sort_entries.act"),
+            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
+        )
+        .unwrap();
+        let (mut vm, profile) = support::vm_for(runtime);
+        if runtime == Runtime::Standalone {
+            vm.load_bundled_altirra_os().unwrap();
+        }
+        vm.load_atari_object_for_execution(profile, image.object_bytes())
             .unwrap();
-        u16::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
-    };
+        word_arms(vm, image.run_address());
+    }
+}
+
+fn word_arms(mut vm: CompilerVm, entry: u16) {
     let words = [
         0x8000u16, 2, 0x7fff, 0xffff, 0, 0x8001, 0x100, 255, 0x8000, 0x1234,
     ];
@@ -263,18 +273,11 @@ fn word_arms(mut vm: CompilerVm, labels: &str) {
             .flat_map(|w| w.to_le_bytes())
             .collect::<Vec<_>>()
     };
-    for (kind, array) in [(1, "GLOBAL_CARRAY"), (2, "GLOBAL_IARRAY")] {
+    for kind in [1, 2] {
         for order in [0, 1] {
-            let ram = vm.bus_mut().ram_mut();
-            ram.write(addr("GLOBAL_SORTKIND"), kind);
-            ram.write(addr("GLOBAL_SORTDESCENDING"), order);
-            ram.map(addr(array), &DATA.to_le_bytes()).unwrap();
-            vm = guarded_call(
-                vm,
-                addr("PROC_QUICKSORT"),
-                &(words.len() as u16).to_le_bytes(),
-                &bytes(&words),
-            );
+            vm.bus_mut().ram_mut().write(0x6800, kind);
+            vm.bus_mut().ram_mut().write(0x6801, order);
+            vm = guarded_call(vm, entry, &[], &bytes(&words));
             let mut expected = words;
             if kind == 1 {
                 expected.sort_unstable();
@@ -294,7 +297,7 @@ fn word_arms(mut vm: CompilerVm, labels: &str) {
 }
 
 #[test]
-#[ignore = "requires measured images and MADS labels from 6502-branching-tail-calls/measure.py"]
+#[ignore = "requires measured SORT images and entry addresses"]
 fn sort_covers_page_boundaries_duplicates_and_all_comparison_arms() {
     let dir = std::path::PathBuf::from(std::env::var_os("ACTIONC_PLACEMENT_IMAGES").unwrap());
     for (runtime, name) in [
@@ -316,11 +319,7 @@ fn sort_covers_page_boundaries_duplicates_and_all_comparison_arms() {
                 .unwrap()
                 .parse()
                 .unwrap();
-            let vm = sort_boundaries(vm, entry, demo == "Sort2");
-            word_arms(
-                vm,
-                &std::fs::read_to_string(base.with_extension("lab")).unwrap(),
-            );
+            sort_boundaries(vm, entry, demo == "Sort2");
         }
     }
 }

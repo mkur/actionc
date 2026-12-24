@@ -57,11 +57,13 @@ pub(crate) fn prepare(
     }
     let (raw, origins) = nir::lower_with_origins(semir);
     let optimized = nir::optimize_program(&raw)?;
-    let _mapping = checked_origins(plan, &optimized, semir.entry_routine, origins);
+    let Some(mapping) = checked_origins(plan, &optimized, semir.entry_routine, origins) else {
+        return Ok((raw, optimized));
+    };
+    let optimized = refine(plan, optimized, &mapping)?;
     Ok((raw, optimized))
 }
 
-#[cfg(test)]
 fn reduced_selection(
     plan: &SemLinkPlan,
     origins: &BTreeMap<RoutineId, Option<SymbolId>>,
@@ -93,7 +95,6 @@ fn reduced_selection(
     plan.after_folding(&lost, &live, &permanent)
 }
 
-#[cfg(test)]
 fn refine(
     plan: &mut SemLinkPlan,
     program: NirProgram,

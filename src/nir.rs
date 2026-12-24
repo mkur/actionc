@@ -3,7 +3,6 @@ mod analysis;
 mod classifier;
 mod facts;
 mod home_elision;
-#[cfg(test)]
 pub(crate) mod interprocedural;
 mod ir;
 mod lowerer;

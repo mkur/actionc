@@ -47,7 +47,7 @@ fn candidate_is_a_question_about_a_branch() {
     ] {
         let index = Index::new(&p, &BTreeSet::new()).expect("one candidate");
         assert_eq!(index.constants.len(), 1);
-        assert!(index.calls.len() > 0 && !index.entries.is_empty());
+        assert!(!index.calls.is_empty() && !index.entries.is_empty());
         assert_eq!(index.routines.len(), index.storage.len());
         assert!(index.blocks.len() >= index.routines.len());
     }

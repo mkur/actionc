@@ -307,6 +307,31 @@ needed by a backend. A backend must not consult SemIR to recompute field
 offsets, element strides, storage extents, pointer classes, signatures, or
 effects.
 
+### Linked scalar constants
+
+For modern Atari MIR6502 with an explicit entry-reachable link plan,
+the compiler and inspection CLI share a [linked preparation step](../src/compiler/linked.rs).
+Lowering records a compilation-local mapping from final routine IDs to
+source symbol IDs, distinguishing the synthetic entry. Raw NIR, the
+standalone optimization API, retain-all links and other backends keep
+their existing contracts.
+
+After ordinary optimization, [bounded analysis](NIR_INTERPROCEDURAL_CONSTANTS_DESIGN.md)
+may substitute a typed integer at loads of an unexposed global. Every
+reached load must see the same value established by a store on every
+path. Independent entries begin without a known value. A returning
+opaque call or unresolved write loses the fact. The driver supplies the
+Atari storage guarantee for ordinary pointers. Pointee operations and
+stores remain ordered.
+
+The linker can withdraw a direct call dependency only after cleanup
+removes its last site. It preserves independent entries, data and other
+retention reasons. Surviving routine IDs can be sparse. The driver
+returns the verified program and corresponding selection together or
+keeps both originals if the evidence is incomplete. Verifier failures
+remain errors. Optimized inspection, tracing and emission consume the
+same result.
+
 ### Verified backend handoff
 
 `backend::VerifiedNir` is the only unchecked-to-backend transition. Its
