@@ -513,3 +513,36 @@ fn unchanged_verified_program_still_resolves_each_requested_reference_set() {
     assert!(address(&replay).is_some());
     assert_eq!(address(&measure(&p)), None);
 }
+
+pub(super) fn linked_image(source: &str, rt: crate::runtime::Runtime, config: &Mir6502Config) -> crate::mir6502::preparation::Executable {
+    use crate::mir6502;
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
+    let loaded = crate::includes::load_compilation(&path, &Default::default()).unwrap();
+    let model = crate::semantic::analyze_compilation_with_options(
+        &loaded,
+        crate::semantic::SemanticOptions::modern(),
+    )
+    .unwrap();
+    let sem = crate::semantic::ir::lower_compilation(&loaded, &model);
+    let linked =
+        crate::linker::select_semir(&sem, crate::linker::SemLinkPolicy::EntryReachable).unwrap();
+    let nir = crate::nir::optimize_program(&crate::nir::lower_program(&linked)).unwrap();
+    let mut x = mir6502::select_image(
+        &nir,
+        0x3000,
+        config,
+        rt,
+        &Trace::disabled(),
+    )
+    .unwrap();
+    x.memory.protect_execution_ranges(
+        x.output
+            .map
+            .source_ranges
+            .iter()
+            .map(|r| (r.start, r.end))
+            .collect(),
+    );
+    x
+}

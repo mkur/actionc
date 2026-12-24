@@ -1,6 +1,9 @@
 //! Terminal store/producer cleanup and preservation of selected late decisions.
 pub(super) mod preservation;
 mod branching;
+mod entry;
+#[cfg(test)]
+mod direct_parameters;
 mod producers;
 mod scoped;
 pub(in crate::mir6502) mod row_reads;

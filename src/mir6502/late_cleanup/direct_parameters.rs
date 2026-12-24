@@ -1,0 +1,203 @@
+//! Consume still-live scalar arguments inside the entry block's full-pointer
+//! index calculations. All evidence belongs to the current expanded body.
+use super::{
+    entry::{Capture, RegisterFacts},
+    *,
+};
+use crate::mir6502::{
+    abi,
+    analysis::{cfg::MirCfg, sites::MirSite, storage_ownership::ObjectAddressControl},
+    runtime_contracts::observations::alternate_entries,
+};
+
+struct Use {
+    op: usize,
+    high: bool,
+    capture: Capture,
+}
+
+fn index_parts(op: &MirOp) -> Option<(u8, &MirValue, &MirMem, &MirMem)> {
+    let MirOp::MaterializeIndexedAddress {
+        consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo: pair }),
+        scale: 1 | 2,
+        base,
+        index: MirValue::Word { lo, hi },
+    } = op
+    else {
+        return None;
+    };
+    let (
+        MirValue::PointerCell(low @ MirMem::Param { id, offset: 0 }),
+        MirValue::PointerCell(
+            high @ MirMem::Param {
+                id: other,
+                offset: 1,
+            },
+        ),
+    ) = (lo.as_ref(), hi.as_ref())
+    else {
+        return None;
+    };
+    (id == other && pair.0 != 255).then_some((pair.0, base, low, high))
+}
+
+fn possible(r: &MirRoutine) -> bool {
+    r.abi == MirRoutineAbi::Action
+        && r.frame.parameter_handoff.is_none()
+        && r.frame.parameter_homes.is_some()
+        && matches!(r.frame.abi_parameter_bytes(), Some(2..=4))
+        && r.frame.direct_parameter_abi.as_ref().is_some_and(|args| {
+            args.iter()
+                .all(|p| matches!(p, MirDirectParamAbi::Scalar(_)))
+        })
+        && r.blocks
+            .first()
+            .is_some_and(|b| b.ops.iter().any(|op| index_parts(op).is_some()))
+}
+
+// These bases always take the emitter's direct ADC path. Neither the low
+// pointer store nor the high one may overlap any of the four source bytes.
+fn direct_inputs(
+    r: &MirRoutine,
+    map: &MirPhysicalMemory,
+    pair: u8,
+    base: &MirValue,
+    lo: &MirMem,
+    hi: &MirMem,
+) -> bool {
+    let disjoint = |a: u16| a.wrapping_sub(u16::from(pair)) >= 2 && map.execution_disjoint(a);
+    let home = |mem: &MirMem| {
+        let Some(MirParamLane::ZeroPage(slot)) = r.frame.object_lane(mem, 0) else {
+            return false;
+        };
+        map.address(r.id, mem) == Some(u16::from(slot.0)) && disjoint(slot.0.into())
+    };
+    let byte = |value: &MirValue| match value {
+        MirValue::ConstU8(_) | MirValue::ConstU16(0..=255) => true,
+        MirValue::PointerCell(m @ MirMem::Global { .. }) => {
+            map.ordinary(r.id, m) && map.address(r.id, m).is_some_and(disjoint)
+        }
+        _ => false,
+    };
+    home(lo)
+        && home(hi)
+        && match base {
+            MirValue::Word { lo, hi } => byte(lo) && byte(hi),
+            MirValue::ConstU16(_) => true,
+            _ => false,
+        }
+}
+
+fn discover(
+    r: &MirRoutine,
+    addresses: &ObjectAddressControl<'_>,
+    memory: &MirPhysicalMemory,
+    trace: &Trace,
+) -> Option<Vec<Use>> {
+    if !abi::direct_parameter_frame_matches(r) {
+        return None;
+    }
+    let cfg = MirCfg::from_routine(r).ok()?;
+    let b = r.blocks.first()?;
+    if cfg.entry() != Some(b.id) || !cfg.predecessors(b.id).is_empty() || !b.params.is_empty() {
+        return None;
+    }
+    let (prefix, captures) = entry::prologue(r, addresses)?;
+    let facts = RegisterFacts::new(r, &cfg, memory);
+    let mut uses = vec![];
+    for (op_index, op) in b.ops.iter().enumerate().skip(prefix) {
+        let Some((pair, base, lo, hi)) = index_parts(op) else {
+            // The first indirect read in a sequential comparison consumes Y.
+            // Allow direct spills but no reassignment of parameters or unknown effects.
+            match op {
+                MirOp::LoadIndirect { .. }
+                | MirOp::LoadImm { .. }
+                | MirOp::Store {
+                    dst:
+                        MirAddr::Direct(
+                            MirMem::Spill { .. }
+                            | MirMem::ZeroPage(_)
+                            | MirMem::Local { .. }
+                            | MirMem::FixedZeroPage(_),
+                        ),
+                    src: MirValue::Def(MirDef::Reg(_)),
+                    width: MirWidth::Byte,
+                } => continue,
+                _ => break,
+            }
+        };
+        if !direct_inputs(r, memory, pair, base, lo, hi) {
+            break;
+        }
+        let site = MirSite::Op {
+            block: b.id,
+            op_index,
+        };
+        for (high, mem) in [(false, lo), (true, hi)] {
+            let Some(c) = captures.iter().find(|c| &c.mem == mem) else {
+                continue;
+            };
+            // The low addition destroys A. TXA/TYA leave carry intact.
+            // For an elided low LDA, ASL (scale two) or ADC (scale one)
+            // defines N/Z before any status save or flag consumer.
+            let outcome = if high && c.reg == MirReg::A {
+                "late-a"
+            } else if !facts.available(c, site) {
+                "unavailable"
+            } else {
+                uses.push(Use {
+                    op: op_index,
+                    high,
+                    capture: c.clone(),
+                });
+                "register"
+            };
+            trace.event("direct-parameter-index",||serde_json::json!({
+                "owner":r.id.0, "block":b.id.0, "op":op_index,
+                "high":high, "byte":c.slot.0, "register":format!("{:?}",c.reg), "outcome":outcome
+            }));
+        }
+    }
+    Some(uses)
+}
+
+fn apply_uses(r: &mut MirRoutine, uses: &[Use]) {
+    for u in uses {
+        let MirOp::MaterializeIndexedAddress {
+            index: MirValue::Word { lo, hi },
+            ..
+        } = &mut r.blocks[0].ops[u.op]
+        else {
+            unreachable!()
+        };
+        let value = if u.high { hi } else { lo };
+        debug_assert_eq!(
+            value.as_ref(),
+            &MirValue::PointerCell(u.capture.mem.clone())
+        );
+        **value = MirValue::Def(MirDef::Reg(u.capture.reg));
+    }
+}
+
+fn plans(
+    p: &MirProgram,
+    memory: &MirPhysicalMemory,
+    trace: &Trace,
+) -> BTreeMap<RoutineId, Vec<Use>> {
+    if !p.routines.iter().any(possible) {
+        return BTreeMap::new();
+    }
+    let alternate = alternate_entries(p);
+    let addresses = ObjectAddressControl::new(p);
+    p.routines
+        .iter()
+        .filter(|r| possible(r) && !alternate.contains(&r.id))
+        .filter_map(|r| {
+            let uses = discover(r, &addresses, memory, trace)?;
+            (!uses.is_empty()).then_some((r.id, uses))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

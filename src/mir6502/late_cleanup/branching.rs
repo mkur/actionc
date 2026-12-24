@@ -1,29 +1,18 @@
 //! Forward canonical X/Y arguments through a closed dispatcher. The original
 //! frame remains reserved even when all consumers of a saved byte disappear.
-use super::*;
+use super::{
+    entry::{Capture, RegisterFacts, prologue},
+    *,
+};
 use crate::mir6502::{
     abi,
     analysis::{
-        cfg::MirCfg,
-        effects::MirFlagSet,
-        entry_flags::MirKnownCalleeEntryFlags,
-        known_callees::MirAcyclicEntryAnalysis,
-        machine_values::{MirMachineMemoryMap, MirMachineValue, MirMachineValueAvailability},
-        param_availability::{MirParamHomeByte, MirParamRegisterAvailability},
-        record_bases::SourceObject,
-        sites::MirSite,
+        cfg::MirCfg, effects::MirFlagSet, entry_flags::MirKnownCalleeEntryFlags,
+        known_callees::MirAcyclicEntryAnalysis, record_bases::SourceObject, sites::MirSite,
         storage_ownership::ObjectAddressControl,
     },
     runtime_contracts::observations::alternate_entries,
 };
-
-#[derive(Debug)]
-struct Capture {
-    index: usize,
-    reg: MirReg,
-    mem: MirMem,
-    slot: MirFixedZpSlot,
-}
 
 #[derive(Debug)]
 struct Tail {
@@ -71,58 +60,6 @@ fn reload(op: &MirOp) -> Option<(MirReg, MirFixedZpSlot)> {
         } => Some((*r, *slot)),
         _ => None,
     }
-}
-
-// Direct capture expands the fourth byte's memory-to-memory copy through A.
-fn prologue(r: &MirRoutine, addresses: &ObjectAddressControl<'_>) -> Option<(usize, Vec<Capture>)> {
-    let mut ops = r.blocks.first()?.ops.iter().enumerate();
-    let mut captures = vec![];
-    let mut count = 0;
-    for op in abi::direct_param_capture(r) {
-        let MirOp::Store {
-            dst: MirAddr::Direct(ref mem),
-            ref src,
-            ..
-        } = op
-        else {
-            return None;
-        };
-        if !addresses.compiler_controls_address(r.id, mem) {
-            return None;
-        }
-        let (index, actual) = ops.next()?;
-        count += 1;
-        if let MirValue::PointerCell(src) = src {
-            if actual
-                != &(MirOp::Load {
-                    dst: MirDef::Reg(MirReg::A),
-                    src: MirAddr::Direct(src.clone()),
-                    width: MirWidth::Byte,
-                })
-                || ops.next()?.1
-                    != &(MirOp::Store {
-                        dst: MirAddr::Direct(mem.clone()),
-                        src: MirValue::Def(MirDef::Reg(MirReg::A)),
-                        width: MirWidth::Byte,
-                    })
-            {
-                return None;
-            }
-            count += 1;
-        } else if actual != &op {
-            return None;
-        } else if let MirValue::Def(MirDef::Reg(reg @ (MirReg::X | MirReg::Y))) = src
-            && let Some(MirParamLane::ZeroPage(slot)) = r.frame.object_lane(mem, 0)
-        {
-            captures.push(Capture {
-                index,
-                reg: *reg,
-                mem: mem.clone(),
-                slot,
-            });
-        }
-    }
-    (!captures.is_empty()).then_some((count, captures))
 }
 
 fn tail(r: &MirRoutine, b: &MirBlock, entries: &mut MirAcyclicEntryAnalysis<'_>) -> Option<Tail> {
@@ -189,7 +126,11 @@ fn discover<'a>(
     {
         return None;
     }
-    let (prefix, captures) = prologue(r, addresses)?;
+    let (prefix, mut captures) = prologue(r, addresses)?;
+    captures.retain(|c| matches!(c.reg, MirReg::X | MirReg::Y));
+    if captures.is_empty() {
+        return None;
+    }
     let cfg = MirCfg::from_routine(r).ok()?;
     if cfg.reachable().len() != r.blocks.len() {
         return None;
@@ -304,15 +245,7 @@ fn reloads(
     let mut flags = BTreeMap::new();
     for d in ds {
         let r = d.routine;
-        let params = MirParamRegisterAvailability::analyze(r, &d.cfg);
-        let map = MirMachineMemoryMap::from_routine(r, |m| memory.address(r.id, m));
-        // No calls precede a tail, so no callee exit summaries are needed.
-        let values = MirMachineValueAvailability::analyze_with_known_callees_and_memory_map(
-            r,
-            &d.cfg,
-            &MirKnownCalleeSummaries::default(),
-            &map,
-        );
+        let facts = RegisterFacts::new(r, &d.cfg, memory);
         for tail in &d.tails {
             let block = tail.block;
             let b = &r.blocks[d.cfg.block_index(block).unwrap()];
@@ -329,16 +262,10 @@ fn reloads(
                 let Some((reg, slot)) = reload(op) else { break };
                 let site = MirSite::Op { block, op_index };
                 let address = u16::from(slot.0);
-                let proved = d.captures.iter().any(|c| {
-                    c.reg == reg
-                        && c.slot == slot
-                        && memory.address(r.id, &c.mem) == Some(address)
-                        && memory.execution_disjoint(address)
-                        && MirParamHomeByte::from_mem(&c.mem)
-                            .is_some_and(|home| params.register_at(home, site) == Ok(Some(reg)))
-                        && matches!(values.register_at(site, reg),
-                            Ok(Some(MirMachineValue::DirectMem(ref mem))) if mem == &c.mem)
-                });
+                let proved = d
+                    .captures
+                    .iter()
+                    .any(|c| c.reg == reg && c.slot == slot && facts.available(c, site));
                 let reason = if observed {
                     "entry-flags"
                 } else if !proved {

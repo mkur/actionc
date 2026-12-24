@@ -1,42 +1,16 @@
 use super::*;
-use crate::{
-    mir6502::{self, preparation::Executable},
-    runtime::Runtime,
-};
+use crate::{mir6502::preparation::Executable, runtime::Runtime};
 
 const SOURCE: &str = "fixtures/runtime/branching_tail_calls.act";
 fn image(source: &str, rt: Runtime, enabled: bool) -> Executable {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
-    let loaded = crate::includes::load_compilation(&path, &Default::default()).unwrap();
-    let model = crate::semantic::analyze_compilation_with_options(
-        &loaded,
-        crate::semantic::SemanticOptions::modern(),
-    )
-    .unwrap();
-    let sem = crate::semantic::ir::lower_compilation(&loaded, &model);
-    let linked =
-        crate::linker::select_semir(&sem, crate::linker::SemLinkPolicy::EntryReachable).unwrap();
-    let nir = crate::nir::optimize_program(&crate::nir::lower_program(&linked)).unwrap();
-    let mut x = mir6502::select_image(
-        &nir,
-        0x3000,
+    super::super::tests::linked_image(
+        source,
+        rt,
         &Mir6502Config {
             enable_branching_tail_call_forwarding: enabled,
             ..Mir6502Config::optimized()
         },
-        rt,
-        &Trace::disabled(),
     )
-    .unwrap();
-    x.memory.protect_execution_ranges(
-        x.output
-            .map
-            .source_ranges
-            .iter()
-            .map(|r| (r.start, r.end))
-            .collect(),
-    );
-    x
 }
 fn neutral() -> Executable {
     static BASE: std::sync::OnceLock<Executable> = std::sync::OnceLock::new();

@@ -261,3 +261,7 @@ search, general provider expansion and type specialization for later work.
    reproduce all four SORT images. Both neutral images are 456 bytes.
    The compiler and VM checks passed, including 768 direct calls on
    the two runtimes and origins and 19 address generation tests.
+2. The retained-store checkpoint found all 18 register operands across
+   the eight comparison bodies in each SORT build. The neutral and SORT
+   MIR passed pre-emission verification. Alias, entry, scale, clobber,
+   effect and branching-forwarding checks passed with the shared prefix.
