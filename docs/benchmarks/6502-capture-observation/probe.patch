@@ -1,0 +1,128 @@
+diff --git a/src/mir6502/late_cleanup/direct_parameters.rs b/src/mir6502/late_cleanup/direct_parameters.rs
+index 587aba46..395e5055 100644
+--- a/src/mir6502/late_cleanup/direct_parameters.rs
++++ b/src/mir6502/late_cleanup/direct_parameters.rs
+@@ -236,0 +237,4 @@ fn overwritten(rows: &row_reads::RowReads<'_>, owner: RoutineId, byte: u8) -> bo
++    // Audit only. Keep the existing path proof, including all of its barriers.
++    let result_lane = rows.program.routines.iter().find(|r| r.id == owner)
++        .and_then(|r| r.direct_result_abi)
++        .is_some_and(|abi| abi::direct_result_slots(abi) == [byte]);
+@@ -238,3 +242,3 @@ fn overwritten(rows: &row_reads::RowReads<'_>, owner: RoutineId, byte: u8) -> bo
+-        || rows
+-            .lane_sites(a)
+-            .any(|(id, site, _)| id == owner || site.is_none())
++        || rows.lane_sites(a).any(|(id, site, operand)| {
++            id == owner || (site.is_none() && !(result_lane && operand.is_some()))
++        })
+diff --git a/src/mir6502/late_cleanup/direct_parameters/tests.rs b/src/mir6502/late_cleanup/direct_parameters/tests.rs
+index ede8c20a..78ba1281 100644
+--- a/src/mir6502/late_cleanup/direct_parameters/tests.rs
++++ b/src/mir6502/late_cleanup/direct_parameters/tests.rs
+@@ -92 +92 @@ fn sort_index_inventory() {
+-                if rt == Runtime::ActionCart { 6 } else { 0 },
++                6, // Both runtimes in this audit.
+@@ -372,0 +373,42 @@ fn the_first_pointer_write_may_invalidate_a_later_saved_index() {
++
++#[test]
++fn audit_local_observation_boundary() {
++    let mut x = neutral();
++    run(&mut x);
++    let owner = named(&mut x.program, "Earlier").id;
++    let other = named(&mut x.program, "Main").id;
++    let call = named(&mut x.program, "Matching").blocks.iter()
++        .flat_map(|b| &b.ops).find(|op| matches!(op, MirOp::Call { .. })).unwrap().clone();
++    for case in 0..11 {
++        let mut y = x.clone();
++        let r = named(&mut y.program, "Earlier");
++        let mut external = ReadObservation {
++            owner: other,
++            site: None,
++            mem: Some(MirMem::FixedZeroPage(MirFixedZpSlot(0xa0))),
++            address: Some(0xa0),
++            bytes: 1,
++        };
++        match case {
++            0 => {}
++            1 => external.owner = owner,
++            2 => external.address = None,
++            3 => external.mem = None,
++            4 => r.direct_result_abi = None,
++            5 => { r.blocks[1].ops.pop(); }
++            6 => r.blocks[2].ops.insert(0, read(0xa0)),
++            7 => r.blocks[1].ops.insert(0, call.clone()),
++            8 => r.blocks[2].terminator = MirTerminator::Jump(MirEdge::plain(r.blocks[2].id)),
++            9 => {
++                r.blocks[2].ops.pop();
++                r.blocks[2].terminator = MirTerminator::Jump(MirEdge::plain(r.blocks[2].id));
++            }
++            10 => y.memory.protect_execution_ranges(vec![(0xa0, 0xa1)]),
++            _ => unreachable!(),
++        }
++        let mut aliases = scratch_read_aliases(&y.program, &y.memory, &Trace::disabled());
++        aliases.sites.push(external);
++        let rows = row_reads::RowReads::new(&y.program, &y.memory, &aliases);
++        assert_eq!(overwritten(&rows, owner, 0xa0), matches!(case, 0 | 8), "case {case}");
++    }
++}
+diff --git a/src/mir6502/late_cleanup/entry.rs b/src/mir6502/late_cleanup/entry.rs
+index bc83e2db..03083e73 100644
+--- a/src/mir6502/late_cleanup/entry.rs
++++ b/src/mir6502/late_cleanup/entry.rs
+@@ -173,0 +174,14 @@ impl CaptureProof {
++                trace.event("direct-parameter-audit", || {
++                    let name = |id| p.routines.iter().find(|r| r.id == id).map(|r| &r.name);
++                    let reads: Vec<_> = aliases.sites.iter().filter(|read|
++                        (read.owner == owner || read.site.is_none()) &&
++                        read.address.is_none_or(|a| u16::from(byte).wrapping_sub(a) < read.bytes))
++                        .map(|read| serde_json::json!({
++                            "reader": name(read.owner), "address": read.address, "bytes": read.bytes,
++                            "mem": format!("{:?}", read.mem), "site": format!("{:?}", read.site)
++                        })).collect();
++                    serde_json::json!({
++                        "proof": self.event, "owner": name(owner), "byte":byte, "private": decision.is_ok() || private,
++                        "global":decision.err(), "outcome":outcome,"unexposed":rows.unexposed(byte.into()),"reads":reads
++                    })
++                });
+diff --git a/src/mir6502/parameter_homes/lifetimes.rs b/src/mir6502/parameter_homes/lifetimes.rs
+index 52c387c7..c9bde78f 100644
+--- a/src/mir6502/parameter_homes/lifetimes.rs
++++ b/src/mir6502/parameter_homes/lifetimes.rs
+@@ -70,2 +70,8 @@ pub(in crate::mir6502) fn verify_with_address_control(routine: &MirRoutine,
+-                        Ok(inputs) if resident.iter().any(|(_, slot)| inputs.contains(&slot.0)) =>
+-                            return vec![MirDiagnostic::routine(&routine.name, "resident home overlaps a callee entry input")],
++                        Ok(inputs) if resident.iter().any(|(_, slot)| inputs.contains(&slot.0)) => {
++                            if std::env::var_os("CAPTURE_AUDIT").is_some() && let MirOp::Call { target, .. } = op {
++                                let overlap: Vec<_> = resident.iter().map(|(_, slot)| slot.0)
++                                    .filter(|a| inputs.contains(a)).collect();
++                                eprintln!("audit: overlap {} {:?} {:?}", routine.name, target, overlap);
++                            }
++                            return vec![MirDiagnostic::routine(&routine.name, "resident home overlaps a callee entry input")];
++                        }
+diff --git a/src/mir6502/runtime_contracts/observations.rs b/src/mir6502/runtime_contracts/observations.rs
+index 30166f86..cd0ea380 100644
+--- a/src/mir6502/runtime_contracts/observations.rs
++++ b/src/mir6502/runtime_contracts/observations.rs
+@@ -699,0 +700,3 @@ pub(in crate::mir6502) fn arithmetic_bodies(p: &MirProgram) -> Option<BTreeSet<R
++            if std::env::var_os("CAPTURE_AUDIT").is_some() {
++                eprintln!("audit: provider {} {:?} {:?}", usage.owner.name, usage.site, binding.kind);
++            }
+diff --git a/src/mir6502/sargs/direct/reads.rs b/src/mir6502/sargs/direct/reads.rs
+index 455c07a8..ec7d731e 100644
+--- a/src/mir6502/sargs/direct/reads.rs
++++ b/src/mir6502/sargs/direct/reads.rs
+@@ -60 +60,6 @@ pub(super) fn private_homes(
+-            _ => return Err("home-binding"),
++            _ => {
++                if std::env::var_os("CAPTURE_AUDIT").is_some() {
++                    eprintln!("audit: {:?} home-binding {} {:?} {:?}", lanes, r.name, base, o.binding);
++                }
++                return Err("home-binding");
++            }
+@@ -76,0 +82,7 @@ pub(super) fn private_homes(
++            if std::env::var_os("CAPTURE_AUDIT").is_some() {
++                let placement = ObjectAddressControl::for_home_placement(p);
++                eprintln!("audit: {:?} private-home {} placement-storage={:?} current={:?} {:?} {:?}", lanes, r.name,
++                    parameter_homes::verify_storage_with_address_control(p, r, MirCalleeEntryStage::ActualEntry, &placement),
++                    parameter_homes::verify_bindings(r), parameter_homes::verify_storage_with_address_control(p, r, MirCalleeEntryStage::ActualEntry, &addresses),
++                    parameter_homes::verify_residence(r, Some(&mut calls), Some(&addresses)));
++            }

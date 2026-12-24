@@ -138,6 +138,14 @@ aliases too. An unknown edge, a cycle without a definition, or an exit
 with the byte still live defeats this proof. A result declaration alone
 never counts as a write. Preserve all result stores and frame bindings.
 
+When a capture occupies the sole direct result byte, a decoded machine
+operand in another routine with a resolved physical range cannot observe
+the saved value during this closed interval. Keep same-owner observations,
+unknown machine accesses, numeric buffers and unscoped summaries as
+blockers. This [exception](MIR6502_CAPTURE_OBSERVATION_IMPLEMENTATION_PLAN.md)
+applies only to the direct local proof. Other proofs still see every
+machine operand in the inventory.
+
 The canonical fourth-byte load and store may disappear together only
 when the incoming slot survives through the redirected high read and
 the copied destination passes the joint test. Require a full index
