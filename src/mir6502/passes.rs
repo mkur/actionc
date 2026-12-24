@@ -85,6 +85,8 @@ pub struct Mir6502Config {
     pub enable_late_dead_register_cleanup: bool,
     /// Expose fixed-pair arithmetic and reuse register values in terminal cleanup.
     pub enable_late_register_reuse: bool,
+    /// Reuse short-lived A/Y results of indexed operations after home selection.
+    pub enable_register_value_reuse: bool,
     /// Keep incoming X/Y through branches that dispatch to direct tail calls.
     pub enable_branching_tail_call_forwarding: bool,
     /// Use available incoming bytes in full-pointer index calculations.
@@ -208,6 +210,7 @@ impl Default for Mir6502Config {
             enable_scoped_storage_observation: false,
             enable_late_dead_register_cleanup: false,
             enable_late_register_reuse: false,
+            enable_register_value_reuse: false,
             enable_branching_tail_call_forwarding: false,
             enable_direct_parameter_byte_consumption: false,
             enable_late_spill_pruning: false,
@@ -282,6 +285,7 @@ impl Mir6502Config {
             enable_scoped_storage_observation: true,
             enable_late_dead_register_cleanup: true,
             enable_late_register_reuse: true,
+            enable_register_value_reuse: false,
             enable_branching_tail_call_forwarding: true,
             enable_direct_parameter_byte_consumption: true,
             enable_late_spill_pruning: false,

@@ -1,0 +1,23 @@
+BYTE ARRAY items(255)=$8000,marks(512)=$8200
+BYTE i=$F0,tmp=$F1,stepB=$0600
+CARD k=$E2,first=$0602,stepW=$0604
+
+PROC Main()
+  FOR i=0 TO 253 DO
+    IF items(i+1)<items(i) THEN
+      tmp=items(i+1)
+      items(i+1)=items(i)
+      items(i)=tmp
+    FI
+  OD
+  k=first
+  WHILE k<=511 DO
+    marks(k)=0
+    k==+stepB
+  OD
+  k=first
+  WHILE k<=511 DO
+    marks(k)=0
+    k==+stepW
+  OD
+RETURN

@@ -182,8 +182,10 @@ both runtimes under optimized code generation.
 
 ## Independent follow-ups
 
-Keep the following decisions out of the layout comparison. Measure each
-against the selected order so that changed page costs are counted once.
+The [register-value reuse design](MIR6502_REGISTER_VALUE_REUSE_DESIGN.md)
+covers the first two opportunities. Keep these decisions separate from
+layout and measure against the selected order so that changed page costs
+are counted once.
 
 * **Reuse A.** The [indexed compare](../src/mir6502/emit.rs#L5993)
   leaves one byte in A. Dropping the swap reload saved 129,540 cycles.

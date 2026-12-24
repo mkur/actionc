@@ -205,6 +205,12 @@ crowding the active reference set.
 - [MIR6502 loop layout implementation plan](MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md)
   - seven slices covering linked layout evidence, candidate selection,
     one grouped trial, rollback and qualification on both runtimes.
+- [MIR6502 register-value reuse](MIR6502_REGISTER_VALUE_REUSE_DESIGN.md)
+  - reuse A after an indexed compare or paged address setup and use Y
+    for a proved low-byte reload, with linked cycle measurements.
+- [MIR6502 register-value reuse implementation plan](MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md)
+  - eight slices covering the three reuse rules, guarded memory accesses,
+    placement replay and linked qualification on both runtimes.
 - [MIR6502 indexed masked byte updates with X and Y](MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md)
   - direct table operands, a second counter across rows and scratch
     preservation, with [generated PAL and NTSC results](benchmarks/6502-loop-counters/README.md#generated-results).
