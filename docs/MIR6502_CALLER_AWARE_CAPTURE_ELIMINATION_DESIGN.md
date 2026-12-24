@@ -1,9 +1,10 @@
 # MIR6502 caller-aware parameter capture elimination
 
-**Proposed, 2026-12-24.** Extend [late cleanup](MIR6502_LATE_CLEANUP_DESIGN.md#direct-parameter-bytes-in-index-calculations)
-with two ways to remove a remaining register save after its index use
-has been replaced. Both operate on the same candidate and preserve the
-existing Action! calling convention.
+**Implemented, 2026-12-24.** [Late cleanup](MIR6502_LATE_CLEANUP_DESIGN.md#direct-parameter-bytes-in-index-calculations)
+has two ways to remove a remaining register save after replacing its
+index use. Both operate on the same candidate and preserve the existing
+Action! calling convention. See the [implementation plan](MIR6502_CALLER_AWARE_CAPTURE_ELIMINATION_IMPLEMENTATION_PLAN.md)
+and [production measurements](benchmarks/6502-caller-aware-captures/README.md#production-verification).
 
 | Proof | What justifies omitting the store? | Where does the proof end? |
 |---|---|---|
@@ -217,5 +218,10 @@ store dependencies and a changed layout on replay.
 Trace the proof or refusal per owner and byte alongside existing refusal
 reasons. Compare selected MIR, image bytes, VM results and compiler work
 against the [existing matrix](benchmarks/6502-capture-observation/matrix.csv).
-The audit measured reassembled listings. Production compile cost and
-the final selected images remain to be verified.
+The [implementation](../src/mir6502/late_cleanup/caller_captures.rs) requires
+a jump certified by branching forwarding for either proof across a tail
+edge. The [continuation analysis](../src/mir6502/late_cleanup/caller_captures/continuation.rs)
+also accepts ordinary direct calls. It rejects implicit result copies and
+requires a checked write before any library buffer access. The current
+[ordering proof](../src/mir6502/runtime_contracts.rs) covers the selected
+`SCompare` implementation on both runtimes.

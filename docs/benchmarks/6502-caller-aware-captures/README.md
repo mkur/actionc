@@ -1,14 +1,17 @@
 # MIR6502 audit of caller-aware parameter capture elimination
 
-**Start with four repeated `STY $A2` stores, then handle six `STX $A1`
-stores whose values die in the caller.** The two changes save the same
+**The [implemented proofs](../../MIR6502_CALLER_AWARE_CAPTURE_ELIMINATION_DESIGN.md)
+remove four repeated `STY $A2` stores and six `STX $A1` stores whose
+values die in the caller.** The two changes save the same
 time in SORT DM1. The Y case needs a value comparison at the call. The X
 case needs a proof through the caller's remaining instructions.
 
 I measured [SORT](../../../samples/toolkit/modern/SORT.ACT) at `$3000`
 against `cf55f112`, after the [local result optimization](../6502-capture-observation/README.md).
 The experiments change reassembled listings and copies of selected MIR
-in a disposable checkout. Production compiler behavior is unchanged.
+in a disposable checkout. The initial experiments left compiler behavior
+unchanged. See [production verification](#production-verification) for
+the results after implementation.
 
 ## Measured opportunity
 
@@ -202,3 +205,49 @@ lists privacy for `$A1/$A2` and prints `verified=None` when there is no
 verification error. `entry` lists incoming fixed and observed bytes
 for the same pair. `after` lists liveness for `$A0/$A1/$A2` directly
 after each `Partition` call to `Compare` in `both`.
+
+## Production verification
+
+At `074db5bf` the [compiler images](production.csv) matched the predicted
+sizes. VM clocks matched every `both` row in [cycles.csv](cycles.csv).
+DM1 totals include ascending and descending calls on 500 bytes. DM2
+sorts 40 strings.
+
+| Image at `$3000` | Original bytes | Final bytes | Original cycles | Final cycles |
+|---|---:|---:|---:|---:|
+| DM1 cartridge | 3,809 | 3,789 | 2,940,117 | 2,859,243 |
+| DM1 standalone | 4,606 | 4,586 | 3,003,687 | 2,922,813 |
+| DM2 cartridge | 2,159 | 2,139 | 198,341 | 198,341 |
+| DM2 standalone | 2,580 | 2,560 | 200,375 | 200,375 |
+
+The [28-image comparison](matrix.csv) against the
+[previous production hashes](../6502-capture-observation/matrix.csv)
+found 24 identical outputs. The two neutral builds also stayed identical.
+Each SORT build still needed four materializations, two home trials, one
+cross-call trial, 12 emissions and 48 inner probes. These counters do
+not measure the added analysis time.
+
+The compiler relocates storage beyond the shortened image. The original
+listing edits leave `local_Test_d` in DM1 and `local_SortDirectory_buffer`
+and `local_SortDirectory_strings` in DM2 at their old offsets. This
+explains the hash differences from [images.csv](images.csv). Subtracting
+the exact code shrinkage from those `ACTIONC_ORIGIN` offsets in the audit
+listings reproduced every compiler byte, including RUNAD. MADS agreed on
+LF and CRLF listings for all three variants.
+
+For the independent checks use `9d8998a5` for `y4`. The `x6` control used
+a disposable copy of `074db5bf` with candidate collection restricted to X.
+The combined check used the unmodified compiler. For each, run the
+[direct parameter measurement driver](../6502-direct-parameter-bytes/measure.py)
+and the two measured VM targets from the reproduction above. For the
+boundary probe, use those three compiler outputs as `y4`, `x6` and `both`
+alongside the original `base` and deliberately invalid `y6`. The probe
+checked 240 entries. Only the eight intentional `y6` failures disagreed
+with the correct comparison.
+
+The focused checks passed 205 library tests, 217 integration tests across
+37 MIR6502 targets and 95 regular tests across 12 Atari VM targets.
+The measured VM checks and boundary probe ran separately. The historical
+TN comparison requiring the earlier argument-X images was excluded.
+Both current TN images matched the pre-change matrix. All five new
+caller-capture tests also passed with the existing local compiler edits.

@@ -168,10 +168,14 @@ the reservations of the selected frame. Identity lanes and register-only
 arguments have no capture to restore. The final callee summary continues
 to describe the actual body.
 
-The [caller-aware capture proposal](MIR6502_CALLER_AWARE_CAPTURE_ELIMINATION_DESIGN.md)
-considers two further cases for surviving register saves. Every incoming
-edge may already supply the saved value in memory, or every returning
-caller may replace it before any read.
+[Caller-aware cleanup](MIR6502_CALLER_AWARE_CAPTURE_ELIMINATION_DESIGN.md)
+checks surviving register saves in call-free leaves after both edits.
+Require the same private physical home, no surviving use of the save and
+no new leaf input. Either every incoming jump already supplies the value
+in memory or every returning caller replaces it before a read. Follow at
+most one certified tail jump. Recheck earlier direct and dispatcher proofs
+on the combined body. Final placement must reproduce both the selected
+program and the proof used for each additional deletion.
 
 ## Instruction exposure and register reuse
 

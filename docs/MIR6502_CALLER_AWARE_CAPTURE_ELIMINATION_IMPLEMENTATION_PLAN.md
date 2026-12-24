@@ -53,3 +53,16 @@ traced and untraced output and reassemble LF and CRLF listings. Check the
 investigate every change beyond the expected ten stores in each SORT
 image. Compare work counts and record measured results, remaining limits
 and any differences from the audit. Update the late cleanup contract.
+
+## Completed slices
+
+1. `8787afa9` retains the eligible saves through index repair and makes
+   the original tail obligations available after forwarding.
+2. `9d8998a5` proves equality on every incoming edge and removes the four
+   repeated Y saves in each SORT image.
+3. `074db5bf` checks caller continuations and the selected string
+   implementation. This removes six further X saves. One explicit read
+   in any of the five continuations keeps all six.
+4. [Production verification](benchmarks/6502-caller-aware-captures/README.md#production-verification)
+   reproduced the predicted sizes and clocks in both runtimes. Only the
+   four SORT images changed in the matrix.
