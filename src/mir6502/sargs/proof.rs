@@ -80,10 +80,7 @@ pub(super) fn check(p: &MirProgram, map: &MirPhysicalMemory, trace: &Trace) -> P
     let aliases = scratch_read_aliases(p, map, trace);
     let reads = RowReads::new(p, map, &aliases);
     reads.prove_lanes(&[0x82, 0x83, 0x84, 0x85])?;
-    if p.routines.iter().any(|r| {
-        matches!(r.blocks.first().and_then(|b|b.ops.first()),
-        Some(MirOp::SArgsCapture{generated:Some(g),..}) if g.form==Form::Direct)
-    }) {
+    if direct_owners(p).next().is_some() {
         reads.prove_lanes(&[0xa0, 0xa1, 0xa2])?;
     }
     Ok(())

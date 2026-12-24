@@ -154,6 +154,17 @@ fn bind(p: &MirProgram, r: &MirRoutine, form: Form) -> Option<Arc<Capture>> {
     }))
 }
 
+fn direct_owners(p: &MirProgram) -> impl Iterator<Item = RoutineId> + '_ {
+    p.routines
+        .iter()
+        .filter_map(|r| match r.blocks.first()?.ops.first()? {
+            MirOp::SArgsCapture {
+                generated: Some(g), ..
+            } if g.form == Form::Direct => Some(r.id),
+            _ => None,
+        })
+}
+
 mod cost;
 mod proof;
 mod selector;

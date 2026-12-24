@@ -88,7 +88,33 @@ fn proposal(
                 false
             }
         };
-    let rows = group
+    let rows = choices(p, group, map, config, direct)?;
+    let plan = cost::choose(&rows).ok_or("cost")?;
+    let trial = bind_plan(p, group, &plan)?;
+    if trace.enabled() {
+        for (&i, choice) in group.owners.iter().zip(plan) {
+            let r = &p.routines[i];
+            let n = usize::from(r.frame.abi_parameter_bytes().ok_or("extent")?);
+            let restore = continuation(r, choice.form).ok_or("liveness")?.bytes();
+            trace.event("sargs-entry", || {
+                serde_json::json!({
+                    "owner":r.id.0, "form":choice.form.name(), "old_min":cost::generic(n),
+                    "new_max":choice.cycles, "copy_bytes":choice.bytes, "restore_bytes":restore
+                })
+            });
+        }
+    }
+    Ok(trial)
+}
+
+fn choices(
+    p: &MirProgram,
+    group: &Group,
+    map: &MirPhysicalMemory,
+    config: &Mir6502Config,
+    direct: bool,
+) -> Decision<Vec<Vec<cost::Choice>>> {
+    group
         .owners
         .iter()
         .map(|&i| {
@@ -106,20 +132,21 @@ fn proposal(
                 restore.bytes(),
             ))
         })
-        .collect::<Decision<Vec<_>>>()?;
-    let plan = cost::choose(&rows).ok_or("cost")?;
+        .collect()
+}
+
+fn bind_plan(p: &MirProgram, group: &Group, plan: &[cost::Choice]) -> Decision<MirProgram> {
+    if plan.len() != group.owners.len() {
+        return Err("incomplete-plan");
+    }
     let mut trial = p.clone();
     for (&i, choice) in group.owners.iter().zip(plan) {
         let r = &p.routines[i];
-        let n = usize::from(r.frame.abi_parameter_bytes().ok_or("extent")?);
-        let form = choice.form;
-        let capture = bind(p, r, form).ok_or("binding")?;
+        let capture = bind(p, r, choice.form).ok_or("binding")?;
         let MirOp::SArgsCapture { generated, .. } = &mut trial.routines[i].blocks[0].ops[0] else {
             return Err("entry");
         };
-        let restore = capture.restore.bytes();
         *generated = Some(capture);
-        trace.event("sargs-entry",||serde_json::json!({"owner":r.id.0,"form":form.name(),"old_min":cost::generic(n),"new_max":choice.cycles,"copy_bytes":choice.bytes,"restore_bytes":restore}));
     }
     trial
         .runtime_helpers
@@ -245,6 +272,64 @@ mod tests {
     use super::*;
     use crate::runtime::Runtime;
 
+    const TWO: &str = "BYTE out=$900
+PROC Receive(BYTE a CARD b BYTE c,d) out=a+d RETURN
+PROC Second(BYTE a CARD b BYTE c,d,e) out=a+e RETURN
+PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
+
+    #[test]
+    fn sargs_bound_group_uses_only_the_selected_direct_owners() {
+        let t = Trace::disabled();
+        let config = Mir6502Config {
+            enable_unrolled_sargs: false,
+            ..Mir6502Config::optimized()
+        };
+        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+            let input = LateProgram::new(program(TWO, runtime), 0x3000);
+            let map = input
+                .view()
+                .measure(&t)
+                .unwrap()
+                .protected_memory(&[input.program()], &t);
+            let mut p = input.program().clone();
+            let g = group(&p, &t).unwrap();
+            let ids: Vec<_> = g.owners.iter().map(|&i| p.routines[i].id).collect();
+            assert_eq!(ids.len(), 2);
+            for count in [2, 1] {
+                if count == 1 {
+                    p.routines[g.owners[1]].blocks[0].ops.insert(
+                        1,
+                        MirOp::Store {
+                            dst: MirAddr::Direct(MirMem::Absolute(0x900)),
+                            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                            width: MirWidth::Byte,
+                        },
+                    );
+                }
+                let plan = cost::choose(&choices(&p, &g, &map, &config, true).unwrap()).unwrap();
+                assert!(bind_plan(&p, &g, &plan[..1]).is_err());
+                let q = bind_plan(&p, &g, &plan).unwrap();
+                assert!(!q.routines.iter().any(|r| r.id == g.body));
+                assert_eq!(direct_owners(&q).collect::<Vec<_>>(), ids[..count]);
+                for (i, id) in ids.iter().enumerate() {
+                    let r = q.routines.iter().find(|r| r.id == *id).unwrap();
+                    let op = &r.blocks[0].ops[0];
+                    let contract =
+                        crate::mir6502::runtime_contracts::invocation(&q, r, op).unwrap();
+                    assert_eq!(
+                        plan[i].form,
+                        if i < count { Form::Direct } else { Form::Loop }
+                    );
+                    for byte in 0xa0..=0xa2 {
+                        let mem = MirMem::FixedZeroPage(MirFixedZpSlot(byte));
+                        assert_eq!(contract.writes.contains(&mem), i >= count);
+                        assert!(!contract.definitions.contains(&mem));
+                    }
+                }
+            }
+        }
+    }
+
     fn test_case(source: &str, count: usize) {
         for runtime in [Runtime::Standalone, Runtime::ActionCart] {
             test_runtime(source, count, runtime);
@@ -292,13 +377,7 @@ mod tests {
     #[test]
     fn sargs_one_and_two_entries_retire_only_the_generic_body() {
         test_case(SOURCE, 1);
-        test_case(
-            "BYTE out=$900
-PROC Receive(BYTE a CARD b BYTE c,d) out=a+d RETURN
-PROC Second(BYTE a CARD b BYTE c,d,e) out=a+e RETURN
-PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN",
-            2,
-        );
+        test_case(TWO, 2);
     }
 
     #[test]
