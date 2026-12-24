@@ -144,7 +144,7 @@ pub(super) type Stores = BTreeMap<u8, Vec<(RoutineId, MirBlockId, usize)>>;
 
 pub(super) struct CaptureProof {
     pub(super) event: &'static str,
-    pub(super) overwritten: fn(&row_reads::RowReads<'_>, RoutineId, u8) -> bool,
+    pub(super) overwritten: fn(&row_reads::RowReads<'_>, RoutineId, u8) -> Result<(), &'static str>,
 }
 
 impl CaptureProof {
@@ -163,10 +163,15 @@ impl CaptureProof {
             let decision = crate::mir6502::sargs::unobserved_capture(&rows, byte, owners);
             let private = decision.is_err() && crate::mir6502::sargs::private_capture(&rows, byte);
             for &(owner, _, _) in sites {
-                let outcome = match decision {
-                    Ok(()) => "unobserved",
-                    Err(_) if private && (self.overwritten)(&rows, owner, byte) => "overwritten",
-                    Err(reason) => {
+                let local = match decision {
+                    Ok(()) => Ok(()),
+                    Err(_) if !private => Err("private-home"),
+                    Err(_) => (self.overwritten)(&rows, owner, byte),
+                };
+                let outcome = match (decision, local) {
+                    (Ok(()), _) => "unobserved",
+                    (Err(_), Ok(())) => "overwritten",
+                    (Err(reason), Err(_)) => {
                         blocked.insert((owner, byte));
                         reason
                     }
@@ -174,6 +179,7 @@ impl CaptureProof {
                 trace.event(self.event, || {
                     serde_json::json!({
                         "byte": byte, "owner": owner.0, "outcome": outcome,
+                        "global_refusal": decision.err(), "local_refusal": local.err(),
                         "private": decision.is_ok() || private, "unexposed": rows.unexposed(byte.into())
                     })
                 });

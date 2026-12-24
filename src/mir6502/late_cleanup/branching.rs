@@ -435,7 +435,9 @@ pub(super) fn forward(
     erase(program, &loads);
     let removed = CaptureProof {
         event: "tail-captures",
-        overwritten,
+        overwritten: |rows, owner, byte| {
+            overwritten(rows, owner, byte).then_some(()).ok_or("tail-overwrite")
+        },
     }
     .prune_captures(program, stores, memory, trace);
     let mut entries = MirAcyclicEntryAnalysis::at_origin(program, origin);

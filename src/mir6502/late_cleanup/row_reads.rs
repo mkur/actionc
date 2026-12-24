@@ -246,19 +246,28 @@ impl RowReads<'_> {
         Ok(bodies)
     }
 
+    // A missing physical address may overlap every lane.
+    pub(super) fn lane_observations(
+        &self,
+        a: u16,
+    ) -> impl Iterator<Item = (&ReadObservation, Option<u16>)> {
+        self.reads.sites.iter().filter_map(move |read| {
+            let offset = read.address.map(|base| a.wrapping_sub(base));
+            if offset.is_some_and(|n| n >= read.bytes) {
+                return None;
+            }
+            Some((read, offset))
+        })
+    }
+
     /// Keep provenance when a consumer needs to distinguish an actual
     /// operand from an explicit region or a machine observation.
     pub(in crate::mir6502) fn lane_sites(
         &self,
         a: u16,
     ) -> impl Iterator<Item = (RoutineId, Option<MirSite>, Option<(&MirMem, u16)>)> {
-        self.reads.sites.iter().filter_map(move |read| {
-            let offset = read.address.map(|base| a.wrapping_sub(base));
-            if offset.is_some_and(|n| n >= read.bytes) {
-                return None;
-            }
-            Some((read.owner, read.site(), read.mem.as_ref().zip(offset)))
-        })
+        self.lane_observations(a)
+            .map(|(read, offset)| (read.owner, read.site(), read.mem.as_ref().zip(offset)))
     }
 
     pub(in crate::mir6502) fn arithmetic_lane(

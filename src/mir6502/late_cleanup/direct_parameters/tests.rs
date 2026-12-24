@@ -87,11 +87,13 @@ fn sort_index_inventory() {
             }
             let mut probe = x.clone();
             let stores = run(&mut probe);
-            assert_eq!(
-                stores.values().map(Vec::len).sum::<usize>(),
-                if rt == Runtime::ActionCart { 6 } else { 0 },
-                "{source} {rt:?}"
-            );
+            assert_eq!(stores.len(), 1, "{source} {rt:?}");
+            let actual: BTreeSet<_> = stores[&0xa0].iter().map(|s| s.0).collect();
+            let expected = [
+                "BAscend", "BDescend", "CAscend", "CDescend", "IAscend", "IDescend",
+            ]
+            .map(|name| named(&mut probe.program, name).id);
+            assert_eq!(actual, BTreeSet::from(expected), "{source} {rt:?}");
             PreEmission::new(&probe.program, 0x3000).verify().unwrap();
             checkpoint(x, ["BDescend", "CDescend", "IDescend", "SDescend"]);
         }
@@ -186,6 +188,117 @@ fn read(a: u8) -> MirOp {
         dst: MirDef::Reg(MirReg::A),
         src: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(a))),
         width: MirWidth::Byte,
+    }
+}
+
+fn with_machine_reader() -> Executable {
+    let mut x = neutral();
+    let id = MirMachineBlockId(x.program.machine_blocks.len() as u32);
+    x.program.machine_blocks.push(MirMachineBlock {
+        id,
+        source_span: None,
+        items: [0xa5, 0xa0].into_iter().map(MirMachineItem::Byte).collect(), // LDA $A0
+    });
+    named(&mut x.program, "Main").blocks[0]
+        .ops
+        .push(MirOp::MachineBlock {
+            id,
+            effects: MirEffects::default(),
+        });
+    x
+}
+
+#[test]
+fn separate_machine_reader_cannot_see_the_capture_before_both_result_writes() {
+    let mut x = with_machine_reader();
+    let owner = named(&mut x.program, "Earlier").id;
+    let session = crate::mir6502::trace::Mir6502Trace::default();
+    let changes = consume(&mut x.program, &x.memory, true, &session.context());
+    assert!(changes.stores[&0xa0].iter().any(|s| s.0 == owner));
+    assert!(!changes.stores.contains_key(&0xa1));
+    let events = session.events();
+    let decision = |byte: u8| {
+        &events
+            .iter()
+            .find(|e| {
+                e.kind == "direct-parameter-capture"
+                    && e.data["owner"] == owner.0
+                    && e.data["byte"] == byte
+            })
+            .unwrap()
+            .data
+    };
+    assert_eq!(decision(0xa0)["outcome"], "overwritten");
+    assert_eq!(decision(0xa0)["global_refusal"], "opaque-machine");
+    assert!(decision(0xa0)["local_refusal"].is_null());
+    assert_eq!(decision(0xa1)["local_refusal"], "missing-overwrite");
+    assert!(changes.preserved(&x.program, &x.memory, &Trace::disabled()));
+    // A missing inventory on final replay must invalidate the deletion.
+    x.program.machine_blocks.clear();
+    assert!(!changes.preserved(&x.program, &x.memory, &Trace::disabled()));
+}
+
+#[test]
+fn machine_exception_needs_a_closed_path_to_the_single_result_byte() {
+    let mut base = with_machine_reader();
+    run(&mut base);
+    let call = named(&mut base.program, "Matching").blocks[0]
+        .ops
+        .iter()
+        .find(|op| matches!(op, MirOp::Call { .. }))
+        .unwrap()
+        .clone();
+    for case in 0..8 {
+        let mut x = base.clone();
+        let r = named(&mut x.program, "Earlier");
+        let owner = r.id;
+        let arm = &mut r.blocks[1];
+        match case {
+            0 => {}
+            1 => r.direct_result_abi = None,
+            2 => r.direct_result_abi = Some(MirDirectResultAbi::Scalar(MirAbiIntegerWidth::Word)),
+            3 => {
+                arm.ops.pop();
+            }
+            4 => arm.ops.insert(0, read(0xa0)),
+            5 => arm.ops.insert(0, call.clone()),
+            6 => {
+                arm.ops.pop();
+                arm.terminator = MirTerminator::Jump(MirEdge::plain(arm.id));
+            }
+            _ => x.memory.protect_execution_ranges(vec![(0xa0, 0xa1)]),
+        }
+        let aliases = scratch_read_aliases(&x.program, &x.memory, &Trace::disabled());
+        let rows = row_reads::RowReads::new(&x.program, &x.memory, &aliases);
+        assert_eq!(overwritten(&rows, owner, 0xa0).is_ok(), case == 0, "{case}");
+    }
+}
+
+#[test]
+fn same_owner_unresolved_and_unscoped_reads_still_block_the_local_proof() {
+    let mut x = with_machine_reader();
+    run(&mut x);
+    let owner = named(&mut x.program, "Earlier").id;
+    for case in 0..4 {
+        let mut aliases = scratch_read_aliases(&x.program, &x.memory, &Trace::disabled());
+        let read = aliases
+            .sites
+            .iter_mut()
+            .find(|r| r.origin == ObservationOrigin::MachineOperand && r.address == Some(0xa0))
+            .unwrap();
+        match case {
+            0 => read.owner = owner,
+            1 => read.address = None,
+            2 => read.origin = ObservationOrigin::Unscoped, // transitive summary
+            _ => {
+                read.origin = ObservationOrigin::Unscoped;
+                read.mem = None;
+                read.address = Some(0x9f);
+                read.bytes = 2; // numeric buffer overlaps only at its second byte
+            }
+        }
+        let rows = row_reads::RowReads::new(&x.program, &x.memory, &aliases);
+        assert!(overwritten(&rows, owner, 0xa0).is_err(), "{case}");
     }
 }
 

@@ -232,21 +232,40 @@ const PROOF: entry::CaptureProof = entry::CaptureProof {
 // opaque provider prevents the whole-program proof. The lane must already
 // be private. Ordinary indirect data reads cannot name an unexposed home.
 // Direct reads include temporary aliases omitted from the shared inventory.
-fn overwritten(rows: &row_reads::RowReads<'_>, owner: RoutineId, byte: u8) -> bool {
+fn overwritten(
+    rows: &row_reads::RowReads<'_>,
+    owner: RoutineId,
+    byte: u8,
+) -> Result<(), &'static str> {
     let a = u16::from(byte);
-    if !rows.unexposed(a)
-        || rows
-            .lane_sites(a)
-            .any(|(id, site, _)| id == owner || site.is_none())
-    {
-        return false;
+    if !rows.unexposed(a) {
+        return Err("physical-exposure");
     }
-    let Some(r) = rows.program.routines.iter().find(|r| r.id == owner) else {
-        return false;
-    };
-    let Ok(cfg) = MirCfg::from_routine(r) else {
-        return false;
-    };
+    let r = rows
+        .program
+        .routines
+        .iter()
+        .find(|r| r.id == owner)
+        .ok_or("owner")?;
+    let result_byte = r
+        .direct_result_abi
+        .is_some_and(|abi| abi::direct_result_slots(abi) == [byte]);
+    for (read, offset) in rows.lane_observations(a) {
+        if read.owner == owner {
+            return Err("owner-read");
+        }
+        // A different routine cannot execute during the call-free interval
+        // proved below. Limit the machine exception to a resolved operand
+        // overlapping the single return byte. Its actual write is still required.
+        match read.origin {
+            ObservationOrigin::Operation(_) => {}
+            ObservationOrigin::MachineOperand
+                if result_byte && read.mem.is_some() && offset.is_some() => {}
+            ObservationOrigin::MachineOperand => return Err("machine-read"),
+            ObservationOrigin::Unscoped => return Err("unscoped-read"),
+        }
+    }
+    let cfg = MirCfg::from_routine(r).map_err(|_| "invalid-cfg")?;
     let mut safe = BTreeSet::new();
     'blocks: for &id in cfg.postorder() {
         let b = &r.blocks[cfg.block_index(id).unwrap()];
@@ -300,7 +319,10 @@ fn overwritten(rows: &row_reads::RowReads<'_>, owner: RoutineId, byte: u8) -> bo
             safe.insert(id);
         }
     }
-    cfg.entry().is_some_and(|id| safe.contains(&id))
+    cfg.entry()
+        .is_some_and(|id| safe.contains(&id))
+        .then_some(())
+        .ok_or("missing-overwrite")
 }
 
 #[derive(Default)]
