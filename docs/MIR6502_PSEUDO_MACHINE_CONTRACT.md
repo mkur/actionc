@@ -1747,6 +1747,11 @@ between address materialization and the indirect access:
   effective address low byte. Materialization must propagate any carry from an
   unaligned static base into the pointer high byte. Only access offset zero is
   valid because changing Y could wrap without carrying into the pointer page.
+  Scale-one preparation writes pair.high then finishes with `LDA #0` and
+  `STA pair.low`. A is zero, Z is set and N is clear. C and V keep the
+  results of the high-byte addition. The adjacent offset-zero store from
+  A can consume that result directly even for an unaligned base. Both
+  scratch writes and the indirect store remain observable in order.
 - `ScaledIndirectIndexedY` is valid only for a scale-two index. The pointer pair
   contains the base with the scale carry folded into its high byte, while Y
   contains the scaled low-byte index. It supports only byte offsets zero and

@@ -25,6 +25,18 @@ pub(in crate::mir6502) enum MirMachineValue {
     },
 }
 
+/// Result in A and provenance of N/Z at the end of paged setup. Both come
+/// from the final LDA #0, followed only by STA pair.low. Keep this local
+/// to the consumer proof so generic propagation retains its old boundary.
+pub(in crate::mir6502) fn paged_y_result(
+    op: &MirOp,
+) -> Option<(crate::mir6502::ir::MirAddressConsumer, MirMachineValue)> {
+    let MirOp::MaterializeIndexedAddress { consumer, scale: 1, .. } = op else {
+        return None;
+    };
+    consumer.uses_paged_y().then_some((*consumer, MirMachineValue::ConstU8(0)))
+}
+
 /// Optional final-layout addresses used to disambiguate memory writes.
 ///
 /// The generic analysis remains conservative when this map is empty or an

@@ -12,8 +12,11 @@ use crate::mir6502::{
     },
 };
 
+pub(super) mod values;
+
 #[derive(Default)]
 pub(super) struct ReuseStats {
+    pub edits: Vec<values::Edit>,
     pub expanded_operations: usize,
     pub removed_reloads: usize,
     pub register_transfers: usize,

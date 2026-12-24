@@ -37,12 +37,42 @@ fn parent_gates_isolate_register_value_reuse() {
                 enable_late_register_reuse: false,
                 ..Mir6502Config::optimized()
             },
-            Mir6502Config::optimized(),
         ] {
             config.enable_register_value_reuse = false;
             let control = compile(SOURCE, runtime, &config);
             config.enable_register_value_reuse = true;
             assert_eq!(control, compile(SOURCE, runtime, &config));
+        }
+    }
+}
+
+#[test]
+fn paged_zero_only_replaces_the_immediate_even_across_page_carry() {
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let config = Mir6502Config {
+            enable_register_value_reuse: false,
+            ..Mir6502Config::optimized()
+        };
+        let enabled = Mir6502Config {
+            enable_register_value_reuse: true,
+            ..config.clone()
+        };
+        for base in ["$8200", "$82FF"] {
+            let source = SOURCE.replace("\r\n", "\n").replace("$8200", base);
+            let before = compile(&source, runtime, &config).unwrap();
+            let after = compile(&source, runtime, &enabled).unwrap();
+            let count = |bytes: &[u8], pattern: &[u8]| {
+                bytes
+                    .windows(pattern.len())
+                    .filter(|w| *w == pattern)
+                    .count()
+            };
+            assert_eq!(
+                count(&before.bytes, &[0xa9, 0, 0x85, 0xac, 0xa9, 0, 0x91, 0xac]),
+                2
+            );
+            assert_eq!(count(&after.bytes, &[0xa9, 0, 0x85, 0xac, 0x91, 0xac]), 2);
+            assert_eq!(before.bytes.len() - after.bytes.len(), 4);
         }
     }
 }

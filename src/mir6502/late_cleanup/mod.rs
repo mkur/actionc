@@ -444,9 +444,12 @@ fn apply_traced(
         facts,
     ).and_then(|deletions| {
         let mut program = deletions.clone();
-        let reuse = if config.enable_late_register_reuse {
+        let mut reuse = if config.enable_late_register_reuse {
             register_reuse::apply(&mut program, memory, &t)?
         } else { register_reuse::ReuseStats::default() };
+        if register_reuse::values::enabled(config) {
+            reuse.edits = register_reuse::values::apply(&mut program, memory, &t)?;
+        }
         let direct = match memory {
             Some(m) if config.enable_direct_parameter_byte_consumption =>
                 direct_parameters::consume(&mut program, m, config.enable_scoped_storage_observation, &t),
@@ -676,7 +679,7 @@ fn select_definitions(
             if !callee_contracts_preserved(&source, &proposed) { return Err(Declined::CalleeContract); }
             let new = measure_input(&candidate, &references, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
             let replay = apply_traced(&source, Some(&new.memory), config, trace, "final-placement-deletion-replay", facts.as_ref())?;
-            if replay.program != proposed || replay.captures != captures { return Err(Declined::DeletionReplay); }
+            if replay.program != proposed || replay.captures != captures || replay.reuse.edits != reuse.edits { return Err(Declined::DeletionReplay); }
             drop(replay);
             preservation.validate(&new.memory, ranges, config, origin, trace).map_err(Declined::EarlierDecision)?;
             if !preservation.captures_preserved(&proposed, &new.memory, config) {
@@ -700,6 +703,7 @@ fn select_definitions(
                     "caller_captures": captures.len(),
                     "direct_captures": direct.stores.values().map(Vec::len).sum::<usize>(),
                     "register_transfers": reuse.register_transfers,
+                    "indexed_reuses": reuse.edits.len(),
                     "accepted": true, "image_bytes_before": old.image_bytes, "image_bytes_after": new.image_bytes,
                     "instruction_bytes_before": old.instruction_bytes.values().sum::<usize>(),
                     "instruction_bytes_after": new.instruction_bytes.values().sum::<usize>(),
