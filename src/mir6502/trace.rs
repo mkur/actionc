@@ -194,6 +194,26 @@ impl Trace {
         self.artifact_snapshot = snapshot;
         self
     }
+    /// Tie accepted edits to the winner before the optional block permutation.
+    /// The bounded journal is diagnostic only. Never count alternative trials twice.
+    pub(crate) fn selected_register_reuse(&self, program: &MirProgram) {
+        let Some(session) = &self.session else { return };
+        if !self.enabled() { return; }
+        let accepted = {
+            let state = session.state.borrow();
+            let mut candidates = state.events.iter().rev()
+                .filter(|e| e.kind == "register-reuse-accepted").peekable();
+            if candidates.peek().is_none() { return; }
+            let key = identity(&format!("{program:?}"));
+            candidates.find(|e| e.data["program"] == key)
+                .map(|e| (e.id, e.data["sites"].clone()))
+        };
+        self.event("register-reuse-selection", || match accepted {
+            Some((event, sites)) => json!({"accepted_event":event,"sites":sites}),
+            None => json!({"accepted_event":null,"sites":[]}),
+        });
+    }
+
     pub(crate) fn select_final_artifact(&self, snapshot: Option<u64>) {
         self.event("final-artifact-selection", || json!({"snapshot":snapshot}));
         if let Some(session) = &self.session {

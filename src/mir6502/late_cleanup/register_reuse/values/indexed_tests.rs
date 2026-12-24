@@ -285,3 +285,60 @@ fn compound_low_input_is_explicit_and_needs_the_same_proof() {
         );
     }
 }
+
+#[test]
+fn physical_only_candidate_measures_once_and_respects_lost_disjointness() {
+    use crate::mir6502::late_cleanup::{select, tests::clean};
+    use crate::mir6502::trace::Mir6502Trace;
+    let (mut p, mut m) = comparison(MirReg::X);
+    let config = Mir6502Config {
+        enable_register_value_reuse: true,
+        ..Mir6502Config::optimized()
+    };
+    let run = |p: &MirProgram| {
+        let session = Mir6502Trace::default();
+        let out = select(
+            p.clone(),
+            &clean(p),
+            None,
+            &config,
+            0x3000,
+            crate::runtime::Runtime::Standalone,
+            &session.context(),
+        )
+        .unwrap();
+        (out, session)
+    };
+    // This opportunity has no dead stores or fixed-pair expansion.
+    let (selected, session) = run(&p);
+    assert_ne!(
+        selected,
+        p,
+        "{:?}",
+        session
+            .events()
+            .iter()
+            .filter(|e| e.kind == "late-cleanup-result" || e.kind == "late-cleanup-verification")
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(session.manifest()["work"]["emission_invocations"], 2);
+    m.protect_execution_ranges(vec![(0x8000, 0x8001)]);
+    assert_eq!(count(&p, &m), 0);
+    // One byte short. Discover the shape, then decline at the control map.
+    p.globals[0].storage_size = 256;
+    let (restored, session) = run(&p);
+    assert_eq!(restored, p);
+    assert_eq!(session.manifest()["work"]["emission_invocations"], 1);
+    assert!(
+        session
+            .events()
+            .iter()
+            .any(|e| e.kind == "register-reuse-site" && e.data["reason"] == "Extent")
+    );
+    assert!(
+        !session
+            .events()
+            .iter()
+            .any(|e| e.kind == "register-reuse-accepted")
+    );
+}

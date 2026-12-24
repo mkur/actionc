@@ -450,6 +450,11 @@ fn apply_traced(
         } else { register_reuse::ReuseStats::default() };
         if register_reuse::values::enabled(config) {
             reuse.edits = register_reuse::values::apply(&mut program, memory, &t)?;
+            if !reuse.edits.is_empty() {
+                t.event("register-reuse-applied", || serde_json::json!({
+                    "stage":purpose, "sites":reuse.edits.iter().map(|e|e.description()).collect::<Vec<_>>(),
+                }));
+            }
         }
         let direct = match memory {
             Some(m) if config.enable_direct_parameter_byte_consumption =>
@@ -714,8 +719,14 @@ fn select_definitions(
                 }));
                 if forwarded.reloads > 0 || direct.registers > 0 || direct.copies > 0 {
                     skip_pruning = Some("tail-forwarding-layout");
-                } else if reuse.edits.iter().any(|e| e.rule != "late-paged-zero") {
+                } else if reuse.edits.iter().any(|e| e.placed()) {
                     skip_pruning = Some("register-reuse-layout");
+                }
+                if !reuse.edits.is_empty() {
+                    trace.event("register-reuse-accepted", || serde_json::json!({
+                        "program":crate::mir6502::trace::identity(&format!("{proposed:?}")),
+                        "sites":reuse.edits.iter().map(|e|e.description()).collect::<Vec<_>>(),
+                    }));
                 }
                 Ok(proposed)
             }

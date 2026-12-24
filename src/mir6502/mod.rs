@@ -726,6 +726,9 @@ fn generate_output_impl(
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
     let selected = select_image(nir, origin, config, runtime, trace)?;
+    if config.enable_register_value_reuse {
+        trace.selected_register_reuse(&selected.program);
+    }
     let selected = if config.enable_peepholes && config.enable_loop_layout {
         loop_layout::select(selected, trace, |program, trial| {
             finalize_output(nir, program, origin, runtime, trial)

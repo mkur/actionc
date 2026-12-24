@@ -6,6 +6,7 @@ use std::ops::RangeInclusive;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Blocker {
+    LiveState,
     UnknownStorage,
     Extent,
     Mapping,

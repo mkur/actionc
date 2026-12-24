@@ -737,3 +737,80 @@ fn loop_layout_uses_one_finalization_and_selects_its_own_snapshot() {
         assert_eq!(run(false, false), run(true, false));
     }
 }
+
+#[test]
+fn register_reuse_reports_replayed_and_selected_sites_separately() {
+    let source = include_str!("../fixtures/runtime/register_value_reuse.act").replace("\r\n", "\n");
+    let input = nir(&source);
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let config = Mir6502Config {
+            enable_register_value_reuse: true,
+            enable_late_spill_pruning: true,
+            ..Mir6502Config::optimized()
+        };
+        let mut trace = Mir6502Trace::default();
+        let out = mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, &mut trace)
+            .unwrap();
+        assert_eq!(
+            out,
+            mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime)
+                .unwrap()
+        );
+        let mut short = Mir6502Trace::new(TraceOptions {
+            max_bytes: 1,
+            ..Default::default()
+        });
+        assert_eq!(
+            out,
+            mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, &mut short)
+                .unwrap()
+        );
+        let events = trace.events();
+        let selected = events
+            .iter()
+            .find(|e| e.kind == "register-reuse-selection")
+            .unwrap();
+        let accepted = events
+            .iter()
+            .find(|e| {
+                e.kind == "register-reuse-accepted"
+                    && e.id == selected.data["accepted_event"].as_u64().unwrap()
+            })
+            .unwrap();
+        assert_eq!(accepted.data["sites"], selected.data["sites"]);
+        assert_eq!(selected.data["sites"].as_array().unwrap().len(), 5);
+        for stage in ["physical-deletion", "final-placement-deletion-replay"] {
+            assert!(events.iter().any(|e| e.kind == "register-reuse-applied"
+                && e.data["stage"] == stage
+                && e.data["sites"] == selected.data["sites"]));
+        }
+    }
+}
+
+#[test]
+fn no_indexed_candidates_add_no_compiler_work() {
+    let input = nir("BYTE n=$0600\nPROC Main() n==+1 RETURN");
+    let run = |on| {
+        let mut trace = Mir6502Trace::default();
+        let config = Mir6502Config {
+            enable_register_value_reuse: on,
+            ..Mir6502Config::optimized()
+        };
+        let out = mir6502::generate_output_with_trace(
+            &input,
+            0x3000,
+            &config,
+            Runtime::Standalone,
+            &mut trace,
+        )
+        .unwrap();
+        assert!(
+            !trace
+                .events()
+                .iter()
+                .any(|e| e.kind.starts_with("register-reuse-"))
+        );
+        (out, trace.manifest()["work"].clone())
+    };
+    assert_eq!(run(false), run(true));
+}

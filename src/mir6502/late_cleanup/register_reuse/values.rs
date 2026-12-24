@@ -2,19 +2,105 @@
 use super::*;
 use crate::mir6502::analysis::machine_values::{PagedIndex, paged_index, paged_y_result};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rule {
+    Zero,
+    Indexed,
+    Low,
+    Add,
+}
+
+impl Rule {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Zero => "late-paged-zero",
+            Self::Indexed => "late-indexed-accumulator",
+            Self::Low => "late-index-low-y",
+            Self::Add => "late-word-add-y",
+        }
+    }
+
+    fn replacement(self) -> &'static str {
+        match self {
+            Self::Zero | Self::Indexed => "delete",
+            Self::Low => "tya",
+            Self::Add => "add_byte_to_word_from_y",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::mir6502::late_cleanup) struct Edit {
-    pub routine: RoutineId,
-    pub producer: MirOpRef,
-    pub consumer: MirOpRef,
-    pub rule: &'static str,
+    routine: RoutineId,
+    producer: MirOpRef,
+    consumer: MirOpRef,
+    rule: Rule,
+}
+
+impl Edit {
+    pub(in crate::mir6502::late_cleanup) fn placed(&self) -> bool {
+        self.rule != Rule::Zero
+    }
+
+    pub(in crate::mir6502::late_cleanup) fn description(&self) -> serde_json::Value {
+        serde_json::json!({
+            "rule":self.rule.name(),"routine":self.routine.0,
+            "producer":[self.producer.block.0,self.producer.op_index],
+            "consumer":[self.consumer.block.0,self.consumer.op_index],
+            "replacement":self.rule.replacement(),
+        })
+    }
+
+    fn plan(
+        self,
+        r: &MirRoutine,
+        c: &PostHomeRewriteContext<'_, '_>,
+        trace: &Trace,
+        proof: Result<(), ranges::Blocker>,
+        replacement: Vec<MirOp>,
+    ) -> Option<(Self, MirPostHomeRewritePlan)> {
+        #[cfg(test)]
+        if !qualification::allowed(self.rule) {
+            return None;
+        }
+        let mut exit = MirExitStateChange::default();
+        if self.rule == Rule::Indexed {
+            // CMP sets N/Z from the difference, not from the loaded byte.
+            exit.flags.n = true;
+            exit.flags.z = true;
+        }
+        let k = self.consumer.op_index;
+        let result = proof.and_then(|()| {
+            structural_plan(
+                r,
+                c,
+                self.consumer.block,
+                k..k + 1,
+                replacement,
+                exit,
+                self.rule.name(),
+                0,
+            )
+            .ok_or(ranges::Blocker::LiveState)
+        });
+        trace.event("register-reuse-site", || {
+            serde_json::json!({
+                "site":self.description(), "generation":c.generation().number(),
+                "reason":result.as_ref().err().map(|b|format!("{b:?}")),
+            })
+        });
+        result.ok().map(|plan| (self, plan))
+    }
 }
 
 pub(in crate::mir6502::late_cleanup) fn enabled(config: &Mir6502Config) -> bool {
+    let on = config.enable_register_value_reuse;
+    #[cfg(test)]
+    let on = qualification::enabled(on);
     config.enable_peepholes
         && config.enable_late_private_store_cleanup
         && config.enable_late_register_reuse
-        && config.enable_register_value_reuse
+        && on
 }
 
 fn zero_store(ops: &[MirOp]) -> bool {
@@ -87,7 +173,7 @@ pub(in crate::mir6502::late_cleanup) fn apply(
                     })
                 },
                 |r, c| {
-                    let Some((edit, plan)) = discover(r, c, access.as_ref()) else {
+                    let Some((edit, plan)) = discover(r, c, access.as_ref(), trace) else {
                         return vec![];
                     };
                     edits.push(edit);
@@ -182,40 +268,35 @@ pub(in crate::mir6502::late_cleanup) fn possible_physical(r: &MirRoutine) -> boo
 fn indexed(
     r: &MirRoutine,
     c: &PostHomeRewriteContext<'_, '_>,
-    b: &MirBlock,
+    body: &MirBlock,
     a: &ranges::Access<'_>,
+    trace: &Trace,
 ) -> Option<(Edit, MirPostHomeRewritePlan)> {
-    let pred = ranges::predecessor(r, c.cfg(), b)?;
-    let (index, left, right) = indexed_match(pred, b)?;
-    // No instruction may separate the guard edge from the guarded access.
+    let pred = ranges::predecessor(r, c.cfg(), body)?;
+    let (index, left, right) = indexed_match(pred, body)?;
+    let edit = Edit {
+        routine: r.id,
+        producer: MirOpRef {
+            block: pred.id,
+            op_index: pred.ops.len() - 1,
+        },
+        consumer: MirOpRef {
+            block: body.id,
+            op_index: 0,
+        },
+        rule: Rule::Indexed,
+    };
+    // Only the first instruction can use a bound from this guard.
     let max = if pred.ops.len() == 1 {
         ranges::byte_max(r, c.cfg(), pred, index)
     } else {
         None
     }
     .unwrap_or(255);
-    a.indexed(r.id, left, max).ok()?;
-    a.indexed(r.id, right, max).ok()?;
-    let rule = "late-indexed-accumulator";
-    let mut exit = MirExitStateChange::default();
-    exit.flags.n = true;
-    exit.flags.z = true;
-    let plan = structural_plan(r, c, b.id, 0..1, vec![], exit, rule, 0)?;
-    Some((
-        Edit {
-            routine: r.id,
-            producer: MirOpRef {
-                block: pred.id,
-                op_index: pred.ops.len() - 1,
-            },
-            consumer: MirOpRef {
-                block: b.id,
-                op_index: 0,
-            },
-            rule,
-        },
-        plan,
-    ))
+    let proof = a
+        .indexed(r.id, left, max)
+        .and_then(|_| a.indexed(r.id, right, max));
+    edit.plan(r, c, trace, proof, vec![])
 }
 
 fn y_candidate(b: &MirBlock) -> Option<PagedIndex<'_>> {
@@ -261,13 +342,13 @@ fn from_y(
     c: &PostHomeRewriteContext<'_, '_>,
     b: &MirBlock,
     a: &ranges::Access<'_>,
+    trace: &Trace,
 ) -> Option<(Edit, MirPostHomeRewritePlan)> {
     let index = y_candidate(b)?;
-    preserves_index(r, c, b, a, &index).ok()?;
     let k = index.next;
     let (rule, replacement) = match &b.ops[k] {
         MirOp::AddByteToWordMem { mem, value, .. } => (
-            "late-word-add-y",
+            Rule::Add,
             MirOp::AddByteToWordMem {
                 mem: mem.clone(),
                 value: value.clone(),
@@ -275,7 +356,7 @@ fn from_y(
             },
         ),
         _ => (
-            "late-index-low-y",
+            Rule::Low,
             MirOp::Move {
                 dst: MirDef::Reg(MirReg::A),
                 src: MirValue::Def(MirDef::Reg(MirReg::Y)),
@@ -283,78 +364,64 @@ fn from_y(
             },
         ),
     };
-    let plan = structural_plan(
+    let edit = Edit {
+        routine: r.id,
+        producer: MirOpRef {
+            block: b.id,
+            op_index: 0,
+        },
+        consumer: MirOpRef {
+            block: b.id,
+            op_index: k,
+        },
+        rule,
+    };
+    edit.plan(
         r,
         c,
-        b.id,
-        k..k + 1,
+        trace,
+        preserves_index(r, c, b, a, &index),
         vec![replacement],
-        MirExitStateChange::default(),
-        rule,
-        0,
-    )?;
-    Some((
-        Edit {
-            routine: r.id,
-            producer: MirOpRef {
-                block: b.id,
-                op_index: 0,
-            },
-            consumer: MirOpRef {
-                block: b.id,
-                op_index: k,
-            },
-            rule,
-        },
-        plan,
-    ))
+    )
 }
 
 fn discover(
     r: &MirRoutine,
     c: &PostHomeRewriteContext<'_, '_>,
     access: Option<&ranges::Access<'_>>,
+    trace: &Trace,
 ) -> Option<(Edit, MirPostHomeRewritePlan)> {
     for b in &r.blocks {
-        if let Some(edit) = access.and_then(|a| indexed(r, c, b, a).or_else(|| from_y(r, c, b, a)))
+        if let Some(edit) =
+            access.and_then(|a| indexed(r, c, b, a, trace).or_else(|| from_y(r, c, b, a, trace)))
         {
             return Some(edit);
         }
         for (i, ops) in b.ops.windows(3).enumerate() {
             if zero_store(ops) {
-                let rule = "late-paged-zero";
-                let k = i + 1;
-                if let Some(plan) = structural_plan(
-                    r,
-                    c,
-                    b.id,
-                    k..k + 1,
-                    vec![],
-                    MirExitStateChange::default(),
-                    rule,
-                    0,
-                ) {
-                    return Some((
-                        Edit {
-                            routine: r.id,
-                            producer: MirOpRef {
-                                block: b.id,
-                                op_index: i,
-                            },
-                            consumer: MirOpRef {
-                                block: b.id,
-                                op_index: k,
-                            },
-                            rule,
-                        },
-                        plan,
-                    ));
+                let edit = Edit {
+                    routine: r.id,
+                    producer: MirOpRef {
+                        block: b.id,
+                        op_index: i,
+                    },
+                    consumer: MirOpRef {
+                        block: b.id,
+                        op_index: i + 1,
+                    },
+                    rule: Rule::Zero,
+                };
+                if let Some(plan) = edit.plan(r, c, trace, Ok(()), vec![]) {
+                    return Some(plan);
                 }
             }
         }
     }
     None
 }
+
+#[cfg(test)]
+mod qualification;
 
 #[cfg(test)]
 mod tests {
