@@ -8,10 +8,22 @@ entry stores from each standalone SORT demo, saves
 **40,437 cycles (1.33%)** in DM1 and leaves the other 26 images in the
 sample matrix byte-identical. No compiler setting or ABI change is needed.
 
-This is an experiment against `776861b4`, with the
-[direct parameter optimization](../6502-direct-parameter-bytes/README.md)
-already enabled. The [probe](probe.patch) applies only to a disposable
-checkout. Production behavior is unchanged.
+## Production verification
+
+The [implementation](../../MIR6502_CAPTURE_OBSERVATION_IMPLEMENTATION_PLAN.md)
+at `270dd7b6` reproduces the `probe` rows in [images.csv](images.csv)
+exactly, including XEX hashes, VM clocks and compiler work. The
+[28-image comparison](matrix.csv) records byte deltas against `776861b4`
+with [direct consumption](../6502-direct-parameter-bytes/README.md)
+already enabled. Only standalone DM1 and DM2 changed.
+
+The [inventory](../../../src/mir6502/late_cleanup/mod.rs) now records
+decoded machine operands explicitly. In `direct-parameter-capture` trace
+events, `global_refusal` gives the whole-program failure and `local_refusal`
+gives the fallback failure, if any. The six successful comparisons report
+`unbound-provider`, a null local refusal and `outcome = overwritten`.
+An owner read, an unscoped observer and a path without a definite write
+can now be distinguished even when the global refusal is identical.
 
 ## Measurements
 
@@ -122,6 +134,11 @@ Keep this change inside the [direct local proof](../../MIR6502_LATE_CLEANUP_DESI
   distinguishable in future traces.
 
 ## Reproduction
+
+For the production result, run the [measurement driver](../6502-direct-parameter-bytes/measure.py)
+and VM commands below once on `270dd7b6` without applying a patch.
+Compare the output with the `probe` rows. The [experimental patch](probe.patch)
+belongs to the historical comparison only.
 
 Use a clean detached checkout at `776861b4`, MADS on `PATH` and
 `ACTIONC_MIR6502_PEEPHOLES` unset. Set `audit` to the absolute path of

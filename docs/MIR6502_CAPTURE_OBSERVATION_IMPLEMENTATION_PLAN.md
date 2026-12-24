@@ -49,3 +49,25 @@ Expect standalone DM1 and DM2 to shrink by 12 bytes each, with DM1 saving
 neutral fixtures to stay byte-identical. Investigate any extra placement
 trial, emission or change outside those six stores and their dependent
 instruction indices. Document the results and commit each slice separately.
+
+## Implementation and verification
+
+1. `55e6d6e8` records the observation origin while preserving the MIR site
+   projection. The original four-build SORT check still passed, including
+   the standalone veto.
+2. `270dd7b6` applies the exception to direct captures. The updated SORT
+   check identifies the same six BYTE, CARD and INT owners on cartridge
+   and standalone. A neutral machine reader exercises the full decision
+   and losing the decoded inventory on replay invalidates the deletion.
+3. [Production verification](benchmarks/6502-capture-observation/README.md#production-verification)
+   matched all six audit images, both DM1 orders and the DM2 clocks.
+   Standalone sizes are 4,606 and 2,580 bytes. The
+   [comparison](benchmarks/6502-capture-observation/matrix.csv) found no
+   other changes. Every SORT image retained 12 emissions and 48 probes.
+
+The isolated build passed 130 focused library checks, 204 regular tests
+across the 37 `mir6502_*` integration targets, 13 additional MADS checks
+and 69 tests across 11 Atari VM targets including the measured images.
+The historical bounded-call TN comparison against argument-X artifacts
+was outside this check. Direct parameter tests and the SORT inventory
+also passed with the existing local compiler edits.
