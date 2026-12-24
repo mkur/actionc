@@ -1,0 +1,13 @@
+program,round,first,base_seconds,final_seconds
+robot,1,base,7.3636,7.5958
+robot,2,final,7.5368,7.4254
+robot,3,base,7.4138,7.4005
+robot,4,final,7.4894,7.4561
+robot,5,base,7.3808,7.4047
+robot,6,final,7.53,7.4025
+tn,1,base,2.8288,2.8506
+tn,2,final,2.7984,2.884
+tn,3,base,2.7845,2.8415
+tn,4,final,2.7549,2.7867
+tn,5,base,2.7739,2.7714
+tn,6,final,2.7873,2.7628

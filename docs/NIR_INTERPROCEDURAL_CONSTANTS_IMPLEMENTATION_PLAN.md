@@ -218,3 +218,16 @@ Record production hashes, clocks, work counts and remaining limitations
 alongside the audit. Keep the `direct` wrapper trial separate. Revisit
 DM2 only when both providers can supply the [preservation evidence](NIR_INTERPROCEDURAL_CONSTANTS_DESIGN.md#why-dm1-can-qualify-before-dm2)
 before folding.
+
+## Completed slices
+
+1. `a998db51` carries the graph, roots and routine origins through
+   shared compiler and inspection preparation.
+2. `a52b8188` indexes eligible globals, branches and independent entries.
+3. `f820c0ce` proves reaching values through calls, returns and loops.
+4. `a62dad9b` rewrites verified loads and reports changes to call pairs.
+5. `396b149a` recomputes reachability and verifies the surviving program.
+6. `20660bd5` follows ordinary addresses through arguments and pointer cells.
+7. `017ede8e` enables the linked path and exercises the public SORT entries.
+8. [Production verification](benchmarks/6502-interprocedural-constants/README.md#production-verification)
+   confirms the DM1 gains and unchanged DM2 behavior on both runtimes.

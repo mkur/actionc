@@ -229,3 +229,25 @@ fn byte_dispatch_folds_and_string_provider_blocks_the_next_iteration() {
     assert_eq!(result.program.routines.len(), p.routines.len());
     assert!(folded(&demo("SORT.DM2")).is_none());
 }
+
+#[test]
+fn data_exposure_aliases_and_independent_entries_prevent_folding() {
+    for source in [
+        "BYTE mode,out PROC Pick() IF mode=1 THEN out=2 FI RETURN
+         CARD ARRAY refs(1)=[@mode] PROC Start() mode=1 Pick() out=refs(0) RETURN",
+        "BYTE mode,out PROC Pick() IF mode=1 THEN out=2 FI RETURN
+         CARD ARRAY refs(1)=[@Pick] PROC Start() mode=1 Pick() out=refs(0) RETURN",
+        "BYTE mode,out PROC Pick() IF mode=1 THEN out=2 FI RETURN
+         PROC POINTER hook() PROC Start() mode=1 Pick() hook() RETURN",
+        "BYTE mode,out BYTE view=mode PROC Pick() IF mode=1 THEN out=2 FI RETURN
+         PROC Start() mode=1 Pick() out=view RETURN",
+        "VOLATILE BYTE mode BYTE out PROC Pick() IF mode=1 THEN out=2 FI RETURN
+         PROC Start() mode=1 Pick() RETURN",
+        "BYTE mode,out PROC Pick() IF mode=1 THEN out=2 Pick() FI RETURN
+         PROC Start() mode=1 Pick() RETURN",
+        "BYTE mode,out PROC Pick() IF mode=1 THEN out=2 [ $EA ] FI RETURN
+         PROC Start() mode=1 Pick() RETURN",
+    ] {
+        assert!(folded(&program(source)).is_none(), "{source}");
+    }
+}

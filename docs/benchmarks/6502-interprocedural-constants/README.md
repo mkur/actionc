@@ -1,7 +1,12 @@
 # Interprocedural constants and routine reachability on Atari 6502
 
-**Pursue a small proof for scalar globals set before a call, together with a
-second reachability check.** The two [Toolkit SORT](../../../samples/toolkit/modern/SORT.ACT)
+[Production verification](#production-verification) reproduced the DM1
+results on both runtimes. DM2 keeps its original dispatch because the
+string provider has opaque effects in NIR.
+
+## Original experiment
+
+The two [Toolkit SORT](../../../samples/toolkit/modern/SORT.ACT)
 demos are the only programs in this 14-source screen where a constant
 removes dispatch. They save **648–847 bytes** and **2.60–2.99% of sort
 cycles** in the experiment. Removing unused routines accounts for 91–93%
@@ -9,7 +14,7 @@ of those bytes. I would defer general interprocedural constant propagation
 until another workload needs it.
 
 These are measurements of modified copies of verified NIR at `168b3498`.
-The compiler still needs a proof that the substitutions are valid. The
+The experiment assumes the substitutions are valid. The
 [previous source experiment](../6502-sort/README.md#image-size) used an
 older compiler and removed references before linking. Its 751–926 byte
 estimate does not describe the current pipeline.
@@ -223,3 +228,95 @@ The [boundary hook](boundary.rs) reuses the existing
 The [report](report.py) checks the original hashes and clocks, assembles
 each listing both ways and writes the image table. The images, logs and
 Cargo artifacts remain under `$work` for inspection.
+
+## Production verification
+
+Compared the ordinary entry-reachable release builds at `dda4ceb6`
+(same compiler as `168b3498`) and `017ede8e` on 2026-12-24. The
+[28-image comparison](production.csv) gives source paths, origins,
+top-level source hashes, XEX hashes and work counters. The source trees
+are identical for the measured programs. All baseline hashes match the
+[previous matrix](../6502-caller-aware-captures/matrix.csv).
+
+| Demo | XEX bytes before → after | Entry cycles before → after | Saved |
+|---|---:|---:|---:|
+| DM1 cartridge | 3,789 → 3,022 | 2,859,243 → 2,784,795 | 767 bytes, 2.60% of cycles |
+| DM1 standalone | 4,586 → 3,739 | 2,922,813 → 2,841,939 | 847 bytes, 2.77% of cycles |
+| DM2 cartridge | 2,139 → 2,139 | 198,341 → 198,341 | 0 |
+| DM2 standalone | 2,560 → 2,560 | 200,375 → 200,375 | 0 |
+
+DM1 matches the [prune control](images.csv) byte for byte. Its ascending
+and descending calls also match the fold-only clocks. Five loads of
+`SortKind` fold. The store, direction test, length and wrappers survive.
+Removing eight dispatch calls releases six comparators and two swaps.
+Standalone also drops the resident `SCompare` implementation. The
+link report counts loaded bytes, excluding the 12 bytes of XEX framing.
+Its selected totals are 3,010 and 3,727 bytes.
+
+DM2 matches the base control including its ascending clock. The reached
+`SYS.SCompare` call loses the proof before the loop back edge. Its next
+iteration still needs the dispatch. The [design](../../NIR_INTERPROCEDURAL_CONSTANTS_DESIGN.md#why-dm1-can-qualify-before-dm2)
+describes the provider guarantees needed to change this. The direct
+wrapper experiment remains separate.
+
+### Compiler work
+
+All 26 images outside DM1 retain their hashes and all five measured work
+counts. Both DM1 builds still use four materializations, two parameter
+home trials and one cross-call home trial. Emissions go from 12 to 14
+and inner probes from 48 to 56. Both additional emissions supply
+physical maps to the existing `register_copies` selector. Its trace
+now accepts a rewrite in `Partition` (r19). The proof itself requests
+no target measurements. If candidate discovery fails, it skips the
+solver, scalar cleanup and linker closure.
+
+[Six alternating pairs per program](timings.csv) measured standalone
+release compiles with untraced `actionc-emit --emit-load` on an Apple
+M1 Pro with macOS 15.8.2 and Rust 1.99.0. Median wall time for TN went
+from 2.786 to 2.814 seconds (+1.0%). MrRobot went from 7.452 to 7.415
+seconds (−0.5%). The ranges overlap for both workloads. These runs
+show no consistent direction across the two programs.
+
+The current proof has a shared budget of 100,000 candidate, instruction
+and edge visits per compilation. It rejects reachable recursion and
+skips programs containing foreign code. Pointer tracking accepts
+ordinary addresses in straight-line code, eligible direct arguments
+and unexposed global cells. Numeric or conflicting bases, copies and
+opaque writes invalidate the fact. Programs outside these limits keep
+their existing dispatch.
+
+### Checks and reproduction
+
+Traced and ordinary images agreed in all 56 builds. MADS reproduced
+each image exactly from both LF and CRLF listings. The VM ran the full
+500-byte random demo in each runtime, timed the public sort entries and
+checked 96 boundary cases per image with duplicate keys, page crossings,
+stack and guard checks. A [mixed-kind fixture](../../../fixtures/runtime/mixed_sort_entries.act)
+exercises the signed and unsigned entries in both directions.
+
+The NIR snapshots were unchanged. All 52 fixtures passed the sweep.
+The root suite passed 4,868 tests with 61 ignored. Separate release VM
+runs included the ignored SORT cases for both compilers plus the regular
+branching, array rebinding, pointer retention and home invalidation tests.
+
+Run the comparison from the implementation checkout. Set `base` and `final` to the
+absolute directories containing each revision's release `actionc` and
+`actionc-emit` binaries.
+
+```sh
+set -e
+audit=docs/benchmarks/6502-interprocedural-constants
+out=$(mktemp -d)
+python3 "$audit/production.py" compare "$base" "$final" "$out"
+manifest=tools/vm-runtime-tests/Cargo.toml
+cargo test --locked --release --manifest-path "$manifest" --test branching_tail_calls
+for stage in base final
+do
+    ACTIONC_PLACEMENT_IMAGES="$out/$stage" cargo test --locked --release \
+        --manifest-path "$manifest" --test placement_trials --test branching_tail_calls \
+        -- --ignored --nocapture --test-threads=1 > "$out/$stage/vm.log"
+done
+python3 "$audit/production.py" verify "$out"
+diff -u "$audit/production.csv" "$out/production.csv"
+python3 "$audit/production.py" timings "$base" "$final" "$out"
+```

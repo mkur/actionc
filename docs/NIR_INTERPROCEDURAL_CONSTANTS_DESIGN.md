@@ -1,6 +1,11 @@
 # Scalar constants across calls and routine reachability
 
-**Proposed, 2026-12-24.** When every execution of a load sees the same
+**Implemented for modern Atari MIR6502, 2026-12-24.**
+[Production verification](benchmarks/6502-interprocedural-constants/README.md#production-verification)
+covers the BYTE path on both runtimes. The string path still requires
+provider evidence.
+
+When every execution of a load sees the same
 typed integer, verified NIR can replace that load and simplify the
 branches it controls. The common linker can then remove routines whose
 last dependency disappeared. Each decision needs its own proof.
