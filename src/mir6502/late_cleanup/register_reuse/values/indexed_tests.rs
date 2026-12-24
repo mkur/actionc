@@ -344,7 +344,7 @@ fn physical_only_candidate_measures_once_and_respects_lost_disjointness() {
 }
 
 #[test]
-fn an_unrelated_stale_compare_or_ordered_store_cannot_poison_the_group() {
+fn indexed_reuse_and_store_deletion_preserve_an_independent_fused_compare() {
     use crate::mir6502::late_cleanup::{
         select,
         tests::{clean, imm, store},
@@ -378,6 +378,7 @@ fn an_unrelated_stale_compare_or_ordered_store_cannot_poison_the_group() {
     p.routines[0].blocks[2].ops = ordered(0xd400);
     assert_eq!(count(&p, &m), 1);
     let block = &mut p.routines[0].blocks[2];
+    let store_index = block.ops.len() + 1;
     block.ops.extend([
         imm(0),
         store(),
@@ -394,14 +395,20 @@ fn an_unrelated_stale_compare_or_ordered_store_cannot_poison_the_group() {
         MirCond::FusedCompare {
             producer: MirOpRef {
                 block: block.id,
-                op_index: block.ops.len(),
+                op_index: block.ops.len() - 1,
             },
             flag_test: MirFlagTest::CClear,
         },
         3,
         3,
     );
-    assert!(!can_rebase(block));
+    let mut expected = block.clone();
+    expected.ops.remove(store_index);
+    let MirTerminator::Branch {
+        cond: MirCond::FusedCompare { producer, .. },
+        ..
+    } = &mut expected.terminator else { unreachable!() };
+    producer.op_index -= 1;
     let session = Mir6502Trace::default();
     let config = Mir6502Config {
         enable_register_value_reuse: true,
@@ -417,6 +424,6 @@ fn an_unrelated_stale_compare_or_ordered_store_cannot_poison_the_group() {
         &session.context(),
     )
     .unwrap();
-    assert_eq!(selected.routines[0].blocks[2], p.routines[0].blocks[2]);
+    assert_eq!(selected.routines[0].blocks[2], expected);
     assert!(selected.routines[0].blocks[1].ops.is_empty());
 }

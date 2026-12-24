@@ -2327,8 +2327,16 @@ Rules:
   owner: a `MirOp::Compare` or an already-lowered flag-producing sequence.
 - `BoolValue` is the ordinary pre-materialization branch form.
 - `FlagTest` is the ordinary post-materialization branch form.
-- `FusedCompare` may be used when a branch is fused with a specific compare op;
-  it references the producer rather than copying operands.
+- `FusedCompare` references the current zero-based operation index in the
+  branch's own block. The verifier requires a direct, direct indexed byte,
+  indirect byte or indirect word compare with destination `Flags` that
+  defines the tested flag. An intervening operation may not overwrite or
+  clobber that flag. A load can preserve C while replacing N and Z.
+- Every splice, compaction or block split must update the reference to
+  the surviving producer. If a transform replaces the compare with an
+  equivalent flag source, it must also rewrite the condition to a proven
+  flag test. An out-of-range index or a slot naming another operation is
+  invalid even when the branch would emit the same instruction.
 - Multi-step word and signed comparisons may lower to a small MIR control-flow
   sequence rather than a single `FlagTest`.
 - A signed word relation against zero may read only the high lane for `< 0` or

@@ -150,11 +150,9 @@ pub(super) fn elide_write_only_param_homes(
 
     let before = peephole_stats.trace.routine_snapshot("before-abi-home-elision", routine);
     for block in &mut routine.blocks {
-        block.ops = block
-            .ops
-            .drain(..)
-            .filter(|op| !store_targets_any_param(op, &candidate_ids))
-            .collect();
+        crate::mir6502::rewrite::driver::remove_stores(block, |_, op| {
+            store_targets_any_param(op, &candidate_ids)
+        });
     }
     for slot in &mut routine.frame.params {
         let MirStorageBase::Param(id) = slot.base else {

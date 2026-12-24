@@ -226,8 +226,8 @@ fn install_bindings(routine: &mut MirRoutine, bindings: Vec<MirParamBinding>) {
         .filter_map(|b| (b.home == MirParamHome::Absent).then_some(b.param))
         .collect();
     for block in &mut routine.blocks {
-        block.ops.retain(|op| {
-            !matches!(op,
+        super::rewrite::driver::remove_stores(block, |_, op| {
+            matches!(op,
             MirOp::Store { dst: MirAddr::Direct(MirMem::Param { id, .. }), .. }
             if absent.contains(id))
         });

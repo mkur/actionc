@@ -679,7 +679,7 @@ impl MirVerifier<'_> {
                 } => {
                     self.verify_cond(
                         routine,
-                        block.label.as_str(),
+                        block,
                         cond,
                         static_ids,
                         global_ids,
@@ -1106,12 +1106,13 @@ impl MirVerifier<'_> {
     fn verify_cond(
         &mut self,
         routine: &MirRoutine,
-        block: &str,
+        body: &super::ir::MirBlock,
         cond: &super::ir::MirCond,
         static_ids: &BTreeSet<SymbolId>,
         global_ids: &BTreeSet<SymbolId>,
         routine_ids: &BTreeSet<RoutineId>,
     ) {
+        let block = body.label.as_str();
         match cond {
             super::ir::MirCond::Deferred => {
                 if self.abstract_conditions_forbidden() {
@@ -1146,16 +1147,12 @@ impl MirVerifier<'_> {
                 }
             }
             super::ir::MirCond::FlagTest(_) | super::ir::MirCond::AnyFlagTest(_) => {}
-            super::ir::MirCond::FusedCompare { producer, .. } => {
-                if !routine
-                    .blocks
-                    .iter()
-                    .any(|block| block.id == producer.block)
-                {
+            super::ir::MirCond::FusedCompare { producer, flag_test } => {
+                if let Err(reason) = check_fused_compare(body, *producer, flag_test) {
                     self.diagnostics.push(MirDiagnostic::block(
                         &routine.name,
                         block,
-                        format!("fused compare block `b{}` does not exist", producer.block.0),
+                        format!("fused compare b{}:{} {reason}", producer.block.0, producer.op_index),
                     ));
                 }
             }
@@ -3271,6 +3268,38 @@ impl MirVerifier<'_> {
     }
 }
 
+fn check_fused_compare(
+    block: &super::ir::MirBlock,
+    producer: super::ir::MirOpRef,
+    test: &super::ir::MirFlagTest,
+) -> Result<(), &'static str> {
+    if producer.block != block.id {
+        return Err("must refer to the branch's own block");
+    }
+    let Some(op) = block.ops.get(producer.op_index) else {
+        return Err("producer index is out of bounds");
+    };
+    if !matches!(
+        op,
+        MirOp::Compare { dst: MirCondDest::Flags, .. }
+            | MirOp::CompareDirectIndexedBytes { dst: MirCondDest::Flags, .. }
+            | MirOp::CompareIndirectBytes { dst: MirCondDest::Flags, .. }
+            | MirOp::CompareIndirectWords { dst: MirCondDest::Flags, .. }
+    ) {
+        return Err("must refer to a compare with a flags destination");
+    }
+    let flag = super::analysis::effects::tested_flag(test);
+    if !classify_op(op).machine.flag_writes.contains(flag) {
+        return Err("producer does not define the tested flag");
+    }
+    if block.ops[producer.op_index + 1..].iter().any(|op| {
+        classify_op(op).machine.possible_flag_writes().contains(flag)
+    }) {
+        return Err("tested flag may be overwritten before the branch");
+    }
+    Ok(())
+}
+
 fn aggregate_copy_extent_fits(addr: &MirAddr, size: u16) -> bool {
     let offset = match addr {
         MirAddr::Direct(mem) => match mem {
@@ -4215,6 +4244,91 @@ mod tests {
                 .iter()
                 .any(|diagnostic| diagnostic.message.contains("jump target `b99`"))
         );
+    }
+
+    #[test]
+    fn fused_compare_needs_the_current_local_flags_producer() {
+        use crate::mir6502::ir::{MirCond, MirFlagTest, MirOpRef};
+
+        let compare = MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Lt,
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(7),
+            width: MirWidth::Byte,
+            signed: false,
+        };
+        let load = MirOp::LoadImm {
+            dst: MirDef::Reg(MirReg::X),
+            value: 1,
+            width: MirWidth::Byte,
+        };
+        let check = |ops, owner, op_index, flag_test| {
+            let branch = MirTerminator::Branch {
+                cond: MirCond::FusedCompare {
+                    producer: MirOpRef { block: MirBlockId(owner), op_index },
+                    flag_test,
+                },
+                then_edge: MirEdge::plain(MirBlockId(1)),
+                else_edge: MirEdge::plain(MirBlockId(2)),
+            };
+            let program = program_with_routines(vec![routine(
+                RoutineId(0), "Main", vec![
+                    block_with_ops(MirBlockId(0), "test", ops, branch),
+                    block_with_ops(MirBlockId(1), "yes", vec![compare.clone()], MirTerminator::Return),
+                    block(MirBlockId(2), "no", MirTerminator::Return),
+                ],
+            )]);
+            verify_program(&program, MirPhase::PreEmission)
+        };
+        let mut boolean = compare.clone();
+        if let MirOp::Compare { dst, .. } = &mut boolean {
+            *dst = MirCondDest::Temp(MirTempId(0));
+        }
+        use MirFlagTest::{CClear, VSet, ZClear};
+        check(vec![load.clone(), compare.clone()], 0, 1, ZClear).unwrap();
+        // A load preserves C but replaces Z. A second compare replaces both.
+        check(vec![compare.clone(), load.clone()], 0, 0, CClear).unwrap();
+        for (ops, owner, index, test, reason) in [
+            (vec![compare.clone()], 1, 0, CClear, "own block"),
+            (vec![compare.clone()], 9, 0, CClear, "own block"),
+            (vec![compare.clone()], 0, 1, CClear, "out of bounds"),
+            (vec![load.clone(), compare.clone()], 0, 0, CClear, "flags destination"),
+            (vec![boolean], 0, 0, CClear, "flags destination"),
+            (vec![compare.clone()], 0, 0, VSet, "does not define"),
+            (vec![compare.clone(), load], 0, 0, ZClear, "overwritten"),
+            (vec![compare.clone(), compare.clone()], 0, 0, CClear, "overwritten"),
+        ] {
+            let diagnostics = check(ops, owner, index, test).unwrap_err();
+            assert!(diagnostics.iter().any(|d| d.message.contains("fused compare")
+                && d.message.contains(reason)), "{diagnostics:?}");
+        }
+    }
+
+    #[test]
+    fn fused_compare_recognizes_indexed_and_indirect_comparisons() {
+        use crate::mir6502::ir::{MirFlagTest, MirOpRef};
+        let pair = |lo| MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed {
+            lo: MirFixedZpSlot(lo),
+        });
+        let producer = MirOpRef { block: MirBlockId(0), op_index: 0 };
+        for op in [
+            MirOp::CompareDirectIndexedBytes {
+                dst: MirCondDest::Flags, op: MirCompareOp::Lt, index: MirReg::X,
+                left: MirMem::Absolute(0x8000), right: MirMem::Absolute(0x8001), signed: false,
+            },
+            MirOp::CompareIndirectBytes {
+                dst: MirCondDest::Flags, op: MirCompareOp::Lt,
+                left: pair(0xAC), right: pair(0xAE), offset: 0, signed: false,
+            },
+            MirOp::CompareIndirectWords {
+                dst: MirCondDest::Flags, op: MirCompareOp::Lt,
+                left: pair(0xAC), right: pair(0xAE), offset: 0, signed: false,
+            },
+        ] {
+            let block = block_with_ops(producer.block, "test", vec![op], MirTerminator::Return);
+            check_fused_compare(&block, producer, &MirFlagTest::CSet).unwrap();
+        }
     }
 
     #[test]

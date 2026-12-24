@@ -1932,12 +1932,16 @@ fn record_binary_flags(op: MirBinaryOp, flags: &mut MirFlagSet) {
 }
 
 fn record_flag_test(test: &MirFlagTest, flags: &mut MirFlagSet) {
-    flags.insert(match test {
+    flags.insert(tested_flag(test));
+}
+
+pub(in crate::mir6502) fn tested_flag(test: &MirFlagTest) -> MirFlag {
+    match test {
         MirFlagTest::CSet | MirFlagTest::CClear => MirFlag::C,
         MirFlagTest::ZSet | MirFlagTest::ZClear => MirFlag::Z,
         MirFlagTest::NSet | MirFlagTest::NClear => MirFlag::N,
         MirFlagTest::VSet | MirFlagTest::VClear => MirFlag::V,
-    });
+    }
 }
 
 fn write_zn(flags: &mut MirFlagSet) {

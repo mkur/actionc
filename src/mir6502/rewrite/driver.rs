@@ -529,6 +529,28 @@ impl MirPostHomeRewriteDriver {
     }
 }
 
+/// Filter stores by their original sites. Count positions in the compacted
+/// block separately so each deletion shifts the live producer exactly once.
+pub(in crate::mir6502) fn remove_stores(
+    block: &mut crate::mir6502::ir::MirBlock,
+    mut remove: impl FnMut(usize, &MirOp) -> bool,
+) {
+    let mut original = 0;
+    let mut kept = 0;
+    block.ops.retain(|op| {
+        let drop = matches!(op, MirOp::Store { .. }) && remove(original, op);
+        original += 1;
+        if drop {
+            shift_fused_compare_producer_after_splice(
+                block.id, &mut block.terminator, &(kept..kept + 1), 0,
+            );
+        } else {
+            kept += 1;
+        }
+        !drop
+    });
+}
+
 /// Rebase a surviving compare after editing earlier operations in its block.
 /// A rewrite that replaces the compare itself must supply the new condition.
 pub(in crate::mir6502) fn shift_fused_compare_producer_after_splice(
@@ -2242,6 +2264,43 @@ mod tests {
             value,
             width: MirWidth::Byte,
         }
+    }
+
+    #[test]
+    fn store_filter_uses_original_sites_and_shifts_only_the_surviving_compare() {
+        use crate::mir6502::ir::{MirCompareOp, MirCondDest, MirEdge, MirFlagTest, MirOpRef};
+        let store = |address| MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Absolute(address)),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        };
+        let compare = MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Lt,
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(7),
+            width: MirWidth::Byte,
+            signed: false,
+        };
+        let id = MirBlockId(7);
+        let branch = |op_index| MirTerminator::Branch {
+            cond: MirCond::FusedCompare {
+                producer: MirOpRef { block: id, op_index },
+                flag_test: MirFlagTest::CSet,
+            },
+            then_edge: MirEdge::plain(MirBlockId(8)),
+            else_edge: MirEdge::plain(MirBlockId(9)),
+        };
+        let mut block = MirBlock {
+            id,
+            label: "test".into(),
+            params: Vec::new(),
+            ops: vec![store(1), store(2), store(3), compare.clone(), store(4)],
+            terminator: branch(3),
+        };
+        remove_stores(&mut block, |index, _| matches!(index, 0 | 2 | 4));
+        assert_eq!(block.ops, vec![store(2), compare]);
+        assert_eq!(block.terminator, branch(1));
     }
 
     #[test]

@@ -2745,6 +2745,9 @@ fn apply_bottom_fast_countdown_plan(
         }
         let guard_ops = blocks[guard_index].ops.split_off(prefix_len);
         let body_ops = std::mem::replace(&mut blocks[guard_index].ops, guard_ops);
+        crate::mir6502::rewrite::driver::shift_fused_compare_producer_after_splice(
+            plan.guard, &mut blocks[guard_index].terminator, &(0..prefix_len), 0,
+        );
         redirect_block_target(&mut blocks[header_index].terminator, plan.guard, plan.body);
         Some(MirBlock {
             id: plan.body,
@@ -4096,6 +4099,28 @@ mod tests {
             },
         );
         routine.blocks.retain(|block| block.id != body_id);
+    }
+
+    #[test]
+    fn split_countdown_guard_keeps_its_fused_compare() {
+        let mut routine = bottom_guarded_countdown(MirValue::ConstU8(9), true);
+        merge_bottom_guard_body(&mut routine);
+        let id = MirBlockId(3);
+        let guard = routine.blocks.iter_mut().find(|b| b.id == id).unwrap();
+        let fused = |op_index| MirCond::FusedCompare {
+            producer: crate::mir6502::ir::MirOpRef { block: id, op_index },
+            flag_test: MirFlagTest::CClear,
+        };
+        let MirTerminator::Branch { cond, .. } = &mut guard.terminator else { panic!() };
+        *cond = fused(guard.ops.len() - 1);
+        let compare = guard.ops.last().unwrap().clone();
+        let layout = layout_for(&routine);
+        assert_eq!(select_counted_loop_latches(&mut routine, &layout), 1);
+        let guard = routine.blocks.iter().find(|b| b.id == id).unwrap();
+        assert_eq!(guard.ops.len(), 2);
+        assert_eq!(guard.ops[1], compare);
+        let MirTerminator::Branch { cond, .. } = &guard.terminator else { panic!() };
+        assert_eq!(cond, &fused(1));
     }
 
     #[test]

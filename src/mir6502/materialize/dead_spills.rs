@@ -52,11 +52,8 @@ pub(super) fn remove_dead_spill_stores_traced(
     }
 
     for (block_index, block) in routine.blocks.iter_mut().enumerate() {
-        let mut op_index = 0usize;
-        block.ops.retain(|_| {
-            let keep = !remove.contains(&(block_index, op_index));
-            op_index = op_index.saturating_add(1);
-            keep
+        crate::mir6502::rewrite::driver::remove_stores(block, |op_index, _| {
+            remove.contains(&(block_index, op_index))
         });
     }
 }

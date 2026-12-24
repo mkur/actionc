@@ -84,6 +84,9 @@ fn register_uses_are_available(routine: &MirRoutine, params: &[Parameter<'_>]) -
     let Some(entry) = trial.blocks.first_mut() else {
         return false;
     };
+    crate::mir6502::rewrite::driver::shift_fused_compare_producer_after_splice(
+        entry.id, &mut entry.terminator, &(0..0), capture.len(),
+    );
     entry.ops.splice(..0, capture);
     let Ok(cfg) = MirCfg::from_routine(&trial) else {
         return false;
