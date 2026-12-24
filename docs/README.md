@@ -453,6 +453,12 @@ crowding the active reference set.
 - [MIR6502 multiplication specialization implementation plan](MIR6502_MULTIPLICATION_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
   - seven slices covering generated MultB, widening, a shared constant
     helper and linked qualification on both runtimes.
+- [MIR6502 constant scaling and widened shifts](MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_DESIGN.md)
+  - keep the high byte in A, compute full record offsets once and compare
+    inline arithmetic with shared helpers using linked image sizes.
+- [MIR6502 constant scaling and widened shifts implementation plan](MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_IMPLEMENTATION_PLAN.md)
+  - eight slices covering private shifts, record offsets, inline products
+    and verification on cartridge and standalone.
 - [MIR6502 implementation plan for redundant copies and comparisons](MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md)
   - direct stores after byte arithmetic, unsigned high-byte comparisons
     and guarded indexed loads that preserve the original reads.

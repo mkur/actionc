@@ -1254,3 +1254,52 @@ fn shared_index_runtime_address_wraps_modulo_65536() {
         assert_eq!(vm.bus().ram().read(0x5100), 0x75);
     }
 }
+
+#[test]
+fn scaled_bytes_keep_captures_word_results_and_low_projections() {
+    let source = "VOLATILE BYTE port=$5000
+BYTE input=$800,low=$810,above=$811
+CARD shifted=$802,power=$804,seven=$806,twenty=$808,forty=$80A,wrapped=$80C,saved=$80E
+PROC Save(CARD n)
+ saved=n
+RETURN
+PROC Scale()
+ shifted=CARD(input) LSH 3
+ power=CARD(input)*8
+ seven=CARD(port)*7
+ twenty=20*CARD(input)
+ forty=CARD(input)*40+257
+ wrapped=CARD(input+1) LSH 2
+ Save(CARD(input)*7)
+ low=input*20
+ IF CARD(CARD(input)*7)>255 THEN above=1 ELSE above=0 FI
+RETURN
+PROC Main()
+RETURN
+";
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let (image, entry) = compile(source, runtime, false, &Mir6502Config::optimized());
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        for n in 0..=255u16 {
+            let ram = vm.bus_mut().ram_mut();
+            ram.write(0x800, n as u8);
+            ram.write(0x5000, 255 - n as u8);
+            ram.write(0x801, 0xA5);
+            ram.write(0x812, 0x5A);
+            let mut accesses = Accesses::default();
+            vm = machine::call(vm, &mut accesses, entry["Scale"], &[]);
+            assert_eq!(accesses.0, [(false, 0x5000)]);
+            let ram = vm.bus().ram();
+            let expected = [
+                n * 8, n * 8, (255 - n) * 7, n * 20, n * 40 + 257, ((n + 1) & 255) * 4, n * 7,
+            ];
+            for (i, want) in expected.into_iter().enumerate() {
+                assert_eq!(ram.read_word(0x802 + 2 * i as u16), want, "{runtime:?} {n} lane {i}");
+            }
+            assert_eq!(ram.read(0x810), (n * 20) as u8);
+            assert_eq!(ram.read(0x811), u8::from(n * 7 > 255));
+            assert_eq!((ram.read(0x801), ram.read(0x812)), (0xA5, 0x5A));
+        }
+    }
+}

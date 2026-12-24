@@ -134,3 +134,49 @@ fn private_memory_word_shifts_preserve_carries_snapshots_and_both_result_lanes()
         }
     }
 }
+
+#[test]
+fn widened_byte_left_shifts_keep_full_results_at_count_boundaries() {
+    let counts = [0u8, 1, 2, 3, 4, 7, 8, 15, 16];
+    let mut text = String::from("BYTE input=$800\nCARD result=$802\n");
+    for count in counts {
+        text.push_str(&format!(
+            "PROC Up{count}()\n result=CARD(input) LSH {count}\nRETURN\n"
+        ));
+    }
+    text.push_str("PROC Main()\nRETURN\n");
+    let file = support::Source::new(&text);
+    let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
+    let model = actionc::semantic::analyze_with_options(
+        &loaded.program,
+        actionc::semantic::SemanticOptions::modern(),
+    )
+    .unwrap();
+    let sem = actionc::semantic::ir::lower_program(&loaded.program, &model);
+    let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for enabled in [false, true] {
+            let mut config = Mir6502Config::optimized();
+            config.enable_private_memory_shifts = enabled;
+            let output = mir6502::generate_output_with_config_and_runtime(
+                &nir, 0x3000, &config, runtime,
+            ).unwrap();
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))
+                .unwrap();
+            for count in counts {
+                let name = format!("Up{count}");
+                let pc = output.routine_addresses.iter().find(|r| r.name == name).unwrap().address;
+                for value in 0..=255u16 {
+                    vm.bus_mut().ram_mut().write(0x800, value as u8);
+                    vm = machine::call(vm, &mut Hooks, pc, &[]);
+                    assert_eq!(
+                        vm.bus().ram().read_word(0x802),
+                        value.checked_shl(u32::from(count)).unwrap_or(0),
+                        "{runtime:?}/{enabled}/{count}/{value}"
+                    );
+                }
+            }
+        }
+    }
+}
