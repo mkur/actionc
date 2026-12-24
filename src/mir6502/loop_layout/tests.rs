@@ -232,3 +232,87 @@ fn refuse_unmodeled_effects_side_entries_early_exits_and_cycles() {
     *cond = MirCond::AnyFlagTest([MirFlagTest::CSet, MirFlagTest::ZSet]);
     assert!(super::discover(&composite).is_empty());
 }
+
+const SWAP: &str = r#"
+BYTE ARRAY data(255)=$8000
+BYTE i=$F0, tmp=$F1
+PROC Main()
+  FOR i=0 TO 253 DO
+    IF data(i+1)<data(i) THEN
+      tmp=data(i+1)
+      data(i+1)=data(i)
+      data(i)=tmp
+    FI
+  OD
+RETURN
+"#;
+
+fn priced(image: &Executable) -> Vec<super::cost::Change> {
+    let facts = super::cost::Image::new(image).unwrap();
+    let mut result = Vec::new();
+    for r in &image.program.routines {
+        for plan in super::discover(r) {
+            result.push(super::cost::price(&facts, r, plan).unwrap());
+        }
+    }
+    result
+}
+
+#[test]
+fn actual_headers_keep_the_first_test_for_register_and_word_loops() {
+    for source in [MARK, SWAP] {
+        let control = control(&nir(source), 0x3000);
+        let plans = priced(&control);
+        assert_eq!(plans.len(), 1, "{source}");
+        let c = &plans[0];
+        assert_eq!(c.cost.trips, if source == SWAP { Some(254) } else { None });
+        let expected = if c.rotation.invert { 2 } else { 3 };
+        assert_eq!((c.cost.entry, c.cost.saving), (expected, expected));
+        assert_eq!(c.rotation.position(c.rotation.jump), c.rotation.head);
+        assert_eq!(
+            c.rotation.target(c.rotation.body, c.rotation.jump),
+            c.rotation.position(c.rotation.head)
+        );
+    }
+}
+
+#[test]
+fn projected_swap_costs_account_for_both_sides_of_page_boundaries() {
+    let mut image = control(&nir(SWAP), 0x3000);
+    let initial = priced(&image).remove(0).rotation;
+    let internal = *super::cost::Image::new(&image)
+        .unwrap()
+        .branches
+        .range(initial.body..initial.jump)
+        .next()
+        .unwrap()
+        .0;
+    let target = internal + 2 + image.output.bytes[internal + 1] as usize;
+    for offset in 0..256 {
+        let origin = 0x3000 + offset;
+        image.output.origin = origin;
+        let addr = (origin + initial.head as u16).to_le_bytes();
+        image.output.bytes[initial.jump + 1..initial.jump + 3].copy_from_slice(&addr);
+        let facts = super::cost::Image::new(&image).unwrap();
+        let r = &image.program.routines[0];
+        let plan = super::discover(r).remove(0);
+        let cost = super::cost::price(&facts, r, plan);
+        let page = |a: usize, b: usize| {
+            i32::from(((origin as usize + a + 2) & !255) != ((origin as usize + b) & !255))
+        };
+        let g = 2
+            - page(
+                initial.position(initial.test),
+                initial.position(initial.body),
+            )
+            - (page(initial.position(internal), initial.position(target)) - page(internal, target))
+                .max(0);
+        let f = 2 - page(initial.test, initial.jump + 3);
+        if g > 0 {
+            let c = cost.unwrap();
+            assert_eq!((c.cost.saving, c.cost.entry), (g, f));
+        } else {
+            assert_eq!(cost.unwrap_err(), "profitability");
+        }
+    }
+}

@@ -4664,7 +4664,7 @@ fn branch_target_is_in_range(
         || ctx.branch_plan.contains(routine, block, target)
 }
 
-fn invert_branch_opcode(opcode: u8) -> Option<u8> {
+pub(super) fn invert_branch_opcode(opcode: u8) -> Option<u8> {
     match opcode {
         opcode::BEQ_REL => Some(opcode::BNE_REL),
         opcode::BNE_REL => Some(opcode::BEQ_REL),

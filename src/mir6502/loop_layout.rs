@@ -4,6 +4,7 @@
 use super::analysis::{cfg::MirCfg, dominance::MirDominance};
 use super::ir::*;
 
+mod cost;
 #[cfg(test)]
 mod tests;
 
