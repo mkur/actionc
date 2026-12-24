@@ -137,3 +137,66 @@ fn joins_are_independent_of_caller_order_and_nonreturning_paths() {
     verify_program(&p).unwrap();
     assert!(proves(&p));
 }
+
+fn folded(p: &NirProgram) -> Option<Fold> {
+    fold(crate::backend::verify_program(p).unwrap(), &BTreeSet::new()).unwrap()
+}
+
+#[test]
+fn fold_changes_edges_but_keeps_bodies_stores_and_arguments() {
+    let mut p = specimen("mode=1 Pick()");
+    let r = p.routines.iter_mut().find(|r| r.name == "Pick").unwrap();
+    let pick = r.id;
+    let NirOp::Load { dest, ty, .. } = r.blocks[0].ops[0].clone() else {
+        panic!()
+    };
+    let NirTerminator::Branch { then_edge, .. } = &mut r.blocks[0].terminator else {
+        panic!()
+    };
+    then_edge.args.push(NirValue::Temp {
+        id: dest,
+        ty: ty.clone(),
+    });
+    let target = then_edge.target;
+    r.blocks
+        .iter_mut()
+        .find(|b| b.id == target)
+        .unwrap()
+        .params
+        .push(NirBlockParam {
+            dest: TempId(100),
+            ty,
+        });
+    r.temps = optimizer::collect_temps(&r.blocks);
+    let result = folded(&p).unwrap();
+    let id = |name| p.routines.iter().find(|r| r.name == name).unwrap().id;
+    assert_eq!(result.program.routines.len(), p.routines.len());
+    assert_eq!(result.lost, BTreeSet::from([(pick, id("B"))]));
+    assert!(result.surviving.contains(&(pick, id("A"))));
+    assert!(result.exposed.contains(&id("Start")));
+    assert_eq!(p.routines.last(), result.program.routines.last());
+    assert!(
+        result
+            .program
+            .routines
+            .iter()
+            .find(|r| r.id == pick)
+            .unwrap()
+            .blocks
+            .iter()
+            .all(|b| !matches!(b.terminator, NirTerminator::Branch { .. }))
+    );
+    p.routines[0].blocks[0].terminator = NirTerminator::Open;
+    assert!(crate::backend::verify_program(&p).is_err());
+}
+
+#[test]
+fn one_remaining_call_keeps_the_pair() {
+    let p = program(
+        "BYTE mode,out PROC A() out==+1 RETURN PROC Pick() IF mode=2 THEN A() FI A() RETURN PROC Start() mode=1 Pick() RETURN",
+    );
+    let result = folded(&p).unwrap();
+    assert!(result.lost.is_empty());
+    assert_eq!(result.surviving, calls(&p));
+    assert!(folded(&specimen("Pick() mode=1")).is_none());
+}

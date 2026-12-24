@@ -225,3 +225,81 @@ impl<'a> Index<'a> {
         })
     }
 }
+
+pub(crate) struct Fold {
+    pub program: NirProgram,
+    pub lost: BTreeSet<Pair>,
+    pub surviving: BTreeSet<Pair>,
+    pub exposed: BTreeSet<RoutineId>,
+}
+
+/// All proofs refer to this immutable, verified revision. No speculative
+/// substitution can make another candidate's proof succeed.
+pub(crate) fn fold(
+    input: crate::backend::VerifiedNir<'_>,
+    extra: &BTreeSet<RoutineId>,
+) -> Result<Option<Fold>, Vec<NirDiagnostic>> {
+    let original = input.program();
+    let Some(index) = Index::new(original, extra) else {
+        return Ok(None);
+    };
+    let mut budget = 100_000;
+    let mut edits = BTreeMap::<RoutineId, BTreeMap<(BlockId, usize), (TempId, &NirValue)>>::new();
+    for (&id, literal) in &index.constants {
+        if budget == 0 {
+            break;
+        }
+        if let Some(sites) = index.prove(id, &mut budget) {
+            for ((rid, bid, i), dest) in sites {
+                edits
+                    .entry(rid)
+                    .or_default()
+                    .insert((bid, i), (dest, literal));
+            }
+        }
+    }
+    if edits.is_empty() {
+        return Ok(None);
+    }
+    let mut copy = original.clone();
+    for routine in &mut copy.routines {
+        let Some(sites) = edits.get(&routine.id) else {
+            continue;
+        };
+        let mut replacements = BTreeMap::new();
+        for b in &mut routine.blocks {
+            let mut cursor = 0;
+            b.ops.retain(|op| {
+                let edit = sites.get(&(b.id, cursor));
+                cursor += 1;
+                if let Some((dest, literal)) = edit {
+                    debug_assert!(matches!(op,NirOp::Load{dest:d,..} if d==dest));
+                    replacements.insert(*dest, (*literal).clone());
+                    return false;
+                }
+                true
+            });
+        }
+        for b in &mut routine.blocks {
+            for op in &mut b.ops {
+                optimizer::rewrite_op_values(op, &replacements);
+            }
+            optimizer::rewrite_terminator_values(&mut b.terminator, &replacements);
+        }
+        routine.temps = optimizer::collect_temps(&routine.blocks);
+    }
+    // This scalar cleanup verifies its input and result, and does not
+    // rediscover common actuals on the reduced graph.
+    let program = optimizer::optimize_program(&copy)?;
+    let surviving = calls(&program);
+    if !surviving.is_subset(&index.calls) {
+        return Ok(None);
+    }
+    let lost = index.calls.difference(&surviving).copied().collect();
+    Ok(Some(Fold {
+        program,
+        lost,
+        surviving,
+        exposed: index.entries,
+    }))
+}
