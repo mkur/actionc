@@ -168,6 +168,11 @@ the reservations of the selected frame. Identity lanes and register-only
 arguments have no capture to restore. The final callee summary continues
 to describe the actual body.
 
+The [caller-aware capture proposal](MIR6502_CALLER_AWARE_CAPTURE_ELIMINATION_DESIGN.md)
+considers two further cases for surviving register saves. Every incoming
+edge may already supply the saved value in memory, or every returning
+caller may replace it before any read.
+
 ## Instruction exposure and register reuse
 
 The terminal transaction may expose a selected compound operation as explicit
