@@ -389,7 +389,9 @@ strategy; emission supplies final addresses and interprets no source modifier.
 In the same size-only decision, the [sequence selector](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
 may redirect a complete scalar suffix and its original exit to a
 retained copy. An explicit jump must reach the same block in the same
-routine. An ordinary return must end in a real RTS. The private anchor
+routine. An ordinary return must end in a real RTS. Sharing across
+routines requires the same known Action result convention. Local,
+parameter and spill operands retain their original owner. The private anchor
 adds no call, signature or stack use. Each redirected path pays three
 cycles. The linked payload and load file must both shrink.
 

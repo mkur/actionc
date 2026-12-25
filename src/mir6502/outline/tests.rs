@@ -1195,3 +1195,36 @@ fn shared_returns_redirect_to_the_exact_anchor_without_adding_a_call() {
     after.output.bytes[pc + 1] ^= 1;
     assert_eq!(plan.check_image(&after), Err("invalid-redirect"));
 }
+
+const CROSS: &str = "BYTE k=$600,out=$601
+BYTE FUNC First(BYTE v)
+  IF v=1 THEN RETURN(6) FI
+RETURN(1)
+BYTE FUNC Second(BYTE v)
+  IF v=2 THEN RETURN(6) FI
+RETURN(2)
+PROC Main() out=First(k) out=Second(k) RETURN";
+
+#[test]
+fn cross_routine_returns_preserve_entries_and_require_equal_result_abi() {
+    let (mut before, after, plan) = shared(CROSS);
+    let g = &plan.extra.groups[0];
+    assert!(plan.extra.sites.keys().any(|k| k.0 != g.first.0));
+    assert_eq!(
+        before.output.map.routine_signatures,
+        after.output.map.routine_signatures
+    );
+    assert_eq!(before.output.bytes.len() - after.output.bytes.len(), 2);
+    let r = before
+        .program
+        .routines
+        .iter_mut()
+        .find(|r| r.id == g.first.0)
+        .unwrap();
+    r.direct_result_abi = Some(MirDirectResultAbi::Scalar(MirAbiIntegerWidth::Word));
+    assert_eq!(
+        plan.extra.check(&before, false),
+        Err("changed-sharing-site")
+    );
+    assert!(discover(&before, &nir(CROSS), &Trace::disabled()).is_none());
+}

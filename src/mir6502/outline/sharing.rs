@@ -9,9 +9,28 @@ use std::collections::BinaryHeap;
 
 const LIMIT: usize = 16;
 
+// Only a real RTS at a verified Action boundary can establish a shared
+// result convention. Keep pointers distinct from equal-width integers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::mir6502) enum ResultAbi {
+    Void,
+    Scalar(u16),
+    Pointer,
+}
+fn result_abi(r: &MirRoutine) -> Option<ResultAbi> {
+    if r.abi != MirRoutineAbi::Action || r.frame.contains_source_asm {
+        return None;
+    }
+    Some(match r.direct_result_abi? {
+        MirDirectResultAbi::Void => ResultAbi::Void,
+        MirDirectResultAbi::Scalar(width) => ResultAbi::Scalar(width.bytes()),
+        MirDirectResultAbi::Pointer => ResultAbi::Pointer,
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::mir6502) enum End {
-    Return(RoutineId),
+    Return(ResultAbi),
     Jump(RoutineId, MirBlockId),
     Leaf,
     Call(RoutineId),
@@ -202,7 +221,7 @@ fn ending(index: &Index<'_>, r: &MirRoutine, b: &MirBlock, term: Range<usize>) -
                 && term.len() == 1
                 && index.plain(term.start, &[0x60]) =>
         {
-            Some(End::Return(r.id))
+            Some(End::Return(result_abi(r)?))
         }
         MirTerminator::Jump(e) if e.args.is_empty() && term.len() == 3 && e.target != b.id => {
             let to = layout
@@ -356,9 +375,7 @@ impl Sequence {
             return false;
         }
         match (self.end, &b.terminator) {
-            (End::Return(id), MirTerminator::Return) => {
-                r.abi == MirRoutineAbi::Action && id == r.id
-            }
+            (End::Return(id), MirTerminator::Return) => result_abi(r) == Some(id),
             (End::Jump(id, to), MirTerminator::Jump(e)) => {
                 id == r.id && e.target == to && e.args.is_empty()
             }
@@ -458,7 +475,7 @@ mod tests {
     #[test]
     fn costs_overlap_repricing_and_deterministic_order() {
         for (form, n) in [
-            (End::Return(RoutineId(0)), 4),
+            (End::Return(ResultAbi::Void), 4),
             (End::Leaf, 8),
             (End::Call(RoutineId(1)), 7),
         ] {
