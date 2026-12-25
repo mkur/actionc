@@ -262,3 +262,181 @@ fn argument_setups_reuse_the_last_free_stack_pair_only_before_a_real_call() {
         }
     }
 }
+
+// Consume is the first call in Read. Its two arguments use different
+// helpers before it can reuse the same last pair of free stack bytes.
+const MIXED: &str = "CARD POINTER table
+    BYTE POINTER p
+    BYTE k=$600,u=$601,v=$602 CARD out=$604,other=$606
+    PROC Consume=*(CARD x,BYTE y) out=x u=y RETURN
+    PROC Read=*() Consume(table(k),p(1)) k==+1 RETURN
+    PROC Main() table=$70F1 p=$75FF Read() other=table(k) v=p(2) k=p(3) RETURN";
+
+#[test]
+fn mixed_helpers_execute_in_order_and_reuse_only_the_original_call_depth() {
+    let n = lower(MIXED);
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for origin in [0x2c00, 0x2e00] {
+            let run = |enabled| {
+                let cfg = Mir6502Config {
+                    optimization_goal: OptimizationGoal::Size,
+                    enable_address_outlining: enabled,
+                    ..Mir6502Config::optimized()
+                };
+                let out =
+                    mir6502::generate_output_with_config_and_runtime(&n, origin, &cfg, runtime)
+                        .unwrap();
+                let address = |name: &str| {
+                    out.routine_addresses
+                        .iter()
+                        .find(|r| r.name.eq_ignore_ascii_case(name))
+                        .map(|r| r.address)
+                };
+                let indexed = address("ACTIONC.OUTLINE.Scale2");
+                let copy = address("ACTIONC.OUTLINE.Copy");
+                assert_eq!((indexed.is_some(), copy.is_some()), (enabled, enabled));
+                let consume = address("Consume").unwrap();
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(
+                    profile,
+                    &actionc::codegen::format_load_file(&out),
+                )
+                .unwrap();
+                let [lo, hi] = out.run_address.to_le_bytes();
+                // Main calls Read, leaving SP=$01 for the two helpers and Consume.
+                vm.bus_mut()
+                    .ram_mut()
+                    .map(0x680, &[0xa2, 5, 0x9a, 0x20, lo, hi, 0xea])
+                    .unwrap();
+                let mut results = Vec::new();
+                for index in 0u8..=255 {
+                    let ram = vm.bus_mut().ram_mut();
+                    ram.map(0x100, &[0xcd; 256]).unwrap();
+                    ram.write(0x600, index);
+                    let addr = |i: u8| 0x70f1 + 2 * u16::from(i);
+                    let first = u16::from_le_bytes([index, !index]);
+                    let second = first ^ 0xa55a;
+                    ram.write_word(addr(index), first);
+                    ram.write_word(addr(index.wrapping_add(1)), second);
+                    ram.map(0x75ff, &[0x5a, index, 0x7f, !index, 0xa5]).unwrap();
+                    vm.set_pc(0x680);
+                    let mut hits = Vec::new();
+                    let mut consumed = false;
+                    let mut peak = 0;
+                    for _ in 0..250 {
+                        let r = vm.cpu().registers();
+                        if r.pc == 0x686 {
+                            break;
+                        }
+                        if r.pc != 0x680 && r.pc != 0x682 {
+                            peak = peak.max(5u8.wrapping_sub(r.sp));
+                        }
+                        if Some(r.pc) == indexed || Some(r.pc) == copy {
+                            hits.push((Some(r.pc) == copy, r.sp));
+                        }
+                        if r.pc == consume {
+                            assert!(!consumed);
+                            assert_eq!(
+                                (r.sp, u16::from_le_bytes([r.a, r.x]), r.y),
+                                (0xff, first, index)
+                            );
+                            consumed = true;
+                        }
+                        vm.step_cpu().unwrap();
+                    }
+                    assert!(consumed);
+                    if enabled {
+                        assert_eq!(
+                            hits,
+                            [
+                                (false, 0xff),
+                                (true, 0xff),
+                                (false, 1),
+                                (true, 1),
+                                (true, 1)
+                            ]
+                        );
+                    }
+                    let r = vm.cpu().registers();
+                    assert_eq!((r.pc, r.sp, peak), (0x686, 5, 6));
+                    let ram = vm.bus().ram();
+                    assert!((0x106..0x200).all(|a| ram.read(a) == 0xcd));
+                    assert_eq!(
+                        (ram.read_word(0x604), ram.read_word(0x606)),
+                        (first, second)
+                    );
+                    assert_eq!(
+                        (ram.read(0x600), ram.read(0x601), ram.read(0x602)),
+                        (!index, index, 0x7f)
+                    );
+                    assert_eq!((ram.read(0x75ff), ram.read(0x7603)), (0x5a, 0xa5));
+                    results.push((r.a, r.x, r.y, r.status, ram.read_word(0xac)));
+                }
+                (out.bytes.len(), results)
+            };
+            let (before, control) = run(false);
+            let (after, trial) = run(true);
+            assert!(after < before);
+            assert_eq!(control, trial);
+        }
+    }
+}
+
+#[test]
+fn copy_leaf_preserves_registers_flags_and_live_stack_for_every_high_byte() {
+    let n = lower(MIXED);
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let cfg = Mir6502Config {
+            optimization_goal: OptimizationGoal::Size,
+            ..Mir6502Config::optimized()
+        };
+        let out =
+            mir6502::generate_output_with_config_and_runtime(&n, 0x2c00, &cfg, runtime).unwrap();
+        let entry = out
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "ACTIONC.OUTLINE.Copy")
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
+            .unwrap();
+        let [lo, hi] = entry.to_le_bytes();
+        let source = vm.bus().ram().read_word(entry + 1);
+        for high in 0u8..=255 {
+            let ram = vm.bus_mut().ram_mut();
+            ram.map(0x100, &[0xcd; 256]).unwrap();
+            ram.write_word(source, u16::from_le_bytes([!high, high]));
+            ram.map(0xab, &[0x5a, 0, 0, 0xa5]).unwrap();
+            // LDX #1 / TXS / LDX #$47 / LDY #$D2 / CLD / CLC / LDA / ADC / JSR.
+            let operand = if high & 1 == 0 { 0x80 } else { 1 };
+            ram.map(
+                0x680,
+                &[
+                    0xa2, 1, 0x9a, 0xa2, 0x47, 0xa0, 0xd2, 0xd8, 0x18, 0xa9, operand, 0x69,
+                    operand, 0x20, lo, hi, 0xea,
+                ],
+            )
+            .unwrap();
+            vm.set_pc(0x680);
+            for _ in 0..8 {
+                vm.step_cpu().unwrap();
+            }
+            let before = vm.cpu().registers().status;
+            assert_eq!(vm.cpu().registers().pc, 0x68d);
+            for _ in 0..6 {
+                vm.step_cpu().unwrap();
+            }
+            let r = vm.cpu().registers();
+            assert_eq!((r.pc, r.sp, r.a, r.x, r.y), (0x690, 1, high, 0x47, 0xd2));
+            assert_eq!(
+                r.status,
+                (before & !0x82) | (high & 0x80) | if high == 0 { 2 } else { 0 }
+            );
+            let ram = vm.bus().ram();
+            assert_eq!(ram.read_word(0xac), u16::from_le_bytes([!high, high]));
+            assert_eq!((ram.read(0xab), ram.read(0xae)), (0x5a, 0xa5));
+            assert!((0x102..0x200).all(|a| ram.read(a) == 0xcd));
+        }
+    }
+}

@@ -867,3 +867,89 @@ fn no_indexed_candidates_add_no_compiler_work() {
     };
     assert_eq!(run(false), run(true));
 }
+
+#[test]
+fn mixed_outline_trace_keeps_each_operation_and_assigns_the_call_only_once() {
+    let source = "CARD POINTER table
+        BYTE POINTER p
+        BYTE k=$600,u=$601,v=$602 CARD out=$604,other=$606
+        PROC Consume=*(CARD x,BYTE y) out=x u=y RETURN
+        PROC Read=*() Consume(table(k),p(1)) k==+1 RETURN
+        PROC Main() table=$70F1 p=$75FF Read() other=table(k) v=p(2) k=p(3) RETURN";
+    let n = nir(source);
+    let cfg = Mir6502Config {
+        optimization_goal: actionc::compiler::OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let expected =
+            mir6502::generate_output_with_config_and_runtime(&n, 0x2c00, &cfg, runtime).unwrap();
+        let copy = expected
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "ACTIONC.OUTLINE.Copy")
+            .unwrap()
+            .address;
+        let mut full = Mir6502Trace::default();
+        assert_eq!(
+            mir6502::generate_output_with_trace(&n, 0x2c00, &cfg, runtime, &mut full).unwrap(),
+            expected
+        );
+        let work = &full.manifest()["work"];
+        assert_eq!(work["outline_trials"], 1);
+        for options in [
+            TraceOptions {
+                routines: vec!["Read".into()],
+                ..Default::default()
+            },
+            TraceOptions {
+                max_bytes: 32,
+                ..Default::default()
+            },
+        ] {
+            let mut trace = Mir6502Trace::new(options);
+            assert_eq!(
+                mir6502::generate_output_with_trace(&n, 0x2c00, &cfg, runtime, &mut trace).unwrap(),
+                expected
+            );
+            assert_eq!(&trace.manifest()["work"], work);
+        }
+        let events = full.events();
+        let id = full.manifest()["final_snapshot"].as_u64().unwrap();
+        let snapshot = events.iter().find(|e| e.id == id).unwrap();
+        let expected_ranges: usize = snapshot.data["routines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|r| r["blocks"].as_array().unwrap())
+            .map(|b| b["ops"].as_u64().unwrap() as usize + 1)
+            .sum();
+        let ranges: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == "emitted-range" && e.data["snapshot"] == id)
+            .map(|e| &e.data)
+            .collect();
+        assert_eq!(ranges.len(), expected_ranges);
+        let [lo, hi] = copy.to_le_bytes();
+        let mut calls = 0;
+        for (i, range) in ranges.iter().enumerate() {
+            let start = range["offset_start"].as_u64().unwrap() as usize;
+            let end = range["offset_end"].as_u64().unwrap() as usize;
+            if expected.bytes[start..end] != [0x20, lo, hi] {
+                continue;
+            }
+            calls += 1;
+            let first = range["op"].as_u64().unwrap();
+            for lane in 1..4 {
+                let next = ranges[i + lane];
+                assert_eq!(next["routine"], range["routine"]);
+                assert_eq!(next["block"], range["block"]);
+                assert_eq!(next["op"], first + lane as u64);
+                assert_eq!(next["offset_start"], end);
+                assert_eq!(next["offset_end"], end);
+            }
+            assert_eq!(ranges[i + 4]["offset_start"], end);
+        }
+        assert_eq!(calls, 3);
+    }
+}

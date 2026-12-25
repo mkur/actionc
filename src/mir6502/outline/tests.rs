@@ -222,59 +222,65 @@ fn outlined_mads_reconstruction_relocation_lf_crlf() {
     use crate::runtime::Runtime;
     let dir = std::env::temp_dir().join(format!("actionc-outline-mads-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let n = nir(SOURCE);
-        let config = Mir6502Config {
-            enable_address_outlining: true,
-            optimization_goal: OptimizationGoal::Size,
-            ..Mir6502Config::optimized()
-        };
-        let outputs = [0x3000, 0x41c7].map(|origin| {
-            let out = crate::mir6502::generate_output_with_config_and_runtime(
-                &n, origin, &config, runtime,
-            )
-            .unwrap();
-            assert!(out.routine_addresses.iter().any(|r| r.name == LABEL));
-            out
-        });
-        for (index, origin) in [0x3000, 0x41c7].into_iter().enumerate() {
-            let listing = crate::compiler::artifacts::format_listing_with_source(&outputs[0], "")
-                .replace("\r\n", "\n")
-                .replace(
-                    "ACTIONC_ORIGIN = $3000",
-                    &format!("ACTIONC_ORIGIN = ${origin:04X}"),
-                );
-            for crlf in [false, true] {
-                let name = format!("{runtime:?}-{origin:x}-{crlf}");
-                let asm = dir.join(format!("{name}.asm"));
-                let xex = dir.join(format!("{name}.xex"));
-                std::fs::write(
-                    &asm,
-                    if crlf {
-                        listing.replace('\n', "\r\n")
-                    } else {
-                        listing.clone()
-                    },
+    for (source, origins) in [(SOURCE, [0x3000, 0x41c7]), (MIXED, [0x2c00, 0x2e00])] {
+        let n = nir(source);
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let config = Mir6502Config {
+                enable_address_outlining: true,
+                optimization_goal: OptimizationGoal::Size,
+                ..Mir6502Config::optimized()
+            };
+            let outputs = origins.map(|origin| {
+                let out = crate::mir6502::generate_output_with_config_and_runtime(
+                    &n, origin, &config, runtime,
                 )
                 .unwrap();
-                let result = std::process::Command::new(
-                    std::env::var_os("ACTIONC_MADS").unwrap_or_else(|| "mads".into()),
-                )
-                .arg(&asm)
-                .arg(format!("-o:{}", xex.display()))
-                .arg("-s")
-                .output()
-                .unwrap();
-                assert!(
-                    result.status.success(),
-                    "{} {}",
-                    String::from_utf8_lossy(&result.stdout),
-                    String::from_utf8_lossy(&result.stderr)
-                );
-                assert_eq!(
-                    std::fs::read(&xex).unwrap(),
-                    crate::codegen::format_load_file(&outputs[index])
-                );
+                assert!(out.routine_addresses.iter().any(|r| r.name == LABEL));
+                if source == MIXED {
+                    assert!(out.routine_addresses.iter().any(|r| r.name == COPY_LABEL));
+                }
+                out
+            });
+            for (index, origin) in origins.into_iter().enumerate() {
+                let listing =
+                    crate::compiler::artifacts::format_listing_with_source(&outputs[0], "")
+                        .replace("\r\n", "\n")
+                        .replace(
+                            &format!("ACTIONC_ORIGIN = ${:04X}", origins[0]),
+                            &format!("ACTIONC_ORIGIN = ${origin:04X}"),
+                        );
+                for crlf in [false, true] {
+                    let name = format!("{runtime:?}-{origin:x}-{crlf}");
+                    let asm = dir.join(format!("{name}.asm"));
+                    let xex = dir.join(format!("{name}.xex"));
+                    std::fs::write(
+                        &asm,
+                        if crlf {
+                            listing.replace('\n', "\r\n")
+                        } else {
+                            listing.clone()
+                        },
+                    )
+                    .unwrap();
+                    let result = std::process::Command::new(
+                        std::env::var_os("ACTIONC_MADS").unwrap_or_else(|| "mads".into()),
+                    )
+                    .arg(&asm)
+                    .arg(format!("-o:{}", xex.display()))
+                    .arg("-s")
+                    .output()
+                    .unwrap();
+                    assert!(
+                        result.status.success(),
+                        "{} {}",
+                        String::from_utf8_lossy(&result.stdout),
+                        String::from_utf8_lossy(&result.stderr)
+                    );
+                    assert_eq!(
+                        std::fs::read(&xex).unwrap(),
+                        crate::codegen::format_load_file(&outputs[index])
+                    );
+                }
             }
         }
     }

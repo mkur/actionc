@@ -139,6 +139,8 @@ struct Timed<'a> {
     directory: &'a mut Directory,
     previous: u64,
     cycles: u64,
+    initial_sp: u8,
+    peak_stack: u8,
 }
 
 impl VmRunHooks for Timed<'_> {
@@ -149,6 +151,8 @@ impl VmRunHooks for Timed<'_> {
     }
 
     fn after_step(&mut self, _: &CompilerVm, step: &actionc_vm::CpuStep) -> Result<(), String> {
+        let depth = self.initial_sp.wrapping_sub(step.registers_after.sp);
+        self.peak_stack = self.peak_stack.max(depth);
         let elapsed = step.cycles - self.previous;
         self.previous = step.cycles;
         if !(machine::ENTRY..=machine::STOP).contains(&step.pc) {
@@ -202,10 +206,13 @@ pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerV
             let mut timed = Timed {
                 directory: &mut hooks,
                 previous: vm.cpu().cycles(),
+                initial_sp: vm.cpu().registers().sp,
+                peak_stack: 0,
                 cycles: 0,
             };
             vm = machine::call(vm, &mut timed, routine("InitPanels"), &[]);
             eprintln!("TN InitPanels 64 files {} cycles", timed.cycles);
+            eprintln!("TN InitPanels peak stack {} bytes", timed.peak_stack);
         } else {
             vm = machine::call(vm, &mut hooks, routine("InitPanels"), &[]);
         }
