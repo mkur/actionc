@@ -1,6 +1,7 @@
 # MIR6502 generalized code outlining and tail merging
 
-Proposed · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+Implemented · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+· [Release qualification](benchmarks/6502-generalized-outlining/README.md)
 · [Implementation plan](MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md)
 · [Optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#repeated-address-calculations)
 · [Address outlining](MIR6502_ADDRESS_OUTLINING_DESIGN.md)
@@ -136,7 +137,7 @@ strings have no authority over eligibility.
 
 Extend the [linked layout](../src/mir6502/preparation.rs#L95) with compact
 records for potentially eligible spans. Collect them independently of
-tracing. The [proof retention check](../src/mir6502/outline.rs#L392) must
+tracing. The [proof retention check](../src/mir6502/outline.rs#L446) must
 also admit a program with only repeated tails or generic sequences.
 Use a cheap typed prefilter before retaining evidence. Reuse the selected
 emission and its relocation index. Discovery must require no extra emission.

@@ -1,10 +1,36 @@
 # MIR6502 implementation plan for generalized outlining and tail merging
 
-Proposed · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+Implemented · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+· [Release qualification](benchmarks/6502-generalized-outlining/README.md)
 · [Design](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
 · [Existing outliner](MIR6502_ADDRESS_OUTLINING_DESIGN.md)
 · [Current machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
 · [Release baseline](benchmarks/6502-direct-zp-qualification/README.md)
+
+## Delivered slices
+
+The selector is enabled under the existing optimized size gates. The
+[qualification report](benchmarks/6502-generalized-outlining/README.md)
+compares the release images and records the remaining limits.
+
+| Slice | Commit | Result |
+|---|---|---|
+| 1 | `93f2fe8c` | Physical operation ranges and typed instruction evidence |
+| 2 | `3c19c550` | Bounded matching and conflict selection |
+| 3 | `b16be704` | Retained same-routine returns and jumps |
+| 4 | `1d17caa7` | Compatible returns across routines |
+| 5 | `f8948dc8` | Scalar leaves with original call witnesses |
+| 6 | `f0ac8191` | Shared prefixes ending in a direct jump |
+| 7 | `6215e366`, `df14fb4f`, `e9b8de67` | Combined execution, replay, tracing and admission checks |
+| 8 | `c3130163` and this report | Release matrices, controls, relocation and VM measurements |
+
+Implementation uses an ordered map keyed by the complete sequence.
+There is no hash collision path. The priority queue holds upper bounds
+on remaining savings. Recompute the disjoint set when a group could win.
+This avoids a reverse index and retains deterministic tie breaking.
+The selector still uses one linked decision. It does not retry subsets.
+
+## Scope of the plan
 
 **Keep one linked decision for all sharing.** Extend the existing
 [`-Os` selector](../src/mir6502/mod.rs#L733) after placement and product
@@ -22,7 +48,7 @@ Commit each slice separately. Keep the two preparation slices output-neutral.
 | 7 | Combined execution, relocation and failure tests | All forms coexist in one plan and survive layout replay |
 | 8 | Release qualification and documentation | Publish the measured gains, refusals and costs |
 
-Use the [existing gates](../src/mir6502/outline.rs#L377) for every new
+Use the [existing gates](../src/mir6502/outline.rs#L430) for every new
 form. Preserve the source programs, verified MIR, ABI, runtime providers
 and public options. Keep indirect and indexed memory operations, volatile
 and hardware accesses, machine blocks, stack instructions and memory
@@ -58,11 +84,11 @@ frequency in selection.
 
 ## 1. Retain the evidence needed by a generic site
 
-* Use one cheap typed prefilter for [`Proof::retain`](../src/mir6502/outline.rs#L392),
-  direct-call recording in [`emit_routine`](../src/mir6502/emit.rs#L2373)
+* Use one cheap typed prefilter for [`Proof::retain`](../src/mir6502/outline.rs#L446),
+  direct-call recording in [`emit_routine`](../src/mir6502/emit.rs#L2375)
   and discovery. Remove the dependency on finding two existing address
   recipes for generic evidence. Cover both [initial preparation](../src/mir6502/mod.rs#L696)
-  and [resumed product trials](../src/mir6502/preparation.rs#L257).
+  and [resumed product trials](../src/mir6502/preparation.rs#L259).
   Retain the winning placement and preservation history only.
 * Extend `MirEmissionSummary` and [`LinkedLayout`](../src/mir6502/preparation.rs#L95)
   with compact operation ranges, real terminator kind and extent, and
@@ -92,13 +118,13 @@ address bindings and finalization counts.
 
 ## 2. Build the combined plan under test
 
-* Extend [`Plan`, `Body` and `Site`](../src/mir6502/outline.rs#L83) with
+* Extend [`Plan`, `Body` and `Site`](../src/mir6502/outline.rs#L87) with
   explicit retained-tail, returning-leaf and final-call bindings.
   Keep the retained site and its private label separate from appended
   bodies. Distinguish a surviving witness, a replaced final call and
   a jump requiring no additional stack. Preserve the old address-only
   plan builder's ordering, label names and estimates.
-* In [discovery](../src/mir6502/outline.rs#L269), intern the reviewed
+* In [discovery](../src/mir6502/outline.rs#L285), intern the reviewed
   instruction records and index windows up to 16 whole operations per
   start, counting a terminator as one. Stop at block and unsupported
   boundaries. Require reachability, a single entry at the start, an
@@ -131,7 +157,7 @@ output and trial counts must still match slice 1.
 
 * Start with ordinary Action returns and explicit absolute jumps to the
   same block of the same routine with empty edge arguments. Check the
-  typed terminator and [actual transfer](../src/mir6502/emit.rs#L4549).
+  typed terminator and [actual transfer](../src/mir6502/emit.rs#L4592).
   Exclude `Exit`, existing tail calls, conditional edges and fallthrough.
   Require compatible incoming stack state and completed frame obligations.
   Keep the [owner restrictions](../src/mir6502/outline/stack.rs) separate
@@ -142,7 +168,7 @@ output and trial counts must still match slice 1.
   knowledge. Replace the other occurrences and their terminators with
   one absolute `JMP` each. Consume the original span once. Keep the
   original MIR exit identity and the final transfer in the proof.
-* Teach `Plan::realized` and [`check_image`](../src/mir6502/outline.rs#L690)
+* Teach `Plan::realized` and [`check_image`](../src/mir6502/outline.rs#L753)
   to accept a nonempty plan with zero appended bodies. Apply the stack
   page exclusion to forms adding calls. Verify one unbiased `Word16`
   fixup per redirect, the exact retained destination and its exit.
@@ -196,7 +222,7 @@ the validator checks the assigned anchor even when both targets are legal.
   return. Never infer capacity from an optional call, a tail jump or
   another new helper.
 * Emit a three-byte `JSR` and append one body per selected group through
-  [`emit_outline`](../src/mir6502/emit.rs#L5210). Recreate the reviewed
+  [`emit_outline`](../src/mir6502/emit.rs#L5253). Recreate the reviewed
   instructions from typed operands and fresh symbolic fixups, followed
   by exactly one `RTS`. Clear stale scaled-Y and register knowledge at
   the call. Verify the whole ordered body region and every site-to-body
@@ -215,7 +241,7 @@ with matching but incorrect relocations.
 
 ## 6. End a helper with one direct jump
 
-* Accept a reviewed prefix and exactly one final [direct routine call](../src/mir6502/emit.rs#L4326)
+* Accept a reviewed prefix and exactly one final [direct routine call](../src/mir6502/emit.rs#L4369)
   emitted as `JSR`. The next original instruction is the continuation.
   Check the selected routine ID, argument and result contracts, balanced
   returning ABI and independence from the return PC. Start with generated
@@ -254,7 +280,7 @@ Apply these in slice 3 and extend their tests with every new form.
    the existing ordered checks for unaffected deferred references and
    the distinction between biased data operands and code references.
    Reject any relocation touching an unexpected instruction or label.
-3. In [`try_plan`](../src/mir6502/outline.rs#L845), keep the immutable
+3. In [`try_plan`](../src/mir6502/outline.rs#L931), keep the immutable
    input and its trace snapshot. Replay placement, products, captures,
    late rewrites and cleanup. Preserve startup, ABI, runtime binding,
    skipped ranges and physical homes. Permit only the existing uniform
