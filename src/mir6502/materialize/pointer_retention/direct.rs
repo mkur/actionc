@@ -2,6 +2,87 @@
 use super::*;
 use crate::mir6502::ir::MirBlock;
 
+/// Only the base changes. The address fetch still precedes the final write,
+/// even if that write changes the pointer cell itself.
+fn simple_store(
+    ops: &[MirOp],
+    lo: MirFixedZpSlot,
+    id: RoutineId,
+    map: &MirPhysicalMemory,
+) -> Option<(usize, Vec<MirOp>)> {
+    let index = usize::from(reload(ops.first()?, MirReg::Y, id, map));
+    if !reload(ops.get(index)?, MirReg::A, id, map) {
+        return None;
+    }
+    let mask = matches!(
+        ops.get(index + 1),
+        Some(MirOp::Binary {
+            op: MirBinaryOp::And,
+            dst: MirDef::Reg(MirReg::A),
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(_),
+            width: MirWidth::Byte,
+            carry_in: None,
+            carry_out: MirCarryOut::Ignore,
+        })
+    );
+    let last = index + 1 + usize::from(mask);
+    let mut store = ops.get(last)?.clone();
+    let pair = match &mut store {
+        MirOp::Store {
+            dst: MirAddr::FixedIndirectIndexedY { zp },
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        } => zp,
+        MirOp::StoreIndirect {
+            consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo }),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            ..
+        } => lo,
+        _ => return None,
+    };
+    if pair.0 != POINTER_SCRATCH_LO {
+        return None;
+    }
+    *pair = lo;
+    let mut replacement = ops[..last].to_vec();
+    replacement.push(store);
+    Some((last + 1, replacement))
+}
+
+fn reload(op: &MirOp, reg: MirReg, id: RoutineId, map: &MirPhysicalMemory) -> bool {
+    match op {
+        MirOp::Load {
+            dst: MirDef::Reg(dst),
+            src: MirAddr::Direct(m),
+            width: MirWidth::Byte,
+        } => *dst == reg && independent(m, id, map),
+        MirOp::LoadImm {
+            dst: MirDef::Reg(dst),
+            width: MirWidth::Byte,
+            ..
+        } => *dst == reg,
+        _ => false,
+    }
+}
+
+fn controlled(
+    b: &MirBlock,
+    i: usize,
+    map: &MirPhysicalMemory,
+    control: &impl Fn(&MirMem) -> bool,
+) -> bool {
+    let Some(MirValue::PointerCell(low)) = record_bases::load_source(&b.ops[i]) else {
+        return false;
+    };
+    // Volatile indirect loads/stores are bracketed by opaque barriers.
+    !b.ops.iter().any(|op| matches!(op, MirOp::Barrier { .. }))
+        && [POINTER_SCRATCH_LO, POINTER_SCRATCH_HI]
+            .into_iter()
+            .all(|s| map.execution_disjoint(u16::from(s)))
+        && control(&low)
+}
+
 fn resident_pair(
     r: &MirRoutine,
     map: &MirPhysicalMemory,
@@ -311,11 +392,15 @@ fn plan(
     c: &PostHomeRewriteContext<'_, '_>,
     map: &MirPhysicalMemory,
     private: bool,
+    control: &impl Fn(&MirMem) -> bool,
 ) -> Option<MirPostHomeRewritePlan> {
     let lo = resident_pair(r, map, b.ops.get(i..i + 4)?)?;
     let ops = &b.ops[i + 4..];
-    let (len, replacement) =
-        complete_byte_access(ops, lo, r.id, map).or_else(|| access(ops, lo))?;
+    let (len, replacement) = complete_byte_access(ops, lo, r.id, map)
+        .or_else(|| access(ops, lo))
+        .or_else(|| {
+            simple_store(ops, lo, r.id, map).filter(|_| controlled(b, i, map, control))
+        })?;
     let end = i + 4 + len;
     if let MirOp::Load {
         src: MirAddr::Direct(mem),
@@ -584,12 +669,13 @@ pub(super) fn discover(
     c: &PostHomeRewriteContext<'_, '_>,
     map: &MirPhysicalMemory,
     private: bool,
+    control: &impl Fn(&MirMem) -> bool,
     unobserved: impl Fn(u16) -> bool,
 ) -> Vec<MirPostHomeRewritePlan> {
     let mut plans = Vec::new();
     for b in &r.blocks {
         for i in 0..b.ops.len().saturating_sub(2) {
-            if let Some(p) = plan(r, b, i, c, map, private) {
+            if let Some(p) = plan(r, b, i, c, map, private, control) {
                 plans.push(p);
             } else if let Some(p) = direct_index(r, b, i, c, map, &unobserved) {
                 plans.push(p);

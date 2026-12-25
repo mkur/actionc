@@ -111,6 +111,9 @@ fn apply_with_bounded_calls_traced(
             base.is_some_and(|base| address.wrapping_sub(base) >= bytes)
         })
     };
+    let address_control = std::cell::LazyCell::new(|| {
+        crate::mir6502::analysis::storage_ownership::ObjectAddressControl::for_home_placement(baseline)
+    });
     let observed_x = std::cell::LazyCell::new(|| cfg::rotated::observed_x(proofs, known, None));
     let local_reads = std::cell::LazyCell::new(|| {
         crate::mir6502::late_cleanup::MaskedReads::new(baseline, proofs, map, &scratch_reads)
@@ -319,7 +322,8 @@ fn apply_with_bounded_calls_traced(
                         map.source_storage_disjoint(u16::from(slot)))
                 {
                     let plans = direct::discover(r, c, map, [POINTER_SCRATCH_LO, POINTER_SCRATCH_HI]
-                        .into_iter().all(|slot| scratch_is_unobserved(u16::from(slot))), scratch_is_unobserved);
+                        .into_iter().all(|slot| scratch_is_unobserved(u16::from(slot))),
+                        &|m| address_control.compiler_controls_address(r.id, m), scratch_is_unobserved);
                     if !plans.is_empty() { return plans; }
                 }
                 if retained && let Some(plan) = result_reload_plan(r, c) {

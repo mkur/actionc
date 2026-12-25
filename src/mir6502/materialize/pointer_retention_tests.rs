@@ -2552,3 +2552,6 @@ fn shared_index_y_counter_requires_dead_y_and_the_original_induction_value() {
     );
     assert_eq!(select(&mut changed), 0);
 }
+
+#[path = "pointer_retention/direct_tests.rs"]
+mod direct_tests;

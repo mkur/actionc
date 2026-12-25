@@ -290,3 +290,49 @@ fn incoming_pointer_scans_keep_self_alias_and_full_word_wrap() {
         }
     }
 }
+
+#[allow(dead_code)]
+#[path = "support/tn_symbols.rs"]
+mod symbols;
+
+fn direct_program(source: &str, runtime: Runtime) -> (CompilerVm, String) {
+    use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
+    let compiled = compile_file(
+        root().join(source),
+        &CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(runtime)
+            .with_origin(0x3000)
+            .with_optimization_goal(OptimizationGoal::Size),
+    )
+    .unwrap();
+    let (mut vm, profile) = support::vm_for(runtime);
+    if runtime == Runtime::Standalone {
+        vm.load_bundled_altirra_os().unwrap();
+    }
+    vm.load_atari_object_for_execution(profile, compiled.object_bytes())
+        .unwrap();
+    vm.bus_mut().ram_mut().write(machine::RETURN, 0x60);
+    (vm, compiled.source_listing().to_owned())
+}
+
+#[test]
+fn direct_pointer_stores_keep_the_zero_fill_and_guards_across_a_page() {
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (mut vm, listing) = direct_program("samples/reaction/boing.act", runtime);
+        let routine = symbols::routine_address(&listing, "ATARI.REAL.TruncateForFloor");
+        for (exponent, keep, result) in [
+            (0x3f, 0, 0),
+            (0xbf, 0, 128),
+            (0x40, 2, 0),
+            (0xc1, 3, 1),
+            (0x44, 6, 0),
+        ] {
+            let mut data = [0x88, exponent, 1, 2, 3, 4, 5, 0xaa];
+            vm.bus_mut().ram_mut().map(0x71fd, &data).unwrap();
+            vm = machine::call(vm, &mut Traffic::default(), routine, &[0xfe, 0x71]);
+            data[1 + keep..7].fill(0);
+            assert_eq!(machine::bytes(&vm, 0x71fd, 8), data);
+            assert_eq!(vm.bus().ram().read(0xa0), result);
+        }
+    }
+}
