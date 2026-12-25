@@ -292,6 +292,159 @@ impl Sharing {
     }
 }
 
+pub(in crate::mir6502) enum Transfer {
+    Anchor(String),
+    Redirect {
+        label: String,
+        count: usize,
+        tail: bool,
+    },
+}
+
+impl Plan {
+    pub fn protects(&self, owner: RoutineId, blocks: &[MirBlockId]) -> bool {
+        self.extra
+            .sites
+            .keys()
+            .any(|&(r, b, _)| r == owner && blocks.contains(&b))
+    }
+
+    pub fn transfer(
+        &self,
+        r: &MirRoutine,
+        b: &MirBlock,
+        i: usize,
+    ) -> Result<Option<Transfer>, &'static str> {
+        let key = (r.id, b.id, i);
+        let Some(binding) = self.extra.sites.get(&key) else {
+            return Ok(None);
+        };
+        let g = self
+            .extra
+            .groups
+            .get(binding.group)
+            .ok_or("missing-sharing-group")?;
+        if !g.sequence.accepts(r, b, i) {
+            return Err("changed-sharing-site");
+        }
+        Ok(Some(if g.sequence.end.tail() && key == g.first {
+            Transfer::Anchor(g.label.clone())
+        } else {
+            Transfer::Redirect {
+                label: g.label.clone(),
+                count: g.sequence.ops(),
+                tail: g.sequence.end.tail(),
+            }
+        }))
+    }
+}
+
+impl Sequence {
+    fn accepts(&self, r: &MirRoutine, b: &MirBlock, i: usize) -> bool {
+        let Some(ops) = b.ops.get(i..i + self.ops()) else {
+            return false;
+        };
+        if !self
+            .instructions
+            .iter()
+            .zip(ops)
+            .all(|(ins, op)| ins.accepts(r.id, op))
+        {
+            return false;
+        }
+        if self.end.tail() && i + self.ops() != b.ops.len() {
+            return false;
+        }
+        match (self.end, &b.terminator) {
+            (End::Return(id), MirTerminator::Return) => {
+                r.abi == MirRoutineAbi::Action && id == r.id
+            }
+            (End::Jump(id, to), MirTerminator::Jump(e)) => {
+                id == r.id && e.target == to && e.args.is_empty()
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Sharing {
+    pub(super) fn check(&self, image: &Executable, trial: bool) -> Result<(), &'static str> {
+        if self.groups.is_empty() && self.sites.is_empty() {
+            return Ok(());
+        }
+        let layout = image.layout.as_ref().ok_or("missing-layout")?;
+        let ops = layout.sharing.as_ref().ok_or("missing-operations")?;
+        let index = Index::new(image).ok_or("overlapping-fixups")?;
+        let blocks: BTreeMap<_, _> = layout
+            .blocks
+            .iter()
+            .zip(&layout.terminators)
+            .map(|((r, b, range), term)| ((*r, *b), (range, *term)))
+            .collect();
+        let mut counts = vec![0; self.groups.len()];
+        for (id, g) in self.groups.iter().enumerate() {
+            if g.count < 2 || self.sites.get(&g.first).map(|s| s.group) != Some(id) {
+                return Err("unbound-anchor");
+            }
+        }
+        for (&key, site) in &self.sites {
+            let (owner, block, i) = key;
+            let g = self.groups.get(site.group).ok_or("missing-group")?;
+            counts[site.group] += 1;
+            let seq = &g.sequence;
+            let r = image
+                .program
+                .routines
+                .iter()
+                .find(|r| r.id == owner)
+                .ok_or("missing-owner")?;
+            let b = r
+                .blocks
+                .iter()
+                .find(|b| b.id == block)
+                .ok_or("missing-block")?;
+            let (extent, term) = blocks.get(&(owner, block)).ok_or("missing-block-range")?;
+            let range = ops.get(&key).ok_or("missing-sharing-site")?;
+            if !seq.accepts(r, b, i) || range.start < extent.start || range.end > extent.end {
+                return Err("changed-sharing-site");
+            }
+            if trial && key != g.first {
+                let target = ops.get(&g.first).ok_or("missing-anchor")?.start;
+                if range.len() != 3
+                    || range.end != extent.end
+                    || *term != Some(range.start)
+                    || index.interior(range.clone())
+                    || !index.word(range.start, 0x4c, target)
+                {
+                    return Err("invalid-redirect");
+                }
+            } else {
+                let mut pc = range.start;
+                for (j, ins) in seq.instructions.iter().enumerate() {
+                    let k = (owner, block, i + j);
+                    let end = pc + ins.width();
+                    if ops.get(&k) != Some(&(pc..end))
+                        || index.instruction(k, &b.ops[i + j]).as_ref() != Some(ins)
+                    {
+                        return Err("changed-sequence");
+                    }
+                    pc = end;
+                }
+                if *term != Some(pc)
+                    || index.interior(range.start..extent.end)
+                    || ending(&index, r, b, pc..extent.end) != Some(seq.end)
+                {
+                    return Err("changed-ending");
+                }
+            }
+        }
+        if self.groups.iter().zip(counts).any(|(g, n)| g.count != n) {
+            return Err("missing-sharing-bindings");
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

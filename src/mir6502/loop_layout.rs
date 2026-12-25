@@ -268,6 +268,9 @@ pub(super) fn select(
     finalize: impl FnOnce(MirProgram, &Trace) -> Result<Executable, Vec<super::MirDiagnostic>>,
 ) -> Executable {
     let mut plans: Vec<_> = control.program.routines.iter().flat_map(discover).collect();
+    if let Some(outline) = outline {
+        plans.retain(|p| !outline.protects(p.routine, &p.original));
+    }
     if plans.is_empty() {
         trace.skipped("loop-layout", "no-loop");
         return control;

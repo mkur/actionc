@@ -196,6 +196,16 @@ impl<'a> Index<'a> {
     }
 }
 impl Instruction {
+    pub fn accepts(&self, r: RoutineId, op: &MirOp) -> bool {
+        match (self, shape(op)) {
+            (_, Some(Shape::Simple(i))) => self == &i,
+            (Self::Direct(code, owner, m), Some(Shape::Direct(zp, abs, operand))) => {
+                (*code == zp || *code == abs) && m == operand && owner.is_none_or(|id| id == r)
+            }
+            _ => false,
+        }
+    }
+
     pub fn width(&self) -> usize {
         match self {
             Self::Implied(_) => 1,

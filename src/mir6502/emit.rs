@@ -2411,12 +2411,47 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             ctx.layout.block_label(routine.id, block.id),
         );
         let tail_call = is_tail_call(routine, block);
+        let mut redirected = None;
         let mut consumed = 0;
         for (op_index, op) in block.ops.iter().enumerate() {
             if op_index < consumed {
                 continue;
             }
             let start = emitter.position();
+            if let Some(plan) = &ctx.layout.outline {
+                use super::outline::Transfer;
+                let key = (routine.id, block.id, op_index);
+                match plan.transfer(routine, block, op_index) {
+                    Err(reason) => {
+                        unsupported(ctx, routine.id, block.id, reason);
+                        return;
+                    }
+                    Ok(Some(Transfer::Anchor(label))) => {
+                        bind_label(ctx, emitter, routine.id, Some(block.id), label);
+                        ctx.scaled_y_offset = None;
+                    }
+                    Ok(Some(Transfer::Redirect { label, count, tail })) => {
+                        if tail {
+                            emitter.emit_jmp_label(label, SYNTHETIC_SPAN);
+                            redirected = Some(start);
+                        } else {
+                            emitter.emit_jsr_label(label, SYNTHETIC_SPAN);
+                        }
+                        ctx.scaled_y_offset = None;
+                        let end = emitter.position();
+                        if let Some(sites) = &mut ctx.summary.sharing {
+                            sites.insert(key, start..end);
+                        }
+                        consumed = op_index + count;
+                        for i in op_index..consumed {
+                            let from = if i == op_index { start } else { end };
+                            ctx.trace.emitted_range(routine.id, block.id, Some(i), from, end, false);
+                        }
+                        continue;
+                    }
+                    Ok(None) => {}
+                }
+            }
             if tail_call
                 && op_index + 1 == block.ops.len()
                 && emit_tail_call(ctx, routine.id, block.id, op, emitter)
@@ -2501,7 +2536,7 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
         }
         let start = emitter.position();
         let next_block = routine.blocks.get(index + 1).map(|block| block.id);
-        if !tail_call {
+        if !tail_call && redirected.is_none() {
             emit_terminator(
                 ctx,
                 routine,
@@ -2520,7 +2555,7 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             tail_call,
         );
         if ctx.summary.storage_layout.is_some() {
-            ctx.summary.terminators.push((!tail_call).then_some(start));
+            ctx.summary.terminators.push((!tail_call).then_some(redirected.unwrap_or(start)));
         }
         ctx.summary
             .block_ranges

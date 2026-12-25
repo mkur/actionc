@@ -75,6 +75,13 @@ the exact `pre-emission` snapshot includes all selected terminal work.
 
 ## Optimization goals
 
+The `outline-sharing` event reports the extra groups competing alongside
+address recipes, stable first sites, redirect counts, overlaps and the
+combined estimate. A retained ending keeps its original ranges. The
+first redirected operation owns the jump. Remaining operations and the
+consumed terminator have empty ranges at its end. The linked decision
+continues to use the `address-outlining` selector.
+
 Use `-Os`, `-O2` or `-O3` on a full MIR6502 generation. The
 `goal-comparison` event identifies the goal and selector, signed
 candidate-minus-control image delta, exclusive allocation ends,

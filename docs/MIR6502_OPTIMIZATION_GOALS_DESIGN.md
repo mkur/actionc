@@ -181,6 +181,12 @@ before joining the speed policy.
 
 ### Repeated address calculations
 
+The [extended selector](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
+reserves address recipes first. A shared exit of L bytes including its
+transfer saves (N − 1) × (L − 3) bytes over N sites. Keep one copy and
+jump to it. Price all groups together once after placement. An invalid
+binding or failed replay discards the entire proposal.
+
 Under **size**, the [address selector](MIR6502_ADDRESS_OUTLINING_DESIGN.md)
 groups two exact patterns by kind, global ID and fixed scratch pair.
 A scale-two indexed suffix is 14 bytes and a global pointer copy is ten.

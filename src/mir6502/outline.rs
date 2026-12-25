@@ -13,9 +13,9 @@ use std::ops::Range;
 
 mod entry;
 mod sequence;
-#[cfg_attr(not(test), allow(dead_code))]
 mod sharing;
 pub(super) use sequence::{Operations, candidate, scalar};
+pub(super) use sharing::Transfer;
 mod stack;
 pub(super) use stack::CallLayout;
 
@@ -88,6 +88,7 @@ pub(super) struct Plan {
     pub bodies: Vec<Body>,
     sites: BTreeMap<Key, Site>,
     estimated: usize,
+    extra: sharing::Sharing,
 }
 
 #[derive(Clone, Debug)]
@@ -271,6 +272,32 @@ impl Recipe {
 }
 
 fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> Option<Plan> {
+    let mut plan = discover_addresses(image, nir, trace).unwrap_or_default();
+    if let Some(extra) = sharing::Sharing::discover(image, nir, &plan) {
+        for g in &extra.groups {
+            plan.estimated = plan.estimated.checked_add(g.saving)?;
+        }
+        trace.event("outline-sharing", || {
+            serde_json::json!({
+                "conflicts":extra.conflicts,"estimated_saving":plan.estimated,
+                "groups":extra.groups.iter().map(|g|serde_json::json!({
+                    "label":g.label,"end":format!("{:?}",g.sequence.end),
+                    "first":[g.first.0.0,g.first.1.0,g.first.2],"sites":g.count,
+                    "redirects":g.count-usize::from(g.sequence.end.tail()),
+                    "estimated_saving":g.saving
+                })).collect::<Vec<_>>(),
+            })
+        });
+        plan.extra = extra;
+    }
+    (!plan.bodies.is_empty() || !plan.extra.groups.is_empty()).then_some(plan)
+}
+
+fn discover_addresses(
+    image: &Executable,
+    nir: &crate::nir::NirProgram,
+    trace: &Trace,
+) -> Option<Plan> {
     let layout = image.layout.as_ref()?;
     if layout.outline_sites.len() < 2 {
         return None;
@@ -557,6 +584,7 @@ impl Plan {
             bodies,
             sites,
             estimated,
+            extra: Default::default(),
         })
     }
 
@@ -655,6 +683,7 @@ impl Plan {
                 }
             }
         }
+        self.extra.check(before, false)?;
         self.check_calls(before, &BTreeSet::new())?;
         self.check_image(after)?;
         for key in self.sites.keys() {
@@ -696,8 +725,10 @@ impl Plan {
         let new = after.layout.as_ref().ok_or("missing-layout")?;
         let output = &after.output;
         let count = self.bodies.len();
-        if count == 0
-            || !super::parameter_homes::unobserved_stack_page(&after.program, &after.memory)
+        self.extra.check(after, true)?;
+        if (count == 0 && self.extra.groups.is_empty())
+            || (count != 0
+                && !super::parameter_homes::unobserved_stack_page(&after.program, &after.memory))
         {
             return Err("stack-observation");
         }
@@ -864,10 +895,13 @@ fn try_plan(
         .last()
         .and_then(|r| r.blocks.last())
         .is_some_and(|b| matches!(b.terminator, MirTerminator::Return | MirTerminator::Exit));
-    if !closed
+    if (!closed && !plan.bodies.is_empty())
         || !crate::compiler::artifacts::available_routine_labels(
             &control.output,
-            plan.bodies.iter().map(|b| b.label.as_str()),
+            plan.bodies
+                .iter()
+                .map(|b| b.label.as_str())
+                .chain(plan.extra.groups.iter().map(|g| g.label.as_str())),
         )
         || proof.history.selected().is_none()
     {
@@ -902,6 +936,11 @@ fn try_plan(
             let change = Change::between(cost(&control), cost(&image));
             let checked = (|| {
                 selection.plan.realized(&control, &image)?;
+                if crate::codegen::format_load_file(&image.output).len()
+                    >= crate::codegen::format_load_file(&control.output).len()
+                {
+                    return Err("load-file-size");
+                }
                 super::parameter_homes::verify_relocation(&control, &image, placement, placement)
                     .map_err(|_| "placement")?;
                 proof.validate(&image, nir, config, &attempt)?;

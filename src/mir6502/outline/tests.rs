@@ -1164,3 +1164,34 @@ fn bounded_matcher_retains_a_single_proved_tail_without_address_recipes() {
     image.output.relocations[0].target_offset = (pc + 1) as u16;
     assert_eq!(find(&image).groups[0].count, 3);
 }
+
+fn shared(src: &str) -> (Executable, Executable, Arc<Plan>) {
+    let before = control_image(src);
+    let (after, selection) = select(
+        before.clone(),
+        &nir(src),
+        &size(),
+        Runtime::Standalone,
+        &Trace::disabled(),
+    );
+    (
+        before,
+        after,
+        selection.expect("expected a profitable plan").plan,
+    )
+}
+
+#[test]
+fn shared_returns_redirect_to_the_exact_anchor_without_adding_a_call() {
+    let (before, mut after, plan) = shared(TAILS);
+    assert_eq!(before.output.bytes.len() - after.output.bytes.len(), 6);
+    assert_eq!(
+        before.output.routine_addresses.len(),
+        after.output.routine_addresses.len()
+    );
+    let key = plan.extra.sites.keys().nth(1).unwrap();
+    let pc = after.layout.as_ref().unwrap().sharing.as_ref().unwrap()[key].start;
+    assert_eq!(after.output.bytes[pc], 0x4c);
+    after.output.bytes[pc + 1] ^= 1;
+    assert_eq!(plan.check_image(&after), Err("invalid-redirect"));
+}
