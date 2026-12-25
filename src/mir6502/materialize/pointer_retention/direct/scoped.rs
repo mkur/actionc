@@ -14,6 +14,7 @@ struct Edit {
     original: Vec<MirOp>,
     home: MirFixedZpSlot,
     consumers: Vec<MirSite>,
+    guard: Option<Guard>,
 }
 
 fn read(op: &MirOp) -> bool {
@@ -221,14 +222,93 @@ fn accesses(
     }
 }
 
+struct Guard {
+    branch: MirTerminator,
+    successor: MirBlockId,
+    prefix: Vec<MirOp>,
+}
+
+fn guarded_read(
+    r: &MirRoutine,
+    b: &MirBlock,
+    last: usize,
+    snapshot: &PostHomeAnalysisSnapshot<'_>,
+    map: &MirPhysicalMemory,
+) -> Option<Guard> {
+    let MirTerminator::Branch {
+        cond,
+        then_edge,
+        else_edge,
+    } = &b.terminator
+    else {
+        return None;
+    };
+    if last + 2 != b.ops.len()
+        || !read(&b.ops[last])
+        || !comparison(b.ops.last()?, r.id, map)
+        || !then_edge.args.is_empty()
+        || !else_edge.args.is_empty()
+        || then_edge.target == else_edge.target
+    {
+        return None;
+    }
+    match cond {
+        MirCond::FlagTest(_) | MirCond::AnyFlagTest(_) => (),
+        MirCond::FusedCompare { producer, .. }
+            if producer.block == b.id && producer.op_index == last + 1 =>
+        {
+            ()
+        }
+        _ => return None,
+    }
+    let live = |id| {
+        let incoming = snapshot.home_liveness().live_in(id)?;
+        let lane = |n| incoming.contains(MirHomeByte::FixedZeroPage(MirFixedZpSlot(n)));
+        let lo = lane(POINTER_SCRATCH_LO);
+        (lo == lane(POINTER_SCRATCH_HI)).then_some(lo)
+    };
+    let successor = match (live(then_edge.target)?, live(else_edge.target)?) {
+        (true, false) => then_edge.target,
+        (false, true) => else_edge.target,
+        _ => return None,
+    };
+    let cfg = snapshot.cfg();
+    // A reachable non-entry successor with this sole predecessor
+    // cannot dominate the setup block, even if the setup is in a loop.
+    if successor == b.id
+        || Some(successor) == cfg.entry()
+        || !cfg.reachable().contains(&b.id)
+        || cfg.predecessors(successor).len() != 1
+    {
+        return None;
+    }
+    let next = &r.blocks[cfg.block_index(successor)?];
+    let ops = &next.ops;
+    let index = match ops.as_slice() {
+        [first, ..] if read(first) => 0,
+        [y, ..] if reload(y, MirReg::Y, r.id, map) => 1,
+        [_, _, _, ..] if computed_y(&ops[..3], r.id, map) => 3,
+        _ => return None,
+    };
+    if !read(ops.get(index)?) || ops.iter().any(|op| matches!(op, MirOp::Barrier { .. })) {
+        return None;
+    }
+    Some(Guard {
+        branch: b.terminator.clone(),
+        successor,
+        prefix: ops[..=index].to_vec(),
+    })
+}
+
 fn match_at(
     r: &MirRoutine,
     b: &MirBlock,
     at: usize,
-    c: &PostHomeRewriteContext<'_, '_>,
+    snapshot: &PostHomeAnalysisSnapshot<'_>,
     map: &MirPhysicalMemory,
     control: &ObjectAddressControl<'_>,
 ) -> Option<Edit> {
+    let c = PostHomeRewriteContext::new(snapshot);
     let lo = resident_pair(r, map, b.ops.get(at..at + 4)?)?;
     let base = at + 4;
     let offsets = accesses(&b.ops[base..], lo, r.id, map)?;
@@ -240,16 +320,31 @@ fn match_at(
         op_index,
     };
     let last = base + offsets.last()?;
-    let consumers = offsets
+    let mut consumers = offsets
         .into_iter()
         .map(|n| site(base + n))
         .collect::<Vec<_>>();
-    if !c
-        .pointer_pair_dead_after(DEFAULT_POINTER_PAIR, c.point(site(last)))
-        .is_proven()
-    {
-        return None;
-    }
+    let dead = |site| {
+        c.pointer_pair_dead_after(DEFAULT_POINTER_PAIR, c.point(site))
+            .is_proven()
+    };
+    let guard = if dead(site(last)) {
+        None
+    } else {
+        if consumers.len() != 1 {
+            return None;
+        }
+        let guard = guarded_read(r, b, last, snapshot, map)?;
+        let second = MirSite::Op {
+            block: guard.successor,
+            op_index: guard.prefix.len() - 1,
+        };
+        if !dead(second) {
+            return None;
+        }
+        consumers.push(second);
+        Some(guard)
+    };
     for (lane, n) in [(POINTER_SCRATCH_LO, 1), (POINTER_SCRATCH_HI, 3)] {
         if !c.fixed_store_supplies(MirFixedZpSlot(lane), site(at + n), &consumers) {
             return None;
@@ -260,20 +355,32 @@ fn match_at(
         generation: c.generation(),
         block: b.id,
         at,
-        original: b.ops[at..=last].to_vec(),
+        original: b.ops[at..=last + usize::from(guard.is_some())].to_vec(),
+        guard,
         home: lo,
         consumers,
     })
 }
 
 fn apply_edits(r: &mut MirRoutine, generation: MirRoutineGeneration, edits: &[Edit]) -> Option<()> {
+    let mut reserved = BTreeSet::new();
     for e in edits {
         let b = r.blocks.iter().find(|b| b.id == e.block)?;
         if e.owner != r.id
             || e.generation != generation
             || b.ops.get(e.at..e.at + e.original.len())? != e.original
+            || !(e.at..e.at + e.original.len()).all(|i| reserved.insert((e.block, i)))
         {
             return None;
+        }
+        if let Some(g) = &e.guard {
+            let next = r.blocks.iter().find(|b| b.id == g.successor)?;
+            if b.terminator != g.branch
+                || !next.ops.starts_with(&g.prefix)
+                || !(0..g.prefix.len()).all(|i| reserved.insert((g.successor, i)))
+            {
+                return None;
+            }
         }
     }
     // All reads are still at the original sites. Redirect them before
@@ -292,6 +399,15 @@ fn apply_edits(r: &mut MirRoutine, generation: MirRoutineGeneration, edits: &[Ed
         let range = e.at..e.at + 4;
         shift_fused_compare_producer_after_splice(b.id, &mut b.terminator, &range, 0);
         b.ops.drain(range);
+        if e.guard.is_some()
+            && let MirTerminator::Branch {
+                cond: MirCond::FusedCompare { producer, .. },
+                ..
+            } = &b.terminator
+            && (producer.block != b.id || b.ops.get(producer.op_index) != e.original.last())
+        {
+            return None;
+        }
     }
     Some(())
 }
@@ -321,8 +437,7 @@ pub(in crate::mir6502::materialize::pointer_retention) fn extend(
                 if at < end || resident_pair(r, map, w).is_none() {
                     continue;
                 }
-                let c = PostHomeRewriteContext::new(snapshot.as_ref().ok()?);
-                if let Some(e) = match_at(r, b, at, &c, map, &control) {
+                if let Some(e) = match_at(r, b, at, snapshot.as_ref().ok()?, map, &control) {
                     end = at + e.original.len();
                     edits.push(e);
                 }

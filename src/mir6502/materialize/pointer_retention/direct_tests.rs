@@ -442,3 +442,133 @@ fn computed_store_and_updates_require_the_entire_access() {
     word[2] = store(fixed(0xa1));
     run(&word, false);
 }
+
+fn guarded() -> (MirProgram, MirPhysicalMemory) {
+    let (mut p, map) = sample();
+    let r = &mut p.routines[0];
+    let b = &mut r.blocks[0];
+    let mut second = b.clone();
+    let mut empty = b.clone();
+    second.id = MirBlockId(30);
+    second.ops = vec![
+        immediate(MirReg::A, 255),
+        add_one(),
+        to_y(),
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::FixedIndirectIndexedY {
+                zp: MirFixedZpSlot(0xac),
+            },
+            width: MirWidth::Byte,
+        },
+    ];
+    empty.id = MirBlockId(31);
+    empty.ops.clear();
+    b.ops.push(indirect_read(0));
+    b.ops.push(compare(MirValue::ConstU8(3)));
+    b.terminator = MirTerminator::Branch {
+        cond: MirCond::FusedCompare {
+            producer: MirOpRef {
+                block: b.id,
+                op_index: 5,
+            },
+            flag_test: MirFlagTest::CSet,
+        },
+        then_edge: MirEdge::plain(second.id),
+        else_edge: MirEdge::plain(empty.id),
+    };
+    r.blocks.extend([second, empty]);
+    (p, map)
+}
+
+#[test]
+fn guarded_second_fetch_keeps_the_test_index_and_fused_producer() {
+    let (mut p, map) = guarded();
+    for _ in 0..2 {
+        let q = scoped(&p, &map);
+        let b = &q.routines[0].blocks;
+        assert_eq!(b[0].ops.len(), 2);
+        assert!(matches!(
+            b[0].ops[0],
+            MirOp::LoadIndirect {
+                consumer: MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed {
+                    lo: MirFixedZpSlot(0xa0)
+                }),
+                ..
+            }
+        ));
+        assert_eq!(b[0].ops[1], p.routines[0].blocks[0].ops[5]);
+        assert!(matches!(
+            b[0].terminator,
+            MirTerminator::Branch {
+                cond: MirCond::FusedCompare {
+                    producer: MirOpRef { op_index: 1, .. },
+                    ..
+                },
+                ..
+            }
+        ));
+        assert_eq!(&b[1].ops[..3], &p.routines[0].blocks[1].ops[..3]);
+        assert!(matches!(
+            b[1].ops[3],
+            MirOp::Load {
+                src: MirAddr::FixedIndirectIndexedY {
+                    zp: MirFixedZpSlot(0xa0)
+                },
+                ..
+            }
+        ));
+        assert!(b[2].ops.is_empty());
+        let MirTerminator::Branch {
+            then_edge,
+            else_edge,
+            ..
+        } = &mut p.routines[0].blocks[0].terminator
+        else {
+            unreachable!()
+        };
+        std::mem::swap(then_edge, else_edge);
+    }
+    let mut repeated = p.clone();
+    repeated.routines[0].blocks[1].ops = vec![indirect_read(0)];
+    let q = scoped(&repeated, &map);
+    assert_eq!(
+        q.routines[0].blocks[0].ops[0],
+        q.routines[0].blocks[1].ops[0]
+    );
+}
+
+#[test]
+fn guarded_read_rejects_live_siblings_stale_compares_and_mutation() {
+    let (p, map) = guarded();
+    for n in 0..10 {
+        let mut bad = p.clone();
+        let b = &mut bad.routines[0].blocks;
+        match n {
+            0 => b[2].ops.push(load(fixed(0xad))),
+            1 => b[2].terminator = MirTerminator::Jump(MirEdge::plain(b[1].id)),
+            2 => b[1].terminator = MirTerminator::Jump(MirEdge::plain(b[1].id)),
+            3 => b[1].ops.push(load(fixed(0xac))),
+            4 => b[1].ops.insert(
+                0,
+                MirOp::Barrier {
+                    effects: MirEffects::default(),
+                },
+            ),
+            5 => b[1].ops.insert(0, store(fixed(0xa1))),
+            6 => b[1].ops.insert(0, store(fixed(0xad))),
+            7 => b[0].ops[5] = compare(MirValue::PointerCell(fixed(0xac))),
+            8 => b[1].ops[0] = load(MirMem::Absolute(0xd200)),
+            _ => {
+                if let MirTerminator::Branch {
+                    cond: MirCond::FusedCompare { producer, .. },
+                    ..
+                } = &mut b[0].terminator
+                {
+                    producer.op_index -= 1;
+                }
+            }
+        }
+        assert_eq!(scoped(&bad, &map), bad, "variant {n}");
+    }
+}
