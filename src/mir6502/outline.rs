@@ -25,6 +25,13 @@ pub(super) struct Extent {
 }
 
 impl Extent {
+    pub fn copy(full: Range<usize>) -> Self {
+        Self {
+            replaced: Some(full.clone()),
+            full,
+        }
+    }
+
     pub fn indexed(full: Range<usize>, outlined: bool) -> Self {
         let len = if outlined { 3 } else { SUFFIX };
         let replaced = full
@@ -37,14 +44,29 @@ impl Extent {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Pattern {
+pub(super) enum Pattern {
     Scale2,
+    Copy,
 }
 impl Pattern {
-    fn operations(self) -> usize {
+    pub fn operations(self) -> usize {
         match self {
             Self::Scale2 => 1,
+            Self::Copy => 4,
         }
+    }
+
+    fn width(self) -> usize {
+        match self {
+            Self::Scale2 => SUFFIX,
+            Self::Copy => 10,
+        }
+    }
+
+    fn savings(self, n: usize) -> Option<usize> {
+        n.checked_mul(self.width() - 3)?
+            .checked_sub(self.width() + 1)
+            .filter(|s| *s > 0)
     }
 }
 
@@ -52,7 +74,7 @@ const SUFFIX: usize = 14;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Recipe {
-    kind: Pattern,
+    pub kind: Pattern,
     pub id: SymbolId,
     pub pair: u8,
 }
@@ -80,15 +102,47 @@ struct Site {
     witness: stack::Witness,
 }
 
-fn savings(n: usize) -> Option<usize> {
-    n.checked_mul(SUFFIX - 3)?
-        .checked_sub(SUFFIX + 1)
-        .filter(|s| *s > 0)
-}
-
 impl Recipe {
     pub fn at(ops: &[MirOp], index: usize) -> Option<Self> {
-        let op = ops.get(index)?;
+        let ops = ops.get(index..)?;
+        let op = ops.first()?;
+        if let [
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Direct(MirMem::Global { id, offset: 0 }),
+                width: MirWidth::Byte,
+            },
+            MirOp::Store {
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(lo)),
+                width: MirWidth::Byte,
+            },
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src:
+                    MirAddr::Direct(MirMem::Global {
+                        id: other,
+                        offset: 1,
+                    }),
+                width: MirWidth::Byte,
+            },
+            MirOp::Store {
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(hi)),
+                width: MirWidth::Byte,
+            },
+            ..,
+        ] = ops
+            && id == other
+            && matches!(lo.0, 0xac | 0xae)
+            && hi.0 == lo.0 + 1
+        {
+            return Some(Self {
+                kind: Pattern::Copy,
+                id: *id,
+                pair: lo.0,
+            });
+        }
         let MirOp::MaterializeIndexedAddress {
             consumer: MirAddressConsumer::ScaledIndirectIndexedY(MirPointerPair::Fixed { lo }),
             base: MirValue::Word { lo: low, hi: high },
@@ -137,42 +191,65 @@ impl Recipe {
         }
         let [l, h] = address.to_le_bytes();
         let [l1, h1] = (address + 1).to_le_bytes();
-        let bytes = [
-            0x0a,
-            0xa8,
-            0xad,
-            l,
-            h,
-            0x85,
-            self.pair,
-            0xad,
-            l1,
-            h1,
-            0x69,
-            0,
-            0x85,
-            self.pair + 1,
-        ];
+        let (bytes, first_operand): (&[u8], usize) = match self.kind {
+            Pattern::Scale2 => (
+                &[
+                    0x0a,
+                    0xa8,
+                    0xad,
+                    l,
+                    h,
+                    0x85,
+                    self.pair,
+                    0xad,
+                    l1,
+                    h1,
+                    0x69,
+                    0,
+                    0x85,
+                    self.pair + 1,
+                ],
+                3,
+            ),
+            Pattern::Copy => (
+                &[
+                    0xad,
+                    l,
+                    h,
+                    0x85,
+                    self.pair,
+                    0xad,
+                    l1,
+                    h1,
+                    0x85,
+                    self.pair + 1,
+                ],
+                1,
+            ),
+        };
+        let Some(end) = start.checked_add(bytes.len()) else {
+            return false;
+        };
         let out = &image.output;
-        if out.bytes.get(start..start + SUFFIX) != Some(&bytes) {
+        if out.bytes.get(start..end) != Some(bytes) {
             return false;
         }
         let mut fixups = 0;
         for r in &out.relocations {
             let at = usize::from(r.value_offset);
             let target = i64::from(r.target_offset) + i64::from(r.addend);
-            if target > start as i64 && target < (start + SUFFIX) as i64 {
+            if target > start as i64 && target < end as i64 {
                 return false;
             }
-            if at >= start + SUFFIX || at + usize::from(r.kind.width()) <= start {
+            if at >= end || at + usize::from(r.kind.width()) <= start {
                 continue;
             }
             if r.kind != CodegenRelocationKind::Word16 || r.addend != 0 {
                 return false;
             }
-            let lane = if at == start + 3 {
+            let lane = if at == start + first_operand {
                 0
-            } else if at == start + 8 {
+            } else if at == start + first_operand + 5 {
                 1
             } else {
                 return false;
@@ -249,7 +326,8 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
                 };
                 if replaced.end != range.full.end
                     || replaced.start < range.full.start
-                    || replaced.len() != SUFFIX
+                    || (recipe.kind == Pattern::Copy && replaced.start != range.full.start)
+                    || replaced.len() != recipe.kind.width()
                     || !recipe.matches(image, r.id, replaced.start)
                 {
                     physical += 1;
@@ -293,6 +371,7 @@ use super::{
 use crate::compiler::OptimizationGoal;
 use std::sync::Arc;
 
+pub(super) const COPY_LABEL: &str = "ACTIONC.OUTLINE.Copy";
 pub(super) const LABEL: &str = "ACTIONC.OUTLINE.Scale2";
 
 pub(super) fn enabled(config: &Mir6502Config) -> bool {
@@ -422,22 +501,29 @@ impl Plan {
             if group.len() < 2 {
                 continue;
             }
-            let saving = savings(group.len())?;
+            let saving = recipe.kind.savings(group.len())?;
             estimated = estimated.checked_add(saving)?;
             ranked.push((saving, recipe, group));
         }
         ranked.sort_by_key(|(saving, _, _)| std::cmp::Reverse(*saving));
         let mut bodies = Vec::new();
         let mut sites = BTreeMap::new();
+        let mut labels = BTreeMap::<Pattern, usize>::new();
         for (saving, recipe, group) in ranked {
             let size = group.len();
             let first = *group.keys().next()?;
             let body = bodies.len();
             let count = recipe.kind.operations();
-            let label = if body == 0 {
-                LABEL.to_owned()
+            let ordinal = labels.entry(recipe.kind).or_default();
+            *ordinal += 1;
+            let base = match recipe.kind {
+                Pattern::Scale2 => LABEL,
+                Pattern::Copy => COPY_LABEL,
+            };
+            let label = if *ordinal == 1 {
+                base.to_owned()
             } else {
-                format!("{LABEL}.{}", body + 1)
+                format!("{base}.{ordinal}")
             };
             for (key, witness) in group {
                 if sites
@@ -621,7 +707,9 @@ impl Plan {
         let mut returns = BTreeSet::new();
         for (index, body) in self.bodies.iter().enumerate().rev() {
             let end = start;
-            start = end.checked_sub(SUFFIX + 1).ok_or("missing-helper")?;
+            start = end
+                .checked_sub(body.recipe.kind.width() + 1)
+                .ok_or("missing-helper")?;
             let address = |offset| {
                 u16::try_from(offset)
                     .ok()
@@ -655,7 +743,9 @@ impl Plan {
             let extent = new.outline_sites.get(key).ok_or("missing-site")?;
             let call = extent.replaced.as_ref().ok_or("missing-jsr")?;
             let [lo, hi] = dest.to_le_bytes();
-            if call.start < extent.full.start
+            if (self.bodies[site.body].recipe.kind == Pattern::Copy
+                && call.start != extent.full.start)
+                || call.start < extent.full.start
                 || call.end != extent.full.end
                 || call.end > start
                 || output.bytes.get(call.clone()) != Some(&[0x20, lo, hi])

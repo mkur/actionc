@@ -31,9 +31,9 @@ fn typed_group_requires_stack_space_and_valid_relocations() {
     let mut control = image(SOURCE);
     let plan = discover(&control, &nir(SOURCE), &trace).unwrap();
     assert_eq!(plan.sites.len(), 3);
-    assert_eq!(savings(1), None);
-    assert_eq!(savings(2), Some(7));
-    assert_eq!(savings(21), Some(216));
+    assert_eq!(Pattern::Scale2.savings(1), None);
+    assert_eq!(Pattern::Scale2.savings(2), Some(7));
+    assert_eq!(Pattern::Scale2.savings(21), Some(216));
     let offset = control
         .layout
         .as_ref()
@@ -212,7 +212,7 @@ fn shortening_an_if_arm_relaxes_the_branch_over_the_group() {
     assert!(after.routine_addresses.iter().any(|r| r.name == LABEL));
     assert_eq!(
         before.bytes.len() - after.bytes.len(),
-        savings(7).unwrap() + 3
+        Pattern::Scale2.savings(7).unwrap() + 3
     );
 }
 
@@ -895,7 +895,7 @@ fn discovery_prices_only_proved_sites_and_commits_one_trial() {
     assert_eq!(remaining.bodies.len(), 1);
     assert_eq!(remaining.bodies[0].recipe, selected.plan.bodies[1].recipe);
     assert_eq!(remaining.estimated, 7);
-    assert_eq!(savings(usize::MAX), None);
+    assert_eq!(Pattern::Scale2.savings(usize::MAX), None);
 }
 
 #[test]
@@ -912,4 +912,175 @@ fn duplicate_physical_evidence_cancels_the_proposal() {
         .outline_sites;
     sites.insert(last, sites[&previous].clone());
     assert!(discover(&control, &n, &Trace::disabled()).is_none());
+}
+
+const COPIES: &str = "BYTE POINTER p
+    BYTE k=$600,out=$601,other=$602
+    PROC Touch() k==+1 RETURN
+    PROC Read=*() Touch() out=p(1) RETURN
+    PROC Main() p=$70FF Read() other=p(2) RETURN";
+
+const MIXED: &str = "CARD POINTER table
+    BYTE POINTER p
+    BYTE k=$600,u=$601,v=$602 CARD out=$604,other=$606
+    PROC Consume=*(CARD x,BYTE y) out=x u=y RETURN
+    PROC Read=*() Consume(table(k),p(1)) k==+1 RETURN
+    PROC Main() table=$70F1 p=$75FF Read() other=table(k) v=p(2) k=p(3) RETURN";
+
+#[test]
+fn copies_can_win_alone_or_share_a_later_call_with_an_indexed_group() {
+    for source in [COPIES, MIXED] {
+        let n = nir(source);
+        let cfg = size();
+        let rt = Runtime::Standalone;
+        let session = Mir6502Trace::default();
+        let trace = session.context();
+        let control = select_image(&n, 0x3000, &cfg, rt, &trace).unwrap();
+        let (trial, selection) = select(control.clone(), &n, &cfg, rt, &trace);
+        let plan = &selection
+            .unwrap_or_else(|| {
+                panic!(
+                    "{:?} {:?}",
+                    control.layout.as_ref().unwrap().outline_sites,
+                    session
+                        .events()
+                        .iter()
+                        .filter(|e| matches!(e.kind, "outline-discovery" | "goal-comparison"))
+                        .collect::<Vec<_>>()
+                )
+            })
+            .plan;
+        assert_eq!(plan.bodies[0].label, COPY_LABEL);
+        if source == MIXED {
+            assert_eq!(plan.bodies[1].label, LABEL);
+            assert_eq!(plan.estimated, 17);
+            let calls: Vec<_> = plan
+                .sites
+                .values()
+                .filter(|s| s.witness.kind == stack::Kind::Later)
+                .collect();
+            assert_eq!(calls.len(), 2);
+            assert_eq!(calls[0].witness, calls[1].witness);
+            assert_ne!(calls[0].body, calls[1].body);
+        } else {
+            assert_eq!(plan.bodies.len(), 1);
+            assert_eq!(plan.estimated, 3);
+            assert_eq!(trial.output.bytes.len() + 3, control.output.bytes.len());
+        }
+        for (key, site) in &plan.sites {
+            if site.body != 0 {
+                continue;
+            }
+            assert_eq!(site.count, 4);
+            assert_eq!(
+                control.layout.as_ref().unwrap().outline_sites[key]
+                    .full
+                    .len(),
+                10
+            );
+            assert_eq!(
+                trial.layout.as_ref().unwrap().outline_sites[key].full.len(),
+                3
+            );
+        }
+        assert_eq!(session.manifest()["work"]["outline_trials"], 1);
+    }
+}
+
+#[test]
+fn copy_windows_require_both_global_lanes_and_private_scratch() {
+    use crate::nir::{LocalId, ParamId};
+    let mut image = image(COPIES);
+    let plan = discover(&image, &nir(COPIES), &Trace::disabled()).unwrap();
+    let body = &plan.bodies[0];
+    let (owner, block, i) = body.first;
+    let ops = &image
+        .program
+        .routines
+        .iter()
+        .find(|r| r.id == owner)
+        .unwrap()
+        .blocks
+        .iter()
+        .find(|b| b.id == block)
+        .unwrap()
+        .ops;
+    let window = ops[i..i + 4].to_vec();
+    let key = |ops: &[MirOp]| Recipe::at(ops, 0);
+    assert_eq!(key(&window).unwrap(), body.recipe);
+    assert!(key(&window[..3]).is_none());
+    let mut adjacent = [window.clone(), window.clone()].concat();
+    assert_eq!(Recipe::at(&adjacent, 4), key(&window));
+    adjacent.insert(1, window[0].clone());
+    assert!(key(&adjacent).is_none());
+    for pair in [0xac, 0xae, 0xaa, 0xad] {
+        let mut changed = window.clone();
+        for lane in [0, 1] {
+            let MirOp::Store { dst, .. } = &mut changed[1 + 2 * lane] else {
+                panic!()
+            };
+            *dst = MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(pair + lane as u8)));
+        }
+        assert_eq!(
+            key(&changed).map(|r| r.pair),
+            matches!(pair, 0xac | 0xae).then_some(pair)
+        );
+    }
+    for mem in [
+        MirMem::Global {
+            id: SymbolId(body.recipe.id.0 + 1),
+            offset: 1,
+        },
+        MirMem::Global {
+            id: body.recipe.id,
+            offset: 0,
+        },
+        MirMem::Absolute(0x4567),
+        MirMem::Spill {
+            id: MirSpillId(0),
+            offset: 1,
+        },
+        MirMem::Local {
+            id: LocalId(0),
+            offset: 1,
+        },
+        MirMem::Param {
+            id: ParamId(0),
+            offset: 1,
+        },
+    ] {
+        let mut changed = window.clone();
+        let MirOp::Load { src, .. } = &mut changed[2] else {
+            panic!()
+        };
+        *src = MirAddr::Direct(mem);
+        assert!(key(&changed).is_none());
+    }
+    let mut changed = window.clone();
+    changed.swap(0, 2);
+    assert!(key(&changed).is_none());
+    let MirOp::Store { src, .. } = &mut changed[1] else {
+        panic!()
+    };
+    *src = MirValue::Def(MirDef::Reg(MirReg::X));
+    changed.swap(0, 2);
+    assert!(key(&changed).is_none());
+    let start = image.layout.as_ref().unwrap().outline_sites[&body.first]
+        .full
+        .start;
+    for offset in [1, 6] {
+        let mut bad = image.clone();
+        let fix = bad
+            .output
+            .relocations
+            .iter_mut()
+            .find(|r| usize::from(r.value_offset) == start + offset)
+            .unwrap();
+        fix.addend = 1;
+        assert!(!body.recipe.matches(&bad, owner, start));
+    }
+    image
+        .memory
+        .global(body.recipe.id, image.output.origin, 2, false);
+    assert!(!body.recipe.matches(&image, owner, start));
 }

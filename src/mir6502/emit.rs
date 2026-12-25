@@ -2408,7 +2408,11 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             ctx.layout.block_label(routine.id, block.id),
         );
         let tail_call = is_tail_call(routine, block);
+        let mut consumed = 0;
         for (op_index, op) in block.ops.iter().enumerate() {
+            if op_index < consumed {
+                continue;
+            }
             let start = emitter.position();
             if tail_call
                 && op_index + 1 == block.ops.len()
@@ -2432,6 +2436,37 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
                         return;
                     }
                 };
+            }
+            // The complete four-op window belongs to one site. Keep one
+            // trace event per original operation, including empty ranges.
+            if (physical || ctx.outlined_call.is_some())
+                && matches!(op, MirOp::Load { .. })
+                && let Some(recipe) = super::outline::Recipe::at(&block.ops, op_index)
+                && recipe.kind == super::outline::Pattern::Copy
+            {
+                consumed = op_index + recipe.kind.operations();
+                let label = ctx.outlined_call.take();
+                for index in op_index..consumed {
+                    let before = emitter.position();
+                    if let Some(target) = &label {
+                        if index == op_index {
+                            emitter.emit_jsr_label(target, SYNTHETIC_SPAN);
+                            ctx.scaled_y_offset = None;
+                        }
+                    } else {
+                        emit_op(ctx, routine.id, block.id, &block.ops[index], emitter);
+                    }
+                    ctx.trace.emitted_range(
+                        routine.id, block.id, Some(index), before, emitter.position(), false,
+                    );
+                }
+                if physical {
+                    ctx.summary.outline_sites.insert(
+                        (routine.id, block.id, op_index),
+                        super::outline::Extent::copy(start..emitter.position()),
+                    );
+                }
+                continue;
             }
             emit_op(ctx, routine.id, block.id, op, emitter);
             if record_calls && let MirOp::Call {target: MirCallTarget::Routine(target), ..} = op {
@@ -5179,7 +5214,19 @@ fn emit_outline(ctx: &mut MirEmitContext<'_>, emitter: &mut TrackedEmitter) {
         let value = |offset| MirValue::PointerCell(MirMem::Global { id: body.recipe.id, offset });
         bind_label(ctx, emitter, owner, None, body.label.clone());
         let start = current_address(ctx, emitter);
-        if !emit_scaled_y_suffix(ctx, owner, block, &value(0), &value(1), body.recipe.pair, emitter) {
+        let emitted = match body.recipe.kind {
+            super::outline::Pattern::Scale2 => {
+                emit_scaled_y_suffix(ctx, owner, block, &value(0), &value(1), body.recipe.pair, emitter)
+            }
+            super::outline::Pattern::Copy => [0, 1].into_iter().all(|lane| {
+                if !emit_value_to_a(ctx, owner, block, &value(lane), emitter) {
+                    return false;
+                }
+                emit_sta_mem(ResolvedMem::ZeroPage(body.recipe.pair + lane as u8), emitter);
+                true
+            }),
+        };
+        if !emitted {
             unsupported(ctx, owner, block, "unplaced outlined address");
             return;
         }
