@@ -23,11 +23,9 @@ impl<'a> InvocationHomes<'a> {
     #[cfg(test)]
     pub fn new(source: &'a MirProgram) -> Self { Self::with_call_scope(source, false, 0) }
 
-    fn with_call_scope(source: &'a MirProgram, acyclic: bool, origin: u16) -> Self {
-        let addresses = ObjectAddressControl::new(source);
-        let mut objects = BTreeMap::new();
-        let mut calls = if acyclic { ResidenceCalls::at_origin(source, MirCalleeEntryStage::ActualEntry, origin) }
-            else { ResidenceCalls::new(source, MirCalleeEntryStage::ActualEntry) };
+    /// ABI reservations depend only on signatures, exits and operation
+    /// inputs. A fixed scratch query needs no residence certificates.
+    pub(in crate::mir6502) fn abi_lanes(source: &MirProgram) -> BTreeSet<MirFixedZpSlot> {
         let mut abi: BTreeSet<_> = action_return_home_uses().iter().filter_map(|h| {
             if let MirHomeByte::FixedZeroPage(s) = h { Some(s) } else { None }
         }).collect();
@@ -53,6 +51,15 @@ impl<'a> InvocationHomes<'a> {
                 }
             }
         }
+        abi
+    }
+
+    fn with_call_scope(source: &'a MirProgram, acyclic: bool, origin: u16) -> Self {
+        let addresses = ObjectAddressControl::new(source);
+        let mut objects = BTreeMap::new();
+        let mut calls = if acyclic { ResidenceCalls::at_origin(source, MirCalleeEntryStage::ActualEntry, origin) }
+            else { ResidenceCalls::new(source, MirCalleeEntryStage::ActualEntry) };
+        let abi = Self::abi_lanes(source);
         for r in &source.routines {
             if r.frame.resident_bytes().is_empty() || !matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry)
                 || r.frame.parameter_handoff.is_some()

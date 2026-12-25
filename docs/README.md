@@ -248,8 +248,8 @@ crowding the active reference set.
   - rules for scaling record indices, using resident pointers and
     sharing row calculations safely.
 - [MIR6502 direct indexed access through zero-page pointer homes](MIR6502_DIRECT_ZP_POINTER_HOMES_DESIGN.md)
-  - proposed rules for removing pointer copies within a block and across
-    one conditional edge, with [linked measurements](benchmarks/6502-direct-zp-homes/README.md).
+  - removes pointer copies within a block and across one conditional edge.
+    [Qualification](benchmarks/6502-direct-zp-qualification/README.md) covers both runtimes.
 - [MIR6502 direct zero-page pointer access implementation plan](MIR6502_DIRECT_ZP_POINTER_HOMES_IMPLEMENTATION_PLAN.md)
   - six slices covering stores, scratch definitions, single-block accesses,
     guarded reads and qualification on both Atari runtimes.

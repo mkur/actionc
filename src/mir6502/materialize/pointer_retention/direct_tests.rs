@@ -213,6 +213,14 @@ fn explicit_and_incoming_readers_keep_the_scratch_obligation() {
             .push(load(MirMem::Absolute(u16::from(n))));
         assert!(!local_reads(&numeric, &map));
     }
+    // A six-pointer signature stops at $AB. A seventh pointer consumes
+    // both scratch lanes even if its body contains no explicit reads.
+    let mut args = p.clone();
+    for (count, allowed) in [(6, true), (7, false), (49, false)] {
+        args.routines[1].frame.direct_parameter_abi =
+            Some(vec![crate::mir6502::ir::MirDirectParamAbi::Pointer; count]);
+        assert_eq!(local_reads(&args, &map), allowed);
+    }
     let mut indexed = p.clone();
     indexed.routines[0].blocks[0].ops.push(MirOp::Load {
         dst: MirDef::Reg(MirReg::A),

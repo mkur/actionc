@@ -76,7 +76,8 @@ pub(in crate::mir6502) struct MaskedReads<'a> {
     source: &'a MirProgram,
     memory: &'a MirPhysicalMemory,
     reads: &'a PointerReads,
-    facts: InvocationHomes<'a>,
+    references: &'a MirProgram,
+    facts: std::cell::OnceCell<InvocationHomes<'a>>,
     ownership: std::cell::OnceCell<StorageOwnership<'a>>,
     indexed: Vec<Option<u16>>,
     writers: Vec<(Option<u16>, u16)>,
@@ -85,7 +86,7 @@ pub(in crate::mir6502) struct MaskedReads<'a> {
 impl<'a> MaskedReads<'a> {
     pub(in crate::mir6502) fn new(
         source: &'a MirProgram,
-        references: &MirProgram,
+        references: &'a MirProgram,
         memory: &'a MirPhysicalMemory,
         reads: &'a PointerReads,
     ) -> Self {
@@ -119,22 +120,29 @@ impl<'a> MaskedReads<'a> {
                 }
             }
         }
-        let mut facts = InvocationHomes::with_references_and_calls(
-            source,
-            &[references],
-            true,
-            memory.program_image.as_ref().map_or(0, |r| r.start),
-        );
-        facts.include_captured_parameters(references);
         Self {
             source,
             memory,
             reads,
-            facts,
+            references,
+            facts: Default::default(),
             ownership: Default::default(),
             indexed,
             writers,
         }
+    }
+
+    fn facts(&self) -> &InvocationHomes<'a> {
+        self.facts.get_or_init(|| {
+            let mut facts = InvocationHomes::with_references_and_calls(
+                self.source,
+                &[self.references],
+                true,
+                self.memory.program_image.as_ref().map_or(0, |r| r.start),
+            );
+            facts.include_captured_parameters(self.references);
+            facts
+        })
     }
 
     fn unclassified_read(&self, address: u16) -> bool {
@@ -157,7 +165,7 @@ impl<'a> MaskedReads<'a> {
         };
         matches!(mem, MirMem::ZeroPage(_))
             && address < 256
-            && !self.facts.abi_lane(MirFixedZpSlot(address as u8))
+            && !self.facts().abi_lane(MirFixedZpSlot(address as u8))
             && !self
                 .writers
                 .iter()
@@ -167,14 +175,14 @@ impl<'a> MaskedReads<'a> {
                 objects.iter().all(|obj|
                 !obj.contains(address) || (
                     matches!(obj.object, SourceObject::Routine { owner: r, .. } if r != owner)
-                    && self.facts.certifies_storage(obj)
+                    && self.facts().certifies_storage(obj)
                 ))
             })
             && !self
                 .reads
                 .sites
                 .iter()
-                .any(|r| blocks_read(r, owner, address, self.memory, Some(&self.facts)))
+                .any(|r| blocks_read(r, owner, address, self.memory, Some(self.facts())))
     }
 
     pub(in crate::mir6502) fn only_use(
@@ -203,7 +211,7 @@ impl<'a> MaskedReads<'a> {
                     continue;
                 }
             }
-            if !self.facts.certifies_storage(obj) {
+            if !self.facts().certifies_storage(obj) {
                 return false;
             }
         }
@@ -212,7 +220,7 @@ impl<'a> MaskedReads<'a> {
         }
         let mut consumed = false;
         for read in &self.reads.sites {
-            if !blocks_read(read, owner, address, self.memory, Some(&self.facts)) {
+            if !blocks_read(read, owner, address, self.memory, Some(self.facts())) {
                 continue;
             }
             let Some(MirSite::Op { block: b, op_index }) = read.site() else {
@@ -264,19 +272,19 @@ impl MaskedReads<'_> {
             let slot = MirFixedZpSlot(lane);
             let mem = MirMem::FixedZeroPage(slot);
             if ownership.role(owner, &mem) != StorageRole::PointerScratch
-                || self.facts.abi_lane(slot)
+                || self.facts().abi_lane(slot)
                 || !self.memory.execution_disjoint(addr)
                 || self.unclassified_read(addr)
                 || !self.memory.source_storage().is_some_and(|objects| objects.iter().all(|obj|
                     !obj.contains(addr) || (
                         matches!(obj.object, SourceObject::Routine { owner: other, .. } if other != owner)
-                        && self.facts.certifies_storage(obj)
+                        && self.facts().certifies_storage(obj)
                     )))
             {
                 return false;
             }
             self.reads.sites.iter().all(|read| {
-                if !blocks_read(read, owner, addr, self.memory, Some(&self.facts)) {
+                if !blocks_read(read, owner, addr, self.memory, Some(self.facts())) {
                     return true;
                 }
                 let Some(MirSite::Op { block: id, op_index }) = read.site() else { return false };

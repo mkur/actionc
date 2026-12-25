@@ -1,6 +1,7 @@
 # MIR6502 implementation plan for direct zero-page pointer access
 
-Proposed · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+Implemented · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+· [Production qualification](benchmarks/6502-direct-zp-qualification/README.md)
 · [Design](MIR6502_DIRECT_ZP_POINTER_HOMES_DESIGN.md)
 · [Audit](benchmarks/6502-direct-zp-homes/README.md)
 · [Scratch contract](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
@@ -17,6 +18,17 @@ after placement, under the existing peephole and pointer loop retention
 gates. Apply the same rules to the default goal, `-O2`, `-O3` and `-Os`.
 Leave pointer promotion, call retention, shared-index copying, outlining,
 the allocator, ABI, NIR and public options unchanged.
+
+## Delivery
+
+| Slice | Commit | Result |
+|---|---|---|
+| 1 | `1aaf1334` | Removed ten complete setups across Boing and KALSCOPE. |
+| 2 | `e3684941` | All 32 size builds kept the same XEX, listing, map and work counters as slice 1. |
+| 3 | `ac45f546` | Removed both independent copies per TN image and the final one in `Compose`. |
+| 4 | `d8e3885d` | Reached 43 bytes per TN image and 16 bytes in cartridge ALLOCATE. |
+| 5 | `07761085` | Reached 83 bytes per TN image and 16 per Mr. Robot image. |
+| 6 | [Qualification](benchmarks/6502-direct-zp-qualification/README.md) | Checked both runtimes, made storage certification lazy after profiling and verified identical artifacts. |
 
 ## Baseline and checkpoints
 

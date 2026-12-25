@@ -1,7 +1,8 @@
 # MIR6502 direct indexed access through zero-page pointer homes
 
-Proposed · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+Implemented · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
 · [Implementation plan](MIR6502_DIRECT_ZP_POINTER_HOMES_IMPLEMENTATION_PLAN.md)
+· [Production qualification](benchmarks/6502-direct-zp-qualification/README.md)
 · [Linked audit](benchmarks/6502-direct-zp-homes/README.md)
 · [Address generation](MIR6502_ADDRESS_GENERATION_DESIGN.md#pointer-operands-and-repeated-fields)
 · [Pointer scratch contract](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
@@ -21,9 +22,9 @@ additional zero-page bytes or runtime guard.
 ## What the copy costs
 
 In [TN's Range](../samples/tn/modern/LIB.ACT#L779), the compiler already
-uses the home of `c` directly for bounds checks. For the length of `s`,
-it copies `$EA/$EB` to `$AC/$AD` before loading through the copy.
-Keep `LDY #0` and change the operand of the load to `($EA),Y`. Removing
+uses the home of `c` directly for bounds checks. Before this change it
+copied `$EA/$EB` to `$AC/$AD` for the length of `s`.
+The selector keeps `LDY #0` and uses `LDA ($EA),Y` directly. Removing
 the two zero-page loads and two stores saves eight bytes and 12 cycles
 each time the setup executes.
 
@@ -83,12 +84,13 @@ proven complete same-block overwrite. Keep their local use and liveness
 checks. The new alternative is a proof about two particular stores,
 local to pointer retention.
 
-Today [ownership analysis](../src/mir6502/analysis/storage_ownership.rs)
+The [ownership analysis](../src/mir6502/analysis/storage_ownership.rs)
 starts each block without any local definitions. A read in a successor
 can therefore look like an incoming value. The program-wide
-[read inventory](../src/mir6502/late_cleanup/mod.rs) then prevents
-deleting setups even in another routine. In Mr. Robot, readers in
-`Label` block the last setup in `Compose`. Changing the ownership of
+[read inventory](../src/mir6502/late_cleanup/mod.rs) can block
+deleting setups even in another routine. In Mr. Robot, the scope check
+now allows the last setup in `Compose` to disappear while accounting
+for both reads in `Label`. Changing the ownership of
 `$AC/$AD` globally would also affect unrelated optimizations.
 
 ### Prove the origin and complete use of both bytes
@@ -138,6 +140,14 @@ privacy from a reservation or from an operation's fixed-address spelling.
   alternative. Unspecified scratch residue gives no exemption for a
   live value.
 
+The [reader check](../src/mir6502/late_cleanup/scoped/pointer.rs)
+tests ABI lanes directly. Any source storage overlap blocks the edit,
+so the check can skip certifying individual storage lifetimes. An
+unrelated reader can retain its own lane across a direct call only
+when the physical write summary, including argument setup and transitive
+writes, proves that lane unchanged. An unknown summary breaks the proof.
+Calls remain outside the matched access.
+
 The standalone ALLOCATE fixture includes a machine observation of
 `$A3–$AF` in `ACTION.RUNTIME.RESIDENT::PrintF`. Keep that veto. Removing
 it requires separate evidence about the invocation. Apply the same rule
@@ -179,6 +189,12 @@ unproved writes throughout the matched region.
 
 ## Selection and replay
 
+After the ordinary retention rewrites, match surviving setups in
+[one batch](../src/mir6502/materialize/pointer_retention/direct/scoped.rs).
+Check the original readers, the input to this batch and the resulting
+program against their own operation positions. A single routine snapshot
+serves every candidate in one immutable generation.
+
 Discover disjoint edits in deterministic order in the existing
 [pointer-retention pass](../src/mir6502/materialize/pointer_retention.rs).
 Share the read inventory and per-generation analyses. Bind the proof
@@ -201,6 +217,10 @@ storage may grow in any affected routine. On failure retain the input to
 the trial. Add no per-site emission, subset retry or placement search.
 
 ## Qualification and limits
+
+The [production results](benchmarks/6502-direct-zp-qualification/README.md)
+match every size-build image and copy location from the final experiment.
+The following checks also apply to future extensions.
 
 * Exercise each accepted pattern and isolate rejection for a single
   live lane, mixed definitions, incoming values, a use as data, source

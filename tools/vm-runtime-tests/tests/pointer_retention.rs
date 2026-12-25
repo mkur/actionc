@@ -295,16 +295,16 @@ fn incoming_pointer_scans_keep_self_alias_and_full_word_wrap() {
 #[path = "support/tn_symbols.rs"]
 mod symbols;
 
-fn direct_program(source: &str, runtime: Runtime) -> (CompilerVm, String) {
+fn direct_program(source: &str, runtime: Runtime, modules: Option<&str>) -> (CompilerVm, String) {
     use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
-    let compiled = compile_file(
-        root().join(source),
-        &CompileOptions::for_mode(CompileMode::Mir6502)
-            .with_runtime(runtime)
-            .with_origin(0x3000)
-            .with_optimization_goal(OptimizationGoal::Size),
-    )
-    .unwrap();
+    let mut options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(runtime)
+        .with_origin(0x3000)
+        .with_optimization_goal(OptimizationGoal::Size);
+    if let Some(path) = modules {
+        options = options.with_module_path(root().join(path));
+    }
+    let compiled = compile_file(root().join(source), &options).unwrap();
     let (mut vm, profile) = support::vm_for(runtime);
     if runtime == Runtime::Standalone {
         vm.load_bundled_altirra_os().unwrap();
@@ -318,7 +318,7 @@ fn direct_program(source: &str, runtime: Runtime) -> (CompilerVm, String) {
 #[test]
 fn direct_pointer_stores_keep_the_zero_fill_and_guards_across_a_page() {
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let (mut vm, listing) = direct_program("samples/reaction/boing.act", runtime);
+        let (mut vm, listing) = direct_program("samples/reaction/boing.act", runtime, None);
         let routine = symbols::routine_address(&listing, "ATARI.REAL.TruncateForFloor");
         for (exponent, keep, result) in [
             (0x3f, 0, 0),
@@ -340,8 +340,11 @@ fn direct_pointer_stores_keep_the_zero_fill_and_guards_across_a_page() {
 #[test]
 fn direct_word_reads_preserve_carry_and_the_free_list() {
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let (mut vm, listing) =
-            direct_program("fixtures/runtime/allocate_word_load_sharing.act", runtime);
+        let (mut vm, listing) = direct_program(
+            "fixtures/runtime/allocate_word_load_sharing.act",
+            runtime,
+            None,
+        );
         let alloc = symbols::routine_address(&listing, "Alloc");
         let list = symbols::global_address(&listing, "FreeList");
         for (size, amount, expected) in [
@@ -364,6 +367,79 @@ fn direct_word_reads_preserve_carry_and_the_free_list() {
                 if size == 0x20 { 0x7400 } else { 0x7000 }
             );
             assert!(traffic.1.windows(2).any(|w| w == [0x7000, 0x7001]));
+        }
+    }
+}
+
+#[test]
+fn direct_destination_and_guarded_label_keep_ordered_writes() {
+    use actionc_vm::{AddressRange, BusAccess, BusRegion};
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (mut vm, listing) = direct_program(
+            "samples/mr-robot/main.act",
+            runtime,
+            Some("samples/mr-robot/practice"),
+        );
+        let ram = vm.bus_mut().ram_mut();
+        ram.map(0x71fc, &[0x90; 8]).unwrap();
+        ram.map(0x72ff, &[0x0b; 8]).unwrap();
+        ram.map(0x73fa, &[0x37; 10]).unwrap();
+        vm = machine::call(
+            vm,
+            &mut Traffic::default(),
+            symbols::routine_address(&listing, "MACHINE.Compose"),
+            &[0xfc, 0x71, 0xff, 0x72, 0xfb, 0x73],
+        );
+        assert_eq!(machine::bytes(&vm, 0x73fb, 8), [0x9b; 8]);
+        for a in [0x73fa, 0x7403] {
+            assert_eq!(vm.bus().ram().read(a), 0x37);
+        }
+
+        vm.bus_mut()
+            .ram_mut()
+            .map(0x78fe, &[4, 4, 8, 12, 16])
+            .unwrap();
+        vm.bus_mut().add_watch_range(AddressRange {
+            start: 0xa320,
+            end: 0xa33f,
+        });
+        let mut traffic = Traffic::default();
+        vm = machine::call(
+            vm,
+            &mut traffic,
+            symbols::routine_address(&listing, "MACHINE.Label"),
+            &[3, 0xfe, 0x78],
+        );
+        assert_eq!(
+            traffic.1,
+            [
+                0x78fe, 0x78ff, 0x78fe, 0x7900, 0x78fe, 0x7901, 0x78fe, 0x7902, 0x78fe
+            ]
+        );
+        let writes: Vec<_> = vm
+            .bus()
+            .events()
+            .iter()
+            .filter(|e| e.access == BusAccess::Write)
+            .map(|e| (e.address, e.value, e.region))
+            .collect();
+        // HUD addresses under the cartridge are visible only as bus writes.
+        let region = if runtime == Runtime::ActionCart {
+            BusRegion::Cartridge
+        } else {
+            BusRegion::Ram
+        };
+        assert_eq!(
+            writes,
+            [
+                (0xa323, 36, region),
+                (0xa324, 40, region),
+                (0xa325, 44, region),
+                (0xa326, 48, region)
+            ]
+        );
+        if runtime == Runtime::Standalone {
+            assert_eq!(machine::bytes(&vm, 0xa323, 4), [36, 40, 44, 48]);
         }
     }
 }

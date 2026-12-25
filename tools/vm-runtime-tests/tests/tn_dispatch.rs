@@ -566,6 +566,91 @@ impl VmRunHooks for KeyboardInput {
     }
 }
 
+// Use the same image as the keyboard tests. Record effective reads, avoiding
+// incidental indexed bus cycles, together with the calls they guard.
+fn check_guarded_reads(compiled: &CompiledProgram, listing: &str) {
+    #[derive(Debug, PartialEq, Eq)]
+    enum Event {
+        Read(u16),
+        Output(u8),
+    }
+    struct Traffic {
+        putchar: u16,
+        events: Vec<Event>,
+    }
+    impl VmRunHooks for Traffic {
+        type Error = String;
+        fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+            let r = vm.cpu().registers();
+            let ram = vm.bus().ram();
+            if r.pc == self.putchar {
+                self.events.push(Event::Output(r.a));
+                vm.set_pc(machine::RETURN);
+            } else if ram.read(r.pc) == 0xb1 {
+                let base = ram.read_word(u16::from(ram.read(r.pc + 1)));
+                self.events
+                    .push(Event::Read(base.wrapping_add(u16::from(r.y))));
+            }
+            Ok(())
+        }
+    }
+    let mut vm = load_tn(compiled);
+    let mut trace = Traffic {
+        putchar: routine_address(listing, "Putchar"),
+        events: vec![],
+    };
+    let address = 0x71feu16;
+    for len in [0u8, 1, 2, 3, 16, 254, 255] {
+        let data: Vec<_> = (0..len).map(|i| i ^ 0xaa).collect();
+        let ram = vm.bus_mut().ram_mut();
+        ram.write(address, len);
+        if len != 0 {
+            ram.map(address + 1, &data).unwrap();
+        }
+        for (name, start) in [("Print", 0), ("PrintFname", 2)] {
+            let mut expected = vec![];
+            for (i, &byte) in data.iter().enumerate().skip(start) {
+                expected.extend([
+                    Event::Read(address),
+                    Event::Read(address + 1 + i as u16),
+                    Event::Output(byte),
+                ]);
+            }
+            if len != 255 {
+                expected.push(Event::Read(address));
+            }
+            trace.events.clear();
+            vm = machine::call(
+                vm,
+                &mut trace,
+                routine_address(listing, name),
+                &address.to_le_bytes(),
+            );
+            assert_eq!(trace.events, expected, "{name} length {len}");
+        }
+    }
+    // Both loops in Convert reread nonzero characters before calling Ascii.
+    // The terminating zero must be read exactly once.
+    let mut row = [0u8; 16];
+    row[2] = 35;
+    row[11] = 36;
+    vm.bus_mut().ram_mut().map(address, &row).unwrap();
+    trace.events.clear();
+    vm = machine::call(
+        vm,
+        &mut trace,
+        routine_address(listing, "Convert"),
+        &address.to_le_bytes(),
+    );
+    assert_eq!(
+        trace.events,
+        [2, 2, 3, 11, 11, 12].map(|i| Event::Read(address + i))
+    );
+    assert_eq!(machine::bytes(&vm, address, row.len()), row);
+    let fname = global_address(listing, "fname");
+    assert_eq!(machine::bytes(&vm, fname, 6), b"\x05D:C.D".to_vec());
+}
+
 #[test]
 fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
     for (mode, runtime) in [CompileMode::Optimized, CompileMode::Mir6502].into_iter()
@@ -575,6 +660,7 @@ fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
         let listing = compiled.source_listing();
         let routine = |name| routine_address(&listing, name);
         if mode == CompileMode::Mir6502 {
+            check_guarded_reads(&compiled, &listing);
             for (label, width) in [("param_InputLine_string", 2), ("param_InputLine_maxlen", 1), ("param_InputLine_curpos", 1)] {
                 assert_zp_home(&listing, label, width);
             }
@@ -614,7 +700,7 @@ fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
             assert_eq!(vm.bus().ram().read(0xa1), pattern);
             assert_eq!(machine::bytes(&vm, 0xe0, 16), saved);
         }
-        let keys = 0x70b1u16;
+        let keys = 0x70ffu16;
         let value = 0x7254u16;
         let [sl, sh] = keys.to_le_bytes();
         let [cl, ch] = value.to_le_bytes();
@@ -645,7 +731,7 @@ fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
         }
         // Keep all three InputLine arguments live across repeated keys. The
         // first fills the buffer, the second exceeds maxlen, and EOL accepts.
-        let buffer = 0x7500u16;
+        let buffer = 0x75ffu16;
         let [lo, hi] = buffer.to_le_bytes();
         vm.bus_mut().ram_mut().map(buffer, &[1, b'X', 0, 0xc9]).unwrap();
         input.keys = [0, 1, 2].into();

@@ -252,3 +252,12 @@ and competing changing pointers. TN's `Fnamecmp`, the `Putchar` chain and
 unbounded destination-write loops retain their conservative code. Their next
 proof obligations are documented with the results; no shared NIR or source
 entry contract was added by this implementation.
+
+[Direct indexed access](MIR6502_DIRECT_ZP_POINTER_HOMES_DESIGN.md) uses a
+placed, unexposed parameter or local in place of a complete `$AC/$AD`
+setup. A bounded two-block case may keep a second read behind its original
+guard. Both lanes must reach exactly the selected uses, die on all exits
+and satisfy the program's physical observation checks. The pass runs under
+loop retention and peepholes on either Atari runtime. See the
+[qualification](benchmarks/6502-direct-zp-qualification/README.md) for
+retained cases and cost.

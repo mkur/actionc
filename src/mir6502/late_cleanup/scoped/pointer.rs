@@ -12,11 +12,14 @@ impl MaskedReads<'_> {
     /// This does not authorize removal of any store. The owner must also
     /// prove exactly which address operands consume each definition.
     pub(in crate::mir6502) fn pointer_readers_are_local(&self, calls: &CallWrites) -> bool {
+        // Source storage overlap is always a veto here. There is no need
+        // to certify any parameter or local as private to an invocation.
+        let abi = InvocationHomes::abi_lanes(self.source);
         let mut readers = BTreeMap::<RoutineId, BTreeSet<(MirSite, MirFixedZpSlot)>>::new();
         for lane in [POINTER_SCRATCH_LO, POINTER_SCRATCH_HI] {
             let addr = u16::from(lane);
             let slot = MirFixedZpSlot(lane);
-            if self.facts.abi_lane(slot)
+            if abi.contains(&slot)
                 || !self.memory.execution_disjoint(addr)
                 || !self.memory.source_storage_disjoint(addr)
                 || self.unclassified_read(addr)
