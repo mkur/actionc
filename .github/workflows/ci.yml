@@ -29,7 +29,8 @@ jobs:
           - name: Windows
             runner: windows-2025
           - name: macOS
-            runner: macos-15
+            # Hosted ARM64 capacity has repeatedly cancelled jobs before checkout.
+            runner: macos-15-intel
 
     steps:
       - name: Check out source
