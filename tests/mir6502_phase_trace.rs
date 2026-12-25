@@ -1027,3 +1027,50 @@ fn bounded_sharing_prices_explicit_jumps_and_eight_six_byte_copies() {
         }
     }
 }
+
+#[test]
+fn scalar_windows_stop_after_sixteen_whole_operations() {
+    let cfg = Mir6502Config {
+        optimization_goal: actionc::compiler::OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
+    for count in [8, 9, 24] {
+        let vars = (0..count)
+            .map(|i| format!(",x{i},y{i}"))
+            .collect::<String>();
+        let body = (0..count)
+            .map(|i| format!("y{i}=x{i} "))
+            .collect::<String>();
+        let source = format!(
+            "BYTE k=$600,out=$601{vars}
+             PROC Touch() k==+1 RETURN
+             PROC Main() Touch() {body} out=1 {body} out=2 RETURN"
+        );
+        let mut trace = Mir6502Trace::default();
+        mir6502::generate_output_with_trace(
+            &nir(&source),
+            0x3000,
+            &cfg,
+            Runtime::Standalone,
+            &mut trace,
+        )
+        .unwrap();
+        let events = trace.events();
+        let evidence = &events
+            .iter()
+            .find(|e| e.kind == "outline-sharing")
+            .unwrap()
+            .data;
+        let groups = evidence["groups"].as_array().unwrap();
+        // Eight absolute loads and stores cost 48 bytes. Keep one body,
+        // add RTS and pay for both calls, even if a ninth pair matches.
+        assert_eq!(groups[0]["sites"], 2);
+        assert_eq!(groups[0]["estimated_saving"], 48 - 1 - 6);
+        let windows = evidence["windows"][1].as_u64().unwrap();
+        let ops = evidence["operations"].as_u64().unwrap();
+        assert!(windows <= ops * 16);
+        if count == 24 {
+            assert_eq!(groups.len(), 3);
+        }
+    }
+}
