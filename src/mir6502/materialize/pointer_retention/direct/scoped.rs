@@ -66,6 +66,96 @@ fn redirect(op: &mut MirOp, home: MirFixedZpSlot) -> Option<()> {
     Some(())
 }
 
+fn arithmetic(op: &MirOp, allow_sub: bool) -> bool {
+    let MirOp::Binary {
+        op: kind,
+        dst: MirDef::Reg(MirReg::A),
+        left: MirValue::Def(MirDef::Reg(MirReg::A)),
+        right: MirValue::ConstU8(_),
+        width: MirWidth::Byte,
+        carry_in: Some(carry),
+        carry_out: MirCarryOut::Ignore,
+    } = op
+    else {
+        return false;
+    };
+    (*kind == MirBinaryOp::Add && *carry == MirCarryIn::Clear)
+        || (allow_sub && *kind == MirBinaryOp::Sub && *carry == MirCarryIn::Set)
+}
+
+fn computed_y(ops: &[MirOp], id: RoutineId, map: &MirPhysicalMemory) -> bool {
+    let [
+        value,
+        add,
+        MirOp::Move {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        },
+    ] = ops
+    else {
+        return false;
+    };
+    reload(value, MirReg::A, id, map) && arithmetic(add, false)
+}
+
+fn comparison(op: &MirOp, id: RoutineId, map: &MirPhysicalMemory) -> bool {
+    let MirOp::Compare {
+        dst: MirCondDest::Flags,
+        left: MirValue::Def(MirDef::Reg(MirReg::A)),
+        right,
+        width: MirWidth::Byte,
+        signed: false,
+        ..
+    } = op
+    else {
+        return false;
+    };
+    match right {
+        MirValue::ConstU8(_) => true,
+        MirValue::PointerCell(m) => independent(m, id, map),
+        _ => false,
+    }
+}
+
+fn staged_sum(
+    add: &MirOp,
+    store: &MirOp,
+    lo: MirFixedZpSlot,
+    id: RoutineId,
+    map: &MirPhysicalMemory,
+) -> bool {
+    let MirOp::Binary {
+        op: MirBinaryOp::Add,
+        dst: MirDef::Reg(MirReg::A),
+        left: MirValue::Def(MirDef::Reg(MirReg::A)),
+        right: MirValue::PointerCell(m),
+        width: MirWidth::Byte,
+        carry_in: Some(MirCarryIn::Clear),
+        carry_out: MirCarryOut::Produce,
+    } = add
+    else {
+        return false;
+    };
+    let MirOp::Store {
+        dst: MirAddr::Direct(MirMem::FixedZeroPage(slot)),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    } = store
+    else {
+        return false;
+    };
+    independent(m, id, map)
+        && slot.0 == POINTER_INDEX_SCRATCH_LO
+        && slot.0.wrapping_sub(lo.0) > 1
+        && map.execution_disjoint(u16::from(slot.0))
+        && map.source_storage_disjoint(u16::from(slot.0))
+}
+
+fn explicit_load(op: &MirOp, offset: u16) -> bool {
+    read(op) && matches!(op, MirOp::LoadIndirect{offset:n,..} if *n==offset)
+}
+
 fn accesses(
     ops: &[MirOp],
     lo: MirFixedZpSlot,
@@ -75,8 +165,60 @@ fn accesses(
     if let Some((len, _)) = simple_store(ops, lo, id, map) {
         return Some(vec![len - 1]);
     }
+    let store_y = |op: &MirOp| {
+        matches!(
+            op,
+            MirOp::Store {
+                dst: MirAddr::FixedIndirectIndexedY {
+                    zp: MirFixedZpSlot(POINTER_SCRATCH_LO)
+                },
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte
+            }
+        )
+    };
+    if let [_, _, _, payload, store, ..] = ops
+        && store_y(store)
+        && computed_y(&ops[..3], id, map)
+        && reload(payload, MirReg::A, id, map)
+    {
+        return Some(vec![4]);
+    }
     let index = usize::from(reload(ops.first()?, MirReg::Y, id, map));
-    read(ops.get(index)?).then_some(vec![index])
+    let tail = &ops[index..];
+    if !read(tail.first()?) {
+        return None;
+    }
+    // Redirect both fetches. In particular the first low load alone
+    // remains ineligible when the high load or final store is live.
+    match tail {
+        [first, update, last, ..]
+            if arithmetic(update, true)
+                && match last {
+                    MirOp::StoreIndirect {
+                        consumer: DEFAULT_POINTER_PAIR,
+                        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                        offset,
+                    } => explicit_load(first, *offset),
+                    _ => matches!(first, MirOp::Load { .. }) && store_y(last),
+                } =>
+        {
+            Some(vec![index, index + 2])
+        }
+        [low, cmp, high, ..]
+            if explicit_load(low, 0) && explicit_load(high, 1) && comparison(cmp, id, map) =>
+        {
+            Some(vec![index, index + 2])
+        }
+        [low, add, store, high, ..]
+            if explicit_load(low, 0)
+                && explicit_load(high, 1)
+                && staged_sum(add, store, lo, id, map) =>
+        {
+            Some(vec![index, index + 3])
+        }
+        _ => Some(vec![index]),
+    }
 }
 
 fn match_at(

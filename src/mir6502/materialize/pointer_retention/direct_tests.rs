@@ -320,3 +320,125 @@ fn reader_may_keep_its_own_pair_only_across_a_proven_preserving_call() {
     effects.opaque = true;
     assert!(!local_reads(&p, &map));
 }
+
+fn compare(right: MirValue) -> MirOp {
+    MirOp::Compare {
+        dst: MirCondDest::Flags,
+        op: MirCompareOp::Lt,
+        left: MirValue::Def(MirDef::Reg(MirReg::A)),
+        right,
+        width: MirWidth::Byte,
+        signed: false,
+    }
+}
+fn add_one() -> MirOp {
+    MirOp::Binary {
+        op: MirBinaryOp::Add,
+        dst: MirDef::Reg(MirReg::A),
+        left: MirValue::Def(MirDef::Reg(MirReg::A)),
+        right: MirValue::ConstU8(1),
+        width: MirWidth::Byte,
+        carry_in: Some(MirCarryIn::Clear),
+        carry_out: MirCarryOut::Ignore,
+    }
+}
+fn to_y() -> MirOp {
+    MirOp::Move {
+        dst: MirDef::Reg(MirReg::Y),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    }
+}
+#[test]
+fn computed_store_and_updates_require_the_entire_access() {
+    let (p, map) = sample();
+    let run = |ops: &[MirOp], accept| {
+        let mut input = p.clone();
+        input.routines[0].blocks[0].ops.extend_from_slice(ops);
+        let selected = scoped(&input, &map);
+        if accept {
+            let actual = &selected.routines[0].blocks[0].ops;
+            assert_eq!(actual.len(), ops.len());
+            for (i, (a, b)) in ops.iter().zip(actual).enumerate() {
+                if a != b {
+                    assert!(
+                        matches!(
+                            b,
+                            MirOp::LoadIndirect {
+                                consumer: MirAddressConsumer::IndirectIndexedY(
+                                    MirPointerPair::Fixed {
+                                        lo: MirFixedZpSlot(0xa0)
+                                    }
+                                ),
+                                ..
+                            } | MirOp::StoreIndirect {
+                                consumer: MirAddressConsumer::IndirectIndexedY(
+                                    MirPointerPair::Fixed {
+                                        lo: MirFixedZpSlot(0xa0)
+                                    }
+                                ),
+                                ..
+                            }
+                        ) || *b == indexed_store(0xa0),
+                        "{i}: {b:?}"
+                    );
+                }
+            }
+        } else {
+            assert_eq!(selected, input);
+        }
+    };
+    let mut store_ops = [
+        immediate(MirReg::A, 255),
+        add_one(),
+        to_y(),
+        load(fixed(0xe4)),
+        indexed_store(0xac),
+    ];
+    run(&store_ops, true);
+    store_ops[3] = load(fixed(0xad));
+    run(&store_ops, false);
+    let mut update = vec![
+        indirect_read(0),
+        add_one(),
+        MirOp::StoreIndirect {
+            consumer: DEFAULT_POINTER_PAIR,
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            offset: 0,
+        },
+    ];
+    run(&update, true);
+    if let MirOp::Binary { op, carry_in, .. } = &mut update[1] {
+        *op = MirBinaryOp::Sub;
+        *carry_in = Some(MirCarryIn::Set);
+    }
+    run(&update, true);
+    for slot in [0xa0, 0xa1] {
+        let mut mutated = update.clone();
+        mutated.insert(1, store(fixed(slot)));
+        run(&mutated, false);
+    }
+    update[0] = indirect_read(1);
+    run(&update, false);
+    let mut word = vec![
+        indirect_read(0),
+        compare(MirValue::PointerCell(fixed(0xa0))),
+        indirect_read(1),
+    ];
+    run(&word, true);
+    word[1] = compare(MirValue::PointerCell(fixed(0xad)));
+    run(&word, false);
+    word[1] = MirOp::Binary {
+        op: MirBinaryOp::Add,
+        dst: MirDef::Reg(MirReg::A),
+        left: MirValue::Def(MirDef::Reg(MirReg::A)),
+        right: MirValue::PointerCell(fixed(0xa0)),
+        width: MirWidth::Byte,
+        carry_in: Some(MirCarryIn::Clear),
+        carry_out: MirCarryOut::Produce,
+    };
+    word.insert(2, store(fixed(0xae)));
+    run(&word, true);
+    word[2] = store(fixed(0xa1));
+    run(&word, false);
+}

@@ -336,3 +336,34 @@ fn direct_pointer_stores_keep_the_zero_fill_and_guards_across_a_page() {
         }
     }
 }
+
+#[test]
+fn direct_word_reads_preserve_carry_and_the_free_list() {
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let (mut vm, listing) =
+            direct_program("fixtures/runtime/allocate_word_load_sharing.act", runtime);
+        let alloc = symbols::routine_address(&listing, "Alloc");
+        let list = symbols::global_address(&listing, "FreeList");
+        for (size, amount, expected) in [
+            (0x20, 0x20u16, 0x7000),
+            (0x40, 0x10, 0x7030),
+            (0xff, 0x100, 0x7408),
+        ] {
+            let ram = vm.bus_mut().ram_mut();
+            ram.write_word(list, 0x6000);
+            ram.write_word(0x6002, 0x7000);
+            ram.write_word(0x7000, size);
+            ram.write_word(0x7002, 0x7400);
+            ram.write_word(0x7400, 0x108);
+            ram.write_word(0x7402, 0);
+            let mut traffic = Traffic::default();
+            vm = machine::call(vm, &mut traffic, alloc, &amount.to_le_bytes());
+            assert_eq!(vm.bus().ram().read_word(0xa0), expected);
+            assert_eq!(
+                vm.bus().ram().read_word(0x6002),
+                if size == 0x20 { 0x7400 } else { 0x7000 }
+            );
+            assert!(traffic.1.windows(2).any(|w| w == [0x7000, 0x7001]));
+        }
+    }
+}
