@@ -247,6 +247,9 @@ crowding the active reference set.
 - [MIR6502 address generation and reuse](MIR6502_ADDRESS_GENERATION_DESIGN.md)
   - rules for scaling record indices, using resident pointers and
     sharing row calculations safely.
+- [MIR6502 direct indexed access through zero-page pointer homes](MIR6502_DIRECT_ZP_POINTER_HOMES_DESIGN.md)
+  - proposed rules for removing pointer copies within a block and across
+    one conditional edge, with [linked measurements](benchmarks/6502-direct-zp-homes/README.md).
 - [MIR6502 pointer scratch and native indexed accesses](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
   - unguarded byte copies for ordinary pointers and protection of
     volatile and explicit hardware accesses. [Boing measurements](benchmarks/6502-pointer-scratch/README.md)

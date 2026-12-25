@@ -1,0 +1,231 @@
+--- a/tools/vm-runtime-tests/tests/kalscope.rs
++++ b/tools/vm-runtime-tests/tests/kalscope.rs
+@@ -17 +17 @@
+-fn kalscope_matches_the_row_tables_and_framebuffer_through_the_first_erase() {
++fn direct_zp_kalscope_matches_the_row_tables_and_framebuffer_through_the_first_erase() {
+@@ -32 +32,2 @@
+-            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
++            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime).with_origin(0x5000)
++                .with_optimization_goal(actionc::compiler::OptimizationGoal::Size),
+@@ -34,0 +36,3 @@
++        let rt=if runtime==Runtime::ActionCart {"cart"} else {"standalone"};
++        let file=std::path::PathBuf::from(std::env::var_os("ZP_IMAGES").unwrap()).join(format!("kalscope-{rt}.xex"));
++        assert_eq!(compiled.object_bytes(),std::fs::read(file).unwrap());
+--- a/tools/vm-runtime-tests/tests/tn_dispatch.rs
++++ b/tools/vm-runtime-tests/tests/tn_dispatch.rs
+@@ -570,5 +570,4 @@
+-fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
+-    for (mode, runtime) in [CompileMode::Optimized, CompileMode::Mir6502].into_iter()
+-        .flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].map(|runtime| (mode, runtime))) {
+-        let compiled = compile_file(root().join("samples/tn/modern/TN.ACT"),
+-            &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
++fn direct_zp_keyboard() {
++    let mode=CompileMode::Mir6502;
++    for runtime in [Runtime::ActionCart,Runtime::Standalone] {
++        let compiled = direct_zp("TN.ACT",runtime);
+@@ -617 +616 @@
+-        let keys = 0x70b1u16;
++        let keys = 0x70ffu16;
+@@ -627,0 +627 @@
++            let start=vm.cpu().cycles();
+@@ -628,0 +629 @@
++            eprintln!("Range {runtime:?} {initial} {key} {}",vm.cpu().cycles()-start);
+@@ -648 +649 @@
+-        let buffer = 0x7500u16;
++        let buffer = 0x75ffu16;
+@@ -872,0 +874,177 @@
++
++fn direct_zp(source:&str, runtime:Runtime) -> CompiledProgram {
++    let compiled=compile_file(root().join("samples/tn/modern").join(source),
++        &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime)
++            .with_optimization_goal(actionc::compiler::OptimizationGoal::Size)
++            .with_origin(0x2c00)).unwrap();
++    let rt=if runtime==Runtime::ActionCart {"cart"} else {"standalone"};
++    let name=source.strip_suffix(".ACT").unwrap().to_lowercase();
++    let file=PathBuf::from(std::env::var_os("ZP_IMAGES").unwrap()).join(format!("{name}-{rt}.xex"));
++    assert_eq!(compiled.object_bytes(), std::fs::read(file).unwrap());
++    compiled
++}
++
++#[test]
++fn direct_zp_directory() {
++    for runtime in [Runtime::ActionCart,Runtime::Standalone] {
++        for (source,debug) in [("TN.ACT",false),("TNDBG.ACT",true)] {
++            let compiled=direct_zp(source,runtime);
++            eprintln!("{source} {runtime:?} {} bytes",compiled.object_bytes().len());
++            directory::check(&compiled,load_tn);
++            panels::check(&compiled,debug);
++            copy::check(&compiled,debug);
++            menus::check(&compiled);
++        }
++    }
++}
++#[test]
++fn direct_zp_kernels() {
++    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
++        let rt = if runtime == Runtime::ActionCart {
++            "cart"
++        } else {
++            "standalone"
++        };
++        for (case, source) in [
++            ("boing", "samples/reaction/boing.act"),
++            ("robot", "samples/mr-robot/main.act"),
++            (
++                "allocate",
++                "fixtures/runtime/allocate_word_load_sharing.act",
++            ),
++        ] {
++            let mut opts = CompileOptions::for_mode(CompileMode::Mir6502)
++                .with_runtime(runtime)
++                .with_origin(0x3000)
++                .with_optimization_goal(actionc::compiler::OptimizationGoal::Size);
++            if case == "robot" {
++                opts = opts.with_module_path(root().join("samples/mr-robot/practice"));
++            }
++            let compiled = compile_file(root().join(source), &opts).unwrap();
++            let file = PathBuf::from(std::env::var_os("ZP_IMAGES").unwrap())
++                .join(format!("{case}-{rt}.xex"));
++            assert_eq!(compiled.object_bytes(), std::fs::read(file).unwrap());
++            let listing = compiled.source_listing();
++            let run = |mut vm: CompilerVm, name: &str, args: &[u8]| {
++                let start = vm.cpu().cycles();
++                vm = machine::call(vm, &mut Direct, routine_address(&listing, name), args);
++                eprintln!("{case}-{rt} {name} {}", vm.cpu().cycles() - start);
++                vm
++            };
++            let mut vm = load_tn(&compiled);
++            if case == "robot" {
++                let ram = vm.bus_mut().ram_mut();
++                ram.map(0x71fc, &[0x90; 8]).unwrap();
++                ram.map(0x72ff, &[0x0b; 8]).unwrap();
++                ram.map(0x73fa, &[0x37; 10]).unwrap();
++                vm = run(vm, "MACHINE.Compose", &[0xfc, 0x71, 0xff, 0x72, 0xfb, 0x73]);
++                assert_eq!(machine::bytes(&vm, 0x73fb, 8), [0x9b; 8]);
++                for a in [0x73fa, 0x7403] {
++                    assert_eq!(vm.bus().ram().read(a), 0x37);
++                }
++                vm.bus_mut()
++                    .ram_mut()
++                    .map(0x78fe, &[4, 4, 8, 12, 16])
++                    .unwrap();
++                vm.bus_mut().add_watch_range(actionc_vm::AddressRange {
++                    start: 0xa320,
++                    end: 0xa33f,
++                });
++                vm = run(vm, "MACHINE.Label", &[3, 0xfe, 0x78]);
++                let writes: Vec<_> = vm
++                    .bus()
++                    .events()
++                    .iter()
++                    .filter(|e| e.access == actionc_vm::BusAccess::Write)
++                    .map(|e| (e.address, e.value, e.region))
++                    .collect();
++                // HUD is under cartridge ROM. Only the standalone image owns RAM here.
++                let region = if runtime == Runtime::ActionCart {
++                    actionc_vm::BusRegion::Cartridge
++                } else {
++                    actionc_vm::BusRegion::Ram
++                };
++                assert_eq!(
++                    writes,
++                    [
++                        (0xa323, 36, region),
++                        (0xa324, 40, region),
++                        (0xa325, 44, region),
++                        (0xa326, 48, region)
++                    ]
++                );
++                if runtime == Runtime::Standalone {
++                    assert_eq!(machine::bytes(&vm, 0xa323, 4), [36, 40, 44, 48]);
++                }
++            } else if case == "boing" {
++                for (e, keep, result) in [
++                    (0x3f, 0, 0),
++                    (0xbf, 0, 128),
++                    (0x40, 2, 0),
++                    (0xc1, 3, 1),
++                    (0x44, 6, 0),
++                ] {
++                    let mut data = [0x88, e, 1, 2, 3, 4, 5, 0xaa];
++                    vm.bus_mut().ram_mut().map(0x71fd, &data).unwrap();
++                    vm = run(vm, "ATARI.REAL.TruncateForFloor", &[0xfe, 0x71]);
++                    data[1 + keep..7].fill(0);
++                    assert_eq!(machine::bytes(&vm, 0x71fd, 8), data);
++                    assert_eq!(vm.bus().ram().read(0xa0), result);
++                }
++            } else {
++                for (size, amount, expected) in [
++                    (0x20, 0x20u16, 0x7000),
++                    (0x40, 0x10, 0x7030),
++                    (0xff, 0x100, 0x7408),
++                ] {
++                    let ram = vm.bus_mut().ram_mut();
++                    ram.write_word(global_address(&listing, "FreeList"), 0x6000);
++                    ram.write_word(0x6002, 0x7000);
++                    ram.write_word(0x7000, size);
++                    ram.write_word(0x7002, 0x7400);
++                    ram.write_word(0x7400, 0x108);
++                    ram.write_word(0x7402, 0);
++                    vm = run(vm, "Alloc", &amount.to_le_bytes());
++                    assert_eq!(vm.bus().ram().read_word(0xa0), expected);
++                    assert_eq!(
++                        vm.bus().ram().read_word(0x6002),
++                        if size == 0x20 { 0x7400 } else { 0x7000 }
++                    );
++                }
++            }
++        }
++    }
++}
++
++#[test]
++fn direct_zp_print() {
++    struct Output(u16, Vec<u8>);
++    impl VmRunHooks for Output {
++        type Error = String;
++        fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
++            let r = vm.cpu().registers();
++            if r.pc == self.0 {
++                self.1.push(r.a);
++                vm.set_pc(machine::RETURN);
++            }
++            Ok(())
++        }
++    }
++    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
++        let compiled = direct_zp("TN.ACT", runtime);
++        let listing = compiled.source_listing();
++        let mut vm = load_tn(&compiled);
++        let mut out = Output(routine_address(&listing, "Putchar"), Vec::new());
++        for len in [0u8, 1, 2, 3, 16, 254, 255] {
++            let data: Vec<_> = (0..len).map(|i| i ^ 0xaa).collect();
++            let ram = vm.bus_mut().ram_mut();
++            ram.write(0x71fe, len);
++            if len != 0 { ram.map(0x71ff, &data).unwrap(); }
++            for (name, start) in [("Print", 0), ("PrintFname", 2)] {
++                out.1.clear();
++                vm = machine::call(vm, &mut out, routine_address(&listing, name), &[0xfe, 0x71]);
++                assert_eq!(out.1, data[start.min(data.len())..]);
++            }
++        }
++    }
++}
+--- a/tools/vm-runtime-tests/tests/support/tn_directory.rs
++++ b/tools/vm-runtime-tests/tests/support/tn_directory.rs
+@@ -143,0 +144,3 @@
++    entries: [u16; 5],
++    hits: [usize; 5],
++    crossings: usize,
+@@ -158,0 +162,3 @@
++            for (i,&entry) in self.entries.iter().enumerate() {
++                if step.pc == entry { self.hits[i] += 1; }
++            }
+@@ -162,0 +169 @@
++                self.crossings += 1;
+@@ -210,0 +218,3 @@
++                entries: ["Print","PrintFname","Range","InputLine","Convert"].map(routine),
++                hits: [0; 5],
++                crossings: 0,
+@@ -213,0 +224 @@
++            eprintln!("TN page penalties {} entries {:?}", timed.crossings, timed.hits);

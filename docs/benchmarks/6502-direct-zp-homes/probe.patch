@@ -1,0 +1,371 @@
+--- a/src/mir6502/materialize/pointer_retention.rs
++++ b/src/mir6502/materialize/pointer_retention.rs
+@@ -136,0 +137,6 @@
++        }
++        if !promote && cfg && std::env::var_os("ZP_REPORT").is_some() {
++            let snapshot=crate::mir6502::analysis::posthome::PostHomeAnalysisSnapshot::new_with_known_callees(
++                r,crate::mir6502::analysis::sites::MirRoutineGeneration::initial(),known).unwrap();
++            let c=PostHomeRewriteContext::new(&snapshot);
++            direct::audit(r,&c,map,[0xac,0xad].into_iter().all(scratch_is_unobserved));
+@@ -334,0 +341,7 @@
++        if cfg && !promote && let Ok(mode)=std::env::var("ZP_MODE")
++            && mode!="base" && [0xac,0xad].into_iter().all(|a| map.source_storage_disjoint(a) && map.execution_disjoint(a))
++            && scratch_reads.audit_typed_only()
++            && direct::trial(r,known,map,[0xac,0xad].into_iter().all(scratch_is_unobserved),&mode)? {
++            affected.insert(r.id);
++            stats.record(r.id,"zp-experiment");
++        }
+@@ -792,0 +806,3 @@
++    if std::env::var_os("ZP_REPORT").is_some() {
++        eprintln!("SELECT promote={promote} exits={exits} replay={replay} accepted={accepted}");
++    }
+--- a/src/mir6502/materialize/pointer_retention/direct.rs
++++ b/src/mir6502/materialize/pointer_retention/direct.rs
+@@ -604,0 +605,321 @@
++
++pub(super) fn audit(
++    r: &MirRoutine,
++    c: &PostHomeRewriteContext<'_, '_>,
++    map: &MirPhysicalMemory,
++    private: bool,
++) {
++    for b in &r.blocks {
++        for (i, w) in b.ops.windows(4).enumerate() {
++            let Some(pair) = record_bases::setup_pair(w) else {
++                continue;
++            };
++            let Some(MirValue::PointerCell(low)) = record_bases::load_source(&w[0]) else {
++                continue;
++            };
++            let Some(MirValue::PointerCell(high)) = record_bases::load_source(&w[2]) else {
++                continue;
++            };
++            let Some(lo) = map.address(r.id, &low).filter(|a| *a < 255) else {
++                continue;
++            };
++            if map.address(r.id, &high) != Some(lo + 1) {
++                continue;
++            }
++            let owned = owned_pair(r, map, &low, &high).is_some();
++            let gap = [0xac, 0xad].into_iter().all(|a| map.source_storage_disjoint(a));
++            let x = &b.ops[i + 4..];
++            let matched = complete_byte_access(x, MirFixedZpSlot(lo as u8), r.id, map)
++                .or_else(|| access(x, MirFixedZpSlot(lo as u8)))
++                .map_or(0, |(n, _)| n);
++            let overwrite = matched != 0 && overwritten(&x[matched..], r.id, map);
++            let mut end = String::new();
++            for j in 0..x.len().min(9) {
++                let p = c.point(MirSite::Op {
++                    block: b.id,
++                    op_index: i + 4 + j,
++                });
++                let consumer = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed {
++                    lo: MirFixedZpSlot(pair),
++                });
++                end.push(if c.pointer_pair_dead_after(consumer, p).is_proven() {
++                    'D'
++                } else {
++                    'L'
++                });
++            }
++            eprintln!(
++                "SITE {} {} {} {lo:02X} {pair:02X} {owned} {gap} {private} {matched} {overwrite} {} {} {:?} {:?}",
++                r.name,
++                b.id.0,
++                i,
++                plan(r, b, i, c, map, private).is_some(),
++                end,
++                low,
++                &x[..x.len().min(9)]
++            );
++        }
++    }
++}
++
++// Experimental cost probe on a closed set of images. The relaxed scope
++// test is a counterfactual, not an ownership proof for arbitrary callers.
++pub(super) fn trial(
++    r: &mut MirRoutine,
++    known: &MirKnownCalleeSummaries,
++    map: &MirPhysicalMemory,
++    private: bool,
++    mode: &str,
++) -> Option<bool> {
++    use crate::mir6502::analysis::{posthome::PostHomeAnalysisSnapshot, sites::MirRoutineGeneration};
++    use crate::mir6502::rewrite::driver::shift_fused_compare_producer_after_splice;
++    if mode == "base" || (!private && mode == "shapes") {
++        return Some(false);
++    }
++    let mut changed = false;
++    let mut generation = MirRoutineGeneration::initial();
++    loop {
++        let snapshot = PostHomeAnalysisSnapshot::new_with_known_callees(r, generation, known).ok()?;
++        let c = PostHomeRewriteContext::new(&snapshot);
++        let mut edit = None;
++        'search: for (ix, b) in r.blocks.iter().enumerate() {
++            for (i, w) in b.ops.windows(4).enumerate() {
++                let Some(lo) = resident_pair(r, map, w) else {
++                    continue;
++                };
++                if (0xaa..=0xaf).contains(&lo.0) || (0xaa..=0xaf).contains(&(lo.0 + 1)) {
++                    continue;
++                }
++                let mut patches = vec![];
++                let kind;
++                if let Some(p) = plan(r, b, i, &c, map, true) {
++                    kind = "scope";
++                    for (n, op) in p.replacement.into_iter().enumerate() {
++                        patches.push((ix, i + 4 + n, op));
++                    }
++                } else {
++                    if mode == "scope" {
++                        continue;
++                    }
++                    let dead = |block: &MirBlock, n| {
++                        c.pointer_pair_dead_after(
++                            DEFAULT_POINTER_PAIR,
++                            c.point(MirSite::Op {
++                                block: block.id,
++                                op_index: n,
++                            }),
++                        )
++                        .is_proven()
++                    };
++                    let ops = &b.ops[i + 4..];
++                    let load = |op: &MirOp| {
++                        matches!(
++                            op,
++                            MirOp::LoadIndirect {
++                                consumer: DEFAULT_POINTER_PAIR,
++                                dst: MirDef::Reg(MirReg::A),
++                                ..
++                            } | MirOp::Load {
++                                src: MirAddr::FixedIndirectIndexedY {
++                                    zp: MirFixedZpSlot(0xac)
++                                },
++                                dst: MirDef::Reg(MirReg::A),
++                                ..
++                            }
++                        )
++                    };
++                    let store = |op: &MirOp| {
++                        matches!(
++                            op,
++                            MirOp::StoreIndirect {
++                                consumer: DEFAULT_POINTER_PAIR,
++                                src: MirValue::Def(MirDef::Reg(MirReg::A)),
++                                ..
++                            } | MirOp::Store {
++                                dst: MirAddr::FixedIndirectIndexedY {
++                                    zp: MirFixedZpSlot(0xac)
++                                },
++                                src: MirValue::Def(MirDef::Reg(MirReg::A)),
++                                ..
++                            }
++                        )
++                    };
++                    let redirected = |op: &MirOp| {
++                        let mut out = op.clone();
++                        match &mut out {
++                            MirOp::LoadIndirect { consumer, .. } | MirOp::StoreIndirect { consumer, .. } => {
++                                *consumer = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo })
++                            }
++                            MirOp::Load {
++                                src: MirAddr::FixedIndirectIndexedY { zp },
++                                ..
++                            }
++                            | MirOp::Store {
++                                dst: MirAddr::FixedIndirectIndexedY { zp },
++                                ..
++                            } => *zp = lo,
++                            _ => unreachable!(),
++                        }
++                        out
++                    };
++                    let reload = |op: &MirOp| {
++                        matches!(op,MirOp::Load{dst:MirDef::Reg(MirReg::A|MirReg::Y),
++                        src:MirAddr::Direct(m),width:MirWidth::Byte} if independent(m,r.id,map))
++                            || matches!(
++                                op,
++                                MirOp::LoadImm {
++                                    dst: MirDef::Reg(MirReg::A),
++                                    width: MirWidth::Byte,
++                                    ..
++                                }
++                            )
++                    };
++                    let calc = |op: &MirOp| {
++                        matches!(
++                            op,
++                            MirOp::Binary {
++                                dst: MirDef::Reg(MirReg::A),
++                                left: MirValue::Def(MirDef::Reg(MirReg::A)),
++                                right: MirValue::ConstU8(_),
++                                op: MirBinaryOp::And | MirBinaryOp::Add | MirBinaryOp::Sub,
++                                width: MirWidth::Byte,
++                                ..
++                            }
++                        )
++                    };
++                    let tay = |op: &MirOp| {
++                        matches!(
++                            op,
++                            MirOp::Move {
++                                dst: MirDef::Reg(MirReg::Y),
++                                src: MirValue::Def(MirDef::Reg(MirReg::A)),
++                                ..
++                            }
++                        )
++                    };
++                    let payload = |op: &MirOp| {
++                        reload(op)
++                            && matches!(
++                                op,
++                                MirOp::Load {
++                                    dst: MirDef::Reg(MirReg::A),
++                                    ..
++                                } | MirOp::LoadImm { .. }
++                            )
++                    };
++                    let base = i + 4;
++                    if let [a, m, z, ..] = ops
++                        && load(a)
++                        && calc(m)
++                        && store(z)
++                        && dead(b, base + 2)
++                    {
++                        kind = "update";
++                        patches.push((ix, base, redirected(a)));
++                        patches.push((ix, base + 2, redirected(z)));
++                    } else if let Some(n) = (1..=4).find(|&n| {
++                        ops.get(n).is_some_and(store)
++                            && dead(b, base + n)
++                            && match &ops[..n] {
++                                [a] => payload(a),
++                                [a, m] => (payload(a) && calc(m)) || (reload(a) && payload(m)),
++                                [a, m, t, v] => payload(a) && calc(m) && tay(t) && payload(v),
++                                _ => false,
++                            }
++                    }) {
++                        kind = "store";
++                        patches.push((ix, base + n, redirected(&ops[n])));
++                    } else if let [a, m, z, ..] = ops
++                        && load(a)
++                        && matches!(m, MirOp::Compare { .. })
++                        && load(z)
++                        && dead(b, base + 2)
++                    {
++                        kind = "compare-word";
++                        patches.push((ix, base, redirected(a)));
++                        patches.push((ix, base + 2, redirected(z)));
++                    } else if let [
++                        a,
++                        MirOp::Binary {
++                            right: MirValue::PointerCell(_),
++                            ..
++                        },
++                        MirOp::Store {
++                            dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xae))),
++                            ..
++                        },
++                        z,
++                        ..,
++                    ] = ops
++                        && load(a)
++                        && load(z)
++                        && dead(b, base + 3)
++                    {
++                        kind = "read-word";
++                        patches.push((ix, base, redirected(a)));
++                        patches.push((ix, base + 3, redirected(z)));
++                    } else if mode == "edge"
++                        && matches!(b.terminator, MirTerminator::Branch { .. })
++                        && let [prefix @ .., a, MirOp::Compare { .. }] = ops
++                        && (prefix.is_empty() || (prefix.len() == 1 && reload(&prefix[0])))
++                        && load(a)
++                    {
++                        let mut targets = vec![];
++                        for &to in c.cfg().successors(b.id) {
++                            let live = snapshot.home_liveness().live_in(to)?;
++                            if [0xac, 0xad]
++                                .into_iter()
++                                .any(|slot| live.contains(MirHomeByte::FixedZeroPage(MirFixedZpSlot(slot))))
++                            {
++                                targets.push(to);
++                            }
++                        }
++                        let [to] = targets[..] else { continue };
++                        if c.cfg().predecessors(to).len() != 1 || to == b.id || to == r.blocks[0].id {
++                            continue;
++                        }
++                        let j = c.cfg().block_index(to)?;
++                        let dst = &r.blocks[j];
++                        let Some(n) = dst.ops.iter().position(load) else {
++                            continue;
++                        };
++                        if !dead(dst, n)
++                            || !matches!(&dst.ops[..n], [] | [_] | [_, _, _])
++                            || !match &dst.ops[..n] {
++                                [] => true,
++                                [op] => reload(op),
++                                [x, y, z] => payload(x) && calc(y) && tay(z),
++                                _ => false,
++                            }
++                        {
++                            continue;
++                        }
++                        kind = "edge";
++                        patches.push((ix, base + prefix.len(), redirected(a)));
++                        patches.push((j, n, redirected(&dst.ops[n])));
++                    } else {
++                        continue;
++                    }
++                }
++                edit = Some((ix, i, lo.0, kind, patches));
++                break 'search;
++            }
++        }
++        let Some((ix, i, lo, kind, patches)) = edit else {
++            break;
++        };
++        drop(snapshot);
++        if std::env::var_os("ZP_REPORT").is_some() {
++            eprintln!("EDIT {} {} {i} {lo:02X} {kind}", r.name, r.blocks[ix].id.0);
++        }
++        for (j, k, op) in patches {
++            r.blocks[j].ops[k] = op;
++        }
++        let b = &mut r.blocks[ix];
++        shift_fused_compare_producer_after_splice(b.id, &mut b.terminator, &(i..i + 4), 0);
++        b.ops.drain(i..i + 4);
++        generation = generation.next();
++        changed = true;
++    }
++    Some(changed)
++}
+--- a/src/mir6502/late_cleanup/mod.rs
++++ b/src/mir6502/late_cleanup/mod.rs
+@@ -163,0 +164,13 @@
++    if std::env::var_os("ZP_REPORT").is_some() {
++        for s in &sites {
++            if s.address.is_none_or(|a| (0xACu16..=0xAD).any(|p| p.wrapping_sub(a)<s.bytes)) {
++                let name=&program.routines.iter().find(|r| r.id==s.owner).unwrap().name;
++                eprintln!("OBSERVER {name} {s:?}");
++            }
++        }
++        for (start,n) in &reads {
++            if start.is_none_or(|a| (0xACu16..=0xAD).any(|p| p.wrapping_sub(a)<*n)) {
++                eprintln!("OTHER {start:?} {n}");
++            }
++        }
++    }
+@@ -763,0 +777,9 @@
++
++impl PointerReads {
++    pub(in crate::mir6502) fn audit_typed_only(&self) -> bool {
++        let hits=|a:Option<u16>,n| a.is_none_or(|a| (0xACu16..=0xAD).any(|p| p.wrapping_sub(a)<n));
++        !self.other.iter().any(|&(a,n)|hits(a,n)) &&
++        self.sites.iter().filter(|s|hits(s.address,s.bytes)).all(|s|
++            s.site().is_some() && s.bytes==1 && matches!(s.mem,Some(MirMem::FixedZeroPage(_))))
++    }
++}
