@@ -51,11 +51,15 @@ They do not measure disk throughput.
 | TNDBG | Standalone | 880 → 880 | 40,184 → 40,981 | 256,383 → 266,147 |
 
 TN had 27 scaled-Y setups. Two lacked a matching global pointer recipe
-and 12 lacked a dominating ordinary call at the required stack depth.
+and 12 failed the combined entry visibility and stack check.
 The selected 13 were among the 21 uses of the same global, leaving eight
 of those inline. Each 14-byte suffix becomes a three-byte call. One
-15-byte helper brings the net saving to 128 bytes. TNDBG had 38 setups,
-two unsupported recipes and 14 without a stack witness. Of 22 eligible
+15-byte helper brings the net saving to 128 bytes. The follow-up
+[stack audit](../6502-outline-stack/README.md) examines the eight
+remaining sites and measures two changes to the eligibility test.
+
+TNDBG had 38 setups, two unsupported recipes and 14 rejected by the
+same entry and stack check. Of 22 eligible
 sites, 16 belonged to the best group. The estimated 161 bytes became
 164 after branch relaxation. Both programs kept both loop rotations.
 The selector runs before loop pricing so the latter sees final addresses.

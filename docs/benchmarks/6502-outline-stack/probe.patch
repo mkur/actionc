@@ -1,0 +1,61 @@
+--- a/src/mir6502/outline.rs
++++ b/src/mir6502/outline.rs
+@@ -137 +137,2 @@
+-    if !matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry) {
++    if !matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry
++        | MirRoutineAbi::ActionObservable | MirRoutineAbi::ProgramEntryObservable) {
+@@ -198,0 +200,5 @@
++        let mode = std::env::var("STACK_AUDIT").unwrap_or_default();
++        let private = matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry);
++        let target_name = |id: RoutineId| image.program.routines.iter().find(|t| t.id == id)
++            .map(|t| t.name.as_str()).unwrap_or("?");
++        let reaches = MirCfg::from_routine(r).unwrap();
+@@ -213,4 +219,40 @@
+-                if !witnesses
+-                    .as_ref()
+-                    .is_some_and(|(dom, calls)| calls.iter().any(|c| dom.site_dominates(*c, here)))
+-                {
++                let prior = witnesses.as_ref().and_then(|(dom, calls)| calls.iter().rev()
++                    .find(|c| dom.site_dominates(**c, here))).copied();
++                let next_call = b.ops.iter().enumerate().skip(i+1).find(|(_, o)|
++                    matches!(o, MirOp::MachineBlock{..} | MirOp::Barrier{..}
++                        | MirOp::Call{..} | MirOp::RuntimeHelper{..}));
++                let later = next_call.and_then(|(j, _)| {
++                    let site = MirSite::Op { block:b.id, op_index:j };
++                    witnesses.as_ref().filter(|(_, cs)| cs.contains(&site)
++                        && reaches.reachable().contains(&b.id)).map(|_| site)
++                });
++                let show = |s: Option<MirSite>| {
++                    if let Some(MirSite::Op { block, op_index }) = s {
++                        let bb = &r.blocks[reaches.block_index(block).unwrap()];
++                        if let MirOp::Call{target:MirCallTarget::Routine(id),..} = &bb.ops[op_index] {
++                            return format!("{}@{}.{}", target_name(*id),block.0,op_index);
++                        }
++                    }
++                    String::new()
++                };
++                let admit = match mode.as_str() {
++                    "base" | "" => private && prior.is_some(),
++                    "observable" => prior.is_some(),
++                    "later" => private && (prior.is_some() || later.is_some()),
++                    "both" => prior.is_some() || later.is_some(),
++                    "ceiling" => true,
++                    _ => panic!("unknown audit mode"),
++                };
++                let name = image.program.globals.iter().find(|g| g.id==recipe.id).unwrap();
++                let tail = if emit::is_tail_call(r,b) {
++                    if let Some(MirOp::Call{target:MirCallTarget::Routine(id),..})=b.ops.last() {
++                        target_name(*id)
++                    } else { "other" }
++                } else { "" };
++                if !mode.is_empty() {
++                    let start = range.end - SUFFIX;
++                    eprintln!("site,{},{:02X},{},{:?},{},{},{:04X},{},{},{},{},{}",
++                        name.name, recipe.pair, r.name, r.abi,b.id.0,i,usize::from(image.output.origin)+start,
++                        show(prior),show(later),tail,start>=range.start && recipe.matches(image,r.id,start),admit);
++                }
++                if !admit {
+@@ -534,0 +577,3 @@
++    if std::env::var_os("STACK_AUDIT").is_some() {
++        eprintln!("group,{},{:02X},{}", plan.recipe.id.0,plan.recipe.pair,plan.sites.len());
++    }
