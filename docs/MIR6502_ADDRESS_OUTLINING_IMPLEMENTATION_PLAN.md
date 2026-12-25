@@ -1,20 +1,31 @@
 # MIR6502 implementation plan for multiple address helpers
 
-Proposed · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+Implemented · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
 · [Design](MIR6502_ADDRESS_OUTLINING_DESIGN.md)
 · [Pointer copy audit](benchmarks/6502-outline-pair/README.md)
+· [Production qualification](benchmarks/6502-address-outlining/README.md)
 · [Previous qualification](benchmarks/6502-outline-stack/QUALIFICATION.md)
 
-**Select all profitable, disjoint groups in one linked trial.** First
-prove that each call reaches its assigned helper. Enable multiple indexed
-helpers on their own, then add four-operation pointer copies. Commit each
-numbered slice with its tests. Keep slices 1 and 2 output-neutral.
+**Select all profitable, disjoint groups in one linked trial.**
+The first two slices preserved output and work counts. Multiple indexed
+helpers and four-operation pointer copies then saved 68 bytes in TN and
+155 in TNDBG over the previous size build. The [measured cost](benchmarks/6502-address-outlining/timings.csv)
+for opening two 64-file directories in TN cartridge rose by 4.25%.
 
-## What to measure
+| Slice | Commit | Result |
+|---|---|---|
+| 1 | `dd1d6a97` | Separate typed sites, bodies and layout extents |
+| 2 | `07af6f32` | Verify each helper binding and rollback |
+| 3 | `76cc790b` | Enable all profitable indexed groups |
+| 4 | `c5aecf29` | Add four-operation global pointer copies |
+| 5 | `c9f84d23` | Exercise both runtimes, traces and MADS |
+| 6 | [Qualification](benchmarks/6502-address-outlining/README.md) | Compare production builds and publish the decision |
 
-Use clean release builds from `a363458e` and the slice commits. The
-[audit trials](benchmarks/6502-outline-pair/timings.csv) give these XEX
-checkpoints at `$2C00`. The last column counts static replacement sites.
+## Measured checkpoints
+
+Clean release builds from `a363458e` and the slice commits reproduced the
+[audit trials](benchmarks/6502-outline-pair/timings.csv) at `$2C00`.
+The last column counts static replacement sites.
 
 | Image | Control | After slice 3 | After slice 4 | Final helpers / sites |
 |---|---:|---:|---:|---:|
@@ -192,8 +203,9 @@ binary and ATASCII bytes exactly.
   [goal policy](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#repeated-address-calculations),
   trace guide and this plan with the qualified behavior and report.
 
-**Release decision.** Require verified execution, reproducible linked
-gains and the single-trial bound. If copies fail qualification, hold
-them back and qualify the indexed-only commit independently. Keep
-arbitrary instruction matching, cross-block forward proofs and special
-register tracking for helpers outside this work.
+**Release decision.** Keep both patterns under optimized `-Os`.
+Production images reproduced the linked gains with one outlining trial.
+The [qualification report](benchmarks/6502-address-outlining/README.md)
+records the unchanged controls and the baseline limitations with all
+peepholes disabled. Leave arbitrary instruction matching, cross-block
+forward proofs and special register tracking for helpers outside this work.

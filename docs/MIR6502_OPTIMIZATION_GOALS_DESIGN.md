@@ -181,35 +181,25 @@ before joining the speed policy.
 
 ### Repeated address calculations
 
-Enable the first outlining candidates under **size** only. Identify repeated
-straight-line sequences by typed operations, storage, relocations and
-effects after placement. For a sequence of `L` bytes repeated `N` times,
-the initial estimate for a single leaf helper is `N × (L − 3) − (L + 1)`
-bytes saved. Charge the three-byte `JSR` at each site and one shared
-`RTS`. TN has 21 occurrences of the 14-byte sequence. Nineteen have a stack
-proof, giving a 194-byte estimate. Two lead only to tail jumps and
-stay inline.
+Under **size**, the [address selector](MIR6502_ADDRESS_OUTLINING_DESIGN.md)
+groups two exact patterns by kind, global ID and fixed scratch pair.
+A scale-two indexed suffix is 14 bytes and a global pointer copy is ten.
+For a sequence of `L` bytes repeated at `N` proved sites, the estimate
+is `N × (L − 3) − (L + 1)` bytes saved. Each site pays for a three-byte
+`JSR` and each group pays once for the body and its `RTS`.
 
-Use the estimate to choose a bounded group for one linked comparison.
-Require a strict image saving. Exclude overlapping occurrences, interior
-entries, stack access, calls, machine blocks and uncertain placement.
-Prove that the extra return address is safe and preserve the register
-and flag results. Begin with address setup alone. Moving indirect reads
-inside a helper additionally requires excluding aliases of the stack
-bytes written by the call. Keep a distinct contract for that extension.
-Never outline an expansion and immediately inline its generated helper.
+Select all disjoint groups with positive estimates after placement and
+product selection. Compare the combined linked image once. Actual savings
+can differ due to branch relaxation, register tracking and layout.
+Require a strict reduction and a known, nonincreasing occupied end.
+A failed trial retains the entire input image without a subset retry.
+Price loop rotation against that decision and retain the same bindings
+in the rotation trial. Generated leaves are outside inlining.
 
-The implemented selector runs once after placement and product selection,
-immediately before loop layout. Pricing rotations there accounts for the
-actual helper and branch addresses. Both image finalizations use the same
-site plan and retained references. A site may reuse stack space from
-a dominating call or an unavoidable later call in its block, including
-in a verified parameterless `=*` command. The [linked qualification](benchmarks/6502-outline-stack/QUALIFICATION.md)
-records the size and cycle tradeoff. See the [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing).
-
-The [multiple-helper design](MIR6502_ADDRESS_OUTLINING_DESIGN.md) proposes
-selecting several disjoint groups in the same linked trial and extending
-the eligible patterns to include four-operation global pointer copies.
+Keep indirect accesses in callers. Retain the [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
+for registers, flags, stack and observable entries. Only an original
+qualifying call can establish stack capacity. The [linked measurements](benchmarks/6502-address-outlining/README.md)
+record both the extra copy space and the cycle cost.
 
 ### Existing decisions that stay unchanged
 

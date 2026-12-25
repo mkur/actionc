@@ -92,16 +92,26 @@ In size builds `outline-discovery` reports `candidates`, `unsupported_recipe`,
 * `invalid_linked_call` means the linked call, relocation or intervening
   instructions failed verification.
 
-`eligible` counts sites across recipes. `sites` and `estimated_saving`
-refer to the single winning group. Of those sites, `later_sites` rely
-on a later call. The rest have a prior call. For example, TN cartridge
-has 21 eligible sites, 19 in the selected group and four using a later
-call. The `outline_trials` counter counts fresh finalizations, including
-failed ones. The materialized
-MIR still contains the original operations. Look for
-`ACTIONC.OUTLINE.Scale2` in the selected listing and map. The final
-artifact may come from the subsequent loop layout trial. Follow the
-selected snapshot even when the most recent trial lost.
+`eligible` counts sites that passed the individual checks, including
+singletons. `groups`, `sites`, `later_sites` and `estimated_saving` describe
+the combined proposal. The ordered `bodies` array reports `kind`
+(`Scale2` or `Copy`), private label, global ID, pair base, site count and
+estimated saving for each group. `outline_trials` counts finalizations,
+including rejected ones. Look for one `goal-comparison` for the whole
+linked image. A failed emission reports its reason on `attempt-end`.
+
+For example, [TN cartridge](benchmarks/6502-address-outlining/README.md)
+selects 33 sites across four groups. Six sites rely on a later original
+call. The estimates sum to 263 bytes and the linked delta is −262 bytes,
+relative to the image entering outlining.
+
+The materialized MIR still contains the original operations. For a copy,
+the first operation's `emitted-range` covers the three-byte call and the
+next three have empty ranges at its end. For an indexed address, the
+operation range includes the index producer and the call. Look for
+`ACTIONC.OUTLINE.Scale2` and `ACTIONC.OUTLINE.Copy` in the listing and map.
+Additional bodies of each kind have numeric suffixes starting at `.2`.
+Follow the selected snapshot through loop layout and rollback.
 
 ## Reading evidence
 

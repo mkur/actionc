@@ -1,6 +1,8 @@
 # MIR6502 address outlining with multiple helpers
 
-Proposed · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+Implemented · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+· [Implementation plan](MIR6502_ADDRESS_OUTLINING_IMPLEMENTATION_PLAN.md)
+· [Production qualification](benchmarks/6502-address-outlining/README.md)
 · [Pointer copy audit](benchmarks/6502-outline-pair/README.md)
 · [Optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#repeated-address-calculations)
 · [Current machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
@@ -14,13 +16,13 @@ unchanged.
 
 ## Why the selection policy comes first
 
-The [current selector](../src/mir6502/outline.rs#L138) takes one group.
+The selector at `a363458e` took one group.
 TN's existing 19 indexed sites offer 194 bytes. The best new pointer
-group offers 59. Adding only the new pattern under the current policy
+group offers 59. Adding only the new pattern under that policy
 would save zero bytes across the [32 measured builds](benchmarks/6502-outline-pair/images.csv).
 Even a second slot would go to different patterns in TN and TNDBG.
 
-| XEX at `$2C00` | Current `-Os` | More indexed groups | Both changes | Copy space gained |
+| XEX at `$2C00` | Previous `-Os` | More indexed groups | Both changes | Copy space gained |
 |---|---:|---:|---:|---:|
 | TN cartridge | 9,286 | 9,279 | 9,218 | 68 bytes |
 | TN standalone | 9,300 | 9,293 | 9,232 | 68 bytes |
@@ -159,7 +161,7 @@ unexpected entry references and branches into helper interiors. Preserve
 the existing distinction between code references and biased indexed
 operands into deferred data.
 
-Apply the current [whole-image checks](../src/mir6502/outline.rs#L557)
+Apply the current [whole-image checks](../src/mir6502/outline.rs#L826)
 once. Preserve startup, signatures, callable tables, physical homes and
 the permitted uniform slide of deferred storage. Replay placement,
 product, late rewrite and cleanup proofs. Require a strict linked image
@@ -191,13 +193,12 @@ one linked decision with its actual delta or rejection reason.
 for the other three. Preserve one event per operation and terminator.
 Filtering or truncation must leave the output and work counts unchanged.
 
-Before rollout, cover pointer-only programs, mixed groups, both scratch
-pairs, deterministic ties, label collisions, malformed windows, and
-multiple groups sharing a later witness. Corrupt one binding in an
-otherwise valid multi-group plan and check exact image and snapshot
-rollback at both selectors. Exercise branch relaxation, entry tables,
-page crossings, registers, flags and stack limits on both runtimes.
-Repeat the 32-image comparison, TN workloads and LF/CRLF MADS checks
-at both origins. Investigate size losses, extra trials and any changed
-output outside optimized size builds. Keep the audit probe out of
-production qualification.
+The [regressions](../src/mir6502/outline/tests.rs) cover pointer-only
+programs, mixed groups, both scratch pairs, deterministic ties, label
+collisions, malformed windows and multiple groups sharing a later witness.
+They corrupt individual bindings and check image and snapshot rollback.
+The [VM tests](../tools/vm-runtime-tests/tests/address_outlining.rs)
+exercise entry tables, page crossings, registers, flags and stack limits
+on both runtimes. The [qualification report](benchmarks/6502-address-outlining/README.md)
+covers the 32-image comparison, TN workloads and LF/CRLF MADS checks at
+both origins. Keep diagnostic probes out of production qualification.

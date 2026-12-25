@@ -398,21 +398,29 @@ the larger of positive caller and image growth. Only committed charges
 consume the separate and combined budgets. Shrinks never refund growth.
 
 After placement and product selection, optimized size builds with
-peepholes may move one group of matching scale-two
-`MaterializeIndexedAddress` suffixes into a private leaf. Each caller
-still establishes A and performs its own indirect access. The helper
-shifts A into Y, sets the fixed pointer pair at `$AC` or `$AE` from
-the same ordinary global and adds the ninth index bit into the high
-byte. X survives. A, Y, the pair, flags and the emitter's scaled-Y offset
-agree with the inline expansion. The extra JSR and RTS cost 12 cycles
-per execution. There is no source signature or additional inlining site.
+peepholes and address outlining enabled may share two exact address
+calculations. Group sites by pattern, ordinary global ID and fixed
+pointer pair at `$AC` or `$AE`. Emit a private leaf for each profitable
+group. Each extra `JSR` and `RTS` costs 12 cycles per execution.
+There is no source signature or additional inlining site.
+
+* For a scale-two `MaterializeIndexedAddress`, keep the index producer
+  in the caller. The leaf shifts A into Y, sets the pair from the global
+  and adds the ninth index bit into the high byte. X survives. A, Y,
+  the pair, flags and the scaled-Y offset agree with the inline suffix.
+* For four consecutive byte operations in one block, load the low global
+  byte into A, store it to the low scratch byte, then repeat for the high
+  bytes. Preserve this order. A returns the high byte and N and Z reflect
+  it. X, Y and the other flags survive. Index setup and the indirect
+  access stay in the caller. Tracked emitter knowledge remains conservative
+  across the call.
 
 An original direct routine call must establish room for two transient
 stack bytes at normal ABI depth. Prefer a dominating non-tail call.
 Otherwise require the first call boundary later in the same reachable
 block. Decode the path from the end of the setup to that call. Only
-reviewed straight-line instructions and other verified calls to this
-leaf may intervene. Every layout must retain the witness operation and
+reviewed straight-line instructions and verified calls to other planned
+leaves may intervene. Every layout must retain the witness operation and
 a three-byte `JSR` with a unique, unbiased word relocation to its typed
 target's entry. A tail transfer, runtime helper or newly inserted call
 cannot establish capacity.
@@ -432,15 +440,20 @@ reject exposed page-one storage and numeric stack observations. Free
 hardware stack slots between calls belong to the call ABI. Keep every
 indirect access in the caller.
 
-The plan is keyed by routine, block and operation IDs. Use it during
-relaxation and final emission. The fresh executable must reproduce the
-planned calls, relocations and helper, preserve the entry and signatures,
-and keep physical homes apart from the uniform slide of deferred storage.
-Revalidate the selected placement, product, late rewrite and cleanup
-proofs. Missing evidence, a changed frame inventory or a failed size
-comparison retains the complete previous executable. Loop layout then
-prices the selected image, including the same helper and proof references
-in any rotation trial. Its exact byte and fixup checks still apply.
+The [immutable plan](MIR6502_ADDRESS_OUTLINING_DESIGN.md) binds each
+disjoint operation span to one body and original witness. Use it during
+relaxation and final emission. Verify exact typed operations, bytes and
+both unbiased global word relocations in each original sequence and leaf.
+Check the entire ordered helper region and every assigned call destination
+and fixup before allowing a sibling on a path to a later call.
+
+Revalidate entry points, signatures, placement, products, late rewrites
+and cleanup. Preserve physical homes apart from the permitted uniform
+slide of deferred storage. Accept the single combined trial only for a
+strict linked size reduction and known, nonincreasing occupied end.
+Failure retains the complete previous executable. Loop layout prices
+that decision and rechecks the same bindings and original calls after
+any block permutation. Failed rotation keeps the selected image.
 
 ## Address-use proofs
 
