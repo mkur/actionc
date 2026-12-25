@@ -487,7 +487,7 @@ fn tn_dispatch_and_panel_state_preserve_behavior() {
             panels::check(&compiled, debug);
             directory::check(&compiled, machine::load);
             copy::check(&compiled, debug);
-            menus::check(&compiled);
+            menus::check(&compiled, machine::load);
         }
     }
 }
@@ -952,6 +952,7 @@ fn optimization_goal_directory_panel_and_copy_cycles() {
                 directory::check(&compiled, load_tn);
                 panels::check(&compiled, debug);
                 copy::check(&compiled, debug);
+                menus::check(&compiled, load_tn);
             }
         }
     }

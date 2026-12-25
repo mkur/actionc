@@ -44,7 +44,7 @@ impl VmRunHooks for MenuHooks {
     }
 }
 
-pub fn check(compiled: &CompiledProgram) {
+pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerVm) {
     let listing = compiled.source_listing();
     let routine = |name| routine_address(&listing, name);
     let mut hooks = MenuHooks {
@@ -64,7 +64,7 @@ pub fn check(compiled: &CompiledProgram) {
         lookups: vec![],
         bars: vec![],
     };
-    let mut vm = machine::load(compiled);
+    let mut vm = load(compiled);
     // Keep PopUp's real Push/SavePos/RestorePos/Pull path active.
     vm.bus_mut()
         .ram_mut()
