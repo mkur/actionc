@@ -814,14 +814,12 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             phase_trace::exit(trace_artifact.as_ref(), 1);
         }
         if emit_materialized_mir6502 {
-            let mut mir_config = if matches!(profile, CodegenProfile::Modern) {
-                mir6502::Mir6502Config::optimized()
-            } else {
-                mir6502::Mir6502Config::default()
-            };
-            (mir_config.initial_error_handler_exits, mir_config.default_error_vector) =
-                settings.error_vector(initial_error_handler_exits);
-            mir_config.integer_card_output = integer_card_output;
+            let mir_config = crate::compiler::mir6502_config(
+                profile,
+                settings.error_vector(initial_error_handler_exits),
+                integer_card_output,
+                crate::compiler::OptimizationGoal::Balanced,
+            );
             let materialized_origin = if origin_explicit {
                 origin
             } else {
@@ -882,14 +880,12 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             } else {
                 program_default_origin_from_semir(&semir, origin)
             };
-            let mut mir_config = if matches!(profile, CodegenProfile::Modern) {
-                mir6502::Mir6502Config::optimized()
-            } else {
-                mir6502::Mir6502Config::default()
-            };
-            (mir_config.initial_error_handler_exits, mir_config.default_error_vector) =
-                settings.error_vector(initial_error_handler_exits);
-            mir_config.integer_card_output = integer_card_output;
+            let mir_config = crate::compiler::mir6502_config(
+                profile,
+                settings.error_vector(initial_error_handler_exits),
+                integer_card_output,
+                crate::compiler::OptimizationGoal::Balanced,
+            );
             let result = if let Some(artifact) = trace_artifact.as_mut() {
                 mir6502::generate_output_with_trace(
                     &nir,

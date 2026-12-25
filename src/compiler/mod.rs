@@ -38,6 +38,34 @@ pub enum CompileMode {
     Mir6502,
 }
 
+/// Target selection preference, independent of the language profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum OptimizationGoal {
+    Size,
+    #[default]
+    Balanced,
+    Speed,
+}
+
+pub(crate) fn mir6502_config(
+    profile: CodegenProfile,
+    (initial_error_handler_exits, default_error_vector): (bool, bool),
+    integer_card_output: bool,
+    optimization_goal: OptimizationGoal,
+) -> mir6502::Mir6502Config {
+    mir6502::Mir6502Config {
+        initial_error_handler_exits,
+        default_error_vector,
+        integer_card_output,
+        optimization_goal,
+        ..if profile == CodegenProfile::Modern {
+            mir6502::Mir6502Config::optimized()
+        } else {
+            mir6502::Mir6502Config::default()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Backend {
     Classic,
@@ -601,14 +629,12 @@ fn compile_mir6502(
         .unwrap_or_else(|| program_default_origin_from_semir(semir, CODE_ORIGIN));
     let (_, nir) = linked::prepare(semir, plan, request.profile == CodegenProfile::Modern)
         .map_err(CompileError::from_nir_diagnostics)?;
-    let mut config = if request.profile == CodegenProfile::Modern {
-        mir6502::Mir6502Config::optimized()
-    } else {
-        mir6502::Mir6502Config::default()
-    };
-    config.initial_error_handler_exits = request.initial_error_handler_exits;
-    config.default_error_vector = request.default_error_vector;
-    config.integer_card_output = request.integer_card_output;
+    let config = mir6502_config(
+        request.profile,
+        (request.initial_error_handler_exits, request.default_error_vector),
+        request.integer_card_output,
+        OptimizationGoal::Balanced,
+    );
     mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, request.runtime)
         .map_err(CompileError::from_mir6502_diagnostics)
 }

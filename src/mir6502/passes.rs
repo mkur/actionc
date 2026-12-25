@@ -1,5 +1,7 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mir6502Config {
+    /// Preference for enabled selectors that offer a size/speed tradeoff.
+    pub optimization_goal: crate::compiler::OptimizationGoal,
     /// The loader-supplied Error dispatch exits the application until replaced.
     pub initial_error_handler_exits: bool,
     /// The program always uses the stock exiting vector, including after opaque calls.
@@ -169,6 +171,7 @@ pub enum MirPeepholeReportMode {
 impl Default for Mir6502Config {
     fn default() -> Self {
         Self {
+            optimization_goal: Default::default(),
             initial_error_handler_exits: false,
             default_error_vector: false,
             integer_card_output: false,
@@ -331,5 +334,25 @@ impl Mir6502Config {
         self.enable_acyclic_call_homes && self.enable_peepholes
             && self.enable_parameter_home_selection && self.enable_cross_call_home_selection
             && self.enable_zp_home_lifetimes
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn goal_does_not_change_pass_switches() {
+    use crate::codegen::CodegenProfile;
+    use crate::compiler::{OptimizationGoal, mir6502_config};
+    for (profile, mut expected) in [
+        (CodegenProfile::Compat, Mir6502Config::default()),
+        (CodegenProfile::Modern, Mir6502Config::optimized()),
+    ] {
+        assert_eq!(expected.optimization_goal, OptimizationGoal::Balanced);
+        expected.default_error_vector = true;
+        expected.initial_error_handler_exits = true;
+        expected.integer_card_output = true;
+        for goal in [OptimizationGoal::Size, OptimizationGoal::Speed, OptimizationGoal::Balanced] {
+            expected.optimization_goal = goal;
+            assert_eq!(mir6502_config(profile, (true, true), true, goal), expected);
+        }
     }
 }
