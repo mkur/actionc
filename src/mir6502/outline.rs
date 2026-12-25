@@ -159,7 +159,8 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
         }
         let witnesses = stack::Owner::new(r, nir, image);
         for b in &r.blocks {
-            for (i, op) in b.ops.iter().enumerate() {
+            let mut path = stack::Fallthrough::default();
+            for (i, op) in b.ops.iter().enumerate().rev() {
                 let key = (r.id, b.id, i);
                 let Some(range) = layout.scaled_sites.get(&key) else {
                     continue;
@@ -182,7 +183,7 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
                     stack += 1;
                     continue;
                 };
-                if !call.linked(image, key) {
+                if !call.linked(image, key, &mut path, &BTreeSet::new()) {
                     invalid += 1;
                     stack += 1;
                     continue;
@@ -213,6 +214,7 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
         "owner_rejected":owner_rejected, "missing_call":missing, "invalid_linked_call":invalid,
         "physical_mismatch":physical, "eligible":eligible,
         "candidates":layout.scaled_sites.len(), "sites":plan.as_ref().map(|p|p.sites.len()).unwrap_or(0),
+        "later_sites":plan.as_ref().map_or(0, |p| p.sites.values().filter(|w| w.kind == stack::Kind::Later).count()),
         "estimated_saving":plan.as_ref().and_then(|p|savings(p.sites.len())),
     }));
     plan
@@ -355,10 +357,15 @@ impl Plan {
         self.sites.keys().next()
     }
 
-    fn check_calls(&self, image: &Executable) -> Result<(), &'static str> {
+    fn check_calls(
+        &self,
+        image: &Executable,
+        helpers: &BTreeSet<usize>,
+    ) -> Result<(), &'static str> {
         // The only allowed MIR change after discovery is a block permutation.
         // Recheck the retained operation, never search for an alternative call.
-        for (&key, &call) in &self.sites {
+        let mut path = stack::Fallthrough::default();
+        for (&key, &call) in self.sites.iter().rev() {
             let MirSite::Op { block, op_index } = call.site else {
                 return Err("invalid-call-site");
             };
@@ -375,7 +382,7 @@ impl Plan {
                 .ok_or("missing-call-block")?;
             if !matches!(b.ops.get(op_index),Some(MirOp::Call {target: MirCallTarget::Routine(id),..}) if *id == call.target)
                 || (op_index + 1 == b.ops.len() && emit::is_tail_call(r, b))
-                || !call.linked(image, key)
+                || !call.linked(image, key, &mut path, helpers)
             {
                 return Err("invalid-linked-call");
             }
@@ -428,7 +435,7 @@ impl Plan {
                 }
             }
         }
-        self.check_calls(before)?;
+        self.check_calls(before, &BTreeSet::new())?;
         self.check_image(after)?;
         for key in self.sites.keys() {
             let from = old.scaled_sites.get(key).ok_or("missing-site")?.clone();
@@ -463,7 +470,6 @@ impl Plan {
     }
 
     pub fn check_image(&self, after: &Executable) -> Result<(), &'static str> {
-        self.check_calls(after)?;
         let new = after.layout.as_ref().ok_or("missing-layout")?;
         let output = &after.output;
         let helper = output
@@ -500,6 +506,7 @@ impl Plan {
                 return Err("invalid-jsr");
             }
         }
+        self.check_calls(after, &calls)?;
         for r in &output.relocations {
             let target = i64::from(r.target_offset) + i64::from(r.addend);
             if target < helper as i64 || target >= output.bytes.len() as i64 {

@@ -505,3 +505,123 @@ fn entry_references_reject_interior_targets_stale_bytes_and_missing_halves() {
         );
     }
 }
+
+const ARGUMENTS: &str = "CARD POINTER table
+    BYTE k=$600 CARD out=$604, other=$606
+    PROC Consume=*(CARD x,y) out=x other=y RETURN
+    PROC Read=*() Consume(table(k),table(k+1)) k==+1 RETURN
+    PROC Main() table=$70F1 Read() RETURN";
+
+#[test]
+fn two_setups_share_one_later_call_even_inside_a_skippable_loop() {
+    let repeated = ARGUMENTS
+        .replace("Read=*() Consume", "Read=*() WHILE k#0 DO Consume")
+        .replace("k==+1 RETURN", "k==-1 OD RETURN");
+    for src in [ARGUMENTS, &repeated] {
+        let n = nir(src);
+        let trace = Trace::disabled();
+        let control = select_image(&n, 0x3000, &size(), Runtime::Standalone, &trace).unwrap();
+        let plan = discover(&control, &n, &trace)
+            .unwrap_or_else(|| panic!("{:?}", control.layout.as_ref().unwrap().scaled_sites));
+        let calls: Vec<_> = plan.sites.values().collect();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0], calls[1]);
+        assert_eq!(calls[0].kind, stack::Kind::Later);
+        let (trial, selection) = select(control.clone(), &n, &size(), Runtime::Standalone, &trace);
+        assert!(selection.is_some());
+        assert_eq!(control.output.bytes.len(), trial.output.bytes.len() + 7);
+        let second = plan.sites.last_key_value().unwrap().0;
+        let end = trial.layout.as_ref().unwrap().scaled_sites[second].end;
+        for fault in 0..4 {
+            let mut bad = trial.clone();
+            match fault {
+                0 => bad.output.bytes[end - 2] ^= 1,
+                1 => bad
+                    .output
+                    .relocations
+                    .retain(|fix| usize::from(fix.value_offset) != end - 2),
+                2 => {
+                    let MirSite::Op { block, op_index } = calls[0].site else {
+                        panic!()
+                    };
+                    let call = bad.layout.as_ref().unwrap().calls.direct
+                        [&(second.0, block, op_index)]
+                        .1
+                        .start;
+                    bad.output.bytes[call..call + 3].fill(0xea);
+                }
+                _ => bad.output.bytes[end] = 0x48,
+            }
+            assert!(plan.realized(&control, &bad).is_err(), "fault {fault}");
+        }
+    }
+}
+
+#[test]
+fn optional_and_tail_calls_do_not_establish_capacity() {
+    let optional = ARGUMENTS.replace(
+        "Consume(table(k),table(k+1)) k==+1",
+        "out=table(k) other=table(k+1) IF k#0 THEN Consume(out,other) k==+1 FI",
+    );
+    let tail = ARGUMENTS.replace(" k==+1 RETURN", " RETURN");
+    for src in [optional, tail] {
+        let control = image(&src);
+        assert_eq!(control.layout.as_ref().unwrap().scaled_sites.len(), 2);
+        assert!(discover(&control, &nir(&src), &Trace::disabled()).is_none());
+    }
+}
+
+#[test]
+fn later_witness_requires_instruction_boundaries_and_stack_neutral_fallthrough() {
+    let n = nir(ARGUMENTS);
+    let control = image(ARGUMENTS);
+    let plan = discover(&control, &n, &Trace::disabled()).unwrap();
+    let (&key, witness) = plan.sites.last_key_value().unwrap();
+    let end = control.layout.as_ref().unwrap().scaled_sites[&key].end;
+    let MirSite::Op { block, op_index } = witness.site else {
+        panic!()
+    };
+    let call = control.layout.as_ref().unwrap().calls.direct[&(key.0, block, op_index)]
+        .1
+        .start;
+    for op in [0x02, 0xd0, 0x4c, 0x60, 0x48, 0x28, 0x9a, 0xba, 0x20] {
+        let mut bad = control.clone();
+        bad.output.bytes[end] = op;
+        assert!(
+            plan.check_calls(&bad, &BTreeSet::new()).is_err(),
+            "opcode {op:#x}"
+        );
+    }
+    // A JSR opcode in the operand of an absolute load is not an instruction.
+    let mut bad = control.clone();
+    bad.output.bytes[end..call].fill(0xc8);
+    bad.output.bytes[call - 1] = 0xad;
+    assert!(plan.check_calls(&bad, &BTreeSet::new()).is_err());
+    let owner = control
+        .program
+        .routines
+        .iter()
+        .find(|r| r.id == key.0)
+        .unwrap();
+    for fault in 0..3 {
+        let mut r = owner.clone();
+        let ops = &mut r.blocks.iter_mut().find(|b| b.id == block).unwrap().ops;
+        let MirOp::Call { effects, .. } = &mut ops[op_index] else {
+            panic!()
+        };
+        match fault {
+            0 => effects.clobbers.sp = true,
+            1 => effects.stack_depth_delta = Some(1),
+            _ => ops.insert(
+                op_index,
+                MirOp::SArgsCapture {
+                    generated: None,
+                    first_param: crate::nir::ParamId(0),
+                    byte_count: 1,
+                    effects: MirEffects::default(),
+                },
+            ),
+        }
+        assert!(stack::Owner::new(&r, &n, &control).is_none());
+    }
+}
