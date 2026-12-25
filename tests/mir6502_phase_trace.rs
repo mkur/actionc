@@ -954,3 +954,76 @@ fn mixed_outline_trace_keeps_each_operation_and_assigns_the_call_only_once() {
         assert_eq!(calls, 3);
     }
 }
+
+#[test]
+fn bounded_sharing_prices_explicit_jumps_and_eight_six_byte_copies() {
+    let repeated = (0..8)
+        .map(|n| format!("toByte=fromByte out={n} "))
+        .collect::<String>();
+    let copies = |address: &str, before: &str, after: &str| {
+        format!(
+            "BYTE k={address},out=$601,fromByte,toByte
+             PROC Touch() k==+1 RETURN
+             PROC Main() {before} {repeated} {after} RETURN"
+        )
+    };
+    let jumps = "BYTE k=$600,out=$601,tmp
+        PROC Test()
+          IF k=1 THEN tmp=8
+          ELSEIF k=2 THEN tmp=8
+          ELSEIF k=3 THEN tmp=8
+          ELSE tmp=9 FI
+          out=tmp
+        RETURN
+        PROC Main() Test() RETURN";
+    let config = Mir6502Config {
+        optimization_goal: actionc::compiler::OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
+    for (source, form, sites, saved) in [
+        (jumps.to_owned(), "Jump", 3, 10),
+        (copies("$600", "Touch()", ""), "Leaf", 8, 17),
+        (copies("$600", "", "Touch() k==+1"), "Leaf", 8, 17),
+        (copies("$100", "Touch()", ""), "", 0, 0),
+    ] {
+        let n = nir(&source);
+        let mut trace = Mir6502Trace::default();
+        let runtime = Runtime::Standalone;
+        let output =
+            mir6502::generate_output_with_trace(&n, 0x3000, &config, runtime, &mut trace).unwrap();
+        let baseline = mir6502::generate_output_with_config_and_runtime(
+            &n,
+            0x3000,
+            &Mir6502Config {
+                enable_address_outlining: false,
+                ..config.clone()
+            },
+            runtime,
+        )
+        .unwrap();
+        let events = trace.events();
+        let evidence = &events
+            .iter()
+            .find(|e| e.kind == "outline-sharing")
+            .unwrap()
+            .data;
+        let groups = evidence["groups"].as_array().unwrap();
+        assert_eq!(
+            trace.manifest()["work"]["outline_trials"]
+                .as_u64()
+                .unwrap_or(0),
+            u64::from(saved > 0)
+        );
+        if saved == 0 {
+            assert_eq!(evidence["stack_observed"], true);
+            assert!(groups.is_empty());
+            assert_eq!(output, baseline);
+        } else {
+            assert_eq!(groups.len(), 1);
+            assert!(groups[0]["end"].as_str().unwrap().starts_with(form));
+            assert_eq!(groups[0]["sites"], sites);
+            assert_eq!(groups[0]["estimated_saving"], saved);
+            assert_eq!(baseline.bytes.len() - output.bytes.len(), saved);
+        }
+    }
+}
