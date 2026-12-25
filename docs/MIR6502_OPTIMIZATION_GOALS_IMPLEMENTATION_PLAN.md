@@ -1,7 +1,8 @@
 # MIR6502 optimization goals implementation plan
 
-Proposed · 25 December 2026 · [Design](MIR6502_OPTIMIZATION_GOALS_DESIGN.md)
+Implemented · 25 December 2026 · [Design](MIR6502_OPTIMIZATION_GOALS_DESIGN.md)
 · [Code generation profiles](CODEGEN_PROFILES.md)
+· [Qualification results](benchmarks/6502-optimization-goals/README.md)
 
 **Deliver the three goals through the existing inliner first. Then let
 size builds share repeated address calculations.** The first milestone
@@ -200,9 +201,11 @@ fixups and stale sites. Inventory TN and TNDBG. No output change or trial.
 
 ## 7. Finalize one outlined group and validate the result
 
-* Run once after [image selection and loop layout](../src/mir6502/mod.rs)
-  and before publishing the final artifact. Reuse that executable as
-  control. Carry a checked, immutable site plan into a fresh candidate
+* Run once after [image selection](../src/mir6502/mod.rs) and before
+  loop layout. The implementation uses this order so rotations are
+  priced at their actual addresses after any code shrink. Reuse the
+  selected executable as the control. Carry a checked, immutable site
+  plan into a fresh candidate
   finalization. Keep the helper private to the backend and outside the
   inlining census. The materialized MIR dump still shows address setup.
   Final listings, maps and traces show the actual calls and helper.

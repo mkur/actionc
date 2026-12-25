@@ -1,0 +1,13 @@
+case,goal,wall_seconds,cpu_seconds
+tn-cart,balanced,3.027,2.981
+tn-cart,size,5.567,3.453
+tn-cart,speed,6.094,3.319
+tn-standalone,balanced,4.82,3.25
+tn-standalone,size,7.404,3.862
+tn-standalone,speed,7.302,3.64
+robot-cart,balanced,15.934,10.016
+robot-cart,size,8.908,8.805
+robot-cart,speed,11.534,11.272
+robot-standalone,balanced,9.0,8.942
+robot-standalone,size,9.034,8.998
+robot-standalone,speed,11.576,11.466

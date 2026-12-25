@@ -846,3 +846,27 @@ fn default_home_panel_and_copy_cycles() {
         }
     }
 }
+
+#[test]
+#[ignore = "optimization goal qualification at $2C00, set ACTIONC_TN_HOME_CYCLES for timings"]
+fn optimization_goal_directory_panel_and_copy_cycles() {
+    use actionc::compiler::OptimizationGoal::{Balanced, Size};
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for (source, debug) in [("TN.ACT", false), ("TNDBG.ACT", true)] {
+            for goal in [Balanced, Size] {
+                let compiled = compile_file(
+                    root().join("samples/tn/modern").join(source),
+                    &CompileOptions::for_mode(CompileMode::Mir6502)
+                        .with_runtime(runtime)
+                        .with_optimization_goal(goal)
+                        .with_origin(0x2c00),
+                )
+                .unwrap();
+                eprintln!("{source} {runtime:?} {goal:?} {} bytes", compiled.object_bytes().len());
+                directory::check(&compiled, load_tn);
+                panels::check(&compiled, debug);
+                copy::check(&compiled, debug);
+            }
+        }
+    }
+}

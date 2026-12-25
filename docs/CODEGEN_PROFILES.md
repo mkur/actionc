@@ -41,6 +41,12 @@ leaves the selected backend, profile, runtime and origin unchanged.
 | `balanced` | `-O2` | Keep the default growth limits and timing thresholds. |
 | `speed` | `-O3` | Allow larger automatic expansions within a shared budget for proved cycle savings. |
 
+Size can also share the address calculation for repeated word indexing.
+This can free space for program data. Each shared calculation adds a
+12-cycle call and return. The index evaluation and actual read or write
+stay at the call site. The [qualification results](benchmarks/6502-optimization-goals/README.md)
+include TN's copy space and directory timings for both runtimes.
+
 `INLINE` remains a preference. Later layout choices can affect both
 bytes and branch timing. Compare final images at the intended origin.
 Use `CompileOptions::with_optimization_goal` and `OptimizationGoal` from

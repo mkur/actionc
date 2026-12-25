@@ -497,6 +497,45 @@ mod cli {
         serde_json::from_slice(&fs::read(path.join("manifest.json")).unwrap()).unwrap()
     }
     #[test]
+    fn size_goal_publishes_the_same_outlined_artifact_with_filtered_and_truncated_traces() {
+        use actionc::compiler::{OptimizationGoal, Runtime};
+        use actionc::mir6502::{self, Mir6502Config};
+        let source = "CARD POINTER table\nBYTE k=$600 CARD out=$604, other=$606\n\
+            PROC Touch() k==+1 RETURN\nPROC Read() Touch() out=table(k) RETURN\n\
+            PROC Main() table=$70F1 Read() other=table(k) table(k)=out+1 RETURN\n";
+        let dir = Scratch::new("outlined");
+        let input = dir.path("size.act");
+        let config = Mir6502Config {
+            enable_address_outlining: true,
+            optimization_goal: OptimizationGoal::Size,
+            ..Mir6502Config::optimized()
+        };
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let expected = mir6502::generate_output_with_config_and_runtime(
+                &super::nir(source), 0x3000, &config, runtime,
+            ).unwrap();
+            assert!(expected.routine_addresses.iter().any(|r| r.name == "ACTIONC.OUTLINE.Scale2"));
+            let args = ["-Os", "--runtime", runtime.as_str(), "--origin", "0x3000"];
+            let mut work = None;
+            for (ending, text) in [("lf", source.to_owned()), ("crlf", source.replace('\n', "\r\n"))] {
+                fs::write(&input, text).unwrap();
+                for limit in ["0", "4194304"] {
+                    let path = dir.path(&format!("trace-{runtime:?}-{ending}-{limit}"));
+                    let mut flags = args.to_vec();
+                    flags.extend(["--emit-load", "--trace-routine", "Read", "--trace-max-bytes", limit]);
+                    let result = emit(&input, &flags, Some(&path), false);
+                    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+                    assert_eq!(result.stdout, actionc::codegen::format_load_file(&expected));
+                    let m = manifest(&path);
+                    assert_eq!(m["work"]["outline_trials"], 1);
+                    assert_eq!(m["status"], if limit == "0" { "truncated" } else { "complete" });
+                    assert_eq!(&*work.get_or_insert_with(|| m["work"].clone()), &m["work"]);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn bundles_are_deterministic_and_real_lf_crlf_paths_preserve_outputs() {
         let dir = Scratch::new("determinism");
         let source = "BYTE input,output\nPROC Main()\n output=input+1\nRETURN\n";

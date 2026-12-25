@@ -187,11 +187,14 @@ crowding the active reference set.
   - ranked size and speed improvements for indexed records, pointers, row
     arithmetic, zero-page placement and linking.
 - [MIR6502 optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md)
-  - proposed size, balanced and speed policies for inlining and sharing
+  - size, balanced and speed policies for inlining and sharing
     repeated address calculations on both Atari runtimes.
 - [MIR6502 optimization goals implementation plan](MIR6502_OPTIMIZATION_GOALS_IMPLEMENTATION_PLAN.md)
   - eight slices covering inlining, the compiler and runner options,
     shared address calculations and qualification on both Atari runtimes.
+- [MIR6502 optimization goal results](benchmarks/6502-optimization-goals/README.md)
+  - 32 linked images, TN directory and copy workloads, cycle tests at
+    two origins and the extra compiler work for speed builds.
 - [Toolkit SORT code generation audit](benchmarks/6502-sort/README.md)
   - measured effects of register forwarding, zero-page placement and
     selecting the element type in both demos on both Atari runtimes.

@@ -73,6 +73,25 @@ trace status before interpreting coverage. See the
 The historical materialized-MIR dump still ends before T10 and terminal cleanup;
 the exact `pre-emission` snapshot includes all selected terminal work.
 
+## Optimization goals
+
+Use `-Os`, `-O2` or `-O3` on a full MIR6502 generation. The
+`goal-comparison` event identifies the goal and selector, signed
+candidate-minus-control image delta, exclusive allocation ends,
+timing evidence, proposed and committed growth and decision reason.
+`Faster(n)` records a conservative saving. `NoWorse` certifies no
+regression. `Uncertain` gives no timing guarantee. A missing measurement
+cannot establish equivalence.
+
+In size builds `outline-discovery` counts scaled-Y sites, unsupported
+recipes, missing stack witnesses, physical mismatches, eligible sites
+and the winning group's size and estimate. The `outline_trials` counter
+counts fresh finalizations, including failed ones. The materialized
+MIR still contains the original operations. Look for
+`ACTIONC.OUTLINE.Scale2` in the selected listing and map. The final
+artifact may come from the subsequent loop layout trial. Follow the
+selected snapshot even when the most recent trial lost.
+
 ## Reading evidence
 
 Attempts form a tree, not a linear list of optimization passes.

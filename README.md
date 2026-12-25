@@ -196,7 +196,8 @@ actionc PROGRAM.ACT \
 With modern Atari MIR6502, choose a program-wide optimization goal with
 `--optimize-for size` (`-Os`), `--optimize-for balanced` (`-O2`, the default)
 or `--optimize-for speed` (`-O3`). Size limits inlining to smaller images
-or faster ties. Speed allows more growth for a measured cycle saving.
+or faster ties and can share repeated word-array address calculations.
+Speed allows more growth for a proved cycle saving.
 The same options work with `actionc-run` and MIR6502 code inspection.
 
 Modes select the appropriate lower-level compiler profile and backend. Advanced

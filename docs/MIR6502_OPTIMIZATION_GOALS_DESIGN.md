@@ -1,6 +1,7 @@
 # Optimization goals for MIR6502
 
-Proposed · 25 December 2026 · Atari 6502 · Cartridge and standalone
+Implemented · 25 December 2026 · Atari 6502 · Cartridge and standalone
+· [Qualification](benchmarks/6502-optimization-goals/README.md)
 
 **Let the programmer choose what the compiler should optimize for.**
 Use one program-wide goal, `size`, `balanced` or `speed`. Keep today's
@@ -44,7 +45,7 @@ harmless. Diagnose conflicting goals in either order, missing or unknown
 values and unsupported short spellings. Reserve `-O0`, `-O1` and `-Oz`
 until there is a separate, tested behavior for each.
 
-Proposed invocations
+Example invocations
 
 ```sh
 actionc --mode mir6502 -Os samples/tn/modern/TN.ACT
@@ -75,9 +76,10 @@ Expose `OptimizationGoal::{Size, Balanced, Speed}` in the compiler API
 and `CompileOptions::with_optimization_goal`. Preserve omission as
 `Option<OptimizationGoal>` through [request resolution](../src/compiler/mod.rs)
 so unsupported backends can distinguish an explicit request. Resolve to a
-concrete goal for [Mir6502Config](../src/mir6502/passes.rs). Both existing
-config constructors keep their current pass switches and default to
-`Balanced`. Use the same configuration builder for the library and
+concrete goal for [Mir6502Config](../src/mir6502/passes.rs). Both
+constructors default to `Balanced`. Only the optimized configuration
+enables outlining, gated on size and peepholes. Use the same configuration
+builder for the library and
 [CLI generation and inspection paths](../src/cli.rs).
 
 SemIR and verified NIR keep the same language meaning, types, effects,
@@ -143,15 +145,12 @@ including typed `Auto` and `Prefer` facts. `INLINE` remains a preference
 under all goals. Requested sites retain priority and their eligibility
 rules. The user's image goal still applies.
 
-The [current cost walk](../src/mir6502/materialize/inlining_cost.rs)
-checks matching exits, ordered helper calls and relocation effects as
-well as timing. Preserve every correspondence check. Today `None` can
-mean that the walk could not establish correspondence, and `Some(0)`
-can mean that a path missed the minimum saving. Neither proves equal
-cycles. Keep declining an inconclusive walk under every goal. Before
-accepting a size win that misses a timing threshold, finish checking
-**all** regions and distinguish a valid but slower expansion from an
-incomplete proof. Use the existing early return for balanced builds.
+The [cost walk](../src/mir6502/materialize/inlining_cost.rs) checks
+matching exits, ordered helper calls and relocation effects as well as
+timing. A failed walk always declines. A successful walk can establish
+a positive saving, non-regression or inconclusive timing. Only balanced
+can stop early on a missed threshold. Size and speed finish checking all
+regions before using the timing evidence.
 
 * **Balanced** retains today's [inliner](../src/mir6502/materialize/inlining.rs),
   including its positive cycle-saving requirement, early rejections,
@@ -162,14 +161,14 @@ incomplete proof. Use the existing early return for balanced builds.
   charge alone cannot distinguish a saving from a tie. Accept an equal
   image only for a proved cycle win. Never assume last-call deletion.
 * **Speed** keeps the positive cycle-saving requirement for growing
-  expansions. As an initial policy to qualify, let automatic groups use
+  expansions. Automatic groups use
   the existing requested expansion byte limits while retaining automatic
   eligibility. Keep requested groups first and the existing combined cap.
 
 | Growth limit in bytes | Per site | Per caller | Per program |
 |---|---:|---:|---:|
-| Current automatic | 32 | 128 | 256 |
-| Current requested and proposed speed automatic | 192 | 512 | 1,024 |
+| Balanced and size automatic | 32 | 128 | 256 |
+| Requested and speed automatic | 192 | 512 | 1,024 |
 
 Keep the 1,280-byte combined inlining ceiling, existing charge calculation
 and separate automatic and requested ledgers. Check each group against
@@ -197,6 +196,11 @@ and flag results. Begin with address setup alone. Moving indirect reads
 inside a helper additionally requires excluding aliases of the stack
 bytes written by the call. Keep a distinct contract for that extension.
 Never outline an expansion and immediately inline its generated helper.
+
+The implemented selector runs once after placement and product selection,
+immediately before loop layout. Pricing rotations there accounts for the
+actual helper and branch addresses. Both image finalizations use the same
+site plan and retained references. See the [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing).
 
 ### Existing decisions that stay unchanged
 

@@ -267,8 +267,9 @@ The initial limits are two byte parameters, four blocks and twelve operations.
 acyclic blocks and 128 operations. Requested candidates sort before automatic
 candidates, with deterministic routine-ID ties. Each policy has 16 trials
 (including requested helper placement alternatives) and eight sites per group.
-Requested growth limits are 192 bytes/site,
-512/caller and 1024/program; automatic limits remain 32/128/256 bytes.
+Requested growth limits are 192 bytes/site, 512/caller and 1024/program.
+Automatic groups use 32/128/256 bytes for balanced and size, and
+192/512/1024 for speed. Automatic eligibility stays the same.
 Both policies charge accepted growth cumulatively against a combined
 1280-byte program ceiling. Retained callee bodies receive no deletion credit.
 Recursive call-graph components are rejected before eligibility classification.
@@ -382,6 +383,46 @@ Alternatives consume the same trial budget;
 normal emission, growth limits and path costs must all pass. Helper instructions,
 ABI, effects and typed routine references are unchanged. This is MIR6502 layout
 strategy; emission supplies final addresses and interprets no source modifier.
+
+### Optimization goals and final address sharing
+
+The [program-wide goal](MIR6502_OPTIMIZATION_GOALS_DESIGN.md) changes
+profitability after the selector proves legality. Balanced retains the
+four-cycle per-site threshold. Other goals check every corresponding
+region, including unchanged regions and helper relocations. A negative
+lower bound gives uncertain timing. A failed walk always declines.
+Speed requires a nonnegative bound in each region and a positive saving
+for equal or greater image size. Size requires a strict image saving or
+a faster tie, and a checked nonincreasing allocation end. The charge is
+the larger of positive caller and image growth. Only committed charges
+consume the separate and combined budgets. Shrinks never refund growth.
+
+After placement and product selection, optimized size builds with
+peepholes may move one group of matching scale-two
+`MaterializeIndexedAddress` suffixes into a private leaf. Each caller
+still establishes A and performs its own indirect access. The helper
+shifts A into Y, sets the fixed pointer pair at `$AC` or `$AE` from
+the same ordinary global and adds the ninth index bit into the high
+byte. X survives. A, Y, the pair, flags and the emitter's scaled-Y offset
+agree with the inline expansion. The extra JSR and RTS cost 12 cycles
+per execution. There is no source signature or additional inlining site.
+
+A dominating ordinary non-tail call establishes room for two transient
+stack bytes at normal ABI depth. Interrupts and returning callees must
+honor the existing stack convention. Exclude machine or indirect-call
+boundaries in the owner and reject exposed page-one storage and numeric
+stack observations. Free hardware stack slots between calls belong to
+the call ABI. No indirect access is moved into the helper.
+
+The plan is keyed by routine, block and operation IDs. Use it during
+relaxation and final emission. The fresh executable must reproduce the
+planned calls, relocations and helper, preserve the entry and signatures,
+and keep physical homes apart from the uniform slide of deferred storage.
+Revalidate the selected placement, product, late rewrite and cleanup
+proofs. Missing evidence, a changed frame inventory or a failed size
+comparison retains the complete previous executable. Loop layout then
+prices the selected image, including the same helper and proof references
+in any rotation trial. Its exact byte and fixup checks still apply.
 
 ## Address-use proofs
 

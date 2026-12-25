@@ -133,6 +133,36 @@ impl VmRunHooks for Directory {
     }
 }
 
+// The pinned VM charges taken branches but omits their page-cross cycle.
+// Exclude the caller in page six from the directory timing.
+struct Timed<'a> {
+    directory: &'a mut Directory,
+    previous: u64,
+    cycles: u64,
+}
+
+impl VmRunHooks for Timed<'_> {
+    type Error = String;
+
+    fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+        self.directory.before_step(vm)
+    }
+
+    fn after_step(&mut self, _: &CompilerVm, step: &actionc_vm::CpuStep) -> Result<(), String> {
+        let elapsed = step.cycles - self.previous;
+        self.previous = step.cycles;
+        if !(machine::ENTRY..=machine::STOP).contains(&step.pc) {
+            self.cycles += elapsed;
+            if step.opcode & 0x1f == 0x10
+                && (step.pc.wrapping_add(2) ^ step.registers_after.pc) & 0xff00 != 0
+            {
+                self.cycles += 1;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerVm) {
     let listing = compiled.source_listing();
     let global = |s| global_address(&listing, s);
@@ -168,7 +198,17 @@ pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerV
         for (address, value) in [(0x700, b'M'), (0x76F, 0xA9), (0x70A, 0xFF), (0x70B, 2)] {
             vm.bus_mut().ram_mut().write(address, value);
         }
-        vm = machine::call(vm, &mut hooks, routine("InitPanels"), &[]);
+        if count == 64 && std::env::var_os("ACTIONC_TN_HOME_CYCLES").is_some() {
+            let mut timed = Timed {
+                directory: &mut hooks,
+                previous: vm.cpu().cycles(),
+                cycles: 0,
+            };
+            vm = machine::call(vm, &mut timed, routine("InitPanels"), &[]);
+            eprintln!("TN InitPanels 64 files {} cycles", timed.cycles);
+        } else {
+            vm = machine::call(vm, &mut hooks, routine("InitPanels"), &[]);
+        }
         assert_eq!(vm.bus().ram().read(global("active")), count as u8);
         assert_eq!(hooks.row, count + 2, "files plus summary plus EOF");
         assert!(hooks.names.iter().all(|n| n == &(6, b"D:*.*".to_vec())));

@@ -272,6 +272,7 @@ impl Mir6502Config {
             enable_constant_byte_products: true,
             enable_inline_byte_products: true,
             enable_loop_layout: true,
+            enable_address_outlining: true,
             enable_placement_consolidation: true,
             enable_delayed_callee_analysis: true,
             enable_fixed_local_parameter_sharing: false,
