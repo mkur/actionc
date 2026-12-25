@@ -195,6 +195,9 @@ crowding the active reference set.
 - [MIR6502 optimization goal results](benchmarks/6502-optimization-goals/README.md)
   - 32 linked images, TN directory and copy workloads, cycle tests at
     two origins and the extra compiler work for speed builds.
+- [MIR6502 stack checks for address outlining](MIR6502_OUTLINE_STACK_IMPLEMENTATION_PLAN.md)
+  - four implementation slices based on the [TN stack audit](benchmarks/6502-outline-stack/README.md),
+    covering observable commands, later calls and stack limits on both runtimes.
 - [Toolkit SORT code generation audit](benchmarks/6502-sort/README.md)
   - measured effects of register forwarding, zero-page placement and
     selecting the element type in both demos on both Atari runtimes.

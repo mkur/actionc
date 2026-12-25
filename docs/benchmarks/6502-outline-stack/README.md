@@ -1,6 +1,7 @@
 # Stack space for shared MIR6502 address calculations
 
 25 December 2026 · Compiler `9cb35f0b` · Atari 6502 · `-Os` · Origin `$2C00`
+· [Implementation plan](../../MIR6502_OUTLINE_STACK_IMPLEMENTATION_PLAN.md)
 
 **Six of TN's eight missed sites can reuse stack space already needed on
 the same execution path.** A trial with those sites saved another **66
