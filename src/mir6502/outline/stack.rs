@@ -84,7 +84,7 @@ impl Owner {
                     _ => {
                         if let Some(call) = next
                             && cfg.reachable().contains(&block.id)
-                            && Recipe::from_op(op).is_some()
+                            && Recipe::at(&block.ops, op_index).is_some()
                         {
                             following.insert(site, call);
                         }
@@ -194,14 +194,14 @@ impl Witness {
         let Some(&entry) = layout.calls.entries.get(target) else {
             return false;
         };
-        let Some(scaled) = layout.scaled_sites.get(&key) else {
+        let Some(extent) = layout.outline_sites.get(&key) else {
             return false;
         };
         let out = &image.output;
         if *target != self.target
             || entry >= out.bytes.len()
             || !inside(layout, key.0, block, range)
-            || !inside(layout, key.0, key.1, scaled)
+            || !inside(layout, key.0, key.1, &extent.full)
             || range.len() != 3
             || range.end > out.bytes.len()
         {
@@ -218,11 +218,11 @@ impl Witness {
             return false;
         }
         let ordered = match self.kind {
-            Kind::Prior => block != key.1 || (op_index < key.2 && range.end <= scaled.start),
+            Kind::Prior => block != key.1 || (op_index < key.2 && range.end <= extent.full.start),
             Kind::Later => {
                 block == key.1
                     && key.2 < op_index
-                    && path.verify(call, &out.bytes, scaled.end..range.start, helpers)
+                    && path.verify(call, &out.bytes, extent.full.end..range.start, helpers)
             }
         };
         if !ordered {

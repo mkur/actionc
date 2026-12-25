@@ -38,21 +38,23 @@ fn typed_group_requires_stack_space_and_valid_relocations() {
         .layout
         .as_ref()
         .unwrap()
-        .scaled_sites
+        .outline_sites
         .values()
         .next()
         .unwrap()
-        .end
-        - SUFFIX;
-    let owner = plan.first().unwrap().0;
-    let mut recipe = plan.recipe.clone();
+        .replaced
+        .as_ref()
+        .unwrap()
+        .start;
+    let owner = plan.bodies[0].first.0;
+    let mut recipe = plan.bodies[0].recipe.clone();
     recipe.pair = 0xae;
     assert!(!recipe.matches(&control, owner, offset));
-    recipe.pair = plan.recipe.pair;
+    recipe.pair = plan.bodies[0].recipe.pair;
     recipe.id = SymbolId(recipe.id.0 + 1);
     assert!(!recipe.matches(&control, owner, offset));
     control.output.relocations[0].target_offset = offset as u16 + 1;
-    assert!(!plan.recipe.matches(&control, owner, offset));
+    assert!(!plan.bodies[0].recipe.matches(&control, owner, offset));
     assert!(
         discover(
             &image(&SOURCE.replace("Read() other", "other")),
@@ -146,7 +148,10 @@ fn failed_replay_keeps_the_control_and_its_trace() {
     let control = select_image(&n, 0x3000, &cfg, runtime, &trace).unwrap();
     let (mut trial, selected) = select(control.clone(), &n, &cfg, runtime, &trace);
     let plan = &selected.unwrap().plan;
-    let jsr = trial.layout.as_ref().unwrap().scaled_sites[plan.first().unwrap()].end - 2;
+    let jsr = trial.layout.as_ref().unwrap().outline_sites[&plan.bodies[0].first]
+        .full
+        .end
+        - 2;
     let fix = trial
         .output
         .relocations
@@ -292,7 +297,8 @@ fn retained_call_requires_original_key_block_target_opcode_and_unique_fixup() {
     for fault in 0..9 {
         let (mut trial, selected) = select(control.clone(), &n, &cfg, runtime, &trace);
         let plan = &selected.unwrap().plan;
-        let (&(owner, _, _), witness) = plan.sites.first_key_value().unwrap();
+        let (&(owner, _, _), site) = plan.sites.first_key_value().unwrap();
+        let witness = site.witness;
         let MirSite::Op { block, op_index } = witness.site else {
             panic!()
         };
@@ -522,8 +528,8 @@ fn two_setups_share_one_later_call_even_inside_a_skippable_loop() {
         let trace = Trace::disabled();
         let control = select_image(&n, 0x3000, &size(), Runtime::Standalone, &trace).unwrap();
         let plan = discover(&control, &n, &trace)
-            .unwrap_or_else(|| panic!("{:?}", control.layout.as_ref().unwrap().scaled_sites));
-        let calls: Vec<_> = plan.sites.values().collect();
+            .unwrap_or_else(|| panic!("{:?}", control.layout.as_ref().unwrap().outline_sites));
+        let calls: Vec<_> = plan.sites.values().map(|s| s.witness).collect();
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0], calls[1]);
         assert_eq!(calls[0].kind, stack::Kind::Later);
@@ -531,7 +537,9 @@ fn two_setups_share_one_later_call_even_inside_a_skippable_loop() {
         assert!(selection.is_some());
         assert_eq!(control.output.bytes.len(), trial.output.bytes.len() + 7);
         let second = plan.sites.last_key_value().unwrap().0;
-        let end = trial.layout.as_ref().unwrap().scaled_sites[second].end;
+        let end = trial.layout.as_ref().unwrap().outline_sites[second]
+            .full
+            .end;
         for fault in 0..4 {
             let mut bad = trial.clone();
             match fault {
@@ -566,7 +574,7 @@ fn optional_and_tail_calls_do_not_establish_capacity() {
     let tail = ARGUMENTS.replace(" k==+1 RETURN", " RETURN");
     for src in [optional, tail] {
         let control = image(&src);
-        assert_eq!(control.layout.as_ref().unwrap().scaled_sites.len(), 2);
+        assert_eq!(control.layout.as_ref().unwrap().outline_sites.len(), 2);
         assert!(discover(&control, &nir(&src), &Trace::disabled()).is_none());
     }
 }
@@ -576,8 +584,11 @@ fn later_witness_requires_instruction_boundaries_and_stack_neutral_fallthrough()
     let n = nir(ARGUMENTS);
     let control = image(ARGUMENTS);
     let plan = discover(&control, &n, &Trace::disabled()).unwrap();
-    let (&key, witness) = plan.sites.last_key_value().unwrap();
-    let end = control.layout.as_ref().unwrap().scaled_sites[&key].end;
+    let (&key, site) = plan.sites.last_key_value().unwrap();
+    let witness = site.witness;
+    let end = control.layout.as_ref().unwrap().outline_sites[&key]
+        .full
+        .end;
     let MirSite::Op { block, op_index } = witness.site else {
         panic!()
     };
@@ -632,7 +643,7 @@ fn later_calls_do_not_cross_implicit_call_boundaries_or_cover_unreachable_sites(
     let image = image(ARGUMENTS);
     let plan = discover(&image, &n, &Trace::disabled()).unwrap();
     let (&(owner, block, index), call) = plan.sites.first_key_value().unwrap();
-    let MirSite::Op { op_index, .. } = call.site else {
+    let MirSite::Op { op_index, .. } = call.witness.site else {
         panic!()
     };
     let mut r = image
@@ -648,7 +659,7 @@ fn later_calls_do_not_cross_implicit_call_boundaries_or_cover_unreachable_sites(
         op_index: index,
     };
     let witness = |r: &MirRoutine, site| stack::Owner::new(r, &n, &image).unwrap().witness(site);
-    assert_eq!(witness(&r, here), Some(*call));
+    assert_eq!(witness(&r, here), Some(call.witness));
     let mut dead = r.blocks.iter().find(|b| b.id == block).unwrap().clone();
     dead.id = MirBlockId(1000);
     dead.terminator = MirTerminator::Return;
@@ -689,4 +700,46 @@ fn later_calls_do_not_cross_implicit_call_boundaries_or_cover_unreachable_sites(
             .insert(op_index, boundary);
         assert_eq!(witness(&interrupted, here), None);
     }
+}
+
+const TWO_TABLES: &str = "CARD POINTER table, names
+    BYTE k=$600 CARD out=$604, other=$606
+    PROC Consume=*(CARD x,y) out=x other=y RETURN
+    PROC Read=*() Consume(table(k),names(k+1)) k==+1 RETURN
+    PROC Main() table=$70F1 names=$75F0 Read() out=table(k) other=names(k) RETURN";
+
+#[test]
+fn indexed_sites_keep_full_extents_and_stable_tie_order() {
+    assert_eq!(Extent::indexed(5..19, false).replaced, Some(5..19));
+    assert_eq!(Extent::indexed(5..18, false).replaced, None);
+    assert_eq!(Extent::indexed(5..11, true).replaced, Some(8..11));
+    let control = image(TWO_TABLES);
+    let mut plan = discover(&control, &nir(TWO_TABLES), &Trace::disabled()).unwrap();
+    let recipes: BTreeSet<_> = control
+        .program
+        .routines
+        .iter()
+        .flat_map(|r| &r.blocks)
+        .flat_map(|b| (0..b.ops.len()).filter_map(|i| Recipe::at(&b.ops, i)))
+        .collect();
+    assert_eq!(recipes.len(), 2);
+    assert_eq!(&plan.bodies[0].recipe, recipes.first().unwrap());
+    assert_eq!(plan.sites.len(), 2);
+    let key = plan.bodies[0].first;
+    let ops = &control
+        .program
+        .routines
+        .iter()
+        .find(|r| r.id == key.0)
+        .unwrap()
+        .blocks
+        .iter()
+        .find(|b| b.id == key.1)
+        .unwrap()
+        .ops;
+    assert!(plan.binding(&key, ops).unwrap().is_some());
+    plan.sites.get_mut(&key).unwrap().count += 1;
+    assert!(plan.binding(&key, ops).is_err());
+    let singles = TWO_TABLES.replace("out=table(k) other=names(k)", "");
+    assert!(discover(&image(&singles), &nir(&singles), &Trace::disabled()).is_none());
 }

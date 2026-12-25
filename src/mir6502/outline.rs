@@ -16,19 +16,64 @@ mod stack;
 pub(super) use stack::CallLayout;
 
 type Key = (RoutineId, MirBlockId, usize);
-pub(super) type Sites = BTreeMap<Key, Range<usize>>;
+pub(super) type Sites = BTreeMap<Key, Extent>;
+
+#[derive(Clone, Debug)]
+pub(super) struct Extent {
+    full: Range<usize>,
+    replaced: Option<Range<usize>>,
+}
+
+impl Extent {
+    pub fn indexed(full: Range<usize>, outlined: bool) -> Self {
+        let len = if outlined { 3 } else { SUFFIX };
+        let replaced = full
+            .end
+            .checked_sub(len)
+            .filter(|&start| start >= full.start)
+            .map(|start| start..full.end);
+        Self { full, replaced }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Pattern {
+    Scale2,
+}
+impl Pattern {
+    fn operations(self) -> usize {
+        match self {
+            Self::Scale2 => 1,
+        }
+    }
+}
+
 const SUFFIX: usize = 14;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Recipe {
+    kind: Pattern,
     pub id: SymbolId,
     pub pair: u8,
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct Plan {
+    pub bodies: Vec<Body>,
+    sites: BTreeMap<Key, Site>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Body {
     pub recipe: Recipe,
-    sites: BTreeMap<Key, stack::Witness>,
+    pub first: Key,
+}
+
+#[derive(Clone, Debug)]
+struct Site {
+    body: usize,
+    count: usize,
+    witness: stack::Witness,
 }
 
 fn savings(n: usize) -> Option<usize> {
@@ -38,7 +83,8 @@ fn savings(n: usize) -> Option<usize> {
 }
 
 impl Recipe {
-    pub fn from_op(op: &MirOp) -> Option<Self> {
+    pub fn at(ops: &[MirOp], index: usize) -> Option<Self> {
+        let op = ops.get(index)?;
         let MirOp::MaterializeIndexedAddress {
             consumer: MirAddressConsumer::ScaledIndirectIndexedY(MirPointerPair::Fixed { lo }),
             base: MirValue::Word { lo: low, hi: high },
@@ -56,7 +102,11 @@ impl Recipe {
         {
             return None;
         }
-        Some(Self { id, pair: lo.0 })
+        Some(Self {
+            kind: Pattern::Scale2,
+            id,
+            pair: lo.0,
+        })
     }
 
     // Exact relocatable absolute reads and fixed private ZP stores. The
@@ -137,7 +187,7 @@ impl Recipe {
 
 fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> Option<Plan> {
     let layout = image.layout.as_ref()?;
-    if layout.scaled_sites.len() < 2 {
+    if layout.outline_sites.len() < 2 {
         return None;
     }
     if !super::parameter_homes::unobserved_stack_page(&image.program, &image.memory) {
@@ -150,7 +200,7 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
     let mut covered = BTreeSet::new();
     for r in &image.program.routines {
         if layout
-            .scaled_sites
+            .outline_sites
             .range((r.id, MirBlockId(0), 0)..=(r.id, MirBlockId(u32::MAX), usize::MAX))
             .next()
             .is_none()
@@ -160,12 +210,12 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
         let witnesses = stack::Owner::new(r, nir, image);
         for b in &r.blocks {
             let mut path = stack::Fallthrough::default();
-            for (i, op) in b.ops.iter().enumerate().rev() {
+            for i in (0..b.ops.len()).rev() {
                 let key = (r.id, b.id, i);
-                let Some(range) = layout.scaled_sites.get(&key) else {
+                let Some(range) = layout.outline_sites.get(&key) else {
                     continue;
                 };
-                let Some(recipe) = Recipe::from_op(op) else {
+                let Some(recipe) = Recipe::at(&b.ops, i) else {
                     unsupported += 1;
                     continue;
                 };
@@ -188,12 +238,15 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
                     stack += 1;
                     continue;
                 }
-                let start = range.end.checked_sub(SUFFIX)?;
-                if start < range.start || !recipe.matches(image, r.id, start) {
+                let Some(replaced) = range.replaced.clone() else {
+                    physical += 1;
+                    continue;
+                };
+                if !recipe.matches(image, r.id, replaced.start) {
                     physical += 1;
                     continue;
                 }
-                if !(start..range.end).all(|pc| covered.insert(pc)) {
+                if !replaced.into_iter().all(|pc| covered.insert(pc)) {
                     return None;
                 }
                 groups.entry(recipe).or_default().insert(key, call);
@@ -205,16 +258,16 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
         .into_iter()
         .filter_map(|(recipe, sites)| {
             let saved = savings(sites.len())?;
-            Some((std::cmp::Reverse(saved), Plan { recipe, sites }))
+            Some((std::cmp::Reverse(saved), recipe, sites))
         })
-        .min_by_key(|(saving, _)| *saving)
-        .map(|(_, plan)| plan);
+        .min_by_key(|(saving, _, _)| *saving)
+        .and_then(|(_, recipe, sites)| Plan::single(recipe, sites));
     trace.event("outline-discovery", || serde_json::json!({
         "unsupported_recipe":unsupported, "no_stack_witness":stack,
         "owner_rejected":owner_rejected, "missing_call":missing, "invalid_linked_call":invalid,
         "physical_mismatch":physical, "eligible":eligible,
-        "candidates":layout.scaled_sites.len(), "sites":plan.as_ref().map(|p|p.sites.len()).unwrap_or(0),
-        "later_sites":plan.as_ref().map_or(0, |p| p.sites.values().filter(|w| w.kind == stack::Kind::Later).count()),
+        "candidates":layout.outline_sites.len(), "sites":plan.as_ref().map(|p|p.sites.len()).unwrap_or(0),
+        "later_sites":plan.as_ref().map_or(0, |p| p.sites.values().filter(|w| w.witness.kind == stack::Kind::Later).count()),
         "estimated_saving":plan.as_ref().and_then(|p|savings(p.sites.len())),
     }));
     plan
@@ -257,8 +310,7 @@ impl Proof {
                 .routines
                 .iter()
                 .flat_map(|r| &r.blocks)
-                .flat_map(|b| &b.ops)
-                .filter_map(Recipe::from_op)
+                .flat_map(|b| (0..b.ops.len()).filter_map(|i| Recipe::at(&b.ops, i)))
                 .nth(1)
                 .is_none()
         {
@@ -350,11 +402,39 @@ impl Proof {
 }
 
 impl Plan {
-    pub fn contains(&self, key: &Key) -> bool {
-        self.sites.contains_key(key)
+    fn single(recipe: Recipe, sites: BTreeMap<Key, stack::Witness>) -> Option<Self> {
+        let first = *sites.keys().next()?;
+        let count = recipe.kind.operations();
+        let sites = sites
+            .into_iter()
+            .map(|(key, witness)| {
+                (
+                    key,
+                    Site {
+                        body: 0,
+                        count,
+                        witness,
+                    },
+                )
+            })
+            .collect();
+        Some(Self {
+            bodies: vec![Body { recipe, first }],
+            sites,
+        })
     }
-    pub fn first(&self) -> Option<&Key> {
-        self.sites.keys().next()
+
+    pub fn binding(&self, key: &Key, ops: &[MirOp]) -> Result<Option<&Body>, &'static str> {
+        let Some(site) = self.sites.get(key) else {
+            return Ok(None);
+        };
+        let body = self.bodies.get(site.body).ok_or("missing-body")?;
+        if site.count != body.recipe.kind.operations()
+            || Recipe::at(ops, key.2).as_ref() != Some(&body.recipe)
+        {
+            return Err("stale outlined address site");
+        }
+        Ok(Some(body))
     }
 
     fn check_calls(
@@ -365,7 +445,8 @@ impl Plan {
         // The only allowed MIR change after discovery is a block permutation.
         // Recheck the retained operation, never search for an alternative call.
         let mut path = stack::Fallthrough::default();
-        for (&key, &call) in self.sites.iter().rev() {
+        for (&key, site) in self.sites.iter().rev() {
+            let call = site.witness;
             let MirSite::Op { block, op_index } = call.site else {
                 return Err("invalid-call-site");
             };
@@ -396,7 +477,7 @@ impl Plan {
         let output = &after.output;
         if before.program != after.program
             || before.output.origin != output.origin
-            || old.scaled_sites.keys().ne(new.scaled_sites.keys())
+            || old.outline_sites.keys().ne(new.outline_sites.keys())
         {
             return Err("changed-sites");
         }
@@ -438,15 +519,18 @@ impl Plan {
         self.check_calls(before, &BTreeSet::new())?;
         self.check_image(after)?;
         for key in self.sites.keys() {
-            let from = old.scaled_sites.get(key).ok_or("missing-site")?.clone();
-            let to = new.scaled_sites.get(key).ok_or("missing-site")?.clone();
-            let jsr = to.end.checked_sub(3).ok_or("missing-jsr")?;
+            let from = old.outline_sites.get(key).ok_or("missing-site")?.clone();
+            let to = new.outline_sites.get(key).ok_or("missing-site")?.clone();
+            let jsr = to.replaced.ok_or("missing-jsr")?.start;
             if before
                 .output
                 .bytes
-                .get(from.start..from.end.checked_sub(SUFFIX).ok_or("short-site")?)
+                .get(from.full.start..from.replaced.ok_or("short-site")?.start)
                 .ok_or("short-site")?
-                != output.bytes.get(to.start..jsr).ok_or("missing-prefix")?
+                != output
+                    .bytes
+                    .get(to.full.start..jsr)
+                    .ok_or("missing-prefix")?
             {
                 return Err("changed-index");
             }
@@ -477,7 +561,8 @@ impl Plan {
             .len()
             .checked_sub(SUFFIX + 1)
             .ok_or("missing-helper")?;
-        let owner = self.first().ok_or("empty-group")?.0;
+        let body = self.bodies.first().ok_or("empty-group")?;
+        let owner = body.first.0;
         let dest = output
             .origin
             .checked_add(u16::try_from(helper).map_err(|_| "helper-overflow")?)
@@ -488,7 +573,7 @@ impl Plan {
         if last.name != LABEL || last.address != dest {
             return Err("changed-helper");
         }
-        if !self.recipe.matches(after, owner, helper) || output.bytes.last() != Some(&0x60) {
+        if !body.recipe.matches(after, owner, helper) || output.bytes.last() != Some(&0x60) {
             return Err("helper-body");
         }
         if !super::parameter_homes::unobserved_stack_page(&after.program, &after.memory) {
@@ -496,11 +581,11 @@ impl Plan {
         }
         let mut calls = BTreeSet::new();
         for key in self.sites.keys() {
-            let to = new.scaled_sites.get(key).ok_or("missing-site")?.clone();
-            let jsr = to.end.checked_sub(3).ok_or("missing-jsr")?;
-            if to.start > jsr
+            let to = new.outline_sites.get(key).ok_or("missing-site")?.clone();
+            let jsr = to.replaced.ok_or("missing-jsr")?.start;
+            if to.full.start > jsr
                 || output.bytes.get(jsr) != Some(&0x20)
-                || output.bytes.get(jsr + 1..to.end) != Some(dest.to_le_bytes().as_slice())
+                || output.bytes.get(jsr + 1..to.full.end) != Some(dest.to_le_bytes().as_slice())
                 || !calls.insert(jsr + 1)
             {
                 return Err("invalid-jsr");
