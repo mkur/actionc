@@ -9,6 +9,7 @@ const MIN_CYCLES_PER_SITE: u32 = 4;
 
 pub(super) struct Image {
     pub bytes: Vec<u8>,
+    pub occupied_end: Option<u32>,
     pub blocks: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
     entries: BTreeMap<usize, RoutineId>,
     helpers: BTreeMap<RoutineId, MirRuntimeHelperDecl>,
@@ -92,6 +93,7 @@ impl Image {
         Some(Self {
             nested_arithmetic,
             bytes,
+            occupied_end: summary.occupied_end,
             blocks: summary.block_ranges,
             entries,
             helpers: program
@@ -841,6 +843,7 @@ mod tests {
     ) -> Option<Paths> {
         let image = Image {
             bytes: bytes.to_vec(),
+            occupied_end: None,
             blocks: vec![],
             entries,
             helpers: BTreeMap::new(),

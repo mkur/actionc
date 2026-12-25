@@ -5,6 +5,7 @@ mod call_plan;
 mod classify;
 mod diagnostics;
 mod emit;
+mod goal;
 mod interfaces;
 mod card_output;
 mod ir;

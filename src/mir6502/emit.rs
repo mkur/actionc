@@ -49,6 +49,7 @@ pub(super) fn routine_costs(mir: &MirProgram, summary: &MirEmissionSummary) -> s
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct MirEmissionSummary {
+    pub occupied_end: Option<u32>,
     pub physical_memory: super::analysis::record_bases::MirPhysicalMemory,
     pub storage_layout: Option<MirStorageLayoutProof>,
     /// Final instruction ranges, after layout and branch relaxation. Internal
@@ -378,6 +379,7 @@ fn emit_with_layout(
             .plan
             .push(MirSegmentKind::Code, layout.storage_end, routine_code_size);
         let mut ctx = MirEmitContext::with_layout(mir, origin, layout, branch_plan);
+        ctx.summary.occupied_end = ctx.layout.plan.checked_end(origin);
         if trace.final_artifact() {
             ctx.trace = trace.clone();
             trace_final_layout(&ctx);
@@ -787,6 +789,14 @@ impl MirLayoutPlan {
                 })
             })
             .collect()
+    }
+
+    // Exclusive end. A byte at $FFFF is distinct from an overflowing range.
+    fn checked_end(&self, origin: u16) -> Option<u32> {
+        self.allocations.iter().try_fold(u32::from(origin), |end, item| {
+            let next = u32::from(item.start) + u32::from(item.len);
+            (next <= 0x10000).then_some(end.max(next))
+        })
     }
 
     fn runtime_high_water(&self, fallback: u16) -> u16 {
@@ -7417,4 +7427,15 @@ mod tests {
             &[ConstantScaleStep::Shift; 10]
         ));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn goal_extent_includes_deferred_storage_and_checks_overflow() {
+    let mut plan = MirLayoutPlan::default();
+    plan.push(MirSegmentKind::DeferredData, 0xff00, 256);
+    plan.push(MirSegmentKind::Code, 0x4000, 27);
+    assert_eq!(plan.checked_end(0x4000), Some(65536));
+    plan.push(MirSegmentKind::DeferredData, 0xffff, 2);
+    assert_eq!(plan.checked_end(0x4000), None);
 }
