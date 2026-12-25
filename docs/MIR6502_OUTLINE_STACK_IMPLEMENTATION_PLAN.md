@@ -1,6 +1,7 @@
 # MIR6502 implementation plan for stack checks in address outlining
 
-Proposed · 25 December 2026 · [Stack audit](benchmarks/6502-outline-stack/README.md)
+Implemented · 25 December 2026 · [Stack audit](benchmarks/6502-outline-stack/README.md)
+· [Production qualification](benchmarks/6502-outline-stack/QUALIFICATION.md)
 · [Optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#repeated-address-calculations)
 · [Current machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
 
@@ -13,11 +14,14 @@ cartridge and standalone.
 
 | TN cartridge at `$2C00` | Shared sites | XEX bytes | Copy buffer | InitPanels cycles |
 |---|---:|---:|---:|---:|
-| Current size build | 13 | 9,352 | `$5B5C` | 671,544 |
+| Previous size build | 13 | 9,352 | `$5B5C` | 671,544 |
 | After admitting observable commands | 15 | 9,330 | `$5B46` | 671,513 |
 | After also admitting later calls | 19 | 9,286 | `$5B1A` | 692,364 |
 
-These are [measured trials](benchmarks/6502-outline-stack/timings.csv).
+The production builds reproduced the [XEX hashes](benchmarks/6502-outline-stack/images.csv)
+from the [measured trials](benchmarks/6502-outline-stack/timings.csv). The
+[qualification report](benchmarks/6502-outline-stack/QUALIFICATION.md)
+records the final VM comparisons, stack limits and control builds.
 The second change adds four sites because two need both rules. The
 combined saving is 66 bytes for about 3.1% more CPU cycles when opening
 two 64-file panels. Use the same legality test for every program. No
@@ -45,7 +49,7 @@ selector.
 
 ## 1. Retain the original call and verify it after linking
 
-Start from [the current selector](../src/mir6502/outline.rs). Record a
+Start from [the address selector](../src/mir6502/outline.rs). Record a
 clean baseline revision, source hashes, toolchain and build settings.
 Save listings, XEX files, maps, relocations and trace work counts under
 ignored `build/`. Use the [32 cases](benchmarks/6502-outline-stack/images.csv)
@@ -57,7 +61,7 @@ rules during this slice.
   kind alongside the existing routine, block and operation key. Prefer
   a dominating call whenever available. Reuse the routine's reachable
   CFG and dominance analysis. Keep the evidence private to the plan.
-* In [physical emission](../src/mir6502/emit.rs#L2390), retain the final
+* In [physical emission](../src/mir6502/emit.rs#L2378), retain the final
   offset of each relevant direct, non-tail routine call and its typed
   target. Carry this through [LinkedLayout](../src/mir6502/preparation.rs#L95)
   like `scaled_sites`. Limit collection to owners with eligible address
@@ -123,7 +127,7 @@ separately from the count of eligible sites across all recipes.
   several sites. Stop at an exit, another block, an unsupported expansion,
   a stack operation, `SArgsCapture`, a machine block, a barrier or any
   nonqualifying call. Require an original direct routine call that
-  [emits a JSR](../src/mir6502/emit.rs#L4277) at the same ABI depth.
+  [emits a JSR](../src/mir6502/emit.rs#L4289) at the same ABI depth.
   The owner restrictions apply to the caller. An ordinary call to a
   machine implementation such as `Store` still pushes a return address.
 * Verify straight-line execution from the end of the candidate suffix

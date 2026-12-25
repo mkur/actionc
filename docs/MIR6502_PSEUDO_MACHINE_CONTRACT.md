@@ -407,12 +407,30 @@ byte. X survives. A, Y, the pair, flags and the emitter's scaled-Y offset
 agree with the inline expansion. The extra JSR and RTS cost 12 cycles
 per execution. There is no source signature or additional inlining site.
 
-A dominating ordinary non-tail call establishes room for two transient
-stack bytes at normal ABI depth. Interrupts and returning callees must
-honor the existing stack convention. Exclude machine or indirect-call
-boundaries in the owner and reject exposed page-one storage and numeric
-stack observations. Free hardware stack slots between calls belong to
-the call ABI. No indirect access is moved into the helper.
+An original direct routine call must establish room for two transient
+stack bytes at normal ABI depth. Prefer a dominating non-tail call.
+Otherwise require the first call boundary later in the same reachable
+block. Decode the path from the end of the setup to that call. Only
+reviewed straight-line instructions and other verified calls to this
+leaf may intervene. Every layout must retain the witness operation and
+a three-byte `JSR` with a unique, unbiased word relocation to its typed
+target's entry. A tail transfer, runtime helper or newly inserted call
+cannot establish capacity.
+
+Ordinary Action and program entries qualify. An observable `=*` entry
+also needs verified current-location placement, a known empty nonvariadic
+signature and parameter ABI, and a generated body without parameter
+slots or captures. Exclude external and observable program entries.
+Relocatable entry references, including split table bytes, must still
+name the same entry. Reject unproved interior entry points.
+
+Exclude machine blocks, barriers, indirect calls, SP clobbers and known
+nonzero stack deltas in the owner. An ordinary returning call follows
+the balanced ABI even when its instruction-level delta is absent.
+Interrupts and returning callees must honor that convention. Independently
+reject exposed page-one storage and numeric stack observations. Free
+hardware stack slots between calls belong to the call ABI. Keep every
+indirect access in the caller.
 
 The plan is keyed by routine, block and operation IDs. Use it during
 relaxation and final emission. The fresh executable must reproduce the

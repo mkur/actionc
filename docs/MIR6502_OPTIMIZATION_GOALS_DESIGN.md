@@ -186,7 +186,9 @@ straight-line sequences by typed operations, storage, relocations and
 effects after placement. For a sequence of `L` bytes repeated `N` times,
 the initial estimate for a single leaf helper is `N × (L − 3) − (L + 1)`
 bytes saved. Charge the three-byte `JSR` at each site and one shared
-`RTS`. For TN's 14-byte sequence at 21 sites this gives 216 bytes.
+`RTS`. TN has 21 occurrences of the 14-byte sequence. Nineteen have a stack
+proof, giving a 194-byte estimate. Two lead only to tail jumps and
+stay inline.
 
 Use the estimate to choose a bounded group for one linked comparison.
 Require a strict image saving. Exclude overlapping occurrences, interior
@@ -200,7 +202,10 @@ Never outline an expansion and immediately inline its generated helper.
 The implemented selector runs once after placement and product selection,
 immediately before loop layout. Pricing rotations there accounts for the
 actual helper and branch addresses. Both image finalizations use the same
-site plan and retained references. See the [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing).
+site plan and retained references. A site may reuse stack space from
+a dominating call or an unavoidable later call in its block, including
+in a verified parameterless `=*` command. The [linked qualification](benchmarks/6502-outline-stack/QUALIFICATION.md)
+records the size and cycle tradeoff. See the [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing).
 
 ### Existing decisions that stay unchanged
 

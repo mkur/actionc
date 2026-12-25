@@ -1,6 +1,7 @@
 # Stack space for shared MIR6502 address calculations
 
 25 December 2026 · Compiler `9cb35f0b` · Atari 6502 · `-Os` · Origin `$2C00`
+· [Production qualification](QUALIFICATION.md)
 · [Implementation plan](../../MIR6502_OUTLINE_STACK_IMPLEMENTATION_PLAN.md)
 
 **Six of TN's eight missed sites can reuse stack space already needed on
@@ -8,8 +9,8 @@ the same execution path.** A trial with those sites saved another **66
 bytes** in TN and TNDBG on both runtimes. In TN that gives 194 more bytes
 of copy space than `-O2`. Initializing two 64-file panels took 3.1% more
 CPU cycles than the current `-Os`. Keep the two tail-only sites inline.
-This is an audit of the [current selector](../../../src/mir6502/outline.rs#L134).
-The compiler and the sample programs are unchanged.
+This audit describes the selector at `9cb35f0b`. The
+[production results](QUALIFICATION.md) cover the subsequent implementation.
 
 ## Why the compiler stops at 13 of 21
 

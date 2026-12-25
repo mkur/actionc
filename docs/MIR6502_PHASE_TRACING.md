@@ -83,10 +83,21 @@ timing evidence, proposed and committed growth and decision reason.
 regression. `Uncertain` gives no timing guarantee. A missing measurement
 cannot establish equivalence.
 
-In size builds `outline-discovery` counts scaled-Y sites, unsupported
-recipes, missing stack witnesses, physical mismatches, eligible sites
-and the winning group's size and estimate. The `outline_trials` counter
-counts fresh finalizations, including failed ones. The materialized
+In size builds `outline-discovery` reports `candidates`, `unsupported_recipe`,
+`physical_mismatch` and `no_stack_witness`. The latter sums three counts.
+
+* `owner_rejected` covers an unsupported caller, entry or stack effect.
+* `missing_call` means no dominating direct call or qualifying later
+  call exists in the reachable block.
+* `invalid_linked_call` means the linked call, relocation or intervening
+  instructions failed verification.
+
+`eligible` counts sites across recipes. `sites` and `estimated_saving`
+refer to the single winning group. Of those sites, `later_sites` rely
+on a later call. The rest have a prior call. For example, TN cartridge
+has 21 eligible sites, 19 in the selected group and four using a later
+call. The `outline_trials` counter counts fresh finalizations, including
+failed ones. The materialized
 MIR still contains the original operations. Look for
 `ACTIONC.OUTLINE.Scale2` in the selected listing and map. The final
 artifact may come from the subsequent loop layout trial. Follow the

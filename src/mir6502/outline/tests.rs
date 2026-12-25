@@ -625,3 +625,68 @@ fn later_witness_requires_instruction_boundaries_and_stack_neutral_fallthrough()
         assert!(stack::Owner::new(&r, &n, &control).is_none());
     }
 }
+
+#[test]
+fn later_calls_do_not_cross_implicit_call_boundaries_or_cover_unreachable_sites() {
+    let n = nir(ARGUMENTS);
+    let image = image(ARGUMENTS);
+    let plan = discover(&image, &n, &Trace::disabled()).unwrap();
+    let (&(owner, block, index), call) = plan.sites.first_key_value().unwrap();
+    let MirSite::Op { op_index, .. } = call.site else {
+        panic!()
+    };
+    let mut r = image
+        .program
+        .routines
+        .iter()
+        .find(|r| r.id == owner)
+        .unwrap()
+        .clone();
+    r.abi = MirRoutineAbi::Action;
+    let here = MirSite::Op {
+        block,
+        op_index: index,
+    };
+    let witness = |r: &MirRoutine, site| stack::Owner::new(r, &n, &image).unwrap().witness(site);
+    assert_eq!(witness(&r, here), Some(*call));
+    let mut dead = r.blocks.iter().find(|b| b.id == block).unwrap().clone();
+    dead.id = MirBlockId(1000);
+    dead.terminator = MirTerminator::Return;
+    r.blocks.push(dead);
+    assert_eq!(
+        witness(
+            &r,
+            MirSite::Op {
+                block: MirBlockId(1000),
+                op_index: index
+            }
+        ),
+        None
+    );
+    for boundary in [
+        MirOp::SArgsCapture {
+            generated: None,
+            first_param: crate::nir::ParamId(0),
+            byte_count: 1,
+            effects: MirEffects::default(),
+        },
+        MirOp::RuntimeHelper {
+            helper: MirRuntimeHelper::MulByte,
+            factor: None,
+            args: vec![],
+            result: None,
+            additional_results: vec![],
+            effects: MirEffects::default(),
+        },
+    ] {
+        let mut interrupted = r.clone();
+        interrupted
+            .blocks
+            .iter_mut()
+            .find(|b| b.id == block)
+            .unwrap()
+            .ops
+            .insert(op_index, boundary);
+        assert_eq!(witness(&interrupted, here), None);
+    }
+}

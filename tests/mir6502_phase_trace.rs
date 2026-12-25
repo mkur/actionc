@@ -500,9 +500,11 @@ mod cli {
     fn size_goal_publishes_the_same_outlined_artifact_with_filtered_and_truncated_traces() {
         use actionc::compiler::{OptimizationGoal, Runtime};
         use actionc::mir6502::{self, Mir6502Config};
-        let source = "CARD POINTER table\nBYTE k=$600 CARD out=$604, other=$606\n\
-            PROC Touch() k==+1 RETURN\nPROC Read() Touch() out=table(k) RETURN\n\
-            PROC Main() table=$70F1 Read() other=table(k) table(k)=out+1 RETURN\n";
+        let source = "CARD POINTER table
+            BYTE k=$600 CARD out=$604, other=$606
+            PROC Consume=*(CARD x,y) out=x other=y RETURN
+            PROC Read=*() Consume(table(k),table(k+1)) k==+1 RETURN
+            PROC Main() table=$70F1 Read() other=table(k) RETURN";
         let dir = Scratch::new("outlined");
         let input = dir.path("size.act");
         let config = Mir6502Config {
@@ -529,6 +531,18 @@ mod cli {
                     let m = manifest(&path);
                     assert_eq!(m["work"]["outline_trials"], 1);
                     assert_eq!(m["status"], if limit == "0" { "truncated" } else { "complete" });
+                    if limit != "0" {
+                        let events = fs::read_to_string(path.join("events.jsonl")).unwrap();
+                        let discovery = events.lines()
+                            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                            .find(|event| event["kind"] == "outline-discovery").unwrap();
+                        let data = &discovery["data"];
+                        assert_eq!(data["sites"], 3);
+                        assert_eq!(data["later_sites"], 2);
+                        let rejected: u64 = ["owner_rejected", "missing_call", "invalid_linked_call"]
+                            .iter().map(|key| data[*key].as_u64().unwrap()).sum();
+                        assert_eq!(data["no_stack_witness"], rejected);
+                    }
                     assert_eq!(&*work.get_or_insert_with(|| m["work"].clone()), &m["work"]);
                 }
             }

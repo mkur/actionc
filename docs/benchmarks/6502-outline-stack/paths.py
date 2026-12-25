@@ -1,12 +1,23 @@
 """Probe the stack at the eight disputed sites in each linked TN variant."""
+import argparse
 import re
 from pathlib import Path
 from py65.devices.mpu6502 import MPU
 from py65.disassembler import Disassembler
 
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--production', nargs=2, type=Path, metavar=('BASE', 'SELECTED'),
+                    help='Compare two ordinary size builds without the unrestricted probe')
+args = parser.parse_args()
+if args.production:
+    directories = dict(zip(('base', 'both'), args.production))
+else:
+    directories = {m: Path(m) for m in ['base', 'both', 'ceiling']}
+
+
 def load(case, mode):
-    path = Path(mode) / case
+    path = directories[mode] / case
     source = path.with_suffix('.asm').read_text()
     labels = {n: int(a, 16) for n, a in re.findall(r'^; ===== PROC (\S+) \$([0-9A-F]{4})', source, re.M)}
     for name in ['active', 'v']:
@@ -109,7 +120,7 @@ def run(image, mode, name, n, sp):
 
 
 for case in ['tn-cart', 'tn-standalone', 'tndbg-cart', 'tndbg-standalone']:
-    variants = {m: load(case, m) for m in ['base', 'both', 'ceiling']}
+    variants = {m: load(case, m) for m in directories}
     for mode in ['base', 'both']:
         check_witnesses(variants[mode], mode)
     runs = 0
@@ -119,7 +130,7 @@ for case in ['tn-cart', 'tn-standalone', 'tndbg-cart', 'tndbg-standalone']:
         for n in indices:
             for sp in starts:
                 vals = [run(image, m, name, n, sp) for m, image in variants.items()]
-                assert vals[0] == vals[1] == vals[2], (case, name, n, sp, vals)
+                assert all(v == vals[0] for v in vals[1:]), (case, name, n, sp, vals)
                 runs += len(vals)
     print(case, runs, 'runs passed')
 
