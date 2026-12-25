@@ -5252,6 +5252,26 @@ fn emit_scaled_y_suffix(
 // performed here. The label is private and has no source ABI signature.
 fn emit_outline(ctx: &mut MirEmitContext<'_>, emitter: &mut TrackedEmitter) {
     let Some(plan) = ctx.layout.outline.clone() else { return };
+    for (label, (owner, block, first), count) in plan.helpers() {
+        let Some(ops) = ctx.mir.routines.iter().find(|r| r.id == owner)
+            .and_then(|r| r.blocks.iter().find(|b| b.id == block))
+            .and_then(|b| b.ops.get(first..first + count))
+        else {
+            unsupported(ctx, owner, block, "missing scalar helper");
+            return;
+        };
+        bind_label(ctx, emitter, owner, None, label.to_owned());
+        ctx.scaled_y_offset = None;
+        let start = current_address(ctx, emitter);
+        for op in ops {
+            emit_op(ctx, owner, block, op, emitter);
+        }
+        emitter.emit_rts();
+        ctx.summary.routine_addresses.push(RoutineAddress { name: label.to_owned(), address: start });
+        ctx.summary.routine_ranges.push(RoutineRange {
+            name: label.to_owned(), start, end: current_address(ctx, emitter),
+        });
+    }
     for body in &plan.bodies {
         let (owner, block, _) = body.first;
         let value = |offset| MirValue::PointerCell(MirMem::Global { id: body.recipe.id, offset });

@@ -265,16 +265,24 @@ impl Sharing {
             );
         }
         let mut groups = Groups::new();
+        let safe =
+            super::super::parameter_homes::unobserved_stack_page(&image.program, &image.memory);
         for r in &image.program.routines {
-            if !candidate(r) || stack::Owner::new(r, nir, image).is_none() {
+            if !candidate(r) {
                 continue;
             }
+            let Some(owner) = stack::Owner::new(r, nir, image) else {
+                continue;
+            };
             let cfg = MirCfg::from_routine(r).ok()?;
             for b in &r.blocks {
                 if !cfg.reachable().contains(&b.id) || !b.params.is_empty() {
                     continue;
                 }
                 let (block, term) = blocks.get(&(r.id, b.id))?;
+                if safe {
+                    windows(&index, ops, r, b, &owner, &mut groups);
+                }
                 let Some(t) = *term else { continue };
                 let Some(end) = ending(&index, r, b, t..block.end) else {
                     continue;
@@ -375,6 +383,7 @@ impl Sequence {
             return false;
         }
         match (self.end, &b.terminator) {
+            (End::Leaf, _) => true,
             (End::Return(id), MirTerminator::Return) => result_abi(r) == Some(id),
             (End::Jump(id, to), MirTerminator::Jump(e)) => {
                 id == r.id && e.target == to && e.args.is_empty()
@@ -425,7 +434,11 @@ impl Sharing {
             if !seq.accepts(r, b, i) || range.start < extent.start || range.end > extent.end {
                 return Err("changed-sharing-site");
             }
-            if trial && key != g.first {
+            if trial && !seq.end.tail() {
+                if range.len() != 3 || index.interior(range.clone()) {
+                    return Err("invalid-sharing-call");
+                }
+            } else if trial && key != g.first {
                 let target = ops.get(&g.first).ok_or("missing-anchor")?.start;
                 if range.len() != 3
                     || range.end != extent.end
@@ -447,11 +460,15 @@ impl Sharing {
                     }
                     pc = end;
                 }
-                if *term != Some(pc)
-                    || index.interior(range.start..extent.end)
-                    || ending(&index, r, b, pc..extent.end) != Some(seq.end)
-                {
-                    return Err("changed-ending");
+                if seq.end.tail() {
+                    if *term != Some(pc)
+                        || index.interior(range.start..extent.end)
+                        || ending(&index, r, b, pc..extent.end) != Some(seq.end)
+                    {
+                        return Err("changed-ending");
+                    }
+                } else if pc > extent.end || index.interior(range.start..pc) {
+                    return Err("invalid-sharing-span");
                 }
             }
         }
@@ -459,6 +476,188 @@ impl Sharing {
             return Err("missing-sharing-bindings");
         }
         Ok(())
+    }
+}
+
+// Build at most LIMIT windows per start. Each prefix stays inside one
+// straight-line run. Never look through a missing or elided instruction.
+fn windows(
+    index: &Index<'_>,
+    ops: &Operations,
+    r: &MirRoutine,
+    b: &MirBlock,
+    owner: &stack::Owner,
+    groups: &mut Groups,
+) {
+    let instructions: Vec<_> = b
+        .ops
+        .iter()
+        .enumerate()
+        .map(|(i, op)| index.instruction((r.id, b.id, i), op))
+        .collect();
+    for i in 0..b.ops.len() {
+        let key = (r.id, b.id, i);
+        let Some(range) = ops.get(&key) else { continue };
+        let witness = owner.witness(MirSite::Op {
+            block: b.id,
+            op_index: i,
+        });
+        let Some(w) = witness else { continue };
+        let mut pc = range.start;
+        let mut prefix = Vec::new();
+        let mut proved = false;
+        for (j, ins) in instructions.iter().enumerate().skip(i).take(LIMIT) {
+            let Some(ins) = ins else { break };
+            let k = (r.id, b.id, j);
+            if ops.get(&k) != Some(&(pc..pc + ins.width())) {
+                break;
+            }
+            pc += ins.width();
+            if index.interior(range.start..pc) {
+                break;
+            }
+            prefix.push(ins.clone());
+            if pc - range.start <= 3 {
+                continue;
+            }
+            // A longer prefix follows the same original call, with at most
+            // fewer straight-line instructions to check on a later path.
+            if !proved {
+                proved = w.linked_span(
+                    index.image,
+                    key,
+                    &(range.start..pc),
+                    &mut stack::Fallthrough::default(),
+                    &BTreeSet::new(),
+                );
+                if !proved {
+                    break;
+                }
+            }
+            groups
+                .entry(Sequence {
+                    end: End::Leaf,
+                    instructions: prefix.clone(),
+                })
+                .or_default()
+                .push(Occurrence {
+                    key,
+                    range: range.start..pc,
+                    witness: Some(w),
+                });
+        }
+    }
+}
+
+impl Plan {
+    pub fn helpers(&self) -> impl Iterator<Item = (&str, Key, usize)> {
+        self.extra
+            .groups
+            .iter()
+            .filter(|g| !g.sequence.end.tail())
+            .map(|g| (g.label.as_str(), g.first, g.sequence.instructions.len()))
+    }
+}
+
+impl Sharing {
+    pub(super) fn witnesses(
+        &self,
+        image: &Executable,
+        trial: bool,
+        helpers: &BTreeSet<usize>,
+    ) -> Result<(), &'static str> {
+        for (&key, site) in &self.sites {
+            let seq = &self.groups[site.group].sequence;
+            if seq.end != End::Leaf {
+                continue;
+            }
+            let start = image
+                .layout
+                .as_ref()
+                .and_then(|l| l.sharing.as_ref())
+                .and_then(|ops| ops.get(&key))
+                .ok_or("missing-sharing-site")?
+                .start;
+            let end = start + if trial { 3 } else { seq.width() };
+            let call = site.witness.ok_or("missing-leaf-witness")?;
+            if !call.linked_span(
+                image,
+                key,
+                &(start..end),
+                &mut stack::Fallthrough::default(),
+                helpers,
+            ) {
+                return Err("invalid-leaf-witness");
+            }
+        }
+        Ok(())
+    }
+
+    // Generic bodies precede the existing address bodies. Verify exact
+    // ownership and every instruction before allowing sibling JSRs.
+    pub(super) fn verify_helpers(
+        &self,
+        image: &Executable,
+        mut start: usize,
+        mut split: usize,
+        calls: &mut BTreeMap<usize, usize>,
+    ) -> Result<usize, &'static str> {
+        if self.groups.iter().all(|g| g.sequence.end.tail()) {
+            return Ok(start);
+        }
+        let index = Index::new(image).ok_or("overlapping-fixups")?;
+        let ops = image
+            .layout
+            .as_ref()
+            .and_then(|l| l.sharing.as_ref())
+            .ok_or("missing-operations")?;
+        let out = &image.output;
+        let mut destinations = BTreeMap::new();
+        let offset = |a: u16| a.checked_sub(out.origin).map(usize::from);
+        for (id, g) in self.groups.iter().enumerate().rev() {
+            if g.sequence.end.tail() {
+                continue;
+            }
+            let end = start;
+            start = end
+                .checked_sub(g.sequence.width() + 1)
+                .ok_or("short-scalar-body")?;
+            split = split.checked_sub(1).ok_or("missing-scalar-body")?;
+            let entry = &out.routine_addresses[split];
+            let range = &out.map.routine_ranges[split];
+            if entry.name != g.label
+                || range.name != g.label
+                || entry.address != range.start
+                || offset(range.start) != Some(start)
+                || offset(range.end) != Some(end)
+            {
+                return Err("invalid-scalar-range");
+            }
+            let mut pc = start;
+            for ins in &g.sequence.instructions {
+                if !index.matches(g.first.0, ins, pc) {
+                    return Err("invalid-scalar-body");
+                }
+                pc += ins.width();
+            }
+            if !index.plain(pc, &[0x60]) {
+                return Err("invalid-leaf-return");
+            }
+            destinations.insert(id, start);
+        }
+        for (key, s) in &self.sites {
+            let Some(&target) = destinations.get(&s.group) else {
+                continue;
+            };
+            let range = ops.get(key).ok_or("missing-sharing-site")?;
+            if range.end > start
+                || !index.word(range.start, 0x20, target)
+                || calls.insert(range.start + 1, target).is_some()
+            {
+                return Err("invalid-scalar-call");
+            }
+        }
+        Ok(start)
     }
 }
 

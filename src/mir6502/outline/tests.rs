@@ -1228,3 +1228,26 @@ fn cross_routine_returns_preserve_entries_and_require_equal_result_abi() {
     );
     assert!(discover(&before, &nir(CROSS), &Trace::disabled()).is_none());
 }
+
+const LEAF: &str = "BYTE k=$600,out=$601
+BYTE x,y,z
+PROC Touch() k==+1 RETURN
+PROC Main() Touch()
+ x=3 y=4 z=5 out=11
+ x=3 y=4 z=5 out=12
+ x=3 y=4 z=5 out=13
+RETURN";
+
+#[test]
+fn scalar_leaf_has_its_own_original_stack_witness_and_verified_body() {
+    let (before, mut after, plan) = shared(LEAF);
+    assert_eq!(plan.helpers().count(), 1);
+    assert_eq!(before.output.bytes.len() - after.output.bytes.len(), 20);
+    assert!(plan.extra.sites.values().all(|s| s.witness.is_some()));
+    let start =
+        usize::from(after.output.routine_addresses.last().unwrap().address - after.output.origin);
+    after.output.bytes[start] ^= 1;
+    assert_eq!(plan.check_image(&after), Err("invalid-scalar-body"));
+    let plain = LEAF.replace("Main() Touch()", "Main()");
+    assert!(discover(&control_image(&plain), &nir(&plain), &Trace::disabled()).is_none());
+}

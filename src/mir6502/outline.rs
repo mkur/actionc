@@ -656,7 +656,7 @@ impl Plan {
         let split = output
             .routine_addresses
             .len()
-            .checked_sub(self.bodies.len())
+            .checked_sub(self.bodies.len() + self.helpers().count())
             .ok_or("missing-helper")?;
         let retained = &output.routine_addresses[..split];
         if retained.len() != before.output.routine_addresses.len()
@@ -676,7 +676,13 @@ impl Plan {
             return Err("changed-interface");
         }
         for r in &before.program.routines {
-            if r.abi == MirRoutineAbi::ActionObservable && self.sites.keys().any(|k| k.0 == r.id) {
+            if r.abi == MirRoutineAbi::ActionObservable
+                && self
+                    .sites
+                    .keys()
+                    .chain(self.extra.sites.keys())
+                    .any(|k| k.0 == r.id)
+            {
                 let refs = entry::references(before, r.id).ok_or("invalid-entry")?;
                 if entry::references(after, r.id).as_ref() != Some(&refs) {
                     return Err("changed-entry-references");
@@ -684,6 +690,7 @@ impl Plan {
             }
         }
         self.extra.check(before, false)?;
+        self.extra.witnesses(before, false, &BTreeSet::new())?;
         self.check_calls(before, &BTreeSet::new())?;
         self.check_image(after)?;
         for key in self.sites.keys() {
@@ -727,7 +734,7 @@ impl Plan {
         let count = self.bodies.len();
         self.extra.check(after, true)?;
         if (count == 0 && self.extra.groups.is_empty())
-            || (count != 0
+            || ((count != 0 || self.helpers().next().is_some())
                 && !super::parameter_homes::unobserved_stack_page(&after.program, &after.memory))
         {
             return Err("stack-observation");
@@ -790,6 +797,7 @@ impl Plan {
                 return Err("invalid-jsr");
             }
         }
+        start = self.extra.verify_helpers(after, start, split, &mut calls)?;
         let mut checked = BTreeSet::new();
         for fix in &output.relocations {
             let at = usize::from(fix.value_offset);
@@ -836,6 +844,7 @@ impl Plan {
             return Err("missing-jsr-fixup");
         }
         // A later original call may be reached through verified siblings.
+        self.extra.witnesses(after, true, &checked)?;
         self.check_calls(after, &checked)
     }
 }
@@ -895,7 +904,7 @@ fn try_plan(
         .last()
         .and_then(|r| r.blocks.last())
         .is_some_and(|b| matches!(b.terminator, MirTerminator::Return | MirTerminator::Exit));
-    if (!closed && !plan.bodies.is_empty())
+    if (!closed && (!plan.bodies.is_empty() || plan.helpers().next().is_some()))
         || !crate::compiler::artifacts::available_routine_labels(
             &control.output,
             plan.bodies

@@ -84,7 +84,7 @@ impl Owner {
                     _ => {
                         if let Some(call) = next
                             && cfg.reachable().contains(&block.id)
-                            && Recipe::at(&block.ops, op_index).is_some()
+                            && (scalar(op) || Recipe::at(&block.ops, op_index).is_some())
                         {
                             following.insert(site, call);
                         }
@@ -181,6 +181,24 @@ impl Witness {
         path: &mut Fallthrough,
         helpers: &BTreeSet<usize>,
     ) -> bool {
+        let Some(extent) = image
+            .layout
+            .as_ref()
+            .and_then(|l| l.outline_sites.get(&key))
+        else {
+            return false;
+        };
+        self.linked_span(image, key, &extent.full, path, helpers)
+    }
+
+    pub fn linked_span(
+        self,
+        image: &Executable,
+        key: Key,
+        span: &Range<usize>,
+        path: &mut Fallthrough,
+        helpers: &BTreeSet<usize>,
+    ) -> bool {
         let Some(layout) = &image.layout else {
             return false;
         };
@@ -194,14 +212,11 @@ impl Witness {
         let Some(&entry) = layout.calls.entries.get(target) else {
             return false;
         };
-        let Some(extent) = layout.outline_sites.get(&key) else {
-            return false;
-        };
         let out = &image.output;
         if *target != self.target
             || entry >= out.bytes.len()
             || !inside(layout, key.0, block, range)
-            || !inside(layout, key.0, key.1, &extent.full)
+            || !inside(layout, key.0, key.1, span)
             || range.len() != 3
             || range.end > out.bytes.len()
         {
@@ -218,11 +233,11 @@ impl Witness {
             return false;
         }
         let ordered = match self.kind {
-            Kind::Prior => block != key.1 || (op_index < key.2 && range.end <= extent.full.start),
+            Kind::Prior => block != key.1 || (op_index < key.2 && range.end <= span.start),
             Kind::Later => {
                 block == key.1
                     && key.2 < op_index
-                    && path.verify(call, &out.bytes, extent.full.end..range.start, helpers)
+                    && path.verify(call, &out.bytes, span.end..range.start, helpers)
             }
         };
         if !ordered {

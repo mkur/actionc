@@ -395,6 +395,13 @@ parameter and spill operands retain their original owner. The private anchor
 adds no call, signature or stack use. Each redirected path pays three
 cycles. The linked payload and load file must both shrink.
 
+A scalar leaf ends with RTS. Replace only complete direct ordinary byte
+accesses, register transfers and immediates with a JSR. An original
+dominating call or a surviving call on a verified same-block path after
+the entire span proves the extra pair is available. Recheck the witness
+and page-one exclusion against the linked image. Only verified returning
+leaves may intervene on a later-call path.
+
 The [program-wide goal](MIR6502_OPTIMIZATION_GOALS_DESIGN.md) changes
 profitability after the selector proves legality. Balanced retains the
 four-cycle per-site threshold. Other goals check every corresponding
