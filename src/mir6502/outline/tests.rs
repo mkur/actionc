@@ -222,7 +222,11 @@ fn outlined_mads_reconstruction_relocation_lf_crlf() {
     use crate::runtime::Runtime;
     let dir = std::env::temp_dir().join(format!("actionc-outline-mads-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    for (source, origins) in [(SOURCE, [0x3000, 0x41c7]), (MIXED, [0x2c00, 0x2e00])] {
+    for (source, origins) in [
+        (SOURCE, [0x3000, 0x41c7]),
+        (MIXED, [0x2c00, 0x2e00]),
+        (ALL_FORMS, [0x2c00, 0x2e00]),
+    ] {
         let n = nir(source);
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
             let config = Mir6502Config {
@@ -1278,4 +1282,58 @@ fn shared_call_ends_in_the_original_callee_without_an_extra_return() {
         .unwrap()
         .addend = 1;
     assert_eq!(plan.check_image(&after), Err("invalid-callee-jump"));
+}
+
+const ALL_FORMS: &str = include_str!("../../../tests/fixtures/outline_mixed.act");
+
+#[test]
+fn one_plan_binds_all_forms_and_rolls_back_a_failed_final_group() {
+    let (control, after, plan) = shared(ALL_FORMS);
+    assert_eq!(plan.bodies.len(), 2);
+    let groups = &plan.extra.groups;
+    assert!(groups.iter().any(|g| g.sequence.end.tail()));
+    assert!(groups.iter().any(|g| g.sequence.end == sharing::End::Leaf));
+    assert!(
+        groups
+            .iter()
+            .any(|g| matches!(g.sequence.end, sharing::End::Call(_)))
+    );
+    assert!(after.output.bytes.len() < control.output.bytes.len());
+    let mut broken = (*plan).clone();
+    broken
+        .extra
+        .sites
+        .values_mut()
+        .find(|s| s.witness.is_some())
+        .unwrap()
+        .witness = None;
+    let (kept, selected) = try_plan(
+        control.clone(),
+        &nir(ALL_FORMS),
+        &size(),
+        Runtime::Standalone,
+        &Trace::disabled(),
+        Arc::new(broken),
+    );
+    assert!(selected.is_none());
+    assert_eq!(kept.output, control.output);
+    assert_eq!(kept.trace_snapshot, control.trace_snapshot);
+}
+
+#[test]
+fn an_open_end_excludes_helpers_before_ranking_retained_tails() {
+    let mut image = control_image(ALL_FORMS);
+    image
+        .program
+        .routines
+        .last_mut()
+        .unwrap()
+        .blocks
+        .last_mut()
+        .unwrap()
+        .terminator = MirTerminator::Unreachable;
+    let plan = discover(&image, &nir(ALL_FORMS), &Trace::disabled()).unwrap();
+    assert!(plan.bodies.is_empty());
+    assert_eq!(plan.helpers().count(), 0);
+    assert!(plan.extra.groups.iter().any(|g| g.sequence.end.tail()));
 }

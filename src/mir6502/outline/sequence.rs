@@ -96,12 +96,12 @@ fn shape(op: &MirOp) -> Option<Shape<'_>> {
 pub(super) struct Index<'a> {
     pub image: &'a Executable,
     fixups: BTreeMap<usize, CodegenRelocation>,
-    targets: BTreeSet<usize>,
+    targets: BTreeMap<usize, usize>,
 }
 impl<'a> Index<'a> {
     pub fn new(image: &'a Executable) -> Option<Self> {
         let mut fixups = BTreeMap::new();
-        let mut targets = BTreeSet::new();
+        let mut targets = BTreeMap::new();
         for f in &image.output.relocations {
             let at = usize::from(f.value_offset);
             for i in at..at + usize::from(f.kind.width()) {
@@ -110,9 +110,11 @@ impl<'a> Index<'a> {
                 }
             }
             let target = usize::from(f.target_offset);
-            targets.insert(target);
-            if let Some(t) = target.checked_add_signed(f.addend as isize) {
-                targets.insert(t);
+            *targets.entry(target).or_default() += 1;
+            if f.addend != 0
+                && let Some(t) = target.checked_add_signed(f.addend as isize)
+            {
+                *targets.entry(t).or_default() += 1;
             }
         }
         Some(Self {
@@ -121,6 +123,10 @@ impl<'a> Index<'a> {
             targets,
         })
     }
+    pub fn incoming(&self, pc: usize) -> usize {
+        self.targets.get(&pc).copied().unwrap_or_default()
+    }
+
     pub fn interior(&self, range: Range<usize>) -> bool {
         range.is_empty()
             || self

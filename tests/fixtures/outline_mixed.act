@@ -1,0 +1,35 @@
+CARD POINTER table
+BYTE POINTER p
+BYTE k=$600,u=$601,v=$602 CARD out=$604,other=$606
+BYTE pickResult=$608,seen=$609
+BYTE alpha,beta,gamma
+
+PROC Consume=*(CARD x,BYTE y)
+  out=x u=y
+RETURN
+
+PROC Read=*()
+  Consume(table(k),p(1)) k==+1
+RETURN
+
+BYTE FUNC Pick(BYTE value)
+  IF value=1 THEN RETURN(6) FI
+  IF value=3 THEN RETURN(6) FI
+  IF value=5 THEN RETURN(6) FI
+  IF value=7 THEN RETURN(6) FI
+RETURN(1)
+
+PROC Sink(BYTE a,b,c)
+  alpha=a beta=b gamma=c
+RETURN
+
+PROC Main()
+  table=$70F1 p=$75FF Read() other=table(k) v=p(2) k=p(3)
+  pickResult=Pick(u)
+  alpha=3 beta=4 gamma=5 seen=11
+  alpha=3 beta=4 gamma=5 seen=12
+  alpha=3 beta=4 gamma=5 seen=13
+  IF u=1 THEN Sink(1,2,3) seen=21 FI
+  IF u=2 THEN Sink(1,2,3) seen=22 FI
+  IF u=3 THEN Sink(1,2,3) seen=23 FI
+RETURN

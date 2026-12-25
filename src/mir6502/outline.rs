@@ -1,4 +1,4 @@
-//! Share repeated address calculations from final typed operations in one linked trial.
+//! Share address calculations, scalar sequences and exits in one linked size trial.
 use super::{
     analysis::{cfg::MirCfg, dominance::MirDominance, sites::MirSite},
     emit,
@@ -271,8 +271,23 @@ impl Recipe {
     }
 }
 
+// A retained suffix needs no space at the end of code. Rule out
+// appended bodies before ranking so an open end cannot displace it.
+fn closed(image: &Executable) -> bool {
+    image
+        .program
+        .routines
+        .last()
+        .and_then(|r| r.blocks.last())
+        .is_some_and(|b| matches!(b.terminator, MirTerminator::Return | MirTerminator::Exit))
+}
+
 fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> Option<Plan> {
-    let mut plan = discover_addresses(image, nir, trace).unwrap_or_default();
+    let mut plan = if closed(image) {
+        discover_addresses(image, nir, trace).unwrap_or_default()
+    } else {
+        Plan::default()
+    };
     if let Some(extra) = sharing::Sharing::discover(image, nir, &plan) {
         for g in &extra.groups {
             plan.estimated = plan.estimated.checked_add(g.saving)?;
@@ -280,6 +295,13 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
         trace.event("outline-sharing", || {
             serde_json::json!({
                 "conflicts":extra.conflicts,"estimated_saving":plan.estimated,
+                "operations":extra.operations, "windows":extra.windows,
+                "unprofitable":extra.unprofitable, "unsupported_owners":extra.unsupported_owners,
+                "closed":closed(image), "stack_observed":extra.stack_observed,"missing_witness":extra.missing_witness,
+                "bindings":extra.sites.iter().map(|(&(r,b,i),s)|serde_json::json!({
+                    "site":[r.0,b.0,i],"group":s.group,
+                    "witness":s.witness.map(|w|format!("{:?}",w))
+                })).collect::<Vec<_>>(),
                 "groups":extra.groups.iter().map(|g|serde_json::json!({
                     "label":g.label,"end":format!("{:?}",g.sequence.end),
                     "first":[g.first.0.0,g.first.1.0,g.first.2],"sites":g.count,
@@ -732,6 +754,9 @@ impl Plan {
         let new = after.layout.as_ref().ok_or("missing-layout")?;
         let output = &after.output;
         let count = self.bodies.len();
+        if (count > 0 || self.helpers().next().is_some()) && !closed(after) {
+            return Err("unverified-boundary");
+        }
         self.extra.check(after, true)?;
         if (count == 0 && self.extra.groups.is_empty())
             || ((count != 0 || self.helpers().next().is_some())
@@ -914,13 +939,7 @@ fn try_plan(
     let Some(proof) = control.outline_proof.as_ref() else {
         return (control, None);
     };
-    let closed = control
-        .program
-        .routines
-        .last()
-        .and_then(|r| r.blocks.last())
-        .is_some_and(|b| matches!(b.terminator, MirTerminator::Return | MirTerminator::Exit));
-    if (!closed && (!plan.bodies.is_empty() || plan.helpers().next().is_some()))
+    if (!closed(&control) && (!plan.bodies.is_empty() || plan.helpers().next().is_some()))
         || !crate::compiler::artifacts::available_routine_labels(
             &control.output,
             plan.bodies

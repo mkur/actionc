@@ -77,7 +77,10 @@ the exact `pre-emission` snapshot includes all selected terminal work.
 
 The `outline-sharing` event reports the extra groups competing alongside
 address recipes, stable first sites, redirect counts, overlaps and the
-combined estimate. A retained ending keeps its original ranges. The
+combined estimate. The `windows` and `unprofitable` counts are in tail,
+leaf and final-call order. They count occurrences before overlap
+resolution. Each binding identifies its group, site and any stack
+witness. A retained ending keeps its original ranges. The
 first redirected operation owns the jump. Remaining operations and the
 consumed terminator have empty ranges at its end. The linked decision
 continues to use the `address-outlining` selector.

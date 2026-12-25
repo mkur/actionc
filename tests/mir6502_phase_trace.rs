@@ -870,12 +870,7 @@ fn no_indexed_candidates_add_no_compiler_work() {
 
 #[test]
 fn mixed_outline_trace_keeps_each_operation_and_assigns_the_call_only_once() {
-    let source = "CARD POINTER table
-        BYTE POINTER p
-        BYTE k=$600,u=$601,v=$602 CARD out=$604,other=$606
-        PROC Consume=*(CARD x,BYTE y) out=x u=y RETURN
-        PROC Read=*() Consume(table(k),p(1)) k==+1 RETURN
-        PROC Main() table=$70F1 p=$75FF Read() other=table(k) v=p(2) k=p(3) RETURN";
+    let source = include_str!("fixtures/outline_mixed.act");
     let n = nir(source);
     let cfg = Mir6502Config {
         optimization_goal: actionc::compiler::OptimizationGoal::Size,
@@ -924,6 +919,12 @@ fn mixed_outline_trace_keeps_each_operation_and_assigns_the_call_only_once() {
             .flat_map(|r| r["blocks"].as_array().unwrap())
             .map(|b| b["ops"].as_u64().unwrap() as usize + 1)
             .sum();
+        let sharing = events.iter().find(|e| e.kind == "outline-sharing").unwrap();
+        let groups = sharing.data["groups"].as_array().unwrap();
+        for kind in ["Tail", "Leaf", "Call"] {
+            assert!(groups.iter().any(|g| g["label"].as_str().unwrap()
+                .starts_with(&format!("ACTIONC.OUTLINE.{kind}."))));
+        }
         let ranges: Vec<_> = events
             .iter()
             .filter(|e| e.kind == "emitted-range" && e.data["snapshot"] == id)

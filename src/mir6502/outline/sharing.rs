@@ -114,6 +114,12 @@ pub(super) struct Sharing {
     pub groups: Vec<Group>,
     pub sites: BTreeMap<Key, Binding>,
     pub conflicts: usize,
+    pub windows: [usize; 3],
+    pub unprofitable: [usize; 3],
+    pub missing_witness: usize,
+    pub unsupported_owners: usize,
+    pub stack_observed: bool,
+    pub operations: usize,
 }
 
 #[derive(Default)]
@@ -149,7 +155,14 @@ fn choose(groups: Groups, mut reserved: Reservations) -> Option<Sharing> {
     let mut queue = BinaryHeap::new();
     let mut candidates = Vec::new();
     for (seq, mut sites) in groups {
+        let form = match seq.end {
+            End::Leaf => 1,
+            End::Call(_) => 2,
+            _ => 0,
+        };
+        result.windows[form] += sites.len();
         let Some(score) = seq.end.saving(seq.width(), sites.len()) else {
+            result.unprofitable[form] += sites.len();
             continue;
         };
         sites.sort_by_key(|s| s.key);
@@ -265,6 +278,8 @@ impl Sharing {
             );
         }
         let mut groups = Groups::new();
+        let mut missing = 0;
+        let mut rejected = 0;
         let safe =
             super::super::parameter_homes::unobserved_stack_page(&image.program, &image.memory);
         for r in &image.program.routines {
@@ -272,6 +287,7 @@ impl Sharing {
                 continue;
             }
             let Some(owner) = stack::Owner::new(r, nir, image) else {
+                rejected += 1;
                 continue;
             };
             let cfg = MirCfg::from_routine(r).ok()?;
@@ -280,8 +296,8 @@ impl Sharing {
                     continue;
                 }
                 let (block, term) = blocks.get(&(r.id, b.id))?;
-                if safe {
-                    windows(&index, ops, r, b, &owner, &mut groups);
+                if safe && closed(image) {
+                    windows(&index, ops, r, b, &owner, &mut groups, &mut missing);
                 }
                 let Some(t) = *term else { continue };
                 let Some(end) = ending(&index, r, b, t..block.end) else {
@@ -303,6 +319,9 @@ impl Sharing {
                     };
                     prefix.insert(0, ins);
                     next = range.start;
+                    if next != block.start && index.incoming(next) != 0 {
+                        break;
+                    }
                     let seq = Sequence {
                         end,
                         instructions: prefix.clone(),
@@ -315,7 +334,12 @@ impl Sharing {
                 }
             }
         }
-        choose(groups, reserved)
+        let mut result = choose(groups, reserved)?;
+        result.stack_observed = !safe;
+        result.missing_witness = missing;
+        result.unsupported_owners = rejected;
+        result.operations = ops.len();
+        Some(result)
     }
 }
 
@@ -453,6 +477,16 @@ impl Sharing {
                     return Err("changed-original-call");
                 }
             }
+            // Original block labels and callable entries remain valid.
+            // Inside a block only this group's proved redirects may enter.
+            let expected = if trial && seq.end.tail() && key == g.first {
+                g.count - 1
+            } else {
+                0
+            };
+            if range.start != extent.start && index.incoming(range.start) != expected {
+                return Err("unplanned-sharing-entry");
+            }
             if trial && !seq.end.tail() {
                 if range.len() != 3 || index.interior(range.clone()) {
                     return Err("invalid-sharing-call");
@@ -549,6 +583,7 @@ fn windows(
     b: &MirBlock,
     owner: &stack::Owner,
     groups: &mut Groups,
+    missing: &mut usize,
 ) {
     let instructions: Vec<_> = b
         .ops
@@ -563,7 +598,10 @@ fn windows(
             block: b.id,
             op_index: i,
         });
-        let Some(w) = witness else { continue };
+        let Some(w) = witness else {
+            *missing += 1;
+            continue;
+        };
         let mut pc = range.start;
         let mut prefix = Vec::new();
         let mut proved = false;

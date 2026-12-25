@@ -274,7 +274,7 @@ const MIXED: &str = "CARD POINTER table
 
 #[test]
 fn mixed_helpers_execute_in_order_and_reuse_only_the_original_call_depth() {
-    let n = lower(MIXED);
+    let n = lower(include_str!("../../../tests/fixtures/outline_mixed.act"));
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for origin in [0x2c00, 0x2e00] {
             let run = |enabled| {
@@ -295,6 +295,16 @@ fn mixed_helpers_execute_in_order_and_reuse_only_the_original_call_depth() {
                 let indexed = address("ACTIONC.OUTLINE.Scale2");
                 let copy = address("ACTIONC.OUTLINE.Copy");
                 assert_eq!((indexed.is_some(), copy.is_some()), (enabled, enabled));
+                let helper = |kind: &str| {
+                    out.routine_addresses
+                        .iter()
+                        .find(|r| r.name.starts_with(&format!("ACTIONC.OUTLINE.{kind}.")))
+                        .map(|r| r.address)
+                };
+                let leaf = helper("Leaf");
+                let call = helper("Call");
+                assert_eq!((leaf.is_some(), call.is_some()), (enabled, enabled));
+                let sink = address("Sink").unwrap();
                 let consume = address("Consume").unwrap();
                 let (mut vm, profile) = support::vm_for(runtime);
                 vm.load_atari_object_for_execution(
@@ -322,6 +332,9 @@ fn mixed_helpers_execute_in_order_and_reuse_only_the_original_call_depth() {
                     vm.set_pc(0x680);
                     let mut hits = Vec::new();
                     let mut consumed = false;
+                    let mut leaf_hits = 0;
+                    let mut call_hits = 0;
+                    let mut sink_hits = 0;
                     let mut peak = 0;
                     for _ in 0..250 {
                         let r = vm.cpu().registers();
@@ -333,6 +346,18 @@ fn mixed_helpers_execute_in_order_and_reuse_only_the_original_call_depth() {
                         }
                         if Some(r.pc) == indexed || Some(r.pc) == copy {
                             hits.push((Some(r.pc) == copy, r.sp));
+                        }
+                        if Some(r.pc) == leaf {
+                            assert_eq!(r.sp, 1);
+                            leaf_hits += 1;
+                        }
+                        if Some(r.pc) == call {
+                            assert_eq!(r.sp, 1);
+                            call_hits += 1;
+                        }
+                        if r.pc == sink {
+                            assert_eq!((r.a, r.x, r.y, r.sp), (1, 2, 3, 1));
+                            sink_hits += 1;
                         }
                         if r.pc == consume {
                             assert!(!consumed);
@@ -370,6 +395,15 @@ fn mixed_helpers_execute_in_order_and_reuse_only_the_original_call_depth() {
                         (!index, index, 0x7f)
                     );
                     assert_eq!((ram.read(0x75ff), ram.read(0x7603)), (0x5a, 0xa5));
+                    let invoked = (1..=3).contains(&index);
+                    assert_eq!(
+                        ram.read(0x608),
+                        if matches!(index, 1 | 3 | 5 | 7) { 6 } else { 1 }
+                    );
+                    assert_eq!(ram.read(0x609), if invoked { 20 + index } else { 13 });
+                    assert_eq!(leaf_hits, if enabled { 3 } else { 0 });
+                    assert_eq!(call_hits, usize::from(enabled && invoked));
+                    assert_eq!(sink_hits, usize::from(invoked));
                     results.push((r.a, r.x, r.y, r.status, ram.read_word(0xac)));
                 }
                 (out.bytes.len(), results)
