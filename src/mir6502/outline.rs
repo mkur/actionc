@@ -13,6 +13,8 @@ use std::ops::Range;
 
 mod entry;
 mod sequence;
+#[cfg_attr(not(test), allow(dead_code))]
+mod sharing;
 pub(super) use sequence::{Operations, candidate, scalar};
 mod stack;
 pub(super) use stack::CallLayout;
@@ -81,7 +83,7 @@ pub(super) struct Recipe {
     pub pair: u8,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Plan {
     pub bodies: Vec<Body>,
     sites: BTreeMap<Key, Site>,

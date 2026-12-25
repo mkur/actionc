@@ -1140,3 +1140,27 @@ fn scalar_evidence_belongs_to_the_selected_size_image() {
     }
     assert!(verified >= 4, "{verified} verified in {:?}", layout.sharing);
 }
+
+const TAILS: &str = "BYTE k=$600,out=$601
+BYTE FUNC Pick(BYTE v)
+  IF v=1 THEN RETURN(0) FI
+  IF v=3 THEN RETURN(0) FI
+  IF v=5 THEN RETURN(0) FI
+  IF v=7 THEN RETURN(0) FI
+RETURN(1)
+PROC Main() out=Pick(k) RETURN";
+
+#[test]
+fn bounded_matcher_retains_a_single_proved_tail_without_address_recipes() {
+    let n = nir(TAILS);
+    let mut image = control_image(TAILS);
+    let find =
+        |image: &Executable| sharing::Sharing::discover(image, &n, &Plan::default()).unwrap();
+    let result = find(&image);
+    assert_eq!(result.groups.len(), 1);
+    let group = &result.groups[0];
+    assert_eq!((group.count, group.saving), (4, 6));
+    let pc = image.layout.as_ref().unwrap().sharing.as_ref().unwrap()[&group.first].start;
+    image.output.relocations[0].target_offset = (pc + 1) as u16;
+    assert_eq!(find(&image).groups[0].count, 3);
+}
