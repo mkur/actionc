@@ -29,6 +29,29 @@ programs use the typed SemIR projection and compiler-owned 6502 helpers; they
 are not routed through MIR6502. See the
 [classic LONG contract](CLASSIC_LONG_INTEGER_IMPLEMENTATION_PLAN.md).
 
+## MIR6502 optimization goals
+
+Choose one goal for a modern Atari MIR6502 build on either runtime.
+Both `--optimize-for size` and `--optimize-for=size` work. The option
+leaves the selected backend, profile, runtime and origin unchanged.
+
+| Goal | Alias | Inlining policy |
+|---|---|---|
+| `size` | `-Os` | Require a smaller linked image or a faster tie. Keep the end of allocated storage from growing. |
+| `balanced` | `-O2` | Keep the default growth limits and timing thresholds. |
+| `speed` | `-O3` | Allow larger automatic expansions within a shared budget for proved cycle savings. |
+
+`INLINE` remains a preference. Later layout choices can affect both
+bytes and branch timing. Compare final images at the intended origin.
+Use `CompileOptions::with_optimization_goal` and `OptimizationGoal` from
+`actionc::compiler` for the same choices in the library.
+
+`actionc` and `actionc-run` accept these flags with `--mode mir6502`.
+For `actionc-emit`, use `--profile modern --backend mir6502` with
+materialized MIR or final code inspection. Source-selected MIR6502
+works too. Conflicting goals, unsupported backends and earlier IR
+dumps report configuration errors even for explicit `-O2`.
+
 ## Legacy Profile
 
 The legacy profile should stay close to the original Action! compiler.

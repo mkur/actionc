@@ -47,6 +47,22 @@ pub enum OptimizationGoal {
     Speed,
 }
 
+pub(crate) fn resolve_goal(
+    goal: Option<OptimizationGoal>,
+    profile: CodegenProfile,
+    backend: Backend,
+    target: TargetId,
+) -> Result<OptimizationGoal, &'static str> {
+    if goal.is_some()
+        && (profile != CodegenProfile::Modern
+            || backend != Backend::Mir6502
+            || target != TargetId::Atari6502)
+    {
+        return Err("--optimize-for requires modern Atari MIR6502");
+    }
+    Ok(goal.unwrap_or_default())
+}
+
 pub(crate) fn mir6502_config(
     profile: CodegenProfile,
     (initial_error_handler_exits, default_error_vector): (bool, bool),
@@ -88,6 +104,7 @@ pub(crate) struct CompileRequest {
     pub(crate) runtime_explicit: bool,
     pub(crate) initial_error_handler_exits: Option<bool>,
     pub(crate) integer_card_output: bool,
+    pub(crate) optimization_goal: Option<OptimizationGoal>,
     pub(crate) codegen_source: CodegenSource,
     pub(crate) origin: Option<u16>,
     pub(crate) project_root: Option<PathBuf>,
@@ -107,6 +124,7 @@ impl Default for CompileRequest {
             runtime_explicit: false,
             initial_error_handler_exits: None,
             integer_card_output: false,
+            optimization_goal: None,
             codegen_source: CodegenSource::Ast,
             origin: None,
             project_root: None,
@@ -119,6 +137,7 @@ impl Default for CompileRequest {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ResolvedCompileRequest {
+    optimization_goal: OptimizationGoal,
     default_error_vector: bool,
     profile: CodegenProfile,
     backend: Backend,
@@ -132,6 +151,7 @@ struct ResolvedCompileRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CompileOptions {
+    optimization_goal: Option<OptimizationGoal>,
     mode: Option<CompileMode>,
     origin: Option<u16>,
     project_root: Option<PathBuf>,
@@ -152,6 +172,7 @@ impl CompileOptions {
             runtime: Runtime::ActionCart,
             initial_error_handler_exits: None,
             integer_card_output: false,
+            optimization_goal: None,
             target: TargetId::Atari6502,
         }
     }
@@ -167,6 +188,12 @@ impl CompileOptions {
     /// Use a compiler-owned integer formatter for Atari MIR6502 CARD output.
     pub fn with_integer_card_output(mut self, enabled: bool) -> Self {
         self.integer_card_output = enabled;
+        self
+    }
+
+    /// Select a program-wide objective for modern Atari MIR6502.
+    pub fn with_optimization_goal(mut self, goal: OptimizationGoal) -> Self {
+        self.optimization_goal = Some(goal);
         self
     }
 
@@ -512,6 +539,7 @@ fn compile_request_from_options(options: &CompileOptions) -> CompileRequest {
         runtime: options.runtime,
         initial_error_handler_exits: options.initial_error_handler_exits,
         integer_card_output: options.integer_card_output,
+        optimization_goal: options.optimization_goal,
         runtime_explicit: options.runtime != Runtime::ActionCart,
         target: options.target,
         target_explicit: options.target != TargetId::Atari6502,
@@ -633,7 +661,7 @@ fn compile_mir6502(
         request.profile,
         (request.initial_error_handler_exits, request.default_error_vector),
         request.integer_card_output,
-        OptimizationGoal::Balanced,
+        request.optimization_goal,
     );
     mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, request.runtime)
         .map_err(CompileError::from_mir6502_diagnostics)
@@ -731,6 +759,8 @@ fn resolve_request(
     let (initial_error_handler_exits, default_error_vector) =
         settings::SourceSettings::parse(root_source).error_vector(request.initial_error_handler_exits);
     Ok(ResolvedCompileRequest {
+        optimization_goal: resolve_goal(request.optimization_goal, profile, backend, target)
+            .map_err(CompileError::configuration)?,
         integer_card_output: request.integer_card_output,
         default_error_vector,
         initial_error_handler_exits,
@@ -833,6 +863,7 @@ mod relocation_tests {
                 runtime_explicit: false,
                 initial_error_handler_exits: None,
                 integer_card_output: false,
+                optimization_goal: None,
                 codegen_source: CodegenSource::SemIr,
                 origin: Some(origin),
                 project_root: None,

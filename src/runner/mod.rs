@@ -158,6 +158,7 @@ fn parse_args(
 ) -> Result<Option<RunCliOptions>, RunnerError> {
     let mut args = args.into_iter();
     let mut mode = None;
+    let mut optimization_goal = None;
     let mut no_run = false;
     let mut output_atr = None;
     let mut emulator = EmulatorSelection::Auto;
@@ -169,6 +170,11 @@ fn parse_args(
     let mut module_paths = Vec::new();
 
     while let Some(arg) = args.next() {
+        if crate::cli::optimization::consume(&mut optimization_goal, &arg, &mut args)
+            .map_err(RunnerError::configuration)?
+        {
+            continue;
+        }
         if arg == OsStr::new("-h") || arg == OsStr::new("--help") {
             return Ok(None);
         }
@@ -306,6 +312,9 @@ fn parse_args(
     let mut compile = mode
         .map_or_else(CompileOptions::default, CompileOptions::for_mode)
         .with_runtime(runtime);
+    if let Some(goal) = optimization_goal {
+        compile = compile.with_optimization_goal(goal);
+    }
     for module_path in module_paths {
         compile = compile.with_module_path(module_path);
     }
@@ -768,6 +777,7 @@ fn print_help() {
          cartridge runtime. --runtime standalone and --no-cart compile for the\n\
          standalone runtime and mount no cartridge."
     );
+    eprintln!("{}", crate::cli::optimization::HELP);
 }
 
 fn print_error(error: &RunnerError) {

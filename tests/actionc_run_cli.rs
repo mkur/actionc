@@ -532,3 +532,164 @@ fn keep_retains_and_reports_the_complete_run_directory() {
 
     fs::remove_dir_all(&run_directory).expect("remove validated kept test directory");
 }
+
+#[test]
+fn optimization_goal_reaches_compiler_runner_and_inspection() {
+    use actionc::compiler::OptimizationGoal::{Balanced, Size, Speed};
+    let temp = TestDir::new();
+    let src = temp.path().join("goal.act");
+    let atr = temp.path().join("goal.atr");
+    let xex = temp.path().join("goal.xex");
+    let program = ";@actionc profile modern\n;@actionc backend mir6502\n\
+        BYTE input=$600,output=$601\n\
+        BYTE FUNC ShiftMix(BYTE x) RETURN((((((((((x LSH 5) XOR 1) RSH 5) XOR 2) LSH 5) XOR 3) RSH 5) XOR 4) LSH 5) XOR 5)\n\
+        INLINE BYTE FUNC Small(BYTE x) IF x>127 THEN RETURN(x XOR 5) FI RETURN(x LSH 1)\n\
+        PROC Main() output=Small(input) output=ShiftMix(output) RETURN\n";
+    for (runtime, name, text) in [
+        (Runtime::ActionCart, "PROGRAM.AR1", program.to_owned()),
+        (
+            Runtime::Standalone,
+            "PROGRAM.AR0",
+            program.replace('\n', "\r\n"),
+        ),
+    ] {
+        fs::write(&src, text).unwrap();
+        let options = CompileOptions::default().with_runtime(runtime);
+        let mut images = Vec::new();
+        let mut dumps = Vec::new();
+        for (goal, flag, value) in [
+            (Size, "-Os", "size"),
+            (Balanced, "-O2", "balanced"),
+            (Speed, "-O3", "speed"),
+        ] {
+            let expected =
+                compile_file(&src, &options.clone().with_optimization_goal(goal)).unwrap();
+            let bytes = expected.object_bytes();
+            if goal == Balanced {
+                assert_eq!(compile_file(&src, &options).unwrap(), expected);
+            }
+            let run = |bin: &str, extra: &[&str]| {
+                let out = Command::new(bin)
+                    .args(["--runtime", runtime.as_str()])
+                    .args(extra)
+                    .arg(&src)
+                    .output()
+                    .unwrap();
+                assert!(
+                    out.status.success(),
+                    "{extra:?} {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                out.stdout
+            };
+            run(
+                env!("CARGO_BIN_EXE_actionc"),
+                &[
+                    "--mode",
+                    "mir6502",
+                    flag,
+                    "--optimize-for",
+                    value,
+                    "-o",
+                    xex.to_str().unwrap(),
+                ],
+            );
+            assert_eq!(fs::read(&xex).unwrap(), bytes);
+            run(
+                env!("CARGO_BIN_EXE_actionc-run"),
+                &[
+                    "--no-run",
+                    &format!("--optimize-for={value}"),
+                    "--out-atr",
+                    atr.to_str().unwrap(),
+                ],
+            );
+            let disk = AtrImage::from_bytes(fs::read(&atr).unwrap()).unwrap();
+            assert_eq!(disk.read_file_named(name).unwrap().unwrap(), bytes);
+            let emit = env!("CARGO_BIN_EXE_actionc-emit");
+            assert_eq!(
+                run(
+                    emit,
+                    &[
+                        "--profile",
+                        "modern",
+                        "--backend",
+                        "mir6502",
+                        flag,
+                        "--emit-load"
+                    ]
+                ),
+                bytes
+            );
+            images.push(bytes.len());
+            dumps.push(run(emit, &[flag, "--emit-materialized-mir6502"]));
+        }
+        assert!(images[0] < images[1] && images[1] < images[2], "{images:?}");
+        assert_ne!(dumps[0], dumps[1]);
+        assert_ne!(dumps[1], dumps[2]);
+    }
+}
+
+#[test]
+fn explicit_goals_reject_conflicts_unsupported_routes_and_unused_requests() {
+    use actionc::compiler::OptimizationGoal;
+    let temp = TestDir::new();
+    let src = temp.path().join("plain.act");
+    fs::write(&src, "PROC Main() RETURN").unwrap();
+    assert!(
+        compile_file(
+            &src,
+            &CompileOptions::default().with_optimization_goal(OptimizationGoal::Balanced)
+        )
+        .is_err()
+    );
+    let reject = |bin: &str, args: &[&str]| {
+        let out = Command::new(bin)
+            .current_dir(temp.path())
+            .arg(&src)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "{args:?} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    let compiler = env!("CARGO_BIN_EXE_actionc");
+    reject(compiler, &["-Os"]);
+    reject(compiler, &["--mode", "optimized", "-O2"]);
+    reject(compiler, &["--target", "motorola-68000", "-O3"]);
+    for flags in [
+        &["-Os", "--optimize-for=speed"][..],
+        &["--optimize-for=speed", "-Os"],
+        &["--optimize-for"],
+        &["--optimize-for=wrong"],
+        &["-O0"],
+        &["-O1"],
+        &["-Oz"],
+        &["-OS"],
+    ] {
+        let mut args = vec!["--mode", "mir6502"];
+        args.extend_from_slice(flags);
+        reject(compiler, &args);
+        args.push("--no-run");
+        reject(env!("CARGO_BIN_EXE_actionc-run"), &args);
+    }
+    for dump in [
+        "--emit-tokens",
+        "--emit-link-plan",
+        "--emit-semir",
+        "--emit-nir",
+        "--emit-optimized-nir",
+        "--emit-nir-stats",
+        "--emit-mir6502",
+    ] {
+        reject(
+            env!("CARGO_BIN_EXE_actionc-emit"),
+            &["--profile", "modern", "--backend", "mir6502", "-O2", dump],
+        );
+    }
+    assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+}

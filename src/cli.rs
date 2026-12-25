@@ -1,4 +1,5 @@
 mod native;
+pub(crate) mod optimization;
 mod phase_trace;
 use std::env;
 use std::fs;
@@ -102,6 +103,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     let mut runtime_explicit = false;
     let mut initial_error_handler_exits = None;
     let mut integer_card_output = false;
+    let mut optimization_goal = None;
     let mut target = TargetId::Atari6502;
     let mut target_explicit = false;
     let mut compile_mode = None;
@@ -114,6 +116,11 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     let mut trace_options_explicit = false;
 
     while let Some(arg) = args.next() {
+        if optimization::consume(&mut optimization_goal, arg.as_ref(), &mut args)
+            .unwrap_or_else(|message| native::configuration(message))
+        {
+            continue;
+        }
         match arg.as_str() {
             "--trace-mir6502" => {
                 if trace_directory.is_some() {
@@ -476,6 +483,17 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
         process::exit(2);
     }
 
+    if optimization_goal.is_some() {
+        if emit_tokens || emit_link_plan || emit_semir || emit_nir || emit_optimized_nir
+            || emit_nir_stats || emit_mir6502
+        {
+            native::configuration("--optimize-for requires materialized MIR6502 or final code generation");
+        }
+        if native_options.is_some() {
+            native::configuration("--optimize-for requires modern Atari MIR6502");
+        }
+    }
+
     if trace_directory.is_some() {
         let (mut trace_profile, mut trace_backend, mut trace_target) = (profile, backend, target);
         apply_source_codegen_settings(
@@ -554,6 +572,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             runtime_explicit,
             initial_error_handler_exits,
             integer_card_output,
+            optimization_goal,
             codegen_source,
             origin: origin_explicit.then_some(origin),
             project_root: None,
@@ -642,6 +661,9 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
         phase_trace::exit(trace_artifact.as_ref(), 2);
     }
 
+    let goal = crate::compiler::resolve_goal(optimization_goal, profile, backend, target)
+        .unwrap_or_else(|message| native::configuration(message));
+
     let semantic_options = if profile == CodegenProfile::Modern {
         SemanticOptions::modern()
     } else {
@@ -694,6 +716,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             runtime_explicit,
             initial_error_handler_exits,
             integer_card_output,
+            optimization_goal,
             codegen_source,
             origin: origin_explicit.then_some(origin),
             project_root: None,
@@ -818,7 +841,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
                 profile,
                 settings.error_vector(initial_error_handler_exits),
                 integer_card_output,
-                crate::compiler::OptimizationGoal::Balanced,
+                goal,
             );
             let materialized_origin = if origin_explicit {
                 origin
@@ -884,7 +907,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
                 profile,
                 settings.error_vector(initial_error_handler_exits),
                 integer_card_output,
-                crate::compiler::OptimizationGoal::Balanced,
+                goal,
             );
             let result = if let Some(artifact) = trace_artifact.as_mut() {
                 mir6502::generate_output_with_trace(
@@ -1713,6 +1736,7 @@ fn print_help_for(flavor: CliFlavor) {
         CliFlavor::Compile => print_compile_help(),
         CliFlavor::Emit => print_help(),
     }
+    eprintln!("{}", optimization::HELP);
 }
 
 fn print_compile_help() {
