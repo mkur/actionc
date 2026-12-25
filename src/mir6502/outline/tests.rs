@@ -376,7 +376,7 @@ fn rotation_with_a_missing_original_call_keeps_the_outlined_image() {
     let session = Mir6502Trace::default();
     let trace = session.context();
     let control = select_image(&n, 0x3000, &cfg, rt, &trace).unwrap();
-    let plan = discover_groups(&control, &n, &trace, 2).unwrap();
+    let plan = discover(&control, &n, &trace).unwrap();
     assert_eq!(plan.bodies.len(), 2);
     let (outlined, selection) = try_plan(control, &n, &cfg, rt, &trace, Arc::new(plan));
     let selection = selection.unwrap();
@@ -726,7 +726,7 @@ fn indexed_sites_keep_full_extents_and_stable_tie_order() {
         .collect();
     assert_eq!(recipes.len(), 2);
     assert_eq!(&plan.bodies[0].recipe, recipes.first().unwrap());
-    assert_eq!(plan.sites.len(), 2);
+    assert_eq!(plan.sites.len(), 4);
     let key = plan.bodies[0].first;
     let ops = &control
         .program
@@ -754,7 +754,7 @@ fn separate_bodies_require_their_own_bindings_and_balanced_returns() {
     let session = Mir6502Trace::default();
     let trace = session.context();
     let control = select_image(&n, 0x3000, &cfg, rt, &trace).unwrap();
-    let plan = discover_groups(&control, &n, &trace, 2).unwrap();
+    let plan = discover(&control, &n, &trace).unwrap();
     assert_eq!(plan.bodies.len(), 2);
     let later: Vec<_> = plan
         .sites
@@ -841,4 +841,75 @@ fn separate_bodies_require_their_own_bindings_and_balanced_returns() {
         assert_eq!(image.output, control.output);
         assert_eq!(image.trace_snapshot, control.trace_snapshot);
     }
+}
+
+#[test]
+fn discovery_prices_only_proved_sites_and_commits_one_trial() {
+    let n = nir(TWO_TABLES);
+    let cfg = size();
+    let rt = Runtime::Standalone;
+    let control = select_image(&n, 0x3000, &cfg, rt, &Trace::disabled()).unwrap();
+    let session = Mir6502Trace::default();
+    let trace = session.context();
+    let (trial, selection) = select(control.clone(), &n, &cfg, rt, &trace);
+    let selected = selection.unwrap();
+    assert_eq!(trial.output.bytes.len() + 14, control.output.bytes.len());
+    assert_eq!(session.manifest()["work"]["outline_trials"], 1);
+    let events = session.events();
+    let data = &events
+        .iter()
+        .find(|e| e.kind == "outline-discovery")
+        .unwrap()
+        .data;
+    assert_eq!(data["groups"], 2);
+    assert_eq!(data["sites"], 4);
+    assert_eq!(data["later_sites"], 2);
+    assert_eq!(data["estimated_saving"], 14);
+    for b in data["bodies"].as_array().unwrap() {
+        assert_eq!(b["kind"], "Scale2");
+        assert_eq!(b["sites"], 2);
+        assert_eq!(b["estimated_saving"], 7);
+    }
+
+    let mut reversed = control.clone();
+    reversed.program.routines.reverse();
+    let reordered = discover(&reversed, &n, &Trace::disabled()).unwrap();
+    assert_eq!(reordered.bodies[0].recipe, selected.plan.bodies[0].recipe);
+
+    // Remove the physical evidence for just one site of the first recipe.
+    let mut bad = control;
+    let key = selected
+        .plan
+        .sites
+        .iter()
+        .find(|(_, s)| s.body == 0 && s.witness.kind == stack::Kind::Prior)
+        .unwrap()
+        .0;
+    let start = bad.layout.as_ref().unwrap().outline_sites[key]
+        .replaced
+        .as_ref()
+        .unwrap()
+        .start;
+    bad.output.bytes[start] ^= 1;
+    let remaining = discover(&bad, &n, &Trace::disabled()).unwrap();
+    assert_eq!(remaining.bodies.len(), 1);
+    assert_eq!(remaining.bodies[0].recipe, selected.plan.bodies[1].recipe);
+    assert_eq!(remaining.estimated, 7);
+    assert_eq!(savings(usize::MAX), None);
+}
+
+#[test]
+fn duplicate_physical_evidence_cancels_the_proposal() {
+    let mut control = image(SOURCE);
+    let n = nir(SOURCE);
+    let plan = discover(&control, &n, &Trace::disabled()).unwrap();
+    let mut keys = plan.sites.keys().rev();
+    let last = *keys.next().unwrap();
+    let previous = *keys.next().unwrap();
+    assert_eq!((last.0, last.1), (previous.0, previous.1));
+    let sites = &mut Arc::get_mut(control.layout.as_mut().unwrap())
+        .unwrap()
+        .outline_sites;
+    sites.insert(last, sites[&previous].clone());
+    assert!(discover(&control, &n, &Trace::disabled()).is_none());
 }

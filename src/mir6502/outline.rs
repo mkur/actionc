@@ -1,4 +1,4 @@
-//! One shared scaled-Y address calculation, selected from final typed operations.
+//! Share repeated address calculations from final typed operations in one linked trial.
 use super::{
     analysis::{cfg::MirCfg, dominance::MirDominance, sites::MirSite},
     emit,
@@ -61,6 +61,7 @@ pub(super) struct Recipe {
 pub(super) struct Plan {
     pub bodies: Vec<Body>,
     sites: BTreeMap<Key, Site>,
+    estimated: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -68,6 +69,8 @@ pub(super) struct Body {
     pub recipe: Recipe,
     pub first: Key,
     pub label: String,
+    sites: usize,
+    saving: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -187,14 +190,6 @@ impl Recipe {
 }
 
 fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> Option<Plan> {
-    discover_groups(image, nir, trace, 1)
-}
-fn discover_groups(
-    image: &Executable,
-    nir: &crate::nir::NirProgram,
-    trace: &Trace,
-    limit: usize,
-) -> Option<Plan> {
     let layout = image.layout.as_ref()?;
     if layout.outline_sites.len() < 2 {
         return None;
@@ -207,6 +202,7 @@ fn discover_groups(
     let (mut unsupported, mut stack, mut physical) = (0usize, 0usize, 0usize);
     let (mut owner_rejected, mut missing, mut invalid) = (0usize, 0usize, 0usize);
     let mut covered = BTreeSet::new();
+    let mut operations = BTreeSet::new();
     for r in &image.program.routines {
         if layout
             .outline_sites
@@ -251,11 +247,19 @@ fn discover_groups(
                     physical += 1;
                     continue;
                 };
-                if !recipe.matches(image, r.id, replaced.start) {
+                if replaced.end != range.full.end
+                    || replaced.start < range.full.start
+                    || replaced.len() != SUFFIX
+                    || !recipe.matches(image, r.id, replaced.start)
+                {
                     physical += 1;
                     continue;
                 }
-                if !replaced.into_iter().all(|pc| covered.insert(pc)) {
+                let end = i.checked_add(recipe.kind.operations())?;
+                if !(i..end).all(|op| operations.insert((r.id, b.id, op)))
+                    || !replaced.into_iter().all(|pc| covered.insert(pc))
+                {
+                    trace.skipped("address-outlining", "conflicting-sites");
                     return None;
                 }
                 groups.entry(recipe).or_default().insert(key, call);
@@ -263,22 +267,20 @@ fn discover_groups(
         }
     }
     let eligible = groups.values().map(BTreeMap::len).sum::<usize>();
-    let mut ranked: Vec<_> = groups
-        .into_iter()
-        .filter_map(|(recipe, sites)| {
-            let saved = savings(sites.len())?;
-            Some((std::cmp::Reverse(saved), recipe, sites))
-        })
-        .collect();
-    ranked.sort_by_key(|(saving, _, _)| *saving);
-    let plan = Plan::build(ranked.into_iter().take(limit).map(|(_, r, s)| (r, s)));
+    let plan = Plan::build(groups);
     trace.event("outline-discovery", || serde_json::json!({
         "unsupported_recipe":unsupported, "no_stack_witness":stack,
         "owner_rejected":owner_rejected, "missing_call":missing, "invalid_linked_call":invalid,
         "physical_mismatch":physical, "eligible":eligible,
         "candidates":layout.outline_sites.len(), "sites":plan.as_ref().map(|p|p.sites.len()).unwrap_or(0),
         "later_sites":plan.as_ref().map_or(0, |p| p.sites.values().filter(|w| w.witness.kind == stack::Kind::Later).count()),
-        "estimated_saving":plan.as_ref().and_then(|p|savings(p.sites.len())),
+        "estimated_saving":plan.as_ref().map(|p|p.estimated),
+        "groups":plan.as_ref().map_or(0, |p|p.bodies.len()),
+        "bodies":plan.iter().flat_map(|p|&p.bodies).map(|body|serde_json::json!({
+            "kind":format!("{:?}",body.recipe.kind), "label":body.label,
+            "global":body.recipe.id.0, "pair":body.recipe.pair, "sites":body.sites,
+            "estimated_saving":body.saving
+        })).collect::<Vec<_>>(),
     }));
     plan
 }
@@ -412,12 +414,23 @@ impl Proof {
 }
 
 impl Plan {
-    fn build(
-        groups: impl Iterator<Item = (Recipe, BTreeMap<Key, stack::Witness>)>,
-    ) -> Option<Self> {
+    fn build(groups: BTreeMap<Recipe, BTreeMap<Key, stack::Witness>>) -> Option<Self> {
+        // The input order already breaks ties by kind, global ID and pair.
+        let mut ranked = Vec::new();
+        let mut estimated = 0usize;
+        for (recipe, group) in groups {
+            if group.len() < 2 {
+                continue;
+            }
+            let saving = savings(group.len())?;
+            estimated = estimated.checked_add(saving)?;
+            ranked.push((saving, recipe, group));
+        }
+        ranked.sort_by_key(|(saving, _, _)| std::cmp::Reverse(*saving));
         let mut bodies = Vec::new();
         let mut sites = BTreeMap::new();
-        for (recipe, group) in groups {
+        for (saving, recipe, group) in ranked {
+            let size = group.len();
             let first = *group.keys().next()?;
             let body = bodies.len();
             let count = recipe.kind.operations();
@@ -445,9 +458,15 @@ impl Plan {
                 recipe,
                 first,
                 label,
+                sites: size,
+                saving,
             });
         }
-        (!bodies.is_empty()).then_some(Self { bodies, sites })
+        (!bodies.is_empty()).then_some(Self {
+            bodies,
+            sites,
+            estimated,
+        })
     }
 
     pub fn binding(&self, key: &Key, ops: &[MirOp]) -> Result<Option<&Body>, &'static str> {
