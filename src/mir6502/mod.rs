@@ -15,6 +15,7 @@ mod late_cleanup;
 mod late_rewrite;
 use late_rewrite::RewriteInput;
 mod materialize;
+mod outline;
 mod passes;
 mod parameter_homes;
 mod preparation;
@@ -727,6 +728,11 @@ fn generate_output_impl(
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
     let selected = select_image(nir, origin, config, runtime, trace)?;
+    if config.enable_peepholes && config.enable_address_outlining
+        && config.optimization_goal == crate::compiler::OptimizationGoal::Size
+    {
+        let _ = outline::discover(&selected, trace);
+    }
     if config.enable_register_value_reuse {
         trace.selected_register_reuse(&selected.program);
     }

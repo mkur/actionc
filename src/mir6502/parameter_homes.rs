@@ -30,6 +30,16 @@ mod physical;
 mod indirect_subtraction;
 pub(super) mod persistent;
 pub(super) use physical::{verify as verify_physical, verify_relocation};
+
+pub(super) fn unobserved_stack_page(p: &MirProgram, memory: &MirPhysicalMemory) -> bool {
+    memory.no_direct_observer(0x100..0x200)
+        && physical::numeric_observations(p, Some(memory)).is_ok_and(|ranges| {
+            ranges.into_iter().all(|(base, len)| {
+                len == 0 || (base >= 0x200 && u32::from(base) + u32::from(len) <= 0x10100)
+                    || u32::from(base) + u32::from(len) <= 0x100
+            })
+        })
+}
 #[cfg(test)]
 pub(super) use lifetimes::verify as verify_lifetimes;
 pub(super) use lifetimes::verify_with_address_control as verify_residence;

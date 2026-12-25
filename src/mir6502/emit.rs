@@ -50,6 +50,7 @@ pub(super) fn routine_costs(mir: &MirProgram, summary: &MirEmissionSummary) -> s
 #[derive(Debug, Default, Clone)]
 pub(super) struct MirEmissionSummary {
     pub occupied_end: Option<u32>,
+    pub scaled_sites: super::outline::Sites,
     pub physical_memory: super::analysis::record_bases::MirPhysicalMemory,
     pub storage_layout: Option<MirStorageLayoutProof>,
     /// Final instruction ranges, after layout and branch relaxation. Internal
@@ -2377,6 +2378,13 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
                 continue;
             }
             emit_op(ctx, routine.id, block.id, op, emitter);
+            if ctx.summary.storage_layout.is_some() && matches!(op, MirOp::MaterializeIndexedAddress {
+                consumer: MirAddressConsumer::ScaledIndirectIndexedY(_), scale: 2, ..
+            }) {
+                ctx.summary.scaled_sites.insert(
+                    (routine.id, block.id, op_index), start..emitter.position(),
+                );
+            }
             ctx.trace.emitted_range(
                 routine.id,
                 block.id,

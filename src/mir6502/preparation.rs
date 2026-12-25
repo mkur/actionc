@@ -93,6 +93,8 @@ pub(super) struct SelectedPlacement {
 /// Offsets belong to the finalized payload, including any leading storage.
 /// Kept with the winning image, never with a resumable input checkpoint.
 pub(super) struct LinkedLayout {
+    pub scaled_sites: super::outline::Sites,
+    pub occupied_end: Option<u32>,
     pub storage: super::emit::MirStorageLayoutProof,
     pub blocks: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
     pub terminators: Vec<Option<usize>>,
@@ -102,6 +104,8 @@ impl LinkedLayout {
     pub fn take(summary: &mut super::emit::MirEmissionSummary) -> Option<Arc<Self>> {
         (summary.block_ranges.len() == summary.terminators.len()).then_some(())?;
         Some(Arc::new(Self {
+            scaled_sites: std::mem::take(&mut summary.scaled_sites),
+            occupied_end: summary.occupied_end,
             storage: summary.storage_layout.take()?,
             blocks: std::mem::take(&mut summary.block_ranges),
             terminators: std::mem::take(&mut summary.terminators),

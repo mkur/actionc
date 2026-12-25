@@ -1,5 +1,7 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mir6502Config {
+    /// Allow a single shared scaled-Y address recipe in size builds.
+    pub enable_address_outlining: bool,
     /// Preference for enabled selectors that offer a size/speed tradeoff.
     pub optimization_goal: crate::compiler::OptimizationGoal,
     /// The loader-supplied Error dispatch exits the application until replaced.
@@ -172,6 +174,7 @@ impl Default for Mir6502Config {
     fn default() -> Self {
         Self {
             optimization_goal: Default::default(),
+            enable_address_outlining: false,
             initial_error_handler_exits: false,
             default_error_vector: false,
             integer_card_output: false,
