@@ -207,6 +207,10 @@ a dominating call or an unavoidable later call in its block, including
 in a verified parameterless `=*` command. The [linked qualification](benchmarks/6502-outline-stack/QUALIFICATION.md)
 records the size and cycle tradeoff. See the [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing).
 
+The [multiple-helper design](MIR6502_ADDRESS_OUTLINING_DESIGN.md) proposes
+selecting several disjoint groups in the same linked trial and extending
+the eligible patterns to include four-operation global pointer copies.
+
 ### Existing decisions that stay unchanged
 
 Keep the [whole-image placement and cleanup comparisons](MIR6502_WHOLE_IMAGE_COST_IMPLEMENTATION_PLAN.md)

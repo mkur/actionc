@@ -1,0 +1,310 @@
+--- a/src/mir6502/outline.rs
++++ b/src/mir6502/outline.rs
+@@ -25,0 +26 @@
++    pub plain: bool,
+@@ -30 +31,2 @@
+-    pub recipe: Recipe,
++    pub bodies: Vec<(Recipe, Key, String)>,
++    pub group: BTreeMap<Key, usize>,
+@@ -34,6 +35,0 @@
+-fn savings(n: usize) -> Option<usize> {
+-    n.checked_mul(SUFFIX - 3)?
+-        .checked_sub(SUFFIX + 1)
+-        .filter(|s| *s > 0)
+-}
+-
+@@ -41 +37,12 @@
+-    pub fn from_op(op: &MirOp) -> Option<Self> {
++    fn width(&self) -> usize { if self.plain {10} else {SUFFIX} }
++
++    pub fn at(ops: &[MirOp]) -> Option<Self> {
++        if let [
++            MirOp::Load { dst: MirDef::Reg(MirReg::A), src: MirAddr::Direct(MirMem::Global{id,offset:0}), width: MirWidth::Byte },
++            MirOp::Store { src: MirValue::Def(MirDef::Reg(MirReg::A)), dst: MirAddr::Direct(MirMem::FixedZeroPage(lo)), width: MirWidth::Byte },
++            MirOp::Load { dst: MirDef::Reg(MirReg::A), src: MirAddr::Direct(MirMem::Global{id:other,offset:1}), width: MirWidth::Byte },
++            MirOp::Store { src: MirValue::Def(MirDef::Reg(MirReg::A)), dst: MirAddr::Direct(MirMem::FixedZeroPage(hi)), width: MirWidth::Byte },
++            ..
++        ]=ops && id==other && matches!(lo.0,0xac|0xae) && hi.0==lo.0+1 {
++            return Some(Self{id:*id,pair:lo.0,plain:true});
++        }
+@@ -47 +54 @@
+-        } = op
++        } = ops.first()?
+@@ -59 +66 @@
+-        Some(Self { id, pair: lo.0 })
++        Some(Self { id, pair: lo.0, plain:false })
+@@ -86 +93,3 @@
+-        let bytes = [
++        let bytes: &[u8] = if self.plain {
++            &[0xad,l,h,0x85,self.pair,0xad,l1,h1,0x85,self.pair+1]
++        } else { &[
+@@ -101 +110 @@
+-        ];
++        ] };
+@@ -103 +112 @@
+-        if out.bytes.get(start..start + SUFFIX) != Some(&bytes) {
++        if out.bytes.get(start..start + self.width()) != Some(bytes) {
+@@ -110 +119 @@
+-            if target > start as i64 && target < (start + SUFFIX) as i64 {
++            if target > start as i64 && target < (start + self.width()) as i64 {
+@@ -113 +122 @@
+-            if at >= start + SUFFIX || at + usize::from(r.kind.width()) <= start {
++            if at >= start + self.width() || at + usize::from(r.kind.width()) <= start {
+@@ -119 +128 @@
+-            let lane = if at == start + 3 {
++            let lane = if at == start + if self.plain {1} else {3} {
+@@ -121 +130 @@
+-            } else if at == start + 8 {
++            } else if at == start + if self.plain {6} else {8} {
+@@ -143 +152,4 @@
+-    if !super::parameter_homes::unobserved_stack_page(&image.program, &image.memory) {
++    let mode = std::env::var("PAIR_AUDIT").expect("audit only");
++    let page = super::parameter_homes::unobserved_stack_page(&image.program, &image.memory);
++    eprintln!("page,{page}");
++    if !page {
+@@ -163 +175 @@
+-            for (i, op) in b.ops.iter().enumerate().rev() {
++            for i in (0..b.ops.len()).rev() {
+@@ -168 +180 @@
+-                let Some(recipe) = Recipe::from_op(op) else {
++                let Some(recipe) = Recipe::at(&b.ops[i..]) else {
+@@ -175,0 +188,5 @@
++                let name = &image.program.globals.iter().find(|g|g.id==recipe.id).unwrap().name;
++                let kind = if recipe.plain {"pair"} else {"scale"};
++                let pc = range.end.saturating_sub(recipe.width());
++                let physical_ok = pc >= range.start && (!recipe.plain || pc == range.start) && recipe.matches(image,r.id,pc);
++                let mut row = format!("site,{kind},{name},{:02X},{},{},{},{:04X},{physical_ok}",recipe.pair,r.name,b.id.0,i,pc+image.output.origin as usize);
+@@ -176,0 +194,2 @@
++                    let why = if r.blocks.iter().flat_map(|b|&b.ops).any(|op| matches!(op,MirOp::MachineBlock{..})) {"machine"} else {"owner"};
++                    eprintln!("{row},{why},-");
+@@ -181,0 +201 @@
++                    eprintln!("{row},no-call,-");
+@@ -185,0 +206,3 @@
++                let target=&image.program.routines.iter().find(|r| r.id==call.target).unwrap().name;
++                let MirSite::Op{block,op_index} = call.site else { unreachable!() };
++                row.push_str(&format!(",{:?},{target}@{}.{op_index}",call.kind,block.0));
+@@ -186,0 +210 @@
++                    eprintln!("{row},invalid");
+@@ -191,2 +215,3 @@
+-                let start = range.end.checked_sub(SUFFIX)?;
+-                if start < range.start || !recipe.matches(image, r.id, start) {
++                let start = pc;
++                if !physical_ok {
++                    eprintln!("{row},physical");
+@@ -198,0 +224 @@
++                eprintln!("{row},eligible");
+@@ -204,8 +230,27 @@
+-    let plan = groups
+-        .into_iter()
+-        .filter_map(|(recipe, sites)| {
+-            let saved = savings(sites.len())?;
+-            Some((std::cmp::Reverse(saved), Plan { recipe, sites }))
+-        })
+-        .min_by_key(|(saving, _)| *saving)
+-        .map(|(_, plan)| plan);
++    let mut ranked: Vec<_> = groups.into_iter().filter(|(_,sites)| sites.len() >= 2).collect();
++    let saving = |r:&Recipe,n:usize| (r.width()-3)*n-(r.width()+1);
++    ranked.sort_by_key(|(r,sites)| std::cmp::Reverse(saving(r,sites.len())));
++    let mut p=Plan{bodies:vec![],group:BTreeMap::new(),sites:BTreeMap::new()};
++    let (mut pair, mut scale, mut estimate)=(0,0,0);
++    for (rank,(r,sites)) in ranked.into_iter().enumerate() {
++        let n=if r.plain {pair+=1;pair} else {scale+=1;scale};
++        let add=match mode.as_str() {
++            "base"=>!r.plain && n==1,
++            "winner"=>rank==0,
++            "second"=>n==1,
++            "small"=>if r.plain {n==2} else {n==1},
++            "pairs"=>r.plain || n==1,
++            "scale"=>!r.plain,
++            "all"=>true,
++            _=>panic!(),
++        };
++        let name=&image.program.globals.iter().find(|g|g.id==r.id).unwrap().name;
++        eprintln!("group,{},{name},{n},{},{},{add}",if r.plain {"pair"}else{"scale"},sites.len(),saving(&r,sites.len()));
++        if !add {continue;}
++        estimate+=saving(&r,sites.len());
++        let label=if r.plain {format!("ACTIONC.OUTLINE.Pair{n}")} else if n==1 {LABEL.to_string()} else {format!("{LABEL}Extra{n}")};
++        for key in sites.keys(){p.group.insert(*key,p.bodies.len());}
++        p.bodies.push((r,*sites.keys().next().unwrap(),label));
++        p.sites.extend(sites);
++    }
++    let plan = (!p.sites.is_empty()).then_some(p);
+@@ -218 +263 @@
+-        "estimated_saving":plan.as_ref().and_then(|p|savings(p.sites.len())),
++        "estimated_saving":estimate,
+@@ -260,2 +305 @@
+-                .flat_map(|b| &b.ops)
+-                .filter_map(Recipe::from_op)
++                .flat_map(|b| (0..b.ops.len()).filter_map(|i|Recipe::at(&b.ops[i..])))
+@@ -353,7 +396,0 @@
+-    pub fn contains(&self, key: &Key) -> bool {
+-        self.sites.contains_key(key)
+-    }
+-    pub fn first(&self) -> Option<&Key> {
+-        self.sites.keys().next()
+-    }
+-
+@@ -411 +448 @@
+-        let Some((_, retained)) = output.routine_addresses.split_last() else {
++        let Some(retained) = output.routine_addresses.get(..output.routine_addresses.len().saturating_sub(self.bodies.len())) else {
+@@ -447 +484 @@
+-                .get(from.start..from.end.checked_sub(SUFFIX).ok_or("short-site")?)
++                .get(from.start..from.end.checked_sub(self.bodies[self.group[key]].0.width()).ok_or("short-site")?)
+@@ -475,19 +511,0 @@
+-        let helper = output
+-            .bytes
+-            .len()
+-            .checked_sub(SUFFIX + 1)
+-            .ok_or("missing-helper")?;
+-        let owner = self.first().ok_or("empty-group")?.0;
+-        let dest = output
+-            .origin
+-            .checked_add(u16::try_from(helper).map_err(|_| "helper-overflow")?)
+-            .ok_or("helper-overflow")?;
+-        let Some((last, _)) = output.routine_addresses.split_last() else {
+-            return Err("missing-helper");
+-        };
+-        if last.name != LABEL || last.address != dest {
+-            return Err("changed-helper");
+-        }
+-        if !self.recipe.matches(after, owner, helper) || output.bytes.last() != Some(&0x60) {
+-            return Err("helper-body");
+-        }
+@@ -496,0 +515,14 @@
++        let size=self.bodies.iter().map(|(r,_,_)|r.width()+1).sum::<usize>();
++        let helper=output.bytes.len().checked_sub(size).ok_or("short")?;
++        let mut pc=helper;
++        let mut dests=vec![];
++        let labels=output.routine_addresses.len().checked_sub(self.bodies.len()).ok_or("missing")?;
++        for (i,(recipe,key,label)) in self.bodies.iter().enumerate() {
++            let item=&output.routine_addresses[labels+i];
++            if &item.name!=label || item.address!=output.origin+pc as u16 ||
++                !recipe.matches(after,key.0,pc) || output.bytes[pc+recipe.width()]!=0x60 {
++                return Err("body");
++            }
++            dests.push(pc);
++            pc+=recipe.width()+1;
++        }
+@@ -497,0 +530 @@
++        let mut expected = BTreeMap::new();
+@@ -498,0 +532,2 @@
++            let target=dests[self.group[key]];
++            let dest=output.origin+target as u16;
+@@ -500,0 +536 @@
++            expected.insert(jsr+1,target);
+@@ -528 +564 @@
+-                || target != helper as i64
++                || expected.get(&usize::from(r.value_offset)) != Some(&(target as usize))
+@@ -586,0 +623 @@
++        eprintln!("decision,boundary");
+@@ -630,0 +668 @@
++            eprintln!("decision,{checked:?}");
+--- a/src/mir6502/outline/stack.rs
++++ b/src/mir6502/outline/stack.rs
+@@ -87 +87 @@
+-                            && Recipe::from_op(op).is_some()
++                            && Recipe::at(&block.ops[op_index..]).is_some()
+--- a/src/mir6502/emit.rs
++++ b/src/mir6502/emit.rs
+@@ -722 +722 @@
+-    outlined_call: bool,
++    outlined_call: Option<String>,
+@@ -749 +749 @@
+-            outlined_call: false,
++            outlined_call: None,
+@@ -2382,2 +2382,2 @@
+-    let record_calls = physical && routine.blocks.iter().flat_map(|b| &b.ops)
+-        .any(|op| super::outline::Recipe::from_op(op).is_some());
++    let record_calls = physical && routine.blocks.iter().any(|b|
++        (0..b.ops.len()).any(|i| super::outline::Recipe::at(&b.ops[i..]).is_some()));
+@@ -2410,0 +2411,2 @@
++        let mut skip=0;
++        let mut span=None;
+@@ -2428,8 +2430,19 @@
+-                ctx.outlined_call = matches!(op, MirOp::MaterializeIndexedAddress { .. })
+-                    && plan.contains(&(routine.id, block.id, op_index));
+-                if ctx.outlined_call && super::outline::Recipe::from_op(op).as_ref() != Some(&plan.recipe) {
+-                    unsupported(ctx, routine.id, block.id, "stale outlined address site");
+-                    return;
+-                }
+-            }
+-            emit_op(ctx, routine.id, block.id, op, emitter);
++                ctx.outlined_call = plan.group.get(&(routine.id,block.id,op_index)).map(|&i|{
++                    let (recipe,_,label)=&plan.bodies[i];
++                    assert_eq!(super::outline::Recipe::at(&block.ops[op_index..]).as_ref(),Some(recipe));
++                    label.clone()
++                });
++            }
++            let plain=super::outline::Recipe::at(&block.ops[op_index..]).is_some_and(|r|r.plain);
++            if plain {span=Some((op_index,start));}
++            if skip>0 {skip-=1;}
++            else if plain && let Some(label)=&ctx.outlined_call {
++                emitter.emit_jsr_label(label, SYNTHETIC_SPAN);
++                skip=3;
++            } else {
++                emit_op(ctx, routine.id, block.id, op, emitter);
++            }
++            if physical && let Some((first,at))=span && first+3==op_index {
++                ctx.summary.scaled_sites.insert((routine.id,block.id,first),at..emitter.position());
++                span=None;
++            }
+@@ -5140,2 +5153,2 @@
+-    if ctx.outlined_call {
+-        emitter.emit_jsr_label(super::outline::LABEL, SYNTHETIC_SPAN);
++    if let Some(label)=&ctx.outlined_call {
++        emitter.emit_jsr_label(label, SYNTHETIC_SPAN);
+@@ -5174 +5186,0 @@
+-    use super::outline::LABEL;
+@@ -5176,13 +5188,16 @@
+-    let Some(&(owner, block, _)) = plan.first() else { return };
+-    let value = |offset| MirValue::PointerCell(MirMem::Global { id: plan.recipe.id, offset });
+-    bind_label(ctx, emitter, owner, None, LABEL.into());
+-    let start = current_address(ctx, emitter);
+-    if !emit_scaled_y_suffix(ctx, owner, block, &value(0), &value(1), plan.recipe.pair, emitter) {
+-        unsupported(ctx, owner, block, "unplaced outlined address");
+-        return;
+-    }
+-    emitter.emit_rts();
+-    ctx.summary.routine_addresses.push(RoutineAddress { name: LABEL.into(), address: start });
+-    ctx.summary.routine_ranges.push(RoutineRange {
+-        name: LABEL.into(), start, end: current_address(ctx, emitter),
+-    });
++    for (recipe,&(owner, block, _),label) in plan.bodies.iter().map(|(r,k,l)|(r,k,l)) {
++        let value = |offset| MirValue::PointerCell(MirMem::Global { id: recipe.id, offset });
++        bind_label(ctx, emitter, owner, None, label.clone());
++        let start = current_address(ctx, emitter);
++        if recipe.plain {
++            for i in [0,1] {
++                assert!(emit_value_to_a(ctx,owner,block,&value(i),emitter));
++                emit_sta_mem(ResolvedMem::ZeroPage(recipe.pair+i as u8),emitter);
++            }
++        } else {
++            assert!(emit_scaled_y_suffix(ctx, owner, block, &value(0), &value(1), recipe.pair, emitter));
++        }
++        emitter.emit_rts();
++        ctx.summary.routine_addresses.push(RoutineAddress { name: label.clone(), address: start });
++        ctx.summary.routine_ranges.push(RoutineRange {name: label.clone(), start, end: current_address(ctx, emitter)});
++    }
+--- a/tools/vm-runtime-tests/tests/support/tn_directory.rs
++++ b/tools/vm-runtime-tests/tests/support/tn_directory.rs
+@@ -139,0 +140,3 @@
++    calls: BTreeMap<u16,usize>,
++    initial_sp: u8,
++    peak: u8,
+@@ -151,0 +155,4 @@
++        if step.opcode == 0x20 {
++            *self.calls.entry(step.registers_after.pc).or_default() += 1;
++        }
++        self.peak = self.peak.max(self.initial_sp.wrapping_sub(step.registers_after.sp));
+@@ -203,0 +211,3 @@
++                calls: BTreeMap::new(),
++                initial_sp: vm.cpu().registers().sp,
++                peak: 0,
+@@ -208,0 +219,7 @@
++            eprintln!("Peak {}", timed.peak);
++            for name in listing.lines().filter_map(|s|s.strip_prefix("; ===== PROC "))
++                .filter_map(|s|s.split_whitespace().next())
++                .filter(|s|s.starts_with("ACTIONC.OUTLINE.")) {
++                let hits = timed.calls.get(&routine(name)).copied().unwrap_or_default();
++                eprintln!("Calls {name} {hits}");
++            }
