@@ -175,3 +175,15 @@ fn size_preserves_the_public_result_without_growing_for_an_inline_request() {
         }
     }
 }
+
+#[test]
+fn speed_spends_bytes_only_for_a_measured_cycle_win() {
+    use actionc::compiler::OptimizationGoal::{Balanced, Speed};
+    let src = "BYTE input=$600,output=$601 BYTE FUNC ShiftMix(BYTE x) RETURN((((((((((x LSH 5) XOR 1) RSH 5) XOR 2) LSH 5) XOR 3) RSH 5) XOR 4) LSH 5) XOR 5) PROC Main() output=ShiftMix(input) RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let a = leaf_goal_run(src, runtime, Balanced);
+        let b = leaf_goal_run(src, runtime, Speed);
+        assert_eq!(a.1, b.1);
+        assert!(b.0 > a.0 && b.2 < a.2, "{runtime:?}: {} {} bytes, {} {} cycles", a.0,b.0,a.2,b.2);
+    }
+}

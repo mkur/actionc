@@ -31,8 +31,8 @@ struct GrowthBudget {
     program: usize,
 }
 
-fn growth_budget(requested: bool) -> GrowthBudget {
-    if requested {
+fn growth_budget(goal: OptimizationGoal, requested: bool) -> GrowthBudget {
+    if requested || goal == OptimizationGoal::Speed {
         GrowthBudget {
             site: 192,
             caller: 512,
@@ -651,7 +651,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         }
         if !requested && let Some(image) = &baseline_image {
             let allowance = remaining_growth(
-                growth_budget(false),
+                growth_budget(config.optimization_goal, false),
                 count,
                 caller_growth.get(&(caller_id, false)).copied().unwrap_or(0),
                 program_growth[policy],
@@ -751,7 +751,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             let caller = image.routine_bytes(caller_id).saturating_sub(before.routine_bytes(caller_id));
             let charge = caller.max(change.bytes.max(0) as usize);
             let within = within_growth_budget(
-                growth_budget(requested), expansion.sites, charge,
+                growth_budget(goal, requested), expansion.sites, charge,
                 caller_growth.get(&(caller_id, requested)).copied().unwrap_or(0),
                 program_growth[policy], program_growth.iter().sum(),
                 image.bytes.len().saturating_sub(initial_bytes),
@@ -1198,8 +1198,14 @@ mod tests {
 
     #[test]
     fn growth_budgets_are_cumulative_and_inclusive() {
-        let auto = growth_budget(false);
-        let prefer = growth_budget(true);
+        let auto = growth_budget(OptimizationGoal::Balanced, false);
+        let prefer = growth_budget(OptimizationGoal::Balanced, true);
+        let speed = growth_budget(OptimizationGoal::Speed, false);
+        assert!(within_growth_budget(speed, 1, 192, 320, 832, 1088, 1280));
+        assert!(!within_growth_budget(speed, 1, 193, 0, 0, 0, 0));
+        assert!(!within_growth_budget(speed, 1, 192, 321, 0, 0, 0));
+        assert!(!within_growth_budget(speed, 1, 192, 0, 833, 833, 0));
+        assert!(!within_growth_budget(speed, 1, 192, 0, 0, 1089, 0));
         assert!(within_growth_budget(auto, 1, 32, 96, 224, 224, 256));
         assert!(!within_growth_budget(auto, 1, 33, 0, 0, 0, 33));
         assert!(!within_growth_budget(auto, 2, 33, 96, 96, 96, 129));

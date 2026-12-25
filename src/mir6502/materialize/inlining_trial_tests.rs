@@ -178,3 +178,25 @@ fn inline_early_decline_still_allows_later_profitable_groups() {
     assert_eq!(calls_to(&winner, RoutineId(0)), 1);
     assert_eq!(calls_to(&winner, RoutineId(1)), 0);
 }
+
+#[test]
+fn speed_expands_an_automatic_group_after_the_estimate_and_replays_the_winner() {
+    use crate::mir6502::trace::Mir6502Trace;
+    let run = |optimized, goal| {
+        let session = Mir6502Trace::default();
+        let program = modern_trial_program("BYTE input=$600,output=$601 BYTE FUNC ShiftMix(BYTE x) RETURN((((((((((x LSH 5) XOR 1) RSH 5) XOR 2) LSH 5) XOR 3) RSH 5) XOR 4) LSH 5) XOR 5) PROC Main() output=ShiftMix(input) RETURN");
+        let census = analyze(&program);
+        let mut config = Mir6502Config::optimized();
+        config.optimization_goal = goal;
+        let f = if optimized { select::<true> } else { select::<false> };
+        let winner = f(program, census, &config, 0x3000, Runtime::Standalone, &session.context()).unwrap();
+        let events: Vec<_> = session.events().into_iter()
+            .filter(|e| e.kind.starts_with("inline-") || e.kind == "goal-comparison").collect();
+        (winner, events)
+    };
+    let (control, _) = run(true, OptimizationGoal::Balanced);
+    let (winner, events) = run(true, OptimizationGoal::Speed);
+    assert_eq!(calls_to(&control, RoutineId(0)), 1);
+    assert_eq!(calls_to(&winner, RoutineId(0)), 0, "{events:?}");
+    assert_eq!(winner, run(false, OptimizationGoal::Speed).0);
+}
