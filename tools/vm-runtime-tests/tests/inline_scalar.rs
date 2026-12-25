@@ -117,3 +117,61 @@ fn retained_wide_helpers_preserve_results_order_and_nonreturning_faults() {
         }
     }
 }
+
+fn leaf_goal_run(
+    source: &str,
+    runtime: Runtime,
+    goal: actionc::compiler::OptimizationGoal,
+) -> (usize, Vec<(u8, u8)>, u64) {
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
+    let model =
+        actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
+            .unwrap();
+    let sem = actionc::semantic::ir::lower_program(&ast, &model);
+    let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
+    let config = Mir6502Config {
+        optimization_goal: goal,
+        ..Mir6502Config::optimized()
+    };
+    let output =
+        mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime).unwrap();
+    let image = actionc::codegen::format_load_file(&output);
+    let (mut vm, profile) = support::vm_for(runtime);
+    vm.load_atari_object_for_execution(profile, &image).unwrap();
+    let entry = output.run_address;
+    let mut results = Vec::new();
+    let start = vm.cpu().cycles();
+    for x in 0..=255 {
+        let ram = vm.bus_mut().ram_mut();
+        ram.map(0x680, &[0x20, entry as u8, (entry >> 8) as u8, 0xea]).unwrap();
+        ram.write(0x600, x);
+        ram.write(0x601, 0xcc);
+        let sp = vm.cpu().registers().sp;
+        vm.set_pc(0x680);
+        while vm.cpu().registers().pc != 0x683 {
+            assert!(vm.cpu().cycles() - start < 1_000_000);
+            vm.step_cpu().unwrap();
+        }
+        assert_eq!(sp, vm.cpu().registers().sp);
+        let ram = vm.bus().ram();
+        results.push((ram.read(0x601), ram.read(0xa0)));
+    }
+    (image.len(), results, vm.cpu().cycles() - start)
+}
+
+#[test]
+fn size_preserves_the_public_result_without_growing_for_an_inline_request() {
+    use actionc::compiler::OptimizationGoal::{Balanced, Size};
+    let src = "BYTE input=$600,output=$601 INLINE BYTE FUNC Map(BYTE value)
+        IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1)
+        PROC Main() output=Map(input) RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let a = leaf_goal_run(src, runtime, Balanced);
+        let b = leaf_goal_run(src, runtime, Size);
+        assert!(b.0 < a.0, "{runtime:?}: {} vs {}", b.0, a.0);
+        assert_eq!(a.1, b.1);
+        for (x, &(out, _)) in b.1.iter().enumerate() {
+            assert_eq!(out, ((x as u8) << 1) ^ if x >= 128 { 0x1b } else { 0 });
+        }
+    }
+}

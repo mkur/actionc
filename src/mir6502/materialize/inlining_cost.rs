@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::codegen::{AddressingMode, decode_6502_opcode, tracked_emitter::TrackedEmitter};
-use crate::mir6502::{emit, ir::*};
+use crate::mir6502::{emit, goal::Timing, ir::*};
 
 const MIN_CYCLES_PER_SITE: u32 = 4;
 
@@ -715,7 +715,8 @@ pub(super) fn saving(
     leaf: RoutineId,
     origins: &BTreeMap<MirBlockId, MirBlockId>,
     sites: &BTreeMap<MirBlockId, usize>,
-) -> Option<u32> {
+    balanced: bool,
+) -> Option<Timing> {
     let leaf_ranges = before
         .blocks
         .iter()
@@ -764,7 +765,8 @@ pub(super) fn saving(
     {
         return None;
     }
-    let mut total = 0;
+    let mut total = 0u32;
+    let mut uncertain = false;
     for (id, start) in &old_starts {
         let paths =
             |image: &Image, starts: &BTreeMap<MirBlockId, usize>, entry: usize, original: bool| {
@@ -821,14 +823,23 @@ pub(super) fn saving(
             .collect::<Option<Vec<_>>>()?
             .into_iter()
             .min()?;
-        if saved < i64::from(count * MIN_CYCLES_PER_SITE) {
-            // Known paths that fail the saving threshold differ from unknown
-            // cost/control, so requested-inline reports can explain the fallback.
-            return Some(0);
+        if balanced && saved < i64::from(count * MIN_CYCLES_PER_SITE) {
+            // Preserve the old early rejection. No equivalence conclusion can
+            // be drawn from a walk stopped at the first missed threshold.
+            return Some(Timing::Uncertain);
         }
-        total += saved as u32;
+        // A lower bound below zero is inconclusive. Keep checking later
+        // regions for unmatched exits, helpers and relocation hazards.
+        uncertain |= saved < 0;
+        total = total.checked_add(u32::try_from(saved.max(0)).ok()?)?;
     }
-    Some(total)
+    Some(if uncertain {
+        Timing::Uncertain
+    } else if total == 0 {
+        Timing::NoWorse
+    } else {
+        Timing::Faster(total)
+    })
 }
 
 #[cfg(test)]
@@ -909,6 +920,32 @@ mod tests {
             }],
             Bounds { min: 22, max: 24 }
         );
+    }
+
+    #[test]
+    fn missed_threshold_cannot_hide_a_later_unmatched_call() {
+        let ast = crate::parser::parse(&crate::lexer::tokenize("PROC Main() RETURN").unwrap()).unwrap();
+        let sem = crate::semantic::ir::lower_program(&ast, &crate::semantic::analyze(&ast).unwrap());
+        let caller = crate::mir6502::lower_program(&crate::nir::lower_program(&sem))
+            .unwrap().routines.remove(0);
+        let (a, b) = (MirBlockId(0), MirBlockId(1));
+        let leaf = RoutineId(10);
+        let image = |target| Image {
+            bytes: vec![0x60, 0x20, target, 0x30, 0x60, 0x60, 0x60, 0x60],
+            blocks: vec![(caller.id, a, 0..1), (caller.id, b, 1..5), (leaf, a, 5..6)],
+            entries: BTreeMap::from([(5, leaf), (6, RoutineId(11)), (7, RoutineId(12))]),
+            helpers: BTreeMap::new(),
+            nested_arithmetic: BTreeMap::new(),
+            origin: 0x3000,
+            occupied_end: Some(0x3010),
+        };
+        let walk = |target, balanced| saving(
+            &image(6), &image(target), &caller, &caller, leaf,
+            &BTreeMap::from([(a,a), (b,b)]), &BTreeMap::from([(a,1), (b,1)]), balanced,
+        );
+        assert_eq!(walk(7, true), Some(Timing::Uncertain));
+        assert_eq!(walk(7, false), None);
+        assert_eq!(walk(6, false), Some(Timing::NoWorse));
     }
 
     #[test]

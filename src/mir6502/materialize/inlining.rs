@@ -7,6 +7,8 @@ use super::stats::{MirPeepholeStats, maybe_report_peepholes};
 use crate::mir6502::analysis::leaf_routines::{
     LeafCensus, LeafRoutine, caller_supported, return_values,
 };
+use crate::compiler::OptimizationGoal;
+use crate::mir6502::goal::{Change, Timing};
 use crate::mir6502::diagnostics::MirDiagnostic;
 use crate::mir6502::ir::*;
 use crate::mir6502::passes::Mir6502Config;
@@ -740,33 +742,28 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         };
         // All bodies and storage remain in the emitted image: no speculative
         // credit for deleting the original callee, even after its last call.
-        let growth = image.bytes.len().saturating_sub(before.bytes.len());
-        let code_growth = image
-            .routine_bytes(caller_id)
-            .saturating_sub(before.routine_bytes(caller_id));
-        let mut charged = growth.max(code_growth);
-        if !within_growth_budget(
-            growth_budget(requested),
-            expansion.sites,
-            charged,
-            caller_growth
-                .get(&(caller_id, requested))
-                .copied()
-                .unwrap_or(0),
-            program_growth[policy],
-            program_growth.iter().sum(),
-            image.bytes.len().saturating_sub(initial_bytes),
-        ) {
-            stats.record_many(caller_id, "leaf-inline-blocked-budget", count);
-            report_decision(
-                &mut stats,
-                &current,
-                caller_id,
-                callee_id,
-                "declined-growth-budget",
-                Some(charged),
-                None,
+        let goal = config.optimization_goal;
+        let price = |image: &Image| {
+            let change = Change::between(
+                (before.bytes.len(), before.occupied_end),
+                (image.bytes.len(), image.occupied_end),
             );
+            let caller = image.routine_bytes(caller_id).saturating_sub(before.routine_bytes(caller_id));
+            let charge = caller.max(change.bytes.max(0) as usize);
+            let within = within_growth_budget(
+                growth_budget(requested), expansion.sites, charge,
+                caller_growth.get(&(caller_id, requested)).copied().unwrap_or(0),
+                program_growth[policy], program_growth.iter().sum(),
+                image.bytes.len().saturating_sub(initial_bytes),
+            );
+            (change, charge, within)
+        };
+        let (change, mut charged, within) = price(&image);
+        if !within {
+            change.report(trace, goal, "inline", None, charged, Err("declined-growth-budget"));
+            stats.record_many(caller_id, "leaf-inline-blocked-budget", count);
+            report_decision(&mut stats, &current, caller_id, callee_id,
+                "declined-growth-budget", Some(charged), None);
             continue;
         }
         if baseline.routines.len() != trial.routines.len()
@@ -793,19 +790,21 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             .iter()
             .find(|r| r.id == caller_id)
             .unwrap();
-        let estimate = |trial: &MirProgram, image: &Image| {
-            saving(
-                before,
-                image,
-                old_caller,
+        let evaluate = |trial: &MirProgram, image: &Image, change: Change, charge| {
+            let timing = saving(
+                before, image, old_caller,
                 trial.routines.iter().find(|r| r.id == caller_id).unwrap(),
-                callee_id,
-                &expansion.origins,
-                &expansion.sites_by_block,
-            )
+                callee_id, &expansion.origins, &expansion.sites_by_block,
+                goal == OptimizationGoal::Balanced,
+            );
+            let result = timing.ok_or("declined-cost-uncertain").and_then(|cost| {
+                change.decide(goal, cost, matches!(cost, Timing::Faster(_)), true)
+            });
+            change.report(trace, goal, "inline", timing, charge, result);
+            (result, timing)
         };
-        let mut cycles = estimate(&trial, &image);
-        if requested && cycles.is_none_or(|n| n == 0) {
+        let mut decision = evaluate(&trial, &image, change, charged);
+        if requested && decision.0.is_err() {
             // Moving a retained kernel changes branch page penalties even if
             // its instructions are identical. Try bounded placements at existing
             // routine boundaries after this caller. All references remain IDs;
@@ -852,36 +851,17 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                     let Some(alternative_image) = Image::build_traced(&alternative, origin, trace) else {
                         continue;
                     };
-                    let alternative_charge = alternative_image
-                        .bytes
-                        .len()
-                        .saturating_sub(before.bytes.len())
-                        .max(
-                            alternative_image
-                                .routine_bytes(caller_id)
-                                .saturating_sub(before.routine_bytes(caller_id)),
-                        );
-                    if !within_growth_budget(
-                        growth_budget(requested),
-                        expansion.sites,
-                        alternative_charge,
-                        caller_growth
-                            .get(&(caller_id, requested))
-                            .copied()
-                            .unwrap_or(0),
-                        program_growth[policy],
-                        program_growth.iter().sum(),
-                        alternative_image.bytes.len().saturating_sub(initial_bytes),
-                    ) {
+                    let (delta, charge, within) = price(&alternative_image);
+                    if !within {
+                        delta.report(trace, goal, "inline", None, charge, Err("declined-growth-budget"));
                         continue;
                     }
-                    if let Some(saving) =
-                        estimate(&alternative, &alternative_image).filter(|n| *n > 0)
-                    {
+                    let alternative_decision = evaluate(&alternative, &alternative_image, delta, charge);
+                    if alternative_decision.0.is_ok() {
                         trial = alternative;
                         image = alternative_image;
-                        charged = alternative_charge;
-                        cycles = Some(saving);
+                        charged = charge;
+                        decision = alternative_decision;
                         helper_placements.push((helper, anchor));
                         stats.record(caller_id, "leaf-inline-helper-placement");
                         break 'placements;
@@ -889,47 +869,29 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 }
             }
         }
-        let Some(cycles) = cycles else {
-            stats.record_many(caller_id, "leaf-inline-blocked-cost", count);
-            report_decision(
-                &mut stats,
-                &current,
-                caller_id,
-                callee_id,
-                "declined-cost-uncertain",
-                Some(charged),
-                None,
-            );
-            continue;
+        let cycles = match decision.1 {
+            Some(Timing::Faster(n)) => Some(n),
+            Some(Timing::NoWorse) => Some(0),
+            Some(_) if goal == OptimizationGoal::Balanced => Some(0),
+            _ => None,
         };
-        if cycles == 0 {
-            stats.record_many(caller_id, "leaf-inline-blocked-non-improvement", count);
-            report_decision(
-                &mut stats,
-                &current,
-                caller_id,
-                callee_id,
-                "declined-non-improvement",
-                Some(charged),
-                Some(0),
-            );
+        if let Err(reason) = decision.0 {
+            let counter = if decision.1.is_none() {
+                "leaf-inline-blocked-cost"
+            } else {
+                "leaf-inline-blocked-non-improvement"
+            };
+            stats.record_many(caller_id, counter, count);
+            report_decision(&mut stats, &current, caller_id, callee_id, reason, Some(charged), cycles);
             continue;
         }
-        report_decision(
-            &mut stats,
-            &current,
-            caller_id,
-            callee_id,
-            "applied",
-            Some(charged),
-            Some(cycles),
-        );
+        report_decision(&mut stats, &current, caller_id, callee_id, "applied", Some(charged), cycles);
         stats.record_many(caller_id, "leaf-inline-applied", expansion.sites);
         stats.record_many(caller_id, "leaf-inline-growth-bytes", charged);
         stats.record_many(
             caller_id,
             "leaf-inline-estimated-cycles-saved",
-            cycles as usize,
+            cycles.unwrap_or(0) as usize,
         );
         *caller_growth.entry((caller_id, requested)).or_default() += charged;
         program_growth[policy] += charged;
