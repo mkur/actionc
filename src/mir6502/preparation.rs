@@ -115,6 +115,7 @@ impl LinkedLayout {
 
 #[derive(Clone)]
 pub(super) struct Executable {
+    pub outline_proof: Option<Arc<super::outline::Proof>>,
     pub layout: Option<Arc<LinkedLayout>>,
     pub program: MirProgram,
     pub memory: super::analysis::record_bases::MirPhysicalMemory,
@@ -200,9 +201,12 @@ pub(super) fn resume_products(
     // homes are added after core lowering and cannot be copied by ID.
     let spills = control.program.routines.iter().any(|r| !r.frame.spill_zp_slots.is_empty());
     let input = resume.core.product_input(selected, config);
-    let candidate = resume_image(nir, resume, input, config, origin, runtime, trace,
+    let mut candidate = resume_image(nir, resume, input, config, origin, runtime, trace,
         spills.then_some(control), true)?;
     super::parameter_homes::verify_relocation(control, &candidate, retained, selected)?;
+    if candidate.outline_proof.is_some() {
+        super::outline::Proof::placement(&mut candidate, Arc::new(selected.clone()), retained != selected);
+    }
     Ok(candidate)
 }
 
@@ -227,7 +231,7 @@ fn resume_image(
     } else { Vec::new() };
     super::verify::verify_program_at_origin(&program, MirPhase::PostMaterialization, origin)?;
     let mut preservation = super::late_cleanup::preservation::Preservation::new(
-        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization),
+        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || super::outline::enabled(config)),
     );
     preservation.counters = resume.core.counters.clone().for_runtime(runtime);
     let program = super::finish_materialization(
@@ -248,9 +252,11 @@ fn resume_image(
         trace,
         &mut preservation,
     )?;
-    let candidate = super::finalize_image(
+    let proof = super::outline::Proof::retain(config, &program, preservation, &resume.range_source);
+    let mut candidate = super::finalize_image(
         nir, program, origin, runtime, trace, super::FinalImage::Prepared,
     )?;
+    candidate.outline_proof = proof;
     if let Some(before) = spill_baseline.filter(|_| !spill_homes.is_empty()) {
         // Re-emitting the unmodified core provides authoritative addresses for
         // the original spill identities, before downstream cleanup can retire them.

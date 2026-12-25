@@ -150,7 +150,7 @@ pub(super) fn emit_input(
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirEmissionSummary, Vec<MirDiagnostic>> {
     let view = if physical_memory { View::Physical(references) } else { View::Plain };
-    emit_with_layout(input, emitter, view, trace).map(|(summary, _)| summary)
+    emit_with_layout(input, emitter, view, trace, None).map(|(summary, _)| summary)
 }
 
 enum View<'a> {
@@ -215,7 +215,7 @@ pub(super) fn measure_selector(
     trace: &Trace,
 ) -> Option<SelectorMeasurement> {
     let mut emitter = TrackedEmitter::with_origin(input.origin());
-    let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace).ok()?;
+    let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace, None).ok()?;
     let bytes = emitter.finish_with_relocations().ok()?.bytes.len();
     Some(SelectorMeasurement {
         layout,
@@ -324,11 +324,23 @@ fn populate_physical_memory(
     }
 }
 
+pub(super) fn emit_outlined(
+    input: &PreEmission<'_>,
+    emitter: &mut TrackedEmitter,
+    references: &[&MirProgram],
+    trace: &Trace,
+    plan: &std::sync::Arc<super::outline::Plan>,
+) -> Result<MirEmissionSummary, Vec<MirDiagnostic>> {
+    emit_with_layout(input, emitter, View::Physical(references), trace, Some(plan))
+        .map(|(summary, _)| summary)
+}
+
 fn emit_with_layout(
     input: &PreEmission<'_>,
     emitter: &mut TrackedEmitter,
     view: View<'_>,
     trace: &Trace,
+    outline: Option<&std::sync::Arc<super::outline::Plan>>,
 ) -> Result<(MirEmissionSummary, MirObjectLayout), Vec<MirDiagnostic>> {
     let mir = input.program();
     let origin = input.origin();
@@ -347,8 +359,9 @@ fn emit_with_layout(
         let mut converged = false;
         for _ in 0..16 {
             let mut iteration_diagnostics = Vec::new();
-            let candidate =
+            let mut candidate =
                 MirObjectLayout::new(mir, origin, Some(deferred_base), &mut iteration_diagnostics);
+            candidate.outline = outline.cloned();
             let (emitted_size, candidate_branch_plan) = emitted_size_for_layout_traced(
                 mir,
                 origin,
@@ -397,6 +410,7 @@ fn emit_with_layout(
         for routine in &mir.routines {
             emit_routine(&mut ctx, routine, emitter);
         }
+        emit_outline(&mut ctx, emitter);
         if ctx.diagnostics.is_empty() {
             Ok((ctx.summary, ctx.layout))
         } else {
@@ -493,6 +507,7 @@ fn emission_probe_for_layout_traced(
     for routine in &mir.routines {
         emit_routine(&mut ctx, routine, &mut emitter);
     }
+    emit_outline(&mut ctx, &mut emitter);
     (emitter.position() as u16, ctx.measurements, ctx.diagnostics)
 }
 
@@ -703,6 +718,7 @@ struct MirEmitContext<'a> {
     measurements: MirEmissionMeasurements,
     record_machine_blocks: bool,
     scaled_y_offset: Option<u16>,
+    outlined_call: bool,
     trace: crate::mir6502::trace::Trace,
 }
 
@@ -729,6 +745,7 @@ impl<'a> MirEmitContext<'a> {
             measurements: MirEmissionMeasurements::default(),
             record_machine_blocks: false,
             scaled_y_offset: None,
+            outlined_call: false,
             trace: crate::mir6502::trace::Trace::disabled(),
         }
     }
@@ -736,6 +753,7 @@ impl<'a> MirEmitContext<'a> {
 
 #[derive(Debug, Default, Clone)]
 struct MirObjectLayout {
+    outline: Option<std::sync::Arc<super::outline::Plan>>,
     globals: HashMap<SymbolId, MirStoragePlacement>,
     statics: HashMap<SymbolId, MirStoragePlacement>,
     routine_storage: HashMap<RoutineId, MirRoutineStorageLayout>,
@@ -900,6 +918,28 @@ impl MirStorageLayoutProof {
             } => Some(*address),
             _ => None,
         }
+    }
+
+    /// Shortening code may slide the deferred area as a whole. Inline data,
+    /// fixed cells, spills, register homes and descriptor backing stay put.
+    pub(super) fn matches_after_code_resize(
+        &self, other: &Self, origin: u16, old_len: usize, new_len: usize,
+    ) -> bool {
+        let old_end = usize::from(origin) + old_len;
+        let new_end = usize::from(origin) + new_len;
+        let mut expected = self.clone();
+        let relocate = |placement: &mut MirStoragePlacement| {
+            if let MirStoragePlacement::Absolute { address, output_relative: true, .. } = placement
+                && let Some(offset) = usize::from(*address).checked_sub(old_end)
+            {
+                *address = u16::try_from(new_end + offset).ok()?;
+            }
+            Some(())
+        };
+        let mut deferred = expected.globals.values_mut().chain(
+            expected.routines.values_mut().flat_map(|r| r.locals.values_mut().chain(r.params.values_mut()))
+        );
+        deferred.all(|p| relocate(p).is_some()) && &expected == other
     }
 
     pub(super) fn preserves_surviving_storage(
@@ -2376,6 +2416,14 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
                     true,
                 );
                 continue;
+            }
+            if let Some(plan) = &ctx.layout.outline {
+                ctx.outlined_call = matches!(op, MirOp::MaterializeIndexedAddress { .. })
+                    && plan.sites.contains(&(routine.id, block.id, op_index));
+                if ctx.outlined_call && super::outline::Recipe::from_op(op).as_ref() != Some(&plan.recipe) {
+                    unsupported(ctx, routine.id, block.id, "stale outlined address site");
+                    return;
+                }
             }
             emit_op(ctx, routine.id, block.id, op, emitter);
             if ctx.summary.storage_layout.is_some() && matches!(op, MirOp::MaterializeIndexedAddress {
@@ -5077,6 +5125,24 @@ fn emit_scaled_y_index_plus_base_to_pointer(
     }
 
     emit_value_to_a(ctx, routine, block, &index_lo, emitter);
+    if ctx.outlined_call {
+        emitter.emit_jsr_label(super::outline::LABEL, SYNTHETIC_SPAN);
+    } else if !emit_scaled_y_suffix(ctx, routine, block, base_lo, base_hi, pointer_slot, emitter) {
+        return false;
+    }
+    ctx.scaled_y_offset = Some(0);
+    true
+}
+
+fn emit_scaled_y_suffix(
+    ctx: &mut MirEmitContext<'_>,
+    routine: RoutineId,
+    block: MirBlockId,
+    base_lo: &MirValue,
+    base_hi: &MirValue,
+    pointer_slot: u8,
+    emitter: &mut TrackedEmitter,
+) -> bool {
     emitter.emit_asl_a();
     emitter.emit_tay();
     emit_value_to_a(ctx, routine, block, base_lo, emitter);
@@ -5087,8 +5153,27 @@ fn emit_scaled_y_index_plus_base_to_pointer(
         ResolvedMem::ZeroPage(pointer_slot.saturating_add(1)),
         emitter,
     );
-    ctx.scaled_y_offset = Some(0);
     true
+}
+
+// Called by every relaxation probe and the final pass. No selection is
+// performed here. The label is private and has no source ABI signature.
+fn emit_outline(ctx: &mut MirEmitContext<'_>, emitter: &mut TrackedEmitter) {
+    use super::outline::LABEL;
+    let Some(plan) = ctx.layout.outline.clone() else { return };
+    let Some(&(owner, block, _)) = plan.sites.first() else { return };
+    let value = |offset| MirValue::PointerCell(MirMem::Global { id: plan.recipe.id, offset });
+    bind_label(ctx, emitter, owner, None, LABEL.into());
+    let start = current_address(ctx, emitter);
+    if !emit_scaled_y_suffix(ctx, owner, block, &value(0), &value(1), plan.recipe.pair, emitter) {
+        unsupported(ctx, owner, block, "unplaced outlined address");
+        return;
+    }
+    emitter.emit_rts();
+    ctx.summary.routine_addresses.push(RoutineAddress { name: LABEL.into(), address: start });
+    ctx.summary.routine_ranges.push(RoutineRange {
+        name: LABEL.into(), start, end: current_address(ctx, emitter),
+    });
 }
 
 fn can_emit_scaled_y_base_byte(

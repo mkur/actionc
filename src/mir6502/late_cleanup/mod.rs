@@ -625,6 +625,29 @@ pub(super) fn select(
     )
 }
 
+/// Repeat only the chosen cleanup under the outlined layout. A different
+/// frame inventory (including later spill compaction) needs its own proof.
+pub(super) fn replay_cleanup(
+    selected: &MirProgram, preservation: &Preservation, memory: &MirPhysicalMemory,
+    config: &Mir6502Config, origin: u16, trace: &Trace,
+) -> bool {
+    let Some(baseline) = preservation.selected() else { return false };
+    if baseline == selected { return true; }
+    if !config.enable_late_private_store_cleanup
+        || baseline.routines.iter().zip(&selected.routines).any(|(a,b)| a.frame != b.frame)
+    {
+        return false;
+    }
+    let references = preservation.references(baseline);
+    let facts = (config.enable_scoped_storage_observation
+        && baseline.routines.iter().any(|r| !r.frame.resident_bytes().is_empty()))
+        .then(|| InvocationHomes::with_references_and_calls(
+            baseline, &references, config.acyclic_call_homes_enabled(), origin,
+        ));
+    apply_traced(&RewriteInput::new(baseline), Some(memory), config, trace,
+        "outlined-layout-replay", facts.as_ref()).is_ok_and(|c| c.program == *selected)
+}
+
 fn select_definitions(
     baseline: MirProgram,
     preservation: &Preservation,

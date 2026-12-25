@@ -54,6 +54,15 @@ impl Preservation {
         }
     }
 
+    pub(in crate::mir6502) fn selected(&self) -> Option<&MirProgram> {
+        if self.untracked { return None; }
+        self.decisions.last().map(|d| &d.selected).or(self.core.as_ref())
+    }
+
+    pub(in crate::mir6502) fn range_input(&self) -> Option<&MirProgram> {
+        self.decisions.iter().find(|d| d.family == Family::CheckedRanges).map(|d| &d.before)
+    }
+
     pub fn covers(&self, program: &MirProgram) -> bool {
         !self.untracked
             && self

@@ -672,7 +672,7 @@ fn prepare_program_for_emission(
 ) -> Result<(MirProgram, Option<preparation::Resume>), Vec<MirDiagnostic>> {
     let prepared = prepare_emission_input(nir, lower_program(nir)?, origin, config, runtime, trace)?;
     PreEmission::new(&prepared.0, origin).verify_prepared()?;
-    Ok(prepared)
+    Ok((prepared.0, prepared.1))
 }
 
 fn prepare_emission_input(
@@ -682,18 +682,19 @@ fn prepare_emission_input(
     config: &Mir6502Config,
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
-) -> Result<(MirProgram, Option<preparation::Resume>), Vec<MirDiagnostic>> {
+) -> Result<(MirProgram, Option<preparation::Resume>, Option<std::sync::Arc<outline::Proof>>), Vec<MirDiagnostic>> {
     trace.bind_routines(&mir);
     trace.snapshot("lowered", &mir);
     let range_source = (config.enable_peepholes && config.enable_pointer_call_retention
         && config.enable_checked_range_pointer_retention && !mir.machine_blocks.is_empty()).then(|| mir.clone());
     let mut preservation = late_cleanup::preservation::Preservation::new(
-        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization));
+        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || outline::enabled(config)));
     let mut core = None;
     let mir = materialize_program_with_origin_and_runtime_preserving(
         mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
     let mir = finish_emission_preparation(nir, mir, &range_source, config, runtime, trace, &mut preservation)?;
-    Ok((mir, core.map(|core| preparation::Resume { core, range_source })))
+    let proof = outline::Proof::retain(config, &mir, preservation, &range_source);
+    Ok((mir, core.map(|core| preparation::Resume { core, range_source }), proof))
 }
 
 fn finish_emission_preparation(
@@ -728,17 +729,17 @@ fn generate_output_impl(
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
     let selected = select_image(nir, origin, config, runtime, trace)?;
-    if config.enable_peepholes && config.enable_address_outlining
-        && config.optimization_goal == crate::compiler::OptimizationGoal::Size
-    {
-        let _ = outline::discover(&selected, trace);
-    }
+    // Price loop rotations at the final helper and branch addresses.
+    let (selected, outline) = outline::select(selected, nir, config, runtime, trace);
     if config.enable_register_value_reuse {
         trace.selected_register_reuse(&selected.program);
     }
     let selected = if config.enable_peepholes && config.enable_loop_layout {
         loop_layout::select(selected, trace, |program, trial| {
-            finalize_output(nir, program, origin, runtime, trial)
+            match &outline {
+                Some(plan) => finalize_image(nir, program, origin, runtime, trial, FinalImage::Outlined(plan)),
+                None => finalize_output(nir, program, origin, runtime, trial),
+            }
         })
     } else {
         selected
@@ -759,11 +760,15 @@ fn select_image(
     byte_products::select(
         lower_program(nir)?, config, trace,
         |mir, config, _| {
-            let (mir, resume) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
-            let baseline = finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)?;
-            let (selected, input) = parameter_homes::select_output(
+            let (mir, resume, proof) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
+            let mut baseline = finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)?;
+            baseline.outline_proof = proof;
+            let (mut selected, input) = parameter_homes::select_output(
                 nir, baseline, resume.as_ref(), config, origin, runtime, trace,
             );
+            if let Some(input) = &input {
+                outline::Proof::placement(&mut selected, std::sync::Arc::clone(input), false);
+            }
             Ok((selected, resume.zip(input)))
         },
         |(_, input)| input,
@@ -790,7 +795,8 @@ fn finalize_output(
     finalize_image(nir, mir, origin, runtime, trace, FinalImage::Raw)
 }
 
-enum FinalImage {
+enum FinalImage<'a> {
+    Outlined(&'a outline::Selected),
     Prepared,
     Raw,
 }
@@ -808,7 +814,14 @@ fn finalize_image(
     let trace_snapshot = trace.snapshot("pre-emission", &mir);
     let final_emission = trace.child("final-emission", "final-artifact")
         .with_artifact_snapshot(trace_snapshot);
-    let mut summary = emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?;
+    let mut summary = match image {
+        FinalImage::Outlined(selection) => {
+            let mut sources = selection.references();
+            sources.push(&mir);
+            emit::emit_outlined(&input, &mut emitter, &sources, &final_emission, &selection.plan)?
+        }
+        _ => emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?,
+    };
     let emission = emitter.finish_with_relocations().map_err(|diagnostics| {
         diagnostics
             .into_iter()
@@ -841,7 +854,7 @@ fn finalize_image(
         }
         span.is_some()
     });
-    Ok(preparation::Executable { layout, output, costs, memory, program: mir, trace_snapshot })
+    Ok(preparation::Executable { layout, output, costs, memory, program: mir, trace_snapshot, outline_proof: None })
 }
 
 /// Diagnostic metadata only. Callable meaning comes from verified NIR by ID;

@@ -7,7 +7,7 @@ mod inline;
 pub(super) mod scales;
 
 use super::materialize::inline_products;
-use inline::Check;
+pub(super) use inline::Check;
 
 use super::ir::*;
 use super::{Mir6502Config, MirDiagnostic, MirPeepholeReportMode, trace::Trace};
