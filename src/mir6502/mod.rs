@@ -735,7 +735,7 @@ fn generate_output_impl(
         trace.selected_register_reuse(&selected.program);
     }
     let selected = if config.enable_peepholes && config.enable_loop_layout {
-        loop_layout::select(selected, trace, |program, trial| {
+        loop_layout::select(selected, trace, outline.as_ref().map(|s| s.plan.as_ref()), |program, trial| {
             match &outline {
                 Some(plan) => finalize_image(nir, program, origin, runtime, trial, FinalImage::Outlined(plan)),
                 None => finalize_output(nir, program, origin, runtime, trial),

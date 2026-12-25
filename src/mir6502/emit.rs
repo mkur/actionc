@@ -51,6 +51,7 @@ pub(super) fn routine_costs(mir: &MirProgram, summary: &MirEmissionSummary) -> s
 pub(super) struct MirEmissionSummary {
     pub occupied_end: Option<u32>,
     pub scaled_sites: super::outline::Sites,
+    pub calls: super::outline::CallLayout,
     pub physical_memory: super::analysis::record_bases::MirPhysicalMemory,
     pub storage_layout: Option<MirStorageLayoutProof>,
     /// Final instruction ranges, after layout and branch relaxation. Internal
@@ -2374,6 +2375,12 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
     let routine_label = ctx.layout.routine_label(routine.id);
     bind_label(ctx, emitter, routine.id, None, routine_label);
     let routine_start = current_address(ctx, emitter);
+    let physical = ctx.summary.storage_layout.is_some();
+    if physical {
+        ctx.summary.calls.entries.insert(routine.id, emitter.position());
+    }
+    let record_calls = physical && routine.blocks.iter().flat_map(|b| &b.ops)
+        .any(|op| super::outline::Recipe::from_op(op).is_some());
     ctx.summary.routine_addresses.push(RoutineAddress {
         name: routine.name.clone(),
         address: routine_start,
@@ -2419,14 +2426,19 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             }
             if let Some(plan) = &ctx.layout.outline {
                 ctx.outlined_call = matches!(op, MirOp::MaterializeIndexedAddress { .. })
-                    && plan.sites.contains(&(routine.id, block.id, op_index));
+                    && plan.contains(&(routine.id, block.id, op_index));
                 if ctx.outlined_call && super::outline::Recipe::from_op(op).as_ref() != Some(&plan.recipe) {
                     unsupported(ctx, routine.id, block.id, "stale outlined address site");
                     return;
                 }
             }
             emit_op(ctx, routine.id, block.id, op, emitter);
-            if ctx.summary.storage_layout.is_some() && matches!(op, MirOp::MaterializeIndexedAddress {
+            if record_calls && let MirOp::Call {target: MirCallTarget::Routine(target), ..} = op {
+                ctx.summary.calls.direct.insert(
+                    (routine.id, block.id, op_index), (*target, start..emitter.position()),
+                );
+            }
+            if physical && matches!(op, MirOp::MaterializeIndexedAddress {
                 consumer: MirAddressConsumer::ScaledIndirectIndexedY(_), scale: 2, ..
             }) {
                 ctx.summary.scaled_sites.insert(
@@ -5161,7 +5173,7 @@ fn emit_scaled_y_suffix(
 fn emit_outline(ctx: &mut MirEmitContext<'_>, emitter: &mut TrackedEmitter) {
     use super::outline::LABEL;
     let Some(plan) = ctx.layout.outline.clone() else { return };
-    let Some(&(owner, block, _)) = plan.sites.first() else { return };
+    let Some(&(owner, block, _)) = plan.first() else { return };
     let value = |offset| MirValue::PointerCell(MirMem::Global { id: plan.recipe.id, offset });
     bind_label(ctx, emitter, owner, None, LABEL.into());
     let start = current_address(ctx, emitter);

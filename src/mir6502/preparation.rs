@@ -94,6 +94,7 @@ pub(super) struct SelectedPlacement {
 /// Kept with the winning image, never with a resumable input checkpoint.
 pub(super) struct LinkedLayout {
     pub scaled_sites: super::outline::Sites,
+    pub calls: super::outline::CallLayout,
     pub occupied_end: Option<u32>,
     pub storage: super::emit::MirStorageLayoutProof,
     pub blocks: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
@@ -105,6 +106,7 @@ impl LinkedLayout {
         (summary.block_ranges.len() == summary.terminators.len()).then_some(())?;
         Some(Arc::new(Self {
             scaled_sites: std::mem::take(&mut summary.scaled_sites),
+            calls: std::mem::take(&mut summary.calls),
             occupied_end: summary.occupied_end,
             storage: summary.storage_layout.take()?,
             blocks: std::mem::take(&mut summary.block_ranges),

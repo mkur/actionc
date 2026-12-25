@@ -264,6 +264,7 @@ fn proposals(image: &Image<'_>, plans: Vec<Plan>, trace: &Trace) -> Vec<Change> 
 pub(super) fn select(
     control: Executable,
     trace: &Trace,
+    outline: Option<&super::outline::Plan>,
     finalize: impl FnOnce(MirProgram, &Trace) -> Result<Executable, Vec<super::MirDiagnostic>>,
 ) -> Executable {
     let mut plans: Vec<_> = control.program.routines.iter().flat_map(discover).collect();
@@ -299,6 +300,9 @@ pub(super) fn select(
         .map_err(|_| "finalization")
         .and_then(|trial| {
             validation::check(&image, &trial, &changes)?;
+            if let Some(plan) = outline {
+                plan.check_image(&trial)?;
+            }
             Ok(trial)
         });
     let outcome = match &result {

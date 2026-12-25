@@ -11,6 +11,9 @@ use crate::nir::SymbolId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+mod stack;
+pub(super) use stack::CallLayout;
+
 type Key = (RoutineId, MirBlockId, usize);
 pub(super) type Sites = BTreeMap<Key, Range<usize>>;
 const SUFFIX: usize = 14;
@@ -24,7 +27,7 @@ pub(super) struct Recipe {
 #[derive(Clone, Debug)]
 pub(super) struct Plan {
     pub recipe: Recipe,
-    pub sites: BTreeSet<Key>,
+    sites: BTreeMap<Key, stack::Witness>,
 }
 
 fn savings(n: usize) -> Option<usize> {
@@ -131,49 +134,6 @@ impl Recipe {
     }
 }
 
-// A preceding ordinary call on every path establishes space for the two
-// transient stack bytes at the same ABI depth. A tail transfer never does.
-fn stack_witnesses(r: &MirRoutine) -> Option<(MirDominance, Vec<MirSite>)> {
-    if !matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry) {
-        return None;
-    }
-    let mut calls = vec![];
-    for block in &r.blocks {
-        for (i, op) in block.ops.iter().enumerate() {
-            match op {
-                MirOp::MachineBlock { .. }
-                | MirOp::Barrier { .. }
-                | MirOp::Call {
-                    target: MirCallTarget::Indirect { .. },
-                    ..
-                } => return None,
-                MirOp::Call { effects, .. }
-                    if effects.stack_depth_delta.is_some_and(|d| d != 0) =>
-                {
-                    return None;
-                }
-                MirOp::Call {
-                    target: MirCallTarget::Routine(_),
-                    ..
-                } if i + 1 != block.ops.len() || !emit::is_tail_call(r, block) => {
-                    calls.push(MirSite::Op {
-                        block: block.id,
-                        op_index: i,
-                    })
-                }
-                _ => {}
-            }
-        }
-    }
-    if calls.is_empty() {
-        return None;
-    }
-    Some((
-        MirDominance::from_cfg(&MirCfg::from_routine(r).ok()?),
-        calls,
-    ))
-}
-
 pub(super) fn discover(image: &Executable, trace: &Trace) -> Option<Plan> {
     let layout = image.layout.as_ref()?;
     if layout.scaled_sites.len() < 2 {
@@ -183,8 +143,9 @@ pub(super) fn discover(image: &Executable, trace: &Trace) -> Option<Plan> {
         trace.skipped("address-outlining", "stack-observation");
         return None;
     }
-    let mut groups = BTreeMap::<Recipe, BTreeSet<Key>>::new();
+    let mut groups = BTreeMap::<Recipe, BTreeMap<Key, stack::Witness>>::new();
     let (mut unsupported, mut stack, mut physical) = (0usize, 0usize, 0usize);
+    let (mut owner_rejected, mut missing, mut invalid) = (0usize, 0usize, 0usize);
     let mut covered = BTreeSet::new();
     for r in &image.program.routines {
         if layout
@@ -195,7 +156,7 @@ pub(super) fn discover(image: &Executable, trace: &Trace) -> Option<Plan> {
         {
             continue;
         }
-        let witnesses = stack_witnesses(r);
+        let witnesses = stack::Owner::new(r);
         for b in &r.blocks {
             for (i, op) in b.ops.iter().enumerate() {
                 let key = (r.id, b.id, i);
@@ -210,10 +171,18 @@ pub(super) fn discover(image: &Executable, trace: &Trace) -> Option<Plan> {
                     block: b.id,
                     op_index: i,
                 };
-                if !witnesses
-                    .as_ref()
-                    .is_some_and(|(dom, calls)| calls.iter().any(|c| dom.site_dominates(*c, here)))
-                {
+                let Some(owner) = &witnesses else {
+                    owner_rejected += 1;
+                    stack += 1;
+                    continue;
+                };
+                let Some(call) = owner.witness(here) else {
+                    missing += 1;
+                    stack += 1;
+                    continue;
+                };
+                if !call.linked(image, key) {
+                    invalid += 1;
                     stack += 1;
                     continue;
                 }
@@ -225,11 +194,11 @@ pub(super) fn discover(image: &Executable, trace: &Trace) -> Option<Plan> {
                 if !(start..range.end).all(|pc| covered.insert(pc)) {
                     return None;
                 }
-                groups.entry(recipe).or_default().insert(key);
+                groups.entry(recipe).or_default().insert(key, call);
             }
         }
     }
-    let eligible = groups.values().map(BTreeSet::len).sum::<usize>();
+    let eligible = groups.values().map(BTreeMap::len).sum::<usize>();
     let plan = groups
         .into_iter()
         .filter_map(|(recipe, sites)| {
@@ -240,6 +209,7 @@ pub(super) fn discover(image: &Executable, trace: &Trace) -> Option<Plan> {
         .map(|(_, plan)| plan);
     trace.event("outline-discovery", || serde_json::json!({
         "unsupported_recipe":unsupported, "no_stack_witness":stack,
+        "owner_rejected":owner_rejected, "missing_call":missing, "invalid_linked_call":invalid,
         "physical_mismatch":physical, "eligible":eligible,
         "candidates":layout.scaled_sites.len(), "sites":plan.as_ref().map(|p|p.sites.len()).unwrap_or(0),
         "estimated_saving":plan.as_ref().and_then(|p|savings(p.sites.len())),
@@ -377,16 +347,45 @@ impl Proof {
 }
 
 impl Plan {
+    pub fn contains(&self, key: &Key) -> bool {
+        self.sites.contains_key(key)
+    }
+    pub fn first(&self) -> Option<&Key> {
+        self.sites.keys().next()
+    }
+
+    fn check_calls(&self, image: &Executable) -> Result<(), &'static str> {
+        // The only allowed MIR change after discovery is a block permutation.
+        // Recheck the retained operation, never search for an alternative call.
+        for (&key, &call) in &self.sites {
+            let MirSite::Op { block, op_index } = call.site else {
+                return Err("invalid-call-site");
+            };
+            let r = image
+                .program
+                .routines
+                .iter()
+                .find(|r| r.id == key.0)
+                .ok_or("missing-owner")?;
+            let b = r
+                .blocks
+                .iter()
+                .find(|b| b.id == block)
+                .ok_or("missing-call-block")?;
+            if !matches!(b.ops.get(op_index),Some(MirOp::Call {target: MirCallTarget::Routine(id),..}) if *id == call.target)
+                || (op_index + 1 == b.ops.len() && emit::is_tail_call(r, b))
+                || !call.linked(image, key)
+            {
+                return Err("invalid-linked-call");
+            }
+        }
+        Ok(())
+    }
+
     fn realized(&self, before: &Executable, after: &Executable) -> Result<(), &'static str> {
         let old = before.layout.as_ref().ok_or("missing-control")?;
         let new = after.layout.as_ref().ok_or("missing-layout")?;
         let output = &after.output;
-        let helper = output
-            .bytes
-            .len()
-            .checked_sub(SUFFIX + 1)
-            .ok_or("missing-helper")?;
-        let owner = self.sites.first().ok_or("empty-group")?.0;
         if before.program != after.program
             || before.output.origin != output.origin
             || old.scaled_sites.keys().ne(new.scaled_sites.keys())
@@ -401,16 +400,10 @@ impl Plan {
         ) {
             return Err("changed-storage");
         }
-        let dest = output
-            .origin
-            .checked_add(u16::try_from(helper).map_err(|_| "helper-overflow")?)
-            .ok_or("helper-overflow")?;
-        let Some((last, retained)) = output.routine_addresses.split_last() else {
+        let Some((_, retained)) = output.routine_addresses.split_last() else {
             return Err("missing-helper");
         };
-        if last.name != LABEL
-            || last.address != dest
-            || retained.len() != before.output.routine_addresses.len()
+        if retained.len() != before.output.routine_addresses.len()
             || before
                 .output
                 .routine_addresses
@@ -426,24 +419,12 @@ impl Plan {
         {
             return Err("changed-interface");
         }
-        if !self.recipe.matches(after, owner, helper) || output.bytes.last() != Some(&0x60) {
-            return Err("helper-body");
-        }
-        if !super::parameter_homes::unobserved_stack_page(&after.program, &after.memory) {
-            return Err("stack-observation");
-        }
-        let mut calls = BTreeSet::new();
-        for key in &self.sites {
+        self.check_calls(before)?;
+        self.check_image(after)?;
+        for key in self.sites.keys() {
             let from = old.scaled_sites.get(key).ok_or("missing-site")?.clone();
             let to = new.scaled_sites.get(key).ok_or("missing-site")?.clone();
             let jsr = to.end.checked_sub(3).ok_or("missing-jsr")?;
-            if to.start > jsr
-                || output.bytes.get(jsr) != Some(&0x20)
-                || output.bytes.get(jsr + 1..to.end) != Some(dest.to_le_bytes().as_slice())
-                || !calls.insert(jsr + 1)
-            {
-                return Err("invalid-jsr");
-            }
             if before
                 .output
                 .bytes
@@ -468,6 +449,47 @@ impl Plan {
         };
         if deferred(&before.output) != deferred(output) {
             return Err("changed-deferred-references");
+        }
+        Ok(())
+    }
+
+    pub fn check_image(&self, after: &Executable) -> Result<(), &'static str> {
+        self.check_calls(after)?;
+        let new = after.layout.as_ref().ok_or("missing-layout")?;
+        let output = &after.output;
+        let helper = output
+            .bytes
+            .len()
+            .checked_sub(SUFFIX + 1)
+            .ok_or("missing-helper")?;
+        let owner = self.first().ok_or("empty-group")?.0;
+        let dest = output
+            .origin
+            .checked_add(u16::try_from(helper).map_err(|_| "helper-overflow")?)
+            .ok_or("helper-overflow")?;
+        let Some((last, _)) = output.routine_addresses.split_last() else {
+            return Err("missing-helper");
+        };
+        if last.name != LABEL || last.address != dest {
+            return Err("changed-helper");
+        }
+        if !self.recipe.matches(after, owner, helper) || output.bytes.last() != Some(&0x60) {
+            return Err("helper-body");
+        }
+        if !super::parameter_homes::unobserved_stack_page(&after.program, &after.memory) {
+            return Err("stack-observation");
+        }
+        let mut calls = BTreeSet::new();
+        for key in self.sites.keys() {
+            let to = new.scaled_sites.get(key).ok_or("missing-site")?.clone();
+            let jsr = to.end.checked_sub(3).ok_or("missing-jsr")?;
+            if to.start > jsr
+                || output.bytes.get(jsr) != Some(&0x20)
+                || output.bytes.get(jsr + 1..to.end) != Some(dest.to_le_bytes().as_slice())
+                || !calls.insert(jsr + 1)
+            {
+                return Err("invalid-jsr");
+            }
         }
         for r in &output.relocations {
             let target = i64::from(r.target_offset) + i64::from(r.addend);
@@ -610,271 +632,4 @@ pub(super) fn select(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::mir6502::{Mir6502Config, select_image};
-    use crate::runtime::Runtime;
-    const SOURCE: &str = "CARD POINTER table
-        BYTE k=$600 CARD out=$604, other=$606
-        PROC Touch() k==+1 RETURN
-        PROC Read() Touch() out=table(k) RETURN
-        PROC Main() table=$70F1 Read() other=table(k) table(k)=out+1 RETURN";
-
-    fn nir(src: &str) -> crate::nir::NirProgram {
-        let ast = crate::parser::parse(&crate::lexer::tokenize(src).unwrap()).unwrap();
-        let model =
-            crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
-                .unwrap();
-        let sem = crate::semantic::ir::lower_program(&ast, &model);
-        crate::nir::optimize_program(&crate::nir::lower_program(&sem)).unwrap()
-    }
-    fn image(src: &str) -> Executable {
-        select_image(
-            &nir(src),
-            0x3000,
-            &Mir6502Config::optimized(),
-            Runtime::Standalone,
-            &Trace::disabled(),
-        )
-        .unwrap()
-    }
-    #[test]
-    fn typed_group_requires_stack_space_and_valid_relocations() {
-        let trace = Trace::disabled();
-        let mut control = image(SOURCE);
-        let plan = discover(&control, &trace).unwrap();
-        assert_eq!(plan.sites.len(), 3);
-        assert_eq!(savings(1), None);
-        assert_eq!(savings(2), Some(7));
-        assert_eq!(savings(21), Some(216));
-        let offset = control
-            .layout
-            .as_ref()
-            .unwrap()
-            .scaled_sites
-            .values()
-            .next()
-            .unwrap()
-            .end
-            - SUFFIX;
-        let owner = plan.sites.first().unwrap().0;
-        let mut recipe = plan.recipe.clone();
-        recipe.pair = 0xae;
-        assert!(!recipe.matches(&control, owner, offset));
-        recipe.pair = plan.recipe.pair;
-        recipe.id = SymbolId(recipe.id.0 + 1);
-        assert!(!recipe.matches(&control, owner, offset));
-        control.output.relocations[0].target_offset = offset as u16 + 1;
-        assert!(!plan.recipe.matches(&control, owner, offset));
-        assert!(discover(&image(&SOURCE.replace("Read() other", "other")), &trace).is_none());
-        assert!(discover(&image(&SOURCE.replace("$604", "$17A")), &trace).is_none());
-    }
-
-    #[test]
-    fn one_group_reuses_the_selected_baseline() {
-        use crate::mir6502::trace::Mir6502Trace;
-        let n = nir(SOURCE);
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
-            let mut cfg = Mir6502Config::optimized();
-            cfg.optimization_goal = OptimizationGoal::Size;
-            let run = |cfg: &Mir6502Config| {
-                let mut trace = Mir6502Trace::default();
-                let out = crate::mir6502::generate_output_with_trace(
-                    &n, 0x3000, cfg, runtime, &mut trace,
-                )
-                .unwrap();
-                (out, trace)
-            };
-            cfg.enable_address_outlining = false;
-            let (old, baseline) = run(&cfg);
-            cfg.enable_address_outlining = true;
-            let (new, trace) = run(&cfg);
-            assert_eq!(trace.manifest()["work"]["outline_trials"], 1);
-            let emissions = |t: &Mir6502Trace| {
-                t.manifest()["work"]["emission_invocations"]
-                    .as_u64()
-                    .unwrap()
-            };
-            assert_eq!(emissions(&trace), emissions(&baseline) + 1);
-            assert_eq!(
-                old.bytes.len(),
-                new.bytes.len() + 18,
-                "{:?}",
-                trace
-                    .events()
-                    .iter()
-                    .filter(|e| e.kind == "goal-comparison")
-                    .collect::<Vec<_>>()
-            );
-            assert!(new.routine_addresses.iter().any(|r| r.name == LABEL));
-            let mut short = Mir6502Trace::new(crate::mir6502::trace::TraceOptions {
-                routines: vec!["Read".into()],
-                max_bytes: 32,
-                ..Default::default()
-            });
-            assert_eq!(
-                crate::mir6502::generate_output_with_trace(&n, 0x3000, &cfg, runtime, &mut short)
-                    .unwrap(),
-                new
-            );
-            assert_eq!(short.manifest()["status"], "truncated");
-            assert_eq!(short.manifest()["work"], trace.manifest()["work"]);
-            assert!(!trace.manifest()["final_snapshot"].is_null());
-            for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
-                cfg.optimization_goal = goal;
-                let (out, t) = run(&cfg);
-                assert_eq!(out, old);
-                assert!(t.manifest()["work"]["outline_trials"].is_null());
-            }
-            cfg.optimization_goal = OptimizationGoal::Size;
-            cfg.enable_peepholes = false;
-            assert!(run(&cfg).1.manifest()["work"]["outline_trials"].is_null());
-        }
-    }
-
-    #[test]
-    fn failed_replay_keeps_the_control_and_its_trace() {
-        let n = nir(SOURCE);
-        let runtime = Runtime::ActionCart;
-        let cfg = Mir6502Config {
-            enable_address_outlining: true,
-            optimization_goal: OptimizationGoal::Size,
-            ..Mir6502Config::optimized()
-        };
-        let session = crate::mir6502::trace::Mir6502Trace::default();
-        let trace = session.context();
-        let control = select_image(&n, 0x3000, &cfg, runtime, &trace).unwrap();
-        let (mut trial, selected) = select(control.clone(), &n, &cfg, runtime, &trace);
-        let plan = &selected.unwrap().plan;
-        let jsr = trial.layout.as_ref().unwrap().scaled_sites[plan.sites.first().unwrap()].end - 2;
-        let fix = trial
-            .output
-            .relocations
-            .iter_mut()
-            .find(|r| usize::from(r.value_offset) == jsr)
-            .unwrap();
-        fix.addend = 1;
-        assert!(plan.realized(&control, &trial).is_err());
-        let mut invalid = select_image(&n, 0x3000, &cfg, runtime, &trace).unwrap();
-        // An impossible retained product binding must fail even with a saving.
-        Arc::get_mut(invalid.outline_proof.as_mut().unwrap())
-            .unwrap()
-            .shared_shift = Some(3);
-        let (unchanged, rejected) = select(invalid, &n, &cfg, runtime, &trace);
-        assert!(rejected.is_none());
-        assert_eq!(unchanged.output, control.output);
-        let mut bad = select_image(&n, 0x3000, &cfg, runtime, &trace).unwrap();
-        Arc::get_mut(bad.layout.as_mut().unwrap())
-            .unwrap()
-            .occupied_end = None;
-        let original = bad.trace_snapshot.unwrap();
-        let (retained, accepted) = select(bad, &n, &cfg, runtime, &trace);
-        assert!(accepted.is_none());
-        assert_eq!(retained.output, control.output);
-        assert_eq!(retained.trace_snapshot, Some(original));
-        trace.select_final_artifact(retained.trace_snapshot);
-        assert_eq!(session.manifest()["final_snapshot"], original);
-        assert!(
-            session
-                .events()
-                .iter()
-                .any(|e| e.kind == "goal-comparison"
-                    && e.data["reason"] == "declined-occupied-extent")
-        );
-    }
-
-    #[test]
-    fn shortening_an_if_arm_relaxes_the_branch_over_the_group() {
-        let src = SOURCE.replace(
-            "other=table(k) table(k)=out+1",
-            &format!("IF k#0 THEN {} FI k==+1", "other=table(k) ".repeat(6)),
-        );
-        let n = nir(&src);
-        let generate = |enabled| {
-            let config = Mir6502Config {
-                optimization_goal: OptimizationGoal::Size,
-                enable_address_outlining: enabled,
-                ..Mir6502Config::optimized()
-            };
-            crate::mir6502::generate_output_with_config_and_runtime(
-                &n,
-                0x30f7,
-                &config,
-                Runtime::Standalone,
-            )
-            .unwrap()
-        };
-        let (before, after) = (generate(false), generate(true));
-        assert!(after.routine_addresses.iter().any(|r| r.name == LABEL));
-        assert_eq!(
-            before.bytes.len() - after.bytes.len(),
-            savings(7).unwrap() + 3
-        );
-    }
-
-    #[test]
-    #[ignore = "requires MADS assembler on PATH or ACTIONC_MADS"]
-    fn outlined_mads_reconstruction_relocation_lf_crlf() {
-        use crate::runtime::Runtime;
-        let dir = std::env::temp_dir().join(format!("actionc-outline-mads-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-            let n = nir(SOURCE);
-            let config = Mir6502Config {
-                enable_address_outlining: true,
-                optimization_goal: OptimizationGoal::Size,
-                ..Mir6502Config::optimized()
-            };
-            let outputs = [0x3000, 0x41c7].map(|origin| {
-                let out = crate::mir6502::generate_output_with_config_and_runtime(
-                    &n, origin, &config, runtime,
-                )
-                .unwrap();
-                assert!(out.routine_addresses.iter().any(|r| r.name == LABEL));
-                out
-            });
-            for (index, origin) in [0x3000, 0x41c7].into_iter().enumerate() {
-                let listing =
-                    crate::compiler::artifacts::format_listing_with_source(&outputs[0], "")
-                        .replace("\r\n", "\n")
-                        .replace(
-                            "ACTIONC_ORIGIN = $3000",
-                            &format!("ACTIONC_ORIGIN = ${origin:04X}"),
-                        );
-                for crlf in [false, true] {
-                    let name = format!("{runtime:?}-{origin:x}-{crlf}");
-                    let asm = dir.join(format!("{name}.asm"));
-                    let xex = dir.join(format!("{name}.xex"));
-                    std::fs::write(
-                        &asm,
-                        if crlf {
-                            listing.replace('\n', "\r\n")
-                        } else {
-                            listing.clone()
-                        },
-                    )
-                    .unwrap();
-                    let result = std::process::Command::new(
-                        std::env::var_os("ACTIONC_MADS").unwrap_or_else(|| "mads".into()),
-                    )
-                    .arg(&asm)
-                    .arg(format!("-o:{}", xex.display()))
-                    .arg("-s")
-                    .output()
-                    .unwrap();
-                    assert!(
-                        result.status.success(),
-                        "{} {}",
-                        String::from_utf8_lossy(&result.stdout),
-                        String::from_utf8_lossy(&result.stderr)
-                    );
-                    assert_eq!(
-                        std::fs::read(&xex).unwrap(),
-                        crate::codegen::format_load_file(&outputs[index])
-                    );
-                }
-            }
-        }
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-}
+mod tests;

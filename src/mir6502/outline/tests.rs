@@ -1,0 +1,386 @@
+use super::*;
+use crate::mir6502::{Mir6502Config, select_image, trace::Mir6502Trace};
+use crate::runtime::Runtime;
+const SOURCE: &str = "CARD POINTER table
+        BYTE k=$600 CARD out=$604, other=$606
+        PROC Touch() k==+1 RETURN
+        PROC Read() Touch() out=table(k) RETURN
+        PROC Main() table=$70F1 Read() other=table(k) table(k)=out+1 RETURN";
+
+fn nir(src: &str) -> crate::nir::NirProgram {
+    let ast = crate::parser::parse(&crate::lexer::tokenize(src).unwrap()).unwrap();
+    let model =
+        crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
+            .unwrap();
+    let sem = crate::semantic::ir::lower_program(&ast, &model);
+    crate::nir::optimize_program(&crate::nir::lower_program(&sem)).unwrap()
+}
+fn image(src: &str) -> Executable {
+    select_image(
+        &nir(src),
+        0x3000,
+        &Mir6502Config::optimized(),
+        Runtime::Standalone,
+        &Trace::disabled(),
+    )
+    .unwrap()
+}
+#[test]
+fn typed_group_requires_stack_space_and_valid_relocations() {
+    let trace = Trace::disabled();
+    let mut control = image(SOURCE);
+    let plan = discover(&control, &trace).unwrap();
+    assert_eq!(plan.sites.len(), 3);
+    assert_eq!(savings(1), None);
+    assert_eq!(savings(2), Some(7));
+    assert_eq!(savings(21), Some(216));
+    let offset = control
+        .layout
+        .as_ref()
+        .unwrap()
+        .scaled_sites
+        .values()
+        .next()
+        .unwrap()
+        .end
+        - SUFFIX;
+    let owner = plan.first().unwrap().0;
+    let mut recipe = plan.recipe.clone();
+    recipe.pair = 0xae;
+    assert!(!recipe.matches(&control, owner, offset));
+    recipe.pair = plan.recipe.pair;
+    recipe.id = SymbolId(recipe.id.0 + 1);
+    assert!(!recipe.matches(&control, owner, offset));
+    control.output.relocations[0].target_offset = offset as u16 + 1;
+    assert!(!plan.recipe.matches(&control, owner, offset));
+    assert!(discover(&image(&SOURCE.replace("Read() other", "other")), &trace).is_none());
+    assert!(discover(&image(&SOURCE.replace("$604", "$17A")), &trace).is_none());
+}
+
+#[test]
+fn one_group_reuses_the_selected_baseline() {
+    use crate::mir6502::trace::Mir6502Trace;
+    let n = nir(SOURCE);
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let mut cfg = Mir6502Config::optimized();
+        cfg.optimization_goal = OptimizationGoal::Size;
+        let run = |cfg: &Mir6502Config| {
+            let mut trace = Mir6502Trace::default();
+            let out =
+                crate::mir6502::generate_output_with_trace(&n, 0x3000, cfg, runtime, &mut trace)
+                    .unwrap();
+            (out, trace)
+        };
+        cfg.enable_address_outlining = false;
+        let (old, baseline) = run(&cfg);
+        cfg.enable_address_outlining = true;
+        let (new, trace) = run(&cfg);
+        assert_eq!(trace.manifest()["work"]["outline_trials"], 1);
+        let emissions = |t: &Mir6502Trace| {
+            t.manifest()["work"]["emission_invocations"]
+                .as_u64()
+                .unwrap()
+        };
+        assert_eq!(emissions(&trace), emissions(&baseline) + 1);
+        assert_eq!(
+            old.bytes.len(),
+            new.bytes.len() + 18,
+            "{:?}",
+            trace
+                .events()
+                .iter()
+                .filter(|e| e.kind == "goal-comparison")
+                .collect::<Vec<_>>()
+        );
+        assert!(new.routine_addresses.iter().any(|r| r.name == LABEL));
+        let mut short = Mir6502Trace::new(crate::mir6502::trace::TraceOptions {
+            routines: vec!["Read".into()],
+            max_bytes: 32,
+            ..Default::default()
+        });
+        assert_eq!(
+            crate::mir6502::generate_output_with_trace(&n, 0x3000, &cfg, runtime, &mut short)
+                .unwrap(),
+            new
+        );
+        assert_eq!(short.manifest()["status"], "truncated");
+        assert_eq!(short.manifest()["work"], trace.manifest()["work"]);
+        assert!(!trace.manifest()["final_snapshot"].is_null());
+        for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
+            cfg.optimization_goal = goal;
+            let (out, t) = run(&cfg);
+            assert_eq!(out, old);
+            assert!(t.manifest()["work"]["outline_trials"].is_null());
+        }
+        cfg.optimization_goal = OptimizationGoal::Size;
+        cfg.enable_peepholes = false;
+        assert!(run(&cfg).1.manifest()["work"]["outline_trials"].is_null());
+    }
+}
+
+#[test]
+fn failed_replay_keeps_the_control_and_its_trace() {
+    let n = nir(SOURCE);
+    let runtime = Runtime::ActionCart;
+    let cfg = Mir6502Config {
+        enable_address_outlining: true,
+        optimization_goal: OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
+    let session = crate::mir6502::trace::Mir6502Trace::default();
+    let trace = session.context();
+    let control = select_image(&n, 0x3000, &cfg, runtime, &trace).unwrap();
+    let (mut trial, selected) = select(control.clone(), &n, &cfg, runtime, &trace);
+    let plan = &selected.unwrap().plan;
+    let jsr = trial.layout.as_ref().unwrap().scaled_sites[plan.first().unwrap()].end - 2;
+    let fix = trial
+        .output
+        .relocations
+        .iter_mut()
+        .find(|r| usize::from(r.value_offset) == jsr)
+        .unwrap();
+    fix.addend = 1;
+    assert!(plan.realized(&control, &trial).is_err());
+    let mut invalid = select_image(&n, 0x3000, &cfg, runtime, &trace).unwrap();
+    // An impossible retained product binding must fail even with a saving.
+    Arc::get_mut(invalid.outline_proof.as_mut().unwrap())
+        .unwrap()
+        .shared_shift = Some(3);
+    let (unchanged, rejected) = select(invalid, &n, &cfg, runtime, &trace);
+    assert!(rejected.is_none());
+    assert_eq!(unchanged.output, control.output);
+    let mut bad = select_image(&n, 0x3000, &cfg, runtime, &trace).unwrap();
+    Arc::get_mut(bad.layout.as_mut().unwrap())
+        .unwrap()
+        .occupied_end = None;
+    let original = bad.trace_snapshot.unwrap();
+    let (retained, accepted) = select(bad, &n, &cfg, runtime, &trace);
+    assert!(accepted.is_none());
+    assert_eq!(retained.output, control.output);
+    assert_eq!(retained.trace_snapshot, Some(original));
+    trace.select_final_artifact(retained.trace_snapshot);
+    assert_eq!(session.manifest()["final_snapshot"], original);
+    assert!(
+        session
+            .events()
+            .iter()
+            .any(|e| e.kind == "goal-comparison" && e.data["reason"] == "declined-occupied-extent")
+    );
+}
+
+#[test]
+fn shortening_an_if_arm_relaxes_the_branch_over_the_group() {
+    let src = SOURCE.replace(
+        "other=table(k) table(k)=out+1",
+        &format!("IF k#0 THEN {} FI k==+1", "other=table(k) ".repeat(6)),
+    );
+    let n = nir(&src);
+    let generate = |enabled| {
+        let config = Mir6502Config {
+            optimization_goal: OptimizationGoal::Size,
+            enable_address_outlining: enabled,
+            ..Mir6502Config::optimized()
+        };
+        crate::mir6502::generate_output_with_config_and_runtime(
+            &n,
+            0x30f7,
+            &config,
+            Runtime::Standalone,
+        )
+        .unwrap()
+    };
+    let (before, after) = (generate(false), generate(true));
+    assert!(after.routine_addresses.iter().any(|r| r.name == LABEL));
+    assert_eq!(
+        before.bytes.len() - after.bytes.len(),
+        savings(7).unwrap() + 3
+    );
+}
+
+#[test]
+#[ignore = "requires MADS assembler on PATH or ACTIONC_MADS"]
+fn outlined_mads_reconstruction_relocation_lf_crlf() {
+    use crate::runtime::Runtime;
+    let dir = std::env::temp_dir().join(format!("actionc-outline-mads-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let n = nir(SOURCE);
+        let config = Mir6502Config {
+            enable_address_outlining: true,
+            optimization_goal: OptimizationGoal::Size,
+            ..Mir6502Config::optimized()
+        };
+        let outputs = [0x3000, 0x41c7].map(|origin| {
+            let out = crate::mir6502::generate_output_with_config_and_runtime(
+                &n, origin, &config, runtime,
+            )
+            .unwrap();
+            assert!(out.routine_addresses.iter().any(|r| r.name == LABEL));
+            out
+        });
+        for (index, origin) in [0x3000, 0x41c7].into_iter().enumerate() {
+            let listing = crate::compiler::artifacts::format_listing_with_source(&outputs[0], "")
+                .replace("\r\n", "\n")
+                .replace(
+                    "ACTIONC_ORIGIN = $3000",
+                    &format!("ACTIONC_ORIGIN = ${origin:04X}"),
+                );
+            for crlf in [false, true] {
+                let name = format!("{runtime:?}-{origin:x}-{crlf}");
+                let asm = dir.join(format!("{name}.asm"));
+                let xex = dir.join(format!("{name}.xex"));
+                std::fs::write(
+                    &asm,
+                    if crlf {
+                        listing.replace('\n', "\r\n")
+                    } else {
+                        listing.clone()
+                    },
+                )
+                .unwrap();
+                let result = std::process::Command::new(
+                    std::env::var_os("ACTIONC_MADS").unwrap_or_else(|| "mads".into()),
+                )
+                .arg(&asm)
+                .arg(format!("-o:{}", xex.display()))
+                .arg("-s")
+                .output()
+                .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{} {}",
+                    String::from_utf8_lossy(&result.stdout),
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                assert_eq!(
+                    std::fs::read(&xex).unwrap(),
+                    crate::codegen::format_load_file(&outputs[index])
+                );
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+fn size() -> Mir6502Config {
+    Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    }
+}
+
+#[test]
+fn retained_call_requires_original_key_block_target_opcode_and_unique_fixup() {
+    let n = nir(SOURCE);
+    let cfg = size();
+    let runtime = Runtime::Standalone;
+    let trace = Trace::disabled();
+    let control = select_image(&n, 0x3000, &cfg, runtime, &trace).unwrap();
+    for fault in 0..9 {
+        let (mut trial, selected) = select(control.clone(), &n, &cfg, runtime, &trace);
+        let plan = &selected.unwrap().plan;
+        let (&(owner, _, _), witness) = plan.sites.first_key_value().unwrap();
+        let MirSite::Op { block, op_index } = witness.site else {
+            panic!()
+        };
+        let key = (owner, block, op_index);
+        let layout = Arc::get_mut(trial.layout.as_mut().unwrap()).unwrap();
+        let pc = layout.calls.direct[&key].1.start;
+        let fix = trial
+            .output
+            .relocations
+            .iter()
+            .position(|f| usize::from(f.value_offset) == pc + 1)
+            .unwrap();
+        match fault {
+            0 => {
+                layout.calls.direct.remove(&key);
+            }
+            1 => layout.calls.direct.get_mut(&key).unwrap().0 = owner,
+            2 => trial.output.bytes[pc] = 0x4c,
+            3 => trial.output.bytes[pc + 1] ^= 1,
+            4 => trial.output.relocations[fix].target_offset ^= 1,
+            5 => trial.output.relocations[fix].addend = 1,
+            6 => trial.output.relocations.push(trial.output.relocations[fix]),
+            7 => {
+                layout
+                    .blocks
+                    .iter_mut()
+                    .find(|(r, b, _)| (*r, *b) == (owner, block))
+                    .unwrap()
+                    .2
+                    .start = pc + 1
+            }
+            _ => {
+                layout.calls.entries.remove(&witness.target);
+            }
+        }
+        assert_eq!(
+            plan.realized(&control, &trial),
+            Err("invalid-linked-call"),
+            "fault {fault}"
+        );
+    }
+    let mut broken = control;
+    Arc::get_mut(broken.layout.as_mut().unwrap())
+        .unwrap()
+        .calls
+        .direct
+        .clear();
+    let session = Mir6502Trace::default();
+    let (unchanged, selection) = select(broken.clone(), &n, &cfg, runtime, &session.context());
+    assert!(selection.is_none());
+    assert_eq!(unchanged.output, broken.output);
+    assert_eq!(unchanged.trace_snapshot, broken.trace_snapshot);
+    assert!(
+        session
+            .events()
+            .iter()
+            .any(|e| e.kind == "outline-discovery"
+                && e.data["invalid_linked_call"] == 3
+                && e.data["no_stack_witness"] == 3)
+    );
+}
+
+#[test]
+fn rotation_with_a_missing_original_call_keeps_the_outlined_image() {
+    use crate::mir6502::{FinalImage, finalize_image, loop_layout};
+    let n = nir(&format!(
+        "BYTE ARRAY flags(8192)=$8000
+        CARD first=$0608, stride=$060A, cursor=$E4
+        {} cursor=first
+        WHILE cursor<=8191 DO flags(cursor)=0 cursor==+stride OD RETURN",
+        SOURCE.strip_suffix("RETURN").unwrap()
+    ));
+    let cfg = size();
+    let rt = Runtime::Standalone;
+    let session = Mir6502Trace::default();
+    let trace = session.context();
+    let control = select_image(&n, 0x3000, &cfg, rt, &trace).unwrap();
+    let (outlined, selection) = select(control, &n, &cfg, rt, &trace);
+    let selection = selection.unwrap();
+    for corrupt in [false, true] {
+        let result =
+            loop_layout::select(outlined.clone(), &trace, Some(&selection.plan), |p, t| {
+                let mut trial =
+                    finalize_image(&n, p, 0x3000, rt, t, FinalImage::Outlined(&selection))?;
+                if corrupt {
+                    Arc::get_mut(trial.layout.as_mut().unwrap())
+                        .unwrap()
+                        .calls
+                        .direct
+                        .clear();
+                }
+                Ok(trial)
+            });
+        if corrupt {
+            assert_eq!(result.output, outlined.output);
+            assert_eq!(result.trace_snapshot, outlined.trace_snapshot);
+            assert!(session.events().iter().any(
+                |e| e.kind == "loop-layout-group" && e.data["reason"] == "invalid-linked-call"
+            ));
+        } else {
+            assert_ne!(result.output.bytes, outlined.output.bytes);
+            selection.plan.check_image(&result).unwrap();
+        }
+    }
+}

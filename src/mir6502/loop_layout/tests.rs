@@ -414,7 +414,7 @@ RETURN
         let before = session.manifest()["work"]["emission_invocations"]
             .as_u64()
             .unwrap();
-        let selected = super::select(image.clone(), &trace, |program, t| {
+        let selected = super::select(image.clone(), &trace, None, |program, t| {
             let mut trial = finalize_output(&n, program, 0x3000, Runtime::Standalone, t)?;
             if failure == 1 {
                 return Err(vec![]);
@@ -460,7 +460,7 @@ RETURN
         }
     }
     let n = nir("BYTE result=$0600\nPROC Main() result=7 RETURN");
-    super::select(control(&n, 0x3000), &Trace::disabled(), |_, _| {
+    super::select(control(&n, 0x3000), &Trace::disabled(), None, |_, _| {
         panic!("unnecessary trial")
     });
 }
@@ -495,7 +495,7 @@ fn unknown_scalar_trip_counts_keep_the_control_without_a_trial() {
         super::cost::price(&facts, r, plan).unwrap_err(),
         "unknown-scalar"
     );
-    super::select(image, &Trace::disabled(), |_, _| {
+    super::select(image, &Trace::disabled(), None, |_, _| {
         panic!("unnecessary trial")
     });
 }
