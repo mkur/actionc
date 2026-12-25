@@ -120,3 +120,110 @@ fn simple_store_preserves_index_mask_and_pointer_identity() {
         assert!(run(&bad, &tail, true, false).is_empty());
     }
 }
+fn site(block: MirBlockId, op_index: usize) -> MirSite {
+    MirSite::Op { block, op_index }
+}
+fn indirect_read(offset: u16) -> MirOp {
+    MirOp::LoadIndirect {
+        consumer: DEFAULT_POINTER_PAIR,
+        dst: MirDef::Reg(MirReg::A),
+        offset,
+    }
+}
+fn local_reads(p: &MirProgram, map: &MirPhysicalMemory) -> bool {
+    use crate::mir6502::late_cleanup::{MaskedReads, scratch_read_aliases};
+    let observations = scratch_read_aliases(p, map, &crate::mir6502::trace::Trace::disabled());
+    MaskedReads::new(p, p, map, &observations).pointer_readers_are_local()
+}
+
+#[test]
+fn fixed_reads_require_the_complete_definition_on_every_path() {
+    let (mut p, map) = sample();
+    let r = &mut p.routines[0];
+    let first = r.blocks[0].id;
+    let second = MirBlockId(71);
+    let mut next = r.blocks[0].clone();
+    next.id = second;
+    next.ops = vec![indirect_read(0)];
+    r.blocks[0].terminator = MirTerminator::Jump(MirEdge::plain(second));
+    r.blocks.push(next);
+    let supplies = |p: &MirProgram| {
+        let r = &p.routines[0];
+        let snap = PostHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()).unwrap();
+        let c = PostHomeRewriteContext::new(&snap);
+        [0xac, 0xad].into_iter().enumerate().all(|(lane, slot)| {
+            c.fixed_store_supplies(
+                MirFixedZpSlot(slot),
+                site(first, 1 + lane * 2),
+                &[site(second, 0)],
+            )
+        })
+    };
+    assert!(supplies(&p));
+    assert!(local_reads(&p, &map));
+    for n in [0xac, 0xad] {
+        let mut extra = p.clone();
+        extra.routines[0].blocks[1].ops.push(load(fixed(n)));
+        assert!(!supplies(&extra));
+        let mut overwritten = p.clone();
+        overwritten.routines[0].blocks[0].ops.push(store(fixed(n)));
+        assert!(!supplies(&overwritten));
+        let mut incoming = p.clone();
+        incoming.routines[0].blocks[0]
+            .ops
+            .remove(if n == 0xac { 1 } else { 3 });
+        assert!(!local_reads(&incoming, &map));
+    }
+    let mut broken = p.clone();
+    broken.routines[0].blocks[0].ops.push(MirOp::Barrier {
+        effects: MirEffects::default(),
+    });
+    assert!(!local_reads(&broken, &map));
+    let mut entry = p.routines[0].blocks[0].clone();
+    entry.id = MirBlockId(90);
+    entry.ops.clear();
+    entry.terminator = MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::ZSet),
+        then_edge: MirEdge::plain(first),
+        else_edge: MirEdge::plain(second),
+    };
+    p.routines[0].blocks.insert(0, entry);
+    assert!(!supplies(&p));
+    assert!(!local_reads(&p, &map));
+    // Both arms now assign a pair. It is local, but no longer unique.
+    p.routines[0].blocks[0].ops = setup(&p.routines[0]);
+    assert!(local_reads(&p, &map));
+    assert!(!supplies(&p));
+}
+
+#[test]
+fn explicit_and_incoming_readers_keep_the_scratch_obligation() {
+    let (mut p, map) = sample();
+    p.routines[0].blocks[0].ops.push(indirect_read(0));
+    assert!(local_reads(&p, &map));
+    for n in [0xac, 0xad] {
+        let mut incoming = p.clone();
+        let other = &mut incoming.routines[1];
+        other.blocks[0].ops.insert(0, load(fixed(n)));
+        assert!(!local_reads(&incoming, &map));
+        let mut numeric = p.clone();
+        numeric.routines[0].blocks[0]
+            .ops
+            .push(load(MirMem::Absolute(u16::from(n))));
+        assert!(!local_reads(&numeric, &map));
+    }
+    let mut indexed = p.clone();
+    indexed.routines[0].blocks[0].ops.push(MirOp::Load {
+        dst: MirDef::Reg(MirReg::A),
+        width: MirWidth::Byte,
+        src: MirAddr::AbsoluteIndexedY {
+            base: MirMem::Absolute(0xfffe),
+        },
+    });
+    assert!(!local_reads(&indexed, &map));
+    let mut cyclic = p.clone();
+    let b = &mut cyclic.routines[0].blocks[0];
+    b.ops.rotate_right(1);
+    b.terminator = MirTerminator::Jump(MirEdge::plain(b.id));
+    assert!(!local_reads(&cyclic, &map));
+}

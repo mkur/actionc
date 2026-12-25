@@ -371,3 +371,6 @@ fn shared_index_foreign_read_requires_a_complete_local_setup() {
         assert!(!independent_pair_read(&bad, 2, 0xaa));
     }
 }
+
+#[cfg(test)]
+mod pointer;

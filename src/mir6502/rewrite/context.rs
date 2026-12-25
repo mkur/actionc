@@ -641,6 +641,14 @@ impl<'snapshot, 'routine> PostHomeRewriteContext<'snapshot, 'routine> {
         crate::mir6502::analysis::pointer_byte_plus_one::prove(self.snapshot.source(), self, point)
     }
 
+    pub(in crate::mir6502) fn fixed_store_supplies(
+        &self, slot: MirFixedZpSlot, store: MirSite, consumers: &[MirSite],
+    ) -> bool {
+        self.snapshot.home_definitions().supplies_exactly(
+            MirHomeByte::FixedZeroPage(slot), store, consumers,
+        )
+    }
+
     pub(in crate::mir6502) fn incoming_home_defined(&self, home: MirHomeByte, point: MirProgramPoint) -> bool {
         self.snapshot.routine().validate_point(point).is_ok()
             && self.snapshot.home_definitions().definitely_written_before(home, point.site)

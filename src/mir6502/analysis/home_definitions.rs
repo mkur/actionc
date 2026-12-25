@@ -247,6 +247,33 @@ impl MirHomeDefinitions {
         reads
     }
 
+    /// Test both directions. Each read must get this store alone, and no
+    /// other read (including the terminator) may get the store. Callers
+    /// check the operands at each site and physical clobbers separately.
+    pub(in crate::mir6502) fn supplies_exactly(
+        &self, home: MirHomeByte, store: MirSite, consumers: &[MirSite],
+    ) -> bool {
+        let definition = MirHomeDefinition { home, store };
+        let Some(uses) = self.uses.get(&definition) else { return false; };
+        !consumers.is_empty()
+            && consumers.len() == uses.len()
+            && uses.iter().all(|site| {
+                let MirSite::Op { block, op_index } = *site else { return false; };
+                if !consumers.contains(site) { return false; }
+                // A definite write in this block supersedes every incoming
+                // path. Otherwise also rule out a path carrying entry state.
+                if let Some(i) = self.transfers[&block].ops[..op_index].iter()
+                    .rposition(|t| t.writes.contains(&home))
+                {
+                    return store == MirSite::Op { block, op_index: i };
+                }
+                self.result.in_state(block).is_some_and(|state| {
+                    !state.possibly_unwritten.contains(&home)
+                        && state.definitions(home).eq([definition])
+                })
+            })
+    }
+
     /// A concrete write reaches this point on every entry path. Unknown
     /// may-writes never establish initialization. This does not prove a value
     /// identity or absence of subsequent observers.
