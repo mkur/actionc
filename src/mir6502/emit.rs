@@ -51,6 +51,7 @@ pub(super) fn routine_costs(mir: &MirProgram, summary: &MirEmissionSummary) -> s
 pub(super) struct MirEmissionSummary {
     pub occupied_end: Option<u32>,
     pub outline_sites: super::outline::Sites,
+    pub sharing: Option<super::outline::Operations>,
     pub calls: super::outline::CallLayout,
     pub physical_memory: super::analysis::record_bases::MirPhysicalMemory,
     pub storage_layout: Option<MirStorageLayoutProof>,
@@ -150,13 +151,13 @@ pub(super) fn emit_input(
     references: &[&MirProgram],
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirEmissionSummary, Vec<MirDiagnostic>> {
-    let view = if physical_memory { View::Physical(references) } else { View::Plain };
+    let view = if physical_memory { View::Physical(references, false) } else { View::Plain };
     emit_with_layout(input, emitter, view, trace, None).map(|(summary, _)| summary)
 }
 
 enum View<'a> {
     Plain,
-    Physical(&'a [&'a MirProgram]),
+    Physical(&'a [&'a MirProgram], bool),
     Selector,
 }
 
@@ -325,14 +326,14 @@ fn populate_physical_memory(
     }
 }
 
-pub(super) fn emit_outlined(
+pub(super) fn emit_sharing(
     input: &PreEmission<'_>,
     emitter: &mut TrackedEmitter,
     references: &[&MirProgram],
     trace: &Trace,
-    plan: &std::sync::Arc<super::outline::Plan>,
+    plan: Option<&std::sync::Arc<super::outline::Plan>>,
 ) -> Result<MirEmissionSummary, Vec<MirDiagnostic>> {
-    emit_with_layout(input, emitter, View::Physical(references), trace, Some(plan))
+    emit_with_layout(input, emitter, View::Physical(references, true), trace, plan)
         .map(|(summary, _)| summary)
 }
 
@@ -399,7 +400,8 @@ fn emit_with_layout(
             ctx.trace = trace.clone();
             trace_final_layout(&ctx);
         }
-        if let View::Physical(references) = view {
+        if let View::Physical(references, sharing) = view {
+            ctx.summary.sharing = sharing.then(Default::default);
             ctx.summary.storage_layout = Some(MirStorageLayoutProof::from_layout(&ctx.layout));
             populate_physical_memory(
                 &mut ctx.summary.physical_memory, mir, origin, &ctx.layout, references, trace,
@@ -2379,8 +2381,9 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
     if physical {
         ctx.summary.calls.entries.insert(routine.id, emitter.position());
     }
-    let record_calls = physical && routine.blocks.iter().any(|b|
-        (0..b.ops.len()).any(|i| super::outline::Recipe::at(&b.ops, i).is_some()));
+    let collect = ctx.summary.sharing.is_some() && super::outline::candidate(routine);
+    let record_calls = collect || (physical && routine.blocks.iter().any(|b|
+        (0..b.ops.len()).any(|i| super::outline::Recipe::at(&b.ops, i).is_some())));
     ctx.summary.routine_addresses.push(RoutineAddress {
         name: routine.name.clone(),
         address: routine_start,
@@ -2469,6 +2472,11 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
                 continue;
             }
             emit_op(ctx, routine.id, block.id, op, emitter);
+            if collect && emitter.position() > start && super::outline::scalar(op)
+                && let Some(sites) = &mut ctx.summary.sharing
+            {
+                sites.insert((routine.id, block.id, op_index), start..emitter.position());
+            }
             if record_calls && let MirOp::Call {target: MirCallTarget::Routine(target), ..} = op {
                 ctx.summary.calls.direct.insert(
                     (routine.id, block.id, op_index), (*target, start..emitter.position()),

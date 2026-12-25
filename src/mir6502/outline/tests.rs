@@ -1090,3 +1090,53 @@ fn copy_windows_require_both_global_lanes_and_private_scratch() {
         .global(body.recipe.id, image.output.origin, 2, false);
     assert!(!body.recipe.matches(&image, owner, start));
 }
+
+const SCALAR: &str = "BYTE x, y, z
+    PROC SetValues() x=3 y=4 z=5 RETURN
+    PROC Main() SetValues() x=3 y=4 z=5 SetValues() RETURN";
+
+fn control_image(source: &str) -> Executable {
+    select_image(
+        &nir(source),
+        0x3000,
+        &size(),
+        Runtime::Standalone,
+        &Trace::disabled(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn scalar_evidence_belongs_to_the_selected_size_image() {
+    use sequence::Index;
+    let control = control_image(SCALAR);
+    let layout = control.layout.as_ref().unwrap();
+    assert!(control.outline_proof.is_some());
+    assert!(layout.outline_sites.is_empty());
+    assert!(image(SCALAR).layout.unwrap().sharing.is_none());
+    let index = Index::new(&control).unwrap();
+    let mut verified = 0;
+    for (&key, range) in layout.sharing.as_ref().unwrap() {
+        let r = control
+            .program
+            .routines
+            .iter()
+            .find(|r| r.id == key.0)
+            .unwrap();
+        let b = r.blocks.iter().find(|b| b.id == key.1).unwrap();
+        if let Some(instr) = index.instruction(key, &b.ops[key.2]) {
+            assert!(!index.interior(range.clone()));
+            assert_eq!(instr.width(), range.len());
+            let mut damaged = control.clone();
+            damaged.output.bytes[range.start] ^= 1;
+            assert!(
+                Index::new(&damaged)
+                    .unwrap()
+                    .instruction(key, &b.ops[key.2])
+                    .is_none()
+            );
+            verified += 1;
+        }
+    }
+    assert!(verified >= 4, "{verified} verified in {:?}", layout.sharing);
+}

@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 mod entry;
+mod sequence;
+pub(super) use sequence::{Operations, candidate, scalar};
 mod stack;
 pub(super) use stack::CallLayout;
 
@@ -404,6 +406,7 @@ impl Proof {
                 .flat_map(|b| (0..b.ops.len()).filter_map(|i| Recipe::at(&b.ops, i)))
                 .nth(1)
                 .is_none()
+                && !program.routines.iter().any(candidate)
         {
             return None;
         }

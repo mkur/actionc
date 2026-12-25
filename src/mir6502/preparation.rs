@@ -94,6 +94,7 @@ pub(super) struct SelectedPlacement {
 /// Kept with the winning image, never with a resumable input checkpoint.
 pub(super) struct LinkedLayout {
     pub outline_sites: super::outline::Sites,
+    pub sharing: Option<super::outline::Operations>,
     pub calls: super::outline::CallLayout,
     pub occupied_end: Option<u32>,
     pub storage: super::emit::MirStorageLayoutProof,
@@ -106,6 +107,7 @@ impl LinkedLayout {
         (summary.block_ranges.len() == summary.terminators.len()).then_some(())?;
         Some(Arc::new(Self {
             outline_sites: std::mem::take(&mut summary.outline_sites),
+            sharing: summary.sharing.take(),
             calls: std::mem::take(&mut summary.calls),
             occupied_end: summary.occupied_end,
             storage: summary.storage_layout.take()?,
@@ -256,7 +258,7 @@ fn resume_image(
     )?;
     let proof = super::outline::Proof::retain(config, &program, preservation, &resume.range_source);
     let mut candidate = super::finalize_image(
-        nir, program, origin, runtime, trace, super::FinalImage::Prepared,
+        nir, program, origin, runtime, trace, if proof.is_some() { super::FinalImage::SharingInput } else { super::FinalImage::Prepared },
     )?;
     candidate.outline_proof = proof;
     if let Some(before) = spill_baseline.filter(|_| !spill_homes.is_empty()) {

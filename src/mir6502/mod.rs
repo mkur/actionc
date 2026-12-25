@@ -761,7 +761,7 @@ fn select_image(
         lower_program(nir)?, config, trace,
         |mir, config, _| {
             let (mir, resume, proof) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
-            let mut baseline = finalize_image(nir, mir, origin, runtime, trace, FinalImage::Prepared)?;
+            let mut baseline = finalize_image(nir, mir, origin, runtime, trace, if proof.is_some() { FinalImage::SharingInput } else { FinalImage::Prepared })?;
             baseline.outline_proof = proof;
             let (mut selected, input) = parameter_homes::select_output(
                 nir, baseline, resume.as_ref(), config, origin, runtime, trace,
@@ -798,6 +798,7 @@ fn finalize_output(
 enum FinalImage<'a> {
     Outlined(&'a outline::Selected),
     Prepared,
+    SharingInput,
     Raw,
 }
 
@@ -807,7 +808,7 @@ fn finalize_image(
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
     let input = PreEmission::new(&mir, origin);
     // Keep preparation diagnostics before the artifact snapshot.
-    if matches!(image, FinalImage::Prepared) {
+    if matches!(image, FinalImage::Prepared | FinalImage::SharingInput) {
         input.verify_prepared()?;
     }
     let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
@@ -818,8 +819,9 @@ fn finalize_image(
         FinalImage::Outlined(selection) => {
             let mut sources = selection.references();
             sources.push(&mir);
-            emit::emit_outlined(&input, &mut emitter, &sources, &final_emission, &selection.plan)?
+            emit::emit_sharing(&input, &mut emitter, &sources, &final_emission, Some(&selection.plan))?
         }
+        FinalImage::SharingInput => emit::emit_sharing(&input, &mut emitter, &[&mir], &final_emission, None)?,
         _ => emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?,
     };
     let emission = emitter.finish_with_relocations().map_err(|diagnostics| {
