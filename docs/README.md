@@ -250,6 +250,9 @@ crowding the active reference set.
 - [MIR6502 direct indexed access through zero-page pointer homes](MIR6502_DIRECT_ZP_POINTER_HOMES_DESIGN.md)
   - proposed rules for removing pointer copies within a block and across
     one conditional edge, with [linked measurements](benchmarks/6502-direct-zp-homes/README.md).
+- [MIR6502 direct zero-page pointer access implementation plan](MIR6502_DIRECT_ZP_POINTER_HOMES_IMPLEMENTATION_PLAN.md)
+  - six slices covering stores, scratch definitions, single-block accesses,
+    guarded reads and qualification on both Atari runtimes.
 - [MIR6502 pointer scratch and native indexed accesses](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
   - unguarded byte copies for ordinary pointers and protection of
     volatile and explicit hardware accesses. [Boing measurements](benchmarks/6502-pointer-scratch/README.md)
