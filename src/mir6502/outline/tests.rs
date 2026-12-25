@@ -369,14 +369,16 @@ fn rotation_with_a_missing_original_call_keeps_the_outlined_image() {
         CARD first=$0608, stride=$060A, cursor=$E4
         {} cursor=first
         WHILE cursor<=8191 DO flags(cursor)=0 cursor==+stride OD RETURN",
-        SOURCE.strip_suffix("RETURN").unwrap()
+        TWO_TABLES.strip_suffix("RETURN").unwrap()
     ));
     let cfg = size();
     let rt = Runtime::Standalone;
     let session = Mir6502Trace::default();
     let trace = session.context();
     let control = select_image(&n, 0x3000, &cfg, rt, &trace).unwrap();
-    let (outlined, selection) = select(control, &n, &cfg, rt, &trace);
+    let plan = discover_groups(&control, &n, &trace, 2).unwrap();
+    assert_eq!(plan.bodies.len(), 2);
+    let (outlined, selection) = try_plan(control, &n, &cfg, rt, &trace, Arc::new(plan));
     let selection = selection.unwrap();
     for corrupt in [false, true] {
         let result =
@@ -742,4 +744,101 @@ fn indexed_sites_keep_full_extents_and_stable_tie_order() {
     assert!(plan.binding(&key, ops).is_err());
     let singles = TWO_TABLES.replace("out=table(k) other=names(k)", "");
     assert!(discover(&image(&singles), &nir(&singles), &Trace::disabled()).is_none());
+}
+
+#[test]
+fn separate_bodies_require_their_own_bindings_and_balanced_returns() {
+    let n = nir(TWO_TABLES);
+    let cfg = size();
+    let rt = Runtime::Standalone;
+    let session = Mir6502Trace::default();
+    let trace = session.context();
+    let control = select_image(&n, 0x3000, &cfg, rt, &trace).unwrap();
+    let plan = discover_groups(&control, &n, &trace, 2).unwrap();
+    assert_eq!(plan.bodies.len(), 2);
+    let later: Vec<_> = plan
+        .sites
+        .iter()
+        .filter(|(_, s)| s.witness.kind == stack::Kind::Later)
+        .collect();
+    assert_eq!(later.len(), 2);
+    assert_eq!(later[0].1.witness, later[1].1.witness);
+    assert_ne!(later[0].1.body, later[1].1.body);
+    let attempt = |p| try_plan(control.clone(), &n, &cfg, rt, &trace, Arc::new(p));
+    let (trial, selection) = attempt(plan.clone());
+    assert!(
+        selection.is_some(),
+        "{:?}",
+        session
+            .events()
+            .iter()
+            .filter(|e| e.kind == "goal-comparison")
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(trial.output.bytes.len() + 14, control.output.bytes.len());
+    let operand = |key: &Key| trial.layout.as_ref().unwrap().outline_sites[key].full.end - 2;
+    let (a, b) = (operand(later[0].0), operand(later[1].0));
+    for fault in 0..9 {
+        let mut bad = trial.clone();
+        let out = &mut bad.output;
+        let fix = |pc| {
+            out.relocations
+                .iter()
+                .position(|f| usize::from(f.value_offset) == pc)
+                .unwrap()
+        };
+        let (x, y) = (fix(a), fix(b));
+        match fault {
+            0 => {
+                out.bytes.swap(a, b);
+                out.bytes.swap(a + 1, b + 1);
+                let tmp = out.relocations[x].target_offset;
+                out.relocations[x].target_offset = out.relocations[y].target_offset;
+                out.relocations[y].target_offset = tmp;
+            }
+            1 => out.relocations.push(out.relocations[y]),
+            2 => out.relocations[y].target_offset += 1,
+            3 => *out.bytes.last_mut().unwrap() = 0xea,
+            4 => out.map.routine_ranges.last_mut().unwrap().name.push('x'),
+            5 => {
+                let mut f = out.relocations[y];
+                f.value_offset -= 1;
+                f.target_offset = 0;
+                out.relocations.push(f);
+            }
+            6 => {
+                let mut f = out.relocations[y];
+                f.value_offset = 1;
+                f.target_offset += 1;
+                out.relocations.push(f);
+            }
+            7 => {
+                let mut f = out.relocations[y];
+                f.value_offset = out.bytes.len() as u16 - 1;
+                f.kind = CodegenRelocationKind::Low8;
+                f.target_offset = 0;
+                out.relocations.push(f);
+            }
+            _ => {
+                out.relocations.remove(y);
+            }
+        }
+        assert!(plan.realized(&control, &bad).is_err(), "fault {fault}");
+    }
+    for fault in 0..3 {
+        let mut bad = plan.clone();
+        match fault {
+            0 => bad.bodies[1].label = "actionc_outline_scale2".into(),
+            1 => {
+                bad.bodies[1].label = control.output.routine_addresses[0]
+                    .name
+                    .to_ascii_lowercase()
+            }
+            _ => bad.sites.get_mut(later[1].0).unwrap().body = later[0].1.body,
+        }
+        let (image, accepted) = attempt(bad);
+        assert!(accepted.is_none());
+        assert_eq!(image.output, control.output);
+        assert_eq!(image.trace_snapshot, control.trace_snapshot);
+    }
 }

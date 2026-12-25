@@ -67,6 +67,7 @@ pub(super) struct Plan {
 pub(super) struct Body {
     pub recipe: Recipe,
     pub first: Key,
+    pub label: String,
 }
 
 #[derive(Clone, Debug)]
@@ -186,6 +187,14 @@ impl Recipe {
 }
 
 fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> Option<Plan> {
+    discover_groups(image, nir, trace, 1)
+}
+fn discover_groups(
+    image: &Executable,
+    nir: &crate::nir::NirProgram,
+    trace: &Trace,
+    limit: usize,
+) -> Option<Plan> {
     let layout = image.layout.as_ref()?;
     if layout.outline_sites.len() < 2 {
         return None;
@@ -254,14 +263,15 @@ fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> 
         }
     }
     let eligible = groups.values().map(BTreeMap::len).sum::<usize>();
-    let plan = groups
+    let mut ranked: Vec<_> = groups
         .into_iter()
         .filter_map(|(recipe, sites)| {
             let saved = savings(sites.len())?;
             Some((std::cmp::Reverse(saved), recipe, sites))
         })
-        .min_by_key(|(saving, _, _)| *saving)
-        .and_then(|(_, recipe, sites)| Plan::single(recipe, sites));
+        .collect();
+    ranked.sort_by_key(|(saving, _, _)| *saving);
+    let plan = Plan::build(ranked.into_iter().take(limit).map(|(_, r, s)| (r, s)));
     trace.event("outline-discovery", || serde_json::json!({
         "unsupported_recipe":unsupported, "no_stack_witness":stack,
         "owner_rejected":owner_rejected, "missing_call":missing, "invalid_linked_call":invalid,
@@ -402,26 +412,42 @@ impl Proof {
 }
 
 impl Plan {
-    fn single(recipe: Recipe, sites: BTreeMap<Key, stack::Witness>) -> Option<Self> {
-        let first = *sites.keys().next()?;
-        let count = recipe.kind.operations();
-        let sites = sites
-            .into_iter()
-            .map(|(key, witness)| {
-                (
-                    key,
-                    Site {
-                        body: 0,
-                        count,
-                        witness,
-                    },
-                )
-            })
-            .collect();
-        Some(Self {
-            bodies: vec![Body { recipe, first }],
-            sites,
-        })
+    fn build(
+        groups: impl Iterator<Item = (Recipe, BTreeMap<Key, stack::Witness>)>,
+    ) -> Option<Self> {
+        let mut bodies = Vec::new();
+        let mut sites = BTreeMap::new();
+        for (recipe, group) in groups {
+            let first = *group.keys().next()?;
+            let body = bodies.len();
+            let count = recipe.kind.operations();
+            let label = if body == 0 {
+                LABEL.to_owned()
+            } else {
+                format!("{LABEL}.{}", body + 1)
+            };
+            for (key, witness) in group {
+                if sites
+                    .insert(
+                        key,
+                        Site {
+                            body,
+                            count,
+                            witness,
+                        },
+                    )
+                    .is_some()
+                {
+                    return None;
+                }
+            }
+            bodies.push(Body {
+                recipe,
+                first,
+                label,
+            });
+        }
+        (!bodies.is_empty()).then_some(Self { bodies, sites })
     }
 
     pub fn binding(&self, key: &Key, ops: &[MirOp]) -> Result<Option<&Body>, &'static str> {
@@ -489,9 +515,12 @@ impl Plan {
         ) {
             return Err("changed-storage");
         }
-        let Some((_, retained)) = output.routine_addresses.split_last() else {
-            return Err("missing-helper");
-        };
+        let split = output
+            .routine_addresses
+            .len()
+            .checked_sub(self.bodies.len())
+            .ok_or("missing-helper")?;
+        let retained = &output.routine_addresses[..split];
         if retained.len() != before.output.routine_addresses.len()
             || before
                 .output
@@ -556,67 +585,113 @@ impl Plan {
     pub fn check_image(&self, after: &Executable) -> Result<(), &'static str> {
         let new = after.layout.as_ref().ok_or("missing-layout")?;
         let output = &after.output;
-        let helper = output
-            .bytes
-            .len()
-            .checked_sub(SUFFIX + 1)
-            .ok_or("missing-helper")?;
-        let body = self.bodies.first().ok_or("empty-group")?;
-        let owner = body.first.0;
-        let dest = output
-            .origin
-            .checked_add(u16::try_from(helper).map_err(|_| "helper-overflow")?)
-            .ok_or("helper-overflow")?;
-        let Some((last, _)) = output.routine_addresses.split_last() else {
-            return Err("missing-helper");
-        };
-        if last.name != LABEL || last.address != dest {
-            return Err("changed-helper");
-        }
-        if !body.recipe.matches(after, owner, helper) || output.bytes.last() != Some(&0x60) {
-            return Err("helper-body");
-        }
-        if !super::parameter_homes::unobserved_stack_page(&after.program, &after.memory) {
+        let count = self.bodies.len();
+        if count == 0
+            || !super::parameter_homes::unobserved_stack_page(&after.program, &after.memory)
+        {
             return Err("stack-observation");
         }
-        let mut calls = BTreeSet::new();
-        for key in self.sites.keys() {
-            let to = new.outline_sites.get(key).ok_or("missing-site")?.clone();
-            let jsr = to.replaced.ok_or("missing-jsr")?.start;
-            if to.full.start > jsr
-                || output.bytes.get(jsr) != Some(&0x20)
-                || output.bytes.get(jsr + 1..to.full.end) != Some(dest.to_le_bytes().as_slice())
-                || !calls.insert(jsr + 1)
+        let addresses = &output.routine_addresses;
+        let ranges = &output.map.routine_ranges;
+        if output.map.routine_addresses != *addresses || addresses.len() != ranges.len() {
+            return Err("changed-helper-map");
+        }
+        let split = addresses.len().checked_sub(count).ok_or("missing-helper")?;
+        let mut start = output.bytes.len();
+        let mut destinations = Vec::with_capacity(count);
+        let mut returns = BTreeSet::new();
+        for (index, body) in self.bodies.iter().enumerate().rev() {
+            let end = start;
+            start = end.checked_sub(SUFFIX + 1).ok_or("missing-helper")?;
+            let address = |offset| {
+                u16::try_from(offset)
+                    .ok()
+                    .and_then(|pc| output.origin.checked_add(pc))
+                    .ok_or("helper-overflow")
+            };
+            let dest = address(start)?;
+            let entry = &addresses[split + index];
+            let range = &ranges[split + index];
+            if entry.name != body.label
+                || entry.address != dest
+                || range.name != body.label
+                || range.start != dest
+                || range.end != address(end)?
+            {
+                return Err("changed-helper");
+            }
+            if !body.recipe.matches(after, body.first.0, start) || output.bytes[end - 1] != 0x60 {
+                return Err("helper-body");
+            }
+            returns.insert(end - 1);
+            destinations.push((start, dest));
+        }
+        destinations.reverse();
+
+        // The target must belong to this particular operation, even when
+        // another body has the same width and a valid relocation of its own.
+        let mut calls = BTreeMap::new();
+        for (key, site) in &self.sites {
+            let &(target, dest) = destinations.get(site.body).ok_or("missing-body")?;
+            let extent = new.outline_sites.get(key).ok_or("missing-site")?;
+            let call = extent.replaced.as_ref().ok_or("missing-jsr")?;
+            let [lo, hi] = dest.to_le_bytes();
+            if call.start < extent.full.start
+                || call.end != extent.full.end
+                || call.end > start
+                || output.bytes.get(call.clone()) != Some(&[0x20, lo, hi])
+                || calls.insert(call.start + 1, target).is_some()
             {
                 return Err("invalid-jsr");
             }
         }
-        self.check_calls(after, &calls)?;
-        for r in &output.relocations {
-            let target = i64::from(r.target_offset) + i64::from(r.addend);
-            if target < helper as i64 || target >= output.bytes.len() as i64 {
+        let mut checked = BTreeSet::new();
+        for fix in &output.relocations {
+            let at = usize::from(fix.value_offset);
+            let target = usize::from(fix.target_offset);
+            if let Some(&dest) = calls.get(&at) {
+                if fix.kind != CodegenRelocationKind::Word16
+                    || fix.addend != 0
+                    || target != dest
+                    || !checked.insert(at)
+                {
+                    return Err("invalid-helper-fixup");
+                }
                 continue;
             }
-            if usize::from(r.target_offset) >= output.bytes.len()
-                && r.kind == CodegenRelocationKind::Word16
+            // No other operand may touch a planned JSR, even if it points
+            // outside the appended region.
+            let end = at + usize::from(fix.kind.width());
+            if returns.range(at..end).next().is_some()
+                || calls.range(at.saturating_sub(1)..=end).next().is_some()
+            {
+                return Err("overlapping-helper-fixup");
+            }
+            let helpers = start..output.bytes.len();
+            if !helpers.contains(&target)
+                && !target
+                    .checked_add_signed(fix.addend as isize)
+                    .is_some_and(|t| helpers.contains(&t))
+            {
+                continue;
+            }
+            // An indexed data bias can put the encoded base in helper code.
+            if target >= output.bytes.len()
+                && fix.kind == CodegenRelocationKind::Word16
                 && matches!(
-                    usize::from(r.value_offset)
-                        .checked_sub(1)
-                        .and_then(|i| output.bytes.get(i)),
+                    at.checked_sub(1).and_then(|i| output.bytes.get(i)),
                     Some(0x99 | 0x9d | 0xb9 | 0xbd)
                 )
             {
                 continue;
             }
-            if r.kind != CodegenRelocationKind::Word16
-                || r.addend != 0
-                || target != helper as i64
-                || !calls.remove(&usize::from(r.value_offset))
-            {
-                return Err("invalid-helper-fixup");
-            }
+            return Err("invalid-helper-fixup");
         }
-        calls.is_empty().then_some(()).ok_or("missing-jsr-fixup")
+        if checked.len() != calls.len() {
+            return Err("missing-jsr-fixup");
+        }
+        // A later original call may be reached through verified siblings.
+        self.check_calls(after, &checked)
     }
 }
 
@@ -649,10 +724,24 @@ pub(super) fn select(
     if !enabled(config) {
         return (control, None);
     }
-    let Some(proof) = control.outline_proof.as_ref() else {
+    if control.outline_proof.is_none() {
+        return (control, None);
+    }
+    let Some(plan) = discover(&control, nir, trace).map(Arc::new) else {
         return (control, None);
     };
-    let Some(plan) = discover(&control, nir, trace).map(Arc::new) else {
+    try_plan(control, nir, config, runtime, trace, plan)
+}
+
+fn try_plan(
+    control: Executable,
+    nir: &crate::nir::NirProgram,
+    config: &Mir6502Config,
+    runtime: crate::runtime::Runtime,
+    trace: &Trace,
+    plan: Arc<Plan>,
+) -> (Executable, Option<Selected>) {
+    let Some(proof) = control.outline_proof.as_ref() else {
         return (control, None);
     };
     let closed = control
@@ -662,11 +751,10 @@ pub(super) fn select(
         .and_then(|r| r.blocks.last())
         .is_some_and(|b| matches!(b.terminator, MirTerminator::Return | MirTerminator::Exit));
     if !closed
-        || control
-            .program
-            .routines
-            .iter()
-            .any(|r| r.name.eq_ignore_ascii_case(LABEL))
+        || !crate::compiler::artifacts::available_routine_labels(
+            &control.output,
+            plan.bodies.iter().map(|b| b.label.as_str()),
+        )
         || proof.history.selected().is_none()
     {
         trace.skipped("address-outlining", "unverified-boundary");

@@ -719,7 +719,7 @@ struct MirEmitContext<'a> {
     measurements: MirEmissionMeasurements,
     record_machine_blocks: bool,
     scaled_y_offset: Option<u16>,
-    outlined_call: bool,
+    outlined_call: Option<String>,
     trace: crate::mir6502::trace::Trace,
 }
 
@@ -746,7 +746,7 @@ impl<'a> MirEmitContext<'a> {
             measurements: MirEmissionMeasurements::default(),
             record_machine_blocks: false,
             scaled_y_offset: None,
-            outlined_call: false,
+            outlined_call: None,
             trace: crate::mir6502::trace::Trace::disabled(),
         }
     }
@@ -2426,7 +2426,7 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             }
             if let Some(plan) = &ctx.layout.outline {
                 ctx.outlined_call = match plan.binding(&(routine.id, block.id, op_index), &block.ops) {
-                    Ok(body) => body.is_some(),
+                    Ok(body) => body.map(|b| b.label.clone()),
                     Err(reason) => {
                         unsupported(ctx, routine.id, block.id, reason);
                         return;
@@ -2444,7 +2444,7 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             }) {
                 ctx.summary.outline_sites.insert(
                     (routine.id, block.id, op_index),
-                    super::outline::Extent::indexed(start..emitter.position(), ctx.outlined_call),
+                    super::outline::Extent::indexed(start..emitter.position(), ctx.outlined_call.is_some()),
                 );
             }
             ctx.trace.emitted_range(
@@ -5139,8 +5139,8 @@ fn emit_scaled_y_index_plus_base_to_pointer(
     }
 
     emit_value_to_a(ctx, routine, block, &index_lo, emitter);
-    if ctx.outlined_call {
-        emitter.emit_jsr_label(super::outline::LABEL, SYNTHETIC_SPAN);
+    if let Some(label) = &ctx.outlined_call {
+        emitter.emit_jsr_label(label, SYNTHETIC_SPAN);
     } else if !emit_scaled_y_suffix(ctx, routine, block, base_lo, base_hi, pointer_slot, emitter) {
         return false;
     }
@@ -5173,22 +5173,22 @@ fn emit_scaled_y_suffix(
 // Called by every relaxation probe and the final pass. No selection is
 // performed here. The label is private and has no source ABI signature.
 fn emit_outline(ctx: &mut MirEmitContext<'_>, emitter: &mut TrackedEmitter) {
-    use super::outline::LABEL;
     let Some(plan) = ctx.layout.outline.clone() else { return };
-    let Some(body) = plan.bodies.first() else { return };
-    let (owner, block, _) = body.first;
-    let value = |offset| MirValue::PointerCell(MirMem::Global { id: body.recipe.id, offset });
-    bind_label(ctx, emitter, owner, None, LABEL.into());
-    let start = current_address(ctx, emitter);
-    if !emit_scaled_y_suffix(ctx, owner, block, &value(0), &value(1), body.recipe.pair, emitter) {
-        unsupported(ctx, owner, block, "unplaced outlined address");
-        return;
+    for body in &plan.bodies {
+        let (owner, block, _) = body.first;
+        let value = |offset| MirValue::PointerCell(MirMem::Global { id: body.recipe.id, offset });
+        bind_label(ctx, emitter, owner, None, body.label.clone());
+        let start = current_address(ctx, emitter);
+        if !emit_scaled_y_suffix(ctx, owner, block, &value(0), &value(1), body.recipe.pair, emitter) {
+            unsupported(ctx, owner, block, "unplaced outlined address");
+            return;
+        }
+        emitter.emit_rts();
+        ctx.summary.routine_addresses.push(RoutineAddress { name: body.label.clone(), address: start });
+        ctx.summary.routine_ranges.push(RoutineRange {
+            name: body.label.clone(), start, end: current_address(ctx, emitter),
+        });
     }
-    emitter.emit_rts();
-    ctx.summary.routine_addresses.push(RoutineAddress { name: LABEL.into(), address: start });
-    ctx.summary.routine_ranges.push(RoutineRange {
-        name: LABEL.into(), start, end: current_address(ctx, emitter),
-    });
 }
 
 fn can_emit_scaled_y_base_byte(

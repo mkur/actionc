@@ -751,6 +751,28 @@ fn is_pseudo_routine_name(name: &str) -> bool {
     name.starts_with('<') && name.ends_with('>')
 }
 
+/// Check private routine names against the same spellings used for listings.
+pub(crate) fn available_routine_labels<'a>(
+    output: &CodegenOutput,
+    labels: impl Iterator<Item = &'a str>,
+) -> bool {
+    let names = ListingNames::from_output(output);
+    let mut used = BTreeSet::new();
+    let mut linked = BTreeSet::new();
+    for r in &output.routine_addresses {
+        linked.insert(r.name.to_ascii_uppercase());
+        used.insert(routine_symbol_base(&r.name, &names).to_ascii_uppercase());
+    }
+    for label in labels {
+        if !linked.insert(label.to_ascii_uppercase())
+            || !used.insert(routine_symbol_base(label, &names).to_ascii_uppercase())
+        {
+            return false;
+        }
+    }
+    true
+}
+
 fn routine_symbol_base(name: &str, names: &ListingNames) -> String {
     format!("proc_{}", routine_symbol_component(name, names))
 }
