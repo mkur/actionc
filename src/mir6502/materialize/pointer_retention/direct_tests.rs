@@ -133,7 +133,8 @@ fn indirect_read(offset: u16) -> MirOp {
 fn local_reads(p: &MirProgram, map: &MirPhysicalMemory) -> bool {
     use crate::mir6502::late_cleanup::{MaskedReads, scratch_read_aliases};
     let observations = scratch_read_aliases(p, map, &crate::mir6502::trace::Trace::disabled());
-    MaskedReads::new(p, p, map, &observations).pointer_readers_are_local()
+    MaskedReads::new(p, p, map, &observations)
+        .pointer_readers_are_local(&CallWrites::analyze(p, map))
 }
 
 #[test]
@@ -226,4 +227,96 @@ fn explicit_and_incoming_readers_keep_the_scratch_obligation() {
     b.ops.rotate_right(1);
     b.terminator = MirTerminator::Jump(MirEdge::plain(b.id));
     assert!(!local_reads(&cyclic, &map));
+}
+
+fn scoped(input: &MirProgram, map: &MirPhysicalMemory) -> MirProgram {
+    let mut p = input.clone();
+    let trace = crate::mir6502::trace::Trace::disabled();
+    let mut stats = MirPeepholeStats::with_trace(&trace);
+    direct::scoped::extend(
+        &mut p,
+        input,
+        map,
+        &CallWrites::analyze(input, map),
+        || local_reads(input, map),
+        &mut stats,
+        &mut BTreeSet::new(),
+        &trace,
+    )
+    .unwrap();
+    p
+}
+
+#[test]
+fn scoped_retention_checks_readers_before_and_after_a_batch() {
+    let (mut p, map) = sample();
+    let mut reader = p.routines[0].clone();
+    reader.id = RoutineId(99);
+    reader.blocks[0].ops[0] = immediate(MirReg::A, 42);
+    reader.blocks[0].ops[2] = immediate(MirReg::A, 52);
+    let mut block = reader.blocks[0].clone();
+    block.id = MirBlockId(85);
+    block.ops = vec![indirect_read(0)];
+    reader.blocks[0].terminator = MirTerminator::Jump(MirEdge::plain(block.id));
+    reader.blocks.push(block);
+    p.routines.push(reader);
+    let r = &mut p.routines[0];
+    let setup = setup(r);
+    let b = &mut r.blocks[0];
+    b.ops.push(indirect_read(0));
+    b.ops.extend(setup);
+    b.ops.push(indirect_read(2));
+    let selected = scoped(&p, &map);
+    let ops = &selected.routines[0].blocks[0].ops;
+    assert_eq!(ops.len(), 2);
+    for (op, offset) in ops.iter().zip([0, 2]) {
+        assert!(
+            matches!(op,MirOp::LoadIndirect{consumer:MirAddressConsumer::IndirectIndexedY(
+            MirPointerPair::Fixed{lo:MirFixedZpSlot(0xa0)}),offset:n,..} if *n==offset)
+        );
+    }
+    assert_eq!(scoped(&selected, &map), selected);
+    assert_eq!(scoped(&p, &MirPhysicalMemory::default()), p);
+    p.routines.last_mut().unwrap().blocks[0].ops.pop();
+    assert_eq!(scoped(&p, &map), p);
+}
+
+#[test]
+fn reader_may_keep_its_own_pair_only_across_a_proven_preserving_call() {
+    let (mut p, map) = sample();
+    let mut call = p.routines[1]
+        .blocks
+        .iter()
+        .flat_map(|b| &b.ops)
+        .find(|op| matches!(op, MirOp::Call { .. }))
+        .unwrap()
+        .clone();
+    let MirOp::Call {
+        target,
+        args,
+        effects,
+        ..
+    } = &mut call
+    else {
+        unreachable!()
+    };
+    *target = MirCallTarget::Routine(p.routines[1].id);
+    args.clear();
+    *effects = MirEffects::default();
+    let callee = &mut p.routines[1];
+    callee.blocks.truncate(1);
+    callee.blocks[0].ops = vec![immediate(MirReg::A, 88)];
+    callee.blocks[0].terminator = MirTerminator::Return;
+    p.routines[0].blocks[0].ops.extend([call, indirect_read(0)]);
+    assert!(local_reads(&p, &map));
+    for n in [0xac, 0xad] {
+        let mut clobber = p.clone();
+        clobber.routines[1].blocks[0].ops.push(store(fixed(n)));
+        assert!(!local_reads(&clobber, &map));
+    }
+    let MirOp::Call { effects, .. } = &mut p.routines[0].blocks[0].ops[4] else {
+        unreachable!()
+    };
+    effects.opaque = true;
+    assert!(!local_reads(&p, &map));
 }

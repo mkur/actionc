@@ -2,6 +2,7 @@ use super::*;
 use crate::mir6502::analysis::{
     cfg::MirCfg,
     effects::{MirHomeByte, MirOpKind},
+    record_bases::retention::CallWrites,
     sites::MirSite,
     storage_ownership::{POINTER_SCRATCH_HI, POINTER_SCRATCH_LO},
 };
@@ -10,7 +11,7 @@ impl MaskedReads<'_> {
     /// Can an invocation observe another invocation's ordinary pointer?
     /// This does not authorize removal of any store. The owner must also
     /// prove exactly which address operands consume each definition.
-    pub(in crate::mir6502) fn pointer_readers_are_local(&self) -> bool {
+    pub(in crate::mir6502) fn pointer_readers_are_local(&self, calls: &CallWrites) -> bool {
         let mut readers = BTreeMap::<RoutineId, BTreeSet<(MirSite, MirFixedZpSlot)>>::new();
         for lane in [POINTER_SCRATCH_LO, POINTER_SCRATCH_HI] {
             let addr = u16::from(lane);
@@ -46,7 +47,7 @@ impl MaskedReads<'_> {
                 .routines
                 .iter()
                 .find(|r| r.id == id)
-                .is_some_and(|r| supplied_locally(r, sites))
+                .is_some_and(|r| supplied_locally(r, sites, calls, self.memory))
         })
     }
 }
@@ -54,7 +55,12 @@ impl MaskedReads<'_> {
 /// A read needs an explicit definition on every path since entry or the
 /// last barrier. Walk each requested block input once per lane. A cycle
 /// cannot manufacture a definition because the entry path is also visited.
-fn supplied_locally(r: &MirRoutine, sites: BTreeSet<(MirSite, MirFixedZpSlot)>) -> bool {
+fn supplied_locally(
+    r: &MirRoutine,
+    sites: BTreeSet<(MirSite, MirFixedZpSlot)>,
+    calls: &CallWrites,
+    map: &MirPhysicalMemory,
+) -> bool {
     let Ok(cfg) = MirCfg::from_routine(r) else {
         return false;
     };
@@ -86,6 +92,16 @@ fn supplied_locally(r: &MirRoutine, sites: BTreeSet<(MirSite, MirFixedZpSlot)>) 
         let block = &r.blocks[cfg.block_index(id).unwrap()];
         for op in block.ops[..end].iter().rev() {
             let effects = classify_op(op);
+            // Some readers retain a pair across a proven non-writing
+            // call. Use the same physical summary (including argument
+            // writes) as retention, never just the call annotation.
+            if let MirOp::Call { .. } = op
+                && calls
+                    .for_call(op, r.id, map)
+                    .is_some_and(|writes| !writes.contains(&u16::from(slot.0)))
+            {
+                continue;
+            }
             if matches!(
                 effects.kind,
                 MirOpKind::Call

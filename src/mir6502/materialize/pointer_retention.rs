@@ -345,6 +345,12 @@ fn apply_with_bounded_calls_traced(
             }
         }
     }
+    if cfg && !promote {
+        direct::scoped::extend(
+            &mut proposed, proofs, map, &calls, || local_reads.pointer_readers_are_local(&calls),
+            &mut stats, &mut affected, trace,
+        )?;
+    }
     Some((proposed, stats, affected))
 }
 

@@ -372,5 +372,4 @@ fn shared_index_foreign_read_requires_a_complete_local_setup() {
     }
 }
 
-#[cfg(test)]
 mod pointer;

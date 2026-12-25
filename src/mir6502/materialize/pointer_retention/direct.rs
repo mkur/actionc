@@ -1,4 +1,5 @@
 //! Consume a selected pointer home when a copied scratch pair dies at the access.
+pub(super) mod scoped;
 use super::*;
 use crate::mir6502::ir::MirBlock;
 
