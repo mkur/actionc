@@ -5252,7 +5252,7 @@ fn emit_scaled_y_suffix(
 // performed here. The label is private and has no source ABI signature.
 fn emit_outline(ctx: &mut MirEmitContext<'_>, emitter: &mut TrackedEmitter) {
     let Some(plan) = ctx.layout.outline.clone() else { return };
-    for (label, (owner, block, first), count) in plan.helpers() {
+    for (label, (owner, block, first), count, callee) in plan.helpers() {
         let Some(ops) = ctx.mir.routines.iter().find(|r| r.id == owner)
             .and_then(|r| r.blocks.iter().find(|b| b.id == block))
             .and_then(|b| b.ops.get(first..first + count))
@@ -5266,7 +5266,11 @@ fn emit_outline(ctx: &mut MirEmitContext<'_>, emitter: &mut TrackedEmitter) {
         for op in ops {
             emit_op(ctx, owner, block, op, emitter);
         }
-        emitter.emit_rts();
+        if let Some(id) = callee {
+            emitter.emit_jmp_label(ctx.layout.routine_label(id), SYNTHETIC_SPAN);
+        } else {
+            emitter.emit_rts();
+        }
         ctx.summary.routine_addresses.push(RoutineAddress { name: label.to_owned(), address: start });
         ctx.summary.routine_ranges.push(RoutineRange {
             name: label.to_owned(), start, end: current_address(ctx, emitter),

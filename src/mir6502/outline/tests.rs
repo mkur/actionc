@@ -1251,3 +1251,31 @@ fn scalar_leaf_has_its_own_original_stack_witness_and_verified_body() {
     let plain = LEAF.replace("Main() Touch()", "Main()");
     assert!(discover(&control_image(&plain), &nir(&plain), &Trace::disabled()).is_none());
 }
+
+const DIRECT: &str = "BYTE k=$600,out=$601
+BYTE x,y,z
+PROC Sink(BYTE a,b,c) x=a y=b z=c RETURN
+PROC Main()
+ IF k=1 THEN Sink(1,2,3) out=11 FI
+ IF k=2 THEN Sink(1,2,3) out=12 FI
+ IF k=3 THEN Sink(1,2,3) out=13 FI
+RETURN
+";
+
+#[test]
+fn shared_call_ends_in_the_original_callee_without_an_extra_return() {
+    let (before, mut after, plan) = shared(DIRECT);
+    let (_, _, _, callee) = plan.helpers().next().unwrap();
+    let target = after.layout.as_ref().unwrap().calls.entries[&callee.unwrap()];
+    let pc = after.output.bytes.len() - 3;
+    assert!(sequence::Index::new(&after).unwrap().word(pc, 0x4c, target));
+    assert_eq!(before.output.bytes.len() - after.output.bytes.len(), 9);
+    after
+        .output
+        .relocations
+        .iter_mut()
+        .find(|f| usize::from(f.value_offset) == pc + 1)
+        .unwrap()
+        .addend = 1;
+    assert_eq!(plan.check_image(&after), Err("invalid-callee-jump"));
+}

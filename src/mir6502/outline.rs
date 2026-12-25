@@ -844,6 +844,22 @@ impl Plan {
             return Err("missing-jsr-fixup");
         }
         // A later original call may be reached through verified siblings.
+        // A helper ending in JMP executes an original call and cannot
+        // witness straight-line fallthrough to a later call.
+        for (key, s) in &self.extra.sites {
+            if matches!(
+                self.extra.groups[s.group].sequence.end,
+                sharing::End::Call(_)
+            ) {
+                let pc = new
+                    .sharing
+                    .as_ref()
+                    .and_then(|ops| ops.get(key))
+                    .ok_or("missing-call-site")?
+                    .start;
+                checked.remove(&(pc + 1));
+            }
+        }
         self.extra.witnesses(after, true, &checked)?;
         self.check_calls(after, &checked)
     }

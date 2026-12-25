@@ -384,6 +384,10 @@ impl Sequence {
         }
         match (self.end, &b.terminator) {
             (End::Leaf, _) => true,
+            (End::Call(id), _) => {
+                matches!(ops.last(),Some(MirOp::Call{target:MirCallTarget::Routine(to),..}) if *to==id)
+                    && !(i + self.ops() == b.ops.len() && emit::is_tail_call(r, b))
+            }
             (End::Return(id), MirTerminator::Return) => result_abi(r) == Some(id),
             (End::Jump(id, to), MirTerminator::Jump(e)) => {
                 id == r.id && e.target == to && e.args.is_empty()
@@ -408,6 +412,7 @@ impl Sharing {
             .map(|((r, b, range), term)| ((*r, *b), (range, *term)))
             .collect();
         let mut counts = vec![0; self.groups.len()];
+        let mut contracts = BTreeMap::new();
         for (id, g) in self.groups.iter().enumerate() {
             if g.count < 2 || self.sites.get(&g.first).map(|s| s.group) != Some(id) {
                 return Err("unbound-anchor");
@@ -433,6 +438,20 @@ impl Sharing {
             let range = ops.get(&key).ok_or("missing-sharing-site")?;
             if !seq.accepts(r, b, i) || range.start < extent.start || range.end > extent.end {
                 return Err("changed-sharing-site");
+            }
+            if let End::Call(to) = seq.end {
+                let j = i + seq.instructions.len();
+                let call = &b.ops[j];
+                if *contracts.entry(site.group).or_insert(call) != call {
+                    return Err("changed-call-contract");
+                }
+                let pc = range.start + if trial { 3 } else { seq.width() };
+                if pc >= image.output.bytes.len() || (pc >= extent.end && *term != Some(pc)) {
+                    return Err("missing-continuation");
+                }
+                if !trial && direct(&index, (owner, block, j), call, pc - 3) != Some(to) {
+                    return Err("changed-original-call");
+                }
             }
             if trial && !seq.end.tail() {
                 if range.len() != 3 || index.interior(range.clone()) {
@@ -467,7 +486,9 @@ impl Sharing {
                     {
                         return Err("changed-ending");
                     }
-                } else if pc > extent.end || index.interior(range.start..pc) {
+                } else if range.start + seq.width() > extent.end
+                    || index.interior(range.start..range.start + seq.width())
+                {
                     return Err("invalid-sharing-span");
                 }
             }
@@ -477,6 +498,46 @@ impl Sharing {
         }
         Ok(())
     }
+}
+
+// Keep the proven returning subset small. A generated single block of
+// straight-line scalar operations has no stack accesses or nested calls.
+// Its RTS consumes the caller's original pair at the original depth.
+fn direct(index: &Index<'_>, key: Key, op: &MirOp, pc: usize) -> Option<RoutineId> {
+    let MirOp::Call {
+        target: MirCallTarget::Routine(id),
+        abi,
+        effects,
+        ..
+    } = op
+    else {
+        return None;
+    };
+    if abi.library.is_some()
+        || effects.opaque
+        || effects.may_call_os
+        || effects.clobbers.sp
+        || effects.stack_depth_delta.is_some_and(|d| d != 0)
+    {
+        return None;
+    }
+    let r = index.image.program.routines.iter().find(|r| r.id == *id)?;
+    let [b] = r.blocks.as_slice() else {
+        return None;
+    };
+    let calls = &index.image.layout.as_ref()?.calls;
+    let (to, range) = calls.direct.get(&key)?;
+    if result_abi(r).is_none()
+        || r.frame.direct_parameter_abi.is_none()
+        || !matches!(b.terminator, MirTerminator::Return)
+        || !b.ops.iter().all(scalar)
+        || to != id
+        || *range != (pc..pc + 3)
+        || !index.word(pc, 0x20, *calls.entries.get(id)?)
+    {
+        return None;
+    }
+    Some(*id)
 }
 
 // Build at most LIMIT windows per start. Each prefix stays inside one
@@ -507,8 +568,26 @@ fn windows(
         let mut prefix = Vec::new();
         let mut proved = false;
         for (j, ins) in instructions.iter().enumerate().skip(i).take(LIMIT) {
-            let Some(ins) = ins else { break };
             let k = (r.id, b.id, j);
+            let Some(ins) = ins else {
+                if !prefix.is_empty()
+                    && !index.interior(range.start..pc + 3)
+                    && let Some(id) = direct(index, k, &b.ops[j], pc)
+                {
+                    groups
+                        .entry(Sequence {
+                            end: End::Call(id),
+                            instructions: prefix.clone(),
+                        })
+                        .or_default()
+                        .push(Occurrence {
+                            key,
+                            range: range.start..pc + 3,
+                            witness: None,
+                        });
+                }
+                break;
+            };
             if ops.get(&k) != Some(&(pc..pc + ins.width())) {
                 break;
             }
@@ -550,12 +629,22 @@ fn windows(
 }
 
 impl Plan {
-    pub fn helpers(&self) -> impl Iterator<Item = (&str, Key, usize)> {
+    pub fn helpers(&self) -> impl Iterator<Item = (&str, Key, usize, Option<RoutineId>)> {
         self.extra
             .groups
             .iter()
             .filter(|g| !g.sequence.end.tail())
-            .map(|g| (g.label.as_str(), g.first, g.sequence.instructions.len()))
+            .map(|g| {
+                (
+                    g.label.as_str(),
+                    g.first,
+                    g.sequence.instructions.len(),
+                    match g.sequence.end {
+                        End::Call(id) => Some(id),
+                        _ => None,
+                    },
+                )
+            })
     }
 }
 
@@ -620,7 +709,7 @@ impl Sharing {
             }
             let end = start;
             start = end
-                .checked_sub(g.sequence.width() + 1)
+                .checked_sub(g.sequence.width() + usize::from(g.sequence.end == End::Leaf))
                 .ok_or("short-scalar-body")?;
             split = split.checked_sub(1).ok_or("missing-scalar-body")?;
             let entry = &out.routine_addresses[split];
@@ -640,7 +729,16 @@ impl Sharing {
                 }
                 pc += ins.width();
             }
-            if !index.plain(pc, &[0x60]) {
+            if let End::Call(id) = g.sequence.end {
+                let target = image
+                    .layout
+                    .as_ref()
+                    .and_then(|l| l.calls.entries.get(&id))
+                    .ok_or("missing-call-entry")?;
+                if !index.word(pc, 0x4c, *target) {
+                    return Err("invalid-callee-jump");
+                }
+            } else if !index.plain(pc, &[0x60]) {
                 return Err("invalid-leaf-return");
             }
             destinations.insert(id, start);

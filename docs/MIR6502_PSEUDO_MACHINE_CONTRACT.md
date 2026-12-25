@@ -402,6 +402,13 @@ the entire span proves the extra pair is available. Recheck the witness
 and page-one exclusion against the linked image. Only verified returning
 leaves may intervene on a later-call path.
 
+A prefix ending in a direct JSR can instead move that same push earlier.
+Require an identical materialized call and a generated Action callee
+with a known ABI, one scalar block and a real return. End the helper
+with JMP to that entry. The existing return pair still leads to the
+original continuation. The moved call cannot prove another site's
+stack capacity.
+
 The [program-wide goal](MIR6502_OPTIMIZATION_GOALS_DESIGN.md) changes
 profitability after the selector proves legality. Balanced retains the
 four-cycle per-site threshold. Other goals check every corresponding
