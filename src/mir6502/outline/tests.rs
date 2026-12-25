@@ -29,7 +29,7 @@ fn image(src: &str) -> Executable {
 fn typed_group_requires_stack_space_and_valid_relocations() {
     let trace = Trace::disabled();
     let mut control = image(SOURCE);
-    let plan = discover(&control, &trace).unwrap();
+    let plan = discover(&control, &nir(SOURCE), &trace).unwrap();
     assert_eq!(plan.sites.len(), 3);
     assert_eq!(savings(1), None);
     assert_eq!(savings(2), Some(7));
@@ -53,8 +53,22 @@ fn typed_group_requires_stack_space_and_valid_relocations() {
     assert!(!recipe.matches(&control, owner, offset));
     control.output.relocations[0].target_offset = offset as u16 + 1;
     assert!(!plan.recipe.matches(&control, owner, offset));
-    assert!(discover(&image(&SOURCE.replace("Read() other", "other")), &trace).is_none());
-    assert!(discover(&image(&SOURCE.replace("$604", "$17A")), &trace).is_none());
+    assert!(
+        discover(
+            &image(&SOURCE.replace("Read() other", "other")),
+            &nir(&SOURCE.replace("Read() other", "other")),
+            &trace
+        )
+        .is_none()
+    );
+    assert!(
+        discover(
+            &image(&SOURCE.replace("$604", "$17A")),
+            &nir(&SOURCE.replace("$604", "$17A")),
+            &trace
+        )
+        .is_none()
+    );
 }
 
 #[test]
@@ -382,5 +396,112 @@ fn rotation_with_a_missing_original_call_keeps_the_outlined_image() {
             assert_ne!(result.output.bytes, outlined.output.bytes);
             selection.plan.check_image(&result).unwrap();
         }
+    }
+}
+
+#[test]
+fn observable_commands_require_verified_empty_entry_and_dominating_call() {
+    use crate::nir::{NirRoutinePlacement, ParamId};
+    let src = SOURCE.replace("PROC Read()", "PROC Read=*()");
+    let n = nir(&src);
+    let img = image(&src);
+    let r = img
+        .program
+        .routines
+        .iter()
+        .find(|r| r.abi == MirRoutineAbi::ActionObservable)
+        .unwrap();
+    let trace = Trace::disabled();
+    assert_eq!(discover(&img, &n, &trace).unwrap().sites.len(), 3);
+    let typed = nir(&src
+        .replace("Read=*()", "Read=*(BYTE x)")
+        .replace(" Read() other", " Read(0) other"));
+    let byte = typed
+        .routines
+        .iter()
+        .find_map(|r| r.signature.params.first())
+        .unwrap();
+    for fault in 0..10 {
+        let mut r = r.clone();
+        let mut n = n.clone();
+        let decl = n.routines.iter_mut().find(|d| d.id.0 == r.id.0).unwrap();
+        match fault {
+            0 => {
+                decl.entry.placement =
+                    NirRoutinePlacement::Absolute(crate::target::AddressValue::code(0x4000))
+            }
+            1 => decl.entry.placement = NirRoutinePlacement::Relocatable,
+            2 => decl.entry.external = true,
+            3 => decl.entry.program = true,
+            4 => decl.signature.params.push(byte.clone()),
+            5 => decl.signature.variadic = Some(byte.clone()),
+            6 => n.routines.clear(),
+            7 => r.frame.direct_parameter_abi = None,
+            8 => r.frame.contains_source_asm = true,
+            _ => r.blocks[0].ops.push(MirOp::SArgsCapture {
+                generated: None,
+                first_param: ParamId(0),
+                byte_count: 1,
+                effects: MirEffects::default(),
+            }),
+        }
+        assert!(!entry::command(&n, &r), "fault {fault}");
+    }
+    let bypass = src.replace("Touch() out=", "IF k#0 THEN Touch() FI out=");
+    assert_eq!(
+        discover(&image(&bypass), &nir(&bypass), &trace)
+            .unwrap()
+            .sites
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn entry_references_reject_interior_targets_stale_bytes_and_missing_halves() {
+    let source = SOURCE.replace("PROC Read()", "PROC Read=*()").replace(
+        "PROC Main()",
+        "BYTE ARRAY refs(2)=[ <@Read >@Read ]\nPROC Main()",
+    );
+    let n = nir(&source);
+    let cfg = size();
+    let runtime = Runtime::Standalone;
+    let trace = Trace::disabled();
+    let control = select_image(&n, 0x3000, &cfg, runtime, &trace).unwrap();
+    let (trial, selection) = select(control.clone(), &n, &cfg, runtime, &trace);
+    let plan = &selection.unwrap().plan;
+    let id = control
+        .program
+        .routines
+        .iter()
+        .find(|r| r.abi == MirRoutineAbi::ActionObservable)
+        .unwrap()
+        .id;
+    let entry = trial.layout.as_ref().unwrap().calls.entries[&id];
+    for fault in 0..5 {
+        let mut bad = trial.clone();
+        let out = &mut bad.output;
+        let index = out
+            .relocations
+            .iter()
+            .position(|f| {
+                usize::from(f.target_offset) == entry && f.kind == CodegenRelocationKind::Low8
+            })
+            .unwrap();
+        let fix = &mut out.relocations[index];
+        match fault {
+            0 => fix.addend = 1,
+            1 => fix.target_offset += 1,
+            2 => out.bytes[usize::from(fix.value_offset)] ^= 1,
+            3 => fix.kind = CodegenRelocationKind::Relative8,
+            _ => {
+                out.relocations.remove(index);
+            }
+        }
+        assert_eq!(
+            plan.realized(&control, &bad),
+            Err("changed-entry-references"),
+            "fault {fault}"
+        );
     }
 }

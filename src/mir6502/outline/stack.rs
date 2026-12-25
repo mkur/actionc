@@ -21,8 +21,10 @@ pub(super) struct Owner {
 }
 
 impl Owner {
-    pub fn new(r: &MirRoutine) -> Option<Self> {
-        if !matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry) {
+    pub fn new(r: &MirRoutine, nir: &crate::nir::NirProgram, image: &Executable) -> Option<Self> {
+        if !matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry)
+            && !(entry::command(nir, r) && entry::references(image, r.id).is_some())
+        {
             return None;
         }
         let mut calls = Vec::new();

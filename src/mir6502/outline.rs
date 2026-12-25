@@ -11,6 +11,7 @@ use crate::nir::SymbolId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+mod entry;
 mod stack;
 pub(super) use stack::CallLayout;
 
@@ -134,7 +135,7 @@ impl Recipe {
     }
 }
 
-pub(super) fn discover(image: &Executable, trace: &Trace) -> Option<Plan> {
+fn discover(image: &Executable, nir: &crate::nir::NirProgram, trace: &Trace) -> Option<Plan> {
     let layout = image.layout.as_ref()?;
     if layout.scaled_sites.len() < 2 {
         return None;
@@ -156,7 +157,7 @@ pub(super) fn discover(image: &Executable, trace: &Trace) -> Option<Plan> {
         {
             continue;
         }
-        let witnesses = stack::Owner::new(r);
+        let witnesses = stack::Owner::new(r, nir, image);
         for b in &r.blocks {
             for (i, op) in b.ops.iter().enumerate() {
                 let key = (r.id, b.id, i);
@@ -419,6 +420,14 @@ impl Plan {
         {
             return Err("changed-interface");
         }
+        for r in &before.program.routines {
+            if r.abi == MirRoutineAbi::ActionObservable && self.sites.keys().any(|k| k.0 == r.id) {
+                let refs = entry::references(before, r.id).ok_or("invalid-entry")?;
+                if entry::references(after, r.id).as_ref() != Some(&refs) {
+                    return Err("changed-entry-references");
+                }
+            }
+        }
         self.check_calls(before)?;
         self.check_image(after)?;
         for key in self.sites.keys() {
@@ -551,7 +560,7 @@ pub(super) fn select(
     let Some(proof) = control.outline_proof.as_ref() else {
         return (control, None);
     };
-    let Some(plan) = discover(&control, trace).map(Arc::new) else {
+    let Some(plan) = discover(&control, nir, trace).map(Arc::new) else {
         return (control, None);
     };
     let closed = control
