@@ -207,6 +207,9 @@ crowding the active reference set.
 - [MIR6502 local branch destination sharing](MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
   - proposed `-Os` reuse of nearby jumps in single-condition terminators,
     including branches with a jump on each arm.
+- [MIR6502 branch destination sharing implementation plan](MIR6502_BRANCH_DESTINATION_SHARING_IMPLEMENTATION_PLAN.md)
+  - six slices covering jump selection, emission, linked verification,
+    loop rotation and qualification across 62 Atari images.
 - [Toolkit SORT code generation audit](benchmarks/6502-sort/README.md)
   - measured effects of register forwarding, zero-page placement and
     selecting the element type in both demos on both Atari runtimes.

@@ -2,6 +2,7 @@
 
 Proposed · 26 December 2026 · Atari 6502 · Cartridge and standalone
 · [Branch audit](benchmarks/6502-branch-destinations/README.md)
+· [Implementation plan](MIR6502_BRANCH_DESTINATION_SHARING_IMPLEMENTATION_PLAN.md)
 · [Outlining](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
 · [Loop layout](MIR6502_LOOP_LAYOUT_DESIGN.md)
 
