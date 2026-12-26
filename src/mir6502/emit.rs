@@ -4633,6 +4633,20 @@ fn emit_terminator(
     match terminator {
         MirTerminator::Return | MirTerminator::Exit => emitter.emit_rts(),
         MirTerminator::Jump(target) => {
+            if let Some(plan) = &ctx.layout.branches {
+                match plan.carry_opcode((routine_id, block), target, next_block) {
+                    Ok(Some(opcode)) => {
+                        let label = ctx.layout.block_label(routine_id, target.target);
+                        emitter.emit_branch_label(opcode, label, SYNTHETIC_SPAN);
+                        return;
+                    }
+                    Err(reason) => {
+                        unsupported(ctx, routine_id, block, reason);
+                        return;
+                    }
+                    Ok(None) => {}
+                }
+            }
             if Some(target.target) != next_block {
                 emit_jump_or_return(ctx, routine, block, target, emitter);
             }

@@ -128,12 +128,22 @@ fn mutual_sources_retain_the_second_jump_and_match_by_block() {
 
 #[test]
 fn signed_reach_includes_the_forward_deletion_only() {
-    let cuts = Cuts(vec![202]);
+    let cuts = Cuts {
+        removed: vec![202],
+        ..Default::default()
+    };
     assert_eq!(cuts.distance(200, 332), Some(127));
     assert_eq!(cuts.distance(200, 333), None);
     assert_eq!(cuts.distance(200, 74), Some(-128));
     assert_eq!(cuts.distance(200, 73), None);
-    assert_eq!(Cuts(vec![40, 202]).distance(200, 332), Some(127));
+    assert_eq!(
+        Cuts {
+            removed: vec![40, 202],
+            ..Default::default()
+        }
+        .distance(200, 332),
+        Some(127)
+    );
 }
 
 fn add(inv: &mut Inventory, pc: usize, form: Option<Form>, to: u32) -> Jump {
@@ -302,8 +312,11 @@ fn rebind_pinned_siblings_and_preserve_both_paths() {
             double.source.form,
             if first { Form::First } else { Form::Second }
         );
-        let mut cuts = Cuts(plan.bindings.values().map(|b| b.source.jump.pc).collect());
-        cuts.0.sort();
+        let mut cuts = Cuts {
+            removed: plan.bindings.values().map(|b| b.source.jump.pc).collect(),
+            ..Default::default()
+        };
+        cuts.removed.sort();
         let new = trial(&image, plan.clone()).unwrap();
         plan.realized(&image, &new).unwrap();
         assert_eq!(new.output.bytes.len() + 6, image.output.bytes.len());
@@ -623,4 +636,62 @@ fn carry_requires_the_actual_fallthrough_and_an_exclusive_native_update() {
         };
         assert!(discover(&bad).is_empty());
     }
+}
+
+#[test]
+fn mixed_cuts_extend_reach_but_a_shared_jump_stays_absolute() {
+    let image = counted_image();
+    let mut site = Inventory::discover(&image, None).unwrap().carries[0];
+    let mut inv = Inventory::default();
+    let source = add(&mut inv, 100, Some(Form::Single), 5);
+    let pinned = add(&mut inv, 120, None, 5);
+    let mut conflict = site;
+    conflict.jump = Jump { dest: 10, ..pinned };
+    site.jump.pc = 200;
+    site.jump.dest = 71; // -131, now -128
+    inv.carries.extend([site, conflict]);
+    let plan = inv.select().unwrap();
+    assert!(plan.bindings.contains_key(&source.edge.owner));
+    assert_eq!(plan.carries.len(), 1);
+    assert!(plan.carries.contains_key(&site.jump.edge.owner));
+    let cuts = Cuts {
+        removed: vec![102],
+        shortened: vec![202],
+    };
+    assert_eq!(cuts.distance(200, 71), Some(-128));
+    assert_eq!(cuts.distance(200, 70), None);
+    assert_eq!(cuts.project(203), Some(199));
+    assert_eq!(cuts.distance(200, 330), Some(127));
+}
+
+fn carry_trial(image: &Executable, plan: Plan) -> Executable {
+    crate::mir6502::finalize_image(
+        &counted(),
+        image.program.clone(),
+        image.output.origin,
+        Runtime::Standalone,
+        &Trace::disabled(),
+        crate::mir6502::FinalImage::Branches {
+            plan: &Arc::new(plan),
+            outline: None,
+            references: vec![],
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn carry_only_probe_and_final_emission_keep_the_logical_jump() {
+    let image = counted_image();
+    let plan = Inventory::discover(&image, None).unwrap().select().unwrap();
+    assert!(plan.bindings.is_empty());
+    let site = *plan.carries.values().next().unwrap();
+    let new = carry_trial(&image, plan);
+    assert_eq!(image.program, new.program);
+    assert_eq!(new.output.bytes.len() + 1, image.output.bytes.len());
+    assert!(
+        TransferIndex::new(&new)
+            .unwrap()
+            .relative(site.jump.pc, site.opcode, site.jump.dest)
+    );
 }

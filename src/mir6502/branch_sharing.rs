@@ -215,16 +215,21 @@ struct Binding {
 pub(super) struct Plan {
     bindings: BTreeMap<Block, Binding>,
     pinned: BTreeSet<Edge>,
+    carries: BTreeMap<Block, carry::Carry>,
 }
 
 // Sorted offsets in the control. Used for pricing and independent replay only.
 #[derive(Default)]
-struct Cuts(Vec<usize>);
+struct Cuts {
+    removed: Vec<usize>,
+    shortened: Vec<usize>,
+}
 
 impl Cuts {
     fn project(&self, pc: usize) -> Option<usize> {
-        let n = self.0.partition_point(|&at| at < pc);
-        pc.checked_sub(n.checked_mul(3)?)
+        let n = self.removed.partition_point(|&at| at < pc);
+        let m = self.shortened.partition_point(|&at| at < pc);
+        pc.checked_sub(n.checked_mul(3)?.checked_add(m)?)
     }
 
     fn distance(&self, pc: usize, dest: usize) -> Option<i8> {
@@ -244,8 +249,8 @@ impl Inventory {
             if plan.bindings.contains_key(&edge.owner) || plan.pinned.contains(&edge) {
                 continue;
             }
-            let i = cuts.0.binary_search(&removed.pc).err()?;
-            cuts.0.insert(i, removed.pc);
+            let i = cuts.removed.binary_search(&removed.pc).err()?;
+            cuts.removed.insert(i, removed.pc);
             // Ordinary relaxation gets first choice, including the candidate's own cut.
             let choice = self
                 .jumps
@@ -254,7 +259,7 @@ impl Inventory {
                 .filter(|j| {
                     j.edge.owner != edge.owner
                         && j.dest == removed.dest
-                        && cuts.0.binary_search(&j.pc).is_err()
+                        && cuts.removed.binary_search(&j.pc).is_err()
                 })
                 .filter_map(|j| {
                     let distance = cuts.distance(source.pc, j.pc)?;
@@ -268,16 +273,35 @@ impl Inventory {
                 plan.pinned.insert(kept.edge);
                 plan.bindings.insert(edge.owner, Binding { source, kept });
             } else {
-                cuts.0.remove(i);
+                cuts.removed.remove(i);
             }
         }
+        // An earlier cut can bring a later backward edge into reach. A
+        // later cut cannot help an earlier one. Never consume a shared JMP.
+        self.carries.sort_by_key(|s| s.jump.pc);
+        for site in self.carries {
+            let j = site.jump;
+            let owner = j.edge.owner;
+            if plan.pinned.contains(&j.edge)
+                || plan.bindings.contains_key(&owner)
+                || plan.bindings.contains_key(&(owner.0, site.guard))
+                || cuts.distance(j.pc, j.dest).is_none()
+            {
+                continue;
+            }
+            cuts.shortened.push(j.pc.checked_add(2)?);
+            plan.carries.insert(owner, site);
+        }
+        for site in plan.carries.values() {
+            cuts.distance(site.jump.pc, site.jump.dest)?;
+        }
         for b in plan.bindings.values() {
-            if cuts.0.binary_search(&b.kept.pc).is_ok() {
+            if cuts.removed.binary_search(&b.kept.pc).is_ok() {
                 return None;
             }
             cuts.distance(b.source.pc, b.kept.pc)?;
         }
-        (!plan.bindings.is_empty()).then_some(plan)
+        (!plan.bindings.is_empty() || !plan.carries.is_empty()).then_some(plan)
     }
 }
 
@@ -295,6 +319,25 @@ pub(super) struct Redirect {
 }
 
 impl Plan {
+    pub fn carry_opcode(
+        &self,
+        owner: Block,
+        edge: &MirEdge,
+        next: Option<MirBlockId>,
+    ) -> Result<Option<u8>, &'static str> {
+        let Some(site) = self.carries.get(&owner) else {
+            return Ok(None);
+        };
+        if !edge.args.is_empty()
+            || edge.target != site.jump.edge.to
+            || next == Some(edge.target)
+            || !matches!(site.opcode, 0x90 | 0xb0)
+        {
+            return Err("changed carry branch edge");
+        }
+        Ok(Some(site.opcode))
+    }
+
     pub fn protects(&self, r: RoutineId, blocks: [MirBlockId; 3]) -> bool {
         blocks.iter().any(|&b| self.bindings.contains_key(&(r, b)))
             || self

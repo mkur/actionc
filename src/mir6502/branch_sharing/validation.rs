@@ -10,8 +10,8 @@ impl Cuts {
     }
 
     fn deleted(&self, pc: usize) -> bool {
-        let n = self.0.partition_point(|&at| at <= pc);
-        n != 0 && pc - self.0[n - 1] < 3
+        let n = self.removed.partition_point(|&at| at <= pc);
+        n != 0 && pc - self.removed[n - 1] < 3
     }
 
     fn matching_code(&self, plan: &Plan, a: &CodegenOutput, b: &CodegenOutput) -> Option<()> {
@@ -24,14 +24,16 @@ impl Cuts {
             }
             targets.insert(s.pc + 1, binding.kept.pc);
         }
-        for &at in self.0.iter().rev() {
+        for &at in self.removed.iter().rev() {
             bytes.drain(at..at + 3);
         }
         let mut actual = b.relocations.iter();
         for mut f in a.relocations.iter().copied() {
             let pos = usize::from(f.value_offset);
             if self.deleted(pos) {
-                if f.kind != Kind::Word16 || self.0.binary_search(&pos.checked_sub(1)?).is_err() {
+                if f.kind != Kind::Word16
+                    || self.removed.binary_search(&pos.checked_sub(1)?).is_err()
+                {
                     return None;
                 }
                 continue;
@@ -224,8 +226,11 @@ impl Plan {
         {
             return Err("changed-storage");
         }
-        let mut cuts = Cuts(self.bindings.values().map(|b| b.source.jump.pc).collect());
-        cuts.0.sort_unstable();
+        let mut cuts = Cuts {
+            removed: self.bindings.values().map(|b| b.source.jump.pc).collect(),
+            ..Default::default()
+        };
+        cuts.removed.sort_unstable();
         cuts.matching_code(self, a, b).ok_or("bytes-or-fixups")?;
         cuts.matching_map(&before.program, a, b).ok_or("map")?;
         self.check_image(after)
