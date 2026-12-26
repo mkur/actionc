@@ -11,7 +11,7 @@ impl Cuts {
 
     fn deleted(&self, pc: usize) -> bool {
         let n = self.removed.partition_point(|&at| at <= pc);
-        n != 0 && pc - self.removed[n - 1] < 3
+        (n != 0 && pc - self.removed[n - 1] < 3) || self.shortened.binary_search(&pc).is_ok()
     }
 
     fn matching_code(&self, plan: &Plan, a: &CodegenOutput, b: &CodegenOutput) -> Option<()> {
@@ -24,9 +24,21 @@ impl Cuts {
             }
             targets.insert(s.pc + 1, binding.kept.pc);
         }
-        for &at in self.removed.iter().rev() {
-            bytes.drain(at..at + 3);
+        let mut shortened = BTreeMap::new();
+        for site in plan.carries.values() {
+            let jump = site.jump;
+            let opcode = bytes.get_mut(jump.pc)?;
+            if *opcode != 0x4c || shortened.insert(jump.pc + 1, jump.dest).is_some() {
+                return None;
+            }
+            *opcode = site.opcode;
         }
+        let mut pc = 0;
+        bytes.retain(|_| {
+            let keep = !self.deleted(pc);
+            pc += 1;
+            keep
+        });
         let mut actual = b.relocations.iter();
         for mut f in a.relocations.iter().copied() {
             let pos = usize::from(f.value_offset);
@@ -37,6 +49,12 @@ impl Cuts {
                     return None;
                 }
                 continue;
+            }
+            if let Some(dest) = shortened.remove(&pos) {
+                if f.kind != Kind::Word16 || f.addend != 0 || dest != usize::from(f.target_offset) {
+                    return None;
+                }
+                f.kind = Kind::Relative8;
             }
             let target = targets.remove(&pos).unwrap_or(usize::from(f.target_offset));
             if self.deleted(target) {
@@ -62,7 +80,8 @@ impl Cuts {
                 Kind::High8 => dst[0] = (abs >> 8) as u8,
             }
         }
-        (targets.is_empty() && actual.next().is_none() && bytes == b.bytes).then_some(())
+        (targets.is_empty() && shortened.is_empty() && actual.next().is_none() && bytes == b.bytes)
+            .then_some(())
     }
 
     fn matching_map(
@@ -114,6 +133,25 @@ impl Cuts {
 
 impl Plan {
     pub fn check_image(&self, image: &Executable) -> Result<(), &'static str> {
+        if !self.carries.is_empty() {
+            // Recover the evidence in the new layout, including the actual
+            // polarity, sole entry, and both destinations. PCs may have moved.
+            let linked = Inventory::inspect(image, None, true).ok_or("carry-layout")?;
+            for (&owner, site) in &self.carries {
+                if !linked.carries.iter().any(|c| {
+                    c.jump.edge.owner == owner
+                        && c.jump.edge == site.jump.edge
+                        && c.guard == site.guard
+                        && c.exit == site.exit
+                        && c.opcode == site.opcode
+                }) {
+                    return Err("carry-binding");
+                }
+            }
+        }
+        if self.bindings.is_empty() {
+            return Ok(());
+        }
         let layout = image.layout.as_ref().ok_or("missing-layout")?;
         let index = TransferIndex::new(image).ok_or("overlapping-fixups")?;
         let blocks: BTreeMap<_, _> = layout
@@ -228,9 +266,10 @@ impl Plan {
         }
         let mut cuts = Cuts {
             removed: self.bindings.values().map(|b| b.source.jump.pc).collect(),
-            ..Default::default()
+            shortened: self.carries.values().map(|s| s.jump.pc + 2).collect(),
         };
         cuts.removed.sort_unstable();
+        cuts.shortened.sort_unstable();
         cuts.matching_code(self, a, b).ok_or("bytes-or-fixups")?;
         cuts.matching_map(&before.program, a, b).ok_or("map")?;
         self.check_image(after)

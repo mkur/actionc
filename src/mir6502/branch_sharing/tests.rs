@@ -695,3 +695,78 @@ fn carry_only_probe_and_final_emission_keep_the_logical_jump() {
             .relative(site.jump.pc, site.opcode, site.jump.dest)
     );
 }
+
+#[test]
+fn verify_the_shortened_opcode_guard_entries_and_each_fixup() {
+    let image = counted_image();
+    let plan = Inventory::discover(&image, None).unwrap().select().unwrap();
+    let site = *plan.carries.values().next().unwrap();
+    let pc = site.jump.pc;
+    let new = carry_trial(&image, plan.clone());
+    plan.realized(&image, &new).unwrap();
+    for at in [pc - 5, pc - 3, pc - 1, pc, pc + 1] {
+        let mut bad = new.clone();
+        bad.output.bytes[at] ^= 0x20;
+        assert_eq!(plan.realized(&image, &bad), Err("bytes-or-fixups"));
+    }
+    for kind in [true, false] {
+        let mut bad = new.clone();
+        let f = bad
+            .output
+            .relocations
+            .iter_mut()
+            .find(|f| f.value_offset as usize == pc + 1)
+            .unwrap();
+        if kind {
+            f.kind = crate::codegen::CodegenRelocationKind::Low8;
+        } else {
+            f.target_offset += 1;
+        }
+        assert_eq!(plan.realized(&image, &bad), Err("bytes-or-fixups"));
+    }
+    let mut stale = new.clone();
+    stale.output.run_address = stale.output.origin + pc as u16;
+    assert_eq!(plan.check_image(&stale), Err("carry-binding"));
+    let mut alias = plan.clone();
+    alias.carries.values_mut().next().unwrap().jump.edge.to = MirBlockId(998);
+    assert_eq!(alias.check_image(&new), Err("carry-binding"));
+}
+
+fn mixed() -> crate::nir::NirProgram {
+    nir(&format!(
+        "BYTE k=$600, a=$601, i=$602 BYTE ARRAY tab=$70FF
+         PROC Main() IF k#1 AND k#2 THEN {} FI a==+3
+         FOR i=1 TO k DO tab(i)=i OD RETURN",
+        "a==+1 ".repeat(56)
+    ))
+}
+
+#[test]
+fn mixed_group_is_verified_or_discarded_in_one_trial() {
+    let n = mixed();
+    let cfg = size();
+    let rt = Runtime::Standalone;
+    for corrupt in [false, true] {
+        let mut base = select_image(&n, 0x3000, &cfg, rt, &Trace::disabled()).unwrap();
+        if corrupt {
+            Arc::get_mut(base.layout.as_mut().unwrap())
+                .unwrap()
+                .occupied_end = None;
+        }
+        let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+        let t = Trace::with_counts(counts.clone());
+        let (winner, choice) = select(base.clone(), None, &n, &cfg, rt, &t);
+        assert_eq!(counts.borrow()["branch_sharing_trials"], 1);
+        assert_eq!(counts.borrow()["emission_invocations"], 1);
+        if corrupt {
+            assert!(choice.is_none());
+            assert_eq!(winner.output, base.output);
+            assert!(!counts.borrow().contains_key("branch_sharing_bytes"));
+        } else {
+            let plan = choice.unwrap().plan;
+            assert_eq!((plan.bindings.len(), plan.carries.len()), (1, 1));
+            assert_eq!(winner.output.bytes.len() + 4, base.output.bytes.len());
+            plan.realized(&base, &winner).unwrap();
+        }
+    }
+}
