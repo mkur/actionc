@@ -690,7 +690,7 @@ fn prepare_emission_input(
     let range_source = (config.enable_peepholes && config.enable_pointer_call_retention
         && config.enable_checked_range_pointer_retention && !mir.machine_blocks.is_empty()).then(|| mir.clone());
     let mut preservation = late_cleanup::preservation::Preservation::new(
-        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || outline::enabled(config)));
+        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || branch_sharing::enabled(config)));
     let mut core = None;
     let mir = materialize_program_with_origin_and_runtime_preserving(
         mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
@@ -763,7 +763,7 @@ fn select_image(
         lower_program(nir)?, config, trace,
         |mir, config, _| {
             let (mir, resume, proof) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
-            let mut baseline = finalize_image(nir, mir, origin, runtime, trace, if proof.is_some() { FinalImage::SharingInput } else { FinalImage::Prepared })?;
+            let mut baseline = finalize_image(nir, mir, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { FinalImage::SharingInput } else { FinalImage::Prepared })?;
             baseline.outline_proof = proof;
             let (mut selected, input) = parameter_homes::select_output(
                 nir, baseline, resume.as_ref(), config, origin, runtime, trace,
@@ -797,12 +797,16 @@ fn finalize_output(
     finalize_image(nir, mir, origin, runtime, trace, FinalImage::Raw)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 enum FinalImage<'a> {
     Outlined(&'a outline::Selected),
     Prepared,
     SharingInput,
-    #[cfg(test)]
-    Branches(&'a std::sync::Arc<branch_sharing::Plan>),
+    Branches {
+        plan: &'a std::sync::Arc<branch_sharing::Plan>,
+        outline: Option<&'a outline::Selected>,
+        references: Vec<&'a MirProgram>,
+    },
     Raw,
 }
 
@@ -821,13 +825,16 @@ fn finalize_image(
         .with_artifact_snapshot(trace_snapshot);
     let mut summary = match image {
         FinalImage::Outlined(selection) => {
-            let mut sources = selection.references();
+            let mut sources = selection.proof.references().expect("checked outline history");
             sources.push(&mir);
             emit::emit_sharing(&input, &mut emitter, &sources, &final_emission, Some(&selection.plan), None)?
         }
         FinalImage::SharingInput => emit::emit_sharing(&input, &mut emitter, &[&mir], &final_emission, None, None)?,
-        #[cfg(test)]
-        FinalImage::Branches(plan) => emit::emit_sharing(&input, &mut emitter, &[&mir], &final_emission, None, Some(plan))?,
+        FinalImage::Branches { plan, outline, mut references } => {
+            references.push(&mir);
+            emit::emit_sharing(&input, &mut emitter, &references, &final_emission,
+                outline.map(|s| &s.plan), Some(plan))?
+        }
         _ => emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?,
     };
     let emission = emitter.finish_with_relocations().map_err(|diagnostics| {

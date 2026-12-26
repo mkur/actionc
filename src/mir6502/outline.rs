@@ -436,6 +436,7 @@ pub(super) fn enabled(config: &Mir6502Config) -> bool {
 
 // Only the winner of the outer home and product trials can supply evidence.
 pub(super) struct Proof {
+    pub collect_operations: bool,
     history: Preservation,
     lowered: Option<MirProgram>,
     input: Option<Arc<MirProgram>>,
@@ -450,20 +451,17 @@ impl Proof {
         history: Preservation,
         lowered: &Option<MirProgram>,
     ) -> Option<Arc<Self>> {
-        if !enabled(config)
-            || program
-                .routines
-                .iter()
-                .flat_map(|r| &r.blocks)
-                .flat_map(|b| (0..b.ops.len()).filter_map(|i| Recipe::at(&b.ops, i)))
-                .nth(1)
-                .is_none()
-                && !program.routines.iter().any(candidate)
-        {
+        let collect_operations = enabled(config)
+            && (program.routines.iter().any(candidate)
+                || program.routines.iter().flat_map(|r| &r.blocks)
+                    .flat_map(|b| (0..b.ops.len()).filter_map(|i| Recipe::at(&b.ops, i)))
+                    .nth(1).is_some());
+        if !collect_operations && !super::branch_sharing::potential(config, program) {
             return None;
         }
         let lowered = history.range_input().and_then(|_| lowered.clone());
         Some(Arc::new(Self {
+            collect_operations,
             history,
             lowered,
             input: None,
@@ -483,6 +481,22 @@ impl Proof {
         };
         proof.input = Some(input);
         proof.inline_products = inline_products;
+    }
+
+    pub fn references(&self) -> Option<Vec<&MirProgram>> {
+        let mut sources = self.history.references(self.history.selected()?);
+        sources.extend(self.input.as_deref());
+        Some(sources)
+    }
+
+    pub fn recheck(
+        &self, before: &Executable, after: &Executable, nir: &crate::nir::NirProgram,
+        config: &Mir6502Config, trace: &Trace,
+    ) -> Result<(), &'static str> {
+        let placement = self.input.as_deref().unwrap_or(&before.program);
+        super::parameter_homes::verify_relocation(before, after, placement, placement)
+            .map_err(|_| "placement")?;
+        self.validate(after, nir, config, trace)
     }
 
     fn validate(
@@ -894,20 +908,7 @@ impl Plan {
 /// Keep the accepted evidence for subsequent size-neutral block rotations.
 pub(super) struct Selected {
     pub plan: Arc<Plan>,
-    proof: Arc<Proof>,
-}
-
-impl Selected {
-    pub fn references(&self) -> Vec<&MirProgram> {
-        let baseline = self
-            .proof
-            .history
-            .selected()
-            .expect("checked outline history");
-        let mut references = self.proof.history.references(baseline);
-        references.extend(self.proof.input.as_deref());
-        references
-    }
+    pub proof: Arc<Proof>,
 }
 
 pub(super) fn select(
@@ -920,7 +921,7 @@ pub(super) fn select(
     if !enabled(config) {
         return (control, None);
     }
-    if control.outline_proof.is_none() {
+    if !control.outline_proof.as_ref().is_some_and(|p| p.collect_operations) {
         return (control, None);
     }
     let Some(plan) = discover(&control, nir, trace).map(Arc::new) else {
@@ -959,7 +960,6 @@ fn try_plan(
         plan,
         proof: Arc::clone(proof),
     };
-    let placement = proof.input.as_deref().unwrap_or(&control.program);
 
     let trial = super::finalize_image(
         nir,
@@ -986,9 +986,7 @@ fn try_plan(
                 {
                     return Err("load-file-size");
                 }
-                super::parameter_homes::verify_relocation(&control, &image, placement, placement)
-                    .map_err(|_| "placement")?;
-                proof.validate(&image, nir, config, &attempt)?;
+                proof.recheck(&control, &image, nir, config, &attempt)?;
                 change.decide(config.optimization_goal, Timing::Slower, false, true)
             })();
             change.report(

@@ -260,7 +260,11 @@ fn trial(image: &Executable, plan: Plan) -> Result<Executable, Vec<crate::mir650
         image.output.origin,
         Runtime::Standalone,
         &Trace::disabled(),
-        crate::mir6502::FinalImage::Branches(&std::sync::Arc::new(plan)),
+        crate::mir6502::FinalImage::Branches {
+            plan: &std::sync::Arc::new(plan),
+            outline: None,
+            references: vec![],
+        },
     )
 }
 
@@ -301,6 +305,7 @@ fn rebind_pinned_siblings_and_preserve_both_paths() {
         let mut cuts = Cuts(plan.bindings.values().map(|b| b.source.jump.pc).collect());
         cuts.0.sort();
         let new = trial(&image, plan.clone()).unwrap();
+        plan.realized(&image, &new).unwrap();
         assert_eq!(new.output.bytes.len() + 6, image.output.bytes.len());
         for b in plan.bindings.values() {
             let from = b.source.pc;
@@ -359,5 +364,58 @@ fn invert_only_the_original_skip_path_for_each_condition() {
             assert_eq!(action.opcode, expected);
             assert!(action.remaining.is_none());
         }
+    }
+}
+
+fn size() -> Mir6502Config {
+    Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        enable_address_outlining: false,
+        ..Mir6502Config::optimized()
+    }
+}
+
+#[test]
+fn one_linked_trial_without_outlining_and_atomic_rollback() {
+    let n = sample();
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        let config = size();
+        let base = select_image(&n, 0x30f7, &config, runtime, &Trace::disabled()).unwrap();
+        assert!(base.layout.as_ref().unwrap().sharing.is_none());
+        let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+        let t = Trace::with_counts(counts.clone());
+        let mut missing = base.clone();
+        missing.outline_proof = None;
+        let (unchanged, choice) = select(missing, None, &n, &config, runtime, &t);
+        assert!(choice.is_none());
+        assert_eq!(unchanged.output, base.output);
+        drop(unchanged);
+        assert!(counts.borrow().get("emission_invocations").is_none());
+        let (winner, choice) = select(base.clone(), None, &n, &config, runtime, &t);
+        let choice = choice.expect("shared jump");
+        assert_eq!(winner.output.bytes.len() + 3, base.output.bytes.len());
+        assert_eq!(counts.borrow()["emission_invocations"], 1);
+        assert_eq!(counts.borrow()["branch_sharing_trials"], 1);
+        assert!(counts.borrow().get("materializations").is_none());
+        assert_eq!(choice.plan.realized(&base, &base), Err("load-file-size"));
+        let mut bad = winner.clone();
+        bad.output.bytes[0] ^= 1;
+        assert_eq!(choice.plan.realized(&base, &bad), Err("bytes-or-fixups"));
+        let mut bad = winner.clone();
+        bad.output.relocations[0].addend = 1;
+        assert_eq!(choice.plan.realized(&base, &bad), Err("bytes-or-fixups"));
+        let mut bad = winner.clone();
+        bad.output.run_address += 1;
+        assert_eq!(choice.plan.realized(&base, &bad), Err("map"));
+        let mut bad = base;
+        std::sync::Arc::get_mut(bad.layout.as_mut().unwrap())
+            .unwrap()
+            .occupied_end = None;
+        let expected = bad.output.clone();
+        let (rejected, decision) = select(bad, None, &n, &config, runtime, &t);
+        assert!(decision.is_none());
+        assert_eq!(rejected.output, expected);
+        assert_eq!(counts.borrow()["branch_sharing_trials"], 2);
+        assert_eq!(counts.borrow()["emission_invocations"], 2);
     }
 }

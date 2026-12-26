@@ -235,7 +235,7 @@ fn resume_image(
     } else { Vec::new() };
     super::verify::verify_program_at_origin(&program, MirPhase::PostMaterialization, origin)?;
     let mut preservation = super::late_cleanup::preservation::Preservation::new(
-        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || super::outline::enabled(config)),
+        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || super::branch_sharing::enabled(config)),
     );
     preservation.counters = resume.core.counters.clone().for_runtime(runtime);
     let program = super::finish_materialization(
@@ -258,7 +258,7 @@ fn resume_image(
     )?;
     let proof = super::outline::Proof::retain(config, &program, preservation, &resume.range_source);
     let mut candidate = super::finalize_image(
-        nir, program, origin, runtime, trace, if proof.is_some() { super::FinalImage::SharingInput } else { super::FinalImage::Prepared },
+        nir, program, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { super::FinalImage::SharingInput } else { super::FinalImage::Prepared },
     )?;
     candidate.outline_proof = proof;
     if let Some(before) = spill_baseline.filter(|_| !spill_homes.is_empty()) {

@@ -66,6 +66,15 @@ impl Inventory {
             entries.insert(span.start);
         }
         let out = &image.output;
+        // A deletion can move every later instruction and change earlier
+        // operands referring to it. Reject direct storage observations of code.
+        let start = out.map.routine_ranges.iter().map(|r| r.start).min()?;
+        let end = out
+            .origin
+            .checked_add(u16::try_from(out.bytes.len()).ok()?)?;
+        if !image.memory.no_direct_observer(start..end) {
+            return None;
+        }
         entries.extend(layout.calls.entries.values().copied());
         for addr in out
             .routine_addresses
@@ -316,5 +325,144 @@ impl Plan {
             label: binding.kept.edge.label(),
             remaining: (!single).then_some(other),
         }))
+    }
+}
+
+mod validation;
+use super::{FinalImage, Mir6502Config, trace::Trace};
+use crate::{compiler::OptimizationGoal, nir::NirProgram, runtime::Runtime};
+use std::sync::Arc;
+
+pub(super) fn enabled(config: &Mir6502Config) -> bool {
+    config.enable_peepholes && config.optimization_goal == OptimizationGoal::Size
+}
+
+pub(super) fn potential(config: &Mir6502Config, program: &MirProgram) -> bool {
+    enabled(config)
+        && program.routines.iter().any(|r| {
+            let mut seen = BTreeSet::new();
+            let mut conditional = false;
+            let mut repeated = false;
+            for b in &r.blocks {
+                match &b.terminator {
+                    MirTerminator::Branch {
+                        cond,
+                        then_edge,
+                        else_edge,
+                    } if emit::branch_cond_opcode(cond).is_some() => {
+                        conditional = true;
+                        repeated |= !seen.insert(then_edge.target);
+                        repeated |= !seen.insert(else_edge.target);
+                    }
+                    MirTerminator::Jump(e) => repeated |= !seen.insert(e.target),
+                    _ => {}
+                }
+                if conditional && repeated {
+                    return true;
+                }
+            }
+            false
+        })
+}
+
+pub(super) struct Selected {
+    pub plan: Arc<Plan>,
+    proof: Arc<outline::Proof>,
+}
+
+impl Selected {
+    pub fn final_image<'a>(&'a self, outline: Option<&'a outline::Selected>) -> FinalImage<'a> {
+        FinalImage::Branches {
+            plan: &self.plan,
+            outline,
+            references: self.proof.references().expect("checked branch history"),
+        }
+    }
+}
+
+pub(super) fn select(
+    control: Executable,
+    outline: Option<&outline::Selected>,
+    nir: &NirProgram,
+    config: &Mir6502Config,
+    runtime: Runtime,
+    trace: &Trace,
+) -> (Executable, Option<Selected>) {
+    if !enabled(config) {
+        return (control, None);
+    }
+    let Some(proof) = outline.map(|o| &o.proof).or(control.outline_proof.as_ref()) else {
+        return (control, None);
+    };
+    let Some(inventory) = Inventory::discover(&control, outline.map(|o| o.plan.as_ref())) else {
+        return (control, None);
+    };
+    trace.count("branch_sharing_candidates", inventory.sources.len());
+    let Some(plan) = inventory.select() else {
+        return (control, None);
+    };
+    if proof.references().is_none() {
+        trace.skipped("branch-sharing", "missing-history");
+        return (control, None);
+    }
+    let choice = Selected {
+        plan: Arc::new(plan),
+        proof: Arc::clone(proof),
+    };
+    trace.count("branch_sharing_trials", 1);
+    let attempt = trace.child("branch-sharing", "grouped-finalization");
+    let result = super::finalize_image(
+        nir,
+        control.program.clone(),
+        control.output.origin,
+        runtime,
+        &attempt,
+        choice.final_image(outline),
+    )
+    .map_err(|_| "finalization")
+    .and_then(|image| {
+        choice.plan.realized(&control, &image)?;
+        if let Some(o) = outline {
+            o.plan.check_image(&image)?
+        }
+        proof.recheck(&control, &image, nir, config, &attempt)?;
+        Ok(image)
+    });
+    let outcome = if result.is_ok() {
+        "accepted"
+    } else {
+        "rejected"
+    };
+    attempt.event("branch-sharing-group",||serde_json::json!({
+        "outcome":outcome,"reason":result.as_ref().err(),"pinned":choice.plan.pinned.len(),
+        "sites":choice.plan.bindings.iter().map(|(&(r,b),s)|serde_json::json!({
+            "routine":r.0,"block":b.0,"target":s.kept.edge.to.0,"jump_block":s.kept.edge.owner.1.0,
+            "form":format!("{:?}",s.source.form),
+        })).collect::<Vec<_>>(),
+    }));
+    attempt.event(
+        "attempt-end",
+        || serde_json::json!({"scope":"attempt","status":outcome}),
+    );
+    match result {
+        Ok(image) => {
+            trace.count(
+                "branch_sharing_bytes",
+                control.output.bytes.len() - image.output.bytes.len(),
+            );
+            trace.count("branch_sharing_pinned", choice.plan.pinned.len());
+            for b in choice.plan.bindings.values() {
+                trace.count(
+                    match b.source.form {
+                        Form::Single => "branch_sharing_single",
+                        Form::First => "branch_sharing_first",
+                        Form::Second => "branch_sharing_second",
+                    },
+                    1,
+                );
+            }
+            (image, Some(choice))
+        }
+        Err(_) => (control, None),
     }
 }
