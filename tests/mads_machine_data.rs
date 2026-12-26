@@ -131,3 +131,57 @@ fn literal_machine_data_and_interior_symbols_have_reassemblable_listings() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires MADS on PATH or ACTIONC_MADS"]
+fn numeric_display_list_preserves_relative_bytes_and_split_address() {
+    use actionc::compiler::OptimizationGoal;
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/toolkit/modern/MUSIC.DEM");
+    let dir =
+        TestDir(std::env::temp_dir().join(format!("actionc-mads-display-{}", std::process::id())));
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let mads = std::env::var_os("ACTIONC_MADS").unwrap_or_else(|| "mads".into());
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let compile = |origin| {
+            compile_file(
+                &input,
+                &CompileOptions::for_mode(CompileMode::Mir6502)
+                    .with_runtime(runtime)
+                    .with_origin(origin)
+                    .with_optimization_goal(OptimizationGoal::Size),
+            )
+            .unwrap()
+        };
+        let base = compile(0x3000);
+        let listing = base.source_listing().replace("\r\n", "\n");
+        for origin in [0x3000, 0x3200] {
+            let expected = compile(origin);
+            let text = listing.replace(
+                "ACTIONC_ORIGIN = $3000",
+                &format!("ACTIONC_ORIGIN = ${origin:04X}"),
+            );
+            for crlf in [false, true] {
+                let name = format!("{runtime:?}-{origin:X}-{crlf}");
+                let asm = dir.0.join(format!("{name}.asm"));
+                let xex = dir.0.join(format!("{name}.xex"));
+                std::fs::write(&asm, text.replace('\n', if crlf { "\r\n" } else { "\n" })).unwrap();
+                let result = Command::new(&mads)
+                    .arg(&asm)
+                    .arg("-s")
+                    .arg(format!("-o:{}", xex.display()))
+                    .output()
+                    .unwrap();
+                assert!(
+                    result.status.success(),
+                    "{name} {}",
+                    String::from_utf8_lossy(&result.stdout)
+                );
+                assert_eq!(
+                    std::fs::read(xex).unwrap(),
+                    expected.object_bytes(),
+                    "{name}"
+                );
+            }
+        }
+    }
+}

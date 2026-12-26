@@ -89,6 +89,10 @@ impl SArgsListing {
         listing
     }
 
+    pub(super) fn is_descriptor(&self, address: u16) -> bool {
+        self.descriptors.contains_key(&address)
+    }
+
     pub(super) fn push_descriptor(
         &self,
         data: &DisassembledInstruction,

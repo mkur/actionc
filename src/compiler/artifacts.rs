@@ -220,11 +220,15 @@ pub(crate) fn format_listing_with_boundaries(output: &CodegenOutput) -> String {
 fn format_mads_listing(output: &CodegenOutput, source_text: Option<&str>) -> String {
     let names = ListingNames::from_output(output);
     let boundary_comments = routine_boundary_comments(output);
-    let instructions = disassemble_code_ranges(output);
+    let relocations = MadsRelocations::from_output(output);
+    let mut instructions = disassemble_code_ranges(output);
+    // Numeric machine blocks can mix instructions and data. A guessed
+    // instruction must never swallow a relocation as an opcode or as
+    // the wrong operand width. Let listing_items emit data in those gaps.
     let sargs = sargs::SArgsListing::from_output(output, &instructions);
+    instructions.retain(|i| sargs.is_descriptor(i.address) || relocations.fits_instruction(i));
     let items = listing_items(output, &instructions);
     let display_symbols = MadsDisplaySymbols::from_output(output, &instructions);
-    let relocations = MadsRelocations::from_output(output);
     let routine_labels = routine_address_labels(output);
     let query = source_text.map(|source| MapQuery::with_source(&output.map, source));
     let mut last_source = None;
@@ -705,6 +709,20 @@ impl<'a> MadsRelocations<'a> {
             })
             .collect();
         Self { by_address }
+    }
+
+    fn fits_instruction(&self, i: &DisassembledInstruction) -> bool {
+        let start = i.address;
+        let end = start.saturating_add(i.bytes.len() as u16);
+        let Some(at) = self.next_at_or_after(start, end) else {
+            return true;
+        };
+        let relocation = self.by_address[&at];
+        let relative = matches!(i.mode, Some(AddressingMode::Relative));
+        i.mode.is_some()
+            && at == start + 1
+            && usize::from(relocation.kind.width()) == i.operands.len()
+            && relative == (relocation.kind == CodegenRelocationKind::Relative8)
     }
 
     fn at(&self, address: u16) -> Option<&'a CodegenRelocation> {
@@ -1469,7 +1487,9 @@ fn format_mads_instruction(
                 _ => display_symbols
                     .code_reference(target)
                     .map(str::to_string)
-                    .unwrap_or_else(|| format!("${target:04X}")),
+                    // Raw displacement without a target label. Keep it
+                    // relative to this instruction when the origin moves.
+                    .unwrap_or_else(|| format!("*{:+}", 2 + i16::from(byte() as i8))),
             };
             format!("{mnemonic} {operand}")
         }
