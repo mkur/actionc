@@ -1,6 +1,6 @@
 mod abi;
 mod analysis;
-#[cfg(test)]
+#[cfg_attr(not(test), allow(dead_code))]
 mod branch_sharing;
 mod byte_products;
 mod call_plan;
@@ -801,6 +801,8 @@ enum FinalImage<'a> {
     Outlined(&'a outline::Selected),
     Prepared,
     SharingInput,
+    #[cfg(test)]
+    Branches(&'a std::sync::Arc<branch_sharing::Plan>),
     Raw,
 }
 
@@ -821,9 +823,11 @@ fn finalize_image(
         FinalImage::Outlined(selection) => {
             let mut sources = selection.references();
             sources.push(&mir);
-            emit::emit_sharing(&input, &mut emitter, &sources, &final_emission, Some(&selection.plan))?
+            emit::emit_sharing(&input, &mut emitter, &sources, &final_emission, Some(&selection.plan), None)?
         }
-        FinalImage::SharingInput => emit::emit_sharing(&input, &mut emitter, &[&mir], &final_emission, None)?,
+        FinalImage::SharingInput => emit::emit_sharing(&input, &mut emitter, &[&mir], &final_emission, None, None)?,
+        #[cfg(test)]
+        FinalImage::Branches(plan) => emit::emit_sharing(&input, &mut emitter, &[&mir], &final_emission, None, Some(plan))?,
         _ => emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?,
     };
     let emission = emitter.finish_with_relocations().map_err(|diagnostics| {

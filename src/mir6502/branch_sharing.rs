@@ -252,3 +252,69 @@ impl Inventory {
         (!plan.bindings.is_empty()).then_some(plan)
     }
 }
+
+impl Edge {
+    fn label(self) -> String {
+        let (r, b) = self.owner;
+        format!("__mir6502_shared_jump_{}_{}_{}", r.0, b.0, self.to.0)
+    }
+}
+
+pub(super) struct Redirect {
+    pub opcode: u8,
+    pub label: String,
+    pub remaining: Option<MirBlockId>,
+}
+
+impl Plan {
+    pub fn label(&self, owner: Block, to: MirBlockId) -> Option<String> {
+        let edge = Edge { owner, to };
+        self.pinned.contains(&edge).then(|| edge.label())
+    }
+
+    pub fn redirect(
+        &self,
+        owner: Block,
+        cond: &MirCond,
+        yes: &MirEdge,
+        no: &MirEdge,
+        next: Option<MirBlockId>,
+    ) -> Result<Option<Redirect>, &'static str> {
+        let Some(binding) = self.bindings.get(&owner) else {
+            return Ok(None);
+        };
+        let source = binding.source;
+        let to = source.jump.edge.to;
+        let (opcode, other) = match emit::branch_cond_opcode(cond) {
+            Some(op) if to == yes.target => (op, no.target),
+            Some(op) if to == no.target => (
+                emit::invert_branch_opcode(op).ok_or("invalid branch opcode")?,
+                yes.target,
+            ),
+            _ => return Err("changed shared branch edge"),
+        };
+        let single = source.form == Form::Single;
+        let expected = if source.form == Form::Second {
+            Some(source.opcode)
+        } else {
+            emit::invert_branch_opcode(source.opcode)
+        };
+        if expected != Some(opcode)
+            || !yes.args.is_empty()
+            || !no.args.is_empty()
+            || other == to
+            || next == Some(to)
+            || (next == Some(other)) != single
+            || binding.kept.edge.owner.0 != owner.0
+            || binding.kept.edge.to != to
+            || !self.pinned.contains(&binding.kept.edge)
+        {
+            return Err("invalid shared branch binding");
+        }
+        Ok(Some(Redirect {
+            opcode,
+            label: binding.kept.edge.label(),
+            remaining: (!single).then_some(other),
+        }))
+    }
+}

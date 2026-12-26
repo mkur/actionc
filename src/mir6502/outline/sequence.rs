@@ -229,7 +229,6 @@ impl<'a> Index<'a> {
         self.image.output.bytes.get(range.clone()) == Some(bytes)
             && self.fixups.range(range).next().is_none()
     }
-    #[cfg(test)]
     pub fn relative(&self, pc: usize, opcode: u8, target: usize) -> bool {
         let Ok(d) = i8::try_from(target as isize - (pc as isize + 2)) else {
             return false;

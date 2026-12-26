@@ -152,7 +152,7 @@ pub(super) fn emit_input(
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirEmissionSummary, Vec<MirDiagnostic>> {
     let view = if physical_memory { View::Physical(references, false) } else { View::Plain };
-    emit_with_layout(input, emitter, view, trace, None).map(|(summary, _)| summary)
+    emit_with_layout(input, emitter, view, trace, None, None).map(|(summary, _)| summary)
 }
 
 enum View<'a> {
@@ -217,7 +217,7 @@ pub(super) fn measure_selector(
     trace: &Trace,
 ) -> Option<SelectorMeasurement> {
     let mut emitter = TrackedEmitter::with_origin(input.origin());
-    let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace, None).ok()?;
+    let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace, None, None).ok()?;
     let bytes = emitter.finish_with_relocations().ok()?.bytes.len();
     Some(SelectorMeasurement {
         layout,
@@ -332,8 +332,9 @@ pub(super) fn emit_sharing(
     references: &[&MirProgram],
     trace: &Trace,
     plan: Option<&std::sync::Arc<super::outline::Plan>>,
+    branches: Option<&std::sync::Arc<super::branch_sharing::Plan>>,
 ) -> Result<MirEmissionSummary, Vec<MirDiagnostic>> {
-    emit_with_layout(input, emitter, View::Physical(references, true), trace, plan)
+    emit_with_layout(input, emitter, View::Physical(references, plan.is_some() || branches.is_none()), trace, plan, branches)
         .map(|(summary, _)| summary)
 }
 
@@ -343,6 +344,7 @@ fn emit_with_layout(
     view: View<'_>,
     trace: &Trace,
     outline: Option<&std::sync::Arc<super::outline::Plan>>,
+    branches: Option<&std::sync::Arc<super::branch_sharing::Plan>>,
 ) -> Result<(MirEmissionSummary, MirObjectLayout), Vec<MirDiagnostic>> {
     let mir = input.program();
     let origin = input.origin();
@@ -364,6 +366,7 @@ fn emit_with_layout(
             let mut candidate =
                 MirObjectLayout::new(mir, origin, Some(deferred_base), &mut iteration_diagnostics);
             candidate.outline = outline.cloned();
+            candidate.branches = branches.cloned();
             let (emitted_size, candidate_branch_plan) = emitted_size_for_layout_traced(
                 mir,
                 origin,
@@ -756,6 +759,7 @@ impl<'a> MirEmitContext<'a> {
 
 #[derive(Debug, Default, Clone)]
 struct MirObjectLayout {
+    branches: Option<std::sync::Arc<super::branch_sharing::Plan>>,
     outline: Option<std::sync::Arc<super::outline::Plan>>,
     globals: HashMap<SymbolId, MirStoragePlacement>,
     statics: HashMap<SymbolId, MirStoragePlacement>,
@@ -2637,12 +2641,18 @@ fn block_is_pure_return(routine: &MirRoutine, target: MirBlockId) -> bool {
 fn emit_jump_or_return(
     ctx: &mut MirEmitContext<'_>,
     routine: &MirRoutine,
+    block: MirBlockId,
     edge: &MirEdge,
     emitter: &mut TrackedEmitter,
 ) {
     if edge_is_pure_return(routine, edge) {
         emitter.emit_rts();
     } else {
+        if let Some(label) = ctx.layout.branches.as_ref()
+            .and_then(|plan| plan.label((routine.id, block), edge.target))
+        {
+            bind_label(ctx, emitter, routine.id, Some(block), label);
+        }
         emitter.emit_jmp_label(
             ctx.layout.block_label(routine.id, edge.target),
             SYNTHETIC_SPAN,
@@ -4624,7 +4634,7 @@ fn emit_terminator(
         MirTerminator::Return | MirTerminator::Exit => emitter.emit_rts(),
         MirTerminator::Jump(target) => {
             if Some(target.target) != next_block {
-                emit_jump_or_return(ctx, routine, target, emitter);
+                emit_jump_or_return(ctx, routine, block, target, emitter);
             }
         }
         MirTerminator::Branch {
@@ -4632,6 +4642,25 @@ fn emit_terminator(
             then_edge,
             else_edge,
         } => {
+            // The control has already been relaxed. Frozen edges use their
+            // original identity in every layout probe and the final pass.
+            if let Some(plan) = &ctx.layout.branches {
+                match plan.redirect((routine_id, block), cond, then_edge, else_edge, next_block) {
+                    Ok(Some(redirect)) => {
+                        emitter.emit_branch_label(redirect.opcode, redirect.label, SYNTHETIC_SPAN);
+                        if let Some(target) = redirect.remaining {
+                            let edge = if target == then_edge.target { then_edge } else { else_edge };
+                            emit_jump_or_return(ctx, routine, block, edge, emitter);
+                        }
+                        return;
+                    }
+                    Err(reason) => {
+                        unsupported(ctx, routine_id, block, reason);
+                        return;
+                    }
+                    Ok(None) => {}
+                }
+            }
             ctx.measurements
                 .branch_positions
                 .insert((routine_id, block), emitter.position());
@@ -4646,9 +4675,9 @@ fn emit_terminator(
             };
             let else_jump_label = format!("__mir6502_branch_else_{}_{}", routine_id.0, block.0);
             emitter.emit_branch_label(opcode, else_jump_label.clone(), SYNTHETIC_SPAN);
-            emit_jump_or_return(ctx, routine, then_edge, emitter);
+            emit_jump_or_return(ctx, routine, block, then_edge, emitter);
             bind_label(ctx, emitter, routine_id, Some(block), else_jump_label);
-            emit_jump_or_return(ctx, routine, else_edge, emitter);
+            emit_jump_or_return(ctx, routine, block, else_edge, emitter);
         }
         MirTerminator::Unreachable => {}
     }
@@ -4723,7 +4752,7 @@ fn emit_direct_branch_if_in_range(
             emitter.emit_branch_label(first_opcode, then_label.clone(), SYNTHETIC_SPAN);
             emitter.emit_branch_label(second_opcode, then_label, SYNTHETIC_SPAN);
             if Some(else_block) != next_block {
-                emit_jump_or_return(ctx, routine, else_edge, emitter);
+                emit_jump_or_return(ctx, routine, block, else_edge, emitter);
             }
         } else if else_is_in_range {
             let Some(inverted_second_opcode) = invert_branch_opcode(second_opcode) else {
@@ -4743,7 +4772,7 @@ fn emit_direct_branch_if_in_range(
             );
             bind_label(ctx, emitter, routine_id, None, then_jump_label);
             if Some(then_block) != next_block {
-                emit_jump_or_return(ctx, routine, then_edge, emitter);
+                emit_jump_or_return(ctx, routine, block, then_edge, emitter);
             }
         } else {
             let then_jump_label = format!(
@@ -4754,9 +4783,9 @@ fn emit_direct_branch_if_in_range(
             );
             emitter.emit_branch_label(first_opcode, then_jump_label.clone(), SYNTHETIC_SPAN);
             emitter.emit_branch_label(second_opcode, then_jump_label.clone(), SYNTHETIC_SPAN);
-            emit_jump_or_return(ctx, routine, else_edge, emitter);
+            emit_jump_or_return(ctx, routine, block, else_edge, emitter);
             bind_label(ctx, emitter, routine_id, None, then_jump_label);
-            emit_jump_or_return(ctx, routine, then_edge, emitter);
+            emit_jump_or_return(ctx, routine, block, then_edge, emitter);
         }
         return true;
     }
@@ -4807,7 +4836,7 @@ fn emit_direct_branch_if_in_range(
             SYNTHETIC_SPAN,
         );
         if Some(else_block) != next_block {
-            emit_jump_or_return(ctx, routine, else_edge, emitter);
+            emit_jump_or_return(ctx, routine, block, else_edge, emitter);
         }
         return true;
     }
@@ -4818,7 +4847,7 @@ fn emit_direct_branch_if_in_range(
             SYNTHETIC_SPAN,
         );
         if Some(then_block) != next_block {
-            emit_jump_or_return(ctx, routine, then_edge, emitter);
+            emit_jump_or_return(ctx, routine, block, then_edge, emitter);
         }
         return true;
     }

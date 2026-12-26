@@ -203,3 +203,161 @@ fn prefer_direct_targets_and_break_equal_distances_by_original_order() {
     add(&mut direct, 380, None, 1);
     assert!(direct.select().is_none());
 }
+
+fn paired(first: bool) -> Executable {
+    let n = sample();
+    let mut image = control();
+    let inv = Inventory::discover(&image, None).unwrap();
+    let [a, b] = inv.sources[..] else { panic!() };
+    let r = image
+        .program
+        .routines
+        .iter_mut()
+        .find(|r| r.id == a.jump.edge.owner.0)
+        .unwrap();
+    // Two distant destinations. The first branch must keep the sibling of
+    // the deleted jump. Its other destination has a separate local jump.
+    let original = a.jump.edge.to;
+    let mut other = r.blocks.iter().find(|b| b.id == original).unwrap().clone();
+    other.id = MirBlockId(900);
+    other.label = "test_other".into();
+    let index = r
+        .blocks
+        .iter()
+        .position(|block| block.id == b.jump.edge.owner.1)
+        .unwrap();
+    let MirTerminator::Branch {
+        then_edge,
+        else_edge,
+        ..
+    } = &mut r.blocks[index].terminator
+    else {
+        panic!()
+    };
+    then_edge.target = if first { other.id } else { original };
+    else_edge.target = if first { original } else { other.id };
+    let mut stub = other.clone();
+    stub.id = MirBlockId(901);
+    stub.label = "test_jump".into();
+    stub.ops.clear();
+    stub.terminator = MirTerminator::Jump(MirEdge::plain(other.id));
+    r.blocks.insert(index + 1, stub);
+    r.blocks.push(other);
+    crate::mir6502::finalize_output(
+        &n,
+        image.program,
+        0x3000,
+        Runtime::Standalone,
+        &Trace::disabled(),
+    )
+    .unwrap()
+}
+
+fn trial(image: &Executable, plan: Plan) -> Result<Executable, Vec<crate::mir6502::MirDiagnostic>> {
+    crate::mir6502::finalize_image(
+        &sample(),
+        image.program.clone(),
+        image.output.origin,
+        Runtime::Standalone,
+        &Trace::disabled(),
+        crate::mir6502::FinalImage::Branches(&std::sync::Arc::new(plan)),
+    )
+}
+
+// Execute just the branch and its optional JMP, stopping at the first MIR successor.
+fn transfer(bytes: &[u8], pc: usize, status: u8, jumps: &[usize]) -> usize {
+    let op = bytes[pc];
+    let mask = [0x80, 0x40, 1, 2][usize::from(op >> 6)];
+    let taken = (status & mask != 0) == (op & 0x20 != 0);
+    let at = if taken {
+        (pc + 2)
+            .checked_add_signed(bytes[pc + 1] as i8 as isize)
+            .unwrap()
+    } else {
+        pc + 2
+    };
+    if !jumps.contains(&at) {
+        return at;
+    }
+    assert_eq!(bytes[at], 0x4c);
+    usize::from(u16::from_le_bytes([bytes[at + 1], bytes[at + 2]]) - 0x3000)
+}
+
+#[test]
+fn rebind_pinned_siblings_and_preserve_both_paths() {
+    for first in [true, false] {
+        let image = paired(first);
+        let plan = Inventory::discover(&image, None).unwrap().select().unwrap();
+        assert_eq!(plan.bindings.len(), 2, "{plan:?}");
+        let double = plan
+            .bindings
+            .values()
+            .find(|b| b.source.form != Form::Single)
+            .unwrap();
+        assert_eq!(
+            double.source.form,
+            if first { Form::First } else { Form::Second }
+        );
+        let mut cuts = Cuts(plan.bindings.values().map(|b| b.source.jump.pc).collect());
+        cuts.0.sort();
+        let new = trial(&image, plan.clone()).unwrap();
+        assert_eq!(new.output.bytes.len() + 6, image.output.bytes.len());
+        for b in plan.bindings.values() {
+            let from = b.source.pc;
+            let to = cuts.project(from).unwrap();
+            let kept = cuts.project(b.kept.pc).unwrap();
+            let mut before = vec![from + 2];
+            let mut after = vec![kept];
+            if b.source.form != Form::Single {
+                before.push(from + 5);
+                after.push(to + 2);
+            }
+            for status in 0..=255 {
+                let old = transfer(&image.output.bytes, from, status, &before);
+                assert_eq!(
+                    transfer(&new.output.bytes, to, status, &after),
+                    cuts.project(old).unwrap()
+                );
+            }
+        }
+        let mut stale = plan;
+        stale.bindings.values_mut().next().unwrap().source.opcode ^= 0x20;
+        assert!(trial(&image, stale).is_err());
+    }
+}
+
+#[test]
+fn invert_only_the_original_skip_path_for_each_condition() {
+    use MirFlagTest::*;
+    let image = control();
+    let mut plan = Inventory::discover(&image, None).unwrap().select().unwrap();
+    let owner = *plan.bindings.keys().next().unwrap();
+    let dest = MirEdge::plain(plan.bindings[&owner].source.jump.edge.to);
+    let other = MirEdge::plain(MirBlockId(200));
+    for (flag, op) in [
+        (ZSet, 0xf0),
+        (ZClear, 0xd0),
+        (CSet, 0xb0),
+        (CClear, 0x90),
+        (NSet, 0x30),
+        (NClear, 0x10),
+        (VSet, 0x70),
+        (VClear, 0x50),
+    ] {
+        for (yes, no, expected) in [(&dest, &other, op), (&other, &dest, op ^ 0x20)] {
+            plan.bindings.get_mut(&owner).unwrap().source.opcode = expected ^ 0x20;
+            let action = plan
+                .redirect(
+                    owner,
+                    &MirCond::FlagTest(flag.clone()),
+                    yes,
+                    no,
+                    Some(other.target),
+                )
+                .unwrap()
+                .unwrap();
+            assert_eq!(action.opcode, expected);
+            assert!(action.remaining.is_none());
+        }
+    }
+}

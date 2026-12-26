@@ -369,7 +369,6 @@ pub(in crate::mir6502) enum Transfer {
 impl Plan {
     // Both the anchor and each redirect own the terminator of a shared tail.
     // Other outlined sequences end before the terminator.
-    #[cfg(test)]
     pub fn owns_terminator(&self, owner: RoutineId, block: MirBlockId) -> bool {
         self.extra.sites.range((owner, block, 0)..=(owner, block, usize::MAX))
             .any(|(_, site)| self.extra.groups[site.group].sequence.end.tail())
