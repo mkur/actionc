@@ -265,11 +265,17 @@ pub(super) fn select(
     control: Executable,
     trace: &Trace,
     outline: Option<&super::outline::Plan>,
+    branches: Option<&super::branch_sharing::Plan>,
     finalize: impl FnOnce(MirProgram, &Trace) -> Result<Executable, Vec<super::MirDiagnostic>>,
 ) -> Executable {
     let mut plans: Vec<_> = control.program.routines.iter().flat_map(discover).collect();
     if let Some(outline) = outline {
         plans.retain(|p| !outline.protects(p.routine, &p.original));
+    }
+    if let Some(group) = branches {
+        // Rotation replaces these terminators. Interior edges retain their
+        // opcodes and are repriced from the selected relative fixups.
+        plans.retain(|p| !group.protects(p.routine, [p.entry, p.header, p.latch]));
     }
     if plans.is_empty() {
         trace.skipped("loop-layout", "no-loop");
@@ -305,6 +311,9 @@ pub(super) fn select(
             validation::check(&image, &trial, &changes)?;
             if let Some(plan) = outline {
                 plan.check_image(&trial)?;
+            }
+            if let Some(group) = branches {
+                group.check_image(&trial)?;
             }
             Ok(trial)
         });

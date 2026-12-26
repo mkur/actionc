@@ -405,7 +405,7 @@ fn rotation_with_a_missing_original_call_keeps_the_outlined_image() {
     let selection = selection.unwrap();
     for corrupt in [false, true] {
         let result =
-            loop_layout::select(outlined.clone(), &trace, Some(&selection.plan), |p, t| {
+            loop_layout::select(outlined.clone(), &trace, Some(&selection.plan), None, |p, t| {
                 let mut trial =
                     finalize_image(&n, p, 0x3000, rt, t, FinalImage::Outlined(&selection))?;
                 if corrupt {

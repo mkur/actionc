@@ -1,6 +1,5 @@
 mod abi;
 mod analysis;
-#[cfg_attr(not(test), allow(dead_code))]
 mod branch_sharing;
 mod byte_products;
 mod call_plan;
@@ -733,16 +732,24 @@ fn generate_output_impl(
     let selected = select_image(nir, origin, config, runtime, trace)?;
     // Price loop rotations at the final helper and branch addresses.
     let (selected, outline) = outline::select(selected, nir, config, runtime, trace);
+    let (selected, branches) = branch_sharing::select(
+        selected, outline.as_ref(), nir, config, runtime, trace,
+    );
     if config.enable_register_value_reuse {
         trace.selected_register_reuse(&selected.program);
     }
     let selected = if config.enable_peepholes && config.enable_loop_layout {
-        loop_layout::select(selected, trace, outline.as_ref().map(|s| s.plan.as_ref()), |program, trial| {
-            match &outline {
-                Some(plan) => finalize_image(nir, program, origin, runtime, trial, FinalImage::Outlined(plan)),
-                None => finalize_output(nir, program, origin, runtime, trial),
-            }
-        })
+        loop_layout::select(
+            selected, trace, outline.as_ref().map(|s| s.plan.as_ref()),
+            branches.as_ref().map(|s| s.plan.as_ref()), |program, trial| {
+                let image = match (&branches, &outline) {
+                    (Some(group), _) => group.final_image(outline.as_ref()),
+                    (None, Some(plan)) => FinalImage::Outlined(plan),
+                    (None, None) => FinalImage::Raw,
+                };
+                finalize_image(nir, program, origin, runtime, trial, image)
+            },
+        )
     } else {
         selected
     };
@@ -797,7 +804,6 @@ fn finalize_output(
     finalize_image(nir, mir, origin, runtime, trace, FinalImage::Raw)
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 enum FinalImage<'a> {
     Outlined(&'a outline::Selected),
     Prepared,

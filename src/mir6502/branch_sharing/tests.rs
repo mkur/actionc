@@ -419,3 +419,124 @@ fn one_linked_trial_without_outlining_and_atomic_rollback() {
         assert_eq!(counts.borrow()["emission_invocations"], 2);
     }
 }
+
+#[test]
+fn size_only_and_independent_of_trace_budget() {
+    use crate::mir6502::{
+        generate_output_with_config_and_runtime, generate_output_with_trace,
+        trace::{Mir6502Trace, TraceOptions},
+    };
+    let n = sample();
+    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+        let cfg = size();
+        let winner = generate_output_with_config_and_runtime(&n, 0x3000, &cfg, rt).unwrap();
+        for options in [
+            TraceOptions::default(),
+            TraceOptions {
+                routines: vec!["Main".into()],
+                ..Default::default()
+            },
+            TraceOptions {
+                max_bytes: 32,
+                ..Default::default()
+            },
+        ] {
+            let mut session = Mir6502Trace::new(options);
+            let actual = generate_output_with_trace(&n, 0x3000, &cfg, rt, &mut session).unwrap();
+            assert_eq!(actual, winner);
+            let work = &session.manifest()["work"];
+            assert_eq!(work["branch_sharing_trials"], 1);
+            assert_eq!(work["branch_sharing_bytes"], 3);
+        }
+        for config in [
+            Mir6502Config::optimized(),
+            Mir6502Config {
+                optimization_goal: OptimizationGoal::Speed,
+                ..Mir6502Config::optimized()
+            },
+            Mir6502Config {
+                enable_peepholes: false,
+                ..size()
+            },
+        ] {
+            // With peepholes disabled, abstract conditions can fail preparation.
+            // Compare those diagnostics as well as successful outputs.
+            let base = select_image(&n, 0x3000, &config, rt, &Trace::disabled()).map(|i| i.output);
+            let mut session = Mir6502Trace::default();
+            let out = generate_output_with_trace(&n, 0x3000, &config, rt, &mut session);
+            assert!(session.manifest()["work"]["branch_sharing_trials"].is_null());
+            assert_eq!(out, base);
+            let prepared = select_image(&n, 0x3000, &cfg, rt, &Trace::disabled()).unwrap();
+            let (unmodified, chosen) =
+                select(prepared.clone(), None, &n, &config, rt, &Trace::disabled());
+            assert!(chosen.is_none());
+            assert_eq!(unmodified.output, prepared.output);
+        }
+    }
+}
+
+#[test]
+fn independent_loop_rotation_preserves_the_group_or_rolls_back_to_it() {
+    use crate::mir6502::{finalize_image, loop_layout};
+    let n = nir(&format!(
+        "BYTE ARRAY flags(8192)=$8000
+        CARD first=$0608, stride=$060A, cursor=$E4
+        CARD POINTER table, names
+        BYTE k=$600, a=$601 CARD out=$604, other=$606
+        PROC Consume=*(CARD x,y) out=x other=y RETURN
+        PROC Read=*() Consume(table(k),names(k+1)) k==+1 RETURN
+        PROC Main() table=$70F1 names=$75F0 Read() out=table(k) other=names(k)
+        IF k#1 AND k#2 THEN {} FI a==+3
+        cursor=first
+        WHILE cursor<=8191 DO flags(cursor)=0 cursor==+stride OD RETURN",
+        "a==+1 ".repeat(56)
+    ));
+    for enabled in [false, true] {
+        let cfg = Mir6502Config {
+            enable_address_outlining: enabled,
+            ..size()
+        };
+        let rt = Runtime::Standalone;
+        let t = Trace::disabled();
+        let control = select_image(&n, 0x3000, &cfg, rt, &t).unwrap();
+        let (control, outline) = outline::select(control, &n, &cfg, rt, &t);
+        assert_eq!(outline.is_some(), enabled);
+        let (shared, choice) = select(control, outline.as_ref(), &n, &cfg, rt, &t);
+        let group = choice.expect("accepted branch group");
+        for corrupt in [false, true] {
+            let mut attempted = false;
+            let result = loop_layout::select(
+                shared.clone(),
+                &t,
+                outline.as_ref().map(|o| o.plan.as_ref()),
+                Some(&group.plan),
+                |p, trace| {
+                    attempted = true;
+                    let mut trial = finalize_image(
+                        &n,
+                        p,
+                        0x3000,
+                        rt,
+                        trace,
+                        group.final_image(outline.as_ref()),
+                    )?;
+                    if corrupt {
+                        // Simulate stale evidence without touching the actual bytes.
+                        let layout = Arc::get_mut(trial.layout.as_mut().unwrap()).unwrap();
+                        let key = group.plan.pinned.first().unwrap().owner;
+                        let i = layout
+                            .blocks
+                            .iter()
+                            .position(|(r, b, _)| (*r, *b) == key)
+                            .unwrap();
+                        layout.terminators[i] = None;
+                    }
+                    Ok(trial)
+                },
+            );
+            assert!(attempted);
+            assert_eq!(shared.output == result.output, corrupt);
+            group.plan.check_image(&result).unwrap();
+        }
+    }
+}

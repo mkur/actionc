@@ -276,6 +276,14 @@ pub(super) struct Redirect {
 }
 
 impl Plan {
+    pub fn protects(&self, r: RoutineId, blocks: [MirBlockId; 3]) -> bool {
+        blocks.iter().any(|&b| self.bindings.contains_key(&(r, b)))
+            || self
+                .pinned
+                .iter()
+                .any(|e| e.owner.0 == r && blocks.contains(&e.owner.1))
+    }
+
     pub fn label(&self, owner: Block, to: MirBlockId) -> Option<String> {
         let edge = Edge { owner, to };
         self.pinned.contains(&edge).then(|| edge.label())
