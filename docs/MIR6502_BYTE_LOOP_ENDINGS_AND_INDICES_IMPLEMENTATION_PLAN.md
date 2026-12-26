@@ -1,11 +1,18 @@
 # MIR6502 implementation plan for byte loop endings and displaced indices
 
-Proposed · 26 December 2026 · Atari 6502 · Cartridge and standalone
+Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
+· [Release measurements](benchmarks/6502-loop-ends-and-offsets/release/README.md)
 · [Design](MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_DESIGN.md)
 · [Audit](benchmarks/6502-loop-ends-and-offsets/README.md)
 · [62 control images](benchmarks/6502-loop-ends-and-offsets/images.csv)
 
-**Deliver the three size rules in seven independently tested commits.**
+**All seven slices are complete.** The [production matrix](benchmarks/6502-loop-ends-and-offsets/release/production.csv)
+shows 319 bytes saved across 27 images. Four proposed Y adjustments in
+the TN family would have exposed the entry overflow flag to a call.
+Preserving that guarantee leaves 18 bytes saved per TN or TNDBG image.
+The MUSIC listing repair was committed separately.
+
+## Implementation scope
 Use optimized MIR6502 with peepholes enabled and `OptimizationGoal::Size`.
 Keep the public options, ABI, SemIR, NIR and other backends unchanged.
 Defer the paired pointer copy, register-based counter updates and Y
@@ -28,7 +35,7 @@ carry proof. A rejected cleanup leaves the original guard available.
 
 ## 1. Simplify unsigned byte comparisons against one
 
-* Add a private byte rewrite module to [late cleanup](../src/mir6502/late_cleanup/mod.rs#L431).
+* Add a private byte rewrite module to [late cleanup](../src/mir6502/late_cleanup/mod.rs#L433).
   Invoke it after register reuse and before direct parameter consumption.
   Scan for candidate shapes before building CFG and [machine liveness](../src/mir6502/analysis/machine_liveness.rs)
   facts. Include known callees and required return registers. Decline
@@ -44,7 +51,7 @@ carry proof. A rejected cleanup leaves the original guard available.
   Keep the existing producer verifier strict.
 * Record deterministic edits separately from store deletions. Include
   them in discovery, selection at physical homes, final placement replay
-  and [outlined replay](../src/mir6502/late_cleanup/mod.rs#L630).
+  and [outlined replay](../src/mir6502/late_cleanup/mod.rs#L633).
   Check the combined program, edit identities, callee contracts, earlier
   decisions and strict XEX saving. Retain the control on failure.
 
@@ -113,7 +120,7 @@ and accept the independent register update in Plasma.
 
 ## 4. Select and emit both branch edit lengths
 
-* Keep existing [sharing selection](../src/mir6502/branch_sharing.rs#L218)
+* Keep existing [sharing selection](../src/mir6502/branch_sharing.rs#L245)
   first. Add distinct bindings for carry branches. Skip redirected
   guards, pinned jumps and overlapping edits. Consider remaining sites
   in control instruction order. Permit a plan containing only carry
@@ -156,7 +163,7 @@ trial bound for a single site and a mixed group.
 
 ## 6. Integrate rotation and enable carry selection
 
-* Extend the [early eligibility check](../src/mir6502/branch_sharing.rs#L348)
+* Extend the [early eligibility check](../src/mir6502/branch_sharing.rs#L423)
   used by [proof retention](../src/mir6502/outline.rs#L459) so a
   carry-only candidate retains evidence even without repeated jump
   destinations or a profitable outline. Enable discovery in the

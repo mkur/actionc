@@ -1,0 +1,13 @@
+case,compiler,run1_s,run2_s,run3_s,median_s
+lander-cart,base,5.52,5.474,5.457,5.474
+lander-cart,final-images,5.544,5.61,5.53,5.544
+lander-standalone,base,5.628,5.621,5.643,5.628
+lander-standalone,final-images,5.708,5.7,5.731,5.708
+robot-cart,base,9.87,9.813,9.836,9.836
+robot-cart,final-images,9.977,9.94,9.96,9.96
+robot-standalone,base,10.047,10.015,10.039,10.039
+robot-standalone,final-images,10.192,10.134,10.204,10.192
+tn-cart,base,3.288,3.294,3.301,3.294
+tn-cart,final-images,3.372,3.359,3.358,3.359
+tn-standalone,base,3.243,3.245,3.235,3.243
+tn-standalone,final-images,3.308,3.321,3.316,3.316

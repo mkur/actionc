@@ -1,6 +1,7 @@
 # MIR6502 byte loop endings and displaced indices
 
-Proposed · 26 December 2026 · Atari 6502 · Cartridge and standalone
+Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
+· [Release measurements](benchmarks/6502-loop-ends-and-offsets/release/README.md)
 · [Implementation plan](MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_IMPLEMENTATION_PLAN.md)
 · [62-image audit](benchmarks/6502-loop-ends-and-offsets/README.md)
 · [Late cleanup](MIR6502_LATE_CLEANUP_DESIGN.md)
@@ -20,7 +21,7 @@ Each row shows the complete ending, including the guard.
 
 | Choice | Instructions | Bytes saved |
 |---|---|---:|
-| Current | `LDA i / CMP #1 / BCC done / DEC i / JMP loop` | 0 |
+| Original | `LDA i / CMP #1 / BCC done / DEC i / JMP loop` | 0 |
 | Carry known on fallthrough | `LDA i / CMP #1 / BCC done / DEC i / BCS loop` | 1 |
 | Zero test on the load | `LDA i / BEQ done / DEC i / JMP loop` | 2 |
 
@@ -104,6 +105,14 @@ complete pointer advances and adjustments that only break even.
 
 ### Acceptance
 
+Check the scalar entry flag guarantee of each changed routine. An
+arithmetic instruction can be the last definition of C or V before a
+nested call. The entry analysis conservatively treats calls as flag
+observers even when local liveness has more precise information.
+If a rewrite exposes one of those incoming flags, discard the byte
+edits in that routine before measuring the joint cleanup. The final
+callee contract check still applies to the whole proposed program.
+
 Include both rules in logical discovery and physical replay even when
 there are no store deletions. Keep their edit records separate from
 the deletion proof. Use a cheap shape check before requesting liveness.
@@ -115,7 +124,7 @@ when later layouts replay cleanup.
 
 ## Shorten a backward jump using carry
 
-Use the [branch selector](../src/mir6502/branch_sharing.rs#L391) after
+Use the [branch selector](../src/mir6502/branch_sharing.rs#L469) after
 outlining and ordinary relaxation. Choose the existing three-byte jump
 deletions first and respect their pins. Add a distinct binding for a
 one-byte saving to the same grouped trial. This gives the selector the
@@ -152,7 +161,10 @@ Keep the pre-trial image on failed replay, unknown or increased occupied
 end, or lack of a strict XEX saving. Do not retry per site. Protect the
 guard and update from separation during [loop layout](MIR6502_LOOP_LAYOUT_DESIGN.md).
 Price the always-taken branch including page crossing and revalidate
-the binding after rotation. A failed rotation retains the earlier winner.
+the binding after rotation. The existing relative fixup cost includes
+the taken-page penalty on an edge entering a rotated interval. Its
+acyclic body model rejects an internal back edge. A failed rotation
+retains the earlier winner.
 
 ## Qualification and boundaries
 
