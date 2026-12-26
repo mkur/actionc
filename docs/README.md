@@ -204,6 +204,9 @@ crowding the active reference set.
 - [MIR6502 generalized outlining implementation plan](MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md)
   - eight slices covering typed matches, shared exits, two helper forms
     and one linked decision on both Atari runtimes.
+- [MIR6502 local branch destination sharing](MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
+  - proposed `-Os` reuse of nearby jumps in single-condition terminators,
+    including branches with a jump on each arm.
 - [Toolkit SORT code generation audit](benchmarks/6502-sort/README.md)
   - measured effects of register forwarding, zero-page placement and
     selecting the element type in both demos on both Atari runtimes.
