@@ -247,6 +247,13 @@ Frames remain unchanged and every accepted family passes final-layout replay
 and strict emitted-size checks. Exact ABI-result reuse composes through the
 existing accumulator/flag proofs.
 
+A [redundant setup check](MIR6502_POINTER_RETENTION_ZP_READ_IMPLEMENTATION_PLAN.md)
+can keep captured pointer bytes across a direct byte add or subtract
+from a named zero-page global in the same block. It still checks both
+lanes against the current physical map after the call. The arithmetic
+read stays in place. The exception ends at the candidate and never
+enters successor facts or promotion. See the [linked results](benchmarks/6502-pointer-retention-zp-read/README.md).
+
 The admitted promotion subset deliberately excludes incoming parameter pointers
 and competing changing pointers. TN's `Fnamecmp`, the `Putchar` chain and
 unbounded destination-write loops retain their conservative code. Their next

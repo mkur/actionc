@@ -597,6 +597,21 @@ or N/Z is live. Existing A/X/Y placement can supply either byte. Unknown values
 do not establish equality. Hardware/volatile reads remain observable; retained
 zero-page reads do not become permission to delete absolute reads.
 
+While reconstructing the block prefix for a redundant setup, a native
+byte `ADC` or `SBC` may preserve known memory origins. Require A as both
+input and output and one direct `PointerCell(Global)` read. Check the
+offset against the placed extent and add it to the base without wrap.
+The byte must lie in zero page. Addition takes clear or incoming carry,
+subtraction takes set or incoming carry. Invalidate the previous A value.
+Keep the read, its order, carry and all flag effects. The operand acquires
+no reusable value or ordinary-memory status.
+
+This [exception](MIR6502_POINTER_RETENTION_ZP_READ_IMPLEMENTATION_PLAN.md)
+does not apply to a helper, implicit pair write, indirect, volatile,
+opaque, hardware or raw absolute access. Use normal invalidation for
+writes and calls, normal transfer through the candidate itself and
+unchanged facts at CFG edges. Repeat the proof with the candidate map.
+
 An assigned pointer home may replace a scratch copy at a byte access when
 both physical lanes match the owned frame, are consecutive within ZP and
 survive through the operand. The removed scratch definition must die at

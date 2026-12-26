@@ -1,6 +1,6 @@
 # MIR6502 implementation plan for pointer retention across zero-page reads
 
-Proposed · 26 December 2026 · Atari 6502 · Cartridge and standalone
+Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
 · [Destination address audit](benchmarks/6502-address-across-calls/README.md)
 · [Pointer retention](MIR6502_POINTER_RETENTION_PLAN.md#implemented-boundary)
 · [Machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#L592)
@@ -11,10 +11,22 @@ Preserve the read, its position and every arithmetic effect. Use the
 existing call, liveness, placement and cost proofs to decide whether
 the later pointer setup can disappear.
 
+## Delivery record
+
+* `d944d2f0` records the [control audit](benchmarks/6502-address-across-calls/README.md)
+  and this plan.
+* `cd0e6d65` confines retention to the setup query and tests the transfer,
+  boundary conditions, native encodings and carry chains.
+* `9c94a7a2` covers physical clobbers, liveness, replay, cleanup and
+  [execution](../tools/vm-runtime-tests/tests/pointer_retention.rs#L451).
+* The [release qualification](benchmarks/6502-pointer-retention-zp-read/README.md)
+  confirms all 126 image comparisons and the eight TN workloads. It is
+  the third slice and changes documentation and measurement scripts only.
+
 ## Evidence and scope
 
 The [two assignments in TN](../samples/tn/modern/TN.ACT#L420) read and
-write different indices of the same array. The compiler saves the two
+write different indices of the same array. In the control build the compiler saves the two
 destination base bytes before computing the source index. A subtraction
 reads [`i` at `$E0`](../samples/tn/modern/LIB.ACT#L21) and clears both
 saved origins. The subsequent load puts the base in `$AC/$AD`.
@@ -43,17 +55,17 @@ available independently of the compiler commits.
 
 ### 1. Retain the captured base during the setup check
 
-* In [`ResidentFacts::redundant_setup`](../src/mir6502/analysis/record_bases/retention.rs#L872),
+* In [`ResidentFacts::redundant_setup`](../src/mir6502/analysis/record_bases/retention.rs#L898),
   opt into the narrower read rule when reconstructing the state **before**
   the candidate. Reuse the block prefix walk in
-  [`ResidentFacts::at`](../src/mir6502/analysis/record_bases/retention.rs#L553).
+  [`ResidentFacts::at`](../src/mir6502/analysis/record_bases/retention.rs#L558).
   Keep the existing entry state and routine identity check. Use one walk
   with an explicit private policy. Keep the default transfer for other
   queries, CFG propagation, promotion, loop seeding and replay of the
   candidate instructions themselves. Avoid a second dataflow solve,
   a second prefix scan or a cache keyed only by routine.
 * Scope the exception to the initial nonordinary-read reset in
-  [`State::observe`](../src/mir6502/analysis/record_bases.rs#L358).
+  [`State::observe_with`](../src/mir6502/analysis/record_bases.rs#L423).
   Share the existing effect transfer. Do not return early past register
   invalidation or restore a saved state after processing the operation.
   Leave [`MirPhysicalMemory::ordinary`](../src/mir6502/analysis/record_bases.rs#L244)
@@ -99,7 +111,7 @@ consumers keep their previous behavior.
   Keep the fixture independent of TN and use typed identities in the
   compiler. Normalize host text before instrumentation and check LF and
   CRLF through the same path.
-* Retain [physical call writes](../src/mir6502/analysis/record_bases/retention.rs#L198),
+* Retain [physical call writes](../src/mir6502/analysis/record_bases/retention.rs#L201),
   including argument setup, and the original two-lane equality test.
   Break the proof independently with writes to either base lane, either
   saved spill or either scratch lane. Include a physical alias with a
