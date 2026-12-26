@@ -727,6 +727,7 @@ fn select_definitions(
         trace.decision("late-private-store-cleanup", affected.iter().copied(), |_| checked.is_ok());
         match checked {
             Ok(new) => {
+                byte.accepted_trial(trace);
                 trace.event("late-cleanup-result", || serde_json::json!({
                     "removed_stores": count_stores(&baseline) - count_stores(&deletions),
                     "removed_producers": count_ops(&baseline) - count_ops(&deletions) - (count_stores(&baseline) - count_stores(&deletions)),

@@ -495,11 +495,12 @@ fn independent_loop_rotation_preserves_the_group_or_rolls_back_to_it() {
         "BYTE ARRAY flags(8192)=$8000
         CARD first=$0608, stride=$060A, cursor=$E4
         CARD POINTER table, names
-        BYTE k=$600, a=$601 CARD out=$604, other=$606
+        BYTE k=$600, a=$601, idx=$602 CARD out=$604, other=$606
         PROC Consume=*(CARD x,y) out=x other=y RETURN
         PROC Read=*() Consume(table(k),names(k+1)) k==+1 RETURN
         PROC Main() table=$70F1 names=$75F0 Read() out=table(k) other=names(k)
         IF k#1 AND k#2 THEN {} FI a==+3
+        FOR idx=1 TO k DO flags(idx)=idx OD
         cursor=first
         WHILE cursor<=8191 DO flags(cursor)=0 cursor==+stride OD RETURN",
         "a==+1 ".repeat(56)
@@ -516,6 +517,7 @@ fn independent_loop_rotation_preserves_the_group_or_rolls_back_to_it() {
         assert_eq!(outline.is_some(), enabled);
         let (shared, choice) = select(control, outline.as_ref(), &n, &cfg, rt, &t);
         let group = choice.expect("accepted branch group");
+        assert_eq!(group.plan.carries.len(), 1);
         for corrupt in [false, true] {
             let mut attempted = false;
             let result = loop_layout::select(
@@ -769,4 +771,59 @@ fn mixed_group_is_verified_or_discarded_in_one_trial() {
             plan.realized(&base, &winner).unwrap();
         }
     }
+}
+
+#[test]
+fn carry_and_mixed_trials_are_independent_of_trace_budget() {
+    use crate::mir6502::{
+        generate_output_with_config_and_runtime, generate_output_with_trace,
+        trace::{Mir6502Trace, TraceOptions},
+    };
+    for (n, shared) in [(counted(), 0), (mixed(), 3)] {
+        for rt in [Runtime::Standalone, Runtime::ActionCart] {
+            let cfg = size();
+            let winner = generate_output_with_config_and_runtime(&n, 0x3000, &cfg, rt).unwrap();
+            for options in [
+                TraceOptions::default(),
+                TraceOptions {
+                    routines: vec!["Main".into()],
+                    ..Default::default()
+                },
+                TraceOptions {
+                    max_bytes: 32,
+                    ..Default::default()
+                },
+            ] {
+                let mut session = Mir6502Trace::new(options);
+                let actual =
+                    generate_output_with_trace(&n, 0x3000, &cfg, rt, &mut session).unwrap();
+                assert_eq!(actual, winner);
+                let work = &session.manifest()["work"];
+                assert_eq!(work["branch_sharing_trials"], 1);
+                assert_eq!(work["branch_carry_bytes"], 1);
+                assert_eq!(work["branch_sharing_bytes"], shared);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_guard_and_update_are_both_protected_from_rotation() {
+    let image = counted_image();
+    let plan = Inventory::discover(&image, None).unwrap().select().unwrap();
+    let site = plan.carries.values().next().unwrap();
+    let (rid, block) = site.jump.edge.owner;
+    for id in [site.guard, block] {
+        assert!(plan.protects(rid, [MirBlockId(998), id, MirBlockId(999)]));
+    }
+    assert!(!plan.protects(rid, [MirBlockId(999); 3]));
+    assert!(!potential(&Mir6502Config::optimized(), &image.program));
+    assert!(!potential(
+        &Mir6502Config {
+            enable_peepholes: false,
+            ..size()
+        },
+        &image.program
+    ));
+    assert!(potential(&size(), &image.program));
 }

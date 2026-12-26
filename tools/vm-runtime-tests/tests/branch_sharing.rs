@@ -89,3 +89,70 @@ fn shared_jump_enters_at_opcode_and_preserves_flags_registers_and_stack() {
         }
     }
 }
+
+#[test]
+fn guarded_increment_preserves_the_back_edge_even_when_the_counter_wraps() {
+    let source =
+        "BYTE i=$600, n=$602 BYTE ARRAY tab=$70FF PROC Main() FOR i=1 TO n DO tab(i)=i OD RETURN";
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
+    let model =
+        actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
+            .unwrap();
+    let sem = actionc::semantic::ir::lower_program(&ast, &model);
+    let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
+    let cfg = Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        enable_address_outlining: false,
+        ..Mir6502Config::optimized()
+    };
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for origin in [0x3000, 0x30e0] {
+            let out = mir6502::generate_output_with_config_and_runtime(&nir, origin, &cfg, runtime)
+                .unwrap();
+            let at = out
+                .bytes
+                .windows(11)
+                .position(|w| {
+                    w[..5] == [0xad, 0, 6, 0xc9, 0xff]
+                        && w[5] == 0xb0
+                        && w[7..11] == [0xee, 0, 6, 0x90]
+                })
+                .expect("LDA i, CMP #$FF, BCS exit, INC i, BCC header");
+            let dest = |pc: usize| {
+                let f = out
+                    .relocations
+                    .iter()
+                    .find(|f| f.value_offset as usize == pc + 1)
+                    .unwrap();
+                assert_eq!(f.kind, actionc::codegen::CodegenRelocationKind::Relative8);
+                origin + f.target_offset
+            };
+            let header = dest(at + 10);
+            let exit = dest(at + 5);
+            let mut vm = CompilerVm::default();
+            vm.bus_mut().ram_mut().map(origin, &out.bytes).unwrap();
+            for i in 0..=u8::MAX {
+                vm.bus_mut().ram_mut().write(0x600, i);
+                vm.set_pc(origin + at as u16);
+                for _ in 0..3 {
+                    vm.step_cpu().unwrap();
+                }
+                if i == 255 {
+                    assert_eq!(vm.cpu().registers().pc, exit);
+                    assert_eq!(vm.bus().ram().read(0x600), 255);
+                    continue;
+                }
+                if i == 0 {
+                    vm.bus_mut().ram_mut().write(0x600, 255);
+                }
+                vm.step_cpu().unwrap();
+                let mut expected = vm.cpu().registers();
+                assert_eq!(expected.status & 3, if i == 0 { 2 } else { 0 });
+                expected.pc = header;
+                vm.step_cpu().unwrap();
+                assert_eq!(vm.cpu().registers(), expected);
+                assert_eq!(vm.bus().ram().read(0x600), if i == 0 { 0 } else { i + 1 });
+            }
+        }
+    }
+}

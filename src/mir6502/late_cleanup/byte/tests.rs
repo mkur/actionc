@@ -278,3 +278,53 @@ fn reject_carry_chains_and_live_flags() {
     *carry_out = MirCarryOut::Produce;
     assert!(step(&ops, 1).is_none());
 }
+
+#[test]
+fn keep_the_last_flag_definition_before_a_nested_call_without_losing_other_routines() {
+    let mut p = program(index(true, true, 1));
+    let mut caller = p.routines[0].clone();
+    caller.id = RoutineId(1);
+    caller.name = "Caller".into();
+    caller.scalar_signature = Some(MirScalarSignature {
+        params: vec![],
+        result: vec![],
+    });
+    caller.blocks[0].ops.push(MirOp::Call {
+        target: MirCallTarget::Routine(RoutineId(0)),
+        abi: MirCallAbi {
+            library: None,
+            params: vec![],
+            result: None,
+            additional_results: vec![],
+            clobbers: Default::default(),
+            preserves: Default::default(),
+        },
+        args: vec![],
+        result: None,
+        additional_results: vec![],
+        effects: Default::default(),
+    });
+    let flags = MirFlagSet {
+        v: true,
+        ..Default::default()
+    };
+    assert!(MirKnownCalleeEntryFlags::analyze(&caller).unobserved(flags));
+    let mut changed = caller.clone();
+    adjust_y(
+        &mut changed.blocks[0],
+        1,
+        Step {
+            direct: true,
+            op: MirUpdateOp::Inc,
+            count: 1,
+        },
+    );
+    assert!(!MirKnownCalleeEntryFlags::analyze(&changed).unobserved(flags));
+    p.routines.push(caller.clone());
+    let counts = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+    let edits = apply(&mut p, &config(), &Trace::with_counts(counts.clone())).unwrap();
+    assert_eq!(counts.borrow()["byte_index_entry_flags"], 1);
+    assert_eq!(p.routines[1], caller);
+    assert_eq!(edits.indices.len(), 1);
+    assert_eq!(edits.indices[0].0, RoutineId(0));
+}

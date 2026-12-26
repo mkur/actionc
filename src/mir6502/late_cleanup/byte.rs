@@ -1,11 +1,30 @@
 //! Local size rewrites after register reuse. No physical transfer choices here.
 use super::*;
 use crate::mir6502::analysis::{cfg::MirCfg, machine_liveness::MirMachineLiveness};
+use crate::mir6502::analysis::{effects::MirFlagSet, entry_flags::MirKnownCalleeEntryFlags};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Edits {
     pub indices: Vec<(RoutineId, MirBlockId, usize, Step)>,
     pub comparisons: Vec<(RoutineId, MirBlockId, usize)>,
+}
+
+impl Edits {
+    pub(super) fn accepted_trial(&self, trace: &Trace) {
+        if self.comparisons.is_empty() && self.indices.is_empty() {
+            return;
+        }
+        trace.count("byte_trial_comparisons", self.comparisons.len());
+        trace.count("byte_trial_comparison_bytes", 2 * self.comparisons.len());
+        trace.count("byte_trial_indices", self.indices.len());
+        trace.count(
+            "byte_trial_index_bytes",
+            self.indices
+                .iter()
+                .map(|(_, _, _, s)| 3 + usize::from(s.direct) - usize::from(s.count))
+                .sum(),
+        );
+    }
 }
 
 fn direct_a(op: &MirOp) -> bool {
@@ -212,7 +231,23 @@ pub(super) fn apply(
     }
     let known = MirKnownCalleeSummaries::analyze_for_rewriting(program);
     for r in program.routines.iter_mut().filter(|r| possible(r)) {
+        trace.count("byte_liveness_builds", 1);
         let live = liveness(r, &known)?;
+        // The published entry contract treats *every* nested call as
+        // observing flags. Local liveness can use narrower callee facts.
+        // Do not expose incoming C or V by removing its last definition.
+        let checkpoint = match MirKnownCalleeEntryFlags::analyze(r) {
+            MirKnownCalleeEntryFlags::Known { may_observe: f } if !f.c || !f.v => Some((
+                r.clone(),
+                MirFlagSet {
+                    c: !f.c,
+                    v: !f.v,
+                    ..Default::default()
+                },
+            )),
+            _ => None,
+        };
+        let start = (edits.indices.len(), edits.comparisons.len());
         // Each replacement consumes Z from the adjacent load. It cannot
         // introduce an incoming flag dependency in another block.
         for b in &mut r.blocks {
@@ -222,6 +257,7 @@ pub(super) fn apply(
                 let Some(change) = step(&b.ops, i) else {
                     continue;
                 };
+                trace.count("byte_index_candidates", 1);
                 let after = live
                     .live_after(crate::mir6502::analysis::sites::MirSite::Op {
                         block: b.id,
@@ -236,6 +272,7 @@ pub(super) fn apply(
                 edits.indices.push((r.id, b.id, i, change));
             }
             let Some(test) = zero_test(b) else { continue };
+            trace.count("byte_compare_candidates", 1);
             let flags = live.live_out(b.id).ok_or(Declined::Analysis)?.flags;
             if flags.c || flags.n || flags.z {
                 trace.count("byte_compare_live_flags", 1);
@@ -247,6 +284,19 @@ pub(super) fn apply(
             b.ops.pop();
             *cond = MirCond::FlagTest(test);
             edits.comparisons.push((r.id, b.id, b.ops.len()));
+        }
+        if let Some((original, required)) = checkpoint
+            && start != (edits.indices.len(), edits.comparisons.len())
+            && !MirKnownCalleeEntryFlags::analyze(r).unobserved(required)
+        {
+            trace.count("byte_index_entry_flags", edits.indices.len() - start.0);
+            trace.count(
+                "byte_compare_entry_flags",
+                edits.comparisons.len() - start.1,
+            );
+            edits.indices.truncate(start.0);
+            edits.comparisons.truncate(start.1);
+            *r = original;
         }
     }
     Ok(edits)

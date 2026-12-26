@@ -103,9 +103,7 @@ impl Inventory {
         let clear = |at| !entries.contains_key(&at) && index.incoming(at) == 0;
         let mut result = Self::default();
         for r in &image.program.routines {
-            if cfg!(test) || shortened {
-                carry::collect(&mut result, r, outline, &index, &spans, &entries, shortened)?;
-            }
+            carry::collect(&mut result, r, outline, &index, &spans, &entries, shortened)?;
             if shortened {
                 continue;
             }
@@ -239,7 +237,12 @@ impl Cuts {
 }
 
 impl Inventory {
-    fn select(mut self) -> Option<Plan> {
+    #[cfg(test)]
+    fn select(self) -> Option<Plan> {
+        self.select_traced(&Trace::disabled())
+    }
+
+    fn select_traced(mut self, trace: &Trace) -> Option<Plan> {
         self.sources.sort_by_key(|s| (s.form, s.pc));
         let mut plan = Plan::default();
         let mut cuts = Cuts::default();
@@ -285,8 +288,12 @@ impl Inventory {
             if plan.pinned.contains(&j.edge)
                 || plan.bindings.contains_key(&owner)
                 || plan.bindings.contains_key(&(owner.0, site.guard))
-                || cuts.distance(j.pc, j.dest).is_none()
             {
+                trace.count("branch_carry_conflict", 1);
+                continue;
+            }
+            if cuts.distance(j.pc, j.dest).is_none() {
+                trace.count("branch_carry_range", 1);
                 continue;
             }
             cuts.shortened.push(j.pc.checked_add(2)?);
@@ -339,7 +346,13 @@ impl Plan {
     }
 
     pub fn protects(&self, r: RoutineId, blocks: [MirBlockId; 3]) -> bool {
-        blocks.iter().any(|&b| self.bindings.contains_key(&(r, b)))
+        blocks
+            .iter()
+            .any(|&b| self.bindings.contains_key(&(r, b)) || self.carries.contains_key(&(r, b)))
+            || self
+                .carries
+                .iter()
+                .any(|(&(owner, _), s)| owner == r && blocks.contains(&s.guard))
             || self
                 .pinned
                 .iter()
@@ -410,6 +423,9 @@ pub(super) fn enabled(config: &Mir6502Config) -> bool {
 pub(super) fn potential(config: &Mir6502Config, program: &MirProgram) -> bool {
     enabled(config)
         && program.routines.iter().any(|r| {
+            if r.blocks.windows(2).any(carry::possible) {
+                return true;
+            }
             let mut seen = BTreeSet::new();
             let mut conditional = false;
             let mut repeated = false;
@@ -468,7 +484,9 @@ pub(super) fn select(
         return (control, None);
     };
     trace.count("branch_sharing_candidates", inventory.sources.len());
-    let Some(plan) = inventory.select() else {
+    trace.count("branch_carry_candidates", inventory.carries.len());
+    trace.count("branch_carry_protected", inventory.protected);
+    let Some(plan) = inventory.select_traced(trace) else {
         return (control, None);
     };
     if proof.references().is_none() {
@@ -505,6 +523,9 @@ pub(super) fn select(
     };
     attempt.event("branch-sharing-group",||serde_json::json!({
         "outcome":outcome,"reason":result.as_ref().err(),"pinned":choice.plan.pinned.len(),
+        "carry":choice.plan.carries.iter().map(|(&(r,b),s)|serde_json::json!({
+            "routine":r.0,"block":b.0,"guard":s.guard.0,"target":s.jump.edge.to.0,"opcode":s.opcode,
+        })).collect::<Vec<_>>(),
         "sites":choice.plan.bindings.iter().map(|(&(r,b),s)|serde_json::json!({
             "routine":r.0,"block":b.0,"target":s.kept.edge.to.0,"jump_block":s.kept.edge.owner.1.0,
             "form":format!("{:?}",s.source.form),
@@ -516,10 +537,9 @@ pub(super) fn select(
     );
     match result {
         Ok(image) => {
-            trace.count(
-                "branch_sharing_bytes",
-                control.output.bytes.len() - image.output.bytes.len(),
-            );
+            trace.count("branch_sharing_bytes", choice.plan.bindings.len() * 3);
+            trace.count("branch_carry_bytes", choice.plan.carries.len());
+            trace.count("branch_carry_accepted", choice.plan.carries.len());
             trace.count("branch_sharing_pinned", choice.plan.pinned.len());
             for b in choice.plan.bindings.values() {
                 trace.count(

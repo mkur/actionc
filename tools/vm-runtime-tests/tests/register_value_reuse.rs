@@ -192,29 +192,49 @@ fn displaced_byte_index_wraps_before_base_addition() {
         ..Mir6502Config::optimized()
     };
     for runtime in [Runtime::Standalone, Runtime::ActionCart] {
-        for (expr, opcode, delta) in [("i+1", 0xc8, 1u8), ("i-1", 0x88, 255)] {
-            let out = compile(
-                &format!(
-                    "BYTE i=$600, result=$601 BYTE ARRAY tab=$70FF PROC Main() result=tab({expr}) RETURN"
-                ),
-                runtime,
-                &config,
-            );
+        for (expr, delta, mut code, home) in [
+            ("i+1", 1u8, vec![0xac, 0, 6, 0xc8], Some(0x600)),
+            ("i-1", 255, vec![0xac, 0, 6, 0x88], Some(0x600)),
+            ("i+3", 3, vec![0xa4, 0xe0, 0xc8, 0xc8, 0xc8], Some(0xe0)),
+            ("i-3", 253, vec![0xa4, 0xe0, 0x88, 0x88, 0x88], Some(0xe0)),
+            ("i+2", 2, vec![0xa8, 0xc8, 0xc8], None),
+            ("i-2", 254, vec![0xa8, 0x88, 0x88], None),
+        ] {
+            let source = if let Some(address) = home {
+                format!(
+                    "BYTE i=${address:X}, result=$601 BYTE ARRAY tab=$70FF PROC Main() result=tab({expr}) RETURN"
+                )
+            } else {
+                format!(
+                    "BYTE n=$602, result=$601 BYTE ARRAY tab=$70FF PROC Fetch=*(BYTE i) result=tab({expr}) RETURN PROC Main() Fetch(n) RETURN"
+                )
+            };
+            let out = compile(&source, runtime, &config);
+            code.extend([0xb9, 0xff, 0x70]);
             let start = out
                 .bytes
-                .windows(7)
-                .position(|w| w == [0xac, 0, 6, opcode, 0xb9, 0xff, 0x70])
-                .expect("LDY i, adjust Y, LDA tab,Y");
+                .windows(code.len())
+                .position(|w| w == code)
+                .unwrap_or_else(|| panic!("missing Y adjustment for {expr} at {home:?}"));
             let mut vm = actionc_vm::CompilerVm::default();
             vm.bus_mut().ram_mut().map(0x3000, &out.bytes).unwrap();
             for i in 0..=u8::MAX {
                 let y = i.wrapping_add(delta);
                 let ram = vm.bus_mut().ram_mut();
-                ram.write(0x600, i);
                 ram.write(0x70ff + u16::from(y), i ^ 0xaa);
+                if let Some(address) = home {
+                    ram.write(address, i);
+                } else {
+                    ram.map(0x680, &[0xa9, i]).unwrap();
+                    vm.set_pc(0x680);
+                    vm.step_cpu().unwrap();
+                }
                 vm.set_pc(0x3000 + start as u16);
                 vm.step_cpu().unwrap();
-                let regs = vm.step_cpu().unwrap().registers_after;
+                for _ in 0..(delta as i8).unsigned_abs() {
+                    vm.step_cpu().unwrap();
+                }
+                let regs = vm.cpu().registers();
                 assert_eq!(regs.y, y);
                 assert_eq!(regs.status & 0x82, (y & 0x80) | (u8::from(y == 0) << 1));
                 assert_eq!(vm.step_cpu().unwrap().registers_after.a, i ^ 0xaa);
