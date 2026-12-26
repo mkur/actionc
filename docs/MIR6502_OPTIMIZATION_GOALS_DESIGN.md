@@ -199,8 +199,13 @@ product selection. Compare the combined linked image once. Actual savings
 can differ due to branch relaxation, register tracking and layout.
 Require a strict reduction and a known, nonincreasing occupied end.
 A failed trial retains the entire input image without a subset retry.
-Price loop rotation against that decision and retain the same bindings
-in the rotation trial. Generated leaves are outside inlining.
+Generated leaves are outside inlining.
+
+The [local branch selector](MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
+then gets at most one grouped size trial. It can reuse jumps with or
+without an accepted outline. Each deletion saves three bytes and can
+change taken-branch timing. Price loop rotation against the winning
+image and retain both sets of bindings in the rotation trial.
 
 Keep indirect accesses in callers. Retain the [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
 for registers, flags, stack and observable entries. Only an original

@@ -205,8 +205,9 @@ crowding the active reference set.
   - eight slices covering typed matches, shared exits, two helper forms
     and one linked decision on both Atari runtimes.
 - [MIR6502 local branch destination sharing](MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
-  - proposed `-Os` reuse of nearby jumps in single-condition terminators,
-    including branches with a jump on each arm.
+  - `-Os` reuse of nearby jumps in single-condition terminators,
+    including branches with a jump on each arm. The [release results](benchmarks/6502-branch-destinations/release/README.md)
+    cover 58 jump deletions and the effect on loop layout.
 - [MIR6502 branch destination sharing implementation plan](MIR6502_BRANCH_DESTINATION_SHARING_IMPLEMENTATION_PLAN.md)
   - six slices covering jump selection, emission, linked verification,
     loop rotation and qualification across 62 Atari images.

@@ -503,9 +503,21 @@ Revalidate entry points, signatures, placement, products, late rewrites
 and cleanup. Preserve physical homes apart from the permitted uniform
 slide of deferred storage. Accept the single combined trial only for a
 strict linked size reduction and known, nonincreasing occupied end.
-Failure retains the complete previous executable. Loop layout prices
-that decision and rechecks the same bindings and original calls after
-any block permutation. Failed rotation keeps the selected image.
+Failure retains the complete previous executable.
+
+After outlining, optimized size builds with peepholes enabled may
+[share local jump destinations](MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
+even if no outline was selected. A single flag test may branch to a
+retained absolute jump for the same plain MIR successor in that routine.
+Enter at the jump opcode. Pin the outgoing edge through relaxation and
+preserve the condition producer, both successors, A/X/Y, flags and stack.
+Exclude protected tails. One grouped finalization must reproduce the
+planned edits and relocations, satisfy the same placement and cleanup
+checks, shrink the XEX and keep the known occupied end from growing.
+
+Loop layout prices the selected image and rechecks the same branches,
+outline bindings and original calls after any block permutation. Failed
+rotation keeps the pre-rotation image.
 
 ## Address-use proofs
 

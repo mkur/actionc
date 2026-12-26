@@ -1,17 +1,17 @@
 # MIR6502 local branch destination sharing
 
-Proposed · 26 December 2026 · Atari 6502 · Cartridge and standalone
+Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
+· [Release results](benchmarks/6502-branch-destinations/release/README.md)
 · [Branch audit](benchmarks/6502-branch-destinations/README.md)
 · [Implementation plan](MIR6502_BRANCH_DESTINATION_SHARING_IMPLEMENTATION_PLAN.md)
 · [Outlining](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
 · [Loop layout](MIR6502_LOOP_LAYOUT_DESIGN.md)
 
-**Under `-Os`, let a conditional branch reach an existing absolute
-jump to the same MIR block in the same routine.** Each replacement
-removes three bytes. The [linked experiments](benchmarks/6502-branch-destinations/images.csv)
-removed 58 jumps across 16 of 62 images. They saved 18 bytes in TN,
-15 in TNDBG and 12 in MrRobot on each runtime. Use those results as
-comparison points when qualifying the implementation.
+**Under `-Os`, a conditional branch can reach a retained jump to
+the same MIR block in the same routine.** Each replacement removes
+three bytes. The [production selector](../src/mir6502/branch_sharing.rs)
+removed 58 jumps across 16 of 62 images. It saved 18 bytes in TN,
+15 in TNDBG and 12 in MrRobot on each runtime.
 
 ## Scope and machine semantics
 
@@ -22,9 +22,9 @@ producer, register and flag dependencies, ABI and stack depth stay
 unchanged. Emission binds labels and resolves fixups. No new IR form,
 source annotation, helper or user option is needed.
 
-Use the [single-condition emission](../src/mir6502/emit.rs#L4614) for a
+Use the [single-condition emission](../src/mir6502/emit.rs#L4624) for a
 flag test or fused comparison. Let `B` denote the **emitted** branch,
-`!B` its [exact inverse](../src/mir6502/emit.rs#L4847), and `J(T)` the
+`!B` its [exact inverse](../src/mir6502/emit.rs#L4876), and `J(T)` the
 address of another retained `JMP T`. In the control, `+3` skips exactly
 one three-byte jump. Read each sequence from left to right.
 
@@ -60,7 +60,7 @@ tests. The new path executes exactly one unconditional jump.
 Reject entries into a removed instruction or an operand, except the
 original internal skip to a second jump being removed. Preserve every
 other incoming edge, callable entry and address observation. Exclude
-machine blocks and [protected outline spans](../src/mir6502/outline/sharing.rs#L492)
+machine blocks and [protected outline spans](../src/mir6502/outline/sharing.rs#L372)
 from both ends of a rewrite. Assembly elsewhere in the routine is
 compatible when its bytes, references and entry guarantees remain valid.
 Decline unresolved cases. In MrRobot, a farther eligible jump preserves
@@ -68,9 +68,9 @@ the shared ending that contains the closest one.
 
 ## Selection and reach
 
-Start from the [selected image after outlining](../src/mir6502/mod.rs#L733)
+Start from the [selected image after outlining](../src/mir6502/mod.rs#L734)
 and before loop rotation. Ordinary direct relaxation, including a
-[forward branch enabled by its own shortening](../src/mir6502/emit.rs#L608),
+[forward branch enabled by its own shortening](../src/mir6502/emit.rs#L611),
 takes precedence. Keep sharing independent of whether outlining found
 a profitable group.
 
@@ -107,9 +107,9 @@ Verify both successor paths, final signed displacements, unique
 destinations. Account for all changed bytes and relocations. Preserve
 unrelated instructions, signatures, RUNAD identity and physical homes
 apart from the permitted slide of deferred storage. Retain the winning
-[placement and cleanup evidence](../src/mir6502/outline.rs#L487) for
+[placement and cleanup evidence](../src/mir6502/outline.rs#L502) for
 size-changing replay even when no outline was selected. Recheck active
-[outline bindings](../src/mir6502/outline.rs#L753). Require a strictly
+[outline bindings](../src/mir6502/outline.rs#L768). Require a strictly
 smaller XEX and a known, nonincreasing occupied end. On failure retain
 the complete control image and its diagnostics.
 

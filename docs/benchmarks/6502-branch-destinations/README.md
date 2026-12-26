@@ -1,6 +1,7 @@
 # Sharing nearby jump destinations in MIR6502
 
 26 December 2026 · `2a4ab863` · Atari 6502 · `-Os`
+· [Production results](release/README.md)
 · [Reproduction](REPRODUCE.md) · [62 images](images.csv) · [Linked sites](sites.csv)
 
 **Recommend a size-only change to branch relaxation.** Let a conditional
