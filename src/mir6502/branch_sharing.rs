@@ -176,3 +176,79 @@ impl Inventory {
         Some(result)
     }
 }
+
+#[derive(Clone, Copy, Debug)]
+struct Binding {
+    source: Source,
+    kept: Jump,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Plan {
+    bindings: BTreeMap<Block, Binding>,
+    pinned: BTreeSet<Edge>,
+}
+
+// Sorted offsets in the control. Used for pricing and independent replay only.
+#[derive(Default)]
+struct Cuts(Vec<usize>);
+
+impl Cuts {
+    fn project(&self, pc: usize) -> Option<usize> {
+        let n = self.0.partition_point(|&at| at < pc);
+        pc.checked_sub(n.checked_mul(3)?)
+    }
+
+    fn distance(&self, pc: usize, dest: usize) -> Option<i8> {
+        let end = self.project(pc)?.checked_add(2)?;
+        i8::try_from(self.project(dest)? as isize - end as isize).ok()
+    }
+}
+
+impl Inventory {
+    fn select(mut self) -> Option<Plan> {
+        self.sources.sort_by_key(|s| (s.form, s.pc));
+        let mut plan = Plan::default();
+        let mut cuts = Cuts::default();
+        for source in self.sources {
+            let removed = source.jump;
+            let edge = removed.edge;
+            if plan.bindings.contains_key(&edge.owner) || plan.pinned.contains(&edge) {
+                continue;
+            }
+            let i = cuts.0.binary_search(&removed.pc).err()?;
+            cuts.0.insert(i, removed.pc);
+            // Ordinary relaxation gets first choice, including the candidate's own cut.
+            let choice = self
+                .jumps
+                .get(&(edge.owner.0, edge.to))?
+                .iter()
+                .filter(|j| {
+                    j.edge.owner != edge.owner
+                        && j.dest == removed.dest
+                        && cuts.0.binary_search(&j.pc).is_err()
+                })
+                .filter_map(|j| {
+                    let distance = cuts.distance(source.pc, j.pc)?;
+                    let preferred = j.unconditional || plan.pinned.contains(&j.edge);
+                    Some(((!preferred, distance.unsigned_abs(), j.pc), *j))
+                })
+                .min_by_key(|&(key, _)| key);
+            if let Some((_, kept)) = choice
+                && cuts.distance(source.pc, removed.dest).is_none()
+            {
+                plan.pinned.insert(kept.edge);
+                plan.bindings.insert(edge.owner, Binding { source, kept });
+            } else {
+                cuts.0.remove(i);
+            }
+        }
+        for b in plan.bindings.values() {
+            if cuts.0.binary_search(&b.kept.pc).is_ok() {
+                return None;
+            }
+            cuts.distance(b.source.pc, b.kept.pc)?;
+        }
+        (!plan.bindings.is_empty()).then_some(plan)
+    }
+}

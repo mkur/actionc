@@ -100,3 +100,106 @@ fn separate_jump_block_and_unsupported_conditions_are_excluded() {
     *cond = MirCond::AnyFlagTest([MirFlagTest::ZSet, MirFlagTest::CSet]);
     assert_eq!(Inventory::discover(&broken, None).unwrap().sources.len(), 1);
 }
+
+#[test]
+fn mutual_sources_retain_the_second_jump_and_match_by_block() {
+    let image = control();
+    let mut inv = Inventory::discover(&image, None).unwrap();
+    inv.sources.reverse();
+    let plan = inv.select().unwrap();
+    assert_eq!(plan.bindings.len(), 1);
+    let b = plan.bindings.values().next().unwrap();
+    assert!(b.kept.pc > b.source.pc);
+    let mut inv = Inventory::discover(&image, None).unwrap();
+    // Even two entries at exactly the same address cannot substitute for each other.
+    let mut alias = inv
+        .jumps
+        .values_mut()
+        .find(|j| j.len() == 2)
+        .unwrap()
+        .pop()
+        .unwrap();
+    alias.edge.to = MirBlockId(77);
+    inv.jumps
+        .insert((alias.edge.owner.0, alias.edge.to), vec![alias]);
+    inv.sources.truncate(1);
+    assert!(inv.select().is_none());
+}
+
+#[test]
+fn signed_reach_includes_the_forward_deletion_only() {
+    let cuts = Cuts(vec![202]);
+    assert_eq!(cuts.distance(200, 332), Some(127));
+    assert_eq!(cuts.distance(200, 333), None);
+    assert_eq!(cuts.distance(200, 74), Some(-128));
+    assert_eq!(cuts.distance(200, 73), None);
+    assert_eq!(Cuts(vec![40, 202]).distance(200, 332), Some(127));
+}
+
+fn add(inv: &mut Inventory, pc: usize, form: Option<Form>, to: u32) -> Jump {
+    let j = Jump {
+        edge: Edge {
+            owner: (RoutineId(0), MirBlockId(pc as u32)),
+            to: MirBlockId(to),
+        },
+        pc: pc
+            + match form {
+                None => 0,
+                Some(Form::Second) => 5,
+                _ => 2,
+            },
+        dest: 500 + to as usize,
+        unconditional: form.is_none(),
+    };
+    inv.jumps
+        .entry((RoutineId(0), j.edge.to))
+        .or_default()
+        .push(j);
+    if let Some(form) = form {
+        inv.sources.push(Source {
+            pc,
+            opcode: 0xd0,
+            form,
+            jump: j,
+        });
+    }
+    j
+}
+
+#[test]
+fn one_arm_can_be_pinned_while_its_sibling_is_removed() {
+    let mut inv = Inventory::default();
+    let a = add(&mut inv, 10, Some(Form::Single), 71);
+    let first = add(&mut inv, 84, Some(Form::First), 71);
+    let second = add(&mut inv, 84, Some(Form::Second), 41);
+    let kept = add(&mut inv, 130, None, 41);
+    let c = add(&mut inv, 165, Some(Form::Single), 41);
+    let plan = inv.select().unwrap();
+    assert_eq!(plan.bindings.len(), 3);
+    assert_eq!(plan.bindings[&a.edge.owner].kept.edge, first.edge);
+    assert_eq!(
+        plan.bindings[&first.edge.owner].source.jump.edge,
+        second.edge
+    );
+    assert_eq!(plan.bindings[&c.edge.owner].kept.edge, kept.edge);
+    assert_eq!(plan.pinned, BTreeSet::from([first.edge, kept.edge]));
+}
+
+#[test]
+fn prefer_direct_targets_and_break_equal_distances_by_original_order() {
+    let mut inv = Inventory::default();
+    add(&mut inv, 100, Some(Form::Single), 1);
+    let a = add(&mut inv, 90, None, 1);
+    add(&mut inv, 117, None, 1);
+    let jumps = inv.jumps.values_mut().next().unwrap();
+    jumps.reverse();
+    // A closer conditional arm loses to either unconditional jump.
+    add(&mut inv, 109, Some(Form::Single), 1);
+    inv.sources.pop();
+    let plan = inv.select().unwrap();
+    assert_eq!(plan.pinned, BTreeSet::from([a.edge]));
+    let mut direct = Inventory::default();
+    add(&mut direct, 369, Some(Form::Single), 1);
+    add(&mut direct, 380, None, 1);
+    assert!(direct.select().is_none());
+}
