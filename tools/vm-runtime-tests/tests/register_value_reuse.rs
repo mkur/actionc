@@ -184,3 +184,43 @@ fn compound_update_preserves_flags_and_the_conditional_high_write() {
         assert_eq!(run(false), run(true));
     }
 }
+
+#[test]
+fn displaced_byte_index_wraps_before_base_addition() {
+    let config = Mir6502Config {
+        optimization_goal: actionc::compiler::OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for (expr, opcode, delta) in [("i+1", 0xc8, 1u8), ("i-1", 0x88, 255)] {
+            let out = compile(
+                &format!(
+                    "BYTE i=$600, result=$601 BYTE ARRAY tab=$70FF PROC Main() result=tab({expr}) RETURN"
+                ),
+                runtime,
+                &config,
+            );
+            let start = out
+                .bytes
+                .windows(7)
+                .position(|w| w == [0xac, 0, 6, opcode, 0xb9, 0xff, 0x70])
+                .expect("LDY i, adjust Y, LDA tab,Y");
+            let mut vm = actionc_vm::CompilerVm::default();
+            vm.bus_mut().ram_mut().map(0x3000, &out.bytes).unwrap();
+            for i in 0..=u8::MAX {
+                let y = i.wrapping_add(delta);
+                let ram = vm.bus_mut().ram_mut();
+                ram.write(0x600, i);
+                ram.write(0x70ff + u16::from(y), i ^ 0xaa);
+                vm.set_pc(0x3000 + start as u16);
+                vm.step_cpu().unwrap();
+                let regs = vm.step_cpu().unwrap().registers_after;
+                assert_eq!(regs.y, y);
+                assert_eq!(regs.status & 0x82, (y & 0x80) | (u8::from(y == 0) << 1));
+                assert_eq!(vm.step_cpu().unwrap().registers_after.a, i ^ 0xaa);
+                vm.step_cpu().unwrap();
+                assert_eq!(vm.bus().ram().read(0x601), i ^ 0xaa);
+            }
+        }
+    }
+}

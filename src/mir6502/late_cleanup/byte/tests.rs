@@ -159,3 +159,122 @@ fn comparison_alone_can_pay_for_the_size_transaction() {
         assert_eq!(result != p, goal == OptimizationGoal::Size);
     }
 }
+
+fn index(direct: bool, add: bool, k: u8) -> Vec<MirOp> {
+    let a = MirDef::Reg(MirReg::A);
+    let mut ops = vec![
+        MirOp::Binary {
+            op: if add {
+                MirBinaryOp::Add
+            } else {
+                MirBinaryOp::Sub
+            },
+            dst: a.clone(),
+            left: MirValue::Def(a.clone()),
+            right: MirValue::ConstU8(k),
+            width: MirWidth::Byte,
+            carry_in: Some(if add {
+                MirCarryIn::Clear
+            } else {
+                MirCarryIn::Set
+            }),
+            carry_out: MirCarryOut::Ignore,
+        },
+        MirOp::Move {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirValue::Def(a.clone()),
+            width: MirWidth::Byte,
+        },
+        MirOp::Load {
+            dst: a,
+            src: MirAddr::AbsoluteIndexedY {
+                base: MirMem::Absolute(0x70ff),
+            },
+            width: MirWidth::Byte,
+        },
+    ];
+    if direct {
+        ops.insert(0, load(MirMem::Absolute(0xe0)));
+    }
+    ops
+}
+
+#[test]
+fn steps_only_for_profitable_byte_adjustments_and_rebase_fused_compare() {
+    for direct in [true, false] {
+        for add in [true, false] {
+            for k in 0..=4 {
+                let mut p = compare(MirFlagTest::CClear, true);
+                let b = &mut p.routines[0].blocks[0];
+                let ops = index(direct, add, k);
+                // Keep a surviving compare with another literal.
+                b.ops.splice(0..0, ops);
+                let MirOp::Compare { right, .. } = b.ops.last_mut().unwrap() else {
+                    unreachable!()
+                };
+                *right = MirValue::ConstU8(2);
+                let MirTerminator::Branch {
+                    cond: MirCond::FusedCompare { producer, .. },
+                    ..
+                } = &mut b.terminator
+                else {
+                    unreachable!()
+                };
+                producer.op_index = b.ops.len() - 1;
+                let edits = apply(&mut p, &config(), &Trace::disabled()).unwrap();
+                let b = &p.routines[0].blocks[0];
+                let win = k > 0 && k <= if direct { 3 } else { 2 };
+                assert_eq!(!edits.indices.is_empty(), win);
+                let MirTerminator::Branch {
+                    cond: MirCond::FusedCompare { producer, .. },
+                    ..
+                } = &b.terminator
+                else {
+                    unreachable!()
+                };
+                assert_eq!(producer.op_index, b.ops.len() - 1);
+                if win {
+                    let update = MirOp::UpdateReg {
+                        op: if add {
+                            MirUpdateOp::Inc
+                        } else {
+                            MirUpdateOp::Dec
+                        },
+                        reg: MirReg::Y,
+                    };
+                    assert_eq!(b.ops[1..=k as usize], vec![update; k as usize]);
+                    assert_eq!(
+                        matches!(
+                            b.ops[0],
+                            MirOp::Load {
+                                dst: MirDef::Reg(MirReg::Y),
+                                ..
+                            }
+                        ),
+                        direct
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn reject_carry_chains_and_live_flags() {
+    for flag in [MirFlagTest::CSet, MirFlagTest::VClear] {
+        let mut p = compare(flag.clone(), false);
+        p.routines[0].blocks[0].ops = index(true, true, 1);
+        assert!(
+            apply(&mut p, &config(), &Trace::disabled())
+                .unwrap()
+                .indices
+                .is_empty()
+        );
+    }
+    let mut ops = index(true, false, 1);
+    let MirOp::Binary { carry_out, .. } = &mut ops[1] else {
+        unreachable!()
+    };
+    *carry_out = MirCarryOut::Produce;
+    assert!(step(&ops, 1).is_none());
+}

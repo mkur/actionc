@@ -739,6 +739,7 @@ fn select_definitions(
                     "register_transfers": reuse.register_transfers,
                     "indexed_reuses": reuse.edits.len(),
                     "byte_comparisons": byte.comparisons.len(),
+                    "byte_indices": byte.indices.len(),
                     "accepted": true, "image_bytes_before": old.image_bytes, "image_bytes_after": new.image_bytes,
                     "instruction_bytes_before": old.instruction_bytes.values().sum::<usize>(),
                     "instruction_bytes_after": new.instruction_bytes.values().sum::<usize>(),
