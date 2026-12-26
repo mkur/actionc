@@ -1,0 +1,105 @@
+case,routine,block,arithmetic,consumer,offset,live,decision,saved
+bench-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,2483,Y,1,Y,step,3
+bench-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,2490,Y,2,Y,step,2
+bench-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,249D,Y,3,Y,step,1
+bench-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,24AA,Y,4,Y,cost,0
+bench-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,259A,Y,1,XYCV,live,0
+bench-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,25A7,Y,2,XYCV,live,0
+bench-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,25B4,Y,3,XYCV,live,0
+bench-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,25C1,Y,4,XYCV,cost,0
+bench-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,24DD,Y,1,Y,step,3
+bench-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,24EA,Y,2,Y,step,2
+bench-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,24F7,Y,3,Y,step,1
+bench-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,2504,Y,4,Y,cost,0
+bench-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,25F4,Y,1,XYCV,live,0
+bench-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,2601,Y,2,XYCV,live,0
+bench-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,260E,Y,3,XYCV,live,0
+bench-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,261B,Y,4,XYCV,cost,0
+boing-cart,M_BOING_MAKETOOLS_FA74D84F,8,3E80,Y,1,Y,step,3
+boing-standalone,M_BOING_MAKETOOLS_FA74D84F,8,3F42,Y,1,Y,step,3
+full-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,259C,Y,1,Y,step,3
+full-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,25A9,Y,2,Y,step,2
+full-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,25B6,Y,3,Y,step,1
+full-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,25C3,Y,4,Y,cost,0
+full-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,26B3,Y,1,XYCV,live,0
+full-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,26C0,Y,2,XYCV,live,0
+full-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,26CD,Y,3,XYCV,live,0
+full-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,26DA,Y,4,XYCV,cost,0
+full-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,25F6,Y,1,Y,step,3
+full-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,2603,Y,2,Y,step,2
+full-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,2610,Y,3,Y,step,1
+full-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,261D,Y,4,Y,cost,0
+full-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,270D,Y,1,XYCV,live,0
+full-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,271A,Y,2,XYCV,live,0
+full-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,2727,Y,3,XYCV,live,0
+full-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,2734,Y,4,XYCV,cost,0
+music-cart,PutFinger,2,3AC6,Y,19,XY,other use,0
+music-standalone,PutFinger,2,3AF9,Y,19,XY,other use,0
+nongraphics-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,236C,Y,1,Y,step,3
+nongraphics-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,2379,Y,2,Y,step,2
+nongraphics-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,2386,Y,3,Y,step,1
+nongraphics-cart,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,2393,Y,4,Y,cost,0
+nongraphics-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,2483,Y,1,XYCV,live,0
+nongraphics-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,2490,Y,2,XYCV,live,0
+nongraphics-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,249D,Y,3,XYCV,live,0
+nongraphics-cart,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,24AA,Y,4,XYCV,cost,0
+nongraphics-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,23B7,Y,1,Y,step,3
+nongraphics-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,23C4,Y,2,Y,step,2
+nongraphics-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,23D1,Y,3,Y,step,1
+nongraphics-standalone,M_BENCH_SUPPORT_SAVEITERATIONS_F1F74355,0,23DE,Y,4,Y,cost,0
+nongraphics-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,24CE,Y,1,XYCV,live,0
+nongraphics-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,24DB,Y,2,XYCV,live,0
+nongraphics-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,24E8,Y,3,XYCV,live,0
+nongraphics-standalone,M_BENCH_SUPPORT_PRINTRESULT_FDE1A268,5,24F5,Y,4,XYCV,cost,0
+robot-cart,M_ROOM_UNPACK_82C9B3A0,2,3730,MaterializeIndexedAddress,1,XY,scaled,0
+robot-cart,M_MACHINE_NUMBER_B9409EAF,6,54CB,Y,-1,Y,step,3
+robot-cart,M_MACHINE_NUMBER_B9409EAF,7,54DC,Y,-2,Y,step,2
+robot-standalone,M_ROOM_UNPACK_82C9B3A0,2,373C,MaterializeIndexedAddress,1,XY,scaled,0
+robot-standalone,M_MACHINE_NUMBER_B9409EAF,6,552B,Y,-1,Y,step,3
+robot-standalone,M_MACHINE_NUMBER_B9409EAF,7,553C,Y,-2,Y,step,2
+roll-cart,Main,9,3177,Y,1,Y,step,3
+roll-standalone,Main,9,3177,Y,1,Y,step,3
+sort-dm1-cart,QuickSort,0,339E,Y,-1,XYC,carry chain,0
+sort-dm1-cart,QuickSort,4,,Y,-1,YC,outlined carry chain,0
+sort-dm1-cart,QuickSort,3,,Y,-1,YC,outlined carry chain,0
+sort-dm1-standalone,QuickSort,0,33EF,Y,-1,XYC,carry chain,0
+sort-dm1-standalone,QuickSort,4,,Y,-1,YC,outlined carry chain,0
+sort-dm1-standalone,QuickSort,3,,Y,-1,YC,outlined carry chain,0
+sort-dm2-cart,QuickSort,0,35FC,Y,-1,XYC,carry chain,0
+sort-dm2-cart,QuickSort,4,,Y,-1,YC,outlined carry chain,0
+sort-dm2-cart,QuickSort,3,,Y,-1,YC,outlined carry chain,0
+sort-dm2-standalone,QuickSort,0,365E,Y,-1,XYC,carry chain,0
+sort-dm2-standalone,QuickSort,4,,Y,-1,YC,outlined carry chain,0
+sort-dm2-standalone,QuickSort,3,,Y,-1,YC,outlined carry chain,0
+tn-cart,Range,8,357C,Y,1,XY,step,3
+tn-cart,InputLine,11,362D,Y,1,Y,step,3
+tn-cart,Init,4,389A,Y,24,Y,cost,0
+tn-cart,Init,7,38BA,Y,1,Y,step,2
+tn-cart,Draw,5,3BC3,MaterializeIndexedAddress,-1,Y,scaled,0
+tn-cart,TagAll,5,3E59,MaterializeIndexedAddress,-1,Y,scaled,0
+tn-cart,SetWin,12,409E,MaterializeIndexedAddress,-1,Y,scaled,0
+tn-cart,Handle,19,4AC6,AdvanceAddress,-2,,pair,16
+tn-standalone,Range,8,357A,Y,1,XY,step,3
+tn-standalone,InputLine,11,362B,Y,1,Y,step,3
+tn-standalone,Init,4,3898,Y,24,Y,cost,0
+tn-standalone,Init,7,38B8,Y,1,Y,step,2
+tn-standalone,Draw,5,3BC1,MaterializeIndexedAddress,-1,Y,scaled,0
+tn-standalone,TagAll,5,3E4F,MaterializeIndexedAddress,-1,Y,scaled,0
+tn-standalone,SetWin,12,4094,MaterializeIndexedAddress,-1,Y,scaled,0
+tn-standalone,Handle,19,4AB4,AdvanceAddress,-2,,pair,16
+tndbg-cart,Range,8,377D,Y,1,XY,step,3
+tndbg-cart,InputLine,11,382E,Y,1,Y,step,3
+tndbg-cart,Init,4,3A9B,Y,24,Y,cost,0
+tndbg-cart,Init,7,3ABB,Y,1,Y,step,2
+tndbg-cart,Draw,5,3E17,MaterializeIndexedAddress,-1,Y,scaled,0
+tndbg-cart,TagAll,5,40FE,MaterializeIndexedAddress,-1,Y,scaled,0
+tndbg-cart,SetWin,12,4346,MaterializeIndexedAddress,-1,Y,scaled,0
+tndbg-cart,Handle,19,549E,AdvanceAddress,-2,,pair,16
+tndbg-standalone,Range,8,377B,Y,1,XY,step,3
+tndbg-standalone,InputLine,11,382C,Y,1,Y,step,3
+tndbg-standalone,Init,4,3A99,Y,24,Y,cost,0
+tndbg-standalone,Init,7,3AB9,Y,1,Y,step,2
+tndbg-standalone,Draw,5,3E15,MaterializeIndexedAddress,-1,Y,scaled,0
+tndbg-standalone,TagAll,5,40F4,MaterializeIndexedAddress,-1,Y,scaled,0
+tndbg-standalone,SetWin,12,433C,MaterializeIndexedAddress,-1,Y,scaled,0
+tndbg-standalone,Handle,19,548C,AdvanceAddress,-2,,pair,16
