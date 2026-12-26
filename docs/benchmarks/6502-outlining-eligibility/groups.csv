@@ -1,0 +1,183 @@
+case,form,first,target,callee_mask,features,ops,width,count,estimate,sites,variants
+bobs-standalone,jump,M_UNLIMITED_BOBS_SCREENADDRESS_7D601385,,,8,1,5,2,2,10.1.2 10.3.3,homes core zp direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+bobs-standalone,jump,M_UNLIMITED_BOBS_DISPLAYLISTADDRESS_D836F855,,,8,1,5,2,2,13.1.3 13.3.3,homes core zp direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+bobs-standalone,jump,M_UNLIMITED_BOBS_UPDATEFADE_F9491EB8,,,8,1,5,2,2,28.3.8 28.4.1,homes core zp direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+bobs-standalone,leaf,M_UNLIMITED_BOBS_BUILDDISPLAYLISTS_3DFAEC82,,,64,3,6,3,2,6.0.1 6.0.11 6.0.21,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+bobs-standalone,leaf,M_UNLIMITED_BOBS_BUILDSHIFTEDBOBS_D23C087A,,,14,3,10,2,3,4.7.13 4.7.30,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+bobs-standalone,leaf,M_UNLIMITED_BOBS_BUILDSHIFTEDBOBS_D23C087A,,,9,5,10,2,3,4.7.7 4.7.24,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+boing-cart,leaf,M_BOING_MAKETABLE_AA37DD22,,,1,6,16,2,9,15.4.1 15.4.13,math simple
+boing-cart,leaf,M_ATARI_REAL_TAN_2164551B,,,64,5,12,5,32,11.1.10 11.1.16 11.1.22 11.1.28 11.1.34,fixed_zp zp direct scalar direct_callee combined scratch pairs workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+boing-cart,leaf,M_ATARI_REAL_REDUCETRIGANGLE_51916D11,,,64,8,22,2,15,8.7.12 8.7.32,fixed_zp zp direct scalar direct_callee combined scratch pairs workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+boing-cart,leaf,M_BOING_MAKETABLE_AA37DD22,,,64,3,6,6,11,15.5.1 15.5.10 15.5.25 15.5.34 15.10.5 15.11.5,fixed_zp zp direct scalar direct_callee combined budget direct_leaf plain_indirect combined_path
+boing-cart,leaf,M_BOING_MAKETABLE_AA37DD22,,,64,5,14,2,7,15.10.13 15.11.13,fixed_zp zp direct scalar direct_callee combined budget direct_leaf plain_indirect combined_path
+boing-cart,leaf,M_ATARI_REAL_REDUCETRIGANGLE_51916D11,,,64,4,10,2,3,8.7.27 8.7.47,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+boing-cart,leaf,M_BOING_MAKETABLE_AA37DD22,,,5,7,17,2,10,15.4.0 15.4.12,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+circle-dm1-standalone,leaf,Circle,,,8,2,4,8,3,4.1.41 4.1.52 4.1.63 4.1.74 4.1.85 4.1.96 4.1.107 4.1.118,homes zp
+circle-dm1-standalone,leaf,Circle,,,9,8,15,2,8,4.1.82 4.1.104,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+circle-dm1-standalone,leaf,Circle,,,9,8,15,2,8,4.1.49 4.1.71,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+circle-dm1-standalone,leaf,Circle,,,9,8,15,2,8,4.1.38 4.1.60,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+circle-dm1-standalone,leaf,Circle,,,9,8,15,2,8,4.1.93 4.1.115,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+circle-dm2-standalone,leaf,CircleDemo2,,,1,4,9,2,2,8.1.12 8.1.24,math simple
+circle-dm2-standalone,leaf,Circle,,,8,2,4,8,3,7.1.41 7.1.52 7.1.63 7.1.74 7.1.85 7.1.96 7.1.107 7.1.118,homes zp
+circle-dm2-standalone,leaf,Circle,,,9,8,15,2,8,7.1.82 7.1.104,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+circle-dm2-standalone,leaf,Circle,,,9,8,15,2,8,7.1.49 7.1.71,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+circle-dm2-standalone,leaf,Circle,,,9,8,15,2,8,7.1.38 7.1.60,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+circle-dm2-standalone,leaf,Circle,,,9,8,15,2,8,7.1.93 7.1.115,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+circle-dm2-standalone,leaf,CircleDemo2,,,5,5,10,2,3,8.1.11 8.1.23,core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+kalscope-cart,leaf,GenP,,,1,5,10,4,17,16.3.17 16.3.26 16.3.35 16.3.44,math core direct scalar core_callee direct_callee combined workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+kalscope-cart,leaf,GenE,,,1,5,10,4,17,17.3.17 17.3.26 17.3.35 17.3.44,math core direct scalar core_callee direct_callee combined workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+kalscope-cart,leaf,GenP,,,32,3,6,4,5,16.3.16 16.3.25 17.3.16 17.3.25,source_zp zp
+kalscope-cart,leaf,GenP,,,32,3,6,4,5,16.3.34 16.3.43 17.3.34 17.3.43,source_zp zp
+kalscope-cart,leaf,Params,,,64,4,8,2,1,19.0.64 19.0.73,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+kalscope-cart,leaf,GenP,,,33,4,9,4,14,16.3.1 16.3.9 17.3.1 17.3.9,direct scalar direct_callee combined shortlist_source budget direct_leaf plain_indirect
+kalscope-cart,leaf,GenP,,,33,5,11,4,20,16.3.0 16.3.8 17.3.0 17.3.8,combined_path
+lander-cart,leaf,M_LANDER_SHOW_1B26481C,,,1,5,10,5,24,28.2.29 28.2.35 28.2.41 28.2.47 28.2.63,math simple
+lander-cart,leaf,M_LANDER_DRAWLIVES_5913BA6A,,,1,10,22,2,15,24.3.8 24.3.30,math core core_callee
+lander-cart,leaf,M_LANDER_DRAWDIGIT_7D3E8738,,,1,9,21,2,14,21.2.33 21.2.55,math simple
+lander-cart,leaf,M_LANDER_PLAY_8401F055,,,1,9,20,2,13,34.46.6 34.46.31,math core direct core_callee direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWLIVES_5913BA6A,,,1,9,20,2,13,24.4.7 24.4.27,math core core_callee
+lander-cart,leaf,M_LANDER_HIDE_77657FEB,,,1,4,11,2,4,27.1.8 28.2.108,math core direct core_callee direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_PLAY_8401F055,,,1,5,11,2,4,34.29.2 34.29.14,math core direct core_callee direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWGROUND_F2400338,,,0,2,4,8,3,20.15.3 20.15.15 21.2.17 24.3.0 24.3.22 24.4.0 24.4.20 34.2.35,math core core_callee
+lander-cart,leaf,M_LANDER_PLAY_8401F055,,,2,4,10,2,3,34.6.2 34.9.2,logic
+lander-cart,leaf,M_LANDER_SHOW_1B26481C,,,4,4,7,6,16,28.2.27 28.2.33 28.2.39 28.2.45 28.2.61 28.2.67,shifts
+lander-cart,leaf,M_LANDER_MAKEGROUND_E87D2A18,,,8,5,10,2,3,19.12.9 19.19.9,homes core zp direct core_callee direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_HUD_3BD58712,,,8,4,10,2,3,23.6.13 23.13.13,homes zp
+lander-cart,leaf,M_LANDER_HUD_3BD58712,,,8,3,6,3,2,23.4.0 23.11.0 23.18.0,homes core core_callee
+lander-cart,leaf,M_LANDER_HUD_3BD58712,,,8,4,8,2,1,23.7.0 23.14.0,homes core zp direct core_callee direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_PLAY_8401F055,,,64,10,25,3,40,34.2.47 34.58.0 34.85.48,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWGROUND_F2400338,,,64,8,19,2,12,20.15.2 20.15.14,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWLIVES_5913BA6A,,,64,3,8,4,11,24.3.3 24.3.25 24.4.2 24.4.22,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWDIGIT_7D3E8738,,,0,2,4,12,7,21.2.17 21.2.40 21.2.62 24.3.0 24.3.15 24.3.22 24.3.37 24.4.0 24.4.14 24.4.20 24.4.34 34.2.35,fixed_zp scratch low_scratch
+lander-cart,leaf,M_LANDER_HUD_3BD58712,,,64,5,10,2,3,23.2.3 23.4.3,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_PLAY_8401F055,,,64,4,10,2,3,34.57.0 34.85.0,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWDIGIT_7D3E8738,,,64,4,8,2,1,21.2.43 21.2.65,fixed_zp scratch low_scratch simple
+lander-cart,leaf,M_LANDER_SHOW_1B26481C,,,5,6,11,6,36,28.2.27 28.2.33 28.2.39 28.2.45 28.2.61 28.2.67,core direct core_callee direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWDIGIT_7D3E8738,,,9,10,23,2,16,21.2.33 21.2.55,core core_callee
+lander-cart,leaf,M_LANDER_HUD_3BD58712,,,9,6,13,2,6,23.5.0 23.12.0,core direct core_callee direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_HUD_3BD58712,,,12,5,11,2,4,23.6.12 23.13.12,core direct core_callee direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_PLAY_8401F055,,,3,4,11,2,4,34.9.0 34.22.0,core direct core_callee direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_PLAY_8401F055,,,3,4,11,2,4,34.6.0 34.19.0,core direct core_callee direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_MAKEGROUND_E87D2A18,,,9,4,9,2,2,19.12.3 19.19.3,core direct core_callee direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_HUD_3BD58712,,,72,8,16,2,9,23.11.0 23.18.0,zp direct direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWDIGIT_7D3E8738,,,72,8,16,2,9,21.2.39 21.2.61,zp
+lander-cart,leaf,M_LANDER_DRAWLIVES_5913BA6A,,,64,7,13,2,6,24.3.13 24.3.35,zp
+lander-cart,leaf,M_LANDER_DRAWLIVES_5913BA6A,,,64,6,11,2,4,24.4.12 24.4.32,zp
+lander-cart,leaf,M_LANDER_DRAWDIGIT_7D3E8738,,,0,2,4,6,1,21.2.17 24.3.0 24.3.22 24.4.0 24.4.20 34.2.35,zp direct direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWDIGIT_7D3E8738,,,73,14,31,2,24,21.2.33 21.2.55,direct direct_callee workspace shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWLIVES_5913BA6A,,,65,12,26,2,19,24.3.8 24.3.30,direct direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+lander-cart,leaf,M_LANDER_DRAWLIVES_5913BA6A,,,65,11,24,2,17,24.4.7 24.4.27,direct direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+music-cart,return,PMHit,,,2,2,5,2,2,17.4.5 17.5.10,logic core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+music-standalone,return,PMHit,,,2,2,5,2,2,17.4.5 17.5.10,logic core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+pmg-dm1-cart,return,PMHit,,,2,2,5,2,2,10.4.5 10.5.10,logic core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+pmg-dm1-cart,leaf,PMCreate,,,64,5,12,2,5,9.5.5 9.5.19,fixed_zp zp direct scalar direct_callee combined scratch pairs workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+pmg-dm1-cart,leaf,main,,,64,5,11,2,4,12.2.4 12.5.4,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+pmg-dm1-standalone,return,PMHit,,,2,2,5,2,2,10.4.5 10.5.10,logic core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+pmg-dm2-cart,return,PMHit,,,2,2,5,2,2,10.4.5 10.5.10,logic core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+pmg-dm2-cart,leaf,main,,,64,3,7,5,12,12.5.3 12.5.10 12.5.17 12.5.24 12.5.31,fixed_zp zp direct scalar direct_callee combined scratch pairs workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+pmg-dm2-cart,leaf,PMCreate,,,64,5,12,2,5,9.5.5 9.5.19,fixed_zp zp direct scalar direct_callee combined scratch pairs workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+pmg-dm2-standalone,return,PMHit,,,2,2,5,2,2,10.4.5 10.5.10,logic core direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+robot-cart,leaf,M_MAIN_MAIN_3EC697E5,,,1,2,6,3,2,58.2.0 58.3.1 58.16.0,math core direct scalar core_callee direct_callee combined workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+robot-cart,jump,M_PLAY_MOVEENEMY_A9214844,,,8,2,7,3,8,14.10.7 14.18.1 14.27.1,homes core zp direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+robot-cart,jump,M_PLAY_MOVEENEMY_A9214844,,,8,1,5,2,2,14.12.18 14.14.3,homes core zp direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+robot-cart,call,M_PLAY_FUSES_68BF501F,M_PLAY_CREDIT_03FFD2F8,768,0,2,5,4,3,12.6.9 19.25.5 20.6.6 35.21.1,callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined direct_leaf combined_path
+robot-cart,call,M_PLAY_CLIMB_1E5183E6,M_PLAY_LADDER_BAE347F9,768,0,2,6,3,3,26.0.3 26.12.0 32.28.0,callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined direct_leaf combined_path
+robot-standalone,jump,M_PLAY_MOVEENEMY_A9214844,,,8,1,5,5,8,14.10.8 14.12.18 14.14.3 14.18.2 14.27.2,homes core zp direct scalar core_callee direct_callee combined workspace shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+sort-dm1-cart,leaf,Test,,,1,2,5,18,30,22.8.8 22.8.19 22.8.30 22.8.41 22.8.74 22.8.85 22.8.96 22.8.107 22.8.118 22.11.8 22.11.19 22.11.30 22.11.41 22.11.74 22.11.85 22.11.96 22.11.107 22.11.118,math core direct core_callee direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-cart,leaf,QuickSort,,,1,10,24,2,17,20.3.9 20.4.0,math core direct core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-cart,leaf,QuickSort,,,1,8,20,2,13,20.3.0 20.4.11,math core direct core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-cart,leaf,Partition,,,1,2,6,3,2,19.7.2 19.13.2 19.15.2,math core direct core_callee direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-cart,leaf,Test,,,64,16,35,2,28,22.8.50 22.8.127,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-cart,leaf,Test,,,64,16,35,2,28,22.11.50 22.11.127,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-cart,call,QuickSort,AddList,3840,0,4,11,2,5,20.3.5 20.4.16,callee_indirect callee_generated callee
+sort-dm1-cart,call,QuickSort,AddList,3840,1,11,27,2,21,20.3.9 20.4.0,direct_callee
+sort-dm1-cart,call,QuickSort,AddList,3840,1,9,23,2,17,20.3.0 20.4.11,direct_callee
+sort-dm1-standalone,leaf,Test,,,1,2,5,27,48,22.5.8 22.5.19 22.5.30 22.5.41 22.5.74 22.5.85 22.5.96 22.5.107 22.5.118 22.8.8 22.8.19 22.8.30 22.8.41 22.8.74 22.8.85 22.8.96 22.8.107 22.8.118 22.11.8 22.11.19 22.11.30 22.11.41 22.11.74 22.11.85 22.11.96 22.11.107 22.11.118,math core direct core_callee direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-standalone,leaf,QuickSort,,,1,10,24,2,17,20.3.9 20.4.0,math core direct core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-standalone,leaf,QuickSort,,,1,8,20,2,13,20.3.0 20.4.11,math core direct core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-standalone,leaf,Partition,,,1,2,6,3,2,19.7.2 19.13.2 19.15.2,math core direct core_callee direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-standalone,leaf,Test,,,1,2,6,3,2,22.5.71 22.8.71 22.11.71,math core direct core_callee direct_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-standalone,leaf,Test,,,64,16,35,2,28,22.8.50 22.8.127,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-standalone,leaf,Test,,,64,16,35,2,28,22.11.50 22.11.127,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-standalone,leaf,Test,,,64,16,34,2,27,22.5.50 22.5.127,fixed_zp zp direct direct_callee scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm1-standalone,call,QuickSort,AddList,3840,0,4,11,2,5,20.3.5 20.4.16,callee_indirect callee_generated callee
+sort-dm1-standalone,call,QuickSort,AddList,3840,1,11,27,2,21,20.3.9 20.4.0,direct_callee
+sort-dm1-standalone,call,QuickSort,AddList,3840,1,9,23,2,17,20.3.0 20.4.11,direct_callee
+sort-dm2-cart,leaf,QuickSort,,,1,10,24,2,17,21.3.9 21.4.0,math core direct scalar core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm2-cart,leaf,QuickSort,,,1,8,20,2,13,21.3.0 21.4.11,math core direct scalar core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm2-cart,leaf,Partition,,,1,2,6,3,2,20.7.2 20.13.2 20.15.2,math core direct scalar core_callee direct_callee combined workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+sort-dm2-cart,call,QuickSort,AddList,3840,0,4,11,2,5,21.3.5 21.4.16,callee_indirect callee_generated callee
+sort-dm2-cart,call,QuickSort,AddList,3840,1,11,27,2,21,21.3.9 21.4.0,direct_callee combined combined_path
+sort-dm2-cart,call,QuickSort,AddList,3840,1,9,23,2,17,21.3.0 21.4.11,direct_callee combined combined_path
+sort-dm2-standalone,leaf,QuickSort,,,1,10,24,2,17,21.3.9 21.4.0,math core direct scalar core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm2-standalone,leaf,QuickSort,,,1,8,20,2,13,21.3.0 21.4.11,math core direct scalar core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+sort-dm2-standalone,leaf,Partition,,,1,2,6,3,2,20.7.2 20.13.2 20.15.2,math core direct scalar core_callee direct_callee combined workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+sort-dm2-standalone,call,QuickSort,AddList,3840,0,4,11,2,5,21.3.5 21.4.16,callee_indirect callee_generated callee
+sort-dm2-standalone,call,QuickSort,AddList,3840,1,11,27,2,21,21.3.9 21.4.0,direct_callee combined combined_path
+sort-dm2-standalone,call,QuickSort,AddList,3840,1,9,23,2,17,21.3.0 21.4.11,direct_callee combined combined_path
+tn-cart,leaf,Copy,,,1,2,6,3,2,89.14.0 89.17.0 89.27.0,math core direct scalar core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+tn-cart,leaf,Xloop,,,64,4,9,3,8,80.1.5 80.4.12 80.6.11,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tn-cart,leaf,FormatDirectoryRow,,,64,4,10,2,3,73.10.14 73.10.37,fixed_zp zp direct scalar direct_callee combined scratch pairs workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tn-cart,leaf,Copy,,,64,4,10,2,3,89.15.2 89.24.6,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tn-cart,leaf,Sort,,,33,2,6,3,2,58.6.5 58.7.6 58.7.17,direct scalar direct_callee combined shortlist_source budget direct_leaf plain_indirect combined_path
+tn-cart,call,Window,Relpos,256,0,2,5,11,17,36.0.16 37.0.3 39.1.1 39.3.2 39.6.2 46.3.1 60.3.13 63.9.8 82.0.7 83.0.6 83.1.21,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tn-cart,call,NewDrive,Relpos,256,0,3,7,5,13,83.1.6 84.1.6 89.9.6 89.19.6 95.1.6,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tn-cart,call,Delete,Relpos,256,0,2,5,7,9,81.2.19 81.3.1 82.0.13 82.9.19 83.1.13 87.0.10 88.0.16,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tn-cart,call,DrawWinFrame,Relpos,256,0,2,5,3,1,63.0.25 63.0.34 63.9.1,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tn-cart,call,SavePos,Alloc,4864,0,2,5,3,1,34.0.1 85.1.1 87.1.1,callee_generated callee direct_callee combined combined_path
+tn-cart,call,Copy,FindNext,5888,1,3,9,3,9,89.14.0 89.17.0 89.27.0,direct_callee combined combined_path
+tn-cart,call,Inv,Relpos,256,64,2,5,3,1,61.0.2 61.0.9 61.0.16,direct_callee combined budget direct_leaf combined_path
+tn-standalone,leaf,Copy,,,1,2,6,3,2,89.14.0 89.17.0 89.27.0,math core direct scalar core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+tn-standalone,leaf,Xloop,,,64,4,9,3,8,80.1.5 80.4.12 80.6.11,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tn-standalone,leaf,FormatDirectoryRow,,,64,4,10,2,3,73.10.14 73.10.37,fixed_zp zp direct scalar direct_callee combined scratch pairs workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tn-standalone,leaf,Copy,,,64,4,10,2,3,89.15.2 89.24.6,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tn-standalone,leaf,Sort,,,33,2,6,3,2,58.6.5 58.7.6 58.7.17,direct scalar direct_callee combined shortlist_source budget direct_leaf plain_indirect combined_path
+tn-standalone,call,Window,Relpos,256,0,2,5,11,17,36.0.16 37.0.3 39.1.1 39.3.2 39.6.2 46.3.1 60.3.13 63.9.8 82.0.7 83.0.6 83.1.21,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tn-standalone,call,NewDrive,Relpos,256,0,3,7,5,13,83.1.6 84.1.6 89.9.6 89.19.6 95.1.6,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tn-standalone,call,Delete,Relpos,256,0,2,5,7,9,81.2.19 81.3.1 82.0.13 82.9.19 83.1.13 87.0.10 88.0.16,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tn-standalone,call,DrawWinFrame,Relpos,256,0,2,5,3,1,63.0.21 63.0.30 63.9.1,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tn-standalone,call,SavePos,Alloc,4864,0,2,5,3,1,34.0.1 85.1.1 87.1.1,callee_generated callee direct_callee combined combined_path
+tn-standalone,call,Copy,FindNext,5888,1,3,9,3,9,89.14.0 89.17.0 89.27.0,direct_callee combined combined_path
+tn-standalone,call,Inv,Relpos,256,64,2,5,3,1,61.0.2 61.0.9 61.0.16,direct_callee combined budget direct_leaf combined_path
+tndbg-cart,leaf,Path,,,1,7,16,2,9,59.0.20 63.0.20,math core direct scalar core_callee direct_callee combined workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-cart,leaf,Copy,,,1,2,6,3,2,97.14.0 97.17.0 97.27.0,math core direct scalar core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+tndbg-cart,leaf,Path,,,32,2,4,7,2,59.0.51 63.9.13 73.8.0 74.6.15 74.14.6 84.2.0 85.0.5,source_zp zp direct scalar direct_callee combined shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-cart,leaf,Copy,,,64,8,20,7,98,97.14.14 97.15.2 97.15.32 97.22.18 97.23.13 97.24.9 97.24.41,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-cart,leaf,Copy,,,64,8,19,4,44,97.22.27 97.23.22 97.24.18 97.24.50,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-cart,leaf,Copy,,,64,10,24,3,38,97.14.22 97.15.10 97.15.40,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-cart,leaf,Copy,,,64,4,10,3,10,97.10.10 97.15.24 97.24.30,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-cart,leaf,Xloop,,,64,4,9,3,8,88.1.5 88.4.12 88.6.11,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-cart,leaf,FormatDirectoryRow,,,64,4,10,2,3,73.10.14 73.10.37,fixed_zp zp direct scalar direct_callee combined scratch pairs workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-cart,leaf,Sort,,,33,2,6,3,2,58.6.5 58.7.6 58.7.17,direct scalar direct_callee combined shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-cart,call,Window,Relpos,256,0,2,5,11,17,36.0.16 37.0.3 39.1.1 39.3.2 39.6.2 46.3.1 60.3.13 63.9.8 90.0.7 91.0.6 91.1.21,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-cart,call,NewDrive,Relpos,256,0,3,7,5,13,91.1.6 92.1.6 97.9.6 97.19.6 103.1.6,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-cart,call,Dbg,Relpos,256,0,3,7,5,13,86.3.0 89.3.0 90.0.12 90.9.18 91.1.12,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-cart,call,DrawWinFrame,Relpos,256,0,2,5,4,3,63.0.48 63.0.62 63.0.71 63.9.1,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-cart,call,Delete,Relpos,256,0,2,5,3,1,89.2.19 95.0.10 96.0.16,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-cart,call,Dbg,Relpos,256,0,3,7,2,1,86.4.6 86.11.0,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-cart,call,SavePos,Alloc,4864,0,2,5,3,1,34.0.1 93.1.1 95.1.1,callee_generated callee direct_callee combined combined_path
+tndbg-cart,call,Dbg,Putchar,7168,0,2,5,3,1,86.3.185 86.4.37 86.12.89,callee_generated callee direct_callee combined combined_path
+tndbg-cart,call,Dbg,Putchar,7168,0,2,5,3,1,86.3.195 86.3.199 86.3.203,callee_generated callee direct_callee combined combined_path
+tndbg-cart,call,Copy,FindNext,5888,1,3,9,3,9,97.14.0 97.17.0 97.27.0,direct_callee combined combined_path
+tndbg-cart,call,Inv,Relpos,256,64,2,5,3,1,61.0.2 61.0.9 61.0.16,direct_callee combined budget direct_leaf combined_path
+tndbg-standalone,leaf,Path,,,1,7,16,2,9,59.0.20 63.0.20,math core direct scalar core_callee direct_callee combined workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-standalone,leaf,Copy,,,1,2,6,3,2,97.14.0 97.17.0 97.27.0,math core direct scalar core_callee workspace simple shortlist shortlist_source budget direct_leaf plain_indirect
+tndbg-standalone,leaf,Path,,,32,2,4,7,2,59.0.51 63.9.13 73.8.0 74.6.15 74.14.6 84.2.0 85.0.5,source_zp zp direct scalar direct_callee combined shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-standalone,leaf,Copy,,,64,8,20,7,98,97.14.14 97.15.2 97.15.32 97.22.18 97.23.13 97.24.9 97.24.41,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-standalone,leaf,Copy,,,64,8,19,4,44,97.22.27 97.23.22 97.24.18 97.24.50,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-standalone,leaf,Copy,,,64,10,24,3,38,97.14.22 97.15.10 97.15.40,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-standalone,leaf,Copy,,,64,4,10,3,10,97.10.10 97.15.24 97.24.30,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-standalone,leaf,Xloop,,,64,4,9,3,8,88.1.5 88.4.12 88.6.11,fixed_zp zp direct scalar direct_callee combined scratch low_scratch workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-standalone,leaf,FormatDirectoryRow,,,64,4,10,2,3,73.10.14 73.10.37,fixed_zp zp direct scalar direct_callee combined scratch pairs workspace simple shortlist shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-standalone,leaf,Sort,,,33,2,6,3,2,58.6.5 58.7.6 58.7.17,direct scalar direct_callee combined shortlist_source budget direct_leaf plain_indirect combined_path
+tndbg-standalone,call,Window,Relpos,256,0,2,5,11,17,36.0.16 37.0.3 39.1.1 39.3.2 39.6.2 46.3.1 60.3.13 63.9.8 90.0.7 91.0.6 91.1.21,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-standalone,call,NewDrive,Relpos,256,0,3,7,5,13,91.1.6 92.1.6 97.9.6 97.19.6 103.1.6,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-standalone,call,Dbg,Relpos,256,0,3,7,5,13,86.3.0 89.3.0 90.0.12 90.9.18 91.1.12,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-standalone,call,DrawWinFrame,Relpos,256,0,2,5,4,3,63.0.44 63.0.58 63.0.67 63.9.1,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-standalone,call,Delete,Relpos,256,0,2,5,3,1,89.2.19 95.0.10 96.0.16,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-standalone,call,Dbg,Relpos,256,0,3,7,2,1,86.4.6 86.11.0,callee_math callee_leaf callee_indirect callee_generated callee core_callee direct_callee combined byte_call simple shortlist shortlist_source budget direct_leaf combined_path
+tndbg-standalone,call,SavePos,Alloc,4864,0,2,5,3,1,34.0.1 93.1.1 95.1.1,callee_generated callee direct_callee combined combined_path
+tndbg-standalone,call,Dbg,Putchar,7168,0,2,5,3,1,86.3.185 86.4.37 86.12.89,callee_generated callee direct_callee combined combined_path
+tndbg-standalone,call,Dbg,Putchar,7168,0,2,5,3,1,86.3.195 86.3.199 86.3.203,callee_generated callee direct_callee combined combined_path
+tndbg-standalone,call,Copy,FindNext,5888,1,3,9,3,9,97.14.0 97.17.0 97.27.0,direct_callee combined combined_path
+tndbg-standalone,call,Inv,Relpos,256,64,2,5,3,1,61.0.2 61.0.9 61.0.16,direct_callee combined budget direct_leaf combined_path
