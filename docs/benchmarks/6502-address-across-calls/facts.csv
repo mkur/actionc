@@ -1,0 +1,9 @@
+case,side,sub_op,spill_origins_before,spill_origins_after,call_op,pair_origins_after,reload
+tn-cart,check,5,2,0,13,2,True
+tn-cart,check,28,2,0,36,2,True
+tn-cart,read,5,2,2,13,2,False
+tn-cart,read,24,2,2,32,2,False
+tndbg-cart,check,5,2,0,13,2,True
+tndbg-cart,check,28,2,0,36,2,True
+tndbg-cart,read,5,2,2,13,2,False
+tndbg-cart,read,24,2,2,32,2,False

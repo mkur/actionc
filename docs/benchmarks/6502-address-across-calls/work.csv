@@ -1,0 +1,9 @@
+case,side,materializations,emission_invocations,inner_emission_probes,outline_trials,late_cleanup_preservation_replays,pipeline_attempts
+tn-cart,base,3,24,144,1,17,44
+tn-cart,read,3,24,144,1,17,44
+tn-standalone,base,3,24,144,1,17,44
+tn-standalone,read,3,24,144,1,17,44
+tndbg-cart,base,3,24,144,1,17,44
+tndbg-cart,read,3,24,144,1,17,44
+tndbg-standalone,base,3,24,144,1,17,44
+tndbg-standalone,read,3,24,144,1,17,44
