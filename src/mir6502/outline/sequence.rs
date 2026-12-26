@@ -172,6 +172,9 @@ impl<'a> Index<'a> {
                 let mem = &self.image.memory;
                 let owner = match m {
                     MirMem::FixedZeroPage(MirFixedZpSlot(0xa0..=0xa3)) => None,
+                    // Additional argument and pointer lanes retain the owning
+                    // routine. Never infer a fixed lane from its address.
+                    MirMem::FixedZeroPage(MirFixedZpSlot(0xa4..=0xaf)) => Some(key.0),
                     _ if !mem.ordinary(key.0, m) => return None,
                     MirMem::Global { .. } | MirMem::Static { .. } => None,
                     _ => Some(key.0),

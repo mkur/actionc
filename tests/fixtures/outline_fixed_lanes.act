@@ -1,0 +1,10 @@
+BYTE k=$600,seen=$601
+BYTE dst0=$610,dst1=$611,dst2=$612,dst3=$613,dst4=$614
+PROC Store(BYTE a,b,c,d,e)
+  dst0=a dst1=b dst2=c dst3=d dst4=e
+RETURN
+PROC Main()
+  IF k=1 THEN Store(1,2,3,4,5) seen=11 FI
+  IF k=2 THEN Store(1,2,3,4,5) seen=12 FI
+  IF k=3 THEN Store(1,2,3,4,5) seen=13 FI
+RETURN

@@ -551,3 +551,71 @@ fn arithmetic_callee_receives_original_inputs_and_returns_to_each_caller() {
         assert_eq!(run(false), run(true));
     }
 }
+
+#[test]
+fn fixed_lane_leaf_stages_all_five_arguments_at_the_original_depth() {
+    let n = lower(include_str!(
+        "../../../tests/fixtures/outline_fixed_lanes.act"
+    ));
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let cfg = Mir6502Config {
+            optimization_goal: OptimizationGoal::Size,
+            ..Mir6502Config::optimized()
+        };
+        let out =
+            mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &cfg, runtime).unwrap();
+        let store = out
+            .routine_addresses
+            .iter()
+            .find(|r| r.name.eq_ignore_ascii_case("Store"))
+            .unwrap()
+            .address;
+        let leaves: Vec<_> = out
+            .routine_addresses
+            .iter()
+            .filter(|r| r.name.starts_with("ACTIONC.OUTLINE.Leaf."))
+            .collect();
+        assert_eq!(leaves.len(), 1);
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
+            .unwrap();
+        let [lo, hi] = out.run_address.to_le_bytes();
+        vm.bus_mut()
+            .ram_mut()
+            .map(0x680, &[0xa2, 3, 0x9a, 0x20, lo, hi, 0xea])
+            .unwrap();
+        for k in 1..=3 {
+            let ram = vm.bus_mut().ram_mut();
+            ram.write(0x600, k);
+            ram.write(0xa5, 0x9b);
+            ram.write(0x1ff, 0x5a);
+            vm.set_pc(0x680);
+            let mut visits = Vec::new();
+            for _ in 0..100 {
+                let r = vm.cpu().registers();
+                if r.pc == 0x686 {
+                    break;
+                }
+                if r.pc == store || r.pc == leaves[0].address {
+                    visits.push((r.pc, r.sp))
+                }
+                if r.pc == store {
+                    let m = vm.bus().ram();
+                    assert_eq!(
+                        (r.a, r.x, r.y, m.read(0xa3), m.read(0xa4), m.read(0xa5)),
+                        (1, 2, 3, 4, 5, 0x9b)
+                    );
+                }
+                vm.step_cpu().unwrap();
+            }
+            assert_eq!(visits, [(leaves[0].address, 0xff), (store, 0xff)]);
+            let r = vm.cpu().registers();
+            assert_eq!((r.pc, r.sp), (0x686, 3));
+            let m = vm.bus().ram();
+            assert_eq!((m.read(0x601), m.read(0x1ff)), (10 + k, 0x5a));
+            for i in 0..5 {
+                assert_eq!(m.read(0x610 + i), 1 + i as u8)
+            }
+        }
+    }
+}

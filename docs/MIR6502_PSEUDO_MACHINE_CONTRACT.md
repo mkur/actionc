@@ -395,6 +395,11 @@ parameter and spill operands retain their original owner. The private anchor
 adds no call, signature or stack use. Each redirected path pays three
 cycles. The linked payload and load file must both shrink.
 
+For direct byte operations in an ending, leaf or argument prefix, the
+fixed lanes at `$A4–$AF` retain their routine owner and exact lane.
+Preserve the order and lifetime of staged arguments and pointer bytes.
+A named object using the same address keeps its own storage identity.
+
 A scalar leaf ends with RTS. Replace only complete direct ordinary byte
 accesses, register transfers and immediates with a JSR. An original
 dominating call or a surviving call on a verified same-block path after

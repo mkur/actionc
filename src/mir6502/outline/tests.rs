@@ -1370,3 +1370,52 @@ fn arithmetic_target_is_checked_at_its_linked_entry_on_every_replay() {
         .insert(id, start + 1);
     assert_eq!(plan.check_image(&bad), Err("invalid-callee-jump"));
 }
+
+const FIXED_LANES: &str = include_str!("../../../tests/fixtures/outline_fixed_lanes.act");
+
+#[test]
+fn shared_argument_lanes_keep_their_slot_owner_and_store_order() {
+    let (before, after, plan) = shared(FIXED_LANES);
+    let mut helpers = plan.helpers();
+    let (_, (r, b, i), n, None) = helpers.next().unwrap() else {
+        panic!("expected argument leaf")
+    };
+    assert!(helpers.next().is_none());
+    let routine = before.program.routines.iter().find(|f| f.id == r).unwrap();
+    let ops = &routine
+        .blocks
+        .iter()
+        .find(|block| block.id == b)
+        .unwrap()
+        .ops;
+    let index = sequence::Index::new(&before).unwrap();
+    let mut lanes = Vec::new();
+    for at in i..i + n {
+        let op = &ops[at];
+        if let MirOp::Store {
+            dst: MirAddr::Direct(MirMem::FixedZeroPage(slot)),
+            ..
+        } = op
+        {
+            lanes.push(slot.0);
+            let ins = index.instruction((r, b, at), op).unwrap();
+            assert!(ins.accepts(r, op));
+            if slot.0 == 0xa4 {
+                assert!(!ins.accepts(RoutineId(r.0 + 1), op));
+                for other in [
+                    MirMem::FixedZeroPage(MirFixedZpSlot(0xa3)),
+                    MirMem::Absolute(0xa4),
+                ] {
+                    let mut bad = op.clone();
+                    let MirOp::Store { dst, .. } = &mut bad else {
+                        unreachable!()
+                    };
+                    *dst = MirAddr::Direct(other);
+                    assert!(!ins.accepts(r, &bad));
+                }
+            }
+        }
+    }
+    assert_eq!(lanes, [0xa3, 0xa4]);
+    assert!(after.output.bytes.len() < before.output.bytes.len());
+}
