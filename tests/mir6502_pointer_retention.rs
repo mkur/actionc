@@ -79,3 +79,42 @@ fn pointer_retention_switches_preserve_baseline_and_exact_final_profitability() 
         }
     }
 }
+
+#[path = "support/pointer_zp_read_image.rs"]
+mod zp_read;
+
+#[test]
+fn different_indices_reuse_the_base_only_across_preserving_calls() {
+    let on = Mir6502Config::optimized();
+    let off = Mir6502Config {
+        enable_pointer_call_retention: false,
+        enable_pointer_loop_retention: false,
+        enable_pointer_promotion: false,
+        ..on.clone()
+    };
+    let keep_producers = Mir6502Config {
+        enable_late_dead_register_cleanup: false,
+        ..on.clone()
+    };
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for origin in [0x3000, 0x41c7] {
+            for zp in [false, true] {
+                for writes in [false, true] {
+                    let build = |config| zp_read::image(runtime, origin, zp, writes, config);
+                    let selected = build(&on);
+                    let baseline = build(&off);
+                    if writes {
+                        assert_eq!(selected, baseline);
+                    } else {
+                        // Retention removes the reload. Later cleanup removes dead captures.
+                        let partial = build(&keep_producers);
+                        assert!(selected.len() < partial.len() && partial.len() < baseline.len());
+                        if zp {
+                            assert_eq!((baseline.len(), selected.len()), (121, 99));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
