@@ -1,0 +1,15 @@
+pmg-dm1-cart 6144
+pmg-dm2-cart 6144
+alias counterexample tn-cart SetWin 3113
+alias counterexample tn-cart SetWin 3127
+page one base 0x3b5a
+page one high 0x3b5a
+page one low 0x3b5a
+page one advance 0x3b51
+page one delay 0x3b4b
+page one suffix 0x3b5d
+tn-cart 55296
+tn-standalone 55296
+tndbg-cart 115200
+tndbg-standalone 115200
+353280 linked window runs

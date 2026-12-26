@@ -1,0 +1,11 @@
+case,bytes,base,sites,high
+tn-cart,8959,global_v,19,8
+tn-cart,8959,global_dirnames,2,2
+tn-standalone,8973,global_v,19,8
+tn-standalone,8973,global_dirnames,2,2
+tndbg-cart,11572,global_v,22,9
+tndbg-cart,11572,global_dirnames,8,4
+tndbg-cart,11572,global_dirsectors,2,2
+tndbg-standalone,11586,global_v,22,9
+tndbg-standalone,11586,global_dirnames,8,4
+tndbg-standalone,11586,global_dirsectors,2,2

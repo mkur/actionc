@@ -1,0 +1,87 @@
+case,base,routine,pc,kind,intervening_stores
+pmg-dm1-cart,global_PM_BSize,PMClear,327C,low,STA.Z $E9
+pmg-dm1-cart,global_PM_BSize,PMClear,32E1,low,STA.Z $E8
+pmg-dm2-cart,global_PM_BSize,PMClear,3278,low,STA.Z $E9
+pmg-dm2-cart,global_PM_BSize,PMClear,32DD,low,STA.Z $E8
+tn-cart,global_v,Sort,3A82,low,STA.Z $E5
+tn-cart,global_v,Sort,3A94,low,STA.Z $EB
+tn-cart,global_v,Sort,3AC4,low,STA.Z local_Sort_h
+tn-cart,global_v,Sort,3B13,write,
+tn-cart,global_v,Draw,3BA0,high,
+tn-cart,global_v,Draw,3BC6,low,STA.Z $E3
+tn-cart,global_v,Tag,3DFD,low,STA.Z $E4
+tn-cart,global_v,TagAll,3E5C,low,STA.Z $E2
+tn-cart,global_v,SetWin,4065,write,
+tn-cart,global_v,SetWin,40A1,low,STA.A global_s
+tn-cart,global_v,SetWin,40C0,low,STA.A global_s
+tn-cart,global_v,Xloop,423D,high,
+tn-cart,global_dirnames,Path,3B58,high,
+tn-cart,global_dirnames,DrawWinFrame,3C6C,high,
+tn-standalone,global_v,Sort,3A80,low,STA.Z $E5
+tn-standalone,global_v,Sort,3A92,low,STA.Z $EB
+tn-standalone,global_v,Sort,3AC2,low,STA.Z local_Sort_h
+tn-standalone,global_v,Sort,3B11,write,
+tn-standalone,global_v,Draw,3B9E,high,
+tn-standalone,global_v,Draw,3BC4,low,STA.Z $E3
+tn-standalone,global_v,Tag,3DF3,low,STA.Z $E4
+tn-standalone,global_v,TagAll,3E52,low,STA.Z $E2
+tn-standalone,global_v,SetWin,405B,write,
+tn-standalone,global_v,SetWin,4097,low,STA.A global_s
+tn-standalone,global_v,SetWin,40B6,low,STA.A global_s
+tn-standalone,global_v,Xloop,422B,high,
+tn-standalone,global_dirnames,Path,3B56,high,
+tn-standalone,global_dirnames,DrawWinFrame,3C62,high,
+tndbg-cart,global_v,Sort,3C83,low,STA.Z $E5
+tndbg-cart,global_v,Sort,3C95,low,STA.Z $EB
+tndbg-cart,global_v,Sort,3CC5,low,STA.Z local_Sort_h
+tndbg-cart,global_v,Sort,3D14,write,
+tndbg-cart,global_v,Draw,3DF4,high,
+tndbg-cart,global_v,Draw,3E1A,low,STA.Z $E3
+tndbg-cart,global_v,Tag,40A2,low,STA.Z $E4
+tndbg-cart,global_v,TagAll,4101,low,STA.Z $E2
+tndbg-cart,global_v,SetWin,430D,write,
+tndbg-cart,global_v,SetWin,4349,low,STA.A global_s
+tndbg-cart,global_v,SetWin,4368,low,STA.A global_s
+tndbg-cart,global_v,Dbg,48BB,low,STA.Z local_Dbg_ch
+tndbg-cart,global_v,Dbg,4977,high,
+tndbg-cart,global_v,Dbg,49B9,high,
+tndbg-cart,global_v,Xloop,4B2E,high,
+tndbg-cart,global_v,Copy,5095,low,STA.Z $E2 / STA.A local_Copy_entry
+tndbg-cart,global_v,Copy,51CF,low,STA.Z $E3 / STA.A local_Copy_entry
+tndbg-cart,global_dirnames,Path,3D34,low,STA.A global_dbgPathName
+tndbg-cart,global_dirnames,Path,3DAC,high,
+tndbg-cart,global_dirnames,DrawWinFrame,3E8A,low,STA.A global_dbgFrameName
+tndbg-cart,global_dirnames,DrawWinFrame,3F11,high,
+tndbg-cart,global_dirnames,Dbg,4754,high,
+tndbg-cart,global_dirnames,Dbg,476B,high,
+tndbg-cart,global_dirnames,Dbg,477B,low,STA.Z local_Dbg_sptr
+tndbg-cart,global_dirnames,Dbg,478A,low,STA.A global_s
+tndbg-cart,global_dirsectors,Dbg,4710,high,
+tndbg-cart,global_dirsectors,Dbg,4727,high,
+tndbg-standalone,global_v,Sort,3C81,low,STA.Z $E5
+tndbg-standalone,global_v,Sort,3C93,low,STA.Z $EB
+tndbg-standalone,global_v,Sort,3CC3,low,STA.Z local_Sort_h
+tndbg-standalone,global_v,Sort,3D12,write,
+tndbg-standalone,global_v,Draw,3DF2,high,
+tndbg-standalone,global_v,Draw,3E18,low,STA.Z $E3
+tndbg-standalone,global_v,Tag,4098,low,STA.Z $E4
+tndbg-standalone,global_v,TagAll,40F7,low,STA.Z $E2
+tndbg-standalone,global_v,SetWin,4303,write,
+tndbg-standalone,global_v,SetWin,433F,low,STA.A global_s
+tndbg-standalone,global_v,SetWin,435E,low,STA.A global_s
+tndbg-standalone,global_v,Dbg,48A9,low,STA.Z local_Dbg_ch
+tndbg-standalone,global_v,Dbg,4965,high,
+tndbg-standalone,global_v,Dbg,49A7,high,
+tndbg-standalone,global_v,Xloop,4B1C,high,
+tndbg-standalone,global_v,Copy,5083,low,STA.Z $E2 / STA.A local_Copy_entry
+tndbg-standalone,global_v,Copy,51BD,low,STA.Z $E3 / STA.A local_Copy_entry
+tndbg-standalone,global_dirnames,Path,3D32,low,STA.A global_dbgPathName
+tndbg-standalone,global_dirnames,Path,3DAA,high,
+tndbg-standalone,global_dirnames,DrawWinFrame,3E88,low,STA.A global_dbgFrameName
+tndbg-standalone,global_dirnames,DrawWinFrame,3F07,high,
+tndbg-standalone,global_dirnames,Dbg,4742,high,
+tndbg-standalone,global_dirnames,Dbg,4759,high,
+tndbg-standalone,global_dirnames,Dbg,4769,low,STA.Z local_Dbg_sptr
+tndbg-standalone,global_dirnames,Dbg,4778,low,STA.A global_s
+tndbg-standalone,global_dirsectors,Dbg,46FE,high,
+tndbg-standalone,global_dirsectors,Dbg,4715,high,

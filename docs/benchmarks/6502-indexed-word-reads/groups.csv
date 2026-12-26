@@ -1,0 +1,13 @@
+case,base,high,low,write,save_high,save_low,save_advance,save_delay
+pmg-dm1-cart,global_PM_BSize,0,2,0,0,2,3,4
+pmg-dm2-cart,global_PM_BSize,0,2,0,0,2,3,4
+tn-cart,global_v,2,8,2,0,0,6,19
+tn-cart,global_dirnames,2,0,0,7,7,7,7
+tn-standalone,global_v,2,8,2,0,0,6,19
+tn-standalone,global_dirnames,2,0,0,7,7,7,7
+tndbg-cart,global_v,4,11,2,6,11,21,40
+tndbg-cart,global_dirnames,4,4,0,6,12,15,20
+tndbg-cart,global_dirsectors,2,0,0,7,7,7,7
+tndbg-standalone,global_v,4,11,2,6,11,21,40
+tndbg-standalone,global_dirnames,4,4,0,6,12,15,20
+tndbg-standalone,global_dirsectors,2,0,0,7,7,7,7
