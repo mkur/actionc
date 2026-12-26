@@ -7,6 +7,7 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+mod carry;
 #[cfg(test)]
 mod tests;
 
@@ -47,13 +48,23 @@ struct Source {
 struct Inventory {
     jumps: BTreeMap<Block, Vec<Jump>>,
     sources: Vec<Source>,
+    carries: Vec<carry::Carry>,
+    protected: usize,
 }
 
 impl Inventory {
     fn discover(image: &Executable, outline: Option<&outline::Plan>) -> Option<Self> {
+        Self::inspect(image, outline, false)
+    }
+    fn inspect(
+        image: &Executable,
+        outline: Option<&outline::Plan>,
+        shortened: bool,
+    ) -> Option<Self> {
         let layout = image.layout.as_ref()?;
         let index = TransferIndex::new(image)?;
-        let mut entries = BTreeSet::new();
+        let mut entries = BTreeMap::new();
+        let mut mark = |at| *entries.entry(at).or_insert(0usize) += 1;
         let mut spans = BTreeMap::new();
         for ((r, b, span), term) in layout.blocks.iter().zip(&layout.terminators) {
             if span.end > image.output.bytes.len()
@@ -63,7 +74,7 @@ impl Inventory {
             {
                 return None;
             }
-            entries.insert(span.start);
+            mark(span.start);
         }
         let out = &image.output;
         // A deletion can move every later instruction and change earlier
@@ -75,7 +86,9 @@ impl Inventory {
         if !image.memory.no_direct_observer(start..end) {
             return None;
         }
-        entries.extend(layout.calls.entries.values().copied());
+        for &at in layout.calls.entries.values() {
+            mark(at);
+        }
         for addr in out
             .routine_addresses
             .iter()
@@ -84,12 +97,18 @@ impl Inventory {
             .chain([out.run_address])
         {
             if let Some(at) = addr.checked_sub(out.origin) {
-                entries.insert(usize::from(at));
+                mark(usize::from(at));
             }
         }
-        let clear = |at| !entries.contains(&at) && index.incoming(at) == 0;
+        let clear = |at| !entries.contains_key(&at) && index.incoming(at) == 0;
         let mut result = Self::default();
         for r in &image.program.routines {
+            if cfg!(test) || shortened {
+                carry::collect(&mut result, r, outline, &index, &spans, &entries, shortened)?;
+            }
+            if shortened {
+                continue;
+            }
             for (i, b) in r.blocks.iter().enumerate() {
                 let owner = (r.id, b.id);
                 let &(span, Some(pc)) = spans.get(&owner)? else {
@@ -119,7 +138,7 @@ impl Inventory {
                     result.jumps.entry((r.id, j.edge.to)).or_default().push(j);
                     if let Some(form) = form
                         && clear(pc + 1)
-                        && !entries.contains(&j.pc)
+                        && !entries.contains_key(&j.pc)
                         && index.incoming(j.pc) == usize::from(form == Form::Second)
                     {
                         result.sources.push(Source {

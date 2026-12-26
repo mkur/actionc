@@ -540,3 +540,87 @@ fn independent_loop_rotation_preserves_the_group_or_rolls_back_to_it() {
         }
     }
 }
+
+fn counted() -> crate::nir::NirProgram {
+    nir("BYTE i=$600, n=$602 BYTE ARRAY tab=$70FF PROC Main() FOR i=1 TO n DO tab(i)=i OD RETURN")
+}
+
+pub(super) fn counted_image() -> Executable {
+    select_image(
+        &counted(),
+        0x3000,
+        &size(),
+        Runtime::Standalone,
+        &Trace::disabled(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn carry_requires_the_actual_fallthrough_and_an_exclusive_native_update() {
+    let image = counted_image();
+    let discover = |img: &Executable| Inventory::discover(img, None).unwrap().carries;
+    let sites = discover(&image);
+    assert_eq!(sites.len(), 1);
+    let s = sites[0];
+    assert_eq!(s.opcode, 0x90);
+    let pc = s.jump.pc;
+    for at in pc - 4..pc + 3 {
+        let mut bad = image.clone();
+        bad.output.run_address = bad.output.origin + at as u16;
+        assert!(discover(&bad).is_empty());
+    }
+    for at in [pc - 5, pc - 3, pc, pc + 1] {
+        let mut bad = image.clone();
+        bad.output.bytes[at] ^= 1;
+        assert!(discover(&bad).is_empty());
+    }
+    let mut reversed = image.clone();
+    let r = reversed
+        .program
+        .routines
+        .iter_mut()
+        .find(|r| r.id == s.jump.edge.owner.0)
+        .unwrap();
+    let g = r.blocks.iter_mut().find(|b| b.id == s.guard).unwrap();
+    let MirTerminator::Branch {
+        cond,
+        then_edge,
+        else_edge,
+    } = &mut g.terminator
+    else {
+        panic!()
+    };
+    std::mem::swap(then_edge, else_edge);
+    *cond = MirCond::FlagTest(if then_edge.target == s.exit {
+        MirFlagTest::CSet
+    } else {
+        MirFlagTest::CClear
+    });
+    assert_eq!(discover(&reversed).len(), 1);
+    for two_arms in [true, false] {
+        let mut bad = image.clone();
+        let r = bad
+            .program
+            .routines
+            .iter_mut()
+            .find(|r| r.id == s.jump.edge.owner.0)
+            .unwrap();
+        let b = r
+            .blocks
+            .iter_mut()
+            .find(|b| b.id == if two_arms { s.guard } else { s.exit })
+            .unwrap();
+        let u = MirEdge::plain(s.jump.edge.owner.1);
+        b.terminator = if two_arms {
+            MirTerminator::Branch {
+                cond: MirCond::FlagTest(MirFlagTest::CSet),
+                then_edge: u.clone(),
+                else_edge: u,
+            }
+        } else {
+            MirTerminator::Jump(u)
+        };
+        assert!(discover(&bad).is_empty());
+    }
+}
