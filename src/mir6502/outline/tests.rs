@@ -1337,3 +1337,36 @@ fn an_open_end_excludes_helpers_before_ranking_retained_tails() {
     assert_eq!(plan.helpers().count(), 0);
     assert!(plan.extra.groups.iter().any(|g| g.sequence.end.tail()));
 }
+
+const BYTE_CALL: &str = include_str!("../../../tests/fixtures/outline_byte_call.act");
+
+#[test]
+fn arithmetic_target_is_checked_at_its_linked_entry_on_every_replay() {
+    let (before, after, plan) = shared(BYTE_CALL);
+    let id = plan.helpers().find_map(|(_, _, _, id)| id).unwrap();
+    assert_eq!(before.output.bytes.len() - after.output.bytes.len(), 5);
+    let layout = after.layout.as_ref().unwrap();
+    let start = layout.calls.entries[&id];
+    let end = layout.blocks.iter().find(|b| b.0 == id).unwrap().2.end;
+    assert_eq!(after.output.bytes[end - 1], 0x60);
+    for (offset, code) in [(start, 0xba), (start, 0x48), (start, 0x20), (end - 1, 0xea)] {
+        let mut bad = after.clone();
+        bad.output.bytes[offset] = code;
+        assert_eq!(plan.check_image(&bad), Err("changed-final-callee"));
+    }
+    let mut stack = after.clone();
+    let store = stack.output.bytes[start..end]
+        .windows(3)
+        .position(|w| w == [0x8d, 4, 6])
+        .unwrap();
+    stack.output.bytes[start + store + 2] = 1;
+    assert_eq!(plan.check_image(&stack), Err("changed-final-callee"));
+    drop(stack);
+    let mut bad = after;
+    Arc::get_mut(bad.layout.as_mut().unwrap())
+        .unwrap()
+        .calls
+        .entries
+        .insert(id, start + 1);
+    assert_eq!(plan.check_image(&bad), Err("invalid-callee-jump"));
+}

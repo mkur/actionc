@@ -404,9 +404,14 @@ leaves may intervene on a later-call path.
 
 A prefix ending in a direct JSR can instead move that same push earlier.
 Require an identical materialized call and a generated Action callee
-with a known ABI, one scalar block and a real return. End the helper
-with JMP to that entry. The existing return pair still leads to the
-original continuation. The moved call cannot prove another site's
+with a known ABI, one block and a real return. The callee may execute
+direct byte transfers and native byte additions or subtractions. Check
+the linked body at its entry, including implicit instructions. Only RTS
+may touch the stack or SP. A nonvolatile direct ZP operand in the callee
+grants no permission to extract that access. Protect the body from
+competing redirects and recheck it in every selected layout. End the
+helper with JMP to that entry. The existing return pair still leads to
+the original continuation. The moved call cannot prove another site's
 stack capacity.
 
 The [program-wide goal](MIR6502_OPTIMIZATION_GOALS_DESIGN.md) changes

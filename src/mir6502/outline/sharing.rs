@@ -127,6 +127,9 @@ struct Reservations {
     occupied: BTreeSet<Key>,
     bytes: BTreeSet<usize>,
     calls: BTreeSet<Key>,
+    // A final jump depends on the intact, single-block body at its target.
+    callees: BTreeSet<RoutineId>,
+    changed: BTreeSet<RoutineId>,
 }
 impl Reservations {
     fn free(&self, s: &Occurrence, len: usize) -> bool {
@@ -138,6 +141,7 @@ impl Reservations {
     }
     fn reserve(&mut self, s: &Occurrence, len: usize) {
         let (r, b, i) = s.key;
+        self.changed.insert(s.key.0);
         self.occupied.extend((i..i + len).map(|j| (r, b, j)));
         self.bytes.extend(s.range.clone());
         self.calls.extend(s.witness_key());
@@ -171,11 +175,18 @@ fn choose(groups: Groups, mut reserved: Reservations) -> Option<Sharing> {
     }
     while let Some((score, Reverse(id))) = queue.pop() {
         let (seq, sites) = &candidates[id];
+        if let End::Call(to) = seq.end
+            && reserved.changed.contains(&to)
+        {
+            result.conflicts += sites.len();
+            continue;
+        }
         let mut selected = Vec::new();
         let mut last = None;
         for site in sites {
             let (r, b, i) = site.key;
             if last.is_some_and(|(owner, block, end)| (owner, block) == (r, b) && i < end)
+                || reserved.callees.contains(&r)
                 || !reserved.free(site, seq.units())
             {
                 continue;
@@ -190,6 +201,9 @@ fn choose(groups: Groups, mut reserved: Reservations) -> Option<Sharing> {
         if saving < score {
             queue.push((saving, Reverse(id)));
             continue;
+        }
+        if let End::Call(to) = seq.end {
+            reserved.callees.insert(to);
         }
         let group = result.groups.len();
         let first = selected.first()?.key;
@@ -534,9 +548,96 @@ impl Sharing {
     }
 }
 
-// Keep the proven returning subset small. A generated single block of
-// straight-line scalar operations has no stack accesses or nested calls.
-// Its RTS consumes the caller's original pair at the original depth.
+// The callee runs in place. Its operations need no movable storage identity,
+// but it must never observe the value of its return PC. Check the actual
+// code as well as MIR, including any implicit entry or exit instructions.
+fn returning(index: &Index<'_>, target: RoutineId) -> bool {
+    index
+        .returning
+        .get_or_init(|| {
+            let mut approved = BTreeSet::new();
+            let image = index.image;
+            let Some(layout) = &image.layout else {
+                return approved;
+            };
+            let blocks: BTreeMap<_, _> = layout
+                .blocks
+                .iter()
+                .zip(&layout.terminators)
+                .map(|((id, b, range), term)| ((*id, *b), (range, *term)))
+                .collect();
+            for r in &image.program.routines {
+                let [b] = r.blocks.as_slice() else { continue };
+                if result_abi(r).is_none()
+                    || r.frame.direct_parameter_abi.is_none()
+                    || !matches!(b.terminator, MirTerminator::Return)
+                    || !b.ops.iter().all(|op| {
+                        sequence::simple(op)
+                            || matches!(
+                                op,
+                                MirOp::Binary {
+                                    op: MirBinaryOp::Add | MirBinaryOp::Sub,
+                                    width: MirWidth::Byte,
+                                    dst: MirDef::Reg(MirReg::A),
+                                    ..
+                                }
+                            )
+                    })
+                {
+                    continue;
+                }
+                let Some(&(range, Some(term))) = blocks.get(&(r.id, b.id)) else {
+                    continue;
+                };
+                if layout.calls.entries.get(&r.id) == Some(&range.start)
+                    && range.end == term + 1
+                    && index.plain(term, &[0x60])
+                    && !index.interior(range.clone())
+                    && straight_line(index, range.start, term)
+                {
+                    approved.insert(r.id);
+                }
+            }
+            approved
+        })
+        .contains(&target)
+}
+
+fn straight_line(index: &Index<'_>, mut pc: usize, end: usize) -> bool {
+    use crate::codegen::opcode::*;
+    let bytes = &index.image.output.bytes;
+    while pc < end {
+        let code = bytes[pc];
+        let width = match code {
+            TAX | TAY | TXA | TYA | CLC | SEC => 1,
+            LDA_IMM | LDX_IMM | LDY_IMM | ADC_IMM | SBC_IMM | LDA_ZP | LDX_ZP | LDY_ZP | STA_ZP
+            | STX_ZP | STY_ZP | ADC_ZP | SBC_ZP => 2,
+            LDA_ABS | LDX_ABS | LDY_ABS | STA_ABS | STX_ABS | STY_ABS | ADC_ABS | SBC_ABS => 3,
+            _ => return false,
+        };
+        if pc + width > end {
+            return false;
+        }
+        let ins = &bytes[pc..pc + width];
+        let plain = index.plain(pc, ins);
+        if width == 3 {
+            let address = u16::from_le_bytes([ins[1], ins[2]]);
+            if !(0x400..0x8000).contains(&address)
+                || !(plain
+                    || address
+                        .checked_sub(index.image.output.origin)
+                        .is_some_and(|o| index.word(pc, code, usize::from(o))))
+            {
+                return false;
+            }
+        } else if !plain {
+            return false;
+        }
+        pc += width;
+    }
+    pc == end
+}
+
 fn direct(index: &Index<'_>, key: Key, op: &MirOp, pc: usize) -> Option<RoutineId> {
     let MirOp::Call {
         target: MirCallTarget::Routine(id),
@@ -555,16 +656,9 @@ fn direct(index: &Index<'_>, key: Key, op: &MirOp, pc: usize) -> Option<RoutineI
     {
         return None;
     }
-    let r = index.image.program.routines.iter().find(|r| r.id == *id)?;
-    let [b] = r.blocks.as_slice() else {
-        return None;
-    };
     let calls = &index.image.layout.as_ref()?.calls;
     let (to, range) = calls.direct.get(&key)?;
-    if result_abi(r).is_none()
-        || r.frame.direct_parameter_abi.is_none()
-        || !matches!(b.terminator, MirTerminator::Return)
-        || !b.ops.iter().all(scalar)
+    if !returning(index, *id)
         || to != id
         || *range != (pc..pc + 3)
         || !index.word(pc, 0x20, *calls.entries.get(id)?)
@@ -775,6 +869,9 @@ impl Sharing {
                     .ok_or("missing-call-entry")?;
                 if !index.word(pc, 0x4c, *target) {
                     return Err("invalid-callee-jump");
+                }
+                if !returning(&index, id) {
+                    return Err("changed-final-callee");
                 }
             } else if !index.plain(pc, &[0x60]) {
                 return Err("invalid-leaf-return");

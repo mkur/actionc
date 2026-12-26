@@ -10,6 +10,10 @@ pub(in crate::mir6502) fn candidate(r: &MirRoutine) -> bool {
 }
 
 pub(in crate::mir6502) fn scalar(op: &MirOp) -> bool {
+    simple(op)
+}
+
+pub(super) fn simple(op: &MirOp) -> bool {
     shape(op).is_some()
 }
 
@@ -97,6 +101,7 @@ pub(super) struct Index<'a> {
     pub image: &'a Executable,
     fixups: BTreeMap<usize, CodegenRelocation>,
     targets: BTreeMap<usize, usize>,
+    pub(super) returning: std::cell::OnceCell<BTreeSet<RoutineId>>,
 }
 impl<'a> Index<'a> {
     pub fn new(image: &'a Executable) -> Option<Self> {
@@ -121,6 +126,7 @@ impl<'a> Index<'a> {
             image,
             fixups,
             targets,
+            returning: Default::default(),
         })
     }
     pub fn incoming(&self, pc: usize) -> usize {

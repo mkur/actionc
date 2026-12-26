@@ -1,0 +1,13 @@
+BYTE k=$600,seen=$601
+BYTE dx=$5A,dy=$5B,xpos=$604,ypos=$605
+
+PROC Shift(BYTE a,b)
+  xpos=a+dx
+  ypos=b-dy
+RETURN
+
+PROC Main()
+  IF k=1 THEN Shift(127,2) seen=11 FI
+  IF k=2 THEN Shift(127,2) seen=12 FI
+  IF k=3 THEN Shift(127,2) seen=13 FI
+RETURN

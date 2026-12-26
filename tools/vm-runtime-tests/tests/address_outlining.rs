@@ -474,3 +474,80 @@ fn copy_leaf_preserves_registers_flags_and_live_stack_for_every_high_byte() {
         }
     }
 }
+
+#[test]
+fn arithmetic_callee_receives_original_inputs_and_returns_to_each_caller() {
+    let n = lower(include_str!(
+        "../../../tests/fixtures/outline_byte_call.act"
+    ));
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let run = |enabled| {
+            let cfg = Mir6502Config {
+                optimization_goal: OptimizationGoal::Size,
+                enable_address_outlining: enabled,
+                ..Mir6502Config::optimized()
+            };
+            let out = mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &cfg, runtime)
+                .unwrap();
+            let entry = out
+                .routine_addresses
+                .iter()
+                .find(|r| r.name.eq_ignore_ascii_case("Shift"))
+                .unwrap()
+                .address;
+            let helper = out
+                .routine_addresses
+                .iter()
+                .find(|r| r.name.starts_with("ACTIONC.OUTLINE.Call."))
+                .map(|r| r.address);
+            assert_eq!(helper.is_some(), enabled);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
+                .unwrap();
+            let [lo, hi] = out.run_address.to_le_bytes();
+            vm.bus_mut()
+                .ram_mut()
+                .map(0x680, &[0xa2, 3, 0x9a, 0x20, lo, hi, 0xea])
+                .unwrap();
+            let mut observed = vec![];
+            for v in 0u8..=255 {
+                let k = 1 + v % 3;
+                let ram = vm.bus_mut().ram_mut();
+                ram.write(0x600, k);
+                ram.write(0x5a, v);
+                ram.write(0x5b, !v);
+                ram.write(0x1ff, 0xa5);
+                vm.set_pc(0x680);
+                let mut hit = false;
+                let mut called = false;
+                for _ in 0..100 {
+                    let r = vm.cpu().registers();
+                    if r.pc == 0x686 {
+                        break;
+                    }
+                    if Some(r.pc) == helper {
+                        assert_eq!(r.sp, 0xff);
+                        hit = true;
+                    }
+                    if r.pc == entry {
+                        assert_eq!((r.a, r.x, r.sp), (127, 2, 0xff));
+                        observed.push((r.a, r.x, r.y, r.status, r.sp));
+                        called = true;
+                    }
+                    vm.step_cpu().unwrap();
+                }
+                let r = vm.cpu().registers();
+                assert_eq!((r.pc, r.sp, hit, called), (0x686, 3, enabled, true));
+                let ram = vm.bus().ram();
+                assert_eq!(
+                    (ram.read(0x604), ram.read(0x605)),
+                    (127u8.wrapping_add(v), 2u8.wrapping_sub(!v))
+                );
+                assert_eq!((ram.read(0x601), ram.read(0x1ff)), (10 + k, 0xa5));
+                observed.push((r.a, r.x, r.y, r.status, r.sp));
+            }
+            observed
+        };
+        assert_eq!(run(false), run(true));
+    }
+}
