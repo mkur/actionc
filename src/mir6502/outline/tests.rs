@@ -1543,3 +1543,76 @@ fn colored_zp_addresses_never_replace_local_identity() {
     }
     assert!(matched >= 2);
 }
+
+const SHIFTS: &str = include_str!("../../../tests/fixtures/outline_shifts.act");
+
+#[test]
+fn shared_shifts_match_the_full_count_and_carry_semantics() {
+    let (before, _, plan) = shared(SHIFTS);
+    let index = sequence::Index::new(&before).unwrap();
+    let mut found = BTreeSet::new();
+    for (_, (id, block, i), n, _) in plan.helpers() {
+        let r = before.program.routines.iter().find(|r| r.id == id).unwrap();
+        let b = r.blocks.iter().find(|b| b.id == block).unwrap();
+        for j in i..i + n {
+            let op = &b.ops[j];
+            if let MirOp::Binary { op: kind, .. } = op {
+                assert!(!sequence::simple(op));
+                let ins = index.instruction((id, block, j), op).unwrap();
+                found.insert(*kind as u8);
+                if matches!(kind, MirBinaryOp::Lsh | MirBinaryOp::Rsh) {
+                    assert_eq!(ins.width(), 2);
+                    let mut bad = op.clone();
+                    let MirOp::Binary { right, .. } = &mut bad else {
+                        unreachable!()
+                    };
+                    *right = MirValue::ConstU8(0);
+                    assert!(!scalar(&bad));
+                    for count in [1, 3] {
+                        let MirOp::Binary { right, .. } = &mut bad else {
+                            unreachable!()
+                        };
+                        *right = MirValue::ConstU8(count);
+                        assert!(!ins.accepts(id, &bad));
+                    }
+                    let mut rotate = op.clone();
+                    let MirOp::Binary { carry_in, .. } = &mut rotate else {
+                        unreachable!()
+                    };
+                    *carry_in = Some(MirCarryIn::FromPrevious);
+                    assert!(!ins.accepts(id, &rotate));
+                    let key = (id, block, j);
+                    let mut changed = before.clone();
+                    let pc = before.layout.as_ref().unwrap().sharing.as_ref().unwrap()[&key].start;
+                    let code = if *kind == MirBinaryOp::Lsh {
+                        0x2a
+                    } else {
+                        0x6a
+                    };
+                    changed.output.bytes[pc] = code;
+                    assert!(
+                        sequence::Index::new(&changed)
+                            .unwrap()
+                            .instruction(key, &rotate)
+                            .is_none()
+                    );
+                    changed.output.bytes[pc + 1] = code;
+                    assert!(
+                        sequence::Index::new(&changed)
+                            .unwrap()
+                            .instruction(key, &rotate)
+                            .is_some()
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(
+        found,
+        BTreeSet::from([
+            MirBinaryOp::And as u8,
+            MirBinaryOp::Lsh as u8,
+            MirBinaryOp::Rsh as u8
+        ])
+    );
+}

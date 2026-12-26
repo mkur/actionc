@@ -1,0 +1,10 @@
+BYTE k=$600,seen=$601
+CARD first=$620,second=$622,total=$610,delta=$612
+BYTE x,y
+PROC Inputs() x=BYTE(first) y=BYTE(first RSH 8) RETURN
+PROC Main()
+  Inputs()
+  IF k=1 THEN total=BYTE((x&$7F) LSH 2) delta=BYTE((y RSH 2)&$1F) seen=11 FI
+  IF k=2 THEN total=BYTE((x&$7F) LSH 2) delta=BYTE((y RSH 2)&$1F) seen=12 FI
+  IF k=3 THEN total=BYTE((x&$7F) LSH 2) delta=BYTE((y RSH 2)&$1F) seen=13 FI
+RETURN

@@ -413,6 +413,12 @@ A word calculation may span helper boundaries only when all incoming
 and outgoing flags are preserved. Recheck the entire encoding when
 moving it to a new label.
 
+Byte AND and constant shifts of A also qualify in movable code.
+Retain the complete input preparation, direct or immediate operand,
+shift direction and nonzero count. Distinguish plain shifts from
+rotations through C. These operations confer no eligibility on a
+final callee. Indexed, indirect and memory shifts remain excluded.
+
 A scalar leaf ends with RTS. Replace only complete admitted byte
 operations, register transfers and immediates with a JSR. An original
 dominating call or a surviving call on a verified same-block path after

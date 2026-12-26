@@ -702,3 +702,11 @@ fn arithmetic_helpers_use_the_selected_word_homes() {
         |x, y| (x.wrapping_add(y), x.wrapping_sub(y)),
     );
 }
+
+#[test]
+fn shared_and_and_accumulator_shifts_keep_flags_and_results() {
+    compare_word_helpers(
+        include_str!("../../../tests/fixtures/outline_shifts.act"),
+        |x, _| (u16::from(((x as u8) & 127) << 2), (x >> 10) & 31),
+    );
+}

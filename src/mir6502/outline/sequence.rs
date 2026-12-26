@@ -24,6 +24,7 @@ pub(super) enum Instruction {
     // Only unbiased relocatable absolute bytes or exact zero-page slots.
     Direct(u8, Option<RoutineId>, MirMem),
     Binary(std::sync::Arc<Binary<Instruction>>),
+    Repeat(u8, u8),
 }
 
 enum Shape<'a> {
@@ -143,6 +144,24 @@ fn binary(op: &MirOp) -> Option<Binary<Shape<'_>>> {
             (*carry_in == Some(Set)).then_some(SEC),
             operand(right, SBC_IMM, SBC_ZP, SBC_ABS)?,
         ),
+        (And, None) => (None, operand(right, AND_IMM, AND_ZP, AND_ABS)?),
+        (Lsh | Rsh, None | Some(FromPrevious)) => {
+            let code = match (op, carry_in) {
+                (Lsh, None) => ASL_A,
+                (Lsh, _) => ROL_A,
+                (_, None) => LSR_A,
+                _ => ROR_A,
+            };
+            let count = match right {
+                MirValue::ConstU8(n) => *n,
+                MirValue::ConstU16(n) => u8::try_from(*n).ok()?,
+                _ => return None,
+            };
+            if count == 0 {
+                return None;
+            }
+            (None, Shape::Simple(Instruction::Repeat(code, count)))
+        }
         _ => return None,
     };
     let load = match left {
@@ -293,6 +312,9 @@ impl<'a> Index<'a> {
                 }
                 self.matches(owner, &b.apply, at)
             }
+            Instruction::Repeat(code, n) => {
+                (0..usize::from(*n)).all(|at| self.plain(pc + at, &[*code]))
+            }
             Instruction::Implied(op) => self.plain(pc, &[*op]),
             Instruction::Immediate(op, v) => self.plain(pc, &[*op, *v]),
             Instruction::Direct(op, r, m) => {
@@ -346,10 +368,11 @@ impl Instruction {
                     + usize::from(b.setup.is_some())
                     + b.apply.width()
             }
+            Self::Repeat(_, n) => usize::from(*n),
             Self::Implied(_) => 1,
             Self::Immediate(..) => 2,
             Self::Direct(
-                LDA_ZP | LDX_ZP | LDY_ZP | STA_ZP | STX_ZP | STY_ZP | ADC_ZP | SBC_ZP,
+                LDA_ZP | LDX_ZP | LDY_ZP | STA_ZP | STX_ZP | STY_ZP | ADC_ZP | SBC_ZP | AND_ZP,
                 ..,
             ) => 2,
             Self::Direct(..) => 3,
