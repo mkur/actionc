@@ -1,6 +1,7 @@
 //! Terminal store/producer cleanup and preservation of selected late decisions.
 pub(super) mod preservation;
 mod branching;
+mod byte;
 mod caller_captures;
 mod entry;
 mod direct_parameters;
@@ -423,6 +424,7 @@ struct CleanupCandidate {
     program: MirProgram,
     deletions: MirProgram,
     reuse: register_reuse::ReuseStats,
+    byte: byte::Edits,
     forwarded: branching::Changes,
     direct: direct_parameters::Changes,
     captures: caller_captures::Decisions,
@@ -456,6 +458,7 @@ fn apply_traced(
                 }));
             }
         }
+        let byte = byte::apply(&mut program, config, &t)?;
         let direct = match memory {
             Some(m) if config.enable_direct_parameter_byte_consumption =>
                 direct_parameters::consume(&mut program, m, config.enable_scoped_storage_observation, &t),
@@ -475,7 +478,7 @@ fn apply_traced(
         }
         let captures = memory.map_or_else(Default::default, |map|
             caller_captures::prune(&mut program, map, &direct, &forwarded, &t));
-        Ok(CleanupCandidate { program, deletions, reuse, forwarded, direct, captures })
+        Ok(CleanupCandidate { program, deletions, reuse, byte, forwarded, direct, captures })
     });
     t.event("attempt-end", || {
         serde_json::json!({
@@ -692,7 +695,7 @@ fn select_definitions(
                 InvocationHomes::with_references_and_calls(&baseline, &references, config.acyclic_call_homes_enabled(), origin)
             });
         let old = measure(&baseline, &references, origin, runtime, trace)?;
-        let CleanupCandidate { program: proposed, deletions, reuse, forwarded, direct, captures } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
+        let CleanupCandidate { program: proposed, deletions, reuse, byte, forwarded, direct, captures } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
             Ok(p) if p.program != baseline => p,
             Ok(_) => { reject(Declined::ObservableAlias); return Ok(baseline); }
             Err(reason) => { reject(reason); return Ok(baseline); }
@@ -710,7 +713,7 @@ fn select_definitions(
             if !callee_contracts_preserved(&source, &proposed) { return Err(Declined::CalleeContract); }
             let new = measure_input(&candidate, &references, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
             let replay = apply_traced(&source, Some(&new.memory), config, trace, "final-placement-deletion-replay", facts.as_ref())?;
-            if replay.program != proposed || replay.captures != captures || replay.reuse.edits != reuse.edits { return Err(Declined::DeletionReplay); }
+            if replay.program != proposed || replay.captures != captures || replay.reuse.edits != reuse.edits || replay.byte != byte { return Err(Declined::DeletionReplay); }
             drop(replay);
             preservation.validate(&new.memory, ranges, config, origin, trace).map_err(Declined::EarlierDecision)?;
             if !preservation.captures_preserved(&proposed, &new.memory, config) {
@@ -735,6 +738,7 @@ fn select_definitions(
                     "direct_captures": direct.stores.values().map(Vec::len).sum::<usize>(),
                     "register_transfers": reuse.register_transfers,
                     "indexed_reuses": reuse.edits.len(),
+                    "byte_comparisons": byte.comparisons.len(),
                     "accepted": true, "image_bytes_before": old.image_bytes, "image_bytes_after": new.image_bytes,
                     "instruction_bytes_before": old.instruction_bytes.values().sum::<usize>(),
                     "instruction_bytes_after": new.instruction_bytes.values().sum::<usize>(),
