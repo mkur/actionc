@@ -12,6 +12,9 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 #[path = "retention/retired_private_tests.rs"]
 mod retired_private_tests;
+#[cfg(test)]
+#[path = "retention/zp_read_tests.rs"]
+mod zp_read_tests;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::mir6502) struct CallWrites {
@@ -333,7 +336,7 @@ fn observe(
     memory: &MirPhysicalMemory,
     calls: &CallWrites,
 ) {
-    observe_retained(state, op, index, routine, memory, calls, false);
+    observe_retained(state, op, index, routine, memory, calls, Observation::Local);
 }
 
 fn observe_retained(
@@ -343,8 +346,9 @@ fn observe_retained(
     routine: RoutineId,
     memory: &MirPhysicalMemory,
     calls: &CallWrites,
-    extended: bool,
+    observation: Observation,
 ) {
+    let extended = observation != Observation::Local;
     if matches!(op, MirOp::Call { .. }) {
         if let Some(writes) = calls
             .for_call(op, routine, memory)
@@ -420,7 +424,7 @@ fn observe_retained(
             *state = State::default();
         }
     } else {
-        state.observe(
+        state.observe_with(
             op,
             index,
             routine,
@@ -429,6 +433,7 @@ fn observe_retained(
                 writes: true,
                 parameter_origins: true,
             },
+            observation,
         );
     }
 }
@@ -557,6 +562,19 @@ impl<'routine> ResidentFacts<'routine> {
         memory: &MirPhysicalMemory,
         calls: &CallWrites,
     ) -> Option<State> {
+        self.at_with(r, site, memory, calls, Observation::Resident)
+    }
+
+    // Keep CFG entries and successor transfer conservative. The extra
+    // permission is confined to this walk up to the proposed setup.
+    fn at_with(
+        &self,
+        r: &MirRoutine,
+        site: MirSite,
+        memory: &MirPhysicalMemory,
+        calls: &CallWrites,
+        observation: Observation,
+    ) -> Option<State> {
         if !std::ptr::eq(self.source, r) {
             return None;
         }
@@ -569,7 +587,7 @@ impl<'routine> ResidentFacts<'routine> {
         };
         let mut state = self.entries.get(&block)?.clone()?;
         for (i, op) in b.ops.get(..op_index)?.iter().enumerate() {
-            observe_retained(&mut state, op, i, r.id, memory, calls, true);
+            observe_retained(&mut state, op, i, r.id, memory, calls, observation);
         }
         Some(state)
     }
@@ -843,7 +861,15 @@ impl DataflowProblem<MirCfg> for ResidentProblem<'_> {
         let mut state = state.clone()?;
         let block = self.r.blocks.iter().find(|b| b.id == node)?;
         for (i, op) in block.ops.iter().enumerate() {
-            observe_retained(&mut state, op, i, self.r.id, self.memory, self.calls, true);
+            observe_retained(
+                &mut state,
+                op,
+                i,
+                self.r.id,
+                self.memory,
+                self.calls,
+                Observation::Resident,
+            );
         }
         if matches!(
             block.terminator,
@@ -880,7 +906,7 @@ impl ResidentFacts<'_> {
         let MirSite::Op { block, op_index } = site else {
             return None;
         };
-        let before = self.at(r, site, memory, calls)?;
+        let before = self.at_with(r, site, memory, calls, Observation::SetupPrefix)?;
         let mut after = before.clone();
         let b = r.blocks.iter().find(|b| b.id == block)?;
         let mut low = None;
@@ -895,7 +921,15 @@ impl ResidentFacts<'_> {
                     if low.is_none() && [0xAA, 0xAC, 0xAE].contains(&slot.0) {
                         low = Some(slot.0);
                     } else if low.is_some_and(|lo| slot.0 == lo + 1) {
-                        observe_retained(&mut after, op, offset, r.id, memory, calls, true);
+                        observe_retained(
+                            &mut after,
+                            op,
+                            offset,
+                            r.id,
+                            memory,
+                            calls,
+                            Observation::Resident,
+                        );
                         let pair = low?;
                         let values = [before.pairs.get(&pair)?.0, before.pairs.get(&(pair + 1))?.0];
                         if [after.pairs.get(&pair)?.0, after.pairs.get(&(pair + 1))?.0] != values {
@@ -950,7 +984,15 @@ impl ResidentFacts<'_> {
                 }
                 _ => return None,
             }
-            observe_retained(&mut after, op, offset, r.id, memory, calls, true);
+            observe_retained(
+                &mut after,
+                op,
+                offset,
+                r.id,
+                memory,
+                calls,
+                Observation::Resident,
+            );
         }
         None
     }

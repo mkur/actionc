@@ -2555,3 +2555,6 @@ fn shared_index_y_counter_requires_dead_y_and_the_original_induction_value() {
 
 #[path = "pointer_retention/direct_tests.rs"]
 mod direct_tests;
+
+#[path = "pointer_retention/zp_read_tests.rs"]
+mod zp_read_tests;

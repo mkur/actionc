@@ -305,6 +305,60 @@ fn pair_slot(slot: u8) -> bool {
     (0xAA..=0xAF).contains(&slot)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Observation {
+    Local,
+    Resident,
+    SetupPrefix,
+}
+
+// Only a setup query may keep existing origins across this read. The
+// operand never acquires an ordinary-memory identity. The emitter uses
+// the incoming A and a direct ADC or SBC, with optional carry setup.
+fn reads_zp_byte_in_a(
+    op: &MirOp,
+    effect: &super::effects::MirOpEffectSummary,
+    memory: &MirPhysicalMemory,
+) -> bool {
+    let MirOp::Binary {
+        op,
+        dst: MirDef::Reg(MirReg::A),
+        left: MirValue::Def(MirDef::Reg(MirReg::A)),
+        right: MirValue::PointerCell(mem @ MirMem::Global { id, offset }),
+        width: MirWidth::Byte,
+        carry_in: Some(carry),
+        ..
+    } = op
+    else {
+        return false;
+    };
+    if !matches!(
+        (op, carry),
+        (MirBinaryOp::Add, MirCarryIn::Clear | MirCarryIn::FromPrevious)
+            | (MirBinaryOp::Sub, MirCarryIn::Set | MirCarryIn::FromPrevious)
+    ) {
+        return false;
+    }
+    let Some(&(base, size, _)) = memory.globals.get(id) else {
+        return false;
+    };
+    let m = &effect.memory;
+    *offset < size
+        && base.checked_add(*offset).is_some_and(|a| a < 256)
+        && matches!(m.direct_reads.as_slice(), [read] if read.bytes == 1 && read.base == *mem)
+        && !m.blocks_motion()
+        && !m.opaque
+        && !m.indirect_reads
+        && !m.indirect_writes
+        && !m.may_write_any
+        && m.direct_writes.is_empty()
+        && matches!(m.structured_reads, MirMemoryEffect::None)
+        && matches!(m.structured_writes, MirMemoryEffect::None)
+        && effect.addresses.pair_writes.is_empty()
+        && effect.homes.writes.is_empty()
+        && !effect.homes.unknown_writes
+}
+
 impl State {
     fn value(
         &self,
@@ -363,6 +417,18 @@ impl State {
         memory: &MirPhysicalMemory,
         options: RecordBaseOptions,
     ) {
+        self.observe_with(op, index, routine, memory, options, Observation::Local);
+    }
+
+    fn observe_with(
+        &mut self,
+        op: &MirOp,
+        index: usize,
+        routine: RoutineId,
+        memory: &MirPhysicalMemory,
+        options: RecordBaseOptions,
+        observation: Observation,
+    ) {
         if let MirOp::Store {
             dst: MirAddr::Direct(mem),
             src: MirValue::Def(MirDef::Reg(source)),
@@ -384,7 +450,8 @@ impl State {
             !matches!(range.base, MirMem::FixedZeroPage(_))
                 && !memory.ordinary(routine, &range.base)
                 && !(range.bytes == 1 && memory.retired_home(routine, &range.base).is_some())
-        }) {
+        }) && !(observation == Observation::SetupPrefix && reads_zp_byte_in_a(op, &effect, memory))
+        {
             *self = Self::default();
         }
         let result = match op {
