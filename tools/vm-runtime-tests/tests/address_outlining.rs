@@ -694,3 +694,11 @@ fn arithmetic_helpers_preserve_carry_borrow_and_overflow() {
         |x, y| (x.wrapping_add(y), x.wrapping_sub(y)),
     );
 }
+
+#[test]
+fn arithmetic_helpers_use_the_selected_word_homes() {
+    compare_word_helpers(
+        include_str!("../../../tests/fixtures/outline_zp_homes.act"),
+        |x, y| (x.wrapping_add(y), x.wrapping_sub(y)),
+    );
+}

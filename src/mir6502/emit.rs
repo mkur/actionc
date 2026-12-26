@@ -912,6 +912,28 @@ impl MirStorageLayoutProof {
         }
     }
 
+    /// Confirm a compiler-selected lane in the final layout. A source
+    /// absolute at the same address does not establish a ZP placement.
+    pub(super) fn zp_home(&self, owner: RoutineId, mem: &MirMem) -> Option<u8> {
+        let r = self.routines.get(&owner)?;
+        let (placement, offset) = match *mem {
+            MirMem::Param { id, offset } => match r.param_lanes.get(&(id, offset)) {
+                Some(p) => (p, 0),
+                None => (r.params.get(&id)?, offset),
+            },
+            MirMem::Local { id, offset } => (r.locals.get(&id)?, offset),
+            MirMem::Spill { id, offset } => (r.spills.get(&id)?, offset),
+            MirMem::ZeroPage(slot) => return r.zero_page.get(&slot).copied(),
+            _ => return None,
+        };
+        match *placement {
+            MirStoragePlacement::ZeroPage { address, size } if offset < size => {
+                u8::try_from(address.checked_add(offset)?).ok()
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn spill_address(&self, routine: RoutineId, spill: MirSpillId) -> Option<u16> {
         match self.routines.get(&routine)?.spills.get(&spill)? {
             MirStoragePlacement::Absolute {

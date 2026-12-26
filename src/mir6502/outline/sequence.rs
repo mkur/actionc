@@ -252,20 +252,24 @@ impl<'a> Index<'a> {
             Shape::Simple(i) => i,
             Shape::Direct(zp, abs, m) => {
                 let mem = &self.image.memory;
+                let address = mem.address(routine, m)?;
                 let owner = match m {
                     MirMem::FixedZeroPage(MirFixedZpSlot(0xa0..=0xa3)) => None,
                     // Additional argument and pointer lanes retain the owning
                     // routine. Never infer a fixed lane from its address.
                     MirMem::FixedZeroPage(MirFixedZpSlot(0xa4..=0xaf)) => Some(routine),
+                    MirMem::Param { .. } | MirMem::Local { .. } if address < 256 => {
+                        let slot = self.image.layout.as_ref()?.storage.zp_home(routine, m)?;
+                        if u16::from(slot) != address {
+                            return None;
+                        }
+                        Some(routine)
+                    }
                     _ if !mem.ordinary(routine, m) => return None,
                     MirMem::Global { .. } | MirMem::Static { .. } => None,
                     _ => Some(routine),
                 };
-                let code = if mem.address(routine, m)? < 256 {
-                    zp
-                } else {
-                    abs
-                };
+                let code = if address < 256 { zp } else { abs };
                 Instruction::Direct(code, owner, m.clone())
             }
         })

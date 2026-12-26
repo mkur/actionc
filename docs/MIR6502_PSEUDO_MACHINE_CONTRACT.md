@@ -400,6 +400,12 @@ fixed lanes at `$A4–$AF` retain their routine owner and exact lane.
 Preserve the order and lifetime of staged arguments and pointer bytes.
 A named object using the same address keeps its own storage identity.
 
+For a local or parameter placed in zero page, require the final
+placement certificate to agree with its resolved byte address. Check
+split parameter lanes individually. Match the same routine, object
+and byte offset even when coloring gives other objects the same slot.
+Existing compiler ZP and spill operands retain their owner.
+
 A shared operation may include a complete native byte add or subtract
 into A. Bind operand preparation, carry initialization or incoming C,
 the final opcode, its relocation and the carry result as one operation.

@@ -1485,3 +1485,61 @@ fn arithmetic_ranges_retain_carry_and_relocated_operands() {
     assert_eq!(found.len(), 4, "{found:?}");
     assert!(after.output.bytes.len() < before.output.bytes.len());
 }
+
+const ZP_HOMES: &str = include_str!("../../../tests/fixtures/outline_zp_homes.act");
+
+#[test]
+fn colored_zp_addresses_never_replace_local_identity() {
+    let (before, _, plan) = shared(ZP_HOMES);
+    let index = sequence::Index::new(&before).unwrap();
+    let storage = &before.layout.as_ref().unwrap().storage;
+    let mut matched = 0;
+    for (_, (owner, block, i), n, _) in plan.helpers() {
+        let r = before
+            .program
+            .routines
+            .iter()
+            .find(|r| r.id == owner)
+            .unwrap();
+        let b = r.blocks.iter().find(|b| b.id == block).unwrap();
+        for j in i..i + n {
+            let op = &b.ops[j];
+            let MirOp::Load {
+                src: MirAddr::Direct(m @ MirMem::Local { id, offset }),
+                ..
+            } = op
+            else {
+                continue;
+            };
+            let address = storage.zp_home(owner, m).unwrap();
+            let ins = index.instruction((owner, block, j), op).unwrap();
+            assert!(!ins.accepts(RoutineId(owner.0 + 1), op));
+            let bad = MirMem::Local {
+                id: *id,
+                offset: u16::MAX,
+            };
+            assert_eq!(storage.zp_home(owner, &bad), None);
+            for other in [
+                MirMem::Local {
+                    id: *id,
+                    offset: *offset ^ 1,
+                },
+                MirMem::Local {
+                    id: crate::nir::LocalId(id.0 + 1),
+                    offset: *offset,
+                },
+                MirMem::FixedZeroPage(MirFixedZpSlot(address)),
+                MirMem::Absolute(address.into()),
+            ] {
+                let mut different = op.clone();
+                let MirOp::Load { src, .. } = &mut different else {
+                    unreachable!()
+                };
+                *src = MirAddr::Direct(other);
+                assert!(!ins.accepts(owner, &different));
+            }
+            matched += 1;
+        }
+    }
+    assert!(matched >= 2);
+}
