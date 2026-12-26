@@ -323,6 +323,10 @@ RETURN
 
 MODULE
 
+PROC ConvertRow(BYTE which)
+  Convert(v(which))
+RETURN
+
 BYTE FUNC TaggedFiles()      
 RETURN(active.taggedCount)
 
@@ -619,14 +623,14 @@ PROC Xloop( BYTE cmd )
 
     DO
       GoTo( j )
-      Convert( v(j) )
+      ConvertRow(j)
       Xio( 1, cmd, 0, 0, fname )
       Store( v(j), 0 )
       j = FindNext( j + 1 )
     UNTIL j = $FF OD
 
   ELSE
-    Convert( v(active.selected) )
+    ConvertRow(active.selected)
     Xio( 1, cmd, 0, 0, fname )
   FI  
 
@@ -646,7 +650,7 @@ PROC Delete=*()
   ELSE
     Window(10, 7, 19, 7)
     Print("\{INV:   Delete  file   }")
-    Convert(v(active.selected))
+    ConvertRow(active.selected)
     i=(19-fnamelen) rsh 1
     Relpos(i, 2)
     PrintFname(fname)
@@ -804,7 +808,7 @@ PROC View=*()
 
  BYTE ch=h
 
-  Convert(v(active.selected))
+  ConvertRow(active.selected)
   Open(1, fname, OPEN_READ, 0)
   SavePos()
   SwapScr()
@@ -840,7 +844,7 @@ PROC Rename=*()
 
   Window(10, 7, 17, 9)
   Print("\{INV:     Rename     }")
-  Convert(v(active.selected))
+  ConvertRow(active.selected)
   Relpos(2, 2)
   PrintFname(fname)
   Strcpy(CHAR POINTER(linebuf), fname)
@@ -905,7 +909,7 @@ PROC Copy()
 
         j = FindNext( j + 1 )
 
-        Convert( v(j) )
+        ConvertRow(j)
 
         Close( 1 )
         Open( 1, fname, OPEN_READ, 0 )
@@ -942,7 +946,7 @@ PROC Copy()
 
       GoTo( copytab(k) )
 
-      Convert( v(copytab(k)) )
+      ConvertRow(copytab(k))
 
       SwapWin()
 
@@ -1114,7 +1118,7 @@ PROC Handle()
 
         ELSEIF ch = EOL THEN
 
-          Convert( v(active.selected) )
+          ConvertRow(active.selected)
 
           IF IsDirectory( active.selected ) THEN
 
