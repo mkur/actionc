@@ -1419,3 +1419,69 @@ fn shared_argument_lanes_keep_their_slot_owner_and_store_order() {
     assert_eq!(lanes, [0xa3, 0xa4]);
     assert!(after.output.bytes.len() < before.output.bytes.len());
 }
+
+const WORDS: &str = include_str!("../../../tests/fixtures/outline_words.act");
+
+#[test]
+fn arithmetic_ranges_retain_carry_and_relocated_operands() {
+    let (before, after, plan) = shared(WORDS);
+    let mut found = BTreeSet::new();
+    let index = sequence::Index::new(&before).unwrap();
+    let ops = before.layout.as_ref().unwrap().sharing.as_ref().unwrap();
+    for (_, (id, block, i), n, _) in plan.helpers() {
+        let r = before.program.routines.iter().find(|r| r.id == id).unwrap();
+        let b = r.blocks.iter().find(|b| b.id == block).unwrap();
+        for j in i..i + n {
+            let key = (id, block, j);
+            let op = &b.ops[j];
+            let MirOp::Binary {
+                op: kind, carry_in, ..
+            } = op
+            else {
+                continue;
+            };
+            let chained = *carry_in == Some(MirCarryIn::FromPrevious);
+            found.insert((*kind == MirBinaryOp::Add, chained));
+            let record = index.instruction(key, op).unwrap();
+            let range = &ops[&key];
+            assert_eq!(record.width(), range.len());
+            assert!(record.accepts(id, op));
+            let mut changed = op.clone();
+            let MirOp::Binary { carry_out, .. } = &mut changed else {
+                unreachable!()
+            };
+            *carry_out = if *carry_out == MirCarryOut::Produce {
+                MirCarryOut::Ignore
+            } else {
+                MirCarryOut::Produce
+            };
+            assert!(!record.accepts(id, &changed));
+            for pc in range.clone() {
+                let mut bad = before.clone();
+                bad.output.bytes[pc] ^= 1;
+                assert!(
+                    sequence::Index::new(&bad)
+                        .unwrap()
+                        .instruction(key, op)
+                        .is_none()
+                );
+            }
+            let mut bad = before.clone();
+            let f = bad
+                .output
+                .relocations
+                .iter_mut()
+                .find(|f| range.contains(&usize::from(f.value_offset)))
+                .unwrap();
+            f.addend += 1;
+            assert!(
+                sequence::Index::new(&bad)
+                    .unwrap()
+                    .instruction(key, op)
+                    .is_none()
+            );
+        }
+    }
+    assert_eq!(found.len(), 4, "{found:?}");
+    assert!(after.output.bytes.len() < before.output.bytes.len());
+}

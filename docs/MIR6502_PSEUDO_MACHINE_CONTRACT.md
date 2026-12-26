@@ -400,8 +400,15 @@ fixed lanes at `$A4–$AF` retain their routine owner and exact lane.
 Preserve the order and lifetime of staged arguments and pointer bytes.
 A named object using the same address keeps its own storage identity.
 
-A scalar leaf ends with RTS. Replace only complete direct ordinary byte
-accesses, register transfers and immediates with a JSR. An original
+A shared operation may include a complete native byte add or subtract
+into A. Bind operand preparation, carry initialization or incoming C,
+the final opcode, its relocation and the carry result as one operation.
+A word calculation may span helper boundaries only when all incoming
+and outgoing flags are preserved. Recheck the entire encoding when
+moving it to a new label.
+
+A scalar leaf ends with RTS. Replace only complete admitted byte
+operations, register transfers and immediates with a JSR. An original
 dominating call or a surviving call on a verified same-block path after
 the entire span proves the extra pair is available. Recheck the witness
 and page-one exclusion against the linked image. Only verified returning

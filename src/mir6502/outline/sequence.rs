@@ -1,5 +1,5 @@
-//! Evidence for whole, single-instruction MIR operations. A selected opcode
-//! determines all register and flag effects; the operand retains object identity.
+//! Physical evidence for complete MIR operations. Each entry consumes one
+//! operation, even when its encoding includes operand and carry preparation.
 use super::*;
 use crate::codegen::{CodegenRelocation, opcode::*};
 
@@ -10,7 +10,7 @@ pub(in crate::mir6502) fn candidate(r: &MirRoutine) -> bool {
 }
 
 pub(in crate::mir6502) fn scalar(op: &MirOp) -> bool {
-    simple(op)
+    simple(op) || binary(op).is_some()
 }
 
 pub(super) fn simple(op: &MirOp) -> bool {
@@ -23,6 +23,7 @@ pub(super) enum Instruction {
     Immediate(u8, u8),
     // Only unbiased relocatable absolute bytes or exact zero-page slots.
     Direct(u8, Option<RoutineId>, MirMem),
+    Binary(std::sync::Arc<Binary<Instruction>>),
 }
 
 enum Shape<'a> {
@@ -92,6 +93,69 @@ fn shape(op: &MirOp) -> Option<Shape<'_>> {
             Y => Direct(STY_ZP, STY_ABS, m),
         },
         _ => return None,
+    })
+}
+
+// A byte Binary always defines A. Keep its three parts in execution order.
+// The final opcode identifies the operation. Carry-in without preparation
+// consumes the caller's C for ADC and SBC. Carry-out remains a typed effect.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Binary<T> {
+    load: Option<T>,
+    setup: Option<u8>,
+    apply: T,
+    produces: bool,
+}
+
+fn operand(value: &MirValue, imm: u8, zp: u8, abs: u8) -> Option<Shape<'_>> {
+    let v = match value {
+        MirValue::ConstU8(v) => *v,
+        MirValue::ConstU16(v) => u8::try_from(*v).ok()?,
+        MirValue::PointerCell(m) => return Some(Shape::Direct(zp, abs, m)),
+        _ => return None,
+    };
+    Some(Shape::Simple(Instruction::Immediate(imm, v)))
+}
+
+fn binary(op: &MirOp) -> Option<Binary<Shape<'_>>> {
+    use MirBinaryOp::*;
+    use MirCarryIn::*;
+    use MirDef::Reg;
+    use MirReg::*;
+    let MirOp::Binary {
+        op,
+        dst: Reg(A),
+        left,
+        right,
+        width: MirWidth::Byte,
+        carry_in,
+        carry_out,
+    } = op
+    else {
+        return None;
+    };
+    let (setup, apply) = match (op, carry_in) {
+        (Add, Some(Clear | FromPrevious)) => (
+            (*carry_in == Some(Clear)).then_some(CLC),
+            operand(right, ADC_IMM, ADC_ZP, ADC_ABS)?,
+        ),
+        (Sub, Some(Set | FromPrevious)) => (
+            (*carry_in == Some(Set)).then_some(SEC),
+            operand(right, SBC_IMM, SBC_ZP, SBC_ABS)?,
+        ),
+        _ => return None,
+    };
+    let load = match left {
+        MirValue::Def(Reg(A)) => None,
+        MirValue::Def(Reg(X)) => Some(Shape::Simple(Instruction::Implied(TXA))),
+        MirValue::Def(Reg(Y)) => Some(Shape::Simple(Instruction::Implied(TYA))),
+        _ => Some(operand(left, LDA_IMM, LDA_ZP, LDA_ABS)?),
+    };
+    Some(Binary {
+        load,
+        setup,
+        apply,
+        produces: *carry_out == MirCarryOut::Produce,
     })
 }
 
@@ -166,7 +230,25 @@ impl<'a> Index<'a> {
     }
     pub fn instruction(&self, key: Key, op: &MirOp) -> Option<Instruction> {
         let r = self.image.layout.as_ref()?.sharing.as_ref()?.get(&key)?;
-        let ins = match shape(op)? {
+        let ins = if let Some(simple) = shape(op) {
+            self.bind(key.0, simple)?
+        } else {
+            let b = binary(op)?;
+            Instruction::Binary(std::sync::Arc::new(Binary {
+                load: match b.load {
+                    Some(v) => Some(self.bind(key.0, v)?),
+                    None => None,
+                },
+                setup: b.setup,
+                apply: self.bind(key.0, b.apply)?,
+                produces: b.produces,
+            }))
+        };
+        (ins.width() == r.len() && self.matches(key.0, &ins, r.start)).then_some(ins)
+    }
+
+    fn bind(&self, routine: RoutineId, part: Shape<'_>) -> Option<Instruction> {
+        Some(match part {
             Shape::Simple(i) => i,
             Shape::Direct(zp, abs, m) => {
                 let mem = &self.image.memory;
@@ -174,23 +256,39 @@ impl<'a> Index<'a> {
                     MirMem::FixedZeroPage(MirFixedZpSlot(0xa0..=0xa3)) => None,
                     // Additional argument and pointer lanes retain the owning
                     // routine. Never infer a fixed lane from its address.
-                    MirMem::FixedZeroPage(MirFixedZpSlot(0xa4..=0xaf)) => Some(key.0),
-                    _ if !mem.ordinary(key.0, m) => return None,
+                    MirMem::FixedZeroPage(MirFixedZpSlot(0xa4..=0xaf)) => Some(routine),
+                    _ if !mem.ordinary(routine, m) => return None,
                     MirMem::Global { .. } | MirMem::Static { .. } => None,
-                    _ => Some(key.0),
+                    _ => Some(routine),
                 };
-                let code = if mem.address(key.0, m)? < 256 {
+                let code = if mem.address(routine, m)? < 256 {
                     zp
                 } else {
                     abs
                 };
                 Instruction::Direct(code, owner, m.clone())
             }
-        };
-        (ins.width() == r.len() && self.matches(key.0, &ins, r.start)).then_some(ins)
+        })
     }
+
     pub fn matches(&self, owner: RoutineId, i: &Instruction, pc: usize) -> bool {
         match i {
+            Instruction::Binary(b) => {
+                let mut at = pc;
+                if let Some(load) = &b.load {
+                    if !self.matches(owner, load, at) {
+                        return false;
+                    }
+                    at += load.width();
+                }
+                if let Some(code) = b.setup {
+                    if !self.plain(at, &[code]) {
+                        return false;
+                    }
+                    at += 1;
+                }
+                self.matches(owner, &b.apply, at)
+            }
             Instruction::Implied(op) => self.plain(pc, &[*op]),
             Instruction::Immediate(op, v) => self.plain(pc, &[*op, *v]),
             Instruction::Direct(op, r, m) => {
@@ -212,9 +310,25 @@ impl<'a> Index<'a> {
 }
 impl Instruction {
     pub fn accepts(&self, r: RoutineId, op: &MirOp) -> bool {
-        match (self, shape(op)) {
-            (_, Some(Shape::Simple(i))) => self == &i,
-            (Self::Direct(code, owner, m), Some(Shape::Direct(zp, abs, operand))) => {
+        if let Self::Binary(b) = self {
+            let Some(current) = binary(op) else {
+                return false;
+            };
+            return b.setup == current.setup
+                && b.produces == current.produces
+                && b.apply.accepts_part(r, current.apply)
+                && match (&b.load, current.load) {
+                    (None, None) => true,
+                    (Some(ins), Some(load)) => ins.accepts_part(r, load),
+                    _ => false,
+                };
+        }
+        shape(op).is_some_and(|s| self.accepts_part(r, s))
+    }
+    fn accepts_part(&self, r: RoutineId, part: Shape<'_>) -> bool {
+        match (self, part) {
+            (_, Shape::Simple(i)) => self == &i,
+            (Self::Direct(code, owner, m), Shape::Direct(zp, abs, operand)) => {
                 (*code == zp || *code == abs) && m == operand && owner.is_none_or(|id| id == r)
             }
             _ => false,
@@ -223,9 +337,17 @@ impl Instruction {
 
     pub fn width(&self) -> usize {
         match self {
+            Self::Binary(b) => {
+                b.load.as_ref().map_or(0, Self::width)
+                    + usize::from(b.setup.is_some())
+                    + b.apply.width()
+            }
             Self::Implied(_) => 1,
             Self::Immediate(..) => 2,
-            Self::Direct(LDA_ZP | LDX_ZP | LDY_ZP | STA_ZP | STX_ZP | STY_ZP, ..) => 2,
+            Self::Direct(
+                LDA_ZP | LDX_ZP | LDY_ZP | STA_ZP | STX_ZP | STY_ZP | ADC_ZP | SBC_ZP,
+                ..,
+            ) => 2,
             Self::Direct(..) => 3,
         }
     }

@@ -619,3 +619,78 @@ fn fixed_lane_leaf_stages_all_five_arguments_at_the_original_depth() {
         }
     }
 }
+
+// The call boundary can fall between either pair of word lanes. Exercise
+// every low byte with both carry outcomes, and compare the live exit flags.
+fn compare_word_helpers(source: &str, expected: fn(u16, u16) -> (u16, u16)) {
+    let n = lower(source);
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let run = |enabled| {
+            let cfg = Mir6502Config {
+                optimization_goal: OptimizationGoal::Size,
+                enable_address_outlining: enabled,
+                ..Mir6502Config::optimized()
+            };
+            let out = mir6502::generate_output_with_config_and_runtime(&n, 0x30f7, &cfg, runtime)
+                .unwrap();
+            let leaves: Vec<_> = out
+                .routine_addresses
+                .iter()
+                .filter(|r| r.name.starts_with("ACTIONC.OUTLINE.Leaf."))
+                .map(|r| r.address)
+                .collect();
+            assert_eq!(!leaves.is_empty(), enabled);
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
+                .unwrap();
+            let [lo, hi] = out.run_address.to_le_bytes();
+            vm.bus_mut()
+                .ram_mut()
+                .map(0x680, &[0xa2, 3, 0x9a, 0x20, lo, hi, 0xea])
+                .unwrap();
+            let mut observed = Vec::new();
+            for v in 0u8..=255 {
+                let k = 1 + v % 3;
+                let x = u16::from_le_bytes([v, v.rotate_right(3)]);
+                let y = 0x8081;
+                let ram = vm.bus_mut().ram_mut();
+                ram.write(0x600, k);
+                ram.write_word(0x620, x);
+                ram.write_word(0x622, y);
+                ram.write(0x1ff, 0xa5);
+                vm.set_pc(0x680);
+                let mut hit = false;
+                for _ in 0..180 {
+                    let r = vm.cpu().registers();
+                    if r.pc == 0x686 {
+                        break;
+                    }
+                    if leaves.contains(&r.pc) {
+                        assert_eq!(r.sp, 0xff);
+                        hit = true;
+                    }
+                    vm.step_cpu().unwrap();
+                }
+                let r = vm.cpu().registers();
+                assert_eq!((r.pc, r.sp, hit), (0x686, 3, enabled));
+                let m = vm.bus().ram();
+                assert_eq!((m.read(0x601), m.read(0x1ff)), (10 + k, 0xa5));
+                assert_eq!((m.read_word(0x610), m.read_word(0x612)), expected(x, y));
+                observed.push((r.a, r.x, r.y, r.status));
+            }
+            (out.bytes.len(), observed)
+        };
+        let (original, control) = run(false);
+        let (small, trial) = run(true);
+        assert!(small < original);
+        assert_eq!(trial, control);
+    }
+}
+
+#[test]
+fn arithmetic_helpers_preserve_carry_borrow_and_overflow() {
+    compare_word_helpers(
+        include_str!("../../../tests/fixtures/outline_words.act"),
+        |x, y| (x.wrapping_add(y), x.wrapping_sub(y)),
+    );
+}

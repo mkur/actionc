@@ -1,0 +1,10 @@
+BYTE k=$600,seen=$601
+CARD first=$620,second=$622,total=$610,delta=$612
+CARD x,y
+PROC Inputs() x=first y=second RETURN
+PROC Main()
+  Inputs()
+  IF k=1 THEN total=x+y delta=x-y seen=11 FI
+  IF k=2 THEN total=x+y delta=x-y seen=12 FI
+  IF k=3 THEN total=x+y delta=x-y seen=13 FI
+RETURN
