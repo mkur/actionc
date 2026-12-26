@@ -1,8 +1,10 @@
 # MIR6502 generalized code outlining and tail merging
 
-Implemented · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+Original scope implemented 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
 · [Release qualification](benchmarks/6502-generalized-outlining/README.md)
-· [Implementation plan](MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md)
+· [Original implementation plan](MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md)
+· [Proposed eligibility extension](#proposed-eligibility-extension)
+· [Extension plan](MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
 · [Optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#repeated-address-calculations)
 · [Address outlining](MIR6502_ADDRESS_OUTLINING_DESIGN.md)
 · [Current machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
@@ -28,7 +30,7 @@ instructions, reassembled with MADS and relocated deferred storage.
 
 | TN `-Os` | XEX bytes cart / standalone | Copy buffer cart / standalone | Cartridge panel cycles |
 |---|---:|---:|---:|
-| Current compiler | 9,135 / 9,149 | `$5A83` / `$5A91` | 721,718 |
+| Baseline `1439b743` | 9,135 / 9,149 | `$5A83` / `$5A91` | 721,718 |
 | Experimental sharing alone | 8,652 / 8,668 | `$58A0` / `$58B0` | 834,966 |
 
 Two 64-entry panels cost 15.7% more CPU cycles with the directory and
@@ -125,6 +127,64 @@ The 60 original bytes become 18 bytes of calls and a ten-byte helper
 ending in `JMP Relpos`. **This 32-byte saving is deferred.** The earlier
 `JSR Window` returns into the helper, with another return address still
 live. A tail jump to `Relpos` solves only the last call.
+
+## Proposed eligibility extension
+
+26 December 2026 · [Audit](benchmarks/6502-outlining-eligibility/README.md)
+· [Implementation plan](MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
+
+Keep two independent decisions in MIR6502. The helper jumps to the same
+callee at its current linked entry. The shared prefix must work at a new
+location for every caller's incoming machine state. Adding an operation
+to one set must never implicitly extend the other.
+
+### Returning callee
+
+Allow native byte addition and subtraction alongside the original scalar
+operations in a generated, single-block Action callee. Require the direct
+parameter and result ABI and a real `RTS`. Prove from the typed body and
+its final encoding, including any entry and exit code, that only the
+`RTS` accesses the stack or SP. Exclude alternate entries into the body,
+implicit saves, hidden calls, indirect memory, volatile or hardware
+access, inline machine blocks and unresolved effects.
+Register preservation and balanced stack depth alone cannot establish
+independence from the return address. Recheck that property in every
+accepted layout.
+
+Known direct nonvolatile ZP data in the callee may qualify when its
+actual operands exclude page one. This gives no permission to move
+those accesses into a helper. For example, TN's
+[`Relpos`](../samples/tn/modern/LIB.ACT#L205) adds two offsets and stores
+the results. Its callers can share `LDX #0` followed by the final call.
+The additions stay in `Relpos`. Any preceding call stays in the caller.
+
+### Movable operations
+
+Apply the following rules to retained endings, returning leaves and
+the prefix before a final call. Keep the existing proof for each form.
+
+* Admit identified direct bytes in additional fixed lanes `$A4–$AF` and
+  compiler-placed ZP homes. Distinguish ABI arguments, pointer scratch
+  and storage lent to a named object. Preserve logical owner, lane,
+  lifetime and access order under the [scratch contract](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md).
+  Keep new fixed lanes owner-scoped. Do not extend the movable set to
+  arbitrary numeric addresses or source-assigned ZP.
+* Admit complete byte add, subtract, AND and constant shifts of A,
+  including rotates through carry. One MIR operation may expand into
+  several instructions. Match the entire expansion, including operand
+  preparation, carry setup, every shift and each relocation. Preserve
+  the distinction between setting, clearing and consuming incoming
+  carry. A span may start or end within a word calculation only when
+  carry, other flags and registers flow unchanged across the new
+  transfers. Reject hidden dependencies on the original emitter state.
+* Keep specialized address recipes first. Exclude indexed and indirect
+  memory, memory read-modify-write, volatile accesses and stack operations
+  from generic matching. In particular, a load relying on a previously
+  prepared Y value cannot move independently of its producer.
+
+This extension uses the existing 16-operation bound, original-call
+witnesses, page-one exclusion and single linked trial. It introduces
+no nested helpers, multi-block callee analysis or placement retries.
 
 ## What constitutes a match
 
@@ -266,10 +326,10 @@ and a known nonincreasing occupied end. Charge changes in branch forms,
 register reloads and all helper bodies. Reject ties.
 
 On failure retain the complete image and trace entering outlining.
-This can lose an existing address saving if a new group fails late.
-Compare against the released address-only compiler during qualification
-and narrow admission on regressions. Do not pay for a second address-only
-trial on every build.
+This can lose existing savings if a new group fails late. Compare each
+extension against the preceding qualified selector, including address
+groups, retained endings and helpers. Narrow admission on regressions.
+Keep one linked trial.
 
 Price [loop layout](MIR6502_LOOP_LAYOUT_DESIGN.md#selection-and-rollback)
 against the accepted image. Exclude rotations that move a retained tail,
