@@ -14,6 +14,8 @@ use std::ops::Range;
 mod entry;
 mod sequence;
 mod sharing;
+#[cfg(test)]
+pub(super) use sequence::Index as TransferIndex;
 pub(super) use sequence::{Operations, candidate, scalar};
 pub(super) use sharing::Transfer;
 mod stack;

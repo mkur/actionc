@@ -180,7 +180,7 @@ fn binary(op: &MirOp) -> Option<Binary<Shape<'_>>> {
 
 // Index the actual operands once. An overlapping fixup invalidates the
 // evidence, even when it happens to encode the expected value.
-pub(super) struct Index<'a> {
+pub(in crate::mir6502) struct Index<'a> {
     pub image: &'a Executable,
     fixups: BTreeMap<usize, CodegenRelocation>,
     targets: BTreeMap<usize, usize>,
@@ -229,6 +229,20 @@ impl<'a> Index<'a> {
         self.image.output.bytes.get(range.clone()) == Some(bytes)
             && self.fixups.range(range).next().is_none()
     }
+    #[cfg(test)]
+    pub fn relative(&self, pc: usize, opcode: u8, target: usize) -> bool {
+        let Ok(d) = i8::try_from(target as isize - (pc as isize + 2)) else {
+            return false;
+        };
+        self.image.output.bytes.get(pc..pc + 2) == Some(&[opcode, d as u8])
+            && !self.fixups.contains_key(&pc)
+            && self.fixups.get(&(pc + 1)).is_some_and(|f| {
+                f.kind == CodegenRelocationKind::Relative8
+                    && usize::from(f.value_offset) == pc + 1
+                    && usize::from(f.target_offset) == target
+                    && f.addend == 0
+            })
+    }
     pub fn word(&self, pc: usize, opcode: u8, target: usize) -> bool {
         let out = &self.image.output;
         let Some(address) = u16::try_from(target)
@@ -247,7 +261,7 @@ impl<'a> Index<'a> {
                     && f.addend == 0
             })
     }
-    pub fn instruction(&self, key: Key, op: &MirOp) -> Option<Instruction> {
+    pub(super) fn instruction(&self, key: Key, op: &MirOp) -> Option<Instruction> {
         let r = self.image.layout.as_ref()?.sharing.as_ref()?.get(&key)?;
         let ins = if let Some(simple) = shape(op) {
             self.bind(key.0, simple)?
@@ -294,7 +308,7 @@ impl<'a> Index<'a> {
         })
     }
 
-    pub fn matches(&self, owner: RoutineId, i: &Instruction, pc: usize) -> bool {
+    pub(super) fn matches(&self, owner: RoutineId, i: &Instruction, pc: usize) -> bool {
         match i {
             Instruction::Binary(b) => {
                 let mut at = pc;

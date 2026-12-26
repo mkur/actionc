@@ -6978,7 +6978,7 @@ fn inverted_branch_opcode(cond: &MirCond) -> Option<u8> {
         .and_then(branch_flag_opcode)
 }
 
-fn branch_cond_opcode(cond: &MirCond) -> Option<u8> {
+pub(super) fn branch_cond_opcode(cond: &MirCond) -> Option<u8> {
     branch_flag_test(cond).and_then(branch_flag_opcode)
 }
 

@@ -1,5 +1,7 @@
 mod abi;
 mod analysis;
+#[cfg(test)]
+mod branch_sharing;
 mod byte_products;
 mod call_plan;
 mod classify;

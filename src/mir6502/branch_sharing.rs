@@ -1,0 +1,178 @@
+//! Reuse a surviving absolute jump in another terminator of the same routine.
+use super::{
+    emit,
+    ir::*,
+    outline::{self, TransferIndex},
+    preparation::Executable,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[cfg(test)]
+mod tests;
+
+type Block = (RoutineId, MirBlockId);
+
+// Only plain, distinct successors qualify, so the destination identifies the
+// original outgoing edge even if its sibling is deleted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct Edge {
+    owner: Block,
+    to: MirBlockId,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Jump {
+    edge: Edge,
+    pc: usize,
+    dest: usize,
+    unconditional: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+enum Form {
+    Single,
+    Second,
+    First,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Source {
+    pc: usize,
+    opcode: u8,
+    form: Form,
+    jump: Jump,
+}
+
+#[derive(Default)]
+struct Inventory {
+    jumps: BTreeMap<Block, Vec<Jump>>,
+    sources: Vec<Source>,
+}
+
+impl Inventory {
+    fn discover(image: &Executable, outline: Option<&outline::Plan>) -> Option<Self> {
+        let layout = image.layout.as_ref()?;
+        let index = TransferIndex::new(image)?;
+        let mut entries = BTreeSet::new();
+        let mut spans = BTreeMap::new();
+        for ((r, b, span), term) in layout.blocks.iter().zip(&layout.terminators) {
+            if span.end > image.output.bytes.len()
+                || span.start > span.end
+                || term.is_some_and(|p| p < span.start || p > span.end)
+                || spans.insert((*r, *b), (span, *term)).is_some()
+            {
+                return None;
+            }
+            entries.insert(span.start);
+        }
+        let out = &image.output;
+        entries.extend(layout.calls.entries.values().copied());
+        for addr in out
+            .routine_addresses
+            .iter()
+            .map(|a| a.address)
+            .chain(out.map.machine_blocks.iter().map(|a| a.address))
+            .chain([out.run_address])
+        {
+            if let Some(at) = addr.checked_sub(out.origin) {
+                entries.insert(usize::from(at));
+            }
+        }
+        let clear = |at| !entries.contains(&at) && index.incoming(at) == 0;
+        let mut result = Self::default();
+        for r in &image.program.routines {
+            for (i, b) in r.blocks.iter().enumerate() {
+                let owner = (r.id, b.id);
+                let &(span, Some(pc)) = spans.get(&owner)? else {
+                    continue;
+                };
+                if outline.is_some_and(|o| o.owns_terminator(r.id, b.id)) {
+                    continue;
+                }
+                let dest = |e: &MirEdge| Some(spans.get(&(r.id, e.target))?.0.start);
+                let jump = |at, e: &MirEdge| {
+                    let target = dest(e)?;
+                    (e.args.is_empty()
+                        && index.word(at, 0x4c, target)
+                        && clear(at + 1)
+                        && clear(at + 2))
+                    .then_some(Jump {
+                        edge: Edge {
+                            owner,
+                            to: e.target,
+                        },
+                        pc: at,
+                        dest: target,
+                        unconditional: pc == at,
+                    })
+                };
+                let mut record = |j: Jump, form: Option<Form>| {
+                    result.jumps.entry((r.id, j.edge.to)).or_default().push(j);
+                    if let Some(form) = form
+                        && clear(pc + 1)
+                        && !entries.contains(&j.pc)
+                        && index.incoming(j.pc) == usize::from(form == Form::Second)
+                    {
+                        result.sources.push(Source {
+                            pc,
+                            opcode: out.bytes[pc],
+                            form,
+                            jump: j,
+                        });
+                    }
+                };
+                match (&b.terminator, span.end - pc) {
+                    (MirTerminator::Jump(e), 3) => {
+                        if let Some(j) = jump(pc, e) {
+                            record(j, None)
+                        }
+                    }
+                    (
+                        MirTerminator::Branch {
+                            cond,
+                            then_edge,
+                            else_edge,
+                        },
+                        len @ (5 | 8),
+                    ) if then_edge.args.is_empty()
+                        && else_edge.args.is_empty()
+                        && then_edge.target != else_edge.target =>
+                    {
+                        let Some(normal) = emit::branch_cond_opcode(cond) else {
+                            continue;
+                        };
+                        let opcode = out.bytes[pc];
+                        let (taken, other) = if opcode == normal {
+                            (then_edge, else_edge)
+                        } else if emit::invert_branch_opcode(normal) == Some(opcode) {
+                            (else_edge, then_edge)
+                        } else {
+                            continue;
+                        };
+                        let Some(first) = jump(pc + 2, other) else {
+                            continue;
+                        };
+                        if len == 5 {
+                            let target = dest(taken)?;
+                            if !index.relative(pc, opcode, target) {
+                                continue;
+                            }
+                            let falls = target == span.end
+                                && r.blocks
+                                    .get(i + 1)
+                                    .is_some_and(|next| next.id == taken.target);
+                            record(first, falls.then_some(Form::Single));
+                        } else if index.relative(pc, opcode, pc + 5)
+                            && let Some(second) = jump(pc + 5, taken)
+                        {
+                            record(first, Some(Form::First));
+                            record(second, Some(Form::Second));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some(result)
+    }
+}
