@@ -1,9 +1,9 @@
 # MIR6502 generalized code outlining and tail merging
 
-Original scope implemented 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
-· [Release qualification](benchmarks/6502-generalized-outlining/README.md)
+Implemented 25–26 December 2026 · Optimized Atari 6502 · Cartridge and standalone
+· [Original qualification](benchmarks/6502-generalized-outlining/README.md)
 · [Original implementation plan](MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md)
-· [Proposed eligibility extension](#proposed-eligibility-extension)
+· [Outlining eligibility](#outlining-eligibility)
 · [Extension plan](MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
 · [Optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#repeated-address-calculations)
 · [Address outlining](MIR6502_ADDRESS_OUTLINING_DESIGN.md)
@@ -128,9 +128,10 @@ ending in `JMP Relpos`. **This 32-byte saving is deferred.** The earlier
 `JSR Window` returns into the helper, with another return address still
 live. A tail jump to `Relpos` solves only the last call.
 
-## Proposed eligibility extension
+## Outlining eligibility
 
-26 December 2026 · [Audit](benchmarks/6502-outlining-eligibility/README.md)
+Implemented 26 December 2026 · [Audit](benchmarks/6502-outlining-eligibility/README.md)
+· [Release qualification](benchmarks/6502-outlining-eligibility-release/README.md)
 · [Implementation plan](MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
 
 Keep two independent decisions in MIR6502. The helper jumps to the same
@@ -149,7 +150,11 @@ implicit saves, hidden calls, indirect memory, volatile or hardware
 access, inline machine blocks and unresolved effects.
 Register preservation and balanced stack depth alone cannot establish
 independence from the return address. Recheck that property in every
-accepted layout.
+accepted layout. The [linked check](../src/mir6502/outline/sharing.rs)
+allows only direct ZP or RAM at `$0400–$7FFF` for data accesses. It checks
+the whole instruction stream from entry to return once per target in
+each layout. A selected prefix protects its target against redirects.
+When a redirect has already won there, the prefix must stand down.
 
 Known direct nonvolatile ZP data in the callee may qualify when its
 actual operands exclude page one. This gives no permission to move
@@ -185,6 +190,9 @@ the prefix before a final call. Keep the existing proof for each form.
 This extension uses the existing 16-operation bound, original-call
 witnesses, page-one exclusion and single linked trial. It introduces
 no nested helpers, multi-block callee analysis or placement retries.
+The [operation matcher](../src/mir6502/outline/sequence.rs) counts one
+MIR operation per record. Reservations and attribution use that count.
+Pricing, relocation and final checks use the complete encoded length.
 
 ## What constitutes a match
 
@@ -370,6 +378,6 @@ counts unchanged.
   savings. Check TN and TNDBG directory, menu and file-copy behavior
   separately from compiler profitability. Publish misses as well as wins.
 
-Keep the current machine contract in force until each extension is
-implemented and qualified. Update it alongside the relevant selector,
-emission and validation changes.
+The [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
+records the qualified forms. Keep it synchronized with the selector,
+emission and layout checks.

@@ -871,6 +871,23 @@ fn no_indexed_candidates_add_no_compiler_work() {
 #[test]
 fn mixed_outline_trace_keeps_each_operation_and_assigns_the_call_only_once() {
     let source = include_str!("fixtures/outline_mixed.act");
+    check_mixed_outline_trace(source);
+    // Keep the address helpers, ordinary ending and argument prefix.
+    // Exercise arithmetic separately in the moved leaf and in the callee.
+    let extend = |s: &str| {
+        s.replace("\r\n", "\n")
+            .replace("alpha=a beta=b gamma=c", "alpha=a+1 beta=b gamma=c")
+            .replace("alpha=3 beta=4 gamma=5", "alpha=u+1 beta=4 gamma=5")
+    };
+    let lf = source.replace("\r\n", "\n");
+    let extended = extend(&lf);
+    assert_eq!(extended, extend(&lf.replace('\n', "\r\n")));
+    assert_eq!(extended.matches("alpha=u+1").count(), 3);
+    assert!(extended.contains("alpha=a+1"));
+    check_mixed_outline_trace(&extended);
+}
+
+fn check_mixed_outline_trace(source: &str) {
     let n = nir(source);
     let cfg = Mir6502Config {
         optimization_goal: actionc::compiler::OptimizationGoal::Size,

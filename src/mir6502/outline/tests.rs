@@ -226,6 +226,11 @@ fn outlined_mads_reconstruction_relocation_lf_crlf() {
         (SOURCE, [0x3000, 0x41c7]),
         (MIXED, [0x2c00, 0x2e00]),
         (ALL_FORMS, [0x2c00, 0x2e00]),
+        (BYTE_CALL, [0x2c00, 0x2e00]),
+        (FIXED_LANES, [0x2c00, 0x2e00]),
+        (WORDS, [0x2c00, 0x2e00]),
+        (ZP_HOMES, [0x2c00, 0x2e00]),
+        (SHIFTS, [0x2c00, 0x2e00]),
     ] {
         let n = nir(source);
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
@@ -239,7 +244,15 @@ fn outlined_mads_reconstruction_relocation_lf_crlf() {
                     &n, origin, &config, runtime,
                 )
                 .unwrap();
-                assert!(out.routine_addresses.iter().any(|r| r.name == LABEL));
+                if [SOURCE, MIXED, ALL_FORMS].contains(&source) {
+                    assert!(out.routine_addresses.iter().any(|r| r.name == LABEL));
+                } else {
+                    assert!(
+                        out.routine_addresses
+                            .iter()
+                            .any(|r| r.name.starts_with("ACTIONC.OUTLINE."))
+                    );
+                }
                 if source == MIXED {
                     assert!(out.routine_addresses.iter().any(|r| r.name == COPY_LABEL));
                 }
@@ -1615,4 +1628,38 @@ fn shared_shifts_match_the_full_count_and_carry_semantics() {
             MirBinaryOp::Rsh as u8
         ])
     );
+}
+
+#[test]
+fn arithmetic_window_limit_counts_operations_instead_of_encoded_instructions() {
+    let repeated = (1..=8).map(|k| format!("v{k}=k+{k} ")).collect::<String>();
+    let source = format!(
+        "BYTE k,seen=$601,v1,v2,v3,v4,v5,v6,v7,v8
+        PROC Init() k=seen RETURN
+        PROC Main() Init() {repeated} seen=1 {repeated} seen=2 {repeated} seen=3 RETURN"
+    );
+    let (before, _, plan) = shared(&source);
+    let groups = &plan.extra.groups;
+    assert!(groups.iter().all(|g| g.sequence.ops() <= 16));
+    let full = groups.iter().find(|g| g.sequence.ops() == 16).unwrap();
+    let mut pc = before.layout.as_ref().unwrap().sharing.as_ref().unwrap()[&full.first].start;
+    let end = pc + full.sequence.width();
+    let mut instructions = 0;
+    while pc < end {
+        let (_, _, len) = crate::codegen::decode_6502_opcode(before.output.bytes[pc]).unwrap();
+        pc += len;
+        instructions += 1;
+    }
+    assert_eq!(pc, end);
+    assert!(instructions > 16);
+}
+
+#[test]
+fn caller_only_shapes_do_not_qualify_the_final_target() {
+    for expr in ["a&dx", "a LSH 2"] {
+        let source = BYTE_CALL.replace("a+dx", expr);
+        let before = control_image(&source);
+        let proposed = discover(&before, &nir(&source), &Trace::disabled());
+        assert!(!proposed.is_some_and(|p| p.helpers().any(|(_, _, _, target)| target.is_some())));
+    }
 }

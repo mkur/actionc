@@ -509,6 +509,7 @@ fn arithmetic_callee_receives_original_inputs_and_returns_to_each_caller() {
                 .ram_mut()
                 .map(0x680, &[0xa2, 3, 0x9a, 0x20, lo, hi, 0xea])
                 .unwrap();
+            let start = vm.cpu().cycles();
             let mut observed = vec![];
             for v in 0u8..=255 {
                 let k = 1 + v % 3;
@@ -546,9 +547,12 @@ fn arithmetic_callee_receives_original_inputs_and_returns_to_each_caller() {
                 assert_eq!((ram.read(0x601), ram.read(0x1ff)), (10 + k, 0xa5));
                 observed.push((r.a, r.x, r.y, r.status, r.sp));
             }
-            observed
+            (vm.cpu().cycles() - start, observed)
         };
-        assert_eq!(run(false), run(true));
+        let (original, control) = run(false);
+        let (outlined, trial) = run(true);
+        assert_eq!(trial, control);
+        eprintln!("{runtime:?} final call over 256 inputs, {original} -> {outlined} cycles");
     }
 }
 
@@ -622,7 +626,11 @@ fn fixed_lane_leaf_stages_all_five_arguments_at_the_original_depth() {
 
 // The call boundary can fall between either pair of word lanes. Exercise
 // every low byte with both carry outcomes, and compare the live exit flags.
-fn compare_word_helpers(source: &str, expected: fn(u16, u16) -> (u16, u16)) {
+fn compare_word_helpers(
+    source: &str,
+    required_in_leaf: &[u8],
+    expected: fn(u16, u16) -> (u16, u16),
+) {
     let n = lower(source);
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         let run = |enabled| {
@@ -648,6 +656,7 @@ fn compare_word_helpers(source: &str, expected: fn(u16, u16) -> (u16, u16)) {
                 .ram_mut()
                 .map(0x680, &[0xa2, 3, 0x9a, 0x20, lo, hi, 0xea])
                 .unwrap();
+            let start = vm.cpu().cycles();
             let mut observed = Vec::new();
             for v in 0u8..=255 {
                 let k = 1 + v % 3;
@@ -660,6 +669,7 @@ fn compare_word_helpers(source: &str, expected: fn(u16, u16) -> (u16, u16)) {
                 ram.write(0x1ff, 0xa5);
                 vm.set_pc(0x680);
                 let mut hit = false;
+                let mut executed = [false; 256];
                 for _ in 0..180 {
                     let r = vm.cpu().registers();
                     if r.pc == 0x686 {
@@ -669,21 +679,34 @@ fn compare_word_helpers(source: &str, expected: fn(u16, u16) -> (u16, u16)) {
                         assert_eq!(r.sp, 0xff);
                         hit = true;
                     }
+                    // Only count instruction starts inside a leaf. The caller
+                    // and the initial Inputs call cannot satisfy this check.
+                    if hit && r.sp == 0xff {
+                        executed[usize::from(vm.bus().ram().read(r.pc))] = true;
+                    }
                     vm.step_cpu().unwrap();
                 }
                 let r = vm.cpu().registers();
                 assert_eq!((r.pc, r.sp, hit), (0x686, 3, enabled));
+                if enabled {
+                    for &opcode in required_in_leaf {
+                        assert!(executed[usize::from(opcode)], "missing opcode {opcode:02x}");
+                    }
+                }
                 let m = vm.bus().ram();
                 assert_eq!((m.read(0x601), m.read(0x1ff)), (10 + k, 0xa5));
                 assert_eq!((m.read_word(0x610), m.read_word(0x612)), expected(x, y));
                 observed.push((r.a, r.x, r.y, r.status));
             }
-            (out.bytes.len(), observed)
+            (out.bytes.len(), vm.cpu().cycles() - start, observed)
         };
-        let (original, control) = run(false);
-        let (small, trial) = run(true);
+        let (original, before, control) = run(false);
+        let (small, after, trial) = run(true);
         assert!(small < original);
         assert_eq!(trial, control);
+        eprintln!(
+            "{runtime:?} {original} -> {small} bytes, {before} -> {after} cycles over 256 inputs"
+        );
     }
 }
 
@@ -691,6 +714,7 @@ fn compare_word_helpers(source: &str, expected: fn(u16, u16) -> (u16, u16)) {
 fn arithmetic_helpers_preserve_carry_borrow_and_overflow() {
     compare_word_helpers(
         include_str!("../../../tests/fixtures/outline_words.act"),
+        &[],
         |x, y| (x.wrapping_add(y), x.wrapping_sub(y)),
     );
 }
@@ -699,6 +723,7 @@ fn arithmetic_helpers_preserve_carry_borrow_and_overflow() {
 fn arithmetic_helpers_use_the_selected_word_homes() {
     compare_word_helpers(
         include_str!("../../../tests/fixtures/outline_zp_homes.act"),
+        &[],
         |x, y| (x.wrapping_add(y), x.wrapping_sub(y)),
     );
 }
@@ -707,6 +732,16 @@ fn arithmetic_helpers_use_the_selected_word_homes() {
 fn shared_and_and_accumulator_shifts_keep_flags_and_results() {
     compare_word_helpers(
         include_str!("../../../tests/fixtures/outline_shifts.act"),
+        &[0x29, 0x0a, 0x4a], // AND immediate, ASL A, LSR A
         |x, _| (u16::from(((x as u8) & 127) << 2), (x >> 10) & 31),
+    );
+}
+
+#[test]
+fn shared_word_shifts_propagate_carry_between_bytes() {
+    compare_word_helpers(
+        include_str!("../../../tests/fixtures/outline_rotate.act"),
+        &[0x0a, 0x4a, 0x6a], // ASL A, LSR A, ROR A
+        |x, _| ((x << 1) >> 8, (x >> 1) & 0xff),
     );
 }

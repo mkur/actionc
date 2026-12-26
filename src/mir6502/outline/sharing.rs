@@ -931,4 +931,34 @@ mod tests {
         assert_eq!(result.groups[1].first, s(40).key);
         assert_eq!(result.conflicts, 2);
     }
+
+    #[test]
+    fn direct_target_and_redirected_suffix_conflict_in_either_order() {
+        let target = RoutineId(1);
+        for (call_len, tail_len) in [(5, 2), (2, 5)] {
+            let seq = |end, n| Sequence {
+                end,
+                instructions: vec![Instruction::Immediate(0xa9, 1); n],
+            };
+            let call = seq(End::Call(target), call_len);
+            let tail = seq(End::Return(ResultAbi::Void), tail_len);
+            let mut first = s(30);
+            first.key.0 = target;
+            let mut second = s(40);
+            second.key.0 = RoutineId(2);
+            let result = choose(
+                BTreeMap::from([
+                    (call.clone(), vec![s(0), s(10), s(20)]),
+                    (tail.clone(), vec![first, second]),
+                ]),
+                Reservations::default(),
+            )
+            .unwrap();
+            assert_eq!(result.groups.len(), 1);
+            assert_eq!(
+                result.groups[0].sequence,
+                if call_len > tail_len { call } else { tail }
+            );
+        }
+    }
 }

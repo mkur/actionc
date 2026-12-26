@@ -1,7 +1,8 @@
 # MIR6502 implementation plan for outlining eligibility
 
-Proposed · 26 December 2026 · Atari 6502 · Cartridge and standalone
-· [Design extension](MIR6502_GENERALIZED_OUTLINING_DESIGN.md#proposed-eligibility-extension)
+Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
+· [Design extension](MIR6502_GENERALIZED_OUTLINING_DESIGN.md#outlining-eligibility)
+· [Release results](benchmarks/6502-outlining-eligibility-release/README.md)
 · [Audit](benchmarks/6502-outlining-eligibility/README.md)
 · [Delivered selector](MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md#delivered-slices)
 
@@ -18,6 +19,30 @@ wider suite. Qualify the combined selector in the last slice.
 | 4 | Compiler-placed ZP homes | Same logical object at every occurrence |
 | 5 | AND and constant shifts or rotates | Exact operand, count and flag behavior |
 | 6 | Combined qualification | Linked sizes, controls, runtime cost, compiler work and rollback |
+
+## Delivered slices
+
+| Slice | Revision | Additional XEX bytes saved across 32 images |
+|---|---|---:|
+| Final callee | `acfe4c1f` | 170 |
+| Fixed lanes | `5a583da7` | 588 |
+| Byte arithmetic | `0778e3ef` | 350 |
+| ZP homes | `d7bd68fc` | 126 |
+| AND, shifts and rotates | `4e5c3033` | 37 |
+| Combined qualification | [Report and checks](benchmarks/6502-outlining-eligibility-release/README.md) | 1,271 total |
+
+These increments depend on order. The [image table](benchmarks/6502-outlining-eligibility-release/images.csv)
+also isolates the two families. The callee proof alone saves 170 bytes
+and the movable operations alone save 1,101. TN saves 50 bytes per runtime,
+including 39 from enabling the final call. The added cost for opening
+both panels is about 1.3% with an unchanged ten-byte stack peak.
+
+The [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
+keeps the single linked trial, original stack witnesses and closed-end
+checks. Nested calls, multi-block callees, source-assigned movable storage,
+indexed and indirect operations, memory shifts and variable counts
+remain outside the extension. The steps below record the original
+scope and experimental estimates.
 
 ## Baseline and scope
 
