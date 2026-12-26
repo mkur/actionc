@@ -214,6 +214,9 @@ crowding the active reference set.
 - [MIR6502 byte loop endings and displaced indices](MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_DESIGN.md)
   - proposed size optimizations for comparisons against one, short branches
     and byte offsets in Y, with a [joint audit across 62 Atari images](benchmarks/6502-loop-ends-and-offsets/README.md).
+- [MIR6502 byte loop endings and displaced indices implementation plan](MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_IMPLEMENTATION_PLAN.md)
+  - seven slices covering late cleanup, carry proofs, grouped branch selection,
+    loop rotation and release checks on both runtimes.
 - [Toolkit SORT code generation audit](benchmarks/6502-sort/README.md)
   - measured effects of register forwarding, zero-page placement and
     selecting the element type in both demos on both Atari runtimes.

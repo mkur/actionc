@@ -1,6 +1,7 @@
 # MIR6502 byte loop endings and displaced indices
 
 Proposed · 26 December 2026 · Atari 6502 · Cartridge and standalone
+· [Implementation plan](MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_IMPLEMENTATION_PLAN.md)
 · [62-image audit](benchmarks/6502-loop-ends-and-offsets/README.md)
 · [Late cleanup](MIR6502_LATE_CLEANUP_DESIGN.md)
 · [Branch sharing](MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
