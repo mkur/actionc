@@ -9,7 +9,7 @@ each of five programs on each runtime. Two of those programs include the
 same QR_1D benchmark. All ten savings match the [linked projections](../trials.csv).
 
 [Design](../../../MIR6502_INDIRECT_BYTE_STORES_DESIGN.md) ·
-[Implementation plan](../../../MIR6502_INDIRECT_BYTE_STORES_IMPLEMENTATION_PLAN.md) ·
+[Implementation plan](../../../archive/implementation-plans/mir6502/MIR6502_INDIRECT_BYTE_STORES_IMPLEMENTATION_PLAN.md) ·
 [Reproduce](REPRODUCE.md) · [Sizes and hashes](production.csv)
 
 The control is `b53f8856` and the implementation is `d95bd0c7`. Both

@@ -3,14 +3,14 @@
 Status: base contract implemented and qualified, 2026-11-15.
 Shared address-control facts, residence verification and bounded native
 indexed/constant-byte-shift admission are implemented.
-The [implementation plan](MIR6502_UNEXPOSED_OBJECT_STORAGE_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_UNEXPOSED_OBJECT_STORAGE_IMPLEMENTATION_PLAN.md)
 defines four slices with focused validation and a commit after each slice.
 
 The [private-home rule for native calls](#ordinary-pointer-writes-across-calls)
 was implemented and [qualified](benchmarks/6502-private-home-writes/README.md)
 on 2026-12-20 for ordinary paged byte stores and indexed byte stores
 through a proven ordinary image base. The
-[implementation plan](MIR6502_PRIVATE_HOME_POINTER_WRITES_IMPLEMENTATION_PLAN.md)
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_PRIVATE_HOME_POINTER_WRITES_IMPLEMENTATION_PLAN.md)
 covers the controls for physical destinations, dependent reloads and
 multi-byte stores. The [admission audit](benchmarks/6502-zp-admission/README.md)
 records the earlier behavior.
@@ -37,7 +37,7 @@ The allocator must distinguish these two reasons for a possible write.
 This extends the shared ownership model in the
 [storage-observation design](MIR6502_STORAGE_OBSERVATION_DESIGN.md) and the
 [parameter/local placement design](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md).
-The completed [private-storage boundary work](MIR6502_PRIVATE_STORAGE_BOUNDARY_IMPLEMENTATION_PLAN.md)
+The completed [private-storage boundary work](archive/implementation-plans/mir6502/MIR6502_PRIVATE_STORAGE_BOUNDARY_IMPLEMENTATION_PLAN.md)
 already applies a non-exposure rule to compiler-created temporaries. Eligible
 source objects use the same principle while retaining their own lifetime
 and initialization requirements.
@@ -169,7 +169,7 @@ in the same routine can also carry an outgoing argument; its scratch role never
 makes that argument definition dead. Pre-materialization effects keep treating
 argument homes as setup destinations.
 
-The [symbolic-observation plan](MIR6502_SYMBOLIC_STORAGE_OBSERVATION_IMPLEMENTATION_PLAN.md)
+The [symbolic-observation plan](archive/implementation-plans/mir6502/MIR6502_SYMBOLIC_STORAGE_OBSERVATION_IMPLEMENTATION_PLAN.md)
 extends this boundary in commit-sized slices. MIR6502 owns SArgs parameter
 capture as one typed operation containing its helper call and inline descriptor.
 The descriptor references a parameter ID in its owning routine and an explicit
@@ -361,7 +361,7 @@ through the screen pointer. Both `Print.i` and `Print.s` pass the cost and layou
 A live candidate overlapping `$A0` fails at that same call. This uses the
 existing assembly reviews and requires no screen-address bound.
 [TN source](../samples/tn/modern/LIB.ACT) ·
-[Implementation plan](MIR6502_CROSS_CALL_POINTER_WRITES_IMPLEMENTATION_PLAN.md)
+[Implementation plan](archive/implementation-plans/mir6502/MIR6502_CROSS_CALL_POINTER_WRITES_IMPLEMENTATION_PLAN.md)
 
 **TN counterexample.** In [Copy](benchmarks/6502-zp-admission/README.md#tn)
 the reviewed `Bget` buffer still requires a destination check. The input
@@ -496,7 +496,7 @@ Direct invocation placement implemented 2026-11-16; dedicated persistent homes
 and working copies remain proposed. This extends placement policy without
 changing Action local persistence or relaxing the address-control contract above.
 
-The [implementation plan](MIR6502_ZP_HOME_LIFETIMES_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_ZP_HOME_LIFETIMES_IMPLEMENTATION_PLAN.md)
 delivers direct invocation placement and lifetime-based sharing in four slices.
 The [qualification](benchmarks/6502-zp-home-lifetimes/README.md) records the
 optimized default, focused execution checks and TN's four-byte saving. Dedicated
@@ -857,7 +857,7 @@ unresolved observation is now identified as Block's machine block m7, whose
 symbolic `(screen),Y` pointer fetch is not resolved by the observation scanner
 despite screen's fixed `$E6` address. This is a separate scanner limitation;
 DATA does not weaken the physical-observation requirement.
-The completed [fixed-address observation plan](MIR6502_FIXED_ADDRESS_OBSERVATION_IMPLEMENTATION_PLAN.md)
+The completed [fixed-address observation plan](archive/implementation-plans/mir6502/MIR6502_FIXED_ADDRESS_OBSERVATION_IMPLEMENTATION_PLAN.md)
 shares typed fixed-storage resolution between the scanner and physical collector.
 Its [qualification](benchmarks/6502-fixed-address-observations/README.md) resolves
 Block/m7 while preserving the exact 9,838-byte image. Sort's first unresolved

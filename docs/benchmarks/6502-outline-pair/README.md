@@ -1,5 +1,8 @@
 # MIR6502 size audit of repeated global pointer copies
 
+> **Historical evidence.** See the [address sharing results](../6502-address-outlining/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 25 December 2026 · Compiler `3e469415` · Atari 6502 · `-Os`
 · [Design for multiple helpers](../../MIR6502_ADDRESS_OUTLINING_DESIGN.md)
 · [Previous qualification](../6502-outline-stack/QUALIFICATION.md)

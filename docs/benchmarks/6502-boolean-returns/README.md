@@ -2,7 +2,7 @@
 
 ## Baseline
 
-[Plan and source controls](../../MIR6502_BOOLEAN_EXPRESSION_LOWERING_IMPLEMENTATION_PLAN.md#evidence-from-mr-robot)
+[Plan and source controls](../../archive/implementation-plans/mir6502/MIR6502_BOOLEAN_EXPRESSION_LOWERING_IMPLEMENTATION_PLAN.md#evidence-from-mr-robot)
 at `234bd31d`, modern profile, practice module, origin $3000.
 
 | Procedure | Parameter | Typed suffix before load folding | Final spill bytes | Procedure bytes |

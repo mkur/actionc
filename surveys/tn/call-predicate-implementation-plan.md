@@ -84,7 +84,7 @@ Build on these components:
   [post-home snapshots](../../src/mir6502/analysis/posthome.rs): register/home
   availability and final machine state;
 - the [pseudo-machine contract](../../docs/MIR6502_PSEUDO_MACHINE_CONTRACT.md),
-  [rewrite workflow](../../docs/MIR6502_REWRITE_WORKFLOW_PLAN.md) and maintained
+  [rewrite workflow](../../docs/archive/implementation-plans/mir6502/MIR6502_REWRITE_WORKFLOW_PLAN.md) and maintained
   [rewrite inventory](mir6502-rewrite-migration-inventory.tsv).
 
 The first capture selector belongs before `expand_compare_value_consumers`,

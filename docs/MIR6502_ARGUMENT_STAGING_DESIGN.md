@@ -6,7 +6,7 @@ baseline selector-count check discrepancy.
 Starting compiler: `476cfecf`, after
 qualified direct comparisons and carry reuse. This note defines the contract
 for extending existing call-argument selection.
-The [implementation plan](MIR6502_ARGUMENT_STAGING_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_ARGUMENT_STAGING_IMPLEMENTATION_PLAN.md)
 defines four commit-sized slices and their acceptance checks.
 
 The proposed [parameter handoff extension](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#proposed-extension-parameter-handoff-to-call-arguments)
@@ -177,7 +177,7 @@ transaction driver. Schedule facts identify the routine, block, call site,
 argument byte, defining lane, final home, protected carriers and snapshot
 generation. Reconstruct them on application; stale plans cannot commit.
 Post-home register-copy cleanup continues through its existing shared path.
-Reuse the [scalar capture cleanup](MIR6502_SCALAR_CALL_ELISION_PLAN.md)
+Reuse the [scalar capture cleanup](archive/implementation-plans/mir6502/MIR6502_SCALAR_CALL_ELISION_PLAN.md)
 observation proofs for store/home deletion and the existing
 [predicate-argument proofs](../surveys/tn/call-predicate-implementation-plan.md)
 where applicable. This extension does not replace those independently qualified

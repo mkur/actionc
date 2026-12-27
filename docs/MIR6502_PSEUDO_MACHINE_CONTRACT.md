@@ -353,7 +353,7 @@ ranges carry routine/block IDs for path costing. Unknown control, internal
 cycles, lost region correspondence, or changes to other routines reject the
 trial. The callee remains emitted and receives no deletion credit. Growth,
 trial-count and conservative cycle-saving limits are described in
-`MIR6502_SMALL_LEAF_INLINER_PLAN.md`. The default configuration remains off;
+the [small leaf inliner plan](archive/implementation-plans/mir6502/MIR6502_SMALL_LEAF_INLINER_PLAN.md). The default configuration remains off;
 `optimized()` enables this cost-gated pass. Materialized CLI dumps honor the
 same profile choice as executable generation.
 
@@ -628,7 +628,7 @@ subtraction takes set or incoming carry. Invalidate the previous A value.
 Keep the read, its order, carry and all flag effects. The operand acquires
 no reusable value or ordinary-memory status.
 
-This [exception](MIR6502_POINTER_RETENTION_ZP_READ_IMPLEMENTATION_PLAN.md)
+This [exception](archive/implementation-plans/mir6502/MIR6502_POINTER_RETENTION_ZP_READ_IMPLEMENTATION_PLAN.md)
 does not apply to a helper, implicit pair write, indirect, volatile,
 opaque, hardware or raw absolute access. Use normal invalidation for
 writes and calls, normal transfer through the candidate itself and
@@ -866,8 +866,8 @@ against its fallback, then checks the combined image and occupied zero page.
 The same measurement covers both checks on an unchanged proposal. Restoring
 any growing routine requires a fresh measurement of the surviving proposal.
 Unknown cost or a failed trial retains the valid fallback.
-See [comparison-result fusion](MIR6502_COMPARE_BRANCH_FUSION_PLAN.md) and
-[captured comparisons](MIR6502_DIRECT_COMPARISONS_AND_FLAG_REUSE_PLAN.md)
+See [comparison-result fusion](archive/implementation-plans/mir6502/MIR6502_COMPARE_BRANCH_FUSION_PLAN.md) and
+[captured comparisons](archive/implementation-plans/mir6502/MIR6502_DIRECT_COMPARISONS_AND_FLAG_REUSE_PLAN.md)
 for implementation and validation.
 
 Emission owns concrete bytes and output mechanics:
@@ -1077,7 +1077,7 @@ the incoming indirect-read prefix and account for removed intermediate scratch
 definitions. Fixed pair preservation cannot justify removing parameter-home
 reloads across a call. Emission receives this typed strategy and only writes
 its carry chain and local repair branch. See the
-[implementation plan](MIR6502_POINTER_BYTE_CONSTANT_ARITHMETIC_PLAN.md).
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_POINTER_BYTE_CONSTANT_ARITHMETIC_PLAN.md).
 
 Its selected effect projection includes unknown fixed-home reads. A bounded
 old/new-operation certificate permits the entry-value read before any replaced
@@ -1133,7 +1133,7 @@ constants are rebuilt for replay, frames remain allocated, and strict final
 image savings remain required. `enable_bounded_call_pointer_retention` refines
 the existing call-retention pass; disabling that parent pass also disables
 this consumer. It does not establish a closed-entry or allocator-bounds
-contract. See the [implementation plan](MIR6502_BOUNDED_CALL_POINTER_RETENTION_PLAN.md).
+contract. See the [implementation plan](archive/implementation-plans/mir6502/MIR6502_BOUNDED_CALL_POINTER_RETENTION_PLAN.md).
 
 ### Pointer load sharing
 
@@ -1154,7 +1154,7 @@ callee exit facts and requires a strictly smaller XEX without routine/home or
 storage growth. No executable MIR form or emission heuristic is added.
 `enable_pointer_load_sharing` controls this schedule independently. Qualified
 optimized configuration enables it; conservative/default remains off. See the
-[implementation plan](MIR6502_POINTER_LOAD_SHARING_PLAN.md) and
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_POINTER_LOAD_SHARING_PLAN.md) and
 [measured applicability](benchmarks/6502-pointer-load-sharing/README.md).
 
 ### Argument setup A to X forwarding
@@ -1182,7 +1182,7 @@ retaining its source/callee admission policy and final emitted sequence.
 Final selection preserves published exits and storage, replays the proposed
 layout and requires a strictly smaller XEX. `enable_argument_x_forwarding`
 is enabled by `Mir6502Config::optimized()` and disabled by the conservative
-default. See the [implementation plan](MIR6502_ARGUMENT_X_FORWARDING_PLAN.md)
+default. See the [implementation plan](archive/implementation-plans/mir6502/MIR6502_ARGUMENT_X_FORWARDING_PLAN.md)
 and [measured results](benchmarks/6502-argument-x-forwarding/README.md).
 
 The optional `enable_argument_x_bitwise_forwarding` admits BYTE A AND/OR/XOR
@@ -1192,7 +1192,7 @@ validation reconstructs that policy against current operations. Memory/WORD
 operands and the tail vocabulary retain their previous paths. The earlier
 restricted staging selector keeps its basic policy. The optimized default
 enables this extension; the conservative default keeps it off. See the
-[implementation plan](MIR6502_ARGUMENT_X_BITWISE_PLAN.md) and
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_ARGUMENT_X_BITWISE_PLAN.md) and
 [measured results](benchmarks/6502-argument-x-bitwise/README.md).
 
 ### Callee entry flag requirements
@@ -1225,7 +1225,7 @@ all-bits projection of the same eligible entry analysis. A typed
 witness records the target, requested bits and immutable callee body; driver
 reconstruction checks the supplied snapshot and final replay uses proposed
 callee facts. Consumed input bits and published output facts must survive the
-combined proposal. See the [implementation plan](MIR6502_CALLEE_ENTRY_FLAG_SUMMARIES_PLAN.md)
+combined proposal. See the [implementation plan](archive/implementation-plans/mir6502/MIR6502_CALLEE_ENTRY_FLAG_SUMMARIES_PLAN.md)
 and [measured results](benchmarks/6502-callee-entry-flags/README.md).
 
 ### Post-home private-byte definitions
@@ -2530,7 +2530,7 @@ comparison in original leaf order. AND continues on true and OR continues
 on false. Both exits use the ordinary constant result store and return.
 The result can reuse the parameter slot after its last read. A failed
 proof leaves the entire value expression for normal expansion. See the
-[implementation plan](MIR6502_BOOLEAN_EXPRESSION_LOWERING_IMPLEMENTATION_PLAN.md).
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_BOOLEAN_EXPRESSION_LOWERING_IMPLEMENTATION_PLAN.md).
 
 ## ABI Model
 
@@ -2681,7 +2681,7 @@ unchanged. This family does not delete capture stores or homes.
 `enable_argument_staging_reduction` enables this optimized-only final selection.
 Exact code/home/XEX cost, pre-emission verification and physical-placement replay
 must accept the complete result. Failure retains the previous accepted program.
-See the [argument staging plan](MIR6502_ARGUMENT_STAGING_IMPLEMENTATION_PLAN.md).
+See the [argument staging plan](archive/implementation-plans/mir6502/MIR6502_ARGUMENT_STAGING_IMPLEMENTATION_PLAN.md).
 
 ## Scalar argument captures and pattern bindings
 

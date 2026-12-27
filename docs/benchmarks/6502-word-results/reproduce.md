@@ -2,7 +2,7 @@
 
 The [audit](README.md) uses the modern MIR6502 compiler and sample
 sources at `b01475ac` with the same pending compiler and runtime-contract
-work as the [fused-compare qualification](../../MIR6502_FUSED_COMPARE_REPAIR_IMPLEMENTATION_PLAN.md#qualification).
+work as the [fused-compare qualification](../../archive/implementation-plans/mir6502/MIR6502_FUSED_COMPARE_REPAIR_IMPLEMENTATION_PLAN.md#qualification).
 [images.py](images.py) checks all 30 XEX hashes against
 [that baseline](../6502-register-value-reuse/fused-compare-repair.csv).
 The two independently built probe compilers reproduced the same site

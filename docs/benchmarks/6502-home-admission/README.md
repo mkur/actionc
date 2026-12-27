@@ -2,7 +2,7 @@
 
 Production revision `5b1d5799`, compared with `6167df8b` and its
 [wide ABI receipt](../6502-wide-routine-abi/README.md). This qualifies the
-[home-admission implementation plan](../../MIR6502_FACT_DRIVEN_HOME_ADMISSION_IMPLEMENTATION_PLAN.md).
+[home-admission implementation plan](../../archive/implementation-plans/mir6502/MIR6502_FACT_DRIVEN_HOME_ADMISSION_IMPLEMENTATION_PLAN.md).
 
 The change connects source-home discovery to existing helper contracts and
 qualifies global/static word addresses and bounded constant word shifts.

@@ -1,5 +1,8 @@
 # MIR6502 size outlining eligibility audit
 
+> **Historical evidence.** See the [follow-up results](../6502-outlining-eligibility-release/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 26 December 2026 · Compiler `10ed5125` · [Previous qualification](../6502-generalized-outlining/README.md)
 · [Design](../../MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
 

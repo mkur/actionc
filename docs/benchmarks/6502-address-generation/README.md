@@ -1,6 +1,6 @@
 # MIR6502 address generation measurements
 
-See the [implementation plan](../../MIR6502_ADDRESS_GENERATION_IMPLEMENTATION_PLAN.md).
+See the [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_ADDRESS_GENERATION_IMPLEMENTATION_PLAN.md).
 The measurements use optimized MIR6502 at `$3000` for Mr. Robot, Boing
 and Lander and at `$2C00` for TN. Mr. Robot uses standalone. The other
 three programs use both standalone and cartridge runtimes.

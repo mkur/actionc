@@ -5,7 +5,7 @@ Snapshot date: 2026-08-15.
 Status: implemented.
 
 This is the implemented follow-up to
-`MADS_COMPATIBLE_LISTING_IMPLEMENTATION_PLAN.md`. Both generated listing
+the [fixed-origin listing plan](archive/implementation-plans/general/MADS_COMPATIBLE_LISTING_IMPLEMENTATION_PLAN.md). Both generated listing
 variants now use this re-originable contract.
 
 The implementation retains resolved relocation provenance in `CodegenOutput`,

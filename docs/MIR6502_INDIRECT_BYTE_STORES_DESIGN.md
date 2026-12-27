@@ -1,7 +1,7 @@
 # MIR6502 indirect byte stores with the destination index in Y
 
 Implemented · 27 December 2026 · Action! on Atari 8-bit · Cartridge and standalone
-· [Implementation plan](MIR6502_INDIRECT_BYTE_STORES_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_INDIRECT_BYTE_STORES_IMPLEMENTATION_PLAN.md)
 · [Production results](benchmarks/6502-displaced-stores/release/README.md)
 · [62-image audit](benchmarks/6502-displaced-stores/README.md)
 · [Pointer scratch and native indexing](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)

@@ -1,7 +1,7 @@
 # Native current-location callee admission: focused qualification
 
 2026-11-16. Implements the
-[three-slice plan](../../MIR6502_NATIVE_CURRENT_LOCATION_CALLEES_IMPLEMENTATION_PLAN.md).
+[three-slice plan](../../archive/implementation-plans/mir6502/MIR6502_NATIVE_CURRENT_LOCATION_CALLEES_IMPLEMENTATION_PLAN.md).
 Entry analysis is committed in `29ae10d2`; caller residence admission in
 `11d16f0c`. The [receipt](qualification.json) records configuration, hashes,
 selected homes, sizes, work counters and test scope.

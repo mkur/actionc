@@ -1,6 +1,6 @@
 # Parameter-to-argument handoff measurements
 
-The [implementation plan](../../MIR6502_PARAMETER_ARGUMENT_HANDOFF_IMPLEMENTATION_PLAN.md)
+The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_PARAMETER_ARGUMENT_HANDOFF_IMPLEMENTATION_PLAN.md)
 starts from compiler `471ef1c8`, with qualified leaf parameter placement enabled.
 [baseline.json](baseline.json) freezes twelve builds: TN and independent wrapper
 controls with inlining disabled/enabled, both runtimes, origins `$3000`/`$41C7`.

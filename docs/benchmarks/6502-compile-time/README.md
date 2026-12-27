@@ -9,7 +9,7 @@ The five-second goal remains open for the production compiler.
 
 ## Release timing
 
-The [implementation plan](../../MIR6502_COMPILE_TIME_IMPLEMENTATION_PLAN.md)
+The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_COMPILE_TIME_IMPLEMENTATION_PLAN.md)
 compares prebuilt release drivers on an Apple M1 Pro. We warmed each
 binary once per input, then ran four serial sweeps in alternating order.
 The interval covers source loading through XEX packaging. Each run checked
@@ -144,7 +144,7 @@ compiler without local source edits passed 13 focused tests.
 
 The [reference census](reference.json) uses the working tree at `35ef308e`.
 Its source hash matches the [analysis reuse build](../6502-analysis-reuse/measurements.json).
-The [implementation plan](../../MIR6502_COMPILE_TIME_IMPLEMENTATION_PLAN.md)
+The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_COMPILE_TIME_IMPLEMENTATION_PLAN.md)
 records the separate timing experiment.
 
 Each row below gives the code bytes for one routine in three materialized

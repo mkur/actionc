@@ -1,7 +1,7 @@
 # MIR6502 multiplication experiments
 
 [Design](../../MIR6502_MULTIPLICATION_SPECIALIZATION_DESIGN.md) ·
-[Implementation plan](../../MIR6502_MULTIPLICATION_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
+[Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_MULTIPLICATION_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
 
 ## Release qualification
 

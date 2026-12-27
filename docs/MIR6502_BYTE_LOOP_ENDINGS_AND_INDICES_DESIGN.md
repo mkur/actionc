@@ -2,7 +2,7 @@
 
 Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
 · [Release measurements](benchmarks/6502-loop-ends-and-offsets/release/README.md)
-· [Implementation plan](MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_IMPLEMENTATION_PLAN.md)
 · [62-image audit](benchmarks/6502-loop-ends-and-offsets/README.md)
 · [Late cleanup](MIR6502_LATE_CLEANUP_DESIGN.md)
 · [Branch sharing](MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
@@ -78,7 +78,7 @@ also show why loop rotation must price the resulting addresses separately.
 Remove the compare and replace the condition with `MirCond::FlagTest`
 atomically. The load cannot be a `FusedCompare` producer. Follow the
 [existing zero-test convention](../src/mir6502/materialize/ssa_lite.rs#L3893)
-and keep the [producer verifier](MIR6502_FUSED_COMPARE_REPAIR_IMPLEMENTATION_PLAN.md)
+and keep the [producer verifier](archive/implementation-plans/mir6502/MIR6502_FUSED_COMPARE_REPAIR_IMPLEMENTATION_PLAN.md)
 strict. Do not infer the predicate from block order or a listing.
 
 ### Adjust a byte index in Y

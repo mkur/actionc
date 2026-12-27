@@ -2,9 +2,9 @@
 
 Implemented 25–26 December 2026 · Optimized Atari 6502 · Cartridge and standalone
 · [Original qualification](benchmarks/6502-generalized-outlining/README.md)
-· [Original implementation plan](MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md)
+· [Original implementation plan](archive/implementation-plans/mir6502/MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md)
 · [Outlining eligibility](#outlining-eligibility)
-· [Extension plan](MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
+· [Extension plan](archive/implementation-plans/mir6502/MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
 · [Optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#repeated-address-calculations)
 · [Address outlining](MIR6502_ADDRESS_OUTLINING_DESIGN.md)
 · [Current machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
@@ -132,7 +132,7 @@ live. A tail jump to `Relpos` solves only the last call.
 
 Implemented 26 December 2026 · [Audit](benchmarks/6502-outlining-eligibility/README.md)
 · [Release qualification](benchmarks/6502-outlining-eligibility-release/README.md)
-· [Implementation plan](MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
 
 Keep two independent decisions in MIR6502. The helper jumps to the same
 callee at its current linked entry. The shared prefix must work at a new

@@ -1,6 +1,6 @@
 # Callee entry flag summaries measured results
 
-The [four-slice implementation](../../MIR6502_CALLEE_ENTRY_FLAG_SUMMARIES_PLAN.md)
+The [four-slice implementation](../../archive/implementation-plans/mir6502/MIR6502_CALLEE_ENTRY_FLAG_SUMMARIES_PLAN.md)
 refines incoming flag facts for generalized argument A to X forwarding.
 `enable_precise_callee_entry_flags` is enabled by
 `Mir6502Config::optimized()` and disabled by the conservative default.

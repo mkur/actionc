@@ -2,7 +2,7 @@
 
 The frozen baseline is compiler revision `7f7778f6`, with source, dependency,
 compiler executable and image hashes in [baseline.json](baseline.json).
-The [implementation plan](../../MIR6502_WORD_LOAD_SHARING_IMPLEMENTATION_PLAN.md)
+The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_WORD_LOAD_SHARING_IMPLEMENTATION_PLAN.md)
 specifies four slices and an 18-byte ALLOCATE target.
 
 The retaining client is

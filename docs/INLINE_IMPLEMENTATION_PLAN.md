@@ -27,7 +27,7 @@ both IR sweeps, the full VM suite, exhaustive arithmetic and matched full-frame
 controls pass. Measurements and supported fallback behavior are recorded in
 [the rollout audit](INLINE_Q4_12_VALIDATION.md).
 
-Subsequent [comparison-branch selection](MIR6502_COMPARE_BRANCH_FUSION_PLAN.md)
+Subsequent [comparison-branch selection](archive/implementation-plans/mir6502/MIR6502_COMPARE_BRANCH_FUSION_PLAN.md)
 changes emitted layout and permits a costed fallback for the single `MulFloor`
 site. The three-site acceptance measurements below describe the original
 rollout; both square sites remain required by the current standalone regression.
@@ -109,7 +109,7 @@ Three representation details matter:
    sequence must survive expansion and participate in path matching.
 
 Related contracts are documented in
-[the existing inliner plan](MIR6502_SMALL_LEAF_INLINER_PLAN.md) and
+[the existing inliner plan](archive/implementation-plans/mir6502/MIR6502_SMALL_LEAF_INLINER_PLAN.md) and
 [the MIR6502 contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md).
 
 ## Ownership and invariants
@@ -300,7 +300,7 @@ impact, including retained bodies. The current comparison baseline is
 20,769,965 cycles for the 640-point grid with 6,167 updates, and 532,548,330 for
 the original 16,000-point grid with 151,649 updates. Rebuild the no-inline control
 alongside the candidate; do not mix resolutions or rely only on old totals.
-See [the Oscar64 comparison](OSCAR64_MANDELBROT_CODEGEN_COMPARISON.md).
+See [the Oscar64 comparison](archive/reviews/OSCAR64_MANDELBROT_CODEGEN_COMPARISON.md).
 
 Keep permanent regression cases small and focused. Save generated listings and
 profiling artifacts under ignored `build/`, not as new copies throughout the VM

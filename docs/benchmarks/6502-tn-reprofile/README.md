@@ -1,5 +1,8 @@
 # MIR6502 TN profile after placement consolidation and delayed callee analysis
 
+> **Historical evidence.** See the [follow-up results](../6502-compile-time/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 20 December 2026 · Working tree based on `c6c70b38` · [Measurements](measurements.json)
 
 The optimized release compiler took **13.74 seconds** to compile
@@ -115,7 +118,7 @@ internal layout probes together took 0.30 seconds. Adding those nested
 costs to the emission total would count the same time twice.
 
 Across all 96 pre-emission checks, 55 inputs matched the preceding check
-in that phase. The [implementation plan](../../MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md)
+in that phase. The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md)
 limits reuse to unchanged programs with the same phase, binding state and
 origin. The [follow-up measurements](../6502-analysis-reuse/README.md)
 found 57 reusable checks within these lifetimes, including nonconsecutive

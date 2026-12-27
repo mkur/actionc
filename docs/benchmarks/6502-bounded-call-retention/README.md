@@ -12,7 +12,7 @@ bounded arena or a closed-entry contract. The proof does not assume those
 facts. Its four fresh TN/TNDBG cartridge/standalone images remain byte-identical
 to the preceding qualified images, including the required post-copy reloads.
 
-Implemented through the [three-slice plan](../../MIR6502_BOUNDED_CALL_POINTER_RETENTION_PLAN.md).
+Implemented through the [three-slice plan](../../archive/implementation-plans/mir6502/MIR6502_BOUNDED_CALL_POINTER_RETENTION_PLAN.md).
 The facts and consumer are committed as `dbeac306` and `60d456f8`; the final
 qualification enables the optimized default and rejects incoming-flag readers.
 [baseline.json](baseline.json) freezes the neutral listing controls at

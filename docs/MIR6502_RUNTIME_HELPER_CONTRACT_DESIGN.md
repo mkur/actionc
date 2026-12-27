@@ -2,12 +2,12 @@
 
 The shared contracts were implemented and qualified on 17 November 2026.
 [Specializing SArgs capture](#specializing-sargs-capture) was implemented
-on 23 December 2026. See the [implementation plan](MIR6502_SARGS_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
+on 23 December 2026. See the [implementation plan](archive/implementation-plans/mir6502/MIR6502_SARGS_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
 and [original results](benchmarks/6502-sargs/README.md#selection-results).
 The [modern BREAK policy](ATARI_BREAK_POLICY_DESIGN.md) superseded the polling
 implementation on 24 December. See the [new results](benchmarks/6502-break/README.md).
 
-The [implementation plan](MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md)
 delivers SArgs capture support first, followed by arithmetic helpers and selected
 standard-library contracts, with focused qualification after each slice.
 See the [coverage inventory](MIR6502_RUNTIME_LIBRARY_CONTRACT_COVERAGE.md) for

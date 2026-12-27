@@ -1,7 +1,7 @@
 # Byte loop endings and displaced indices on Atari 6502
 
 26 December 2026 · `-Os` · [Design](../../../MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_DESIGN.md)
-· [Plan](../../../MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_IMPLEMENTATION_PLAN.md)
+· [Plan](../../../archive/implementation-plans/mir6502/MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_IMPLEMENTATION_PLAN.md)
 · [Audit](../README.md) · [Reproduction](REPRODUCE.md)
 
 **27 of 62 XEXs shrank by 319 bytes in total.** The other 35 remained

@@ -5,7 +5,7 @@ uses can be served by its incoming register keeps that register when another
 parameter in the same routine moves to zero page. MIR6502 records this
 decision in the existing parameter binding table.
 [Parameter home selection](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#parameter-identity-and-location-roles) ·
-[Implementation plan](MIR6502_MIXED_PARAMETER_FRAMES_IMPLEMENTATION_PLAN.md)
+[Implementation plan](archive/implementation-plans/mir6502/MIR6502_MIXED_PARAMETER_FRAMES_IMPLEMENTATION_PLAN.md)
 
 ## Plot7
 
@@ -21,7 +21,7 @@ relocation check rejected that trial because `y` had no previous address.
 The mixed frame gives `x` a ZP byte and keeps the `yLoc` index in X until
 its first use. The selected image now has 36 named ZP homes in both Atari
 runtimes.
-[Qualification results](MIR6502_MIXED_PARAMETER_FRAMES_IMPLEMENTATION_PLAN.md#qualification-results)
+[Qualification results](archive/implementation-plans/mir6502/MIR6502_MIXED_PARAMETER_FRAMES_IMPLEMENTATION_PLAN.md#qualification-results)
 
 ## Binding and entry capture
 

@@ -21,12 +21,12 @@ read or definite overwrite. An unbounded pointee can address a fixed local.
 Globals, overlapping declarations and virtual allocations retain their existing
 reservations. The verifier replays the proof on the retained and expanded MIR
 in their corresponding layouts. The ordinary optimized configuration keeps
-exclusive placement. [Qualification and implementation plan](MIR6502_FIXED_ZP_LOCAL_SHARING_PLAN.md)
+exclusive placement. [Qualification and implementation plan](archive/implementation-plans/mir6502/MIR6502_FIXED_ZP_LOCAL_SHARING_PLAN.md)
 
 The optimized selector checks each ordinary memory home against the selected
 instructions, including in leaf routines and the program entry. A call with
 unknown returning writes can exclude every pool byte for a crossing value.
-[Implementation plan](MIR6502_DEFAULT_ZP_HOME_IMPLEMENTATION_PLAN.md) · [Selector](../src/mir6502/parameter_homes/cross_call.rs) · [TN and TNDBG qualification](benchmarks/6502-default-zp-homes/README.md)
+[Implementation plan](archive/implementation-plans/mir6502/MIR6502_DEFAULT_ZP_HOME_IMPLEMENTATION_PLAN.md) · [Selector](../src/mir6502/parameter_homes/cross_call.rs) · [TN and TNDBG qualification](benchmarks/6502-default-zp-homes/README.md)
 
 ## Allocating a home
 
@@ -193,12 +193,12 @@ bindings and call contracts. Recheck explicit observations of the old inline
 addresses and the proposed ZP byte against both layouts. Keep the existing
 whole-image cost check and rollback. [Placement and replay](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#loop-carried-compiler-spills)
 
-The [spill placement implementation plan](MIR6502_LIFETIME_AWARE_SPILL_PLACEMENT_IMPLEMENTATION_PLAN.md) covers cross-routine reuse first, followed by sharing within a frame and TN qualification.
+The [spill placement implementation plan](archive/implementation-plans/mir6502/MIR6502_LIFETIME_AWARE_SPILL_PLACEMENT_IMPLEMENTATION_PLAN.md) covers cross-routine reuse first, followed by sharing within a frame and TN qualification.
 
 The early block-local allocator can put a compiler-owned byte in ZP when each
 value held there dies before an intervening call and the call does not read
 the byte. A definite store can start a new lifetime in the same slot after
-the call. [Implementation plan](MIR6502_BLOCK_LOCAL_SPILL_CALL_LIVENESS_PLAN.md) · [Measured results](benchmarks/6502-block-local-spill-calls/README.md)
+the call. [Implementation plan](archive/implementation-plans/mir6502/MIR6502_BLOCK_LOCAL_SPILL_CALL_LIVENESS_PLAN.md) · [Measured results](benchmarks/6502-block-local-spill-calls/README.md)
 
 ## TN examples
 

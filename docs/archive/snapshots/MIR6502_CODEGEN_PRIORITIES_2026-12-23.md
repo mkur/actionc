@@ -38,8 +38,8 @@ address either refusal.
 |---|---|---|
 | 1. Shorten generated MultB (done) | 290 → 171 cycles on average, 43 → 32 bytes. LIPSUM saves 20–28%, Lander DrawDigit 11%, standalone TN SwapWin 9% and four-enemy practice 4.2%. | Rotate the partial product through A and the low byte. Preserve scratch and the ABI. Check flag consumers, all 65,536 pairs and linked decisions on both runtimes. |
 | 2. Recognize an unsigned extension followed by the other byte load (done) | MONTECARLO improves 14.6% alone and 40.5% with priority 1. | Use the same proof in candidate discovery and selection. Preserve both original reads and compare linked sizes. |
-| 3. [Scale a bounded index and use Y for the column](../../MIR6502_ROW_ADDRESS_IMPLEMENTATION_PLAN.md) (done) | Five Mr. Robot loads save 131 bytes with the original products. The compiler selects one shared table and saves 80 bytes and 14.45% of four-enemy cycles. | Keep an indexed fallback for unbounded products and observable helper scratch. Require a smaller linked image and replay the proof after placement. |
-| 4. [Remove copies and simplify comparisons](../../MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md) (done) | Direct stores save 20% in GUESSING. High-byte comparisons save about 8% in both sieves. Folding the index saves 11.2% in BSORT while keeping the read. | Check both result lanes and preserve observable reads. The BSORT swap still reads its right operand twice. |
+| 3. [Scale a bounded index and use Y for the column](../implementation-plans/mir6502/MIR6502_ROW_ADDRESS_IMPLEMENTATION_PLAN.md) (done) | Five Mr. Robot loads save 131 bytes with the original products. The compiler selects one shared table and saves 80 bytes and 14.45% of four-enemy cycles. | Keep an indexed fallback for unbounded products and observable helper scratch. Require a smaller linked image and replay the proof after placement. |
+| 4. [Remove copies and simplify comparisons](../implementation-plans/mir6502/MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md) (done) | Direct stores save 20% in GUESSING. High-byte comparisons save about 8% in both sieves. Folding the index saves 11.2% in BSORT while keeping the read. | Check both result lanes and preserve observable reads. The BSORT swap still reads its right operand twice. |
 | 5. [Carry private loop counters in registers](../../MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md) | Boing saves 11.8% using X while retaining both full addresses. Lander saves 17.7% using Y. | Prove counter privacy and register liveness across the loop and on exit. Keep the existing scratch and bus restrictions. |
 
 For **image size**, the largest measured opportunities are still
@@ -88,7 +88,7 @@ ticks with four enemies. The experiments overlap.
    where the base, index and physical pair remain valid. The experiment
    suggests 1,104 fewer instruction bytes before relinking. The separate
    1,820-byte XEX saving required rewriting the source as parallel arrays.
-2. **Pointer operands.** Extend the [fixed ZP selector](../../MIR6502_FIXED_ZP_POINTER_INDEX_PLAN.md)
+2. **Pointer operands.** Extend the [fixed ZP selector](../implementation-plans/mir6502/MIR6502_FIXED_ZP_POINTER_INDEX_PLAN.md)
    to eligible compiler-assigned pairs. Use TN's `Range` and Lander's
    `BlitXor` for direct `(zp),Y` accesses. Then tackle Boing's case where
    one pointer lives in ordinary memory. Preserve access order, pointer

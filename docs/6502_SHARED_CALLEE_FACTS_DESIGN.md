@@ -74,7 +74,7 @@ inside the call. Home selection uses the native screen
 store's ordinary pointer effect when checking a private caller object. The
 reviewed writes to `$A0` and `$E6/$E7` still exclude overlapping homes.
 [Caller-home design](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#ordinary-pointer-writes-across-calls) ·
-[TN qualification](MIR6502_CROSS_CALL_POINTER_WRITES_IMPLEMENTATION_PLAN.md#tn-qualification)
+[TN qualification](archive/implementation-plans/mir6502/MIR6502_CROSS_CALL_POINTER_WRITES_IMPLEMENTATION_PLAN.md#tn-qualification)
 
 ## Composing reviewed inline blocks
 
@@ -312,5 +312,5 @@ callee homes and opaque normal-return guarantees. General memory effects can
 remain open even when the allocator can prove a particular home survives.
 [ZP allocation and the PopUp example](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#tn-examples)
 
-The [write-through implementation plan](MIR6502_WRITE_THROUGH_CONTRACTS_IMPLEMENTATION_PLAN.md)
+The [write-through implementation plan](archive/implementation-plans/mir6502/MIR6502_WRITE_THROUGH_CONTRACTS_IMPLEMENTATION_PLAN.md)
 covers native inference, call-site checks and TN qualification.

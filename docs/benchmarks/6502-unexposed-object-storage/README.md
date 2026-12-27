@@ -2,7 +2,7 @@
 
 2026-11-15. Implements the
 [design](../../MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md) and
-[plan](../../MIR6502_UNEXPOSED_OBJECT_STORAGE_IMPLEMENTATION_PLAN.md).
+[plan](../../archive/implementation-plans/mir6502/MIR6502_UNEXPOSED_OBJECT_STORAGE_IMPLEMENTATION_PLAN.md).
 
 ## Implementation
 

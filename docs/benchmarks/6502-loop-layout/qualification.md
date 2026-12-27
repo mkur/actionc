@@ -1,7 +1,7 @@
 # MIR6502 loop layout qualification
 
 24 December 2026 · [Design](../../MIR6502_LOOP_LAYOUT_DESIGN.md)
-· [Plan](../../MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md)
+· [Plan](../../archive/implementation-plans/mir6502/MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md)
 · [30 paired images](images.csv) · [Linked executions](linked.csv)
 
 **Enable loop layout in `Mir6502Config::optimized()` for both runtimes.**

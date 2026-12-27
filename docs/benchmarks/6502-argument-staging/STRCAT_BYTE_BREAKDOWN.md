@@ -117,7 +117,7 @@ carry repair. The two pre-call setups of original pointers cost 17 bytes; `t`
 is also read from its home during `t+1` calculation. Eliminating duplicate
 home reads needs proof that intervening argument writes cannot alias that home.
 
-The [pointer byte constant arithmetic plan](../../MIR6502_POINTER_BYTE_CONSTANT_ARITHMETIC_PLAN.md)
+The [pointer byte constant arithmetic plan](../../archive/implementation-plans/mir6502/MIR6502_POINTER_BYTE_CONSTANT_ARITHMETIC_PLAN.md)
 defines four slices for the first local `+1` fusion, including its target MIR
 contract, machine-state and memory proofs, execution checks and final costing.
 

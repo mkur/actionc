@@ -2,7 +2,7 @@
 
 Focused qualification, 2026-11-15, against `0880cd2f`. Selector slice:
 `6e2a37d4`. Implements the [design extension](../../MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#proposed-extension-multiple-calls-to-leaf-routines)
-and [two-slice plan](../../MIR6502_MULTIPLE_LEAF_CALL_HOMES_IMPLEMENTATION_PLAN.md).
+and [two-slice plan](../../archive/implementation-plans/mir6502/MIR6502_MULTIPLE_LEAF_CALL_HOMES_IMPLEMENTATION_PLAN.md).
 
 `enable_multiple_leaf_call_homes` is enabled in optimized configuration and off
 in conservative configuration. Eligible callers with one or several direct leaf

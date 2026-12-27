@@ -1,8 +1,11 @@
 # Parameter home selection measurements
 
+> **Historical evidence.** See the [parameter home selection contract](../../MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 Slice 0 baseline, compiler revision `8039b30b`, 2026-11-14. No placement
 optimization is enabled in this receipt. See the
-[implementation plan](../../MIR6502_PARAMETER_HOME_SELECTION_IMPLEMENTATION_PLAN.md).
+[implementation plan](../../archive/implementation-plans/mir6502/MIR6502_PARAMETER_HOME_SELECTION_IMPLEMENTATION_PLAN.md).
 
 The [baseline receipt](baseline.json) records 12 complete executable cases,
 source/compiler hashes, image hashes, routine code and parameter storage, and
@@ -110,5 +113,5 @@ binaries remain under ignored build storage. The feature is enabled for optimize
 builds and disabled in the conservative configuration. The
 [qualification receipt](qualification.json) records passing unit, integration
 and VM targets, reproduction commands and validation scope; the
-[implementation plan](../../MIR6502_PARAMETER_HOME_SELECTION_IMPLEMENTATION_PLAN.md)
+[implementation plan](../../archive/implementation-plans/mir6502/MIR6502_PARAMETER_HOME_SELECTION_IMPLEMENTATION_PLAN.md)
 records the slice results.

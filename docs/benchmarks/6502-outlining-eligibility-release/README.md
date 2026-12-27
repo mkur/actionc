@@ -1,7 +1,7 @@
 # MIR6502 size outlining eligibility release
 
 26 December 2026 · [Design](../../MIR6502_GENERALIZED_OUTLINING_DESIGN.md#outlining-eligibility)
-· [Implementation plan](../../MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_OUTLINING_ELIGIBILITY_IMPLEMENTATION_PLAN.md)
 · [Eligibility audit](../6502-outlining-eligibility/README.md)
 · [Images](images.csv) · [Selection](selection.csv) · [Work](work.csv) · [Timings](compile-time.csv)
 

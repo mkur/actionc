@@ -5,7 +5,7 @@ into a routine's parameters must leave a pending BREAK alone. Give programs
 an explicit `SYS.CheckBreak()` to handle it at a predictable point. Keep the
 original entry behavior in the legacy profile.
 
-[Implementation plan](ATARI_BREAK_POLICY_IMPLEMENTATION_PLAN.md) · [Results](benchmarks/6502-break/README.md)
+[Implementation plan](archive/implementation-plans/mir6502/ATARI_BREAK_POLICY_IMPLEMENTATION_PLAN.md) · [Results](benchmarks/6502-break/README.md)
 
 ## Why change it
 

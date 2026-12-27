@@ -3,7 +3,7 @@
 Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
 · [Release results](benchmarks/6502-branch-destinations/release/README.md)
 · [Branch audit](benchmarks/6502-branch-destinations/README.md)
-· [Implementation plan](MIR6502_BRANCH_DESTINATION_SHARING_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_BRANCH_DESTINATION_SHARING_IMPLEMENTATION_PLAN.md)
 · [Outlining](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
 · [Loop layout](MIR6502_LOOP_LAYOUT_DESIGN.md)
 

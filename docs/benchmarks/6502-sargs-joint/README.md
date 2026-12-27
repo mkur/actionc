@@ -1,7 +1,7 @@
 # Direct SArgs stores on cartridge and standalone
 
 24 December 2026 · [Design](../../MIR6502_SARGS_DIRECT_STORES_DESIGN.md)
-· [Plan](../../MIR6502_SARGS_DIRECT_STORES_IMPLEMENTATION_PLAN.md)
+· [Plan](../../archive/implementation-plans/mir6502/MIR6502_SARGS_DIRECT_STORES_IMPLEMENTATION_PLAN.md)
 · [Image matrix](matrix.csv) · [VM measurements](ticks.csv)
 
 **Mr. Robot saves eight bytes on each runtime and 11,724 cycles over

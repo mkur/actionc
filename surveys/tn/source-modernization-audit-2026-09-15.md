@@ -176,7 +176,7 @@ diagnostic behavior. At the baseline, neither root nor LIB declared TYPE, CONST,
 CASE, VOLATILE or USE. Much of the useful modernization is making existing
 data layouts and control flow explicit.
 
-This is a source audit. The existing [NIR optimization note](../../docs/NIR_TN_OPTIMIZATION_NOTE.md)
+This is a source audit. The existing [NIR optimization note](../../docs/archive/notes/NIR_TN_OPTIMIZATION_NOTE.md)
 and MIR listing audits address compiler optimization separately.
 
 Implementation update: the directory migration is complete in both maintained

@@ -1,6 +1,6 @@
 # Direct word-result stores in the compiler
 
-25 December 2026 · [Plan](../../MIR6502_DIRECT_WORD_RESULTS_IMPLEMENTATION_PLAN.md)
+25 December 2026 · [Plan](../../archive/implementation-plans/mir6502/MIR6502_DIRECT_WORD_RESULTS_IMPLEMENTATION_PLAN.md)
 · [Original audit](README.md) · [Linked images](linked.csv)
 · [VM at normal origins](linked-vm.csv) · [VM at `$3080`](linked-alt.csv)
 · [py65](linked-demos.csv)

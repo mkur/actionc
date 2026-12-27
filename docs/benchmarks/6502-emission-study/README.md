@@ -1,7 +1,7 @@
 # MIR6502 emission study evidence
 
 22 December 2026 · [Design recommendation](../../MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
-· [Study plan](../../MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
+· [Study plan](../../archive/implementation-plans/mir6502/MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
 
 * [Accounting](ACCOUNTING.md) explains the [181 requests](requests.csv) and
   [50 late selector invocations](selectors.csv). [Work](work.csv) separates actual

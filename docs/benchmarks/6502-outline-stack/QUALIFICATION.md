@@ -1,6 +1,6 @@
 # MIR6502 stack checks for shared address calculations
 
-25 December 2026 · [Implementation plan](../../MIR6502_OUTLINE_STACK_IMPLEMENTATION_PLAN.md)
+25 December 2026 · [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_OUTLINE_STACK_IMPLEMENTATION_PLAN.md)
 · [Original audit](README.md) · [32 production pairs](qualification.csv)
 
 **Keep both rules enabled for optimized `-Os` builds.** TN gets another

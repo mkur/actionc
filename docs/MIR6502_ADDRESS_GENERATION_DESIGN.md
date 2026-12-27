@@ -11,7 +11,7 @@ This note covers the first three [original priorities](archive/snapshots/MIR6502
 The [implementation results](benchmarks/6502-address-generation/README.md)
 give the accepted cases, the remaining alias barriers and the cost of the
 rejected row expansion.
-The [implementation plan](MIR6502_ADDRESS_GENERATION_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_ADDRESS_GENERATION_IMPLEMENTATION_PLAN.md)
 orders the changes and defines the checks for each slice.
 Keep the Action! record layout, evaluation order, ABI and ZP allocation
 policy unchanged. Use the existing analyses and rewrite stages. No new
@@ -99,7 +99,7 @@ support. Unknown bounds retain full-width semantics.
 
 ## Pointer operands and repeated fields
 
-Extend [fixed ZP access](MIR6502_FIXED_ZP_POINTER_INDEX_PLAN.md) and
+Extend [fixed ZP access](archive/implementation-plans/mir6502/MIR6502_FIXED_ZP_POINTER_INDEX_PLAN.md) and
 [record base reuse](../surveys/tn/record-base-reuse-plan.md) at the point
 where the selected physical homes are known.
 

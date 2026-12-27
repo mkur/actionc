@@ -4,7 +4,7 @@
 reachable code can change the dispatch or introduce an unaccounted path
 to it. Both Toolkit CIRCLE demos now receive the same placement as their
 declared-vector controls without a source declaration. See the
-[implementation plan and measurements](MIR6502_ERROR_VECTOR_PRESERVATION_IMPLEMENTATION_PLAN.md#qualification).
+[implementation plan and measurements](archive/implementation-plans/mir6502/MIR6502_ERROR_VECTOR_PRESERVATION_IMPLEMENTATION_PLAN.md#qualification).
 
 ## What the compiler can assume
 

@@ -2,7 +2,7 @@
 
 Qualified 2026-11-17. Production revision `0da788d6`, compared with the starting
 revision `0a291ceb`. This completes slice 9 of the
-[implementation plan](../../MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md).
+[implementation plan](../../archive/implementation-plans/mir6502/MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md).
 The [coverage inventory](../../MIR6502_RUNTIME_LIBRARY_CONTRACT_COVERAGE.md)
 records supported contracts and remaining library dependencies.
 
@@ -72,7 +72,7 @@ Work counters and trace manifests are retained in the receipt.
 
 ## Validation
 
-The [per-slice checks](../../MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md#implementation-checks)
+The [per-slice checks](../../archive/implementation-plans/mir6502/MIR6502_RUNTIME_HELPER_CONTRACT_IMPLEMENTATION_PLAN.md#implementation-checks)
 cover signatures, selected bindings, stale dependencies, SArgs capture,
 arithmetic, fault paths, exposed/numeric buffers and both library providers.
 Final qualification broadened within MIR6502:

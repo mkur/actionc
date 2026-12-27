@@ -1,6 +1,6 @@
 # MIR6502 inlining cost
 
-22 December 2026 · [Implementation plan](../../MIR6502_INLINING_COST_IMPLEMENTATION_PLAN.md)
+22 December 2026 · [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_INLINING_COST_IMPLEMENTATION_PLAN.md)
 · [Selection contract](../../MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining)
 
 The optimized standalone Mr. Robot practice build at $3000 needed **five

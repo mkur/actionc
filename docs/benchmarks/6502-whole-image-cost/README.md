@@ -2,7 +2,7 @@
 
 Qualified 2026-11-15. Compiler change: `65b223ce`; previous compiler baseline:
 `8626beff`. Implements the [design refinement](../../MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#proposed-refinement-whole-image-cost-acceptance)
-and [two-slice plan](../../MIR6502_WHOLE_IMAGE_COST_IMPLEMENTATION_PLAN.md).
+and [two-slice plan](../../archive/implementation-plans/mir6502/MIR6502_WHOLE_IMAGE_COST_IMPLEMENTATION_PLAN.md).
 
 Both final cost guards now accept a verified candidate when its complete packaged
 image is strictly smaller. Individual routine growth is reported without vetoing

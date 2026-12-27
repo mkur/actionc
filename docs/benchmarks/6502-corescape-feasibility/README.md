@@ -1,5 +1,8 @@
 # Corescape port feasibility for Action! on a PAL Atari XL/XE
 
+> **Historical study.** See the [feasibility measurements](results.txt) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 21 December 2026 · [Oscar64 source at `c29b2a3`](https://github.com/drmortalwombat/corescape/tree/c29b2a3bfcf670c6724bb3e3723ee5a00bb7b1b9) · [VM measurements](results.txt)
 
 **Defer the port until a renderer can handle overlapping enemies on a

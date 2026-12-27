@@ -237,7 +237,7 @@ record both the extra copy space and the cycle cost.
 
 ### Whole-image decisions
 
-Keep the [whole-image placement and cleanup comparisons](MIR6502_WHOLE_IMAGE_COST_IMPLEMENTATION_PLAN.md)
+Keep the [whole-image placement and cleanup comparisons](archive/implementation-plans/mir6502/MIR6502_WHOLE_IMAGE_COST_IMPLEMENTATION_PLAN.md)
 and [size-neutral loop layout](MIR6502_LOOP_LAYOUT_DESIGN.md) on their
 own acceptance and replay rules. Only the speed goal may trade one
 cycle on a [guard that bypasses a loop](MIR6502_LOOP_LAYOUT_DESIGN.md#guarded-loops-under-the-speed-goal)

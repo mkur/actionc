@@ -1,5 +1,8 @@
 # MIR6502 generated code after shared indexing and byte products
 
+> **Historical evidence.** See the [follow-up results](../6502-multiplication-specializations/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 23 December 2026 · Atari 6502 · Clean compiler and inputs at `b6a2cf4b`
 
 **Shorten the compiler-generated unsigned byte multiplier first.** A

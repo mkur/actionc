@@ -1,7 +1,7 @@
 # MIR6502 direct SArgs parameter stores
 
 Implemented · 24 December 2026 · Atari modern profile · Cartridge and standalone
-· [Implementation plan](MIR6502_SARGS_DIRECT_STORES_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_SARGS_DIRECT_STORES_IMPLEMENTATION_PLAN.md)
 · [Qualification](benchmarks/6502-sargs-joint/README.md)
 
 **Decide whether the selected captures can omit their staging stores

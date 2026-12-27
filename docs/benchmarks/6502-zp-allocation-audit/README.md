@@ -1,5 +1,8 @@
 # MIR6502 zero-page allocation audit
 
+> **Historical evidence.** See the [follow-up results](../6502-placement-and-callee-analysis/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 20 December 2026 · Working tree based on `62cbf55c` · [Measurements](measurements.json)
 
 **Keep the placement rules and simplify when the backend runs them.** Across

@@ -1,7 +1,7 @@
 # MIR6502 direct zero-page pointer access qualification
 
 25 December 2026 · [Design](../../MIR6502_DIRECT_ZP_POINTER_HOMES_DESIGN.md)
-· [Implementation plan](../../MIR6502_DIRECT_ZP_POINTER_HOMES_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_DIRECT_ZP_POINTER_HOMES_IMPLEMENTATION_PLAN.md)
 · [Image comparisons](images.csv) · [Compiler work](work.csv)
 
 **Keep direct access enabled for all optimized goals.** TN gains 83 bytes

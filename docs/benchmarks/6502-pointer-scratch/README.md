@@ -1,6 +1,6 @@
 # MIR6502 native indexed byte copies
 
-23 December 2026 · [Design](../../MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md) · [Implementation plan](../../MIR6502_POINTER_SCRATCH_OBSERVATION_IMPLEMENTATION_PLAN.md)
+23 December 2026 · [Design](../../MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md) · [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_POINTER_SCRATCH_OBSERVATION_IMPLEMENTATION_PLAN.md)
 
 The compiler now generates a **58-byte Blit** for the unchanged
 [Boing source](../../../samples/reaction/boing.act#L170). It saves 26

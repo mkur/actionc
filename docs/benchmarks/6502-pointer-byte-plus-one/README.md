@@ -1,7 +1,7 @@
 # Pointer byte increment fusion: measured results
 
 Measured 2026-11-11 following the
-[four-slice plan](../../MIR6502_POINTER_BYTE_CONSTANT_ARITHMETIC_PLAN.md).
+[four-slice plan](../../archive/implementation-plans/mir6502/MIR6502_POINTER_BYTE_CONSTANT_ARITHMETIC_PLAN.md).
 [baseline.json](baseline.json) freezes the preceding compiler and eight image
 controls; [results.json](results.json) records the new source/image hashes,
 routine/image sizes, storage, site counts, timings and execution observations.

@@ -1,5 +1,8 @@
 # MIR6502 compile time after layout transfer
 
+> **Historical evidence.** See the [follow-up results](production.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 23 December 2026 · Workspace at `47957c3e` · [Previous measurements](../6502-layout-transfer/README.md)
 · [Production results](production.md)
 

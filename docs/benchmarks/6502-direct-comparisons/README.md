@@ -106,5 +106,5 @@ cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test dir
 ```
 
 Large images, MIR, entry tables and raw metrics stay under ignored
-`build/direct-comparisons/`. The [implementation plan](../../MIR6502_DIRECT_COMPARISONS_AND_FLAG_REUSE_PLAN.md)
+`build/direct-comparisons/`. The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_DIRECT_COMPARISONS_AND_FLAG_REUSE_PLAN.md)
 records the slices, proof boundaries and remaining scope.

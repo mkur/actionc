@@ -1,6 +1,6 @@
 # MIR6502 pointer scratch and native indexed accesses
 
-Implemented · [Compiler results](benchmarks/6502-pointer-scratch/README.md) · [Implementation plan](MIR6502_POINTER_SCRATCH_OBSERVATION_IMPLEMENTATION_PLAN.md) · 23 December 2026 · Audited at `844cf2c6`
+Implemented · [Compiler results](benchmarks/6502-pointer-scratch/README.md) · [Implementation plan](archive/implementation-plans/mir6502/MIR6502_POINTER_SCRATCH_OBSERVATION_IMPLEMENTATION_PLAN.md) · 23 December 2026 · Audited at `844cf2c6`
 
 **Use unguarded `(zp),Y` for eligible ordinary byte copies.** A runtime
 pointer may cross a page. Its address need not be known at compile time.

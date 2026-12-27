@@ -1,6 +1,6 @@
 # MIR6502 placement and callee analysis qualification
 
-The [implementation plan](../../MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
+The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
 isolates two decisions. The [run record](measurements.json) includes inputs,
 effective settings, trials, packaged sizes, hashes, work counters, decline
 reasons, VM results and the raw timing samples.

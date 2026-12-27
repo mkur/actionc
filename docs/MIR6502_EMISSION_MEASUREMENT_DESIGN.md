@@ -1,8 +1,8 @@
 # MIR6502 measurement and whole-program emission
 
 22 December 2026 · Study complete · Selector-local reuse implemented
-· [Study plan](MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
-· [Selector-local implementation plan](MIR6502_SELECTOR_LOCAL_MEASUREMENT_REUSE_IMPLEMENTATION_PLAN.md)
+· [Study plan](archive/implementation-plans/mir6502/MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
+· [Selector-local implementation plan](archive/implementation-plans/mir6502/MIR6502_SELECTOR_LOCAL_MEASUREMENT_REUSE_IMPLEMENTATION_PLAN.md)
 · [Reproducible evidence](benchmarks/6502-emission-study/README.md)
 · [Production results](benchmarks/6502-selector-reuse/README.md)
 

@@ -1,5 +1,8 @@
 # MIR6502 verification and emission reuse
 
+> **Historical evidence.** See the [follow-up results](../6502-emission-study/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 22 December 2026 · [After inlining](../6502-inlining-cost/README.md)
 · [Earlier TN experiment](../6502-tn-post-lazy/README.md#verification-experiment)
 
@@ -103,7 +106,7 @@ Routine growth and packaged load size still answer different questions.
 
 ## Recommended sequence
 
-The [design study plan](../../MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
+The [design study plan](../../archive/implementation-plans/mir6502/MIR6502_EMISSION_DESIGN_STUDY_PLAN.md)
 will compare this approach with eliminating emission requests at their
 call sites and computing exact sizes without producing an image.
 
@@ -157,7 +160,7 @@ other verification phases, replay decisions and final emission still run.
 
 Full program comparisons and cloning are included in the control timings.
 Their use here measures an opportunity. The [existing ownership
-rules](../../MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md#reuse-boundaries)
+rules](../../archive/implementation-plans/mir6502/MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md#reuse-boundaries)
 expire verification at the end of the borrow and require fresh emission.
 Changing either rule needs an explicit ownership design.
 

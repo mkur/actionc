@@ -105,7 +105,7 @@ schedule. Define its effective address, register/flag effects, memory reads
 and verifier rules explicitly. Do not use sentinel offsets or broaden an
 existing consumer's meaning silently. Update the
 [pseudo-machine contract](../../docs/MIR6502_PSEUDO_MACHINE_CONTRACT.md) and
-[rewrite workflow](../../docs/MIR6502_REWRITE_WORKFLOW_PLAN.md) with these
+[rewrite workflow](../../docs/archive/implementation-plans/mir6502/MIR6502_REWRITE_WORKFLOW_PLAN.md) with these
 invariants when implementing the form.
 
 ## Required proofs

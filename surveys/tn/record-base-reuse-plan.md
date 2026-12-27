@@ -42,7 +42,7 @@ The existing implementation already provides much of the framework:
 | [Machine values](../../src/mir6502/analysis/machine_values.rs) and [effects](../../src/mir6502/analysis/effects.rs) | Register/fixed-cell availability and conservative invalidation | Precise pair and source-cell preservation through proven writes |
 | [Post-home snapshot](../../src/mir6502/analysis/posthome.rs) and [rewrite context](../../src/mir6502/rewrite/context.rs) | Immutable, generation-scoped facts and machine liveness | Queries exposing complete base availability and blockers |
 | [SSA-lite materialization](../../src/mir6502/materialize/ssa_lite.rs) | Remove a redundant pointer-byte store when its value is already resident | Consume the stronger proofs without creating a second cache |
-| [Rewrite workflow](../../docs/MIR6502_REWRITE_WORKFLOW_PLAN.md) | Validated transactions and rollback | Base-reuse proof validation and final budget accounting |
+| [Rewrite workflow](../../docs/archive/implementation-plans/mir6502/MIR6502_REWRITE_WORKFLOW_PLAN.md) | Validated transactions and rollback | Base-reuse proof validation and final budget accounting |
 
 Today, temp materialization discards staged addresses after indirect stores;
 machine-value analysis clears fixed-pointer facts after indirect writes and

@@ -1,6 +1,9 @@
 # MIR6502 fact-contract audit evidence
 
-See the [audit](../../MIR6502_FACT_CONTRACT_AUDIT_2026-11-16.md) for conclusions,
+> **Historical evidence.** See the [repair record](../../archive/reviews/MIR6502_FACT_REPAIR_PRIORITIES.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
+See the [audit](../../archive/reviews/MIR6502_FACT_CONTRACT_AUDIT_2026-11-16.md) for conclusions,
 severity, consumers and repair order. This is a historical diagnostic snapshot
 at `2c5ae7add99f42aeb22ed34fc068ee60f2c9ea80`, not an expected-output test that
 requires the compiler to preserve the identified defects.

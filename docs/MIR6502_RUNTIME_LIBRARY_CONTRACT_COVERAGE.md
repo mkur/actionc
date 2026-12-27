@@ -146,7 +146,7 @@ facts about the terminal path.
 Unknown arguments and forwarded values whose guards cannot be established
 keep the corresponding footprint open. Final verification rechecks the
 selected calls and both storage layouts.
-[Composition plan](MIR6502_SYS_CALL_COMPOSITION_IMPLEMENTATION_PLAN.md) ·
+[Composition plan](archive/implementation-plans/mir6502/MIR6502_SYS_CALL_COMPOSITION_IMPLEMENTATION_PLAN.md) ·
 [Shared residence queries](../src/mir6502/runtime_contracts/library/residence.rs)
 
 A focused MIR6502 caller keeps a live byte in ZP across `Sound` with a

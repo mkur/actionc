@@ -1,6 +1,6 @@
 # Atari 6502 parameter capture and BREAK
 
-24 December 2026 · [Policy](../../ATARI_BREAK_POLICY_DESIGN.md) · [Plan](../../ATARI_BREAK_POLICY_IMPLEMENTATION_PLAN.md) · [All images and compiler work](matrix.csv)
+24 December 2026 · [Policy](../../ATARI_BREAK_POLICY_DESIGN.md) · [Plan](../../archive/implementation-plans/mir6502/ATARI_BREAK_POLICY_IMPLEMENTATION_PLAN.md) · [All images and compiler work](matrix.csv)
 
 **Mr. Robot used 5.9% fewer cycles with four enemies.** Removing automatic
 polling saved 2,480 cycles over 64 ticks. Inlining the two remaining

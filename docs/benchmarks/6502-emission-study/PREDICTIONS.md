@@ -1,6 +1,6 @@
 # Can the compiler skip entire trials?
 
-The [study plan](../../MIR6502_EMISSION_DESIGN_STUDY_PLAN.md#4-test-whether-whole-trials-can-be-avoided)
+The [study plan](../../archive/implementation-plans/mir6502/MIR6502_EMISSION_DESIGN_STUDY_PLAN.md#4-test-whether-whole-trials-can-be-avoided)
 gives the external references behind these three experiments. These are deliberately
 simple models of the ideas. They do not reproduce the other compilers' implementations.
 No score controls compilation.

@@ -4,7 +4,7 @@ The address-stable experiment is implemented behind
 `Mir6502Config::enable_late_spill_pruning`. It remains **off in both default and
 optimized configurations**. It has not established a further TN size saving.
 The [design addendum](../../MIR6502_LATE_CLEANUP_DESIGN.md#allocation-pruning-experiment)
-and [implementation plan](../../MIR6502_LATE_CLEANUP_IMPLEMENTATION_PLAN.md#allocation-pruning-experiment-slices)
+and [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_LATE_CLEANUP_IMPLEMENTATION_PLAN.md#allocation-pruning-experiment-slices)
 define the restricted contract.
 
 ## Measured results

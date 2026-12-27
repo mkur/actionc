@@ -1,7 +1,7 @@
 # MIR6502 register-value reuse qualification
 
 24 December 2026 · [Design](../../MIR6502_REGISTER_VALUE_REUSE_DESIGN.md)
-· [Implementation plan](../../MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md)
 · [30 paired images](images.csv) · [Linked executions](linked.csv)
 · [Compiler timings](timing.csv)
 
@@ -139,7 +139,7 @@ reuse. A nonzero base low byte still permits the immediate deletion.
 During this qualification, the earlier reload fold removed the first
 load in block 4 of `BENCH.LIPSUM.WriteGraphics8` and left its fused
 branch referring to the old slot. Grouped cleanup skipped such blocks
-to avoid invalidating the proposal. The [subsequent repair](../../MIR6502_FUSED_COMPARE_REPAIR_IMPLEMENTATION_PLAN.md)
+to avoid invalidating the proposal. The [subsequent repair](../../archive/implementation-plans/mir6502/MIR6502_FUSED_COMPARE_REPAIR_IMPLEMENTATION_PLAN.md)
 updates the producer where the operations change, verifies the source
 of the tested flag and removes that workaround. The tables here retain
 the original qualification measurements.
@@ -217,5 +217,5 @@ The [test-only mask](../../../src/mir6502/late_cleanup/register_reuse/values/qua
 isolates `control`, `a`, `zero`, `y`, `zero-y` and `all`. The last
 mode and the control must match the corresponding release binaries
 byte-for-byte in both runtimes at both origins. [timing.py](timing.py)
-writes `timing.csv`. The [plan](../../MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md#8-qualify-linked-builds-and-decide-the-default)
+writes `timing.csv`. The [plan](../../archive/implementation-plans/mir6502/MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md#8-qualify-linked-builds-and-decide-the-default)
 lists the backend test commands.

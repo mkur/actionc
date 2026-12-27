@@ -1,7 +1,7 @@
 # MIR6502 verification transfer
 
 22 December 2026 · [Design](../../MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md)
-· [Implementation plan](../../MIR6502_VERIFICATION_TRANSFER_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_VERIFICATION_TRANSFER_IMPLEMENTATION_PLAN.md)
 · [Previous release measurements](../6502-selector-reuse/README.md)
 
 Reusing verification saved a median **485 ms on Mr. Robot** and **326 ms

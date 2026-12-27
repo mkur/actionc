@@ -2,7 +2,7 @@
 
 2026-11-16. Implements the invocation-placement part of the
 [lifetime design](../../MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#zp-home-lifetimes-and-persistent-storage)
-and its [four-slice plan](../../MIR6502_ZP_HOME_LIFETIMES_IMPLEMENTATION_PLAN.md).
+and its [four-slice plan](../../archive/implementation-plans/mir6502/MIR6502_ZP_HOME_LIFETIMES_IMPLEMENTATION_PLAN.md).
 Dedicated persistent reservations and working copies remain follow-on work.
 
 Optimized MIR6502 TN, ActionCart at `$3000`, shrinks from **9,815 to 9,811 bytes**.

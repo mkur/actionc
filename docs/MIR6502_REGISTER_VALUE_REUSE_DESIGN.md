@@ -1,7 +1,7 @@
 # MIR6502 register-value reuse
 
 Implemented · 24 December 2026 · Optimized Atari 6502 · Cartridge and standalone
-· [Implementation plan](MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_REGISTER_VALUE_REUSE_IMPLEMENTATION_PLAN.md)
 · [Loop layout](MIR6502_LOOP_LAYOUT_DESIGN.md#independent-follow-ups)
 · [Linked controls](benchmarks/6502-loop-layout/qualification.md)
 · [Listing experiments](benchmarks/6502-loop-layout/register-reuse.csv)

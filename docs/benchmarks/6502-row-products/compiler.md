@@ -1,6 +1,6 @@
 # MIR6502 bounded row loads in compiler output
 
-23 December 2026 · [Original experiment](README.md) · [Implementation plan](../../MIR6502_ROW_ADDRESS_IMPLEMENTATION_PLAN.md) · [Selector](../../../src/mir6502/row_address.rs)
+23 December 2026 · [Original experiment](README.md) · [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_ROW_ADDRESS_IMPLEMENTATION_PLAN.md) · [Selector](../../../src/mir6502/row_address.rs)
 
 **The optimized compiler shares one 40-byte table across five loads.**
 Mr. Robot practice saves 80 bytes on both runtimes. At $3000 it takes

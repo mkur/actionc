@@ -172,7 +172,7 @@ updates and result carriers therefore deserve attention beyond policy alone.
 The original 22-byte MIR `HexDigit` body remains emitted even after its direct
 calls are expanded. The current inliner permits bounded growth for cycle
 savings and retains original bodies, as described in the
-[inliner plan](../../../docs/MIR6502_SMALL_LEAF_INLINER_PLAN.md).
+[inliner plan](../../../docs/archive/implementation-plans/mir6502/MIR6502_SMALL_LEAF_INLINER_PLAN.md).
 These controls are static size experiments, not new VM or timing qualification.
 They do not support blanket disabling of either feature. Executable, patched
 configuration and image hashes are in [policy-controls.json](policy-controls.json).
@@ -189,7 +189,7 @@ The recommended order of work is:
    liveness proofs. Use `TagsExtent` as the production size sentinel and
    `PrintHexB` as the debug value-flow sentinel. Preserve source captures,
    public ABI behavior and observable memory access order. The existing
-   [rewrite workflow](../../../docs/MIR6502_REWRITE_WORKFLOW_PLAN.md) provides
+   [rewrite workflow](../../../docs/archive/implementation-plans/mir6502/MIR6502_REWRITE_WORKFLOW_PLAN.md) provides
    the transaction and final-budget framework.
 3. Follow with small return-sharing, Boolean-consumer and word-store slices,
    each with a measured size benefit and explicit machine-state proof. Treat

@@ -1,5 +1,8 @@
 # Displaced indexed stores on the Atari 6502
 
+> **Historical evidence.** See the [follow-up results](release/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 **Update.** The source correction and the compiler optimization have
 landed. See the [production results](release/README.md) for measurements
 against the corrected sources. This audit retains its original controls.

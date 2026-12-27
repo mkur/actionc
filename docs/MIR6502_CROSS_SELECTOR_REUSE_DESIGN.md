@@ -1,9 +1,9 @@
 # MIR6502 verification and layout reuse across late selectors
 
 23 December 2026 · Implemented · [Emission design](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
-· [Verification transfer implementation plan](MIR6502_VERIFICATION_TRANSFER_IMPLEMENTATION_PLAN.md)
+· [Verification transfer implementation plan](archive/implementation-plans/mir6502/MIR6502_VERIFICATION_TRANSFER_IMPLEMENTATION_PLAN.md)
 · [Verification results](benchmarks/6502-verification-transfer/README.md)
-· [Layout transfer implementation plan](MIR6502_LAYOUT_TRANSFER_IMPLEMENTATION_PLAN.md)
+· [Layout transfer implementation plan](archive/implementation-plans/mir6502/MIR6502_LAYOUT_TRANSFER_IMPLEMENTATION_PLAN.md)
 · [Layout results](benchmarks/6502-layout-transfer/README.md)
 
 **Move the selected MIR, its origin, successful verification and finalized

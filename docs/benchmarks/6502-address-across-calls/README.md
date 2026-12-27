@@ -1,5 +1,8 @@
 # MIR6502 audit of destination addresses across calls
 
+> **Historical evidence.** See the [follow-up results](../6502-pointer-retention-zp-read/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 26 December 2026 · Compiler `0338ccab` · Atari 6502 · Cartridge and standalone
 · [Linked images](images.csv) · [Pointer facts](facts.csv) · [VM measurements](timings.csv)
 · [Reproduction](REPRODUCE.md)

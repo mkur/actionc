@@ -1,6 +1,6 @@
 # MIR6502 private-storage boundary qualification
 
-The [implementation plan](../../MIR6502_PRIVATE_STORAGE_BOUNDARY_IMPLEMENTATION_PLAN.md)
+The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_PRIVATE_STORAGE_BOUNDARY_IMPLEMENTATION_PLAN.md)
 is complete. Unknown assembly pointees no longer require complete callee read/write
 footprints before private spill pruning. Explicit operands and declared effects,
 source/ABI storage, historical exposure, preservation replay and final-cost guards

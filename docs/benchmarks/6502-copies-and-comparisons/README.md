@@ -1,6 +1,6 @@
 # MIR6502 copy and comparison measurements
 
-The [implementation plan](../../MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md)
+The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_COPY_AND_COMPARISON_IMPLEMENTATION_PLAN.md)
 uses clean `8936a69e` as the baseline. Each row includes the preceding
 changes. Sizes are linked XEX bytes at `$2000`. The [kernel driver](../6502-codegen-refresh/kernels.rs)
 measures standalone cycles from entry through RTS and checks the results.

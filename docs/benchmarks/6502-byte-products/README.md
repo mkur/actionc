@@ -1,6 +1,6 @@
 # MIR6502 word products of zero-extended bytes
 
-22 December 2026 · Atari 6502 · [Implementation plan](../../MIR6502_WIDENING_BYTE_MULTIPLY_IMPLEMENTATION_PLAN.md)
+22 December 2026 · Atari 6502 · [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_WIDENING_BYTE_MULTIPLY_IMPLEMENTATION_PLAN.md)
 
 The optimized compiler can use the existing unsigned byte multiplier for
 a word expression such as `CARD(y)*40`. It passes the captured byte in A
@@ -8,7 +8,7 @@ and 40 in X. Both result bytes survive. In Mr. Robot's `ROOM.Change` this
 removes 16 bytes of staging, including the stores to $84 and $85. The
 multiplier still owns its documented scratch space.
 
-The [checkpoint replay audit](../../MIR6502_BYTE_PRODUCT_COST_AUDIT.md)
+The [checkpoint replay audit](../../archive/reviews/MIR6502_BYTE_PRODUCT_COST_AUDIT.md)
 records a subsequent reduction in compiler CPU time. It also covers the
 [two additional savings in Lander](replay-changes.csv). All other images
 and assembly listings match the initial measurements below.
@@ -120,7 +120,7 @@ XEX shrinks from 771 to 641 bytes. Both cartridge versions are 627 bytes.
 ### Compile-time tradeoff
 
 The initial implementation repeated the entire backend search for an
-eligible program. The [checkpoint replay measurements](../../MIR6502_BYTE_PRODUCT_COST_AUDIT.md#compiler-cost)
+eligible program. The [checkpoint replay measurements](../../archive/reviews/MIR6502_BYTE_PRODUCT_COST_AUDIT.md#compiler-cost)
 show how much of that cost remains. A requested peephole report replays
 the winner for diagnostics.
 

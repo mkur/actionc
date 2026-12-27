@@ -1,7 +1,7 @@
 # MIR6502 layout transfer
 
 23 December 2026 · [Design](../../MIR6502_CROSS_SELECTOR_REUSE_DESIGN.md)
-· [Implementation plan](../../MIR6502_LAYOUT_TRANSFER_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_LAYOUT_TRANSFER_IMPLEMENTATION_PLAN.md)
 · [Verification-only baseline](../6502-verification-transfer/README.md)
 
 Layout transfer removed **326 of 691 emissions** across 28 builds. The

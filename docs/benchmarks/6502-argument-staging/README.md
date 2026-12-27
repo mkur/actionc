@@ -3,7 +3,7 @@
 Measured 2026-11-11 against the compiler and inputs frozen in
 [baseline.json](baseline.json). The implementation follows the
 [design note](../../MIR6502_ARGUMENT_STAGING_DESIGN.md) and
-[four-slice plan](../../MIR6502_ARGUMENT_STAGING_IMPLEMENTATION_PLAN.md).
+[four-slice plan](../../archive/implementation-plans/mir6502/MIR6502_ARGUMENT_STAGING_IMPLEMENTATION_PLAN.md).
 [results.json](results.json) records image/source hashes, code/storage
 extents, declared/allocated zero page, site counts, timings and cycles. All
 eight feature-off neutral/TN/TNDBG images match their frozen controls exactly.

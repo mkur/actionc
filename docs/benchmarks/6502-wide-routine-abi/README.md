@@ -2,7 +2,7 @@
 
 Qualified 2026-11-17 at production revision `3e26c489`, compared with `7c8110aa`
 and its [runtime-contract receipt](../6502-runtime-contracts/README.md).
-This completes the [implementation plan](../../MIR6502_WIDE_ROUTINE_ABI_IMPLEMENTATION_PLAN.md).
+This completes the [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_WIDE_ROUTINE_ABI_IMPLEMENTATION_PLAN.md).
 
 ## Measured outcome
 

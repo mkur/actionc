@@ -1,6 +1,6 @@
 # MIR6502 indexed masked byte updates with X and Y
 
-Implemented · 23 December 2026 · [Implementation plan](MIR6502_INDEXED_MASKED_UPDATES_IMPLEMENTATION_PLAN.md)
+Implemented · 23 December 2026 · [Implementation plan](archive/implementation-plans/mir6502/MIR6502_INDEXED_MASKED_UPDATES_IMPLEMENTATION_PLAN.md)
 · [Current loop selector](MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_DESIGN.md)
 · [Generated results](benchmarks/6502-loop-counters/README.md#generated-results)
 · [Listing trials](benchmarks/6502-loop-counters/masked-updates.csv)

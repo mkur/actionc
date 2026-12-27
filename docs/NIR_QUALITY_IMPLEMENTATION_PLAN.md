@@ -5,7 +5,7 @@ Snapshot date: 2026-07-19.
 This note defines the implementation sequence for improving optimized NIR
 quality, with the largest opportunities observed in TN addressed first. It
 should be read together with
-[`NIR_TN_OPTIMIZATION_NOTE.md`](NIR_TN_OPTIMIZATION_NOTE.md) and
+[`NIR_TN_OPTIMIZATION_NOTE.md`](archive/notes/NIR_TN_OPTIMIZATION_NOTE.md) and
 [`NIR_TARGET_SHAPE.md`](NIR_TARGET_SHAPE.md).
 
 The first major outcome is routine-wide promotion of private scalar storage to

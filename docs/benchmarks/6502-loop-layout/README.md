@@ -1,5 +1,8 @@
 # MIR6502 loop layout compared with Oscar64 and Mad Pascal
 
+> **Historical evidence.** See the [follow-up results](qualification.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 24 December 2026 · [Measurements](results.csv) · [Wider survey](screen.csv) · [Reproduction](#reproduction)
 · [Implemented selector and release measurements](qualification.md)
 · [Follow-up audit of page alignment and procedure order](../6502-loop-alignment/README.md)

@@ -45,7 +45,7 @@ to assign slots. Only [PACK](practice/pack.act) changes between builds.
 The game uses Action! records, enums, named procedures and SYS block
 operations. It contains no inline assembly.
 
-See the [design](../../docs/MR_ROBOT_DESIGN.md), [plan](../../docs/MR_ROBOT_IMPLEMENTATION_PLAN.md)
+See the [design](../../docs/MR_ROBOT_DESIGN.md), [plan](../../docs/archive/implementation-plans/general/MR_ROBOT_IMPLEMENTATION_PLAN.md)
 and [measurements and differences](../../docs/benchmarks/6502-mr-robot-feasibility/RESULTS.md).
 
 ## Build and test

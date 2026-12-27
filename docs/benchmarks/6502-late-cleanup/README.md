@@ -1,5 +1,8 @@
 # MIR6502 terminal cleanup qualification — 2026-11-13
 
+> **Historical evidence.** See the [producer cleanup results](../6502-late-producers/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 This is the frozen store-only report. The subsequent
 [producer-cleanup qualification](../6502-late-producers/README.md) measures the
 extension that removes unused byte loads and native register transfers.
@@ -8,7 +11,7 @@ The shared terminal transaction removes stores made dead by late consumer
 changes. It preserves frames and producers, validates the final placement and
 earlier selected decisions, and accepts only a smaller packaged image.
 The [design](../../MIR6502_LATE_CLEANUP_DESIGN.md) and
-[implementation plan](../../MIR6502_LATE_CLEANUP_IMPLEMENTATION_PLAN.md) describe
+[implementation plan](../../archive/implementation-plans/mir6502/MIR6502_LATE_CLEANUP_IMPLEMENTATION_PLAN.md) describe
 the ownership and acceptance contract.
 
 The frozen [phase-tracing corpus](../6502-phase-tracing/baseline.json) supplies

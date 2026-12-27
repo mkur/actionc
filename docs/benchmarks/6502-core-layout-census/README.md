@@ -1,5 +1,8 @@
 # Core layout dependency census — 2026-11-13
 
+> **Historical evidence.** See the [late cleanup contract](../../MIR6502_LATE_CLEANUP_DESIGN.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 This slice adds opt-in diagnostics to identify which core rewrite rounds consult
 planning addresses. It changes no optimization decision and does not permit
 frame compaction. The existing late-pruning experiment remains disabled.

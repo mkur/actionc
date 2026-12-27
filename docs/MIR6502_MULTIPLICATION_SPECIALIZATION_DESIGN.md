@@ -1,7 +1,7 @@
 # MIR6502 multiplication specializations
 
 Implemented · 23 December 2026 · [Code generation priorities 1 and 2](archive/snapshots/MIR6502_CODEGEN_PRIORITIES_2026-12-23.md#current-order)
-· [Implementation plan](MIR6502_MULTIPLICATION_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_MULTIPLICATION_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
 
 **Use one proof of the operands and result for every multiplication
 choice.** Replace the body of the existing unsigned byte helper and
@@ -236,7 +236,7 @@ game coordinate or change to the row optimization is needed.
    body. The widening call-count test alone cannot recognize that win.
    Priorities 1 and 2 incur no such additional trial.
 
-Use the [accepted placement and checkpoint](MIR6502_BYTE_PRODUCT_COST_AUDIT.md)
+Use the [accepted placement and checkpoint](archive/reviews/MIR6502_BYTE_PRODUCT_COST_AUDIT.md)
 for replay under the winning policy. Keep only the decision across MIR
 versions. Rediscover current sites, bind helpers, recompute affected
 summaries and spill homes, then verify the new placement and final

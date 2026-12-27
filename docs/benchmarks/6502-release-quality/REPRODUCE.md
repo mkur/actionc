@@ -1,7 +1,8 @@
 # MIR6502 release quality audit · inputs and reproduction
 
 27 December 2026 · [Plan](../../MIR6502_RELEASE_AUDIT_AND_CONSOLIDATION_PLAN.md)
-· [Cases](cases.csv) · [Inventory](inventory.csv) · [Measurements](MEASUREMENTS.md)
+· [Cases](cases.csv) · [Measurements](MEASUREMENTS.md)
+· [Original inventory](inventory.csv) · [Final decisions and replay](CONSOLIDATION.md)
 
 **Use `23dd30d5` as the comparison build.** The compiler, runtime, ROMs,
 fixtures and sample modules all come from its Git tree. The audit tools
@@ -222,10 +223,36 @@ cat "$work/display.log"
   Compare the reported addresses, frame intervals and cycles with the
   [display results](INSPECTION.md#plasma-and-unlimited-bobs).
 
+## Checking listing relocation
+
+Run [the listing checker](listings.py) after the matrix is ready. Allow
+an extra locked release build and put MADS on PATH. The checker uses
+a second temporary archive of `23dd30d5` and the existing [branch
+inventory hook](../6502-branch-destinations/probe.rs). Run this separately
+from serial compiler timing.
+
+```sh
+(
+  cd "$work/tree"
+  "$py" "$audit/listings.py" "$work" > "$work/listings.log"
+)
+```
+
+The hook records final relocation entries after selection. Both line
+endings of its Rust input must generate the same instrumented source.
+Each observed XEX and listing must match the clean compiler output.
+[The independent relocation code](../6502-branch-destinations/link.py)
+projects the main segment, operands and entry address without changing
+the selected instructions. MADS assembles LF and CRLF copies of each
+listing at its original origin, `+$0020` and `+$0200`. The only edit to
+the listing is the `ACTIONC_ORIGIN` definition. The smaller shift can
+change page crossings and the choices of a fresh compile. Compare with
+the relocated bytes of the *same* original layout.
+
 ## Reading the inventory
 
 [The inventory](inventory.csv) describes the tree and local work **before**
-this slice. Its 533 rows cover 1,027 tracked files, 12 modified copies and
+slice 1. Its 533 rows cover 1,027 tracked files, 12 modified copies and
 65 untracked files. These include the plan and the CIRCLE helper, both
 recorded as untracked at capture. Local files are observations only.
 A clean replay does not need the unpublished studies.
@@ -242,7 +269,7 @@ A clean replay does not need the unpublished studies.
   study. It can include baselines, experiments and follow-ups. Consult
   the original report for their roles. A blank or `unrecorded` does not
   imply the release compiler. `successor` names a replacement for a
-  recommendation. The release report itself is due in slice 4.
+  recommendation. The [release report](README.md) reconciles the recommendations.
 * `inputs` and `consumers` list reference candidates. Expand `@` to
   `docs/benchmarks/6502-`, `~` to `docs/MIR6502_` and `D/` to `docs/`.
   Other names are repository relative. A trailing `/*` groups large
@@ -265,22 +292,27 @@ Python imports and local file names. It neither executes scripts nor
 resolves every generated path. Review ambiguous names, indirect imports,
 shell variables and historical revision references before moving files.
 
-## Decisions for the next slices
+## Historical inputs and local changes
+
+The [consolidation record](CONSOLIDATION.md)
+gives the outcome for each group. The [decision table](dispositions.csv)
+uses the original `path`, `git` and `role` as its key. The scanner skips
+both inventory tables to keep historical paths out of live dependencies.
 
 * The older addressing and dispatch priorities have [shared-index](../6502-shared-index/README.md)
   and [constant scaling](../6502-constant-scaling/README.md) results.
-  Protect the CIRCLE helper independently. The [codegen refresh](../6502-codegen-refresh/README.md)
+  Slice 1 preserved the CIRCLE helper. The [codegen refresh](../6502-codegen-refresh/README.md)
   still supplies practice, graphics and call drivers. The [TN profile](../6502-tn-reprofile/README.md)
   still supplies timing inputs. The scan found 21 consumers of benchmark
   material outside `docs/`, including 19 under `tools/`.
-* Recheck the two local TN size surveys against the shipped `ConvertRow`
-  and outlining changes. Preserve the sparse parallel-pointer findings
-  and the local PMG rejection. The latter cites `c8d6da5c` and both
+* The [TN reconciliation](README.md#earlier-recommendations) covers the two
+  local size surveys, `ConvertRow`, outlining and the parallel-pointer study.
+  The local PMG sharing trial cites `c8d6da5c` and both
   maintained PMG demos at `$3000`. Keep its linker probe separate from
   frame sharing and the [PMMove read analysis](../6502-intra-routine-zp-sharing/pmg-buffer-reads.md).
 * The edited TN homes inventory pins compiler and samples to `6f7510b1`
-  at `$3000`. Its 60 named homes use ten distinct ZP bytes. Measure release
-  TN at `$2C00`. Changing both the source revision and origin confounds a
+  at `$3000`. Its 60 named homes use ten distinct ZP bytes. The release
+  measurements use `$2C00`. Changing both the source revision and origin confounds a
   direct comparison.
 * The edited KALSCOPE inventory uses a local `K32` constant. Its source
   SHA-256 `8fb3bfb1072fbd13db2c2f36b294cf814246d5f51d74fbf7ba54c946dd523093`

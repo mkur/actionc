@@ -1,5 +1,8 @@
 # Mr. Robot level compatibility on Atari 8-bit
 
+> **Historical study.** See the [gameplay results](RESULTS.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 21 December 2026 · Feasibility study · Stock 64 KB PAL XL/XE · Modern Action! · Standalone MIR6502
 
 The [gameplay results](RESULTS.md) cover the subsequent implementation,

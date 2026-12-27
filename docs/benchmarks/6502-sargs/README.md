@@ -1,6 +1,6 @@
 # MIR6502 argument capture measurements
 
-[Implementation plan](../../MIR6502_SARGS_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
+[Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_SARGS_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
 · [Historical listing trials](listing-trials.csv)
 
 ## Generic control

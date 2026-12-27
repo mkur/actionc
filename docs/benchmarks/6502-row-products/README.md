@@ -1,5 +1,8 @@
 # MIR6502 bounded row addresses and multiplier scratch
 
+> **Historical evidence.** See the [follow-up results](compiler.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 23 December 2026 · Clean `1015da56` · [Subsequent compiler results](compiler.md) · [Measurements](rows.csv) · [Independent replay](crosscheck.csv) · [Reproduction](reproduce.md)
 
 **Start with the column in Y. Then optimize the row product.** In Mr. Robot,

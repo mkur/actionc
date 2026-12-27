@@ -1,5 +1,8 @@
 # Direct indexed access through zero-page pointer homes
 
+> **Historical evidence.** See the [follow-up results](../6502-direct-zp-qualification/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 25 December 2026 · MIR6502 at `cd46f259` · [32 images](images.csv) · [Copy sites](sites.csv) · [VM timings](timings.csv) · [Compiler work](work.csv)
 
 **Extend the existing direct-home pass.** The allocator already placed

@@ -1,7 +1,7 @@
 # Symbolic storage observations: TN qualification
 
 2026-11-16. Implements the
-[plan](../../MIR6502_SYMBOLIC_STORAGE_OBSERVATION_IMPLEMENTATION_PLAN.md) under the
+[plan](../../archive/implementation-plans/mir6502/MIR6502_SYMBOLIC_STORAGE_OBSERVATION_IMPLEMENTATION_PLAN.md) under the
 [unexposed-object contract](../../MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md).
 
 ## Result

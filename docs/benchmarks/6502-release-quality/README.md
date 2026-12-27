@@ -2,6 +2,7 @@
 
 27 December 2026 · Atari 6502 · `23dd30d5` · Cartridge and standalone
 · [Reproduce](REPRODUCE.md) · [Measurements](MEASUREMENTS.md) · [Linked code](INSPECTION.md)
+· [Consolidation and replay](CONSOLIDATION.md)
 
 **Freeze MIR6502 optimization work for the preview.** The audit found no
 release blocker in the measured workloads. All 186 images matched their
@@ -197,11 +198,12 @@ at `-Os` and 109 at `-O2` on both runtimes. Preserve the varied-name
 control and reject the shortcut that drops requested reads. Revisit
 when another application shows the same need.
 
-**Evidence to keep.** The [inventory](inventory.csv) distinguishes the
+**Retained evidence.** The [inventory](inventory.csv) distinguishes the
 local addressing and dispatch studies (`b15d0a7e` and `a22b3e1d`) from
-their implemented successors above. Retain the [CIRCLE helper](REPRODUCE.md#circle-dependency),
-practice and TN drivers, rejected trials and unique controls. In particular,
-the local PMG trial saved no space or cycles by sharing homes. The
-[provenance notes](REPRODUCE.md#decisions-for-the-next-slices) separate
+their implemented successors above. The [archive guide](CONSOLIDATION.md)
+locates the [CIRCLE helper](REPRODUCE.md#circle-dependency), other drivers
+and negative results. The local PMG trial saved no space or cycles by
+sharing homes. The
+[provenance notes](REPRODUCE.md#historical-inputs-and-local-changes) separate
 the PMG supplement at `c8d6da5c`, TN homes at `6f7510b1` and the local
 KALSCOPE input with an unknown compiler overlay from the release data.

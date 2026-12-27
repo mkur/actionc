@@ -8,7 +8,7 @@ unchanged. Selection uses typed computation, effects and emitted costs, with
 no module-name, routine-name or sample-constant predicates.
 
 These are the rollout measurements. The subsequent
-[comparison-branch optimization](MIR6502_COMPARE_BRANCH_FUSION_PLAN.md#delivered-validation-and-measurements)
+[comparison-branch optimization](archive/implementation-plans/mir6502/MIR6502_COMPARE_BRANCH_FUSION_PLAN.md#delivered-validation-and-measurements)
 changes layout and can cause the single `MulFloor` request to decline under
 the unchanged cost proof; both square sites still expand in the tested
 standalone layouts. `INLINE` remains a preference.

@@ -1,5 +1,8 @@
 # Direct word-result stores on MIR6502
 
+> **Historical evidence.** See the [follow-up results](qualification.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 25 December 2026 · `b01475ac` · [Sites](sites.csv) · [Linked sizes](sizes.csv) · [VM traces](vm.csv) · [py65 timings](demos.csv)
 
 The [compiler qualification](qualification.md) reports the implemented rule,

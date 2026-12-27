@@ -26,7 +26,10 @@ def references(paths, read):
     dirs = {posixpath.dirname(p) for p in paths if p.startswith(PREFIX)}
     dirs.update(PREFIX + p[len(PREFIX):].split("/")[0] for p in paths if p.startswith(PREFIX))
     for src in sorted(paths):
-        if src == SELF + "inventory.csv" or Path(src).suffix.lower() not in EXTENSIONS:
+        # Historical inventory paths describe the original snapshot, not live dependencies.
+        if src in (SELF + "inventory.csv", SELF + "dispositions.csv"):
+            continue
+        if Path(src).suffix.lower() not in EXTENSIONS:
             continue
         text = read(src)
         parent = posixpath.dirname(src)

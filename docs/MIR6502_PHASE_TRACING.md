@@ -197,8 +197,8 @@ candidate starts with a fresh measurement. When comparing traces across
 this change, follow the selection and snapshot links as in the
 [production comparison](benchmarks/6502-selector-reuse/README.md#equivalence).
 
-See the [implementation plan](MIR6502_PHASE_TRACING_IMPLEMENTATION_PLAN.md) and
-[pipeline audit](MIR6502_OPTIMIZATION_PIPELINE_AUDIT.md) for boundary ownership.
+See the [implementation plan](archive/implementation-plans/mir6502/MIR6502_PHASE_TRACING_IMPLEMENTATION_PLAN.md) and
+[pipeline audit](archive/reviews/MIR6502_OPTIMIZATION_PIPELINE_AUDIT.md) for boundary ownership.
 
 
 The word-result destination proof also emits

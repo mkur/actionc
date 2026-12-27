@@ -1,7 +1,7 @@
 # MIR6502 qualification of multiple address helpers
 
 25 December 2026 · [Design](../../MIR6502_ADDRESS_OUTLINING_DESIGN.md)
-· [Implementation plan](../../MIR6502_ADDRESS_OUTLINING_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_ADDRESS_OUTLINING_IMPLEMENTATION_PLAN.md)
 · [Original audit](../6502-outline-pair/README.md)
 · [32 images](qualification.csv) · [VM measurements](timings.csv)
 

@@ -3,7 +3,7 @@
 Status: implemented, 2026-11-13. The original evidence was the pipeline and
 qualification results through `278076a2`. This note defines the implemented
 cleanup boundary and acceptance contract. See the
-[implementation plan](MIR6502_LATE_CLEANUP_IMPLEMENTATION_PLAN.md) and
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_LATE_CLEANUP_IMPLEMENTATION_PLAN.md) and
 [qualification](benchmarks/6502-late-cleanup/README.md).
 The [whole-image cost refinement](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md#proposed-refinement-whole-image-cost-acceptance)
 is implemented and [qualified](benchmarks/6502-whole-image-cost/README.md).
@@ -19,7 +19,7 @@ the result only when its
 final placement preserves the assumptions used by earlier transformations and
 its complete emitted image is smaller. Otherwise return the unchanged input.
 
-The [pipeline audit](MIR6502_OPTIMIZATION_PIPELINE_AUDIT.md) identifies the
+The [pipeline audit](archive/reviews/MIR6502_OPTIMIZATION_PIPELINE_AUDIT.md) identifies the
 scheduling gap: core cleanup runs before late transformations that remove
 memory consumers. The [phase-tracing findings](benchmarks/6502-phase-tracing/README.md)
 demonstrate it in two independent cases:
@@ -103,7 +103,7 @@ cleanup group or materialize the program again.
 
 ### Branching tail calls
 
-[Register forwarding](MIR6502_BRANCHING_TAIL_CALL_FORWARDING_IMPLEMENTATION_PLAN.md)
+[Register forwarding](archive/implementation-plans/mir6502/MIR6502_BRANCHING_TAIL_CALL_FORWARDING_IMPLEMENTATION_PLAN.md)
 has a separate exception for a canonical X or Y parameter capture. The
 ordinary scratch predicate stays unchanged. A closed acyclic dispatcher
 may lose a fixed reload only if the logical parameter and current physical
@@ -122,7 +122,7 @@ after successful forwarding.
 
 ### Direct parameter bytes in index calculations
 
-[Direct index consumption](MIR6502_DIRECT_PARAMETER_BYTE_CONSUMPTION_IMPLEMENTATION_PLAN.md)
+[Direct index consumption](archive/implementation-plans/mir6502/MIR6502_DIRECT_PARAMETER_BYTE_CONSUMPTION_IMPLEMENTATION_PLAN.md)
 can replace a saved byte in a scale-one or scale-two word index in the
 unique entry block. Check the canonical capture, current parameter and
 machine values, resolved base, pointer writes and instruction order at
@@ -142,7 +142,7 @@ When a capture occupies the sole direct result byte, a decoded machine
 operand in another routine with a resolved physical range cannot observe
 the saved value during this closed interval. Keep same-owner observations,
 unknown machine accesses, numeric buffers and unscoped summaries as
-blockers. This [exception](MIR6502_CAPTURE_OBSERVATION_IMPLEMENTATION_PLAN.md)
+blockers. This [exception](archive/implementation-plans/mir6502/MIR6502_CAPTURE_OBSERVATION_IMPLEMENTATION_PLAN.md)
 applies only to the direct local proof. Other proofs still see every
 machine operand in the inventory.
 
@@ -418,7 +418,7 @@ T1–T10 mutation. An unrecorded mutation breaks its snapshot chain and declines
 cleanup before costing. Core allocation proofs retain their inputs because the
 transaction preserves declarations, fixed backing, mappings and origin. Pure
 dead producers are deleted only under the extension's register/flag and read-effect
-proofs; this does not alter core allocation inputs. The [plan's dependency inventory](MIR6502_LATE_CLEANUP_IMPLEMENTATION_PLAN.md#dependency-inventory-and-implementation-choice)
+proofs; this does not alter core allocation inputs. The [plan's dependency inventory](archive/implementation-plans/mir6502/MIR6502_LATE_CLEANUP_IMPLEMENTATION_PLAN.md#dependency-inventory-and-implementation-choice)
 records that boundary. An unfamiliar affected dependency requires a new
 family-owned validator before cleanup can accept it.
 

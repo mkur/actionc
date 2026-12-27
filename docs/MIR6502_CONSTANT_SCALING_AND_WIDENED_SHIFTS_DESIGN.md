@@ -1,7 +1,7 @@
 # MIR6502 constant scaling and widened shifts
 
 Implemented · 24 December 2026 · Optimized Atari 6502
-· [Implementation plan](MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_IMPLEMENTATION_PLAN.md)
 · [Qualification results](benchmarks/6502-constant-scaling/README.md)
 
 **Keep the high byte in A across repeated shifts. Compute a scaled index
@@ -229,7 +229,7 @@ for body removal. Skip the trial when neither condition holds.
 
 Allow at most **one additional grouped comparison per program** for
 inlining, never a build per site or factor. Resume from
-the [accepted placement and checkpoint](MIR6502_BYTE_PRODUCT_COST_AUDIT.md#reuse-boundary).
+the [accepted placement and checkpoint](archive/reviews/MIR6502_BYTE_PRODUCT_COST_AUDIT.md#reuse-boundary).
 Rediscover the same typed sites and factors. Rebind helpers and prove
 changed runtime scratch unobservable in both layouts. Recheck effects,
 placement and final addresses. Require a strictly smaller XEX. An unavailable

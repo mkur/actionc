@@ -1,6 +1,6 @@
 # MIR6502 register-resident loop measurements
 
-[Implementation plan](../../MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_IMPLEMENTATION_PLAN.md)
+[Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_REGISTER_RESIDENT_LOOP_COUNTERS_IMPLEMENTATION_PLAN.md)
 · [Original comparison](calls.csv)
 
 The clean compiler at `f63c7a8a` reproduced the standalone measurements
@@ -121,7 +121,7 @@ Other opt-in benchmark and historical artifact tests were outside this run.
 
 ## Indexed masked updates
 
-[Design](../../MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md) · [Plan](../../MIR6502_INDEXED_MASKED_UPDATES_IMPLEMENTATION_PLAN.md)
+[Design](../../MIR6502_INDEXED_MASKED_UPDATES_DESIGN.md) · [Plan](../../archive/implementation-plans/mir6502/MIR6502_INDEXED_MASKED_UPDATES_IMPLEMENTATION_PLAN.md)
 · [Hand-edited listing trials](masked-updates.csv)
 
 The [input generator](action_compositor.py) inserts the experimental
@@ -246,7 +246,7 @@ tests were outside this run.
 
 ## Branchless conditional constant selection
 
-The [five-slice plan](../../MIR6502_BRANCHLESS_CONSTANT_SELECTION_IMPLEMENTATION_PLAN.md)
+The [five-slice plan](../../archive/implementation-plans/mir6502/MIR6502_BRANCHLESS_CONSTANT_SELECTION_IMPLEMENTATION_PLAN.md)
 keeps the Action! `IF` and runs after X counter selection. The generated
 Plasma loop now uses `AND #$01`, `ORA #$60`, `LDY #$02` and one
 `STA (lms),Y`. The masked bit selects the ramp page. The low byte still

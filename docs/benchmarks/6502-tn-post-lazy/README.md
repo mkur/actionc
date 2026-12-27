@@ -1,5 +1,8 @@
 # MIR6502 TN profile after lazy pre-home analysis
 
+> **Historical evidence.** See the [verification transfer results](../6502-verification-transfer/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 The release compiler took **3.589 s** for optimized cartridge TN at
 `$2C00`. Whole-program callee analysis was the largest cost at **1.235 s**.
 The most promising place to start is **pre-emission verification between
@@ -122,7 +125,7 @@ release and 93.6 MiB for the control. This experiment covers TN only.
 
 **Recommendation.** Investigate how the pipeline can keep a verified
 input alive when a selector returns its baseline or accepts a verified
-proposal unchanged. Start with the [existing ownership rules](../../MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md#reuse-boundaries).
+proposal unchanged. Start with the [existing ownership rules](../../archive/implementation-plans/mir6502/MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md#reuse-boundaries).
 Today the proof expires with the immutable borrow. The control uses
 equality across borrows to measure potential savings. It does not prove
 that this transfer is safe in general. A production design must establish

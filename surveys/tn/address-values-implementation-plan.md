@@ -69,7 +69,7 @@ Build on these existing components:
   [storage-address materialization](../../src/mir6502/materialize/lea.rs):
   target construction and late layout resolution;
 - [pseudo-machine contract](../../docs/MIR6502_PSEUDO_MACHINE_CONTRACT.md) and
-  [rewrite workflow](../../docs/MIR6502_REWRITE_WORKFLOW_PLAN.md): phase
+  [rewrite workflow](../../docs/archive/implementation-plans/mir6502/MIR6502_REWRITE_WORKFLOW_PLAN.md): phase
   guarantees, analysis invalidation and physical interference.
 
 First support same-block flows. Cross-block local propagation, joins, loops,

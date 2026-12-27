@@ -1,5 +1,8 @@
 # Byte loop endings and displaced byte indices in MIR6502
 
+> **Historical evidence.** See the [follow-up results](release/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 26 December 2026 · `a746c6e3` · Atari 6502 · `-Os`
 · [Design](../../MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_DESIGN.md)
 · [All 62 images](images.csv) · [Reproduction](REPRODUCE.md)

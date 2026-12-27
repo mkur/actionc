@@ -1,5 +1,8 @@
 # Mr. Robot as a MIR6502 code generation test
 
+> **Historical evidence.** See the [follow-up results](../6502-constant-scaling/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 21 December 2026 · Compiler and game at `7760d5a8` · Standalone · Origin `$3000`
 
 **Prioritize indexed record access.** Accessing four enemies in an array of

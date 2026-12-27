@@ -1,6 +1,6 @@
 # Immediate bitwise argument X forwarding results
 
-Implemented through the [three-slice plan](../../MIR6502_ARGUMENT_X_BITWISE_PLAN.md).
+Implemented through the [three-slice plan](../../archive/implementation-plans/mir6502/MIR6502_ARGUMENT_X_BITWISE_PLAN.md).
 `enable_argument_x_bitwise_forwarding` is enabled in optimized MIR6502 and
 disabled in the conservative default. Measurement date: 2026-11-11.
 [baseline.json](baseline.json) freezes eight controls at `9a43c963`;

@@ -1,6 +1,6 @@
 # MIR6502 runtime provider consistency
 
-22 December 2026 · Atari 6502 · [Implementation plan](../../MIR6502_RUNTIME_PROVIDER_CONSISTENCY_IMPLEMENTATION_PLAN.md)
+22 December 2026 · Atari 6502 · [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_RUNTIME_PROVIDER_CONSISTENCY_IMPLEMENTATION_PLAN.md)
 
 ## Whole calls
 

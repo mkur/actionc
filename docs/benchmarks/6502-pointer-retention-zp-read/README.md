@@ -1,7 +1,7 @@
 # MIR6502 pointer retention through zero-page arithmetic
 
 26 December 2026 · [Audit](../6502-address-across-calls/README.md)
-· [Implementation plan](../../MIR6502_POINTER_RETENTION_ZP_READ_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_POINTER_RETENTION_ZP_READ_IMPLEMENTATION_PLAN.md)
 · [Machine contract](../../MIR6502_PSEUDO_MACHINE_CONTRACT.md#L592)
 
 **TN and TNDBG save 36 bytes each under `-Os` and 44 under `-O2` and

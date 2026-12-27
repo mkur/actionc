@@ -238,7 +238,7 @@ Acceptance: aliasing stores, mutable pointer cells, interleaved calls, live
 flags, multiple users and nested argument evaluation have negative coverage.
 Report final homes and executed private accesses alongside code/cycles. Do not
 claim that every load/store byte in the earlier census was redundant. The
-[rewrite workflow](../../docs/MIR6502_REWRITE_WORKFLOW_PLAN.md) owns proof
+[rewrite workflow](../../docs/archive/implementation-plans/mir6502/MIR6502_REWRITE_WORKFLOW_PLAN.md) owns proof
 queries, transactional application and analysis invalidation.
 
 ### Stage 6: make validation ownership explicit

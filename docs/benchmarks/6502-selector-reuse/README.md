@@ -1,6 +1,6 @@
 # MIR6502 selector-local measurement reuse
 
-22 December 2026 · [Implementation plan](../../MIR6502_SELECTOR_LOCAL_MEASUREMENT_REUSE_IMPLEMENTATION_PLAN.md)
+22 December 2026 · [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_SELECTOR_LOCAL_MEASUREMENT_REUSE_IMPLEMENTATION_PLAN.md)
 · [Design and experiment](../../MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
 
 Reusing measurements saved a median **391 ms on Mr. Robot** and **214 ms

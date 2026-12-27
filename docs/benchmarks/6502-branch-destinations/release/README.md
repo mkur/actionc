@@ -2,7 +2,7 @@
 
 26 December 2026 · Atari 6502 · `-Os`
 · [Design](../../../MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
-· [Implementation plan](../../../MIR6502_BRANCH_DESTINATION_SHARING_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../../archive/implementation-plans/mir6502/MIR6502_BRANCH_DESTINATION_SHARING_IMPLEMENTATION_PLAN.md)
 · [Audit](../README.md)
 
 **All 58 predicted deletions survived the production selector.** The

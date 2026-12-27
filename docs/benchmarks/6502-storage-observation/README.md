@@ -2,7 +2,7 @@
 
 Focused qualification, 2026-11-15. Implements the
 [design](../../MIR6502_STORAGE_OBSERVATION_DESIGN.md) and
-[sliced plan](../../MIR6502_STORAGE_OBSERVATION_IMPLEMENTATION_PLAN.md).
+[sliced plan](../../archive/implementation-plans/mir6502/MIR6502_STORAGE_OBSERVATION_IMPLEMENTATION_PLAN.md).
 Broad backend qualification is deferred under the user's fast-iteration direction.
 
 ## Independent control

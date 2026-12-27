@@ -1,7 +1,7 @@
 # MIR6502 constant scaling and widened shifts
 
 24 December 2026 · [Design](../../MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_DESIGN.md)
-· [Implementation plan](../../MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_CONSTANT_SCALING_AND_WIDENED_SHIFTS_IMPLEMENTATION_PLAN.md)
 
 **Mr. Robot saves 491 bytes in both runtimes.** With four enemies,
 64 practice ticks take 664,656 cycles, down from 698,428 (4.8%). The peak

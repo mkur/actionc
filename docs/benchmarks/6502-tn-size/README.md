@@ -1,5 +1,8 @@
 # TN source size audit
 
+> **Historical evidence.** See the [current TN measurements](../6502-release-quality/MEASUREMENTS.md#tn-at-2c00) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 2026-11-13. Space takes priority over execution time. The baseline is the
 maintained TN/TNDBG/LIB source at `5d002c27`, compiled with the same compiler
 as the candidate. This change edits the application and its private library;

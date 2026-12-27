@@ -1,7 +1,7 @@
 # Acyclic call homes: focused qualification
 
 2026-11-16. Completes the
-[four-slice plan](../../MIR6502_ACYCLIC_CALL_HOMES_IMPLEMENTATION_PLAN.md).
+[four-slice plan](../../archive/implementation-plans/mir6502/MIR6502_ACYCLIC_CALL_HOMES_IMPLEMENTATION_PLAN.md).
 Shared entry composition is in `d674c5c8`, residence verification in `4a87756a`,
 and coordinated placement in `b18938d3`. The [receipt](qualification.json) binds
 the measured compiler, inputs, configurations, artifacts and checks.

@@ -1,7 +1,7 @@
 # MIR6502 pointer retention through calls and loops
 
 Status: initial bounded subsets implemented and qualified on 2026-11-10.
-See the [implementation plan](MIR6502_POINTER_RETENTION_IMPLEMENTATION_PLAN.md)
+See the [implementation plan](archive/implementation-plans/mir6502/MIR6502_POINTER_RETENTION_IMPLEMENTATION_PLAN.md)
 for concrete slices and qualification results.
 Baseline: `66f42d1a`, after qualified register-copy forwarding. Commit each
 implementation slice separately and record its measurements here.
@@ -14,7 +14,7 @@ TN supplies application evidence; neutral programs define general behavior.
 
 ## Evidence and existing foundations
 
-The [external review](TN_6502_CODEGEN_REVIEW_2026-11-10.md#3-keep-pointers-live-across-calls-and-loop-iterations)
+The [external review](archive/reviews/TN_6502_CODEGEN_REVIEW_2026-11-10.md#3-keep-pointers-live-across-calls-and-loop-iterations)
 identifies `SetWin`, `Fnamecmp`, `Print`, `PrintFname`, `Instr` and `Convert`.
 The frozen baseline cartridge images are TN 9,959 XEX bytes and TNDBG 13,055.
 Baseline emitted routine sizes are:
@@ -56,7 +56,7 @@ Reuse these components:
   the existing control-flow and rewrite infrastructure.
 
 The earlier [record-base plan](../surveys/tn/record-base-reuse-plan.md) and
-[register-copy plan](MIR6502_REGISTER_COPY_FORWARDING_PLAN.md) deliberately
+[register-copy plan](archive/implementation-plans/mir6502/MIR6502_REGISTER_COPY_FORWARDING_PLAN.md) deliberately
 exclude this extension. Extend shared queries and analyses rather than create
 an emitter cache, another machine-code decoder or a source-pattern optimizer.
 
@@ -239,7 +239,7 @@ separately, with blockers and measured coverage for each.
 
 ## Implemented boundary
 
-The [implementation results](MIR6502_POINTER_RETENTION_IMPLEMENTATION_PLAN.md#final-qualification)
+The [implementation results](archive/implementation-plans/mir6502/MIR6502_POINTER_RETENTION_IMPLEMENTATION_PLAN.md#final-qualification)
 record the completed slices, exact artifacts and validation. Direct-call
 retention, must-agree CFG residence, owned indexed-store retention, safe entered
 loop setup and one private changing-pointer scan are enabled independently.
@@ -247,7 +247,7 @@ Frames remain unchanged and every accepted family passes final-layout replay
 and strict emitted-size checks. Exact ABI-result reuse composes through the
 existing accumulator/flag proofs.
 
-A [redundant setup check](MIR6502_POINTER_RETENTION_ZP_READ_IMPLEMENTATION_PLAN.md)
+A [redundant setup check](archive/implementation-plans/mir6502/MIR6502_POINTER_RETENTION_ZP_READ_IMPLEMENTATION_PLAN.md)
 can keep captured pointer bytes across a direct byte add or subtract
 from a named zero-page global in the same block. It still checks both
 lanes against the current physical map after the call. The arithmetic

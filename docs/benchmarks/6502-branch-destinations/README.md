@@ -1,5 +1,8 @@
 # Sharing nearby jump destinations in MIR6502
 
+> **Historical evidence.** See the [follow-up results](release/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 26 December 2026 · `2a4ab863` · Atari 6502 · `-Os`
 · [Production results](release/README.md)
 · [Reproduction](REPRODUCE.md) · [62 images](images.csv) · [Linked sites](sites.csv)

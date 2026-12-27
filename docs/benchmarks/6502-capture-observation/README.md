@@ -10,7 +10,7 @@ sample matrix byte-identical. No compiler setting or ABI change is needed.
 
 ## Production verification
 
-The [implementation](../../MIR6502_CAPTURE_OBSERVATION_IMPLEMENTATION_PLAN.md)
+The [implementation](../../archive/implementation-plans/mir6502/MIR6502_CAPTURE_OBSERVATION_IMPLEMENTATION_PLAN.md)
 at `270dd7b6` reproduces the `probe` rows in [images.csv](images.csv)
 exactly, including XEX hashes, VM clocks and compiler work. The
 [28-image comparison](matrix.csv) records byte deltas against `776861b4`

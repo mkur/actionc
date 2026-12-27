@@ -1,5 +1,8 @@
 # MIR6502 phase tracing qualification — 2026-11-13
 
+> **Historical evidence.** See the [tracing guide](../../MIR6502_PHASE_TRACING.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 This is the frozen tracing-only report. The subsequent
 [late-cleanup qualification](../6502-late-cleanup/README.md) records the compiler
 change that removes the stores identified here.
@@ -172,5 +175,5 @@ and fixed an extra test-only zero-work observation caused by a temporary `Work`
 initializer; the emission schedule itself remained unchanged.
 
 See [trace usage and contracts](../../MIR6502_PHASE_TRACING.md) and the
-[implementation plan](../../MIR6502_PHASE_TRACING_IMPLEMENTATION_PLAN.md) for the
+[implementation plan](../../archive/implementation-plans/mir6502/MIR6502_PHASE_TRACING_IMPLEMENTATION_PLAN.md) for the
 scope of the diagnostic API and qualification checks.

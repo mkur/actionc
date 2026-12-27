@@ -24,7 +24,7 @@ The existing [pointer-retention scorecard](benchmarks/6502-pointer-retention/res
 records cartridge TN/TNDBG XEX sizes of 9,891/12,987 bytes. Those are reference
 measurements, not a claim about standalone size or the future C port.
 Select and pin an exact Oscar64 revision in slice 0. The earlier
-[Mandelbrot comparison](OSCAR64_MANDELBROT_CODEGEN_COMPARISON.md) supplies a
+[Mandelbrot comparison](archive/reviews/OSCAR64_MANDELBROT_CODEGEN_COMPARISON.md) supplies a
 measurement precedent, not current TN results or a mandatory tool version.
 
 Completion means a working full TN port and qualified TNDBG variant, a repeatable
@@ -317,8 +317,8 @@ Use [existing TN VM cases](../tools/vm-runtime-tests/tests/tn_dispatch.rs) and t
 application oracles. The current tests stub portions of UI/CIO and therefore
 establish only the stated scenarios, not complete Atari integration.
 
-The [external code-generation review](TN_6502_CODEGEN_REVIEW_2026-11-10.md) and
-[pointer-retention implementation](MIR6502_POINTER_RETENTION_IMPLEMENTATION_PLAN.md)
+The [external code-generation review](archive/reviews/TN_6502_CODEGEN_REVIEW_2026-11-10.md) and
+[pointer-retention implementation](archive/implementation-plans/mir6502/MIR6502_POINTER_RETENTION_IMPLEMENTATION_PLAN.md)
 provide hypotheses and current blockers. The C experiment should confirm,
 refine or reject those hypotheses before expanding MIR6502 architecture.
 

@@ -1,7 +1,7 @@
 # MIR6502 optimization goal qualification
 
 25 December 2026 · [Design](../../MIR6502_OPTIMIZATION_GOALS_DESIGN.md)
-· [Plan](../../MIR6502_OPTIMIZATION_GOALS_IMPLEMENTATION_PLAN.md)
+· [Plan](../../archive/implementation-plans/mir6502/MIR6502_OPTIMIZATION_GOALS_IMPLEMENTATION_PLAN.md)
 · [Images and work](images.csv) · [Linked timings](timings.csv)
 · [Compiler time](compiler_time.csv)
 · [Follow-up audit of size-only optimizations](../6502-size-only/README.md)
@@ -121,7 +121,7 @@ The release run passed 2,792 MIR6502 and code generation library tests,
 VM runtime tests. The TN qualification ran separately. The focused API,
 CLI and runner checks passed, including the three goal-specific tests
 rebuilt from the isolated CRLF checkout. The full test commands follow
-the [backend qualification checklist](../../MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md#7-qualify-both-runtimes-and-decide-the-default)
+the [backend qualification checklist](../../archive/implementation-plans/mir6502/MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md#7-qualify-both-runtimes-and-decide-the-default)
 with `--release`. Optional inventories and benchmark exports were outside
 the test runs.
 

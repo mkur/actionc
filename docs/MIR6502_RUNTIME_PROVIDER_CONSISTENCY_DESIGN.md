@@ -2,7 +2,7 @@
 
 Implemented for the reviewed consumers · 22 December 2026 · Atari 6502
 
-The [implementation plan](MIR6502_RUNTIME_PROVIDER_CONSISTENCY_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_RUNTIME_PROVIDER_CONSISTENCY_IMPLEMENTATION_PLAN.md)
 covers pointer retention and named zero-page homes. The
 [qualification report](benchmarks/6502-provider-consistency/README.md)
 compares both providers. The [coverage inventory](MIR6502_RUNTIME_LIBRARY_CONTRACT_COVERAGE.md#physical-observations)

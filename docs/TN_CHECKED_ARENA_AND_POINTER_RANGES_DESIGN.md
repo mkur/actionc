@@ -5,7 +5,7 @@ retention consumer implemented and qualified,
 2026-11-12.
 Compiler baseline: `95e88790`.
 
-The [implementation plan](TN_CHECKED_ARENA_AND_POINTER_RANGES_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/general/TN_CHECKED_ARENA_AND_POINTER_RANGES_IMPLEMENTATION_PLAN.md)
 defines the initial delivery and its commit/check gates. It uses established
 entry facts or dominating guards and defers private routine variants.
 
@@ -15,7 +15,7 @@ leaves routine parameter homes unchanged. This separates the allocator's
 memory contract from the later compiler optimization: checks have value even
 when a particular call cannot be optimized.
 
-The current [bounded-call proof](MIR6502_BOUNDED_CALL_POINTER_RETENTION_PLAN.md)
+The current [bounded-call proof](archive/implementation-plans/mir6502/MIR6502_BOUNDED_CALL_POINTER_RETENTION_PLAN.md)
 handles known materialized addresses in owned RAM. TN's `Strcat` still has
 unknown incoming pointers and a 113-byte body. Checked source code alone will
 not change that result; interval propagation, call-entry handling and a target

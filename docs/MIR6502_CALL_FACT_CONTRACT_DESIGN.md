@@ -3,15 +3,15 @@
 The contracts for issues **3–5** are implemented and qualified.
 Issue **6** has a qualified fixed-global slice. Wider private overlap remains
 separate. [Summary validity across transformations](#summary-validity-across-transformations)
-has a [qualified core scope](MIR6502_FACT_VALIDITY_IMPLEMENTATION_PLAN.md)
+has a [qualified core scope](archive/implementation-plans/mir6502/MIR6502_FACT_VALIDITY_IMPLEMENTATION_PLAN.md)
 for issue **8**. [Delayed callee analysis](#delayed-callee-analysis) is
 [qualified](benchmarks/6502-placement-and-callee-analysis/README.md)
 and enabled in optimized builds. The
-[implementation plan](MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
 separates publication timing from placement order.
 This note covers the corresponding entries in the
-[fact repair priorities](MIR6502_FACT_REPAIR_PRIORITIES.md), based on the
-[fact-contract audit](MIR6502_FACT_CONTRACT_AUDIT_2026-11-16.md).
+[fact repair priorities](archive/reviews/MIR6502_FACT_REPAIR_PRIORITIES.md), based on the
+[fact-contract audit](archive/reviews/MIR6502_FACT_CONTRACT_AUDIT_2026-11-16.md).
 
 A call must supply its ABI arguments and satisfy any genuine extra machine
 requirements. Reading existing program state does not create another argument.
@@ -549,7 +549,7 @@ conservative nested-call policy remains intentionally broader. Issue-4 result
 facts remain intact. TN is unchanged at 9,811 bytes, including its image hash.
 Two old size-delta integration assertions fail identically on pre-repair
 `2ce87047`; their expectations were not changed. See the
-[implementation plan](MIR6502_MACHINE_DEFINITIONS_IMPLEMENTATION_PLAN.md) and
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_MACHINE_DEFINITIONS_IMPLEMENTATION_PLAN.md) and
 [qualification receipt](benchmarks/6502-call-facts-audit/machine-definitions-qualification.json).
 
 ## Physical overlap from backing and placement
@@ -955,7 +955,7 @@ retained 13-control/95-routine TN audit once at qualification, reporting facts,
 placement, actual image size and analysis cost. No full suite or TN size saving
 is a default acceptance requirement for this MIR6502-only hardening.
 
-Issue 8's [implementation plan and qualification](MIR6502_FACT_VALIDITY_IMPLEMENTATION_PLAN.md)
+Issue 8's [implementation plan and qualification](archive/implementation-plans/mir6502/MIR6502_FACT_VALIDITY_IMPLEMENTATION_PLAN.md)
 record the accepted boundary and measured conservative cost. TN exercises the
 fallback at post-ZP remapping and grows by 115 bytes while retaining its entry
 proofs and parameter/local home choices. Recovering this cost must retain the

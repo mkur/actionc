@@ -7,6 +7,9 @@ Files here are historical. They may mention old CLI names, obsolete failure
 counts, or code paths that have since moved. Prefer the active docs in `../`
 for current contracts and workflows.
 
+For MIR6502, see the [archive guide](../benchmarks/6502-release-quality/CONSOLIDATION.md)
+for moved plans, historical results and the paths needed to replay them.
+
 ## Layout
 
 - `implementation-plans/general/` - broad optimization plans and roadmaps.

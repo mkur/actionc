@@ -1,5 +1,8 @@
 # MIR6502 TN profile after callee scheduling
 
+> **Historical evidence.** See the [follow-up results](../6502-lazy-prehome/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 **Compute pre-home analyses on first use.** A temporary release build
 reduced the median time to compile optimized cartridge TN from **5.567 s
 to 3.684 s** (33.8%). All four pairs improved. The 9,427-byte XEX,
@@ -26,7 +29,7 @@ fresh snapshot on each generation. There is no reuse across edits.
 | 3 | Release first | 5.548 s | 3.743 s | 1.804 s |
 | 4 | On demand first | 5.585 s | 3.688 s | 1.897 s |
 
-The [implementation plan](../../MIR6502_LAZY_PREHOME_ANALYSIS_IMPLEMENTATION_PLAN.md)
+The [implementation plan](../../archive/implementation-plans/mir6502/MIR6502_LAZY_PREHOME_ANALYSIS_IMPLEMENTATION_PLAN.md)
 starts with reaching definitions, then defers liveness and the remaining
 fields. It covers unchanged, blocked and rewritten routines and the release
 comparisons needed to qualify this change beyond TN.

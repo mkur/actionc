@@ -4,7 +4,7 @@ The median compile time for optimized TN on cartridge fell from
 **13.834 s to 10.994 s** (20.5%). The 9,427-byte XEX was byte-identical.
 All 13 reference comparisons matched, including decisions and trace events.
 
-The [plan](../../MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md) restricts reuse
+The [plan](../../archive/implementation-plans/mir6502/MIR6502_ANALYSIS_REUSE_IMPLEMENTATION_PLAN.md) restricts reuse
 to a single immutable program within each transaction. The baseline uses
 `d4c1c0c5` plus the local changes recorded in the
 [TN profile](../6502-tn-reprofile/measurements.json). Its Rust source tree

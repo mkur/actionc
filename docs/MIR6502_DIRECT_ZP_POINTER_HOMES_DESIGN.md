@@ -1,7 +1,7 @@
 # MIR6502 direct indexed access through zero-page pointer homes
 
 Implemented · 25 December 2026 · Optimized Atari 6502 · Cartridge and standalone
-· [Implementation plan](MIR6502_DIRECT_ZP_POINTER_HOMES_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_DIRECT_ZP_POINTER_HOMES_IMPLEMENTATION_PLAN.md)
 · [Production qualification](benchmarks/6502-direct-zp-qualification/README.md)
 · [Linked audit](benchmarks/6502-direct-zp-homes/README.md)
 · [Address generation](MIR6502_ADDRESS_GENERATION_DESIGN.md#pointer-operands-and-repeated-fields)

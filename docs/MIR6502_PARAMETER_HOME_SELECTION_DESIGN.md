@@ -20,7 +20,7 @@ Compiler baseline `8626beff` applied the per-routine veto.
 [Consolidating leaf and cross-call placement trials](#consolidating-leaf-and-cross-call-placement-trials)
 is [qualified](benchmarks/6502-placement-and-callee-analysis/README.md)
 and enabled in optimized builds. The
-[implementation plan](MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
 keeps placement order independent of delayed callee analysis.
 
 The [broader-placement extension](#proposed-extension-zp-placement-through-acyclic-call-chains)
@@ -36,10 +36,10 @@ certificates. For reviewed source assembly, the design calls for the same
 caller-facing contract in direct and transitive ZP decisions.
 [Opaque reviewed calls at every depth](6502_SHARED_CALLEE_FACTS_DESIGN.md#opaque-reviewed-calls-at-every-depth)
 
-The completed [leaf implementation plan](MIR6502_PARAMETER_HOME_SELECTION_IMPLEMENTATION_PLAN.md)
-covers the leaf scope. The [handoff implementation plan](MIR6502_PARAMETER_ARGUMENT_HANDOFF_IMPLEMENTATION_PLAN.md)
+The completed [leaf implementation plan](archive/implementation-plans/mir6502/MIR6502_PARAMETER_HOME_SELECTION_IMPLEMENTATION_PLAN.md)
+covers the leaf scope. The [handoff implementation plan](archive/implementation-plans/mir6502/MIR6502_PARAMETER_ARGUMENT_HANDOFF_IMPLEMENTATION_PLAN.md)
 records the completed slices and qualification gates for the extension.
-The [capture implementation plan](MIR6502_CALLEE_ENTRY_CAPTURE_IMPLEMENTATION_PLAN.md)
+The [capture implementation plan](archive/implementation-plans/mir6502/MIR6502_CALLEE_ENTRY_CAPTURE_IMPLEMENTATION_PLAN.md)
 records the completed entry-fact refinement.
 
 ## Decision
@@ -78,7 +78,7 @@ checks. The descriptor names the first parameter and covers the entire run.
 [SArgs capture contract](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#sargs-as-parameter-capture)
 
 This addresses the coordination problem described in the
-[pipeline audit](MIR6502_OPTIMIZATION_PIPELINE_AUDIT.md): capture, forwarding,
+[pipeline audit](archive/reviews/MIR6502_OPTIMIZATION_PIPELINE_AUDIT.md): capture, forwarding,
 pointer preparation, and storage deletion currently make overlapping decisions
 about the same parameter. A new cleanup pass after those decisions would leave
 that problem intact.
@@ -399,7 +399,7 @@ measure the effect of delaying analysis with placement order held fixed.
 The following sections record the scope and evidence for each successive
 extension. Their historical baselines and test selections apply to those
 extensions. Use the [current transaction rules](#cost-rollback-and-preservation)
-and [joint implementation plan](MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
+and [joint implementation plan](archive/implementation-plans/mir6502/MIR6502_PLACEMENT_AND_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
 for consolidation and delayed analysis.
 
 First establish the shared binding representation with current inline behavior.
@@ -429,7 +429,7 @@ depending on them to demonstrate a useful first saving.
 
 Implemented and qualified 2026-11-15 against `8626beff`; both final guards use
 whole-image acceptance. See the completed
-[whole-image cost plan](MIR6502_WHOLE_IMAGE_COST_IMPLEMENTATION_PLAN.md) and
+[whole-image cost plan](archive/implementation-plans/mir6502/MIR6502_WHOLE_IMAGE_COST_IMPLEMENTATION_PLAN.md) and
 [qualification](benchmarks/6502-whole-image-cost/README.md).
 This refinement supersedes per-routine non-growth requirements for the final
 placement and terminal-cleanup transactions. Historical qualification receipts
@@ -910,7 +910,7 @@ were selected by leaf placement. MIR6502 owns this refinement; SemIR/NIR meaning
 and the public ABI are unchanged. Independent wrappers save 19 bytes each; TN
 remains 9,853 / 9,960 bytes. See the
 [qualification receipts](benchmarks/6502-callee-entry-capture/README.md).
-The [implementation plan](MIR6502_CALLEE_ENTRY_CAPTURE_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_CALLEE_ENTRY_CAPTURE_IMPLEMENTATION_PLAN.md)
 defines the reproducer, shared capture boundary, correction and qualification slices.
 
 #### Concrete failure and required meaning
@@ -985,7 +985,7 @@ entries. Their ABI classification, own storage policy, entry labels and
 patchability remain intact. Shared facts still require the supported finite
 signature, closed native leaf body and complete effects; machine/OS, SArgs and
 nonleaf residence admission are separate extensions. The
-[native current-location plan](MIR6502_NATIVE_CURRENT_LOCATION_CALLEES_IMPLEMENTATION_PLAN.md)
+[native current-location plan](archive/implementation-plans/mir6502/MIR6502_NATIVE_CURRENT_LOCATION_CALLEES_IMPLEMENTATION_PLAN.md)
 uses these facts to qualify caller residence without granting unrelated
 inlining, handoff or storage-removal permissions.
 
@@ -1054,7 +1054,7 @@ their current results do not establish a benefit from this proposed refinement.
 
 ## Proposed extension: ZP homes across ordinary calls
 
-The [implementation plan](MIR6502_CROSS_CALL_HOME_SELECTION_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_CROSS_CALL_HOME_SELECTION_IMPLEMENTATION_PLAN.md)
 defines parameter-first delivery, local binding support and final qualification.
 
 This extension is implemented and
@@ -1320,7 +1320,7 @@ fixture paths, before enabling the new scope by default.
 Implemented and qualified 2026-11-15 against `0880cd2f`. Optimized builds
 enable the discovery gate; conservative configuration leaves it off. See the
 [qualification](benchmarks/6502-multiple-leaf-calls/README.md).
-The [implementation plan](MIR6502_MULTIPLE_LEAF_CALL_HOMES_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_MULTIPLE_LEAF_CALL_HOMES_IMPLEMENTATION_PLAN.md)
 uses one combined ordinary-call batch and the qualified whole-image cost rule.
 
 ### Scope and existing authority
@@ -1437,7 +1437,7 @@ site, result and routine costs.
 
 The multiple-call qualification used a grouped proof test, small integration
 and VM controls and a final TN ActionCart `$3000` comparison. The
-[implementation plan](MIR6502_MULTIPLE_LEAF_CALL_HOMES_IMPLEMENTATION_PLAN.md)
+[implementation plan](archive/implementation-plans/mir6502/MIR6502_MULTIPLE_LEAF_CALL_HOMES_IMPLEMENTATION_PLAN.md)
 records that scope. The later consolidation proposal has
 [separate qualification requirements](#qualification-before-changing-the-default).
 
@@ -1461,7 +1461,7 @@ remaining blocker and retain exact fallback.
 
 ## Proposed extension: ZP placement through acyclic call chains
 
-The [implementation plan](MIR6502_ACYCLIC_CALL_HOMES_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_ACYCLIC_CALL_HOMES_IMPLEMENTATION_PLAN.md)
 divides this extension into four separately committed slices with focused checks.
 
 Proposed 2026-11-15; revised 2026-11-16 for implemented value lifetimes and native
@@ -1720,7 +1720,7 @@ whole; this extension makes no promise to retain hypothetical subset savings.
 
 ### Further widening follows measured blockers
 
-The completed [fact-driven admission implementation plan](MIR6502_FACT_DRIVEN_HOME_ADMISSION_IMPLEMENTATION_PLAN.md)
+The completed [fact-driven admission implementation plan](archive/implementation-plans/mir6502/MIR6502_FACT_DRIVEN_HOME_ADMISSION_IMPLEMENTATION_PLAN.md)
 qualifies precise rejection reasons, existing helper contracts, global/static
 address formation and bounded constant word shifts in separate slices. The
 [qualification](benchmarks/6502-home-admission/README.md) records useful
@@ -1836,8 +1836,8 @@ change itself requires content/link checks, not compiler test runs.
 
 ## Proposed extension: certified assembly leaves in acyclic call chains
 
-Implemented 2026-11-17 for [issue 9](MIR6502_FACT_REPAIR_PRIORITIES.md), following
-the [implementation plan](MIR6502_ASSEMBLY_LEAF_COMPOSITION_IMPLEMENTATION_PLAN.md).
+Implemented 2026-11-17 for [issue 9](archive/reviews/MIR6502_FACT_REPAIR_PRIORITIES.md), following
+the [implementation plan](archive/implementation-plans/mir6502/MIR6502_ASSEMBLY_LEAF_COMPOSITION_IMPLEMENTATION_PLAN.md).
 The acyclic-call contract accepts assembly leaves already certified by the
 shared analysis. This widens coverage within MIR6502; it adds
 no source syntax, annotation language, NIR form or assembly instruction support.
@@ -1854,7 +1854,7 @@ rejected every `MachineBlock` before consulting the existing leaf entry producer
 machine callees in both input and write queries. Both consumers now use the
 certificate within the acyclic scope defined below.
 
-The [audit](MIR6502_FACT_CONTRACT_AUDIT_2026-11-16.md#assembly-leaf-knowledge-does-not-compose)
+The [audit](archive/reviews/MIR6502_FACT_CONTRACT_AUDIT_2026-11-16.md#assembly-leaf-knowledge-does-not-compose)
 and the issue-8 selected TN inventory distinguish three cases:
 
 | Callee | Existing evidence | Consequence for this extension |

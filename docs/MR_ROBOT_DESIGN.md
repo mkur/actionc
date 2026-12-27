@@ -208,7 +208,7 @@ inputs. Hardware timing and collision alignment need a full Atari emulator.
 | Playability | Complete each of the 22 rooms from normal entry with recorded input. Track the first divergent tick when a route fails. |
 | Timing | Measure the busiest update including video and audio on PAL. Record missed frames and verify that movement and input cadence remain stable. |
 
-The [implementation plan](MR_ROBOT_IMPLEMENTATION_PLAN.md) starts with
+The [implementation plan](archive/implementation-plans/general/MR_ROBOT_IMPLEMENTATION_PLAN.md) starts with
 room 1 and adds the remaining mechanics in testable slices. The measured
 [PAL run](benchmarks/6502-mr-robot-feasibility/pal.csv) met the frame
 target using Action! and the standard runtime.

@@ -2,7 +2,7 @@
 
 Status: implemented and qualified, 2026-11-17.
 
-The [implementation plan](MIR6502_WIDE_ROUTINE_ABI_IMPLEMENTATION_PLAN.md)
+The [implementation plan](archive/implementation-plans/mir6502/MIR6502_WIDE_ROUTINE_ABI_IMPLEMENTATION_PLAN.md)
 delivers the metadata, proof consumers, runtime controls and measured qualification
 in separate commits.
 The [qualification](benchmarks/6502-wide-routine-abi/README.md) records the

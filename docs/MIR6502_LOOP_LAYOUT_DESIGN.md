@@ -1,7 +1,7 @@
 # MIR6502 loop layout with the entry test preserved
 
 Implemented · 24 December 2026 · Optimized Atari 6502 · Cartridge and standalone
-· [Implementation plan](MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](archive/implementation-plans/mir6502/MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md)
 · [Loop audit](benchmarks/6502-loop-layout/README.md)
 · [Qualification](benchmarks/6502-loop-layout/qualification.md)
 · [Guard page costs](benchmarks/6502-displaced-stores/release/README.md#loop-guards-under-the-speed-goal)
@@ -17,9 +17,9 @@ and a cycle advantage at the selected origin.
 
 The [register carrier](../src/mir6502/materialize/cfg.rs#L1044) already
 keeps BSORT's index in X. Its `CPX` header no longer matches the
-[memory-based latch selector](MIR6502_COUNTED_LOOP_LATCH_RELAXATION_PLAN.md).
+[memory-based latch selector](archive/implementation-plans/mir6502/MIR6502_COUNTED_LOOP_LATCH_RELAXATION_PLAN.md).
 The sieves have computed starts and variable word strides, outside the
-[dynamic word loop](MIR6502_DYNAMIC_WORD_INDEX_LOOP_PLAN.md) contract.
+[dynamic word loop](archive/implementation-plans/mir6502/MIR6502_DYNAMIC_WORD_INDEX_LOOP_PLAN.md) contract.
 All three still end each iteration with a three-byte `JMP`.
 [Existing block layout](../src/mir6502/materialize/cfg.rs#L61) prefers
 strictly fewer control bytes. Moving that jump to entry ties on size.

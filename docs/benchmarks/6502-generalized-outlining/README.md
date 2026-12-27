@@ -1,7 +1,7 @@
 # MIR6502 size outlining and tail merging
 
 25 December 2026 · [Design](../../MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
-· [Implementation plan](../../MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md)
+· [Implementation plan](../../archive/implementation-plans/mir6502/MIR6502_GENERALIZED_OUTLINING_IMPLEMENTATION_PLAN.md)
 · [Images and isolated comparisons](images.csv)
 · [Decisions](selection.csv) · [Compiler work](work.csv)
 

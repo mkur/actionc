@@ -1,5 +1,8 @@
 # Toolkit SORT code generation audit
 
+> **Historical evidence.** See the [follow-up results](../6502-branching-tail-calls/README.md) and
+> the [MIR6502 release assessment](../6502-release-quality/README.md).
+
 24 December 2026 · MIR6502 at `2ccbfa84` · [Images and cycles](matrix.csv)
 · [Routine profile](profile.csv) · [Placement blockers](homes.csv)
 

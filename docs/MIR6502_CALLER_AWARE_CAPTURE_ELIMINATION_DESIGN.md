@@ -3,7 +3,7 @@
 **Implemented, 2026-12-24.** [Late cleanup](MIR6502_LATE_CLEANUP_DESIGN.md#direct-parameter-bytes-in-index-calculations)
 has two ways to remove a remaining register save after replacing its
 index use. Both operate on the same candidate and preserve the existing
-Action! calling convention. See the [implementation plan](MIR6502_CALLER_AWARE_CAPTURE_ELIMINATION_IMPLEMENTATION_PLAN.md)
+Action! calling convention. See the [implementation plan](archive/implementation-plans/mir6502/MIR6502_CALLER_AWARE_CAPTURE_ELIMINATION_IMPLEMENTATION_PLAN.md)
 and [production measurements](benchmarks/6502-caller-aware-captures/README.md#production-verification).
 
 | Proof | What justifies omitting the store? | Where does the proof end? |
