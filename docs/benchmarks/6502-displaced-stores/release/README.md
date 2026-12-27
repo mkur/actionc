@@ -1,5 +1,8 @@
 # Keeping the destination byte index in Y on the 6502
 
+The initial qualification below covers `-Os`. The [follow-up comparison](#balanced-and-speed-builds)
+covers the same rewrite under `-O2` and `-O3`.
+
 **Ten smaller XEXs, 128 bytes saved across 62 builds.** The other 52
 match their controls byte for byte. The compiler changes one store in
 each of five programs on each runtime. Two of those programs include the
@@ -13,7 +16,7 @@ The control is `b53f8856` and the implementation is `d95bd0c7`. Both
 use the corrected TN copy bounds. The [historical audit](../README.md)
 predates that fix. The comparison uses the [count rows](../tn.csv)
 for TN and TNDBG and the original [control hashes](../images.csv)
-elsewhere. All builds below use `-Os` on MIR6502.
+elsewhere. The initial comparison uses `-Os` on MIR6502.
 
 | Program | Cartridge bytes | Standalone bytes | Saved per XEX | Cycles saved per store |
 |---|---:|---:|---:|---:|
@@ -129,7 +132,8 @@ of individual analyses.
 
 ## Scope of qualification
 
-The [goal comparison](compare.py) found byte-identical default, `-O2`
+For the initial size-only implementation, the [goal comparison](compare.py)
+found byte-identical default, `-O2`
 and `-O3` outputs for all 62 cases against their respective controls.
 The [API checks](gates.rs) matched complete outputs with peepholes
 disabled on the straight-line stores. In that configuration both
@@ -142,3 +146,31 @@ MIR6502 library tests, 833 code generation tests, 9 artifact tests,
 232 standard integrations, 20 opt-in MADS checks and 679 VM tests.
 The separate TN directory, panel and copy workload passed for size
 and balanced builds, with and without debugging, on both runtimes.
+
+## Balanced and speed builds
+
+Enabling the [store rewrite](../../../MIR6502_INDIRECT_BYTE_STORES_DESIGN.md)
+under `-O2` and `-O3` saved **76 bytes across six images per goal** against
+`eb54a757`. Each goal retained 56 byte-identical images. All 62 `-Os`
+images still match [the original release hashes](production.csv).
+
+| Program | Cartridge bytes | Standalone bytes |
+|---|---:|---:|
+| REAL | 1,544 → 1,532 | 1,818 → 1,806 |
+| Bench with QR_1D | 4,994 → 4,981 | 5,705 → 5,692 |
+| Full suite with QR_1D | 6,801 → 6,788 | 7,512 → 7,499 |
+
+Both goals produced the same bytes for these six cases. TN and TNDBG
+still need the separate size-only pass that turns `i+2` into two index
+increments. The [linked checks](linked.py) passed at the original and
+`+$0200` origins. The 175-byte QR_1D path saved 2,975–3,323 cycles across
+the tested layouts and screen alignments.
+
+The standalone compatibility suite also shows a layout cost. At `$2000`,
+shortening QR_1D by 13 bytes moved SIEVE1899. Rotating its inner loop
+would now add a page crossing to an incoming branch, so the
+[layout selector](../../../../src/mir6502/loop_layout/cost.rs) declined
+the rotation. The complete sieve routine took 14,385,032 cycles instead
+of 14,204,892 (+1.27%). SIEVE1028 took 900 extra cycles. Both sieves
+produced identical results in each comparison. In the standalone full
+suite their cycle counts also stayed unchanged.

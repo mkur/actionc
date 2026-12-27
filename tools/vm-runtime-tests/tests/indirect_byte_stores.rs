@@ -15,7 +15,13 @@ fn lower(source: &str) -> actionc::nir::NirProgram {
 #[test]
 fn indexed_copy_preserves_two_reads_and_wraps_before_the_base_addition() {
     for rt in [Runtime::ActionCart, Runtime::Standalone] {
-        for steps in -3i8..=3 {
+        let cases = (-3i8..=3)
+            .map(|steps| (OptimizationGoal::Size, steps))
+            .chain([
+                (OptimizationGoal::Balanced, 0),
+                (OptimizationGoal::Speed, 0),
+            ]);
+        for (optimization_goal, steps) in cases {
             let same = steps <= 0;
             let source = if steps == 0 {
                 "i".to_owned()
@@ -46,7 +52,7 @@ fn indexed_copy_preserves_two_reads_and_wraps_before_the_base_addition() {
                 .replace("DEST", &format!("{dest:04X}")),
             );
             let config = Mir6502Config {
-                optimization_goal: OptimizationGoal::Size,
+                optimization_goal,
                 ..Mir6502Config::optimized()
             };
             let out = mir6502::generate_output_with_config_and_runtime(&nir, 0x31ff, &config, rt)
@@ -56,7 +62,7 @@ fn indexed_copy_preserves_two_reads_and_wraps_before_the_base_addition() {
                 .bytes
                 .windows(6)
                 .position(|s| s == index)
-                .unwrap_or_else(|| panic!("{rt:?} {steps} {:x?}", out.bytes));
+                .unwrap_or_else(|| panic!("{rt:?} {optimization_goal:?} {steps} {:x?}", out.bytes));
             let (mut vm, profile) = support::vm_for(rt);
             vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
                 .unwrap();

@@ -12,10 +12,11 @@ index.** Reserve Y from the point where MIR6502 would advance the pointer
 until the store. A computes the byte to write. If the source is an
 absolute indexed load, use X for its independent index.
 
-Start with optimized MIR6502 under `-Os`, with peepholes and late cleanup
-enabled. Apply the same rules to both runtimes. This is a local addressing
-choice within one basic block. It needs no new Action! syntax, NIR
-operation, zero-page allocation, runtime helper or 65C02 instruction.
+This is a [common optimization](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#common-optimizations)
+under `-Os`, `-O2` (the default) and `-O3` on both runtimes. Both forms
+save bytes and cycles. Require peepholes and late private-store cleanup.
+This local addressing choice needs no new Action! syntax, NIR operation,
+zero-page allocation, runtime helper or 65C02 instruction.
 
 ## What changes on a 6502
 
@@ -32,7 +33,7 @@ Both versions first copy the current value of `s` into `$AA/$AB`.
 The following instructions start **after** that common capture.
 
 ```text
-Current, 24 bytes                 Proposed, 11 bytes
+Before, 24 bytes                  After, 11 bytes
 LDA i                             LDY i
 CLC                               LDX i
 ADC $AA                           INX
@@ -61,7 +62,7 @@ Folding the two into the table address would select element 257.
 
 ## Scope and evidence
 
-The [linked trials](benchmarks/6502-displaced-stores/trials.csv) at
+The original `-Os` [linked trials](benchmarks/6502-displaced-stores/trials.csv) at
 `3a6eacbd` used `count_both` for TN, `both` for QR_1D and `mask` for REAL.
 The four `count` controls match the corrected TN sources at `b53f8856`.
 These are estimates from whole-image substitutions. Production selection
@@ -79,6 +80,10 @@ builds. TN cartridge goes from 8,845 to 8,832 bytes in the trial. The
 1,172 cycles instead of 1,316, a saving of eight times 18. The earlier
 `s(i-2)` loop copied the dot past a full slot. Exclude its results from
 the baseline and keep the source fix independent of code generation.
+
+The [balanced and speed builds](benchmarks/6502-displaced-stores/release/README.md#balanced-and-speed-builds)
+save 76 bytes across six images per goal. They benefit in REAL and
+QR_1D. TN and TNDBG also need the earlier size-only index simplification.
 
 ## Two accepted forms
 
@@ -108,6 +113,9 @@ addend and relocation. Preserve each index cell's identity and width.
 
 Use the existing `UpdateReg` operations for `INX` or `DEX`. This covers
 the short steps produced by [byte cleanup](../src/mir6502/late_cleanup/byte.rs#L166).
+That earlier pass still runs only under `-Os`. In particular, TN's
+`fname(i+2)` needs that pass to expose two unit steps. The store rewrite
+consumes the steps when present and never enables the earlier pass.
 Require legal encodings in both layouts. The [address resolver](../src/mir6502/emit.rs#L1365)
 can use absolute,Y for a zero-page base that it cannot encode through
 `AbsoluteIndexedX`. Decline that case. Substituting zero-page,X would
@@ -254,8 +262,10 @@ Add no per-site emission or placement search.
    and representative QR_1D and REAL executions. Verify native and
    shifted listings with LF and CRLF, fixups, entry points and page costs.
    Report actual XEX deltas, rejection reasons and emission counts.
-   Investigate any size regression or missing family. Confirm unchanged
-   default, `-O2`, `-O3` and disabled-peephole output.
+   Investigate any size regression or missing family. Compare each goal
+   against its own baseline. Check that the default matches `-O2`, that
+   eligible scalar and indexed stores improve under every goal and that
+   disabling peepholes or late private-store cleanup prevents the rewrite.
 
 ## Deferred cases
 

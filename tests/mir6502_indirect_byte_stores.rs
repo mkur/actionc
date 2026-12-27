@@ -1,5 +1,5 @@
 use actionc::{
-    compiler::Runtime,
+    compiler::{OptimizationGoal, Runtime},
     mir6502::{self, Mir6502Config, trace::Mir6502Trace},
 };
 
@@ -14,8 +14,6 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
     ))
     .unwrap()
 }
-
-use actionc::compiler::OptimizationGoal;
 
 fn selected(source: &str, runtime: Runtime, config: &Mir6502Config) -> Vec<u8> {
     let mut trace = Mir6502Trace::default();
@@ -37,42 +35,50 @@ PROC Main()
  OD
 RETURN";
 
-fn size() -> Mir6502Config {
-    Mir6502Config {
-        optimization_goal: OptimizationGoal::Size,
+fn optimized_configs() -> [Mir6502Config; 3] {
+    [
+        OptimizationGoal::Balanced,
+        OptimizationGoal::Speed,
+        OptimizationGoal::Size,
+    ]
+    .map(|optimization_goal| Mir6502Config {
+        optimization_goal,
         ..Mir6502Config::optimized()
-    }
+    })
 }
 
 #[test]
-fn scalar_store_is_size_only_and_rejects_restricted_pages() {
+fn scalar_store_saves_bytes_under_every_goal_and_respects_cleanup_gates() {
+    let contains = |code: &[u8]| code.windows(4).any(|s| s == [0x29, 0x7f, 0x91, 0xac]);
     for rt in [Runtime::ActionCart, Runtime::Standalone] {
-        let size_bytes = selected(SCALAR, rt, &size());
-        let contains = |code: &[u8]| code.windows(4).any(|s| s == [0x29, 0x7f, 0x91, 0xac]);
-        assert!(contains(&size_bytes));
-        for cfg in [
-            Mir6502Config::optimized(),
-            Mir6502Config {
+        for cfg in optimized_configs() {
+            let code = selected(SCALAR, rt, &cfg);
+            assert!(contains(&code), "{rt:?} {:?}", cfg.optimization_goal);
+            for address in ["$D000", "$7FFF", "$00AA"] {
+                assert!(!contains(&selected(
+                    &SCALAR.replace("$60FF", address),
+                    rt,
+                    &cfg
+                )));
+            }
+            let off = Mir6502Config {
                 enable_late_private_store_cleanup: false,
-                ..size()
-            },
-        ] {
-            let baseline = selected(SCALAR, rt, &cfg);
+                ..cfg
+            };
+            let baseline = selected(SCALAR, rt, &off);
             assert!(!contains(&baseline));
-            assert!(size_bytes.len() < baseline.len());
-        }
-        for address in ["$D000", "$7FFF", "$00AA"] {
-            assert!(!contains(&selected(
-                &SCALAR.replace("$60FF", address),
-                rt,
-                &size()
-            )));
+            assert!(code.len() < baseline.len());
         }
     }
 }
 
 #[test]
 fn keep_independent_loads_and_byte_steps_only_if_x_can_change() {
+    // Producing the two source-index steps is a separate size optimization.
+    let size = Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
     for rt in [Runtime::ActionCart, Runtime::Standalone] {
         let copy = "BYTE i=$600, j=$601, n=$602
             BYTE ARRAY data(256)=$50FF
@@ -87,7 +93,7 @@ fn keep_independent_loads_and_byte_steps_only_if_x_can_change() {
               n==-1
              OD
             RETURN";
-        let bytes = selected(copy, rt, &size());
+        let bytes = selected(copy, rt, &size);
         let seq = [
             0xac, 0, 6, 0xae, 1, 6, 0xe8, 0xe8, 0xbd, 0xff, 0x50, 0x91, 0xaa,
         ];
@@ -98,7 +104,7 @@ fn keep_independent_loads_and_byte_steps_only_if_x_can_change() {
             .replace("CARD k", "CARD a,b,c,d,e,k")
             .replace("Mark($1234)", "Mark(1,2,3,4,5,$1234)");
         assert!(
-            selected(&wide, rt, &size())
+            selected(&wide, rt, &size)
                 .windows(seq.len())
                 .any(|s| s == seq)
         );
@@ -108,7 +114,7 @@ fn keep_independent_loads_and_byte_steps_only_if_x_can_change() {
             wide.replace("5,$1234", "5"),
             wide.replace("p=$60FF", "stamp=Mark p=$60FF"),
         ] {
-            let bytes = selected(&other, rt, &size());
+            let bytes = selected(&other, rt, &size);
             assert!(bytes.windows(3).any(|s| s == [0xb9, 0xff, 0x50]));
         }
     }
@@ -132,13 +138,16 @@ fn ordered_pointer_input_survives_incrementing_global_destination() {
             OD
         RETURN";
     for rt in [Runtime::ActionCart, Runtime::Standalone] {
-        let code = selected(source, rt, &size());
-        assert_eq!(code.windows(2).filter(|s| *s == [0xa5, 0x58]).count(), 1);
-        assert!(code.windows(2).any(|s| s == [0xa5, 0x59]));
-        assert!(
-            code.windows(9)
-                .any(|s| s == [0xa4, 0xe2, 0xa6, 0xe2, 0xbd, 0, 0x50, 0x91, 0xaa]),
-            "{code:x?}"
-        );
+        for cfg in optimized_configs() {
+            let code = selected(source, rt, &cfg);
+            assert_eq!(code.windows(2).filter(|s| *s == [0xa5, 0x58]).count(), 1);
+            assert!(code.windows(2).any(|s| s == [0xa5, 0x59]));
+            assert!(
+                code.windows(9)
+                    .any(|s| s == [0xa4, 0xe2, 0xa6, 0xe2, 0xbd, 0, 0x50, 0x91, 0xaa]),
+                "{rt:?} {:?} {code:x?}",
+                cfg.optimization_goal
+            );
+        }
     }
 }

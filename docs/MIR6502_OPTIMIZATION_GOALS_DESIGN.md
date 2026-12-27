@@ -4,9 +4,9 @@ Implemented · 25 December 2026 · Atari 6502 · Cartridge and standalone
 · [Qualification](benchmarks/6502-optimization-goals/README.md)
 
 **Let the programmer choose what the compiler should optimize for.**
-Use one program-wide goal, `size`, `balanced` or `speed`. Keep today's
-output as the default. Start with scalar leaf inlining and the decision
-to share repeated address calculations. Keep compilation effort separate.
+Use one program-wide goal, `size`, `balanced` or `speed`. The default is
+`balanced`. All three goals share the same optimization pipeline. The goal
+guides choices where the costs differ. Keep compilation effort separate.
 
 ## Why the choice matters
 
@@ -35,7 +35,7 @@ There is no useful universal exchange rate between bytes and cycles.
 | Canonical spelling | Alias | Meaning |
 |---|---|---|
 | `--optimize-for size` | `-Os` | Prefer a smaller linked image, accepting slower code where allowed. |
-| `--optimize-for balanced` | `-O2` | Preserve the existing decisions and bounds. Default when omitted. |
+| `--optimize-for balanced` | `-O2` | Use the default growth limits and timing thresholds. Default when omitted. |
 | `--optimize-for speed` | `-O3` | Allow bounded growth for a demonstrated cycle saving. |
 
 Accept `--optimize-for=value` as well. Short options are case-sensitive,
@@ -89,6 +89,26 @@ addresses. It emits the selected program without making a second policy
 decision. A shared goal type leaves other targets free to define their own
 costs when they adopt it.
 
+## Common optimizations
+
+**Optimizations which improve both size and execution speed belong in
+the common optimization pipeline.** Offer them under `-Os`, `-O2` and
+`-O3` on both runtimes. Reserve goal-specific choices for tradeoffs or
+incomplete cost evidence. Introducing a rewrite under one goal during
+qualification does not make that goal a permanent prerequisite.
+
+Judge the improvement against the code being replaced. For example,
+[indirect byte stores](MIR6502_INDIRECT_BYTE_STORES_DESIGN.md) save
+instructions and cycles by retaining the destination index in Y. Each
+goal can use that addressing mode whenever the required operands are
+available. An earlier optimization that produces those operands has its
+own cost decision.
+
+Check the final layout too. Shorter code can move another loop across a
+page boundary or change a later layout decision. Report such effects
+separately from the local saving. A local cycle improvement gives no
+guarantee about total program time.
+
 ## Choosing between legal candidates
 
 First prove the transformation legal. Preserve ABI and runtime bindings,
@@ -123,7 +143,7 @@ For selectors that explicitly offer a size/speed tradeoff, use these rules.
 
 | Candidate relative to the selected baseline | Size | Balanced | Speed |
 |---|---|---|---|
-| Smaller, with a demonstrated cycle saving | Accept | Existing selector rule | Accept |
+| Smaller, with a demonstrated cycle saving | Accept | Accept | Accept |
 | Smaller, with equal cycles | Accept | Existing selector rule | Accept |
 | Smaller, with a cycle penalty or unknown timing | Accept if the selector permits trading time for bytes | Existing selector rule | Decline |
 | Same size, faster | Accept | Existing selector rule | Accept |
@@ -239,8 +259,9 @@ traces. Preserve ordinary output and keep speculative decisions private.
 
 ## Acceptance criteria
 
-1. Omission, `-O2` and explicit `balanced` reproduce the existing MIR6502
-   images, maps, relocations and selection counts. Check library, CLI,
+1. Omission, `-O2` and explicit `balanced` produce identical MIR6502
+   images, maps, relocations and selection counts for the same inputs.
+   Exercise common optimizations under all three goals. Check library, CLI,
    inspection and runner routes. Test conflicting flags, aliases, source
    defaults, unsupported targets and `-o` alongside `-Os`.
 2. Exercise every decision in the table, each growth boundary and

@@ -18,6 +18,16 @@ The target pipeline is:
 Action source -> AST -> semantic model -> SemIR -> NIR -> MIR6502 -> emission
 ```
 
+## Common optimization policy
+
+Optimizations which improve both size and execution speed belong in the
+common optimization pipeline. MIR6502 applies the same legality proofs
+and profitability checks for these rewrites under all three
+[optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#common-optimizations).
+The selected goal can change the input MIR through earlier tradeoffs.
+Each rewrite must still verify the current operands, live machine state,
+ABI obligations and layout before committing the change.
+
 ## Definitions
 
 ### Callee exit value and flag provenance

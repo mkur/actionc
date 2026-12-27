@@ -35,6 +35,12 @@ Choose one goal for a modern Atari MIR6502 build on either runtime.
 Both `--optimize-for size` and `--optimize-for=size` work. The option
 leaves the selected backend, profile, runtime and origin unchanged.
 
+[Optimizations that save both bytes and cycles](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#common-optimizations)
+are shared by all three goals. For example, each can keep a byte index
+in Y for an [indirect store](MIR6502_INDIRECT_BYTE_STORES_DESIGN.md).
+The goal controls tradeoffs such as how much code growth to allow for
+faster calls.
+
 | Goal | Alias | Inlining policy |
 |---|---|---|
 | `size` | `-Os` | Require a smaller linked image or a faster tie. Keep the end of allocated storage from growing. |

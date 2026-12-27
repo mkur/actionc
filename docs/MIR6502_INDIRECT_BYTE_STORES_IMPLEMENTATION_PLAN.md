@@ -12,11 +12,12 @@ Then free Y for the destination by moving an absolute source index
 to X. Extend the pointer evidence separately for screen addresses and
 tables of addresses. Both use the same store rewrite.
 
-Use eight independently reviewable commits. Enable a form only under
-optimized MIR6502 with `OptimizationGoal::Size`, peepholes and late
-private-store cleanup enabled. Use the same gate on cartridge and
-standalone. Keep the public options, ABI, SemIR, NIR, zero-page
-placement and other backends unchanged.
+The eight implementation slices below describe the initial `-Os`
+qualification. The [current design](MIR6502_INDIRECT_BYTE_STORES_DESIGN.md)
+also enables the store rewrite under `-O2` and `-O3`. All goals require
+peepholes and late private-store cleanup on cartridge and standalone.
+Keep the public options, ABI, SemIR, NIR, zero-page placement and other
+backends unchanged.
 
 | Slice | Deliverable | Expected effect |
 |---|---|---|

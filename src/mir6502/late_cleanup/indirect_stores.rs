@@ -373,9 +373,9 @@ impl Edits {
 }
 
 fn enabled(config: &Mir6502Config) -> bool {
-    config.enable_peepholes
-        && config.enable_late_private_store_cleanup
-        && config.optimization_goal == crate::compiler::OptimizationGoal::Size
+    // Both forms save bytes and cycles. Any earlier index simplification
+    // still follows byte::apply's own goal policy.
+    config.enable_peepholes && config.enable_late_private_store_cleanup
 }
 
 pub(super) fn possible(p: &MirProgram, config: &Mir6502Config) -> bool {
