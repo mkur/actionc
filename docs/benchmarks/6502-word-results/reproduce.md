@@ -71,6 +71,11 @@ later optimization decisions or compilation time.
 
 ## Execution evidence
 
+To exercise just the CIRCLE harness with fresh control images, follow
+the [release freeze check](../6502-release-quality/REPRODUCE.md#clean-replay).
+It invokes `replay.py WORK --circle-only` and leaves the historical
+arithmetic and full trials out of that check.
+
 * [windows.py](windows.py) decodes both assembled windows, checks the
   precise retained instruction bytes and tests all 256 entering A values
   with all four C/V combinations in binary mode. It varies operand data

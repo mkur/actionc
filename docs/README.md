@@ -183,6 +183,9 @@ crowding the active reference set.
     origin definition.
 - [MIR6502_PSEUDO_MACHINE_CONTRACT.md](MIR6502_PSEUDO_MACHINE_CONTRACT.md) -
   MIR6502 contract and verifier shape.
+- [MIR6502 release audit and consolidation plan](MIR6502_RELEASE_AUDIT_AND_CONSOLIDATION_PLAN.md)
+  - measure the frozen compiler, assess release risks and retire superseded
+    audits while preserving reproducible benchmarks.
 - [MIR6502 code generation priorities](MIR6502_CODEGEN_PRIORITIES.md)
   - ranked size and speed improvements for indexed records, pointers, row
     arithmetic, zero-page placement and linking.

@@ -133,6 +133,14 @@ def branch_penalty(folder, case, part):
     return extra
 
 
+if sys.argv[2:] == ['--circle-only']:
+    # Check the CIRCLE harness against fresh controls without applying the
+    # historical listing edits or requiring their revision-specific sites.
+    variants = ['control']
+    run_test('circle')
+    sys.exit(0)
+
+
 if sys.argv[2:] == ['--alternate-origin']:
     # The control PCs in sites.csv only apply at the original origins.
     # Keep raw counts and page penalties separate at the second origin.
