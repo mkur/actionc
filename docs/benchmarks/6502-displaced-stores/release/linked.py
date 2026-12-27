@@ -28,3 +28,27 @@ def real(base, labels):
             assert ram[dest - 1:dest + 18] == (
                 bytes([0xA5, len(value)]) + value + b"\xa5" * (17 - len(value))
             )
+
+
+def qr(base, labels):
+    # Begin immediately after Graphics, at the volatile word input.
+    check = labels["LOC_BENCH_QR_1D_RUN_1"]
+    start = base.index(b"\xa5\x58", labels["PROC_BENCH_QR_1D_RUN"], check)
+    qr = labels["GLOBAL_BENCH_QR_1D_QR"]
+    for screen in (0x6000, 0x60F7):
+        ram = base.copy()
+        ram[0x58:0x5A] = screen.to_bytes(2, "little")
+        expected = bytearray([0xA5] * 352)
+        ram[screen - 1:screen + 351] = expected
+        for i in range(175):
+            expected[1 + i + 5 * (i // 5)] = ram[qr + i]
+        cpu = MPU(memory=ram)
+        run(cpu, start, check)
+        for _ in range(10000):
+            cpu.step()
+            if cpu.pc == check:
+                break
+        assert cpu.pc == check
+        assert ram[screen - 1:screen + 351] == expected
+        assert ram[0xE2] == 175
+        assert int.from_bytes(ram[0xE0:0xE2], "little") == screen + 175

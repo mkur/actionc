@@ -98,3 +98,32 @@ fn keep_independent_loads_and_byte_steps_only_if_x_can_change() {
         }
     }
 }
+
+#[test]
+fn ordered_pointer_input_survives_incrementing_global_destination() {
+    let source = "VOLATILE CARD screen=$58
+        BYTE POINTER p=$E0
+        BYTE i=$E2
+        BYTE ARRAY pixels(256)=$5000
+        CARD saved,stamp=$604
+        PROC Mark(CARD k) stamp=k RETURN
+        PROC Main()
+            Mark($1234)
+            saved=screen
+            p=saved
+            FOR i=0 TO 174 DO
+                p(i)=pixels(i)
+                IF i=4 THEN p==+5 FI
+            OD
+        RETURN";
+    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        let code = selected(source, rt, &size());
+        assert_eq!(code.windows(2).filter(|s| *s == [0xa5, 0x58]).count(), 1);
+        assert!(code.windows(2).any(|s| s == [0xa5, 0x59]));
+        assert!(
+            code.windows(9)
+                .any(|s| s == [0xa4, 0xe2, 0xa6, 0xe2, 0xbd, 0, 0x50, 0x91, 0xaa]),
+            "{code:x?}"
+        );
+    }
+}
