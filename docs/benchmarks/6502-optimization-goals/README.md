@@ -4,6 +4,7 @@
 · [Plan](../../MIR6502_OPTIMIZATION_GOALS_IMPLEMENTATION_PLAN.md)
 · [Images and work](images.csv) · [Linked timings](timings.csv)
 · [Compiler time](compiler_time.csv)
+· [Follow-up audit of size-only optimizations](../6502-size-only/README.md)
 
 **Use `-Os` for TN.** It frees 128 bytes for copying and adds about 1.5%
 to a directory initialization with 64 files. `-O2` remains the default.

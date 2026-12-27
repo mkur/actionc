@@ -1,0 +1,13 @@
+goal,case,proc,mode,origin,entry,rotated,cycles
+O3,full-cart,BENCH.SIEVE1028.Run,base,2000,2F8F,1,7004516
+O3,full-cart,BENCH.SIEVE1028.Run,base,2020,2FAF,1,7036494
+O3,full-cart,BENCH.SIEVE1028.Run,compare,2000,2F6F,0,7442606
+O3,full-cart,BENCH.SIEVE1028.Run,compare,2020,2F8F,1,7004516
+O3,nongraphics-standalone,BENCH.BSORT.Run,base,2000,26E4,1,1789847
+O3,nongraphics-standalone,BENCH.BSORT.Run,base,200C,26F0,1,1790101
+O3,nongraphics-standalone,BENCH.BSORT.Run,compare,2000,26D8,0,1918117
+O3,nongraphics-standalone,BENCH.BSORT.Run,compare,200C,26E4,1,1789339
+O2,full-standalone,BENCH.SIEVE1899.Run,base,2000,3080,1,13299606
+O2,full-standalone,BENCH.SIEVE1899.Run,base,2020,30A0,1,13149586
+O2,full-standalone,BENCH.SIEVE1899.Run,compare,2000,3060,0,13479746
+O2,full-standalone,BENCH.SIEVE1899.Run,compare,2020,3080,1,13299606
