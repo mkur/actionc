@@ -1,0 +1,49 @@
+case,goal,procedure,workload,cycles,outline_visits
+tn-cart,Os,FormatDirectoryRow,18-byte row,1722,19
+tndbg-cart,Os,FormatDirectoryRow,18-byte row,1722,19
+boing-cart,Os,BOING.Blit,aligned,13696,
+boing-cart,Os,BOING.Blit,crossing,13713,
+lander-cart,Os,LANDER.BlitXor,aligned,1834,
+lander-cart,Os,LANDER.BlitXor,crossing,1847,
+allocate-cart,Os,Alloc,walk and split,346,
+allocate-cart,Os,Free,both neighbours,464,
+tn-standalone,Os,FormatDirectoryRow,18-byte row,1724,19
+tndbg-standalone,Os,FormatDirectoryRow,18-byte row,1722,19
+boing-standalone,Os,BOING.Blit,aligned,13696,
+boing-standalone,Os,BOING.Blit,crossing,13713,
+lander-standalone,Os,LANDER.BlitXor,aligned,1787,
+lander-standalone,Os,LANDER.BlitXor,crossing,1800,
+allocate-standalone,Os,Alloc,walk and split,382,
+allocate-standalone,Os,Free,both neighbours,464,
+tn-cart,O2,FormatDirectoryRow,18-byte row,1496,0
+tndbg-cart,O2,FormatDirectoryRow,18-byte row,1494,0
+boing-cart,O2,BOING.Blit,aligned,13696,
+boing-cart,O2,BOING.Blit,crossing,13713,
+lander-cart,O2,LANDER.BlitXor,aligned,1834,
+lander-cart,O2,LANDER.BlitXor,crossing,1847,
+allocate-cart,O2,Alloc,walk and split,346,
+allocate-cart,O2,Free,both neighbours,464,
+tn-standalone,O2,FormatDirectoryRow,18-byte row,1496,0
+tndbg-standalone,O2,FormatDirectoryRow,18-byte row,1494,0
+boing-standalone,O2,BOING.Blit,aligned,13696,
+boing-standalone,O2,BOING.Blit,crossing,13713,
+lander-standalone,O2,LANDER.BlitXor,aligned,1787,
+lander-standalone,O2,LANDER.BlitXor,crossing,1800,
+allocate-standalone,O2,Alloc,walk and split,382,
+allocate-standalone,O2,Free,both neighbours,464,
+tn-cart,O3,FormatDirectoryRow,18-byte row,1496,0
+tndbg-cart,O3,FormatDirectoryRow,18-byte row,1494,0
+boing-cart,O3,BOING.Blit,aligned,13696,
+boing-cart,O3,BOING.Blit,crossing,13713,
+lander-cart,O3,LANDER.BlitXor,aligned,1834,
+lander-cart,O3,LANDER.BlitXor,crossing,1847,
+allocate-cart,O3,Alloc,walk and split,346,
+allocate-cart,O3,Free,both neighbours,464,
+tn-standalone,O3,FormatDirectoryRow,18-byte row,1496,0
+tndbg-standalone,O3,FormatDirectoryRow,18-byte row,1494,0
+boing-standalone,O3,BOING.Blit,aligned,13696,
+boing-standalone,O3,BOING.Blit,crossing,13713,
+lander-standalone,O3,LANDER.BlitXor,aligned,1787,
+lander-standalone,O3,LANDER.BlitXor,crossing,1800,
+allocate-standalone,O3,Alloc,walk and split,382,
+allocate-standalone,O3,Free,both neighbours,464,

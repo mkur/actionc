@@ -152,6 +152,76 @@ PY
 All generated files stay under `$work`. Preserve the listings there for
 procedure inspection or regenerate them with the same commands.
 
+## Reproduce the inspection
+
+The [inspection](INSPECTION.md) needs the clean replay, py65 environment
+and `matrix.py` run above. The published slice 2 CSVs supply the range
+and timing controls. A new run can skip the serial repeats and layout
+traces. Keep the two locked release builds and all the matrix listings.
+
+| Tool | Recorded version | Executable SHA-256 on the measurement host |
+|---|---|---|
+| Oscar64 | 1.32.273, `4da3147c1f53bfa543382a7e3febd113ceaec48f` | `0c3fa4716e9f97a717ca7bc9b549da7333c0b8a4395426bb63d98dfce5c84e52` |
+| Mad Pascal | 1.7.9 (2026-09-01), libraries `ca4ca990b523fa8a10ee67217ab3fee1b49a40d3` | `44deebe2b68a9571cb3169804fe6c1766eb4c30eb5b8370b04b967959da264ea` |
+| MADS | 2.1.8 (2026-04-14) | `ba89693a2881906d9fafca1b2d2ecf800b3d69aa374ce77fe83d9cfba864d1ef` |
+
+Put `mp`, `mads` and Atari800 7.3.1 on PATH. Set `OSCAR64` to the
+absolute path of the executable or use `oscar64` on PATH. This run used
+the local `build/tn-c-oscar64/oscar64/bin/oscar64` executable. No TN C
+sources are used. Set `MP_ROOT` to the Mad Pascal checkout if needed.
+
+```sh
+export MP_ROOT="${MP_ROOT:-$HOME/atari/Mad-Pascal}"
+export OSCAR64="${OSCAR64:-oscar64}"
+(
+  cd "$work/tree"
+  "$py" "$audit/peers.py" "$work"
+  "$py" "$audit/counts.py" "$work"
+  "$py" "$audit/probes.py" "$work"
+  "$py" "$audit/routines.py" "$work"
+  "$py" "$audit/display.py" "$work" > "$work/display.log"
+)
+for file in peers rotations probes routines
+do
+  cmp "$work/$file.csv" "$audit/$file.csv"
+done
+cat "$work/display.log"
+```
+
+* [Peers](peers.py) uses the frozen [native recipes](../6502-loop-layout/run.sh).
+  Oscar64 gets `-n -tm=atari -Os -g` and `-n -tm=atari -O3 -g`.
+  Mad Pascal gets its default options and both library paths. MADS gets
+  `-x`, the base include directory, listing and labels. The driver
+  reads native map entries and MADS exit labels. It avoids the historical
+  MIR6502 rewrites. The native VM harness sets the Oscar64 software stack
+  pointer to `$77FE`, clears the Pascal pointer low byte at `$80` and
+  supplies X = `$FF` at entry. It checks matching [peer controls](../6502-loop-layout/results.csv).
+  Adjusted origins use the frozen source and goal arguments with just
+  the origin and output paths replaced. Verify all 36 local totals with
+  the independent py65 runner, including the 12 placement checks.
+* [Visit counts](counts.py) first runs the original SORT entry tests
+  on the exact XEXs, then the practice and reaction tests with the same
+  object assertions as slice 2. It repeats each test with host-side
+  instruction counters. Original and counted VM totals must agree.
+  Both LF and CRLF copies must produce the same temporary Rust tests.
+  See `*_control.log`, `*_visits.log` and `visits.json` in the work
+  directory. SORT orders 0 and 1 are ascending and descending. Practice
+  false and true are zero and four actors. The first graphics interval
+  stops at the first frame boundary. Updates cover the next 119.
+* [Direct probes](probes.py) use the pinned [row](../6502-loop-alignment/measure.py)
+  and [blit](../6502-codegen-refresh/calls.py) harnesses plus two cases
+  from the [allocator tests](../../../tools/vm-runtime-tests/tests/word_load_sharing.rs).
+  [Instruction extraction](routines.py) verifies the procedure ranges,
+  byte comments and raw XEXs before publishing the selected sequences.
+* [Display checks](display.py) reuse the [Bobs](../6502-loop-counters/measure_masked.py)
+  and [Plasma](../6502-loop-counters/measure_lms.py) checks in assembly
+  mode on each distinct shipped image. The Bobs CPU harness corrects
+  py65 1.2.0's absolute DEC timing to six cycles. The monitor runs in
+  an isolated temporary home with XL AltirraOS, BASIC off, refresh 1,
+  PAL and NTSC. It samples 5,100 Bobs blanks and 1,026 Plasma entries.
+  Compare the reported addresses, frame intervals and cycles with the
+  [display results](INSPECTION.md#plasma-and-unlimited-bobs).
+
 ## Reading the inventory
 
 [The inventory](inventory.csv) describes the tree and local work **before**
