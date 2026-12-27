@@ -11,11 +11,15 @@ fujinet/    FujiNet network streams through Atari SIO
 benchmarks/ compiler benchmark suite and its benchmark modules
 graphics/   graphics demonstrations
 mr-robot/   PAL platform game with a practice room and a local disk importer
+music/      Atari music players and playback assets
 reaction/   Atari ports of ReAction's Boing and Lander
 toolkit/    maintained modernized ACTION! Toolkit programs
 tn/         maintained TOMS Navigator sources
 vbxe/       VBXE detection, framebuffer, and ray-tracing examples
 ```
+
+[Spaceship 505](music/spaceship-505/README.md) includes stereo POKEY playback
+exports and a compact 6502 player with a generator and register tests.
 
 [Mr. Robot](mr-robot/README.md) runs on a 64 KB PAL XL/XE. Start the
 practice room with `./samples/mr-robot/run.sh` or supply the supported
