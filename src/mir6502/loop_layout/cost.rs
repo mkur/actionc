@@ -5,6 +5,7 @@ use super::{
     Plan,
 };
 use crate::codegen::{AddressingMode, CodegenRelocationKind as Kind, decode_6502_opcode};
+use crate::compiler::OptimizationGoal;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy)]
@@ -206,6 +207,45 @@ impl Rotation {
         }
     }
 
+    // A guard falls directly into P or skips the loop to its exit. The
+    // join can follow some straight-line work on the loop's exit path.
+    // An arbitrary edge into the moved strip has no such relationship.
+    fn is_bypass(&self, image: &Image<'_>, r: &MirRoutine, p: &Plan, pc: usize, to: usize) -> bool {
+        if pc + 2 != self.pre || !(self.test + 2..self.body).contains(&to) || p.start < 2 {
+            return false;
+        }
+        let guard = &r.blocks[p.start - 2];
+        let MirTerminator::Branch {
+            cond: MirCond::FlagTest(_) | MirCond::FusedCompare { .. },
+            then_edge,
+            else_edge,
+        } = &guard.terminator
+        else {
+            return false;
+        };
+        let block = |id| image.blocks.get(&(p.routine, id));
+        if !block(guard.id).is_some_and(|b| b.term == Some(pc) && b.end == self.pre)
+            || !then_edge.args.is_empty()
+            || !else_edge.args.is_empty()
+        {
+            return false;
+        }
+        let join = match (then_edge.target, else_edge.target) {
+            (a, b) | (b, a) if a == p.entry => b,
+            _ => return false,
+        };
+        for i in p.start + 1..p.start + p.split {
+            let exit = &r.blocks[i];
+            if exit.id == join {
+                return block(join).is_some_and(|b| b.start == to);
+            }
+            if !super::direct_jump(exit, r.blocks[i + 1].id) {
+                return false;
+            }
+        }
+        false
+    }
+
     fn from_image(image: &Image<'_>, p: &Plan) -> Option<Self> {
         let block = |id| image.blocks.get(&(p.routine, id)).copied();
         let pre = block(p.entry)?;
@@ -249,11 +289,18 @@ pub(super) struct Change {
     pub rotation: Rotation,
     pub cost: Cost,
     pub edges: BTreeSet<usize>,
+    /// Original PC of the one guard that pays an extra cycle on bypass.
+    pub bypass: Option<usize>,
 }
 
 type Refusal = &'static str;
 
-pub(super) fn price(image: &Image<'_>, r: &MirRoutine, p: Plan) -> Result<Change, Refusal> {
+pub(super) fn price(
+    image: &Image<'_>,
+    r: &MirRoutine,
+    p: Plan,
+    goal: OptimizationGoal,
+) -> Result<Change, Refusal> {
     let rot = Rotation::from_image(image, &p).ok_or("transfer-shape")?;
     let out = &image.exe.output;
     let origin = out.origin;
@@ -267,6 +314,7 @@ pub(super) fn price(image: &Image<'_>, r: &MirRoutine, p: Plan) -> Result<Change
     }
     let mut edges = BTreeSet::new();
     let mut delta = BTreeMap::new();
+    let mut bypass = None;
     for (&pc, &to) in &image.branches {
         if !rot.contains(pc) && !rot.contains(to) {
             continue;
@@ -282,7 +330,10 @@ pub(super) fn price(image: &Image<'_>, r: &MirRoutine, p: Plan) -> Result<Change
         if (rot.body..rot.jump).contains(&pc) {
             delta.insert(pc, change);
         } else if change > 0 {
-            return Err("outside-page");
+            if goal != OptimizationGoal::Speed || !rot.is_bypass(image, r, &p, pc, to) {
+                return Err("outside-page");
+            }
+            bypass = Some(pc);
         }
     }
     for fix in &out.relocations {
@@ -333,6 +384,12 @@ pub(super) fn price(image: &Image<'_>, r: &MirRoutine, p: Plan) -> Result<Change
         saving: 3 + (if rot.invert { 2 } else { old }) - new - extra.worst,
         trips,
     };
+    // Bypassing and entering are mutually exclusive. At speed, allow
+    // one extra cycle on a skip only for an indexed loop that saves at
+    // least that much after two trips. Skip frequency remains unknown.
+    if bypass.is_some() && (!extra.indexed || 2 * cost.saving - cost.entry < 1) {
+        return Err("bypass-payback");
+    }
     if !cost.profitable() {
         return Err("profitability");
     }
@@ -341,6 +398,7 @@ pub(super) fn price(image: &Image<'_>, r: &MirRoutine, p: Plan) -> Result<Change
         rotation: rot,
         cost,
         edges,
+        bypass,
     })
 }
 

@@ -522,6 +522,7 @@ fn independent_loop_rotation_preserves_the_group_or_rolls_back_to_it() {
             let mut attempted = false;
             let result = loop_layout::select(
                 shared.clone(),
+                cfg.optimization_goal,
                 &t,
                 outline.as_ref().map(|o| o.plan.as_ref()),
                 Some(&group.plan),

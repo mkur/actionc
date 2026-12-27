@@ -2,6 +2,7 @@
 
 use super::analysis::{cfg::MirCfg, dominance::MirDominance};
 use super::ir::*;
+use crate::compiler::OptimizationGoal;
 
 mod cost;
 #[cfg(test)]
@@ -204,7 +205,12 @@ fn conflict(a: &Change, b: &Change) -> bool {
                     .any(|id| b.plan.original.contains(id))))
 }
 
-fn proposals(image: &Image<'_>, plans: Vec<Plan>, trace: &Trace) -> Vec<Change> {
+fn proposals(
+    image: &Image<'_>,
+    plans: Vec<Plan>,
+    goal: OptimizationGoal,
+    trace: &Trace,
+) -> Vec<Change> {
     let mut candidates = Vec::new();
     for plan in plans {
         let id = plan.routine;
@@ -212,7 +218,7 @@ fn proposals(image: &Image<'_>, plans: Vec<Plan>, trace: &Trace) -> Vec<Change> 
         let Some(r) = image.exe.program.routines.iter().find(|r| r.id == id) else {
             continue;
         };
-        match cost::price(image, r, plan) {
+        match cost::price(image, r, plan, goal) {
             Ok(c) => {
                 trace.event("loop-layout-price", || {
                     serde_json::json!({
@@ -220,7 +226,7 @@ fn proposals(image: &Image<'_>, plans: Vec<Plan>, trace: &Trace) -> Vec<Change> 
                         "before": c.plan.original.iter().map(|b| b.0).collect::<Vec<_>>(),
                         "after": c.plan.order().map(|b| b.0).collect::<Vec<_>>(),
                         "trips": c.cost.trips, "entry_cost": c.cost.entry,
-                        "trip_saving": c.cost.saving
+                        "trip_saving": c.cost.saving, "bypass_cost": u8::from(c.bypass.is_some())
                     })
                 });
                 candidates.push(c);
@@ -263,6 +269,7 @@ fn proposals(image: &Image<'_>, plans: Vec<Plan>, trace: &Trace) -> Vec<Change> 
 /// earlier helper, home or inline choices to price a block order.
 pub(super) fn select(
     control: Executable,
+    goal: OptimizationGoal,
     trace: &Trace,
     outline: Option<&super::outline::Plan>,
     branches: Option<&super::branch_sharing::Plan>,
@@ -286,7 +293,7 @@ pub(super) fn select(
         trace.skipped("loop-layout", "missing-layout");
         return control;
     };
-    let changes = proposals(&image, plans, trace);
+    let changes = proposals(&image, plans, goal, trace);
     if changes.is_empty() {
         trace.skipped("loop-layout", "no-profitable-group");
         return control;
@@ -329,6 +336,7 @@ pub(super) fn select(
                 // Validation requires measured and predicted costs to agree.
                 "verified_entry_cost": result.is_ok().then_some(c.cost.entry),
                 "verified_trip_saving": result.is_ok().then_some(c.cost.saving),
+                "verified_bypass_cost": result.is_ok().then_some(u8::from(c.bypass.is_some())),
             })).collect::<Vec<_>>()
         })
     });

@@ -4,6 +4,7 @@ Implemented · 24 December 2026 · Optimized Atari 6502 · Cartridge and standal
 · [Implementation plan](MIR6502_LOOP_LAYOUT_IMPLEMENTATION_PLAN.md)
 · [Loop audit](benchmarks/6502-loop-layout/README.md)
 · [Qualification](benchmarks/6502-loop-layout/qualification.md)
+· [Guard page costs](benchmarks/6502-displaced-stores/release/README.md#loop-guards-under-the-speed-goal)
 
 **Pay for one unconditional jump on entry instead of one on every
 iteration.** Place the body immediately before the existing test. Enter
@@ -104,8 +105,8 @@ Let **F** be the extra cycles on an empty entry, including P and H's
 exit edge. Let **G** be the least saving for one continuation through
 H, the body and L back to H. Include branch changes inside expanded
 operations as well as MIR terminators. For a conditional body take the
-less favorable path. Reject a new page penalty outside these paths,
-including on an edge entering the exit from elsewhere.
+less favorable path. Reject a new page penalty outside these paths
+except for the [single guard](#guarded-loops-under-the-speed-goal) allowed by `-O3`.
 A skip inside a word update in P that used to end at H still ends at
 P’s terminator, now the entry jump. A skip to the old jump at L now
 reaches H. Preserve the logical targets even when offsets coincide.
@@ -142,6 +143,34 @@ dominate execution. Indexed access alone establishes no trip count.
 Empty and single-trip entries can still regress. Report unknown counts
 separately. Never use benchmark names, trace visits or a guessed count
 as a proof.
+
+### Guarded loops under the speed goal
+
+A conditional immediately before P can fall through to P or branch
+around the entire loop. Moving the exit can make this branch cross
+a page when taken. A bypass pays no entry cost and executes no body.
+For a one-cycle increase on the bypass, the saving across multiple
+visits is at least `trips × G − entries × F − bypasses`. Count an
+empty loop as an entry. Count a skipped loop only as a bypass.
+
+Allow that cost only for the speed goal, under all of these conditions.
+
+* One native relative branch ends exactly at P. Its MIR terminator
+  has one plain edge to P and one to a block in the moved exit strip.
+  The block must be the exit or a join reached from it by consecutive
+  unconditional fallthroughs. Check both the MIR identities and the
+  linked addresses. Keep the veto on every other new outside penalty.
+* Require an indexed body and the usual profitability checks. In
+  addition require `2 × G − F ≥ 1`. Two trips must save at least the
+  cycle that one bypass costs. A stream of mostly skipped loops may
+  still lose time. This is a speed heuristic with unknown frequencies.
+* Record the guard PC. Check the actual branch, destination, reach and
+  page delta after finalization. Reject the group if the measured cost
+  appears on another edge or disappears. Keep the normal byte, fixup
+  and storage checks. Report bypass cost separately in the trace.
+
+The default and size goals continue to require zero new page penalties
+outside the priced loop paths.
 
 ## Selection and rollback
 

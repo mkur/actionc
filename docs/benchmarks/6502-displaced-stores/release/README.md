@@ -160,9 +160,9 @@ images still match [the original release hashes](production.csv).
 | Bench with QR_1D | 4,994 → 4,981 | 5,705 → 5,692 |
 | Full suite with QR_1D | 6,801 → 6,788 | 7,512 → 7,499 |
 
-Both goals produced the same bytes for these six cases. TN and TNDBG
-still need the separate size-only pass that turns `i+2` into two index
-increments. The [linked checks](linked.py) passed at the original and
+Both goals produced the same bytes for these six cases. At this stage
+only `-Os` turned `i+2` into two index increments for TN and TNDBG.
+The [linked checks](linked.py) passed at the original and
 `+$0200` origins. The 175-byte QR_1D path saved 2,975–3,323 cycles across
 the tested layouts and screen alignments.
 
@@ -174,3 +174,54 @@ the rotation. The complete sieve routine took 14,385,032 cycles instead
 of 14,204,892 (+1.27%). SIEVE1028 took 900 extra cycles. Both sieves
 produced identical results in each comparison. In the standalone full
 suite their cycle counts also stayed unchanged.
+
+## Shared byte index adjustments
+
+Against `68a46a63`, sharing the [short Y adjustments](../../../MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_DESIGN.md#adjust-a-byte-index-in-y)
+saved **142 bytes across 16 of 62 images** under each of `-O2` and
+`-O3`. Both runtimes saved the same amount in each program. The other
+46 images and all 62 `-Os` images were byte-identical to their controls.
+
+| Program | Bytes saved per XEX | Images per goal |
+|---|---:|---:|
+| TN and TNDBG | 21 | 4 |
+| Compatibility, full and nongraphics suites | 6 | 6 |
+| Mr. Robot | 5 | 2 |
+| Boing and the byte rotate fixture | 3 | 4 |
+
+The [eight-character filename copy](../path.py)
+fell from 1,332 to 1,172 cycles on both runtimes in TN and TNDBG.
+The checks cover lengths zero through eight, both panels, four path
+depths and names with and without extensions. MADS assembled all changed
+listings with LF and CRLF at their original origins and `+$0200`.
+Native XEXs matched the compiler, and TN and QR_1D passed at both origins.
+
+## Loop guards under the speed goal
+
+Only the two compatibility images changed when `-O3` gained the
+[guard exception](../../../MIR6502_LOOP_LAYOUT_DESIGN.md#guarded-loops-under-the-speed-goal)
+relative to `08a3057e`. Both retained their size. In KALSCOPE the
+branch at `$55B0` is inside the moved exit code. It still disqualifies
+the rotation. The following measurements use the linked images at
+`$2000` with py65 page timing. The cartridge test supplies the expected
+fill at the SetBlock entry and executes an RTS. Standalone runs the
+linked helper. The resulting sieve arrays and counters matched.
+
+| Compatibility routine | Guard PC | Old → new target | Cycles before → after | Saved |
+|---|---|---|---:|---:|
+| Cartridge SIEVE1028 | `$2EDE` | `$2EF1` → `$2F0D` | 7,442,672 → 7,151,072 | 291,600 |
+| Standalone SIEVE1899 | `$2FAB` | `$2FEE` → `$300C` | 14,385,032 → 14,204,892 | 180,140 |
+
+Each rotation saves two cycles per body trip and costs three per entry
+or one per bypass. For SIEVE1899 the measured saving equals
+`150,020 × 2 − 18,990 × 3 − 62,930`. In the [guard fixture](../../../../fixtures/runtime/guarded_indexed_loop.act)
+at `$30B0` and `$32B0`, six bypasses cost six extra cycles. Six empty
+entries cost 18 extra cycles. Six two-trip entries saved six cycles.
+
+**Separate alignment effect.** Shortening earlier code by six bytes
+moved the standalone full suite's already rotated SIEVE1899 body from
+`$3104` to `$30FE`. Its back edge now crosses a page on each of 150,020
+trips. The routine rose from 14,054,872 to 14,204,892 cycles under both
+goals. The guard already crossed a page before rotation. Changing the
+guard rule had no effect here. Standalone SIEVE1028 gained 8,190 cycles
+in the nongraphics suite and lost nine in the compatibility suite.

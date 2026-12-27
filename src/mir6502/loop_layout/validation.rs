@@ -135,6 +135,7 @@ fn realized(old: &Image<'_>, new: &Image<'_>, change: &Change) -> Option<()> {
 
     let origin = old.exe.output.origin;
     let mut delta = BTreeMap::new();
+    let mut bypass = change.bypass;
     for &pc in &change.edges {
         if pc == rot.test {
             continue;
@@ -147,9 +148,12 @@ fn realized(old: &Image<'_>, new: &Image<'_>, change: &Change) -> Option<()> {
         let diff = cost::taken(origin, moved, target) - cost::taken(origin, pc, to);
         if (rot.body..rot.jump).contains(&pc) {
             delta.insert(pc, diff);
-        } else if diff > 0 {
+        } else if diff > 0 && bypass.take() != Some(pc) {
             return None;
         }
+    }
+    if bypass.is_some() {
+        return None;
     }
     let old_taken = cost::taken(origin, rot.test, old.branches[&rot.test]);
     let (old_exit, old_body) = if rot.invert {

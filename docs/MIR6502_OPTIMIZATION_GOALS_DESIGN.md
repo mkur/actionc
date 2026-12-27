@@ -232,11 +232,14 @@ for registers, flags, stack and observable entries. Only an original
 qualifying call can establish stack capacity. The [linked measurements](benchmarks/6502-address-outlining/README.md)
 record both the extra copy space and the cycle cost.
 
-### Existing decisions that stay unchanged
+### Whole-image decisions
 
 Keep the [whole-image placement and cleanup comparisons](MIR6502_WHOLE_IMAGE_COST_IMPLEMENTATION_PLAN.md)
 and [size-neutral loop layout](MIR6502_LOOP_LAYOUT_DESIGN.md) on their
-current contracts. They have their own acceptance and replay requirements.
+own acceptance and replay rules. Only the speed goal may trade one
+cycle on a [guard that bypasses a loop](MIR6502_LOOP_LAYOUT_DESIGN.md#guarded-loops-under-the-speed-goal)
+for a saving on the indexed loop path. Branch reach and all other
+outside page penalties remain hard limits.
 Adopt the shared preference only where a selector has meaningful
 alternatives and adequate evidence. No general unrolling, page padding,
 new multiplication strategy or ZP reservation follows from a flag.

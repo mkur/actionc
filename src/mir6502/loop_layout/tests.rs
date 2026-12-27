@@ -1,3 +1,4 @@
+use crate::compiler::OptimizationGoal::{Balanced, Size, Speed};
 use crate::mir6502::{preparation::Executable, trace::Trace, *};
 use crate::runtime::Runtime;
 
@@ -252,7 +253,7 @@ fn priced(image: &Executable) -> Vec<super::cost::Change> {
     let mut result = Vec::new();
     for r in &image.program.routines {
         for plan in super::discover(r) {
-            result.push(super::cost::price(&facts, r, plan).unwrap());
+            result.push(super::cost::price(&facts, r, plan, Balanced).unwrap());
         }
     }
     result
@@ -296,7 +297,7 @@ fn projected_swap_costs_account_for_both_sides_of_page_boundaries() {
         let facts = super::cost::Image::new(&image).unwrap();
         let r = &image.program.routines[0];
         let plan = super::discover(r).remove(0);
-        let cost = super::cost::price(&facts, r, plan);
+        let cost = super::cost::price(&facts, r, plan, Balanced);
         let page = |a: usize, b: usize| {
             i32::from(((origin as usize + a + 2) & !255) != ((origin as usize + b) & !255))
         };
@@ -414,7 +415,7 @@ RETURN
         let before = session.manifest()["work"]["emission_invocations"]
             .as_u64()
             .unwrap();
-        let selected = super::select(image.clone(), &trace, None, None, |program, t| {
+        let selected = super::select(image.clone(), Balanced, &trace, None, None, |program, t| {
             let mut trial = finalize_output(&n, program, 0x3000, Runtime::Standalone, t)?;
             if failure == 1 {
                 return Err(vec![]);
@@ -460,9 +461,14 @@ RETURN
         }
     }
     let n = nir("BYTE result=$0600\nPROC Main() result=7 RETURN");
-    super::select(control(&n, 0x3000), &Trace::disabled(), None, None, |_, _| {
-        panic!("unnecessary trial")
-    });
+    super::select(
+        control(&n, 0x3000),
+        Balanced,
+        &Trace::disabled(),
+        None,
+        None,
+        |_, _| panic!("unnecessary trial"),
+    );
 }
 
 #[test]
@@ -473,6 +479,7 @@ fn interacting_candidates_are_both_excluded() {
         super::proposals(
             &super::cost::Image::new(&image).unwrap(),
             vec![plan.clone(), plan],
+            Balanced,
             &Trace::disabled()
         )
         .is_empty()
@@ -492,12 +499,52 @@ fn unknown_scalar_trip_counts_keep_the_control_without_a_trial() {
     let plan = super::discover(r).remove(0);
     let facts = super::cost::Image::new(&image).unwrap();
     assert_eq!(
-        super::cost::price(&facts, r, plan).unwrap_err(),
+        super::cost::price(&facts, r, plan, Balanced).unwrap_err(),
         "unknown-scalar"
     );
-    super::select(image, &Trace::disabled(), None, None, |_, _| {
+    super::select(image, Balanced, &Trace::disabled(), None, None, |_, _| {
         panic!("unnecessary trial")
     });
+}
+
+#[test]
+fn only_speed_can_price_one_guard_over_a_moved_loop_exit() {
+    let n = nir(include_str!(
+        "../../../fixtures/runtime/guarded_indexed_loop.act"
+    ));
+    let image = control(&n, 0x30b0);
+    let mut facts = super::cost::Image::new(&image).unwrap();
+    let r = &image.program.routines[0];
+    let plan = super::discover(r).remove(0);
+    for goal in [Balanced, Size] {
+        assert_eq!(
+            super::cost::price(&facts, r, plan.clone(), goal).unwrap_err(),
+            "outside-page"
+        );
+    }
+    let change = super::cost::price(&facts, r, plan.clone(), Speed).unwrap();
+    let pc = change.bypass.unwrap();
+    let target = facts.branches[&pc];
+    let trial = proposed(&n, &image, std::slice::from_ref(&change));
+    let moved = super::cost::Image::new(&trial).unwrap().branches[&pc];
+    assert_eq!(super::cost::taken(0x30b0, pc, target), 3);
+    assert_eq!(super::cost::taken(0x30b0, pc, moved), 4);
+    assert_eq!((change.cost.entry, change.cost.saving), (3, 2));
+    let mut changes = [change];
+    super::validation::check(&facts, &trial, &changes).unwrap();
+    changes[0].bypass = None;
+    assert_eq!(
+        super::validation::check(&facts, &trial, &changes),
+        Err("actual-cost")
+    );
+
+    // Even an identical new penalty on an unrelated incoming edge
+    // disqualifies this rotation. It can execute independently of the guard.
+    facts.branches.insert(pc - 2, target);
+    assert_eq!(
+        super::cost::price(&facts, r, plan, Speed).unwrap_err(),
+        "outside-page"
+    );
 }
 
 #[test]
@@ -528,10 +575,10 @@ fn a_newly_long_incoming_branch_disqualifies_a_local_win() {
     let mut facts = super::cost::Image::new(&image).unwrap();
     let r = &image.program.routines[0];
     let plan = super::discover(r).remove(0);
-    assert!(super::cost::price(&facts, r, plan.clone()).is_ok());
+    assert!(super::cost::price(&facts, r, plan.clone(), Speed).is_ok());
     facts.branches.insert(head - 129, head);
     assert_eq!(
-        super::cost::price(&facts, r, plan).unwrap_err(),
+        super::cost::price(&facts, r, plan, Speed).unwrap_err(),
         "branch-reach"
     );
 }

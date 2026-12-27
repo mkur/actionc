@@ -1,5 +1,5 @@
 //! Exercise the real linked image, including shared exits and empty entries.
-use actionc::compiler::Runtime;
+use actionc::compiler::{OptimizationGoal, Runtime};
 use actionc::mir6502::{self, Mir6502Config};
 
 #[allow(dead_code)]
@@ -31,8 +31,14 @@ PROC Main()
 RETURN
 "#;
 
-fn compile(runtime: Runtime, enabled: bool, origin: u16) -> actionc::codegen::CodegenOutput {
-    let source = support::Source::new(SOURCE);
+fn compile(
+    text: &str,
+    runtime: Runtime,
+    enabled: bool,
+    origin: u16,
+    optimization_goal: OptimizationGoal,
+) -> actionc::codegen::CodegenOutput {
+    let source = support::Source::new(text);
     let loaded = actionc::includes::load_program_with_expanded_source(&source.0).unwrap();
     let model = actionc::semantic::analyze_with_options(
         &loaded.program,
@@ -43,17 +49,84 @@ fn compile(runtime: Runtime, enabled: bool, origin: u16) -> actionc::codegen::Co
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
     let config = Mir6502Config {
         enable_loop_layout: enabled,
+        optimization_goal,
         ..Mir6502Config::optimized()
     };
     mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, runtime).unwrap()
 }
 
 #[test]
+fn speed_rotation_keeps_the_guard_and_empty_entry_distinct() {
+    let source =
+        include_str!("../../../fixtures/runtime/guarded_indexed_loop.act").replace("\r\n", "\n");
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let at = |text, enabled, goal| compile(text, runtime, enabled, 0x30b0, goal);
+        let before = at(&source, false, OptimizationGoal::Speed);
+        assert_eq!(
+            before.bytes,
+            at(&source, true, OptimizationGoal::Balanced).bytes
+        );
+        let after = at(&source, true, OptimizationGoal::Speed);
+        assert_eq!(
+            after.bytes,
+            at(&source.replace('\n', "\r\n"), true, OptimizationGoal::Speed).bytes
+        );
+        assert_ne!(before.bytes, after.bytes);
+        assert_eq!(before.bytes.len(), after.bytes.len());
+        for out in [before, after] {
+            let (mut vm, profile) = support::vm_for(runtime);
+            vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&out))
+                .unwrap();
+            let main = out
+                .routine_addresses
+                .iter()
+                .find(|r| r.name.eq_ignore_ascii_case("Main"))
+                .unwrap()
+                .address;
+            for (skip, first) in [(1, 0), (0, 512), (0, 511), (0, 255), (0, 3)] {
+                let ram = vm.bus_mut().ram_mut();
+                ram.map(0x680, &[0x20, main as u8, (main >> 8) as u8])
+                    .unwrap();
+                ram.write(0x601, skip);
+                ram.write_word(0x604, first);
+                ram.write_word(0x606, 17);
+                ram.write_word(0xe2, 0xbeef);
+                ram.write(0xe9, 0);
+                ram.map(0x7fff, &[0xcc; 514]).unwrap();
+                let sp = vm.cpu().registers().sp;
+                vm.set_pc(0x680);
+                for _ in 0..10_000 {
+                    if vm.cpu().registers().pc == 0x683 {
+                        break;
+                    }
+                    vm.step_cpu().unwrap();
+                }
+                assert_eq!(
+                    (vm.cpu().registers().pc, vm.cpu().registers().sp),
+                    (0x683, sp)
+                );
+                let ram = vm.bus().ram();
+                assert_eq!(ram.read(0xe9), if skip == 0 { 6 } else { 0 });
+                let mut end = if skip == 0 { first } else { 0xbeef };
+                for address in 0x7fff..=0x8200 {
+                    let marked = end < 512 && address == 0x8000 + end;
+                    if marked {
+                        end += 17;
+                    }
+                    assert_eq!(ram.read(address), if marked { 0 } else { 0xcc });
+                }
+                assert_eq!(ram.read_word(0x608), end);
+            }
+        }
+    }
+}
+
+#[test]
 fn loops_preserve_entry_order_results_and_stack() {
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for origin in [0x3000, 0x30dc] {
-            let control = compile(runtime, false, origin);
-            let trial = compile(runtime, true, origin);
+            let control = compile(SOURCE, runtime, false, origin, OptimizationGoal::Balanced);
+            let trial = compile(SOURCE, runtime, true, origin, OptimizationGoal::Balanced);
             assert_ne!(control.bytes, trial.bytes);
             for output in [control, trial] {
                 let image = actionc::codegen::format_load_file(&output);

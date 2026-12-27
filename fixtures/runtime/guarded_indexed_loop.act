@@ -1,0 +1,21 @@
+BYTE ARRAY marks(512)=$8000
+BYTE skip=$0601,pass=$E8,entered=$E9
+CARD i=$E0,first=$0604,stride=$0606,k=$E2,finish=$0608
+
+PROC Main()
+  FOR pass=1 TO 0 STEP -1 DO
+    i=0
+    WHILE i<=2 DO
+      IF skip=0 THEN
+        k=first
+        WHILE k<=511 DO
+          marks(k)=0
+          k==+stride
+        OD
+        entered==+1
+      FI
+      i==+1
+    OD
+    finish=k
+  OD
+RETURN

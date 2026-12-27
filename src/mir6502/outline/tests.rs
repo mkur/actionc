@@ -404,8 +404,13 @@ fn rotation_with_a_missing_original_call_keeps_the_outlined_image() {
     let (outlined, selection) = try_plan(control, &n, &cfg, rt, &trace, Arc::new(plan));
     let selection = selection.unwrap();
     for corrupt in [false, true] {
-        let result =
-            loop_layout::select(outlined.clone(), &trace, Some(&selection.plan), None, |p, t| {
+        let result = loop_layout::select(
+            outlined.clone(),
+            cfg.optimization_goal,
+            &trace,
+            Some(&selection.plan),
+            None,
+            |p, t| {
                 let mut trial =
                     finalize_image(&n, p, 0x3000, rt, t, FinalImage::Outlined(&selection))?;
                 if corrupt {
@@ -416,7 +421,8 @@ fn rotation_with_a_missing_original_call_keeps_the_outlined_image() {
                         .clear();
                 }
                 Ok(trial)
-            });
+            },
+        );
         if corrupt {
             assert_eq!(result.output, outlined.output);
             assert_eq!(result.trace_snapshot, outlined.trace_snapshot);

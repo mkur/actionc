@@ -740,7 +740,7 @@ fn generate_output_impl(
     }
     let selected = if config.enable_peepholes && config.enable_loop_layout {
         loop_layout::select(
-            selected, trace, outline.as_ref().map(|s| s.plan.as_ref()),
+            selected, config.optimization_goal, trace, outline.as_ref().map(|s| s.plan.as_ref()),
             branches.as_ref().map(|s| s.plan.as_ref()), |program, trial| {
                 let image = match (&branches, &outline) {
                     (Some(group), _) => group.final_image(outline.as_ref()),
