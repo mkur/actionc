@@ -83,7 +83,12 @@ impl<'a> RowReads<'a> {
     }
 
     pub(in crate::mir6502) fn private_pair(&self, owner: RoutineId) -> bool {
-        [0xac, 0xad].into_iter().all(|a| {
+        self.private_pointer_pair(owner, MirFixedZpSlot(0xac))
+    }
+
+    pub(super) fn private_pointer_pair(&self, owner: RoutineId, lo: MirFixedZpSlot) -> bool {
+        let start = u16::from(lo.0);
+        [start, start + 1].into_iter().all(|a| {
             let mem = MirMem::FixedZeroPage(MirFixedZpSlot(a as u8));
             self.ownership.role(owner, &mem) == StorageRole::PointerScratch
                 && self.hidden(a)

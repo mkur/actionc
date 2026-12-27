@@ -205,3 +205,88 @@ fn reconnect_by_both_producers_after_an_earlier_deletion() {
     r.blocks[0].ops.extend(sample(None));
     assert!(!matches(r));
 }
+
+fn physical() -> (MirProgram, MirPhysicalMemory) {
+    let mut p = bound();
+    let r = &mut p.routines[0];
+    r.direct_result_abi = Some(MirDirectResultAbi::Void);
+    r.frame.fixed_zero_page = vec![MirFixedZpSlot(0xaa), MirFixedZpSlot(0xab)];
+    let mut m = MirPhysicalMemory::default();
+    m.protect_source_storage(Some(vec![]));
+    m.protect_execution_ranges(vec![]);
+    for (i, mem) in [cell(0), lane(&cell(0), 1).unwrap(), cell(1), cell(2)]
+        .into_iter()
+        .enumerate()
+    {
+        m.insert(r.id, mem, 0x600 + i as u16, true);
+    }
+    (p, m)
+}
+
+fn count(p: &MirProgram, m: &MirPhysicalMemory) -> usize {
+    discover(p, m, &Trace::disabled(), true).unwrap().len()
+}
+
+#[test]
+fn reservations_live_lanes_and_incomplete_physical_maps() {
+    let (p, m) = physical();
+    assert_eq!(count(&p, &m), 1);
+    assert_eq!(count(&p, &MirPhysicalMemory::default()), 0);
+    for lo in [0xaa, 0xab] {
+        let mut q = p.clone();
+        q.routines[0].frame.fixed_zero_page.retain(|a| a.0 != lo);
+        assert_eq!(count(&q, &m), 0);
+        let mut q = p.clone();
+        q.routines[0].blocks[0]
+            .ops
+            .push(load(MirMem::FixedZeroPage(MirFixedZpSlot(lo))));
+        assert_eq!(count(&q, &m), 0);
+        let mut q = p.clone();
+        q.routines[0].blocks[0]
+            .ops
+            .push(load(MirMem::Absolute(u16::from(lo))));
+        assert_eq!(count(&q, &m), 0);
+    }
+    let mut q = p.clone();
+    q.routines[0].frame.indirect_byte_stores[0]
+        .pages
+        .push(0x7f00);
+    assert_eq!(count(&q, &m), 0);
+    q.routines[0].frame.indirect_byte_stores[0].pages = vec![0x6000];
+    assert_eq!(count(&q, &m), 1);
+    let mut changed = m;
+    changed.protect_execution_ranges(vec![(0x61fe, 0x6200)]);
+    assert_eq!(count(&q, &changed), 0);
+}
+
+#[test]
+fn live_outputs_and_whole_indexed_read_range() {
+    for reg in [MirReg::X, Y] {
+        for indexed in [true, false] {
+            let (mut p, m) = physical();
+            let b = &mut p.routines[0].blocks[0];
+            if indexed {
+                b.ops = sample(Some(-3));
+            }
+            b.ops.push(MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x777)),
+                src: MirValue::Def(MirDef::Reg(reg)),
+                width: Byte,
+            });
+            assert_eq!(count(&p, &m), usize::from(!indexed && reg == MirReg::X));
+        }
+    }
+    for (address, n) in [(0xffab, 0), (0x80, 0), (0x7f01, 0), (0x7f00, 1)] {
+        let (mut p, m) = physical();
+        let b = &mut p.routines[0].blocks[0];
+        b.ops = sample(Some(0));
+        if let MirOp::Load {
+            src: MirAddr::AbsoluteIndexedY { base },
+            ..
+        } = &mut b.ops[7]
+        {
+            *base = MirMem::Absolute(address)
+        }
+        assert_eq!(count(&p, &m), n);
+    }
+}

@@ -198,7 +198,7 @@ fn possible(r: &MirRoutine) -> bool {
         .any(|b| zero_test(b).is_some() || (0..b.ops.len()).any(|i| step(&b.ops, i).is_some()))
 }
 
-fn liveness(
+pub(super) fn liveness(
     r: &MirRoutine,
     known: &MirKnownCalleeSummaries,
 ) -> Result<MirMachineLiveness, Declined> {

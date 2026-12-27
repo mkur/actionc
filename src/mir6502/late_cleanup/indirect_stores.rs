@@ -186,3 +186,142 @@ fn binding<'a>(r: &'a MirRoutine, b: &MirBlock, w: &Window) -> Option<&'a MirInd
     let fact = facts.next()?;
     (facts.next().is_none() && w.base == fact.base && w.index == fact.index).then_some(fact)
 }
+
+use crate::mir6502::{
+    analysis::posthome::PostHomeAnalysisSnapshot,
+    rewrite::context::{MirProof, PostHomeRewriteContext},
+};
+
+impl Window {
+    fn end(&self) -> usize {
+        let MirSite::Op { op_index, .. } = self.store.site else {
+            unreachable!()
+        };
+        op_index + 1
+    }
+    fn physical(&self, memory: &MirPhysicalMemory, fact: &MirIndirectByteStore) -> bool {
+        let cell = |m: &MirMem| {
+            memory.address(self.owner, m).is_some_and(|a| {
+                (a < 0x100 || (0x400..0x8000).contains(&a))
+                    && a.wrapping_sub(u16::from(self.lo.0)) >= 2
+                    && memory.execution_disjoint(a)
+            })
+        };
+        if !cell(&self.base)
+            || !lane(&self.base, 1).is_some_and(|hi| cell(&hi))
+            || !cell(&self.index)
+        {
+            return false;
+        }
+        // Each page covers all 256 possible low bytes of the base and
+        // all 256 indices, including the NMOS preliminary read on a carry.
+        if !fact
+            .pages
+            .iter()
+            .all(|&page| memory.retention_ram_range(page, u32::from(page) + 511))
+        {
+            return false;
+        }
+        match &self.source {
+            Source::Scalar { cell: value, .. } => cell(value),
+            Source::Indexed { index, table, .. } => {
+                cell(index)
+                    && memory.address(self.owner, table).is_some_and(|a| {
+                        // No zero-page,X substitution or wrapping into the pair.
+                        a >= 0x400 && u32::from(a) + 255 < 0x8000
+                    })
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Edit {
+    window: Window,
+    fact: MirIndirectByteStore,
+}
+
+fn windows(r: &MirRoutine, indexed: bool) -> impl Iterator<Item = (&MirBlock, Window)> {
+    r.blocks.iter().flat_map(move |b| {
+        (5..b.ops.len()).filter_map(move |i| {
+            let w = window(r.id, b, i, MirRoutineGeneration::initial())?;
+            (indexed || matches!(w.source, Source::Scalar { .. })).then_some((b, w))
+        })
+    })
+}
+
+fn discover(
+    p: &MirProgram,
+    memory: &MirPhysicalMemory,
+    trace: &Trace,
+    indexed: bool,
+) -> Result<Vec<Edit>, Declined> {
+    let reads = std::cell::LazyCell::new(|| scratch_read_aliases(p, memory, trace));
+    let physical = std::cell::LazyCell::new(|| row_reads::RowReads::new(p, memory, &reads));
+    let known = std::cell::LazyCell::new(|| MirKnownCalleeSummaries::analyze_for_rewriting(p));
+    let mut edits = vec![];
+    for r in &p.routines {
+        let mut sites = vec![];
+        for (b, w) in windows(r, indexed) {
+            trace.count("indirect_store_candidates", 1);
+            let Some(fact) = binding(r, b, &w) else {
+                trace.count("indirect_store_unbound", 1);
+                continue;
+            };
+            if !w.physical(memory, fact) {
+                trace.count("indirect_store_range", 1);
+                continue;
+            }
+            if !physical.private_pointer_pair(r.id, w.lo) {
+                trace.count("indirect_store_observed", 1);
+                continue;
+            }
+            if matches!(&b.terminator,MirTerminator::Branch{cond:MirCond::FusedCompare{producer,..},..}
+                if producer.block==b.id && (w.capture..w.end()).contains(&producer.op_index))
+            {
+                trace.count("indirect_store_reference", 1);
+                continue;
+            }
+            sites.push((w, fact));
+        }
+        if sites.is_empty() {
+            continue;
+        }
+        let snapshot = PostHomeAnalysisSnapshot::new_with_known_callees(
+            r,
+            MirRoutineGeneration::initial(),
+            &known,
+        )
+        .map_err(|_| Declined::Analysis)?;
+        let ctx = PostHomeRewriteContext::new(&snapshot);
+        let live = byte::liveness(r, &known)?;
+        for (w, fact) in sites {
+            let pair = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo: w.lo });
+            if !matches!(
+                ctx.pointer_pair_dead_after(pair, w.store),
+                MirProof::Proven(())
+            ) {
+                trace.count("indirect_store_pair_live", 1);
+                continue;
+            }
+            let after = live
+                .live_after(w.store.site)
+                .map_err(|_| Declined::Analysis)?;
+            if after.registers.y
+                || (matches!(w.source, Source::Indexed { .. }) && after.registers.x)
+                || after.flags.c
+                || after.flags.n
+                || after.flags.z
+                || after.flags.v
+            {
+                trace.count("indirect_store_live", 1);
+                continue;
+            }
+            edits.push(Edit {
+                window: w,
+                fact: fact.clone(),
+            });
+        }
+    }
+    Ok(edits)
+}
