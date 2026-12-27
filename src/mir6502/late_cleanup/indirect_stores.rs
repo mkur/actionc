@@ -166,3 +166,23 @@ fn window(
 
 #[cfg(test)]
 mod tests;
+
+fn binding<'a>(r: &'a MirRoutine, b: &MirBlock, w: &Window) -> Option<&'a MirIndirectByteStore> {
+    if r.id != w.owner
+        || w.store.site.block() != b.id
+        || b.ops
+            .iter()
+            .filter(|op| matches!(op, MirOp::StoreIndirect { .. }))
+            .count()
+            != 1
+    {
+        return None;
+    }
+    let mut facts = r
+        .frame
+        .indirect_byte_stores
+        .iter()
+        .filter(|f| f.owner == r.id && f.block == b.id);
+    let fact = facts.next()?;
+    (facts.next().is_none() && w.base == fact.base && w.index == fact.index).then_some(fact)
+}

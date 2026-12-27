@@ -410,8 +410,23 @@ pub(crate) struct MirIndexedBase {
     pub exposed: bool,
 }
 
+/// One verified unsigned byte displacement. The original producers identify
+/// the proof. Only a unique surviving capture and store may consume it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MirIndirectByteStore {
+    pub owner: RoutineId,
+    pub block: MirBlockId,
+    pub original_op: usize,
+    pub base_def: crate::nir::TempId,
+    pub index_def: crate::nir::TempId,
+    pub base: MirMem,
+    pub index: MirMem,
+    pub pages: Vec<u16>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MirFrame {
+    pub(crate) indirect_byte_stores: Vec<MirIndirectByteStore>,
     pub(crate) indexed_bases: Vec<MirIndexedBase>,
     pub(crate) row_reads: Vec<super::row_address::Read>,
     pub block_reviews: std::collections::BTreeMap<MirMachineBlockId, crate::callee6502::block::Review>,

@@ -797,6 +797,7 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
                     MirRoutineAbi::Action
                 },
                 frame: MirFrame {
+                    indirect_byte_stores: vec![],
                     indexed_bases: vec![],
                     row_reads: vec![],
                     block_reviews,

@@ -170,3 +170,38 @@ fn declines_incomplete_or_different_consumers() {
     };
     assert!(find(ops).is_none());
 }
+
+fn bound() -> MirProgram {
+    let mut p = program(sample(None));
+    let r = &mut p.routines[0];
+    r.frame.indirect_byte_stores.push(MirIndirectByteStore {
+        owner: r.id,
+        block: r.blocks[0].id,
+        original_op: 7,
+        base_def: crate::nir::TempId(2),
+        index_def: crate::nir::TempId(3),
+        base: cell(0),
+        index: cell(1),
+        pages: vec![],
+    });
+    p
+}
+
+#[test]
+fn reconnect_by_both_producers_after_an_earlier_deletion() {
+    let mut p = bound();
+    let r = &mut p.routines[0];
+    let matches = |r: &MirRoutine| {
+        let b = &r.blocks[0];
+        binding(r, b, &find(b.ops.clone()).unwrap()).is_some()
+    };
+    r.blocks[0].ops.insert(0, imm(3));
+    assert!(matches(r));
+    r.blocks[0].ops.remove(0);
+    assert!(matches(r));
+    r.blocks[0].ops[4] = load(cell(2));
+    assert!(!matches(r));
+    r.blocks[0].ops[4] = load(cell(1));
+    r.blocks[0].ops.extend(sample(None));
+    assert!(!matches(r));
+}

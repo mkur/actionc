@@ -6,6 +6,7 @@ use crate::mir6502::ir::{MirIndexedBase, MirProgram, MirStorageBase};
 use crate::nir::*;
 use std::collections::BTreeSet;
 mod rows;
+mod stores;
 
 fn definition(r: &NirRoutine, id: TempId) -> Option<&NirOp> {
     let def = &r.temps.iter().find(|t| t.id == id)?.def;
@@ -47,6 +48,7 @@ pub(super) fn collect(p: &NirProgram, mir: &mut MirProgram) {
         Some(exposed)
     });
     let reads = rows::collect(p, &aliases);
+    let stores = stores::collect(p, &aliases);
     let mut bindings = vec![];
     for (i, (r, lowered)) in p.routines.iter().zip(&mir.routines).enumerate() {
         let mut cells = BTreeSet::new();
@@ -97,6 +99,9 @@ pub(super) fn collect(p: &NirProgram, mir: &mut MirProgram) {
                 ));
             }
         }
+    }
+    for (i, store) in stores {
+        mir.routines[i].frame.indirect_byte_stores.push(store);
     }
     for (i, read) in reads {
         mir.routines[i].frame.row_reads.push(read);

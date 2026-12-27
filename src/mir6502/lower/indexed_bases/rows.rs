@@ -20,7 +20,7 @@ fn cell(r: &NirRoutine, v: &NirValue) -> Option<NirStorageId> {
     direct_storage_id(place)
 }
 
-fn memory(id: NirStorageId) -> MirMem {
+pub(super) fn memory(id: NirStorageId) -> MirMem {
     match id {
         NirStorageId::Global(id) => MirMem::Global { id, offset: 0 },
         NirStorageId::Local(id) => MirMem::Local { id, offset: 0 },
