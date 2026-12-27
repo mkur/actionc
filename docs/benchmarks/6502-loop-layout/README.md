@@ -2,6 +2,7 @@
 
 24 December 2026 · [Measurements](results.csv) · [Wider survey](screen.csv) · [Reproduction](#reproduction)
 · [Implemented selector and release measurements](qualification.md)
+· [Follow-up audit of page alignment and procedure order](../6502-loop-alignment/README.md)
 
 **Try moving the unconditional jump from the end of the loop to its
 entry.** All three inner loops get faster at unchanged size, including a
