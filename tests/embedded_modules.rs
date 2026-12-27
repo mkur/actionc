@@ -325,6 +325,8 @@ PROC Main()
   ANTIC.DMACTL=sink
   GTIA.COLBAK=sink
   OS.SDLST=$3456
+  sink=OS.STICK0
+  sink=OS.STRIG0
   POKEY.AUDF1=sink
   PIA.PORTA=sink
   sink=VBXE.D6_REGS(VBXE.REG_CORE_REVISION)
@@ -383,6 +385,8 @@ fn embedded_atari_registers_compile_with_exact_volatile_accesses_in_all_modes() 
             ("ANTIC.VCOUNT read", [0xAD, 0x0B, 0xD4]),
             ("ANTIC.DMACTL write", [0x8D, 0x00, 0xD4]),
             ("GTIA.COLBAK write", [0x8D, 0x1A, 0xD0]),
+            ("OS.STICK0 read", [0xAD, 0x78, 0x02]),
+            ("OS.STRIG0 read", [0xAD, 0x84, 0x02]),
             ("POKEY.AUDF1 write", [0x8D, 0x00, 0xD2]),
             ("PIA.PORTA write", [0x8D, 0x00, 0xD3]),
         ] {
@@ -1067,6 +1071,14 @@ fn embedded_atari_interfaces_preserve_addresses_types_visibility_and_origins() {
         ("ATARI.OS.SDMCTL", 0x022F, FundType::Byte),
         ("ATARI.OS.SDLST", 0x0230, FundType::Card),
         ("ATARI.OS.GPRIOR", 0x026F, FundType::Byte),
+        ("ATARI.OS.STICK0", 0x0278, FundType::Byte),
+        ("ATARI.OS.STICK1", 0x0279, FundType::Byte),
+        ("ATARI.OS.STICK2", 0x027A, FundType::Byte),
+        ("ATARI.OS.STICK3", 0x027B, FundType::Byte),
+        ("ATARI.OS.STRIG0", 0x0284, FundType::Byte),
+        ("ATARI.OS.STRIG1", 0x0285, FundType::Byte),
+        ("ATARI.OS.STRIG2", 0x0286, FundType::Byte),
+        ("ATARI.OS.STRIG3", 0x0287, FundType::Byte),
         ("ATARI.OS.TXTROW", 0x0290, FundType::Byte),
         ("ATARI.OS.TXTCOL", 0x0291, FundType::Card),
         ("ATARI.OS.TINDEX", 0x0293, FundType::Byte),

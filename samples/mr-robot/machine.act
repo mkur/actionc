@@ -9,7 +9,6 @@ USE PLAY
 
 CONST Screen=$A000,Font=$A400,Missiles=$AB00,Body=$AC00,Trim=$AD00
 CONST OriginX=44,OriginY=40
-VOLATILE BYTE stick0=$0278
 BYTE ARRAY hud(40)=$A320
 BYTE ARRAY display(40)=$A350
 BYTE ARRAY suit=[
@@ -423,7 +422,7 @@ PUBLIC PROC Sample()
   WHILE frame=OS.RTCLOK_LO DO OD
   frame=OS.RTCLOK_LO
   OS.ATRACT=0
-  keys.stick=stick0 XOR 15
+  keys.stick=OS.STICK0 XOR 15
   keys.fire=GTIA.TRIG0=0
   keys.random=POKEY.RANDOM
   keys.hits=0

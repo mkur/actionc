@@ -326,6 +326,13 @@ OS.SDMCTL=ANTIC.NORMAL_PLAYFIELD_DMA
 Use the chip module for direct hardware access. Use `ATARI.OS` for OS variables
 and shadow registers when the operating system should own the update.
 
+For joystick 1, `OS.STICK0` holds the direction and `OS.STRIG0` holds the
+fire button state sampled during vertical blank. A pressed button reads zero.
+[Mr. Robot](../../samples/mr-robot/machine.act) uses `OS.STICK0 XOR 15` to
+set a bit for each pressed direction and reads `GTIA.TRIG0` for the live
+button state. The [OS module](../../embedded/modules/atari/os.act) exposes
+indices 0 and 1 for XL/XE machines and also 2 and 3 for the Atari 400/800.
+
 `MATH` is layered on the native `REAL` type, which requires the modern profile.
 The `optimized` and `mir6502` modes select that profile. REAL text conversion
 and I/O are qualified `SYS` operations. Start with the

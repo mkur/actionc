@@ -1,7 +1,7 @@
 ; Atari OS variables and shadow registers.
 ;
-; These names deliberately remain separate from the direct ANTIC and GTIA
-; registers: the OS normally copies its shadows to hardware during VBLANK.
+; During VBLANK the OS copies display settings to hardware and updates
+; input shadows from hardware.
 MODULE ATARI.OS
 
 ; RTCLOK is a three-byte big-endian counter: RTCLOK is the high byte and
@@ -40,6 +40,17 @@ PUBLIC VOLATILE CARD COLCRS=$0055,
                      SDLST=$0230,
                      TXTCOL=$0291,
                      TXTMSC=$0294
+
+; Joystick directions and triggers. XL/XE machines use ports 0 and 1.
+; The Atari 400/800 also provides ports 2 and 3.
+PUBLIC VOLATILE BYTE STICK0=$0278,
+                     STICK1=$0279,
+                     STICK2=$027A,
+                     STICK3=$027B,
+                     STRIG0=$0284,
+                     STRIG1=$0285,
+                     STRIG2=$0286,
+                     STRIG3=$0287
 
 PUBLIC CONST BYTE NO_KEY=$FF,
                   ESCAPE_KEY=$1C
