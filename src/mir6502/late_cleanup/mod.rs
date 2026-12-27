@@ -2,6 +2,8 @@
 pub(super) mod preservation;
 mod branching;
 mod byte;
+#[cfg(test)]
+mod indirect_stores;
 mod caller_captures;
 mod entry;
 mod direct_parameters;

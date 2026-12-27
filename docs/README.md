@@ -217,6 +217,12 @@ crowding the active reference set.
 - [MIR6502 byte loop endings and displaced indices implementation plan](MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_IMPLEMENTATION_PLAN.md)
   - seven slices covering late cleanup, carry proofs, grouped branch selection,
     loop rotation and release checks on both runtimes.
+- [MIR6502 indirect byte stores with the destination index in Y](MIR6502_INDIRECT_BYTE_STORES_DESIGN.md)
+  - proposed use of `STA (zp),Y` for indexed copies and scalar stores,
+    with [measurements for TN, QR_1D and REAL](benchmarks/6502-displaced-stores/README.md#a-more-useful-compiler-rule).
+- [MIR6502 indirect byte stores implementation plan](MIR6502_INDIRECT_BYTE_STORES_IMPLEMENTATION_PLAN.md)
+  - eight slices covering pointer origins, scratch lifetime, scalar and
+    indexed sources, layout replay and qualification on both runtimes.
 - [Toolkit SORT code generation audit](benchmarks/6502-sort/README.md)
   - measured effects of register forwarding, zero-page placement and
     selecting the element type in both demos on both Atari runtimes.
