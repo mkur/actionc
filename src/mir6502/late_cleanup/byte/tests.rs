@@ -2,19 +2,16 @@ use super::super::tests::{clean, imm, load, program};
 use super::*;
 use crate::compiler::{OptimizationGoal, Runtime};
 
-fn config() -> Mir6502Config {
-    Mir6502Config {
-        optimization_goal: OptimizationGoal::Size,
-        ..Mir6502Config::optimized()
-    }
-}
-
 fn compare(test: MirFlagTest, fused: bool) -> MirProgram {
     let mut p = program(vec![
         load(MirMem::Absolute(0x600)),
         MirOp::Compare {
             dst: MirCondDest::Flags,
-            op: MirCompareOp::Lt,
+            op: if test == MirFlagTest::CSet {
+                MirCompareOp::Ge
+            } else {
+                MirCompareOp::Lt
+            },
             left: MirValue::Def(MirDef::Reg(MirReg::A)),
             right: MirValue::ConstU8(1),
             width: MirWidth::Byte,
@@ -62,7 +59,7 @@ fn logical_edges_and_zero_tests_cover_the_unsigned_byte_domain() {
             };
             *cond = MirCond::FlagTest(new.clone());
             assert_eq!(
-                apply(&mut p, &config(), &Trace::disabled())
+                apply(&mut p, &Mir6502Config::optimized(), &Trace::disabled())
                     .unwrap()
                     .comparisons
                     .len(),
@@ -89,7 +86,7 @@ fn either_arm_can_observe_compare_flags() {
                 else_edge: MirEdge::plain(MirBlockId(2)),
             };
             assert!(
-                apply(&mut p, &config(), &Trace::disabled())
+                apply(&mut p, &Mir6502Config::optimized(), &Trace::disabled())
                     .unwrap()
                     .comparisons
                     .is_empty()
@@ -132,7 +129,7 @@ fn only_an_exact_immediate_unsigned_byte_guard_is_eligible() {
 }
 
 #[test]
-fn comparison_alone_can_pay_for_the_size_transaction() {
+fn comparison_alone_pays_for_late_cleanup_under_every_goal() {
     let mut p = compare(MirFlagTest::CClear, true);
     p.routines[0].frame.spills.clear();
     let history = clean(&p);
@@ -144,7 +141,7 @@ fn comparison_alone_can_pay_for_the_size_transaction() {
         let cfg = Mir6502Config {
             optimization_goal: goal,
             enable_late_dead_register_cleanup: false,
-            ..config()
+            ..Mir6502Config::optimized()
         };
         let result = super::super::select(
             p.clone(),
@@ -156,7 +153,25 @@ fn comparison_alone_can_pay_for_the_size_transaction() {
             &Trace::disabled(),
         )
         .unwrap();
-        assert_eq!(result != p, goal == OptimizationGoal::Size);
+        let b = &result.routines[0].blocks[0];
+        assert_eq!(b.ops, p.routines[0].blocks[0].ops[..1], "{goal:?}");
+        assert!(matches!(
+            b.terminator,
+            MirTerminator::Branch {
+                cond: MirCond::FlagTest(MirFlagTest::ZSet),
+                ..
+            }
+        ));
+        let mut unchanged = p.clone();
+        let disabled = Mir6502Config {
+            enable_peepholes: false,
+            ..cfg
+        };
+        assert_eq!(
+            apply(&mut unchanged, &disabled, &Trace::disabled()).unwrap(),
+            Edits::default()
+        );
+        assert_eq!(unchanged, p);
     }
 }
 
@@ -221,7 +236,7 @@ fn steps_only_for_profitable_byte_adjustments_and_rebase_fused_compare() {
                     unreachable!()
                 };
                 producer.op_index = b.ops.len() - 1;
-                let edits = apply(&mut p, &config(), &Trace::disabled()).unwrap();
+                let edits = apply(&mut p, &Mir6502Config::optimized(), &Trace::disabled()).unwrap();
                 let b = &p.routines[0].blocks[0];
                 let win = k > 0 && k <= if direct { 3 } else { 2 };
                 assert_eq!(!edits.indices.is_empty(), win);
@@ -260,7 +275,7 @@ fn steps_only_for_profitable_byte_adjustments_and_rebase_fused_compare() {
 }
 
 #[test]
-fn share_only_non_slower_index_steps_in_a_block_with_a_size_only_guard() {
+fn share_zero_tests_independently_of_the_cost_of_adjacent_index_steps() {
     for optimization_goal in [
         OptimizationGoal::Size,
         OptimizationGoal::Balanced,
@@ -268,7 +283,7 @@ fn share_only_non_slower_index_steps_in_a_block_with_a_size_only_guard() {
     ] {
         let cfg = Mir6502Config {
             optimization_goal,
-            ..config()
+            ..Mir6502Config::optimized()
         };
         for direct in [true, false] {
             for add in [true, false] {
@@ -280,10 +295,7 @@ fn share_only_non_slower_index_steps_in_a_block_with_a_size_only_guard() {
                     // Exclude the equal-cost direct loads on both sides.
                     let cycles = 2 * k + if direct { 0 } else { 2 };
                     assert_eq!(!edits.indices.is_empty(), cycles <= 6);
-                    assert_eq!(
-                        !edits.comparisons.is_empty(),
-                        optimization_goal == OptimizationGoal::Size
-                    );
+                    assert_eq!(edits.comparisons.len(), 1);
                 }
             }
         }
@@ -296,7 +308,7 @@ fn reject_carry_chains_and_live_flags() {
         let mut p = compare(flag.clone(), false);
         p.routines[0].blocks[0].ops = index(true, true, 1);
         assert!(
-            apply(&mut p, &config(), &Trace::disabled())
+            apply(&mut p, &Mir6502Config::optimized(), &Trace::disabled())
                 .unwrap()
                 .indices
                 .is_empty()
@@ -353,7 +365,12 @@ fn keep_the_last_flag_definition_before_a_nested_call_without_losing_other_routi
     assert!(!MirKnownCalleeEntryFlags::analyze(&changed).unobserved(flags));
     p.routines.push(caller.clone());
     let counts = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
-    let edits = apply(&mut p, &config(), &Trace::with_counts(counts.clone())).unwrap();
+    let edits = apply(
+        &mut p,
+        &Mir6502Config::optimized(),
+        &Trace::with_counts(counts.clone()),
+    )
+    .unwrap();
     assert_eq!(counts.borrow()["byte_index_entry_flags"], 1);
     assert_eq!(p.routines[1], caller);
     assert_eq!(edits.indices.len(), 1);

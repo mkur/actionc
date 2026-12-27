@@ -8,10 +8,9 @@ Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
 · [Branch sharing](MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
 
 **Simplify unsigned byte comparisons against one and small byte offsets
-in Y during late cleanup. Then shorten backward jumps where the preceding
-branch guarantees carry.** Share the short Y adjustments across
-`-Os`, `-O2` and `-O3` in optimized MIR6502 with peepholes and late
-cleanup enabled. Keep the compare and carry rewrites under `-Os`.
+in Y during late cleanup.** Both rewrites apply under `-Os`, `-O2` and
+`-O3` with peepholes and late cleanup enabled. Only `-Os` then shortens
+backward jumps where the preceding branch guarantees carry.
 Use existing MIR operations and analyses.
 Source semantics, NIR, calling conventions and memory homes stay unchanged.
 
@@ -70,6 +69,11 @@ The load establishes Z exactly when A is zero. Replace `CClear` with
 successors and their order. Physical branch inversion remains the
 emitter's responsibility. Require C, N and Z dead **at both successor
 entries**. A, X, Y and V are unchanged.
+
+The immediate compare costs two bytes and two cycles. With the same
+branch direction, a new taken page crossing costs at most one cycle.
+The [linked comparison trials](benchmarks/6502-size-only/README.md#whole-routines-can-still-lose)
+also show why loop rotation must price the resulting addresses separately.
 
 Remove the compare and replace the condition with `MirCond::FlagTest`
 atomically. The load cannot be a `FusedCompare` producer. Follow the

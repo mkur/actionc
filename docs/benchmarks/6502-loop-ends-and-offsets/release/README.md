@@ -143,3 +143,30 @@ targets again, including branch sharing, rotation, outlining, register
 reuse, pointer retention and TN dispatch. The separate opt-in TN
 optimization-goal matrix also passed. The index regression exercises
 absolute and zero-page loads and incoming A, both signs and wraparound.
+
+## Unsigned byte comparisons under all goals
+
+The [size-only audit](../../6502-size-only/README.md) provides the
+controls for promoting the zero test to `-O2` and `-O3`. Under each
+goal, ten of 62 images saved **176 bytes** across 88 sites. The other
+52 matched their controls. All 62 `-Os` images stayed byte-identical.
+The [trial hashes](../../6502-size-only/trials.csv) for `compare` match
+the production XEXs. MADS reproduced each changed image from LF and
+CRLF listings at the original origin and `+$0200`.
+
+All [75 bounded paths per goal](../../6502-size-only/timings.csv) reproduced
+the audit's cycle counts. Under `-O2`, 24 improved, 45 tied and six slowed
+down. Under `-O3`, 25 improved, 45 tied and five slowed down. The largest
+losses came from three loops that lost rotation at `$2000`.
+The [cost model](../../../MIR6502_LOOP_LAYOUT_DESIGN.md#profitability-at-the-linked-address)
+still prices the actual layout.
+
+| Loop | Goals losing rotation | Extra cycles | Reason |
+|---|---|---:|---|
+| Full cartridge SIEVE1028 | `-O2`, `-O3` | 438,090 | The bypass acquires a page penalty. At speed, two trips no longer pay for entry and a bypass. |
+| Nongraphics standalone BSORT | `-O2`, `-O3` | 128,270 | The continuation and the branch that skips a swap would both cross a page. The worst path saves zero cycles per trip. |
+| Full standalone SIEVE1899 | `-O2` | 180,140 | Balanced rejects a new bypass penalty. Speed retains the rotation and saves 150,020 cycles relative to its own control. |
+
+[Restoring each procedure's previous address](../../6502-size-only/origins.csv)
+recovered all three rotations. These remain layout concerns. A removed
+`CMP #1` saves cycles on both paths at every measured site.

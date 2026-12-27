@@ -90,16 +90,69 @@ fn shared_jump_enters_at_opcode_and_preserves_flags_registers_and_stack() {
     }
 }
 
-#[test]
-fn guarded_increment_preserves_the_back_edge_even_when_the_counter_wraps() {
-    let source =
-        "BYTE i=$600, n=$602 BYTE ARRAY tab=$70FF PROC Main() FOR i=1 TO n DO tab(i)=i OD RETURN";
+fn lower(source: &str) -> actionc::nir::NirProgram {
     let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
     let model =
         actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
             .unwrap();
     let sem = actionc::semantic::ir::lower_program(&ast, &model);
-    let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
+    actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap()
+}
+
+#[test]
+fn both_unsigned_guards_use_the_load_flags_under_every_goal() {
+    let nir = lower(
+        "BYTE n=$0600, m=$0601, a=$0602, b=$0603
+         PROC Main()
+           IF n<1 THEN a=42 ELSE a=7 FI
+           IF m>=1 THEN b=23 ELSE b=8 FI
+         RETURN",
+    );
+    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for optimization_goal in [
+            OptimizationGoal::Balanced,
+            OptimizationGoal::Speed,
+            OptimizationGoal::Size,
+        ] {
+            let cfg = Mir6502Config {
+                optimization_goal,
+                ..Mir6502Config::optimized()
+            };
+            let out = mir6502::generate_output_with_config_and_runtime(&nir, 0x30f8, &cfg, runtime)
+                .unwrap();
+            for pattern in [[0xad, 0, 6, 0xd0], [0xad, 1, 6, 0xf0]] {
+                assert!(
+                    out.bytes.windows(4).any(|w| w == pattern),
+                    "{runtime:?} {optimization_goal:?}"
+                );
+            }
+            let mut vm = CompilerVm::default();
+            vm.bus_mut().ram_mut().map(out.origin, &out.bytes).unwrap();
+            let [lo, hi] = out.run_address.to_le_bytes();
+            vm.bus_mut().ram_mut().map(0x680, &[0x20, lo, hi]).unwrap();
+            for n in 0..=u8::MAX {
+                let m = !n;
+                vm.bus_mut().ram_mut().map(0x600, &[n, m, 0, 0]).unwrap();
+                vm.set_pc(0x680);
+                for _ in 0..16 {
+                    if vm.cpu().registers().pc == 0x683 {
+                        break;
+                    }
+                    vm.step_cpu().unwrap();
+                }
+                assert_eq!(vm.cpu().registers().pc, 0x683);
+                assert_eq!(vm.bus().ram().read(0x602), if n == 0 { 42 } else { 7 });
+                assert_eq!(vm.bus().ram().read(0x603), if m != 0 { 23 } else { 8 });
+            }
+        }
+    }
+}
+
+#[test]
+fn guarded_increment_preserves_the_back_edge_even_when_the_counter_wraps() {
+    let nir = lower(
+        "BYTE i=$600, n=$602 BYTE ARRAY tab=$70FF PROC Main() FOR i=1 TO n DO tab(i)=i OD RETURN",
+    );
     let cfg = Mir6502Config {
         optimization_goal: OptimizationGoal::Size,
         enable_address_outlining: false,

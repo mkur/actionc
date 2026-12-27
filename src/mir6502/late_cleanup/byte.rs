@@ -219,12 +219,10 @@ pub(super) fn apply(
     trace: &Trace,
 ) -> Result<Edits, Declined> {
     let mut edits = Edits::default();
-    let comparisons = config.optimization_goal == crate::compiler::OptimizationGoal::Size;
     let possible = |r: &MirRoutine| {
-        r.blocks.iter().any(|b| {
-            (comparisons && zero_test(b).is_some())
-                || (0..b.ops.len()).any(|i| step(&b.ops, i).is_some())
-        })
+        r.blocks
+            .iter()
+            .any(|b| zero_test(b).is_some() || (0..b.ops.len()).any(|i| step(&b.ops, i).is_some()))
     };
     if !config.enable_peepholes || !program.routines.iter().any(possible) {
         return Ok(edits);
@@ -268,9 +266,6 @@ pub(super) fn apply(
                 }
                 adjust_y(b, i, change);
                 edits.indices.push((r.id, b.id, i, change));
-            }
-            if !comparisons {
-                continue;
             }
             let Some(test) = zero_test(b) else { continue };
             trace.count("byte_compare_candidates", 1);
