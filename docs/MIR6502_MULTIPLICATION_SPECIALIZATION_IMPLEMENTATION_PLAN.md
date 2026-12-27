@@ -1,7 +1,7 @@
 # MIR6502 multiplication specialization implementation plan
 
 23 December 2026 · Implemented · [Design](MIR6502_MULTIPLICATION_SPECIALIZATION_DESIGN.md)
-· [Priorities 1 and 2](MIR6502_CODEGEN_PRIORITIES.md)
+· [Priorities 1 and 2](archive/snapshots/MIR6502_CODEGEN_PRIORITIES_2026-12-23.md#current-order)
 · [Compiler experiments](benchmarks/6502-codegen-refresh/README.md)
 
 The [qualification report](benchmarks/6502-multiplication-specializations/README.md)

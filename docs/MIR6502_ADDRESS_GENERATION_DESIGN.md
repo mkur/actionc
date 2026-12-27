@@ -7,7 +7,7 @@ while its value and physical location are both known.** These decisions
 are independent. A cheaper record calculation can pay off even if the
 very next instruction invalidates its scratch pair.
 
-This note covers the first three [code generation priorities](MIR6502_CODEGEN_PRIORITIES.md).
+This note covers the first three [original priorities](archive/snapshots/MIR6502_CODEGEN_PRIORITIES_2026-12-23.md#earlier-address-generation-priorities).
 The [implementation results](benchmarks/6502-address-generation/README.md)
 give the accepted cases, the remaining alias barriers and the cost of the
 rejected row expansion.

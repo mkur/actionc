@@ -14,7 +14,7 @@ For **Mr. Robot specifically**, the bigger opportunity is computing
 **Boing**, a private counter in X is a useful first step even while
 the compiler must retain both full addresses.
 
-[Priorities](../../MIR6502_CODEGEN_PRIORITIES.md) · [Reproduction and checks](reproduce.md) ·
+[December priorities](../../archive/snapshots/MIR6502_CODEGEN_PRIORITIES_2026-12-23.md#current-order) · [Reproduction and checks](reproduce.md) ·
 [Clean images](images.csv) · [Workspace images](workspace.csv) · [Compiler experiments](changes.csv)
 
 ## Current quality

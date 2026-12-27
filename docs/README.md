@@ -183,12 +183,14 @@ crowding the active reference set.
     origin definition.
 - [MIR6502_PSEUDO_MACHINE_CONTRACT.md](MIR6502_PSEUDO_MACHINE_CONTRACT.md) -
   MIR6502 contract and verifier shape.
-- [MIR6502 release audit and consolidation plan](MIR6502_RELEASE_AUDIT_AND_CONSOLIDATION_PLAN.md)
-  - measure the frozen compiler, assess release risks and retire superseded
-    audits while preserving reproducible benchmarks.
+- [MIR6502 release quality assessment](benchmarks/6502-release-quality/README.md)
+  - freeze recommendation, 62 cases across three optimization goals,
+    linked code, native comparisons and remaining risks.
 - [MIR6502 code generation priorities](MIR6502_CODEGEN_PRIORITIES.md)
-  - ranked size and speed improvements for indexed records, pointers, row
-    arithmetic, zero-page placement and linking.
+  - ranked post-release work, the backlog and the disposition of earlier
+    recommendations.
+- [MIR6502 release audit and consolidation plan](MIR6502_RELEASE_AUDIT_AND_CONSOLIDATION_PLAN.md)
+  - frozen inputs, measurements and the remaining documentation cleanup.
 - [MIR6502 optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md)
   - size, balanced and speed policies for inlining and sharing
     repeated address calculations on both Atari runtimes.

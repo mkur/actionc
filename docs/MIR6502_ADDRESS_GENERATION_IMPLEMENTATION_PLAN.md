@@ -9,7 +9,7 @@ have the same form. Slice 7 retains per-access setup when a store can
 change the next column's pointer. Slice 8 leaves the existing multiply
 policy intact after a larger trial. Neither required a shared IR change.
 
-Implement the first three [code generation priorities](MIR6502_CODEGEN_PRIORITIES.md)
+Implement the first three [original priorities](archive/snapshots/MIR6502_CODEGEN_PRIORITIES_2026-12-23.md#earlier-address-generation-priorities)
 under the [address generation and reuse design](MIR6502_ADDRESS_GENERATION_DESIGN.md).
 **Deliver a cheaper single record read first.** Measure that result before
 sharing work across fields. Direct pointer access and row arithmetic can
@@ -226,7 +226,7 @@ qualification. Shared NIR changes also require `cargo test nir_fixtures_match_sn
 `cargo run --bin actionc-nir-sweep -- fixtures/nir` and `cargo test`.
 
 Record linked sizes, ZP occupancy and whole-call cycles for TN and the
-[two blitters](MIR6502_CODEGEN_PRIORITIES.md#why-pointer-work-comes-before-more-row-arithmetic).
+[two blitters](archive/snapshots/MIR6502_CODEGEN_PRIORITIES_2026-12-23.md#why-pointer-work-comes-before-more-row-arithmetic).
 For Mr. Robot, record both XEX sizes, play, draw and peak cycles with zero
 and four enemies. When the game image changes, repeat the
 [22-room PAL replay](../samples/mr-robot/README.md#build-and-test).

@@ -1,7 +1,7 @@
 # MIR6502 implementation plan for redundant copies and comparisons
 
 23 December 2026 · Implemented · [Measurements](benchmarks/6502-copies-and-comparisons/README.md)
-· [Code generation priority 4](MIR6502_CODEGEN_PRIORITIES.md#current-order)
+· [Code generation priority 4](archive/snapshots/MIR6502_CODEGEN_PRIORITIES_2026-12-23.md#current-order)
 · [Original audit](benchmarks/6502-codegen-refresh/README.md#4-remove-copies-and-simplify-comparisons)
 
 **Deliver three independent changes to the existing MIR6502 selectors.**

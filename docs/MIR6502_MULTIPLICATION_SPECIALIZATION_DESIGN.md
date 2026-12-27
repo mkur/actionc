@@ -1,6 +1,6 @@
 # MIR6502 multiplication specializations
 
-Implemented · 23 December 2026 · [Code generation priorities 1 and 2](MIR6502_CODEGEN_PRIORITIES.md)
+Implemented · 23 December 2026 · [Code generation priorities 1 and 2](archive/snapshots/MIR6502_CODEGEN_PRIORITIES_2026-12-23.md#current-order)
 · [Implementation plan](MIR6502_MULTIPLICATION_SPECIALIZATION_IMPLEMENTATION_PLAN.md)
 
 **Use one proof of the operands and result for every multiplication

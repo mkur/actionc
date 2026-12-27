@@ -3,33 +3,32 @@
 This file tracks deferred compiler work, including cross-cutting issues and
 backend follow-ups linked to their design and measurement documents.
 
+## MIR6502 post-release work
+
+Follow the [release assessment](benchmarks/6502-release-quality/README.md#post-release-priorities)
+for evidence, priority and the conditions for reopening release triage.
+
+- Prove redundant register copies dead in hot paths. Start with Lander
+  and check indirect observations before extending the proof to SORT.
+- Investigate repeated address setup in TN and Mr. Robot. Measure linked
+  space for TN and execution time in the affected drawing paths.
+- Evaluate page-aware procedure ordering across complete images at
+  multiple origins. Keep further jump sharing deferred until a program
+  needs the space.
+
 ## MIR6502 redundant parameter stores at routine entry
 
-Investigate why optimized MIR6502 emits `STX $A1` and `STA $A0` at entry to
-`Position` and `Relpos` in the full [TN sample](../samples/tn/modern/LIB.ACT).
-Both routines consume `x` in A and `y` in X directly. Neither reads its saved
-parameter bytes. The two stores add four bytes per routine and six cycles per call.
-
-Trace parameter-home selection, prologue emission, and dead-store cleanup to
-identify where the stores survive. Verify that register-only parameters can
-omit both stores while address-taken parameters and observable ABI writes
-remain correct. In the TN listing, `Position` should reduce to
-`STA $FF`, `STX $FE`, `RTS`, and `Relpos` should retain independent coordinate
-wrapping.
+Resolved for TN. The [release listings](benchmarks/6502-release-quality/procedures.csv)
+show five bytes for `Position` and twelve for `Relpos` on both runtimes.
+Keep the [positioning tests](../tools/vm-runtime-tests/tests/tn_checked_arena.rs).
 
 ## MIR6502 direct indexed access through zero-page pointer homes
 
-TN’s `Range` has contiguous zero-page homes for `s` at `$EA/$EB` and `c` at
-`$ED/$EE`. MIR6502 copies `s` into `$AC/$AD` once for `s(0)` and once
-for the loop reads of `s(i)` and `s(i+1)`. It also copies `c` on each
-of the increment and decrement paths. The bounds checks already read
-`c^` directly. [Range source](../samples/tn/modern/LIB.ACT#L774)
-
-Use the selected pointer home directly for `LDA (zp),Y` and `STA (zp),Y`
-when both pointer bytes stay valid through the access. A hand-assembled
-comparison saved 32 bytes in `Range` on both runtimes by removing the four
-eight-byte copies. Check the generated code and run the existing TN VM cases
-for increment, decrement, and retry at both bounds. [TN VM tests](../tools/vm-runtime-tests/tests/tn_dispatch.rs)
+Resolved for TN. [Direct ZP qualification](benchmarks/6502-direct-zp-qualification/README.md)
+confirmed removal of all four pointer setups in `Range`. The
+[release procedure map](benchmarks/6502-release-quality/procedures.csv)
+shows 122 bytes at all three goals on both runtimes. Keep the
+[boundary tests](../tools/vm-runtime-tests/tests/tn_dispatch.rs).
 
 ## 68k Integer Arithmetic Review
 

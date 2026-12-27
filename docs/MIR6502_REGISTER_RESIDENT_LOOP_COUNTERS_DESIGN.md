@@ -1,7 +1,7 @@
 # MIR6502 register-resident loop counters
 
 Implemented · 23 December 2026 · [Measured results](benchmarks/6502-loop-counters/README.md) ·
-[Code generation priorities](MIR6502_CODEGEN_PRIORITIES.md#current-order)
+[Code generation priorities](archive/snapshots/MIR6502_CODEGEN_PRIORITIES_2026-12-23.md#current-order)
 
 **Keep a private byte counter in the register that the loop body can
 use across iterations. Start with Y in Lander.** Its XOR loop already
