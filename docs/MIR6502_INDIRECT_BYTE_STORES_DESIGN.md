@@ -81,9 +81,9 @@ builds. TN cartridge goes from 8,845 to 8,832 bytes in the trial. The
 `s(i-2)` loop copied the dot past a full slot. Exclude its results from
 the baseline and keep the source fix independent of code generation.
 
-The [balanced and speed builds](benchmarks/6502-displaced-stores/release/README.md#balanced-and-speed-builds)
-save 76 bytes across six images per goal. They benefit in REAL and
-QR_1D. TN and TNDBG also need the earlier size-only index simplification.
+The [first balanced and speed builds](benchmarks/6502-displaced-stores/release/README.md#balanced-and-speed-builds)
+saved 76 bytes across six images per goal in REAL and QR_1D. Sharing
+the earlier index simplification also enables this store in TN and TNDBG.
 
 ## Two accepted forms
 
@@ -113,9 +113,9 @@ addend and relocation. Preserve each index cell's identity and width.
 
 Use the existing `UpdateReg` operations for `INX` or `DEX`. This covers
 the short steps produced by [byte cleanup](../src/mir6502/late_cleanup/byte.rs#L166).
-That earlier pass still runs only under `-Os`. In particular, TN's
-`fname(i+2)` needs that pass to expose two unit steps. The store rewrite
-consumes the steps when present and never enables the earlier pass.
+All three goals can simplify TN's `fname(i+2)` into two unit steps.
+The store rewrite consumes the steps when present and independently
+checks that it can use X.
 Require legal encodings in both layouts. The [address resolver](../src/mir6502/emit.rs#L1365)
 can use absolute,Y for a zero-page base that it cannot encode through
 `AbsoluteIndexedX`. Decline that case. Substituting zero-page,X would

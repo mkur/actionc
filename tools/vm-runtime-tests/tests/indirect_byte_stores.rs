@@ -19,7 +19,9 @@ fn indexed_copy_preserves_two_reads_and_wraps_before_the_base_addition() {
             .map(|steps| (OptimizationGoal::Size, steps))
             .chain([
                 (OptimizationGoal::Balanced, 0),
+                (OptimizationGoal::Balanced, 2),
                 (OptimizationGoal::Speed, 0),
+                (OptimizationGoal::Speed, -3),
             ]);
         for (optimization_goal, steps) in cases {
             let same = steps <= 0;

@@ -373,8 +373,6 @@ impl Edits {
 }
 
 fn enabled(config: &Mir6502Config) -> bool {
-    // Both forms save bytes and cycles. Any earlier index simplification
-    // still follows byte::apply's own goal policy.
     config.enable_peepholes && config.enable_late_private_store_cleanup
 }
 

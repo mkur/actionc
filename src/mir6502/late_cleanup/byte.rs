@@ -1,4 +1,4 @@
-//! Local size rewrites after register reuse. No physical transfer choices here.
+//! Local byte rewrites after register reuse. No physical transfer choices here.
 use super::*;
 use crate::mir6502::analysis::{cfg::MirCfg, machine_liveness::MirMachineLiveness};
 use crate::mir6502::analysis::{effects::MirFlagSet, entry_flags::MirKnownCalleeEntryFlags};
@@ -151,8 +151,10 @@ fn step(ops: &[MirOp], i: usize) -> Option<Step> {
     ) {
         return None;
     }
-    // Direct A and Y loads have identical widths for each ResolvedMem.
-    // Replacing CLC/ADC #k/TAY saves 4-k bytes, or 3-k if TAY stays.
+    // Direct LDA and LDY have equal widths and timing for each ResolvedMem.
+    // CLC/ADC #k/TAY (or SEC/SBC #k/TAY) costs six cycles. Each step
+    // costs two, as does TAY when the input is already in A. The limits
+    // below save at least one byte and never add cycles.
     let direct = before.is_some_and(direct_a);
     (1..=if direct { 3 } else { 2 })
         .contains(count)
@@ -192,12 +194,6 @@ fn adjust_y(b: &mut MirBlock, i: usize, step: Step) {
     b.ops.splice(range, std::iter::once(first).chain(steps));
 }
 
-fn possible(r: &MirRoutine) -> bool {
-    r.blocks
-        .iter()
-        .any(|b| zero_test(b).is_some() || (0..b.ops.len()).any(|i| step(&b.ops, i).is_some()))
-}
-
 pub(super) fn liveness(
     r: &MirRoutine,
     known: &MirKnownCalleeSummaries,
@@ -223,10 +219,14 @@ pub(super) fn apply(
     trace: &Trace,
 ) -> Result<Edits, Declined> {
     let mut edits = Edits::default();
-    if !config.enable_peepholes
-        || config.optimization_goal != crate::compiler::OptimizationGoal::Size
-        || !program.routines.iter().any(possible)
-    {
+    let comparisons = config.optimization_goal == crate::compiler::OptimizationGoal::Size;
+    let possible = |r: &MirRoutine| {
+        r.blocks.iter().any(|b| {
+            (comparisons && zero_test(b).is_some())
+                || (0..b.ops.len()).any(|i| step(&b.ops, i).is_some())
+        })
+    };
+    if !config.enable_peepholes || !program.routines.iter().any(possible) {
         return Ok(edits);
     }
     let known = MirKnownCalleeSummaries::analyze_for_rewriting(program);
@@ -248,8 +248,6 @@ pub(super) fn apply(
             _ => None,
         };
         let start = (edits.indices.len(), edits.comparisons.len());
-        // Each replacement consumes Z from the adjacent load. It cannot
-        // introduce an incoming flag dependency in another block.
         for b in &mut r.blocks {
             // The input shapes cannot overlap. Apply from the end so
             // all liveness queries refer to untouched original positions.
@@ -270,6 +268,9 @@ pub(super) fn apply(
                 }
                 adjust_y(b, i, change);
                 edits.indices.push((r.id, b.id, i, change));
+            }
+            if !comparisons {
+                continue;
             }
             let Some(test) = zero_test(b) else { continue };
             trace.count("byte_compare_candidates", 1);

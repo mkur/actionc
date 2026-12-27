@@ -260,6 +260,37 @@ fn steps_only_for_profitable_byte_adjustments_and_rebase_fused_compare() {
 }
 
 #[test]
+fn share_only_non_slower_index_steps_in_a_block_with_a_size_only_guard() {
+    for optimization_goal in [
+        OptimizationGoal::Size,
+        OptimizationGoal::Balanced,
+        OptimizationGoal::Speed,
+    ] {
+        let cfg = Mir6502Config {
+            optimization_goal,
+            ..config()
+        };
+        for direct in [true, false] {
+            for add in [true, false] {
+                for k in 1..=4 {
+                    let mut p = compare(MirFlagTest::CClear, false);
+                    let b = &mut p.routines[0].blocks[0];
+                    b.ops.splice(0..0, index(direct, add, k));
+                    let edits = apply(&mut p, &cfg, &Trace::disabled()).unwrap();
+                    // Exclude the equal-cost direct loads on both sides.
+                    let cycles = 2 * k + if direct { 0 } else { 2 };
+                    assert_eq!(!edits.indices.is_empty(), cycles <= 6);
+                    assert_eq!(
+                        !edits.comparisons.is_empty(),
+                        optimization_goal == OptimizationGoal::Size
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn reject_carry_chains_and_live_flags() {
     for flag in [MirFlagTest::CSet, MirFlagTest::VClear] {
         let mut p = compare(flag.clone(), false);

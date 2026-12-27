@@ -9,9 +9,10 @@ Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
 
 **Simplify unsigned byte comparisons against one and small byte offsets
 in Y during late cleanup. Then shorten backward jumps where the preceding
-branch guarantees carry.** Enable all three only for optimized MIR6502
-with peepholes and the size goal. Keep the default, `-O2`, `-O3` and
-other backends unchanged. Use existing MIR operations and analyses.
+branch guarantees carry.** Share the short Y adjustments across
+`-Os`, `-O2` and `-O3` in optimized MIR6502 with peepholes and late
+cleanup enabled. Keep the compare and carry rewrites under `-Os`.
+Use existing MIR operations and analyses.
 Source semantics, NIR, calling conventions and memory homes stay unchanged.
 
 ## Why order matters
@@ -85,10 +86,18 @@ first consumer to an absolute or indirect byte access indexed by Y.
 Allow one intervening direct load into A for a store. Preserve the
 consumer and any existing pointer preparation.
 
-| Input | Replacement for addition by k | Profitable k | Saving |
-|---|---|---:|---:|
-| `LDA i / CLC / ADC #k / TAY` | `LDY i` then k × `INY` | 1–3 | 4 − k |
-| `CLC / ADC #k / TAY` with index in A | `TAY` then k × `INY` | 1–2 | 3 − k |
+| Input | Replacement for addition by k | Profitable k | Bytes saved | Cycles saved |
+|---|---|---:|---:|---:|
+| `LDA i / CLC / ADC #k / TAY` | `LDY i` then k × `INY` | 1–3 | 4 − k | 6 − 2k |
+| `CLC / ADC #k / TAY` with index in A | `TAY` then k × `INY` | 1–2 | 3 − k | 4 − 2k |
+
+Both direct loads cost three cycles on zero page and four at an absolute
+address. The original carry setup, immediate arithmetic and transfer cost
+two cycles each. Each step costs two cycles. The largest admitted offsets
+save one byte at equal speed. The indexed access still uses the same base
+and wrapped index, so its page penalty is unchanged. This makes the
+[index adjustment common](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#common-optimizations)
+even when the later store cannot use X. Recheck that store independently.
 
 Use `DEY` for `SEC / SBC #k`. Prefer the direct load when the same
 resolved byte has an equally short, legal `LDY` encoding. Use
@@ -101,7 +110,7 @@ count changes.
 The index wraps at eight bits **before** addition to the base. For
 `i = 0`, `i-1` selects `base+255`. Moving the displacement into the
 base would select `base-1`. Exclude word carry chains, scaled products,
-complete pointer advances and adjustments that only break even.
+complete pointer advances and adjustments that save no bytes.
 
 ### Acceptance
 
@@ -178,7 +187,7 @@ recording final bytes, occupied end, page costs, emission counts and
 compile time. Repeat the TN workloads and listing checks at two origins
 with LF and CRLF. Explain differences from the fixed-layout estimates.
 
-Defer the paired filename copy in `Handle`, register-based counter
-updates and keeping Y across multiple stores. They need additional
-memory or caller proofs. The 14–16 bytes in `Handle` come from one
-source pattern repeated in four images.
+The [indirect store rewrite](MIR6502_INDIRECT_BYTE_STORES_DESIGN.md)
+consumes these steps in the paired filename copy in `Handle`.
+Defer register-based counter updates and keeping Y across multiple
+stores. They need additional memory or caller proofs.
