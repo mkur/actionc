@@ -218,8 +218,8 @@ crowding the active reference set.
   - seven slices covering late cleanup, carry proofs, grouped branch selection,
     loop rotation and release checks on both runtimes.
 - [MIR6502 indirect byte stores with the destination index in Y](MIR6502_INDIRECT_BYTE_STORES_DESIGN.md)
-  - proposed use of `STA (zp),Y` for indexed copies and scalar stores,
-    with [measurements for TN, QR_1D and REAL](benchmarks/6502-displaced-stores/README.md#a-more-useful-compiler-rule).
+  - `STA (zp),Y` for indexed copies and scalar stores, with
+    [release measurements for TN, QR_1D and REAL](benchmarks/6502-displaced-stores/release/README.md).
 - [MIR6502 indirect byte stores implementation plan](MIR6502_INDIRECT_BYTE_STORES_IMPLEMENTATION_PLAN.md)
   - eight slices covering pointer origins, scratch lifetime, scalar and
     indexed sources, layout replay and qualification on both runtimes.

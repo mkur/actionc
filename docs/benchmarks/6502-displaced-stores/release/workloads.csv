@@ -1,0 +1,5 @@
+case,mode,arena,panel64,peak_stack,swap,copy256,copy512
+tn-cart,production,5954,701479,10,1044,39613,263967
+tn-standalone,production,5962,702616,10,898,38810,261454
+tndbg-cart,production,63A6,701688,10,1050,44187,283441
+tndbg-standalone,production,63B4,701680,10,904,43389,280961

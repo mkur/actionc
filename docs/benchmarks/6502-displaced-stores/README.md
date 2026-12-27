@@ -1,5 +1,9 @@
 # Displaced indexed stores on the Atari 6502
 
+**Update.** The source correction and the compiler optimization have
+landed. See the [production results](release/README.md) for measurements
+against the corrected sources. This audit retains its original controls.
+
 **Fix TN's path copy first.** For the compiler, target stores through
 an already captured pointer where the byte index can stay in Y. A rule
 specific to subtracting a constant from the destination index has only

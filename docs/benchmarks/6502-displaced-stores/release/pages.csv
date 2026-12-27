@@ -1,0 +1,11 @@
+case,control,projected,production
+bench-cart,8,7,7
+bench-standalone,8,5,5
+full-cart,18,28,28
+full-standalone,14,15,15
+real-cart,0,0,0
+real-standalone,0,0,0
+tn-cart,11,10,10
+tn-standalone,16,17,17
+tndbg-cart,15,15,15
+tndbg-standalone,19,16,16

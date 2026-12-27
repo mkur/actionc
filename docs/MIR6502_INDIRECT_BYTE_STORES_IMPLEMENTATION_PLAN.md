@@ -1,7 +1,8 @@
 # MIR6502 implementation plan for indirect byte stores with Y
 
-Proposed · 27 December 2026 · Action! on Atari 8-bit · Cartridge and standalone
+Implemented · 27 December 2026 · Action! on Atari 8-bit · Cartridge and standalone
 · [Design](MIR6502_INDIRECT_BYTE_STORES_DESIGN.md)
+· [Production results](benchmarks/6502-displaced-stores/release/README.md)
 · [62-image audit](benchmarks/6502-displaced-stores/README.md)
 · [Linked trials](benchmarks/6502-displaced-stores/trials.csv)
 
@@ -59,12 +60,12 @@ Preserve the historical audit and its deliberately failing copy bounds.
 
 ## 2. Carry permission for each store from verified NIR
 
-* Extend [MIR6502 lowering](../src/mir6502/lower.rs#L948) with a
-  store-specific collector alongside [indexed bases](../src/mir6502/lower/indexed_bases.rs#L37).
+* Extend [MIR6502 lowering](../src/mir6502/lower.rs#L950) with a
+  store-specific collector alongside [indexed bases](../src/mir6502/lower/indexed_bases.rs#L38).
   Collect a one-byte `NirOp::Store` to a stride-one indexed place
   independently of the value expression. Start with parameter and local
   pointer cells. Leave the existing two-pointer copy collector unchanged.
-* Keep a separate typed fact on the [MIR frame](../src/mir6502/ir.rs#L405).
+* Keep a separate typed fact on the [MIR frame](../src/mir6502/ir.rs#L416).
   Identify the original store by owner, block and original operation
   identity, and retain the pointer storage identity, index definition,
   access width, origin restrictions and any explicit page obligations.
@@ -76,7 +77,7 @@ Preserve the historical audit and its deliberately failing copy bounds.
   operands before use. Invalidate ambiguous, cloned or replaced sites
   without a proven mapping. An operation number alone cannot survive
   deletion, register reuse or index cleanup.
-* Reuse the [origin checks](../src/mir6502/lower/indexed_bases.rs#L191)
+* Reuse the [origin checks](../src/mir6502/lower/indexed_bases.rs#L200)
   for ordinary inputs and restrictions forwarded through arguments.
   Account for compatible indirect calls and aliases. Preserve the
   [ordinary buffer contract](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md#native-indexed-accesses)
@@ -132,9 +133,9 @@ the store before the next iteration and a missing layout proof.
   `MirAddr::FixedIndirectIndexedY`. Verify the [effect summary](../src/mir6502/analysis/effects.rs)
   still reads Y and both pointer lanes and records the indirect write.
   Test a live X. The scalar form leaves X alone.
-* Invoke the rule in [`apply_traced`](../src/mir6502/late_cleanup/mod.rs#L433)
+* Invoke the rule in [`apply_traced`](../src/mir6502/late_cleanup/mod.rs#L446)
   after byte cleanup and before direct parameter consumption. Add a
-  cheap physical-candidate predicate to [logical discovery](../src/mir6502/late_cleanup/mod.rs#L654).
+  cheap physical-candidate predicate to [logical discovery](../src/mir6502/late_cleanup/mod.rs#L671).
   A program with just this opportunity must reach measurement. A program
   without a matching shape must incur no extra layout or liveness pass.
 * Select disjoint edits on one snapshot and splice from the end of each
@@ -148,7 +149,7 @@ the store before the next iteration and a missing layout proof.
   the body and edits. Require verifier success, preserved callee contracts,
   earlier placements and captures, and a strictly smaller packaged image
   for the joint transaction. A failed trial keeps the control.
-* Use the same proof during [outlined replay](../src/mir6502/late_cleanup/mod.rs#L633).
+* Use the same proof during [outlined replay](../src/mir6502/late_cleanup/mod.rs#L650).
   Follow the existing layout-dependent cleanup precedent to skip optional
   spill pruning when these edits depend on homes it cannot replay.
   Keep normal outlining and branch selection. Add no per-site emissions.

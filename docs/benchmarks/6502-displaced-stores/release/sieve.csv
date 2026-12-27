@@ -1,0 +1,17 @@
+case,shift,start,iterations,control,production
+full-cart,512,6400,106,5131,4816
+full-cart,512,8175,1,67,67
+full-cart,512,8191,1,67,67
+full-cart,512,8192,0,15,18
+full-cart,0,6400,106,5131,4816
+full-cart,0,8175,1,67,67
+full-cart,0,8191,1,67,67
+full-cart,0,8192,0,15,18
+full-standalone,512,6400,106,5758,5443
+full-standalone,512,8175,1,88,88
+full-standalone,512,8191,1,88,88
+full-standalone,512,8192,0,34,37
+full-standalone,0,6400,106,5758,5443
+full-standalone,0,8175,1,88,88
+full-standalone,0,8191,1,88,88
+full-standalone,0,8192,0,34,37

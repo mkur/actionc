@@ -1,7 +1,8 @@
 # MIR6502 indirect byte stores with the destination index in Y
 
-Proposed · 27 December 2026 · Action! on Atari 8-bit · Cartridge and standalone
+Implemented · 27 December 2026 · Action! on Atari 8-bit · Cartridge and standalone
 · [Implementation plan](MIR6502_INDIRECT_BYTE_STORES_IMPLEMENTATION_PLAN.md)
+· [Production results](benchmarks/6502-displaced-stores/release/README.md)
 · [62-image audit](benchmarks/6502-displaced-stores/README.md)
 · [Pointer scratch and native indexing](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md)
 · [Byte index cleanup](MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_DESIGN.md)
@@ -90,7 +91,7 @@ the identical pair at offset zero. Check the actual unsigned byte
 producer. A low lane of a wider computation is insufficient.
 
 Replace the final operation with a byte `MirOp::Store` from A to
-[`MirAddr::FixedIndirectIndexedY`](../src/mir6502/ir.rs#L1266).
+[`MirAddr::FixedIndirectIndexedY`](../src/mir6502/ir.rs#L1281).
 This form consumes the current Y. The original `StoreIndirect` at
 offset zero requests Y equal to zero. Simply deleting the advance
 would write to the base. Preserve the indirect write and its conservative
@@ -137,15 +138,15 @@ An NMOS 6502 performs a preliminary read for an indexed store. With
 Advancing the pointer first and storing at Y zero reads `$D100`.
 Matching the final write address alone cannot authorize this change.
 
-The [indexed base collector](../src/mir6502/lower/indexed_bases.rs#L37)
-currently looks for two pointer-indexed operands and binds parameter
-or local slots. TN and QR_1D use global destination cells. REAL stores
-an arithmetic result. **Extend the evidence collected during MIR6502
-lowering from verified NIR** to cover these stores independently of
-the source expression. Keep the existing copy proof intact.
+The [indexed base collector](../src/mir6502/lower/indexed_bases.rs#L38)
+retains its copy proof for two pointer-indexed operands bound to
+parameter or local slots. TN and QR_1D use global destination cells.
+REAL stores an arithmetic result. A separate [store collector](../src/mir6502/lower/indexed_bases/stores.rs)
+uses verified NIR during MIR6502 lowering to check the destination
+independently of the source expression.
 
 Store the permission per access alongside the [MIR frame's indexing
-facts](../src/mir6502/ir.rs#L405). A global such as TN's `s` is reused
+facts](../src/mir6502/ir.rs#L416). A global such as TN's `s` is reused
 for several buffers. Start at the value reaching this store. A complete
 assignment before the loop can kill earlier values, provided the back
 edge and all other incoming edges are covered. Never grant every use of
@@ -215,7 +216,7 @@ TN and REAL supply no local deadness proof.
 
 ## Selection and validation
 
-Use [late cleanup](../src/mir6502/late_cleanup/mod.rs#L433) immediately
+Use [late cleanup](../src/mir6502/late_cleanup/mod.rs#L446) immediately
 after `byte::apply` and before direct parameter consumption. This sees
 TN's source offset already expanded into two `INY` operations. Discover
 on that current body and refresh affected analyses after any prior
@@ -223,12 +224,12 @@ splices. Match disjoint windows and apply edits back to front. Preserve
 block identities, successors and [fused compare producer identities](../src/mir6502/rewrite/driver.rs#L556).
 Decline a window containing a referenced producer or an interior entry.
 
-Include a cheap shape predicate in [logical discovery](../src/mir6502/late_cleanup/mod.rs#L654)
+Include a cheap shape predicate in [logical discovery](../src/mir6502/late_cleanup/mod.rs#L671)
 so a store-only opportunity reaches physical checking even with no
 deletions. Build evidence lazily per immutable input. Record the form,
 site, operands and changed operations separately from dead-store
 deletions. Require exact replay under the proposed physical map and
-[outlined layouts](../src/mir6502/late_cleanup/mod.rs#L633). Verify the
+[outlined layouts](../src/mir6502/late_cleanup/mod.rs#L650). Verify the
 combined MIR, earlier placement decisions, callee contracts and captures.
 Keep the existing strict packaged-size comparison for the joint cleanup.
 Use normal downstream outlining, relaxation and branch selection.

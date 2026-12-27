@@ -1,8 +1,9 @@
 """Check b53f8856 controls, replacing only the four pre-correction TN builds."""
+
 import csv
 import hashlib
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def controls(root):
