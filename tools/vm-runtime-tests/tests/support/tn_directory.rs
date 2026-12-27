@@ -1,7 +1,7 @@
 //! Independent MyDOS text/row/name oracle, executed against the complete TN.
 use super::{global_address, machine, routine_address};
 use actionc::compiler::CompiledProgram;
-use actionc_vm::{CompilerVm, VmRunHooks};
+use actionc_vm::{CompilerVm, RunRequest, StopReason, VmRunHooks, VmRunner};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
@@ -102,6 +102,14 @@ impl VmRunHooks for Directory {
         let r = vm.cpu().registers();
         let (a, x, y) = (r.a, r.x, r.y);
         match name {
+            "Range" => {
+                // Return EOL in A and $A0 to enter the selected directory.
+                vm.bus_mut()
+                    .ram_mut()
+                    .map(machine::ENTRY, &[0xA9, 155, 0x85, 0xA0, 0x60])?;
+                vm.set_pc(machine::ENTRY);
+                return Ok(());
+            }
             "Open" => {
                 let mode = vm.bus().ram().read(0xA3);
                 self.names
@@ -278,6 +286,46 @@ pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerV
                 vm = machine::call(vm, &mut hooks, routine("TagAll"), &[]);
                 assert_eq!(vm.bus().ram().read(global("active") + 8), 0);
             }
+        }
+        if count == 1 || count == 64 {
+            // Enter a short name and a full eight-character name at the last
+            // path level. The dot belongs in the CIO filename only.
+            let width = if count == 1 { 1 } else { 8 };
+            let selected = expected
+                .iter()
+                .position(|f| f.directory && f.name.len() == width)
+                .unwrap();
+            let active = global("active");
+            let ram = vm.bus_mut().ram_mut();
+            ram.write(active + 1, 3); // nestLevel before entering
+            ram.write(active + 4, selected as u8);
+            let slot = ram.read_word(ram.read_word(global("dirnames")) + 4 * 2);
+            ram.map(slot, &[0xA5; 10]).unwrap(); // nine bytes and a guard
+            hooks.entries.insert(routine("Range"), "Range");
+            vm.set_pc(routine("Handle"));
+            let xio = routine("Xio");
+            let run = VmRunner::new(vm)
+                .run_with_hooks(
+                    RunRequest {
+                        max_steps: 20_000,
+                        stop_after_pc: Some(xio),
+                        history_len: 8,
+                    },
+                    &mut hooks,
+                )
+                .unwrap();
+            assert_eq!(
+                run.stop_reason(),
+                StopReason::PcReached { pc: xio },
+                "{:?}",
+                run.report
+            );
+            let vm = run.into_vm();
+            let file = &expected[selected];
+            assert_eq!(vm.bus().ram().read(active + 1), 4);
+            assert_eq!(machine::counted(&vm, global("fname")), file.filename());
+            assert_eq!(machine::counted(&vm, slot), file.name.as_bytes());
+            assert_eq!(vm.bus().ram().read(slot + 1 + width as u16), 0xA5);
         }
     }
 }

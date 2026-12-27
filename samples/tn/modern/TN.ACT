@@ -1126,13 +1126,13 @@ PROC Handle()
 
               dirsectors(active.nestLevel) = currentDir^
               active.nestLevel ==+ 1
-              j = Instr( fname, '. )
-                
+
+              ; Save only the name between D: and the dot.
+              j = Instr( fname, '. ) - 3
               s = dirnames(active.nestLevel)
-              s(0) = j - 3    
-              
-              FOR i = 3 to j DO
-                 s(i-2) = fname(i)
+              s(0) = j
+              FOR i = 1 TO j DO
+                s(i) = fname(i+2)
               OD
 
               Xio( 1, CIO_CHDIR, 0, 0, fname )
