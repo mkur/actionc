@@ -70,3 +70,31 @@ fn scalar_store_is_size_only_and_rejects_restricted_pages() {
         }
     }
 }
+
+#[test]
+fn keep_independent_loads_and_byte_steps_only_if_x_can_change() {
+    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        let copy = "BYTE i=$600, j=$601, n=$602
+            BYTE ARRAY data(256)=$50FF
+            CARD stamp=$604
+            PROC Mark(CARD k) stamp=k RETURN
+            PROC Main()
+             BYTE POINTER p
+             Mark($1234)
+             p=$60FF
+             WHILE n DO
+              p(i)=data(j+2)
+              n==-1
+             OD
+            RETURN";
+        let bytes = selected(copy, rt, &size());
+        let seq = [
+            0xac, 0, 6, 0xae, 1, 6, 0xe8, 0xe8, 0xbd, 0xff, 0x50, 0x91, 0xaa,
+        ];
+        assert!(bytes.windows(seq.len()).any(|s| s == seq));
+        for other in [copy.replace("Mark($1234)", ""), copy.replace("j+2", "j+4")] {
+            let bytes = selected(&other, rt, &size());
+            assert!(bytes.windows(3).any(|s| s == [0xb9, 0xff, 0x50]));
+        }
+    }
+}

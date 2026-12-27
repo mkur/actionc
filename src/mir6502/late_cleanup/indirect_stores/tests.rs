@@ -224,7 +224,7 @@ fn physical() -> (MirProgram, MirPhysicalMemory) {
 }
 
 fn count(p: &MirProgram, m: &MirPhysicalMemory) -> usize {
-    discover(p, m, &Trace::disabled(), true).unwrap().len()
+    discover(p, m, &Trace::disabled()).unwrap().len()
 }
 
 #[test]
@@ -287,6 +287,14 @@ fn live_outputs_and_whole_indexed_read_range() {
         {
             *base = MirMem::Absolute(address)
         }
+        b.ops.insert(
+            0,
+            MirOp::LoadImm {
+                dst: MirDef::Reg(X),
+                value: 3,
+                width: Byte,
+            },
+        );
         assert_eq!(count(&p, &m), n);
     }
 }
@@ -374,4 +382,52 @@ fn retain_flags_before_calls_and_reject_interior_call() {
         0
     );
     assert_eq!(p, before);
+}
+
+#[test]
+fn source_steps_keep_the_table_and_rebase_fused_producers() {
+    for steps in -3..=3 {
+        let mut p = program(sample(Some(steps)));
+        let b = &mut p.routines[0].blocks[0];
+        let w = find(b.ops.clone()).unwrap();
+        let producer = MirOpRef {
+            block: b.id,
+            op_index: b.ops.len(),
+        };
+        b.ops.push(MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Eq,
+            left: MirValue::Def(MirDef::Reg(A)),
+            right: MirValue::ConstU8(42),
+            width: Byte,
+            signed: false,
+        });
+        b.terminator = MirTerminator::Branch {
+            cond: MirCond::FusedCompare {
+                producer,
+                flag_test: MirFlagTest::ZSet,
+            },
+            then_edge: MirEdge::plain(b.id),
+            else_edge: MirEdge::plain(b.id),
+        };
+        splice(b, &w);
+        assert_eq!(direct(&b.ops[4], Y), Some(&cell(1)));
+        assert_eq!(direct(&b.ops[5], X), Some(&cell(1)));
+        let read = b.ops.len() - 3;
+        assert!(b.ops[6..read].iter().all(
+            |op| matches!(op,MirOp::UpdateReg{reg:X,op} if (*op==MirUpdateOp::Inc)==(steps>0))
+        ));
+        assert!(matches!(
+            b.ops[read],
+            MirOp::Load {
+                src: MirAddr::AbsoluteIndexedX {
+                    base: MirMem::Absolute(0x60ff)
+                },
+                ..
+            }
+        ));
+        assert!(
+            matches!(b.terminator,MirTerminator::Branch{cond:MirCond::FusedCompare{producer,..},..} if producer.op_index==b.ops.len()-1)
+        );
+    }
 }

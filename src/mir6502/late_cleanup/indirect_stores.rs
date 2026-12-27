@@ -4,7 +4,7 @@ use crate::mir6502::analysis::{
     sites::{MirProgramPoint, MirRoutineGeneration, MirSite},
     storage_ownership::{DEST_POINTER_SCRATCH_LO, POINTER_SCRATCH_LO},
 };
-use MirReg::{A, Y};
+use MirReg::{A, X, Y};
 use MirWidth::Byte;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -241,11 +241,11 @@ struct Edit {
     fact: MirIndirectByteStore,
 }
 
-fn windows(r: &MirRoutine, indexed: bool) -> impl Iterator<Item = (&MirBlock, Window)> {
+fn windows(r: &MirRoutine) -> impl Iterator<Item = (&MirBlock, Window)> {
     r.blocks.iter().flat_map(move |b| {
         (5..b.ops.len()).filter_map(move |i| {
             let w = window(r.id, b, i, MirRoutineGeneration::initial())?;
-            (indexed || matches!(w.source, Source::Scalar { .. })).then_some((b, w))
+            Some((b, w))
         })
     })
 }
@@ -254,7 +254,6 @@ fn discover(
     p: &MirProgram,
     memory: &MirPhysicalMemory,
     trace: &Trace,
-    indexed: bool,
 ) -> Result<Vec<Edit>, Declined> {
     let reads = std::cell::LazyCell::new(|| scratch_read_aliases(p, memory, trace));
     let physical = std::cell::LazyCell::new(|| row_reads::RowReads::new(p, memory, &reads));
@@ -262,7 +261,7 @@ fn discover(
     let mut edits = vec![];
     for r in &p.routines {
         let mut sites = vec![];
-        for (b, w) in windows(r, indexed) {
+        for (b, w) in windows(r) {
             trace.count("indirect_store_candidates", 1);
             let Some(fact) = binding(r, b, &w) else {
                 trace.count("indirect_store_unbound", 1);
@@ -317,6 +316,12 @@ fn discover(
                 trace.count("indirect_store_live", 1);
                 continue;
             }
+            if matches!(w.source, Source::Indexed { .. })
+                && known.get(r.id).is_some_and(|s| s.preserves_register(X))
+            {
+                trace.count("indirect_store_preserved_x", 1);
+                continue;
+            }
             edits.push(Edit {
                 window: w,
                 fact: fact.clone(),
@@ -356,19 +361,52 @@ pub(super) fn possible(p: &MirProgram, config: &Mir6502Config) -> bool {
     enabled(config)
         && p.routines.iter().any(|r| {
             !r.frame.indirect_byte_stores.is_empty()
-                && windows(r, false).any(|(b, w)| binding(r, b, &w).is_some())
+                && windows(r).any(|(b, w)| binding(r, b, &w).is_some())
         })
 }
 
 fn splice(b: &mut MirBlock, w: &Window) {
-    // Keep the index load into A available to prefix outlining.
-    let range = w.advance..w.end();
+    let mut range = w.advance..w.end();
     let mut ops = b.ops[range.clone()].to_vec();
-    ops[0] = MirOp::Move {
-        dst: MirDef::Reg(Y),
-        src: MirValue::Def(MirDef::Reg(A)),
-        width: Byte,
-    };
+    match &w.source {
+        Source::Scalar { .. } => {
+            // Keep the index load into A available to prefix outlining.
+            ops[0] = MirOp::Move {
+                dst: MirDef::Reg(Y),
+                src: MirValue::Def(MirDef::Reg(A)),
+                width: Byte,
+            };
+        }
+        Source::Indexed { index, table, .. } => {
+            // The first load replaces the advance and its A input. The
+            // source index wraps as a byte before adding the table base.
+            range.start -= 1;
+            ops[0] = MirOp::Load {
+                dst: MirDef::Reg(Y),
+                src: MirAddr::Direct(w.index.clone()),
+                width: Byte,
+            };
+            ops[1] = MirOp::Load {
+                dst: MirDef::Reg(X),
+                src: MirAddr::Direct(index.clone()),
+                width: Byte,
+            };
+            let read = ops.len() - 2;
+            for step in &mut ops[2..read] {
+                let MirOp::UpdateReg { reg, .. } = step else {
+                    unreachable!()
+                };
+                *reg = X;
+            }
+            ops[read] = MirOp::Load {
+                dst: MirDef::Reg(A),
+                src: MirAddr::AbsoluteIndexedX {
+                    base: table.clone(),
+                },
+                width: Byte,
+            };
+        }
+    }
     *ops.last_mut().unwrap() = MirOp::Store {
         dst: MirAddr::FixedIndirectIndexedY { zp: w.lo },
         src: MirValue::Def(MirDef::Reg(A)),
@@ -442,7 +480,7 @@ pub(super) fn apply(
     if !enabled(config) {
         return Ok(Edits::default());
     }
-    let mut edits = discover(p, memory, trace, false)?;
+    let mut edits = discover(p, memory, trace)?;
     // Discovery admits at most one store per block. Recheck the public
     // entry contract even when a nested call has narrower local effects.
     for r in &mut p.routines {
