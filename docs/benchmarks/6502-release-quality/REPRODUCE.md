@@ -1,12 +1,12 @@
-# MIR6502 release quality audit · inventory and frozen inputs
+# MIR6502 release quality audit · inputs and reproduction
 
 27 December 2026 · [Plan](../../MIR6502_RELEASE_AUDIT_AND_CONSOLIDATION_PLAN.md)
-· [Cases](cases.csv) · [Inventory](inventory.csv)
+· [Cases](cases.csv) · [Inventory](inventory.csv) · [Measurements](MEASUREMENTS.md)
 
 **Use `23dd30d5` as the comparison build.** The compiler, runtime, ROMs,
 fixtures and sample modules all come from its Git tree. The audit tools
-live in this checkout. Only four CIRCLE images were built for the replay
-check. The 186 argument lists are the input to slice 2.
+live in this checkout. The clean replay verifies the inputs and four
+CIRCLE images. Continue with the measurement commands for the full matrix.
 
 ## Clean replay
 
@@ -41,7 +41,7 @@ for all 6,651 files in tree `100f1d5a78aae352c37b23d209ffc256a012481a`.
 Only the root build directory is excluded. It checks inventory coverage
 and reconstructs `$work/cases.csv` outside the archive. A changed include,
 additional module or unexpected generated file fails the check. Keep the
-work directory for the next slice or discard it after inspection.
+work directory for the measurements below.
 
 | Freeze environment | Recorded value |
 |---|---|
@@ -87,6 +87,70 @@ in each run. Inspect `$work/control/circle.log`.
 
 This check exercises the live dependency independently of the older
 word-result experiments. Their edited variants require their own inputs.
+
+## Reproduce the measurements
+
+Continue in the same shell after the clean replay. Allow several GiB
+of scratch space. Use the archived tree as the working directory for
+every driver. Keep Python assertions enabled. The timing harness needs
+py65 1.2.0 and the serial compiler measurements use POSIX child CPU time.
+
+```sh
+python3 -m venv "$work/py"
+py="$work/py/bin/python"
+"$py" -m pip install py65==1.2.0
+(
+  cd "$work/tree"
+  "$py" "$audit/matrix.py" "$work"
+  "$py" "$audit/cycles.py" "$work"
+  "$py" "$audit/layout.py" "$work"
+  "$py" "$audit/images.py" "$work"
+  "$py" "$audit/vm.py" "$work"
+  "$py" "$audit/bobs.py" "$work"
+  "$py" "$audit/compiler_time.py" "$work"
+)
+for file in procedures cycles ordered-writes
+do
+  cmp "$work/$file.csv" "$audit/$file.csv"
+done
+python3 - "$work" "$audit" <<'PY'
+import csv, pathlib, sys
+def stable(folder):
+    with (pathlib.Path(folder) / "images.csv").open(newline="") as stream:
+        return [{k: v for k, v in r.items() if k not in ("wall_s", "default_wall_s")}
+                for r in csv.DictReader(stream)]
+assert stable(sys.argv[1]) == stable(sys.argv[2])
+PY
+```
+
+* [Matrix](matrix.py) uses four workers. It reconstructs the controls
+  from the frozen [images](../6502-size-only/images.csv) and
+  [trials](../6502-size-only/trials.csv), applying `compare` followed by
+  `same-page`. It checks input lengths at both steps and independently
+  checks the [size controls](../6502-displaced-stores/release/production.csv).
+  It writes `builds.csv` and compares both files in `default/` with their
+  `O2/` equivalents for every case.
+* [Cycles](cycles.py) runs the pinned [CPU harness](../6502-size-only/timing.py)
+  with three workers. [Layout](layout.py) runs three separate traced
+  `actionc-emit` builds at a time, verifies their XEXs, extracts the final
+  snapshot, storage map, home addresses and work counters, then discards
+  each full trace. [Images](images.py) combines those records with the
+  original XEXs and listings.
+* [VM replay](vm.py) compiles temporary copies of the original tests
+  against the locked libraries. It verifies identical instrumentation
+  for LF and CRLF, and compares each selected compiled object with its
+  matrix XEX. Inspect `tn_dispatch.log`, `mr_robot.log`, `reaction.log`,
+  `kalscope.log` and `home_admission.log` under `$work`. It also runs
+  the [ordered-write checks](../6502-loop-layout/measure.rs) on the linked
+  images. [Bobs](bobs.py) checks all nine startup results independently.
+* Run [serial builds](compiler_time.py) after the other compiler jobs,
+  traces and VM tests finish. The recorded run overlapped CPU profiling,
+  VM tests and trace collection where independent. The serial compiler
+  measurements had no concurrent builds. Compare the ranges in
+  `compiler-time.csv` separately. Host timings vary.
+
+All generated files stay under `$work`. Preserve the listings there for
+procedure inspection or regenerate them with the same commands.
 
 ## Reading the inventory
 

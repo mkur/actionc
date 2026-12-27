@@ -1,7 +1,8 @@
 # MIR6502 release code quality audit and documentation consolidation
 
-Slice 1 complete · 27 December 2026 · Atari 6502 · Cartridge and standalone
+Slices 1 and 2 complete · 27 December 2026 · Atari 6502 · Cartridge and standalone
 · [Frozen inputs and inventory](benchmarks/6502-release-quality/REPRODUCE.md)
+· [Release measurements](benchmarks/6502-release-quality/MEASUREMENTS.md)
 · [Release plan](RELEASE_PLAN.md) · [Optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md)
 · [Documentation archive](archive/README.md)
 
