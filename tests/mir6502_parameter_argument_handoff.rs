@@ -201,11 +201,19 @@ fn direct_handoff_saves_bytes_and_preserves_fallback_shapes() {
 #[ignore = "requires MADS assembler on PATH or ACTIONC_MADS"]
 fn handoff_mads_listings_reconstruct_and_relocate_with_lf_and_crlf() {
     use actionc::compiler::{CompileMode, CompileOptions, compile_file};
-    for path in [
-        "fixtures/runtime/parameter_argument_handoff.act",
-        "fixtures/runtime/parameter_argument_handoff_direct.act",
-        "fixtures/runtime/callee_entry_capture.act",
-        "samples/tn/modern/TN.ACT",
+    let unaligned = [0x3000, 0x41C7];
+    for (path, origins) in [
+        ("fixtures/runtime/parameter_argument_handoff.act", unaligned),
+        (
+            "fixtures/runtime/parameter_argument_handoff_direct.act",
+            unaligned,
+        ),
+        ("fixtures/runtime/callee_entry_capture.act", unaligned),
+        // MADS preserves the original instructions. A fresh TN compile can
+        // choose different carry branches at $3000 and $41C7. Reconstruct
+        // both layouts and move each by whole pages for the byte comparison.
+        ("samples/tn/modern/TN.ACT", [0x3000, 0x4100]),
+        ("samples/tn/modern/TN.ACT", [0x41C7, 0x30C7]),
     ] {
         let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
         let dir = std::env::temp_dir().join(format!(
@@ -214,7 +222,7 @@ fn handoff_mads_listings_reconstruct_and_relocate_with_lf_and_crlf() {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-            let outputs = [0x3000, 0x41C7].map(|origin| {
+            let outputs = origins.map(|origin| {
                 compile_file(
                     &source,
                     &CompileOptions::for_mode(CompileMode::Mir6502)
@@ -223,9 +231,9 @@ fn handoff_mads_listings_reconstruct_and_relocate_with_lf_and_crlf() {
                 )
                 .unwrap()
             });
-            for (i, origin) in [0x3000, 0x41C7].into_iter().enumerate() {
+            for (i, origin) in origins.into_iter().enumerate() {
                 let listing = outputs[0].source_listing().replace("\r\n", "\n").replace(
-                    "ACTIONC_ORIGIN = $3000",
+                    &format!("ACTIONC_ORIGIN = ${:04X}", origins[0]),
                     &format!("ACTIONC_ORIGIN = ${origin:04X}"),
                 );
                 for crlf in [false, true] {

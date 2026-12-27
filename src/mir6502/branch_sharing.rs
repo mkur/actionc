@@ -1,6 +1,7 @@
-//! Reuse a surviving absolute jump in another terminator of the same routine.
+//! Shorten carry-proven jumps and, for size, share retained jump destinations.
 use super::{
     emit,
+    goal::branch_crosses_page,
     ir::*,
     outline::{self, TransferIndex},
     preparation::Executable,
@@ -44,8 +45,15 @@ struct Source {
     jump: Jump,
 }
 
+enum Scan {
+    Size,
+    SamePage,
+    Shortened,
+}
+
 #[derive(Default)]
 struct Inventory {
+    same_page_origin: Option<u16>,
     jumps: BTreeMap<Block, Vec<Jump>>,
     sources: Vec<Source>,
     carries: Vec<carry::Carry>,
@@ -53,14 +61,11 @@ struct Inventory {
 }
 
 impl Inventory {
+    #[cfg(test)]
     fn discover(image: &Executable, outline: Option<&outline::Plan>) -> Option<Self> {
-        Self::inspect(image, outline, false)
+        Self::inspect(image, outline, Scan::Size)
     }
-    fn inspect(
-        image: &Executable,
-        outline: Option<&outline::Plan>,
-        shortened: bool,
-    ) -> Option<Self> {
+    fn inspect(image: &Executable, outline: Option<&outline::Plan>, scan: Scan) -> Option<Self> {
         let layout = image.layout.as_ref()?;
         let index = TransferIndex::new(image)?;
         let mut entries = BTreeMap::new();
@@ -101,10 +106,14 @@ impl Inventory {
             }
         }
         let clear = |at| !entries.contains_key(&at) && index.incoming(at) == 0;
-        let mut result = Self::default();
+        let mut result = Self {
+            same_page_origin: matches!(scan, Scan::SamePage).then_some(out.origin),
+            ..Self::default()
+        };
+        let shortened = matches!(scan, Scan::Shortened);
         for r in &image.program.routines {
             carry::collect(&mut result, r, outline, &index, &spans, &entries, shortened)?;
-            if shortened {
+            if !matches!(scan, Scan::Size) {
                 continue;
             }
             for (i, b) in r.blocks.iter().enumerate() {
@@ -211,6 +220,7 @@ struct Binding {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Plan {
+    same_page_only: bool,
     bindings: BTreeMap<Block, Binding>,
     pinned: BTreeSet<Edge>,
     carries: BTreeMap<Block, carry::Carry>,
@@ -244,7 +254,10 @@ impl Inventory {
 
     fn select_traced(mut self, trace: &Trace) -> Option<Plan> {
         self.sources.sort_by_key(|s| (s.form, s.pc));
-        let mut plan = Plan::default();
+        let mut plan = Plan {
+            same_page_only: self.same_page_origin.is_some(),
+            ..Plan::default()
+        };
         let mut cuts = Cuts::default();
         for source in self.sources {
             let removed = source.jump;
@@ -294,6 +307,14 @@ impl Inventory {
             }
             if cuts.distance(j.pc, j.dest).is_none() {
                 trace.count("branch_carry_range", 1);
+                continue;
+            }
+            // A taken branch ties JMP at three cycles only on the same page.
+            // Both ends precede this cut, but earlier cuts can move either.
+            if let Some(origin) = self.same_page_origin
+                && branch_crosses_page(origin, cuts.project(j.pc)?, cuts.project(j.dest)?)
+            {
+                trace.count("branch_carry_page", 1);
                 continue;
             }
             cuts.shortened.push(j.pc.checked_add(2)?);
@@ -417,7 +438,9 @@ use crate::{compiler::OptimizationGoal, nir::NirProgram, runtime::Runtime};
 use std::sync::Arc;
 
 pub(super) fn enabled(config: &Mir6502Config) -> bool {
-    config.enable_peepholes && config.optimization_goal == OptimizationGoal::Size
+    config.enable_peepholes
+        && (config.optimization_goal == OptimizationGoal::Size
+            || config.enable_same_page_carry_branches)
 }
 
 pub(super) fn potential(config: &Mir6502Config, program: &MirProgram) -> bool {
@@ -425,6 +448,9 @@ pub(super) fn potential(config: &Mir6502Config, program: &MirProgram) -> bool {
         && program.routines.iter().any(|r| {
             if r.blocks.windows(2).any(carry::possible) {
                 return true;
+            }
+            if config.optimization_goal != OptimizationGoal::Size {
+                return false;
             }
             let mut seen = BTreeSet::new();
             let mut conditional = false;
@@ -480,7 +506,13 @@ pub(super) fn select(
     let Some(proof) = outline.map(|o| &o.proof).or(control.outline_proof.as_ref()) else {
         return (control, None);
     };
-    let Some(inventory) = Inventory::discover(&control, outline.map(|o| o.plan.as_ref())) else {
+    let scan = if config.optimization_goal == OptimizationGoal::Size {
+        Scan::Size
+    } else {
+        Scan::SamePage
+    };
+    let Some(inventory) = Inventory::inspect(&control, outline.map(|o| o.plan.as_ref()), scan)
+    else {
         return (control, None);
     };
     trace.count("branch_sharing_candidates", inventory.sources.len());

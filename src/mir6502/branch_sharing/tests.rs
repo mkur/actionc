@@ -700,6 +700,75 @@ fn carry_only_probe_and_final_emission_keep_the_logical_jump() {
 }
 
 #[test]
+fn earlier_carry_cuts_can_move_either_end_across_the_page() {
+    let image = counted_image();
+    let mut first = Inventory::discover(&image, None).unwrap().carries[0];
+    first.jump.pc = 100;
+    first.jump.dest = 80;
+    // At $30FE the post-fetch PC moves from $3100 to $30FF. Conversely,
+    // a target at $3100 can slide back a page while the PC stays on $31.
+    for (pc, dest, accepted) in [(254, 200, true), (300, 256, false)] {
+        let mut later = first;
+        later.jump.edge.owner.1 = MirBlockId(99);
+        later.jump.pc = pc;
+        later.jump.dest = dest;
+        let plan = Inventory {
+            same_page_origin: Some(0x3000),
+            carries: vec![later, first],
+            ..Default::default()
+        }
+        .select()
+        .unwrap();
+        assert!(plan.carries.contains_key(&first.jump.edge.owner));
+        assert_eq!(plan.carries.contains_key(&later.jump.edge.owner), accepted);
+    }
+}
+
+#[test]
+fn same_page_selection_and_replay_use_the_linked_post_fetch_pc() {
+    let image = counted_image();
+    let plan = Inventory::inspect(&image, None, Scan::SamePage)
+        .unwrap()
+        .select()
+        .unwrap();
+    let site = plan.carries.values().next().unwrap();
+    let boundary = 0x3100 - (site.jump.pc as u16 + 2);
+    let n = counted();
+    let rt = Runtime::Standalone;
+    for origin in [boundary - 1, boundary] {
+        let base = select_image(&n, origin, &size(), rt, &Trace::disabled()).unwrap();
+        let new = carry_trial(&base, plan.clone());
+        let crossing = origin == boundary;
+        assert_eq!(
+            plan.check_image(&new),
+            if crossing { Err("carry-page") } else { Ok(()) }
+        );
+        for goal in [
+            OptimizationGoal::Balanced,
+            OptimizationGoal::Speed,
+            OptimizationGoal::Size,
+        ] {
+            let cfg = Mir6502Config {
+                optimization_goal: goal,
+                ..size()
+            };
+            let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+            let t = Trace::with_counts(counts.clone());
+            let (winner, selection) = select(base.clone(), None, &n, &cfg, rt, &t);
+            let shorten = !crossing || goal == OptimizationGoal::Size;
+            assert_eq!(selection.is_some(), shorten);
+            assert_eq!(
+                &winner.output,
+                if shorten { &new.output } else { &base.output }
+            );
+            let work = counts.borrow();
+            assert_eq!(work.contains_key("branch_sharing_trials"), shorten);
+            assert_eq!(work.contains_key("branch_carry_page"), !shorten);
+        }
+    }
+}
+
+#[test]
 fn verify_the_shortened_opcode_guard_entries_and_each_fixup() {
     let image = counted_image();
     let plan = Inventory::discover(&image, None).unwrap().select().unwrap();
@@ -775,6 +844,26 @@ fn mixed_group_is_verified_or_discarded_in_one_trial() {
 }
 
 #[test]
+fn balanced_and_speed_only_shorten_carries_in_mixed_groups() {
+    let n = mixed();
+    let rt = Runtime::Standalone;
+    let t = Trace::disabled();
+    for optimization_goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
+        let cfg = Mir6502Config {
+            optimization_goal,
+            ..Mir6502Config::optimized()
+        };
+        let base = select_image(&n, 0x3000, &cfg, rt, &t).unwrap();
+        let (winner, choice) = select(base.clone(), None, &n, &cfg, rt, &t);
+        let plan = choice.unwrap().plan;
+        assert!(plan.bindings.is_empty() && plan.pinned.is_empty());
+        assert_eq!(plan.carries.len(), 1);
+        assert_eq!(winner.output.bytes.len() + 1, base.output.bytes.len());
+        plan.realized(&base, &winner).unwrap();
+    }
+}
+
+#[test]
 fn carry_and_mixed_trials_are_independent_of_trace_budget() {
     use crate::mir6502::{
         generate_output_with_config_and_runtime, generate_output_with_trace,
@@ -818,7 +907,9 @@ fn the_guard_and_update_are_both_protected_from_rotation() {
         assert!(plan.protects(rid, [MirBlockId(998), id, MirBlockId(999)]));
     }
     assert!(!plan.protects(rid, [MirBlockId(999); 3]));
-    assert!(!potential(&Mir6502Config::optimized(), &image.program));
+    assert!(potential(&Mir6502Config::optimized(), &image.program));
+    assert!(!potential(&Mir6502Config::default(), &image.program));
+    assert!(!potential(&Mir6502Config::optimized(), &control().program));
     assert!(!potential(
         &Mir6502Config {
             enable_peepholes: false,

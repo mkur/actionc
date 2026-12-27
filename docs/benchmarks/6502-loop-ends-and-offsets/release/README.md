@@ -170,3 +170,42 @@ still prices the actual layout.
 [Restoring each procedure's previous address](../../6502-size-only/origins.csv)
 recovered all three rotations. These remain layout concerns. A removed
 `CMP #1` saves cycles on both paths at every measured site.
+
+## Same-page carry branches across goals
+
+Relative to `d105548c` with the zero test enabled, `-O2` and `-O3` each
+saved **55 bytes across 13 of 62 images**. The other 49 images per goal
+and all 62 `-Os` images matched their controls byte for byte. The changed
+XEXs matched the [same-page trial hashes](../../6502-size-only/trials.csv).
+MADS reproduced each one from LF and CRLF listings at the original
+origin and at `+$0200`.
+
+| Images | Count per goal | Bytes saved per image |
+|---|---:|---:|
+| TN and TNDBG, both runtimes | 4 | 11 |
+| MrRobot, both runtimes | 2 | 2 |
+| PMG.DM1 and PMG.DM2, both runtimes | 4 | 1 |
+| MUSIC and Plasma cartridge, SORT.DM2 standalone | 3 | 1 |
+
+With carry set to the value proved by the guard, py65 executed each
+[replacement branch](../../6502-size-only/branches.csv) in three cycles
+and reached the original logical target. This guarantee applies to the
+replacement itself. In each goal the shorter code introduced 18 and
+removed 19 page crossings on [other branches](../../6502-size-only/pages.csv).
+All [75 measured paths per goal](../../6502-size-only/timings.csv) tied
+their `compare` controls. Those paths cover only part of the code.
+
+Compiling the [guarded increment loop](../../../../tools/vm-runtime-tests/tests/branch_sharing.rs)
+at every origin from `$3000` through `$30FF` exercised both page boundaries
+of its 31-byte back edge. On each runtime the default, `-O2` and `-O3`
+selected `BCC` at 225 origins and retained `JMP` at the 31 crossings.
+`-Os` selected `BCC` at all 256 origins.
+
+TN illustrates why moving a listing and recompiling can differ. At
+`$41C7`, `Draw` and `FindNext` keep `JMP` while `TagAll` gains a `BCC`,
+adding one byte overall compared with `$3000`. Moving the original
+listing to `$41C7` preserved its layout. MADS matched the original image
+with its relocation records applied at the new origin for both runtimes
+and line endings. The [listing test](../../../../tests/mir6502_parameter_argument_handoff.rs)
+reconstructs both TN layouts and moves each by whole pages so a fresh
+compile uses the same branch costs.

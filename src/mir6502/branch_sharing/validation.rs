@@ -136,16 +136,21 @@ impl Plan {
         if !self.carries.is_empty() {
             // Recover the evidence in the new layout, including the actual
             // polarity, sole entry, and both destinations. PCs may have moved.
-            let linked = Inventory::inspect(image, None, true).ok_or("carry-layout")?;
+            let linked = Inventory::inspect(image, None, Scan::Shortened).ok_or("carry-layout")?;
             for (&owner, site) in &self.carries {
-                if !linked.carries.iter().any(|c| {
+                let Some(actual) = linked.carries.iter().find(|c| {
                     c.jump.edge.owner == owner
                         && c.jump.edge == site.jump.edge
                         && c.guard == site.guard
                         && c.exit == site.exit
                         && c.opcode == site.opcode
-                }) {
+                }) else {
                     return Err("carry-binding");
+                };
+                if self.same_page_only
+                    && branch_crosses_page(image.output.origin, actual.jump.pc, actual.jump.dest)
+                {
+                    return Err("carry-page");
                 }
             }
         }

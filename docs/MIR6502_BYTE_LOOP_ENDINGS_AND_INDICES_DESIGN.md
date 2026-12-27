@@ -9,9 +9,9 @@ Implemented · 26 December 2026 · Atari 6502 · Cartridge and standalone
 
 **Simplify unsigned byte comparisons against one and small byte offsets
 in Y during late cleanup.** Both rewrites apply under `-Os`, `-O2` and
-`-O3` with peepholes and late cleanup enabled. Only `-Os` then shortens
-backward jumps where the preceding branch guarantees carry.
-Use existing MIR operations and analyses.
+`-O3` with peepholes and late cleanup enabled. All three goals can then
+shorten a backward jump when the guard proves carry and the taken branch
+stays on the same page. Only `-Os` allows a page crossing.
 Source semantics, NIR, calling conventions and memory homes stay unchanged.
 
 ## Why order matters
@@ -137,11 +137,12 @@ when later layouts replay cleanup.
 
 ## Shorten a backward jump using carry
 
-Use the [branch selector](../src/mir6502/branch_sharing.rs#L469) after
-outlining and ordinary relaxation. Choose the existing three-byte jump
-deletions first and respect their pins. Add a distinct binding for a
-one-byte saving to the same grouped trial. This gives the selector the
-physical fallthrough, protected spans and incoming references it needs.
+Use the [branch selector](../src/mir6502/branch_sharing.rs) after
+outlining and ordinary relaxation. Under `-Os`, choose the existing
+three-byte jump deletions first and respect their pins. Give each
+one-byte carry replacement its own binding in the same grouped trial.
+The selector needs the physical fallthrough, protected spans and
+incoming references.
 The early eligibility check must retain layout evidence for a carry-only
 plan even when no destination is shared. Keep the final reach check in
 branch relaxation for each layout.
@@ -160,6 +161,19 @@ branch relaxation for each layout.
   No relation between the tested byte and the updated byte is required.
   Branching on the update's Z would fail if the byte changed between
   the guard and the increment.
+
+Optimized balanced and speed builds use `enable_same_page_carry_branches`
+when peepholes are enabled. A taken branch costs the same
+three cycles as `JMP` when the address **after the displacement** (`PC + 2`)
+and the target share a page. Otherwise it costs four. Consider sites
+in ascending address order, projecting both offsets through earlier
+deletions before adding the load origin. Either end can change pages.
+Recheck the linked addresses after the grouped edit and after any loop
+rotation. A page crossing rejects the proposed layout under these goals.
+This timing check applies at the compilation origin. Moving a
+[MADS listing](REORIGINABLE_MADS_LISTING_IMPLEMENTATION_PLAN.md)
+preserves its instructions and relative displacements. Recompile for the
+new origin to price the branches there.
 
 Bind by routine, blocks and edge identity. Keep the unconditional MIR
 successor. Check projected and final displacement from the replacement

@@ -153,13 +153,18 @@ fn guarded_increment_preserves_the_back_edge_even_when_the_counter_wraps() {
     let nir = lower(
         "BYTE i=$600, n=$602 BYTE ARRAY tab=$70FF PROC Main() FOR i=1 TO n DO tab(i)=i OD RETURN",
     );
-    let cfg = Mir6502Config {
-        optimization_goal: OptimizationGoal::Size,
-        enable_address_outlining: false,
-        ..Mir6502Config::optimized()
-    };
     for runtime in [Runtime::Standalone, Runtime::ActionCart] {
-        for origin in [0x3000, 0x30e0] {
+        for (origin, optimization_goal) in [
+            (0x3000, OptimizationGoal::Size),
+            (0x30e0, OptimizationGoal::Size),
+            (0x3000, OptimizationGoal::Balanced),
+            (0x3000, OptimizationGoal::Speed),
+        ] {
+            let cfg = Mir6502Config {
+                optimization_goal,
+                enable_address_outlining: false,
+                ..Mir6502Config::optimized()
+            };
             let out = mir6502::generate_output_with_config_and_runtime(&nir, origin, &cfg, runtime)
                 .unwrap();
             let at = out

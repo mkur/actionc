@@ -74,8 +74,7 @@ pub(super) fn displacement(pc: usize, target: usize) -> Option<u8> {
 }
 
 pub(super) fn taken(origin: u16, pc: usize, target: usize) -> i32 {
-    let base = usize::from(origin);
-    3 + i32::from((base + pc + 2) >> 8 != (base + target) >> 8)
+    3 + i32::from(super::super::goal::branch_crosses_page(origin, pc, target))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,6 +1,13 @@
 //! Profitability only. Selectors establish legality and check their resource limits first.
 use crate::compiler::OptimizationGoal;
 
+/// Both positions are payload offsets. The 6502 tests the page after fetching
+/// the displacement, even if the opcode itself is on the previous page.
+pub(super) fn branch_crosses_page(origin: u16, pc: usize, target: usize) -> bool {
+    let base = usize::from(origin);
+    (base + pc + 2) >> 8 != (base + target) >> 8
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Timing {
     Faster(u32),

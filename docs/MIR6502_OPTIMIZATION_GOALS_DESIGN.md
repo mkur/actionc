@@ -222,10 +222,13 @@ A failed trial retains the entire input image without a subset retry.
 Generated leaves are outside inlining.
 
 The [local branch selector](MIR6502_BRANCH_DESTINATION_SHARING_DESIGN.md)
-then gets at most one grouped size trial. It can reuse jumps with or
-without an accepted outline. Each deletion saves three bytes and can
-change taken-branch timing. Price loop rotation against the winning
-image and retain both sets of bindings in the rotation trial.
+then gets at most one grouped trial, with or without an accepted outline.
+All optimized goals can replace a backward `JMP` with a
+[carry branch](MIR6502_BYTE_LOOP_ENDINGS_AND_INDICES_DESIGN.md#shorten-a-backward-jump-using-carry)
+that saves one byte at the same three-cycle cost. Only size allows
+a fourth cycle for crossing a page or a three-byte deletion by sharing
+a jump destination. Price loop rotation against the winning image and
+recheck the bindings and page costs at their new addresses.
 
 Keep indirect accesses in callers. Retain the [machine contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#optimization-goals-and-final-address-sharing)
 for registers, flags, stack and observable entries. Only an original

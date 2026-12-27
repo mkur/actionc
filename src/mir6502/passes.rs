@@ -48,6 +48,8 @@ pub struct Mir6502Config {
     pub enable_inline_byte_products: bool,
     /// Compare one size-neutral loop order with the selected linked image.
     pub enable_loop_layout: bool,
+    /// Also shorten carry-proven jumps under balanced and speed at equal cycle cost.
+    pub enable_same_page_carry_branches: bool,
     pub enable_peepholes: bool,
     /// Feed captured BYTE comparisons from A, with final code/home/image costing.
     pub enable_captured_byte_comparisons: bool,
@@ -197,6 +199,7 @@ impl Default for Mir6502Config {
             enable_constant_byte_products: false,
             enable_inline_byte_products: false,
             enable_loop_layout: false,
+            enable_same_page_carry_branches: false,
             enable_peepholes: true,
             enable_captured_byte_comparisons: false,
             enable_argument_staging_reduction: false,
@@ -272,6 +275,7 @@ impl Mir6502Config {
             enable_constant_byte_products: true,
             enable_inline_byte_products: true,
             enable_loop_layout: true,
+            enable_same_page_carry_branches: true,
             enable_address_outlining: true,
             enable_placement_consolidation: true,
             enable_delayed_callee_analysis: true,
