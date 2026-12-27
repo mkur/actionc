@@ -92,7 +92,22 @@ fn keep_independent_loads_and_byte_steps_only_if_x_can_change() {
             0xac, 0, 6, 0xae, 1, 6, 0xe8, 0xe8, 0xbd, 0xff, 0x50, 0x91, 0xaa,
         ];
         assert!(bytes.windows(seq.len()).any(|s| s == seq));
-        for other in [copy.replace("Mark($1234)", ""), copy.replace("j+2", "j+4")] {
+        // The last CARD uses both scratch bytes. Only closed callers
+        // supplying the full argument list can establish fresh contents.
+        let wide = copy
+            .replace("CARD k", "CARD a,b,c,d,e,k")
+            .replace("Mark($1234)", "Mark(1,2,3,4,5,$1234)");
+        assert!(
+            selected(&wide, rt, &size())
+                .windows(seq.len())
+                .any(|s| s == seq)
+        );
+        for other in [
+            copy.replace("Mark($1234)", ""),
+            copy.replace("j+2", "j+4"),
+            wide.replace("5,$1234", "5"),
+            wide.replace("p=$60FF", "stamp=Mark p=$60FF"),
+        ] {
             let bytes = selected(&other, rt, &size());
             assert!(bytes.windows(3).any(|s| s == [0xb9, 0xff, 0x50]));
         }

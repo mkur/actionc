@@ -48,7 +48,7 @@ pub(super) fn collect(p: &NirProgram, mir: &mut MirProgram) {
         Some(exposed)
     });
     let reads = rows::collect(p, &aliases);
-    let stores = stores::collect(p, &aliases);
+    let stores = stores::collect(p, mir, &aliases);
     let mut bindings = vec![];
     for (i, (r, lowered)) in p.routines.iter().zip(&mir.routines).enumerate() {
         let mut cells = BTreeSet::new();

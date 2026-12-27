@@ -140,6 +140,20 @@ pub(super) fn scratch_read_aliases(
     memory: &MirPhysicalMemory,
     trace: &Trace,
 ) -> PointerReads {
+    let (mut reads, capture_bytes) = pointer_reads(program, memory, trace);
+    if capture_bytes > 3 {
+        reads.other.push((Some(0xa3), capture_bytes - 3));
+    }
+    reads
+}
+
+// Keep the known incoming argument range separate only for consumers
+// which can prove the lifetime of those bytes at every incoming call.
+fn pointer_reads(
+    program: &MirProgram,
+    memory: &MirPhysicalMemory,
+    trace: &Trace,
+) -> (PointerReads, u16) {
     use super::runtime_contracts::observations::{Consumer, Observations};
     let coverage = Observations::collect(program, Consumer::PointerReads, trace);
     let sites = collect_reads(program, memory, true, coverage.capture_body);
@@ -147,9 +161,6 @@ pub(super) fn scratch_read_aliases(
     if coverage.unknown_capture {
         reads.push((None, 1));
     } else if coverage.capture_bytes != 0 {
-        // Preserve actual incoming ZP lanes even when setup has been
-        // lowered. The first three arguments were captured from A/X/Y.
-        reads.push((Some(0xa3), coverage.capture_bytes - 3));
         reads.push((Some(0x100), 0x100));
     }
     for routine in &program.routines {
@@ -163,7 +174,7 @@ pub(super) fn scratch_read_aliases(
             .into_iter()
             .map(|(address, bytes)| (Some(address), bytes)),
     );
-    PointerReads { sites, other: reads, capture_body: coverage.capture_body }
+    (PointerReads { sites, other: reads, capture_body: coverage.capture_body }, coverage.capture_bytes)
 }
 
 // A decoded operand has a known owner but no individual MIR site.

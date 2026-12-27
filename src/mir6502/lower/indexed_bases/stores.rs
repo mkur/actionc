@@ -6,6 +6,7 @@ mod globals;
 
 pub(super) fn collect(
     p: &NirProgram,
+    mir: &MirProgram,
     aliases: &std::cell::LazyCell<
         Option<BTreeSet<(RoutineId, LocalId)>>,
         impl FnOnce() -> Option<BTreeSet<(RoutineId, LocalId)>>,
@@ -58,7 +59,7 @@ pub(super) fn collect(
                 continue;
             };
             let pages = match base {
-                NirStorageId::Global(id) => globals::reaching(p, r, id, *base_def),
+                NirStorageId::Global(id) => globals::reaching(p, mir, r, id, *base_def),
                 _ => origins(p, r, base, aliases)
                     .and_then(|(pages, exposed)| (!exposed).then_some(pages)),
             };
@@ -87,7 +88,9 @@ mod tests {
     fn facts(source: &str) -> Vec<MirIndirectByteStore> {
         let tokens = crate::lexer::tokenize(source).unwrap();
         let ast = crate::parser::parse(&tokens).unwrap();
-        let model = crate::semantic::analyze(&ast).unwrap();
+        let model =
+            crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
+                .unwrap();
         let raw = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
         let p = crate::mir6502::lower_program(&raw).unwrap();
         p.routines
@@ -136,6 +139,63 @@ mod tests {
             } else {
                 assert_eq!(stores[0].pages, pages);
             }
+        }
+    }
+
+    #[test]
+    fn indirect_stores_require_closed_tables_and_guarded_indices() {
+        let src = "BYTE n,i,k
+            BYTE ARRAY data(256), p
+            CARD ARRAY choices
+            PROC Choose()
+              BYTE ARRAY a(32), b(32)
+              CARD ARRAY left(2)=[@a(0) @a(16)], right(2)=[@b(0) @b(16)]
+              IF n THEN choices=left ELSE choices=right FI
+            RETURN
+            PROC Main()
+              Choose()
+              IF k<2 THEN
+                p=choices(k)
+                WHILE n DO
+                  p(i)=data(i)
+                  n==-1
+                OD
+              FI
+            RETURN";
+        assert_eq!(facts(src).len(), 1);
+        let guarded = src
+            .replace(
+                "PROC Main()",
+                "PROC Init() BYTE once=[0] IF once=0 THEN Choose() once=1 FI RETURN PROC Main()",
+            )
+            .replace("              Choose()", "              Init()");
+        assert_eq!(facts(&guarded).len(), 1);
+        assert!(facts(&guarded.replace("once=[0]", "once=[1]")).is_empty());
+        assert!(facts(&guarded.replace("Choose() once=1", "once=1 Choose()")).is_empty());
+        let with_observer=src.replace("PROC Main()", "CARD saved PROC Take(BYTE x) n=x RETURN PROC Observe(CARD val) Take(val RSH 8) Take(val) RETURN PROC Main()")
+            .replace("IF k<2","Observe(choices) IF k<2");
+        assert_eq!(facts(&with_observer).len(), 1);
+        assert!(facts(&with_observer.replace("Take(val)", "saved=val")).is_empty());
+        for (old, new) in [
+            ("@b(16)", "$D000"),
+            (
+                "              Choose()",
+                "              IF n THEN Choose() FI",
+            ),
+            ("k<2", "k<3"),
+            ("k<2", "n"),
+            ("ELSE choices=right", ""),
+            ("choices=right", "choices=$6000"),
+            ("choices=right", "choices=right right(0)=$D000"),
+            (
+                "CARD ARRAY choices",
+                "CARD ARRAY choices BYTE alias=choices",
+            ),
+            ("p=choices(k)", "choices(k)=$D000 p=choices(k)"),
+            ("p=choices(k)", "k==+1 p=choices(k)"),
+            ("p=choices(k)", "p=choices(k) p==+1"),
+        ] {
+            assert!(facts(&src.replace(old, new)).is_empty(), "{old} -> {new}");
         }
     }
 }

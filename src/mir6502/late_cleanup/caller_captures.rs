@@ -212,6 +212,65 @@ impl<'a> Calls<'a> {
     }
 }
 
+// A wide incoming argument can overlap pointer scratch. Require a closed
+// set of direct calls, a verified entry capture, and a fresh definition
+// on every path to each call. Check all other ABI claims on the lane too.
+pub(super) fn fresh_argument(rows: &RowReads<'_>, owner: RoutineId, slot: MirFixedZpSlot) -> bool {
+    use crate::mir6502::{analysis::home_liveness::routine_return_home_uses, runtime_contracts};
+    let p = rows.program;
+    let home = MirHomeByte::FixedZeroPage(slot);
+    let mut targets = BTreeSet::new();
+    let mut readers = BTreeSet::new();
+    for r in &p.routines {
+        if routine_return_home_uses(r).contains(home) {
+            return false;
+        }
+        let mut wide = false;
+        if let Some(sig) = &r.frame.direct_parameter_abi {
+            let Some(lanes) = abi::parameter_bytes(sig).and_then(abi::argument_lanes) else {
+                return false;
+            };
+            wide = lanes.contains(&MirParamLane::ZeroPage(slot));
+        }
+        let mut captured = false;
+        for op in r.blocks.iter().flat_map(|b| &b.ops) {
+            match op {
+                MirOp::SArgsCapture { byte_count, .. } if u16::from(slot.0).wrapping_sub(0xa0) < *byte_count => {
+                    if !wide || captured || r.id == owner
+                        || !r.blocks.first().and_then(|b| b.ops.first()).is_some_and(|o| std::ptr::eq(o, op))
+                        || runtime_contracts::sargs_capture(p, r, op).is_none()
+                    {
+                        return false;
+                    }
+                    captured = true;
+                    targets.insert(r.id);
+                }
+                MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. }
+                    if classify_op(op).homes.reads.contains(&home) =>
+                {
+                    let MirOp::Call { target: MirCallTarget::Routine(id), .. } = op else {
+                        return false;
+                    };
+                    readers.insert(*id);
+                }
+                _ => {}
+            }
+        }
+        if wide != captured {
+            return false;
+        }
+    }
+    let calls = Calls::new(p);
+    !targets.is_empty() && readers.is_subset(&targets) && targets.into_iter().all(|id| {
+        let Some(r) = p.routines.iter().find(|r| r.id == id) else {
+            return false;
+        };
+        calls.edges(r).is_some_and(|edges| edges.iter().all(|e| {
+            rows.fresh_at(e.caller.id, e.site(), u16::from(slot.0))
+        }))
+    })
+}
+
 // Only a dispatcher validated by branching::forward may supply a witness.
 // Look for the still-present canonical save on the edited dispatcher.
 fn equal(

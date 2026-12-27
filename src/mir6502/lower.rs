@@ -946,8 +946,8 @@ pub(super) fn lower_program(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<Mi
     }
 
     program.routines = routines;
-    indexed_bases::collect(nir_program, &mut program);
     program.machine_blocks = machine_blocks;
+    indexed_bases::collect(nir_program, &mut program);
     Ok(program)
 }
 

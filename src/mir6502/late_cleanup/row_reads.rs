@@ -83,16 +83,25 @@ impl<'a> RowReads<'a> {
     }
 
     pub(in crate::mir6502) fn private_pair(&self, owner: RoutineId) -> bool {
-        self.private_pointer_pair(owner, MirFixedZpSlot(0xac))
+        self.private_pointer_pair(owner, MirFixedZpSlot(0xac), 0)
     }
 
-    pub(super) fn private_pointer_pair(&self, owner: RoutineId, lo: MirFixedZpSlot) -> bool {
+    pub(super) fn private_pointer_pair(
+        &self, owner: RoutineId, lo: MirFixedZpSlot, capture_bytes: u16,
+    ) -> bool {
         let start = u16::from(lo.0);
         [start, start + 1].into_iter().all(|a| {
-            let mem = MirMem::FixedZeroPage(MirFixedZpSlot(a as u8));
+            let slot = MirFixedZpSlot(a as u8);
+            let mem = MirMem::FixedZeroPage(slot);
+            let covered = a.wrapping_sub(0xa0) < capture_bytes;
             self.ownership.role(owner, &mem) == StorageRole::PointerScratch
-                && self.hidden(a)
+                && self.unexposed(a)
                 && self.memory.source_storage_disjoint(a)
+                && (if covered {
+                    caller_captures::fresh_argument(self, owner, slot)
+                } else {
+                    !self.facts.abi_lane(slot)
+                })
                 && self.reads.sites.iter().all(|read| {
                     !scoped::blocks_read(read, owner, a, self.memory, Some(&self.facts))
                         || (read.mem.as_ref() == Some(&mem) && self.fresh(read, a))
@@ -124,10 +133,14 @@ impl<'a> RowReads<'a> {
     // of this lane. Calls can re-enter a modified routine. No deleted spill
     // or pointer materialization is allowed to serve as a definition.
     fn fresh(&self, read: &ReadObservation, a: u16) -> bool {
-        let Some(MirSite::Op { block, op_index }) = read.site() else {
+        read.site().is_some_and(|site| self.fresh_at(read.owner, site, a))
+    }
+
+    pub(super) fn fresh_at(&self, owner: RoutineId, site: MirSite, a: u16) -> bool {
+        let MirSite::Op { block, op_index } = site else {
             return false;
         };
-        let Some(r) = self.program.routines.iter().find(|r| r.id == read.owner) else {
+        let Some(r) = self.program.routines.iter().find(|r| r.id == owner) else {
             return false;
         };
         let Ok(cfg) = MirCfg::from_routine(r) else {

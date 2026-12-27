@@ -255,8 +255,8 @@ fn discover(
     memory: &MirPhysicalMemory,
     trace: &Trace,
 ) -> Result<Vec<Edit>, Declined> {
-    let reads = std::cell::LazyCell::new(|| scratch_read_aliases(p, memory, trace));
-    let physical = std::cell::LazyCell::new(|| row_reads::RowReads::new(p, memory, &reads));
+    let reads = std::cell::LazyCell::new(|| pointer_reads(p, memory, trace));
+    let physical = std::cell::LazyCell::new(|| row_reads::RowReads::new(p, memory, &reads.0));
     let known = std::cell::LazyCell::new(|| MirKnownCalleeSummaries::analyze_for_rewriting(p));
     let mut edits = vec![];
     for r in &p.routines {
@@ -271,7 +271,7 @@ fn discover(
                 trace.count("indirect_store_range", 1);
                 continue;
             }
-            if !physical.private_pointer_pair(r.id, w.lo) {
+            if !physical.private_pointer_pair(r.id, w.lo, reads.1) {
                 trace.count("indirect_store_observed", 1);
                 continue;
             }
@@ -293,13 +293,34 @@ fn discover(
         )
         .map_err(|_| Declined::Analysis)?;
         let ctx = PostHomeRewriteContext::new(&snapshot);
+        // Unknown application reads conservatively cover every fixed home
+        // in generic liveness. After the physical proof above, only typed
+        // compiler uses can observe this private pair. Keep every explicit
+        // transfer, including reads on successor paths and at calls.
+        let scratch = std::cell::LazyCell::new(|| {
+            use crate::mir6502::analysis::home_liveness::{
+                MirHomeLiveness, collect_home_transfers,
+            };
+            MirHomeLiveness::analyze_transfers(
+                r,
+                snapshot.cfg(),
+                collect_home_transfers(r, &Default::default()),
+            )
+        });
         let live = byte::liveness(r, &known)?;
         for (w, fact) in sites {
             let pair = MirAddressConsumer::IndirectIndexedY(MirPointerPair::Fixed { lo: w.lo });
             if !matches!(
                 ctx.pointer_pair_dead_after(pair, w.store),
                 MirProof::Proven(())
-            ) {
+            ) && ![w.lo, MirFixedZpSlot(w.lo.0 + 1)].into_iter().all(|slot| {
+                use crate::mir6502::analysis::effects::MirHomeByte;
+                snapshot.routine().validate_point(w.store).is_ok()
+                    && matches!(
+                        scratch.live_after(MirHomeByte::FixedZeroPage(slot), w.store.site),
+                        Ok(false)
+                    )
+            }) {
                 trace.count("indirect_store_pair_live", 1);
                 continue;
             }

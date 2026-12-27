@@ -1,6 +1,8 @@
 //! Follow full word assignments backwards from the actual capture. Stop at
 //! the first definition on each incoming path, including every backedge.
 use super::*;
+#[path = "tables.rs"]
+mod tables;
 
 fn global(p: &NirProgram, id: SymbolId) -> Option<&NirGlobal> {
     p.globals.iter().find(|g| g.id == id)
@@ -78,6 +80,7 @@ fn word(t: &NirType) -> bool {
 
 pub(super) fn reaching(
     p: &NirProgram,
+    mir: &MirProgram,
     r: &NirRoutine,
     destination: SymbolId,
     capture: TempId,
@@ -137,6 +140,14 @@ pub(super) fn reaching(
                     NirValue::Temp { id: t, .. } => match definition(r, *t)? {
                         NirOp::VolatileLoad { place, ty, .. } if word(ty) => {
                             volatile_input(p, place)?;
+                            anchored = true;
+                        }
+                        NirOp::Load { place, ty, .. }
+                            if word(ty)
+                                && matches!(place.kind, NirPlaceKind::Index { .. })
+                                && !adjusted =>
+                        {
+                            tables::prove(p, mir, r, *t, place)?;
                             anchored = true;
                         }
                         NirOp::Load { place, ty, .. } if word(ty) => {

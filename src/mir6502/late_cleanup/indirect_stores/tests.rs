@@ -431,3 +431,21 @@ fn source_steps_keep_the_table_and_rebase_fused_producers() {
         );
     }
 }
+
+#[test]
+fn unknown_source_reads_do_not_hide_typed_scratch_uses() {
+    let (mut p, m) = physical();
+    p.routines[0].blocks[0].ops.push(MirOp::Barrier {
+        effects: MirEffects {
+            memory_reads: MirMemoryEffect::Unknown,
+            ..Default::default()
+        },
+    });
+    assert_eq!(count(&p, &m), 1);
+    let mut next = p.routines[0].blocks[0].clone();
+    next.id = MirBlockId(1);
+    next.ops = vec![load(MirMem::FixedZeroPage(MirFixedZpSlot(0xab)))];
+    p.routines[0].blocks[0].terminator = MirTerminator::Jump(MirEdge::plain(next.id));
+    p.routines[0].blocks.push(next);
+    assert_eq!(count(&p, &m), 0);
+}
