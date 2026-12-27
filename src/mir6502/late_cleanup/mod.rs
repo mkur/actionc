@@ -2,7 +2,6 @@
 pub(super) mod preservation;
 mod branching;
 mod byte;
-#[cfg(test)]
 mod indirect_stores;
 mod caller_captures;
 mod entry;
@@ -427,6 +426,7 @@ struct CleanupCandidate {
     deletions: MirProgram,
     reuse: register_reuse::ReuseStats,
     byte: byte::Edits,
+    stores: indirect_stores::Edits,
     forwarded: branching::Changes,
     direct: direct_parameters::Changes,
     captures: caller_captures::Decisions,
@@ -461,6 +461,10 @@ fn apply_traced(
             }
         }
         let byte = byte::apply(&mut program, config, &t)?;
+        let stores = match memory {
+            Some(m) => indirect_stores::apply(&mut program, m, config, &t)?,
+            None => indirect_stores::Edits::default(),
+        };
         let direct = match memory {
             Some(m) if config.enable_direct_parameter_byte_consumption =>
                 direct_parameters::consume(&mut program, m, config.enable_scoped_storage_observation, &t),
@@ -480,7 +484,7 @@ fn apply_traced(
         }
         let captures = memory.map_or_else(Default::default, |map|
             caller_captures::prune(&mut program, map, &direct, &forwarded, &t));
-        Ok(CleanupCandidate { program, deletions, reuse, byte, forwarded, direct, captures })
+        Ok(CleanupCandidate { program, deletions, reuse, byte, stores, forwarded, direct, captures })
     });
     t.event("attempt-end", || {
         serde_json::json!({
@@ -676,7 +680,8 @@ fn select_definitions(
         // No cost emission for programs whose definitions are all still live.
         let source = RewriteInput::new(&baseline);
         match apply_traced(&source, None, config, trace, "logical-discovery", None) {
-            Ok(p) if p.program == baseline && !(config.enable_branching_tail_call_forwarding
+            Ok(p) if p.program == baseline && !indirect_stores::possible(&p.program, config)
+                && !(config.enable_branching_tail_call_forwarding
                 && branching::possible_in(&p.program, origin))
                 && !(register_reuse::values::enabled(config)
                     && p.program.routines.iter().any(register_reuse::values::possible_physical))
@@ -697,7 +702,7 @@ fn select_definitions(
                 InvocationHomes::with_references_and_calls(&baseline, &references, config.acyclic_call_homes_enabled(), origin)
             });
         let old = measure(&baseline, &references, origin, runtime, trace)?;
-        let CleanupCandidate { program: proposed, deletions, reuse, byte, forwarded, direct, captures } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
+        let CleanupCandidate { program: proposed, deletions, reuse, byte, stores, forwarded, direct, captures } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
             Ok(p) if p.program != baseline => p,
             Ok(_) => { reject(Declined::ObservableAlias); return Ok(baseline); }
             Err(reason) => { reject(reason); return Ok(baseline); }
@@ -715,7 +720,7 @@ fn select_definitions(
             if !callee_contracts_preserved(&source, &proposed) { return Err(Declined::CalleeContract); }
             let new = measure_input(&candidate, &references, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
             let replay = apply_traced(&source, Some(&new.memory), config, trace, "final-placement-deletion-replay", facts.as_ref())?;
-            if replay.program != proposed || replay.captures != captures || replay.reuse.edits != reuse.edits || replay.byte != byte { return Err(Declined::DeletionReplay); }
+            if replay.program != proposed || replay.captures != captures || replay.reuse.edits != reuse.edits || replay.byte != byte || replay.stores != stores { return Err(Declined::DeletionReplay); }
             drop(replay);
             preservation.validate(&new.memory, ranges, config, origin, trace).map_err(Declined::EarlierDecision)?;
             if !preservation.captures_preserved(&proposed, &new.memory, config) {
@@ -730,6 +735,7 @@ fn select_definitions(
         match checked {
             Ok(new) => {
                 byte.accepted_trial(trace);
+                stores.accepted_trial(trace);
                 trace.event("late-cleanup-result", || serde_json::json!({
                     "removed_stores": count_stores(&baseline) - count_stores(&deletions),
                     "removed_producers": count_ops(&baseline) - count_ops(&deletions) - (count_stores(&baseline) - count_stores(&deletions)),
@@ -743,6 +749,7 @@ fn select_definitions(
                     "indexed_reuses": reuse.edits.len(),
                     "byte_comparisons": byte.comparisons.len(),
                     "byte_indices": byte.indices.len(),
+                    "indirect_stores": stores.len(),
                     "accepted": true, "image_bytes_before": old.image_bytes, "image_bytes_after": new.image_bytes,
                     "instruction_bytes_before": old.instruction_bytes.values().sum::<usize>(),
                     "instruction_bytes_after": new.instruction_bytes.values().sum::<usize>(),
@@ -750,6 +757,8 @@ fn select_definitions(
                 }));
                 if forwarded.reloads > 0 || direct.registers > 0 || direct.copies > 0 {
                     skip_pruning = Some("tail-forwarding-layout");
+                } else if stores.len() != 0 {
+                    skip_pruning = Some("indirect-store-layout");
                 } else if reuse.edits.iter().any(|e| e.placed()) {
                     skip_pruning = Some("register-reuse-layout");
                 }

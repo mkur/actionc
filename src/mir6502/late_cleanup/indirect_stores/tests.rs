@@ -290,3 +290,88 @@ fn live_outputs_and_whole_indexed_read_range() {
         assert_eq!(count(&p, &m), n);
     }
 }
+
+fn size() -> Mir6502Config {
+    Mir6502Config {
+        optimization_goal: crate::compiler::OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    }
+}
+
+#[test]
+fn scalar_store_preserves_load_and_marks_both_pointer_reads() {
+    use crate::mir6502::analysis::effects::MirHomeByte;
+    for masked in [true, false] {
+        let (mut p, m) = physical();
+        if !masked {
+            p.routines[0].blocks[0].ops.remove(7);
+        }
+        assert!(possible(&p, &size()));
+        let off = Mir6502Config {
+            enable_peepholes: false,
+            ..size()
+        };
+        assert!(!possible(&p, &off));
+        assert_eq!(
+            apply(&mut p, &m, &off, &Trace::disabled()).unwrap().len(),
+            0
+        );
+        let before = p.clone();
+        let edits = apply(&mut p, &m, &size(), &Trace::disabled()).unwrap();
+        assert_eq!(edits.len(), 1);
+        let b = &p.routines[0].blocks[0];
+        assert_eq!(b.ops[..5], before.routines[0].blocks[0].ops[..5]);
+        assert_eq!(b.ops[6], load(cell(2)));
+        let summary = classify_op(b.ops.last().unwrap());
+        assert!(summary.machine.register_reads.y && summary.memory.indirect_writes);
+        for lane in [0xaa, 0xab] {
+            assert!(
+                summary
+                    .addresses
+                    .pair_reads
+                    .contains(&MirHomeByte::FixedZeroPage(MirFixedZpSlot(lane)))
+            );
+        }
+    }
+}
+
+#[test]
+fn retain_flags_before_calls_and_reject_interior_call() {
+    let (mut p, m) = physical();
+    let mut callee = program(vec![imm(1)]).routines.remove(0);
+    callee.id = RoutineId(1);
+    callee.direct_result_abi = Some(MirDirectResultAbi::Void);
+    callee.scalar_signature = Some(MirScalarSignature {
+        params: vec![],
+        result: vec![],
+    });
+    p.routines[0].scalar_signature = callee.scalar_signature.clone();
+    p.routines.push(callee);
+    let call = MirOp::Call {
+        target: MirCallTarget::Routine(RoutineId(1)),
+        abi: MirCallAbi {
+            library: None,
+            params: vec![],
+            result: None,
+            additional_results: vec![],
+            clobbers: Default::default(),
+            preserves: Default::default(),
+        },
+        args: vec![],
+        result: None,
+        additional_results: vec![],
+        effects: Default::default(),
+    };
+    let mut ops = sample(None);
+    ops.insert(7, call.clone());
+    assert!(find(ops).is_none());
+    p.routines[0].blocks[0].ops.push(call);
+    let before = p.clone();
+    assert_eq!(
+        apply(&mut p, &m, &size(), &Trace::disabled())
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(p, before);
+}

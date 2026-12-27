@@ -325,3 +325,146 @@ fn discover(
     }
     Ok(edits)
 }
+
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(super) struct Edits(Vec<Edit>);
+
+impl Edits {
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub(super) fn accepted_trial(&self, trace: &Trace) {
+        for e in &self.0 {
+            trace.count(
+                match e.window.source {
+                    Source::Scalar { .. } => "indirect_store_trial_scalar",
+                    Source::Indexed { .. } => "indirect_store_trial_indexed",
+                },
+                1,
+            );
+        }
+    }
+}
+
+fn enabled(config: &Mir6502Config) -> bool {
+    config.enable_peepholes
+        && config.enable_late_private_store_cleanup
+        && config.optimization_goal == crate::compiler::OptimizationGoal::Size
+}
+
+pub(super) fn possible(p: &MirProgram, config: &Mir6502Config) -> bool {
+    enabled(config)
+        && p.routines.iter().any(|r| {
+            !r.frame.indirect_byte_stores.is_empty()
+                && windows(r, false).any(|(b, w)| binding(r, b, &w).is_some())
+        })
+}
+
+fn splice(b: &mut MirBlock, w: &Window) {
+    // Keep the index load into A available to prefix outlining.
+    let range = w.advance..w.end();
+    let mut ops = b.ops[range.clone()].to_vec();
+    ops[0] = MirOp::Move {
+        dst: MirDef::Reg(Y),
+        src: MirValue::Def(MirDef::Reg(A)),
+        width: Byte,
+    };
+    *ops.last_mut().unwrap() = MirOp::Store {
+        dst: MirAddr::FixedIndirectIndexedY { zp: w.lo },
+        src: MirValue::Def(MirDef::Reg(A)),
+        width: Byte,
+    };
+    crate::mir6502::rewrite::driver::shift_fused_compare_producer_after_splice(
+        b.id,
+        &mut b.terminator,
+        &range,
+        ops.len(),
+    );
+    b.ops.splice(range, ops);
+}
+
+// Generic AdvanceAddress effects do not promise any particular flag writes.
+// This exact scale-one sequence ends in ADC of the high lane. Include its
+// definite C/V definitions when checking whether their removal exposes an
+// incoming flag to a later call. Keep general MIR liveness unchanged.
+fn entry_preserved(r: &MirRoutine, candidate: &MirRoutine) -> Result<bool, Declined> {
+    use crate::mir6502::analysis::{
+        cfg::MirCfg,
+        effects::MirFlagSet,
+        entry_flags::MirKnownCalleeEntryFlags,
+        machine_liveness::{MirMachineLiveSet, MirMachineLiveness},
+    };
+    if matches!(
+        MirKnownCalleeEntryFlags::analyze(r),
+        MirKnownCalleeEntryFlags::Unknown
+    ) {
+        return Ok(true);
+    }
+    let cfg = MirCfg::from_routine(r).map_err(|_| Declined::Analysis)?;
+    let f = MirMachineLiveness::entry_inputs_with_calls(r, &cfg, &|op| {
+        matches!(
+            op,
+            MirOp::AdvanceAddress {
+                consumer: MirAddressConsumer::IndirectIndexedY(_),
+                scale: 1,
+                index: MirValue::Def(MirDef::Reg(A))
+            }
+        )
+        .then_some((
+            MirMachineLiveSet::default(),
+            MirMachineLiveSet {
+                flags: MirFlagSet {
+                    c: true,
+                    v: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        ))
+    })
+    .ok_or(Declined::Analysis)?
+    .flags;
+    Ok(
+        MirKnownCalleeEntryFlags::analyze(candidate).unobserved(MirFlagSet {
+            c: !f.c,
+            v: !f.v,
+            ..Default::default()
+        }),
+    )
+}
+
+pub(super) fn apply(
+    p: &mut MirProgram,
+    memory: &MirPhysicalMemory,
+    config: &Mir6502Config,
+    trace: &Trace,
+) -> Result<Edits, Declined> {
+    if !enabled(config) {
+        return Ok(Edits::default());
+    }
+    let mut edits = discover(p, memory, trace, false)?;
+    // Discovery admits at most one store per block. Recheck the public
+    // entry contract even when a nested call has narrower local effects.
+    for r in &mut p.routines {
+        if !edits.iter().any(|e| e.window.owner == r.id) {
+            continue;
+        }
+        let mut candidate = r.clone();
+        for edit in edits.iter().rev().filter(|e| e.window.owner == r.id) {
+            let b = candidate
+                .blocks
+                .iter_mut()
+                .find(|b| b.id == edit.window.store.site.block())
+                .ok_or(Declined::InvalidChange)?;
+            splice(b, &edit.window);
+        }
+        if !entry_preserved(r, &candidate)? {
+            let before = edits.len();
+            edits.retain(|e| e.window.owner != r.id);
+            trace.count("indirect_store_entry_flags", before - edits.len());
+            continue;
+        }
+        *r = candidate;
+    }
+    Ok(Edits(edits))
+}

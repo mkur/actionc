@@ -1,0 +1,72 @@
+use actionc::{
+    compiler::Runtime,
+    mir6502::{self, Mir6502Config, trace::Mir6502Trace},
+};
+
+fn nir(source: &str) -> actionc::nir::NirProgram {
+    let source = source.replace("\r\n", "\n");
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(&source).unwrap()).unwrap();
+    let model =
+        actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
+            .unwrap();
+    actionc::nir::optimize_program(&actionc::nir::lower_program(
+        &actionc::semantic::ir::lower_program(&ast, &model),
+    ))
+    .unwrap()
+}
+
+use actionc::compiler::OptimizationGoal;
+
+fn selected(source: &str, runtime: Runtime, config: &Mir6502Config) -> Vec<u8> {
+    let mut trace = Mir6502Trace::default();
+    let out =
+        mir6502::generate_output_with_trace(&nir(source), 0x3000, config, runtime, &mut trace)
+            .unwrap();
+    out.bytes
+}
+
+const SCALAR: &str = "BYTE i=$600, v=$601
+PROC Main()
+ BYTE POINTER p
+ BYTE c
+ p=$60FF
+ WHILE i<200 DO
+  c=v
+  i==+1
+  p(i)=c&$7F
+ OD
+RETURN";
+
+fn size() -> Mir6502Config {
+    Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    }
+}
+
+#[test]
+fn scalar_store_is_size_only_and_rejects_restricted_pages() {
+    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        let size_bytes = selected(SCALAR, rt, &size());
+        let contains = |code: &[u8]| code.windows(4).any(|s| s == [0x29, 0x7f, 0x91, 0xac]);
+        assert!(contains(&size_bytes));
+        for cfg in [
+            Mir6502Config::optimized(),
+            Mir6502Config {
+                enable_late_private_store_cleanup: false,
+                ..size()
+            },
+        ] {
+            let baseline = selected(SCALAR, rt, &cfg);
+            assert!(!contains(&baseline));
+            assert!(size_bytes.len() < baseline.len());
+        }
+        for address in ["$D000", "$7FFF", "$00AA"] {
+            assert!(!contains(&selected(
+                &SCALAR.replace("$60FF", address),
+                rt,
+                &size()
+            )));
+        }
+    }
+}
