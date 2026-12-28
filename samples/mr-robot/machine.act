@@ -222,7 +222,7 @@ PROC DrawEnemy(BYTE slot)
   FI
 RETURN
 
-PROC WaitBlank()
+PUBLIC PROC WaitBlank()
   LET now=OS.RTCLOK_LO
   WHILE now=OS.RTCLOK_LO DO OD
 RETURN
@@ -292,7 +292,7 @@ RETURN
 CARD shownLights,shownScore,shownThousands
 BYTE shownLives,shownEnergy
 
-PROC StatusLine()
+PUBLIC PROC StatusLine()
   IF remaining#shownLights THEN
     Number(18,remaining,3)
     shownLights=remaining
@@ -462,12 +462,8 @@ PUBLIC PROC Sample()
   console=GTIA.CONSOL & ConsoleMask
 RETURN
 
-PUBLIC PROC GameOver()
+PUBLIC PROC ShowGameOver()
   SYS.SetBlock(hud,40,64)
   Label(5,"GAME OVER    PRESS FIRE")
-
-  DO Sample() UNTIL input.fire=0 OD
-  DO Sample() UNTIL input.fire OD
-  DO Sample() UNTIL input.fire=0 OD
 RETURN
 ENDMODULE

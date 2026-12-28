@@ -110,8 +110,8 @@ PUBLIC PROC Reset()
   SYS.MoveBlock(Font+8,ATARIART.phases,88)
   SYS.MoveBlock(Font+200,@ATARIART.terrain(200),8)
 
-  ; A pickup also changes the terrain and score. Prepare its first
-  ; sparkle while the display is blank to keep that tick within PAL.
+  ; Picking up a shield or defeating a bot also changes the display and
+  ; score. Prepare a sparkle for those busy ticks while the screen is blank.
   FOR i=0 TO ShieldHeight-1 DO
     firstRight(i)=POKEY.RANDOM & rightMask(i)
     firstLeft(i)=POKEY.RANDOM & leftMask(i)
@@ -152,7 +152,7 @@ PROC Shield(BYTE x,y)
   OS.PCOLR2=color OS.PCOLR3=color
   GTIA.HPOSP2=x+3 GTIA.HPOSP3=x-3
 
-  IF PLAY.shield=254 THEN
+  IF PLAY.shield=254 OR PLAY.events.enemyContact THEN
     SYS.MoveBlock(@rightShield(y),firstRight,ShieldHeight)
     SYS.MoveBlock(@leftShield(y),firstLeft,ShieldHeight)
     RETURN

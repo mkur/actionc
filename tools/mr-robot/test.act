@@ -2,6 +2,7 @@
 MODULE DRIVER
 USE ROOM
 USE PLAY
+USE AUDIO
 
 BYTE index,result
 BYTE command,previous,x,y
@@ -14,9 +15,15 @@ PROC Main()
   DO
     IF command=1 THEN
       result=BYTE(PLAY.PlayTick(input))
+      IF result=BYTE(PLAY.Outcome.Running) THEN
+        AUDIO.Update()
+      ELSEIF result=BYTE(PLAY.Outcome.Cleared) THEN
+        WHILE PLAY.energy DO PLAY.AwardBonus() OD
+      FI
     ELSEIF command=2 THEN
       result=PLAY.SelectPad(previous,x,y)
     ELSE
+      AUDIO.Stop()
       result=BYTE(ROOM.Unpack(index))
       IF result=0 THEN result=BYTE(ROOM.IndexMarkers()) FI
       IF result=0 THEN PLAY.Enter() FI

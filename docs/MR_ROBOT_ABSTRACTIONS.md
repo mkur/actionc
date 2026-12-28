@@ -16,11 +16,11 @@ four PAL scanlines.
 | [PLAY](../samples/mr-robot/play.act) | Advances actors, timers and scoring from a small input record. Returns a named outcome to the caller. |
 | ARTWORK · [Sample](../samples/mr-robot/practice/artwork.act) · [Datamost](../tools/mr-robot/atari/artwork.act) | Sets up the font and palette, animates tiles, selects aligned enemy masks and draws the player and shield. |
 | [MACHINE](../samples/mr-robot/machine.act) | Samples controls and collisions, paces frames, manages the display list, composes enemies over terrain, positions missiles and updates the status strip. |
-| [AUDIO](../samples/mr-robot/audio.act) | Owns the effect envelope, transporter sweep and all POKEY sound writes. |
+| [AUDIO](../samples/mr-robot/audio.act) | Owns the four voices, their envelopes and all POKEY sound writes. |
 | [MAIN](../samples/mr-robot/main.act) | Schedules play, drawing and sound. Coordinates room entry, pause, retries, completion and game over. |
 
 A normal frame starts with `MACHINE.Sample()` and `PLAY.PlayTick(MACHINE.input)`.
-While play continues, `MAIN` calls `MACHINE.Paint()` and `AUDIO.Update()` once each.
+While play continues, `MAIN` calls `AUDIO.Update()` before `MACHINE.Paint()`.
 The `PLAY.TickInput` record holds joystick direction, fire, collision bits
 from the previous frame and a random byte. A test driver can supply all four
 values without starting the display. Preserve each enemy slot's identity
@@ -78,9 +78,9 @@ span. The first mark initializes both ends, and a clean start of 255
 keeps clipped enemies clear of stale end columns.
 
 The Datamost shield masks each side of each visible scanline with a
-separate POKEY random byte. Room setup prepares the first pattern for
-pickups, leaving time to redraw the terrain and score on that tick.
-Subsequent ticks refresh both sides even at rest. The two masks and the
+separate POKEY random byte. Room setup prepares a pattern for shield
+pickups and shielded enemy contacts, leaving time to redraw the terrain
+and score. Other ticks refresh both sides even at rest. The two masks and the
 pickup pattern use `$A940..$A99F` after `MACHINE.animated`. The final
 flashes change the player colors without changing the protection timer.
 
@@ -93,17 +93,28 @@ elsewhere. Keep live collisions enabled when testing either version.
 
 ### Sound follows the game tick
 
-`PLAY.cue` requests an effect for the current tick. `AUDIO.Update()` starts
-or restarts its five-tick envelope on POKEY channel 1. During transport the
-envelope still advances, then the transporter takes priority with volume 4
-and a pitch set by `PLAY.transit`. Calling `MACHINE.Show()` or repeating
-`MACHINE.Paint()` leaves the envelope and sound registers untouched.
+`PLAY.events` records simultaneous events such as lighting a bomb and
+collecting a shield. The [Action! mixer](../samples/mr-robot/audio.act)
+follows the Atari routine at `$8D95` in the relocated Datamost program.
+Each running tick starts with all four volume controls cleared.
 
-`AUDIO.Pause()` silences the channel and preserves the remaining duration.
-The next running tick resumes the envelope unless a new cue replaces it.
-`AUDIO.Stop()` silences the channel and discards the envelope at startup,
-before a room loads, at game over and when sound is switched off. Sound off
-also suppresses the transporter.
+| POKEY channel | Effects and priority |
+| --- | --- |
+| 1 | Footsteps, falling, pole sliding and ladder clicks. Transport covers footsteps while their rhythm continues. |
+| 2 | Shield or extra-life pickup, then a defeated enemy, then the shield buzz. A missile contact starts the enemy sweep on the next tick. |
+| 3 | A jump or spring rebound starts a sweep that continues after landing. |
+| 4 | An explosion covers the fuse hiss while its timer runs down. The magnet sounds when both are quiet. |
+
+`AUDIO.Pause()` mutes all voices and preserves their progress. `AUDIO.Stop()`
+clears the effects before loading a room, at game over and on sound off.
+Redrawing leaves POKEY audio registers and envelopes untouched.
+
+The [replay](../tools/mr-robot/replay.py) supplies the same random byte
+to both programs in py65. It compares all four control bytes and each
+active frequency after every continuing tick, including the transporter's
+56 outgoing and 60 incoming frames. The [VM tests](../tools/vm-runtime-tests/tests/mr_robot.rs)
+also trace register writes during pause, room bonuses, blast death and game
+over. Live play samples POKEY randomness for footsteps and the shield.
 
 ## Changes worth making
 
@@ -158,8 +169,8 @@ deterministic decision byte. GTIA supplied the contacts.
 
 | Artwork | Build | XEX bytes | Play ticks | Redraw checks | Missed deadlines | Peak elapsed VCOUNT | Approx. scanlines left |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| Sample | `-O2` | 17,930 | 38,481 | 393 | 0 | 147 in rooms 4, 10 and 20 | 18 |
-| Datamost with DLIs | `-O3` | 21,586 | 38,315 | 392 | 0 | 154 in room 9 | 4 |
+| Sample | `-O2` | 18,773 | 38,481 | 393 | 0 | 147 in room 10 | 18 |
+| Datamost with DLIs | `-O3` | 22,440 | 38,315 | 392 | 0 | 154 in room 9 | 4 |
 
 `MACHINE.Sample()` measures elapsed VCOUNT before waiting for the next
 vertical blank. A PAL frame spans 156 units of two scanlines each. The
@@ -180,6 +191,5 @@ Compare each build with its own baseline. After a frame-loop change, run
 the [VM checks and both PAL progressions](../samples/mr-robot/README.md#build-and-test).
 Check collisions and redraws as well as peak time and missed deadlines.
 The four-scanline margin in room 9 makes the Datamost run particularly
-important before adding audio work. If a future music driver shares POKEY,
-reserve channel 1 for effects and coordinate writes to `AUDCTL`. Check
-pause, resume, room entry and transport with both active.
+important. All four POKEY channels are in use. Any future music driver
+would need an explicit sharing policy and coordinated writes to `AUDCTL`.

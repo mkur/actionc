@@ -358,11 +358,16 @@ fn magnets_pull_every_four_ticks_and_housings_support_weight() {
 }
 
 const AUDF1: u16 = 0xd200;
-const AUDC1: u16 = 0xd201;
 
 impl Game {
     fn with_audio_trace() -> Self {
+        Self::with_audio_room(|_| {})
+    }
+
+    fn with_audio_room(setup: impl FnOnce(&mut Game)) -> Self {
         let mut game = Self::from_image(Self::practice_image());
+        game.until("ROOM.IndexMarkers");
+        setup(&mut game);
         game.until("MACHINE.Show");
         // POKEY reads at these addresses return paddle inputs. Trace writes instead.
         game.vm.bus_mut().add_watch_range(AddressRange {
@@ -386,96 +391,175 @@ impl Game {
         writes
     }
 
-    fn audio_frame(&mut self, buttons: u8) -> Vec<(u16, u8)> {
+    fn audio_frame(&mut self, buttons: u8, fire: u8) -> Voices {
+        self.audio_frame_with_hits(buttons, fire, 0)
+    }
+
+    fn audio_frame_with_hits(&mut self, buttons: u8, fire: u8, hits: u8) -> Voices {
         let sample = self.vm.cpu().registers().pc;
         self.until_pc(self.return_pc());
         self.write(self.addr("MACHINE_console"), buttons);
         let input = self.addr("MACHINE_input");
-        for i in 0..4 {
-            self.write(input + i, 0);
+        for (i, value) in [0, fire, hits, 0].into_iter().enumerate() {
+            self.write(input + i as u16, value);
         }
         self.until_pc(sample);
-        self.sound_writes()
+        self.voices()
+    }
+
+    fn call(&mut self, name: &str) {
+        let [lo, hi] = symbols::routine_address(&self.listing, name).to_le_bytes();
+        self.vm
+            .bus_mut()
+            .ram_mut()
+            .map(0x600, &[0x20, lo, hi])
+            .unwrap();
+        self.vm.set_pc(0x600);
+        self.until_pc(0x603);
+    }
+
+    fn voices(&mut self) -> Voices {
+        // A silent channel retains its last frequency. Every update must
+        // explicitly set all four controls, including channels going quiet.
+        let mut regs = [None; 8];
+        for (addr, value) in self.sound_writes() {
+            regs[usize::from(addr - AUDF1)] = Some(value);
+        }
+        std::array::from_fn(|i| match regs[i * 2 + 1].expect("missing AUDC write") {
+            0 => None,
+            control => Some((regs[i * 2].expect("missing AUDF write"), control)),
+        })
+    }
+
+    fn update(&mut self) -> Voices {
+        self.call("AUDIO.Update");
+        self.voices()
     }
 }
+
+type Voices = [Option<(u8, u8)>; 4];
+const QUIET: Voices = [None; 4];
 
 #[test]
 fn running_ticks_advance_the_envelope_and_pause_freezes_it() {
     let mut game = Game::with_audio_trace();
-    // Collect the starting light, press SELECT, release it and press again.
-    assert_eq!(game.audio_frame(7), [(AUDF1, 28), (AUDC1, 0xa5)]);
-    assert_eq!(game.audio_frame(5), [(AUDC1, 0)]);
-    assert_eq!(game.audio_frame(7), [(AUDC1, 0)]);
-    assert_eq!(game.audio_frame(5), [(AUDC1, 0xa4)]);
-    for level in [0xa3, 0xa2, 0xa1, 0] {
-        assert_eq!(game.audio_frame(7), [(AUDC1, level)]);
-    }
+    // An ordinary light has no sound. Launch, pause, release and resume.
+    assert_eq!(game.audio_frame(7, 0), QUIET);
+    assert_eq!(game.audio_frame(7, 1), [None, None, Some((73, 0xaa)), None]);
+    assert_eq!(game.audio_frame(5, 0), QUIET);
+    assert_eq!(game.audio_frame(7, 0), QUIET);
+    assert_eq!(game.audio_frame(5, 0), [None, None, Some((71, 0xaa)), None]);
 }
 
 #[test]
 fn retry_and_game_over_stop_the_active_effect() {
     for reserves in [1, 0] {
         let mut game = Game::with_audio_trace();
-        assert_eq!(game.audio_frame(7), [(AUDF1, 28), (AUDC1, 0xa5)]);
-        // Force energy expiry on the tick following the pickup.
+        assert_eq!(game.audio_frame(7, 1)[2], Some((73, 0xaa)));
         game.write(game.addr("PLAY_lives"), reserves);
         game.write(game.addr("PLAY_energy"), 0);
         game.write(game.addr("PLAY_tick"), 63);
-        assert_eq!(game.audio_frame(7), [(AUDC1, 0)]);
-        assert_eq!(game.read(game.addr("AUDIO_duration")), 0);
+        assert_eq!(game.audio_frame(7, 0), QUIET);
+        assert_eq!(game.read(game.addr("AUDIO_jumpPitch")), 0);
     }
 }
 
 #[test]
-fn redraws_and_effects_run_independently() {
+fn redraws_leave_overlapping_voices_alone_and_sound_off_cancels_them() {
     let mut game = Game::with_audio_trace();
-    let cue = game.addr("PLAY_cue");
-    let transit = game.addr("PLAY_transit");
-    let sound = game.addr("PLAY_sound");
-    // Call either routine independently on the initialized practice display.
-    let call = |game: &mut Game, name| {
-        let [lo, hi] = symbols::routine_address(&game.listing, name).to_le_bytes();
-        game.vm
-            .bus_mut()
-            .ram_mut()
-            .map(0x600, &[0x20, lo, hi])
-            .unwrap(); // JSR
-        game.vm.set_pc(0x600);
-        game.until_pc(0x603);
-        game.sound_writes()
-    };
-    // Takeoff, power and hit each restart the five-tick envelope.
-    for (effect, pitch) in [(2, 82), (3, 16), (4, 135)] {
-        game.write(cue, effect);
-        assert_eq!(
-            call(&mut game, "AUDIO.Update"),
-            [(AUDF1, pitch), (AUDC1, 0xa5)]
-        );
-    }
-    game.write(cue, 0);
-    game.write(transit, 2);
+    // Ignite a bomb, collect a shield and jump on the same tick.
+    let grid = game.word("ROOM_cells");
+    game.write(grid + 761, 19);
+    game.write(grid + 641, 8);
+    assert_eq!(
+        game.audio_frame(7, 1),
+        [None, Some((9, 0xaf)), Some((73, 0xaa)), Some((0, 0x8f))]
+    );
     for _ in 0..2 {
-        assert!(call(&mut game, "MACHINE.Paint").is_empty());
+        game.call("MACHINE.Paint");
+        assert!(game.sound_writes().is_empty());
     }
-    for (remaining, level) in [(2, 0xa4), (1, 0xa3)] {
+    game.write(game.addr("PLAY_robot") + 8, 30);
+    game.call("PLAY.ClearEvents");
+    assert_eq!(
+        game.update(),
+        [None, Some((19, 0xaf)), Some((71, 0xaa)), Some((0, 0x8f))]
+    );
+
+    game.write(game.addr("PLAY_sound"), 0);
+    game.write(game.addr("PLAY_transit"), 116);
+    assert_eq!(game.update(), QUIET);
+    game.write(game.addr("PLAY_sound"), 1);
+    game.write(game.addr("PLAY_transit"), 0);
+    game.write(game.addr("PLAY_shield"), 0);
+    assert_eq!(game.update(), QUIET);
+}
+
+#[test]
+fn defeated_enemy_waits_for_the_bonus_sweep() {
+    let mut game = Game::with_audio_room(|game| {
+        let grid = game.word("ROOM_cells");
+        game.write(grid + 49, 43);
+        game.write(grid + 641, 8);
+    });
+    assert_eq!(game.audio_frame_with_hits(7, 0, 1)[1], Some((9, 0xaf)));
+    assert_eq!(game.word("PLAY_score"), 610);
+    for pitch in (19..240).step_by(10).chain([0]) {
+        assert_eq!(game.audio_frame(7, 0)[1], Some((pitch, 0xaf)));
+    }
+    assert_eq!(game.audio_frame(7, 0)[1], Some((1, 0x8f)));
+    assert_eq!(game.audio_frame(7, 0)[1], Some((3, 0x8f)));
+}
+
+#[test]
+fn bonus_and_blast_death_play_their_pulses_before_room_change() {
+    let mut game = Game::with_audio_trace();
+    game.write(game.addr("PLAY_energy"), 2);
+    game.call("MAIN.RoomBonus");
+    let voice_one = |game: &mut Game| {
+        game.sound_writes()
+            .into_iter()
+            .filter(|&(addr, _)| addr == AUDF1 || addr == AUDF1 + 1)
+            .map(|(_, value)| value)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(voice_one(&mut game), [0, 50, 0xaa, 0, 50, 0xaa, 0]);
+    assert_eq!(game.word("PLAY_score"), 200);
+    assert_eq!(game.read(game.addr("PLAY_energy")), 0);
+
+    // Start near the end of the rising pitch sweep (Atari Y = 28).
+    game.write(game.addr("PLAY_robot") + 2, 28u8.wrapping_sub(72));
+    game.call("MAIN.BlastDeath");
+    assert_eq!(voice_one(&mut game), [0, 28, 0xaa, 24, 0xaa, 20, 0xaa, 0]);
+}
+
+#[test]
+fn transporter_covers_the_walking_voice_for_both_halves() {
+    let mut game = Game::with_audio_trace();
+    let transit = game.addr("PLAY_transit");
+    game.write(game.addr("PLAY_robot") + 9, 8);
+    for (remaining, pitch) in [(116, 15), (61, 1), (60, 0), (1, 14)] {
         game.write(transit, remaining);
         assert_eq!(
-            call(&mut game, "AUDIO.Update"),
-            [(AUDC1, level), (AUDC1, 0xa4), (AUDF1, remaining)]
+            game.update(),
+            [Some((pitch, 0x80 | pitch)), None, None, None]
         );
     }
-    game.write(transit, 0);
-    assert_eq!(call(&mut game, "AUDIO.Update"), [(AUDC1, 0xa2)]);
+    assert_eq!(game.read(game.addr("AUDIO_stepLevel")), 7);
+}
 
-    // Sound off suppresses both sources and discards the remaining envelope.
-    game.write(sound, 0);
-    game.write(transit, 116);
-    game.write(cue, 3);
-    assert_eq!(call(&mut game, "AUDIO.Update"), [(AUDC1, 0)]);
-    game.write(sound, 1);
-    game.write(transit, 0);
-    game.write(cue, 0);
-    assert_eq!(call(&mut game, "AUDIO.Update"), [(AUDC1, 0)]);
+#[test]
+fn game_over_hisses_then_explodes_and_goes_quiet() {
+    let mut game = Game::with_audio_trace();
+    for tick in 1..=188 {
+        game.call("AUDIO.GameOver");
+        let noise = match tick {
+            76..=135 => Some((0, 0x8f)),
+            151..=187 => Some((15 + (tick - 151) * 5, 0x8f)),
+            _ => None,
+        };
+        assert_eq!(game.voices(), [None, None, None, noise], "tick {tick}");
+    }
 }
 
 // Listing PROC ranges are half open. Charge each instruction to its own
@@ -502,7 +586,7 @@ fn routine_costs<'a>(listing: &'a str, cycles: &[u64]) -> Vec<(u64, &'a str, usi
 
 // Full standalone image, same controls in both runs. See the baseline in
 // docs/benchmarks/6502-address-generation. The VM advances RTCLOK on reads,
-// so count CPU work from PlayTick to Paint and from Paint through audio to Sample.
+// so count CPU work from PlayTick through audio to Paint, then from Paint to Sample.
 // Full PAL deadlines, including DMA, are tested separately in Atari800.
 #[test]
 fn practice_frame_cost() {

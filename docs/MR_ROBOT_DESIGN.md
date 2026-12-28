@@ -30,7 +30,7 @@ change a piece of state.
 | `PLAY` | Own the session, actors, timers and transporter cursor. Apply one tick of rules and return the outcome. |
 | `ARTWORK` | Supply the selected graphics, animate tiles, draw the player and shield and select enemy masks. |
 | `MACHINE` | Sample Atari input and collision registers, pace frames and compose the playfield, enemies and status strip. |
-| [`AUDIO`](../samples/mr-robot/audio.act) | Own POKEY channel 1, the effect envelope and the transporter sweep. |
+| [`AUDIO`](../samples/mr-robot/audio.act) | Own the four POKEY channels, effect priorities and timing. |
 | `MAIN` | Schedule drawing and sound, start a session, enter rooms and handle pause, retry, completion and game over. |
 
 `ROOM` reads `PACK`. `PLAY` uses `ROOM`. `MACHINE` reads their public state.
@@ -111,10 +111,15 @@ a transition ends play in the current room.
 4. Advance the shield, active bombs and trampoline animation. Resolve enemy
    contacts, update the score and apply the periodic energy change. During
    transport and death, use explicit states to control which timers advance.
-5. While play continues, call `MACHINE.Paint()` and `AUDIO.Update()`
-   independently. Advance sound once per running tick, even if a redraw is
-   skipped or repeated. Pause mutes the current effect and preserves its
-   duration. Stop it on room changes, retry, game over or sound off.
+5. While play continues, call `AUDIO.Update()` once before `MACHINE.Paint()`.
+   The mixer reads the actor state and the events for this tick. Repeated
+   redraws leave sound alone. Pause mutes every channel and freezes the
+   effects. Room changes, retry, game over and sound off clear them.
+
+After the last light, `MAIN` schedules a pulse every other frame while
+`PLAY.AwardBonus()` converts one energy unit into 100 points. A blast death
+plays a rising tone before retry. The game-over effect advances while the
+game waits for fire, so the player can restart without waiting for it to end.
 
 Initialize the enemy cursor to the number of enemies. Increment it modulo
 four **before** each visit. The first four visits are 1, 2, 3, 0 in room 1

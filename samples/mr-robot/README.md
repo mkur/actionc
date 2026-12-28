@@ -15,6 +15,12 @@ room, remaining lights, score, spare lives (L) and energy (E). Energizers
 let you defeat enemies. They and extra lives are optional. A lost life
 restores the room. Clearing the last room returns to the first.
 
+All three builds play the Atari sound effects using the four POKEY channels.
+Listen for the changing footstep pitch, ladder clicks and the sweep as the
+robot jumps. Ordinary lights are silent. The sound switch toggles all
+effects. At room completion each remaining energy unit earns 100 points
+and sounds one pulse.
+
 ## Play the 22 Atari rooms
 
 The launcher reads the Datamost image in [corpora](../../corpora/mr-robot/atr).
@@ -56,9 +62,9 @@ pixels. The taller robot can hit enemies that the smaller sprite clears.
 ## Read the code
 
 Follow one frame through [Main](main.act), [PlayTick](play.act),
-[Paint](machine.act) and [AUDIO.Update](audio.act). Sound advances once
+[AUDIO.Update](audio.act) and [Paint](machine.act). Sound advances once
 per running tick. Redrawing the screen leaves effects alone. Pause mutes
-the current effect and preserves its remaining duration.
+all four voices and preserves their progress.
 
 `STEP` is a language keyword. [ROOM](room.act)
 expands a bounded record, then scans the 20 × 40 cells from bottom right
@@ -105,9 +111,11 @@ target/release/actionc --mode mir6502 --runtime standalone \
 "$py" tools/mr-robot/check.py "$DISK" --routes
 ```
 
-The [comparison](../../tools/mr-robot/check.py) runs the production loader
-and movement rules against the Atari program. Omit `--routes` to run the
-room, transporter and short movement checks alone. For full-machine
+The [comparison](../../tools/mr-robot/check.py) runs the production loader,
+movement rules and sound effects against the Atari program. The replay
+checks each active channel's frequency and control byte on running ticks,
+including all 116 frames of each trip through a transporter. Omit `--routes`
+to run the room, transporter and short movement checks alone. For full-machine
 checks, install Atari800 with its text monitor and SDL dummy video driver.
 Run on a POSIX host with the XEX files and matching listings from above.
 

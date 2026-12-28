@@ -5,6 +5,14 @@ import struct
 from pack import audit
 
 
+def voices(memory):
+    """Compare POKEY control and pitch, ignoring stale dividers on silent channels."""
+    return tuple(
+        (memory[p], memory[p + 1]) if memory[p + 1] else None
+        for p in range(0xD200, 0xD208, 2)
+    )
+
+
 class Original:
     def __init__(self, game, room):
         m = self.m = game.copy()
@@ -17,6 +25,7 @@ class Original:
 
     def advance(self, stick, fire, hits=0, random=0):
         m = self.m
+        self.transport_audio = []
         m[0x278] = stick ^ 15
         m[0xD010] = 1 - fire
         m[0xD20A] = random
@@ -35,6 +44,8 @@ class Original:
                 m[0x14] = (m[0x14] + 1) % 256
             if c.pc == 0x9B48:
                 m[0xD008 + c.x] = (hits >> c.x) & 1
+            if c.pc == 0x8BA0:  # After the transporter's channel 1 override.
+                self.transport_audio.append(voices(m))
             c.step()
         raise RuntimeError(f"Stalled at ${c.pc:04x}")
 
@@ -59,14 +70,18 @@ def trace(driver, game, room, steps, *, complete=False):
         m = original.m
         p = a["DRIVER_input"]
         ram[p : p + 4] = inputs
+        ram[0xD20A] = inputs[3]  # Match the original's random pitches.
         driver.until("DRIVER.Done")
+        prefix = f"Room {room}, tick {tick}, inputs {inputs.hex()}"
         # The original waits inside its transporter routine for 116 frames.
-        if driver.byte("PLAY_transit"):
-            for _ in range(116):
+        if original.transport_audio or driver.byte("PLAY_transit"):
+            audit.check(len(original.transport_audio) == driver.byte("PLAY_transit") == 116,
+                        f"{prefix} transport start")
+            for frame, audio in enumerate(original.transport_audio, 1):
+                audit.check(voices(ram) == audio, f"{prefix} transport sound {frame}")
                 driver.until("DRIVER.Done")
             audit.check(not driver.byte("PLAY_transit"), "Transport duration")
         actual = driver.byte("DRIVER_result")
-        prefix = f"Room {room}, tick {tick}, inputs {inputs.hex()}"
         audit.check(
             actual == expected, f"{prefix} outcome {actual} expected {expected}"
         )
@@ -74,6 +89,9 @@ def trace(driver, game, room, steps, *, complete=False):
             if complete:
                 audit.check(tick == len(steps), f"{prefix} unexpected early finish")
             return expected
+        actual_audio, expected_audio = voices(ram), voices(m)
+        audit.check(actual_audio == expected_audio,
+                    f"{prefix} sound {actual_audio} expected {expected_audio}")
         x, y, phase = struct.unpack_from("<hh4xB", ram, a["PLAY_robot"])
         for field, value, want in (
             ("x", x, m[0xAB] - 44),

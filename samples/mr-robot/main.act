@@ -5,12 +5,55 @@ USE MACHINE
 USE AUDIO
 USE PACK
 
+; Convert the remaining energy to points with a pulse every other frame.
+PROC RoomBonus()
+  AUDIO.Stop()
+  MACHINE.Paint()
+  WHILE PLAY.energy DO
+    MACHINE.WaitBlank()
+    PLAY.AwardBonus()
+    MACHINE.StatusLine()
+    AUDIO.Tone(50)
+    MACHINE.WaitBlank()
+    AUDIO.Pause()
+  OD
+RETURN
+
+PROC BlastDeath()
+  BYTE pitch
+
+  AUDIO.Stop()
+  pitch=BYTE(PLAY.robot.y)+72
+  WHILE pitch>=20 DO
+    AUDIO.Tone(pitch)
+    MACHINE.WaitBlank()
+    pitch==-4
+  OD
+  AUDIO.Pause()
+RETURN
+
+PROC WaitForFire(BYTE pressed)
+  DO
+    MACHINE.Sample()
+    AUDIO.GameOver()
+  UNTIL MACHINE.input.fire=pressed OD
+RETURN
+
+PROC GameOver()
+  AUDIO.Stop()
+  MACHINE.ShowGameOver()
+  WaitForFire(0)
+  WaitForFire(1)
+  WaitForFire(0)
+  PLAY.NewGame()
+RETURN
+
 PROC Main()
   BYTE index,paused,previousConsole
   PLAY.Outcome outcome
   ROOM.Status status
 
-  AUDIO.Stop()
+  AUDIO.Setup()
   MACHINE.Setup()
   PLAY.NewGame()
   index=0
@@ -47,22 +90,24 @@ PROC Main()
       ELSE
         outcome=PLAY.PlayTick(MACHINE.input)
         IF outcome=PLAY.Outcome.Running THEN
-          MACHINE.Paint()
           AUDIO.Update()
+          MACHINE.Paint()
         FI
       FI
     OD
 
     IF outcome=PLAY.Outcome.Cleared THEN
+      RoomBonus()
       index==+1
       IF index=PACK.RoomCount THEN index=0 FI
-    ELSEIF PLAY.lives THEN
-      PLAY.lives==-1
     ELSE
-      AUDIO.Stop()
-      MACHINE.GameOver()
-      PLAY.NewGame()
-      index=0
+      IF PLAY.floor=ROOM.Cell.Blast THEN BlastDeath() FI
+      IF PLAY.lives THEN
+        PLAY.lives==-1
+      ELSE
+        GameOver()
+        index=0
+      FI
     FI
   OD
 RETURN

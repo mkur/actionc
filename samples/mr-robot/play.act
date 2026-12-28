@@ -12,7 +12,8 @@ PUBLIC CARD score
 PUBLIC BYTE magnetic
 INT pull
 BYTE pressed,held
-Cell floor,above,below
+PUBLIC Cell floor
+Cell above,below
 BYTE row,col
 
 PUBLIC TYPE Enemy=[BYTE x,y,alive INT dx,dy]
@@ -20,8 +21,14 @@ PUBLIC Enemy ARRAY bots(4)
 PUBLIC BYTE cursor,shield,lives,energy,sound
 PUBLIC CARD thousands
 PUBLIC BYTE bounce,transit,destination
-PUBLIC TYPE Effect=ENUM [Quiet Pickup Takeoff Powered Hit]
-PUBLIC Effect cue
+; Several effects can start on the same tick. The mixer owns their durations.
+PUBLIC TYPE TickEvents=[BYTE ignite,blast,bonus,enemyBlast,enemyContact]
+PUBLIC TickEvents events
+
+PROC ClearEvents()
+  events.ignite=0 events.blast=0 events.bonus=0
+  events.enemyBlast=0 events.enemyContact=0
+RETURN
 
 PUBLIC PROC NewGame()
   score=0 thousands=0 lives=4 sound=1
@@ -33,6 +40,13 @@ PROC Credit(CARD value)
     score==-1000
     thousands==+1
     IF thousands=1000 THEN thousands=0 FI
+  FI
+RETURN
+
+PUBLIC PROC AwardBonus()
+  IF energy THEN
+    Credit(100)
+    energy==-1
   FI
 RETURN
 
@@ -48,6 +62,7 @@ PROC Ignite()
   fuse(nextBomb)=120
   nextBomb=(nextBomb+1) & 15
   burning==+1
+  events.ignite=1
 RETURN
 
 PROC Fuses()
@@ -59,7 +74,7 @@ PROC Fuses()
       IF fuse(i)=20 THEN
         Change(bombY(i),bombX(i),Cell.Blast)
         Credit(50)
-        cue=Effect.Hit
+        events.blast=1
       ELSEIF fuse(i)=0 THEN
         Change(bombY(i),bombX(i),Cell.Empty)
         burning==-1
@@ -106,6 +121,7 @@ PROC MoveEnemy(BYTE random)
       WHEN Cell.Pole THEN dy=1
       WHEN Cell.Blast THEN
         bots(cursor).alive=0
+        events.enemyBlast=1
         Credit(1000)
         RETURN
       WHEN Cell.Escalator THEN dy=-1
@@ -144,7 +160,7 @@ Outcome FUNC Resolve(BYTE hits)
       IF shield=0 THEN RETURN(Outcome.Died) FI
       bots(i).alive=0
       Credit(500)
-      cue=Effect.Hit
+      events.enemyContact=1
       EXIT
     FI
     i==-1
@@ -161,7 +177,7 @@ PUBLIC PROC Enter()
   nextBomb=0 burning=0
   shield=0 energy=99 bounce=0
   transit=0 destination=0 magnetic=0
-  cue=Effect.Quiet
+  ClearEvents()
   robot.x=4*spawn.x
   robot.y=8*(spawn.y+1)
   robot.peak=robot.y
@@ -216,13 +232,12 @@ PROC TakeItem()
           CASE tile OF
           WHEN Cell.MagnetL THEN pull=-1 magnetic=255
           WHEN Cell.MagnetR THEN pull=1 magnetic=255
-          WHEN Cell.Power THEN shield=255
-          WHEN Cell.Life THEN lives==+1
+          WHEN Cell.Power THEN shield=255 events.bonus=1
+          WHEN Cell.Life THEN lives==+1 events.bonus=1
           ELSE sound=sound XOR 1
           ESAC
           Change(y,x,Cell.Empty)
           Credit(100)
-          cue=Effect.Powered
           RETURN
         FI
       FI
@@ -243,7 +258,6 @@ PROC Contact()
     Change(row,col,Cell.Spent)
     remaining==-1
     Credit(10)
-    cue=Effect.Pickup
   ELSEIF floor=Cell.Bomb THEN
     Ignite()
   FI
@@ -309,7 +323,6 @@ PROC Climb()
 RETURN
 
 PROC Launch()
-  cue=Effect.Takeoff
   robot.phase=31
   robot.state=Motion.Jumping
 RETURN
@@ -411,7 +424,7 @@ RETURN
 PUBLIC Outcome FUNC PlayTick(TickInput input)
   Clean()
   tick==+1
-  cue=Effect.Quiet
+  ClearEvents()
   MoveEnemy(input.random)
   IF transit THEN
     Fuses()
@@ -435,10 +448,7 @@ PUBLIC Outcome FUNC PlayTick(TickInput input)
   FI
   IF (robot.y & 7)=0 THEN
     Contact()
-    IF remaining=0 THEN
-      WHILE energy DO Credit(100) energy==-1 OD
-      RETURN(Outcome.Cleared)
-    FI
+    IF remaining=0 THEN RETURN(Outcome.Cleared) FI
     IF robot.state=Motion.Climbing THEN robot.state=Motion.Walking FI
   FI
   CASE robot.state OF
