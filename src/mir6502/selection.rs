@@ -296,19 +296,31 @@ impl Driver {
                 selected = selected.guard_checkpoint(true);
             }
         }
-        for &family in families {
+        // An indirect copy expansion can erase the named-read proof needed by
+        // scalar captures. In that case the two batches compete at the same
+        // baseline. Each still owns exactly one slot and its normal checks.
+        let mut competing_copy: Option<(PreparedProgram, String, Vec<Witness>)> = None;
+        for (index, &family) in families.iter().enumerate() {
             if !family.enabled(config) {
                 continue;
             }
             self.seed.replace(selected.prefix.clone());
             self.attempts.set(0);
+            let may_compete = family == Family::Copy
+                && families.get(index + 1) == Some(&Family::Scalar)
+                && Family::Scalar.enabled(config);
+            let prior = self.witnesses.borrow().len();
             let choice = selected.choice.as_ref().unwrap();
             let input = choice.source.clone();
             let mut visit = choice.settings.clone();
             family.configure(&mut visit, Some(config));
             let guarded = selected.guarded;
             self.winner = Some(Box::new(selected));
-            let result = family.select(&self, input, &visit, origin, runtime, true, trace);
+            let capture = (may_compete || competing_copy.is_some())
+                && materialize::stats::reporting_enabled(config);
+            let (result, report) = materialize::stats::capture(capture, || {
+                family.select(&self, input, &visit, origin, runtime, true, trace)
+            });
             selected = match result {
                 Ok(p) => {
                     // Cell elision may rely on observations in other routines.
@@ -342,6 +354,42 @@ impl Driver {
                 Err(_) if self.attempts.get() > 0 => *self.winner.take().unwrap(),
                 Err(errors) => return Err(errors),
             };
+            if may_compete
+                && self.winner.as_ref().is_some_and(|baseline| {
+                    let before = baseline.choice.as_ref().unwrap();
+                    let after = selected.choice.as_ref().unwrap();
+                    !Rc::ptr_eq(before, after)
+                        && materialize::scalar_captures::loses_store_elision(
+                            &before.source,
+                            &after.source,
+                            config,
+                        )
+                })
+            {
+                let proofs = self.witnesses.borrow_mut().split_off(prior);
+                competing_copy = Some((selected, report, proofs));
+                selected = *self.winner.take().unwrap();
+                continue;
+            }
+            if let Some((copy, copy_report, proofs)) = competing_copy.take() {
+                let keep_copy = copy
+                    .measure(origin, trace)
+                    .zip(selected.measure(origin, trace))
+                    .is_some_and(|(a, b)| a.no_larger_than(&b));
+                trace.count("copy_scalar_competitions", 1);
+                trace.event(
+                    "copy-scalar-choice",
+                    || serde_json::json!({"copy":keep_copy}),
+                );
+                if keep_copy {
+                    self.witnesses.borrow_mut().truncate(prior);
+                    self.witnesses.borrow_mut().extend(proofs);
+                    selected = copy;
+                    materialize::stats::publish(&copy_report);
+                    continue;
+                }
+            }
+            materialize::stats::publish(&report);
         }
         materialize::stats::publish(&selected.choice.as_ref().unwrap().report);
         Ok(selected)
@@ -479,4 +527,200 @@ fn evaluate(
         trace.snapshot("helper-resolution", &materialized);
         Ok(preparation::PreparedProgram::new(materialized, input))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir6502::analysis::loop_motion::tests::program;
+    use crate::mir6502::trace::Mir6502Trace;
+
+    #[test]
+    fn unchanged_call_loses_its_proof_if_a_parameter_moves_into_zero_page() {
+        use crate::mir6502::{MirFixedZpSlot, MirParamBinding, MirParamHome, MirStorageBase};
+        let source = crate::mir6502::analysis::call_predicates::tests::program();
+        let runtime = Runtime::ActionCart;
+        let trace = Trace::disabled();
+        let mut driver = Driver::new(true);
+        let config = Mir6502Config::optimized();
+        let mut off = config.clone();
+        Family::Call.configure(&mut off, None);
+        let ordinary = driver
+            .fixed(source.clone(), &off, 0x3000, runtime, &trace)
+            .unwrap();
+        driver.winner = Some(Box::new(ordinary));
+        let winner = Family::Call
+            .select(&driver, source, &config, 0x3000, runtime, false, &trace)
+            .unwrap();
+        assert!(winner.guarded);
+        let accepted = &winner.choice.as_ref().unwrap().source;
+        let valid = |image: &MirProgram| {
+            driver
+                .witnesses
+                .borrow()
+                .iter()
+                .all(|proof| proof(accepted, image))
+        };
+        assert!(valid(&winner));
+        let mut moved = winner.program.clone();
+        let frame = &mut moved
+            .routines
+            .iter_mut()
+            .find(|r| r.name == "Forward")
+            .unwrap()
+            .frame;
+        frame.parameter_homes = Some(
+            frame
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, slot)| {
+                    let MirStorageBase::Param(param) = slot.base else {
+                        panic!()
+                    };
+                    MirParamBinding {
+                        param,
+                        home: MirParamHome::ZeroPage(MirFixedZpSlot(0x84 + 2 * i as u8)),
+                    }
+                })
+                .collect(),
+        );
+        assert!(!valid(&moved));
+        assert!(valid(&winner));
+    }
+
+    #[test]
+    fn expanding_a_copy_must_not_hide_named_reads_from_pending_argument_captures() {
+        for (plain, copy_wins) in [
+            ("", true),
+            ("PROC Plain() result=Make(number,42) RETURN", false),
+        ] {
+            let input = program(&format!(
+                "TYPE Pair=[CARD first BYTE second]
+             Pair result
+             CARD number
+             CARD FUNC Change()
+               number=999
+             RETURN(7)
+             Pair FUNC Make(CARD n BYTE b)
+               Pair item
+               item.first=n item.second=b
+             RETURN(item)
+             {plain}
+             PROC Nested()
+               result=Make(number,Change())
+             RETURN
+             PROC Main()
+             RETURN",
+            ));
+            let mut cfg = Mir6502Config::optimized();
+            cfg.enable_scalar_capture_call_elision = false;
+            cfg.enable_scalar_capture_pointer_elision = false;
+            let run = |families: &[Family]| {
+                let session = Mir6502Trace::default();
+                let selected = Driver::new(true)
+                    .bounded(
+                        families,
+                        None,
+                        input.clone(),
+                        &cfg,
+                        0x3000,
+                        Runtime::ActionCart,
+                        &session.context(),
+                    )
+                    .unwrap();
+                let bytes = crate::mir6502::PreEmission::new(&selected, 0x3000)
+                    .measure(&Trace::disabled())
+                    .unwrap()
+                    .bytes();
+                (bytes, session.manifest()["work"].clone())
+            };
+            let (copy, ordinary) = run(&[Family::Copy]);
+            let (both, prioritized) = run(&[Family::Copy, Family::Scalar]);
+            if copy_wins {
+                assert_eq!(both, copy);
+            } else {
+                assert!(both < copy, "{both} vs {copy}");
+            }
+            assert_eq!(prioritized["copy_scalar_competitions"], 1);
+            assert!(ordinary.get("copy_scalar_competitions").is_none());
+            assert_eq!(prioritized["materializations"], 3);
+        }
+    }
+
+    #[test]
+    fn four_nonempty_batches_cost_five_runs_independent_of_site_count() {
+        for extra in [
+            "",
+            "PROC More(BYTE POINTER q) IF index<=q^ THEN result=8 ELSE result=3 FI RETURN",
+        ] {
+            let input = program(&format!(
+                "MODULE
+                TYPE Maybe=VARIANT [NONE SOME [CARD value]]
+                CARD answer
+                BYTE index=$E0,result=$0680
+                CARD FUNC Count(CARD bound)
+                  CARD ordinal
+                  LET CARD capacity=bound
+                  ordinal=0
+                  WHILE ordinal<(capacity RSH 3) DO ordinal==+1 OD
+                RETURN(ordinal)
+                PROC Keep(BYTE POINTER p)
+                  IF index<=p^ THEN result=17 ELSE result=29 FI
+                RETURN
+                {extra}
+                Maybe FUNC Make(CARD n BYTE flag)
+                  IF n=0 THEN RETURN(Maybe.NONE) FI
+                RETURN(Maybe.SOME(n))
+                PROC Main()
+                  Keep($2000) answer=Count(answer)
+                  LET sample=Make(CARD(@Main),result)
+                  CASE sample OF
+                  WHEN Maybe.SOME(value) THEN answer=value
+                  WHEN Maybe.NONE THEN answer=0
+                  ESAC
+                RETURN"
+            ));
+            let mut cfg = Mir6502Config::optimized();
+            cfg.enable_constructor_store_elision = false;
+            cfg.enable_scalar_capture_call_elision = false;
+            cfg.enable_scalar_capture_pointer_elision = false;
+            let families = [
+                Family::Motion,
+                Family::Copy,
+                Family::Scalar,
+                Family::Captured,
+            ];
+            let session = Mir6502Trace::default();
+            let selected = Driver::new(true)
+                .bounded(
+                    &families,
+                    None,
+                    input,
+                    &cfg,
+                    0x3000,
+                    Runtime::ActionCart,
+                    &session.context(),
+                )
+                .unwrap();
+            let work = &session.manifest()["work"];
+            assert_eq!(work["selection_batches"], 4, "{work}");
+            assert_eq!(work["materializations"], 5);
+            assert!(selected.guarded && selected.checkpoint().is_none());
+            let decisions: Vec<_> = session
+                .events()
+                .iter()
+                .filter(|e| e.kind == "selection")
+                .map(|e| e.data["stage"].as_str().unwrap().to_owned())
+                .collect();
+            for name in [
+                "loop_motion",
+                "copy_values",
+                "scalar_captures",
+                "captured_comparisons",
+            ] {
+                assert_eq!(decisions.iter().filter(|stage| *stage == name).count(), 1);
+            }
+        }
+    }
 }

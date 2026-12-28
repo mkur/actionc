@@ -597,6 +597,10 @@ pub(in crate::mir6502) struct Cost {
     homes: BTreeMap<RoutineId, usize>,
 }
 impl Cost {
+    pub(in crate::mir6502) fn no_larger_than(&self, other: &Self) -> bool {
+        self.bytes <= other.bytes
+    }
+
 #[allow(dead_code)]
     pub(super) fn measure(program: &MirProgram, origin: u16) -> Option<Self> {
     Self::measure_traced(program, origin, &crate::mir6502::trace::Trace::disabled())

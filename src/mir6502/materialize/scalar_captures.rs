@@ -418,6 +418,21 @@ fn ordinary_global_load(op: &MirOp, globals: &[MirGlobal]) -> bool {
     })
 }
 
+/// Expanding a nonvolatile copy through a pointer can turn a named-read
+/// program into one containing opaque stores. Preserve the stronger contract
+/// only if the pending scalar batch can actually use it to eliminate stores.
+/// This is source discovery only. No materialization or cost probe is allowed.
+pub(in crate::mir6502) fn loses_store_elision(
+    before: &MirProgram,
+    after: &MirProgram,
+    config: &Mir6502Config,
+) -> bool {
+    before.routines.iter().any(|r| r.frame.locals.iter().any(|s| enabled(s, config)))
+        && private_cells::has_only_named_reads(before)
+        && !private_cells::has_only_named_reads(after)
+        && !select(&mut before.clone(), config).kept.is_empty()
+}
+
 fn select(program: &mut MirProgram, config: &Mir6502Config) -> Selection {
     let mut selection = Selection {
         forwarded: forward_loads(program, config),
