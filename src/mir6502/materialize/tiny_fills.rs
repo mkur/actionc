@@ -380,6 +380,140 @@ fn candidate(
     })
 }
 
+/// A one-byte range has no loop. Only the computed store changes here.
+/// In particular the address may also have been saved into another cell.
+pub(super) fn singleton(
+    r: &MirRoutine,
+    block: &MirBlock,
+    at: usize,
+    defs: &crate::mir6502::analysis::use_def::MirTempUseDefIndex,
+) -> Option<MirOp> {
+    use crate::mir6502::analysis::{sites::MirSite, use_def::MirTempLane};
+    let MirOp::Store {
+        dst:
+            MirAddr::ComputedIndex {
+                base,
+                index,
+                elem_size: 1,
+                offset,
+            },
+        src,
+        width: MirWidth::Byte,
+    } = block.ops.get(at)?
+    else {
+        return None;
+    };
+    let displacement = constant(index)?.checked_add(*offset)?;
+    let value = u8::try_from(constant(src)?).ok()?;
+    let mut before = at;
+    let mut address = base;
+    loop {
+        let MirValue::Def(MirDef::VTemp(temp)) = address else {
+            return None;
+        };
+        let site = |byte| {
+            Some(
+                defs.unique_definition(MirTempLane { temp: *temp, byte })?
+                    .site,
+            )
+        };
+        let MirSite::Op {
+            block: id,
+            op_index,
+        } = site(0)?
+        else {
+            return None;
+        };
+        if id != block.id || op_index >= before || at - op_index > 64 || site(0) != site(1) {
+            return None;
+        }
+        // Keep this straight-line recognition local even if other users of
+        // the address are present. No machine or memory barrier may intervene.
+        if !block.ops[op_index + 1..before].iter().all(|op| {
+            matches!(
+                op,
+                MirOp::Store {
+                    dst: MirAddr::Direct(MirMem::Local { .. }),
+                    src: MirValue::Def(MirDef::VTemp(_)),
+                    width: MirWidth::Word
+                }
+            )
+        }) {
+            return None;
+        }
+        match &block.ops[op_index] {
+            // Raw MIR can still reload the word just saved. Only bypass an
+            // adjacent ordinary store/load pair. Neither operation is erased.
+            MirOp::Load {
+                src: MirAddr::Direct(MirMem::Local { id, offset: 0 }),
+                width: MirWidth::Word,
+                ..
+            } => {
+                let slot = local(r, *id)?;
+                let saved = op_index.checked_sub(1)?;
+                let MirOp::Store {
+                    dst:
+                        MirAddr::Direct(MirMem::Local {
+                            id: cell,
+                            offset: 0,
+                        }),
+                    src,
+                    width: MirWidth::Word,
+                } = &block.ops[saved]
+                else {
+                    return None;
+                };
+                if cell != id
+                    || slot.scalar_width != Some(MirWidth::Word)
+                    || slot.storage_size != 2
+                    || slot.init.is_some()
+                {
+                    return None;
+                }
+                address = src;
+                before = saved;
+            }
+            MirOp::Move {
+                src,
+                width: MirWidth::Word,
+                ..
+            } => {
+                address = src;
+                before = op_index;
+            }
+            MirOp::LeaAddr {
+                target: MirMem::Local { id, offset },
+                width: MirWidth::Word,
+                ..
+            } => {
+                let slot = local(r, *id)?;
+                let byte = offset.checked_add(displacement)?;
+                if !slot.mutable
+                    || byte >= slot.storage_size
+                    || matches!(
+                        slot.init,
+                        Some(
+                            MirStorageInit::Descriptor { .. }
+                                | MirStorageInit::RoutineAddress { .. }
+                        )
+                    )
+                {
+                    return None;
+                }
+                return Some(MirOp::Store {
+                    dst: MirAddr::Direct(MirMem::Local {
+                        id: *id,
+                        offset: byte,
+                    }),
+                    src: MirValue::ConstU8(value),
+                    width: MirWidth::Byte,
+                });
+            }
+            _ => return None,
+        }
+    }
+}
+
 fn local(r: &MirRoutine, id: LocalId) -> Option<&MirStorageSlot> {
     r.frame
         .locals
@@ -458,6 +592,72 @@ mod tests {
             ),
             optimized,
         )
+    }
+
+    #[test]
+    fn singleton_replaces_only_the_indexed_byte() {
+        use crate::mir6502::analysis::use_def::MirTempUseDefIndex;
+        for optimized in [false, true] {
+            let program = variant(1, optimized);
+            let r = program.routines.iter().find(|r| r.name == "Make").unwrap();
+            let b = &r.blocks[0];
+            let at = b
+                .ops
+                .iter()
+                .position(|op| {
+                    matches!(
+                        op,
+                        MirOp::Store {
+                            dst: MirAddr::ComputedIndex { .. },
+                            ..
+                        }
+                    )
+                })
+                .unwrap();
+            for mode in 0..8 {
+                let mut input = r.clone();
+                let block = &mut input.blocks[0];
+                let MirOp::Store {
+                    dst:
+                        MirAddr::ComputedIndex {
+                            index,
+                            elem_size,
+                            offset,
+                            ..
+                        },
+                    src,
+                    width,
+                } = &mut block.ops[at]
+                else {
+                    unreachable!()
+                };
+                match mode {
+                    0 => {}
+                    1 => *src = MirValue::ConstU8(93),
+                    2 => *offset = 1,
+                    3 => *offset = u16::MAX,
+                    4 => *elem_size = 2,
+                    5 => *width = MirWidth::Word,
+                    6 => *index = MirValue::Def(MirDef::Reg(MirReg::A)),
+                    _ => block.ops.push(block.ops[0].clone()),
+                }
+                let defs = MirTempUseDefIndex::from_routine(&input);
+                let block = &mut input.blocks[0];
+                let Some(op) = singleton(r, block, at, &defs) else {
+                    assert!(mode >= 2, "{mode} optimized={optimized}");
+                    continue;
+                };
+                assert!(mode < 2);
+                assert!(
+                    matches!(op,MirOp::Store{dst:MirAddr::Direct(MirMem::Local{offset:1,..}),src:MirValue::ConstU8(n),..} if n==if mode==0 {0}else{93})
+                );
+                block.ops[at] = op;
+                assert!(singleton(r, block, at, &defs).is_none());
+                let mut changed = program.clone();
+                *changed.routines.iter_mut().find(|s| s.id == r.id).unwrap() = input;
+                crate::mir6502::verify_program(&changed, MirPhase::PreMaterialization).unwrap();
+            }
+        }
     }
 
     #[test]
