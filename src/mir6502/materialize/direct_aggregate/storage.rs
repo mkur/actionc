@@ -117,7 +117,7 @@ fn writes(
     Some(result)
 }
 
-pub(super) fn remove(p: &mut MirProgram, batch: &mut Batch) {
+pub(super) fn remove(p: &mut MirProgram, batch: &mut Batch) -> bool {
     for r in &p.routines {
         let Some(c) = batch.changes.get_mut(&r.id) else {
             continue;
@@ -179,6 +179,12 @@ pub(super) fn remove(p: &mut MirProgram, batch: &mut Batch) {
             });
         }
     }
+    let control = ObjectAddressControl::new(p);
+    batch.changes.iter().all(|(&owner, c)| {
+        c.protected
+            .keys()
+            .all(|&id| control.compiler_controls_address(owner, &MirMem::Local { id, offset: 0 }))
+    })
 }
 
 fn range(object: &SourceStorage, owner: RoutineId, local: LocalId, slot: MirStorageId) -> bool {
@@ -203,7 +209,7 @@ pub(super) fn valid(
     if batch.changes.values().all(|c| c.protected.is_empty()) {
         return Ok(());
     }
-    let control = ObjectAddressControl::new(trial);
+
     let observations = parameter_homes::resolve_sources(&[
         (original, &old.memory),
         (trial, &new.memory),
@@ -211,19 +217,19 @@ pub(super) fn valid(
         (&new.program, &new.memory),
     ])
     .map_err(|_| "unknown-observer")?;
+    if batch.changes.values().any(|c| !c.homes.is_empty()) {
+        relocation(old, new, &observations)?;
+    }
     for (&owner, c) in &batch.changes {
         for (&local, &(slot, size)) in &c.protected {
-            if !control.compiler_controls_address(
-                owner,
-                &MirMem::Local {
-                    id: local,
-                    offset: 0,
-                },
-            ) {
-                return Err("escaped-cell");
-            }
-            for image in [old, new] {
+            for (image, removed) in [(old, false), (new, c.homes.contains(&local))] {
                 let inventory = image.memory.source_storage().ok_or("missing-inventory")?;
+                if removed {
+                    if inventory.iter().any(|s| range(s, owner, local, slot)) {
+                        return Err("unexpected-cell");
+                    }
+                    continue;
+                }
                 let record = inventory
                     .iter()
                     .find(|s| range(s, owner, local, slot))
@@ -251,6 +257,73 @@ pub(super) fn valid(
                     return Err("observed-cell");
                 }
             }
+        }
+    }
+    Ok(())
+}
+/// Removing every write still leaves a declaration. Recheck all remaining
+/// references on the rewritten program before compacting an ordinary frame.
+pub(super) fn compact(p: &mut MirProgram, batch: &mut Batch) {
+    let control = ObjectAddressControl::new(p);
+    for r in &p.routines {
+        let Some(c) = batch.changes.get_mut(&r.id) else {
+            continue;
+        };
+        if r.frame.local_homes.is_some()
+            || !r.frame.fixed_locals.is_empty()
+            || r.frame
+                .locals
+                .iter()
+                .any(|s| matches!(s.base, MirStorageBase::LocalAlias { .. }))
+        {
+            continue;
+        }
+        for (&id, &(key, size)) in &c.protected {
+            let Some(s) = slot(r, id) else { continue };
+            if s.id != key
+                || s.storage_size != size
+                || s.init.is_some()
+                || !control.compiler_controls_address(r.id, &MirMem::Local { id, offset: 0 })
+                || r.blocks.iter().any(|b| {
+                    mentions(&classify_terminator(&b.terminator).memory, id)
+                        || b.ops.iter().any(|op| mentions(&classify_op(op).memory, id))
+                })
+            {
+                continue;
+            }
+            c.homes.insert(id);
+        }
+    }
+    for r in &mut p.routines {
+        if let Some(c) = batch.changes.get(&r.id) {
+            r.frame
+                .locals
+                .retain(|s| !matches!(s.base,MirStorageBase::Local(id) if c.homes.contains(&id)));
+        }
+    }
+}
+
+fn observed(record: &SourceStorage, observations: &[(u16, u16)]) -> bool {
+    observations
+        .iter()
+        .any(|&(a, n)| n > 0 && (record.contains(a) || record.address.wrapping_sub(a) < n))
+}
+
+fn relocation(
+    old: &Executable,
+    new: &Executable,
+    observations: &[(u16, u16)],
+) -> Result<(), &'static str> {
+    let before = old.memory.source_storage().ok_or("missing-inventory")?;
+    let after = new.memory.source_storage().ok_or("missing-inventory")?;
+    for a in before {
+        if let Some(b) = after
+            .iter()
+            .find(|b| b.object == a.object && b.offset == a.offset)
+            && (a.address != b.address || a.bytes != b.bytes)
+            && (observed(a, observations) || observed(b, observations))
+        {
+            return Err("observed-move");
         }
     }
     Ok(())
