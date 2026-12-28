@@ -66,6 +66,24 @@ impl Game {
     fn until_pc(&mut self, pc: u16) {
         self.run_to(pc, |_, _| {});
     }
+    // Replace the input record immediately after the hardware sampler returns.
+    fn input(&mut self, buttons: u8, stick: u8, fire: u8, hits: u8) {
+        self.until_pc(self.return_pc());
+        self.write(self.addr("MACHINE_console"), buttons);
+        let input = self.addr("MACHINE_input");
+        for (i, value) in [stick, fire, hits, 0].into_iter().enumerate() {
+            self.write(input + i as u16, value);
+        }
+    }
+
+    fn start_practice(&mut self) {
+        self.until("MACHINE.Sample");
+        self.input(7, 0, 1, 0);
+        self.until("MACHINE.Sample");
+        self.input(7, 0, 0, 0);
+        self.until("ROOM.IndexMarkers");
+    }
+
     fn return_pc(&self) -> u16 {
         // The 6502 stacks the address one byte before the next instruction.
         let stack = 0x100 + u16::from(self.vm.cpu().registers().sp);
@@ -359,6 +377,30 @@ fn magnets_pull_every_four_ticks_and_housings_support_weight() {
 
 const AUDF1: u16 = 0xd200;
 
+#[test]
+fn practice_title_waits_for_release_and_consumes_fire() {
+    let mut game = Game::from_image(Game::practice_image());
+    game.until("MACHINE.Sample");
+    // Neither horizontal movement nor SELECT can leave the single practice room.
+    for (buttons, stick, fire) in [(7, 4, 0), (5, 8, 0), (7, 0, 1), (7, 0, 1)] {
+        game.input(buttons, stick, fire, 0);
+        game.until("MACHINE.Sample");
+        assert_eq!(game.read(0x02f4), 0x98, "title font");
+        assert_eq!(game.read(game.addr("PLAY_tick")), 0);
+        for (i, c) in b"PRACTICE".iter().enumerate() {
+            assert_eq!(game.read(0xa2a8 + 6 + i as u16), c + 32);
+        }
+    }
+    game.input(7, 0, 0, 0);
+    game.until("MACHINE.Sample");
+    assert_eq!(game.read(0x02f4), 0xa4, "game font");
+    assert_eq!(game.word("ROOM_remaining"), 52);
+    game.input(7, 0, 0, 0);
+    game.until("MACHINE.Sample");
+    assert_eq!(game.read(game.addr("PLAY_tick")), 1);
+    assert_eq!(game.read(game.addr("PLAY_robot") + 8), 255, "no jump");
+}
+
 impl Game {
     fn with_audio_trace() -> Self {
         Self::with_audio_room(|_| {})
@@ -366,7 +408,7 @@ impl Game {
 
     fn with_audio_room(setup: impl FnOnce(&mut Game)) -> Self {
         let mut game = Self::from_image(Self::practice_image());
-        game.until("ROOM.IndexMarkers");
+        game.start_practice();
         setup(&mut game);
         game.until("MACHINE.Show");
         // POKEY reads at these addresses return paddle inputs. Trace writes instead.
@@ -397,12 +439,7 @@ impl Game {
 
     fn audio_frame_with_hits(&mut self, buttons: u8, fire: u8, hits: u8) -> Voices {
         let sample = self.vm.cpu().registers().pc;
-        self.until_pc(self.return_pc());
-        self.write(self.addr("MACHINE_console"), buttons);
-        let input = self.addr("MACHINE_input");
-        for (i, value) in [0, fire, hits, 0].into_iter().enumerate() {
-            self.write(input + i as u16, value);
-        }
+        self.input(buttons, 0, fire, hits);
         self.until_pc(sample);
         self.voices()
     }
@@ -592,13 +629,14 @@ fn routine_costs<'a>(listing: &'a str, cycles: &[u64]) -> Vec<(u64, &'a str, usi
 fn practice_frame_cost() {
     let image = Game::practice_image();
     let bytes = image.object_bytes().len();
-    assert!(bytes <= 13_250, "practice XEX grew to {bytes} bytes");
+    // Includes the disk-free title font, logo and animated conveyor.
+    assert!(bytes <= 14_500, "practice XEX grew to {bytes} bytes");
     for (actors, play_limit, draw_limit, peak_limit) in [
         (false, 365_000, 130_000, 9_000),
         (true, 435_000, 540_000, 17_300),
     ] {
         let mut game = Game::from_image(image);
-        game.until("ROOM.IndexMarkers");
+        game.start_practice();
         if actors {
             let grid = game.word("ROOM_cells");
             // Four markers over the upper walkway. Draw against nonblank

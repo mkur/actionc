@@ -53,6 +53,8 @@ Three files contain assembled data.
 - `ending.bin` and `title.bin` are 40 × 20 screen codes decoded by the
   original game from the two records after the playable rooms. Render
   both in ANTIC 4 using `tiles.bin` for the ending and `text.bin` for the title.
+  The generated `ATARIART.logo` keeps columns 7 through 33 of the first
+  11 title rows. The game draws the conveyor and room selector below them.
 
 The PNG sheets show the shapes at integer scale. Colors are illustrative.
 The game varies playfield hues, blinks tile 7 and masks the shield with

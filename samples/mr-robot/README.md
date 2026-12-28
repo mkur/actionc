@@ -5,10 +5,16 @@ Use a 64 KB PAL XL/XE with BASIC disabled and an emulator supported by
 22 rooms with the original Atari artwork and display list interrupts
 (DLIs) for the playfield colors.
 
-Use joystick 1 to move and climb. Press fire to jump or activate a
-transporter. Press SELECT to pause or resume. After game over, press
-and release fire to start again. On the practice route, clear the lower
-walkway, return to the ladder, climb and sweep the upper walkway.
+On the title screen, move joystick 1 **left or right** to choose any of
+the 22 rooms. Hold the stick to scroll, or tap SELECT to advance one room.
+The list wraps in both directions. Press and release **fire or START** to
+play. Practice mode has one room and goes straight to the start prompt.
+
+During play, use the joystick to move and climb. Press fire to jump or
+activate a transporter. Press SELECT to pause or resume. After game over,
+press and release fire to return to the title. On the practice route,
+clear the lower walkway, return to the ladder, climb and sweep the upper
+walkway.
 
 Clear all the lights before energy runs out. The status strip shows the
 room, remaining lights, score, spare lives (L) and energy (E). Energizers
@@ -60,6 +66,10 @@ white text on a black background. GTIA detects hits against the player
 pixels. The taller robot can hit enemies that the smaller sprite clears.
 
 ## Read the code
+
+[ChooseRoom](main.act) runs the selector while [MACHINE](machine.act)
+draws the title and moves the robot along the belt. The Atari build uses
+the logo from the supplied disk. The sample build draws its own letters.
 
 Follow one frame through [Main](main.act), [PlayTick](play.act),
 [AUDIO.Update](audio.act) and [Paint](machine.act). Sound advances once
@@ -124,8 +134,8 @@ Run on a POSIX host with the XEX files and matching listings from above.
 "$py" tools/mr-robot/pal.py --progression > "$out/progress.csv"
 ```
 
-The first command tests practice, rendering, pause, live death and retry,
-game over and restart. Without `--original` it only needs the practice
+The first command tests practice, room selection, rendering, pause, live
+death and retry, game over and restart. Without `--original` it only needs the practice
 build. The second runs a continuous 22-room session. The monitor supplies
 controls and a deterministic decision byte at the return from input
 sampling. GTIA supplies the collisions. The synthetic overlap test runs
@@ -146,12 +156,13 @@ target/release/actionc --mode mir6502 --runtime standalone -O3 \
 "$py" tools/mr-robot/pal.py --original-graphics --progression > "$out/atari-progress.csv"
 ```
 
-The first PAL check samples the live GTIA colors on all 20 playfield rows
-and the status strip, then checks the palette after vertical blank. It
-compares video memory against the raw extracts and checks the robot's
-footing, missile alignment and shield animation. Both 22-room builds
-also check room 1 during the upper bot's first move. The
-monitor stops on scanlines 64, 72 and 199 to catch an erased bot or a
+The first PAL check compares the title logo with the disk image, tests
+room selection and starts directly in room 22. It also samples the live
+GTIA colors on all 20 playfield rows and the status strip, then checks
+the palette after vertical blank. It compares video memory against the raw
+extracts and checks the robot's footing, missile alignment and shield animation.
+Both 22-room builds also check room 1 during the upper bot's first move.
+The monitor stops on scanlines 64, 72 and 199 to catch an erased bot or a
 partially updated glyph before the next input sample. The progression
 uses [alternate inputs](../../tools/mr-robot/routes/atari) in the
 11 rooms where the original player shape changes the route. Both keep

@@ -12,7 +12,8 @@ from check import BUILD, ROOT, symbols
 
 
 class Atari:
-    def __init__(self, stem):
+    def __init__(self, stem, *, title=False):
+        self.title = title
         self.dir = tempfile.TemporaryDirectory(dir=BUILD)
         self.work = Path(self.dir.name)
         (self.work / "config").write_text(
@@ -61,6 +62,8 @@ class Atari:
     def __enter__(self):
         try:
             self.wait()
+            if not self.title:
+                self.press_fire()
             return self
         except BaseException:
             self.close()
@@ -113,6 +116,10 @@ class Atari:
             self.command(f"C {p:04x} {stick:02x} {fire:02x}\nG\nCONT")
             self.wait()
 
+    def press_fire(self):
+        self.run(0, fire=1)
+        self.run(0)
+
     def state(self):
         data = self.read(0x3000, 0x7000)
 
@@ -128,6 +135,52 @@ class Atari:
             value("ROOM_remaining", 2),
             value("MACHINE.missed", 2),
         )
+
+
+def title_screen(stem):
+    with Atari(stem, title=True) as atari:
+        def check_room(level):
+            digits = bytes(c + 32 for c in f"{level:02}".encode())
+            if atari.read(0xA2A8 + 12, 2) != digits:
+                raise AssertionError(f"Expected room {level} on the title")
+
+        def console(button):
+            atari.command(f"C {atari.addr['MACHINE_console']:04x} {button:02x}")
+            atari.run(0)
+
+        if stem == "atari":
+            title = (BUILD / "graphics/title.bin").read_bytes()
+            if atari.read(0xA000, 11 * 40) != title[:11 * 40]:
+                raise AssertionError("Title logo differs from the original screen")
+        check_room(1)
+        robot = atari.read(atari.addr["MACHINE_walker"], 1)
+        atari.run(4, 17)
+        check_room(22)
+        if robot == atari.read(atari.addr["MACHINE_walker"], 1):
+            raise AssertionError("Title robot did not walk")
+        atari.run(4)
+        check_room(21)
+        atari.run(8)
+        check_room(22)
+        atari.run(0)
+        console(5)
+        console(5)
+        check_room(1)
+        console(7)
+        atari.run(4)
+        check_room(22)
+        if stem == "atari":
+            console(6)
+            console(7)
+        else:
+            atari.run(0, 3, 1)
+            check_room(22)
+            atari.run(0)
+        if atari.state() != (22, 68, 72, 64, 0):
+            raise AssertionError(("Starting room", atari.state()))
+        if atari.read(0x0230, 2) != b"\x50\xa3" or atari.read(0x02F4, 1) != b"\xa4":
+            raise AssertionError("Title display list or font survived room entry")
+    print("PAL title, wraparound, held input and direct start in room 22 passed")
 
 
 def practice():
@@ -207,8 +260,10 @@ def restart():
         if atari.read(0xA325, 9) != bytes(c + 32 for c in b"GAME OVER"):
             raise AssertionError("Missing game over message")
         atari.run(0)
-        atari.run(0, 1, 1)
-        atari.run(0)
+        atari.press_fire()
+        if atari.read(0xA2A8 + 6, 4) != bytes(c + 32 for c in b"ROOM"):
+            raise AssertionError("Game over did not return to the title")
+        atari.press_fire()
         if (
             atari.state() != (1, 4, 152, 110, 0)
             or atari.read(addr["PLAY_lives"], 1)[0] != 4
@@ -511,11 +566,13 @@ if __name__ == "__main__":
     if args.progression:
         progression(args.original_graphics)
     elif args.original_graphics:
+        title_screen("atari")
         original_graphics()
     else:
         practice()
         pause_and_redraw()
         if args.original:
+            title_screen("original")
             bot_scanout("original")
             room_one()
             restart()

@@ -5,6 +5,55 @@ USE MACHINE
 USE AUDIO
 USE PACK
 
+CONST Left=4,Right=8
+
+; Keep a one-based room number on the title. Convert to a pack index
+; only when the player starts. A held stick repeats after a short delay.
+BYTE FUNC ChooseRoom()
+  BYTE level,direction,previous,delay,previousConsole
+
+  level=1
+  previous=0 delay=0
+  previousConsole=MACHINE.NoButtons
+  AUDIO.Stop()
+  MACHINE.Title(level,PACK.RoomCount)
+
+  DO
+    MACHINE.Sample()
+    MACHINE.TitleFrame()
+    IF MACHINE.input.fire OR MACHINE.console=MACHINE.StartOnly THEN EXIT FI
+
+    IF PACK.RoomCount>1 THEN
+      direction=MACHINE.input.stick & (Left % Right)
+      IF MACHINE.console=MACHINE.SelectOnly AND previousConsole#MACHINE.SelectOnly THEN
+        direction=Right
+        delay=0
+      FI
+      previousConsole=MACHINE.console
+
+      IF direction#previous THEN delay=0 FI
+      IF delay THEN
+        delay==-1
+      ELSEIF direction=Left OR direction=Right THEN
+        IF direction=Left THEN
+          IF level=1 THEN level=PACK.RoomCount ELSE level==-1 FI
+        ELSE
+          IF level=PACK.RoomCount THEN level=1 ELSE level==+1 FI
+        FI
+        MACHINE.TitleRoom(level)
+        IF direction=previous THEN delay=5 ELSE delay=16 FI
+      FI
+      previous=direction
+    FI
+  OD
+
+  ; Consume the start press so it cannot launch a jump in the first room.
+  DO
+    MACHINE.Sample()
+    MACHINE.TitleFrame()
+  UNTIL MACHINE.input.fire=0 AND MACHINE.console#MACHINE.StartOnly OD
+RETURN(level-1)
+
 ; Convert the remaining energy to points with a pulse every other frame.
 PROC RoomBonus()
   AUDIO.Stop()
@@ -45,7 +94,6 @@ PROC GameOver()
   WaitForFire(0)
   WaitForFire(1)
   WaitForFire(0)
-  PLAY.NewGame()
 RETURN
 
 PROC Main()
@@ -55,9 +103,9 @@ PROC Main()
 
   AUDIO.Setup()
   MACHINE.Setup()
+  index=ChooseRoom()
   PLAY.NewGame()
-  index=0
-  previousConsole=MACHINE.NoButtons
+  previousConsole=MACHINE.console
 
   DO
     MACHINE.Blank()
@@ -106,7 +154,9 @@ PROC Main()
         PLAY.lives==-1
       ELSE
         GameOver()
-        index=0
+        index=ChooseRoom()
+        PLAY.NewGame()
+        previousConsole=MACHINE.console
       FI
     FI
   OD

@@ -106,6 +106,44 @@ PUBLIC PROC Setup(BYTE ARRAY display)
   OS.GPRIOR=1
 RETURN
 
+; Five rows of five pixels per letter for the disk-free title.
+BYTE ARRAY mGlyph=[17 27 21 17 17],rGlyph=[30 17 30 18 17]
+BYTE ARRAY oGlyph=[14 17 17 17 14],bGlyph=[30 17 30 17 30]
+BYTE ARRAY tGlyph=[31 4 4 4 4]
+
+PROC Letter(CARD address BYTE ARRAY glyph)
+  BYTE row,column,bits
+  BYTE POINTER dest
+
+  FOR row=0 TO 4 DO
+    dest=address
+    bits=glyph(row)
+    FOR column=0 TO 4 DO
+      IF bits & 16 THEN dest(column)=27 FI
+      bits==LSH 1
+    OD
+    address==+40
+  OD
+RETURN
+
+PUBLIC PROC DrawLogo(CARD screen)
+  Letter(screen+15,mGlyph)
+  Letter(screen+21,rGlyph)
+  screen==+6*40+6
+  Letter(screen,rGlyph)
+  Letter(screen+6,oGlyph)
+  Letter(screen+12,bGlyph)
+  Letter(screen+18,oGlyph)
+  Letter(screen+24,tGlyph)
+RETURN
+
+PUBLIC PROC TitleRobot(BYTE x,west CARD belt)
+  SYS.MoveBlock(Body+140,suit,20)
+  SYS.MoveBlock(Trim+140,helmet,20)
+  IF west THEN SYS.MoveBlock(belt,@art(8),8)
+  ELSE SYS.MoveBlock(belt,@art(16),8) FI
+RETURN
+
 PUBLIC PROC Reset()
   oldY=0 shielded=0
   SYS.MoveBlock(Font+200,@art(200),8)

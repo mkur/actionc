@@ -13,7 +13,7 @@ order and pickup counts against the supplied Micro-DOS edition. The design
 targets the same playable routes, timing and consequences of player input.
 The [gameplay results](benchmarks/6502-mr-robot-feasibility/RESULTS.md)
 document all 22 completions, timing and known differences. The construction
-set, other disk editions, title sequence, music and high-score persistence
+set, other disk editions, music and high-score persistence
 are outside the initial scope.
 
 ## What a reader should see
@@ -31,7 +31,7 @@ change a piece of state.
 | `ARTWORK` | Supply the selected graphics, animate tiles, draw the player and shield and select enemy masks. |
 | `MACHINE` | Sample Atari input and collision registers, pace frames and compose the playfield, enemies and status strip. |
 | [`AUDIO`](../samples/mr-robot/audio.act) | Own the four POKEY channels, effect priorities and timing. |
-| `MAIN` | Schedule drawing and sound, start a session, enter rooms and handle pause, retry, completion and game over. |
+| `MAIN` | Run the room selector, schedule drawing and sound, enter rooms and handle pause, retry, completion and game over. |
 
 `ROOM` reads `PACK`. `PLAY` uses `ROOM`. `MACHINE` reads their public state.
 Only `MAIN` calls both the simulation and the hardware layer. A test driver
@@ -61,8 +61,22 @@ The pack declares a constant room count, one more `CARD` offset than rooms, and 
 original compressed records. Offsets are relative to the first record.
 Display room numbers starting at one and index the pack starting at zero.
 For the supplied disk, the first 23 offsets delimit 5,577 bytes. The two
-presentation screens following them are excluded. The Atari needs no disk
-driver or filesystem knowledge during play.
+presentation screens following them stay outside the pack. The graphics
+extractor reads the title separately. The Atari needs no disk driver or
+filesystem knowledge during play.
+
+### Choosing a starting room
+
+`MAIN.ChooseRoom` opens at room 1 and wraps at `PACK.RoomCount`. A horizontal
+joystick movement steps once, then repeats after a delay. Each SELECT press
+advances one room. Fire or START confirms the number. Wait for release
+before entering the game so the start press cannot trigger a jump.
+Single-room packs show the practice prompt without a selector.
+
+The supplied Micro-DOS program starts its built-in game in room 1. This
+version offers all 22 starting rooms with either set of graphics. The title
+robot moves independently of `PLAY`. Choosing a room starts a fresh session.
+After game over, fire returns to the title with room 1 selected.
 
 ### Entering a room
 
@@ -81,7 +95,7 @@ driver or filesystem knowledge during play.
    stay. Count only required pickups. Use signed loop counters for this scan.
 4. Initialize actors and timers, clear stale hardware contacts and draw
    the complete room. A retry decodes the original record again. The session
-   owns lives and score across retries. A fresh game starts in room 1.
+   owns lives and score across retries. A fresh game starts in the chosen room.
    Completing the last room wraps to the first, as in the supplied edition.
 
 Use an explicit flag for a missing start. Room 14 has three markers and the
@@ -119,7 +133,7 @@ a transition ends play in the current room.
 After the last light, `MAIN` schedules a pulse every other frame while
 `PLAY.AwardBonus()` converts one energy unit into 100 points. A blast death
 plays a rising tone before retry. The game-over effect advances while the
-game waits for fire, so the player can restart without waiting for it to end.
+game waits for fire, so the player can return to the title before it ends.
 
 Initialize the enemy cursor to the number of enemies. Increment it modulo
 four **before** each visit. The first four visits are 1, 2, 3, 0 in room 1

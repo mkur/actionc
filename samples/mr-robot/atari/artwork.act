@@ -103,6 +103,28 @@ PUBLIC PROC Setup(BYTE ARRAY display)
   RowPalette(display)
 RETURN
 
+PUBLIC PROC DrawLogo(CARD screen)
+  BYTE row
+
+  FOR row=0 TO 10 DO
+    SYS.MoveBlock(screen+7,@ATARIART.logo(CARD(row)*27),27)
+    screen==+40
+  OD
+RETURN
+
+; The title belt is on line 160. Leave the pose's three padding lines below it.
+PUBLIC PROC TitleRobot(BYTE x,west CARD belt)
+  BYTE pose
+  CARD source
+
+  pose=x & 7
+  IF west THEN pose=16-pose FI
+  source=robotPoses(pose)
+  SYS.MoveBlock(Body+133,source,Height)
+  SYS.MoveBlock(Trim+133,source+Height,TrimHeight)
+  SYS.MoveBlock(belt,@ATARIART.phases(CARD((x RSH 1) & 3)*88),8)
+RETURN
+
 PUBLIC PROC Reset()
   BYTE i
 

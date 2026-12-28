@@ -15,6 +15,7 @@ CONST OriginX=44
 CONST ConsoleMask=GTIA.CONSOL_START % GTIA.CONSOL_SELECT % GTIA.CONSOL_OPTION
 PUBLIC CONST NoButtons=ConsoleMask
 PUBLIC CONST SelectOnly=ConsoleMask XOR GTIA.CONSOL_SELECT
+PUBLIC CONST StartOnly=ConsoleMask XOR GTIA.CONSOL_START
 
 ; ANTIC reads the live screen a row at a time. Restore terrain and compose
 ; the bots in private RAM so it never sees the gap between the two passes.
@@ -232,6 +233,8 @@ PUBLIC PROC Blank()
   WaitBlank()
   GTIA.GRACTL=0
   SYS.SetBlock(Missiles,1280,0)
+  OS.SDLST=display
+  OS.CHBAS=$A4
 RETURN
 
 PUBLIC PROC Setup()
@@ -263,8 +266,6 @@ PUBLIC PROC Setup()
   display(28)=$41 display(29)=$50 display(30)=$A3
 
   ARTWORK.Setup(display)
-  OS.SDLST=display
-  OS.CHBAS=$A4
   ANTIC.PMBASE=$A8
 RETURN
 
@@ -287,6 +288,94 @@ PROC Label(BYTE pos BYTE ARRAY text)
     hud(pos)=text(i)+32
     pos==+1
   OD
+RETURN
+
+; While the game is idle, borrow its work buffers for a title font and
+; display list. Blank restores the live game buffers before room entry.
+BYTE ARRAY titleList(40)=WorkScreen
+BYTE ARRAY track(Columns)=Screen+15*Columns
+BYTE ARRAY arrows=[
+  $04 $0C $1C $3C $1C $0C $04 0
+  $20 $30 $38 $3C $38 $30 $20 0
+]
+CONST Menu=Screen+17*Columns,Prompt=Menu+20
+BYTE walker,west
+
+PUBLIC PROC TitleRoom(BYTE level)
+  Number(13,level,2)
+  SYS.MoveBlock(Menu,hud,20)
+RETURN
+
+PROC DrawWalker()
+  GTIA.HPOSP0=walker GTIA.HPOSP1=walker
+  ARTWORK.TitleRobot(walker,west,WorkFont+8)
+RETURN
+
+PUBLIC PROC TitleFrame()
+  IF frame & 1 THEN RETURN FI
+  IF walker=172 THEN west=1
+  ELSEIF walker=76 THEN west=0 FI
+  IF west THEN walker==-1 ELSE walker==+1 FI
+
+  DrawWalker()
+RETURN
+
+PROC TitleFont()
+  ; ANTIC 7 takes 20 double-height characters from the lower font half.
+  ; ANTIC 2 uses the upper half for the control prompt. The logo and
+  ; conveyor use ANTIC 4, with solid and half-width blocks at 27 and 30.
+  SYS.MoveBlock(WorkFont,Font+512,512)
+  SYS.MoveBlock(WorkFont+512,Font+512,512)
+  SYS.MoveBlock(WorkFont+8,Font+8,48)
+  SYS.MoveBlock(WorkFont+12*8,arrows,16)
+  SYS.SetBlock(WorkFont+27*8,8,$55)
+  SYS.SetBlock(WorkFont+30*8,8,$A0)
+RETURN
+
+PROC TitleMenu(BYTE level,count)
+  SYS.SetBlock(hud,40,64)
+  IF count>1 THEN
+    Label(2,"LEFT RIGHT TO CHOOSE   FIRE TO START")
+  ELSE
+    Label(10,"PRESS FIRE TO START")
+  FI
+  SYS.MoveBlock(Prompt,hud,40)
+
+  SYS.SetBlock(hud,20,64)
+  IF count>1 THEN
+    hud(4)=12 hud(15)=13
+    Label(6,"ROOM")
+    TitleRoom(level)
+  ELSE
+    Label(6,"PRACTICE")
+    SYS.MoveBlock(Menu,hud,20)
+  FI
+RETURN
+
+PUBLIC PROC Title(BYTE level,count)
+  Blank()
+  SYS.SetBlock(Screen,Capacity,0)
+  TitleFont()
+  ARTWORK.DrawLogo(Screen)
+  TitleMenu(level,count)
+
+  SYS.SetBlock(@track(7),26,1)
+  track(6)=5 track(33)=6
+  walker=124 west=0
+  OS.PCOLR0=ARTWORK.White
+  DrawWalker()
+
+  ; Keep the logo's row colors and the final DLI above the prompt.
+  SYS.MoveBlock(titleList,display,23)
+  titleList(23)=7 titleList(24)=$70
+  titleList(25)=display(26) titleList(26)=2
+  titleList(27)=$41 titleList(28)=0 titleList(29)=$9C
+  OS.SDLST=titleList
+  OS.CHBAS=$98
+  GTIA.GRACTL=3
+  OS.SDMCTL=$3E
+  WaitBlank()
+  frame=OS.RTCLOK_LO
 RETURN
 
 CARD shownLights,shownScore,shownThousands
@@ -464,6 +553,6 @@ RETURN
 
 PUBLIC PROC ShowGameOver()
   SYS.SetBlock(hud,40,64)
-  Label(5,"GAME OVER    PRESS FIRE")
+  Label(5,"GAME OVER    FIRE FOR TITLE")
 RETURN
 ENDMODULE
