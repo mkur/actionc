@@ -2906,6 +2906,40 @@ and home savings. The switch defaults on; reports count
 `constructor-payload-declined-cost-or-alias`. Ordinary overlap-safe copies keep
 their captured inputs when the constructor's stronger destination proof fails.
 
+### Direct aggregate assignment
+
+The final-image selector may replace a single constant indexed byte store
+through a proven local address with the corresponding direct store. Both
+an adjacent saved-word reload and a forwarded address temporary are legal.
+Keep all other uses of the address. This rule shares
+`enable_tiny_constant_fills` with counted fills and can run independently
+of copy forwarding.
+
+Under `enable_copy_value_forwarding`, a whole nonvolatile copy from an
+ordinary one-to-eight-byte `AggregateCapture` may use a fixed writable
+global and checked offset. Require complete captured lanes, one basic
+block and at most 64 preceding operations. Follow the actual destination
+value, including an optional saved word with an unchanged reaching
+definition. Emit the stores in ascending order at the original copy.
+Keep old-value reads, payload computations, validation and faults in
+place. The tag-last rule still applies to private construction.
+
+Store elision and allocation elision have separate switches and proofs.
+Only remove unobserved writes inside the matched region. Check remaining
+uses across the routine, including terminators, address uses and structured
+effects. Check aliases, initialization, machine and data references and
+ABI roles before dropping a slot. Preserve the existing proof for terminal
+transfers through a caller's result pointer.
+
+The whole proposal competes with the current compiler after placement
+and late layout. The selected artifact must shrink without growing any
+affected procedure's code, inline homes or the occupied ZP set. Speed mode
+requires conservative cycle bounds for each affected block. A missing
+layout proof can trigger one weaker proposal for the batch. Neither
+speculative output nor report replay can replace a verified control.
+See [the paired measurements](benchmarks/6502-mr-robot-motion/DIRECT_ASSIGNMENT.md)
+for assignment costs, full-image sizes and compilation work.
+
 ## Runtime Helpers
 
 Known runtime helpers should be represented explicitly before emission.

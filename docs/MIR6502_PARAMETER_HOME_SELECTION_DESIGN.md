@@ -170,6 +170,26 @@ scratch reservation/allocation, ABI prologue, and initial layout sequence.
 Selection and scratch reservation must be coordinated, not run as independent
 allocators that can claim the same byte.
 
+[Direct aggregate assignment](MIR6502_PSEUDO_MACHINE_CONTRACT.md#direct-aggregate-assignment)
+can carry an independent proof across placement. Keep its original and
+rewritten inputs separate until both complete ordinary selection. Identify
+each protected local by owner, storage slot, local ID, offset and size.
+Check the old range in the control layout and any retained range in the
+selected layout after all changes to placement, helpers and code layout.
+Compaction also checks relocated source objects against observations in
+both layouts. A missing identity or incomplete observation proof prevents
+the removal. Untracked constructor deletions still invalidate their
+checkpoint.
+
+Use the named-home observation rules only for a verified local ZP binding.
+A reviewed runtime operand may be private to an invocation when residence
+already checks setup, entry reads and return clobbers. Numeric buffers,
+independent machine operands and fixed declarations remain exclusions.
+Inline storage uses the complete observation set. If compaction fails a
+relocation check, try the batch with its slots retained. If the cells
+themselves lack privacy, keep their writes. Allow one retry in total, and
+keep the control if the proposal loses an available placement checkpoint.
+
 The snapshot still contains pseudo operations. Eligibility therefore requires
 structured constraints for their eventual register, flag, scratch, and helper
 effects. Source-level leaf status alone is insufficient: an operation that may
