@@ -239,6 +239,8 @@ crowding the active reference set.
 - [MIR6502 bounded selection and reuse of unchanged routines](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md)
   - proposed limits on nested optimization trials and the conditions for
     sharing routine work across candidates and placement changes.
+  - [Implementation plan](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_IMPLEMENTATION_PLAN.md)
+    with independent checks for output equivalence, code quality and compile time.
 - [MIR6502 phase tracing](MIR6502_PHASE_TRACING.md) - CLI usage, bounded artifacts,
   and evidence interpretation.
 - [MIR6502 late store and producer cleanup design](MIR6502_LATE_CLEANUP_DESIGN.md) -
