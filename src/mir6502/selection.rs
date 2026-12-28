@@ -21,7 +21,7 @@ pub(super) enum Family {
 }
 
 impl Family {
-    const ORDER: [Self; 7] = [
+    pub const ORDER: [Self; 7] = [
         Self::Motion,
         Self::Comparison,
         Self::Call,
@@ -158,6 +158,7 @@ type Witness = Box<dyn Fn(&MirProgram, &MirProgram) -> bool>;
 #[derive(Default)]
 pub(super) struct Driver {
     witnesses: std::cell::RefCell<Vec<Witness>>,
+    placements: std::cell::RefCell<Vec<(super::RoutineId, super::RoutineId)>>,
     winner: Option<Box<PreparedProgram>>,
     attempts: Cell<usize>,
     refinements: std::cell::RefCell<std::collections::BTreeSet<Refinement>>,
@@ -185,6 +186,18 @@ impl Driver {
         }
     }
 
+    pub fn inline_winner(&self, selected: &PreparedProgram) {
+        if self.is_bounded() {
+            self.seed.replace(selected.prefix.clone());
+        }
+    }
+
+    pub fn retain_order(&self, moves: &[(super::RoutineId, super::RoutineId)]) {
+        if self.is_bounded() {
+            self.placements.borrow_mut().extend_from_slice(moves);
+        }
+    }
+
     fn fixed(
         &self,
         source: MirProgram,
@@ -204,6 +217,22 @@ impl Driver {
             false,
             trace,
         )?;
+        let moves = self.placements.borrow();
+        if !moves.is_empty() {
+            if moves.iter().any(|&(helper, anchor)| {
+                [helper, anchor]
+                    .iter()
+                    .any(|id| !prepared.routines.iter().any(|r| r.id == *id))
+            }) {
+                return Err(vec![MirDiagnostic::routine(
+                    "<selection>",
+                    "missing retained helper or anchor",
+                )]);
+            }
+            materialize::inlining::apply_helper_placements(&mut prepared, &moves);
+            verify::verify_program_at_origin(&prepared, MirPhase::PreEmission, origin)?;
+            prepared = prepared.guard_checkpoint(true);
+        }
         if self
             .witnesses
             .borrow()
@@ -230,6 +259,7 @@ impl Driver {
     pub fn bounded(
         mut self,
         families: &[Family],
+        census: Option<super::analysis::leaf_routines::LeafCensus>,
         program: MirProgram,
         config: &Mir6502Config,
         origin: u16,
@@ -249,6 +279,17 @@ impl Driver {
             runtime,
             &trace.for_core("core_entry_baseline"),
         )?;
+        if let Some(census) = census {
+            self.seed.replace(selected.prefix.clone());
+            let input = selected.choice.as_ref().unwrap().source.clone();
+            self.winner = Some(Box::new(selected));
+            selected = materialize::inlining::materialize_traced(
+                &self, input, census, &ordinary, origin, runtime, trace,
+            )?;
+            if !self.placements.borrow().is_empty() {
+                selected = selected.guard_checkpoint(true);
+            }
+        }
         for &family in families {
             if !family.enabled(config) {
                 continue;
@@ -351,6 +392,16 @@ impl Driver {
             if choice.settings == *config && choice.source == program {
                 trace.count("selection_winner_reuses", 1);
                 return Ok((**winner).clone());
+            }
+            if family == Family::Inline {
+                verify::verify_program(&program, MirPhase::PreMaterialization)?;
+                return self.fixed(
+                    program,
+                    config,
+                    origin,
+                    runtime,
+                    &trace.for_core("core_entry_inline"),
+                );
             }
             let attempt = self.attempts.get();
             let reason = match attempt {

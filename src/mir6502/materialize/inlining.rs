@@ -898,12 +898,14 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         *caller_growth.entry((caller_id, requested)).or_default() += charged;
         program_growth[policy] += charged;
         current = candidate;
+        driver.inline_winner(&trial);
         baseline = trial;
         baseline_image = Some(image);
     }
     maybe_report_peepholes(&current, &stats, config);
     trace.snapshot("inline-selected-source", &current);
-    let result = if OPTIMIZE_TRIALS && !super::stats::reporting_enabled(config) {
+    driver.retain_order(&helper_placements);
+    let result = if OPTIMIZE_TRIALS && (driver.is_bounded() || !super::stats::reporting_enabled(config)) {
         // The winning trial already owns its helper order and any checkpoint
         // invalidation. Rejected trials never advance this pair.
         trace.count("inline_winner_reuses", 1);
@@ -939,7 +941,7 @@ fn helper_placement_anchors(program: &MirProgram, caller: RoutineId) -> Vec<Rout
         .collect()
 }
 
-fn apply_helper_placements(program: &mut MirProgram, placements: &[(RoutineId, RoutineId)]) {
+pub(in crate::mir6502) fn apply_helper_placements(program: &mut MirProgram, placements: &[(RoutineId, RoutineId)]) {
     for &(helper, anchor) in placements {
         let Some(index) = program.routines.iter().position(|r| r.id == helper) else {
             continue;

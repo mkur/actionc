@@ -274,7 +274,7 @@ mod tests {
             let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
             let trace = crate::mir6502::trace::Trace::with_counts(counts.clone());
             let fixed = Driver::new(true).bounded(&[Family::Motion, Family::Comparison,
-                Family::Call, Family::Address, Family::Captured], p.clone(), &on, 0x3000, runtime, &trace).unwrap();
+                Family::Call, Family::Address, Family::Captured], None, p.clone(), &on, 0x3000, runtime, &trace).unwrap();
             assert!(fixed.guarded && fixed.checkpoint().is_none());
             assert!(fixed.routines.iter().find(|r| r.name == "Forward").unwrap().frame.spills.is_empty());
             assert_eq!(counts.borrow()["core_entry_baseline"], 1);

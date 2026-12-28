@@ -200,3 +200,25 @@ fn speed_expands_an_automatic_group_after_the_estimate_and_replays_the_winner() 
     assert_eq!(calls_to(&winner, RoutineId(0)), 0, "{events:?}");
     assert_eq!(winner, run(false, OptimizationGoal::Speed).0);
 }
+
+#[test]
+fn bounded_inline_trials_do_not_multiply_family_batches() {
+    use crate::mir6502::selection::{Driver, Family};
+    use crate::mir6502::trace::Trace;
+    for source in [EXPENSIVE, MIXED, SOURCE, "PROC Main() RETURN"] {
+        let p = modern_trial_program(source);
+        let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+        let trace = Trace::with_counts(counts.clone());
+        let fixed = Driver::new(true).bounded(&Family::ORDER, Some(analyze(&p)), p,
+            &Mir6502Config::optimized(), 0x3000, Runtime::Standalone, &trace).unwrap();
+        let reference = inline_trial::<true>(source, &Trace::disabled());
+        assert_eq!(fixed.program, reference.program, "{source}");
+        let work = counts.borrow();
+        let n = |k| work.get(k).copied().unwrap_or(0);
+        assert_eq!(n("core_entry_baseline"), 1);
+        assert_eq!(n("core_entry_inline"), n("inline_trials"));
+        assert_eq!(n("materializations"),
+            1 + n("inline_trials") + n("selection_batches") + n("selection_restorations"));
+        assert_eq!(n("inline_replay_materializations"), 0);
+    }
+}

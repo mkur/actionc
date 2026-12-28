@@ -201,7 +201,7 @@ mod tests {
                 let work = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
                 let trace = Trace::with_counts(work.clone());
                 let driver = crate::mir6502::selection::Driver::new(reuse);
-                let winner = driver.bounded(&[crate::mir6502::selection::Family::Captured], input.clone(), &Mir6502Config::optimized(), 0x3000,
+                let winner = driver.bounded(&[crate::mir6502::selection::Family::Captured], None, input.clone(), &Mir6502Config::optimized(), 0x3000,
                     crate::runtime::Runtime::ActionCart, &trace).unwrap();
                 assert_eq!(winner, selected);
                 assert_eq!(work.borrow()["materializations"], cores);
