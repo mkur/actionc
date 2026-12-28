@@ -62,8 +62,8 @@ original compressed records. Offsets are relative to the first record.
 Display room numbers starting at one and index the pack starting at zero.
 For the supplied disk, the first 23 offsets delimit 5,577 bytes. The two
 presentation screens following them stay outside the pack. The graphics
-extractor reads the title separately. The Atari needs no disk driver or
-filesystem knowledge during play.
+extractor reads the title and ending separately. The Atari needs no disk
+driver or filesystem knowledge during play.
 
 ### Choosing a starting room
 
@@ -76,7 +76,7 @@ Single-room packs show the practice prompt without a selector.
 The supplied Micro-DOS program starts its built-in game in room 1. This
 version offers all 22 starting rooms with either set of graphics. The title
 robot moves independently of `PLAY`. Choosing a room starts a fresh session.
-After game over, fire returns to the title with room 1 selected.
+After game over, the title returns with room 1 selected.
 
 ### Entering a room
 
@@ -132,8 +132,15 @@ a transition ends play in the current room.
 
 After the last light, `MAIN` schedules a pulse every other frame while
 `PLAY.AwardBonus()` converts one energy unit into 100 points. A blast death
-plays a rising tone before retry. The game-over effect advances while the
-game waits for fire, so the player can return to the title before it ends.
+plays a rising tone before retry.
+
+On the last death, replace the room and sprites with **THE END** and show
+the final score below it. `MAIN` gives the unlit bombs, burning fuses and
+explosions 75 frames each. It passes the same tile and frame within that
+stage to `MACHINE` and `AUDIO`, so muting sound leaves the picture moving.
+Return directly to the title after the blast. A fresh fire press skips
+the sequence. Wait for held fire or START to be released on the title
+before accepting another start.
 
 Initialize the enemy cursor to the number of enemies. Increment it modulo
 four **before** each visit. The first four visits are 1, 2, 3, 0 in room 1

@@ -55,6 +55,9 @@ Three files contain assembled data.
   both in ANTIC 4 using `tiles.bin` for the ending and `text.bin` for the title.
   The generated `ATARIART.logo` keeps columns 7 through 33 of the first
   11 title rows. The game draws the conveyor and room selector below them.
+  `ATARIART.ending` keeps columns 10 through 29 of rows 2–6 and 9–13.
+  These 200 bytes contain all 124 bombs in **THE END**. The game restores
+  the blank margins and animates the bombs by changing a single glyph.
 
 The PNG sheets show the shapes at integer scale. Colors are illustrative.
 The game varies playfield hues, blinks tile 7 and masks the shield with

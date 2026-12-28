@@ -11,10 +11,13 @@ The list wraps in both directions. Press and release **fire or START** to
 play. Practice mode has one room and goes straight to the start prompt.
 
 During play, use the joystick to move and climb. Press fire to jump or
-activate a transporter. Press SELECT to pause or resume. After game over,
-press and release fire to return to the title. On the practice route,
-clear the lower walkway, return to the ladder, climb and sweep the upper
-walkway.
+activate a transporter. Press SELECT to pause or resume. On the practice
+route, clear the lower walkway, return to the ladder, climb and sweep the
+upper walkway.
+
+After the last life, bombs spell **THE END** above your final score.
+The game returns to the title automatically after the explosion.
+Press **fire** to skip the animation. Release it and press again to play.
 
 Clear all the lights before energy runs out. The status strip shows the
 room, remaining lights, score, spare lives (L) and energy (E). Energizers
@@ -157,11 +160,13 @@ target/release/actionc --mode mir6502 --runtime standalone -O3 \
 ```
 
 The first PAL check compares the title logo with the disk image, tests
-room selection and starts directly in room 22. Both graphics modes check
-the first bounce in room 5, where only one of seven trampolines should
-flex. The Atari graphics check also samples the live GTIA colors on all
-20 playfield rows and the status strip, then checks the palette after
-vertical blank. It compares video memory against the raw extracts and
+room selection and starts directly in room 22. After five deaths it checks
+the ending against the disk's screen codes and animation frames, then
+verifies that the title returns automatically.
+Both graphics modes check the first bounce in room 5, where only one of
+seven trampolines should flex. The Atari graphics check samples live GTIA
+colors on all 20 playfield rows and the status strip, then checks the
+palette after vertical blank. It compares video memory with the extracts and
 checks the robot's footing, missile alignment and shield animation.
 Both 22-room builds also check room 1 during the upper bot's first move.
 The monitor stops on scanlines 64, 72 and 199 to catch an erased bot or a

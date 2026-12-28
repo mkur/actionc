@@ -5,7 +5,7 @@ Updated 28 December 2026 · [Design](MR_ROBOT_DESIGN.md) · [Earlier PAL measure
 **Keep the explicit input to each game tick and schedule sound independently
 of drawing.** Both graphics options share the simulation, display code and
 sound effects. The busiest measured frame with Datamost graphics left about
-six PAL scanlines.
+four PAL scanlines.
 
 ## What works today
 
@@ -41,6 +41,14 @@ the logo and conveyor, ANTIC 7 displays the double-height room number
 and ANTIC 2 shows the controls. `ARTWORK.DrawLogo` supplies the lettering
 and `ARTWORK.TitleRobot` draws a walking pose without advancing play.
 `MACHINE.Blank` restores the game display list and font before loading a room.
+
+At game over, `MACHINE` clears the sprites and copies the game font to
+`$9800`. `ARTWORK.DrawEnding` spells **THE END** in bomb tiles. The Datamost
+build uses the disk's 124 bomb positions and the sample draws its own
+letters. `MAIN.GameOver` schedules the animation and sound together and
+returns to the title after the blast or on a fresh fire press.
+Updating just the bomb glyph at `$9898` animates the whole picture while
+leaving the score strip and game font intact.
 
 `MACHINE` builds the display list and passes it to `ARTWORK.Setup(display)`
 before enabling DMA. It calls `Reset()` on room entry and `Animate()` at the
@@ -189,8 +197,8 @@ deterministic decision byte. GTIA supplied the contacts.
 
 | Artwork | Build | XEX bytes | Play ticks | Redraw checks | Missed deadlines | Peak elapsed VCOUNT | Approx. scanlines left |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| Sample | `-O2` | 20,421 | 38,481 | 393 | 0 | 147 in room 10 | 18 |
-| Datamost with DLIs | `-O3` | 24,157 | 38,315 | 392 | 0 | 153 in rooms 3 and 9 | 6 |
+| Sample | `-O2` | 21,202 | 38,481 | 393 | 0 | 147 in room 10 | 18 |
+| Datamost with DLIs | `-O3` | 24,885 | 38,315 | 392 | 0 | 154 in room 9 | 4 |
 
 `MACHINE.Sample()` measures elapsed VCOUNT before waiting for the next
 vertical blank. A PAL frame spans 156 units of two scanlines each. The

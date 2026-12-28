@@ -614,17 +614,73 @@ fn transporter_covers_the_walking_voice_for_both_halves() {
 }
 
 #[test]
-fn game_over_hisses_then_explodes_and_goes_quiet() {
+fn game_over_animates_the_bombs_in_step_with_the_sound() {
     let mut game = Game::with_audio_trace();
-    for tick in 1..=188 {
-        game.call("AUDIO.GameOver");
+    game.write(game.addr("PLAY_lives"), 0);
+    game.write(game.addr("PLAY_energy"), 0);
+    game.write(game.addr("PLAY_tick"), 63);
+    assert_eq!(game.audio_frame(7, 0), QUIET);
+
+    // The disk-free ending draws THE and END as two rows of bomb lettering.
+    let screen = |game: &Game| (0xa000..0xa320).map(|p| game.read(p)).collect::<Vec<_>>();
+    let ending = screen(&game);
+    assert!(ending.iter().all(|&tile| matches!(tile, 0 | 19)));
+    assert_eq!(&ending[2 * 40 + 11..2 * 40 + 16], &[19; 5]);
+    assert_eq!(&ending[9 * 40 + 11..9 * 40 + 16], &[19; 5]);
+    let glyph = |game: &Game, base| std::array::from_fn::<_, 8, _>(|i| game.read(base + i as u16));
+    let bomb = glyph(&game, 0xa498);
+    for tick in 1..=224 {
         let noise = match tick {
             76..=135 => Some((0, 0x8f)),
             151..=187 => Some((15 + (tick - 151) * 5, 0x8f)),
             _ => None,
         };
-        assert_eq!(game.voices(), [None, None, None, noise], "tick {tick}");
+        assert_eq!(
+            game.audio_frame(7, 0),
+            [None, None, None, noise],
+            "tick {tick}"
+        );
+        let expected = match tick {
+            76..=150 if (tick - 76) & 4 == 0 => [0x80, 0x28, 0x28, 0xbe, 0xbe, 0xbe, 0x28, 0],
+            76..=150 => glyph(&game, 0xa400 + 9 * 8),
+            151..=224 if (tick - 151) & 4 == 0 => [0, 0, 0x28, 0xaa, 0xaa, 0x28, 0, 0],
+            151..=224 => glyph(&game, 0xa400 + 10 * 8),
+            _ => bomb,
+        };
+        assert_eq!(glyph(&game, 0x9898), expected, "tick {tick}");
     }
+    assert_eq!(glyph(&game, 0xa498), bomb);
+    assert_eq!(screen(&game), ending);
+    // At 225 frames the next sample must already be on the title.
+    assert_eq!(game.audio_frame(7, 0), QUIET);
+    assert_eq!(game.read(0xa2a8 + 6), b'P' + 32, "practice title");
+    assert!(!screen(&game).contains(&19), "bombs reappeared");
+}
+
+#[test]
+fn muted_game_over_keeps_animating_while_fire_is_held() {
+    let mut game = Game::with_audio_trace();
+    game.write(game.addr("PLAY_sound"), 0);
+    game.write(game.addr("PLAY_lives"), 0);
+    game.write(game.addr("PLAY_energy"), 0);
+    game.write(game.addr("PLAY_tick"), 63);
+    assert_eq!(game.audio_frame(7, 1), QUIET);
+    for _ in 0..76 {
+        game.input(7, 0, 1, 0);
+        game.until("MACHINE.Sample");
+    }
+    assert!(game.sound_writes().is_empty());
+    assert_eq!(game.read(0x9898), 0x80, "lit fuse");
+    for _ in 76..225 {
+        game.input(7, 0, 1, 0);
+        game.until("MACHINE.Sample");
+    }
+    assert_eq!(game.read(0xa2a8 + 6), b'P' + 32, "automatic return");
+    for fire in [1, 1, 0] {
+        game.input(7, 0, fire, 0);
+        game.until("MACHINE.Sample");
+    }
+    assert_eq!(game.read(0x02f4), 0x98, "held fire cannot start a game");
 }
 
 // Listing PROC ranges are half open. Charge each instruction to its own
@@ -657,8 +713,8 @@ fn routine_costs<'a>(listing: &'a str, cycles: &[u64]) -> Vec<(u64, &'a str, usi
 fn practice_frame_cost() {
     let image = Game::practice_image();
     let bytes = image.object_bytes().len();
-    // Includes the disk-free title and local trampoline animation.
-    assert!(bytes <= 14_750, "practice XEX grew to {bytes} bytes");
+    // Includes the disk-free title, trampoline and animated game-over screen.
+    assert!(bytes <= 15_550, "practice XEX grew to {bytes} bytes");
     for (actors, play_limit, draw_limit, peak_limit) in [
         (false, 365_000, 130_000, 9_000),
         (true, 435_000, 540_000, 17_300),

@@ -112,6 +112,22 @@ PUBLIC PROC DrawLogo(CARD screen)
   OD
 RETURN
 
+PUBLIC PROC DrawEnding(CARD screen)
+  BYTE row
+
+  screen==+2*40+10
+  FOR row=0 TO 4 DO
+    SYS.MoveBlock(screen,@ATARIART.ending(row*20),20)
+    SYS.MoveBlock(screen+7*40,@ATARIART.ending(100+row*20),20)
+    screen==+40
+  OD
+RETURN
+
+; Each animation strip starts at tile 1. The fuse and blast are tiles 9 and 10.
+PUBLIC PROC EndingGlyph(CARD dest BYTE tile,phase)
+  SYS.MoveBlock(dest,tileFrames(phase)+(tile-1)*8,8)
+RETURN
+
 ; The title belt is on line 160. Leave the pose's three padding lines below it.
 PUBLIC PROC TitleRobot(BYTE x,west CARD belt)
   BYTE pose

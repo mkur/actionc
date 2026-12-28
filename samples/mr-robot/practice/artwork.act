@@ -112,12 +112,14 @@ PUBLIC PROC Setup(BYTE ARRAY display)
   OS.GPRIOR=1
 RETURN
 
-; Five rows of five pixels per letter for the disk-free title.
+; Five rows of five pixels per letter for the disk-free title and ending.
 BYTE ARRAY mGlyph=[17 27 21 17 17],rGlyph=[30 17 30 18 17]
 BYTE ARRAY oGlyph=[14 17 17 17 14],bGlyph=[30 17 30 17 30]
 BYTE ARRAY tGlyph=[31 4 4 4 4]
+BYTE ARRAY hGlyph=[17 17 31 17 17],eGlyph=[31 16 30 16 31]
+BYTE ARRAY nGlyph=[17 25 21 19 17],dGlyph=[30 17 17 17 30]
 
-PROC Letter(CARD address BYTE ARRAY glyph)
+PROC Letter(CARD address BYTE ARRAY glyph BYTE tile)
   BYTE row,column,bits
   BYTE POINTER dest
 
@@ -125,7 +127,7 @@ PROC Letter(CARD address BYTE ARRAY glyph)
     dest=address
     bits=glyph(row)
     FOR column=0 TO 4 DO
-      IF bits & 16 THEN dest(column)=27 FI
+      IF bits & 16 THEN dest(column)=tile FI
       bits==LSH 1
     OD
     address==+40
@@ -133,14 +135,38 @@ PROC Letter(CARD address BYTE ARRAY glyph)
 RETURN
 
 PUBLIC PROC DrawLogo(CARD screen)
-  Letter(screen+15,mGlyph)
-  Letter(screen+21,rGlyph)
+  Letter(screen+15,mGlyph,27)
+  Letter(screen+21,rGlyph,27)
   screen==+6*40+6
-  Letter(screen,rGlyph)
-  Letter(screen+6,oGlyph)
-  Letter(screen+12,bGlyph)
-  Letter(screen+18,oGlyph)
-  Letter(screen+24,tGlyph)
+  Letter(screen,rGlyph,27)
+  Letter(screen+6,oGlyph,27)
+  Letter(screen+12,bGlyph,27)
+  Letter(screen+18,oGlyph,27)
+  Letter(screen+24,tGlyph,27)
+RETURN
+
+PUBLIC PROC DrawEnding(CARD screen)
+  screen==+2*40+11
+  Letter(screen,tGlyph,19)
+  Letter(screen+6,hGlyph,19)
+  Letter(screen+12,eGlyph,19)
+  screen==+7*40
+  Letter(screen,eGlyph,19)
+  Letter(screen+6,nGlyph,19)
+  Letter(screen+12,dGlyph,19)
+RETURN
+
+BYTE ARRAY sparkFuse=[$80 $28 $28 $BE $BE $BE $28 $00]
+BYTE ARRAY flash=[$00 $00 $28 $AA $AA $28 $00 $00]
+
+PUBLIC PROC EndingGlyph(CARD dest BYTE tile,phase)
+  IF phase & 1 THEN
+    SYS.MoveBlock(dest,@art(tile*8),8)
+  ELSEIF tile=9 THEN
+    SYS.MoveBlock(dest,sparkFuse,8)
+  ELSE
+    SYS.MoveBlock(dest,flash,8)
+  FI
 RETURN
 
 PUBLIC PROC TitleRobot(BYTE x,west CARD belt)

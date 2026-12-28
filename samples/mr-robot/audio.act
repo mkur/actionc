@@ -9,7 +9,6 @@ BYTE stepLevel,stepPitch
 BYTE bonusPitch,enemyPitch
 BYTE jumpPitch,jumpRipple
 BYTE hiss,blastPitch
-BYTE gameOverTick
 
 PUBLIC PROC Pause()
   POKEY.AUDC1=0
@@ -24,7 +23,6 @@ PUBLIC PROC Stop()
   bonusPitch=0 enemyPitch=0
   jumpPitch=0
   hiss=0 blastPitch=0
-  gameOverTick=0
 RETURN
 
 PUBLIC PROC Setup()
@@ -189,13 +187,14 @@ PUBLIC PROC Tone(BYTE pitch)
   FI
 RETURN
 
-; Game over reuses the fuse and explosion with a 75-frame spacing.
-PUBLIC PROC GameOver()
-  IF PLAY.sound=0 OR gameOverTick>=188 THEN RETURN FI
-  gameOverTick==+1
+; Start each effect on the first frame of the matching picture.
+PUBLIC PROC GameOver(ROOM.Cell tile BYTE age)
+  IF PLAY.sound=0 THEN RETURN FI
   Pause()
-  IF gameOverTick=76 THEN hiss=60 FI
-  IF gameOverTick=151 THEN blastPitch=10 FI
+  IF age=0 THEN
+    IF tile=ROOM.Cell.Lit THEN hiss=60
+    ELSEIF tile=ROOM.Cell.Blast THEN blastPitch=10 FI
+  FI
   Bombs(0)
 RETURN
 ENDMODULE

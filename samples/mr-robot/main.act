@@ -7,6 +7,14 @@ USE PACK
 
 CONST Left=4,Right=8
 
+; A held button must not carry a skip into the next game or a start into a jump.
+PROC WaitForRelease()
+  WHILE MACHINE.input.fire OR MACHINE.console=MACHINE.StartOnly DO
+    MACHINE.Sample()
+    MACHINE.TitleFrame()
+  OD
+RETURN
+
 ; Keep a one-based room number on the title. Convert to a pack index
 ; only when the player starts. A held stick repeats after a short delay.
 BYTE FUNC ChooseRoom()
@@ -17,6 +25,7 @@ BYTE FUNC ChooseRoom()
   previousConsole=MACHINE.NoButtons
   AUDIO.Stop()
   MACHINE.Title(level,PACK.RoomCount)
+  WaitForRelease()
 
   DO
     MACHINE.Sample()
@@ -47,11 +56,7 @@ BYTE FUNC ChooseRoom()
     FI
   OD
 
-  ; Consume the start press so it cannot launch a jump in the first room.
-  DO
-    MACHINE.Sample()
-    MACHINE.TitleFrame()
-  UNTIL MACHINE.input.fire=0 AND MACHINE.console#MACHINE.StartOnly OD
+  WaitForRelease()
 RETURN(level-1)
 
 ; Convert the remaining energy to points with a pulse every other frame.
@@ -81,19 +86,27 @@ PROC BlastDeath()
   AUDIO.Pause()
 RETURN
 
-PROC WaitForFire(BYTE pressed)
-  DO
-    MACHINE.Sample()
-    AUDIO.GameOver()
-  UNTIL MACHINE.input.fire=pressed OD
-RETURN
-
+; Show each stage for 75 frames. A fresh fire press skips straight to the title.
 PROC GameOver()
+  ROOM.Cell tile
+  BYTE age,previousFire
+
   AUDIO.Stop()
   MACHINE.ShowGameOver()
-  WaitForFire(0)
-  WaitForFire(1)
-  WaitForFire(0)
+  tile=ROOM.Cell.Bomb
+  DO
+    FOR age=0 TO 74 DO
+      previousFire=MACHINE.input.fire
+      MACHINE.Sample()
+      IF MACHINE.input.fire AND previousFire=0 THEN RETURN FI
+      MACHINE.GameOverFrame(tile,age)
+      AUDIO.GameOver(tile,age)
+    OD
+
+    IF tile=ROOM.Cell.Blast THEN EXIT FI
+    IF tile=ROOM.Cell.Bomb THEN tile=ROOM.Cell.Lit
+    ELSE tile=ROOM.Cell.Blast FI
+  OD
 RETURN
 
 PROC Main()

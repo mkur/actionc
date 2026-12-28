@@ -245,27 +245,65 @@ def pause_and_redraw():
     print("PAL pause, held fire, overlap, terrain restoration and clipping passed")
 
 
-def collide(atari):
-    for tick in range(306):
+def collide(atari, frames=306):
+    for tick in range(frames):
         controlled(atari, 8 if tick < 294 else 1)
 
 
-def restart():
-    with Atari("original") as atari:
+def check_ending(atari):
+    """Compare the live screen and animated bomb glyph with the raw disk extracts."""
+    assets = BUILD / "graphics"
+    ending = (assets / "ending.bin").read_bytes()
+    bomb = (assets / "tiles.bin").read_bytes()[19 * 8 : 20 * 8]
+    frames = (assets / "animations.bin").read_bytes()
+    previous = 0
+    for tick in (0, 75, 76, 80, 84, 88, 150, 151, 155, 159, 163, 224):
+        atari.run(0, tick - previous)
+        previous = tick
+        expected = bomb
+        if tick >= 76:
+            tile, start = (9, 76) if tick < 151 else (10, 151)
+            phase = ((tick - start) // 4) % 4
+            offset = (tile - 1) * 32 + phase * 8
+            expected = frames[offset : offset + 8]
+        if atari.read(0xA000, 800) != ending or atari.read(0x9898, 8) != expected:
+            raise AssertionError(f"Ending picture differs at tick {tick}")
+        if atari.read(0xA498, 8) != bomb:
+            raise AssertionError("Ending changed the gameplay font")
+
+
+def restart(stem):
+    with Atari(stem) as atari:
         addr = atari.addr
         for remaining in [3, 2, 1, 0, 0]:
-            collide(atari)
+            # The taller Datamost robot touches the enemy four ticks earlier.
+            collide(atari, 302 if stem == "atari" else 306)
             if atari.read(addr["PLAY_lives"], 1)[0] != remaining:
                 raise AssertionError("Unexpected reserves after death")
-        if atari.read(0xA325, 9) != bytes(c + 32 for c in b"GAME OVER"):
-            raise AssertionError("Missing game over message")
-        atari.run(0)
-        atari.press_fire()
+        if (
+            atari.read(0x022F, 1) != b"\x22"
+            or atari.read(0x02F4, 1) != b"\x98"
+            or any(atari.read(0xAB00, 1280))
+            or set(atari.read(0xA000, 800)) != {0, 19}
+        ):
+            raise AssertionError("The ending must replace the room and sprites")
+        # Five passes over the same 37 lights earn 1,850 points.
+        status = b" GAME OVER  PTS 001850    FIRE TO SKIP  "
+        if atari.read(0xA320, 40) != bytes(c + 32 for c in status):
+            raise AssertionError("Missing game over message, final score or prompt")
+        if stem == "atari":
+            check_ending(atari)
+            atari.run(0)  # The last blast frame returns directly to the title.
+        else:
+            atari.run(0, 80)
+            atari.run(0, 5, fire=1)  # Hold the skip through the title transition.
+            atari.run(0)
         if atari.read(0xA2A8 + 6, 4) != bytes(c + 32 for c in b"ROOM"):
             raise AssertionError("Game over did not return to the title")
         atari.press_fire()
         if (
             atari.state() != (1, 4, 152, 110, 0)
+            or atari.read(0x02F4, 1) != b"\xa4"
             or atari.read(addr["PLAY_lives"], 1)[0] != 4
             or any(atari.read(addr["PLAY_score"], 2))
             or any(atari.read(addr["PLAY_thousands"], 2))
@@ -612,6 +650,7 @@ if __name__ == "__main__":
         title_screen("atari")
         trampoline("atari")
         original_graphics()
+        restart("atari")
     else:
         practice()
         pause_and_redraw()
@@ -620,4 +659,4 @@ if __name__ == "__main__":
             trampoline("original")
             bot_scanout("original")
             room_one()
-            restart()
+            restart("original")

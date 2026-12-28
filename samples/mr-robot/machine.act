@@ -241,6 +241,8 @@ PUBLIC PROC Setup()
   BYTE r
 
   Blank()
+  input.fire=0
+  console=NoButtons
   FOR r=0 TO Rows-1 DO
     workRow(r)=WorkScreen+CARD(r)*Columns
   OD
@@ -570,7 +572,30 @@ PUBLIC PROC Sample()
 RETURN
 
 PUBLIC PROC ShowGameOver()
+  Blank()
+  SYS.SetBlock(Screen,Capacity,0)
+  ARTWORK.DrawEnding(Screen)
+
+  ; Animate the bombs in a private font. The game font stays intact for
+  ; the next session and the score strip keeps its letters and digits.
+  SYS.MoveBlock(WorkFont,Font,1024)
+  OS.CHBAS=$98
   SYS.SetBlock(hud,40,64)
-  Label(5,"GAME OVER    FIRE FOR TITLE")
+  Label(1,"GAME OVER")
+  Label(12,"PTS")
+  Number(18,PLAY.thousands,3)
+  Number(21,PLAY.score,3)
+  Label(26,"FIRE TO SKIP")
+  OS.SDMCTL=$22
+  WaitBlank()
+  frame=OS.RTCLOK_LO
+RETURN
+
+PUBLIC PROC GameOverFrame(Cell tile BYTE age)
+  CONST BombGlyph=WorkFont+19*8
+
+  IF tile#Cell.Bomb AND (age & 3)=0 THEN
+    ARTWORK.EndingGlyph(BombGlyph,BYTE(tile),(age RSH 2) & 3)
+  FI
 RETURN
 ENDMODULE
