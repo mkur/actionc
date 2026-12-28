@@ -29,24 +29,23 @@ fn constructor_capture(body: &[SemStmt]) -> Option<String> {
     capture
 }
 
-fn execute(output: &CodegenOutput, capture: &str, expected: &[u8], lane: &str) {
-    let slot = output
-        .map
-        .storage_symbols
-        .iter()
-        .find(|s| s.name.eq_ignore_ascii_case(capture))
-        .unwrap_or_else(|| {
-            panic!(
-                "{lane}: missing {capture}: {:?}",
-                output.map.storage_symbols
-            )
-        });
+fn execute(output: &CodegenOutput, capture: Option<&str>, expected: &[u8], lane: &str) {
     let destination = output
         .map
         .storage_symbols
         .iter()
         .find(|s| s.name.eq_ignore_ascii_case("current"))
         .unwrap();
+    let slot = if let Some(name) = capture {
+        output
+            .map
+            .storage_symbols
+            .iter()
+            .find(|s| s.name.eq_ignore_ascii_case(name))
+            .unwrap_or_else(|| panic!("{lane}: missing private capture {name}"))
+    } else {
+        destination
+    };
     assert_eq!(usize::from(slot.size), expected.len());
     assert_eq!(slot.size, destination.size);
     let mut vm = CompilerVm::default();
@@ -95,12 +94,23 @@ fn execute(output: &CodegenOutput, capture: &str, expected: &[u8], lane: &str) {
         assert_eq!(write.value, expected[offset], "{lane}: byte {offset}");
     }
     assert!(counts.iter().all(|count| *count == 1), "{lane}: {counts:?}");
-    let last = writes.last().unwrap();
-    assert_eq!(
-        (last.address, last.value),
-        (slot.address, expected[0]),
-        "{lane}: tag must be last"
-    );
+    if capture.is_some() {
+        let last = writes.last().unwrap();
+        assert_eq!(
+            (last.address, last.value),
+            (slot.address, expected[0]),
+            "{lane}: private tag must be last"
+        );
+    } else {
+        // Publication of an already complete value follows copy order.
+        for (i, write) in writes.iter().enumerate() {
+            assert_eq!(
+                write.address,
+                destination.address + i as u16,
+                "{lane}: write {i}"
+            );
+        }
+    }
     let actual: Vec<_> = (destination.address..destination.address + destination.size)
         .map(|address| vm.bus().ram().read(address))
         .collect();
@@ -131,7 +141,12 @@ fn check(source: &str, expected: &[u8]) {
             runtime,
         )
         .unwrap();
-        execute(&output, &capture, expected, &format!("classic/{runtime:?}"));
+        execute(
+            &output,
+            Some(&capture),
+            expected,
+            &format!("classic/{runtime:?}"),
+        );
         for (name, program, config) in [
             ("raw", &raw, actionc::mir6502::Mir6502Config::default()),
             (
@@ -145,16 +160,35 @@ fn check(source: &str, expected: &[u8]) {
                 actionc::mir6502::Mir6502Config::optimized(),
             ),
         ] {
-            let output = actionc::mir6502::generate_output_with_config_and_runtime(
-                program, 0x3000, &config, runtime,
-            )
-            .unwrap();
-            execute(
-                &output,
-                &capture,
-                expected,
-                &format!("MIR/{name}/{runtime:?}"),
-            );
+            let build = |settings| {
+                actionc::mir6502::generate_output_with_config_and_runtime(
+                    program, 0x3000, settings, runtime,
+                )
+                .unwrap()
+            };
+            let lane = format!("MIR/{name}/{runtime:?}");
+            let mut output = build(&config);
+            if !output
+                .map
+                .storage_symbols
+                .iter()
+                .any(|s| s.name.eq_ignore_ascii_case(&capture))
+            {
+                assert!(
+                    config.enable_constructor_store_elision
+                        && config.enable_constructor_home_elision
+                        && expected.len() <= 8,
+                    "{lane}: unexpected capture removal"
+                );
+                execute(&output, None, expected, &format!("{lane}/direct"));
+                // Keep exercising private construction, including the single
+                // write to every lane and the final tag commit.
+                output = build(&actionc::mir6502::Mir6502Config {
+                    enable_constructor_store_elision: false,
+                    ..config
+                });
+            }
+            execute(&output, Some(&capture), expected, &lane);
         }
     }
 }
