@@ -267,3 +267,91 @@ fn forwarded_copy_limit_keeps_all_bytes_and_the_larger_fallback() {
         }
     }
 }
+
+#[test]
+fn replacement_keeps_the_old_value_until_the_complete_transfer() {
+    // All destination bytes change, so the intermediate states also check order.
+    struct Watch(u16, Vec<Vec<u8>>);
+    impl VmRunHooks for Watch {
+        type Error = String;
+        fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
+            let bytes = machine::bytes(vm, self.0, 4);
+            if self.1.last() != Some(&bytes) {
+                self.1.push(bytes);
+            }
+            Ok(())
+        }
+    }
+    let source = "TYPE Choice=VARIANT [Empty Found [BYTE value]]\n\
+        TYPE Box=[BYTE guard Choice item BYTE pad]\n\
+        TYPE View=UNION [CARD word BYTE ARRAY bytes(3)]\n\
+        TYPE Pair=[BYTE tag CARD number]\n\
+        Box result\nChoice current\nView src,dst\nPair first,second\n\
+        BYTE POINTER old\nBYTE calls\n\
+        BYTE FUNC Observe() calls==+1 RETURN(old(0)+old(1))\n\
+        PROC Clear() result.item=Choice.Empty RETURN\n\
+        PROC Fill(BYTE amount) result.item=Choice.Found(amount-1) RETURN\n\
+        PROC ReadOld() old=BYTE POINTER(@result.item) result.item=Choice.Found(Observe()) RETURN\n\
+        PROC Whole() current=Choice.Found(31) second=first dst=src RETURN\n\
+        PROC Main() RETURN\n";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for optimized in [false, true] {
+            for enabled in [false, true] {
+                let out = compile(source, runtime, optimized, enabled);
+                let storage = |name| {
+                    out.map
+                        .storage_symbols
+                        .iter()
+                        .find(|s| s.name == name)
+                        .unwrap()
+                        .address
+                };
+                let entry = |name| {
+                    out.routine_addresses
+                        .iter()
+                        .find(|s| s.name == name)
+                        .unwrap()
+                        .address
+                };
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(profile, &codegen::format_load_file(&out))
+                    .unwrap();
+                let address = storage("result");
+                vm.bus_mut()
+                    .ram_mut()
+                    .map(address, &[55, 2, 47, 88])
+                    .unwrap();
+                for (name, before, after) in [
+                    ("Clear", [2, 47], [1, 0]),
+                    ("Fill", [1, 0], [2, 30]),
+                    ("Clear", [2, 30], [1, 0]),
+                    ("ReadOld", [1, 0], [2, 1]),
+                ] {
+                    let mut watch = Watch(address, vec![]);
+                    vm = machine::call(vm, &mut watch, entry(name), &[31]);
+                    assert_eq!(
+                        watch.1,
+                        [
+                            vec![55, before[0], before[1], 88],
+                            vec![55, after[0], before[1], 88],
+                            vec![55, after[0], after[1], 88]
+                        ],
+                        "{runtime:?} {name}"
+                    );
+                }
+                assert_eq!(vm.bus().ram().read(storage("calls")), 1);
+                for name in ["src", "first"] {
+                    vm.bus_mut()
+                        .ram_mut()
+                        .map(storage(name), &[0xA1, 0xB2, 0xC3])
+                        .unwrap();
+                }
+                vm = machine::call(vm, &mut NoHooks, entry("Whole"), &[]);
+                assert_eq!(machine::bytes(&vm, storage("current"), 2), [2, 31]);
+                for name in ["dst", "second"] {
+                    assert_eq!(machine::bytes(&vm, storage(name), 3), [0xA1, 0xB2, 0xC3]);
+                }
+            }
+        }
+    }
+}
