@@ -43,6 +43,7 @@ mod calls;
 mod cfg;
 pub(super) mod compare_branch;
 mod copies;
+pub(super) mod direct_aggregate;
 pub(super) mod copy_values;
 mod constructor_storage;
 pub(in crate::mir6502) use constructor_storage::escaped_routines;
