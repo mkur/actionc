@@ -167,18 +167,24 @@ Only the selected enemy advances, but restoring its old cells can uncover
 another enemy.
 
 For each row, track the first and last column needing a redraw. A pickup,
-explosion or moving enemy marks its affected span. Restore the spans from
-terrain, then redraw intersecting actors in stable slot order, clipping each
-write to the changed cells. This also handles a pickup disappearing under
-an enemy. A full redraw of the same state is the reference for overlap tests.
-Share animated terrain glyphs where possible. Measure the worst frame when
-several effects coincide.
+explosion or moving enemy marks its affected span. Restore these spans in
+working memory, then draw intersecting actors in slot order. Clip each write
+to the changed cells. An overlapping enemy reads the earlier slot's staged
+glyph. A full redraw of the same state is the reference for overlap tests.
+
+Keep both the live character codes and the enemy glyphs stable while ANTIC
+scans the playfield. Once scanline 199 has passed, copy the changed slots
+and spans for the next display. Check the visible rows during scanout as
+well as the finished frame. The player and missile registers still follow
+the current simulation tick so that GTIA tests the same positions as before.
 
 The [memory estimate](benchmarks/6502-mr-robot-feasibility/README.md#display-and-memory)
 accounts for 10,295 bytes for room offsets and records, terrain, screen,
 active character set and player/missile allocation. The four sets of six
-glyphs fit inside the active character set. Add 40 bytes for the row spans.
-Check the actual link map for alignment, remaining artwork, status, code,
+glyphs fit inside the active character set. The compositor uses 192 bytes
+for staged enemy glyphs at `$9940–$99FF` and an 800-byte working playfield
+at `$9C00–$9F1F`. Only changed spans need to be initialized on each tick.
+Check the actual link map for alignment, row tables, artwork, status, code,
 runtime and OS reservations. The longest measured decode took 107,820 CPU
 cycles. Keep it between rooms and measure gameplay separately with DMA on.
 

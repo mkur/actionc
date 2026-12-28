@@ -11,25 +11,32 @@ USE ARTWORK
 CONST Screen=$A000,Font=$A400,Missiles=$AB00
 CONST OriginX=44,OriginY=40
 
+; ANTIC reads the live screen a row at a time. Restore terrain and compose
+; the bots in private RAM so it never sees the gap between the two passes.
+; Only the marked spans and glyphs 40..63 need working copies.
+CONST WorkScreen=$9C00,WorkFont=$9800
+CONST EndOfField=100  ; VCOUNT counts pairs of lines, playfield ends at 199.
+CARD ARRAY workRow(Rows),terrainRow(Rows)
+CARD ARRAY spans(Rows)
+BYTE ARRAY widths(Rows)
+BYTE spanCount
+
 BYTE ARRAY hud(40)=$A320
 BYTE ARRAY display(40)=$A350
 BYTE frame
 PUBLIC BYTE console,worst
 PUBLIC CARD missed
-CARD ARRAY screenRow(Rows),terrainRow(Rows)
 PUBLIC PLAY.Input keys
 
 BYTE ARRAY missileMask=[1 4 16 64]
 BYTE ARRAY eraseMask=[$FC $F3 $CF $3F]
 BYTE ARRAY lines(256)=Missiles
 VOLATILE BYTE ARRAY hpos(4)=$D004
-BYTE ARRAY oldLine(4)
+BYTE ARRAY oldLine(4),visible(4)
 
-PROC Footprint(BYTE x,y)
+PROC Footprint(BYTE left,top)
   BYTE right
 
-  LET left=x RSH 2
-  LET top=y RSH 1
   IF left>=Columns OR top>=Rows THEN RETURN FI
 
   right=left+ARTWORK.Span
@@ -40,29 +47,35 @@ RETURN
 
 ; Missile bits share a scanline. Clear only the selected slot.
 PROC Missile(BYTE slot)
-  BYTE y,mask
+  BYTE y,mask,nextLine
+
+  IF visible(slot) THEN
+    hpos(slot)=OriginX+6+PLAY.bots(slot).x
+    nextLine=OriginY+8+4*PLAY.bots(slot).y
+  ELSE
+    hpos(slot)=0
+    nextLine=0
+  FI
 
   y=oldLine(slot)
+  ; A horizontal step only changes the position register.
+  IF y=nextLine THEN RETURN FI
+  oldLine(slot)=nextLine
   IF y THEN
     mask=eraseMask(slot)
     lines(y)=lines(y) & mask
     lines(y-1)=lines(y-1) & mask
     lines(y-2)=lines(y-2) & mask
     lines(y-3)=lines(y-3) & mask
-    oldLine(slot)=0
   FI
 
-  IF PLAY.bots(slot).alive THEN
-    y=OriginY+8+4*PLAY.bots(slot).y
+  IF nextLine THEN
+    y=nextLine
     mask=missileMask(slot)
     lines(y)=lines(y) % mask
     lines(y-1)=lines(y-1) % mask
     lines(y-2)=lines(y-2) % mask
     lines(y-3)=lines(y-3) % mask
-    oldLine(slot)=y
-    hpos(slot)=OriginX+6+PLAY.bots(slot).x
-  ELSE
-    hpos(slot)=0
   FI
 RETURN
 
@@ -70,29 +83,29 @@ RETURN
 CARD ARRAY masks(4)
 BYTE ARRAY leftCol(4),topRow(4)
 BYTE ARRAY baseGlyph=[40 46 52 58]
-BYTE ARRAY visible(4)
+BYTE ARRAY dirtySlot(4)
+CARD ARRAY bitmap(64)
 
-PROC Compose(BYTE POINTER source,mask,dest)
-  ; ColorSpace uses glyph 16 filled with color 3. Like the Atari game,
-  ; composite on an empty glyph there so the enemy stays visible.
-  IF source=Font OR source=Font+16*8 THEN
-    SYS.MoveBlock(dest,mask,8)
-  ELSE
-    dest(0)=source(0) % mask(0)
-    dest(1)=source(1) % mask(1)
-    dest(2)=source(2) % mask(2)
-    dest(3)=source(3) % mask(3)
-    dest(4)=source(4) % mask(4)
-    dest(5)=source(5) % mask(5)
-    dest(6)=source(6) % mask(6)
-    dest(7)=source(7) % mask(7)
-  FI
+PROC Compose(BYTE tile,glyph BYTE POINTER mask)
+  BYTE POINTER source,dest
+
+  source=bitmap(tile)
+  dest=bitmap(glyph)
+  dest(0)=source(0) % mask(0)
+  dest(1)=source(1) % mask(1)
+  dest(2)=source(2) % mask(2)
+  dest(3)=source(3) % mask(3)
+  dest(4)=source(4) % mask(4)
+  dest(5)=source(5) % mask(5)
+  dest(6)=source(6) % mask(6)
+  dest(7)=source(7) % mask(7)
 RETURN
 
 ; A stationary enemy can cover an animated tile. Keep its source code
 ; and mask address, indexed by the destination character code. The three
 ; pages before the missiles are unused by single-line player DMA.
 BYTE ARRAY dynamicTile(128)=$A800
+BYTE ARRAY owner(64)=$A880
 BYTE ARRAY animated(64)=$A900
 CARD ARRAY overlay(64)=$AA00
 
@@ -101,55 +114,85 @@ PROC Refresh()
 
   FOR glyph=40 TO 63 DO
     IF animated(glyph) THEN
-      Compose(Font+8*CARD(animated(glyph)),overlay(glyph),Font+8*CARD(glyph))
+      Compose(animated(glyph),glyph,overlay(glyph))
+      dirtySlot(owner(glyph))=1
     FI
   OD
 RETURN
 
-PROC DrawRow(BYTE left,y,glyph CARD shape)
-  BYTE x
+PROC DrawRow(BYTE slot,y,glyph)
+  BYTE x,tile,right
+  CARD shape
   BYTE POINTER pixel
 
-  IF y>=Rows THEN RETURN FI
-  IF first(y)>left+ARTWORK.Span OR last(y)<left THEN RETURN FI
+  LET left=leftCol(slot)
+  dirtySlot(slot)=1
+  shape=masks(slot)
+  IF y#topRow(slot) THEN shape==+24 FI
+  pixel=workRow(y)+left
 
-  pixel=screenRow(y)+left
-  FOR x=left TO left+ARTWORK.Span DO
-    IF x>=first(y) AND x<=last(y) THEN
-      ; Bit 7 selects a playfield color, independent of the glyph number.
-      IF ARTWORK.AnimatedTiles THEN
-        ; Later slots may also cover an earlier slot. Refresh in slot order.
-        animated(glyph)=dynamicTile(pixel^ & $7F)
-        IF animated(glyph) THEN overlay(glyph)=shape FI
-      FI
-      Compose(Font+8*CARD(pixel^ & $7F),shape,Font+8*CARD(glyph))
-      pixel^=glyph
+  ; Clip the mask and its destination together.
+  x=left
+  right=left+ARTWORK.Span
+  IF last(y)<right THEN right=last(y) FI
+  IF x<first(y) THEN
+    BEGIN
+      LET skip=first(y)-x
+      pixel==+skip
+      glyph==+skip
+      shape==+skip*8
+    END
+    x=first(y)
+  FI
+
+  WHILE x<=right DO
+    ; Bit 7 selects a playfield color, independent of the glyph number.
+    tile=pixel^ & $7F
+    IF ARTWORK.AnimatedTiles THEN
+      ; Later slots may also cover an earlier slot. Refresh in slot order.
+      animated(glyph)=dynamicTile(tile)
+      IF animated(glyph) THEN overlay(glyph)=shape FI
     FI
+    Compose(tile,glyph,shape)
+    pixel^=glyph
+    x==+1
     shape==+8 glyph==+1 pixel==+1
   OD
 RETURN
 
 PROC TrackEnemies()
-  BYTE i,x,y
+  BYTE i,x,y,alive,left,top
 
   FOR i=0 TO 3 DO
-    IF i=PLAY.cursor OR visible(i)#PLAY.bots(i).alive THEN
+    alive=PLAY.bots(i).alive
+    IF i=PLAY.cursor OR visible(i)#alive THEN
+      IF alive THEN
+        x=PLAY.bots(i).x y=PLAY.bots(i).y
+        left=x RSH 2
+        top=y RSH 1
+      FI
+
       IF visible(i) THEN
-        Footprint(leftCol(i)*4,topRow(i)*2)
+        IF alive=0 OR left#leftCol(i) OR top#topRow(i) THEN
+          Footprint(leftCol(i),topRow(i))
+        FI
+        ; DrawRow will replace this slot. Skip its old overlays in Refresh.
         IF ARTWORK.AnimatedTiles THEN
-          IF PLAY.bots(i).alive=0 THEN SYS.SetBlock(@animated(baseGlyph(i)),6,0) FI
+          IF ARTWORK.changed OR alive=0 THEN
+            SYS.SetBlock(@animated(baseGlyph(i)),6,0)
+          FI
         FI
       FI
 
-      visible(i)=PLAY.bots(i).alive
-      IF visible(i) THEN
-        x=PLAY.bots(i).x y=PLAY.bots(i).y
-        leftCol(i)=x RSH 2
-        topRow(i)=y RSH 1
+      visible(i)=alive
+      IF alive THEN
+        leftCol(i)=left
+        topRow(i)=top
         masks(i)=ARTWORK.Mask(i,x,y)
-        Footprint(x,y)
+        Footprint(left,top)
       FI
-      Missile(i)
+      ; GTIA must test this tick's position against the current player.
+      IF alive OR oldLine(i) THEN Missile(i) FI
     FI
   OD
 RETURN
@@ -160,12 +203,12 @@ PROC DrawEnemy(BYTE slot)
 
   IF top>=Rows OR left>=Columns THEN RETURN FI
   IF first(top)<=left+ARTWORK.Span AND last(top)>=left THEN
-    DrawRow(left,top,baseGlyph(slot),masks(slot))
+    DrawRow(slot,top,baseGlyph(slot))
   FI
 
   IF top=Rows-1 THEN RETURN FI
   IF first(top+1)<=left+ARTWORK.Span AND last(top+1)>=left THEN
-    DrawRow(left,top+1,baseGlyph(slot)+3,masks(slot)+24)
+    DrawRow(slot,top+1,baseGlyph(slot)+3)
   FI
 RETURN
 
@@ -186,15 +229,22 @@ PUBLIC PROC Setup()
 
   Blank()
   FOR r=0 TO Rows-1 DO
-    screenRow(r)=Screen+CARD(r)*Columns
+    workRow(r)=WorkScreen+CARD(r)*Columns
     terrainRow(r)=CARD(@cells(r,0))
   OD
 
   ARTWORK.Setup()
+  ; Later bots can overlap earlier ones. Read their new pixels from the
+  ; work font, and terrain directly from the live animation phase.
+  FOR r=0 TO 39 DO bitmap(r)=Font+CARD(r)*8 OD
+  ; Use blank pixels behind a bot on the solid ColorSpace tile.
+  bitmap(16)=Font
+  FOR r=40 TO 63 DO bitmap(r)=WorkFont+CARD(r)*8 OD
   IF ARTWORK.AnimatedTiles THEN
     SYS.SetBlock(dynamicTile,128,0)
     FOR r=1 TO ARTWORK.AnimatedTiles DO dynamicTile(r)=r OD
     FOR r=40 TO 63 DO dynamicTile(r)=r OD
+    FOR r=0 TO 3 DO SYS.SetBlock(@owner(baseGlyph(r)),6,r) OD
   FI
 
   SYS.SetBlock(hud,40,64)
@@ -258,19 +308,69 @@ PROC StatusLine()
   FI
 RETURN
 
+; Six views of each font, one per glyph in a 3 x 2 bot. The same byte
+; offset selects a scanline in all six. This keeps the copy within the
+; PAL budget even when animated terrain changes all four slots at once.
+CONST Back=WorkFont+40*8,Front=Font+40*8
+CONST ViewSize=3*48+8
+BYTE ARRAY back0(ViewSize)=Back,back1(ViewSize)=Back+8,back2(ViewSize)=Back+16
+BYTE ARRAY back3(ViewSize)=Back+24,back4(ViewSize)=Back+32,back5(ViewSize)=Back+40
+BYTE ARRAY front0(ViewSize)=Front,front1(ViewSize)=Front+8,front2(ViewSize)=Front+16
+BYTE ARRAY front3(ViewSize)=Front+24,front4(ViewSize)=Front+32,front5(ViewSize)=Front+40
+
+PROC PublishSlot(BYTE offset)
+  BYTE line,bits
+
+  FOR line=0 TO 7 DO
+    bits=back0(offset) front0(offset)=bits
+    bits=back1(offset) front1(offset)=bits
+    bits=back2(offset) front2(offset)=bits
+    bits=back3(offset) front3(offset)=bits
+    bits=back4(offset) front4(offset)=bits
+    bits=back5(offset) front5(offset)=bits
+    offset==+1
+  OD
+RETURN
+
+; The last playfield scanline is 199. Publish only finished glyphs and
+; spans after ANTIC has passed the playfield, before the next refresh.
+PROC Present()
+  BYTE i
+  CARD source
+
+  IF spanCount=0 AND ARTWORK.changed=0 THEN RETURN FI
+  WHILE ANTIC.VCOUNT<EndOfField DO OD
+  FOR i=0 TO 3 DO
+    IF dirtySlot(i) THEN
+      PublishSlot((baseGlyph(i)-40) LSH 3)
+      dirtySlot(i)=0
+    FI
+  OD
+
+  WHILE spanCount DO
+    spanCount==-1
+    source=spans(spanCount)
+    SYS.MoveBlock(source+(Screen-WorkScreen),source,widths(spanCount))
+  OD
+RETURN
+
 PUBLIC PROC Paint()
-  BYTE y
+  BYTE y,left,width
+  CARD dest
 
   ARTWORK.Animate()
-  IF ARTWORK.changed THEN Refresh() FI
   TrackEnemies()
+  IF ARTWORK.changed THEN Refresh() FI
 
   FOR y=0 TO Rows-1 DO
     IF first(y)<Columns THEN
-      BEGIN
-        LET left=first(y)
-        SYS.MoveBlock(screenRow(y)+left,terrainRow(y)+left,last(y)-left+1)
-      END
+      left=first(y)
+      width=last(y)-left+1
+      dest=workRow(y)+left
+      SYS.MoveBlock(dest,terrainRow(y)+left,width)
+      spans(spanCount)=dest
+      widths(spanCount)=width
+      spanCount==+1
     FI
   OD
 
@@ -285,6 +385,7 @@ PUBLIC PROC Paint()
     OS.PCOLR0=ARTWORK.White
     IF PLAY.magnetic THEN OS.PCOLR0=PLAY.magnetic FI
   FI
+  Present()
 RETURN
 
 PUBLIC PROC Show(BYTE level)
@@ -293,6 +394,8 @@ PUBLIC PROC Show(BYTE level)
   SYS.MoveBlock(Screen,BYTE POINTER(@cells(0,0)),Capacity)
   Clean()
 
+  spanCount=0
+  SYS.SetBlock(dirtySlot,4,0)
   SYS.SetBlock(visible,4,0)
   IF ARTWORK.AnimatedTiles THEN SYS.SetBlock(animated,64,0) FI
   SYS.SetBlock(oldLine,4,0)

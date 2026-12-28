@@ -134,7 +134,10 @@ target/release/actionc --mode mir6502 --runtime standalone -O3 \
 "$py" tools/mr-robot/pal.py --original-graphics --progression > "$out/atari-progress.csv"
 ```
 
-The first PAL check compares video memory against the raw extracts. The
-second uses [alternate inputs](../../tools/mr-robot/routes/atari) in the
+The first PAL check compares video memory against the raw extracts. Both
+22-room builds also check room 1 during the upper bot's first move. The
+monitor stops on scanlines 64, 72 and 199 to catch an erased bot or a
+partially updated glyph before the next input sample. The progression
+uses [alternate inputs](../../tools/mr-robot/routes/atari) in the
 11 rooms where the original player shape changes the route. Both keep
 hardware collision detection active.

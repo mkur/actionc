@@ -37,7 +37,12 @@ needs to know which graphics are in use.
 `MACHINE` calls `ARTWORK.Setup()` at startup, `Reset()` on room entry and
 `Animate()` at the start of each paint. The terrain grid remains authoritative.
 `MACHINE` restores changed spans from the grid and draws visible enemies in
-slot order. Two details matter when changing either module.
+slot order in a working buffer. `Present()` publishes the completed glyphs
+and spans after the playfield's last scanline. A bot can appear one display
+frame behind its logical position on a movement tick. Moving its missile to
+that later update changed a contact in room 11, so `TrackEnemies()` keeps
+missiles on the same tick as the player. Two details matter when changing
+either module.
 
 - `ARTWORK.Mask(slot,x,y)` selects the mask. Each slot reserves three columns
   by two rows of glyphs. `Span` is the offset of the last visible column from
@@ -121,13 +126,20 @@ deterministic decision byte. GTIA supplied the contacts.
 
 | Artwork | Build | XEX bytes | Play ticks | Redraw checks | Missed deadlines | Peak elapsed VCOUNT | Approx. scanlines left |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| Sample | `-O2` | 17,677 | 38,481 | 393 | 0 | 111 in rooms 6 and 10 | 90 |
-| Datamost | `-O3` | 20,371 | 38,315 | 392 | 0 | 154 in room 9 | 4 |
+| Sample | `-O2` | 17,960 | 38,481 | 393 | 0 | 147 in rooms 4, 10 and 20 | 18 |
+| Datamost | `-O3` | 20,668 | 38,315 | 392 | 0 | 154 in room 9 | 4 |
 
 `MACHINE.Sample()` measures elapsed VCOUNT before waiting for the next
 vertical blank. A PAL frame spans 156 units of two scanlines each. The
-measurement includes input, game logic, rendering and sound during play.
+measurement includes input, game logic, rendering, the wait for the end of
+the playfield and sound during play.
 It excludes loading, room transitions and bonus processing.
+
+Finishing a tick on time alone cannot detect flicker. In room 1 the
+uppermost bot used to disappear every fourth frame even though the next
+input sample saw correct screen memory. The PAL check now compares live
+codes and enemy glyphs on scanlines 64, 72 and 199 of its first movement
+tick, then verifies the completed update at the next sample.
 
 The builds use different optimization levels and some routes differ.
 Compare each build with its own baseline. After a frame-loop change, run

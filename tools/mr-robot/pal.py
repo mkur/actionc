@@ -288,6 +288,32 @@ def redraw(atari, enemies=None):
     return overlapping
 
 
+def bot_scanout(stem, enemies=None):
+    """Room 1's top bot moves on tick 3 while ANTIC fetches its two rows."""
+    with Atari(stem) as atari:
+        atari.run(0, 2)
+        redraw(atari, enemies)
+
+        def display():
+            return atari.read(0xA000, 800), atari.read(0xA400 + 40 * 8, 24 * 8)
+
+        before = display()
+        # A check at the next input sample alone misses a temporary erasure.
+        for line in (64, 72, 199):
+            atari.command(f"BLINE {line}\nG\nCONT")
+            atari.wait(rf"\s{line}\s+\d+ A=.* PC=[0-9A-F]{{4}}: [^\n]*\n".encode())
+            if display() != before:
+                raise AssertionError(f"Live bot display changed at scanline {line}")
+
+        # A scanline outside the PAL frame disables the monitor breakpoint.
+        atari.command("BLINE 1000\nG\nCONT")
+        atari.wait()
+        redraw(atari, enemies)
+        if display() == before:
+            raise AssertionError("Missing bot update after scanout")
+    print("PAL bot codes and glyphs stayed stable during scanout")
+
+
 def original_graphics():
     """Compare live video RAM with the raw extracts, independent of the generated module."""
     from replay import route
@@ -297,6 +323,7 @@ def original_graphics():
 
     tiles, text, animations = map(asset, ("tiles", "text", "animations"))
     robot, climb, enemies = map(asset, ("robot", "climb", "enemies"))
+    bot_scanout("atari", enemies)
     with Atari("atari") as atari:
         if (
             atari.read(0xA460, 28 * 8) != tiles[96:320]
@@ -411,5 +438,6 @@ if __name__ == "__main__":
         practice()
         pause_and_redraw()
         if args.original:
+            bot_scanout("original")
             room_one()
             restart()
