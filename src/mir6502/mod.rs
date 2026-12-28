@@ -178,7 +178,7 @@ fn materialize_program_with_origin_and_runtime_traced(
         |core| &core.checkpoint.input.program,
         |core, _, config, changed| {
             let input = core.product_input(changed.unwrap_or(&core.checkpoint.input.program), config);
-            let resolved = preparation::resume_resolved(input, origin, runtime, trace, true)?;
+            let resolved = preparation::resume_resolved(input, origin, runtime, &trace.for_core("core_entry_product"), true)?;
             let mut preservation = late_cleanup::preservation::Preservation::new(config.enable_peepholes && config.enable_sargs_specialization);
             preservation.counters = core.counters.clone();
             finish_materialization(
@@ -237,6 +237,7 @@ fn materialize_program_with_origin_and_runtime_preserving(
     materialize_config.enable_pointer_promotion = false;
     materialize_config.select_widening_byte_multiply =
         runtime == crate::runtime::Runtime::Standalone || config.enable_widened_byte_products;
+    trace.count("selection_schedules", 1);
     let baseline = if let Some(census) = inline_census {
         materialize::inlining::materialize_traced(
             program,

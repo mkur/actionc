@@ -129,6 +129,7 @@ impl Mir6502Trace {
         Trace {
             session: Some(Rc::clone(&self.inner)),
             attempt: 0,
+            core_reason: None,
             final_artifact: false,
             artifact_snapshot: None,
             #[cfg(test)]
@@ -161,6 +162,7 @@ impl Default for Mir6502Trace {
 #[derive(Clone, Default)]
 pub(crate) struct Trace {
     session: Option<Rc<Collector>>,
+    core_reason: Option<&'static str>,
     attempt: u64,
     final_artifact: bool,
     artifact_snapshot: Option<u64>,
@@ -181,6 +183,7 @@ impl Trace {
         Self {
             session: None,
             attempt: 0,
+            core_reason: None,
             final_artifact: false,
             artifact_snapshot: None,
             #[cfg(test)]
@@ -288,6 +291,19 @@ impl Trace {
         if let Some(session) = &self.session {
             *session.state.borrow_mut().work.entry(counter).or_default() += n;
         }
+    }
+
+    /// One immediate reason per entry. Parent scopes (inlining, products,
+    /// aggregate sides) can include more than one such entry.
+    pub(super) fn for_core(&self, reason: &'static str) -> Self {
+        Self { core_reason: Some(reason), ..self.clone() }
+    }
+
+    pub(super) fn core_entry(&self) {
+        let reason = self.core_reason.unwrap_or("core_entry_reference");
+        self.count("materializations", 1);
+        self.count(reason, 1);
+        self.event("core-entry", || json!({"reason":reason}));
     }
 
     /// Attribute nested core runs even if the bounded event journal fills up.

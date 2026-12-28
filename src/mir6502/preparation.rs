@@ -155,7 +155,7 @@ pub(super) fn resume_output(
         config: original.config.clone(),
         helpers: original.helpers.clone(),
     };
-    resume_image(nir, resume, input, config, origin, runtime, trace, spill_fallback, false)
+    resume_image(nir, resume, input, config, origin, runtime, &trace.for_core("core_entry_placement"), spill_fallback, false)
 }
 
 impl SelectedCore {
@@ -205,7 +205,7 @@ pub(super) fn resume_products(
     // homes are added after core lowering and cannot be copied by ID.
     let spills = control.program.routines.iter().any(|r| !r.frame.spill_zp_slots.is_empty());
     let input = resume.core.product_input(selected, config);
-    let mut candidate = resume_image(nir, resume, input, config, origin, runtime, trace,
+    let mut candidate = resume_image(nir, resume, input, config, origin, runtime, &trace.for_core("core_entry_product"),
         spills.then_some(control), true)?;
     super::parameter_homes::verify_relocation(control, &candidate, retained, selected)?;
     if candidate.outline_proof.is_some() {

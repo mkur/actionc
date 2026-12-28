@@ -75,6 +75,19 @@ fn traced_generation_preserves_artifacts_and_captures_the_actual_final_mir() {
     }
 }
 
+fn check_core_entries(trace: &Mir6502Trace) {
+    let manifest = trace.manifest();
+    let work = &manifest["work"];
+    let total = work["materializations"].as_u64().unwrap_or(0);
+    let reasons: u64 = work.as_object().unwrap().iter()
+        .filter(|(k, _)| k.starts_with("core_entry_"))
+        .map(|(_, v)| v.as_u64().unwrap()).sum();
+    assert_eq!(total, reasons);
+    if manifest["first_omitted_stage"].is_null() {
+        assert_eq!(total as usize, trace.events().iter().filter(|e| e.kind == "core-entry").count());
+    }
+}
+
 #[test]
 fn sessions_are_isolated_and_failures_and_truncation_are_explicit() {
     let input = nir("BYTE result\nPROC Main()\n result=7\nRETURN\n");
@@ -92,7 +105,9 @@ fn sessions_are_isolated_and_failures_and_truncation_are_explicit() {
         &mut full,
     )
     .unwrap();
+    check_core_entries(&full);
     let saved = full.manifest();
+    assert_eq!(saved["work"]["materializations"], 1);
     let b = mir6502::generate_output_with_trace(
         &input,
         0x3000,
@@ -104,6 +119,8 @@ fn sessions_are_isolated_and_failures_and_truncation_are_explicit() {
     assert_eq!(a, b);
     assert_eq!(full.manifest(), saved);
     assert_eq!(limited.manifest()["status"], "truncated");
+    check_core_entries(&limited);
+    assert_eq!(limited.manifest()["work"]["materializations"], 1);
     let mut invalid = input.clone();
     invalid.target_layout.address_bits = 0;
     let old = mir6502::generate_output_with_config_and_runtime(
@@ -121,6 +138,7 @@ fn sessions_are_isolated_and_failures_and_truncation_are_explicit() {
     );
     assert_eq!(old, new);
     assert_eq!(full.manifest()["status"], "compilation-failed");
+    check_core_entries(&full);
     assert!(full.manifest()["final_snapshot"].is_null());
 }
 
@@ -223,6 +241,7 @@ fn nested_trials_keep_scoped_results_and_only_replay_inlining_for_reports() {
     };
     assert!(!events.iter().any(replay));
     assert_eq!(trace.manifest()["work"]["inline_winner_reuses"], 1);
+    check_core_entries(&trace);
     let report = Mir6502Config {
         peephole_report: mir6502::MirPeepholeReportMode::Aggregate,
         ..config

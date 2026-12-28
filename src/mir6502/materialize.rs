@@ -1483,7 +1483,7 @@ fn materialize_core(
     checkpoint: Option<&mut Option<super::preparation::CoreInput>>,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     trace.run("core-materialization", |trace| {
-        trace.count("materializations", 1);
+        trace.core_entry();
         trace.snapshot("attempt-input", &program);
 
         // Legalization can introduce mandatory helpers before optional rewrites.

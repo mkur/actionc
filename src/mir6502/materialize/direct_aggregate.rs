@@ -453,11 +453,12 @@ pub(in crate::mir6502) fn select(
         ..config.clone()
     };
     let speculative = |p| super::stats::without_env_report(|| build(p, &quiet));
-    let control = speculative(source.clone())?;
+    let control = trace.count_materializations("aggregate_control_core_runs", || speculative(source.clone()))?;
     let attempt = |trial: &MirProgram, batch: &Batch| -> Result<LinkedImage, &'static str> {
         verify_program(trial, MirPhase::PreMaterialization).map_err(|_| "invalid-candidate")?;
         trace.count("direct_aggregate_trials", 1);
-        let candidate = speculative(trial.clone()).map_err(|_| "trial-failed")?;
+        let candidate = trace.count_materializations("aggregate_proposal_core_runs", || speculative(trial.clone()))
+            .map_err(|_| "trial-failed")?;
         if control.placed && !candidate.placed {
             return Err("placement-unavailable");
         }
@@ -547,7 +548,9 @@ pub(in crate::mir6502) fn select(
         }
         super::maybe_report_peepholes(&source, &stats, config);
         // Diagnostics may replay the winning input, never a rejected trial.
-        let replay = build(if accepted { trial } else { source }, config)?;
+        let replay = trace.count_materializations("aggregate_report_core_runs", || {
+            build(if accepted { trial } else { source }, config)
+        })?;
         debug_assert_eq!(replay.executable.output, winner.executable.output);
     }
     Ok(winner)
