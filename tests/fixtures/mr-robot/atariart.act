@@ -1,0 +1,5 @@
+; Array declarations for the disk-free sample test. graphics.py supplies the data in game builds.
+MODULE ATARIART
+PUBLIC BYTE ARRAY terrain(320),letters(208),digits(80)
+PUBLIC BYTE ARRAY phases(352),enemies(288),poses(1200),shield(60)
+ENDMODULE

@@ -43,8 +43,14 @@ fn check_sample(path: &Path, samples_dir: &Path) {
                 ..ModuleLoadOptions::default()
             }
         } else if path.starts_with(&mr_robot_root) {
+            let mut module_paths = vec![mr_robot_root.join("practice")];
+            if path.starts_with(mr_robot_root.join("atari")) {
+                // Check the renderer without requiring a disk image or generated graphics.
+                module_paths
+                    .push(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mr-robot"));
+            }
             ModuleLoadOptions {
-                module_paths: vec![mr_robot_root.join("practice")],
+                module_paths,
                 project_root: Some(mr_robot_root),
             }
         } else if path.starts_with(&vbxe_root) || path.starts_with(&mandelbrot_root) {

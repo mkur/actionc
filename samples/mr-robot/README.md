@@ -70,7 +70,7 @@ all four voices and preserves their progress.
 expands a bounded record, then scans the 20 × 40 cells from bottom right
 to assign slots. The module paths select [PACK](practice/pack.act) for
 room data and either the [sample](practice/artwork.act) or
-[Atari](../../tools/mr-robot/atari/artwork.act) implementation of `ARTWORK`.
+[Atari](atari/artwork.act) implementation of `ARTWORK`.
 The game uses Action! records, enums, named procedures and SYS block
 operations. The only assembly is the Atari artwork's 31-byte `RowDli`
 handler. Action! builds the color table and selects the interrupt rows.
@@ -139,7 +139,7 @@ version separately, use the same shell and generated room pack.
 "$py" tools/mr-robot/graphics.py "$DISK" &&
 "$py" tools/mr-robot/graphics.py --check "$DISK" &&
 target/release/actionc --mode mir6502 --runtime standalone -O3 \
-  --module-path "$out/original" --module-path tools/mr-robot/atari \
+  --module-path "$out/original" --module-path samples/mr-robot/atari \
   --module-path "$out/graphics" --listing "$out/atari.asm" \
   -o "$out/atari.xex" samples/mr-robot/main.act &&
 "$py" tools/mr-robot/pal.py --original-graphics &&

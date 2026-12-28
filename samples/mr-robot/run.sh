@@ -35,7 +35,7 @@ if [[ $mode != practice ]]; then
 fi
 if [[ $mode == original ]]; then
   "$python" "$root/tools/mr-robot/graphics.py" "$@"
-  options+=(-O3 --module-path tools/mr-robot/atari --module-path build/mr-robot/graphics)
+  options+=(-O3 --module-path samples/mr-robot/atari --module-path build/mr-robot/graphics)
 else
   options+=(--module-path samples/mr-robot/practice)
 fi

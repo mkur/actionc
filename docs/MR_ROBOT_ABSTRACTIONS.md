@@ -14,7 +14,7 @@ four PAL scanlines.
 | [PACK](../samples/mr-robot/practice/pack.act) | Supplies the room count, offsets and compressed bytes. Selecting a different pack at build time leaves the rules unchanged. |
 | [ROOM](../samples/mr-robot/room.act) | Validates and expands one room, indexes markers and records changed spans in the terrain grid. |
 | [PLAY](../samples/mr-robot/play.act) | Advances actors, timers and scoring from a small input record. Returns a named outcome to the caller. |
-| ARTWORK · [Sample](../samples/mr-robot/practice/artwork.act) · [Datamost](../tools/mr-robot/atari/artwork.act) | Sets up the font and palette, animates tiles, selects aligned enemy masks and draws the player and shield. |
+| ARTWORK · [Sample](../samples/mr-robot/practice/artwork.act) · [Datamost](../samples/mr-robot/atari/artwork.act) | Sets up the font and palette, animates tiles, selects aligned enemy masks and draws the player and shield. |
 | [MACHINE](../samples/mr-robot/machine.act) | Samples controls and collisions, paces frames, manages the display list, composes enemies over terrain, positions missiles and updates the status strip. |
 | [AUDIO](../samples/mr-robot/audio.act) | Owns the four voices, their envelopes and all POKEY sound writes. |
 | [MAIN](../samples/mr-robot/main.act) | Schedules play, drawing and sound. Coordinates room entry, pause, retries, completion and game over. |
