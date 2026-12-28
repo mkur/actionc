@@ -380,7 +380,16 @@ fn direct_destination_and_guarded_label_keep_ordered_writes() {
             runtime,
             Some("samples/mr-robot/practice"),
         );
+        // Compose looks up both glyph addresses in the uninitialized bitmap
+        // table. Keep the page crossings explicit when bypassing MACHINE.Setup.
+        let offset = listing
+            .lines()
+            .find_map(|line| line.strip_prefix("global_MACHINE_bitmap = ACTIONC_ORIGIN + $"))
+            .unwrap();
+        let bitmap = 0x3000 + u16::from_str_radix(offset, 16).unwrap();
         let ram = vm.bus_mut().ram_mut();
+        ram.write_word(bitmap + 2, 0x71fc);
+        ram.write_word(bitmap + 40 * 2, 0x73fb);
         ram.map(0x71fc, &[0x90; 8]).unwrap();
         ram.map(0x72ff, &[0x0b; 8]).unwrap();
         ram.map(0x73fa, &[0x37; 10]).unwrap();
@@ -388,7 +397,7 @@ fn direct_destination_and_guarded_label_keep_ordered_writes() {
             vm,
             &mut Traffic::default(),
             symbols::routine_address(&listing, "MACHINE.Compose"),
-            &[0xfc, 0x71, 0xff, 0x72, 0xfb, 0x73],
+            &[1, 40, 0xff, 0x72],
         );
         assert_eq!(machine::bytes(&vm, 0x73fb, 8), [0x9b; 8]);
         for a in [0x73fa, 0x7403] {
