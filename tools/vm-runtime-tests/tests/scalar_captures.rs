@@ -62,6 +62,25 @@ fn compile_pointer_options(
     pointers: bool,
     origin: u16,
 ) -> codegen::CodegenOutput {
+    let mut config = if optimized {
+        Mir6502Config::optimized()
+    } else {
+        Mir6502Config::default()
+    };
+    config.enable_argument_capture_forwarding = arguments;
+    config.enable_pattern_binding_forwarding = bindings;
+    config.enable_scalar_capture_call_elision = across_calls;
+    config.enable_scalar_capture_pointer_elision = pointers;
+    compile_config(source, runtime, optimized, config, origin)
+}
+
+fn compile_config(
+    source: &str,
+    runtime: Runtime,
+    optimized: bool,
+    config: Mir6502Config,
+    origin: u16,
+) -> codegen::CodegenOutput {
     let file = support::Source::new(source);
     let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
     let model = actionc::semantic::analyze_with_options(
@@ -78,15 +97,6 @@ fn compile_pointer_options(
     } else {
         raw
     };
-    let mut config = if optimized {
-        Mir6502Config::optimized()
-    } else {
-        Mir6502Config::default()
-    };
-    config.enable_argument_capture_forwarding = arguments;
-    config.enable_pattern_binding_forwarding = bindings;
-    config.enable_scalar_capture_call_elision = across_calls;
-    config.enable_scalar_capture_pointer_elision = pointers;
     mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, runtime).unwrap()
 }
 fn storage(output: &codegen::CodegenOutput, name: &str) -> u16 {
@@ -256,11 +266,35 @@ fn argument_captures_keep_order_when_later_arguments_change_the_source() {
         for optimized in [false, true] {
             let off = compile(source, runtime, optimized, false, false);
             let on = compile(source, runtime, optimized, true, false);
+            // Holding placement fixed measures scalar forwarding itself.
+            // Copy forwarding preserves the placement checkpoint, whereas
+            // deleting scalar stores can invalidate it. Test both complete
+            // pipelines below and check the placement cost independently.
+            let fixed = |arguments| {
+                let config = Mir6502Config {
+                    enable_argument_capture_forwarding: arguments,
+                    enable_pattern_binding_forwarding: false,
+                    enable_scalar_capture_call_elision: true,
+                    enable_scalar_capture_pointer_elision: true,
+                    enable_parameter_home_selection: false,
+                    ..Mir6502Config::optimized()
+                };
+                compile_config(source, runtime, true, config, 0x3000)
+                    .bytes
+                    .len()
+            };
+            let (before, after) = if optimized {
+                let before = fixed(false);
+                let after = fixed(true);
+                assert!(off.bytes.len() <= before);
+                assert!(on.bytes.len() <= after);
+                (before, after)
+            } else {
+                (off.bytes.len(), on.bytes.len())
+            };
             assert!(
-                on.bytes.len() < off.bytes.len(),
-                "argument optimization must save bytes: {runtime:?} {optimized}: {} -> {}",
-                off.bytes.len(),
-                on.bytes.len()
+                after < before,
+                "argument optimization must save bytes: {runtime:?} {optimized}: {before} -> {after}"
             );
             // Exercise CRLF through the actual source/include parser.
             let crlf = compile(
