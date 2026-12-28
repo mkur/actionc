@@ -1,7 +1,9 @@
 //! Deleting a constructor store requires more than forwarding its value.
 //! Initial scope: complete small captures in terminal regions, closed direct
 //! callers with exact result buffers, and independently checked physical aliases.
-use super::{MirPeepholeStats, address_values::Cost, copy_values, temp_widths};
+#[cfg(test)]
+use super::address_values::Cost;
+use super::{MirPeepholeStats, copy_values, temp_widths};
 use crate::mir6502::{
     Mir6502Config,
     analysis::{
@@ -633,13 +635,16 @@ pub(super) fn improve(
     origin: u16,
     runtime: crate::runtime::Runtime,
 ) -> MirPeepholeStats {
-    improve_traced(&crate::mir6502::selection::Driver::default(), forwarded, emitted, discovery, config, origin, runtime, &crate::mir6502::trace::Trace::disabled())
+    let mut prepared = crate::mir6502::preparation::PreparedProgram::new(emitted.clone(), None);
+    let result = improve_traced(&crate::mir6502::selection::Driver::default(), forwarded, &mut prepared, discovery, config, origin, runtime, &crate::mir6502::trace::Trace::disabled());
+    *emitted = prepared.program;
+    result
 }
 
 pub(super) fn improve_traced(
     driver: &crate::mir6502::selection::Driver,
     forwarded: &mut MirProgram,
-    emitted: &mut MirProgram,
+    emitted: &mut crate::mir6502::preparation::PreparedProgram,
     discovery: Discovery,
     config: &Mir6502Config,
     origin: u16,
@@ -688,7 +693,7 @@ pub(super) fn improve_traced(
     let proposed = crate::mir6502::verify_program(&selected, MirPhase::PreMaterialization)
         .ok()
         .and_then(|()| {
-            trace.run("candidate-materialization", |trace| driver.after(crate::mir6502::selection::Family::Copy,
+            trace.run("candidate-materialization", |trace| driver.refine(crate::mir6502::selection::Refinement::Stores,
                 selected.clone(),
                 config,
                 origin,
@@ -699,8 +704,8 @@ pub(super) fn improve_traced(
             .ok()
         });
     let accepted = proposed.as_ref().is_some_and(|new| {
-        Cost::measure_traced(emitted, origin, trace)
-            .zip(Cost::measure_traced(new, origin, trace))
+        emitted.measure(origin, trace)
+            .zip(new.measure(origin, trace))
             .is_some_and(|(old, new)| {
                 new.bytes < old.bytes && affected.iter().all(|&id| new.does_not_grow(&old, id))
             })
@@ -748,10 +753,10 @@ pub(super) fn improve_traced(
     if accepted {
         if let Some((small, materialized, _)) = removed {
             *forwarded = small;
-            *emitted = materialized;
+            emitted.adopt_refinement(materialized);
         } else {
             *forwarded = selected;
-            *emitted = proposed.unwrap().program;
+            emitted.adopt_refinement(proposed.unwrap());
         }
         if config.enable_constructor_payload_forwarding {
             payloads::improve_traced(driver,
@@ -775,20 +780,20 @@ fn elide_homes(
     origin: u16,
     runtime: crate::runtime::Runtime,
 ) -> Option<(MirProgram, MirProgram, BTreeSet<(RoutineId, LocalId)>)> {
-    elide_homes_traced(&crate::mir6502::selection::Driver::default(), stores, emitted, candidates, protected, config, origin, runtime, &crate::mir6502::trace::Trace::disabled())
+    elide_homes_traced(&crate::mir6502::selection::Driver::default(), stores, &crate::mir6502::preparation::PreparedProgram::new(emitted.clone(), None), candidates, protected, config, origin, runtime, &crate::mir6502::trace::Trace::disabled()).map(|(p, q, ids)| (p, q.program, ids))
 }
 
 fn elide_homes_traced(
     driver: &crate::mir6502::selection::Driver,
     stores: &MirProgram,
-    emitted: &MirProgram,
+    emitted: &crate::mir6502::preparation::PreparedProgram,
     candidates: &[Candidate],
     protected: &BTreeMap<RoutineId, Vec<MirMem>>,
     config: &Mir6502Config,
     origin: u16,
     runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
-) -> Option<(MirProgram, MirProgram, BTreeSet<(RoutineId, LocalId)>)> {
+) -> Option<(MirProgram, crate::mir6502::preparation::PreparedProgram, BTreeSet<(RoutineId, LocalId)>)> {
     let mut selected = stores.clone();
     let mut removed = BTreeSet::new();
     for c in candidates {
@@ -833,7 +838,7 @@ fn elide_homes_traced(
         return None;
     }
     crate::mir6502::verify_program(&selected, MirPhase::PreMaterialization).ok()?;
-    let proposed = trace.run("candidate-materialization", |trace| driver.after(crate::mir6502::selection::Family::Copy,
+    let proposed = trace.run("candidate-materialization", |trace| driver.refine(crate::mir6502::selection::Refinement::Homes,
         selected.clone(),
         config,
         origin,
@@ -842,8 +847,8 @@ fn elide_homes_traced(
         trace,
     ))
     .ok()?;
-    let old = Cost::measure_traced(emitted, origin, trace)?;
-    let new = Cost::measure_traced(&proposed, origin, trace)?;
+    let old = emitted.measure(origin, trace)?;
+    let new = proposed.measure(origin, trace)?;
     let remaining = protected.iter().filter_map(|(&id, mems)| {
         let mems = mems.iter().filter(|m| !matches!(m, MirMem::Local { id: local, .. } if removed.contains(&(id, *local))))
             .cloned().collect::<Vec<_>>();
@@ -854,7 +859,7 @@ fn elide_homes_traced(
         && occupied(&proposed).is_subset(&occupied(emitted))
         && private_cells::physical_cells_unaliased(emitted, origin, protected)
         && private_cells::physical_cells_unaliased(&proposed, origin, &remaining))
-    .then_some((selected, proposed.program, removed))
+    .then_some((selected, proposed, removed))
 }
 
 fn occupied(p: &MirProgram) -> BTreeSet<u8> {

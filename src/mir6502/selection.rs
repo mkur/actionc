@@ -66,7 +66,13 @@ impl Family {
             }
             Self::Address => settings.enable_indexed_address_values = requested.is_some(),
             Self::Captured => settings.enable_captured_byte_comparisons = requested.is_some(),
-            Self::Copy | Self::Scalar => unreachable!(),
+            Self::Copy => settings.enable_copy_value_forwarding = requested.is_some(),
+            Self::Scalar => {
+                settings.enable_argument_capture_forwarding =
+                    requested.is_some_and(|c| c.enable_argument_capture_forwarding);
+                settings.enable_pattern_binding_forwarding =
+                    requested.is_some_and(|c| c.enable_pattern_binding_forwarding);
+            }
         }
     }
 
@@ -113,6 +119,17 @@ pub(super) struct Choice {
 }
 
 impl PreparedProgram {
+    /// Removing stores can invalidate physical observations even when their
+    /// homes survive. A failed stronger refinement preserves this guard.
+    pub fn adopt_refinement(&mut self, candidate: Self) {
+        if self.choice.is_some() {
+            *self = candidate.guard_checkpoint(true);
+        } else {
+            // Preserve the reference driver's exact checkpoint comparison.
+            self.program = candidate.program;
+        }
+    }
+
     pub fn measure(&self, origin: u16, trace: &Trace) -> Option<Cost> {
         let Some(choice) = self.choice.as_ref().filter(|c| c.origin == origin) else {
             return Cost::measure_traced(self, origin, trace);
@@ -127,6 +144,15 @@ impl PreparedProgram {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub(super) enum Refinement {
+    Stores,
+    Homes,
+    Payloads,
+    Observations,
+    Pointers,
+}
+
 type Witness = Box<dyn Fn(&MirProgram, &MirProgram) -> bool>;
 
 #[derive(Default)]
@@ -134,6 +160,7 @@ pub(super) struct Driver {
     witnesses: std::cell::RefCell<Vec<Witness>>,
     winner: Option<Box<PreparedProgram>>,
     attempts: Cell<usize>,
+    refinements: std::cell::RefCell<std::collections::BTreeSet<Refinement>>,
     reuse: bool,
     seed: std::cell::RefCell<materialize::prefix::Seed>,
 }
@@ -236,12 +263,77 @@ impl Driver {
             self.winner = Some(Box::new(selected));
             let result = family.select(&self, input, &visit, origin, runtime, false, trace);
             selected = match result {
-                Ok(p) => p.guard_checkpoint(guarded),
+                Ok(p) => {
+                    // Cell elision may rely on observations in other routines.
+                    // Without a complete replay rule freeze the affected bodies
+                    // and layout for the rest of this schedule.
+                    if p.guarded && matches!(family, Family::Copy | Family::Scalar) {
+                        let before = &self
+                            .winner
+                            .as_ref()
+                            .unwrap()
+                            .choice
+                            .as_ref()
+                            .unwrap()
+                            .source;
+                        let after = &p.choice.as_ref().unwrap().source;
+                        let owners: Vec<_> = after
+                            .routines
+                            .iter()
+                            .zip(&before.routines)
+                            .filter(|(r, old)| r != old)
+                            .map(|(r, _)| r.clone())
+                            .collect();
+                        let layout = materialize::MaterializeLayout::new(&p, origin);
+                        self.protect(move |source, image| {
+                            layout == materialize::MaterializeLayout::new(image, origin)
+                                && owners.iter().all(|r| source.routines.contains(r))
+                        });
+                    }
+                    p.guard_checkpoint(guarded)
+                }
                 Err(_) if self.attempts.get() > 0 => *self.winner.take().unwrap(),
                 Err(errors) => return Err(errors),
             };
         }
         Ok(selected)
+    }
+
+    pub fn refine(
+        &self,
+        slot: Refinement,
+        program: MirProgram,
+        config: &Mir6502Config,
+        origin: u16,
+        runtime: Runtime,
+        report: bool,
+        trace: &Trace,
+    ) -> Result {
+        let family = match slot {
+            Refinement::Stores | Refinement::Homes | Refinement::Payloads => Family::Copy,
+            Refinement::Observations | Refinement::Pointers => Family::Scalar,
+        };
+        if !self.is_bounded() {
+            return self.after(family, program, config, origin, runtime, report, trace);
+        }
+        assert!(
+            self.refinements.borrow_mut().insert(slot),
+            "duplicate refinement {slot:?}"
+        );
+        trace.count("selection_batches", 1);
+        trace.event(
+            "selection-refinement",
+            || serde_json::json!({"slot":format!("{slot:?}")}),
+        );
+        let mut settings = config.clone();
+        family.configure(&mut settings, None);
+        self.fixed(
+            program,
+            &settings,
+            origin,
+            runtime,
+            &trace.for_core("core_entry_family"),
+        )
     }
 
     pub fn after(

@@ -14,13 +14,16 @@ pub(super) fn improve(
     runtime: crate::runtime::Runtime,
     stats: &mut MirPeepholeStats,
 ) {
-    improve_traced(&crate::mir6502::selection::Driver::default(), selected, emitted, candidates, protected, config, origin, runtime, stats, &crate::mir6502::trace::Trace::disabled())
+    let mut prepared = crate::mir6502::preparation::PreparedProgram::new(emitted.clone(), None);
+    let result = improve_traced(&crate::mir6502::selection::Driver::default(), selected, &mut prepared, candidates, protected, config, origin, runtime, stats, &crate::mir6502::trace::Trace::disabled());
+    *emitted = prepared.program;
+    result
 }
 
 pub(super) fn improve_traced(
     driver: &crate::mir6502::selection::Driver,
     selected: &mut MirProgram,
-    emitted: &mut MirProgram,
+    emitted: &mut crate::mir6502::preparation::PreparedProgram,
     candidates: &[Candidate],
     protected: &BTreeMap<RoutineId, Vec<MirMem>>,
     config: &Mir6502Config,
@@ -75,7 +78,7 @@ pub(super) fn improve_traced(
     let materialized = crate::mir6502::verify_program(&proposal, MirPhase::PreMaterialization)
         .ok()
         .and_then(|()| {
-            trace.run("source-materialization", |trace| driver.after(crate::mir6502::selection::Family::Copy,
+            trace.run("source-materialization", |trace| driver.refine(crate::mir6502::selection::Refinement::Payloads,
                 proposal.clone(),
                 config,
                 origin,
@@ -86,8 +89,8 @@ pub(super) fn improve_traced(
             .ok()
         });
     let accepted = materialized.as_ref().is_some_and(|new| {
-        Cost::measure_traced(emitted, origin, trace)
-            .zip(Cost::measure_traced(new, origin, trace))
+        emitted.measure(origin, trace)
+            .zip(new.measure(origin, trace))
             .is_some_and(|(old, new)| {
                 new.bytes < old.bytes && counts.keys().all(|&id| new.does_not_grow(&old, id))
             })
@@ -108,7 +111,7 @@ pub(super) fn improve_traced(
     }
     if accepted {
         *selected = proposal;
-        *emitted = materialized.unwrap().program;
+        emitted.adopt_refinement(materialized.unwrap());
     }
 }
 

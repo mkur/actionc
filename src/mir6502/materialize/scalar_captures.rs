@@ -1,6 +1,8 @@
 //! Bounded scalar capture forwarding and independently proved home deletion.
 //! Purpose metadata selects candidates; it never establishes memory privacy.
-use super::{address_values::Cost, temp_widths};
+#[cfg(test)]
+use super::address_values::Cost;
+use super::temp_widths;
 use crate::mir6502::{
     Mir6502Config, MirDiagnostic,
     analysis::{
@@ -91,10 +93,10 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         let mut proposed = fallback(selected.clone(), false).ok();
         // One growing routine must not hide an independently profitable routine.
         // Roll back rejected routines once, then remeasure the complete layout.
-        if let Some((old, new)) = Cost::measure_traced(&baseline, origin, trace).zip(
+        if let Some((old, new)) = baseline.measure(origin, trace).zip(
             proposed
                 .as_ref()
-                .and_then(|p| Cost::measure_traced(p, origin, trace)),
+                .and_then(|p| p.measure(origin, trace)),
         ) {
             let rejected = affected
                 .iter()
@@ -124,8 +126,8 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             }
         }
         let accepted = proposed.as_ref().is_some_and(|proposed| {
-            Cost::measure_traced(&baseline, origin, trace)
-                .zip(Cost::measure_traced(proposed, origin, trace))
+            baseline.measure(origin, trace)
+                .zip(proposed.measure(origin, trace))
                 .is_some_and(|(old, new)| {
                     new.bytes < old.bytes && affected.iter().all(|&id| new.does_not_grow(&old, id))
                 })
@@ -135,6 +137,10 @@ pub(in crate::mir6502) fn materialize_costed_traced(
                 && private_cells::physical_cells_unaliased(proposed, origin, &selection.kept)
         });
         guarded = accepted;
+        if accepted && driver.is_bounded() {
+            let kept = selection.kept.clone();
+            driver.protect(move |_, image| private_cells::physical_cells_unaliased(image, origin, &kept));
+        }
         trace.decision("scalar_captures", attempted.iter().copied(), |id| {
             accepted && affected.contains(&id)
         });

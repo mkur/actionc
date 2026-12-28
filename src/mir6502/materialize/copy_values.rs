@@ -2,7 +2,9 @@
 //! Forwarding itself keeps constructor stores and makes no lifetime/no-alias
 //! assumption. Constructor storage elision is a separately proved refinement.
 //! Final emission must save space without increasing homes or zero-page demand.
-use super::{address_values::Cost, copies, tiny_fills};
+#[cfg(test)]
+use super::address_values::Cost;
+use super::{copies, tiny_fills};
 use crate::mir6502::{
     Mir6502Config, MirDiagnostic,
     analysis::{
@@ -87,8 +89,8 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             return fallback(original, report);
         };
         let accepted = match (
-            Cost::measure_traced(&baseline, origin, trace),
-            Cost::measure_traced(&proposed, origin, trace),
+            baseline.measure(origin, trace),
+            proposed.measure(origin, trace),
         ) {
             (Some(old), Some(new)) => {
                 new.bytes < old.bytes

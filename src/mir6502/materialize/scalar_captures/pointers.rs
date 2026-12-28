@@ -11,13 +11,16 @@ pub(super) fn improve(
     origin: u16,
     runtime: crate::runtime::Runtime,
 ) -> super::super::MirPeepholeStats {
-    improve_traced(&crate::mir6502::selection::Driver::default(), selected, emitted, config, origin, runtime, &crate::mir6502::trace::Trace::disabled())
+    let mut prepared = crate::mir6502::preparation::PreparedProgram::new(emitted.clone(), None);
+    let result = improve_traced(&crate::mir6502::selection::Driver::default(), selected, &mut prepared, config, origin, runtime, &crate::mir6502::trace::Trace::disabled());
+    *emitted = prepared.program;
+    result
 }
 
 pub(super) fn improve_traced(
     driver: &crate::mir6502::selection::Driver,
     selected: &mut MirProgram,
-    emitted: &mut MirProgram,
+    emitted: &mut crate::mir6502::preparation::PreparedProgram,
     config: &Mir6502Config,
     origin: u16,
     runtime: crate::runtime::Runtime,
@@ -82,7 +85,7 @@ pub(super) fn improve_traced(
         .collect();
     let materialized = summaries.as_ref().and_then(|_| {
         crate::mir6502::verify_program(&proposal, MirPhase::PreMaterialization).ok()?;
-        trace.run("source-materialization", |trace| driver.after(crate::mir6502::selection::Family::Scalar,
+        trace.run("source-materialization", |trace| driver.refine(crate::mir6502::selection::Refinement::Pointers,
             proposal.clone(),
             config,
             origin,
@@ -93,8 +96,8 @@ pub(super) fn improve_traced(
         .ok()
     });
     let accepted = materialized.as_ref().is_some_and(|new| {
-        Cost::measure_traced(emitted, origin, trace)
-            .zip(Cost::measure_traced(new, origin, trace))
+        emitted.measure(origin, trace)
+            .zip(new.measure(origin, trace))
             .is_some_and(|(old, new)| {
                 new.bytes < old.bytes && candidates.keys().all(|&id| new.does_not_grow(&old, id))
             })
@@ -122,7 +125,7 @@ pub(super) fn improve_traced(
     }
     if accepted {
         *selected = proposal;
-        *emitted = materialized.unwrap().program;
+        emitted.adopt_refinement(materialized.unwrap());
     }
     stats
 }
