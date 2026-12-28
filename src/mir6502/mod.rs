@@ -729,15 +729,33 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
-    let selected = select_image(nir, origin, config, runtime, trace)?;
+    let selected = materialize::direct_aggregate::select(
+        lower_program(nir)?, config, trace,
+        |input, settings| linked_image(nir, origin, settings, runtime, trace, input),
+    )?;
+    if config.enable_register_value_reuse {
+        trace.selected_register_reuse(&selected.program);
+    }
+    row_address::inventory(&selected.program, trace);
+    sargs::inventory(&selected.program, trace);
+    trace.select_final_artifact(selected.trace_snapshot);
+    Ok(selected.output)
+}
+
+fn linked_image(
+    nir: &NirProgram,
+    origin: u16,
+    config: &Mir6502Config,
+    runtime: crate::runtime::Runtime,
+    trace: &trace::Trace,
+    input: MirProgram,
+) -> Result<(preparation::Executable, bool), Vec<MirDiagnostic>> {
+    let (selected, placed) = select_lowered_image(nir, origin, config, runtime, trace, input)?;
     // Price loop rotations at the final helper and branch addresses.
     let (selected, outline) = outline::select(selected, nir, config, runtime, trace);
     let (selected, branches) = branch_sharing::select(
         selected, outline.as_ref(), nir, config, runtime, trace,
     );
-    if config.enable_register_value_reuse {
-        trace.selected_register_reuse(&selected.program);
-    }
     let selected = if config.enable_peepholes && config.enable_loop_layout {
         loop_layout::select(
             selected, config.optimization_goal, trace, outline.as_ref().map(|s| s.plan.as_ref()),
@@ -753,12 +771,10 @@ fn generate_output_impl(
     } else {
         selected
     };
-    row_address::inventory(&selected.program, trace);
-    sargs::inventory(&selected.program, trace);
-    trace.select_final_artifact(selected.trace_snapshot);
-    Ok(selected.output)
+    Ok((selected, placed))
 }
 
+#[cfg(test)]
 fn select_image(
     nir: &NirProgram,
     origin: u16,
@@ -766,8 +782,19 @@ fn select_image(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
+    select_lowered_image(nir, origin, config, runtime, trace, lower_program(nir)?).map(|p| p.0)
+}
+
+fn select_lowered_image(
+    nir: &NirProgram,
+    origin: u16,
+    config: &Mir6502Config,
+    runtime: crate::runtime::Runtime,
+    trace: &trace::Trace,
+    input: MirProgram,
+) -> Result<(preparation::Executable, bool), Vec<MirDiagnostic>> {
     byte_products::select(
-        lower_program(nir)?, config, trace,
+        input, config, trace,
         |mir, config, _| {
             let (mir, resume, proof) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
             let mut baseline = finalize_image(nir, mir, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { FinalImage::SharingInput } else { FinalImage::Prepared })?;
@@ -778,15 +805,15 @@ fn select_image(
             if let Some(input) = &input {
                 outline::Proof::placement(&mut selected, std::sync::Arc::clone(input), false);
             }
-            Ok((selected, resume.zip(input)))
+            Ok(((selected, input.is_some()), resume.zip(input)))
         },
         |(_, input)| input,
         |(resume, input), control, config, changed| preparation::resume_products(
-            nir, resume, input, changed.unwrap_or(input), control, config, origin, runtime, trace,
-        ),
-        |executable| &executable.program,
-        |executable| Some(crate::codegen::format_load_file(&executable.output).len()),
-        |image, check| {
+            nir, resume, input, changed.unwrap_or(input), &control.0, config, origin, runtime, trace,
+        ).map(|candidate| (candidate, true)),
+        |(executable, _)| &executable.program,
+        |(executable, _)| Some(crate::codegen::format_load_file(&executable.output).len()),
+        |(image, _), check| {
             let mut memory = image.memory.clone();
             memory.protect_execution_ranges(image.output.map.source_ranges.iter()
                 .map(|r| (r.start, r.end)).collect());

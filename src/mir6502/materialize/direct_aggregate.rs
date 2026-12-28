@@ -361,6 +361,91 @@ fn candidates(p: &MirProgram, config: &Mir6502Config) -> Option<(MirProgram, Bat
     Some((trial?, batch))
 }
 
+mod cost;
+use crate::mir6502::{
+    MirDiagnostic, MirPeepholeReportMode, preparation::Executable, trace::Trace, verify_program,
+};
+
+type Image = Result<(Executable, bool), Vec<MirDiagnostic>>;
+
+/// One outer comparison. Both images run ordinary selection to completion,
+/// including home trials, outlining and final branch layout. No site within
+/// a speculative inlining or placement trial starts another comparison.
+pub(in crate::mir6502) fn select(
+    source: MirProgram,
+    config: &Mir6502Config,
+    trace: &Trace,
+    build: impl Fn(MirProgram, &Mir6502Config) -> Image,
+) -> Result<Executable, Vec<MirDiagnostic>> {
+    if !config.enable_peepholes
+        || !(config.enable_tiny_constant_fills || config.enable_copy_value_forwarding)
+        || !source.routines.iter().any(|r| {
+            r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+                matches!(
+                    op,
+                    MirOp::Store {
+                        dst: MirAddr::ComputedIndex {
+                            index: MirValue::ConstU8(_) | MirValue::ConstU16(_),
+                            elem_size: 1,
+                            ..
+                        },
+                        width: MirWidth::Byte,
+                        ..
+                    } | MirOp::CopyBytes {
+                        source: MirAddr::Direct(MirMem::Local { .. }),
+                        size: 1..=8,
+                        ..
+                    }
+                )
+            })
+        })
+    {
+        return build(source, config).map(|p| p.0);
+    }
+    verify_program(&source, MirPhase::PreMaterialization)?;
+    let Some((trial, batch)) = candidates(&source, config) else {
+        return build(source, config).map(|p| p.0);
+    };
+    let quiet = Mir6502Config {
+        peephole_report: MirPeepholeReportMode::Off,
+        ..config.clone()
+    };
+    let (control, placed) = build(source.clone(), &quiet)?;
+    let attempt = || -> Result<Executable, &'static str> {
+        verify_program(&trial, MirPhase::PreMaterialization).map_err(|_| "invalid-candidate")?;
+        trace.count("direct_aggregate_trials", 1);
+        let (candidate, available) = build(trial.clone(), &quiet).map_err(|_| "trial-failed")?;
+        if placed && !available {
+            return Err("placement-unavailable");
+        }
+        cost::decide(&batch, &control, &candidate, config, trace)?;
+        Ok(candidate)
+    };
+    let choice = attempt();
+    let accepted = choice.is_ok();
+    trace.decision("direct-aggregate", batch.changes.keys().copied(), |_| {
+        accepted
+    });
+    trace.event("direct-aggregate-result",||serde_json::json!({"reason":choice.as_ref().err(),"sites":batch.changes.values().map(|c|c.transfers).sum::<usize>(),"fills":batch.changes.values().map(|c|c.fills).sum::<usize>()}));
+    let winner = choice.unwrap_or(control);
+    if super::stats::reporting_enabled(config) {
+        let mut stats = super::MirPeepholeStats::with_trace(trace);
+        for (&id, c) in &batch.changes {
+            if accepted {
+                stats.record_many(id, "singleton-byte-fill", c.fills);
+                stats.record_many(id, "direct-aggregate-transfer", c.transfers);
+            } else {
+                stats.record(id, "direct-aggregate-declined");
+            }
+        }
+        super::maybe_report_peepholes(&source, &stats, config);
+        // Diagnostics may replay the winning input, never a rejected trial.
+        let (replay, _) = build(if accepted { trial } else { source }, config)?;
+        debug_assert_eq!(replay.output.bytes, winner.output.bytes);
+    }
+    Ok(winner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,5 +546,110 @@ mod tests {
             }
             assert!(candidates(&p, &config).is_none(), "{mode}");
         }
+    }
+    fn compile(
+        n: &nir::NirProgram,
+        cfg: &Mir6502Config,
+        rt: crate::runtime::Runtime,
+    ) -> (
+        crate::codegen::CodegenOutput,
+        Vec<mir6502::trace::TraceEvent>,
+    ) {
+        let mut session = mir6502::trace::Mir6502Trace::new(Default::default());
+        let image = mir6502::generate_output_with_trace(n, 0x3000, cfg, rt, &mut session).unwrap();
+        (image, session.events())
+    }
+    #[test]
+    fn one_linked_trial_for_two_assignments() {
+        use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
+        let n = input(SOURCE, true);
+        for runtime in [ActionCart, Standalone] {
+            let mut cfg = Mir6502Config::optimized();
+            // Price forwarding alone at a fixed placement. The placement
+            // case below permits the selector to decline an extra ZP byte.
+            cfg.enable_parameter_home_selection = false;
+            cfg.enable_constructor_store_elision = false;
+            let baseline = mir6502::linked_image(
+                &n,
+                0x3000,
+                &cfg,
+                runtime,
+                &Trace::disabled(),
+                mir6502::lower_program(&n).unwrap(),
+            )
+            .unwrap()
+            .0;
+            for goal in [Speed, Balanced, Size] {
+                cfg.optimization_goal = goal;
+                let (out, events) = compile(&n, &cfg, runtime);
+                let choices: Vec<_> = events
+                    .iter()
+                    .filter(|e| e.kind == "direct-aggregate-result")
+                    .collect();
+                assert_eq!(choices.len(), 1);
+                assert_eq!(choices[0].data["sites"], 2);
+                assert!(
+                    choices[0].data["reason"].is_null(),
+                    "{goal:?} {runtime:?}: {:?}",
+                    events
+                        .iter()
+                        .filter(
+                            |e| e.kind.starts_with("aggregate-") || e.kind.starts_with("direct-")
+                        )
+                        .collect::<Vec<_>>()
+                );
+                if goal == Balanced {
+                    assert!(out.bytes.len() < baseline.output.bytes.len())
+                }
+            }
+            cfg.enable_copy_value_forwarding = false;
+            let (_, events) = compile(&n, &cfg, runtime);
+            assert!(events.iter().any(|e| e.kind == "direct-aggregate-result"
+                && e.data["sites"] == 0
+                && e.data["fills"] == 1));
+            cfg.enable_tiny_constant_fills = false;
+            let (_, events) = compile(&n, &cfg, runtime);
+            assert!(!events.iter().any(|e| e.kind == "direct-aggregate-result"));
+        }
+    }
+
+    #[test]
+    fn no_extra_trial_for_an_unrelated_program() {
+        let n = input("BYTE a PROC Main() a=1 RETURN", true);
+        let cfg = Mir6502Config::optimized();
+        let calls = std::cell::Cell::new(0);
+        let _ = select(
+            mir6502::lower_program(&n).unwrap(),
+            &cfg,
+            &Trace::disabled(),
+            |_, _| {
+                calls.set(calls.get() + 1);
+                Err(vec![])
+            },
+        );
+        assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn rejected_placement_keeps_the_complete_control() {
+        use crate::runtime::Runtime;
+        let n = input(SOURCE, true);
+        let cfg = Mir6502Config {
+            enable_constructor_store_elision: false,
+            ..Mir6502Config::optimized()
+        };
+        let baseline = mir6502::linked_image(
+            &n,
+            0x3000,
+            &cfg,
+            Runtime::ActionCart,
+            &Trace::disabled(),
+            mir6502::lower_program(&n).unwrap(),
+        )
+        .unwrap()
+        .0;
+        let (out, events) = compile(&n, &cfg, Runtime::ActionCart);
+        assert!(events.iter().any(|e|e.kind=="direct-aggregate-result"&&e.data["reason"]=="additional-zp"));
+        assert_eq!(out, baseline.output);
     }
 }

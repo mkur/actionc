@@ -361,7 +361,7 @@ impl Walk<'_> {
 
 /// Indexed reads are charged their page-crossing maximum in both versions.
 /// This is an estimate, not a prediction of input-dependent emulator timings.
-fn instruction_cycles(name: &str, mode: AddressingMode) -> Option<u32> {
+pub(super) fn instruction_cycles(name: &str, mode: AddressingMode) -> Option<u32> {
     use AddressingMode::*;
     Some(match (name, mode) {
         (
