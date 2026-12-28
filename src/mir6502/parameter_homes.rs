@@ -31,6 +31,10 @@ mod indirect_subtraction;
 pub(super) mod persistent;
 pub(super) use physical::{verify as verify_physical, verify_relocation};
 
+pub(super) fn resolve_sources(sources: &[(&MirProgram, &MirPhysicalMemory)]) -> Result<Vec<(u16, u16)>, Vec<MirDiagnostic>> {
+    physical::resolve_sources(sources)
+}
+
 pub(super) fn unobserved_stack_page(p: &MirProgram, memory: &MirPhysicalMemory) -> bool {
     memory.no_direct_observer(0x100..0x200)
         && physical::numeric_observations(p, Some(memory)).is_ok_and(|ranges| {
