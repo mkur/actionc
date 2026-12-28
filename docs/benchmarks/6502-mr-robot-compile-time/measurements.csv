@@ -1,0 +1,24 @@
+source,goal,wall_s,cpu_s,excluded,bytes,materializations,emissions,layout_probes,inline_trials,home_trials,product_trials,verifier_calls,exit_fact_calls,classify_op_calls,sha256
+practice,-O2,32.669,32.045,,15768,30,132,1056,0,4,2,282,338,59953294,ebc679f8319e9080f1e818610fa60aa90fc5c424c788dcccd3a80ac246ef440f
+practice,-O3,86.335,83.829,,15768,102,312,2496,6,4,2,786,482,146670556,ebc679f8319e9080f1e818610fa60aa90fc5c424c788dcccd3a80ac246ef440f
+22 rooms,-O2,37.135,37.072,,25200,30,132,1104,0,4,2,282,302,63915765,7d895575ea05154391946055900371af8a7909b818b063a842fb2fded3ff7bcf
+22 rooms,-O3,104.783,100.566,,25200,102,312,2544,6,4,2,786,446,160607241,7d895575ea05154391946055900371af8a7909b818b063a842fb2fded3ff7bcf
+23dd30d5,-O2,10.035,10.01,,11947,5,45,360,0,2,1,70,273,21543432,076042f5573e76429b99daccfde02f389f65b724137df09da7b4effff4c6da65
+23dd30d5,-O3,13.689,12.667,,11947,11,54,432,3,2,1,100,285,25355681,076042f5573e76429b99daccfde02f389f65b724137df09da7b4effff4c6da65
+91a516c2,-O2,13.95,13.116,,15453,7,48,384,0,2,1,87,227,27300108,3306242832b9c7c9c426be56e556cea2743bba6c1de4b20c59becc5b7999cdd3
+91a516c2,-O3,20.949,20.928,,15453,19,72,576,3,2,1,165,251,41085474,3306242832b9c7c9c426be56e556cea2743bba6c1de4b20c59becc5b7999cdd3
+practice,-O2,19.181,19.168,outer comparison,16165,19,76,608,0,2,1,168,177,35122475,894322b213572302b6cb3ef861ab0ead67e2486674a2111ef9b7d57fbfe08a53
+practice,-O3,54.271,54.196,outer comparison,16165,67,196,1568,3,2,1,504,273,93447343,894322b213572302b6cb3ef861ab0ead67e2486674a2111ef9b7d57fbfe08a53
+practice,-O3,31.786,31.769,small_leaf_inlining,15768,30,130,1040,0,4,2,278,338,59866950,ebc679f8319e9080f1e818610fa60aa90fc5c424c788dcccd3a80ac246ef440f
+practice,-O2,23.548,23.525,captured_bound_motion,15768,18,100,800,0,4,2,196,314,45605858,ebc679f8319e9080f1e818610fa60aa90fc5c424c788dcccd3a80ac246ef440f
+practice,-O2,23.426,23.375,argument_capture_forwarding pattern_binding_forwarding,15768,18,96,768,0,4,2,192,314,45533984,ebc679f8319e9080f1e818610fa60aa90fc5c424c788dcccd3a80ac246ef440f
+practice,-O2,19.208,19.193,captured_bound_motion argument_capture_forwarding pattern_binding_forwarding,15768,12,82,656,0,4,2,151,302,38398336,ebc679f8319e9080f1e818610fa60aa90fc5c424c788dcccd3a80ac246ef440f
+practice,-O3,19.026,19.016,small_leaf_inlining captured_bound_motion argument_capture_forwarding pattern_binding_forwarding,15768,12,80,640,0,4,2,147,302,38311992,ebc679f8319e9080f1e818610fa60aa90fc5c424c788dcccd3a80ac246ef440f
+practice,-O2,17.185,17.164,small_leaf_inlining captured_bound_motion argument_capture_forwarding pattern_binding_forwarding captured_byte_comparisons,15785,9,74,592,0,4,2,129,296,34810533,5c61480587b5d1e109acaca76085b7b248a0608d700dd02b0001a72ad393457a
+practice,-O2,13.135,13.111,captured_bound_motion argument_capture_forwarding pattern_binding_forwarding parameter_home_selection,16702,10,68,544,0,2,2,125,166,24168509,8b9c8e1281764e6c4f9cc3097f8af9c5470836893a5d780a3d21c09af9b13b5e
+practice,-O2,15.371,15.355,captured_bound_motion argument_capture_forwarding pattern_binding_forwarding widened_byte_products,15783,10,66,528,0,4,0,123,230,30205430,0dfa39fa5e4feb0236cc5cdaf18747239a4e12afd64fbecabc237189390811eb
+practice,-O2,10.12,10.109,captured_bound_motion argument_capture_forwarding pattern_binding_forwarding parameter_home_selection widened_byte_products,16718,8,50,400,0,2,0,95,118,18196202,ec0fb90f60f37ff2fb6282070a57e4c080eca0acb6eba777af66a1aab576d6a8
+practice,-O2,7.445,7.392,captured_bound_motion argument_capture_forwarding pattern_binding_forwarding parameter_home_selection widened_byte_products captured_byte_comparisons copy_value_forwarding,17139,4,42,336,0,2,0,70,110,13524813,5f0ff92b9383353118ebeefbfe89bb8b9d75a77cd0f5b60de2ebc6e32f8ca80e
+practice,-O2,5.764,5.761,captured_bound_motion argument_capture_forwarding pattern_binding_forwarding parameter_home_selection widened_byte_products captured_byte_comparisons copy_value_forwarding late_private_store_cleanup,17165,4,34,272,0,2,0,62,56,9778133,5c7c00a41dad6912ac12c03b036a2ec78b03dccbc2d740ad4da695fe0455a136
+practice,-O2,17.703,17.54,checked tail captured_bound_motion argument_capture_forwarding pattern_binding_forwarding,15768,12,82,656,0,4,2,139,272,33343085,ebc679f8319e9080f1e818610fa60aa90fc5c424c788dcccd3a80ac246ef440f
+practice,-O2,27.358,27.201,checked tail,15768,30,132,1056,0,4,2,252,272,47841626,ebc679f8319e9080f1e818610fa60aa90fc5c424c788dcccd3a80ac246ef440f

@@ -236,6 +236,9 @@ crowding the active reference set.
     show how direct indexing and a Y counter reduce the cost of Blit.
 - [MIR6502 measurement and whole-program emission](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
   - reuse measurements within a selector and verify the selected layout.
+- [MIR6502 bounded selection and reuse of unchanged routines](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md)
+  - proposed limits on nested optimization trials and the conditions for
+    sharing routine work across candidates and placement changes.
 - [MIR6502 phase tracing](MIR6502_PHASE_TRACING.md) - CLI usage, bounded artifacts,
   and evidence interpretation.
 - [MIR6502 late store and producer cleanup design](MIR6502_LATE_CLEANUP_DESIGN.md) -

@@ -52,6 +52,10 @@ using the final branch addresses. Frame timing is measured separately.
 
 ## Compiler work
 
+The [compile-time audit](../6502-mr-robot-compile-time/README.md)
+separates inlining candidates from baseline work and measures repeated
+analysis across the two images.
+
 The selector runs downstream optimization on the control and on one
 combined proposal. Both sides include inlining, home placement, code
 sharing and final branch layout. The selected artifact is reused.
