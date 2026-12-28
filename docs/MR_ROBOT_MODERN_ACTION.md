@@ -20,8 +20,8 @@ the choice explicit and preserves left priority when both bits are set.
 ```action
 INT FUNC Horizontal(BYTE stick)
 RETURN(
-  IF stick & 4 THEN INT(-1)
-  ELSEIF stick & 8 THEN INT(1)
+  IF stick & StickLeft THEN INT(-1)
+  ELSEIF stick & StickRight THEN INT(1)
   ELSE INT(0)
   FI
 )

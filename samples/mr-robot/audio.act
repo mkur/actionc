@@ -45,13 +45,13 @@ RETURN
 
 PROC Movement()
   BYTE pitch
-  LET direction=PLAY.robot.stick & 12
+  LET direction=PLAY.robot.stick & PLAY.HorizontalMask
   LET ladder=PLAY.floor=ROOM.Cell.LadderL OR PLAY.floor=ROOM.Cell.LadderR
 
   IF PLAY.transit THEN
     ; The transporter covers the walking voice, but its envelope keeps
     ; advancing when the robot entered with horizontal movement held.
-    IF direction=4 OR direction=8 THEN Footstep() FI
+    IF direction=PLAY.StickLeft OR direction=PLAY.StickRight THEN Footstep() FI
     ; 56 frames fading out, then 60 fading in at the destination.
     IF PLAY.transit>60 THEN
       pitch=(PLAY.transit-56) RSH 2
@@ -71,7 +71,7 @@ PROC Movement()
     RETURN
   FI
 
-  IF ladder=0 AND (direction=4 OR direction=8) THEN
+  IF ladder=0 AND (direction=PLAY.StickLeft OR direction=PLAY.StickRight) THEN
     IF PLAY.robot.phase=255 THEN Footstep() FI
     RETURN
   FI

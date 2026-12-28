@@ -558,7 +558,7 @@ PUBLIC PROC Sample()
   frame=OS.RTCLOK_LO
   OS.ATRACT=0
 
-  input.stick=OS.STICK0 XOR 15
+  input.stick=OS.STICK0 XOR PLAY.StickMask
   input.fire=GTIA.TRIG0=0
   input.random=POKEY.RANDOM
 

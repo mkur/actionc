@@ -5,8 +5,6 @@ USE MACHINE
 USE AUDIO
 USE PACK
 
-CONST Left=4,Right=8
-
 ; A held button must not carry a skip into the next game or a start into a jump.
 PROC WaitForRelease()
   WHILE MACHINE.input.fire OR MACHINE.console=MACHINE.StartOnly DO
@@ -21,7 +19,7 @@ BYTE FUNC ChooseRoom()
   BYTE level,direction,previous,delay,previousConsole
 
   level=1
-  previous=0 delay=0
+  previous=PLAY.StickNeutral delay=0
   previousConsole=MACHINE.NoButtons
   AUDIO.Stop()
   MACHINE.Title(level,PACK.RoomCount)
@@ -33,9 +31,9 @@ BYTE FUNC ChooseRoom()
     IF MACHINE.input.fire OR MACHINE.console=MACHINE.StartOnly THEN EXIT FI
 
     IF PACK.RoomCount>1 THEN
-      direction=MACHINE.input.stick & (Left % Right)
+      direction=MACHINE.input.stick & PLAY.HorizontalMask
       IF MACHINE.console=MACHINE.SelectOnly AND previousConsole#MACHINE.SelectOnly THEN
-        direction=Right
+        direction=PLAY.StickRight
         delay=0
       FI
       previousConsole=MACHINE.console
@@ -43,8 +41,8 @@ BYTE FUNC ChooseRoom()
       IF direction#previous THEN delay=0 FI
       IF delay THEN
         delay==-1
-      ELSEIF direction=Left OR direction=Right THEN
-        IF direction=Left THEN
+      ELSEIF direction=PLAY.StickLeft OR direction=PLAY.StickRight THEN
+        IF direction=PLAY.StickLeft THEN
           IF level=1 THEN level=PACK.RoomCount ELSE level==-1 FI
         ELSE
           IF level=PACK.RoomCount THEN level=1 ELSE level==+1 FI

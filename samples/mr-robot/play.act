@@ -2,6 +2,12 @@ MODULE PLAY
 USE SYS
 USE ALL FROM ROOM
 
+; MACHINE.Sample inverts STICK0 so a set bit means the direction is pressed.
+PUBLIC CONST StickNeutral=0,StickUp=1,StickDown=2,StickLeft=4,StickRight=8
+PUBLIC CONST HorizontalMask=StickLeft % StickRight
+PUBLIC CONST StickMask=StickUp % StickDown % HorizontalMask
+CONST StickUpRight=StickUp % StickRight
+
 PUBLIC TYPE TickInput=[BYTE stick,fire,hits,random]
 PUBLIC TYPE Motion=ENUM [Walking Jumping Falling Climbing Sliding Transport]
 PUBLIC TYPE Outcome=ENUM [Running Cleared Died]
@@ -185,7 +191,7 @@ PUBLIC PROC Enter()
   robot.dx=1
   robot.phase=255
   robot.state=Motion.Walking
-  robot.stick=0
+  robot.stick=StickNeutral
   floor=Cell.Empty
   held=0 tick=0
 RETURN
@@ -266,8 +272,8 @@ PROC Contact()
 RETURN
 
 INT FUNC Horizontal(BYTE stick)
-  IF stick & 4 THEN RETURN(-1) FI
-  IF stick & 8 THEN RETURN(1) FI
+  IF stick & StickLeft THEN RETURN(-1) FI
+  IF stick & StickRight THEN RETURN(1) FI
 RETURN(0)
 
 PROC MoveAcross()
@@ -276,9 +282,9 @@ PROC MoveAcross()
   IF delta#0 THEN robot.dx=delta FI
   robot.x==+delta
   IF robot.x<2 THEN
-    robot.x=2 robot.stick=9
+    robot.x=2 robot.stick=StickUpRight
   ELSEIF robot.x>=159 THEN
-    robot.x=159 robot.stick=4
+    robot.x=159 robot.stick=StickLeft
   FI
 RETURN
 
@@ -309,9 +315,9 @@ BYTE FUNC Ladder(Cell tile)
 RETURN(tile=Cell.LadderL OR tile=Cell.LadderR)
 
 PROC Climb()
-  IF (robot.stick & 1) AND (Ladder(floor) OR Ladder(above)) THEN
+  IF (robot.stick & StickUp) AND (Ladder(floor) OR Ladder(above)) THEN
     robot.y==-1
-  ELSEIF (robot.stick & 2)#0 AND (Ladder(floor) OR Ladder(below)) THEN
+  ELSEIF (robot.stick & StickDown)#0 AND (Ladder(floor) OR Ladder(below)) THEN
     robot.y==+1
   ELSE
     RETURN
@@ -384,7 +390,7 @@ RETURN
 PROC Fall()
   robot.state=Motion.Falling
   robot.y==+1
-  robot.stick=0
+  robot.stick=StickNeutral
 RETURN
 
 PROC Slide()
@@ -393,7 +399,7 @@ PROC Slide()
   IF robot.dx<0 THEN robot.x==+3 FI
   robot.peak=robot.y
   robot.y==+1
-  robot.stick=0
+  robot.stick=StickNeutral
 RETURN
 
 PROC Walk(TickInput input)
@@ -401,7 +407,7 @@ PROC Walk(TickInput input)
   IF floor=Cell.Escalator THEN
     held=0
     IF (tick & 3)=0 THEN
-      robot.stick=0
+      robot.stick=StickNeutral
       robot.y==-1
     FI
     MoveAcross()
