@@ -6,7 +6,7 @@ pub(super) mod factors;
 mod inline;
 pub(super) mod scales;
 
-use super::materialize::inline_products;
+use super::materialize::{inline_products, stats};
 pub(super) use inline::Check;
 
 use super::ir::*;
@@ -55,8 +55,10 @@ pub(super) fn select<T, C>(
         return build(source, &off, false).map(|(output, _)| output);
     }
     let report = off.peephole_report;
-    off.peephole_report = MirPeepholeReportMode::Off;
-    let (baseline, checkpoint) = build(source.clone(), &off, true)?;
+    let buffered = super::selection::BOUNDED && stats::reporting_enabled(config);
+    if !buffered { off.peephole_report = MirPeepholeReportMode::Off; }
+    let (result, mut messages) = stats::capture(buffered, || build(source.clone(), &off, true));
+    let (baseline, checkpoint) = result?;
     let old = program(&baseline);
     let mut on = off.clone();
     on.enable_widened_byte_products = true;
@@ -96,11 +98,14 @@ pub(super) fn select<T, C>(
             },
             1,
         );
-        alternative(&on).ok().filter(|candidate| {
+        let (result, report) = stats::capture(buffered, || alternative(&on));
+        let candidate = result.ok().filter(|candidate| {
             let new = program(candidate);
             calls(new, MirRuntimeHelper::MulByte) > calls(old, MirRuntimeHelper::MulByte)
                 && matches!((size(candidate), size(&baseline)), (Some(a), Some(b)) if a < b)
-        })
+        });
+        if candidate.is_some() { messages = report; }
+        candidate
     };
     if !candidates.is_empty() {
         trace.decision("widened-byte-products", candidates, |_| selected.is_some());
@@ -143,8 +148,10 @@ pub(super) fn select<T, C>(
             });
             Ok((candidate, special))
         };
-        match trial() {
+        let (result, report) = stats::capture(buffered, trial);
+        match result {
             Ok((candidate, special)) => {
+                messages = report;
                 policy = special;
                 shared = Some(candidate);
             }
@@ -180,8 +187,14 @@ pub(super) fn select<T, C>(
                 trace.count("inline_byte_product_selected", plan.sites.len());
                 Ok((candidate, checkpoint, changed))
             };
-        match trial() {
+        let (result, inline_report) = stats::capture(buffered, trial);
+        match result {
             Ok((candidate, checkpoint, changed)) => {
+                if buffered {
+                    trace.count("inline_byte_product_reports", 1);
+                    stats::publish(&inline_report);
+                    return Ok(candidate);
+                }
                 if report == MirPeepholeReportMode::Off {
                     return Ok(candidate);
                 }
@@ -191,6 +204,11 @@ pub(super) fn select<T, C>(
             }
             Err(reason) => trace.skipped("inline-byte-products", reason),
         }
+    }
+    if buffered {
+        if shared.is_some() { trace.count("constant_byte_product_reports", 1); }
+        stats::publish(&messages);
+        return Ok(shared.or(selected).unwrap_or(baseline));
     }
     // Replay diagnostics from the same input with the same winning policy.
     if report != MirPeepholeReportMode::Off {

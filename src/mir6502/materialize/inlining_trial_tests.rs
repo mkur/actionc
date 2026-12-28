@@ -222,3 +222,28 @@ fn bounded_inline_trials_do_not_multiply_family_batches() {
         assert_eq!(n("inline_replay_materializations"), 0);
     }
 }
+
+#[test]
+fn bounded_reports_use_only_the_winner_without_reopening_selection() {
+    use crate::mir6502::{selection::{Driver, Family}, trace::Trace, MirPeepholeReportMode};
+    use crate::mir6502::materialize::stats;
+    let run = |mode| {
+        let p = modern_trial_program(MIXED);
+        let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+        let trace = Trace::with_counts(counts.clone());
+        let config = Mir6502Config { peephole_report: mode, ..Mir6502Config::optimized() };
+        let (output, text) = stats::capture(true, || Driver::new(true).bounded(
+            &Family::ORDER, Some(analyze(&p)), p, &config, 0x3000, Runtime::Standalone, &trace,
+        ).unwrap());
+        let n = counts.borrow()["materializations"];
+        (output.program, text, n)
+    };
+    stats::without_env_report(|| {
+        let (quiet, none, calls) = run(MirPeepholeReportMode::Off);
+        let (reported, text, report_calls) = run(MirPeepholeReportMode::Aggregate);
+        assert!(none.is_empty());
+        assert!(!text.is_empty());
+        assert_eq!(quiet, reported);
+        assert_eq!(calls, report_calls);
+    });
+}

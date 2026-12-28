@@ -240,7 +240,10 @@ fn materialize_program_with_origin_and_runtime_preserving(
         runtime == crate::runtime::Runtime::Standalone || config.enable_widened_byte_products;
     trace.count("selection_schedules", 1);
     let driver = selection::Driver::new(selection::REUSE && config.enable_peepholes);
-    let baseline = if let Some(census) = inline_census {
+    let baseline = if selection::BOUNDED && config.enable_peepholes {
+        driver.bounded(&selection::Family::ORDER, inline_census, program, &materialize_config,
+            origin, runtime, trace)?
+    } else if let Some(census) = inline_census {
         materialize::inlining::materialize_traced(
             &driver,
             program,

@@ -83,7 +83,7 @@ pub(super) mod arithmetic_homes;
 mod small_loops;
 pub(super) mod spills;
 mod ssa_lite;
-mod stats;
+pub(super) mod stats;
 mod callee_scope;
 mod store_consumers;
 mod temp_liveness;

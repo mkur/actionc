@@ -135,7 +135,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             super::maybe_report_peepholes(&original, &stats, config);
             super::maybe_report_peepholes(&original, &constructor_stats, config);
         }
-        if report && super::stats::reporting_enabled(config) {
+        if report && !driver.is_bounded() && super::stats::reporting_enabled(config) {
             fallback(if accepted { selected } else { original }, true)
         } else {
             Ok(if accepted { proposed } else { baseline })

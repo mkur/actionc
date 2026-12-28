@@ -100,6 +100,7 @@ impl Family {
     }
 }
 
+pub(super) const BOUNDED: bool = false;
 pub(super) const REUSE: bool = false;
 
 use super::{materialize::address_values::Cost, preparation::PreparedProgram};
@@ -116,6 +117,7 @@ pub(super) struct Choice {
     settings: Mir6502Config,
     origin: u16,
     cost: OnceCell<Cost>,
+    report: String,
 }
 
 impl PreparedProgram {
@@ -208,15 +210,19 @@ impl Driver {
     ) -> Result {
         let mut trial =
             materialize::prefix::Trial::new(runtime, self.seed.borrow().clone(), self.reuse);
-        let mut prepared = evaluate(
-            &mut trial,
-            source.clone(),
-            settings,
-            origin,
-            runtime,
-            false,
-            trace,
-        )?;
+        let reporting = materialize::stats::reporting_enabled(settings);
+        let (result, report) = materialize::stats::capture(reporting, || {
+            evaluate(
+                &mut trial,
+                source.clone(),
+                settings,
+                origin,
+                runtime,
+                reporting,
+                trace,
+            )
+        });
+        let mut prepared = result?;
         let moves = self.placements.borrow();
         if !moves.is_empty() {
             if moves.iter().any(|&(helper, anchor)| {
@@ -251,11 +257,11 @@ impl Driver {
             settings: settings.clone(),
             origin,
             cost: OnceCell::new(),
+            report,
         }));
         Ok(prepared)
     }
 
-    #[cfg(test)]
     pub fn bounded(
         mut self,
         families: &[Family],
@@ -302,7 +308,7 @@ impl Driver {
             family.configure(&mut visit, Some(config));
             let guarded = selected.guarded;
             self.winner = Some(Box::new(selected));
-            let result = family.select(&self, input, &visit, origin, runtime, false, trace);
+            let result = family.select(&self, input, &visit, origin, runtime, true, trace);
             selected = match result {
                 Ok(p) => {
                     // Cell elision may rely on observations in other routines.
@@ -337,6 +343,7 @@ impl Driver {
                 Err(errors) => return Err(errors),
             };
         }
+        materialize::stats::publish(&selected.choice.as_ref().unwrap().report);
         Ok(selected)
     }
 

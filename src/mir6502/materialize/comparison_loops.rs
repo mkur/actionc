@@ -424,7 +424,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             .filter(|&id| new.does_not_grow(&old, id))
             .collect::<BTreeSet<_>>();
         if accepted.is_empty() {
-            return if report && stats::reporting_enabled(config) {
+            return if report && !driver.is_bounded() && stats::reporting_enabled(config) {
                 fallback(original, &off, true)
             } else {
                 Ok(baseline)
@@ -481,7 +481,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             }
             maybe_report_peepholes(&original, &stats, config);
         }
-        if report && stats::reporting_enabled(config) {
+        if report && !driver.is_bounded() && stats::reporting_enabled(config) {
             fallback(
                 if accepted.is_empty() {
                     original

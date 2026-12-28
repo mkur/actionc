@@ -228,7 +228,7 @@ fn finish_traced(
             super::maybe_report_peepholes(&selected, &stats, config);
         }
     }
-    if report && super::stats::reporting_enabled(config) {
+    if report && !driver.is_bounded() && super::stats::reporting_enabled(config) {
         trace.run("candidate-materialization", |trace| driver.after(crate::mir6502::selection::Family::Scalar,
             selected, config, origin, runtime, true, trace,
         ))

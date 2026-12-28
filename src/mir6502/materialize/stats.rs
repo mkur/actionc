@@ -111,14 +111,41 @@ pub(super) fn maybe_report_peepholes(
     if mode == MirPeepholeReportMode::Off {
         return;
     }
-    eprint!("{}", format_peephole_report(program, stats, mode));
+    publish(&format_peephole_report(program, stats, mode));
 }
 
-pub(super) fn reporting_enabled(config: &Mir6502Config) -> bool {
+pub(in crate::mir6502) fn reporting_enabled(config: &Mir6502Config) -> bool {
     env_peephole_report_mode().unwrap_or(config.peephole_report) != MirPeepholeReportMode::Off
 }
 
+// This sink carries only rendered diagnostics. It never contains executable
+// state and cannot influence eligibility or selection. Nested trials buffer
+// independently, and unwind restores the previous destination.
+pub(in crate::mir6502) fn capture<T>(enabled: bool, f: impl FnOnce() -> T) -> (T, String) {
+    if !enabled {
+        return (f(), String::new());
+    }
+    struct Restore(Option<String>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            BUFFER.replace(self.0.take());
+        }
+    }
+    let _restore = Restore(BUFFER.replace(Some(String::new())));
+    let result = f();
+    (result, BUFFER.take().unwrap())
+}
+
+pub(in crate::mir6502) fn publish(message: &str) {
+    if message.is_empty() { return; }
+    BUFFER.with_borrow_mut(|buffer| match buffer {
+        Some(s) => s.push_str(message),
+        None => eprint!("{message}"),
+    });
+}
+
 thread_local! {
+    static BUFFER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     static SKIP_ENV_REPORT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 

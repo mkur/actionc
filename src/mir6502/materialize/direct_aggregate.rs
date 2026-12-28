@@ -452,12 +452,19 @@ pub(in crate::mir6502) fn select(
         peephole_report: MirPeepholeReportMode::Off,
         ..config.clone()
     };
-    let speculative = |p| super::stats::without_env_report(|| build(p, &quiet));
-    let control = trace.count_materializations("aggregate_control_core_runs", || speculative(source.clone()))?;
-    let attempt = |trial: &MirProgram, batch: &Batch| -> Result<LinkedImage, &'static str> {
+    let buffered = crate::mir6502::selection::BOUNDED && super::stats::reporting_enabled(config);
+    let speculative = |p| {
+        let (image, report) = super::stats::capture(buffered, || {
+            if buffered { build(p, config) }
+            else { super::stats::without_env_report(|| build(p, &quiet)) }
+        });
+        image.map(|linked| (linked, report))
+    };
+    let (control, control_report) = trace.count_materializations("aggregate_control_core_runs", || speculative(source.clone()))?;
+    let attempt = |trial: &MirProgram, batch: &Batch| -> Result<(LinkedImage, String), &'static str> {
         verify_program(trial, MirPhase::PreMaterialization).map_err(|_| "invalid-candidate")?;
         trace.count("direct_aggregate_trials", 1);
-        let candidate = trace.count_materializations("aggregate_proposal_core_runs", || speculative(trial.clone()))
+        let (candidate, report) = trace.count_materializations("aggregate_proposal_core_runs", || speculative(trial.clone()))
             .map_err(|_| "trial-failed")?;
         if control.placed && !candidate.placed {
             return Err("placement-unavailable");
@@ -476,7 +483,7 @@ pub(in crate::mir6502) fn select(
             config,
             trace,
         )?;
-        Ok(candidate)
+        Ok((candidate, report))
     };
     let mut choice = attempt(&trial, &batch);
     // One weaker batch at most. Never mix a rejected layout or its bindings
@@ -533,7 +540,7 @@ pub(in crate::mir6502) fn select(
     } else {
         trace.count("direct_aggregate_declined", 1);
     }
-    let winner = choice.unwrap_or(control);
+    let (winner, report) = choice.unwrap_or((control, control_report));
     if super::stats::reporting_enabled(config) {
         let mut stats = super::MirPeepholeStats::with_trace(trace);
         for (&id, c) in &batch.changes {
@@ -547,6 +554,10 @@ pub(in crate::mir6502) fn select(
             }
         }
         super::maybe_report_peepholes(&source, &stats, config);
+        if buffered {
+            super::stats::publish(&report);
+            return Ok(winner);
+        }
         // Diagnostics may replay the winning input, never a rejected trial.
         let replay = trace.count_materializations("aggregate_report_core_runs", || {
             build(if accepted { trial } else { source }, config)

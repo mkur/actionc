@@ -197,7 +197,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
                 );
             }
             maybe_report_peepholes(&original, &stats, config);
-            if stats::reporting_enabled(config) {
+            if !driver.is_bounded() && stats::reporting_enabled(config) {
                 return trace.run("selected-reporting-replay", |trace| driver.after(crate::mir6502::selection::Family::Call,
                     if accepted.is_empty() {
                         original
