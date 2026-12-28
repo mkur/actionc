@@ -244,6 +244,15 @@ impl Trace {
             });
         }
     }
+    /// Work accounting outlives the detail journal, including a zero budget.
+    pub(super) fn counting(&self) -> bool {
+        #[cfg(test)]
+        if self.observer.is_some() {
+            return true;
+        }
+        self.session.is_some()
+    }
+
     pub(crate) fn enabled(&self) -> bool {
         self.session
             .as_ref()

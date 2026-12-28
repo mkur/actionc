@@ -210,7 +210,7 @@ fn shared_measurements_count_real_emissions_and_preserve_selection() {
 }
 
 #[test]
-fn nested_trials_keep_scoped_results_and_only_replay_inlining_for_reports() {
+fn scoped_trials_publish_only_selected_inline_reports() {
     let input = nir(
         "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN",
     );
@@ -251,7 +251,15 @@ fn nested_trials_keep_scoped_results_and_only_replay_inlining_for_reports() {
         &input, 0x3000, &report, Runtime::ActionCart, &mut reported,
     ).unwrap();
     assert_eq!(output, with_report);
-    assert_eq!(reported.events().iter().filter(|e| replay(e)).count(), 1);
+    let replays = reported.events().iter().filter(|e| replay(e)).count();
+    let work = &trace.manifest()["work"];
+    if work["core_entry_baseline"].is_number() {
+        assert_eq!(replays, 0);
+        assert_eq!(work["materializations"], reported.manifest()["work"]["materializations"]);
+        assert_eq!(work["core_entry_inline"], work["inline_trials"]);
+    } else {
+        assert_eq!(replays, 1);
+    }
     assert!(events.iter().any(|e| e.kind == "inline-selection"));
     for end in events
         .iter()

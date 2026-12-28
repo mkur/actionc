@@ -188,7 +188,7 @@ impl Trial {
         if let (Some(input), Some(dest)) = (input, &mut self.result) {
             let start = timer(trace);
             local.trace = Trace::disabled();
-            if trace.enabled() {
+            if trace.counting() {
                 trace.count("prefix_retained_bytes_min", bytes(&input) + bytes(routine));
             }
             dest.routines.insert(
@@ -222,7 +222,7 @@ fn bytes(r: &MirRoutine) -> usize {
 // Private qualification builds only. Ordinary traces must be deterministic.
 const PROFILE: bool = false;
 fn timer(trace: &Trace) -> Option<std::time::Instant> {
-    (PROFILE && trace.enabled()).then(std::time::Instant::now)
+    (PROFILE && trace.counting()).then(std::time::Instant::now)
 }
 fn elapsed(trace: &Trace, counter: &'static str, start: Option<std::time::Instant>) {
     if let Some(start) = start {
@@ -279,7 +279,57 @@ mod tests {
         changed.routines[0].frame.abi_inputs_only_review = Some(1);
         run(original.clone(), changed);
         assert_eq!(counts.borrow()["prefix_miss_routine"], 1);
+        let mut edited = p.clone();
+        let owner = edited
+            .routines
+            .iter()
+            .position(|r| !r.frame.params.is_empty())
+            .unwrap();
+        let frame = &mut edited.routines[owner].frame;
+        let mir6502::MirStorageBase::Param(id) = frame.params[0].base else {
+            panic!()
+        };
+        frame.parameter_homes = Some(vec![mir6502::MirParamBinding {
+            param: id,
+            home: mir6502::MirParamHome::ZeroPage(mir6502::MirFixedZpSlot(0x84)),
+        }]);
+        let moved = MaterializeLayout::new(&edited, 0x3000);
+        let mut descriptor = p.clone();
+        descriptor.routines[owner].frame.params[0].init =
+            Some(mir6502::ir::MirStorageInit::Descriptor {
+                backing: mir6502::ir::MirStorageBacking {
+                    image: Default::default(),
+                    zero_fill: 1,
+                    section: String::new(),
+                },
+                descriptor_size: 2,
+                size_word: None,
+                mutable: true,
+                section: String::new(),
+            });
+        let descriptor = MaterializeLayout::new(&descriptor, 0x3000);
         let batch = original.unwrap();
+        for changed in [&moved, &descriptor] {
+            assert_eq!(
+                batch.mismatch(Runtime::Standalone, &config, changed, None),
+                Some("prefix_miss_layout")
+            );
+        }
+        let mut edited = p.clone();
+        edited.routines[owner].blocks[0].ops.clear();
+        assert_ne!(
+            batch.routines[&edited.routines[owner].id].input,
+            edited.routines[owner]
+        );
+        let mut unretained = Trial::new(Runtime::Standalone, Some(batch.clone()), false);
+        unretained.begin(&config, &layout, None, &trace);
+        let mut stats = MirPeepholeStats::with_trace(&trace);
+        let mut unrelated = p.routines[owner].clone();
+        unretained
+            .lower(&mut unrelated, &layout, &config, None, &mut stats)
+            .unwrap();
+        assert_eq!(unrelated, output.routines[owner]);
+        assert!(unretained.finish().is_none());
         assert!(
             batch
                 .mismatch(Runtime::Standalone, &config, &layout, None)
