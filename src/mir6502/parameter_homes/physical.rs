@@ -358,7 +358,20 @@ fn check_selected(
     check_except(object, memory, observations, &shared)
 }
 
-fn check(
+/// Only for named homes whose setup, call lifetime and return clobbers
+/// have passed residence verification in their own linked image.
+pub(in crate::mir6502) fn named_observations(
+    sources: &[(&MirProgram, &MirPhysicalMemory)],
+) -> Result<Vec<(u16, u16)>, Vec<MirDiagnostic>> {
+    let mut ranges = Vec::new();
+    for &(p, memory) in sources {
+        ranges.extend(buffer_ranges(p, Some(memory)));
+        ranges.extend(named_ranges(p, memory)?);
+    }
+    Ok(ranges)
+}
+
+pub(in crate::mir6502) fn check(
     object: &SourceStorage,
     memory: &MirPhysicalMemory,
     observations: &[(u16, u16)],

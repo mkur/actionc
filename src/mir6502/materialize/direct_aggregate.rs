@@ -19,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 struct Changes {
     fills: usize,
     transfers: usize,
+    redirected: bool,
     blocks: BTreeSet<MirBlockId>,
     cells: BTreeSet<LocalId>,
     sites: BTreeSet<MirSite>,
@@ -335,14 +336,18 @@ fn candidates(p: &MirProgram, config: &Mir6502Config) -> Option<(MirProgram, Bat
                 for at in 0..b.ops.len() {
                     if let Some(plan) = transfer(p, current, bi, at, &defs, &cfg, &widths)
                         && plan.first >= next
-                        && !matches!(
+                    {
+                        let direct = matches!(
                             b.ops[at],
                             MirOp::CopyBytes {
                                 destination: MirAddr::Direct(_),
                                 ..
                             }
-                        )
-                    {
+                        );
+                        if direct && !config.enable_constructor_store_elision {
+                            continue;
+                        }
+                        changes.redirected |= !direct;
                         next = at + 1;
                         changes
                             .sites
@@ -379,10 +384,11 @@ fn candidates(p: &MirProgram, config: &Mir6502Config) -> Option<(MirProgram, Bat
 mod cost;
 mod storage;
 use crate::mir6502::{
-    MirDiagnostic, MirPeepholeReportMode, preparation::Executable, trace::Trace, verify_program,
+    LinkedImage, MirDiagnostic, MirPeepholeReportMode, preparation::Executable, trace::Trace,
+    verify_program,
 };
 
-type Image = Result<(Executable, bool), Vec<MirDiagnostic>>;
+type Image = Result<LinkedImage, Vec<MirDiagnostic>>;
 
 /// One outer comparison. Both images run ordinary selection to completion,
 /// including home trials, outlining and final branch layout. No site within
@@ -392,7 +398,7 @@ pub(in crate::mir6502) fn select(
     config: &Mir6502Config,
     trace: &Trace,
     build: impl Fn(MirProgram, &Mir6502Config) -> Image,
-) -> Result<Executable, Vec<MirDiagnostic>> {
+) -> Image {
     if !config.enable_peepholes
         || !(config.enable_tiny_constant_fills || config.enable_copy_value_forwarding)
         || !source.routines.iter().any(|r| {
@@ -416,11 +422,11 @@ pub(in crate::mir6502) fn select(
             })
         })
     {
-        return build(source, config).map(|p| p.0);
+        return build(source, config);
     }
     verify_program(&source, MirPhase::PreMaterialization)?;
     let Some((mut trial, mut batch)) = candidates(&source, config) else {
-        return build(source, config).map(|p| p.0);
+        return build(source, config);
     };
     if config.enable_constructor_store_elision {
         if storage::remove(&mut trial, &mut batch) {
@@ -431,20 +437,44 @@ pub(in crate::mir6502) fn select(
             (trial, batch) = candidates(&source, config).expect("same verified input");
         }
     }
+    // Already-direct copies are covered by ordinary copy forwarding.
+    // Price them here only when there is additional work to remove.
+    let worth_trying = |batch: &Batch| {
+        batch
+            .changes
+            .values()
+            .any(|c| c.redirected || c.fills > 0 || c.stores > 0)
+    };
+    if !worth_trying(&batch) {
+        return build(source, config);
+    }
     let quiet = Mir6502Config {
         peephole_report: MirPeepholeReportMode::Off,
         ..config.clone()
     };
-    let (control, placed) = build(source.clone(), &quiet)?;
-    let attempt = |trial: &MirProgram, batch: &Batch| -> Result<Executable, &'static str> {
+    let speculative = |p| super::stats::without_env_report(|| build(p, &quiet));
+    let control = speculative(source.clone())?;
+    let attempt = |trial: &MirProgram, batch: &Batch| -> Result<LinkedImage, &'static str> {
         verify_program(trial, MirPhase::PreMaterialization).map_err(|_| "invalid-candidate")?;
         trace.count("direct_aggregate_trials", 1);
-        let (candidate, available) = build(trial.clone(), &quiet).map_err(|_| "trial-failed")?;
-        if placed && !available {
+        let candidate = speculative(trial.clone()).map_err(|_| "trial-failed")?;
+        if control.placed && !candidate.placed {
             return Err("placement-unavailable");
         }
-        storage::valid(&source, trial, batch, &control, &candidate)?;
-        cost::decide(batch, &control, &candidate, config, trace)?;
+        storage::valid(
+            &source,
+            trial,
+            batch,
+            &control.executable,
+            &candidate.executable,
+        )?;
+        cost::decide(
+            batch,
+            &control.executable,
+            &candidate.executable,
+            config,
+            trace,
+        )?;
         Ok(candidate)
     };
     let mut choice = attempt(&trial, &batch);
@@ -460,6 +490,7 @@ pub(in crate::mir6502) fn select(
         | "unexpected-cell"),
     ) = choice
     {
+        trace.count("direct_aggregate_layout_fallbacks", 1);
         trace.event(
             "aggregate-layout-fallback",
             || serde_json::json!({"reason":reason}),
@@ -468,14 +499,39 @@ pub(in crate::mir6502) fn select(
         if reason == "observed-move" && !storage::remove(&mut trial, &mut batch) {
             (trial, batch) = candidates(&source, config).expect("same verified input");
         }
-        choice = attempt(&trial, &batch);
+        if worth_trying(&batch) {
+            choice = attempt(&trial, &batch);
+        }
     }
 
     let accepted = choice.is_ok();
     trace.decision("direct-aggregate", batch.changes.keys().copied(), |_| {
         accepted
     });
-    trace.event("direct-aggregate-result",||serde_json::json!({"reason":choice.as_ref().err(),"homes":batch.changes.values().map(|c|c.homes.len()).sum::<usize>(),"stores":batch.changes.values().map(|c|c.stores).sum::<usize>(),"sites":batch.changes.values().map(|c|c.transfers).sum::<usize>(),"fills":batch.changes.values().map(|c|c.fills).sum::<usize>()}));
+    let mut totals = [0usize; 4];
+    for c in batch.changes.values() {
+        for (total, count) in totals
+            .iter_mut()
+            .zip([c.fills, c.transfers, c.stores, c.homes.len()])
+        {
+            *total += count;
+        }
+    }
+    let [fills, sites, stores, homes] = totals;
+    trace.event("direct-aggregate-result", || {
+        serde_json::json!({
+            "reason": choice.as_ref().err(), "fills": fills, "sites": sites,
+            "stores": stores, "homes": homes,
+        })
+    });
+    if accepted {
+        trace.count("direct_aggregate_fills", fills);
+        trace.count("direct_aggregate_transfers", sites);
+        trace.count("direct_aggregate_stores_removed", stores);
+        trace.count("direct_aggregate_homes_removed", homes);
+    } else {
+        trace.count("direct_aggregate_declined", 1);
+    }
     let winner = choice.unwrap_or(control);
     if super::stats::reporting_enabled(config) {
         let mut stats = super::MirPeepholeStats::with_trace(trace);
@@ -491,8 +547,8 @@ pub(in crate::mir6502) fn select(
         }
         super::maybe_report_peepholes(&source, &stats, config);
         // Diagnostics may replay the winning input, never a rejected trial.
-        let (replay, _) = build(if accepted { trial } else { source }, config)?;
-        debug_assert_eq!(replay.output.bytes, winner.output.bytes);
+        let replay = build(if accepted { trial } else { source }, config)?;
+        debug_assert_eq!(replay.executable.output, winner.executable.output);
     }
     Ok(winner)
 }
@@ -629,7 +685,7 @@ mod tests {
                 mir6502::lower_program(&n).unwrap(),
             )
             .unwrap()
-            .0;
+            .executable;
             for goal in [Speed, Balanced, Size] {
                 cfg.optimization_goal = goal;
                 let (out, events) = compile(&n, &cfg, runtime);
@@ -698,7 +754,7 @@ mod tests {
             mir6502::lower_program(&n).unwrap(),
         )
         .unwrap()
-        .0;
+        .executable;
         let (out, events) = compile(&n, &cfg, Runtime::ActionCart);
         assert!(events.iter().any(|e|e.kind=="direct-aggregate-result"&&e.data["reason"]=="additional-zp"));
         assert_eq!(out, baseline.output);
@@ -776,7 +832,7 @@ mod tests {
                 mir,
             )
             .unwrap()
-            .0
+            .executable
         };
         let old = image(p.clone());
         let new = image(trial.clone());
@@ -861,6 +917,119 @@ mod tests {
             }
             mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
             assert_eq!(candidates(&p, &cfg).is_some(), count == 64);
+        }
+    }
+    #[test]
+    fn direct_endpoint_can_still_lose_private_capture_stores() {
+        let cfg = Mir6502Config::optimized();
+        let mut p = mir6502::lower_program(&input(SOURCE, true)).unwrap();
+        let b = &mut p.routines[1].blocks[0];
+        let MirOp::LeaAddr { target, .. } = b.ops[0].clone() else {
+            panic!()
+        };
+        let MirOp::CopyBytes { destination, .. } = b.ops.last_mut().unwrap() else {
+            panic!()
+        };
+        *destination = MirAddr::Direct(target);
+        mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
+        let (mut t, mut batch) = candidates(&p, &cfg).unwrap();
+        assert!(storage::remove(&mut t, &mut batch));
+        let c = &batch.changes[&p.routines[1].id];
+        assert!(!c.redirected);
+        assert_eq!(c.stores, 2);
+        // The now-unrelated pointer and reload are outside this match.
+        assert_eq!(c.protected.len(), 1);
+        mir6502::verify_program(&t, MirPhase::PreMaterialization).unwrap();
+    }
+
+    #[test]
+    fn physical_observation_of_a_relocated_neighbor_disallows_compaction() {
+        // A single-use parameter can stay entirely in registers. Give the
+        // following routine a persistent local with an observable lifetime.
+        let n = input(
+            "TYPE V=VARIANT [Empty Found [BYTE value]]
+             V result
+             PROC Clear() result=V.Empty RETURN
+             PROC Main() BYTE counter=[1] Clear() counter==+1 result=V.Found(counter) RETURN",
+            true,
+        );
+        let cfg = Mir6502Config {
+            enable_parameter_home_selection: false,
+            ..Mir6502Config::optimized()
+        };
+        let p = mir6502::lower_program(&n).unwrap();
+        let (mut trial, mut batch) = candidates(&p, &cfg).unwrap();
+        assert!(storage::remove(&mut trial, &mut batch));
+        storage::compact(&mut trial, &mut batch);
+        let image = |mir| {
+            mir6502::linked_image(
+                &n,
+                0x3000,
+                &cfg,
+                crate::runtime::Runtime::ActionCart,
+                &Trace::disabled(),
+                mir,
+            )
+            .unwrap()
+            .executable
+        };
+        let old = image(p.clone());
+        let new = image(trial.clone());
+        storage::valid(&p, &trial, &batch, &old, &new).unwrap();
+        let before = old.memory.source_storage().unwrap();
+        let neighbor = new
+            .memory
+            .source_storage()
+            .unwrap()
+            .iter()
+            .find(|b| {
+                before
+                    .iter()
+                    .any(|a| a.object == b.object && a.address != b.address)
+            })
+            .expect("the initialized local follows the removed slots");
+        trial.routines.last_mut().unwrap().blocks[0]
+            .ops
+            .push(MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(neighbor.address)),
+                src: MirValue::ConstU8(7),
+                width: MirWidth::Byte,
+            });
+        assert_eq!(
+            storage::valid(&p, &trial, &batch, &old, &new),
+            Err("observed-move")
+        );
+    }
+
+    #[test]
+    fn placed_constant_pair_has_two_stores_and_no_inline_capture() {
+        use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
+        let n = input(SOURCE, true);
+        for runtime in [ActionCart, Standalone] {
+            for goal in [Balanced, Speed, Size] {
+                let cfg = Mir6502Config {
+                    optimization_goal: goal,
+                    ..Mir6502Config::optimized()
+                };
+                let mut session = mir6502::trace::Mir6502Trace::new(mir6502::trace::TraceOptions {
+                    max_bytes: 1,
+                    ..Default::default()
+                });
+                let out =
+                    mir6502::generate_output_with_trace(&n, 0x3000, &cfg, runtime, &mut session)
+                        .unwrap();
+                let work = &session.manifest()["work"];
+                assert_eq!(work["direct_aggregate_trials"], 1);
+                assert_eq!(
+                    work["direct_aggregate_homes_removed"], 5,
+                    "{runtime:?} {goal:?} {work}"
+                );
+                assert!(out.bytes.windows(11).any(|w| matches!(
+                    w,
+                    [0xa9, 1, 0x8d, _, _, 0xa9, 0, 0x8d, _, _, 0x60]
+                ) && u16::from_le_bytes([w[3], w[4]]) + 1
+                    == u16::from_le_bytes([w[8], w[9]])));
+            }
         }
     }
 }

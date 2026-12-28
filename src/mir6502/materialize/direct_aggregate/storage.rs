@@ -210,13 +210,15 @@ pub(super) fn valid(
         return Ok(());
     }
 
-    let observations = parameter_homes::resolve_sources(&[
+    let sources = [
         (original, &old.memory),
         (trial, &new.memory),
         (&old.program, &old.memory),
         (&new.program, &new.memory),
-    ])
-    .map_err(|_| "unknown-observer")?;
+    ];
+    let observations =
+        parameter_homes::resolve_sources(&sources).map_err(|_| "unknown-observer")?;
+    let named = std::cell::LazyCell::new(|| parameter_homes::named_observations(&sources));
     if batch.changes.values().any(|c| !c.homes.is_empty()) {
         relocation(old, new, &observations)?;
     }
@@ -245,17 +247,13 @@ pub(super) fn valid(
                 {
                     return Err("untracked-cell-layout");
                 }
-                if observations
-                    .iter()
-                    .any(|&(a, n)| (0..size).any(|i| (record.address + i).wrapping_sub(a) < n))
-                    || !resident
-                        && inventory.iter().any(|other| {
-                            other.object != record.object
-                                && (0..size).any(|i| other.contains(record.address + i))
-                        })
-                {
-                    return Err("observed-cell");
-                }
+                let ranges = if resident {
+                    named.as_ref().map_err(|_| "unknown-observer")?
+                } else {
+                    &observations
+                };
+                parameter_homes::check_source_home(record, &image.memory, ranges)
+                    .map_err(|_| "observed-cell")?;
             }
         }
     }

@@ -105,7 +105,27 @@ pub(super) fn reporting_enabled(config: &Mir6502Config) -> bool {
     env_peephole_report_mode().unwrap_or(config.peephole_report) != MirPeepholeReportMode::Off
 }
 
+thread_local! {
+    static SKIP_ENV_REPORT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Speculative linked images set the configuration to Off. Do not let an
+/// environment override print them before the winning input is replayed.
+pub(super) fn without_env_report<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SKIP_ENV_REPORT.set(self.0);
+        }
+    }
+    let _restore = Restore(SKIP_ENV_REPORT.replace(true));
+    f()
+}
+
 fn env_peephole_report_mode() -> Option<MirPeepholeReportMode> {
+    if SKIP_ENV_REPORT.get() {
+        return None;
+    }
     let value = std::env::var("ACTIONC_MIR6502_PEEPHOLES").ok()?;
     match value.trim().to_ascii_lowercase().as_str() {
         "" | "0" | "false" | "off" | "none" => Some(MirPeepholeReportMode::Off),

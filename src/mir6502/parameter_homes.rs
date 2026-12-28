@@ -29,7 +29,7 @@ mod zero_page;
 mod physical;
 mod indirect_subtraction;
 pub(super) mod persistent;
-pub(super) use physical::{verify as verify_physical, verify_relocation};
+pub(super) use physical::{check as check_source_home, named_observations, verify as verify_physical, verify_relocation};
 
 pub(super) fn resolve_sources(sources: &[(&MirProgram, &MirPhysicalMemory)]) -> Result<Vec<(u16, u16)>, Vec<MirDiagnostic>> {
     physical::resolve_sources(sources)

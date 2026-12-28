@@ -733,13 +733,20 @@ fn generate_output_impl(
         lower_program(nir)?, config, trace,
         |input, settings| linked_image(nir, origin, settings, runtime, trace, input),
     )?;
-    if config.enable_register_value_reuse {
-        trace.selected_register_reuse(&selected.program);
+    if let Some(data) = selected.register_reuse {
+        trace.event("register-reuse-selection", || data);
     }
+    let selected = selected.executable;
     row_address::inventory(&selected.program, trace);
     sargs::inventory(&selected.program, trace);
     trace.select_final_artifact(selected.trace_snapshot);
     Ok(selected.output)
+}
+
+struct LinkedImage {
+    executable: preparation::Executable,
+    placed: bool,
+    register_reuse: Option<serde_json::Value>,
 }
 
 fn linked_image(
@@ -749,13 +756,15 @@ fn linked_image(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
     input: MirProgram,
-) -> Result<(preparation::Executable, bool), Vec<MirDiagnostic>> {
+) -> Result<LinkedImage, Vec<MirDiagnostic>> {
     let (selected, placed) = select_lowered_image(nir, origin, config, runtime, trace, input)?;
     // Price loop rotations at the final helper and branch addresses.
     let (selected, outline) = outline::select(selected, nir, config, runtime, trace);
     let (selected, branches) = branch_sharing::select(
         selected, outline.as_ref(), nir, config, runtime, trace,
     );
+    let register_reuse = config.enable_register_value_reuse
+        .then(|| trace.register_reuse_selection(&selected.program)).flatten();
     let selected = if config.enable_peepholes && config.enable_loop_layout {
         loop_layout::select(
             selected, config.optimization_goal, trace, outline.as_ref().map(|s| s.plan.as_ref()),
@@ -771,7 +780,7 @@ fn linked_image(
     } else {
         selected
     };
-    Ok((selected, placed))
+    Ok(LinkedImage { executable: selected, placed, register_reuse })
 }
 
 #[cfg(test)]

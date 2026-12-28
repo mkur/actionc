@@ -196,22 +196,19 @@ impl Trace {
     }
     /// Tie accepted edits to the winner before the optional block permutation.
     /// The bounded journal is diagnostic only. Never count alternative trials twice.
-    pub(crate) fn selected_register_reuse(&self, program: &MirProgram) {
-        let Some(session) = &self.session else { return };
-        if !self.enabled() { return; }
-        let accepted = {
-            let state = session.state.borrow();
-            let mut candidates = state.events.iter().rev()
-                .filter(|e| e.kind == "register-reuse-accepted").peekable();
-            if candidates.peek().is_none() { return; }
-            let key = identity(&format!("{program:?}"));
-            candidates.find(|e| e.data["program"] == key)
-                .map(|e| (e.id, e.data["sites"].clone()))
-        };
-        self.event("register-reuse-selection", || match accepted {
-            Some((event, sites)) => json!({"accepted_event":event,"sites":sites}),
+    /// Match the instruction selection before loop layout can reorder MIR.
+    /// The caller publishes this event only for the winning linked image.
+    pub(crate) fn register_reuse_selection(&self, program: &MirProgram) -> Option<Value> {
+        if !self.enabled() { return None; }
+        let state = self.session.as_ref()?.state.borrow();
+        let mut candidates = state.events.iter().rev()
+            .filter(|e| e.kind == "register-reuse-accepted").peekable();
+        candidates.peek()?;
+        let key = identity(&format!("{program:?}"));
+        Some(match candidates.find(|e| e.data["program"] == key) {
+            Some(e) => json!({"accepted_event":e.id, "sites":e.data["sites"]}),
             None => json!({"accepted_event":null,"sites":[]}),
-        });
+        })
     }
 
     pub(crate) fn select_final_artifact(&self, snapshot: Option<u64>) {

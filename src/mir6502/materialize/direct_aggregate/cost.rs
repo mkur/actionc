@@ -39,70 +39,81 @@ fn homes(p: &MirProgram, id: RoutineId) -> Option<usize> {
     )
 }
 
-/// Compare straight-line portions of the same block in the final payload.
-/// Include the worst possible indexed-read penalty on the trial side only.
-/// Internal branches and unknown transfers cannot establish a speed win.
+/// Bound all paths up to this block's exits. Internal control flow from
+/// word expansion (e.g. skip the high-byte INC) must be costed too. Use
+/// the cheapest control path and most expensive proposed path, accounting
+/// for the final branch addresses. Loops, calls and opaque code decline.
 fn bounds(image: &Executable, id: RoutineId, block: MirBlockId, upper: bool) -> Option<u32> {
     let layout = image.layout.as_ref()?;
-    let (index, (_, _, range)) = layout
+    let (_, _, range) = layout
         .blocks
         .iter()
-        .enumerate()
-        .find(|(_, (r, b, _))| (*r, *b) == (id, block))?;
-    let end = layout.terminators.get(index)?.unwrap_or(range.end);
-    if end < range.start || end > range.end {
+        .find(|(r, b, _)| (*r, *b) == (id, block))?;
+    if range.is_empty() {
         return None;
     }
     let bytes = &image.output.bytes;
-    let mut cycles = 0;
     let mut pc = range.start;
-    while pc < end {
+    let mut code = vec![];
+    while pc < range.end {
         let (name, mode, len) = decode_6502_opcode(*bytes.get(pc)?)?;
-        let mut cost = super::super::inlining_cost::instruction_cycles(name, mode)?;
-        if !upper
-            && matches!(
-                mode,
-                AddressingMode::AbsoluteX
-                    | AddressingMode::AbsoluteY
-                    | AddressingMode::IndirectIndexedY
-            )
-            && matches!(
-                name,
-                "LDA" | "LDX" | "LDY" | "ADC" | "SBC" | "AND" | "ORA" | "EOR" | "CMP"
-            )
-        {
-            cost -= 1;
-        }
-        cycles += cost;
+        code.push((pc, name, mode, len));
         pc += len;
     }
-    if pc != end {
+    if pc != range.end {
         return None;
     }
-    // Terminal edges may relax or change page in either direction. Bound
-    // both outcomes, including the possible long branch sequence.
-    let term = bytes.get(end..range.end)?;
-    cycles += match term {
-        [] => 0,
-        [0x60] => 6,
-        [0x4c, _, _] => 3,
-        [op, _] if op & 0x1f == 0x10 => {
-            if upper {
-                4
+    let mut costs = BTreeMap::new();
+    costs.insert(range.end, 0u32);
+    for (pc, name, mode, len) in code.into_iter().rev() {
+        let next = pc + len;
+        let following = costs[&next];
+        let tail = |target| {
+            if range.contains(&target) {
+                costs.get(&target).copied()
             } else {
-                2
+                Some(0)
             }
-        }
-        [op, 3, 0x4c, _, _] if op & 0x1f == 0x10 => {
-            if upper {
-                5
-            } else {
-                3
+        };
+        let cost = match name {
+            "RTS" => 6,
+            "JMP" if mode == AddressingMode::Absolute => {
+                let target = u16::from_le_bytes([bytes[pc + 1], bytes[pc + 2]]);
+                3 + tail(usize::from(target.checked_sub(image.output.origin)?))?
             }
-        }
-        _ => return None,
-    };
-    Some(cycles)
+            _ if mode == AddressingMode::Relative => {
+                let target = next.checked_add_signed(isize::from(bytes[pc + 1] as i8))?;
+                let cross =
+                    crate::mir6502::goal::branch_crosses_page(image.output.origin, pc, target);
+                let taken = 3 + u32::from(cross) + tail(target)?;
+                if upper {
+                    taken.max(2 + following)
+                } else {
+                    taken.min(2 + following)
+                }
+            }
+            _ => {
+                let mut cost = super::super::inlining_cost::instruction_cycles(name, mode)?;
+                if !upper
+                    && matches!(
+                        mode,
+                        AddressingMode::AbsoluteX
+                            | AddressingMode::AbsoluteY
+                            | AddressingMode::IndirectIndexedY
+                    )
+                    && matches!(
+                        name,
+                        "LDA" | "LDX" | "LDY" | "ADC" | "SBC" | "AND" | "ORA" | "EOR" | "CMP"
+                    )
+                {
+                    cost -= 1;
+                }
+                cost + following
+            }
+        };
+        costs.insert(pc, cost);
+    }
+    costs.get(&range.start).copied()
 }
 
 pub(super) fn decide(
@@ -145,7 +156,12 @@ pub(super) fn decide(
             if !matches!((before,after),(Some(a),Some(b)) if a>=b) {
                 timing = Timing::Uncertain;
             }
-            trace.event("aggregate-block-cost",||serde_json::json!({"routine":id.0,"block":block.0,"minimum_before":before,"maximum_after":after}));
+            trace.event("aggregate-block-cost", || {
+                serde_json::json!({
+                    "routine":id.0, "block":block.0,
+                    "minimum_before":before, "maximum_after":after,
+                })
+            });
         }
     }
     let goal = config.optimization_goal;
