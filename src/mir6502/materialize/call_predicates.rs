@@ -18,10 +18,11 @@ pub(in crate::mir6502) fn materialize_costed(
     runtime: crate::runtime::Runtime,
     report: bool,
 ) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_costed_traced(original, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
+    materialize_costed_traced(&crate::mir6502::selection::Driver::default(), original, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
 }
 
 pub(in crate::mir6502) fn materialize_costed_traced(
+    driver: &crate::mir6502::selection::Driver,
     original: MirProgram,
     config: &Mir6502Config,
     origin: u16,
@@ -87,11 +88,11 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         off.enable_call_predicate_arguments = false;
         off.enable_call_predicate_abi = false;
         if proofs.is_empty() {
-            return trace.run("fallback-or-selected-replay", |trace| crate::mir6502::materialize_resolved_program_without_call_costing_traced(
+            return trace.run("fallback-or-selected-replay", |trace| driver.after(crate::mir6502::selection::Family::Call,
                 original, &off, origin, runtime, report, trace,
             ));
         }
-        let baseline = trace.run("baseline-materialization", |trace| crate::mir6502::materialize_resolved_program_without_call_costing_traced(
+        let baseline = trace.run("baseline-materialization", |trace| driver.after(crate::mir6502::selection::Family::Call,
             original.clone(),
             &off,
             origin,
@@ -99,7 +100,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             false,
             trace,
         ))?;
-        let mut trial = trace.run("candidate-materialization", |trace| crate::mir6502::materialize_resolved_program_without_call_costing_traced(
+        let mut trial = trace.run("candidate-materialization", |trace| driver.after(crate::mir6502::selection::Family::Call,
             selected.clone(),
             config,
             origin,
@@ -136,7 +137,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
                         .clone();
                 }
             }
-            trial = trace.run("candidate-materialization", |trace| crate::mir6502::materialize_resolved_program_without_call_costing_traced(
+            trial = trace.run("candidate-materialization", |trace| driver.after(crate::mir6502::selection::Family::Call,
                 selected.clone(),
                 config,
                 origin,
@@ -184,7 +185,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             }
             maybe_report_peepholes(&original, &stats, config);
             if stats::reporting_enabled(config) {
-                return trace.run("selected-reporting-replay", |trace| crate::mir6502::materialize_resolved_program_without_call_costing_traced(
+                return trace.run("selected-reporting-replay", |trace| driver.after(crate::mir6502::selection::Family::Call,
                     if accepted.is_empty() {
                         original
                     } else {

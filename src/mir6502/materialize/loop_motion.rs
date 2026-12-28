@@ -25,10 +25,11 @@ pub(in crate::mir6502) fn materialize_costed(
     runtime: crate::runtime::Runtime,
     report: bool,
 ) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_costed_traced(original, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
+    materialize_costed_traced(&crate::mir6502::selection::Driver::default(), original, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
 }
 
 pub(in crate::mir6502) fn materialize_costed_traced(
+    driver: &crate::mir6502::selection::Driver,
     original: MirProgram,
     config: &Mir6502Config,
     origin: u16,
@@ -43,7 +44,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         let mut off = config.clone();
         off.enable_captured_bound_motion = false;
         let fallback = |p, report| {
-            trace.run("source-materialization", |trace| crate::mir6502::materialize_resolved_program_without_motion_costing_traced(
+            trace.run("source-materialization", |trace| driver.after(crate::mir6502::selection::Family::Motion,
                 p, &off, origin, runtime, report, trace,
             ))
         };

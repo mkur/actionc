@@ -41,10 +41,11 @@ pub(in crate::mir6502) fn materialize_costed(
     runtime: crate::runtime::Runtime,
     report: bool,
 ) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_costed_traced(original, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
+    materialize_costed_traced(&crate::mir6502::selection::Driver::default(), original, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
 }
 
 pub(in crate::mir6502) fn materialize_costed_traced(
+    driver: &crate::mir6502::selection::Driver,
     original: MirProgram,
     config: &Mir6502Config,
     origin: u16,
@@ -60,7 +61,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         off.enable_argument_capture_forwarding = false;
         off.enable_pattern_binding_forwarding = false;
         let fallback = |p, reporting| {
-            trace.run("source-materialization", |trace| crate::mir6502::materialize_resolved_program_without_scalar_costing_traced(
+            trace.run("source-materialization", |trace| driver.after(crate::mir6502::selection::Family::Scalar,
                 p, &off, origin, runtime, reporting, trace,
             ))
         };
@@ -82,7 +83,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             .collect::<BTreeSet<_>>();
         if affected.is_empty() {
             let emitted = fallback(original.clone(), false)?;
-            return finish_traced(original, emitted, config, origin, runtime, report, trace);
+            return finish_traced(driver, original, emitted, config, origin, runtime, report, trace);
         }
         let attempted = affected.clone();
         crate::mir6502::verify_program(&selected, MirPhase::PreMaterialization)?;
@@ -162,7 +163,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             }
             super::maybe_report_peepholes(&original, &stats, config);
         }
-        finish_traced(
+        finish_traced(driver,
             if accepted { selected } else { original },
             if accepted {
                 proposed.unwrap()
@@ -188,10 +189,11 @@ fn finish(
     runtime: crate::runtime::Runtime,
     report: bool,
 ) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    finish_traced(selected, emitted, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
+    finish_traced(&crate::mir6502::selection::Driver::default(), selected, emitted, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
 }
 
 fn finish_traced(
+    driver: &crate::mir6502::selection::Driver,
     mut selected: MirProgram,
     mut emitted: crate::mir6502::preparation::PreparedProgram,
     config: &Mir6502Config,
@@ -201,7 +203,7 @@ fn finish_traced(
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
     if config.enable_scalar_capture_call_elision {
-        let stats = observations::improve_traced(
+        let stats = observations::improve_traced(driver,
             &mut selected,
             &mut emitted,
             config,
@@ -215,13 +217,13 @@ fn finish_traced(
     }
     if config.enable_scalar_capture_pointer_elision {
         let stats =
-            pointers::improve_traced(&mut selected, &mut emitted, config, origin, runtime, trace);
+            pointers::improve_traced(driver, &mut selected, &mut emitted, config, origin, runtime, trace);
         if report {
             super::maybe_report_peepholes(&selected, &stats, config);
         }
     }
     if report && super::stats::reporting_enabled(config) {
-        trace.run("candidate-materialization", |trace| crate::mir6502::materialize_resolved_program_without_scalar_costing_traced(
+        trace.run("candidate-materialization", |trace| driver.after(crate::mir6502::selection::Family::Scalar,
             selected, config, origin, runtime, true, trace,
         ))
     } else {

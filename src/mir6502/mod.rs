@@ -20,6 +20,7 @@ mod outline;
 mod passes;
 mod parameter_homes;
 mod preparation;
+mod selection;
 mod pre_emission;
 use pre_emission::{LateProgram, PreEmission};
 mod printer;
@@ -238,8 +239,10 @@ fn materialize_program_with_origin_and_runtime_preserving(
     materialize_config.select_widening_byte_multiply =
         runtime == crate::runtime::Runtime::Standalone || config.enable_widened_byte_products;
     trace.count("selection_schedules", 1);
+    let driver = selection::Driver::default();
     let baseline = if let Some(census) = inline_census {
         materialize::inlining::materialize_traced(
+            &driver,
             program,
             census,
             &materialize_config,
@@ -248,7 +251,8 @@ fn materialize_program_with_origin_and_runtime_preserving(
             trace,
         )?
     } else {
-        materialize_resolved_program_traced(
+        driver.after(
+            selection::Family::Inline,
             program,
             &materialize_config,
             origin,
@@ -378,226 +382,13 @@ fn finish_materialization(
     }
 }
 
-#[allow(dead_code)]
-fn materialize_resolved_program(
-    program: MirProgram,
-    config: &Mir6502Config,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    report: bool,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_resolved_program_traced(program, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn materialize_resolved_program_traced(
-    program: MirProgram,
-    config: &Mir6502Config,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    report: bool,
-    trace: &crate::mir6502::trace::Trace,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    if config.enable_peepholes && config.enable_captured_bound_motion {
-        return materialize::loop_motion::materialize_costed_traced(
-            program, config, origin, runtime, report, trace,
-        );
-    }
-    materialize_resolved_program_without_motion_costing_traced(
-        program, config, origin, runtime, report, trace,
-    )
-}
-
-#[allow(dead_code)]
-fn materialize_resolved_program_without_motion_costing(
-    program: MirProgram, config: &Mir6502Config, origin: u16,
-    runtime: crate::runtime::Runtime, report: bool,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_resolved_program_without_motion_costing_traced(program, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn materialize_resolved_program_without_motion_costing_traced(
-    program: MirProgram,
-    config: &Mir6502Config,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    report: bool,
-    trace: &crate::mir6502::trace::Trace,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    if config.enable_peepholes && config.enable_comparison_loop_pointers {
-        return materialize::comparison_loops::materialize_costed_traced(
-            program, config, origin, runtime, report, trace,
-        );
-    }
-    materialize_resolved_program_without_comparison_costing_traced(
-        program, config, origin, runtime, report, trace,
-    )
-}
-
-#[allow(dead_code)]
-fn materialize_resolved_program_without_comparison_costing(
-    program: MirProgram, config: &Mir6502Config, origin: u16,
-    runtime: crate::runtime::Runtime, report: bool,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_resolved_program_without_comparison_costing_traced(program, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn materialize_resolved_program_without_comparison_costing_traced(
-    program: MirProgram,
-    config: &Mir6502Config,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    report: bool,
-    trace: &crate::mir6502::trace::Trace,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    if config.enable_peepholes && config.enable_call_predicate_arguments {
-        return materialize::call_predicates::materialize_costed_traced(
-            program, config, origin, runtime, report, trace,
-        );
-    }
-    materialize_resolved_program_without_call_costing_traced(
-        program, config, origin, runtime, report, trace,
-    )
-}
-
-#[allow(dead_code)]
-fn materialize_resolved_program_without_call_costing(
-    program: MirProgram, config: &Mir6502Config, origin: u16,
-    runtime: crate::runtime::Runtime, report: bool,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_resolved_program_without_call_costing_traced(program, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn materialize_resolved_program_without_call_costing_traced(
-    program: MirProgram,
-    config: &Mir6502Config,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    report: bool,
-    trace: &crate::mir6502::trace::Trace,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    if config.enable_peepholes
-        && config.enable_address_values
-        && config.enable_indexed_address_values
-    {
-        return materialize::address_values::materialize_costed_traced(
-            program, config, origin, runtime, report, trace,
-        );
-    }
-    materialize_resolved_program_without_address_costing_traced(
-        program, config, origin, runtime, report, trace,
-    )
-}
-
-#[allow(dead_code)]
+#[cfg(test)]
 fn materialize_resolved_program_without_address_costing(
     program: MirProgram, config: &Mir6502Config, origin: u16,
     runtime: crate::runtime::Runtime, report: bool,
 ) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_resolved_program_without_address_costing_traced(program, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn materialize_resolved_program_without_address_costing_traced(
-    program: MirProgram,
-    config: &Mir6502Config,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    report: bool,
-    trace: &crate::mir6502::trace::Trace,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    if config.enable_peepholes && config.enable_copy_value_forwarding {
-        return materialize::copy_values::materialize_costed_traced(
-            program, config, origin, runtime, report, trace,
-        );
-    }
-    materialize_resolved_program_without_copy_costing_traced(
-        program, config, origin, runtime, report, trace,
-    )
-}
-
-#[allow(dead_code)]
-fn materialize_resolved_program_without_copy_costing(
-    program: MirProgram, config: &Mir6502Config, origin: u16,
-    runtime: crate::runtime::Runtime, report: bool,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_resolved_program_without_copy_costing_traced(program, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn materialize_resolved_program_without_copy_costing_traced(
-    program: MirProgram,
-    config: &Mir6502Config,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    report: bool,
-    trace: &crate::mir6502::trace::Trace,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    if config.enable_peepholes
-        && (config.enable_argument_capture_forwarding || config.enable_pattern_binding_forwarding)
-    {
-        return materialize::scalar_captures::materialize_costed_traced(
-            program, config, origin, runtime, report, trace,
-        );
-    }
-    materialize_resolved_program_without_scalar_costing_traced(
-        program, config, origin, runtime, report, trace,
-    )
-}
-
-#[allow(dead_code)]
-fn materialize_resolved_program_without_scalar_costing(
-    program: MirProgram, config: &Mir6502Config, origin: u16,
-    runtime: crate::runtime::Runtime, report: bool,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_resolved_program_without_scalar_costing_traced(program, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn materialize_resolved_program_without_scalar_costing_traced(
-    program: MirProgram,
-    config: &Mir6502Config,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    report: bool,
-    trace: &crate::mir6502::trace::Trace,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    if config.enable_peepholes && config.enable_captured_byte_comparisons {
-        return materialize::captured_comparisons::materialize_costed_traced(
-            program, config, origin, runtime, report, trace,
-        );
-    }
-    materialize_resolved_program_without_captured_compare_costing_traced(
-        program, config, origin, runtime, report, trace,
-    )
-}
-
-#[allow(dead_code)]
-fn materialize_resolved_program_without_captured_compare_costing(
-    program: MirProgram, config: &Mir6502Config, origin: u16,
-    runtime: crate::runtime::Runtime, report: bool,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_resolved_program_without_captured_compare_costing_traced(program, config, origin, runtime, report, &crate::mir6502::trace::Trace::disabled())
-}
-
-fn materialize_resolved_program_without_captured_compare_costing_traced(
-    program: MirProgram,
-    config: &Mir6502Config,
-    origin: u16,
-    runtime: crate::runtime::Runtime,
-    report: bool,
-    trace: &crate::mir6502::trace::Trace,
-) -> Result<preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    trace.run("core-with-helpers", |trace| {
-        let (mut materialized, input) = materialize::materialize_prepared(
-            program, config, origin, report, trace,
-        )
-        .map_err(|diagnostics| phase_diagnostics("materialization", diagnostics))?;
-        verify::verify_before_helper_resolution(&materialized, MirPhase::PostMaterialization, origin)
-            .map_err(|diagnostics| phase_diagnostics("post-materialization", diagnostics))?;
-        runtime::resolve_helpers(&mut materialized, runtime)
-            .map_err(|diagnostics| phase_diagnostics("runtime resolution", diagnostics))?;
-        verify::verify_program_at_origin(&materialized, MirPhase::PostMaterialization, origin)
-            .map_err(|diagnostics| phase_diagnostics("resolved residence", diagnostics))?;
-        trace.snapshot("helper-resolution", &materialized);
-        Ok(preparation::PreparedProgram::new(materialized, input))
-    })
+    selection::Driver::default().after(selection::Family::Address, program, config, origin,
+        runtime, report, &trace::Trace::disabled())
 }
 
 pub fn format_program(program: &MirProgram) -> String {

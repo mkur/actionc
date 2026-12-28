@@ -500,10 +500,11 @@ pub(in crate::mir6502) fn materialize(
     origin: u16,
     runtime: Runtime,
 ) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    materialize_traced(program, census, config, origin, runtime, &crate::mir6502::trace::Trace::disabled())
+    materialize_traced(&crate::mir6502::selection::Driver::default(), program, census, config, origin, runtime, &crate::mir6502::trace::Trace::disabled())
 }
 
 pub(in crate::mir6502) fn materialize_traced(
+    driver: &crate::mir6502::selection::Driver,
     program: MirProgram,
     census: LeafCensus,
     config: &Mir6502Config,
@@ -511,11 +512,12 @@ pub(in crate::mir6502) fn materialize_traced(
     runtime: Runtime,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<crate::mir6502::preparation::PreparedProgram, Vec<MirDiagnostic>> {
-    select::<true>(program, census, config, origin, runtime, trace)
+    select::<true>(driver, program, census, config, origin, runtime, trace)
 }
 
 // Tests can run the original full search and final replay as a reference.
 fn select<const OPTIMIZE_TRIALS: bool>(
+    driver: &crate::mir6502::selection::Driver,
     program: MirProgram,
     census: LeafCensus,
     config: &Mir6502Config,
@@ -598,14 +600,14 @@ fn select<const OPTIMIZE_TRIALS: bool>(
     });
     if groups.is_empty() {
         maybe_report_peepholes(&current, &stats, config);
-        return trace.run("fallback-or-selected-replay", |trace| crate::mir6502::materialize_resolved_program_traced(
+        return trace.run("fallback-or-selected-replay", |trace| driver.after(crate::mir6502::selection::Family::Inline,
             current, config, origin, runtime, true,
          trace,));
     }
     let mut trials = [0; 2];
     let mut baseline = trace.count_materializations("inline_baseline_materializations", || {
         trace.run("baseline-materialization", |trace| {
-            crate::mir6502::materialize_resolved_program_traced(
+            driver.after(crate::mir6502::selection::Family::Inline,
                 current.clone(), config, origin, runtime, false, trace,
             )
         })
@@ -702,7 +704,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         trace.count("inline_trials", 1);
         let trial = trace.count_materializations("inline_candidate_materializations", || {
             trace.run("candidate-materialization", |trace| {
-                crate::mir6502::materialize_resolved_program_traced(
+                driver.after(crate::mir6502::selection::Family::Inline,
                     candidate.clone(), config, origin, runtime, false, trace,
                 )
             })
@@ -909,7 +911,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
     } else {
         let replay = trace.child("inline-final-rematerialization", "selected-input-replay");
         let mut result = trace.count_materializations("inline_replay_materializations", || {
-            crate::mir6502::materialize_resolved_program_traced(
+            driver.after(crate::mir6502::selection::Family::Inline,
                 current, config, origin, runtime, true, &replay,
             )
         })?;

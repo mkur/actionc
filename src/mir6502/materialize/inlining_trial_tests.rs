@@ -23,7 +23,7 @@ fn inline_trial<const OPTIMIZE_TRIALS: bool>(
 ) -> crate::mir6502::preparation::PreparedProgram {
     let program = modern_trial_program(source);
     let census = analyze(&program);
-    select::<OPTIMIZE_TRIALS>(
+    select::<OPTIMIZE_TRIALS>(&crate::mir6502::selection::Driver::default(),
         program,
         census,
         &Mir6502Config::optimized(),
@@ -124,7 +124,7 @@ fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
         let program = modern_trial_program(&EXPENSIVE.replace("BYTE FUNC", "INLINE BYTE FUNC"));
         let census = analyze(&program);
         let config = Mir6502Config { enable_boolean_returns: enabled, ..Mir6502Config::optimized() };
-        let winner = select::<true>(
+        let winner = select::<true>(&crate::mir6502::selection::Driver::default(),
             program, census, &config, 0x3000, Runtime::Standalone, &session.context(),
         ).unwrap();
         let events = session.events();
@@ -189,7 +189,7 @@ fn speed_expands_an_automatic_group_after_the_estimate_and_replays_the_winner() 
         let mut config = Mir6502Config::optimized();
         config.optimization_goal = goal;
         let f = if optimized { select::<true> } else { select::<false> };
-        let winner = f(program, census, &config, 0x3000, Runtime::Standalone, &session.context()).unwrap();
+        let winner = f(&crate::mir6502::selection::Driver::default(), program, census, &config, 0x3000, Runtime::Standalone, &session.context()).unwrap();
         let events: Vec<_> = session.events().into_iter()
             .filter(|e| e.kind.starts_with("inline-") || e.kind == "goal-comparison").collect();
         (winner, events)

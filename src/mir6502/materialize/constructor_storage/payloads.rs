@@ -14,10 +14,11 @@ pub(super) fn improve(
     runtime: crate::runtime::Runtime,
     stats: &mut MirPeepholeStats,
 ) {
-    improve_traced(selected, emitted, candidates, protected, config, origin, runtime, stats, &crate::mir6502::trace::Trace::disabled())
+    improve_traced(&crate::mir6502::selection::Driver::default(), selected, emitted, candidates, protected, config, origin, runtime, stats, &crate::mir6502::trace::Trace::disabled())
 }
 
 pub(super) fn improve_traced(
+    driver: &crate::mir6502::selection::Driver,
     selected: &mut MirProgram,
     emitted: &mut MirProgram,
     candidates: &[Candidate],
@@ -74,7 +75,7 @@ pub(super) fn improve_traced(
     let materialized = crate::mir6502::verify_program(&proposal, MirPhase::PreMaterialization)
         .ok()
         .and_then(|()| {
-            trace.run("source-materialization", |trace| crate::mir6502::materialize_resolved_program_without_copy_costing_traced(
+            trace.run("source-materialization", |trace| driver.after(crate::mir6502::selection::Family::Copy,
                 proposal.clone(),
                 config,
                 origin,
