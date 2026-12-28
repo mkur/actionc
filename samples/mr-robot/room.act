@@ -14,27 +14,45 @@ PUBLIC TYPE Point=[BYTE x,y]
 PUBLIC TYPE Status=ENUM [OK Bounds Truncated Overflow Length Unknown NoStart TooMany]
 
 PUBLIC Cell ARRAY cells(Rows,Columns)
+; The simulation and display share the same row addresses. Build them
+; while indexing the room so a tile lookup never multiplies by 40.
+PUBLIC CARD ARRAY terrainRow(Rows)
 PUBLIC Point spawn
 PUBLIC Point ARRAY foes(4),pads(4)
 PUBLIC BYTE enemies,portals
 PUBLIC CARD remaining,position
 
-; Each active row has one inclusive span. Columns denotes a clean row.
+; A clean row starts beyond even a bot clipped at the right edge.
+; Its first mark initializes both ends, so only first needs clearing.
+CONST CleanRow=255
 PUBLIC BYTE ARRAY first(Rows),last(Rows)
 
 PUBLIC PROC Mark(BYTE y,left,right)
-  IF left<first(y) THEN first(y)=left FI
-  IF right>last(y) THEN last(y)=right FI
+  IF first(y)=CleanRow THEN
+    first(y)=left
+    last(y)=right
+  ELSE
+    IF left<first(y) THEN first(y)=left FI
+    IF right>last(y) THEN last(y)=right FI
+  FI
 RETURN
 
+PUBLIC Cell FUNC TileAt(BYTE y,x)
+  Cell POINTER line
+
+  line=terrainRow(y)
+RETURN(line(x))
+
 PUBLIC PROC Change(BYTE y,x Cell value)
-  cells(y,x)=value
+  Cell POINTER line
+
+  line=terrainRow(y)
+  line(x)=value
   Mark(y,x,x)
 RETURN
 
 PUBLIC PROC Clean()
-  SYS.SetBlock(first,Rows,Columns)
-  SYS.SetBlock(last,Rows,0)
+  SYS.SetBlock(first,Rows,CleanRow)
 RETURN
 
 BYTE FUNC Known(BYTE code)
@@ -87,6 +105,7 @@ PUBLIC Status FUNC IndexMarkers()
   remaining=0
   row=Rows-1
   WHILE row>=0 DO
+    terrainRow(row)=CARD(@cells(row,0))
     col=Columns-1
     WHILE col>=0 DO
       CASE cells(row,col) OF

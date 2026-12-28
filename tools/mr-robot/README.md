@@ -17,7 +17,7 @@ The [existing loader](../../docs/benchmarks/6502-mr-robot-feasibility/audit.py)
 checks the program digest and runs the Atari relocation code before extraction.
 Use `-o DIR` to change the output directory from `build/mr-robot/graphics/`.
 Use `--check` to compare the expected files without writing them.
-To play with these graphics, run `./samples/mr-robot/run.sh --original-graphics`.
+To play with these graphics and DLI row colors, run `./samples/mr-robot/run.sh`.
 The launcher generates the gameplay arrays in `atariart.act` and selects
 [the Atari artwork module](atari/artwork.act). The module packs each robot
 pose into two bottom-aligned 30-row planes and groups tile animations by

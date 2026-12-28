@@ -98,7 +98,7 @@ PROC MoveEnemy(BYTE random)
       LET c=x RSH 2
       LET r=(y RSH 1)+2
       IF r>=Rows OR c>=Columns THEN RETURN FI
-      tile=cells(r,c)
+      tile=TileAt(r,c)
       CASE tile OF
       WHEN Cell.Empty,Cell.EdgeR,Cell.LeftEnd,Cell.RightEnd THEN
         dx=-dx dy=0
@@ -112,9 +112,9 @@ PROC MoveEnemy(BYTE random)
       ELSE
         dy=0
         IF r<Rows-1 THEN
-          IF cells(r+1,c)=Cell.LadderL AND random<100 THEN dy=1 FI
+          IF TileAt(r+1,c)=Cell.LadderL AND random<100 THEN dy=1 FI
         FI
-        IF dy=0 AND cells(r-1,c)=Cell.LadderL AND random<100 THEN
+        IF dy=0 AND TileAt(r-1,c)=Cell.LadderL AND random<100 THEN
           dy=-1
         FI
       ESAC
@@ -175,7 +175,7 @@ RETURN
 
 Cell FUNC Support(INT y)
   IF y<0 OR y>=Rows THEN RETURN(Cell.Empty) FI
-  LET tile=cells(y,col)
+  LET tile=TileAt(y,col)
   CASE tile OF
   WHEN Cell.Power,Cell.MagnetL,Cell.MagnetR,Cell.ColorSpace THEN
     RETURN(Cell.Empty)
@@ -200,14 +200,16 @@ RETURN(0)
 ; The robot spans the current column and its left neighbor above the feet.
 PROC TakeItem()
   BYTE y,x,bottom
+  Cell POINTER line
   Cell tile
   IF row>=4 THEN y=row-3 ELSE y=0 FI
   bottom=y+3
   WHILE y<bottom AND y<Rows DO
+    line=terrainRow(y)
     x=col
     IF x THEN x==-1 FI
     WHILE x<=col DO
-      tile=cells(y,x)
+      tile=line(x)
       IF tile=Cell.Power OR tile=Cell.Sound OR tile=Cell.Life OR
          tile=Cell.MagnetL OR tile=Cell.MagnetR THEN
         IF Covered(x,y)=0 THEN

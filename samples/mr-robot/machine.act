@@ -9,14 +9,14 @@ USE PLAY
 USE ARTWORK
 
 CONST Screen=$A000,Font=$A400,Missiles=$AB00
-CONST OriginX=44,OriginY=40
+CONST OriginX=44
 
 ; ANTIC reads the live screen a row at a time. Restore terrain and compose
 ; the bots in private RAM so it never sees the gap between the two passes.
 ; Only the marked spans and glyphs 40..63 need working copies.
 CONST WorkScreen=$9C00,WorkFont=$9800
 CONST EndOfField=100  ; VCOUNT counts pairs of lines, playfield ends at 199.
-CARD ARRAY workRow(Rows),terrainRow(Rows)
+CARD ARRAY workRow(Rows)
 CARD ARRAY spans(Rows)
 BYTE ARRAY widths(Rows)
 BYTE spanCount
@@ -51,7 +51,7 @@ PROC Missile(BYTE slot)
 
   IF visible(slot) THEN
     hpos(slot)=OriginX+6+PLAY.bots(slot).x
-    nextLine=OriginY+8+4*PLAY.bots(slot).y
+    nextLine=ARTWORK.OriginY+8+4*PLAY.bots(slot).y
   ELSE
     hpos(slot)=0
     nextLine=0
@@ -153,7 +153,12 @@ PROC DrawRow(BYTE slot,y,glyph)
       animated(glyph)=dynamicTile(tile)
       IF animated(glyph) THEN overlay(glyph)=shape FI
     FI
-    Compose(tile,glyph,shape)
+    ; A mask over empty space already contains the complete glyph.
+    IF tile=0 THEN
+      SYS.MoveBlock(bitmap(glyph),shape,8)
+    ELSE
+      Compose(tile,glyph,shape)
+    FI
     pixel^=glyph
     x==+1
     shape==+8 glyph==+1 pixel==+1
@@ -230,10 +235,8 @@ PUBLIC PROC Setup()
   Blank()
   FOR r=0 TO Rows-1 DO
     workRow(r)=WorkScreen+CARD(r)*Columns
-    terrainRow(r)=CARD(@cells(r,0))
   OD
 
-  ARTWORK.Setup()
   ; Later bots can overlap earlier ones. Read their new pixels from the
   ; work font, and terrain directly from the live animation phase.
   FOR r=0 TO 39 DO bitmap(r)=Font+CARD(r)*8 OD
@@ -254,6 +257,7 @@ PUBLIC PROC Setup()
   display(26)=$70 display(27)=2
   display(28)=$41 display(29)=$50 display(30)=$A3
 
+  ARTWORK.Setup(display)
   OS.SDLST=display
   OS.CHBAS=$A4
   ANTIC.PMBASE=$A8

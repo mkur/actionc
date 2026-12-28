@@ -6,7 +6,8 @@ USE PLAY
 
 ; Span is the last occupied column relative to the enemy's left edge.
 PUBLIC CONST Span=1,White=$0E,AnimatedTiles=0,changed=0
-CONST Font=$A400,Body=$AC00,Trim=$AD00,OriginX=44,OriginY=40
+PUBLIC CONST OriginY=40
+CONST Font=$A400,Body=$AC00,Trim=$AD00,OriginX=44
 BYTE oldY,shielded
 
 BYTE ARRAY suit=[
@@ -91,7 +92,7 @@ RETURN
 PUBLIC CARD FUNC Mask(BYTE slot,x,y)
 RETURN(@shapes(0)+((y & 1)*4+(x & 3))*48)
 
-PUBLIC PROC Setup()
+PUBLIC PROC Setup(BYTE ARRAY display)
   PrepareSparks()
   SYS.SetBlock(Font,512,0)
   SYS.MoveBlock(Font,art,27*8)

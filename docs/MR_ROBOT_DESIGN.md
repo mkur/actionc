@@ -49,12 +49,12 @@ keep its caller readable.
 
 ## From disk to room
 
-The normal sample build uses a small, independently authored
-practice room. A local build with the supplied disk selects all 22 rooms
+The [launcher](../samples/mr-robot/run.sh) defaults to the 22 rooms and
+artwork from the [supplied disk](../corpora/mr-robot/atr). The disk-free
+sample build and `--practice` use a small, independently authored room
 through the same `PACK` interface. Use the [audited disk reader](benchmarks/6502-mr-robot-feasibility/audit.py)
-on the host, verify the program revision, and generate only data under
-`build/`. Keep the disk, executable and extracted room bytes out of version
-control. An explicitly requested disk that fails validation must produce a
+on the host, verify the program revision, and keep generated data and
+executables under `build/`. A disk that fails validation must produce a
 diagnostic identifying the problem. Never silently substitute the practice room.
 
 The pack declares a constant room count, one more `CARD` offset than rooms, and the
@@ -158,6 +158,13 @@ Use a fixed ANTIC mode 4 playfield and a separate status strip. Draw the
 player with two hardware players and reserve the other pair for the shield.
 The original uses a missile for each enemy's contact test. Keep that small
 hardware interface behind `MACHINE` so replay tests can inject the same bits.
+
+`MACHINE` passes the completed display list to `ARTWORK.Setup` while the
+screen is blank. The Atari artwork requests an interrupt on the preceding
+row whenever the next row changes color. Vertical blank restores the top
+color every frame. Keep the table and flag selection in Action! and limit
+assembly to the interrupt handler. It must preserve the interrupted
+registers and leave the program's zero page untouched.
 
 The enemies themselves use character graphics. Reserve six glyphs per
 enemy for its 3 × 2 footprint. When an enemy moves, restore the old cells

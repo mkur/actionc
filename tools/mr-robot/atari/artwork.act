@@ -1,35 +1,121 @@
-; Optional graphics for the same ROOM, PLAY and MACHINE modules.
+; Datamost graphics for the shared ROOM, PLAY and MACHINE modules.
 MODULE ARTWORK
 USE SYS
 USE ATARI.OS
+USE ATARI.ANTIC
 USE ATARI.GTIA
+USE ATARI.POKEY
 USE ATARIART
 USE PLAY
 
 PUBLIC CONST Span=2,White=$0F,AnimatedTiles=11
-CONST Font=$A400,Body=$AC00,Trim=$AD00,OriginX=44,OriginY=40
+; The original's playfield starts on line 70 with a player base of 72.
+; Keep that two-line offset for the robot, shield and missile contacts.
+PUBLIC CONST OriginY=42
+CONST Font=$A400,Body=$AC00,Trim=$AD00,OriginX=44
 CONST Height=30,PoseSize=60,TrimHeight=14
+; Skip the shield's three blank lines at each end. Keep the two masks
+; and the pickup frame after MACHINE.animated for direct indexed reads.
+CONST Padding=3,ShieldHeight=Height-2*Padding
+CONST Masks=$A940,Pickup=Masks+2*ShieldHeight
+BYTE ARRAY rightMask(ShieldHeight)=Masks,leftMask(ShieldHeight)=Masks+ShieldHeight
+BYTE ARRAY firstRight(ShieldHeight)=Pickup,firstLeft(ShieldHeight)=Pickup+ShieldHeight
+BYTE ARRAY rightShield(256)=$AE00,leftShield(256)=$AF00
 BYTE oldY,oldPose,oldX,stride,shielded
 PUBLIC BYTE changed
 
-PUBLIC PROC Setup()
+; One playfield color per character row. The OS restores row zero at VBI.
+BYTE ARRAY hues=[
+  $3C $2A $2A $3A $4A $5A $6A $7A $8A $9A
+  $AA $BA $CA $DA $EA $FA $2A $2A $2A $3A
+]
+BYTE ARRAY rowColor(128)=$A380
+
+; The playfield ends at scanline 199. The final interrupt runs in the
+; blank gap before mode 2, where COLPF2 becomes the text background.
+; Branch after WSYNC so playfield changes still meet the scanline deadline.
+PROC RowDli=*()
+ASM OPAQUE
+    pha
+    txa
+    pha
+    ldx ANTIC.VCOUNT
+    lda rowColor,x
+    sta ANTIC.WSYNC
+    cpx #100
+    bcc playfieldColor
+    lda #0
+    sta GTIA.COLPF2
+    jmp restoreRegisters
+playfieldColor:
+    sta GTIA.COLPF0
+restoreRegisters:
+    pla
+    tax
+    pla
+    rti
+ENDASM
+
+PROC RowPalette(BYTE ARRAY display)
+  BYTE row,opcode
+
+  ANTIC.NMIEN=ANTIC.NMI_VBI
+  OS.COLOR0=hues(0)
+  opcode=4
+  FOR row=1 TO 19 DO
+    IF hues(row)#hues(row-1) THEN
+      ; The first interrupt is at VCOUNT 23. Allow four counts per row.
+      SYS.SetBlock(@rowColor(22+4*(row-1)),4,hues(row))
+      display(opcode)=display(opcode) % ANTIC.DL_DLI
+    FI
+    ; Only the first mode 4 instruction carries a two-byte screen address.
+    IF row=1 THEN opcode==+3 ELSE opcode==+1 FI
+  OD
+  ; Skip the last playfield row and flag the eight blank lines after it.
+  display(opcode+1)=display(opcode+1) % ANTIC.DL_DLI
+  OS.VDSLST=RowDli
+  ANTIC.NMIEN=ANTIC.NMI_VBI+ANTIC.NMI_DLI
+RETURN
+
+; Compute the frame addresses once, outside the display deadline.
+CARD ARRAY tileFrames(4),enemyMasks(6),robotPoses(20)
+
+PUBLIC PROC Setup(BYTE ARRAY display)
+  BYTE i
+
+  FOR i=0 TO 3 DO tileFrames(i)=CARD(@ATARIART.phases(CARD(i)*88)) OD
+  FOR i=0 TO 5 DO enemyMasks(i)=CARD(@ATARIART.enemies(CARD(i)*48)) OD
+  FOR i=0 TO 19 DO robotPoses(i)=CARD(@ATARIART.poses(CARD(i)*PoseSize)) OD
+
   SYS.SetBlock(Font,1024,0)
   SYS.MoveBlock(Font,ATARIART.terrain,40*8)
   ; Keep the status strip's screen codes, including space at 64.
   SYS.MoveBlock(Font+80*8,ATARIART.digits,10*8)
   SYS.MoveBlock(Font+97*8,ATARIART.letters,26*8)
+  SYS.MoveBlock(rightMask,@ATARIART.shield(Padding),ShieldHeight)
+  SYS.MoveBlock(leftMask,@ATARIART.shield(Height+Padding),ShieldHeight)
 
   OS.PCOLR0=White OS.PCOLR1=$96
   OS.PCOLR2=$9A OS.PCOLR3=$9A
-  OS.COLOR0=$3C OS.COLOR1=$0F OS.COLOR2=$98
+  OS.COLOR1=$0F OS.COLOR2=$98
   OS.COLOR3=$68 OS.COLOR4=0
   OS.GPRIOR=$11
+  RowPalette(display)
 RETURN
 
 PUBLIC PROC Reset()
+  BYTE i
+
   oldY=0 oldPose=255 oldX=PLAY.robot.x stride=0 shielded=0
   SYS.MoveBlock(Font+8,ATARIART.phases,88)
   SYS.MoveBlock(Font+200,@ATARIART.terrain(200),8)
+
+  ; A pickup also changes the terrain and score. Prepare its first
+  ; sparkle while the display is blank to keep that tick within PAL.
+  FOR i=0 TO ShieldHeight-1 DO
+    firstRight(i)=POKEY.RANDOM & rightMask(i)
+    firstLeft(i)=POKEY.RANDOM & leftMask(i)
+  OD
 RETURN
 
 ; Four horizontal offsets followed by two half-row climbing frames.
@@ -38,7 +124,7 @@ PUBLIC CARD FUNC Mask(BYTE slot,x,y)
 
   IF PLAY.bots(slot).dy#0 THEN index=4+(y & 1)
   ELSE index=x & 3 FI
-RETURN(@ATARIART.enemies(0)+index*48)
+RETURN(enemyMasks(index))
 
 BYTE FUNC Pose()
   BYTE index
@@ -56,6 +142,37 @@ BYTE FUNC Pose()
   IF PLAY.robot.dx<0 THEN index==+9 FI
 RETURN(index)
 
+PROC Shield(BYTE x,y)
+  BYTE i,color,bits
+
+  ; The Atari routine checks the timer before decrementing it. PLAY has
+  ; already counted this tick. Flash in eight-tick bursts near expiry.
+  color=$9A
+  IF PLAY.shield<59 AND ((PLAY.shield+1) & 8)=0 THEN color=0 FI
+  OS.PCOLR2=color OS.PCOLR3=color
+  GTIA.HPOSP2=x+3 GTIA.HPOSP3=x-3
+
+  IF PLAY.shield=254 THEN
+    SYS.MoveBlock(@rightShield(y),firstRight,ShieldHeight)
+    SYS.MoveBlock(@leftShield(y),firstLeft,ShieldHeight)
+    RETURN
+  FI
+
+  ; Sample each half independently, even when the robot is standing still.
+  FOR i=0 TO ShieldHeight-1 DO
+    bits=POKEY.RANDOM & rightMask(i)
+    rightShield(y)=bits
+    bits=POKEY.RANDOM & leftMask(i)
+    leftShield(y)=bits
+    y==+1
+  OD
+RETURN
+
+PROC ClearShield(BYTE top,count)
+  SYS.SetBlock(@rightShield(top),count,0)
+  SYS.SetBlock(@leftShield(top),count,0)
+RETURN
+
 PROC Player()
   INT y
   CARD source
@@ -70,7 +187,7 @@ PROC Player()
   IF y<0 THEN y=0 FI
   GTIA.HPOSP0=x GTIA.HPOSP1=x
 
-  ; Every plane has three blank rows at each end. Small moves erase
+  ; Both robot planes have three blank rows at each end. Small moves erase
   ; themselves. A transporter jump needs a separate clear.
   clearOld=y>oldY+3 OR y+3<oldY
   IF y#oldY OR poseIndex#oldPose THEN
@@ -78,22 +195,24 @@ PROC Player()
       SYS.SetBlock(Body+oldY,Height,0)
       SYS.SetBlock(Trim+oldY,TrimHeight,0)
     FI
-    source=@ATARIART.poses(0)+CARD(poseIndex)*PoseSize
+    source=robotPoses(poseIndex)
     SYS.MoveBlock(Body+y,source,Height)
     SYS.MoveBlock(Trim+y,source+Height,TrimHeight)
     oldPose=poseIndex
   FI
 
-  IF shielded AND (clearOld OR PLAY.shield=0) THEN
-    SYS.SetBlock($AE00+oldY,Height,0)
-    SYS.SetBlock($AF00+oldY,Height,0)
+  ; The shield has no padding. Erase only the edge left behind on a step.
+  IF shielded THEN
+    IF clearOld OR PLAY.shield=0 THEN
+      ClearShield(oldY+Padding,ShieldHeight)
+    ELSEIF y>oldY THEN
+      ClearShield(oldY+Padding,y-oldY)
+    ELSEIF y<oldY THEN
+      ClearShield(y+Padding+ShieldHeight,oldY-y)
+    FI
   FI
   IF PLAY.shield THEN
-    IF y#oldY OR shielded=0 THEN
-      SYS.MoveBlock($AE00+y,ATARIART.shield,Height)
-      SYS.MoveBlock($AF00+y,@ATARIART.shield(Height),Height)
-    FI
-    GTIA.HPOSP2=x+3 GTIA.HPOSP3=x-3
+    Shield(x,y+Padding)
   ELSE
     GTIA.HPOSP2=0 GTIA.HPOSP3=0
   FI
@@ -110,7 +229,7 @@ PUBLIC PROC Animate()
   changed=(PLAY.tick & 3)=3
   IF changed THEN
     phase=((PLAY.tick RSH 2)+1) & 3
-    SYS.MoveBlock(Font+8,@ATARIART.phases(CARD(phase)*88),88)
+    SYS.MoveBlock(Font+8,tileFrames(phase),88)
   FI
 
   IF PLAY.bounce THEN

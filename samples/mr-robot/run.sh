@@ -2,34 +2,38 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 usage() {
-  echo "Usage: $0 [--original-graphics] [micro-dos-image]"
-  echo "No arguments launch the practice room. An image selects its 22 rooms."
-  echo "--original-graphics uses the Datamost artwork and defaults to the corpus image."
+  echo "Usage: $0 [--original-graphics|--sample-graphics] [micro-dos-image]"
+  echo "       $0 --practice"
+  echo "By default, play the 22 corpus rooms with Datamost artwork and DLI colors."
+  echo "--sample-graphics uses the sample artwork for the 22 rooms."
+  echo "--practice runs the sample room without Python or a disk image."
 }
-original=0
-if [[ ${1:-} == --original-graphics ]]; then
-  original=1
-  shift
-fi
-if [[ ${1:-} == --help ]]; then
-  usage
-  exit 0
-fi
-if (( $# > 1 )) || [[ ${1:-} == -* ]]; then
+mode=original
+case ${1:-} in
+  --original-graphics) shift ;;
+  --sample-graphics) mode=sample; shift ;;
+  --practice) mode=practice; shift ;;
+  --help) usage; exit 0 ;;
+esac
+if (( $# > 1 )) || [[ ${1:-} == -* ]] || [[ $mode == practice && $# != 0 ]]; then
   usage >&2
   exit 2
 fi
 options=()
-if (( $# || original )); then
+if [[ $mode != practice ]]; then
   python=python3
   if [[ -x "$root/build/mr-robot/.venv/bin/python" ]]; then
     python="$root/build/mr-robot/.venv/bin/python"
   fi
   python=${PYTHON:-$python}
+  if ! "$python" -c 'from itertools import pairwise; import py65' 2>/dev/null; then
+    echo "The 22 rooms need Python 3.10+ and py65. See samples/mr-robot/README.md for setup or use --practice." >&2
+    exit 1
+  fi
   "$python" "$root/tools/mr-robot/pack.py" "$@"
   options+=(--module-path build/mr-robot/original)
 fi
-if (( original )); then
+if [[ $mode == original ]]; then
   "$python" "$root/tools/mr-robot/graphics.py" "$@"
   options+=(-O3 --module-path tools/mr-robot/atari --module-path build/mr-robot/graphics)
 else

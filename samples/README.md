@@ -21,9 +21,10 @@ vbxe/       VBXE detection, framebuffer, and ray-tracing examples
 [Spaceship 505](music/spaceship-505/README.md) includes stereo POKEY playback
 exports and a compact 6502 player with a generator and register tests.
 
-[Mr. Robot](mr-robot/README.md) runs on a 64 KB PAL XL/XE. Start the
-practice room with `./samples/mr-robot/run.sh` or supply the supported
-Atari disk image to play its 22 rooms.
+[Mr. Robot](mr-robot/README.md) runs on a 64 KB PAL XL/XE. After the
+Python setup, `./samples/mr-robot/run.sh` plays all 22 rooms with Atari
+artwork and display list interrupts for the row colors. Use `--practice`
+for the single room without Python or a disk image.
 
 The [Amiga examples](amiga/README.md) use `--runtime amiga` and have their own
 native build and r68k execution coverage.

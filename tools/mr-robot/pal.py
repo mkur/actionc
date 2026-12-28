@@ -98,6 +98,10 @@ class Atari:
         self.proc.stdin.write((text + "\n").encode())
         self.proc.stdin.flush()
 
+    def scanline(self, line):
+        self.command(f"BLINE {line}\nG\nCONT")
+        self.wait(rf"\s{line}\s+\d+ A=.* PC=[0-9A-F]{{4}}: [^\n]*\n".encode())
+
     def read(self, addr, size):
         self.command(f"WRITE {addr:04x} {addr + size - 1:04x} mem.bin")
         self.wait(rb"Wrote [^\n]*\n")
@@ -300,8 +304,7 @@ def bot_scanout(stem, enemies=None):
         before = display()
         # A check at the next input sample alone misses a temporary erasure.
         for line in (64, 72, 199):
-            atari.command(f"BLINE {line}\nG\nCONT")
-            atari.wait(rf"\s{line}\s+\d+ A=.* PC=[0-9A-F]{{4}}: [^\n]*\n".encode())
+            atari.scanline(line)
             if display() != before:
                 raise AssertionError(f"Live bot display changed at scanline {line}")
 
@@ -314,6 +317,67 @@ def bot_scanout(stem, enemies=None):
     print("PAL bot codes and glyphs stayed stable during scanout")
 
 
+def row_palette():
+    """Check the live playfield and status colors across vertical blank."""
+    colors = bytes.fromhex("3c 2a 2a 3a 4a 5a 6a 7a 8a 9a aa ba ca da ea fa 2a 2a 2a 3a")
+    with Atari("atari") as atari:
+        def check_colors(line, platform, background):
+            atari.scanline(line)
+            atari.command("GTIA")
+            registers = atari.wait(rb"COLPF2=[0-9A-F]{2}")
+            expected = (platform, 0x0E, background)
+            for index, value in enumerate(expected):
+                if f"COLPF{index}={value:02X}".encode() not in registers:
+                    raise AssertionError(f"Expected COLPF{index}=${value:02X} on line {line}")
+
+        if int.from_bytes(atari.read(0x0200, 2), "little") != atari.addr["ARTWORK.RowDli"]:
+            raise AssertionError("Missing display list interrupt vector")
+        opcodes = atari.read(0xA354, 22)
+        for row, color in enumerate(colors):
+            change = row + 1 < len(colors) and colors[row + 1] != color
+            opcode = opcodes[0 if row == 0 else row + 2]
+            if bool(opcode & 0x80) != change:
+                raise AssertionError(f"Unexpected DLI flag on row {row}")
+            check_colors(41 + 8 * row, color, 0x98)
+
+        # Mode 2 reuses the playfield's blue COLPF2 for its background.
+        check_colors(199, colors[-1], 0x98)
+        check_colors(208, colors[-1], 0)
+        check_colors(215, colors[-1], 0)
+        atari.command("BLINE 1000\nG\nCONT")
+        atari.wait()
+        check_colors(41, colors[0], 0x98)
+    print("PAL playfield colors, black status background and VBI restore passed")
+
+
+def shield_animation(shield):
+    """Check both halves at rest, through a jump and during the final flashes."""
+    with Atari("atari") as atari:
+        atari.command(f"C {atari.addr['PLAY_shield']:04x} ff")
+        right, left = set(), set()
+        for timer in range(255, 1, -1):
+            controlled(atari, 0, fire=int(timer == 100))
+            top = 42 + atari.state()[2] - 29
+            pixels = atari.read(0xAE00, 512)
+            mask = b"".join(
+                (bytes(top) + half).ljust(256, b"\0") for half in (shield[:30], shield[30:])
+            )
+            if any(bits & ~allowed for bits, allowed in zip(pixels, mask)):
+                raise AssertionError(f"Shield outside its mask at timer {timer}")
+            if timer > 100:
+                right.add(pixels[:256])
+                left.add(pixels[256:])
+            color = 0x9A if timer >= 60 or timer & 8 else 0
+            if atari.read(0x02C2, 2) != bytes([color, color]):
+                raise AssertionError(f"Shield flash mismatch at timer {timer}")
+        if min(len(right), len(left)) < 100:
+            raise AssertionError("Expected both shield halves to sparkle while idle")
+        controlled(atari, 0)
+        if any(atari.read(0xAE00, 512)):
+            raise AssertionError("Shield still present after expiry")
+    print("PAL shield animation, expiry flash and removal passed")
+
+
 def original_graphics():
     """Compare live video RAM with the raw extracts, independent of the generated module."""
     from replay import route
@@ -323,7 +387,9 @@ def original_graphics():
 
     tiles, text, animations = map(asset, ("tiles", "text", "animations"))
     robot, climb, enemies = map(asset, ("robot", "climb", "enemies"))
+    row_palette()
     bot_scanout("atari", enemies)
+    shield_animation(asset("shield"))
     with Atari("atari") as atari:
         if (
             atari.read(0xA460, 28 * 8) != tiles[96:320]
@@ -331,6 +397,18 @@ def original_graphics():
             or atari.read(0xA708, 208) != text[8:216]
         ):
             raise AssertionError("Original terrain or HUD font mismatch")
+        # The floor starts on line 40 + 19 * 8 in the first room.
+        if len(atari.read(0xAC00, 256).rstrip(b"\0")) != 192:
+            raise AssertionError("The robot's feet must touch the starting platform")
+        missiles = bytearray(256)
+        bots = atari.read(atari.addr["PLAY_bots"], 4 * 7)
+        for slot in range(4):
+            # The original missile ends eight lines below the player origin.
+            bottom = 42 + 8 + 4 * bots[7 * slot + 1]
+            for line in range(bottom - 3, bottom + 1):
+                missiles[line] |= 1 << (2 * slot)
+        if atari.read(0xAB00, 256) != missiles:
+            raise AssertionError("Room 1 missile positions differ from the original")
         poses = set()
         for i, (stick, fire, _, decision) in enumerate(route(1)):
             if i < 16 or i % 25 == 0:
@@ -348,7 +426,7 @@ def original_graphics():
                     start = 30 * (pose - 18)
                     body = climb[start : start + 30]
                     trim = bytes(30)
-                top = 40 + atari.state()[2] - 29
+                top = 42 + atari.state()[2] - 29
                 for address, shape in ((0xAC00, body), (0xAD00, trim)):
                     if atari.read(address, 256) != (bytes(top) + shape).ljust(256, b"\0"):
                         raise AssertionError(f"Player plane mismatch at tick {i}")

@@ -32,15 +32,27 @@ class GraphicsTest(unittest.TestCase):
                 planes = mem[0x4464:0x4481] + mem[0x4564:0x4581]
                 self.assertEqual(self.assets["robot"][58 * slot : 58 * (slot + 1)], planes)
 
-    def test_climbing_and_shield(self):
+    def test_climbing(self):
         for index, bottom in enumerate((128, 132)):
             mem = self.draw(0x94F5, 0x9517, {0xAC: bottom})
             end = 0x4400 + bottom + 1
             frame = self.assets["climb"][30 * index : 30 * (index + 1)]
             self.assertEqual(frame, mem[end - 30 : end])
-        # All bits set in RANDOM makes the entire shield visible.
-        mem = self.draw(0x8C50, 0x8CA6, {0xD8: 80, 0xAC: 128, 0xD20A: 255})
-        self.assertEqual(self.assets["shield"], mem[0x4663:0x4681] + mem[0x4763:0x4781])
+
+    def test_shield_mask_and_flash(self):
+        # A fixed RANDOM value exposes which bits the Atari routine keeps.
+        for timer, noise, color in (
+            (80, 255, 0x9A),
+            (56, 0x55, 0x9A),
+            (55, 0xAA, 0),
+            (47, 0x33, 0x9A),
+        ):
+            with self.subTest(timer=timer):
+                mem = self.draw(0x8C50, 0x8CA6, {0xD8: timer, 0xAC: 128, 0xD20A: noise})
+                pixels = mem[0x4663:0x4681] + mem[0x4763:0x4781]
+                self.assertEqual(pixels, bytes(b & noise for b in self.assets["shield"]))
+                self.assertEqual(mem[0x02C2:0x02C4], bytes([color, color]))
+                self.assertEqual(mem[0xD8], timer - 1)
 
     def test_blast_and_cursor(self):
         mem = self.draw(0x9B22, 0x9B35, {0xAC: 128})

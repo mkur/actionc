@@ -1,12 +1,9 @@
 # Mr. Robot for the Atari XL/XE
 
-Use a 64 KB PAL XL/XE with BASIC disabled. From the repository root,
-run the practice room with an emulator supported by
-[actionc-run](../../docs/ACTIONC_RUN.md).
-
-```sh
-./samples/mr-robot/run.sh
-```
+Use a 64 KB PAL XL/XE with BASIC disabled and an emulator supported by
+[actionc-run](../../docs/ACTIONC_RUN.md). The launcher defaults to all
+22 rooms with the original Atari artwork and display list interrupts
+(DLIs) for the playfield colors.
 
 Use joystick 1 to move and climb. Press fire to jump or activate a
 transporter. Press SELECT to pause or resume. After game over, press
@@ -20,14 +17,14 @@ restores the room. Clearing the last room returns to the first.
 
 ## Play the 22 Atari rooms
 
-To play the 22 rooms with **the original Atari graphics**, run the launcher
-with `--original-graphics`. It reads the Datamost image in
-[corpora](../../corpora/mr-robot/atr). Set up Python 3.10 or later once.
+The launcher reads the Datamost image in [corpora](../../corpora/mr-robot/atr).
+From the repository root, set up Python 3.10 or later once with the first
+two commands. Use the last command to play.
 
 ```sh
 python3 -m venv build/mr-robot/.venv
 build/mr-robot/.venv/bin/python -m pip install py65==1.2.0
-./samples/mr-robot/run.sh --original-graphics
+./samples/mr-robot/run.sh
 ```
 
 The launcher also accepts `PYTHON` for an existing interpreter with py65.
@@ -36,19 +33,25 @@ set `DISK` to its path.
 
 | Command | Rooms | Graphics |
 |---|---|---|
-| `./samples/mr-robot/run.sh` | Practice | Sample |
-| `./samples/mr-robot/run.sh "$DISK"` | 22 | Sample |
-| `./samples/mr-robot/run.sh --original-graphics "$DISK"` | 22 | Datamost |
+| `./samples/mr-robot/run.sh` | 22 | Datamost with DLI colors |
+| `./samples/mr-robot/run.sh "$DISK"` | 22 | Datamost with DLI colors |
+| `./samples/mr-robot/run.sh --sample-graphics` | 22 | Sample |
+| `./samples/mr-robot/run.sh --practice` | Practice | Sample |
+
+`--original-graphics` remains an alias for the default. Both artwork
+options accept a disk path. Practice mode needs no Python or disk image.
 
 The launcher checks the game digest and runs its relocation code in py65.
 It generates the room pack and, when selected, the [graphics module and previews](../../tools/mr-robot/README.md)
 under `build/mr-robot/`. An invalid image stops the launch.
 
 The original graphics option uses the extracted tiles, animation frames,
-letters, digits, enemies, robot poses and shield. It keeps the sample's
-status layout, sound and game flow, with fixed colors and a steady shield.
-GTIA detects hits against the visible player pixels. The taller robot can
-hit enemies that the smaller sprite clears.
+letters, digits, enemies, robot poses and shield. The robot's feet meet
+the platform and the shield sparkles even when the robot stands still.
+It flashes as protection runs out. The 20 playfield rows use 16 color
+changes per frame. One more interrupt gives the single-line status strip
+white text on a black background. GTIA detects hits against the player
+pixels. The taller robot can hit enemies that the smaller sprite clears.
 
 ## Read the code
 
@@ -63,7 +66,8 @@ to assign slots. The module paths select [PACK](practice/pack.act) for
 room data and either the [sample](practice/artwork.act) or
 [Atari](../../tools/mr-robot/atari/artwork.act) implementation of `ARTWORK`.
 The game uses Action! records, enums, named procedures and SYS block
-operations. It contains no inline assembly.
+operations. The only assembly is the Atari artwork's 31-byte `RowDli`
+handler. Action! builds the color table and selects the interrupt rows.
 
 See the [design](../../docs/MR_ROBOT_DESIGN.md), [plan](../../docs/archive/implementation-plans/general/MR_ROBOT_IMPLEMENTATION_PLAN.md)
 and [measurements and differences](../../docs/benchmarks/6502-mr-robot-feasibility/RESULTS.md).
@@ -134,8 +138,11 @@ target/release/actionc --mode mir6502 --runtime standalone -O3 \
 "$py" tools/mr-robot/pal.py --original-graphics --progression > "$out/atari-progress.csv"
 ```
 
-The first PAL check compares video memory against the raw extracts. Both
-22-room builds also check room 1 during the upper bot's first move. The
+The first PAL check samples the live GTIA colors on all 20 playfield rows
+and the status strip, then checks the palette after vertical blank. It
+compares video memory against the raw extracts and checks the robot's
+footing, missile alignment and shield animation. Both 22-room builds
+also check room 1 during the upper bot's first move. The
 monitor stops on scanlines 64, 72 and 199 to catch an erased bot or a
 partially updated glyph before the next input sample. The progression
 uses [alternate inputs](../../tools/mr-robot/routes/atari) in the
