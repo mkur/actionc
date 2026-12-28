@@ -21,11 +21,21 @@ pub(super) struct Checkpoint {
     output: MirProgram,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(super) struct PreparedProgram {
+    pub prefix: super::materialize::prefix::Seed,
     pub program: MirProgram,
     checkpoint: Option<Arc<Checkpoint>>,
 }
+
+// Comparisons concern the actual product and continuation. Reusable
+// lowering work is independent of the executable and conveys no proof.
+impl PartialEq for PreparedProgram {
+    fn eq(&self, other: &Self) -> bool {
+        self.program == other.program && self.checkpoint == other.checkpoint
+    }
+}
+impl Eq for PreparedProgram {}
 
 impl PreparedProgram {
     pub fn new(program: MirProgram, input: Option<CoreInput>) -> Self {
@@ -38,6 +48,7 @@ impl PreparedProgram {
         Self {
             program,
             checkpoint,
+            prefix: None,
         }
     }
     pub fn checkpoint(&self) -> Option<Arc<Checkpoint>> {
@@ -73,6 +84,7 @@ impl std::borrow::Borrow<MirProgram> for PreparedProgram {
 }
 
 pub(super) struct SelectedCore {
+    pub prefix: super::materialize::prefix::Seed,
     pub counters: super::analysis::counted_loops::rotated::CounterHomes,
     pub checkpoint: Arc<Checkpoint>,
     pub staging_routines: std::collections::BTreeSet<RoutineId>,
@@ -177,13 +189,15 @@ impl SelectedCore {
 }
 
 pub(super) fn resume_resolved(
+    seed: super::materialize::prefix::Seed,
     input: CoreInput,
     origin: u16,
     runtime: crate::runtime::Runtime,
     trace: &super::trace::Trace,
     report: bool,
 ) -> Result<MirProgram, Vec<super::MirDiagnostic>> {
-    let mut program = super::materialize::resume_core(input, origin, report, trace)?;
+    let mut trial = super::materialize::prefix::Trial::new(runtime, seed, false);
+    let mut program = super::materialize::resume_core(&mut trial, input, origin, report, trace)?;
     super::verify::verify_before_helper_resolution(&program, MirPhase::PostMaterialization, origin)?;
     super::runtime::resolve_helpers(&mut program, runtime)?;
     super::verify::verify_program_at_origin(&program, MirPhase::PostMaterialization, origin)?;
@@ -226,7 +240,7 @@ fn resume_image(
     report: bool,
 ) -> Result<Executable, Vec<super::MirDiagnostic>> {
     let spill_source = spill_fallback.map(|_| input.program.clone());
-    let mut program = resume_resolved(input, origin, runtime, trace, report)?;
+    let mut program = resume_resolved(resume.core.prefix.clone(), input, origin, runtime, trace, report)?;
     // Discover against this materialization: spill IDs are not stable across
     // core replay or coloring. Retain its unmodified layout for observation checks.
     let spill_baseline = spill_fallback.map(|_| program.clone());

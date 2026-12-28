@@ -41,6 +41,11 @@ struct MaterializeRoutineStorage {
 }
 
 impl MaterializeLayout {
+    pub(super) fn detached(&self) -> Self {
+        Self { census: None, ..self.clone() }
+    }
+
+
     pub(in crate::mir6502) fn census_candidate(
         &self, routine: RoutineId, family: &'static str,
         block: crate::mir6502::MirBlockId, start: usize,

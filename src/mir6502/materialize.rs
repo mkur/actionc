@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::ir::MirZpSlot;
 
 mod abi;
+pub(super) mod prefix;
 mod boolean_returns;
 pub(super) use abi::routine_references_param_storage;
 #[cfg(test)]
@@ -1453,24 +1454,26 @@ pub(super) fn materialize_program_with_reporting_traced(
     report: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    materialize_core(program, config, object_origin, report, trace, None, None)
+    materialize_core(program, config, object_origin, report, trace, None, None, &mut prefix::Trial::default())
 }
 
 pub(super) fn materialize_prepared(
+    trial: &mut prefix::Trial,
     program: MirProgram, config: &Mir6502Config, origin: u16, report: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<(MirProgram, Option<super::preparation::CoreInput>), Vec<MirDiagnostic>> {
     let mut input = None;
-    let program = materialize_core(program, config, origin, report, trace, None, Some(&mut input))?;
+    let program = materialize_core(program, config, origin, report, trace, None, Some(&mut input), trial)?;
     Ok((program, input))
 }
 
 pub(super) fn resume_core(
+    trial: &mut prefix::Trial,
     input: super::preparation::CoreInput, origin: u16, report: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     super::verify_program(&input.program, MirPhase::PreMaterialization)?;
-    materialize_core(input.program, &input.config, origin, report, trace, Some(input.helpers), None)
+    materialize_core(input.program, &input.config, origin, report, trace, Some(input.helpers), None, trial)
 }
 
 /// The prefix reads only the allocated routine, the initial storage layout,
@@ -1582,6 +1585,7 @@ fn materialize_core(
     trace: &crate::mir6502::trace::Trace,
     prepared_helpers: Option<Vec<MirRuntimeHelper>>,
     checkpoint: Option<&mut Option<super::preparation::CoreInput>>,
+    trial: &mut prefix::Trial,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     trace.run("core-materialization", |trace| {
         trace.core_entry();
@@ -1648,10 +1652,9 @@ fn materialize_core(
         let layout = MaterializeLayout::new(&program, object_origin).with_census(trace, "initial-core");
         let boolean_inputs = (config.enable_peepholes && config.enable_boolean_returns)
             .then(|| super::analysis::boolean_returns::private_inputs(&program));
+        trial.begin(config, &layout, boolean_inputs.as_ref(), trace);
         for routine in &mut program.routines {
-            let mut local = MirPeepholeStats::with_trace(trace);
-            lower_prefix(routine, &layout, config, boolean_inputs.as_ref(), &mut local)?;
-            peephole_stats.merge(local);
+            trial.lower(routine, &layout, config, boolean_inputs.as_ref(), &mut peephole_stats)?;
             let divmod_pairs =
                 runtime::fuse_adjacent_divmod(routine, config, &layout, &mut helpers);
             peephole_stats.record_many(routine.id, "shared-divmod-selected", divmod_pairs);

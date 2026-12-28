@@ -76,10 +76,22 @@ impl Family {
     }
 }
 
+pub(super) const REUSE: bool = false;
+
 #[derive(Default)]
-pub(super) struct Driver {}
+pub(super) struct Driver {
+    reuse: bool,
+    seed: std::cell::RefCell<materialize::prefix::Seed>,
+}
 
 impl Driver {
+    pub fn new(reuse: bool) -> Self {
+        Self {
+            reuse,
+            ..Self::default()
+        }
+    }
+
     pub fn after(
         &self,
         family: Family,
@@ -90,17 +102,34 @@ impl Driver {
         report: bool,
         trace: &Trace,
     ) -> Result {
-        if let Some(next) = Family::ORDER
+        // Each nested selector owns its speculative replacements. Its first
+        // complete result is the baseline for that selector's siblings.
+        let seed = self.seed.borrow().clone();
+        let prepared = if let Some(next) = Family::ORDER
             .into_iter()
             .find(|f| *f > family && f.enabled(config))
         {
-            return next.select(self, program, config, origin, runtime, report, trace);
+            let child = Self {
+                reuse: self.reuse,
+                seed: seed.into(),
+            };
+            next.select(&child, program, config, origin, runtime, report, trace)?
+        } else {
+            let mut trial = materialize::prefix::Trial::new(runtime, seed, self.reuse);
+            let mut prepared =
+                evaluate(&mut trial, program, config, origin, runtime, report, trace)?;
+            prepared.prefix = trial.finish();
+            prepared
+        };
+        if self.reuse && self.seed.borrow().is_none() {
+            self.seed.replace(prepared.prefix.clone());
         }
-        evaluate(program, config, origin, runtime, report, trace)
+        Ok(prepared)
     }
 }
 
 fn evaluate(
+    trial: &mut materialize::prefix::Trial,
     program: MirProgram,
     config: &Mir6502Config,
     origin: u16,
@@ -110,7 +139,7 @@ fn evaluate(
 ) -> Result {
     trace.run("core-with-helpers", |trace| {
         let (mut materialized, input) =
-            materialize::materialize_prepared(program, config, origin, report, trace)
+            materialize::materialize_prepared(trial, program, config, origin, report, trace)
                 .map_err(|diagnostics| phase_diagnostics("materialization", diagnostics))?;
         verify::verify_before_helper_resolution(
             &materialized,

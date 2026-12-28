@@ -9,7 +9,7 @@ pub(super) struct MirPeepholeStats {
     sites: Vec<MirPeepholeSite>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 struct MirPeepholeSite {
     routine: RoutineId,
     rule: &'static str,
@@ -17,6 +17,11 @@ struct MirPeepholeSite {
 }
 
 impl MirPeepholeStats {
+    #[cfg(test)]
+    pub(super) fn same_records(&self, other: &Self) -> bool {
+        self.counts == other.counts && self.sites == other.sites
+    }
+
     /// Counts are additive. Preserve site order and the destination trace.
     pub(super) fn merge(&mut self, local: Self) {
         for (key, n) in local.counts {
