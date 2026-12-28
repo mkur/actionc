@@ -52,6 +52,24 @@ impl Family {
         }
     }
 
+    // Scheduling is independent of the settings that reach lowering.
+    // An accepted strategy can leave a bit on after its visit is over.
+    fn configure(self, settings: &mut Mir6502Config, requested: Option<&Mir6502Config>) {
+        match self {
+            Self::Inline => {}
+            Self::Motion => settings.enable_captured_bound_motion = requested.is_some(),
+            Self::Comparison => settings.enable_comparison_loop_pointers = requested.is_some(),
+            Self::Call => {
+                settings.enable_call_predicate_arguments = requested.is_some();
+                settings.enable_call_predicate_abi =
+                    requested.is_some_and(|c| c.enable_call_predicate_abi);
+            }
+            Self::Address => settings.enable_indexed_address_values = requested.is_some(),
+            Self::Captured => settings.enable_captured_byte_comparisons = requested.is_some(),
+            Self::Copy | Self::Scalar => unreachable!(),
+        }
+    }
+
     fn select(
         self,
         driver: &Driver,
@@ -109,8 +127,11 @@ impl PreparedProgram {
     }
 }
 
+type Witness = Box<dyn Fn(&MirProgram, &MirProgram) -> bool>;
+
 #[derive(Default)]
 pub(super) struct Driver {
+    witnesses: std::cell::RefCell<Vec<Witness>>,
     winner: Option<Box<PreparedProgram>>,
     attempts: Cell<usize>,
     reuse: bool,
@@ -122,6 +143,18 @@ impl Driver {
         Self {
             reuse,
             ..Self::default()
+        }
+    }
+
+    pub fn is_bounded(&self) -> bool {
+        self.winner.is_some()
+    }
+
+    // Register only after the family's final acceptance gate. Never transfer
+    // these obligations into a placement continuation.
+    pub fn protect(&self, witness: impl Fn(&MirProgram, &MirProgram) -> bool + 'static) {
+        if self.is_bounded() {
+            self.witnesses.borrow_mut().push(Box::new(witness));
         }
     }
 
@@ -144,6 +177,18 @@ impl Driver {
             false,
             trace,
         )?;
+        if self
+            .witnesses
+            .borrow()
+            .iter()
+            .any(|check| !check(&source, &prepared.program))
+        {
+            trace.count("selection_stale_witness", 1);
+            return Err(vec![MirDiagnostic::routine(
+                "<selection>",
+                "trial invalidated an earlier placement proof",
+            )]);
+        }
         prepared.prefix = trial.finish();
         prepared.choice = Some(Rc::new(Choice {
             source,
@@ -157,6 +202,7 @@ impl Driver {
     #[cfg(test)]
     pub fn bounded(
         mut self,
+        families: &[Family],
         program: MirProgram,
         config: &Mir6502Config,
         origin: u16,
@@ -164,7 +210,11 @@ impl Driver {
         trace: &Trace,
     ) -> Result {
         let mut ordinary = config.clone();
-        ordinary.enable_captured_byte_comparisons = false;
+        for &family in families {
+            if family.enabled(config) {
+                family.configure(&mut ordinary, None);
+            }
+        }
         let mut selected = self.fixed(
             program,
             &ordinary,
@@ -172,15 +222,24 @@ impl Driver {
             runtime,
             &trace.for_core("core_entry_baseline"),
         )?;
-        for family in [Family::Captured] {
+        for &family in families {
             if !family.enabled(config) {
                 continue;
             }
             self.seed.replace(selected.prefix.clone());
             self.attempts.set(0);
-            let input = selected.choice.as_ref().unwrap().source.clone();
+            let choice = selected.choice.as_ref().unwrap();
+            let input = choice.source.clone();
+            let mut visit = choice.settings.clone();
+            family.configure(&mut visit, Some(config));
+            let guarded = selected.guarded;
             self.winner = Some(Box::new(selected));
-            selected = family.select(&self, input, config, origin, runtime, false, trace)?;
+            let result = family.select(&self, input, &visit, origin, runtime, false, trace);
+            selected = match result {
+                Ok(p) => p.guard_checkpoint(guarded),
+                Err(_) if self.attempts.get() > 0 => *self.winner.take().unwrap(),
+                Err(errors) => return Err(errors),
+            };
         }
         Ok(selected)
     }

@@ -76,8 +76,8 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             return fallback(original, report);
         };
         let (Some(old), Some(new)) = (
-            address_values::Cost::measure_traced(&baseline, origin, trace),
-            address_values::Cost::measure_traced(&proposed, origin, trace),
+            baseline.measure(origin, trace),
+            proposed.measure(origin, trace),
         ) else {
             return fallback(original, report);
         };
@@ -105,13 +105,21 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         // Final image and each accepted routine must remain within the baseline's
         // code and storage budget, including any longer-lived computed bound.
         if !occupied_zero_page(&proposed).is_subset(&occupied_zero_page(&baseline))
-            || address_values::Cost::measure_traced(&proposed, origin, trace).is_none_or(|cost| {
+            || proposed.measure(origin, trace).is_none_or(|cost| {
                 cost.bytes > old.bytes || accepted.iter().any(|&id| !cost.does_not_grow(&old, id))
             })
         {
             accepted.clear();
         }
         guarded = !accepted.is_empty();
+        if guarded && driver.is_bounded() {
+            let layout = MaterializeLayout::new(&proposed, origin);
+            let owners: Vec<_> = selected.routines.iter().filter(|r| accepted.contains(&r.id)).cloned().collect();
+            driver.protect(move |source, image| {
+                layout == MaterializeLayout::new(image, origin)
+                    && owners.iter().all(|r| source.routines.contains(r))
+            });
+        }
         trace.decision("loop_motion", candidates.iter().copied(), |id| {
             accepted.contains(&id)
         });

@@ -794,8 +794,8 @@ pub(in crate::mir6502) fn materialize_costed_traced(
                 false,
                 trace,
             ))?;
-        let baseline_cost = Cost::measure_traced(&baseline, origin, trace);
-        let trial_cost = Cost::measure_traced(&trial, origin, trace);
+        let baseline_cost = baseline.measure(origin, trace);
+        let trial_cost = trial.measure(origin, trace);
         let mut accepted = BTreeSet::new();
         for id in &candidates {
             if baseline_cost
@@ -832,12 +832,17 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         if accepted.is_empty()
             || !baseline_cost
                 .as_ref()
-                .zip(Cost::measure_traced(&trial, origin, trace).as_ref())
+                .zip(trial.measure(origin, trace).as_ref())
                 .is_some_and(|(old, new)| new.bytes <= old.bytes)
         {
             accepted.clear();
         }
         guarded = !accepted.is_empty();
+        if guarded && driver.is_bounded() {
+            driver.protect(move |source, image| {
+                scratch_is_private(source, origin) && scratch_is_private(image, origin)
+            });
+        }
         trace.decision("address_values", candidates.iter().copied(), |id| {
             accepted.contains(&id)
         });

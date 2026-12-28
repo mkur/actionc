@@ -413,8 +413,8 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             return fallback(original, &off, report);
         };
         let (Some(old), Some(new)) = (
-            address_values::Cost::measure_traced(&baseline, origin, trace),
-            address_values::Cost::measure_traced(&proposed, origin, trace),
+            baseline.measure(origin, trace),
+            proposed.measure(origin, trace),
         ) else {
             return fallback(original, &off, report);
         };
@@ -450,7 +450,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         // allocations outside it must retain their old occupied set.
         let mut old_occupied = occupied(&baseline);
         old_occupied.extend(0xAA..=0xAF);
-        if address_values::Cost::measure_traced(&proposed, origin, trace).is_none_or(|cost| {
+        if proposed.measure(origin, trace).is_none_or(|cost| {
             cost.bytes > old.bytes || accepted.iter().any(|&id| !cost.does_not_grow(&old, id))
         }) || !occupied(&proposed).is_subset(&old_occupied)
             || !scratch_private(&proposed, origin)
@@ -459,6 +459,11 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             accepted.clear();
         }
         guarded = !accepted.is_empty();
+        if guarded && driver.is_bounded() {
+            driver.protect(move |_, image| {
+                scratch_private(image, origin) && private_cells_unaliased(image, origin, &private_cells)
+            });
+        }
         trace.decision("comparison_loops", candidates.iter().copied(), |id| {
             accepted.contains(&id)
         });

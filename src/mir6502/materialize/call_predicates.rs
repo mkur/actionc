@@ -1,4 +1,5 @@
 //! Final code/home/image and physical-placement gate for predicate arguments.
+#[cfg(test)]
 use super::address_values::Cost;
 use super::*;
 use crate::mir6502::analysis::call_predicates::{
@@ -108,8 +109,8 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             false,
             trace,
         ))?;
-        let baseline_cost = Cost::measure_traced(&baseline, origin, trace);
-        let trial_cost = Cost::measure_traced(&trial, origin, trace);
+        let baseline_cost = baseline.measure(origin, trace);
+        let trial_cost = trial.measure(origin, trace);
         let placed = MaterializeLayout::new(&trial, origin);
         let mut accepted = BTreeSet::new();
         for (id, facts) in &proofs {
@@ -148,7 +149,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         }
         // Reconfirm after rollback: placement and relaxed branches may have moved.
         let placed = MaterializeLayout::new(&trial, origin);
-        let final_cost = Cost::measure_traced(&trial, origin, trace);
+        let final_cost = trial.measure(origin, trace);
         if !baseline_cost
             .as_ref()
             .zip(final_cost.as_ref())
@@ -168,6 +169,18 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             accepted.clear();
         }
         guarded = !accepted.is_empty();
+        if guarded && driver.is_bounded() {
+            let mut proofs = proofs.clone();
+            proofs.retain(|id, _| accepted.contains(id));
+            let owners: Vec<_> = selected.routines.iter().filter(|r| accepted.contains(&r.id)).cloned().collect();
+            driver.protect(move |source, image| {
+                let placed = MaterializeLayout::new(image, origin);
+                owners.iter().all(|owner| source.routines.contains(owner)
+                    && image.routines.iter().find(|r| r.id == owner.id).is_some_and(|r|
+                        proofs[&owner.id].iter().all(|(fact, call)|
+                            physical_source(r, &placed, &fact.source, fact.width, call))))
+            });
+        }
         trace.decision("call_predicates", proofs.keys().copied(), |id| {
             accepted.contains(&id)
         });
@@ -257,6 +270,14 @@ mod tests {
         ] {
             let mut on = Mir6502Config::optimized();
             on.enable_small_leaf_inlining = false;
+            use crate::mir6502::selection::{Driver, Family};
+            let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+            let trace = crate::mir6502::trace::Trace::with_counts(counts.clone());
+            let fixed = Driver::new(true).bounded(&[Family::Motion, Family::Comparison,
+                Family::Call, Family::Address, Family::Captured], p.clone(), &on, 0x3000, runtime, &trace).unwrap();
+            assert!(fixed.guarded && fixed.checkpoint().is_none());
+            assert!(fixed.routines.iter().find(|r| r.name == "Forward").unwrap().frame.spills.is_empty());
+            assert_eq!(counts.borrow()["core_entry_baseline"], 1);
             let trial = crate::mir6502::materialize_program_with_origin_and_runtime(
                 p.clone(),
                 &on,

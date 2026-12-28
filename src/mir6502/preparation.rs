@@ -23,6 +23,7 @@ pub(super) struct Checkpoint {
 
 #[derive(Clone, Debug)]
 pub(super) struct PreparedProgram {
+    pub guarded: bool,
     pub choice: Option<std::rc::Rc<super::selection::Choice>>,
     pub prefix: super::materialize::prefix::Seed,
     pub program: MirProgram,
@@ -51,6 +52,7 @@ impl PreparedProgram {
             checkpoint,
             prefix: None,
             choice: None,
+            guarded: false,
         }
     }
     pub fn checkpoint(&self) -> Option<Arc<Checkpoint>> {
@@ -63,6 +65,7 @@ impl PreparedProgram {
     /// cannot approve a later parameter placement change. Keep its executable.
     pub fn guard_checkpoint(mut self, untracked_proof: bool) -> Self {
         if untracked_proof {
+            self.guarded = true;
             self.checkpoint = None;
         }
         self
