@@ -45,7 +45,7 @@ fn check_sample(path: &Path, samples_dir: &Path) {
         } else if path.starts_with(&mr_robot_root) {
             ModuleLoadOptions {
                 module_paths: vec![mr_robot_root.join("practice")],
-                ..ModuleLoadOptions::default()
+                project_root: Some(mr_robot_root),
             }
         } else if path.starts_with(&vbxe_root) || path.starts_with(&mandelbrot_root) {
             ModuleLoadOptions {

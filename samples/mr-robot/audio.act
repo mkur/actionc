@@ -1,0 +1,46 @@
+MODULE AUDIO
+USE ATARI.POKEY
+USE PLAY
+
+BYTE duration
+
+; Pause keeps the remaining envelope for the next running tick.
+PUBLIC PROC Pause()
+  POKEY.AUDC1=0
+RETURN
+
+PUBLIC PROC Stop()
+  duration=0
+  Pause()
+RETURN
+
+PUBLIC PROC Update()
+  IF PLAY.sound=0 THEN
+    Stop()
+    RETURN
+  FI
+
+  IF PLAY.cue#PLAY.Effect.Quiet THEN
+    duration=5
+    CASE PLAY.cue OF
+    WHEN PLAY.Effect.Pickup THEN POKEY.AUDF1=28
+    WHEN PLAY.Effect.Takeoff THEN POKEY.AUDF1=82
+    WHEN PLAY.Effect.Powered THEN POKEY.AUDF1=16
+    ELSE POKEY.AUDF1=135
+    ESAC
+  FI
+
+  IF duration THEN
+    POKEY.AUDC1=$A0+duration
+    duration==-1
+  ELSE
+    POKEY.AUDC1=0
+  FI
+
+  ; Transport overrides channel 1 while the ordinary effect counts down.
+  IF PLAY.transit THEN
+    POKEY.AUDC1=$A4
+    POKEY.AUDF1=PLAY.transit
+  FI
+RETURN
+ENDMODULE

@@ -28,8 +28,10 @@ change a piece of state.
 | `PACK` | Read-only offsets and compressed bytes for the selected room set. |
 | `ROOM` | Decode a room, index its markers, own the terrain grid, update pickups and record changed cells. |
 | `PLAY` | Own the session, actors, timers and transporter cursor. Apply one tick of rules and return the outcome. |
-| `MACHINE` | Sample Atari input and collision registers, pace frames, draw the playfield and actors, and produce sound. |
-| `MAIN` | Start a session, enter rooms and handle pause, retry, completion and game over. |
+| `ARTWORK` | Supply the selected graphics, animate tiles, draw the player and shield and select enemy masks. |
+| `MACHINE` | Sample Atari input and collision registers, pace frames and compose the playfield, enemies and status strip. |
+| [`AUDIO`](../samples/mr-robot/audio.act) | Own POKEY channel 1, the effect envelope and the transporter sweep. |
+| `MAIN` | Schedule drawing and sound, start a session, enter rooms and handle pause, retry, completion and game over. |
 
 `ROOM` reads `PACK`. `PLAY` uses `ROOM`. `MACHINE` reads their public state.
 Only `MAIN` calls both the simulation and the hardware layer. A test driver
@@ -109,8 +111,10 @@ a transition ends play in the current room.
 4. Advance the shield, active bombs and trampoline animation. Resolve enemy
    contacts, update the score and apply the periodic energy change. During
    transport and death, use explicit states to control which timers advance.
-5. Present the resulting terrain, actors, status and sound. On a retry or
-   room change, discard pending changes to the old display.
+5. While play continues, call `MACHINE.Paint()` and `AUDIO.Update()`
+   independently. Advance sound once per running tick, even if a redraw is
+   skipped or repeated. Pause mutes the current effect and preserves its
+   duration. Stop it on room changes, retry, game over or sound off.
 
 Initialize the enemy cursor to the number of enemies. Increment it modulo
 four **before** each visit. The first four visits are 1, 2, 3, 0 in room 1
@@ -137,8 +141,8 @@ transport. Keep direction, jump phase, last supported height and timed
 effects in separate fields. Walking and jumping can both occur while
 energized. Model the jump with integer displacements indexed by phase.
 Let surface rules handle treadmill direction, escalator motion, ladder
-alignment and trampoline launches. Put the display origin and player
-graphics registers in `MACHINE`.
+alignment and trampoline launches. Keep the display origin consistent
+between `MACHINE` and the selected `ARTWORK` implementation.
 
 | Rule | State and invariant |
 |---|---|

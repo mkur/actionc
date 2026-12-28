@@ -110,10 +110,14 @@ def movements(driver, game):
     print("Room 1 walking, jumping, held fire, reversal and ladder traces matched")
 
 
-def route(number):
+def route(number, *, original_graphics=False):
     from pathlib import Path
 
     path = Path(__file__).with_name("routes") / f"{number:02}.txt"
+    # The taller player changes which jumps clear a live GTIA missile.
+    alternate = path.parent / "atari" / path.name
+    if original_graphics and alternate.is_file():
+        path = alternate
     return parse_route(path.read_text())
 
 

@@ -1,5 +1,5 @@
 use actionc::compiler::{CompileMode, CompileOptions, CompiledProgram, Runtime, compile_file};
-use actionc_vm::CompilerVm;
+use actionc_vm::{AddressRange, BusAccess, CompilerVm};
 use std::path::Path;
 
 #[allow(dead_code)]
@@ -17,6 +17,11 @@ impl Game {
     fn new() -> Self {
         static DRIVER: std::sync::OnceLock<CompiledProgram> = std::sync::OnceLock::new();
         Self::from_image(DRIVER.get_or_init(|| Self::compile("tools/mr-robot/test.act")))
+    }
+
+    fn practice_image() -> &'static CompiledProgram {
+        static IMAGE: std::sync::OnceLock<CompiledProgram> = std::sync::OnceLock::new();
+        IMAGE.get_or_init(|| Self::compile("samples/mr-robot/main.act"))
     }
 
     fn compile(entry: &str) -> CompiledProgram {
@@ -60,6 +65,11 @@ impl Game {
     }
     fn until_pc(&mut self, pc: u16) {
         self.run_to(pc, |_, _| {});
+    }
+    fn return_pc(&self) -> u16 {
+        // The 6502 stacks the address one byte before the next instruction.
+        let stack = 0x100 + u16::from(self.vm.cpu().registers().sp);
+        u16::from_le_bytes([self.read(stack + 1), self.read(stack + 2)]) + 1
     }
     fn run_to(&mut self, pc: u16, mut charge: impl FnMut(u16, u64)) {
         for _ in 0..500_000 {
@@ -347,6 +357,127 @@ fn magnets_pull_every_four_ticks_and_housings_support_weight() {
     }
 }
 
+const AUDF1: u16 = 0xd200;
+const AUDC1: u16 = 0xd201;
+
+impl Game {
+    fn with_audio_trace() -> Self {
+        let mut game = Self::from_image(Self::practice_image());
+        game.until("MACHINE.Show");
+        // POKEY reads at these addresses return paddle inputs. Trace writes instead.
+        game.vm.bus_mut().add_watch_range(AddressRange {
+            start: AUDF1,
+            end: 0xd208,
+        });
+        game.until("MACHINE.Sample");
+        assert!(game.sound_writes().is_empty(), "room entry played a cue");
+        game
+    }
+
+    fn sound_writes(&mut self) -> Vec<(u16, u8)> {
+        let bus = self.vm.bus_mut();
+        let writes = bus
+            .events()
+            .iter()
+            .filter(|e| e.access == BusAccess::Write)
+            .map(|e| (e.address, e.value))
+            .collect();
+        bus.clear_events();
+        writes
+    }
+
+    fn audio_frame(&mut self, buttons: u8) -> Vec<(u16, u8)> {
+        let sample = self.vm.cpu().registers().pc;
+        self.until_pc(self.return_pc());
+        self.write(self.addr("MACHINE_console"), buttons);
+        let keys = self.addr("MACHINE_keys");
+        for i in 0..4 {
+            self.write(keys + i, 0);
+        }
+        self.until_pc(sample);
+        self.sound_writes()
+    }
+}
+
+#[test]
+fn running_ticks_advance_the_envelope_and_pause_freezes_it() {
+    let mut game = Game::with_audio_trace();
+    // Collect the starting light, press SELECT, release it and press again.
+    assert_eq!(game.audio_frame(7), [(AUDF1, 28), (AUDC1, 0xa5)]);
+    assert_eq!(game.audio_frame(5), [(AUDC1, 0)]);
+    assert_eq!(game.audio_frame(7), [(AUDC1, 0)]);
+    assert_eq!(game.audio_frame(5), [(AUDC1, 0xa4)]);
+    for level in [0xa3, 0xa2, 0xa1, 0] {
+        assert_eq!(game.audio_frame(7), [(AUDC1, level)]);
+    }
+}
+
+#[test]
+fn retry_and_game_over_stop_the_active_effect() {
+    for reserves in [1, 0] {
+        let mut game = Game::with_audio_trace();
+        assert_eq!(game.audio_frame(7), [(AUDF1, 28), (AUDC1, 0xa5)]);
+        // Force energy expiry on the tick following the pickup.
+        game.write(game.addr("PLAY_lives"), reserves);
+        game.write(game.addr("PLAY_energy"), 0);
+        game.write(game.addr("PLAY_tick"), 63);
+        assert_eq!(game.audio_frame(7), [(AUDC1, 0)]);
+        assert_eq!(game.read(game.addr("AUDIO_duration")), 0);
+    }
+}
+
+#[test]
+fn redraws_and_effects_run_independently() {
+    let mut game = Game::with_audio_trace();
+    let cue = game.addr("PLAY_cue");
+    let transit = game.addr("PLAY_transit");
+    let sound = game.addr("PLAY_sound");
+    // Call either routine independently on the initialized practice display.
+    let call = |game: &mut Game, name| {
+        let [lo, hi] = symbols::routine_address(&game.listing, name).to_le_bytes();
+        game.vm
+            .bus_mut()
+            .ram_mut()
+            .map(0x600, &[0x20, lo, hi])
+            .unwrap(); // JSR
+        game.vm.set_pc(0x600);
+        game.until_pc(0x603);
+        game.sound_writes()
+    };
+    // Takeoff, power and hit each restart the five-tick envelope.
+    for (effect, pitch) in [(2, 82), (3, 16), (4, 135)] {
+        game.write(cue, effect);
+        assert_eq!(
+            call(&mut game, "AUDIO.Update"),
+            [(AUDF1, pitch), (AUDC1, 0xa5)]
+        );
+    }
+    game.write(cue, 0);
+    game.write(transit, 2);
+    for _ in 0..2 {
+        assert!(call(&mut game, "MACHINE.Paint").is_empty());
+    }
+    for (remaining, level) in [(2, 0xa4), (1, 0xa3)] {
+        game.write(transit, remaining);
+        assert_eq!(
+            call(&mut game, "AUDIO.Update"),
+            [(AUDC1, level), (AUDC1, 0xa4), (AUDF1, remaining)]
+        );
+    }
+    game.write(transit, 0);
+    assert_eq!(call(&mut game, "AUDIO.Update"), [(AUDC1, 0xa2)]);
+
+    // Sound off suppresses both sources and discards the remaining envelope.
+    game.write(sound, 0);
+    game.write(transit, 116);
+    game.write(cue, 3);
+    assert_eq!(call(&mut game, "AUDIO.Update"), [(AUDC1, 0)]);
+    game.write(sound, 1);
+    game.write(transit, 0);
+    game.write(cue, 0);
+    assert_eq!(call(&mut game, "AUDIO.Update"), [(AUDC1, 0)]);
+}
+
 // Listing PROC ranges are half open. Charge each instruction to its own
 // routine so the runtime helpers are counted separately from their callers.
 fn routine_costs<'a>(listing: &'a str, cycles: &[u64]) -> Vec<(u64, &'a str, usize)> {
@@ -371,18 +502,18 @@ fn routine_costs<'a>(listing: &'a str, cycles: &[u64]) -> Vec<(u64, &'a str, usi
 
 // Full standalone image, same controls in both runs. See the baseline in
 // docs/benchmarks/6502-address-generation. The VM advances RTCLOK on reads,
-// so count CPU work from PlayTick to Paint and from Paint to the next Sample.
+// so count CPU work from PlayTick to Paint and from Paint through audio to Sample.
 // Full PAL deadlines, including DMA, are tested separately in Atari800.
 #[test]
 fn practice_frame_cost() {
-    let image = Game::compile("samples/mr-robot/main.act");
+    let image = Game::practice_image();
     let bytes = image.object_bytes().len();
     assert!(bytes <= 13_250, "practice XEX grew to {bytes} bytes");
     for (actors, play_limit, draw_limit, peak_limit) in [
         (false, 365_000, 130_000, 9_000),
         (true, 435_000, 540_000, 17_300),
     ] {
-        let mut game = Game::from_image(&image);
+        let mut game = Game::from_image(image);
         game.until("ROOM.IndexMarkers");
         if actors {
             let grid = game.word("ROOM_cells");
@@ -402,11 +533,9 @@ fn practice_frame_cost() {
         let keys = game.addr("MACHINE_keys");
         let console = game.addr("MACHINE_console");
         game.until_pc(sample);
-        // The return address on the 6502 stack points one byte before
-        // the next instruction. Replace sampled input after the real RTS.
+        // Replace sampled input after the real RTS.
         let sp = game.vm.cpu().registers().sp;
-        let stack = 0x100 + u16::from(sp);
-        let resume = u16::from_le_bytes([game.read(stack + 1), game.read(stack + 2)]) + 1;
+        let resume = game.return_pc();
         let (mut logic, mut draw, mut peak) = (0, 0, 0);
         let mut cycles = vec![0_u64; 65536];
         let mut charge = |pc: u16, cost| cycles[usize::from(pc)] += cost;

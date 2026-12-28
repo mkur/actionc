@@ -235,7 +235,7 @@ def room_one():
         print(f"PAL death, retry and room 1 completion in {len(steps)} ticks")
 
 
-def redraw(atari):
+def redraw(atari, enemies=None):
     """Reconstruct visible character bytes from the logical grid and actor positions."""
     memory = bytes(0x3000) + atari.read(0x3000, 0x7800)
     addr = atari.addr
@@ -246,8 +246,9 @@ def redraw(atari):
         start = 0xA400 + (code & 127) * 8
         return bytearray(memory[start : start + 8])
 
-    ptr = addr["MACHINE_spark"]
-    spark = int.from_bytes(memory[ptr : ptr + 2], "little")
+    if enemies is None:
+        ptr = addr["ARTWORK_spark"]
+        spark = int.from_bytes(memory[ptr : ptr + 2], "little")
     pixels = {}
     overlapping = False
     for i in range(4):
@@ -255,8 +256,10 @@ def redraw(atari):
         x, y, alive = memory[base : base + 3]
         if not alive:
             continue
+        if enemies is not None:
+            frame = 4 + y % 2 if memory[base + 5] else x % 4
         for line in range(2):
-            for column in range(2):
+            for column in range(2 if enemies is None else 3):
                 r = y // 2 + line
                 c = x // 4 + column
                 if r >= 20 or c >= 40:
@@ -264,8 +267,11 @@ def redraw(atari):
                 cell = r * 40 + c
                 if cell in pixels:
                     overlapping = True
-                data = pixels.setdefault(cell, glyph(codes[cell]))
+                data = pixels.setdefault(cell, glyph(0 if codes[cell] == 0x90 else codes[cell]))
                 for k in range(8):
+                    if enemies is not None:
+                        data[k] |= enemies[48 * frame + 24 * line + 8 * column + k]
+                        continue
                     src = line * 8 + k - 2 - (y % 2) * 4
                     if 0 <= src < 10:
                         shape = memory[spark + src]
@@ -282,7 +288,51 @@ def redraw(atari):
     return overlapping
 
 
-def progression():
+def original_graphics():
+    """Compare live video RAM with the raw extracts, independent of the generated module."""
+    from replay import route
+
+    def asset(name):
+        return (BUILD / "graphics" / (name + ".bin")).read_bytes()
+
+    tiles, text, animations = map(asset, ("tiles", "text", "animations"))
+    robot, climb, enemies = map(asset, ("robot", "climb", "enemies"))
+    with Atari("atari") as atari:
+        if (
+            atari.read(0xA460, 28 * 8) != tiles[96:320]
+            or atari.read(0xA680, 80) != text[264:344]
+            or atari.read(0xA708, 208) != text[8:216]
+        ):
+            raise AssertionError("Original terrain or HUD font mismatch")
+        poses = set()
+        for i, (stick, fire, _, decision) in enumerate(route(1)):
+            if i < 16 or i % 25 == 0:
+                phase = ((i + 1) // 4) % 4
+                expected = b"".join(animations[p : p + 8] for p in range(8 * phase, 352, 32))
+                if atari.read(0xA408, 88) != expected:
+                    raise AssertionError(f"Animation mismatch at tick {i}")
+                pose = atari.read(atari.addr["ARTWORK_oldPose"], 1)[0]
+                poses.add(pose)
+                if pose < 18:
+                    start = 58 * pose
+                    body = b"\0" + robot[start : start + 29]
+                    trim = b"\0" + robot[start + 29 : start + 58]
+                else:
+                    start = 30 * (pose - 18)
+                    body = climb[start : start + 30]
+                    trim = bytes(30)
+                top = 40 + atari.state()[2] - 29
+                for address, shape in ((0xAC00, body), (0xAD00, trim)):
+                    if atari.read(address, 256) != (bytes(top) + shape).ljust(256, b"\0"):
+                        raise AssertionError(f"Player plane mismatch at tick {i}")
+                redraw(atari, enemies)
+            controlled(atari, stick, fire, decision)
+        if atari.state()[0] != 2 or not {0, 1, 18, 19}.issubset(poses):
+            raise AssertionError((atari.state(), poses))
+        print("PAL original graphics, animation, walk, climb and room 1 completion passed")
+
+
+def progression(use_atari_art=False):
     import csv
     import sys
 
@@ -301,17 +351,18 @@ def progression():
             "overlaps",
         ]
     )
-    with Atari("original") as atari:
+    enemies = (BUILD / "graphics/enemies.bin").read_bytes() if use_atari_art else None
+    with Atari("atari" if use_atari_art else "original") as atari:
 
         def value(name, size=1):
             return int.from_bytes(atari.read(atari.addr[name], size), "little")
 
         for room in range(1, 23):
             frames = checks = overlaps = 0
-            steps = route(room)
+            steps = route(room, original_graphics=use_atari_art)
             for i, (stick, fire, _, decision) in enumerate(steps, 1):
                 if i % 100 == 1 or i == len(steps):
-                    overlaps += redraw(atari)
+                    overlaps += redraw(atari, enemies)
                     checks += 1
                 if i == len(steps):
                     missed = value("MACHINE_missed", 2)
@@ -349,10 +400,13 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--original", action="store_true")
+    parser.add_argument("--original-graphics", action="store_true")
     parser.add_argument("--progression", action="store_true")
     args = parser.parse_args()
     if args.progression:
-        progression()
+        progression(args.original_graphics)
+    elif args.original_graphics:
+        original_graphics()
     else:
         practice()
         pause_and_redraw()

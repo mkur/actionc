@@ -2,47 +2,61 @@ MODULE MAIN
 USE ROOM
 USE PLAY
 USE MACHINE
+USE AUDIO
 USE PACK
 
 PROC Main()
   BYTE index,paused,previous
   PLAY.Outcome outcome
   ROOM.Status status
+
+  AUDIO.Stop()
   MACHINE.Setup()
   PLAY.NewGame()
   index=0
   previous=7
+
   DO
     MACHINE.Blank()
+    AUDIO.Stop()
+
     status=ROOM.Load(index)
     IF status#ROOM.Status.OK THEN
       MACHINE.LoadError(index+1,BYTE(status),ROOM.position)
       RETURN
     FI
+
     PLAY.Enter()
     MACHINE.Show(index+1)
     paused=0
     outcome=PLAY.Outcome.Running
+
     WHILE outcome=PLAY.Outcome.Running DO
       MACHINE.Sample()
       IF previous#MACHINE.console THEN
         previous=MACHINE.console
         IF previous=5 THEN paused=paused XOR 1 FI
       FI
+
       IF paused=0 THEN
         outcome=PLAY.PlayTick(MACHINE.keys)
-        IF outcome=PLAY.Outcome.Running THEN MACHINE.Paint() FI
+        IF outcome=PLAY.Outcome.Running THEN
+          MACHINE.Paint()
+          AUDIO.Update()
+        FI
       ELSE
-        MACHINE.Pause()
+        AUDIO.Pause()
         PLAY.Pause(MACHINE.keys.fire)
       FI
     OD
+
     IF outcome=PLAY.Outcome.Cleared THEN
       index==+1
       IF index=PACK.RoomCount THEN index=0 FI
     ELSEIF PLAY.lives THEN
       PLAY.lives==-1
     ELSE
+      AUDIO.Stop()
       MACHINE.GameOver()
       PLAY.NewGame()
       index=0

@@ -1,0 +1,121 @@
+; Optional graphics for the same ROOM, PLAY and MACHINE modules.
+MODULE ARTWORK
+USE SYS
+USE ATARI.OS
+USE ATARI.GTIA
+USE ATARIART
+USE PLAY
+
+PUBLIC CONST Span=2,White=$0F,AnimatedTiles=11
+CONST Font=$A400,Body=$AC00,Trim=$AD00,OriginX=44,OriginY=40
+CONST Height=30,PoseSize=60,TrimHeight=14
+BYTE oldY,oldPose,oldX,stride,shielded
+PUBLIC BYTE changed
+
+PUBLIC PROC Setup()
+  SYS.SetBlock(Font,1024,0)
+  SYS.MoveBlock(Font,ATARIART.terrain,40*8)
+  ; Keep the status strip's screen codes, including space at 64.
+  SYS.MoveBlock(Font+80*8,ATARIART.digits,10*8)
+  SYS.MoveBlock(Font+97*8,ATARIART.letters,26*8)
+
+  OS.PCOLR0=White OS.PCOLR1=$96
+  OS.PCOLR2=$9A OS.PCOLR3=$9A
+  OS.COLOR0=$3C OS.COLOR1=$0F OS.COLOR2=$98
+  OS.COLOR3=$68 OS.COLOR4=0
+  OS.GPRIOR=$11
+RETURN
+
+PUBLIC PROC Reset()
+  oldY=0 oldPose=255 oldX=PLAY.robot.x stride=0 shielded=0
+  SYS.MoveBlock(Font+8,ATARIART.phases,88)
+  SYS.MoveBlock(Font+200,@ATARIART.terrain(200),8)
+RETURN
+
+; Four horizontal offsets followed by two half-row climbing frames.
+PUBLIC CARD FUNC Mask(BYTE slot,x,y)
+  BYTE index
+
+  IF PLAY.bots(slot).dy#0 THEN index=4+(y & 1)
+  ELSE index=x & 3 FI
+RETURN(@ATARIART.enemies(0)+index*48)
+
+BYTE FUNC Pose()
+  BYTE index
+
+  CASE PLAY.robot.state OF
+  WHEN PLAY.Motion.Climbing THEN RETURN(18+((BYTE(PLAY.robot.y) RSH 2) & 1))
+  WHEN PLAY.Motion.Jumping,PLAY.Motion.Falling THEN index=3
+  WHEN PLAY.Motion.Sliding THEN index=8
+  ELSE
+    IF PLAY.robot.stick & 12 THEN
+      IF oldX#PLAY.robot.x THEN stride=(stride+1) & 7 FI
+    ELSE stride=0 FI
+    index=stride
+  ESAC
+  IF PLAY.robot.dx<0 THEN index==+9 FI
+RETURN(index)
+
+PROC Player()
+  INT y
+  CARD source
+  BYTE clearOld
+
+  LET poseIndex=Pose()
+  LET x=OriginX+PLAY.robot.x
+  oldX=PLAY.robot.x
+
+  ; The Atari routine counts up to and including the last scanline.
+  y=OriginY+PLAY.robot.y+1-Height
+  IF y<0 THEN y=0 FI
+  GTIA.HPOSP0=x GTIA.HPOSP1=x
+
+  ; Every plane has three blank rows at each end. Small moves erase
+  ; themselves. A transporter jump needs a separate clear.
+  clearOld=y>oldY+3 OR y+3<oldY
+  IF y#oldY OR poseIndex#oldPose THEN
+    IF clearOld THEN
+      SYS.SetBlock(Body+oldY,Height,0)
+      SYS.SetBlock(Trim+oldY,TrimHeight,0)
+    FI
+    source=@ATARIART.poses(0)+CARD(poseIndex)*PoseSize
+    SYS.MoveBlock(Body+y,source,Height)
+    SYS.MoveBlock(Trim+y,source+Height,TrimHeight)
+    oldPose=poseIndex
+  FI
+
+  IF shielded AND (clearOld OR PLAY.shield=0) THEN
+    SYS.SetBlock($AE00+oldY,Height,0)
+    SYS.SetBlock($AF00+oldY,Height,0)
+  FI
+  IF PLAY.shield THEN
+    IF y#oldY OR shielded=0 THEN
+      SYS.MoveBlock($AE00+y,ATARIART.shield,Height)
+      SYS.MoveBlock($AF00+y,@ATARIART.shield(Height),Height)
+    FI
+    GTIA.HPOSP2=x+3 GTIA.HPOSP3=x-3
+  ELSE
+    GTIA.HPOSP2=0 GTIA.HPOSP3=0
+  FI
+  shielded=PLAY.shield#0
+  oldY=y
+RETURN
+
+BYTE ARRAY springFrame=[0 27 28 29 30 31 30 29 28]
+
+PUBLIC PROC Animate()
+  BYTE phase
+
+  ; Use an odd tick to leave the even ticks for horizontal movement.
+  changed=(PLAY.tick & 3)=3
+  IF changed THEN
+    phase=((PLAY.tick RSH 2)+1) & 3
+    SYS.MoveBlock(Font+8,@ATARIART.phases(CARD(phase)*88),88)
+  FI
+
+  IF PLAY.bounce THEN
+    SYS.MoveBlock(Font+200,@ATARIART.terrain(8*springFrame(PLAY.bounce)),8)
+  FI
+  Player()
+RETURN
+ENDMODULE

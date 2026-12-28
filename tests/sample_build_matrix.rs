@@ -570,8 +570,10 @@ fn sample_catalog() -> Vec<SampleSpec> {
             },
         },
         dependency("samples/mr-robot/practice/pack.act", &["samples/mr-robot/main.act"]),
+        dependency("samples/mr-robot/practice/artwork.act", &["samples/mr-robot/main.act"]),
         dependency("samples/mr-robot/room.act", &["samples/mr-robot/main.act"]),
         dependency("samples/mr-robot/play.act", &["samples/mr-robot/main.act"]),
+        dependency("samples/mr-robot/audio.act", &["samples/mr-robot/main.act"]),
         dependency("samples/mr-robot/machine.act", &["samples/mr-robot/main.act"]),
         executable(
             "samples/reaction/boing.act",

@@ -1,0 +1,161 @@
+MODULE ARTWORK
+USE SYS
+USE ATARI.OS
+USE ATARI.GTIA
+USE PLAY
+
+; Span is the last occupied column relative to the enemy's left edge.
+PUBLIC CONST Span=1,White=$0E,AnimatedTiles=0,changed=0
+CONST Font=$A400,Body=$AC00,Trim=$AD00,OriginX=44,OriginY=40
+BYTE oldY,shielded
+
+BYTE ARRAY suit=[
+  $18 $18 $7E $FF $81 $81 $FF $7E
+  $18 $7E $FF $BD $BD $BD $BD $3C
+  $3C $24 $66 $66
+]
+
+BYTE ARRAY helmet=[
+  0 0 0 0 $66 $66 0 0
+  0 0 0 $18 $18 0 0 0
+  0 0 0 0
+]
+
+; Two bits per playfield pixel. Codes 40..63 belong to moving actors.
+; Each 2 x 2 magnetic housing keeps four distinct solid cells.
+BYTE ARRAY coils=[
+  $55 $40 $4A $4A $4A $4A $4A $4A
+  $55 1 $A1 $A1 1 1 $A1 $A1
+  $4A $4A $4A $4A $4A $4A $40 $55
+  $A1 $A1 1 1 $A1 $A1 1 $55
+  $55 $40 $4A $4A $40 $40 $4A $4A
+  $55 1 $A1 $A1 $A1 $A1 $A1 $A1
+  $4A $4A $40 $40 $4A $4A $40 $55
+  $A1 $A1 $A1 $A1 $A1 $A1 1 $55
+]
+
+BYTE ARRAY art=[
+  0 0 0 0 0 0 0 0
+  $AA $48 $52 $48 $AA $00 $44 $00
+  $AA $21 $85 $21 $AA $00 $11 $00
+  $55 $40 $40 $55 $01 $01 $55 $00
+  $18 $18 $18 $18 $18 $18 $18 $18
+  $AA $21 $85 $21 $AA $88 $88 $88
+  $AA $48 $52 $48 $AA $22 $22 $22
+  0 0 0 0 0 0 0 0
+  $00 $28 $BE $EB $EB $BE $28 $00
+  $08 $22 $28 $BE $BE $BE $28 $00
+  $82 $28 $AA $BE $EB $AA $28 $82
+  $FF $55 $AA $00 $FF $00 $55 $00
+  $02 $08 $20 $AA $20 $08 $02 $00
+  $80 $20 $08 $AA $08 $20 $80 $00
+  $0A $0A $08 $08 $28 $A8 $20 $00
+  $00 $88 $EE $EE $EE $38 $20 $00
+  0 0 0 0 0 0 0 0
+  $55 $FF $44 $11 0 0 0 0
+  $55 $FF $44 $28 $28 $00 0 0
+  $24 $18 $28 $BE $FF $FF $3C $00
+  $15 $3F $04 $01 0 0 0 0
+  $54 $FC $40 $10 0 0 0 0
+  $04 $05 $04 $04 $04 $05 $04 $04
+  $10 $50 $10 $10 $10 $50 $10 $10
+  $55 $40 $40 $40 $40 $40 $40 $55
+  $AA $00 $04 $10 $40 $10 $04 $55
+  $55 $01 $01 $01 $01 $01 $01 $55
+]
+
+; Two visible columns in each three-column slot. Prepare eight sub-cell
+; alignments during setup, in character memory order.
+BYTE ARRAY shapes(384)
+BYTE ARRAY spark=[$04 $14 $16 $56 $7E $AB $AA $BE $28 $44]
+
+PROC PrepareSparks()
+  BYTE dx,dy,i,x,y
+  CARD base,bits
+
+  SYS.SetBlock(shapes,384,0)
+  FOR dy=0 TO 1 DO
+    FOR dx=0 TO 3 DO
+      base=(dy*4+dx)*48
+      FOR i=0 TO 9 DO
+        y=i+dy*4+2
+        x=(y RSH 3)*24+(y & 7)
+        bits=(CARD(spark(i)) LSH 8) RSH (2*dx)
+        shapes(base+x)=bits RSH 8
+        shapes(base+x+8)=bits & 255
+      OD
+    OD
+  OD
+RETURN
+
+PUBLIC CARD FUNC Mask(BYTE slot,x,y)
+RETURN(@shapes(0)+((y & 1)*4+(x & 3))*48)
+
+PUBLIC PROC Setup()
+  PrepareSparks()
+  SYS.SetBlock(Font,512,0)
+  SYS.MoveBlock(Font,art,27*8)
+  SYS.MoveBlock(Font+256,coils,64)
+  SYS.MoveBlock(Font+512,$E000,512)
+
+  OS.PCOLR0=$0E OS.PCOLR1=$36
+  OS.PCOLR2=$AA OS.PCOLR3=$BA
+  OS.COLOR0=$88 OS.COLOR1=$1E OS.COLOR2=$54
+  OS.COLOR3=$36 OS.COLOR4=$02
+  OS.GPRIOR=1
+RETURN
+
+PUBLIC PROC Reset()
+  oldY=0 shielded=0
+  SYS.MoveBlock(Font+200,@art(200),8)
+RETURN
+
+BYTE ARRAY halo=[$03 $0C $10 $20 $40 $40 $80 $80 $80 $80 $80 $80 $80 $80 $40 $40 $20 $10 $0C $03]
+BYTE ARRAY glow=[$C0 $30 $08 $04 $02 $02 1 1 1 1 1 1 1 1 2 2 4 8 $30 $C0]
+
+PROC Shield(BYTE x,y)
+  IF shielded THEN
+    SYS.SetBlock($AE00+oldY,20,0)
+    SYS.SetBlock($AF00+oldY,20,0)
+  FI
+
+  IF PLAY.shield THEN
+    SYS.MoveBlock($AE00+y,halo,20)
+    SYS.MoveBlock($AF00+y,glow,20)
+    GTIA.HPOSP2=x-3 GTIA.HPOSP3=x+3
+  ELSE
+    GTIA.HPOSP2=0 GTIA.HPOSP3=0
+  FI
+RETURN
+
+PROC Player()
+  INT y
+
+  LET x=OriginX+PLAY.robot.x
+  y=OriginY+PLAY.robot.y-20
+  IF y<0 THEN y=0 FI
+
+  GTIA.HPOSP0=x GTIA.HPOSP1=x
+  IF PLAY.shield THEN GTIA.HPOSP2=x-3 GTIA.HPOSP3=x+3 FI
+  IF y=oldY AND shielded=(PLAY.shield#0) THEN RETURN FI
+
+  SYS.SetBlock(Body+oldY,20,0)
+  SYS.SetBlock(Trim+oldY,20,0)
+  SYS.MoveBlock(Body+y,suit,20)
+  SYS.MoveBlock(Trim+y,helmet,20)
+  Shield(x,y)
+  shielded=PLAY.shield#0
+  oldY=y
+RETURN
+
+PUBLIC PROC Animate()
+  IF PLAY.bounce THEN
+    SYS.MoveBlock(Font+200,@art(200),8)
+    IF PLAY.bounce>3 THEN
+      SYS.SetBlock(Font+200,2,0)
+      SYS.SetBlock(Font+202,1,$AA)
+    FI
+  FI
+  Player()
+RETURN
+ENDMODULE

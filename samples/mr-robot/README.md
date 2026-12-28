@@ -20,28 +20,48 @@ restores the room. Clearing the last room returns to the first.
 
 ## Play the 22 Atari rooms
 
-Set `DISK` to the path of the [supported Micro-DOS image](../../docs/benchmarks/6502-mr-robot-feasibility/README.md).
-Use Python 3.10 or later. These commands create the local environment once
-and launch the game.
+To play the 22 rooms with **the original Atari graphics**, run the launcher
+with `--original-graphics`. It reads the Datamost image in
+[corpora](../../corpora/mr-robot/atr). Set up Python 3.10 or later once.
 
 ```sh
 python3 -m venv build/mr-robot/.venv
 build/mr-robot/.venv/bin/python -m pip install py65==1.2.0
-./samples/mr-robot/run.sh "$DISK"
+./samples/mr-robot/run.sh --original-graphics
 ```
 
 The launcher also accepts `PYTHON` for an existing interpreter with py65.
-It verifies the program digest, runs the relocation code in py65 and
-generates `build/mr-robot/original/pack.act`. An invalid disk stops the
-launch. The disk, generated module and derived images stay local. Running
-the launcher without an argument always selects the practice pack.
+To use a different copy of the [supported Micro-DOS image](../../docs/benchmarks/6502-mr-robot-feasibility/README.md),
+set `DISK` to its path.
+
+| Command | Rooms | Graphics |
+|---|---|---|
+| `./samples/mr-robot/run.sh` | Practice | Sample |
+| `./samples/mr-robot/run.sh "$DISK"` | 22 | Sample |
+| `./samples/mr-robot/run.sh --original-graphics "$DISK"` | 22 | Datamost |
+
+The launcher checks the game digest and runs its relocation code in py65.
+It generates the room pack and, when selected, the [graphics module and previews](../../tools/mr-robot/README.md)
+under `build/mr-robot/`. An invalid image stops the launch.
+
+The original graphics option uses the extracted tiles, animation frames,
+letters, digits, enemies, robot poses and shield. It keeps the sample's
+status layout, sound and game flow, with fixed colors and a steady shield.
+GTIA detects hits against the visible player pixels. The taller robot can
+hit enemies that the smaller sprite clears.
 
 ## Read the code
 
-Follow one frame through [Main](main.act), [PlayTick](play.act) and
-[Paint](machine.act). `STEP` is a language keyword. [ROOM](room.act)
+Follow one frame through [Main](main.act), [PlayTick](play.act),
+[Paint](machine.act) and [AUDIO.Update](audio.act). Sound advances once
+per running tick. Redrawing the screen leaves effects alone. Pause mutes
+the current effect and preserves its remaining duration.
+
+`STEP` is a language keyword. [ROOM](room.act)
 expands a bounded record, then scans the 20 × 40 cells from bottom right
-to assign slots. Only [PACK](practice/pack.act) changes between builds.
+to assign slots. The module paths select [PACK](practice/pack.act) for
+room data and either the [sample](practice/artwork.act) or
+[Atari](../../tools/mr-robot/atari/artwork.act) implementation of `ARTWORK`.
 The game uses Action! records, enums, named procedures and SYS block
 operations. It contains no inline assembly.
 
@@ -62,15 +82,21 @@ target/release/actionc --mode mir6502 --runtime standalone \
 cargo test --release --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test mr_robot
 ```
 
-For the full comparison, use the same shell and the environment above.
-Supply exactly one PACK directory to the compiler.
+The [compiler assessment](../../docs/benchmarks/6502-mr-robot-codegen/README.md)
+measures executable size and CPU cycles with zero and four enemies.
+Add `practice_frame_cost -- --nocapture` to the VM test command to see
+costs by routine.
+
+For the full comparison, put the generated room pack first in the module
+search order. The practice directory supplies the sample artwork.
 
 ```sh
 py="$out/.venv/bin/python"
 "$py" tools/mr-robot/pack.py "$DISK" &&
 "$py" tools/mr-robot/pack.py --check "$DISK" &&
 target/release/actionc --mode mir6502 --runtime standalone \
-  --module-path "$out/original" --listing "$out/original.asm" \
+  --module-path "$out/original" --module-path samples/mr-robot/practice \
+  --listing "$out/original.asm" \
   -o "$out/original.xex" samples/mr-robot/main.act &&
 "$py" tools/mr-robot/check.py "$DISK" --routes
 ```
@@ -92,3 +118,23 @@ build. The second runs a continuous 22-room session. The monitor supplies
 controls and a deterministic decision byte at the return from input
 sampling. GTIA supplies the collisions. The synthetic overlap test runs
 separately.
+
+For the extracted artwork, the launcher uses `-O3` to fit the additional
+animation and enemy compositing into the PAL frame. To build and test this
+version separately, use the same shell and generated room pack.
+
+```sh
+"$py" tools/mr-robot/graphics.py "$DISK" &&
+"$py" tools/mr-robot/graphics.py --check "$DISK" &&
+target/release/actionc --mode mir6502 --runtime standalone -O3 \
+  --module-path "$out/original" --module-path tools/mr-robot/atari \
+  --module-path "$out/graphics" --listing "$out/atari.asm" \
+  -o "$out/atari.xex" samples/mr-robot/main.act &&
+"$py" tools/mr-robot/pal.py --original-graphics &&
+"$py" tools/mr-robot/pal.py --original-graphics --progression > "$out/atari-progress.csv"
+```
+
+The first PAL check compares video memory against the raw extracts. The
+second uses [alternate inputs](../../tools/mr-robot/routes/atari) in the
+11 rooms where the original player shape changes the route. Both keep
+hardware collision detection active.
