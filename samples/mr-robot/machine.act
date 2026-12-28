@@ -452,6 +452,23 @@ PROC Present()
   OD
 RETURN
 
+; The two outer cells stay level. Only the center and its neighbors dip.
+; Draw into the staged row so enemies can cover the mat normally.
+PROC DrawSpring()
+  BYTE side,middle
+  BYTE POINTER mat
+
+  CASE PLAY.bounce OF
+    WHEN 7,2 THEN side=28 middle=28
+    WHEN 6,3 THEN side=28 middle=29
+    WHEN 5,4 THEN side=29 middle=31
+    ELSE RETURN
+  ESAC
+
+  mat=workRow(PLAY.springCenter.y)+PLAY.springCenter.x-1
+  mat(0)=side mat(1)=middle mat(2)=side
+RETURN
+
 PUBLIC PROC Paint()
   BYTE y,left,width
   CARD dest
@@ -472,6 +489,7 @@ PUBLIC PROC Paint()
     FI
   OD
 
+  IF PLAY.bounce THEN DrawSpring() FI
   FOR y=0 TO 3 DO
     IF visible(y) THEN DrawEnemy(y) FI
   OD

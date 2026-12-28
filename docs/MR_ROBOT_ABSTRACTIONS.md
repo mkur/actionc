@@ -5,7 +5,7 @@ Updated 28 December 2026 · [Design](MR_ROBOT_DESIGN.md) · [Earlier PAL measure
 **Keep the explicit input to each game tick and schedule sound independently
 of drawing.** Both graphics options share the simulation, display code and
 sound effects. The busiest measured frame with Datamost graphics left about
-two PAL scanlines.
+six PAL scanlines.
 
 ## What works today
 
@@ -98,6 +98,19 @@ replay therefore uses [alternate inputs](../tools/mr-robot/routes/atari)
 in 11 rooms with Datamost graphics and the [shared routes](../tools/mr-robot/routes)
 elsewhere. Keep live collisions enabled when testing either version.
 
+### Trampolines
+
+The Atari routine at `$8BBE` changes the screen codes across one five-cell
+mat. The two outer cells stay level. On a jump landing, `PLAY.FlexSpring`
+records the center before the robot moves away. The next seven ticks mark
+the middle three cells for redraw, including the final return to flat.
+`MACHINE.DrawSpring` selects fixed glyphs in the working row before enemy
+composition. All trampolines keep their usual collision surface.
+
+The [PAL test](../tools/mr-robot/pal.py) starts in room 5 and checks the
+first landing on the right edge of a mat. Both graphics options use the
+same sequence. The shared glyphs and the other six mats must stay unchanged.
+
 ### Sound follows the game tick
 
 `PLAY.events` records simultaneous events such as lighting a bomb and
@@ -176,8 +189,8 @@ deterministic decision byte. GTIA supplied the contacts.
 
 | Artwork | Build | XEX bytes | Play ticks | Redraw checks | Missed deadlines | Peak elapsed VCOUNT | Approx. scanlines left |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| Sample | `-O2` | 20,159 | 38,481 | 393 | 0 | 147 in rooms 4 and 10 | 18 |
-| Datamost with DLIs | `-O3` | 23,939 | 38,315 | 392 | 0 | 155 in room 9 | 2 |
+| Sample | `-O2` | 20,421 | 38,481 | 393 | 0 | 147 in room 10 | 18 |
+| Datamost with DLIs | `-O3` | 24,157 | 38,315 | 392 | 0 | 153 in rooms 3 and 9 | 6 |
 
 `MACHINE.Sample()` measures elapsed VCOUNT before waiting for the next
 vertical blank. A PAL frame spans 156 units of two scanlines each. The
@@ -197,6 +210,6 @@ The builds use different optimization levels and some routes differ.
 Compare each build with its own baseline. After a frame-loop change, run
 the [VM checks and both PAL progressions](../samples/mr-robot/README.md#build-and-test).
 Check collisions and redraws as well as peak time and missed deadlines.
-The two-scanline margin in room 9 makes the Datamost run particularly
+The six-scanline margin in rooms 3 and 9 makes the Datamost run particularly
 important. All four POKEY channels are in use. Any future music driver
 would need an explicit sharing policy and coordinated writes to `AUDCTL`.

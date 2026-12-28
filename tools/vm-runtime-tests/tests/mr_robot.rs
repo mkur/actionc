@@ -311,7 +311,16 @@ fn ignition_explosion_and_expiry() {
 #[test]
 fn spring_relaunches_and_bonus_life_is_optional() {
     let mut game = Game::new();
-    game.surface(25);
+    let setup = |game: &mut Game| {
+        // Land at the left edge of the mat on the bottom row.
+        game.surface(25);
+        let mat = game.word("ROOM_cells") + 760;
+        for (i, code) in [24, 25, 25, 25, 25, 25, 26].into_iter().enumerate() {
+            game.write(mat + i as u16, code);
+        }
+        mat
+    };
+    let mat = setup(&mut game);
     let controls = game.addr("DRIVER_input");
     let actor = game.addr("PLAY_robot");
     game.write(game.word("ROOM_cells") + 641, 15);
@@ -324,6 +333,25 @@ fn spring_relaunches_and_bonus_life_is_optional() {
     game.advance(32);
     assert_eq!(game.read(actor + 8), 31);
     assert_eq!(game.read(game.addr("PLAY_bounce")), 8);
+    let center = game.addr("PLAY_springCenter");
+    assert_eq!((game.read(center), game.read(center + 1)), (3, 19));
+    for remaining in (0..8).rev() {
+        game.advance(1);
+        assert_eq!(game.read(game.addr("PLAY_bounce")), remaining);
+        assert!((1..=5).all(|x| game.read(mat + x) == 25));
+        if remaining > 0 {
+            assert_eq!(game.read(game.addr("ROOM_first") + 19), 2);
+            assert_eq!(game.read(game.addr("ROOM_last") + 19), 4);
+        }
+    }
+
+    // The Atari long-fall recovery relaunches without bending the mat.
+    setup(&mut game);
+    game.advance(1);
+    game.write(actor + 4, 100); // Peak Y, 52 scanlines above this landing.
+    game.advance(1);
+    assert_eq!(game.read(actor + 8), 31);
+    assert_eq!(game.read(game.addr("PLAY_bounce")), 0);
 }
 
 #[test]
@@ -629,8 +657,8 @@ fn routine_costs<'a>(listing: &'a str, cycles: &[u64]) -> Vec<(u64, &'a str, usi
 fn practice_frame_cost() {
     let image = Game::practice_image();
     let bytes = image.object_bytes().len();
-    // Includes the disk-free title font, logo and animated conveyor.
-    assert!(bytes <= 14_500, "practice XEX grew to {bytes} bytes");
+    // Includes the disk-free title and local trampoline animation.
+    assert!(bytes <= 14_750, "practice XEX grew to {bytes} bytes");
     for (actors, play_limit, draw_limit, peak_limit) in [
         (false, 365_000, 130_000, 9_000),
         (true, 435_000, 540_000, 17_300),

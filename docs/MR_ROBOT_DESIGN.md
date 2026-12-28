@@ -169,6 +169,7 @@ between `MACHINE` and the selected `ARTWORK` implementation.
 | Pickup | Change a required pickup to spent terrain, credit it once and decrement the remaining count together. Reaching zero completes the room. Energizers, lives and bombs are independent. |
 | Transporter | Start with the cursor at zero for four occupied slots. Advance modulo four and skip the entrance. Store the selected cursor for the next trip. |
 | Bomb | Keep dormant bombs in the grid. Track only ignited bombs in 16 timer slots. The original tries the next circular slot and defers ignition if that slot is busy. |
+| Trampoline | A jump landing bends the center of the struck mat for eight ticks, including the flat first and last frames. A long fall relaunches the robot without bending the mat. Keep the collision grid and shared font unchanged. |
 | Enemy | Preserve slot numbers across the room. A defeated enemy leaves an inactive slot. Keep its rendering and collision data out of terrain. |
 
 ## Rendering on a stock Atari

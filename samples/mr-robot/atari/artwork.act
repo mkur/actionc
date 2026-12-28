@@ -130,7 +130,6 @@ PUBLIC PROC Reset()
 
   oldY=0 oldPose=255 oldX=PLAY.robot.x stride=0 shielded=0
   SYS.MoveBlock(Font+8,ATARIART.phases,88)
-  SYS.MoveBlock(Font+200,@ATARIART.terrain(200),8)
 
   ; Picking up a shield or defeating a bot also changes the display and
   ; score. Prepare a sparkle for those busy ticks while the screen is blank.
@@ -242,8 +241,6 @@ PROC Player()
   oldY=y
 RETURN
 
-BYTE ARRAY springFrame=[0 27 28 29 30 31 30 29 28]
-
 PUBLIC PROC Animate()
   BYTE phase
 
@@ -254,9 +251,6 @@ PUBLIC PROC Animate()
     SYS.MoveBlock(Font+8,tileFrames(phase),88)
   FI
 
-  IF PLAY.bounce THEN
-    SYS.MoveBlock(Font+200,@ATARIART.terrain(8*springFrame(PLAY.bounce)),8)
-  FI
   Player()
 RETURN
 ENDMODULE

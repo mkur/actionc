@@ -63,6 +63,12 @@ BYTE ARRAY art=[
   $55 $40 $40 $40 $40 $40 $40 $55
   $AA $00 $04 $10 $40 $10 $04 $55
   $55 $01 $01 $01 $01 $01 $01 $55
+  ; Trampoline glyphs 27..31 lower the mat by zero to four scanlines.
+  $AA $00 $04 $10 $40 $10 $04 $55
+  $00 $AA $04 $10 $40 $10 $04 $55
+  $00 $00 $AA $10 $40 $10 $04 $55
+  $00 $00 $00 $AA $40 $10 $04 $55
+  $00 $00 $00 $00 $AA $10 $04 $55
 ]
 
 ; Two visible columns in each three-column slot. Prepare eight sub-cell
@@ -95,7 +101,7 @@ RETURN(@shapes(0)+((y & 1)*4+(x & 3))*48)
 PUBLIC PROC Setup(BYTE ARRAY display)
   PrepareSparks()
   SYS.SetBlock(Font,512,0)
-  SYS.MoveBlock(Font,art,27*8)
+  SYS.MoveBlock(Font,art,32*8)
   SYS.MoveBlock(Font+256,coils,64)
   SYS.MoveBlock(Font+512,$E000,512)
 
@@ -146,7 +152,6 @@ RETURN
 
 PUBLIC PROC Reset()
   oldY=0 shielded=0
-  SYS.MoveBlock(Font+200,@art(200),8)
 RETURN
 
 BYTE ARRAY halo=[$03 $0C $10 $20 $40 $40 $80 $80 $80 $80 $80 $80 $80 $80 $40 $40 $20 $10 $0C $03]
@@ -188,13 +193,6 @@ PROC Player()
 RETURN
 
 PUBLIC PROC Animate()
-  IF PLAY.bounce THEN
-    SYS.MoveBlock(Font+200,@art(200),8)
-    IF PLAY.bounce>3 THEN
-      SYS.SetBlock(Font+200,2,0)
-      SYS.SetBlock(Font+202,1,$AA)
-    FI
-  FI
   Player()
 RETURN
 ENDMODULE

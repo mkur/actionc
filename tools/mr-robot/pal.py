@@ -300,6 +300,18 @@ def redraw(atari, enemies=None):
     addr = atari.addr
     grid = int.from_bytes(memory[addr["ROOM_cells"] : addr["ROOM_cells"] + 2], "little")
     codes = bytearray(memory[grid : grid + 800])
+    bounce = memory[addr["PLAY_bounce"]]
+    if bounce:
+        # The Atari routine at $8BBE draws these five codes on the screen
+        # and leaves the collision grid flat. The outer two never move.
+        center = addr["PLAY_springCenter"]
+        x, y = memory[center : center + 2]
+        start = y * 40 + x - 2
+        if codes[start : start + 5] != bytes([25] * 5):
+            raise AssertionError("Trampoline animation changed the collision surface")
+        shape = min(8 - bounce, bounce - 1)
+        side, middle = [(25, 25), (28, 28), (28, 29), (29, 31)][shape]
+        codes[start : start + 5] = bytes([25, side, middle, side, 25])
 
     def glyph(code):
         start = 0xA400 + (code & 127) * 8
@@ -345,6 +357,37 @@ def redraw(atari, enemies=None):
                 f"Redraw mismatch at ({cell % 40}, {cell // 40}), got {actual}, expected {code}"
             )
     return overlapping
+
+
+def trampoline(stem):
+    """Room 5's first jump lands on the right edge of one of seven mats."""
+    from replay import route
+
+    original = stem == "atari"
+    enemies = (BUILD / "graphics/enemies.bin").read_bytes() if original else None
+    with Atari(stem, title=True) as atari:
+        for _ in range(4):
+            atari.run(8)
+            atari.run(0)
+        atari.press_fire()
+        font = 0xA400 + 25 * 8
+        glyphs = atari.read(font, 7 * 8)
+        if original and glyphs != (BUILD / "graphics/tiles.bin").read_bytes()[200:256]:
+            raise AssertionError("Unexpected trampoline glyphs")
+        for tick, (stick, fire, _, decision) in enumerate(route(5)[:60], 1):
+            controlled(atari, stick, fire, decision)
+            if tick < 51:
+                continue
+            # $4804 in the supplied game first bends on tick 53 and is flat by 59.
+            if atari.read(font, len(glyphs)) != glyphs:
+                raise AssertionError(f"Shared trampoline font changed on tick {tick}")
+            bounce = atari.read(atari.addr["PLAY_bounce"], 1)[0]
+            if bounce != (60 - tick if 52 <= tick <= 59 else 0):
+                raise AssertionError(f"Unexpected bounce timer {bounce} on tick {tick}")
+            if bounce and atari.read(atari.addr["PLAY_springCenter"], 2) != bytes([31, 15]):
+                raise AssertionError("Wrong trampoline selected")
+            redraw(atari, enemies)
+    print("PAL trampoline flex, neighboring mats and recovery passed")
 
 
 def bot_scanout(stem, enemies=None):
@@ -567,12 +610,14 @@ if __name__ == "__main__":
         progression(args.original_graphics)
     elif args.original_graphics:
         title_screen("atari")
+        trampoline("atari")
         original_graphics()
     else:
         practice()
         pause_and_redraw()
         if args.original:
             title_screen("original")
+            trampoline("original")
             bot_scanout("original")
             room_one()
             restart()

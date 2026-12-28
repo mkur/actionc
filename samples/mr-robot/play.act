@@ -21,6 +21,7 @@ PUBLIC Enemy ARRAY bots(4)
 PUBLIC BYTE cursor,shield,lives,energy,sound
 PUBLIC CARD thousands
 PUBLIC BYTE bounce,transit,destination
+PUBLIC Point springCenter
 ; Several effects can start on the same tick. The mixer owns their durations.
 PUBLIC TYPE TickEvents=[BYTE ignite,blast,bonus,enemyBlast,enemyContact]
 PUBLIC TickEvents events
@@ -330,8 +331,30 @@ RETURN
 PROC Rebound(BYTE stick)
   robot.stick=stick
   robot.peak=robot.y
-  bounce=8
   Launch()
+RETURN
+
+; A jump can land anywhere on the five-cell mat. Remember its center
+; before the robot moves away. Short or broken mats still launch the robot.
+PROC FlexSpring()
+  BYTE x,i
+  Cell POINTER line
+
+  x=col
+  line=terrainRow(row)
+  WHILE x>0 DO
+    IF line(x-1)#Cell.Spring THEN EXIT FI
+    x==-1
+  OD
+  IF x=0 OR x+5>=Columns OR col>=x+5 THEN RETURN FI
+  IF line(x-1)#Cell.SpringL OR line(x+5)#Cell.SpringR THEN RETURN FI
+  FOR i=x+1 TO x+4 DO
+    IF line(i)#Cell.Spring THEN RETURN FI
+  OD
+
+  springCenter.x=x+2
+  springCenter.y=row
+  bounce=8
 RETURN
 
 PROC Jump(BYTE stick)
@@ -341,6 +364,7 @@ PROC Jump(BYTE stick)
       floor#Cell.Pole AND Ladder(floor)=0 AND
       (phase#0 OR floor#Cell.Escalator) THEN
     IF floor=Cell.Spring THEN
+      FlexSpring()
       Rebound(stick)
     ELSE
       robot.phase=255
@@ -433,13 +457,17 @@ PUBLIC Outcome FUNC PlayTick(TickInput input)
     RETURN(Resolve(input.hits))
   FI
   Magnet()
-  IF bounce THEN bounce==-1 FI
+  IF bounce THEN
+    bounce==-1
+    IF bounce THEN Mark(springCenter.y,springCenter.x-1,springCenter.x+1) FI
+  FI
   IF robot.y>=178 THEN RETURN(Outcome.Died) FI
   IF robot.y<robot.peak THEN
     robot.peak=robot.y
   ELSEIF floor#Cell.Empty AND robot.state#Motion.Jumping THEN
     IF robot.y-robot.peak>=39 THEN
       IF floor#Cell.Spring THEN RETURN(Outcome.Died) FI
+      ; The Atari long-fall recovery skips the mat animation.
       Rebound(input.stick)
       MoveAcross()
       RETURN(Resolve(input.hits))

@@ -157,10 +157,12 @@ target/release/actionc --mode mir6502 --runtime standalone -O3 \
 ```
 
 The first PAL check compares the title logo with the disk image, tests
-room selection and starts directly in room 22. It also samples the live
-GTIA colors on all 20 playfield rows and the status strip, then checks
-the palette after vertical blank. It compares video memory against the raw
-extracts and checks the robot's footing, missile alignment and shield animation.
+room selection and starts directly in room 22. Both graphics modes check
+the first bounce in room 5, where only one of seven trampolines should
+flex. The Atari graphics check also samples the live GTIA colors on all
+20 playfield rows and the status strip, then checks the palette after
+vertical blank. It compares video memory against the raw extracts and
+checks the robot's footing, missile alignment and shield animation.
 Both 22-room builds also check room 1 during the upper bot's first move.
 The monitor stops on scanlines 64, 72 and 199 to catch an erased bot or a
 partially updated glyph before the next input sample. The progression
