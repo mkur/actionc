@@ -6,7 +6,7 @@ USE AUDIO
 USE PACK
 
 PROC Main()
-  BYTE index,paused,previous
+  BYTE index,paused,previousConsole
   PLAY.Outcome outcome
   ROOM.Status status
 
@@ -14,7 +14,7 @@ PROC Main()
   MACHINE.Setup()
   PLAY.NewGame()
   index=0
-  previous=7
+  previousConsole=MACHINE.NoButtons
 
   DO
     MACHINE.Blank()
@@ -33,20 +33,23 @@ PROC Main()
 
     WHILE outcome=PLAY.Outcome.Running DO
       MACHINE.Sample()
-      IF previous#MACHINE.console THEN
-        previous=MACHINE.console
-        IF previous=5 THEN paused=paused XOR 1 FI
+
+      IF previousConsole#MACHINE.console THEN
+        previousConsole=MACHINE.console
+        IF MACHINE.console=MACHINE.SelectOnly THEN
+          paused=paused XOR 1
+        FI
       FI
 
-      IF paused=0 THEN
-        outcome=PLAY.PlayTick(MACHINE.keys)
+      IF paused THEN
+        AUDIO.Pause()
+        PLAY.Pause(MACHINE.input.fire)
+      ELSE
+        outcome=PLAY.PlayTick(MACHINE.input)
         IF outcome=PLAY.Outcome.Running THEN
           MACHINE.Paint()
           AUDIO.Update()
         FI
-      ELSE
-        AUDIO.Pause()
-        PLAY.Pause(MACHINE.keys.fire)
       FI
     OD
 

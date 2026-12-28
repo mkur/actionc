@@ -5,7 +5,7 @@ USE PLAY
 
 BYTE index,result
 BYTE command,previous,x,y
-PLAY.Input keys
+PLAY.TickInput input
 
 PROC Done()
 RETURN
@@ -13,7 +13,7 @@ RETURN
 PROC Main()
   DO
     IF command=1 THEN
-      result=BYTE(PLAY.PlayTick(keys))
+      result=BYTE(PLAY.PlayTick(input))
     ELSEIF command=2 THEN
       result=PLAY.SelectPad(previous,x,y)
     ELSE

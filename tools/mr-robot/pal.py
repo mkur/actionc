@@ -108,7 +108,7 @@ class Atari:
         return (self.work / "mem.bin").read_bytes()
 
     def run(self, stick, frames=1, fire=0):
-        p = self.addr["MACHINE_keys"]
+        p = self.addr["MACHINE_input"]
         for _ in range(frames):
             self.command(f"C {p:04x} {stick:02x} {fire:02x}\nG\nCONT")
             self.wait()
@@ -151,7 +151,7 @@ def practice():
 
 def controlled(atari, stick, fire=0, decision=0):
     # Control the independent random input, leaving the GTIA contact byte intact.
-    atari.command(f"C {atari.addr['MACHINE_keys'] + 3:04x} {decision:02x}")
+    atari.command(f"C {atari.addr['MACHINE_input'] + 3:04x} {decision:02x}")
     atari.run(stick, 1, fire)
 
 

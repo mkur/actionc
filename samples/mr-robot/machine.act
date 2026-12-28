@@ -11,6 +11,11 @@ USE ARTWORK
 CONST Screen=$A000,Font=$A400,Missiles=$AB00
 CONST OriginX=44
 
+; Pressing a console button clears its bit.
+CONST ConsoleMask=GTIA.CONSOL_START % GTIA.CONSOL_SELECT % GTIA.CONSOL_OPTION
+PUBLIC CONST NoButtons=ConsoleMask
+PUBLIC CONST SelectOnly=ConsoleMask XOR GTIA.CONSOL_SELECT
+
 ; ANTIC reads the live screen a row at a time. Restore terrain and compose
 ; the bots in private RAM so it never sees the gap between the two passes.
 ; Only the marked spans and glyphs 40..63 need working copies.
@@ -26,7 +31,7 @@ BYTE ARRAY display(40)=$A350
 BYTE frame
 PUBLIC BYTE console,worst
 PUBLIC CARD missed
-PUBLIC PLAY.Input keys
+PUBLIC PLAY.TickInput input
 
 BYTE ARRAY missileMask=[1 4 16 64]
 BYTE ARRAY eraseMask=[$FC $F3 $CF $3F]
@@ -444,25 +449,25 @@ PUBLIC PROC Sample()
   frame=OS.RTCLOK_LO
   OS.ATRACT=0
 
-  keys.stick=OS.STICK0 XOR 15
-  keys.fire=GTIA.TRIG0=0
-  keys.random=POKEY.RANDOM
+  input.stick=OS.STICK0 XOR 15
+  input.fire=GTIA.TRIG0=0
+  input.random=POKEY.RANDOM
 
-  keys.hits=0
-  IF GTIA.M0PL THEN keys.hits==+1 FI
-  IF GTIA.M1PL THEN keys.hits==+2 FI
-  IF GTIA.M2PL THEN keys.hits==+4 FI
-  IF GTIA.M3PL THEN keys.hits==+8 FI
+  input.hits=0
+  IF GTIA.M0PL THEN input.hits==+1 FI
+  IF GTIA.M1PL THEN input.hits==+2 FI
+  IF GTIA.M2PL THEN input.hits==+4 FI
+  IF GTIA.M3PL THEN input.hits==+8 FI
   GTIA.HITCLR=0
-  console=GTIA.CONSOL & 7
+  console=GTIA.CONSOL & ConsoleMask
 RETURN
 
 PUBLIC PROC GameOver()
   SYS.SetBlock(hud,40,64)
   Label(5,"GAME OVER    PRESS FIRE")
 
-  DO Sample() UNTIL keys.fire=0 OD
-  DO Sample() UNTIL keys.fire OD
-  DO Sample() UNTIL keys.fire=0 OD
+  DO Sample() UNTIL input.fire=0 OD
+  DO Sample() UNTIL input.fire OD
+  DO Sample() UNTIL input.fire=0 OD
 RETURN
 ENDMODULE

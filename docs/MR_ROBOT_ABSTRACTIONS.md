@@ -19,12 +19,13 @@ four PAL scanlines.
 | [AUDIO](../samples/mr-robot/audio.act) | Owns the effect envelope, transporter sweep and all POKEY sound writes. |
 | [MAIN](../samples/mr-robot/main.act) | Schedules play, drawing and sound. Coordinates room entry, pause, retries, completion and game over. |
 
-A normal frame starts with `MACHINE.Sample()` and `PLAY.PlayTick(MACHINE.keys)`.
+A normal frame starts with `MACHINE.Sample()` and `PLAY.PlayTick(MACHINE.input)`.
 While play continues, `MAIN` calls `MACHINE.Paint()` and `AUDIO.Update()` once each.
-The input record includes the random byte and the previous display's collision
-bits. A test driver can supply both without starting the display. Preserve the
-identity of each enemy slot when interpreting those bits, even when an enemy
-moves or disappears during the tick.
+The `PLAY.TickInput` record holds joystick direction, fire, collision bits
+from the previous frame and a random byte. A test driver can supply all four
+values without starting the display. Preserve each enemy slot's identity
+when interpreting collision bits, even when an enemy moves or disappears
+during the tick.
 
 ### Where artwork meets the display
 

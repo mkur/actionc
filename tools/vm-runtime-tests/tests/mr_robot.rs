@@ -137,7 +137,7 @@ fn landing_precedes_collection() {
     let mut game = Game::new();
     assert_eq!(game.load(), 0);
     game.write(game.addr("DRIVER_command"), 1);
-    let controls = game.addr("DRIVER_keys");
+    let controls = game.addr("DRIVER_input");
     let actor = game.addr("PLAY_robot");
     game.write(controls, 8);
     for tick in 1..=35 {
@@ -155,7 +155,7 @@ fn landing_precedes_collection() {
 fn slot_contact_and_retry() {
     let mut game = Game::new();
     let command = game.addr("DRIVER_command");
-    let hits = game.addr("DRIVER_keys") + 2;
+    let hits = game.addr("DRIVER_input") + 2;
     let result = game.addr("DRIVER_result");
     let shield = game.addr("PLAY_shield");
     for protected in [true, false] {
@@ -294,7 +294,7 @@ fn ignition_explosion_and_expiry() {
 fn spring_relaunches_and_bonus_life_is_optional() {
     let mut game = Game::new();
     game.surface(25);
-    let controls = game.addr("DRIVER_keys");
+    let controls = game.addr("DRIVER_input");
     let actor = game.addr("PLAY_robot");
     game.write(game.word("ROOM_cells") + 641, 15);
     game.advance(1);
@@ -317,7 +317,7 @@ fn transport_advances_enemies_and_skips_the_entrance() {
         game.write(grid + 760 + x, 11);
     }
     game.until("DRIVER.Done");
-    let controls = game.addr("DRIVER_keys");
+    let controls = game.addr("DRIVER_input");
     let transit = game.addr("PLAY_transit");
     game.write(game.addr("DRIVER_command"), 1);
     game.advance(1);
@@ -390,9 +390,9 @@ impl Game {
         let sample = self.vm.cpu().registers().pc;
         self.until_pc(self.return_pc());
         self.write(self.addr("MACHINE_console"), buttons);
-        let keys = self.addr("MACHINE_keys");
+        let input = self.addr("MACHINE_input");
         for i in 0..4 {
-            self.write(keys + i, 0);
+            self.write(input + i, 0);
         }
         self.until_pc(sample);
         self.sound_writes()
@@ -530,7 +530,7 @@ fn practice_frame_cost() {
         let sample = entry("MACHINE.Sample");
         let play = entry("PLAY.PlayTick");
         let paint = entry("MACHINE.Paint");
-        let keys = game.addr("MACHINE_keys");
+        let input = game.addr("MACHINE_input");
         let console = game.addr("MACHINE_console");
         game.until_pc(sample);
         // Replace sampled input after the real RTS.
@@ -544,7 +544,7 @@ fn practice_frame_cost() {
             game.write(console, 7);
             // Right, no fire, no contacts, fixed enemy decision.
             for (offset, value) in [8, 0, 0, 255].into_iter().enumerate() {
-                game.write(keys + offset as u16, value);
+                game.write(input + offset as u16, value);
             }
             game.until_pc(play);
             let start = game.vm.cpu().cycles();

@@ -57,7 +57,7 @@ def trace(driver, game, room, steps, *, complete=False):
         inputs = bytes(controls).ljust(4, b"\0")
         expected = original.advance(*inputs)
         m = original.m
-        p = a["DRIVER_keys"]
+        p = a["DRIVER_input"]
         ram[p : p + 4] = inputs
         driver.until("DRIVER.Done")
         # The original waits inside its transporter routine for 116 frames.

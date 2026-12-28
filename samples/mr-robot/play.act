@@ -2,7 +2,7 @@ MODULE PLAY
 USE SYS
 USE ALL FROM ROOM
 
-PUBLIC TYPE Input=[BYTE stick,fire,hits,random]
+PUBLIC TYPE TickInput=[BYTE stick,fire,hits,random]
 PUBLIC TYPE Motion=ENUM [Walking Jumping Falling Climbing Sliding Transport]
 PUBLIC TYPE Outcome=ENUM [Running Cleared Died]
 PUBLIC TYPE Actor=[INT x,y,peak,dx BYTE phase,stick Motion state]
@@ -359,7 +359,7 @@ PROC Slide()
   robot.stick=0
 RETURN
 
-PROC Walk(Input keys)
+PROC Walk(TickInput input)
   IF floor=Cell.Pole OR below=Cell.Pole THEN Slide() RETURN FI
   IF floor=Cell.Escalator THEN
     held=0
@@ -371,9 +371,9 @@ PROC Walk(Input keys)
     RETURN
   FI
   IF floor=Cell.Empty OR robot.y<0 OR robot.y>152 THEN Fall() RETURN FI
-  pressed=keys.fire AND held=0
-  held=keys.fire
-  robot.stick=keys.stick
+  pressed=input.fire AND held=0
+  held=input.fire
+  robot.stick=input.stick
   robot.state=Motion.Walking
   IF pressed THEN
     IF floor=Cell.Portal AND portals=4 THEN
@@ -408,16 +408,16 @@ PUBLIC PROC Pause(BYTE fire)
   held=fire
 RETURN
 
-PUBLIC Outcome FUNC PlayTick(Input keys)
+PUBLIC Outcome FUNC PlayTick(TickInput input)
   Clean()
   tick==+1
   cue=Effect.Quiet
-  MoveEnemy(keys.random)
+  MoveEnemy(input.random)
   IF transit THEN
     Fuses()
     Travel()
     IF transit THEN RETURN(Outcome.Running) FI
-    RETURN(Resolve(keys.hits))
+    RETURN(Resolve(input.hits))
   FI
   Magnet()
   IF bounce THEN bounce==-1 FI
@@ -427,9 +427,9 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
   ELSEIF floor#Cell.Empty AND robot.state#Motion.Jumping THEN
     IF robot.y-robot.peak>=39 THEN
       IF floor#Cell.Spring THEN RETURN(Outcome.Died) FI
-      Rebound(keys.stick)
+      Rebound(input.stick)
       MoveAcross()
-      RETURN(Resolve(keys.hits))
+      RETURN(Resolve(input.hits))
     FI
     robot.peak=robot.y
   FI
@@ -442,10 +442,10 @@ PUBLIC Outcome FUNC PlayTick(Input keys)
     IF robot.state=Motion.Climbing THEN robot.state=Motion.Walking FI
   FI
   CASE robot.state OF
-  WHEN Motion.Jumping THEN Jump(keys.stick)
+  WHEN Motion.Jumping THEN Jump(input.stick)
   WHEN Motion.Climbing THEN Climb()
-  ELSE Walk(keys)
+  ELSE Walk(input)
   ESAC
   IF transit THEN RETURN(Outcome.Running) FI
-RETURN(Resolve(keys.hits))
+RETURN(Resolve(input.hits))
 ENDMODULE
