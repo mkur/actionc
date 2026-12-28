@@ -17,6 +17,14 @@ struct MirPeepholeSite {
 }
 
 impl MirPeepholeStats {
+    /// Counts are additive. Preserve site order and the destination trace.
+    pub(super) fn merge(&mut self, local: Self) {
+        for (key, n) in local.counts {
+            *self.counts.entry(key).or_default() += n;
+        }
+        self.sites.extend(local.sites);
+    }
+
     pub(super) fn with_trace(trace: &crate::mir6502::trace::Trace) -> Self {
         Self { trace: trace.clone(), ..Self::default() }
     }

@@ -1473,6 +1473,107 @@ pub(super) fn resume_core(
     materialize_core(input.program, &input.config, origin, report, trace, Some(input.helpers), None)
 }
 
+/// The prefix reads only the allocated routine, the initial storage layout,
+/// fixed lowering options and caller-derived private Boolean inputs. Stop
+/// before helper requests can change the program's ordered helper list.
+fn lower_prefix(
+    routine: &mut super::ir::MirRoutine,
+    layout: &MaterializeLayout,
+    config: &Mir6502Config,
+    boolean_inputs: Option<&super::analysis::boolean_returns::PrivateInputs>,
+    peephole_stats: &mut MirPeepholeStats,
+) -> Result<(), Vec<MirDiagnostic>> {
+    let aggregate_copies = select_aggregate_copies(routine);
+    peephole_stats.record_many(
+        routine.id,
+        "aggregate-copy-retained",
+        aggregate_copies.retained,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "aggregate-copy-selected",
+        aggregate_copies.selected,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "aggregate-copy-prepared-address",
+        aggregate_copies.prepared_address,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "aggregate-copy-scalar-fallback",
+        aggregate_copies.scalar_fallback,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "aggregate-copy-blocked-address-form",
+        aggregate_copies.blocked_address_form,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "aggregate-copy-blocked-offset-range",
+        aggregate_copies.blocked_offset_range,
+    );
+    run_cfg_group(routine, layout)?;
+    let narrow_arithmetic = narrow_discarded_high_arithmetic(routine);
+    peephole_stats.record_many(
+        routine.id,
+        "discarded-high-arithmetic-candidate",
+        narrow_arithmetic.candidates,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "discarded-high-arithmetic-narrowed",
+        narrow_arithmetic.applied,
+    );
+    let narrow_products = narrow_discarded_high_constant_products(routine);
+    peephole_stats.record_many(
+        routine.id,
+        "discarded-high-product-candidate",
+        narrow_products.candidates,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "discarded-high-product-narrowed",
+        narrow_products.applied,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "discarded-high-product-blocked-high-lane-live",
+        narrow_products.blocked_high_lane_live,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "discarded-high-product-blocked-multiple-definitions",
+        narrow_products.blocked_multiple_definitions,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "discarded-high-product-blocked-operand-width",
+        narrow_products.blocked_operand_width,
+    );
+    peephole_stats.record_many(
+        routine.id,
+        "discarded-high-product-blocked-carry-contract",
+        narrow_products.blocked_carry_contract,
+    );
+    strength_reduce_constant_multiplications(
+        routine,
+        layout,
+        &narrow_products.low_only_results,
+        peephole_stats,
+    );
+    strength_reduce_constant_unsigned_divmod(routine, peephole_stats);
+    run_analyzed_widened_byte_shift_store_consumers(routine, layout, peephole_stats)?;
+    lower_constant_word_shift_projections(routine, layout, peephole_stats);
+    lower_small_constant_word_shifts(routine, layout, peephole_stats);
+    run_prehome_canonicalization_group(
+        routine, config, layout, boolean_inputs, peephole_stats,
+    )?;
+    runtime::expose_zero_extended_binary_inputs(routine, config);
+    Ok(())
+}
+
 fn materialize_core(
     mut program: MirProgram,
     config: &Mir6502Config,
@@ -1548,94 +1649,9 @@ fn materialize_core(
         let boolean_inputs = (config.enable_peepholes && config.enable_boolean_returns)
             .then(|| super::analysis::boolean_returns::private_inputs(&program));
         for routine in &mut program.routines {
-            let aggregate_copies = select_aggregate_copies(routine);
-            peephole_stats.record_many(
-                routine.id,
-                "aggregate-copy-retained",
-                aggregate_copies.retained,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "aggregate-copy-selected",
-                aggregate_copies.selected,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "aggregate-copy-prepared-address",
-                aggregate_copies.prepared_address,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "aggregate-copy-scalar-fallback",
-                aggregate_copies.scalar_fallback,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "aggregate-copy-blocked-address-form",
-                aggregate_copies.blocked_address_form,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "aggregate-copy-blocked-offset-range",
-                aggregate_copies.blocked_offset_range,
-            );
-            run_cfg_group(routine, &layout)?;
-            let narrow_arithmetic = narrow_discarded_high_arithmetic(routine);
-            peephole_stats.record_many(
-                routine.id,
-                "discarded-high-arithmetic-candidate",
-                narrow_arithmetic.candidates,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "discarded-high-arithmetic-narrowed",
-                narrow_arithmetic.applied,
-            );
-            let narrow_products = narrow_discarded_high_constant_products(routine);
-            peephole_stats.record_many(
-                routine.id,
-                "discarded-high-product-candidate",
-                narrow_products.candidates,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "discarded-high-product-narrowed",
-                narrow_products.applied,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "discarded-high-product-blocked-high-lane-live",
-                narrow_products.blocked_high_lane_live,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "discarded-high-product-blocked-multiple-definitions",
-                narrow_products.blocked_multiple_definitions,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "discarded-high-product-blocked-operand-width",
-                narrow_products.blocked_operand_width,
-            );
-            peephole_stats.record_many(
-                routine.id,
-                "discarded-high-product-blocked-carry-contract",
-                narrow_products.blocked_carry_contract,
-            );
-            strength_reduce_constant_multiplications(
-                routine,
-                &layout,
-                &narrow_products.low_only_results,
-                &mut peephole_stats,
-            );
-            strength_reduce_constant_unsigned_divmod(routine, &mut peephole_stats);
-            run_analyzed_widened_byte_shift_store_consumers(routine, &layout, &mut peephole_stats)?;
-            lower_constant_word_shift_projections(routine, &layout, &mut peephole_stats);
-            lower_small_constant_word_shifts(routine, &layout, &mut peephole_stats);
-            run_prehome_canonicalization_group(
-                routine, config, &layout, boolean_inputs.as_ref(), &mut peephole_stats,
-            )?;
-            runtime::expose_zero_extended_binary_inputs(routine, config);
+            let mut local = MirPeepholeStats::with_trace(trace);
+            lower_prefix(routine, &layout, config, boolean_inputs.as_ref(), &mut local)?;
+            peephole_stats.merge(local);
             let divmod_pairs =
                 runtime::fuse_adjacent_divmod(routine, config, &layout, &mut helpers);
             peephole_stats.record_many(routine.id, "shared-divmod-selected", divmod_pairs);
