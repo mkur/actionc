@@ -590,7 +590,8 @@ pub(super) fn materialize_address_stores(
     Ok(())
 }
 
-pub(super) struct Cost {
+#[derive(Clone, Debug)]
+pub(in crate::mir6502) struct Cost {
     pub(super) bytes: usize,
     routine_bytes: BTreeMap<RoutineId, usize>,
     homes: BTreeMap<RoutineId, usize>,
@@ -601,7 +602,7 @@ impl Cost {
     Self::measure_traced(program, origin, &crate::mir6502::trace::Trace::disabled())
 }
 
-    pub(super) fn measure_traced(
+    pub(in crate::mir6502) fn measure_traced(
         program: &MirProgram,
         origin: u16,
         trace: &crate::mir6502::trace::Trace,

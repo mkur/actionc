@@ -93,9 +93,9 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         } else {
             fallback(selected.clone(), false).ok()
         };
-        let measure = |p: &MirProgram| address_values::Cost::measure_traced(p, origin, trace);
+        let measure = |p: &crate::mir6502::preparation::PreparedProgram| p.measure(origin, trace);
         let old = proposed.as_ref().and_then(|_| measure(&baseline));
-        let mut new = proposed.as_deref().and_then(measure);
+        let mut new = proposed.as_ref().and_then(measure);
         let mut accepted = old.as_ref().zip(new.as_ref()).map_or_else(BTreeSet::new, |(old, new)| {
             participants.iter().copied().filter(|&id| new.does_not_grow(old, id)).collect()
         });
@@ -105,7 +105,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             );
             proposed = fallback(selected.clone(), false).ok();
             // Restoring a routine can change branch distances and allocation elsewhere.
-            new = proposed.as_deref().and_then(measure);
+            new = proposed.as_ref().and_then(measure);
         }
         let final_ok = old.as_ref().zip(new.as_ref()).zip(proposed.as_ref())
             .is_some_and(|((old, new), program)| {
@@ -197,6 +197,22 @@ mod tests {
                 false,
                 &Trace::with_counts(counts.clone()),
             ).unwrap();
+            for reuse in [false, true] {
+                let work = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
+                let trace = Trace::with_counts(work.clone());
+                let driver = crate::mir6502::selection::Driver::new(reuse);
+                let winner = driver.bounded(input.clone(), &Mir6502Config::optimized(), 0x3000,
+                    crate::runtime::Runtime::ActionCart, &trace).unwrap();
+                assert_eq!(winner, selected);
+                assert_eq!(work.borrow()["materializations"], cores);
+                assert_eq!(work.borrow()["core_entry_baseline"], 1);
+                assert_eq!(work.borrow().get("core_entry_restore").copied().unwrap_or(0), usize::from(cores==3));
+                assert_eq!(work.borrow().get("emission_invocations").copied().unwrap_or(0), costs);
+                winner.measure(0x3000, &trace).unwrap();
+                let emissions=work.borrow()["emission_invocations"];
+                winner.measure(0x3000, &trace).unwrap();
+                assert_eq!(work.borrow()["emission_invocations"],emissions);
+            }
             let counts = counts.borrow();
             assert_eq!(counts["materializations"], cores, "{routines}");
             assert_eq!(counts.get("emission_invocations").copied().unwrap_or(0), costs, "{routines}");

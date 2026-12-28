@@ -78,8 +78,41 @@ impl Family {
 
 pub(super) const REUSE: bool = false;
 
+use super::{materialize::address_values::Cost, preparation::PreparedProgram};
+use std::{
+    cell::{Cell, OnceCell},
+    rc::Rc,
+};
+
+/// Source, lowering settings and measurement always belong to one result.
+/// Only fixed evaluations carry these fields. Nested trials remain unchanged.
+#[derive(Debug)]
+pub(super) struct Choice {
+    source: MirProgram,
+    settings: Mir6502Config,
+    origin: u16,
+    cost: OnceCell<Cost>,
+}
+
+impl PreparedProgram {
+    pub fn measure(&self, origin: u16, trace: &Trace) -> Option<Cost> {
+        let Some(choice) = self.choice.as_ref().filter(|c| c.origin == origin) else {
+            return Cost::measure_traced(self, origin, trace);
+        };
+        if let Some(cost) = choice.cost.get() {
+            trace.count("winner_cost_reuses", 1);
+            return Some(cost.clone());
+        }
+        let cost = Cost::measure_traced(self, origin, trace)?;
+        let _ = choice.cost.set(cost.clone());
+        Some(cost)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Driver {
+    winner: Option<Box<PreparedProgram>>,
+    attempts: Cell<usize>,
     reuse: bool,
     seed: std::cell::RefCell<materialize::prefix::Seed>,
 }
@@ -92,6 +125,66 @@ impl Driver {
         }
     }
 
+    fn fixed(
+        &self,
+        source: MirProgram,
+        settings: &Mir6502Config,
+        origin: u16,
+        runtime: Runtime,
+        trace: &Trace,
+    ) -> Result {
+        let mut trial =
+            materialize::prefix::Trial::new(runtime, self.seed.borrow().clone(), self.reuse);
+        let mut prepared = evaluate(
+            &mut trial,
+            source.clone(),
+            settings,
+            origin,
+            runtime,
+            false,
+            trace,
+        )?;
+        prepared.prefix = trial.finish();
+        prepared.choice = Some(Rc::new(Choice {
+            source,
+            settings: settings.clone(),
+            origin,
+            cost: OnceCell::new(),
+        }));
+        Ok(prepared)
+    }
+
+    #[cfg(test)]
+    pub fn bounded(
+        mut self,
+        program: MirProgram,
+        config: &Mir6502Config,
+        origin: u16,
+        runtime: Runtime,
+        trace: &Trace,
+    ) -> Result {
+        let mut ordinary = config.clone();
+        ordinary.enable_captured_byte_comparisons = false;
+        let mut selected = self.fixed(
+            program,
+            &ordinary,
+            origin,
+            runtime,
+            &trace.for_core("core_entry_baseline"),
+        )?;
+        for family in [Family::Captured] {
+            if !family.enabled(config) {
+                continue;
+            }
+            self.seed.replace(selected.prefix.clone());
+            self.attempts.set(0);
+            let input = selected.choice.as_ref().unwrap().source.clone();
+            self.winner = Some(Box::new(selected));
+            selected = family.select(&self, input, config, origin, runtime, false, trace)?;
+        }
+        Ok(selected)
+    }
+
     pub fn after(
         &self,
         family: Family,
@@ -102,6 +195,28 @@ impl Driver {
         report: bool,
         trace: &Trace,
     ) -> Result {
+        if let Some(winner) = &self.winner {
+            let choice = winner.choice.as_ref().unwrap();
+            if choice.settings == *config && choice.source == program {
+                trace.count("selection_winner_reuses", 1);
+                return Ok((**winner).clone());
+            }
+            let attempt = self.attempts.get();
+            let reason = match attempt {
+                0 => {
+                    trace.count("selection_batches", 1);
+                    "core_entry_family"
+                }
+                1 => {
+                    trace.count("selection_restorations", 1);
+                    "core_entry_restore"
+                }
+                _ => unreachable!("a batch can only restore one subset"),
+            };
+            self.attempts.set(attempt + 1);
+            verify::verify_program(&program, MirPhase::PreMaterialization)?;
+            return self.fixed(program, config, origin, runtime, &trace.for_core(reason));
+        }
         // Each nested selector owns its speculative replacements. Its first
         // complete result is the baseline for that selector's siblings.
         let seed = self.seed.borrow().clone();
@@ -112,6 +227,7 @@ impl Driver {
             let child = Self {
                 reuse: self.reuse,
                 seed: seed.into(),
+                ..Self::default()
             };
             next.select(&child, program, config, origin, runtime, report, trace)?
         } else {

@@ -23,6 +23,7 @@ pub(super) struct Checkpoint {
 
 #[derive(Clone, Debug)]
 pub(super) struct PreparedProgram {
+    pub choice: Option<std::rc::Rc<super::selection::Choice>>,
     pub prefix: super::materialize::prefix::Seed,
     pub program: MirProgram,
     checkpoint: Option<Arc<Checkpoint>>,
@@ -49,6 +50,7 @@ impl PreparedProgram {
             program,
             checkpoint,
             prefix: None,
+            choice: None,
         }
     }
     pub fn checkpoint(&self) -> Option<Arc<Checkpoint>> {
