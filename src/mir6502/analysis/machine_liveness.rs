@@ -180,6 +180,42 @@ impl MirMachineLiveness {
             &MirKnownCalleeSummaries::default(), true, Some(calls)).live_in(cfg.entry()?)
     }
 
+    /// Liveness across a pre-home Boolean split. No operations move across
+    /// the split, so an ordering fence still passes all live state through
+    /// but does not itself execute a machine instruction. Keep actual
+    /// volatile accesses, machine blocks and explicit observations intact.
+    pub(in crate::mir6502) fn for_value_split(routine: &MirRoutine, cfg: &MirCfg) -> Self {
+        use crate::mir6502::ir::{MirCompareOp, MirCondDest, MirDef, MirEffects, MirMemoryEffect, MirValue, MirWidth};
+
+        let fence = MirEffects {
+            memory_reads: MirMemoryEffect::All,
+            memory_writes: MirMemoryEffect::All,
+            opaque: true,
+            ..MirEffects::default()
+        };
+        let transfer = |op: &MirOp| {
+            let mut writes = MirMachineLiveSet::default();
+            match op {
+                MirOp::Barrier { effects } if *effects == fence => {}
+                // These logical flag producers consume a virtual byte, so
+                // physical liveness does not recognize the compare yet.
+                // Claim only the condition required by this branch recipe.
+                MirOp::Compare {
+                    dst: MirCondDest::Flags, op, width: MirWidth::Byte, signed: false,
+                    left: MirValue::Def(MirDef::VTemp(_)), right: MirValue::ConstU8(_),
+                } => match op {
+                    MirCompareOp::Lt | MirCompareOp::Ge => writes.flags.c = true,
+                    MirCompareOp::Eq | MirCompareOp::Ne => writes.flags.z = true,
+                    _ => return None,
+                },
+                _ => return None,
+            }
+            Some((MirMachineLiveSet::default(), writes))
+        };
+        Self::analyze_with_policy(routine, cfg, MirRegisterSet::default(),
+            &MirKnownCalleeSummaries::default(), false, Some(&transfer))
+    }
+
     fn analyze_with_policy(
         routine: &MirRoutine, cfg: &MirCfg, return_registers: MirRegisterSet,
         known_callees: &MirKnownCalleeSummaries, entry_flags: bool,

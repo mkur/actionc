@@ -428,3 +428,86 @@ fn branch_delivery_preserves_extra_uses_and_rejects_live_state() {
     };
     assert_eq!(rewritten(p.clone(), 0), p.routines[0]);
 }
+
+#[test]
+fn captured_volatile_input_stays_in_the_prefix_and_must_be_unique() {
+    let mut p = program("x=3 OR x=9");
+    let b = &mut p.routines[0].blocks[0];
+    b.ops[0] = MirOp::Move {
+        dst: MirDef::VTemp(MirTempId(0)),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    };
+    let MirOp::Compare { left, .. } = &mut b.ops[3] else {
+        panic!()
+    };
+    *left = MirValue::Def(MirDef::VTemp(MirTempId(0)));
+    b.ops.remove(2);
+    b.ops.insert(
+        0,
+        MirOp::ReadVolatileByte {
+            source: MirMem::Absolute(0xd20a),
+        },
+    );
+    let inputs = private_inputs(&p);
+    let mut r = p.routines.remove(0);
+    let prefix = r.blocks[0].ops[..2].to_vec();
+    let mut ambiguous = r.clone();
+    ambiguous.blocks[0].ops.insert(2, prefix[1].clone());
+    let control = ambiguous.clone();
+    let mut stats = MirPeepholeStats::default();
+    expand_trees::<true>(&mut ambiguous, &inputs, &mut stats);
+    assert_eq!(ambiguous, control);
+    expand_trees::<true>(&mut r, &inputs, &mut stats);
+    assert_eq!(stats.count_for(r.id, "boolean-value-selected"), 1);
+    assert_eq!(&r.blocks[0].ops[..2], &prefix);
+    assert_eq!(
+        r.blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .filter(|op| matches!(op, MirOp::ReadVolatileByte { .. }))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn later_volatile_fences_pass_state_through_and_branch_compares_define_their_condition() {
+    let mut p = program("x=3 OR x=9");
+    let b = &mut p.routines[0].blocks[0];
+    let fence = MirOp::Barrier {
+        effects: MirEffects {
+            memory_reads: MirMemoryEffect::All,
+            memory_writes: MirMemoryEffect::All,
+            opaque: true,
+            ..Default::default()
+        },
+    };
+    b.ops.push(fence.clone());
+    b.terminator = materialize_byte_compare_branch(
+        &mut b.ops,
+        MirCompareOp::Lt,
+        MirValue::Def(MirDef::VTemp(MirTempId(4))),
+        MirValue::ConstU8(7),
+        b.id,
+        b.id,
+    );
+    let r = rewritten(p.clone(), 1);
+    assert_eq!(
+        r.blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .filter(|op| **op == fence)
+            .count(),
+        1
+    );
+    let mut explicit = p.clone();
+    let MirOp::Barrier { effects } = &mut explicit.routines[0].blocks[0].ops[6] else {
+        panic!()
+    };
+    effects.reads.x = true;
+    assert_eq!(rewritten(explicit.clone(), 0), explicit.routines[0]);
+    let b = &mut p.routines[0].blocks[0];
+    b.ops.pop();
+    assert_eq!(rewritten(p.clone(), 0), p.routines[0]);
+}

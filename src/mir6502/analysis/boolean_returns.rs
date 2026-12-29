@@ -158,6 +158,12 @@ pub(in crate::mir6502) enum Tree<'a> {
     Or(Box<(Self, Self)>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::mir6502) enum Input<'a> {
+    Cell(&'a MirMem),
+    Capture(MirTempId),
+}
+
 #[derive(Debug)]
 pub(in crate::mir6502) struct Expression<'a> {
     pub block: &'a MirBlock,
@@ -166,7 +172,7 @@ pub(in crate::mir6502) struct Expression<'a> {
     pub leaves: usize,
     pub end: usize,
     pub root: MirTempId,
-    pub input: &'a MirMem,
+    pub input: Input<'a>,
 }
 
 #[derive(Debug)]
@@ -216,7 +222,7 @@ pub(in crate::mir6502) fn discover<'a>(
         }),
         private,
     )?;
-    if !matches!(expr.input, MirMem::Param { .. }) {
+    if !matches!(expr.input, Input::Cell(MirMem::Param { .. })) {
         return Err(Rejection::Input);
     }
     if src != &MirValue::Def(MirDef::VTemp(expr.root)) || c.temp_uses(expr.root).len() != 1 {
@@ -255,8 +261,27 @@ pub(in crate::mir6502) fn expression<'a>(
     };
     let tree = matcher.parse(c, &MirValue::Def(MirDef::VTemp(temp)), op_index, 0)?;
     let input = matcher.input.ok_or(Rejection::Input)?;
-    if !private.permits(r.id, input) {
-        return Err(Rejection::Input);
+    match input {
+        Input::Cell(mem) if !private.permits(r.id, mem) => return Err(Rejection::Input),
+        Input::Capture(temp) => {
+            // The producer stays outside the entire bypassed interval.
+            // A capture may have unrelated users, but no other definition.
+            let defs = c.temp_definitions(temp);
+            let [def] = defs.as_slice() else {
+                return Err(Rejection::Flow);
+            };
+            let first = c.point(MirSite::Op {
+                block,
+                op_index: matcher.cursor,
+            });
+            if def.lane.byte != 0
+                || !c.value_available_at(*def, first).is_proven()
+                || !root_flow(c, temp, def.site)
+            {
+                return Err(Rejection::Flow);
+            }
+        }
+        _ => {}
     }
     Ok(Expression {
         block: b,
@@ -288,7 +313,7 @@ pub(in crate::mir6502) fn root_flow(
 struct Matcher<'a> {
     block: &'a MirBlock,
     cursor: usize,
-    input: Option<&'a MirMem>,
+    input: Option<Input<'a>>,
     leaves: usize,
 }
 
@@ -313,6 +338,44 @@ impl<'a> Matcher<'a> {
             return Err(Rejection::Flow);
         }
         Ok(&self.block.ops[self.cursor])
+    }
+
+    /// Consume an adjacent, private load or clone move. A shared
+    /// producer stays in the prefix and its virtual byte is read directly.
+    fn operand(
+        &mut self,
+        c: &PreHomeRewriteContext<'_, '_>,
+        left: &'a MirValue,
+        def: usize,
+    ) -> Result<(Option<&'a MirOp>, &'a MirValue, Input<'a>), Rejection> {
+        let temp = match left {
+            MirValue::PointerCell(mem) => return Ok((None, left, Input::Cell(mem))),
+            MirValue::Def(MirDef::VTemp(temp)) => *temp,
+            _ => return Err(Rejection::Input),
+        };
+        let prev = self.cursor.checked_sub(1).map(|i| &self.block.ops[i]);
+        if c.temp_uses(temp).len() == 1 {
+            match prev {
+                Some(MirOp::Load {
+                    dst: MirDef::VTemp(dst),
+                    width: MirWidth::Byte,
+                    src: MirAddr::Direct(mem),
+                }) if *dst == temp => {
+                    let load = self.consume(c, temp, def)?;
+                    return Ok((Some(load), left, Input::Cell(mem)));
+                }
+                Some(MirOp::Move {
+                    dst: MirDef::VTemp(dst),
+                    width: MirWidth::Byte,
+                    src: src @ MirValue::Def(MirDef::VTemp(input)),
+                }) if *dst == temp => {
+                    self.consume(c, temp, def)?;
+                    return Ok((None, src, Input::Capture(*input)));
+                }
+                _ => {}
+            }
+        }
+        Ok((None, left, Input::Capture(temp)))
     }
 
     fn parse(
@@ -361,27 +424,7 @@ impl<'a> Matcher<'a> {
                 width: MirWidth::Byte,
                 signed: false,
             } if dst == temp => {
-                // Earlier compare-producer folding can already have
-                // embedded the direct byte read in the comparison.
-                let (load, id) = match left {
-                    MirValue::PointerCell(id) => (None, id),
-                    MirValue::Def(MirDef::VTemp(value)) => {
-                        let load = self.consume(c, *value, def)?;
-                        let MirOp::Load {
-                            dst: MirDef::VTemp(loaded),
-                            width: MirWidth::Byte,
-                            src: MirAddr::Direct(id),
-                        } = load
-                        else {
-                            return Err(Rejection::Input);
-                        };
-                        if loaded != value {
-                            return Err(Rejection::Flow);
-                        }
-                        (Some(load), id)
-                    }
-                    _ => return Err(Rejection::Input),
-                };
+                let (load, left, id) = self.operand(c, left, def)?;
                 if *self.input.get_or_insert(id) != id {
                     return Err(Rejection::Input);
                 }

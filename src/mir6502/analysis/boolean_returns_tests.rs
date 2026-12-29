@@ -279,7 +279,10 @@ fn assignments_require_one_controlled_byte_and_current_flow() {
                     )
                     .is_err()
                 );
-                Some(proof.input.clone())
+                let Input::Cell(mem) = proof.input else {
+                    panic!()
+                };
+                Some(mem.clone())
             })
             .collect::<Vec<_>>()
     };

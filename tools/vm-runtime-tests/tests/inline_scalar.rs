@@ -187,3 +187,25 @@ fn speed_spends_bytes_only_for_a_measured_cycle_win() {
         assert!(b.0 > a.0 && b.2 < a.2, "{runtime:?}: {} {} bytes, {} {} cycles", a.0,b.0,a.2,b.2);
     }
 }
+
+#[test]
+fn boolean_actual_is_evaluated_once_and_the_caller_and_public_slot_agree() {
+    use actionc::compiler::OptimizationGoal::Speed;
+    for requested in ["", "INLINE "] {
+        let source = format!("BYTE input=$600,output=$601,count=$602
+            BYTE FUNC ReadOnce() count==+1 RETURN(input)
+            {requested}BYTE FUNC Either(BYTE x) RETURN(x=3 OR x=9)
+            PROC Main()
+              count=0
+              output=Either(ReadOnce())
+              IF count#1 THEN output=99 FI
+            RETURN");
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let (_, results, _) = leaf_goal_run(&source, runtime, Speed);
+            for (x, pair) in results.into_iter().enumerate() {
+                let expected = u8::from(matches!(x, 3 | 9));
+                assert_eq!(pair, (expected, expected), "{runtime:?} {requested}x={x}");
+            }
+        }
+    }
+}

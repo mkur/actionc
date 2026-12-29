@@ -247,3 +247,66 @@ fn bounded_reports_use_only_the_winner_without_reopening_selection() {
         assert_eq!(calls, report_calls);
     });
 }
+
+#[test]
+fn boolean_clone_preserves_result_slot_and_remapped_value() {
+    use crate::mir6502::{
+        analysis::boolean_returns::private_inputs,
+        materialize::{boolean_returns, lower_block_arguments},
+    };
+    for requested in [false, true] {
+        let text = if requested {
+            EXPENSIVE.replace("BYTE FUNC", "INLINE BYTE FUNC")
+        } else {
+            EXPENSIVE.into()
+        };
+        let mut p = modern_trial_program(&text);
+        let census = analyze(&p);
+        expand_group(&mut p.routines[1], &census.leaves[&RoutineId(0)]).unwrap();
+        let inputs = private_inputs(&p);
+        let r = &mut p.routines[1];
+        lower_block_arguments(r).unwrap();
+        let mut stats = MirPeepholeStats::default();
+        boolean_returns::expand_trees::<true>(r, &inputs, &mut stats);
+        assert_eq!(
+            stats.count_for(r.id, "boolean-value-selected"),
+            1,
+            "requested={requested} {:?} {r:?}",
+            stats.aggregate_counts()
+        );
+        let join = r.blocks.iter().find(|b| !b.params.is_empty()).unwrap();
+        let root = &MirValue::Def(MirDef::VTemp(join.params[0].dest));
+        let ops = || r.blocks.iter().flat_map(|b| &b.ops);
+        assert_eq!(ops().filter(|op|matches!(op,MirOp::Store{dst:MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xa0))),src,..} if src==root)).count(),1);
+        assert_eq!(
+            ops()
+                .filter(|op| matches!(
+                    op,
+                    MirOp::Load {
+                        src: MirAddr::Direct(MirMem::Global { .. }),
+                        ..
+                    }
+                ))
+                .count(),
+            1
+        );
+        assert_eq!(
+            ops()
+                .filter(|op| matches!(
+                    op,
+                    MirOp::Store {
+                        dst: MirAddr::Direct(MirMem::Global { .. }),
+                        ..
+                    }
+                ))
+                .count(),
+            1
+        );
+        assert_eq!(
+            ops()
+                .filter(|op| matches!(op,MirOp::Store{src,..}|MirOp::Move{src,..} if src==root))
+                .count(),
+            2
+        );
+    }
+}
