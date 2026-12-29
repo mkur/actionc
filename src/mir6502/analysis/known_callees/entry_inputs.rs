@@ -2,7 +2,7 @@
 //! footprints. Facts own their source bodies, so stale sites cannot reuse them.
 use super::*;
 use crate::mir6502::analysis::{
-    effects::{MirFlagSet, classify_terminator},
+    effects::{MirFlagSet, MirMemoryRange, classify_terminator},
     home_liveness::{MirHomeBlockTransfers, MirHomeLiveness, MirHomeTransfer},
     machine_liveness::{MirMachineLiveness, MirMachineLiveSet},
 };
@@ -331,7 +331,8 @@ fn scalar_inputs(
             _ => None,
         }
     };
-    let transfer = |memory: &super::super::effects::MirMemoryEffects,
+    let transfer = |direct_reads: &[MirMemoryRange],
+                    direct_writes: &[MirMemoryRange],
                     reads: &BTreeSet<MirHomeByte>,
                     writes: &BTreeSet<MirHomeByte>| {
         let mut result = MirHomeTransfer {
@@ -340,8 +341,8 @@ fn scalar_inputs(
             ..Default::default()
         };
         for (ranges, into, reading) in [
-            (&memory.direct_reads, &mut result.reads, true),
-            (&memory.direct_writes, &mut result.writes, false),
+            (direct_reads, &mut result.reads, true),
+            (direct_writes, &mut result.writes, false),
         ] {
             for range in ranges {
                 // Classify the access before projecting it to an address. A
@@ -384,10 +385,7 @@ fn scalar_inputs(
                         buffer_sites.insert((block.id, op_index), reads);
                     }
                 }
-                let memory = super::super::effects::MirMemoryEffects {
-                    direct_reads: ranges, ..Default::default()
-                };
-                ops.push(transfer(&memory, &BTreeSet::new(), &BTreeSet::new())?);
+                ops.push(transfer(&ranges, &[], &BTreeSet::new(), &BTreeSet::new())?);
                 continue;
             }
             if let Some(invocation) = entry_invocation(program, routine, op, source_origin, handlers) {
@@ -434,7 +432,8 @@ fn scalar_inputs(
                 return None;
             }
             ops.push(transfer(
-                &e.memory,
+                &e.memory.direct_reads,
+                &e.memory.direct_writes,
                 &e.homes
                     .reads
                     .union(&e.addresses.pair_reads)
@@ -452,7 +451,9 @@ fn scalar_inputs(
             block.id,
             MirHomeBlockTransfers {
                 ops,
-                terminator: transfer(&e.memory, &BTreeSet::new(), &BTreeSet::new())?,
+                terminator: transfer(
+                    &e.memory.direct_reads, &e.memory.direct_writes, &BTreeSet::new(), &BTreeSet::new(),
+                )?,
             },
         );
     }

@@ -111,3 +111,19 @@ after the range change.
 All 31 effects tests passed, including comparisons with forced vector
 storage. The standalone home invalidation integration and VM tests passed
 for LF and CRLF. Listings, decisions, diagnostics and XEX bytes match A.
+
+## 3b. Memory ranges
+
+E uses the same representation for ranges and borrows the slices for
+reviewed accesses. This saves another 12,117,715 requests in Mr. Robot
+and 3,123,878 in TN. Both summary sizes, length distributions, analysis
+counts and peak live bytes match D. The paired medians fall from 5.913 to
+5.745 s and 1.683 to 1.637 s. RSS moves in opposite directions between
+cases. All 32 effects tests and both standalone home invalidation checks
+passed. Decisions, listings, XEX files and diagnostics match A.
+
+On macOS, run `python3 "$p/cpu.py" "$w" E` separately from timing.
+Of 5,450 game and 1,517 TN worker samples, 23.0% and 26.2% still land
+in the allocator. Classification accounts for 10.8% and 10.3% inclusive.
+The remaining work includes callee solves (18% and 31%) and placement
+proposals (32% and 46%). These stacks overlap.
