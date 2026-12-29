@@ -155,7 +155,9 @@ precedes `inline-selection`. Each group receives at most one linked price.
 - `inline-path-cost` compares the old minimum with the new maximum.
   Each visited exit reports both ranges, ordered calls, the signed
   `independent` bound, `proof` and credited `saved` cycles. An `unchanged`
-  proof cancels equivalent work. `inline_paired_states` counts charged
+  proof cancels equivalent work. A `masked-prefix` proof compares the
+  suffixes of the same taken and untaken cases separately and credits
+  the smaller saving per exit. `inline_paired_states` counts charged
   instruction pairs across comparisons. The legacy `penalty` is zero. The balanced minimum is four cycles per
   site in that region and zero in unaffected regions. A balanced walk
   can stop before it even reaches the proposed site.

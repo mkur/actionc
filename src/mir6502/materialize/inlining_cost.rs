@@ -749,7 +749,8 @@ pub(super) fn saving(
         let mut right = Walk::region(after, new_caller.id, &new_starts, None);
         let mut old = left.at(*start).or_else(|| { blocked("old-walk", Some(*id), None); None })?;
         let mut new = right.at(new_starts[id]).or_else(|| { blocked("new-walk", Some(*id), None); None })?;
-        if direct && old.keys().ne(new.keys()) {
+        let folded = direct && old.keys().ne(new.keys());
+        if folded {
             // emit_jump_or_return can put the RTS on an earlier exit instead
             // of transferring to the original pure return. Compare both
             // paths at RTS and keep the original destination identity.
@@ -773,11 +774,22 @@ pub(super) fn saving(
         // alone say nothing about which outcome the same input will take.
         let unchanged = count == 0 && old == new && old.values().any(|b| b.min != b.max)
             && pairing.unchanged(*id, &left, &right).is_some();
+        let paired = if count > 0 && !folded {
+            pairing.masked_prefix(*id, &left, &right)
+        } else {
+            None
+        };
         let required = if balanced { count * MIN_CYCLES_PER_SITE } else { 0 };
         let mut worst = None;
         for (exit, bounds) in &old {
             let independent = i64::from(bounds.min) - i64::from(new[exit].max);
-            let (proof, saved) = if unchanged { ("unchanged", 0) } else { ("independent", independent) };
+            let (proof, saved) = if unchanged {
+                ("unchanged", 0)
+            } else if let Some(&saving) = paired.as_ref().and_then(|p| p.get(exit)) {
+                ("masked-prefix", saving)
+            } else {
+                ("independent", independent)
+            };
             trace.event("inline-path-cost", || serde_json::json!({
                 "caller":old_caller.id.0, "callee":leaf.0, "block":id.0,
                 "exit":exit.block.map(|b|b.0), "calls":exit.calls.iter().map(|r|r.0).collect::<Vec<_>>(),

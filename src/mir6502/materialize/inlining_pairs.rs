@@ -30,6 +30,103 @@ impl<'a> Pairing<'a> {
         Some(())
     }
 
+    /// Cancel one proved byte test. The two arms have distinct costs, so
+    /// take the minimum *difference* only after comparing each continuation.
+    pub(super) fn masked_prefix(
+        &mut self,
+        id: MirBlockId,
+        left: &Walk,
+        right: &Walk,
+    ) -> Option<BTreeMap<Exit, i64>> {
+        self.charge(3)?;
+        let a = self.old.blocks.iter().find(|b| b.id == id)?;
+        let b = self.new.blocks.iter().find(|b| b.id == id)?;
+        if a.ops != b.ops || a.params != b.params {
+            return None;
+        }
+        let [
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::Direct(MirMem::Global { .. }),
+                width: MirWidth::Byte,
+            },
+            MirOp::Binary {
+                op: MirBinaryOp::And,
+                dst: MirDef::Reg(MirReg::A),
+                left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                right: MirValue::ConstU8(mask),
+                width: MirWidth::Byte,
+                carry_in: None,
+                carry_out: MirCarryOut::Ignore,
+            },
+            MirOp::Compare {
+                dst: MirCondDest::Flags,
+                op: MirCompareOp::Ne,
+                left: MirValue::Def(MirDef::Reg(MirReg::A)),
+                right: MirValue::ConstU8(0),
+                width: MirWidth::Byte,
+                signed: false,
+            },
+        ] = a.ops.as_slice()
+        else {
+            return None;
+        };
+        // Require an ordinary named byte and a fresh Z from AND. A volatile
+        // read, indirect address, intervening op or incoming flags cannot match.
+        let arms = |r: &MirRoutine, block: &MirBlock, walk: &Walk| {
+            let MirTerminator::Branch {
+                cond: MirCond::FlagTest(MirFlagTest::ZClear),
+                ..
+            } = &block.terminator
+            else {
+                return None;
+            };
+            let (_, _, range) = walk
+                .image
+                .blocks
+                .iter()
+                .find(|(rid, b, _)| *rid == r.id && *b == id)?;
+            let [0xad, lo, hi, 0x29, imm, 0xd0, _] = walk.image.bytes.get(range.clone())? else {
+                return None;
+            };
+            if imm != mask {
+                return None;
+            }
+            Some((
+                [*lo, *hi],
+                [range.end, relative(walk.image, range.start + 5)?],
+            ))
+        };
+        let (addr, x) = arms(self.old, a, left)?;
+        let (other, y) = arms(self.new, b, right)?;
+        if addr != other {
+            return None;
+        }
+        let suffix = |walk: &Walk, pc| {
+            if let Some(target) = walk.boundaries.get(&pc) {
+                Some(terminal(Some(*target)))
+            } else {
+                walk.memo.get(&pc).cloned()
+            }
+        };
+        let mut savings = BTreeMap::new();
+        for (p, q) in x.into_iter().zip(y) {
+            let old = suffix(left, p)?;
+            let new = suffix(right, q)?;
+            if old.keys().ne(new.keys()) {
+                return None;
+            }
+            for (exit, bounds) in old {
+                let saved = i64::from(bounds.min) - i64::from(new[&exit].max);
+                savings
+                    .entry(exit)
+                    .and_modify(|n: &mut i64| *n = (*n).min(saved))
+                    .or_insert(saved);
+            }
+        }
+        Some(savings)
+    }
+
     pub(super) fn unchanged(&mut self, id: MirBlockId, left: &Walk, right: &Walk) -> Option<()> {
         self.charge(left.memo.len())?;
         if left.memo.len() != right.memo.len() {
@@ -274,5 +371,112 @@ mod tests {
             width: MirWidth::Byte,
         });
         assert!(!paired(&r, &r, &a, &a));
+    }
+    #[test]
+    fn only_a_proven_common_mask_pairs_the_two_call_suffix() {
+        let mut r = routine();
+        let id = r.blocks[0].id;
+        let acc = MirDef::Reg(MirReg::A);
+        let source = MirMem::Global {
+            id: crate::nir::SymbolId(3),
+            offset: 0,
+        };
+        r.blocks[0].ops = vec![
+            MirOp::Load {
+                dst: acc.clone(),
+                src: MirAddr::Direct(source.clone()),
+                width: MirWidth::Byte,
+            },
+            MirOp::Binary {
+                op: MirBinaryOp::And,
+                dst: acc.clone(),
+                left: MirValue::Def(acc.clone()),
+                right: MirValue::ConstU8(4),
+                width: MirWidth::Byte,
+                carry_in: None,
+                carry_out: MirCarryOut::Ignore,
+            },
+            MirOp::Compare {
+                dst: MirCondDest::Flags,
+                op: MirCompareOp::Ne,
+                left: MirValue::Def(acc.clone()),
+                right: MirValue::ConstU8(0),
+                width: MirWidth::Byte,
+                signed: false,
+            },
+        ];
+        r.blocks[0].terminator = MirTerminator::Branch {
+            cond: MirCond::FlagTest(MirFlagTest::ZClear),
+            then_edge: MirEdge::plain(MirBlockId(1)),
+            else_edge: MirEdge::plain(MirBlockId(2)),
+        };
+        // False executes LDA #0 and JMP. Taken executes LDA #1.
+        let make = |suffix: &[u8]| {
+            let mut code = vec![
+                0xad, 0, 0x40, 0x29, 4, 0xd0, 5, 0xa9, 0, 0x4c, 14, 0x30, 0xa9, 1,
+            ];
+            code.extend(suffix);
+            code.push(0x60);
+            let mut x = image(&r, &code, 0x3000);
+            x.blocks[0].2.end = 7;
+            x.blocks.push((r.id, MirBlockId(1), 7..code.len()));
+            x.entries.insert(32, RoutineId(9));
+            x
+        };
+        let before = make(&[0x20, 32, 0x30, 0x20, 32, 0x30]);
+        let after = make(&[0x85, 1, 0x85, 2, 0x85, 3, 0x85, 4, 0x85, 5]);
+        let starts = BTreeMap::from([(id, 0)]);
+        let leaf = BTreeMap::from([(
+            Exit {
+                block: None,
+                calls: vec![],
+            },
+            Bounds { min: 6, max: 6 },
+        )]);
+        let mut left = Walk::region(&before, r.id, &starts, Some((RoutineId(9), leaf)));
+        let mut right = Walk::region(&after, r.id, &starts, None);
+        let old = left.at(0).unwrap();
+        let new = right.at(0).unwrap();
+        let exit = old.keys().next().unwrap();
+        assert_eq!(old[exit].min - new[exit].max, 7);
+        assert_eq!(MIN_CYCLES_PER_SITE * 2, 8);
+        let trace = Trace::disabled();
+        let mut pair = Pairing::new(&r, &r, &trace);
+        assert_eq!(pair.masked_prefix(id, &left, &right).unwrap()[exit], 9);
+        pair.remaining = 2;
+        assert!(pair.masked_prefix(id, &left, &right).is_none());
+        let mut changed = r.clone();
+        if let MirOp::Binary { right, .. } = &mut changed.blocks[0].ops[1] {
+            *right = MirValue::ConstU8(2);
+        }
+        assert!(
+            Pairing::new(&r, &changed, &trace)
+                .masked_prefix(id, &left, &right)
+                .is_none()
+        );
+        for op in [
+            MirOp::ReadVolatileByte { source },
+            MirOp::LoadImm {
+                dst: acc.clone(),
+                value: 0,
+                width: MirWidth::Byte,
+            },
+        ] {
+            let mut changed = r.clone();
+            changed.blocks[0].ops[0] = op;
+            assert!(
+                Pairing::new(&changed, &changed, &trace)
+                    .masked_prefix(id, &left, &right)
+                    .is_none()
+            );
+        }
+        let unmatched = make(&[0x20, 32, 0x30]);
+        let mut calls = Walk::region(&unmatched, r.id, &starts, None);
+        calls.at(0).unwrap();
+        assert!(
+            Pairing::new(&r, &r, &trace)
+                .masked_prefix(id, &left, &calls)
+                .is_none()
+        );
     }
 }

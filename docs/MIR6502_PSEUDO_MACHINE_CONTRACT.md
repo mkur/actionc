@@ -405,6 +405,14 @@ incoming or outgoing value or exposed address. A successful match credits
 zero per exit. Ambiguity or budget exhaustion keeps the independent bound.
 Equal ranges alone cannot establish equal timing for the same execution.
 
+For a changed region, a matching nonvolatile global byte load, immediate
+mask and zero test can prove one common decision. Confirm identical linked
+inputs, flag provenance and branch direction. Compare each arm separately
+from its first unshared instruction, retaining private stores and result
+transport. Require matching exits and ordered calls within each arm and
+use the minimum signed saving per exit. Reuse the two walks' suffix costs.
+The shared budget is 1,024 instruction pairs per linked comparison.
+
 Price linked relative branches at two cycles untaken and three taken.
 Use the actual linked control flow at each origin, including relaxed
 branches, extra jumps, register transfers and spills. Indexed reads keep
