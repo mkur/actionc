@@ -100,8 +100,8 @@ impl Family {
     }
 }
 
-pub(super) const BOUNDED: bool = false;
-pub(super) const REUSE: bool = false;
+pub(super) const BOUNDED: bool = true;
+pub(super) const REUSE: bool = true;
 
 use super::{materialize::address_values::Cost, preparation::PreparedProgram};
 use std::{

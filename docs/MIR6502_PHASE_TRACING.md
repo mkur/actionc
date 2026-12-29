@@ -188,6 +188,34 @@ no filesystem paths. Work counters cover actual core materializations, pipeline
 attempts, emission invocations and inner probes. Analysis-build counts cover the
 instrumented shared local rewrite drivers, not every compiler analysis.
 
+Use `selection_schedules` to count independent pre-home searches. Each
+bounded schedule has one `core_entry_baseline`. Add `core_entry_inline`,
+`core_entry_family` and `core_entry_restore` for actual proposals and
+subset retries. `selection_batches` includes the named
+`selection-refinement` slots.
+`selection_winner_reuses` and `winner_cost_reuses` avoid a new evaluation
+and a repeated cost request respectively. `copy-scalar-choice` resolves
+two competing proposals on the same baseline. Read it after the
+individual eligibility decisions.
+
+`core_entry_placement` and `core_entry_product` count continuations.
+A product rebuild from source instead opens its own schedule. The sum
+of `core_entry_*` counters equals `materializations`. The nested test
+control charges `core_entry_reference` for its pre-home evaluations.
+Aggregate sides and enclosing attempts overlap those counts. A callee
+fallback can do additional work inside a single entry. A zero event
+budget keeps the work counters, including when a detailed trace truncates.
+
+At the [routine boundary](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md#first-reusable-work),
+`prefix_requests` equals `prefix_hits` plus `prefix_executions`. Executions
+include bypasses. A `prefix_miss_*` records the first failed dependency.
+A layout miss can also hide a changed routine. `prefix_bypass_machine`
+counts routines with opaque machine dependencies. The cumulative
+`prefix_retained_bytes_min` counts newly retained routine structures
+and their block, operation and temp arrays. It excludes nested storage
+and allocation overhead. For peak process memory and isolated timing
+see the [qualification](benchmarks/6502-bounded-selection/README.md).
+
 Within a late selector, cost and physical map requests for one immutable
 program at one origin can share a successful emission. A reuse adds no
 emission attempt and increments neither `emission_invocations` nor

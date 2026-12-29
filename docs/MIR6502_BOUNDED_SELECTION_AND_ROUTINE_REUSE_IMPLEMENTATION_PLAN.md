@@ -2,6 +2,11 @@
 
 Implementation plan · 28 December 2026 · [Design](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md) · [Compile-time audit](benchmarks/6502-mr-robot-compile-time/README.md)
 
+Completed 29 December 2026. Both defaults are enabled. See the
+[measurement and verification results](benchmarks/6502-bounded-selection/README.md)
+and the [copy and scalar conflict rule](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md#a-conflict-between-copy-forwarding-and-scalar-captures).
+The throughput target remains open.
+
 **Make routine reuse independently shippable. Then change how MIR6502
 chooses between alternatives.** The current nested search gives us a
 particularly demanding test for stale routine results. Keep it as the

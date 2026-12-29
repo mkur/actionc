@@ -1,17 +1,22 @@
 # MIR6502 bounded selection and reuse of unchanged routines
 
-28 December 2026 · Proposed · Atari 6502 · Cartridge and standalone
+29 December 2026 · Enabled · Atari 6502 · Cartridge and standalone
+
+Both changes are on in the common pipeline. The [qualification](benchmarks/6502-bounded-selection/README.md)
+found identical XEX files across 189 cases. The full game fell from
+93.44 to 26.63 seconds at `-O3` on the qualification host. The 250
+lines/s floor remains open. The nested search is a differential control.
 
 **Choose one change at a time against the current winner. Compile only
 the parts of each trial whose inputs have changed.** The first rule
 limits how many alternatives we build. The second limits what we repeat
 inside each build. Both belong in MIR6502.
 
-The two changes can be evaluated independently. Routine reuse must
-preserve every decision. The proposed search changes which alternatives
-compete, so it needs a separate code-quality review before adoption.
+The two changes have separate qualification criteria. Routine reuse
+must preserve every decision. The search changes which alternatives
+compete and needs an independent code-quality review.
 
-## What we need to improve
+## Baseline before implementation
 
 The [Mr. Robot audit](benchmarks/6502-mr-robot-compile-time/README.md)
 found a large difference between two programs of similar length. These
@@ -33,9 +38,9 @@ current [TN source](../samples/tn/modern/TN.ACT) and its included
 
 A core run lowers the program through ABI setup, homes and callee-aware
 rewrites. One run can cause several measurements and many branch layout
-probes. On Mr. Robot the [current selectors](../src/mir6502/mod.rs)
-measure both sides of each change by asking the next selector to choose
-again. Four binary decisions produce 16 core runs on the original input.
+probes. On Mr. Robot the nested selectors
+measured both sides of each change by asking the next selector to choose
+again. Four binary decisions produced 16 core runs on the original input.
 Direct assignment subsumes one of the decisions, leaving eight runs on
 the other input. At `-O3` each side also tries three expansions of the
 same leaf in different callers. All lose. The total is
@@ -78,7 +83,7 @@ enabling the selected instruction strategy must be separate decisions.
 
 ### A single pass through the choices
 
-Visit families in today's outer-to-inner order. Start with scalar leaf
+Visit families in the original outer-to-inner order. Start with scalar leaf
 inlining, then captured bound motion, comparison loops, call predicates,
 indexed addresses, copy forwarding, scalar captures and captured byte
 comparisons. A family discovers opportunities on the selected source at
@@ -109,7 +114,7 @@ Constructor store removal, compaction, payload forwarding and scalar
 call or pointer elision each keep their own checks and a named place
 in the schedule. They may submit a fixed trial through the same driver.
 
-**This changes the profitability comparison.** Today an early decision
+**This changes the profitability comparison.** In nested search an early decision
 can win because of a later rewrite performed only on its proposed side.
 The new comparison sees the immediate result of the edit with earlier
 choices fixed. It can miss that combination or select a different winner.
@@ -118,6 +123,17 @@ valuable pair needs joint pricing, establish it on the corpus and define
 one explicit combined proposal with its own limit and checks. Keep
 the current search available for differential testing only. Falling
 back to it on a rejected trial would remove the bound.
+
+### A conflict between copy forwarding and scalar captures
+
+Expanding a nonvolatile aggregate copy to pointer stores can invalidate
+the proof that all reads are named. Check for an actual pending scalar
+opportunity that needs this proof. In that case retain the qualified
+copy result while evaluating the scalar batch against the same input.
+Keep the smaller measured image. A tie favors the earlier copy. Each
+proposal still has to pass its own gates. Discard the losing report,
+witnesses and routine entries. No extra core evaluation or retry is
+allowed. This is the only competing pair in this schedule.
 
 ### Inlining
 

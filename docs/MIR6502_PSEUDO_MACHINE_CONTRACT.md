@@ -927,6 +927,32 @@ branch bool vt2, bb_then, bb_else
 A branch should not duplicate compare operands. The compare fact has one owner:
 either a `Compare` op result or a lowered flag-producing sequence.
 
+### Pre-home selection
+
+Start from one verified, resolved program per search. Build one ordinary
+baseline, visit eligible inline groups, then visit the non-inline families
+in the [selection order](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md#a-single-pass-through-the-choices).
+An evaluation has fixed lowering settings. It cannot start a second
+search. Each nonempty batch can submit one proposal and, where allowed,
+one reduced subset. A named refinement consumes its own slot. A conflict
+between indirect copy expansion and scalar store removal can make the
+two proposals compete on a common baseline.
+
+Keep the selected source, settings, materialized program, measurements,
+proof obligations and checkpoint together. Later edits must preserve or
+revalidate earlier proofs. A failed trial preserves the complete winner.
+A placement or product resume uses its authorized checkpoint and repeats
+the layout-dependent work. Neither resumes pre-home search.
+
+A trial can reuse the routine prefix from aggregate copy selection
+through exposure of zero-extended binary inputs. This requires exact
+typed routine, runtime, configuration, layout (including origin) and
+private input facts. Opaque machine dependencies bypass reuse. Give
+the trial an editable copy and merge the original ordered statistics.
+Shared helper selection, callee analysis, cleanup, physical proofs and
+verification remain outside this boundary. Entries expire with the
+compilation. See the [reuse contract](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md#first-reusable-work).
+
 ### Post-materialization MIR
 
 Post-materialization MIR is closer to legal 6502 work, but it is still MIR, not

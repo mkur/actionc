@@ -51,6 +51,22 @@ between C and D changes sign across goals. All six D medians remained
 within 0.07 seconds of A. The small case had zero hits and changed by
 at most a few milliseconds.
 
+### Normal release recheck
+
+After enabling both defaults, a fresh ordinary release passed another
+[60 output checks](release-rounds.csv) using the same inputs, warm-ups
+and three repetitions. [Normal release medians](release.csv) include
+loading, compilation and XEX writing. D and the normal release
+were measured at different times. Use A through D
+above for the paired comparison.
+
+| Program | `-O2` seconds | `-O3` seconds | `-Os` seconds |
+|---|---:|---:|---:|
+| Practice | 20.21 | 23.70 | 20.87 |
+| 22 rooms | 22.54 | 26.62 | 23.27 |
+| TN cart | 3.41 | 3.41 | 3.73 |
+| TN standalone | 3.29 | 3.28 | 3.61 |
+
 ## Where the savings came from
 
 The two Robot providers have the same counts for core runs and
@@ -88,6 +104,30 @@ reports change in 33 cases, covering Robot, the three benchmark
 programs and Lander. The bounded driver drops speculative reports and
 selected-path replays from the nested search.
 
+### Remaining cost
+
+A separate macOS `sample` run on the normal `-O2` practice build
+collected 3,177 compiler worker stacks, sampling every 5 ms while
+the compiler ran. The emitted image matched the control. The counts
+include descendants and overlap. For example, a placement resume
+can execute both callee analysis and late cleanup.
+
+| Stack contains | Samples | Share |
+|---|---:|---:|
+| Placement or product resume, `preparation::resume_image` | 1,773 | 55.8% |
+| Any late cleanup function | 1,337 | 42.1% |
+| `parameter_homes::select_placements` | 1,250 | 39.3% |
+| Known callee analysis | 879 | 27.7% |
+| `selection::Driver::fixed` | 805 | 25.3% |
+| `materialize::callee_scope::run` | 764 | 24.0% |
+| Verification | 630 | 19.8% |
+
+All 15 practice core runs at `-O2` still take the callee fallback.
+The six resumes account for more samples than initial fixed evaluation.
+Investigate repeated callee work and cleanup on those resumes before
+extending the prefix. Reusing an earlier placement proof or callee
+summary would require its own dependency and rollback checks.
+
 ## Runtime checks
 
 The full MIR6502 library and 43 integration targets exercised optimized
@@ -96,8 +136,12 @@ After the fixes the affected targets passed, including all 16 phase
 trace tests. Twenty optional MADS tests covered reassembly, relocation
 and line endings. The VM suite ran both runtimes. The two initial scalar
 failures were fixed and the affected VM targets passed on rerun.
-The two additional SORT placement tests passed on the actual listings
-and images. The TN and TNDBG directory, panel, menu and copy checks
+Both optional SORT tests passed using the measured
+entry points and images. A separate tree built from the staged compiler
+and tests also passed the copy, constructor, scalar and selector checks.
+It retained the committed checkpoint policy. The measured workspace
+includes an existing local change that keeps the placement checkpoint
+when copy forwarding retains all stores, with its matching test changes. The TN and TNDBG directory, panel, menu and copy checks
 passed at `$2C00` on both runtimes.
 
 The practice and full PAL checks covered pause, overlap, clipping,
@@ -133,6 +177,9 @@ control. A clean checkout alone cannot reproduce pending edits.
 |---|---|
 | Control before the implementation | `513adc92a894b0c83de2a9355f1b0e7bb03ff32241cc80b694ba50217cb99d2b` |
 | Qualification before changing the switches | `52232ae5a83ef01206040271d097cb1e7bcbae800565771b918c757303655c7a` |
+
+The Rust source digest after enabling both switches was
+`d7880239de347120b9a4eaa057d7aef457a0407ca76933a93b3c35b0c83ea82c`.
 
 The [build script](build.py) hashes sorted repository-relative Rust
 paths under `src`, each followed by a NUL, file bytes and a NUL.
@@ -226,4 +273,5 @@ during the serial timing run. The [result checks](results.py) require
 each build, case, goal and round, check the hashes and reconcile the
 work counts. Recheck the normal release by copying its `actionc` binary
 to `$work/R/actionc` and running the same measurement with
-`--builds R --control "$work/A"` and a separate output path.
+`--builds R --control "$work/A"` and a separate output path. Supply that file to `results.py` with
+`--release` to recreate both release tables.

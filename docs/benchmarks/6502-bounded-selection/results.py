@@ -86,9 +86,10 @@ def counters(path, dest):
     matrix.write(dest / 'work.csv', results)
 
 
-def timings(path, dest):
+def timings(path, dest, normal=False):
     rows = read_rows(path)
-    expected = {(c, g, b, n) for c in CASES for g in matrix.GOALS for b in 'ABCD' for n in range(4)}
+    builds = 'R' if normal else 'ABCD'
+    expected = {(c, g, b, n) for c in CASES for g in matrix.GOALS for b in builds for n in range(4)}
     assert len(rows) == len(expected)
     assert {(r['case'], r['goal'], r['build'], r['round']) for r in rows} == expected
     hashes = {(r['case'], r['goal']): r['sha256'] for r in records(dest / 'images.csv')}
@@ -107,8 +108,8 @@ def timings(path, dest):
                             median_s=round(wall, 5), min_s=round(min(times), 5), max_s=round(max(times), 5),
                             cpu_s=round(median(r['cpu_s'] for r in group), 5),
                             peak_kib=max(r['rss_kib'] for r in group), lines_s=round(lines/wall, 2)))
-    matrix.write(dest / 'rounds.csv', rows)
-    matrix.write(dest / 'timings.csv', results)
+    matrix.write(dest / ('release-rounds.csv' if normal else 'rounds.csv'), rows)
+    matrix.write(dest / ('release.csv' if normal else 'timings.csv'), results)
 
 
 def main():
@@ -117,6 +118,7 @@ def main():
     parser.add_argument('--profiles', type=Path)
     parser.add_argument('--counts', type=Path)
     parser.add_argument('--timings', type=Path)
+    parser.add_argument('--release', type=Path, help='Normal release recheck with --builds R')
     parser.add_argument('--dest', type=Path, default=matrix.HERE)
     options = parser.parse_args()
     products(options.work, options.dest)
@@ -126,6 +128,8 @@ def main():
         counters(options.counts, options.dest)
     if options.timings:
         timings(options.timings, options.dest)
+    if options.release:
+        timings(options.release, options.dest, normal=True)
 
 
 if __name__ == '__main__':
