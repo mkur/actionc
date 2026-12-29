@@ -137,7 +137,7 @@ Follow the selected snapshot through loop layout and rollback.
 
 Join events within one inlining attempt by caller and callee IDs. The
 group's `goal-comparison` follows its layout and timing records and
-precedes `inline-selection`. Helper placement can produce several prices.
+precedes `inline-selection`. Each group receives at most one linked price.
 
 - `inline-growth-estimate` reports the automatic allowance and predicted
   growth. A null estimate passes the group to measurement. Requested
@@ -150,14 +150,16 @@ precedes `inline-selection`. Helper placement can produce several prices.
   the first observation blocker and its MIR location.
 - `inline-layout` reports caller sizes, signed image change and exclusive
   occupied ends. The charge is the larger of positive caller growth and
-  positive image growth.
-- `inline-path-cost` compares the old minimum with the new maximum,
-  less relocation penalty, for each visited site exit and for other
+  positive image growth. The `branch_timing` value `untaken-2-taken-3`
+  excludes page alignment. There are no inline placement trials.
+- `inline-path-cost` compares the old minimum with the new maximum.
+  The legacy `penalty` is zero. The trace includes each site exit and other
   exits that miss the bound. The balanced minimum is four cycles per
   site in that region and zero in unaffected regions. A balanced walk
   can stop before it even reaches the proposed site.
   `inline-timing-blocked` records a failed correspondence or incomplete
-  walk, with the available block, exit and ordered calls.
+  walk, with the available block, exit and ordered calls. A
+  `helper-mismatch` identifies failed kernel, ABI or target correspondence.
 - `inline-selection` gives the group decision. A proposed write omission
   affects the emitted image only if its expansion wins and survives the
   enclosing selectors. Zero credited cycles with `Uncertain` gives no

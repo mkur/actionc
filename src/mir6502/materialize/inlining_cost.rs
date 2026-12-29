@@ -372,12 +372,10 @@ impl Walk<'_> {
                 let next = pc + len;
                 let delta = *self.image.bytes.get(pc + 1)? as i8;
                 let target = next.checked_add_signed(isize::from(delta))?;
-                let crossed = ((next + usize::from(self.image.origin)) >> 8)
-                    != ((target + usize::from(self.image.origin)) >> 8);
                 let paths = self.next(next)?;
                 merge(&mut result, paths, fixed(2), &[])?;
                 let paths = self.next(target)?;
-                merge(&mut result, paths, fixed(3 + u32::from(crossed)), &[])?;
+                merge(&mut result, paths, fixed(3), &[])?;
             }
             _ => {
                 let cost = instruction_cycles(name, mode)?;
@@ -438,129 +436,27 @@ pub(super) fn instruction_cycles(name: &str, mode: AddressingMode) -> Option<u32
     })
 }
 
-/// Longest path of *timing differences*, with X tracked across emitted
-/// LDX/DEX loops. Unknown branches explore both successors; TAX explores every
-/// byte value. Unrecognized control or a cycle without a proven counter is
-/// unknown. No data-dependent helper body is assigned a fixed/free cost.
-fn relative_layout_penalty(
-    code: &[u8],
-    old_base: usize,
-    new_base: usize,
-    error: Option<usize>,
-) -> Option<u32> {
-    type State = (usize, Option<u8>, Option<bool>);
-    let mut instructions = BTreeMap::new();
-    let mut pc = 0;
-    while pc < code.len() {
-        let decoded = decode_6502_opcode(code[pc])?;
-        instructions.insert(pc, decoded);
-        pc += decoded.2;
-    }
-    let mut graph = BTreeMap::<State, Vec<(State, i32)>>::new();
-    let mut pending = vec![(0, None, None)];
-    while let Some(state @ (pc, x, zero)) = pending.pop() {
-        if graph.contains_key(&state) {
-            continue;
-        }
-        if graph.len() >= 65536 {
+/// Equivalent wide helpers cancel as opaque events. Validate their identity,
+/// ABI, complete kernel and fault destination, including transitive invocations.
+/// Branch alignment is deliberately outside the inliner's timing model.
+fn check_helpers(before: &Image, after: &Image, calls: &[RoutineId]) -> Option<()> {
+    for id in calls {
+        if before.helpers.get(id) != after.helpers.get(id) {
             return None;
         }
-        let &(name, mode, len) = instructions.get(&pc)?;
-        let next = pc + len;
-        let mut edges = Vec::new();
-        match (name, mode) {
-            ("RTS", _) => {}
-            // Error is nonreturning even if the installed handler returns.
-            ("JSR", AddressingMode::Absolute) if error == Some(pc + 1) => {}
-            ("LDX", AddressingMode::Immediate) => {
-                edges.push(((next, Some(code[pc + 1]), Some(code[pc + 1] == 0)), 0))
-            }
-            ("DEX", AddressingMode::Implied) => {
-                edges.push(((next, Some(x?.wrapping_sub(1)), Some(x? == 1)), 0))
-            }
-            ("TAX", AddressingMode::Implied) => {
-                edges.extend((0..=255).map(|x| ((next, Some(x), Some(x == 0)), 0)))
-            }
-            (_, AddressingMode::Relative) => {
-                let target = next.checked_add_signed(isize::from(code[pc + 1] as i8))?;
-                let crossing = |base| i32::from(((base + next) >> 8) != ((base + target) >> 8));
-                let delta = crossing(new_base) - crossing(old_base);
-                let taken = match name {
-                    "BNE" => zero.map(|z| !z),
-                    "BEQ" => zero,
-                    _ => None,
-                };
-                if taken != Some(true) {
-                    edges.push(((next, x, zero), 0));
-                }
-                if taken != Some(false) {
-                    edges.push(((target, x, zero), delta));
-                }
-            }
-            ("JMP" | "JSR" | "BRK" | "RTI" | "INX" | "PLX" | "TSX" | "LDX", _) => return None,
-            _ => edges.push(((next, x, None), 0)),
-        }
-        pending.extend(edges.iter().map(|(next, _)| *next));
-        graph.insert(state, edges);
-    }
-    // Reverse topological evaluation avoids recursion through up to 256 loop
-    // rounds. A remaining cycle rejects the estimate instead of truncating it.
-    let mut predecessors = BTreeMap::<State, Vec<(State, i32)>>::new();
-    let mut remaining = BTreeMap::new();
-    let mut best = BTreeMap::<State, i32>::new();
-    let mut ready = Vec::new();
-    for (&state, edges) in &graph {
-        remaining.insert(state, edges.len());
-        if edges.is_empty() {
-            best.insert(state, 0);
-            ready.push(state);
-        }
-        for &(next, weight) in edges {
-            predecessors.entry(next).or_default().push((state, weight));
-        }
-    }
-    while let Some(state) = ready.pop() {
-        for &(parent, weight) in predecessors.get(&state).into_iter().flatten() {
-            let value = best[&state].checked_add(weight)?;
-            best.entry(parent)
-                .and_modify(|old| *old = (*old).max(value))
-                .or_insert(value);
-            let count = remaining.get_mut(&parent)?;
-            *count -= 1;
-            if *count == 0 {
-                ready.push(parent);
-            }
-        }
-    }
-    if remaining.values().any(|n| *n != 0) {
-        return None;
-    }
-    Some((*best.get(&(0, None, None))?).max(0) as u32)
-}
-
-/// Pair only the exact compiler-owned wide kernel, ABI and fault target.
-/// Data-dependent work cancels; relocation overhead is bounded separately over
-/// its emitted control graph, including counted loops and page crossings.
-fn helper_relocation_penalty(before: &Image, after: &Image, calls: &[RoutineId]) -> Option<u32> {
-    let mut penalty = 0u32;
-    for id in calls {
         let Some(decl) = before.helpers.get(id).filter(|d| d.helper.is_wide()) else {
-            // An unchanged opaque callee may itself reach data-dependent wide
-            // helpers. Without a bounded invocation count, cancel it only when
-            // none of those retained kernels can become slower after moving.
-            if before.nested_arithmetic.get(id) != after.nested_arithmetic.get(id) {
+            let nested = before.nested_arithmetic.get(id)?;
+            if after.nested_arithmetic.get(id) != Some(nested) {
                 return None;
             }
-            for helper in before.nested_arithmetic.get(id).into_iter().flatten() {
-                if helper_relocation_penalty(before, after, &[*helper])? != 0 {
+            for helper in nested {
+                if !before.helpers.get(helper)?.helper.is_wide() {
                     return None;
                 }
+                check_helpers(before, after, &[*helper])?;
             }
             continue;
         };
-        if after.helpers.get(id) != Some(decl) {
-            return None;
-        }
         let (expected, error) = match decl.helper {
             MirRuntimeHelper::Mul32 => (crate::integer6502::wide::multiply(), None),
             MirRuntimeHelper::Lsh32 | MirRuntimeHelper::Rsh32 => (
@@ -610,14 +506,8 @@ fn helper_relocation_penalty(before: &Image, after: &Image, calls: &[RoutineId])
                 return None;
             }
         }
-        penalty = penalty.checked_add(relative_layout_penalty(
-            old,
-            usize::from(before.origin) + old_range.start,
-            usize::from(after.origin) + new_range.start,
-            error,
-        )?)?;
     }
-    Some(penalty)
+    Some(())
 }
 
 /// Match exactly one missing, single-instruction return against exactly
@@ -879,6 +769,12 @@ pub(super) fn saving(
             return None;
         }
         let count = sites.get(id).copied().unwrap_or(0) as u32;
+        for exit in old.keys() {
+            if check_helpers(before, after, &exit.calls).is_none() {
+                blocked("helper-mismatch", Some(*id), Some(exit));
+                return None;
+            }
+        }
         // Identical unaffected MIR regions can retain identical path estimates.
         if count == 0
             && old == new
@@ -891,25 +787,18 @@ pub(super) fn saving(
                     .blocks
                     .iter()
                     .filter(|b| !origins.contains_key(&b.id)))
-            && old
-                .keys()
-                .all(|exit| helper_relocation_penalty(before, after, &exit.calls) == Some(0))
         {
             continue;
         }
         let required = if balanced { count * MIN_CYCLES_PER_SITE } else { 0 };
         let mut worst = None;
         for (exit, bounds) in &old {
-            let Some(penalty) = helper_relocation_penalty(before, after, &exit.calls) else {
-                blocked("relocation", Some(*id), Some(exit));
-                return None;
-            };
-            let saved = i64::from(bounds.min) - i64::from(new[exit].max) - i64::from(penalty);
+            let saved = i64::from(bounds.min) - i64::from(new[exit].max);
             if count > 0 || saved < i64::from(required) {
                 trace.event("inline-path-cost", || serde_json::json!({
                     "caller":old_caller.id.0, "callee":leaf.0, "block":id.0,
                     "exit":exit.block.map(|b|b.0), "sites":count, "old_min":bounds.min,
-                    "new_max":new[exit].max,"penalty":penalty,"required":required,"saved":saved
+                    "new_max":new[exit].max,"penalty":0,"required":required,"saved":saved
                 }));
             }
             worst = Some(worst.map_or(saved, |n:i64| n.min(saved)));
@@ -921,7 +810,7 @@ pub(super) fn saving(
             return Some(Timing::Uncertain);
         }
         // A lower bound below zero is inconclusive. Keep checking later
-        // regions for unmatched exits, helpers and relocation hazards.
+        // regions for unmatched exits, and helper mismatches.
         uncertain |= saved < 0;
         total = total.checked_add(u32::try_from(saved.max(0)).ok()?)?;
     }
@@ -966,7 +855,7 @@ mod tests {
     }
 
     #[test]
-    fn path_costs_include_taken_branch_pages_and_returns() {
+    fn branch_direction_and_relaxation_count_but_page_alignment_does_not() {
         let bytes = [0xd0, 1, 0xea, 0x60]; // BNE +1; NOP; RTS
         let plain = costs(&bytes, 0x2000, BTreeMap::new(), None).unwrap();
         assert_eq!(
@@ -977,12 +866,21 @@ mod tests {
             Bounds { min: 9, max: 10 }
         );
         let crossing = costs(&bytes, 0x20fd, BTreeMap::new(), None).unwrap();
+        assert_eq!(crossing, plain);
+        // Inverted short branch around a JMP. The taken path still costs
+        // three, while the other route now pays for an extra transfer.
+        let relaxed = costs(
+            &[0xf0, 3, 0x4c, 5, 0x20, 0x60],
+            0x2000,
+            BTreeMap::new(),
+            None,
+        );
         assert_eq!(
-            crossing[&Exit {
+            relaxed.unwrap()[&Exit {
                 block: None,
                 calls: vec![]
             }],
-            Bounds { min: 10, max: 10 }
+            Bounds { min: 9, max: 11 }
         );
     }
 
@@ -1027,7 +925,7 @@ mod tests {
             blocks: vec![(caller.id, a, 0..1), (caller.id, b, 1..5), (leaf, a, 5..6)],
             entries: BTreeMap::from([(5, leaf), (6, RoutineId(11)), (7, RoutineId(12))]),
             helpers: BTreeMap::new(),
-            nested_arithmetic: BTreeMap::new(),
+            nested_arithmetic: BTreeMap::from([(RoutineId(11), BTreeSet::new())]),
             origin: 0x3000,
             occupied_end: Some(0x3010),
         };
@@ -1091,26 +989,60 @@ mod tests {
     }
 
     #[test]
-    fn relocated_helper_loops_use_the_emitted_counter_and_taken_page_penalty() {
-        let body = [0xa2, 8, 0xca, 0xd0, 0xfd, 0x60]; // LDX #8; DEX; BNE; RTS
+    fn retained_kernels_require_identical_code_abi_and_error_targets_at_any_origin() {
+        let id = RoutineId(7);
+        let kernel = |helper, mut bytes: Vec<u8>, origin| {
+            let mut decl = super::super::runtime::deferred_helper_decl(helper);
+            decl.target = MirRuntimeHelperTarget::Routine(id);
+            bytes.push(0x60);
+            Image {
+                blocks: vec![(id, MirBlockId(0), 0..bytes.len())],
+                entries: BTreeMap::from([(0, id)]),
+                helpers: BTreeMap::from([(id, decl)]),
+                nested_arithmetic: BTreeMap::from([(RoutineId(8), BTreeSet::from([id]))]),
+                bytes,
+                occupied_end: None,
+                origin,
+            }
+        };
+        let multiply = |origin| {
+            kernel(
+                MirRuntimeHelper::Mul32,
+                crate::integer6502::wide::multiply(),
+                origin,
+            )
+        };
+        let old = multiply(0x2000);
+        let mut moved = multiply(0x20ed);
+        for (a, b) in [(&old, &moved), (&moved, &old)] {
+            assert_eq!(check_helpers(a, b, &[id, RoutineId(8)]), Some(()));
+        }
+        moved.bytes[1] ^= 1;
+        assert_eq!(check_helpers(&old, &moved, &[RoutineId(8)]), None);
+        let mut missing = multiply(0x2000);
+        missing.helpers.remove(&id);
+        assert_eq!(check_helpers(&old, &missing, &[id]), None);
+        let div = crate::integer6502::wide::division(true, false);
+        let make_div = |target: u16| {
+            let mut bytes = div.bytes.clone();
+            bytes[div.error_operand..div.error_operand + 2].copy_from_slice(&target.to_le_bytes());
+            kernel(MirRuntimeHelper::Div32, bytes, 0x3000)
+        };
         assert_eq!(
-            relative_layout_penalty(&body, 0x20fe, 0x20fd, None),
-            Some(7)
+            check_helpers(&make_div(0xf000), &make_div(0xf000), &[id]),
+            Some(())
         );
         assert_eq!(
-            relative_layout_penalty(&body, 0x20fd, 0x20fe, None),
-            Some(0)
-        );
-        assert_eq!(
-            relative_layout_penalty(&[0xd0, 0xfe, 0x60], 0x2000, 0x2100, None),
+            check_helpers(&make_div(0xf000), &make_div(0xf001), &[id]),
             None
         );
-        let mut multiply = crate::integer6502::wide::multiply();
-        multiply.push(0x60);
-        assert_eq!(
-            relative_layout_penalty(&multiply, 0x2000, 0x2100, None),
-            Some(0)
-        );
+    }
+
+    #[test]
+    fn reordered_calls_have_different_exit_keys() {
+        let calls = |a,b| costs(&[0x20,a,0x21,0x20,b,0x21,0x60],0x2000,
+            BTreeMap::from([(256,RoutineId(1)),(257,RoutineId(2))]),None).unwrap();
+        assert_ne!(calls(0,1),calls(1,0));
     }
 
     #[test]

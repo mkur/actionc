@@ -139,15 +139,14 @@ allowed. This is the only competing pair in this schedule.
 
 Retain the [leaf eligibility, ordering, growth limits and trial counts](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining).
 Keep requested groups first. Each policy has 16 slots, including
-applicable helper placement alternatives. Retain the current accounting
-for estimated declines. A rejected expansion charges no growth.
+estimated declines. A rejected expansion charges no growth.
 
 The baseline already belongs to the driver. Expand one caller group,
 verify the typed arguments, results and helper correspondence and send
 the edited input to **one** evaluation. Use the existing emitted path
-comparison, including retained leaf bodies, other routines, branch pages
-and helper relocation. A helper order alternative that needs only a new
-layout consumes its existing slot and never reruns core selection.
+comparison, including retained leaf bodies, other routines and helper
+correspondence. Charge two or three cycles by relative branch direction.
+Preserve the routine order and price the linked proposal once.
 
 Keep the existing automatic growth filter. A further cheap rejection is
 worth testing only where an optimistic bound on removable work, including

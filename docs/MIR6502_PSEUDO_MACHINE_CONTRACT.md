@@ -275,8 +275,7 @@ The initial limits are two byte parameters, four blocks and twelve operations.
 
 `Prefer` candidates retain the same legality checks but admit up to eight
 acyclic blocks and 128 operations. Requested candidates sort before automatic
-candidates, with deterministic routine-ID ties. Each policy has 16 trials
-(including requested helper placement alternatives) and eight sites per group.
+candidates, with deterministic routine-ID ties. Each policy has 16 trial slots and eight sites per group.
 Requested growth limits are 192 bytes/site, 512/caller and 1024/program.
 Automatic groups use 32/128/256 bytes for balanced and size, and
 192/512/1024 for speed. Automatic eligibility stays the same.
@@ -296,11 +295,8 @@ close estimates and explicit `INLINE` requests retain the full trial.
 An estimated decline consumes a trial slot and charges no growth. It cannot
 approve an expansion. Reports distinguish it from measured growth.
 
-Helper placement alternatives are confined to the wholly structured routine
-prefix, ending before the first machine-block routine. Opaque machine code can
-fall through or use literal relative branches across routine boundaries;
-routine IDs alone do not permit inserting a helper between those entries.
-Uncertain placement retains ordinary calls instead of splitting that layout.
+Each group gets one linked comparison. Inlining preserves routine order,
+including raw branches and fall-through across machine blocks.
 
 Existing optimization reports count requested/applied/declined outcomes.
 Site reports include caller, source callee, stable block/site, preference,
@@ -359,9 +355,9 @@ explicit block parameters and return continuations. Profitability can still
 decline a legal expansion, including parameter-prologue costs it cannot bound.
 
 Selection retains the winning source, prepared program and image together.
-Only accepted trials advance them. The winner carries its helper order
-and any checkpoint invalidation through to the next stage. Diagnostic
-replay uses the same selected source and applies helper moves once.
+Only accepted trials advance them. The winner carries any checkpoint
+invalidation through to the next stage. Diagnostic replay uses the same
+selected source.
 
 The backend materializes and emits the baseline and each full trial in
 memory at the same origin and runtime. Final instruction
@@ -393,13 +389,10 @@ public return stores remain executable; straight-line helper wrappers bind
 caller results by reading those completed public homes.
 
 Final-code path summaries carry ordered helper events. Only equivalent work
-cancels, with retained bodies charged to image growth. Helper relocation is
-checked against the compiler-owned kernel bytes and fault target. A bounded
-control graph tracks emitted X counters and zero flags to bound page-crossing
-penalties across loop iterations; unproved cycles/control retain the call.
-No data-dependent helper is assigned a zero or fixed execution cost. Opaque
-callees that transitively reach a wide helper can cancel only if its relocation
-has no positive timing penalty; an unknown invocation count is not guessed.
+cancels, with retained bodies charged to image growth. Check typed declarations,
+kernel bytes, nested wide helper identities and division fault targets
+in both images. Unknown helper correspondence rejects the proposal.
+No data-dependent helper is assigned a fixed execution cost.
 
 Generated comparison/continuation blocks are included until the next original
 caller boundary. An unchanged region may retain its path estimates after
@@ -407,12 +400,11 @@ bijective renumbering of block-local virtual zero-page bytes, only when those
 bytes have no incoming/outgoing value or exposed address and control remains
 identical. Helper relocation is still checked for unchanged regions.
 
-A requested trial may move a retained compiler-owned wide helper to an existing
-routine boundary after its caller within the structured prefix described above.
-Alternatives consume the same trial budget;
-normal emission, growth limits and path costs must all pass. Helper instructions,
-ABI, effects and typed routine references are unchanged. This is MIR6502 layout
-strategy; emission supplies final addresses and interprets no source modifier.
+Price linked relative branches at two cycles untaken and three taken.
+Use the actual linked control flow at each origin, including relaxed
+branches, extra jumps, register transfers and spills. Indexed reads keep
+their maximum cost. Measure branch page crossings separately in execution
+profiles. They do not affect inline selection or trigger layout retries.
 
 ### Optimization goals and final address sharing
 
@@ -471,7 +463,7 @@ stack capacity.
 The [program-wide goal](MIR6502_OPTIMIZATION_GOALS_DESIGN.md) changes
 profitability after the selector proves legality. Balanced retains the
 four-cycle per-site threshold. Other goals check every corresponding
-region, including unchanged regions and helper relocations. A negative
+region, including unchanged regions and helper calls. A negative
 lower bound gives uncertain timing. A failed walk always declines.
 Speed requires a nonnegative bound in each region and a positive saving
 for equal or greater image size. Size requires a strict image saving or

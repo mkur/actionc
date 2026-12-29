@@ -160,7 +160,6 @@ type Witness = Box<dyn Fn(&MirProgram, &MirProgram) -> bool>;
 #[derive(Default)]
 pub(super) struct Driver {
     witnesses: std::cell::RefCell<Vec<Witness>>,
-    placements: std::cell::RefCell<Vec<(super::RoutineId, super::RoutineId)>>,
     winner: Option<Box<PreparedProgram>>,
     attempts: Cell<usize>,
     refinements: std::cell::RefCell<std::collections::BTreeSet<Refinement>>,
@@ -194,12 +193,6 @@ impl Driver {
         }
     }
 
-    pub fn retain_order(&self, moves: &[(super::RoutineId, super::RoutineId)]) {
-        if self.is_bounded() {
-            self.placements.borrow_mut().extend_from_slice(moves);
-        }
-    }
-
     fn fixed(
         &self,
         source: MirProgram,
@@ -223,22 +216,6 @@ impl Driver {
             )
         });
         let mut prepared = result?;
-        let moves = self.placements.borrow();
-        if !moves.is_empty() {
-            if moves.iter().any(|&(helper, anchor)| {
-                [helper, anchor]
-                    .iter()
-                    .any(|id| !prepared.routines.iter().any(|r| r.id == *id))
-            }) {
-                return Err(vec![MirDiagnostic::routine(
-                    "<selection>",
-                    "missing retained helper or anchor",
-                )]);
-            }
-            materialize::inlining::apply_helper_placements(&mut prepared, &moves);
-            verify::verify_program_at_origin(&prepared, MirPhase::PreEmission, origin)?;
-            prepared = prepared.guard_checkpoint(true);
-        }
         if self
             .witnesses
             .borrow()
@@ -292,9 +269,6 @@ impl Driver {
             selected = materialize::inlining::materialize_traced(
                 &self, input, census, &ordinary, origin, runtime, trace,
             )?;
-            if !self.placements.borrow().is_empty() {
-                selected = selected.guard_checkpoint(true);
-            }
         }
         // An indirect copy expansion can erase the named-read proof needed by
         // scalar captures. In that case the two batches compete at the same

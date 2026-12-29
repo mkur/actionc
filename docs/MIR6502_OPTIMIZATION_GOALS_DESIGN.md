@@ -166,7 +166,7 @@ under all goals. Requested sites retain priority and their eligibility
 rules. The user's image goal still applies.
 
 The [cost walk](../src/mir6502/materialize/inlining_cost.rs) checks
-matching exits, ordered helper calls and relocation effects as well as
+matching exits, ordered helper calls and kernel identity as well as
 timing. A failed walk always declines. A successful walk can establish
 a positive saving, non-regression or inconclusive timing. Only balanced
 can stop early on a missed threshold. Size and speed finish checking all
@@ -174,7 +174,8 @@ regions before using the timing evidence.
 
 * **Balanced** retains today's [inliner](../src/mir6502/materialize/inlining.rs),
   including its positive cycle-saving requirement, early rejections,
-  requested helper placement alternatives and cumulative growth accounting.
+  and cumulative growth accounting. All goals charge two cycles for an
+  untaken relative branch and three for a taken branch, at any placement.
 * **Size** allows a growing caller when the complete image shrinks.
   Keep the existing structural and expansion limits. Compare signed image
   deltas before reducing growth to a nonnegative budget charge. A zero
@@ -192,8 +193,8 @@ regions before using the timing evidence.
 
 Keep the 1,280-byte combined inlining ceiling, existing charge calculation
 and separate automatic and requested ledgers. Check each group against
-the remaining allowance. The early growth estimate, actual expansion
-and helper placement retries must consult the same selected limits.
+the remaining allowance. The early growth estimate and the single
+linked trial consult the same selected limits. Preserve routine order.
 Charge only a committed expansion. A later
 shrink does not replenish the budget. These are inliner limits. Further
 growth-producing selectors need explicit limits and aggregate review

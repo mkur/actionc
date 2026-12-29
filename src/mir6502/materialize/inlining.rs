@@ -614,7 +614,6 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         stats.record_dynamic(*id, format!("leaf-inline-blocked-{reason}"));
     }
     let mut current = program;
-    let mut helper_placements = Vec::new();
     let mut groups = current
         .routines
         .iter()
@@ -724,7 +723,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 growth > limit + GROWTH_MARGIN_PER_SITE * count
             }) {
                 // Preserve the original search window. This group consumes
-                // one trial slot but no growth or helper-placement budget.
+                // one trial slot but no growth budget.
                 trials[policy] += 1;
                 trace.count("inline_early_declines", 1);
                 stats.record_many(caller_id, "leaf-inline-estimated-over-budget", count);
@@ -775,12 +774,8 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 )
             })
         });
-        let Some((mut trial, mut image)) = trial
+        let Some((trial, image)) = trial
             .ok()
-            .map(|mut program| {
-                apply_helper_placements(&mut program, &helper_placements);
-                program
-            })
             .and_then(|p| Image::build_traced(&p, origin, trace).map(|image| (p, image)))
         else {
             stats.record_many(caller_id, "leaf-inline-blocked-unknown", count);
@@ -811,7 +806,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         // All bodies and storage remain in the emitted image: no speculative
         // credit for deleting the original callee, even after its last call.
         let goal = config.optimization_goal;
-        let price = |image: &Image| {
+        let (change, charged, within) = {
             let change = Change::between(
                 (before.bytes.len(), before.occupied_end),
                 (image.bytes.len(), image.occupied_end),
@@ -819,6 +814,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             let caller = image.routine_bytes(caller_id).saturating_sub(before.routine_bytes(caller_id));
             trace.event("inline-layout", || serde_json::json!({
                 "caller":caller_id.0, "callee":callee_id.0,
+                "branch_timing":"untaken-2-taken-3",
                 "caller_before":before.routine_bytes(caller_id), "caller_after":image.routine_bytes(caller_id),
                 "image_delta": change.bytes, "before_end":before.occupied_end, "after_end":image.occupied_end,
             }));
@@ -831,7 +827,6 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             );
             (change, charge, within)
         };
-        let (change, mut charged, within) = price(&image);
         if !within {
             change.report(trace, goal, "inline", None, charged, Err("declined-growth-budget"));
             stats.record_many(caller_id, "leaf-inline-blocked-budget", count);
@@ -863,9 +858,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             .iter()
             .find(|r| r.id == caller_id)
             .unwrap();
-        let evaluate = |trial: &MirProgram, image: &Image, change: Change, charge| {
+        let decision = {
             let timing = saving(
-                before, image, old_caller,
+                before, &image, old_caller,
                 trial.routines.iter().find(|r| r.id == caller_id).unwrap(),
                 callee_id, &expansion.origins, &expansion.sites_by_block,
                 plan.is_some(), goal == OptimizationGoal::Balanced, trace,
@@ -873,75 +868,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             let result = timing.ok_or("declined-cost-uncertain").and_then(|cost| {
                 change.decide(goal, cost, matches!(cost, Timing::Faster(_)), true)
             });
-            change.report(trace, goal, "inline", timing, charge, result);
+            change.report(trace, goal, "inline", timing, charged, result);
             (result, timing)
         };
-        let mut decision = evaluate(&trial, &image, change, charged);
-        if requested && decision.0.is_err() {
-            // Moving a retained kernel changes branch page penalties even if
-            // its instructions are identical. Try bounded placements at existing
-            // routine boundaries after this caller. All references remain IDs;
-            // final emission and the same cost proof decide each alternative.
-            let helpers: std::collections::BTreeSet<_> = census.leaves[&callee_id]
-                .routine
-                .blocks
-                .iter()
-                .flat_map(|b| &b.ops)
-                .filter_map(|op| match op {
-                    MirOp::RuntimeHelper { helper, .. } => Some(*helper),
-                    _ => None,
-                })
-                .collect();
-            let helper_ids: Vec<_> = trial
-                .runtime_helpers
-                .iter()
-                .filter_map(|decl| match decl.target {
-                    MirRuntimeHelperTarget::Routine(id)
-                        if helpers.contains(&decl.helper) && decl.helper.is_wide() =>
-                    {
-                        Some(id)
-                    }
-                    _ => None,
-                })
-                .collect();
-            let anchors = helper_placement_anchors(&trial, caller_id);
-            'placements: for helper in helper_ids {
-                for &anchor in &anchors {
-                    if trials[policy] >= MAX_TRIALS {
-                        break 'placements;
-                    }
-                    if helper == anchor {
-                        continue;
-                    }
-                    let mut alternative = trial.clone();
-                    apply_helper_placements(&mut alternative, &[(helper, anchor)]);
-                    if alternative == trial {
-                        continue;
-                    }
-                    trials[policy] += 1;
-                    stats.record(caller_id, "leaf-inline-layout-trials");
-                    trace.count("inline_layout_trials", 1);
-                    let Some(alternative_image) = Image::build_traced(&alternative, origin, trace) else {
-                        continue;
-                    };
-                    let (delta, charge, within) = price(&alternative_image);
-                    if !within {
-                        delta.report(trace, goal, "inline", None, charge, Err("declined-growth-budget"));
-                        continue;
-                    }
-                    let alternative_decision = evaluate(&alternative, &alternative_image, delta, charge);
-                    if alternative_decision.0.is_ok() {
-                        trial = alternative;
-                        image = alternative_image;
-                        charged = charge;
-                        decision = alternative_decision;
-                        helper_placements.push((helper, anchor));
-                        stats.record(caller_id, "leaf-inline-helper-placement");
-                        break 'placements;
-                    }
-                }
-            }
-        }
         let cycles = match decision.1 {
             Some(Timing::Faster(n)) => Some(n),
             Some(Timing::NoWorse) => Some(0),
@@ -975,56 +904,22 @@ fn select<const OPTIMIZE_TRIALS: bool>(
     }
     maybe_report_peepholes(&current, &stats, config);
     trace.snapshot("inline-selected-source", &current);
-    driver.retain_order(&helper_placements);
     let result = if OPTIMIZE_TRIALS && (driver.is_bounded() || !super::stats::reporting_enabled(config)) {
-        // The winning trial already owns its helper order and any checkpoint
-        // invalidation. Rejected trials never advance this pair.
+        // Rejected trials never advance the winning source and image.
         trace.count("inline_winner_reuses", 1);
         baseline
     } else {
         let replay = trace.child("inline-final-rematerialization", "selected-input-replay");
-        let mut result = trace.count_materializations("inline_replay_materializations", || {
+        trace.count_materializations("inline_replay_materializations", || {
             driver.after(crate::mir6502::selection::Family::Inline,
                 current, config, origin, runtime, true, &replay,
             )
-        })?;
-        apply_helper_placements(&mut result, &helper_placements);
-        result
+        })?
     };
-    trace.event("helper-placement", || serde_json::json!({ "placements": helper_placements.iter().map(|(h,a)| (h.0,a.0)).collect::<Vec<_>>() }));
     crate::mir6502::verify_program_at_origin(&result, MirPhase::PreEmission, origin)?;
     Ok(result)
 
     })
-}
-
-fn helper_placement_anchors(program: &MirProgram, caller: RoutineId) -> Vec<RoutineId> {
-    // Opaque machine routines can fall through or branch with literal offsets
-    // into their neighbors. A routine ID boundary alone does not make their
-    // layout movable. Keep placement trials in the wholly structured prefix,
-    // before any machine block; never split or enter the opaque runtime tail.
-    program.routines.iter()
-        .take_while(|r| !r.blocks.iter().flat_map(|b| &b.ops)
-            .any(|op| matches!(op, MirOp::MachineBlock { .. })))
-        .skip_while(|r| r.id != caller)
-        .skip(1)
-        .map(|r| r.id)
-        .collect()
-}
-
-pub(in crate::mir6502) fn apply_helper_placements(program: &mut MirProgram, placements: &[(RoutineId, RoutineId)]) {
-    for &(helper, anchor) in placements {
-        let Some(index) = program.routines.iter().position(|r| r.id == helper) else {
-            continue;
-        };
-        let routine = program.routines.remove(index);
-        let index = program
-            .routines
-            .iter()
-            .position(|r| r.id == anchor)
-            .expect("retained layout anchor");
-        program.routines.insert(index, routine);
-    }
 }
 
 #[cfg(test)]
@@ -1046,17 +941,6 @@ mod tests {
     }
 
     const SOURCE: &str = "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN";
-
-    #[test]
-    fn helper_placement_cannot_split_raw_branch_or_fallthrough_routines() {
-        let program = lower("PROC Caller() RETURN PROC Next() RETURN \
-            PROC RawBranch=*() [$D0 $02] PROC RawTail=*() [$EA $EA $60] \
-            PROC Later() RETURN PROC Main() RETURN");
-        let id = |name| program.routines.iter().find(|r| r.name == name).unwrap().id;
-        assert_eq!(helper_placement_anchors(&program, id("Caller")), [id("Next")]);
-        assert!(helper_placement_anchors(&program, id("RawBranch")).is_empty());
-        assert!(helper_placement_anchors(&program, id("Later")).is_empty());
-    }
 
     #[test]
     fn costed_pipeline_accepts_small_leaf_and_keeps_original_body() {
