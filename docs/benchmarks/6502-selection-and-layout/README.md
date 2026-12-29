@@ -176,3 +176,22 @@ For both `-O2` controls the ordinary compiler and the filtered trace
 produced identical XEX bytes. With a zero-byte journal both also matched
 the filtered run's XEX, diagnostics and complete work counters. Focused tests cover failed verification before layout, immutable
 owner reuse, nested requests, rejection, and layout-only competition.
+
+## First standalone instruction inventory
+
+[forward.act](forward.act) isolates the direct byte argument case. Keep
+parameter-home selection and late cleanup off to inspect the input to
+forwarding. The three global bytes have fixed addresses. The caller has
+one inline parameter byte. There is no embedded runtime or machine block.
+
+| Routine | Ordinary forms at this boundary |
+|---|---|
+| Observe | Store A and X to fixed addresses, return |
+| Forward | Save A to the parameter home, load zero into A, reload X from that home, tail jump to Observe |
+| Main | Load A from the fixed input, tail jump to Forward |
+
+Forwarding keeps the ABI store and inserts TAX before loading zero. The
+body shrinks from 11 bytes to 9. A later placement can change the home
+and the saving. [Selection records](../../../src/mir6502/emit/plan/mod.rs)
+use MIR IDs and operation indices. The optional path declines uncovered
+forms. Labels and source names are rendered only at the writer boundary.

@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod plan;
 mod sargs;
 use std::collections::{HashMap, HashSet};
 
