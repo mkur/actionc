@@ -1,6 +1,11 @@
 # MIR6502 compiler performance refactor
 
-29 December 2026 · Proposed · Standalone · [Implementation plan](MIR6502_COMPILER_PERFORMANCE_IMPLEMENTATION_PLAN.md) · [Routine reuse design](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md#ownership-and-memory)
+29 December 2026 · Standalone · [Implementation plan](MIR6502_COMPILER_PERFORMANCE_IMPLEMENTATION_PLAN.md) · [Routine reuse design](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md#ownership-and-memory)
+
+The [standalone measurements](benchmarks/6502-compiler-performance/README.md)
+show that the first six slices reduced full-game compile time by 10.7%
+and TN compile time by 10.1% at `-O2`. Allocation requests fell by 31.2%
+and 29.4%. The estimates below describe the original profile.
 
 **Start by reducing the cost of describing what one 6502 instruction
 reads and writes.** Two helpers that grow short vectors account for an
@@ -64,9 +69,9 @@ are included in the first row.
 | [Control-flow graphs](../src/mir6502/analysis/cfg.rs) | 7.2% | 8.9% |
 | [Shared dataflow solver](../src/analysis/dataflow.rs) | 6.0% | 9.5% |
 
-All sampled requests from the [two helpers](../src/mir6502/analysis/effects.rs#L2034)
+All sampled requests from the [two helpers](../src/mir6502/analysis/effects.rs#L2037)
 were initial vector allocations of 32 and 48 bytes respectively. A
-[single read](../src/mir6502/analysis/effects.rs#L1592) can allocate three
+[single read](../src/mir6502/analysis/effects.rs#L1595) can allocate three
 vectors for the accessed range, the point read and the referenced storage.
 Each answers a different query. A first allocation tells us nothing about
 the final number of entries. Measure that distribution before choosing
@@ -127,7 +132,7 @@ separately. Reprofile before moving to a more expensive form of reuse.
    Record calls to `classify_op`, final collection lengths by field,
    snapshot builds, actual solver runs and peak memory. Keep timing,
    allocation tracing and compiler counters in separate runs.
-2. **Remove duplicate classification.** [Entry flag analysis](../src/mir6502/analysis/machine_liveness.rs#L483)
+2. **Remove duplicate classification.** [Entry flag analysis](../src/mir6502/analysis/machine_liveness.rs#L490)
    classifies an operation and calls `op_transfer`, which classifies it
    again. Pass the same summary to both computations. Test incoming carry,
    unknown flag effects and preserved registers across calls.

@@ -36,13 +36,21 @@ def summarize(path, names):
         stack.append(names.get(symbol, symbol) if lib == 'actionc' else lib)
         exclusive[tuple(stack)] += int(samples)
     inclusive, leaf = Counter(), Counter()
+    proposals, resumes = Counter(), Counter()
     for frames, count in exclusive.items():
         if 'actionc::cli::run_compiler' in frames:
             assert count >= 0
             leaf[frames[-1]] += count
-            inclusive.update({name: count for name in set(frames)})
+            hits = {name: count for name in set(frames)}
+            inclusive.update(hits)
+            # Other replays can also resume an image. Report both scopes.
+            if 'actionc::mir6502::parameter_homes::try_proposal' in hits:
+                proposals.update(hits)
+            if 'actionc::mir6502::preparation::resume_image' in hits:
+                resumes.update(hits)
     assert leaf.total()
-    return dict(samples=leaf.total(), inclusive=inclusive, leaf=leaf)
+    return dict(samples=leaf.total(), inclusive=inclusive, leaf=leaf,
+                proposals=proposals, resumes=resumes)
 
 
 def profile(work, label):

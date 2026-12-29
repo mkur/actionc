@@ -1,6 +1,11 @@
 # MIR6502 compiler performance implementation plan
 
-29 December 2026 · Proposed · Standalone · [Refactor note and M4 Pro profiles](MIR6502_COMPILER_PERFORMANCE_REFACTOR.md)
+29 December 2026 · Standalone · [Refactor note and M4 Pro profiles](MIR6502_COMPILER_PERFORMANCE_REFACTOR.md)
+
+The [standalone report](benchmarks/6502-compiler-performance/README.md)
+records the outcome of each slice against the reference at `9d66a132`.
+The links below point to the current implementation. The plan describes
+the starting point and the alternatives considered.
 
 **Keep every optimization decision and produce the same XEX.** First
 remove duplicate instruction classification in entry-flag analysis. Change storage
@@ -107,7 +112,7 @@ extract the body of `op_transfer` that consumes an already classified
 operation. Pass it the operation, a borrowed `MirOpEffectSummary` and
 the current callee summaries. Keep the existing ordinary entry point.
 
-Have [`entry_flag_transfer`](../src/mir6502/analysis/machine_liveness.rs#L483)
+Have [`entry_flag_transfer`](../src/mir6502/analysis/machine_liveness.rs#L490)
 classify once and use that helper with the same conservative callee
 defaults as today. Apply the extra entry-flag observations afterwards.
 Preserve the custom call transfer path, which can bypass classification.
@@ -122,7 +127,7 @@ at `$3000` and `$41C7` with standalone output. Reconcile the drop in
 
 ## 3. Remove small allocations from memory effects
 
-Start from the six lists in [`MirMemoryEffects`](../src/mir6502/analysis/effects.rs#L159).
+Start from the six lists in [`MirMemoryEffects`](../src/mir6502/analysis/effects.rs#L162).
 For each, publish the frequency of lengths 0, 1, 2 and greater, peak
 length, first allocations, growth and bytes copied. Count ordinary,
 post-home and terminator results separately. The observed 32-byte and
@@ -136,7 +141,7 @@ post-home and terminator results separately. The observed 32-byte and
 Start with a safe empty, single-element and vector representation for
 fields where one element covers the common case. Compare a larger inline
 capacity only if the distribution supports it. Keep a growable fallback.
-Keep uniqueness in the [existing insertion helpers](../src/mir6502/analysis/effects.rs#L2034).
+Keep uniqueness in the [existing insertion helpers](../src/mir6502/analysis/effects.rs#L2037).
 Preserve borrowed iteration, owned iteration, equality and cloning. Audit
 consumers for accidental conversion back to a vector. Leave sparse fields
 alone when larger summaries would cost more to initialize or move.
@@ -144,7 +149,7 @@ alone when larger summaries would cost more to initialize or move.
 **Exit check.** Run the same classifier with the original vector storage
 and the candidate representation in test builds. Compare every logical
 field, including order, after both ordinary classification and
-[post-home argument reads](../src/mir6502/analysis/effects.rs#L1712).
+[post-home argument reads](../src/mir6502/analysis/effects.rs#L1715).
 Exercise duplicate insertion before and after overflow, byte and word
 reads, overlapping ranges, conditional high-byte writes, spilled values,
 address-only references, volatile memory and calls with many arguments.
@@ -155,15 +160,15 @@ ordered sets in a separate experiment only if the new profile warrants it.
 ## 4. Share local analysis inputs within one snapshot
 
 Measure how often the same [post-home snapshot](../src/mir6502/analysis/posthome.rs#L104)
-serves both home liveness and reaching definitions. Today
+serves both home liveness and reaching definitions. In the reference,
 [`MirHomeLiveness`](../src/mir6502/analysis/home_liveness.rs#L107) and
 [`MirHomeDefinitions`](../src/mir6502/analysis/home_definitions.rs#L162)
 each collect the set of observable storage locations and then compute
 each instruction's reads and writes against that set.
 
 1. If most requests reach only one consumer, first measure duplicate
-   classification between [collecting homes](../src/mir6502/analysis/home_liveness.rs#L334)
-   and [building transfers](../src/mir6502/analysis/home_liveness.rs#L447).
+   classification between [collecting homes](../src/mir6502/analysis/home_liveness.rs#L335)
+   and [building transfers](../src/mir6502/analysis/home_liveness.rs#L452).
    Try retaining only the home and address facts needed for the second
    walk. Expand unknown accesses after the complete set of homes is known.
 2. Where both consumers run, build their common inputs lazily in the
@@ -176,7 +181,7 @@ each instruction's reads and writes against that set.
    terminator reads and return homes. Keep base effects distinct from
    post-home effects, where a call reads its prepared arguments.
 
-**Exit check.** Extend the [lazy snapshot test](../src/mir6502/analysis/posthome.rs#L177).
+**Exit check.** Extend the [lazy snapshot test](../src/mir6502/analysis/posthome.rs#L205).
 Request neither analysis, each one alone and both in either order. Compare
 all site queries with fresh construction. Exercise a loop, an unreachable
 block, overlapping call arguments, opaque reads and possible writes that
@@ -192,20 +197,20 @@ again. Count routine visits, CFG constructions, register preservation
 solves, state copies and operations replayed by site queries. Select
 independently measurable changes from the following candidates.
 
-- **5a. Reduce temporary storage.** [Register preservation](../src/mir6502/analysis/known_callees.rs#L762)
+- **5a. Reduce temporary storage.** [Register preservation](../src/mir6502/analysis/known_callees.rs#L752)
   copies the solver's output into another map. Try reading `out_state`
   directly for reachable returns. Measure the cost of retaining the input
   states too. If scratch vectors dominate instead, reuse their capacity
   within one solve and clear their contents between routines. Preserve
   missing-state fallbacks.
 - **5b. Read return facts once.** [Routine summaries](../src/mir6502/analysis/known_callees.rs#L592)
-  query A and the N/Z value separately at a return. Each query currently
-  [replays the block](../src/mir6502/analysis/machine_values.rs#L399).
+  originally queried A and the N/Z value separately at a return. Each query
+  [replayed the block](../src/mir6502/analysis/machine_values.rs#L420).
   Compare a single paired query against both original queries. For a
   reachable `Return`, test whether the solved block outputs supply both
   values directly. A site query observes state before the terminator.
-  Prove preservation of [A](../src/mir6502/analysis/machine_values.rs#L1227)
-  and [flags](../src/mir6502/analysis/machine_values.rs#L1246) before using
+  Prove preservation of [A](../src/mir6502/analysis/machine_values.rs#L1248)
+  and [flags](../src/mir6502/analysis/machine_values.rs#L1267) before using
   output facts. Keep the general site query for other terminators.
 - **5c. Reuse a CFG across rounds if repeated builds remain expensive.**
   Tie it to the exact immutable routine view used by this solve, including

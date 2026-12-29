@@ -272,10 +272,12 @@ crowding the active reference set.
   - [Implementation plan](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_IMPLEMENTATION_PLAN.md)
     with independent checks for output equivalence, code quality and compile time.
 - [MIR6502 compiler performance refactor](MIR6502_COMPILER_PERFORMANCE_REFACTOR.md)
-  - M4 Pro standalone profiles and proposed changes to reduce allocation
+  - M4 Pro standalone profiles and changes to reduce allocation
     and repeated analysis while preserving optimization decisions and XEX bytes.
   - [Implementation plan](MIR6502_COMPILER_PERFORMANCE_IMPLEMENTATION_PLAN.md)
-    with six slices, focused checks and before-and-after measurements.
+    with six slices and focused checks.
+  - [Standalone benchmark results](benchmarks/6502-compiler-performance/README.md)
+    with before-and-after timings, allocation counts and output comparisons.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

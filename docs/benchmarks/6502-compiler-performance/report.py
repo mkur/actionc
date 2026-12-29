@@ -4,13 +4,42 @@ from pathlib import Path
 import sys
 
 from run import rows, summarize
-from workload import CASES, HERE, matrix
+from workload import CASES, HERE, compare, jobs, matrix
+
+
+def controls(work, stem):
+    """Publish one result per standalone job only after both builds agree."""
+    assert stem.startswith('A')
+    pair = stem[:2]
+    totals = rows(work/(stem+'-counts.jsonl'))
+    results = []
+    for case, goal, _ in jobs(work, True):
+        group = [r for r in totals if r['case'] == case and r['goal'] == goal]
+        assert [r['build'] for r in group] == list(pair)
+        a, b = group
+        assert {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)} == {'build'}
+        for suffix in ('.xex', '.asm', '.log', '.events.json'):
+            compare(work, pair[1], case, goal, suffix)
+        base = work/'A'/goal
+        events = json.loads((base/(case+'.events.json')).read_text())
+        xex = base/(case+'.xex')
+        assert matrix.digest(xex) == a['sha256']
+        results.append(dict(case=case, goal=goal, xex=xex.stat().st_size,
+                            materializations=a['materializations'],
+                            rewrite_analysis_builds=a['rewrite_analysis_builds'],
+                            sha256=a['sha256'], listing=matrix.digest(base/(case+'.asm')),
+                            diagnostics=matrix.digest(base/(case+'.log')),
+                            decisions=events['decisions']))
+    assert len(results) == 9
+    return results
 
 
 def publish(work, pairs):
     timings, totals = [], []
     for stem in pairs:
         pair = stem[:2]
+        if stem.endswith('-final'):
+            matrix.write(HERE/'controls.csv', controls(work, stem))
         for path in [work/(stem+'.jsonl'), *sorted(work.glob(stem+'-*-repeat.jsonl'))]:
             order = pair if path.stem == stem else pair[::-1]
             for row in summarize(rows(path), order):

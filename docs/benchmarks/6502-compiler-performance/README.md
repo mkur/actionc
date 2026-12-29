@@ -4,6 +4,62 @@
 · [Plan](../../MIR6502_COMPILER_PERFORMANCE_IMPLEMENTATION_PLAN.md)
 · [Paired timings](timing.csv) · [Work per build](work.csv)
 
+## Standalone results
+
+Build H (`b95bc4a2`) produced the same [nine standalone outputs](controls.csv)
+as A (`9d66a132`). Full and practice Mr. Robot and TN match at `-O2`,
+`-O3` and `-Os`. XEX files, listings, diagnostics, ordered decision hashes
+and phase counters agree. All 21 Mr. Robot VM tests passed, as did the
+standalone TN tagging, panel and file-copy test.
+
+| Standalone | Goal | A median (range), s | H median (range), s | Time saved |
+|---|---|---:|---:|---:|
+| Full game | `-O2` | 6.135 (6.117–6.145) | 5.478 (5.475–5.492) | 10.7% |
+| Full game | `-O3` | 6.116 (6.089–6.116) | 5.484 (5.459–5.487) | 10.3% |
+| Full game | `-Os` | 6.243 (6.239–6.244) | 5.581 (5.572–5.582) | 10.6% |
+| TN | `-O2` | 1.736 (1.729–1.739) | 1.560 (1.559–1.563) | 10.1% |
+| TN | `-O3` | 1.738 (1.738–1.739) | 1.564 (1.564–1.567) | 10.0% |
+| TN | `-Os` | 1.902 (1.900–1.903) | 1.706 (1.700–1.713) | 10.3% |
+| Practice | `-O2` | 5.372 (5.365–5.378) | 4.743 (4.741–4.747) | 11.7% |
+| Practice | `-O3` | 5.369 (5.366–5.381) | 4.749 (4.745–4.761) | 11.6% |
+| Practice | `-Os` | 5.497 (5.495–5.528) | 4.841 (4.836–4.848) | 11.9% |
+
+The table uses fresh paired measurements of A and H. See
+[timing.csv](timing.csv) for the full ranges, CPU times, maximum
+resident memory in KiB and intermediate pairs. Time reductions use A as
+the denominator. The intermediate targets of 3.0 s for the full game
+and 0.8 s for TN remain open.
+
+| Compiler work at `-O2` | Full game A → H | TN A → H |
+|---|---:|---:|
+| Allocation requests | 112,838,054 → 77,610,151 | 32,058,684 → 22,638,438 |
+| Requested bytes | 15,676,532,871 → 14,026,869,947 | 5,175,248,052 → 4,732,614,714 |
+| Peak live bytes | 115,005,204 unchanged | 63,916,217 unchanged |
+| Base classifications | 20,393,439 → 17,918,359 | 5,803,991 → 5,151,304 |
+| Replayed operations | 2,556,375 → 1,862,985 | 451,496 → 242,232 |
+| Dataflow solves | 124,421 → 122,145 | 61,936 → 60,808 |
+
+Inline storage for effect lists accounts for 31.2 million of the 35.2
+million requests removed from the game and 8.5 million of the 9.4
+million removed from TN. Many of these allocations were small. Requests
+fell by 31.2% and 29.4%, while cumulative bytes fell by 10.5% and 8.6%.
+
+Process memory varied more than the live allocation count. At `-O2` the
+game's maximum RSS fell from 237,344 to 213,120 KiB. TN's maximum rose
+from 115,232 to 131,776 KiB in the first pair and fell from 124,336 to
+108,848 KiB in reverse order. Across 21 measured TN runs per build,
+including all goals and repeats, median peak RSS fell from 110,672 to
+108,288 KiB. The highest single observation rose from 129,120 to 131,776
+KiB. The increase was not consistent across runs.
+
+The final worker profiles contain 4,737 samples for the game and 1,309
+for TN. Resuming candidate images remains expensive at 46.9% and 43.5%
+of samples. Callee exit analysis accounts for 16.4% and 28.7%. Allocator
+functions are the leaf frame in 23.8% and 27.1%. These figures overlap.
+The next experiment worth measuring is sharing immutable exit summaries
+between consumers of one unchanged candidate at the same origin. Keep
+each consumer's bindings and mutable entry analysis local.
+
 ## 1. Reference
 
 A and B are independent locked release builds of `9d66a132` on an
@@ -84,6 +140,32 @@ or slowdown above 2% triggers a reverse-order repeat. Pass all pair names
 to the reporter to retain earlier results. For final qualification use
 `compare` with A first and `--final` and append the pair name with suffix
 `-final` to the report arguments. All jobs require standalone output.
+
+| Build | Source | Change |
+|---|---|---|
+| A and B | `9d66a132` | Same compiler, independent builds |
+| C | `640c8d0d` | Entry flag classification |
+| D | `061c4966` | Storage identities |
+| E | `4549f2db` | Memory ranges |
+| F | `569c985f` | Post-home transfers |
+| G | `cca61837` | Callee return values |
+| H | `b95bc4a2` | Deferred residence facts |
+
+Use the current benchmark scripts for all revisions. For example, keep
+them in a separate checkout and run them from the source tree under test.
+Run the final comparison and publish all pairs with the following commands.
+
+```sh
+python3 "$p/run.py" "$w" compare AH --final
+python3 "$p/report.py" "$w" AB BC CD DE EF FG GH AH-final
+```
+
+For the additional RSS check, the [serial driver](../6502-bounded-selection/measure.py)
+ran TN once more at each goal in HA order. The `-Os` repeat exceeded
+5% spread, so the driver ran it again in AH order. The reporter picks up
+`AH-final-tn-standalone-<goal>-repeat.jsonl` automatically. Append
+`AH-rss` to the report arguments to include the last `AH-rss.jsonl`
+pair. These observations are separate from the main comparison.
 
 ## 2. Entry flags
 
@@ -171,17 +253,21 @@ state or caching callee graphs.
 
 ## 6. Placement trials
 
-In G, 1,387 game and 539 TN worker samples were inside a resumed
-placement image. The table counts inclusive frames within proposals.
-Verification can run during emission, so the columns overlap.
+The macOS profile of G groups samples under `try_proposal` and
+`resume_image`. Replaying an image can also occur outside a proposal.
+Each column counts samples that contain the indicated frame, so the
+columns overlap. For example, emission can call the verifier.
 
-| Standalone `-O2` | Resume core | Callee exits | Verify bindings | Emit with layout | Prefix hits / executions |
-|---|---:|---:|---:|---:|---:|
-| Full game | 439 | 328 | 229 | 250 | 581 / 429 |
-| TN | 161 | 199 | 138 | 118 | 66 / 225 |
+| Standalone `-O2` scope | Samples | Resume core | Callee exits | Residence calls | Storage checks | Verify MIR | Emit with layout |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Game proposals | 1,414 | 439 | 328 | 122 | 17 | 229 | 250 |
+| Game resumed images | 2,093 | 664 | 527 | 226 | 30 | 397 | 391 |
+| TN proposals | 550 | 161 | 199 | 116 | 13 | 138 | 118 |
+| TN resumed images | 539 | 161 | 199 | 116 | 13 | 138 | 118 |
 
-Prefix counts cover the full compile. The game accepted a parameter
-placement and a cross-call placement. TN accepted a cross-call placement.
+Across the whole compile, the game has 581 routine prefix hits and 429
+executions. TN has 66 hits and 225 executions. Both accepted a
+cross-call placement. The game also accepted a parameter placement.
 A separate run compared the whole MIR program, entry stage and origin at
 each construction of `ResidenceCalls`. There were 18 distinct inputs for
 33 requests in the game and 14 for 27 in TN. Repeats include different
