@@ -1,6 +1,8 @@
 //! Program transactions for costed scalar leaf expansion, before ABI lowering.
 #[path = "inlining_direct.rs"]
 pub(super) mod direct;
+#[path = "inlining_observation.rs"]
+mod observation;
 use std::collections::BTreeMap;
 
 use super::inlining_cost::{Image, saving};
@@ -269,12 +271,19 @@ fn expand_planned(
         let continuation = if route.is_none() {
             Some(MirBlockId(fresh(&mut next_block, caller)?))
         } else { None };
-        let blocks = leaf
+        let mut blocks = leaf
             .routine
             .blocks
             .iter()
             .map(|b| Ok((b.id, MirBlockId(fresh(&mut next_block, caller)?))))
             .collect::<Result<BTreeMap<_, _>, Vec<MirDiagnostic>>>()?;
+        if let Some(site) = route {
+            for b in &leaf.routine.blocks {
+                if let Some(exit) = site.bypass(b) {
+                    blocks.insert(b.id, exit.target);
+                }
+            }
+        }
         let temps = leaf
             .routine
             .temps
@@ -287,6 +296,9 @@ fn expand_planned(
             .collect::<Result<Vec<_>, _>>()?;
         let mut cloned = Vec::new();
         for original in &leaf.routine.blocks {
+            if route.is_some_and(|s| s.bypass(original).is_some()) {
+                continue;
+            }
             let mut block = original.clone();
             block.id = blocks[&original.id];
             block.label = format!(
@@ -335,6 +347,9 @@ fn expand_planned(
                     if let Some(site) = route {
                         let exit = site.exits.iter().find(|e| e.block == Some(original.id))
                             .expect("complete return coverage");
+                        if exit.omit() {
+                            block.ops.pop();
+                        }
                         block.terminator = MirTerminator::Jump(MirEdge::plain(exit.target));
                         origins.insert(block.id, parent);
                         cloned.push(block);
@@ -367,7 +382,7 @@ fn expand_planned(
             origins.insert(block.id, parent);
             cloned.push(block);
         }
-        if leaf.routine.inline.requested() && cloned.len() == 1 {
+        if route.is_none() && leaf.routine.inline.requested() && cloned.len() == 1 {
             // A straight-line body needs no CFG boundary. Fresh capture and
             // clone IDs make these copies simultaneous without scratch homes;
             // ordinary local copy propagation can then remove redundant moves.
@@ -686,6 +701,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         let leaf = &census.leaves[&callee_id];
         let mut plan = (config.enable_peepholes && config.enable_boolean_returns)
             .then(|| direct::plan(&current.routines[caller_index], leaf)).flatten();
+        if let Some(plan) = &mut plan {
+            observation::prove(&current, caller_id, origin, plan, trace);
+        }
         if !requested && let Some(image) = &baseline_image {
             let allowance = remaining_growth(
                 growth_budget(config.optimization_goal, false),

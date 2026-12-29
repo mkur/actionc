@@ -29,6 +29,24 @@ pub(in crate::mir6502::materialize) struct Exit {
     pub block: Option<MirBlockId>,
     pub byte: u8,
     pub target: MirBlockId,
+    pub(super) proof: Option<Result<(), super::observation::Evidence>>,
+}
+
+impl Exit {
+    pub(in crate::mir6502::materialize) fn omit(&self) -> bool {
+        matches!(self.proof, Some(Ok(())))
+    }
+}
+
+impl Site {
+    pub(in crate::mir6502::materialize) fn bypass(&self, b: &MirBlock) -> Option<&Exit> {
+        if b.ops.len() != 1 || !b.params.is_empty() {
+            return None;
+        }
+        self.exits
+            .iter()
+            .find(|e| e.block == Some(b.id) && e.omit())
+    }
 }
 
 #[derive(Debug)]
@@ -120,6 +138,7 @@ fn shape(b: &MirBlock, i: usize, values: &[(Option<MirBlockId>, u8)]) -> Option<
         .map(|&(block, byte)| Exit {
             block,
             byte,
+            proof: None,
             target: if comparison.evaluate(byte) {
                 then_edge.target
             } else {
@@ -242,8 +261,15 @@ pub(super) fn expand_tree(
 ) -> Result<Vec<MirBlock>, Vec<MirDiagnostic>> {
     let parent = caller.blocks[block_index].id;
     let mut exits = Vec::new();
+    let mut targets = [parent; 2];
     for exit in &site.exits {
+        let target = &mut targets[usize::from(exit.byte)];
+        if exit.omit() {
+            *target = exit.target;
+            continue;
+        }
         let id = MirBlockId(fresh(next_block, caller)?);
+        *target = id;
         exits.push(MirBlock {
             id,
             label: format!("inline_return_{}", id.0),
@@ -270,8 +296,8 @@ pub(super) fn expand_tree(
     let mut tests = Vec::with_capacity(leaves);
     super::super::boolean_returns::wire(
         tree,
-        exits[1].id,
-        exits[0].id,
+        targets[1],
+        targets[0],
         &mut |_, op, _, right, yes, no| {
             let (id, temp) = ids.pop().expect("one ID per proved comparison");
             tests.push(MirBlock {
@@ -373,7 +399,8 @@ impl Plan<'_> {
                 "block":block.0, "op":site.index, "compare":format!("{:?}",site.comparison.op),
                 "literal":site.comparison.literal, "reversed":site.comparison.reversed,
                 "return":exit.block.map(|b|b.0), "byte":exit.byte, "target":exit.target.0,
-                "slot":self.slot.0, "write":true,
+                "slot":self.slot.0, "write":!exit.omit(),
+                "blocker":exit.proof.and_then(Result::err).map(|e|e.detail()),
             }))
             })
             .collect()

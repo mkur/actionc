@@ -282,3 +282,25 @@ fn branch_on_known_results_preserves_exact_bytes_and_argument_effects() {
         }
     }
 }
+
+#[test]
+fn branch_overwrites_keep_the_other_arms_public_result() {
+    use actionc::compiler::OptimizationGoal::Balanced;
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for (body,test) in [
+            ("IF x=3 THEN RETURN(3) FI RETURN(9)", "=3"),
+            ("RETURN(x=3 OR x=9)", "=1"),
+            ("IF x=3 THEN RETURN(3) FI IF x=9 THEN RETURN(9) FI RETURN(255)", "<10"),
+        ] {
+            for arm in ["result=slot", "slot=10 result=slot"] {
+                let source = format!("BYTE raw=$600,result=$601,slot=$A0
+                    INLINE BYTE FUNC Pick(BYTE x) {body}
+                    PROC Main()
+                      IF Pick(raw){test} THEN {arm} ELSE slot=8 FI
+                    RETURN");
+                let run = |inline| run_bytes(&source, runtime, Balanced, inline, 0x3000);
+                assert_eq!(run(true).1, run(false).1, "{runtime:?} {source}");
+            }
+        }
+    }
+}

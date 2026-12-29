@@ -621,3 +621,115 @@ fn direct_linked_choice_matches_unpruned_search() {
         );
     }
 }
+
+fn proved_exits(source: &str, caller: usize) -> Vec<(u8, bool)> {
+    let mut p = modern_trial_program(source);
+    let census = analyze(&p);
+    let leaf = &census.leaves[&RoutineId(0)];
+    let mut plan = direct::plan(&p.routines[caller], leaf).unwrap();
+    observation::prove(
+        &p,
+        p.routines[caller].id,
+        0x3000,
+        &mut plan,
+        &crate::mir6502::trace::Trace::disabled(),
+    );
+    let mut r = p.routines[caller].clone();
+    expand_planned(&mut r, leaf, Some(&plan)).unwrap();
+    assert!(direct::valid(&p.routines[caller], &r, &plan));
+    let decisions = plan
+        .sites
+        .values()
+        .flat_map(|s| &s.exits)
+        .map(|e| (e.byte, e.omit()))
+        .collect();
+    p.routines[caller] = r;
+    crate::mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
+    decisions
+}
+
+#[test]
+fn direct_overwrite_is_required_before_any_observation() {
+    let probe = |body: &str| {
+        format!(
+            "BYTE raw=$600,result=$601,slot=$A0 CARD pair=$9F
+        BYTE FUNC Pick(BYTE x) IF x=3 THEN RETURN(3) FI RETURN(9)
+        PROC Main() IF Pick(raw)=3 THEN {body} ELSE slot=8 FI RETURN"
+        )
+    };
+    for (body, omit) in [
+        ("slot=6", true),
+        ("pair=700", true),
+        ("result=slot slot=6", false),
+        ("slot==+1", false),
+        ("IF raw=4 THEN slot=6 FI", false),
+        ("IF raw#5 THEN slot=6 ELSE slot=7 FI", true),
+        ("result=pair RSH 8 slot=6", false),
+        ("WHILE raw#0 DO raw==-1 OD slot=7", false),
+        ("WHILE raw#0 DO result=slot OD slot=7", false),
+    ] {
+        assert_eq!(
+            proved_exits(&probe(body), 1),
+            [(3, omit), (9, true)],
+            "{body}"
+        );
+    }
+    let indirect = probe("result=ptr^ slot=6").replace("CARD pair", "BYTE POINTER ptr CARD pair");
+    assert_eq!(proved_exits(&indirect, 1), [(3, false), (9, true)]);
+    let shared = probe("result=slot")
+        .replace("BYTE FUNC", "INLINE BYTE FUNC")
+        .replace("RETURN(9)", "IF x=9 THEN RETURN(9) FI RETURN(255)")
+        .replace("Pick(raw)=3", "Pick(raw)<10");
+    assert_eq!(
+        proved_exits(&shared, 1),
+        [(3, false), (9, false), (255, true)]
+    );
+    let looped = probe("result=slot").replace(
+        "IF Pick(raw)=3 THEN result=slot ELSE slot=8 FI",
+        "DO IF Pick(raw)=3 THEN raw==-1 FI IF Pick(result)=3 THEN result==+1 FI OD",
+    );
+    assert!(proved_exits(&looped, 1).iter().all(|(_, omitted)| !omitted));
+}
+
+#[test]
+fn direct_selected_overwrites_drop_only_private_stores() {
+    use crate::mir6502::trace::Mir6502Trace;
+    for s in [PICK, TEST_BRANCH] {
+        let source = format!(
+            "BYTE slot=$A0 {}",
+            s.replace("result=5 FI", "result=5 FI slot=77")
+        );
+        let session = Mir6502Trace::default();
+        let selected = inline_trial::<true>(&source, &session.context());
+        let events = session.events();
+        let proposal = events
+            .iter()
+            .find(|e| e.kind == "inline-expansion")
+            .unwrap();
+        assert!(
+            proposal.data["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| r["write"] == false),
+            "{proposal:?}"
+        );
+        assert_eq!(calls_to(&selected, RoutineId(0)), 0, "{source}");
+        let image = Image::build(&selected, 0x3000).unwrap();
+        let stores = |owner| {
+            image
+                .blocks
+                .iter()
+                .filter(|(r, _, _)| *r == owner)
+                .map(|(_, _, range)| {
+                    image.bytes[range.clone()]
+                        .windows(2)
+                        .filter(|bytes| *bytes == [0x85, 0xa0])
+                        .count()
+                })
+                .sum::<usize>()
+        };
+        assert_eq!(stores(RoutineId(1)), 1);
+        assert_eq!(stores(RoutineId(0)), 2);
+    }
+}

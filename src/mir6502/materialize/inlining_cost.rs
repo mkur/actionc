@@ -193,7 +193,15 @@ impl Image {
             let capture = 3;
             let bytes = plan.tree.as_ref().map_or(body, |(_, n)| 4 * n + 2 * 4);
             return Some(plan.sites.values().map(|site| {
-                (capture + bytes + 3 * site.exits.len()).saturating_sub(3)
+                let writes = site.exits.iter().filter(|exit| exit.omit()).count();
+                let bypassed = if plan.tree.is_some() {
+                    writes
+                } else {
+                    template.blocks.iter().filter(|b| site.bypass(b).is_some()).count()
+                };
+                // Remove the immediate and its STA, and a transfer only
+                // when the entire publication block disappears.
+                (capture + bytes + 3 * (site.exits.len() - bypassed)).saturating_sub(3 + 4 * writes)
             }).sum());
         }
         // A terminal Boolean tree can retain its shared outcomes in a
