@@ -964,10 +964,6 @@ substitute.
 
 ### Delayed callee analysis
 
-The [loop register proposal](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
-would move eligible local counter choices ahead of the first publication
-below. All compatibility checks after publication would remain in force.
-
 With `enable_delayed_callee_analysis`, MIR6502 defers the first publication of native callee
 summaries for core rewrites until block-local spills have physical zero-page
 addresses. The [allocation audit](benchmarks/6502-zp-allocation-audit/README.md)
@@ -985,8 +981,8 @@ keep the same validation boundaries after publication.
 | Boundary | Delayed policy |
 |---|---|
 | `post-home` | Leave the scope unpublished. Pass the existing conservative `MirKnownCalleeSummaries::default()` to structural and cleanup rewrites. Continue mandatory lowering, local analysis, spill remapping and physical slot allocation. |
-| `post-zp-remapping` | Build the first bundle with `analyze_for_rewriting` on the complete remapped program, including current physical bindings. Use it for call-result ZP reuse. |
-| `post-call-result-zp-reuse` | Refresh against the published bundle. Check the full contract on change. Run deferred word-result placement before later CFG, register, flag and dead-definition rewrites. |
+| `post-zp-remapping` | Finish eligible leaf loop register choices after physical slot allocation. Build the first bundle with `analyze_for_rewriting` on the complete program, including these clobbers and current physical bindings. Use it for call-result ZP reuse. |
+| `post-call-result-zp-reuse` | Validate early loop layout and bindings. Refresh against the published bundle. Check the full contract on change. Run deferred word-result placement before later CFG, register, flag and dead-definition rewrites. |
 | `core-output` | After resolving address consumers, validate the final candidate against the last published guarantees before returning it. |
 
 Before publication, treat native callee effects as unknown wherever the
@@ -996,6 +992,14 @@ requirements or returns a specific value. Decline rewrites that need those
 guarantees. Consumers must not reconstruct them privately, borrow a previous
 candidate's facts or substitute an immutable, residence or source-home analysis.
 Local proofs and independently established ABI and helper obligations still apply.
+
+For [early loop register choices](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md),
+compare the entire planning layout and the selected routines' physical ZP
+allocations with the first publication before replacing it. A mismatch or
+missing evidence discards the checked attempt. Keep the late selector for
+newly exposed loops. If it weakens any published guarantee, restore the
+checkpoint and retry once with conservative facts. Early analysis and the
+retry use only the late selector.
 
 Word-result placement can use a callee's exit accumulator to avoid reloading
 the high byte. Run this pass once, at `post-home` with early analysis or

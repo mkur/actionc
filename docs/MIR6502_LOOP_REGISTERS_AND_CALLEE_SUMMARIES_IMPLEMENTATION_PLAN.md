@@ -1,14 +1,14 @@
 # MIR6502 loop registers and callee summaries
 
-Implementation plan · 29 December 2026 · [Design](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
+Completed · 29 December 2026 · [Design](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
 · [Callee contracts](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#delayed-callee-analysis)
 · [Counted loops](MIR6502_PSEUDO_MACHINE_CONTRACT.md#counted-loop-facts-and-latch-selection)
 
 **Keep the loop counter in X and let callers see the clobber on the first
 analysis.** The [feasibility check](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md#feasibility-check)
 found the existing selector could already do this for `MACHINE.PublishSlot`
-in all 20 checked game evaluations. The remaining questions are how the
-callers change and how much compilation time we recover.
+in all 20 checked game evaluations. The [results](benchmarks/6502-loop-registers/README.md)
+cover caller changes, compile time and the cost of linked page crossings.
 
 Work in four independently tested commits. Keep this within modern Atari
 MIR6502 on both runtimes and all three optimization goals. Preserve the

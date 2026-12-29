@@ -1,34 +1,41 @@
 # MIR6502 loop registers and callee summaries
 
-Proposed · 29 December 2026 · Modern Atari 6502 · Cartridge and standalone
+Implemented · 29 December 2026 · Modern Atari 6502 · Cartridge and standalone
 · [Implementation plan](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_IMPLEMENTATION_PLAN.md)
+· [Release measurements](benchmarks/6502-loop-registers/README.md)
 
 **Choose X or Y for an eligible leaf loop before telling callers which
 registers the routine preserves.** Compute the first callee summaries from
 the resulting program. Keep the existing checks on every subsequent change
 to a published guarantee.
 
-This proposal changes scheduling inside [core materialization](../src/mir6502/materialize.rs)
+This changes scheduling inside [core materialization](../src/mir6502/materialize.rs)
 in the common pipeline at `-O2`, `-O3` and `-Os`. It preserves the Action!
 ABI and current criteria for keeping a counter in a register. No source
 annotation, NIR change or additional image trial is needed.
 
-## Why the compiler repeats work
+The [linked checks](benchmarks/6502-loop-registers/README.md#frame-and-path-checks)
+found a timing qualification. The X loop retains the same instructions in
+all six game images. Relocating it across a page adds eight cycles per
+dirty slot in three of them. All tested frames remain within budget.
+Procedure ordering remains a separate decision for linked layout.
+
+## Why the previous schedule repeated work
 
 In [Mr. Robot](../samples/mr-robot/machine.act#L421-L448),
 `MACHINE.Present` calls `MACHINE.PublishSlot` once for each dirty slot.
 The callee copies six glyph bytes on each of eight scanlines. Y indexes
 the glyphs. X is available for the scanline counter `line`.
 
-| Point in the current pipeline | Counter | What a caller can infer |
+| Point in the previous pipeline | Counter | What a caller could infer |
 |---|---|---|
 | First analysis after zero-page remapping | Memory byte, incremented in place | The routine preserves X |
 | Local loop selection | X, initialized to zero and compared with eight | The old guarantee is still visible to caller rewrites |
 | Final check at `core-output` | X holds eight on return | The old guarantee fails |
 | Conservative retry | The selector chooses X again | Caller rewrites have lost the native callee summaries for the entire program |
 
-The final listing already contains `LDX #0`, `INX` and `CPX #8` in both game
-builds at all three goals. The retry protects correctness. The
+The final listing already contained `LDX #0`, `INX` and `CPX #8` in both game
+builds at all three goals. The retry protected correctness. The
 [compatibility check](../src/mir6502/analysis/known_callees/contracts.rs)
 protects every published preservation guarantee, even if no caller used it.
 The trace shows that the guarantee changed. Whether `Present` actually
@@ -61,7 +68,7 @@ retry time leaves practice above the
 The [delayed analysis policy](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#delayed-callee-analysis)
 already keeps native callee facts unavailable while structural rewrites
 and local spill allocation run. The first direct increment selection
-also runs in that interval. In all ten checked practice runs the
+also runs in that interval. In all ten checked practice runs of the control the
 [trace](MIR6502_PHASE_TRACING.md) shows a direct byte increment of `line`
 at `after-zp-remapping`. It is still present at
 `after-call-result-zp-reuse`. The first publication lies between them.
@@ -88,10 +95,10 @@ them with the normal checked attempt at `core-output` using
 
 The compiler discarded the copies. All three XEX files matched build C.
 This establishes that the selector already has enough information at that
-point. Running caller rewrites with the new facts and measuring the net
-saving still require implementation.
+point. The [paired measurements](benchmarks/6502-loop-registers/README.md)
+cover the cost and effects of running caller rewrites with the new facts.
 
-### Proposed order
+### Checked order
 
 | Order in the checked attempt | Responsibility |
 |---|---|
@@ -104,11 +111,11 @@ saving still require implementation.
 
 ### Eligibility and proof
 
-Start with native, call-free routines. Inspect the complete typed MIR body.
+Use native, call-free routines. Inspect the complete typed MIR body.
 Exclude calls of every kind, runtime helpers, machine blocks, SARGS captures,
 volatile accesses, barriers and operations with unknown effects relevant
 to the proof. A loop inside a routine that calls elsewhere stays on the
-ordinary late path initially. This keeps changes to call-result spill
+ordinary late path. This keeps changes to call-result spill
 placement out of the selected routine. Eligibility depends on typed
 operations and existing loop proofs, independent of source names.
 
@@ -194,7 +201,7 @@ until there are measured failures left after scheduling local decisions.
   core run. Require zero `PublishSlot` retries in both game builds with
   X retained. Keep TN at zero retries. No extra whole-program summary
   solve, materialization or emission is required for early selection.
-- **Code quality and time.** Compare release builds with the current
+- **Code quality and time.** Compare release builds with the previous
   schedule at all three goals for both standalone game images, TN
   cartridge and TN standalone. Interleave serial CLI runs with tracing disabled.
   Check linked bytes, occupied extent, changed caller code, stack balance,
