@@ -46,6 +46,23 @@ impl TrackedEmitter {
         op.choose(&mut self.state).write(&mut self.emitter);
     }
 
+    pub(crate) fn planning(origin: u16) -> Self {
+        Self { emitter: Emitter::planning(origin), state: NativeProcessorState::default() }
+    }
+
+    pub(crate) fn depends_on_deferred(&self, first: u16) -> bool {
+        self.emitter.depends_on_deferred(first)
+    }
+
+    pub(crate) fn append_forms(&mut self, body: Self) -> Result<(), Diagnostic> {
+        self.state = body.state;
+        self.emitter.append_forms(body.emitter)
+    }
+
+    pub(crate) fn checked_relocations(&mut self) -> Result<Vec<CodegenRelocation>, Vec<Diagnostic>> {
+        self.emitter.checked_relocations()
+    }
+
     pub(crate) fn with_origin(origin: u16) -> Self {
         Self {
             emitter: Emitter::with_origin(origin),

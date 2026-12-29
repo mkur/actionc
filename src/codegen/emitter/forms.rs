@@ -39,6 +39,37 @@ impl Emitter {
         }
     }
 
+    pub(crate) fn depends_on_deferred(&self, first: u16) -> bool {
+        self.resolved_references
+            .iter()
+            .any(|r| r.target_address >= first)
+    }
+
+    /// A block is selected relative to its own label. Moving it changes
+    /// location offsets, never resolved storage addresses or signed addends.
+    pub(crate) fn append_forms(&mut self, mut block: Self) -> Result<(), Diagnostic> {
+        let base = self.position();
+        let local = block.forms.take().expect("selected block");
+        let all = self.forms.as_mut().expect("selected program");
+        all.cursor += local.cursor;
+        all.items.extend(local.items);
+        for (label, offset) in block.labels {
+            self.bind_label_at_position(label, base + offset, Span::new(0, 0))?;
+        }
+        self.patches.extend(block.patches.into_iter().map(|mut p| {
+            p.offset += base;
+            p
+        }));
+        self.resolved_references
+            .extend(block.resolved_references.into_iter().map(|mut r| {
+                r.value_offset += base;
+                r
+            }));
+        self.jsr_instruction_offsets
+            .extend(block.jsr_instruction_offsets.into_iter().map(|i| i + base));
+        Ok(())
+    }
+
     fn mismatch() -> Vec<Diagnostic> {
         vec![Diagnostic::new(
             Span::new(0, 0),
@@ -100,5 +131,39 @@ mod tests {
         assert!(plan.bytes.is_empty());
         assert_eq!(plan.position(), ordinary.position());
         assert_eq!(plan.finish().unwrap(), ordinary.finish().unwrap());
+    }
+
+    #[test]
+    fn block_fixups_are_checked_before_writing() {
+        let span = Span::new(0, 0);
+        let body = |e: &mut Emitter| {
+            e.bind_label("start", span).unwrap();
+            e.emit_jsr_label("after", span);
+            e.emit_u8_label_low_offset("after", -3, span);
+            e.emit_u8_label_high_offset("start", 256, span);
+            e.emit_output_relative(0x31ff, -256, CodegenRelocationKind::Word16)
+                .unwrap();
+            e.emit_branch_label(opcode::BNE_REL, "start", span);
+            e.bind_label("after", span).unwrap();
+            e.emit_rts();
+        };
+        let mut block = Emitter::planning(0x3000);
+        body(&mut block);
+        let mut plan = Emitter::planning(0x3000);
+        plan.emit_zeroes(260);
+        plan.append_forms(block).unwrap();
+        let fixups = plan.checked_relocations().unwrap();
+        assert!(plan.bytes.is_empty());
+        let mut ordinary = Emitter::with_origin(0x3000);
+        ordinary.emit_zeroes(260);
+        body(&mut ordinary);
+        let out = ordinary.finish_with_relocations().unwrap();
+        assert_eq!(fixups, out.relocations);
+        let mut broken = plan.clone();
+        broken.labels.remove("after");
+        assert!(broken.checked_relocations().is_err());
+        let actual = plan.finish_with_relocations().unwrap();
+        assert_eq!(actual.bytes, out.bytes);
+        assert_eq!(actual.relocations, out.relocations);
     }
 }

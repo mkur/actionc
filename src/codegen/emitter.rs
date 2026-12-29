@@ -973,6 +973,15 @@ impl Emitter {
 
     pub(crate) fn finish_with_relocations(mut self) -> Result<FinalizedEmission, Vec<Diagnostic>> {
         self.write_forms()?;
+        let relocations = self.checked_relocations()?;
+        Ok(FinalizedEmission {bytes: self.bytes, relocations})
+    }
+
+    /// Check the same patch table for a frozen plan and for its encoding.
+    /// Only a materialized stream has storage for patched operands.
+    pub(crate) fn checked_relocations(&mut self) -> Result<Vec<CodegenRelocation>, Vec<Diagnostic>> {
+        let writing = self.forms.is_none();
+        let length = self.position();
         let mut diagnostics = Vec::new();
         let mut relocations = Vec::with_capacity(
             self.patches
@@ -1002,7 +1011,7 @@ impl Emitter {
             if reference
                 .value_offset
                 .checked_add(width)
-                .is_none_or(|end| end > self.bytes.len())
+                .is_none_or(|end| end > length)
             {
                 diagnostics.push(Diagnostic::new(
                     Span::new(0, 0),
@@ -1055,7 +1064,7 @@ impl Emitter {
             if patch
                 .offset
                 .checked_add(width)
-                .is_none_or(|end| end > self.bytes.len())
+                .is_none_or(|end| end > length)
             {
                 diagnostics.push(Diagnostic::new(
                     patch.span,
@@ -1068,6 +1077,7 @@ impl Emitter {
             }
 
             match patch.kind {
+                _ if !writing && patch.kind != PatchKind::Relative8 => {},
                 PatchKind::Absolute16 => {
                     let target = Absolute::new(
                         self.origin
@@ -1101,7 +1111,7 @@ impl Emitter {
                             patch.span,
                             format!("branch to `{}` is out of range", patch.label),
                         ));
-                    } else {
+                    } else if writing {
                         self.bytes[patch.offset] = delta as i8 as u8;
                     }
                 }
@@ -1130,10 +1140,7 @@ impl Emitter {
         }
 
         if diagnostics.is_empty() {
-            Ok(FinalizedEmission {
-                bytes: self.bytes,
-                relocations,
-            })
+            Ok(relocations)
         } else {
             Err(diagnostics)
         }
