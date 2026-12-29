@@ -125,20 +125,30 @@ impl VmRunHooks for Observe {
     }
 }
 #[test]
-fn argument_x_forwarding_matches_runtime_oracles_with_lf_and_crlf() {
-    check_forwarding(false);
+fn argument_x_forwarding_matches_runtime_oracles_with_lf_and_crlf_standalone() {
+    check_forwarding(false, &[Runtime::Standalone]);
 }
 
 #[test]
-fn parameter_homes_compose_with_argument_x_forwarding() {
-    check_forwarding(true);
+fn argument_x_forwarding_matches_runtime_oracles_with_lf_and_crlf_cartridge() {
+    check_forwarding(false, &[Runtime::ActionCart]);
 }
 
-fn check_forwarding(parameter_homes: bool) {
+#[test]
+fn parameter_homes_compose_with_argument_x_forwarding_standalone() {
+    check_forwarding(true, &[Runtime::Standalone]);
+}
+
+#[test]
+fn parameter_homes_compose_with_argument_x_forwarding_cartridge() {
+    check_forwarding(true, &[Runtime::ActionCart]);
+}
+
+fn check_forwarding(parameter_homes: bool, runtimes: &[Runtime]) {
     let lf =
         include_str!("../../../fixtures/runtime/argument_x_forwarding.act").replace("\r\n", "\n");
     for opt in [false, true] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for &rt in runtimes {
             for origin in [0x3000, 0x41C7] {
                 let mut baseline = std::collections::BTreeMap::new();
                 for enabled in [false, true] {
@@ -332,10 +342,25 @@ fn check_forwarding(parameter_homes: bool) {
 }
 
 #[test]
-fn argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases() {
+fn argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases_standalone() {
+    check_argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases(&[
+        Runtime::Standalone,
+    ]);
+}
+
+#[test]
+fn argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases_cartridge() {
+    check_argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases(&[
+        Runtime::ActionCart,
+    ]);
+}
+
+fn check_argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases(
+    runtimes: &[Runtime],
+) {
     let text =
         include_str!("../../../fixtures/runtime/argument_x_forwarding.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for origin in [0x3000, 0x41C7] {
             let mut baseline: std::collections::BTreeMap<
                 usize,
@@ -447,10 +472,25 @@ fn argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases()
 }
 
 #[test]
-fn argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors() {
+fn argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors_standalone() {
+    check_argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors(&[
+        Runtime::Standalone,
+    ]);
+}
+
+#[test]
+fn argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors_cartridge() {
+    check_argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors(&[
+        Runtime::ActionCart,
+    ]);
+}
+
+fn check_argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors(
+    runtimes: &[Runtime],
+) {
     let text =
         include_str!("../../../fixtures/runtime/argument_x_forwarding.act").replace("\r\n", "\n");
-    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+    for &rt in runtimes {
         for bits in 0..8 {
             let predecessors = [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0];
             let mut sizes = Vec::new();
