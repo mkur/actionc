@@ -127,3 +127,21 @@ Of 5,450 game and 1,517 TN worker samples, 23.0% and 26.2% still land
 in the allocator. Classification accounts for 10.8% and 10.3% inclusive.
 The remaining work includes callee solves (18% and 31%) and placement
 proposals (32% and 46%). These stacks overlap.
+
+## 4. Post-home analysis
+
+F builds the observable homes and instruction transfers together. Only
+opaque reads need to wait for later fixed slots. The two counter names
+for collection still count completed sets and transfer maps. The rare
+overlap between consumers does not justify retaining a map per snapshot.
+
+Mr. Robot skips 893,419 post-home classifications and 154,745 terminator
+classifications. TN skips 143,595 and 25,115. The base classifier also
+loses one call per removed post-home classification. Requests fall by
+1,417,654 and 150,089. Peak live bytes stay constant. The paired medians
+move from 5.744 to 5.672 s and 1.630 to 1.632 s. TN is within noise.
+
+All 22 focused library checks passed, including opaque reads preceding
+fixed slots, restricted callers, overlapping arguments, possible writes,
+query order, sibling snapshots and rollback. Both standalone home
+invalidation checks passed. All control outputs match.

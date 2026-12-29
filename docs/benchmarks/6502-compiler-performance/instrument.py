@@ -57,7 +57,11 @@ def instrument(tree):
                        ('known_callees', 'solve_exit_facts'), ('known_callees', 'summarize_mir_routine'),
                        ('known_callees', 'analyze_register_preservation'),
                        ('home_liveness', 'collect_home_universe'), ('home_liveness', 'collect_home_transfers')]:
-        inside(a+module, fn, add(fn))
+        key = fn
+        if module == 'home_liveness' and 'fn build_transfers(' in (tree/'src/mir6502/analysis/home_liveness.rs').read_text():
+            fn = {'collect_home_universe':'collect_home_inputs',
+                  'collect_home_transfers':'build_transfers'}[key]
+        inside(a+module, fn, add(key))
     for stage in ('prehome', 'posthome'):
         inside(a+stage, 'new', add(stage+'_snapshots'))
         for fn in ('machine_liveness', 'home_liveness', 'param_availability', *(

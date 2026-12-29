@@ -12,7 +12,7 @@ use crate::analysis::dataflow::{
 use crate::mir6502::analysis::cfg::MirCfg;
 use crate::mir6502::analysis::effects::MirHomeByte;
 use crate::mir6502::analysis::home_liveness::{
-    MirHomeBlockTransfers, routine_return_home_uses, collect_home_transfers, collect_home_universe,
+    MirHomeBlockTransfers, routine_return_home_uses, collect_home_inputs,
 };
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{MirAddr, MirBlockId, MirFixedZpSlot, MirMem, MirOp, MirRoutine, MirTerminator, MirWidth};
@@ -160,8 +160,7 @@ pub(in crate::mir6502) struct MirHomeDefinitions {
 
 impl MirHomeDefinitions {
     pub(in crate::mir6502) fn analyze(routine: &MirRoutine, cfg: &MirCfg) -> Self {
-        let universe = collect_home_universe(routine);
-        let transfers = collect_home_transfers(routine, &universe);
+        let (universe, transfers) = collect_home_inputs(routine, []);
         let private_aliases = allocated_private_aliases(routine, universe.iter());
         // A may-write annotation, opaque call or conditional word-high repair
         // cannot initialize an incoming pair. Certify only explicit fixed RAM
