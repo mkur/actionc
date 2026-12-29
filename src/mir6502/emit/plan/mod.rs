@@ -236,3 +236,33 @@ fn region<'a>(
         tail,
     })
 }
+
+/// Test the covered answers at the selector boundary, including the removed
+/// accesses the final replay still has to resolve.
+#[cfg(test)]
+pub(in crate::mir6502) fn check_against_writer(
+    trial: &PreEmission<'_>,
+    before: &MirProgram,
+    trace: &Trace,
+) {
+    let quiet = Trace::disabled();
+    let Ok(plan) = resolve(trial.program(), trial.origin(), &quiet) else {
+        return;
+    };
+    let Some(actual) = trial.measure(&quiet) else {
+        return;
+    };
+    let facts = plan.measurement();
+    let planned = MeasuredInput {
+        mir: trial.program(),
+        origin: trial.origin(),
+        facts: &facts,
+    };
+    assert_eq!(planned.bytes(), actual.bytes());
+    assert_eq!(planned.block_ranges(), actual.block_ranges());
+    assert_eq!(
+        planned.physical_memory(&[before], &quiet),
+        actual.physical_memory(&[before], &quiet)
+    );
+    trace.count("x_plan_comparisons", 1);
+}

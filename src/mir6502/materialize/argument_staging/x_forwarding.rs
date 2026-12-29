@@ -378,6 +378,10 @@ pub(in crate::mir6502) fn select_costed_traced(
         let trial = selection.view();
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
+        #[cfg(test)]
+        if _runtime == crate::runtime::Runtime::Standalone && cost.is_some() {
+            crate::mir6502::emit::plan::check_against_writer(&trial, baseline, trace);
+        }
         let old_exits = summaries;
         let proposal = RewriteInput::new(selection.program());
         let exits_before_filter = proposal.summaries();

@@ -421,3 +421,61 @@ fn inconsistent_plan_is_never_published() {
             .contains("relocation")
     );
 }
+
+// An immediately repeated LDY can disappear if the original flags survive.
+// TAX kills those flags, undoing the two-byte saving on an absolute reload
+// or causing growth when the captured argument lives on zero page.
+fn repeat_y(mir: &mut MirProgram, zp: bool) {
+    if zp {
+        mir.routines[1]
+            .frame
+            .fixed_zero_page
+            .push(MirFixedZpSlot(0xa0));
+    }
+    let ops = &mut mir.routines[1].blocks[0].ops;
+    if zp {
+        let home = MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xa0)));
+        let MirOp::Store { dst, .. } = &mut ops[0] else {
+            panic!()
+        };
+        *dst = home.clone();
+        let MirOp::Load { src, .. } = &mut ops[2] else {
+            panic!()
+        };
+        *src = home;
+    }
+    let y = MirOp::LoadImm {
+        dst: MirDef::Reg(MirReg::Y),
+        value: 7,
+        width: MirWidth::Byte,
+    };
+    ops.insert(1, y.clone());
+    ops.insert(0, y);
+}
+
+#[test]
+fn x_forwarding_measures_real_wins_ties_and_growth() {
+    for case in 0..3 {
+        let mut mir = fixture(false);
+        if case != 0 {
+            repeat_y(&mut mir, case == 2);
+            PreEmission::new(&mir, 0x3000).verify().unwrap();
+        }
+        let trace = mir6502::trace::Mir6502Trace::default();
+        let selected = mir6502::materialize::argument_staging::select_x_forwarding_costed_traced(
+            mir6502::LateProgram::new(mir.clone(), 0x3000),
+            &Mir6502Config::optimized(),
+            Runtime::Standalone,
+            &trace.context(),
+        )
+        .unwrap();
+        let events = trace.events();
+        let decision = events.iter().find(|e| e.kind == "selection").unwrap();
+        assert_eq!(trace.manifest()["work"]["x_plan_comparisons"], 1);
+        assert_eq!(selected.program() != &mir, case == 0);
+        assert_eq!(
+            decision.data["outcome"],
+            if case == 0 { "accepted" } else { "rejected" }
+        );
+    }
+}
