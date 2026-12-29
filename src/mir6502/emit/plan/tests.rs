@@ -364,3 +364,60 @@ fn literal_machine_ranges_match_execution_intervals() {
         Some(vec![0x3002])
     );
 }
+
+#[test]
+fn encode_once_matches_all_artifacts() {
+    for mir in [
+        fixture(false),
+        fixture(true),
+        with_deferred(fixture(true)),
+        branch_fixture(125, false),
+        branch_fixture(127, true),
+        branch_fixture(20, true),
+    ] {
+        for origin in [0x3000, 0x41c7] {
+            let counts = std::rc::Rc::default();
+            let trace = Trace::with_counts(std::rc::Rc::clone(&counts));
+            let plan = resolve(&mir, origin, &trace).unwrap();
+            assert!(!counts.borrow().contains_key("plan_encodings"));
+            let actual = plan.encode(&trace).unwrap();
+            assert_eq!(counts.borrow()["plan_encodings"], 1);
+            let mut out = TrackedEmitter::with_origin(origin);
+            let summary = emit_program(&mir, origin, &mut out).unwrap();
+            let expected = mir6502::codegen_output(
+                out.finish_with_relocations().unwrap(),
+                origin,
+                summary,
+                Runtime::Standalone,
+                &mir,
+            );
+            assert_eq!(actual, expected);
+            let listing = crate::compiler::artifacts::format_listing_with_boundaries;
+            assert_eq!(listing(&actual), listing(&expected));
+        }
+    }
+}
+
+#[test]
+fn inconsistent_plan_is_never_published() {
+    let mir = fixture(true);
+    let trace = Trace::disabled();
+    let mut plan = resolve(&mir, 0x3000, &trace).unwrap();
+    plan.positions.ranges[0].2.end += 1;
+    let err = plan.encode(&trace).unwrap_err();
+    assert_eq!(
+        err[0].routine.as_deref(),
+        Some(mir.routines[0].name.as_str())
+    );
+    assert_eq!(
+        err[0].block.as_deref(),
+        Some(mir.routines[0].blocks[0].label.as_str())
+    );
+    plan.positions.ranges[0].2.end -= 1;
+    plan.regions[1].items.last_mut().unwrap().form = Form::Jump(Label::Routine(mir.routines[2].id));
+    assert!(
+        plan.encode(&trace).unwrap_err()[0]
+            .message
+            .contains("relocation")
+    );
+}

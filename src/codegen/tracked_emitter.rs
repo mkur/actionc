@@ -35,6 +35,12 @@ impl<'a> TrackedOptimizationGuard<'a> {
 }
 
 impl TrackedEmitter {
+    /// A resolved plan has already applied processor-state decisions.
+    #[cfg(test)]
+    pub(crate) fn write_selected(&mut self, form: Byte) {
+        form.write(&mut self.emitter);
+    }
+
     #[inline]
     fn emit_byte_form(&mut self, op: Byte) {
         op.choose(&mut self.state).write(&mut self.emitter);

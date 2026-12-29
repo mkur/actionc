@@ -2614,17 +2614,21 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             .block_ranges
             .push((routine.id, block.id, block_start..emitter.position()));
     }
+    record_routine_end(ctx, routine, range_start, current_address(ctx, emitter));
+}
+
+fn record_routine_end(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, range_start: u16, end: u16) {
     ctx.summary.routine_ranges.push(RoutineRange {
         name: routine.name.clone(),
         start: range_start,
-        end: current_address(ctx, emitter),
+        end,
     });
     ctx.summary.source_ranges.push(CodegenSourceRange {
         kind: CodegenSourceRangeKind::Routine,
         name: Some(routine.name.clone()),
         source_span: SYNTHETIC_SPAN,
         start: range_start,
-        end: current_address(ctx, emitter),
+        end,
     });
     if let Some(summary) = effect_summary(&routine.effects) {
         ctx.summary.routine_effects.push(CodegenRoutineEffect {

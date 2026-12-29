@@ -10,6 +10,8 @@ use layout::*;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod writer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Label {
