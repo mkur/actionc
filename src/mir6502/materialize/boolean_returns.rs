@@ -15,7 +15,7 @@ use crate::mir6502::rewrite::context::PreHomeRewriteContext;
 /// One immutable analysis for all original return sites. The proof borrows
 /// its source block, so it cannot survive a mutation of the routine.
 pub(super) fn expand(r: &mut MirRoutine, inputs: &PrivateInputs, stats: &mut MirPeepholeStats) {
-    if !r.blocks.iter().any(boolean_returns::candidate) {
+    if !r.blocks.iter().any(boolean_returns::return_candidate) {
         return;
     }
     let Ok(snapshot) = PreHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()) else {
@@ -26,7 +26,7 @@ pub(super) fn expand(r: &mut MirRoutine, inputs: &PrivateInputs, stats: &mut Mir
     let mut candidate = None;
     let (mut sites, mut leaves) = (0, 0);
     for (index, block) in r.blocks.iter().enumerate() {
-        if !boolean_returns::candidate(block) {
+        if !boolean_returns::return_candidate(block) {
             continue;
         }
         stats.record(r.id, "boolean-return-candidate");
@@ -52,7 +52,7 @@ pub(super) fn expand(r: &mut MirRoutine, inputs: &PrivateInputs, stats: &mut Mir
             continue;
         };
         sites += 1;
-        leaves += proof.leaves;
+        leaves += proof.expression.leaves;
         let selected = candidate.get_or_insert_with(|| r.clone());
         selected.blocks[index] = blocks.remove(0);
         last_id = blocks.last().unwrap().id.0;
@@ -70,10 +70,10 @@ pub(super) fn expand(r: &mut MirRoutine, inputs: &PrivateInputs, stats: &mut Mir
 
 fn replacement(proof: &BooleanReturn<'_>, last: u32) -> Option<Vec<MirBlock>> {
     // Reuse the original entry and reserve n-1 test IDs plus two exits.
-    let yes = MirBlockId(last.checked_add(u32::try_from(proof.leaves).ok()?)?);
+    let yes = MirBlockId(last.checked_add(u32::try_from(proof.expression.leaves).ok()?)?);
     let no = MirBlockId(yes.0.checked_add(1)?);
-    let mut blocks = Vec::with_capacity(proof.leaves + 2);
-    wire(&proof.tree, yes, no, proof, &mut blocks, yes.0);
+    let mut blocks = Vec::with_capacity(proof.expression.leaves + 2);
+    wire(&proof.expression.tree, yes, no, proof, &mut blocks, yes.0);
     blocks.reverse();
     for (id, value) in [(yes, 1), (no, 0)] {
         blocks.push(MirBlock {
@@ -116,13 +116,13 @@ fn wire(
             left,
             right,
         } => {
-            let (id, label, params, mut ops) = if blocks.len() + 1 == proof.leaves {
-                let b = proof.block;
+            let (id, label, params, mut ops) = if blocks.len() + 1 == proof.expression.leaves {
+                let b = proof.expression.block;
                 (
                     b.id,
                     b.label.clone(),
                     b.params.clone(),
-                    b.ops[..proof.start].to_vec(),
+                    b.ops[..proof.expression.start].to_vec(),
                 )
             } else {
                 let id = MirBlockId(end - 1 - blocks.len() as u32);

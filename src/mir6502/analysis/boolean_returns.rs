@@ -2,43 +2,123 @@
 
 use super::sites::{MirProgramPoint, MirSite};
 use super::storage_ownership::ObjectAddressControl;
+use super::use_def::{MirDefSite, MirTempLane};
 use crate::mir6502::ir::*;
 use crate::mir6502::rewrite::context::PreHomeRewriteContext;
-use crate::nir::ParamId;
-use std::collections::BTreeSet;
+use crate::nir::SymbolId;
+use std::collections::{BTreeMap, BTreeSet};
 
-pub(in crate::mir6502) type PrivateInputs = BTreeSet<(RoutineId, ParamId)>;
+/// Compared by value as part of the prefix key. Never cache site proofs here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::mir6502) struct PrivateInputs {
+    frame: BTreeSet<(RoutineId, MirMem)>,
+    globals: BTreeMap<SymbolId, u16>,
+}
 
-/// Build the source-address inventory only for programs that return a
-/// compound value. Take it before destructive per-routine lowering.
+impl PrivateInputs {
+    fn permits(&self, owner: RoutineId, mem: &MirMem) -> bool {
+        match mem {
+            MirMem::Global { id, offset: 0 } => self.globals.contains_key(id),
+            _ => self.frame.contains(&(owner, mem.clone())),
+        }
+    }
+}
+
+/// Collect logical backing before destructive per-routine lowering.
 pub(in crate::mir6502) fn private_inputs(program: &MirProgram) -> PrivateInputs {
-    let mut inputs = BTreeSet::new();
+    let mut inputs = PrivateInputs::default();
     let mut control = None;
     for r in &program.routines {
-        if !r.blocks.iter().any(candidate) {
+        if !r.blocks.iter().any(possible_tree) {
             continue;
         }
-        for slot in &r.frame.params {
-            let MirStorageBase::Param(id) = slot.base else {
-                continue;
-            };
-            if slot.storage == MirStorageClass::Scalar
-                && slot.storage_size == 1
-                && slot.scalar_width == Some(MirWidth::Byte)
-                && slot.init.is_none()
-                && (r.frame.inline_parameter(id) || r.frame.parameter_lane(id, 0).is_some())
-                && control
-                    .get_or_insert_with(|| ObjectAddressControl::new(program))
-                    .compiler_controls_address(r.id, &MirMem::Param { id, offset: 0 })
+        let control = control.get_or_insert_with(|| ObjectAddressControl::new(program));
+        for slot in r.frame.params.iter().chain(&r.frame.locals) {
+            if slot.storage != MirStorageClass::Scalar
+                || slot.storage_size != 1
+                || slot.scalar_width != Some(MirWidth::Byte)
             {
-                inputs.insert((r.id, id));
+                continue;
+            }
+            let mem = match slot.base {
+                MirStorageBase::Param(id)
+                    if slot.init.is_none()
+                        && (r.frame.inline_parameter(id)
+                            || r.frame.parameter_lane(id, 0).is_some()) =>
+                {
+                    MirMem::Param { id, offset: 0 }
+                }
+                MirStorageBase::Local(id)
+                    if matches!(
+                        slot.init,
+                        None | Some(MirStorageInit::Bytes { .. } | MirStorageInit::ZeroFill { .. })
+                    ) =>
+                {
+                    MirMem::Local { id, offset: 0 }
+                }
+                _ => continue,
+            };
+            if control.compiler_controls_address(r.id, &mem) {
+                inputs.frame.insert((r.id, mem));
+            }
+        }
+    }
+    if control.is_some() {
+        for g in &program.globals {
+            if let MirGlobalBacking::Ordinary { offset } = g.backing
+                && g.width == Some(MirWidth::Byte)
+                && g.storage_size == 1
+                && matches!(
+                    g.init,
+                    None | Some(
+                        MirGlobalInit::Bytes { array: None, .. }
+                            | MirGlobalInit::ZeroFill { array: None, .. }
+                    )
+                )
+            {
+                inputs.globals.insert(g.id, offset);
             }
         }
     }
     inputs
 }
 
-pub(in crate::mir6502) fn candidate(b: &MirBlock) -> bool {
+pub(in crate::mir6502) fn root(op: &MirOp) -> Option<MirTempId> {
+    match op {
+        MirOp::Binary {
+            op: MirBinaryOp::And | MirBinaryOp::Or,
+            width: MirWidth::Byte,
+            dst: MirDef::VTemp(temp),
+            carry_in: None,
+            carry_out: MirCarryOut::Ignore,
+            ..
+        } => Some(*temp),
+        _ => None,
+    }
+}
+
+pub(in crate::mir6502) fn possible_tree(b: &MirBlock) -> bool {
+    let mut comparisons = 0;
+    for op in &b.ops {
+        if matches!(
+            op,
+            MirOp::Compare {
+                width: MirWidth::Byte,
+                signed: false,
+                dst: MirCondDest::Temp(_),
+                right: MirValue::ConstU8(_),
+                ..
+            }
+        ) {
+            comparisons += 1;
+        } else if comparisons >= 2 && root(op).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+pub(in crate::mir6502) fn return_candidate(b: &MirBlock) -> bool {
     matches!(b.terminator, MirTerminator::Return)
         && matches!(
             b.ops.as_slice(),
@@ -79,11 +159,19 @@ pub(in crate::mir6502) enum Tree<'a> {
 }
 
 #[derive(Debug)]
-pub(in crate::mir6502) struct BooleanReturn<'a> {
+pub(in crate::mir6502) struct Expression<'a> {
     pub block: &'a MirBlock,
     pub start: usize,
     pub tree: Tree<'a>,
     pub leaves: usize,
+    pub end: usize,
+    pub root: MirTempId,
+    pub input: &'a MirMem,
+}
+
+#[derive(Debug)]
+pub(in crate::mir6502) struct BooleanReturn<'a> {
+    pub expression: Expression<'a>,
     pub destination: &'a MirAddr,
 }
 
@@ -112,37 +200,91 @@ pub(in crate::mir6502) fn discover<'a>(
     else {
         return Err(Rejection::Result);
     };
-    if !candidate(b) || crate::mir6502::abi::direct_result_slots(abi) != [slot.0] {
+    if !return_candidate(b) || crate::mir6502::abi::direct_result_slots(abi) != [slot.0] {
         return Err(Rejection::Result);
     }
     if !c.branch_machine_state_dead(block).is_proven() {
         return Err(Rejection::Flow);
     }
     let store = b.ops.len() - 1;
+    let expr = expression(
+        r,
+        c,
+        c.point(MirSite::Op {
+            block,
+            op_index: store - 1,
+        }),
+        private,
+    )?;
+    if !matches!(expr.input, MirMem::Param { .. }) {
+        return Err(Rejection::Input);
+    }
+    if src != &MirValue::Def(MirDef::VTemp(expr.root)) || c.temp_uses(expr.root).len() != 1 {
+        return Err(Rejection::Flow);
+    }
+    Ok(BooleanReturn {
+        expression: expr,
+        destination,
+    })
+}
+
+/// The root survives as a join parameter, so unlike its private children it
+/// may feed several uses. All must refer to this one byte definition.
+pub(in crate::mir6502) fn expression<'a>(
+    r: &'a MirRoutine,
+    c: &PreHomeRewriteContext<'_, '_>,
+    point: MirProgramPoint,
+    private: &PrivateInputs,
+) -> Result<Expression<'a>, Rejection> {
+    let MirSite::Op { block, op_index } = point.site else {
+        return Err(Rejection::Shape);
+    };
+    if !c.valid_point(point) {
+        return Err(Rejection::Flow);
+    }
+    let b = &r.blocks[c.cfg().block_index(block).ok_or(Rejection::Flow)?];
+    let temp = root(&b.ops[op_index]).ok_or(Rejection::Shape)?;
+    let lane = MirTempLane { temp, byte: 0 };
+    let def = MirDefSite {
+        site: point.site,
+        lane,
+    };
+    let uses = c.temp_uses(temp);
+    if c.temp_definitions(temp) != [def]
+        || uses.is_empty()
+        || !uses.into_iter().all(|u| {
+            c.unique_reaching_definition(u, lane)
+                == crate::mir6502::rewrite::context::MirProof::Proven(def)
+        })
+    {
+        return Err(Rejection::Flow);
+    }
     let mut matcher = Matcher {
         block: b,
-        cursor: store,
+        cursor: op_index,
         input: None,
         leaves: 0,
     };
-    let tree = matcher.parse(c, src, store, 0)?;
-    let param = matcher.input.ok_or(Rejection::Input)?;
-    if !private.contains(&(r.id, param)) {
+    let tree = matcher.parse(c, &MirValue::Def(MirDef::VTemp(temp)), op_index, 0)?;
+    let input = matcher.input.ok_or(Rejection::Input)?;
+    if !private.permits(r.id, input) {
         return Err(Rejection::Input);
     }
-    Ok(BooleanReturn {
+    Ok(Expression {
         block: b,
         start: matcher.cursor,
+        end: op_index + 1,
+        root: temp,
+        input,
         tree,
         leaves: matcher.leaves,
-        destination,
     })
 }
 
 struct Matcher<'a> {
     block: &'a MirBlock,
     cursor: usize,
-    input: Option<ParamId>,
+    input: Option<&'a MirMem>,
     leaves: usize,
 }
 
@@ -182,7 +324,11 @@ impl<'a> Matcher<'a> {
         let MirValue::Def(MirDef::VTemp(temp)) = src else {
             return Err(Rejection::Shape);
         };
-        let producer = self.consume(c, *temp, user)?;
+        let producer = if depth == 0 {
+            &self.block.ops[self.cursor]
+        } else {
+            self.consume(c, *temp, user)?
+        };
         let def = self.cursor;
         match producer {
             MirOp::Binary {
@@ -214,13 +360,13 @@ impl<'a> Matcher<'a> {
                 // Earlier compare-producer folding can already have
                 // embedded the direct byte read in the comparison.
                 let (load, id) = match left {
-                    MirValue::PointerCell(MirMem::Param { id, offset: 0 }) => (None, id),
+                    MirValue::PointerCell(id) => (None, id),
                     MirValue::Def(MirDef::VTemp(value)) => {
                         let load = self.consume(c, *value, def)?;
                         let MirOp::Load {
                             dst: MirDef::VTemp(loaded),
                             width: MirWidth::Byte,
-                            src: MirAddr::Direct(MirMem::Param { id, offset: 0 }),
+                            src: MirAddr::Direct(id),
                         } = load
                         else {
                             return Err(Rejection::Input);
@@ -232,7 +378,7 @@ impl<'a> Matcher<'a> {
                     }
                     _ => return Err(Rejection::Input),
                 };
-                if *self.input.get_or_insert(*id) != *id {
+                if *self.input.get_or_insert(id) != id {
                     return Err(Rejection::Input);
                 }
                 self.leaves += 1;

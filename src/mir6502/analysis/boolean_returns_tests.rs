@@ -1,9 +1,14 @@
 use super::*;
 use crate::mir6502::analysis::{prehome::PreHomeAnalysisSnapshot, sites::MirRoutineGeneration};
+use crate::nir::ParamId;
 
 pub(in crate::mir6502) fn program(expr: &str) -> MirProgram {
     let source = format!("BYTE FUNC Decide(BYTE x) RETURN({expr})");
-    let ast = crate::parser::parse(&crate::lexer::tokenize(&source).unwrap()).unwrap();
+    source_program(&source)
+}
+
+pub(in crate::mir6502) fn source_program(source: &str) -> MirProgram {
+    let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
     let model =
         crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
             .unwrap();
@@ -33,8 +38,8 @@ fn accepts_postorder_mixed_trees_only_at_the_current_return() {
     let p = program("x<=6 OR (x>=11 AND x<=15) OR x=144");
     let copy = p.clone();
     let result = prove(&p, initial).unwrap();
-    assert_eq!((result.start, result.leaves), (0, 4));
-    assert!(matches!(result.tree, Tree::Or(_)));
+    assert_eq!((result.expression.start, result.expression.leaves), (0, 4));
+    assert!(matches!(result.expression.tree, Tree::Or(_)));
     assert_eq!(prove(&p, initial.next()).unwrap_err(), Rejection::Flow);
     assert_eq!(p, copy);
     for expr in ["x=1", "(x=1) OR 2", "x=1 XOR x=2", "(x=1 OR x=2) AND x"] {
@@ -46,7 +51,7 @@ fn accepts_postorder_mixed_trees_only_at_the_current_return() {
 fn refuses_nonprivate_noncanonical_and_interleaved_inputs() {
     let initial = MirRoutineGeneration::initial();
     let p = program("x=1 OR x=2");
-    assert_eq!(prove(&p, initial).unwrap().leaves, 2);
+    assert_eq!(prove(&p, initial).unwrap().expression.leaves, 2);
     let rejects = |change: fn(&mut MirRoutine)| {
         let mut copy = p.clone();
         change(&mut copy.routines[0]);
@@ -225,6 +230,89 @@ pub(in crate::mir6502) fn chain(count: u8) -> MirProgram {
 #[test]
 fn bounds_the_recursive_walk() {
     let initial = MirRoutineGeneration::initial();
-    assert_eq!(prove(&chain(65), initial).unwrap().leaves, 65);
+    assert_eq!(prove(&chain(65), initial).unwrap().expression.leaves, 65);
     assert_eq!(prove(&chain(66), initial).unwrap_err(), Rejection::Depth);
+}
+
+pub(in crate::mir6502) fn bindings() -> MirProgram {
+    source_program(
+        "BYTE tile,saved,result PROC Main()
+      LET direction=tile & 12
+      LET ladder=tile=22 OR tile=23
+      LET walking=direction=4 OR direction=8
+      saved=ladder result=walking RETURN",
+    )
+}
+
+#[test]
+fn assignments_require_one_controlled_byte_and_current_flow() {
+    let mut p = bindings();
+    let matches = |p: &MirProgram| {
+        let r = &p.routines[0];
+        let b = &r.blocks[0];
+        assert!(possible_tree(b));
+        assert!(!return_candidate(b));
+        let snapshot = PreHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()).unwrap();
+        let c = PreHomeRewriteContext::new(&snapshot);
+        let inputs = private_inputs(p);
+        b.ops
+            .iter()
+            .enumerate()
+            .filter_map(|(op_index, op)| {
+                root(op)?;
+                let point = c.point(MirSite::Op {
+                    block: b.id,
+                    op_index,
+                });
+                let proof = expression(r, &c, point, &inputs).ok()?;
+                assert_eq!(proof.end, op_index + 1);
+                assert_eq!(proof.leaves, 2);
+                assert!(
+                    expression(
+                        r,
+                        &c,
+                        MirProgramPoint {
+                            generation: point.generation.next(),
+                            ..point
+                        },
+                        &inputs
+                    )
+                    .is_err()
+                );
+                Some(proof.input.clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    let both = matches(&p);
+    let [MirMem::Global { id, .. }, local @ MirMem::Local { .. }] = both.as_slice() else {
+        panic!("{both:?}")
+    };
+    for backing in [
+        MirGlobalBacking::Absolute(0xd200),
+        MirGlobalBacking::Alias {
+            target: *id,
+            offset: 0,
+        },
+    ] {
+        let mut bad = p.clone();
+        bad.globals
+            .iter_mut()
+            .find(|g| g.id == *id)
+            .unwrap()
+            .backing = backing;
+        assert_eq!(matches(&bad), [local.clone()]);
+    }
+    let b = &mut p.routines[0].blocks[0];
+    let last = b.ops.iter().rposition(|op| root(op).is_some()).unwrap();
+    let store = b.ops[last + 1].clone();
+    b.ops.push(store);
+    assert_eq!(matches(&p), both);
+    let b = &mut p.routines[0].blocks[0];
+    b.ops.insert(
+        last - 2,
+        MirOp::ReadVolatileByte {
+            source: MirMem::Absolute(0xd20a),
+        },
+    );
+    assert_eq!(matches(&p), both[..1]);
 }

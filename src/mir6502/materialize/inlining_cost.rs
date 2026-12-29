@@ -184,7 +184,7 @@ impl Image {
         // Price the numeric comparisons that the clone will materialize.
         if returns == 2
             && let [block] = template.blocks.as_slice()
-            && crate::mir6502::analysis::boolean_returns::candidate(block)
+            && crate::mir6502::analysis::boolean_returns::return_candidate(block)
         {
             let leaves = block.ops.iter().filter(|op| matches!(op, MirOp::Compare { .. })).count();
             // n loads, n comparisons, n-1 logical operations and one store.

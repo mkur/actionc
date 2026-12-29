@@ -359,10 +359,77 @@ mod tests {
             batch.mismatch(Runtime::Standalone, &settings, &layout, None),
             Some("prefix_miss_goal")
         );
-        let private = PrivateInputs::from([(p.routines[0].id, nir::ParamId(0))]);
+        let private = crate::mir6502::analysis::boolean_returns::private_inputs(&p);
         assert_eq!(
             batch.mismatch(Runtime::Standalone, &config, &layout, Some(&private)),
             Some("prefix_miss_private")
         );
+    }
+
+    #[test]
+    fn unchanged_routine_cannot_reuse_changed_boolean_input_facts() {
+        use mir6502::{
+            analysis::boolean_returns::{private_inputs, tests::bindings},
+            ir::*,
+        };
+        let p = bindings();
+        let config = Mir6502Config::optimized();
+        let run = |seed: Seed, p: &MirProgram| {
+            let layout = MaterializeLayout::new(p, 0x3000);
+            let inputs = private_inputs(p);
+            let mut t = Trial::new(Runtime::Standalone, seed, true);
+            t.begin(&config, &layout, Some(&inputs), &Trace::disabled());
+            let mut r = p.routines[0].clone();
+            let mut stats = MirPeepholeStats::default();
+            t.lower(&mut r, &layout, &config, Some(&inputs), &mut stats)
+                .unwrap();
+            (t.finish(), r, stats)
+        };
+        let (original, _, _) = run(None, &p);
+        let mut exposed = p.clone();
+        let owner = &p.routines[0];
+        let MirStorageBase::Local(id) = owner.frame.locals[0].base else {
+            panic!()
+        };
+        exposed.statics.push(MirStatic {
+            id: nir::SymbolId(900),
+            name: "address".into(),
+            ty: String::new(),
+            display: String::new(),
+            alignment: 1,
+            mutable: false,
+            section: String::new(),
+            image: MirDataImage {
+                bytes: vec![0, 0],
+                relocations: vec![MirDataRelocation {
+                    offset: 0,
+                    kind: MirDataRelocationKind::Word16,
+                    addend: 0,
+                    target: MirDataRelocationTarget::Local {
+                        routine: owner.id,
+                        id,
+                    },
+                    span: crate::source::Span { start: 0, end: 0 },
+                }],
+            },
+        });
+        let mut absolute = p.clone();
+        absolute.globals[0].backing = MirGlobalBacking::Absolute(0x700);
+        for edited in [exposed, absolute] {
+            let batch = original.as_ref().unwrap();
+            assert_eq!(
+                batch.mismatch(
+                    Runtime::Standalone,
+                    &config,
+                    &batch.layout,
+                    Some(&private_inputs(&edited))
+                ),
+                Some("prefix_miss_private")
+            );
+            let (_, actual, stats) = run(original.clone(), &edited);
+            let (_, fresh, expected) = run(None, &edited);
+            assert_eq!(actual, fresh);
+            assert!(stats.same_records(&expected));
+        }
     }
 }
