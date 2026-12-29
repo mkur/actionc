@@ -129,6 +129,7 @@ impl Mir6502Trace {
         Trace {
             session: Some(Rc::clone(&self.inner)),
             attempt: 0,
+            planned: false,
             core_reason: None,
             final_artifact: false,
             artifact_snapshot: None,
@@ -162,6 +163,7 @@ impl Default for Mir6502Trace {
 #[derive(Clone, Default)]
 pub(crate) struct Trace {
     session: Option<Rc<Collector>>,
+    pub(super) planned: bool,
     core_reason: Option<&'static str>,
     attempt: u64,
     final_artifact: bool,
@@ -183,6 +185,7 @@ impl Trace {
         Self {
             session: None,
             attempt: 0,
+            planned: false,
             core_reason: None,
             final_artifact: false,
             artifact_snapshot: None,
@@ -190,6 +193,14 @@ impl Trace {
             observer: None,
         }
     }
+    // Carry the compilation mode even without a collector or after truncation.
+    // No trace option or observation can enable a different evaluator.
+    pub(super) fn for_runtime(&self, runtime: crate::runtime::Runtime) -> Self {
+        let planned = runtime == crate::runtime::Runtime::Standalone
+            && matches!(option_env!("ACTIONC_MIR6502_SELECTION"), Some("plan" | "budget"));
+        Self { planned, ..self.clone() }
+    }
+
     pub(crate) fn final_artifact(&self) -> bool {
         self.final_artifact && self.enabled()
     }

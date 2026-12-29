@@ -147,6 +147,9 @@ impl<'a> PreEmission<'a> {
         trace: &super::trace::Trace,
     ) -> Option<usize> {
         let invocation = trace.child("emission-request", "load-image");
+        if trace.planned {
+            return self.measure(&invocation).map(|view| crate::codegen::load_file_len(view.bytes()));
+        }
         let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(self.origin);
         let summary =
             super::emit::emit_input(self, &mut emitter, false, &[self.program], &invocation)

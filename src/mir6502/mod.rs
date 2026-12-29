@@ -165,6 +165,7 @@ fn materialize_program_with_origin_and_runtime_traced(
     runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    let trace = &trace.for_runtime(runtime);
     byte_products::select(
         program, config, trace,
         |program, config, capture| {
@@ -525,6 +526,7 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
+    let trace = &trace.for_runtime(runtime);
     let selected = materialize::direct_aggregate::select(
         lower_program(nir)?, config, trace,
         |input, settings| linked_image(nir, origin, settings, runtime, trace, input),

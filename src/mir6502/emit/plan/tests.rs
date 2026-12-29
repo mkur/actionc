@@ -680,3 +680,33 @@ fn linked_form_stream_matches_ordinary_physical_output() {
         }
     }
 }
+
+#[test]
+fn linked_selector_keeps_evidence_on_exact_owner_only() {
+    let source = include_str!("../../../../fixtures/runtime/argument_x_forwarding.act")
+        .replace("\r\n", "\n");
+    let mir = program(&source, true, 0x3000);
+    let counts = std::rc::Rc::default();
+    let mut trace = Trace::with_counts(std::rc::Rc::clone(&counts));
+    trace.planned = true;
+    let owner = mir6502::LateProgram::new(mir.clone(), 0x3000);
+    let reference = PreEmission::new(&mir, 0x3000);
+    let ordinary = reference.measure(&Trace::disabled()).unwrap();
+    let view = owner.view();
+    let actual = view.measure(&trace).unwrap();
+    assert_eq!(ordinary.bytes(), actual.bytes());
+    assert_eq!(
+        ordinary.protected_memory(&[&mir], &Trace::disabled()),
+        actual.protected_memory(&[&mir], &trace)
+    );
+    assert_eq!(
+        view.image_size(Runtime::Standalone, &trace),
+        Some(crate::codegen::load_file_len(ordinary.bytes()))
+    );
+    assert!(owner.proposal(mir.clone()).view().measure(&trace).is_some());
+    assert!(PreEmission::new(&mir, 0x4100).measure(&trace).is_some());
+    let counts = counts.borrow();
+    assert_eq!(counts["selector_plan_measurements"], 3);
+    assert_eq!(counts["selector_measurement_hits"], 1);
+    assert!(!counts.contains_key("byte_encodings"));
+}

@@ -217,9 +217,16 @@ pub(super) fn measure_selector(
     input: &PreEmission<'_>,
     trace: &Trace,
 ) -> Option<SelectorMeasurement> {
-    let mut emitter = TrackedEmitter::with_origin(input.origin());
-    let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace, None, None).ok()?;
-    let bytes = emitter.finish_with_relocations().ok()?.bytes.len();
+    let (summary, layout, bytes) = if trace.planned {
+        trace.work("selector_plan_measurements");
+        let (mut forms, summary, layout) = plan::link(input, View::Selector, trace, None, None).ok()?;
+        forms.checked_relocations().ok()?;
+        (summary, layout, forms.position())
+    } else {
+        let mut emitter = TrackedEmitter::with_origin(input.origin());
+        let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace, None, None).ok()?;
+        (summary, layout, emitter.finish_with_relocations().ok()?.bytes.len())
+    };
     Some(SelectorMeasurement {
         layout,
         machine_ranges: summary.physical_memory,
