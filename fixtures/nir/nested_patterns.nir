@@ -4,37 +4,31 @@ global Outer: type RecordType { name: "Outer", fields: [RecordFieldType { id: So
 global current: Outer init bytes=[] zero_fill=4 section=global mutable=true
 global output: Byte
 
-routine r0 Main signature=s2726028260 convention=target-public activation=classic-static entry=program+relocatable params=[-] locals=[__actionc_value_0, __actionc_value_1, __actionc_value_2, Main::block1::n]
-  local __actionc_value_0: Outer* duration=routine-static size=2 align=1
-  local __actionc_value_1: Outer duration=routine-static size=4 align=1 purpose=aggregate-capture
-  local __actionc_value_2: Outer duration=routine-static size=4 align=1 purpose=aggregate-capture
+routine r0 Main signature=s2726028260 convention=target-public activation=classic-static entry=program+relocatable params=[-] locals=[__actionc_value_0, Main::block1::n]
+  local __actionc_value_0: Outer duration=routine-static size=4 align=1 purpose=aggregate-capture
   local Main::block1::n: Int duration=routine-static size=2 align=1 purpose=pattern-binding
 bb0:
-  %t0:Outer* = addr current
-  store __actionc_value_0 = %t0
-  %t1:Int = cast Byte -> Int 1
-  %t2:Int = Neg %t1
-  store __actionc_value_1.+1.+1 = %t2
-  store __actionc_value_1.+1.+0 = 2
-  store __actionc_value_1.+0 = 2
-  %t3:Outer* = load __actionc_value_0
-  copy_bytes *%t3 = __actionc_value_1 size=4
-  copy_bytes __actionc_value_2 = current size=4
-  %t4:Byte = load __actionc_value_2.+0
-  %t5:condition = cmp %t4 Eq 1 operand_ty=Byte
-  branch %t5 ? bb2 : bb3
+  %t0:Int = cast Byte -> Int 1
+  %t1:Int = Neg %t0
+  store current.+1.+1 = %t1
+  store current.+1.+0 = 2
+  store current.+0 = 2
+  copy_bytes __actionc_value_0 = current size=4
+  %t2:Byte = load __actionc_value_0.+0
+  %t3:condition = cmp %t2 Eq 1 operand_ty=Byte
+  branch %t3 ? bb2 : bb3
 bb2:
   goto bb1
 bb3:
-  %t6:condition = cmp %t4 Eq 2 operand_ty=Byte
-  branch %t6 ? bb4 : bb5
+  %t4:condition = cmp %t2 Eq 2 operand_ty=Byte
+  branch %t4 ? bb4 : bb5
 bb4:
-  %t7:Byte = load __actionc_value_2.+1.+0
-  %t8:condition = cmp %t7 Ge 1 operand_ty=Byte
-  branch %t8 ? bb9 : bb8
+  %t5:Byte = load __actionc_value_0.+1.+0
+  %t6:condition = cmp %t5 Ge 1 operand_ty=Byte
+  branch %t6 ? bb9 : bb8
 bb9:
-  %t9:condition = cmp %t7 Le 2 operand_ty=Byte
-  branch %t9 ? bb7 : bb8
+  %t7:condition = cmp %t5 Le 2 operand_ty=Byte
+  branch %t7 ? bb7 : bb8
 bb7:
   goto bb6
 bb8:
@@ -46,43 +40,43 @@ bb5:
   call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
   exit
 bb1:
-  %t10:Byte = load __actionc_value_2.+0
-  %t11:condition = cmp %t10 Eq 2 operand_ty=Byte
-  branch %t11 ? bb11 : bb12
+  %t8:Byte = load __actionc_value_0.+0
+  %t9:condition = cmp %t8 Eq 2 operand_ty=Byte
+  branch %t9 ? bb11 : bb12
 bb11:
-  %t12:Byte = load __actionc_value_2.+1.+0
-  %t13:condition = cmp %t12 Eq 2 operand_ty=Byte
-  branch %t13 ? bb13 : bb12
+  %t10:Byte = load __actionc_value_0.+1.+0
+  %t11:condition = cmp %t10 Eq 2 operand_ty=Byte
+  branch %t11 ? bb13 : bb12
 bb13:
-  %t14:Int = load __actionc_value_2.+1.+1
-  %t15:condition = cmp %t14 Eq $FFFF operand_ty=Int
-  branch %t15 ? bb14 : bb12
+  %t12:Int = load __actionc_value_0.+1.+1
+  %t13:condition = cmp %t12 Eq $FFFF operand_ty=Int
+  branch %t13 ? bb14 : bb12
 bb14:
   store output = 7
   goto bb10
 bb12:
-  %t16:condition = cmp %t10 Eq 2 operand_ty=Byte
-  branch %t16 ? bb15 : bb16
+  %t14:condition = cmp %t8 Eq 2 operand_ty=Byte
+  branch %t14 ? bb15 : bb16
 bb15:
-  %t17:Byte = load __actionc_value_2.+1.+0
-  %t18:condition = cmp %t17 Eq 2 operand_ty=Byte
-  branch %t18 ? bb17 : bb16
+  %t15:Byte = load __actionc_value_0.+1.+0
+  %t16:condition = cmp %t15 Eq 2 operand_ty=Byte
+  branch %t16 ? bb17 : bb16
 bb17:
-  %t19:Int = load __actionc_value_2.+1.+1
-  store Main::block1::n = %t19
-  %t20:Int = load Main::block1::n
-  %t21:Byte = cast Int -> Byte %t20
-  store output = %t21
+  %t17:Int = load __actionc_value_0.+1.+1
+  store Main::block1::n = %t17
+  %t18:Int = load Main::block1::n
+  %t19:Byte = cast Int -> Byte %t18
+  store output = %t19
   goto bb10
 bb16:
-  %t22:condition = cmp %t10 Eq 2 operand_ty=Byte
-  branch %t22 ? bb18 : bb19
+  %t20:condition = cmp %t8 Eq 2 operand_ty=Byte
+  branch %t20 ? bb18 : bb19
 bb18:
   store output = 2
   goto bb10
 bb19:
-  %t23:condition = cmp %t10 Eq 1 operand_ty=Byte
-  branch %t23 ? bb20 : bb21
+  %t21:condition = cmp %t8 Eq 1 operand_ty=Byte
+  branch %t21 ? bb20 : bb21
 bb20:
   store output = 0
   goto bb10

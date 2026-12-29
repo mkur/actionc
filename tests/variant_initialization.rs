@@ -127,29 +127,22 @@ fn check(source: &str, target: TargetId) -> Vec<Range<u32>> {
             start.get_or_insert(i as u32);
         }
     }
-    let staged = main
-        .body
-        .iter()
-        .any(|stmt| matches!(stmt, SemStmt::RecordCopy { .. }));
-    if !staged {
-        assert!(
-            actual.iter().all(|w| !w.zero),
-            "{target:?}: direct clear: {actual:?}"
-        );
+    // Every example here has an ordinary destination and inert inputs.
+    // Copies of existing aggregate fields still transfer their full image.
+    for stmt in &main.body {
+        if let SemStmt::RecordCopy { destination, .. } = stmt {
+            assert!(matches!(destination.kind, SemLValueKind::Field { .. }));
+        }
     }
+    assert!(
+        actual.iter().all(|w| !w.zero),
+        "{target:?}: direct clear: {actual:?}"
+    );
     assert!(
         actual.last().unwrap().tag,
         "tag must be the last constructor write: {actual:?}"
     );
     assert_eq!(actual.iter().filter(|w| w.tag).count(), 1);
-    let payload_end = actual.iter().rposition(|w| !w.zero && !w.tag);
-    let first_zero = actual.iter().position(|w| w.zero);
-    if let (Some(payload_end), Some(first_zero)) = (payload_end, first_zero) {
-        assert!(
-            payload_end < first_zero,
-            "payload evaluation precedes padding: {actual:?}"
-        );
-    }
     let raw = nir::lower_program(&semir);
     nir::verify_program(&raw).unwrap();
     let optimized = nir::optimize_program(&raw).unwrap();

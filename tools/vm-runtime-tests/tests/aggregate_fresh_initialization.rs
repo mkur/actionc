@@ -534,3 +534,62 @@ fn maybe_byte_code_and_image_costs_are_reported_separately() {
         }
     });
 }
+
+#[test]
+fn indexed_replacement_selects_its_destination_once_before_the_rhs_changes_it() {
+    let source = r#"
+TYPE Value=VARIANT [NONE DATA [BYTE a,b]]
+Value POINTER dst
+BYTE ARRAY output=$600
+BYTE calls=$63E,done=$63F
+BYTE FUNC Index()
+  calls==+1 output(0)=calls
+RETURN(1)
+BYTE FUNC Next()
+  calls==+1 output(1)=calls dst=$740
+RETURN(23)
+PROC Main()
+  calls=0 dst=$700
+  dst(Index())=Value.DATA(17,Next())
+  done=$A5
+  DO OD
+RETURN"#;
+    let mut expected = vec![0xCC; 0x500];
+    expected[..2].copy_from_slice(&[1, 2]);
+    expected[0x3E..=0x3F].copy_from_slice(&[2, 0xA5]);
+    expected[0x103..0x106].copy_from_slice(&[2, 17, 23]);
+    support::check_semir(&lower(source), &expected, false);
+}
+
+#[test]
+fn later_invalid_payload_keeps_the_destination_untouched_even_when_error_returns() {
+    let source = r#"
+TYPE Inner=VARIANT [EMPTY SOME [BYTE value]]
+TYPE Outer=VARIANT [EMPTY DATA [BYTE marker Inner nested]]
+Outer POINTER dst
+Inner invalid
+BYTE ARRAY output=$600
+BYTE FUNC Marker()
+  output(0)=41
+RETURN(17)
+PROC Main()
+  dst=$700
+  dst^=Outer.DATA(Marker(),invalid)
+  output(0)=42
+  DO OD
+RETURN"#;
+    let mut expected = vec![0xCC; 0x500];
+    expected[0] = 41;
+    support::check_semir_watched(
+        &lower(source),
+        &expected,
+        true,
+        &[0x700, 0x701, 0x702, 0x703],
+        |lane, events| {
+            assert!(
+                events.iter().all(|e| e.access != BusAccess::Write),
+                "{lane}: {events:?}"
+            );
+        },
+    );
+}

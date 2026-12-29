@@ -782,6 +782,60 @@ impl IrBuilder<'_> {
         result
     }
 
+    /// The inert constructor proof allows only typed stores and complete,
+    /// unchecked payload copies. Their order already puts every tag last.
+    /// Finish reads of the old object before publishing the first field.
+    fn prepare_replacement(
+        &mut self,
+        scope: ScopeId,
+        root: SymbolId,
+        mut stores: Vec<SemStmt>,
+    ) -> Vec<SemStmt> {
+        // A single scalar input in the first store is already evaluated
+        // once before any write. Literal payloads and tags need no capture.
+        let literal = |stmt: &SemStmt| matches!(stmt, SemStmt::Assign {
+            value: SemExpr { kind: SemExprKind::Literal(_), .. }, ..
+        });
+        if matches!(stores.first(), Some(SemStmt::Assign { .. }))
+            && stores.iter().skip(1).all(literal)
+        {
+            return stores;
+        }
+
+        let mut inputs = Vec::new();
+        for store in &mut stores {
+            if literal(store) {
+                continue;
+            }
+            match store {
+                SemStmt::Assign { target, value, span } => {
+                    let saved = self.private_value_place(scope, target.ty.clone(), *span);
+                    inputs.push(SemStmt::Assign {
+                        value: std::mem::replace(value, Self::value_expr(&saved)),
+                        target: saved,
+                        span: *span,
+                    });
+                }
+                SemStmt::RecordCopy { source, span, .. } => {
+                    // With no calls or indirect writes a different ordinary
+                    // object is stable throughout. Otherwise snapshot all
+                    // bytes, including record padding and unused union lanes.
+                    if Self::direct_aggregate_object(source).is_some_and(|(id, _)| {
+                        id != root && self.ordinary_value_symbols.contains(&id)
+                    }) {
+                        continue;
+                    }
+                    let saved = self.private_value_place(scope, source.ty.clone(), *span);
+                    let original = std::mem::replace(source, saved.clone());
+                    inputs.push(self.copy_value(saved, original, *span));
+                }
+                _ => unreachable!("inert constructor produced a checked or effectful statement"),
+            }
+        }
+        inputs.extend(stores);
+        inputs
+    }
+
     pub(super) fn lower_checked_aggregate_assignment(
         &mut self,
         scope: ScopeId,
@@ -791,24 +845,23 @@ impl IrBuilder<'_> {
     ) -> Vec<SemStmt> {
         let site = super::super::ExpressionSite::new(scope, value.span);
         let constructor = self.model.variants.expressions.get(&site);
-        // Decide before reserving any pointer or staging homes. A scalar
-        // assignment evaluates its entire input before the first field store.
+        // Decide for the entire tree before reserving any pointer or staging
+        // homes. A declined replacement must leave no partial preparation.
         if let Some(id) = constructor
-            && let Some((root, offset)) = Self::direct_aggregate_object(&destination)
+            && destination.ty.as_aggregate_identity().and_then(|ty| ty.symbol) == Some(id.owner)
             && destination.access == PlaceAccess::Assignable
             && !destination.is_volatile
+            && let Some((root, offset)) = Self::direct_aggregate_object(&destination)
             && self.ordinary_value_symbols.contains(&root)
             && let Some(root_ty) = &self.model.symbols.symbols[root.0].ty
             && self.value_storage_width(root_ty).is_some_and(|size| {
                 offset.checked_add(self.model.variants.types[&id.owner].size)
                     .is_some_and(|end| end <= size)
             })
-            && let fields = &self.model.variants.types[&id.owner].constructors[usize::from(id.tag) - 1].fields
-            && fields.len() <= 1
-            && fields.iter().all(|field| !self.model.fields[field.0].ty.is_record())
             && self.inert_fresh_initializer(scope, value)
         {
-            return self.initialize_aggregate_value(scope, destination, value);
+            let stores = self.initialize_aggregate_value(scope, destination, value);
+            return self.prepare_replacement(scope, root, stores);
         }
 
         // Capture the destination before any RHS call or index evaluation.

@@ -449,3 +449,70 @@ fn shadowed_bindings_use_distinct_storage_identities() {
         assert_ne!(source.kind, destination.kind);
     }
 }
+
+#[test]
+fn replacement_prepares_typed_inputs_before_nested_fields_and_publishes_inside_out() {
+    let source = "
+        TYPE Inner=VARIANT [NONE SOME [CARD number]]
+        TYPE Outer=VARIANT [NONE DATA [BYTE first Inner middle BYTE last]]
+        Outer current
+        PROC Main(BYTE a CARD b)
+        current=Outer.DATA(a,Inner.SOME(b),a-1)
+        RETURN";
+    for target in TARGETS {
+        let (semir, raw) = lower(source, target);
+        let main = main_semir(&semir);
+        assert_eq!(copies(main_nir(&raw)), 0);
+        let (inputs, rest) = main.body.split_at(3);
+        assert_eq!(main.locals.len(), 3);
+        for ((assignment, home), width) in inputs.iter().zip(&main.locals).zip([1, 2, 1]) {
+            let SemStmt::Assign { target, .. } = assignment else {
+                panic!()
+            };
+            assert!(matches!(&target.kind, SemLValueKind::Symbol(s) if s.id == home.symbol.id));
+            assert_eq!(target.ty, home.ty.value);
+            assert_eq!(home.ty.width, Some(width));
+        }
+        let mut inputs = main.locals.iter();
+        for (i, stmt) in rest[..5].iter().enumerate() {
+            let SemStmt::Assign { target, value, .. } = stmt else {
+                panic!()
+            };
+            let SemLValueKind::Field { base, field } = &target.kind else {
+                panic!()
+            };
+            assert_eq!(
+                matches!(base.kind, SemLValueKind::Field { .. }),
+                matches!(i, 1 | 2)
+            );
+            if matches!(i, 2 | 4) {
+                assert_eq!(field.name, "__variant_tag");
+            } else {
+                let SemExprKind::LValue(saved) = &value.kind else {
+                    panic!()
+                };
+                let input = inputs.next().unwrap();
+                assert!(matches!(&saved.kind,SemLValueKind::Symbol(s) if s.id == input.symbol.id));
+                assert_eq!(target.ty, saved.ty);
+            }
+        }
+        assert!(matches!(&rest[5..], [SemStmt::Return { .. }]));
+    }
+}
+
+#[test]
+fn replacement_copies_distinct_record_payloads_once_and_snapshots_shared_backing() {
+    for target in TARGETS {
+        for (input, expected) in [("other", 1), ("box1.row", 2)] {
+            let (_, raw) = lower(
+                &format!(
+                    "TYPE Row=[BYTE a CARD b] TYPE Value=VARIANT [EMPTY DATA [BYTE n Row row]] \
+                 TYPE Box=[Row row Value state] Box box1 Row other PROC Main() \
+                 box1.state=Value.DATA(3,{input}) RETURN"
+                ),
+                target,
+            );
+            assert_eq!(copies(main_nir(&raw)), expected, "{target:?}: {input}");
+        }
+    }
+}

@@ -239,6 +239,12 @@ fn constructors_define_each_active_byte_and_commit_the_tag_last() {
             vec![2, 2, 42],
             3,
         ),
+        (
+            "TYPE Inner=VARIANT [NONE SOME [BYTE value]] TYPE Value=VARIANT [NONE DATA [Inner inner]]",
+            "Value.DATA(Inner.NONE)",
+            vec![2, 1],
+            3,
+        ),
     ] {
         check(
             &format!(
@@ -300,5 +306,18 @@ fn copied_union_payload_keeps_its_complete_byte_image() {
         "TYPE View=UNION [CARD word BYTE ARRAY bytes(3)] TYPE Value=VARIANT [NONE DATA [View view]] View original Value current BYTE done=$600 PROC Main() original.word=$1234 original.bytes(2)=$A5 current=Value.DATA(original) done=$A5 DO OD RETURN",
         &[2, 0x34, 0x12, 0xA5],
         4,
+    );
+}
+
+#[test]
+fn nested_runtime_inputs_and_short_alternatives_preserve_the_old_tail() {
+    check(
+        "TYPE Inner=VARIANT [NONE SOME [CARD n]] \
+         TYPE Value=VARIANT [NONE DATA [BYTE first Inner middle BYTE last] BIG [CARD a,b,c]] \
+         Value current BYTE done=$600 BYTE phase CARD amount PROC Main() \
+         phase=3 amount=$1234 current=Value.DATA(phase,Inner.SOME(amount),phase-1) \
+         done=$A5 DO OD RETURN",
+        &[2, 3, 2, 0x34, 0x12, 2],
+        7,
     );
 }
