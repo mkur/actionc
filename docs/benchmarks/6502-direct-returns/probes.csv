@@ -1,0 +1,41 @@
+probe,runtime,build,start,main_bytes,segment_bytes,cycles_3,cycles_9,cycles_other_min,cycles_other_max,writes_a0,instructions
+byte,cart,call,$300E,16,30,41,37,37,37,0,LDA $0600 | JSR $3000 | CMP #$03 | BNE $301d | LDA #$05 | STA $0601 | RTS
+byte,cart,A,$300E,28,42,32,25,25,25,2,LDA $0600 | CMP #$03 | BNE $301c | LDA #$03 | STA $a0 | JMP $3020 | LDA #$09 | STA $a0 | CMP #$03 | BNE $3029 | LDA #$05 | STA $0601 | RTS
+byte,cart,B,$300E,22,36,26,19,19,19,2,LDA $0600 | CMP #$03 | BEQ $301a | LDA #$09 | STA $a0 | RTS | LDA #$03 | STA $a0 | LDA #$05 | STA $0601 | RTS
+byte,cart,C,$300E,22,36,26,19,19,19,2,LDA $0600 | CMP #$03 | BEQ $301a | LDA #$09 | STA $a0 | RTS | LDA #$03 | STA $a0 | LDA #$05 | STA $0601 | RTS
+byte,standalone,call,$300E,16,30,41,37,37,37,0,LDA $0600 | JSR $3000 | CMP #$03 | BNE $301d | LDA #$05 | STA $0601 | RTS
+byte,standalone,A,$300E,28,42,32,25,25,25,2,LDA $0600 | CMP #$03 | BNE $301c | LDA #$03 | STA $a0 | JMP $3020 | LDA #$09 | STA $a0 | CMP #$03 | BNE $3029 | LDA #$05 | STA $0601 | RTS
+byte,standalone,B,$300E,22,36,26,19,19,19,2,LDA $0600 | CMP #$03 | BEQ $301a | LDA #$09 | STA $a0 | RTS | LDA #$03 | STA $a0 | LDA #$05 | STA $0601 | RTS
+byte,standalone,C,$300E,22,36,26,19,19,19,2,LDA $0600 | CMP #$03 | BEQ $301a | LDA #$09 | STA $a0 | RTS | LDA #$03 | STA $a0 | LDA #$05 | STA $0601 | RTS
+enum,cart,call,$300E,16,30,41,37,37,37,0,LDA $0600 | JSR $3000 | CMP #$03 | BNE $301d | LDA #$05 | STA $0601 | RTS
+enum,cart,A,$300E,28,42,32,25,25,25,2,LDA $0600 | CMP #$03 | BNE $301c | LDA #$03 | STA $a0 | JMP $3020 | LDA #$09 | STA $a0 | CMP #$03 | BNE $3029 | LDA #$05 | STA $0601 | RTS
+enum,cart,B,$300E,22,36,26,19,19,19,2,LDA $0600 | CMP #$03 | BEQ $301a | LDA #$09 | STA $a0 | RTS | LDA #$03 | STA $a0 | LDA #$05 | STA $0601 | RTS
+enum,cart,C,$300E,22,36,26,19,19,19,2,LDA $0600 | CMP #$03 | BEQ $301a | LDA #$09 | STA $a0 | RTS | LDA #$03 | STA $a0 | LDA #$05 | STA $0601 | RTS
+enum,standalone,call,$300E,16,30,41,37,37,37,0,LDA $0600 | JSR $3000 | CMP #$03 | BNE $301d | LDA #$05 | STA $0601 | RTS
+enum,standalone,A,$300E,28,42,32,25,25,25,2,LDA $0600 | CMP #$03 | BNE $301c | LDA #$03 | STA $a0 | JMP $3020 | LDA #$09 | STA $a0 | CMP #$03 | BNE $3029 | LDA #$05 | STA $0601 | RTS
+enum,standalone,B,$300E,22,36,26,19,19,19,2,LDA $0600 | CMP #$03 | BEQ $301a | LDA #$09 | STA $a0 | RTS | LDA #$03 | STA $a0 | LDA #$05 | STA $0601 | RTS
+enum,standalone,C,$300E,22,36,26,19,19,19,2,LDA $0600 | CMP #$03 | BEQ $301a | LDA #$09 | STA $a0 | RTS | LDA #$03 | STA $a0 | LDA #$05 | STA $0601 | RTS
+boolean,cart,call,$3012,16,34,42,45,41,41,0,LDA $0600 | JSR $3000 | CMP #$00 | BEQ $3021 | LDA #$05 | STA $0601 | RTS
+boolean,cart,A,$3012,28,46,28,32,29,29,1,LDA $0600 | CMP #$03 | BEQ $3022 | CMP #$09 | BEQ $3022 | LDA #$00 | JMP $3024 | LDA #$01 | STA $a0 | BEQ $302d | LDA #$05 | STA $0601 | RTS
+boolean,cart,B,$3012,26,44,26,30,23,23,2,LDA $0600 | CMP #$03 | BEQ $3022 | CMP #$09 | BEQ $3022 | LDA #$00 | STA $a0 | RTS | LDA #$01 | STA $a0 | LDA #$05 | STA $0601 | RTS
+boolean,cart,C,$3012,26,44,26,30,23,23,2,LDA $0600 | CMP #$03 | BEQ $3022 | CMP #$09 | BEQ $3022 | LDA #$00 | STA $a0 | RTS | LDA #$01 | STA $a0 | LDA #$05 | STA $0601 | RTS
+boolean,standalone,call,$3012,16,34,42,45,41,41,0,LDA $0600 | JSR $3000 | CMP #$00 | BEQ $3021 | LDA #$05 | STA $0601 | RTS
+boolean,standalone,A,$3012,28,46,28,32,29,29,1,LDA $0600 | CMP #$03 | BEQ $3022 | CMP #$09 | BEQ $3022 | LDA #$00 | JMP $3024 | LDA #$01 | STA $a0 | BEQ $302d | LDA #$05 | STA $0601 | RTS
+boolean,standalone,B,$3012,26,44,26,30,23,23,2,LDA $0600 | CMP #$03 | BEQ $3022 | CMP #$09 | BEQ $3022 | LDA #$00 | STA $a0 | RTS | LDA #$01 | STA $a0 | LDA #$05 | STA $0601 | RTS
+boolean,standalone,C,$3012,26,44,26,30,23,23,2,LDA $0600 | CMP #$03 | BEQ $3022 | CMP #$09 | BEQ $3022 | LDA #$00 | STA $a0 | RTS | LDA #$01 | STA $a0 | LDA #$05 | STA $0601 | RTS
+overwrite,cart,call,$3012,20,38,47,50,46,46,1,LDA $0600 | JSR $3000 | CMP #$00 | BEQ $3021 | LDA #$05 | STA $0601 | LDA #$4d | STA $a0 | RTS
+overwrite,cart,A,$3012,32,50,33,37,34,34,2,LDA $0600 | CMP #$03 | BEQ $3022 | CMP #$09 | BEQ $3022 | LDA #$00 | JMP $3024 | LDA #$01 | STA $a0 | BEQ $302d | LDA #$05 | STA $0601 | LDA #$4d | STA $a0 | RTS
+overwrite,cart,B,$3012,32,50,31,35,31,31,3,LDA $0600 | CMP #$03 | BEQ $3024 | CMP #$09 | BEQ $3024 | LDA #$00 | STA $a0 | JMP $302d | LDA #$01 | STA $a0 | LDA #$05 | STA $0601 | LDA #$4d | STA $a0 | RTS
+overwrite,cart,C,$3012,21,39,26,29,24,24,1,LDA $0600 | CMP #$03 | BEQ $301d | CMP #$09 | BNE $3022 | LDA #$05 | STA $0601 | LDA #$4d | STA $a0 | RTS
+overwrite,standalone,call,$3012,20,38,47,50,46,46,1,LDA $0600 | JSR $3000 | CMP #$00 | BEQ $3021 | LDA #$05 | STA $0601 | LDA #$4d | STA $a0 | RTS
+overwrite,standalone,A,$3012,32,50,33,37,34,34,2,LDA $0600 | CMP #$03 | BEQ $3022 | CMP #$09 | BEQ $3022 | LDA #$00 | JMP $3024 | LDA #$01 | STA $a0 | BEQ $302d | LDA #$05 | STA $0601 | LDA #$4d | STA $a0 | RTS
+overwrite,standalone,B,$3012,32,50,31,35,31,31,3,LDA $0600 | CMP #$03 | BEQ $3024 | CMP #$09 | BEQ $3024 | LDA #$00 | STA $a0 | JMP $302d | LDA #$01 | STA $a0 | LDA #$05 | STA $0601 | LDA #$4d | STA $a0 | RTS
+overwrite,standalone,C,$3012,21,39,26,29,24,24,1,LDA $0600 | CMP #$03 | BEQ $301d | CMP #$09 | BNE $3022 | LDA #$05 | STA $0601 | LDA #$4d | STA $a0 | RTS
+through-call,cart,call,$3018,23,47,65,68,64,64,1,LDA $0600 | JSR $3000 | CMP #$00 | BEQ $3027 | LDA #$05 | STA $0601 | JSR $3012 | LDA #$4d | STA $a0 | RTS
+through-call,cart,A,$3018,35,59,51,55,52,52,2,LDA $0600 | CMP #$03 | BEQ $3028 | CMP #$09 | BEQ $3028 | LDA #$00 | JMP $302a | LDA #$01 | STA $a0 | BEQ $3033 | LDA #$05 | STA $0601 | JSR $3012 | LDA #$4d | STA $a0 | RTS
+through-call,cart,B,$3018,35,59,49,53,49,49,3,LDA $0600 | CMP #$03 | BEQ $302a | CMP #$09 | BEQ $302a | LDA #$00 | STA $a0 | JMP $3033 | LDA #$01 | STA $a0 | LDA #$05 | STA $0601 | JSR $3012 | LDA #$4d | STA $a0 | RTS
+through-call,cart,C,$3018,24,48,44,47,42,42,1,LDA $0600 | CMP #$03 | BEQ $3023 | CMP #$09 | BNE $3028 | LDA #$05 | STA $0601 | JSR $3012 | LDA #$4d | STA $a0 | RTS
+through-call,standalone,call,$3018,23,47,65,68,64,64,1,LDA $0600 | JSR $3000 | CMP #$00 | BEQ $3027 | LDA #$05 | STA $0601 | JSR $3012 | LDA #$4d | STA $a0 | RTS
+through-call,standalone,A,$3018,35,59,51,55,52,52,2,LDA $0600 | CMP #$03 | BEQ $3028 | CMP #$09 | BEQ $3028 | LDA #$00 | JMP $302a | LDA #$01 | STA $a0 | BEQ $3033 | LDA #$05 | STA $0601 | JSR $3012 | LDA #$4d | STA $a0 | RTS
+through-call,standalone,B,$3018,35,59,49,53,49,49,3,LDA $0600 | CMP #$03 | BEQ $302a | CMP #$09 | BEQ $302a | LDA #$00 | STA $a0 | JMP $3033 | LDA #$01 | STA $a0 | LDA #$05 | STA $0601 | JSR $3012 | LDA #$4d | STA $a0 | RTS
+through-call,standalone,C,$3018,24,48,44,47,42,42,1,LDA $0600 | CMP #$03 | BEQ $3023 | CMP #$09 | BNE $3028 | LDA #$05 | STA $0601 | JSR $3012 | LDA #$4d | STA $a0 | RTS

@@ -1,6 +1,6 @@
 # MIR6502 direct branching on known return values
 
-Proposed · 29 December 2026 · Modern Atari 6502 · Cartridge and standalone
+Implemented · 29 December 2026 · Modern Atari 6502 · Cartridge and standalone
 · [Implementation plan](MIR6502_DIRECT_PREDICATE_INLINING_IMPLEMENTATION_PLAN.md)
 · [Scalar leaf inlining](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining)
 · [Boolean lowering](MIR6502_GENERALIZED_BOOLEAN_LOWERING_DESIGN.md#inlining-and-profitability)
@@ -21,6 +21,29 @@ Make this a choice inside the existing MIR6502 inline trial. Keep the
 original function, ordinary call ABI, optimization goals and trial budgets.
 There is no new source syntax, NIR operation, calling convention or option.
 
+## Implemented scope
+
+[Measurements and reproduction](benchmarks/6502-direct-returns/README.md)
+cover the store-preserving build and the final compiler. The linked
+byte and enum probes use 22 bytes for `Main`, including both public
+writes. The hand-assembled examples below record the original design
+estimates. The linked costs govern selection.
+
+The [group matcher](../src/mir6502/materialize/inlining_direct.rs)
+requires the inliner, peepholes and Boolean lowering to be enabled.
+Each qualifying group gets one [observation proof](../src/mir6502/materialize/inlining_observation.rs)
+on the current caller. The proof shares answers by successor within
+that group, visits at most 512 program points and bounds call and
+return contexts to eight levels. It checks direct native bodies and
+all known continuations on outward returns. It stops at another
+eligible byte leaf whose result could be omitted later.
+
+The [cost walk](../src/mir6502/materialize/inlining_cost.rs) accounts
+for one folded return when the emitter replaces a jump to an empty
+return with an RTS. Require an exact one-instruction return and one
+matching terminal path with the same ordered calls. Compare both
+at entry to that RTS. Keep all other region and exit checks.
+
 ## A byte or enum example
 
 ```action
@@ -36,7 +59,7 @@ PROC Main()
 RETURN
 ```
 
-The current inliner expands `Pick`. Both exits write their own byte
+The previous inliner expanded `Pick`. Both exits write their own byte
 to `$A0`, then meet at `CMP #3`. We can decide the comparison while
 cloning each return.
 
@@ -55,7 +78,7 @@ possible input bytes name a member.
 
 | `Main` at `$300E` | Bytes | Cycles for 3 | Cycles for the other 255 inputs |
 |---|---:|---:|---:|
-| Current compiler, ordinary inlining | 28 | 32 | 25 |
+| Previous compiler, ordinary inlining | 28 | 32 | 25 |
 | Hand-assembled direct branches, both stores retained | 24 | 28 | 20 |
 
 The [retained B compiler](benchmarks/6502-loop-registers/README.md)
@@ -126,7 +149,7 @@ two forms have the following costs.
 
 | Form | Site bytes | Cycles for `$16` | Cycles for `$17` | Other 254 inputs |
 |---|---:|---:|---:|---:|
-| Current linked call | 7 | 27 | 30 | 30 |
+| Selected linked call | 7 | 27 | 30 | 30 |
 | Direct, both stores retained | 16 | 10 | 14 | 13 |
 | Direct, both stores proved dead | 8 | 5 | 9 | 8 |
 
@@ -224,12 +247,12 @@ The comparison determines **where to go**. The returned byte determines
 If `$A0` is observable, those paths must still write different bytes.
 Share a store block only for identical bytes, slot, destination
 and live state at the same site. If every exit takes the same edge,
-retain ordinary expansion initially. The current cost walk requires
+retain ordinary expansion. The current cost walk requires
 matching exits and folding away an edge would need a separate proof.
 
 ## Building the candidate
 
-For constant returns, reuse [`expand_group`](../src/mir6502/materialize/inlining.rs)
+For constant returns, reuse [`expand_planned`](../src/mir6502/materialize/inlining.rs)
 to clone the body with fresh IDs. Replace each cloned return with a
 jump to its mapped caller successor. Preserve its exact store in that
 block unless the observation proof permits omission. Do not construct
@@ -257,8 +280,8 @@ rewrite leaves the input intact. Preserve mandatory diagnostics.
 
 ## When may a result write disappear?
 
-The [current inline contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining)
-retains every public result store. **The proposed exception applies only
+The [inline contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining)
+retains every ordinary public result store. **The exception applies only
 to a proved unobservable byte store at a specialized inline exit.** Ordinary
 calls and the emitted leaf keep their complete ABI. The [pointer scratch
 policy](MIR6502_POINTER_SCRATCH_OBSERVATION_DESIGN.md) gives no exemption

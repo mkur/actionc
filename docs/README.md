@@ -213,6 +213,12 @@ crowding the active reference set.
   - [Implementation plan](MIR6502_GENERALIZED_BOOLEAN_LOWERING_IMPLEMENTATION_PLAN.md)
     and [focused measurements](benchmarks/6502-boolean-lowering/README.md)
     for value lowering and inlining decisions.
+- [MIR6502 direct branching on known return values](MIR6502_DIRECT_PREDICATE_INLINING_DESIGN.md)
+  - fold the caller's comparison at each inline exit for Boolean
+    expressions and constant byte or enum returns.
+  - [Implementation plan](MIR6502_DIRECT_PREDICATE_INLINING_IMPLEMENTATION_PLAN.md)
+    and [linked measurements](benchmarks/6502-direct-returns/README.md)
+    for direct branches and omitted result stores.
 - [MIR6502 generalized code outlining and tail merging](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
   - [implemented size savings](benchmarks/6502-generalized-outlining/README.md)
     from sharing common endings and instruction sequences under `-Os` with

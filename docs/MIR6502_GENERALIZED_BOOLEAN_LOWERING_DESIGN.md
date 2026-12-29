@@ -215,11 +215,22 @@ remapped caller temp in a straight-line splice. Keep the result store
 unless an independent ABI proof authorizes its removal. Never duplicate
 the caller suffix or reevaluate the actual argument.
 
+The [direct branch expansion](MIR6502_DIRECT_PREDICATE_INLINING_DESIGN.md)
+treats 0 and 1 as two known exits. It also covers literal byte and enum
+returns. Routing each exit to the caller's destination and removing its
+public result store require separate proofs. With exclusive comparisons,
+`Jump` and `Walk` now use this form in the linked trial. The four results
+in `TryClimb` still feed eager byte operations. The
+[linked measurements](benchmarks/6502-direct-returns/README.md)
+show why all three groups keep the calls.
+
 In the [practice measurements](benchmarks/6502-direct-variants/README.md#where-the-time-went),
 the `-O3` proposals for `TryClimb`, `Jump` and `Walk` grew by 192,
-55 and 48 bytes and were rejected. At `-O2` the
-[inline estimator](../src/mir6502/materialize/inlining_cost.rs) already
-prices the loss of the shared returns and rejects these groups early.
+55 and 48 bytes and were rejected. At `-O2` the former
+[inline estimator](../src/mir6502/materialize/inlining_cost.rs)
+priced the loss of the shared returns and rejected these groups early.
+The [revised estimate](benchmarks/6502-boolean-lowering/README.md#inlining)
+admits all three groups for measurement at every goal.
 
 Retain the conservative estimate unless the estimator proves the template
 and every dynamic byte capture and result use in the group. Recheck the

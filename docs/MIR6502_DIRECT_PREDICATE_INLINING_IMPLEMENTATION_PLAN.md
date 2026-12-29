@@ -1,9 +1,14 @@
 # MIR6502 direct branching on known return values
 
-Implementation plan · 29 December 2026 · [Design](MIR6502_DIRECT_PREDICATE_INLINING_DESIGN.md)
+Implemented · 29 December 2026 · [Design](MIR6502_DIRECT_PREDICATE_INLINING_DESIGN.md)
 · [Inline contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining)
 · [Boolean lowering](MIR6502_GENERALIZED_BOOLEAN_LOWERING_DESIGN.md)
 · [Optimization goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#scalar-leaf-inlining)
+
+[Completed measurements](benchmarks/6502-direct-returns/README.md)
+compare ordinary expansion, direct branches with all stores retained
+and the bounded omission proof. The six slices below describe the
+implementation and its acceptance checks.
 
 **Evaluate the caller's comparison for each known return byte.** Cover
 literal byte and enum returns as well as Boolean expressions. First
@@ -96,7 +101,7 @@ compares here would make `caller_supported` reject later groups.
   bypass the automatic estimate. Work on the existing candidate copy.
 - Retain the original block ID, parameters and evaluation prefix. Replace
   only the call, comparison and terminator. For literal exits reuse the
-  cloning and parameter remapping in `expand_group`. Keep internal edges,
+  cloning and parameter remapping in `expand_planned`. Keep internal edges,
   actual captures and terminal stores. Redirect cloned returns directly
   to the precomputed successors. Omit the result continuation and copies.
 - For Boolean exits substitute the captured byte for each parameter
@@ -158,8 +163,8 @@ site, size and occupied-extent rules, and speed limits.
 
 **Exit** — Save B and collect its 12 images using the jobs in slice 6.
 Trace practice and full `-O2` with the
-[decision collector](benchmarks/6502-boolean-lowering/decisions.py)
-extended to include the new fields. Check `Jump` and `Walk` reach the
+[extended decision collector](benchmarks/6502-direct-returns/decisions.py).
+Check `Jump` and `Walk` reach the
 direct trial and `TryClimb` retains value expansion. Compare their linked
 decisions with A, including unrelated regions of the same caller. Record
 whether the remaining cost comes from the stores, control flow, placement

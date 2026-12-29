@@ -328,13 +328,29 @@ Materialization places every bound lane and clears the logical call bindings
 before emission. Physical result-slot loads after this boundary are target
 placement, not a way to infer call ownership.
 
-Actuals cross the new call boundary through explicit entry block arguments,
-evaluated at the original call point. Parameter loads use those captured temps;
-fresh clone IDs cannot overlap either routine's original IDs. Every declared
-public return-slot store remains, including discarded results. Return edges supply
-continuation parameters for the original result temps. Existing block-argument
-lowering owns the copies; the inliner adds no private parameter cells and
-performs no source-level arithmetic specialization.
+Actuals are evaluated once in order at the original call point.
+Fresh clone IDs cannot overlap either routine's original IDs. Ordinary
+value expansion retains every public result store, even for discarded
+results. Entry parameters carry captures and continuation parameters
+carry the original result temps. Existing block-argument lowering owns
+the copies.
+
+[Direct branching on known return bytes](MIR6502_DIRECT_PREDICATE_INLINING_DESIGN.md)
+can replace a whole group of exclusive call, comparison and branch
+consumers. Prove the exact byte on every leaf exit or both outcomes of a
+pure captured-parameter comparison tree. Evaluate the original unsigned
+test for each exit. Preserve the byte independently of the chosen edge.
+Reuse an existing virtual byte or constant for tree tests. Keep the
+original function and all its public stores.
+
+An inline exit may omit its own result write only when **every** path
+from that successor reaches an independent overwrite before a possible
+observation. Check incoming reads before writes, including aliases and
+other routines. Protect promised outputs and require complete caller
+coverage on outward returns. No proposed omission or replaceable call
+result can justify another omission. Unknown effects, escaping returns,
+cycles and exhausted bounds retain the write. The proof uses the current
+accepted MIR before placement and grants no exception to ordinary calls.
 
 Requested straight-line bodies can share the caller block. Only proven immutable
 fresh temp copies are substituted; result definitions can reuse the original
@@ -349,7 +365,11 @@ replay uses the same selected source and applies helper moves once.
 
 The backend materializes and emits the baseline and each full trial in
 memory at the same origin and runtime. Final instruction
-ranges carry routine/block IDs for path costing. Unknown control, internal
+ranges carry routine/block IDs for path costing. For a direct proposal,
+one missing pure return can match an in-place RTS when the original
+block contains just that instruction and the ordered calls agree.
+Compare both paths at RTS entry, accounting for its six cycles exactly
+once. Unknown control, internal
 cycles, lost region correspondence, or changes to other routines reject the
 trial. The callee remains emitted and receives no deletion credit. Growth,
 trial-count and conservative cycle-saving limits are described in

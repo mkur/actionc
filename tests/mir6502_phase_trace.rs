@@ -1248,3 +1248,99 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
         }
     }
 }
+
+#[test]
+fn direct_exit_trials_obey_existing_switches_and_linked_budgets() {
+    use actionc::compiler::OptimizationGoal::{Balanced, Size, Speed};
+    let input = nir("BYTE raw=$600,result=$601
+        INLINE BYTE FUNC Pick(BYTE x) RETURN(x=3 OR x=9)
+        PROC Main() IF Pick(raw)>0 THEN result=5 FI RETURN");
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for (inlining, peepholes, boolean, goal) in [
+            (false, true, true, Balanced),
+            (true, false, true, Balanced),
+            (true, true, false, Balanced),
+            (true, true, true, Balanced),
+            (true, true, true, Speed),
+            (true, true, true, Size),
+        ] {
+            let config = Mir6502Config {
+                enable_small_leaf_inlining: inlining,
+                enable_peepholes: peepholes,
+                enable_boolean_returns: boolean,
+                optimization_goal: goal,
+                ..Mir6502Config::optimized()
+            };
+            let mut session = Mir6502Trace::default();
+            let output =
+                mir6502::generate_output_with_trace(&input, 0x30e6, &config, runtime, &mut session)
+                    .unwrap_or_else(|e| panic!("{inlining} {peepholes} {boolean} {goal:?} {e:?}"));
+            let events = session.events();
+            let proposals: Vec<_> = events
+                .iter()
+                .filter(|e| e.kind == "inline-expansion")
+                .collect();
+            let eligible = inlining && peepholes && boolean;
+            assert_eq!(
+                proposals.iter().any(|e| e.data["form"] == "boolean"),
+                eligible
+            );
+            assert!(proposals.len() <= 1);
+            if eligible {
+                let choice = events
+                    .iter()
+                    .find(|e| e.kind == "inline-selection")
+                    .unwrap();
+                assert_eq!(
+                    choice.data["outcome"] == "applied",
+                    goal != Size,
+                    "{:?}",
+                    choice.data
+                );
+                let price = events
+                    .iter()
+                    .find(|e| e.kind == "goal-comparison" && e.data["selector"] == "inline")
+                    .unwrap();
+                assert!(price.data["image_delta"].as_i64().unwrap() > 0);
+                assert_eq!(price.data["committed_charge"] == 0, goal == Size);
+                assert!(output.routine_addresses.iter().any(|r| r.name == "Pick"));
+            }
+        }
+    }
+}
+
+#[test]
+fn disabling_peepholes_preserves_the_original_zero_test_before_emission() {
+    // In this diagnostic configuration the backend leaves simple BoolValue
+    // tests abstract. Check the same boundary as the branch fusion unit test.
+    let input = nir(
+        "BYTE raw,result INLINE BYTE FUNC Pick(BYTE x) RETURN(x=3 OR x=9)
+        PROC Main() IF Pick(raw)#0 THEN result=5 FI RETURN",
+    );
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let run = |inline| {
+            let config = Mir6502Config {
+                enable_peepholes: false,
+                enable_small_leaf_inlining: inline,
+                ..Mir6502Config::optimized()
+            };
+            mir6502::materialize_program_with_origin_and_runtime(
+                mir6502::lower_program(&input).unwrap(),
+                &config,
+                0x3000,
+                runtime,
+            )
+            .unwrap()
+        };
+        let program = run(true);
+        assert_eq!(program, run(false));
+        let caller = program.routines.iter().find(|r| r.name == "Main").unwrap();
+        assert!(caller.blocks.iter().flat_map(|b| &b.ops).any(|op| matches!(
+            op,
+            mir6502::MirOp::Call {
+                target: mir6502::MirCallTarget::Routine(mir6502::RoutineId(0)),
+                ..
+            }
+        )));
+    }
+}

@@ -133,6 +133,41 @@ operation range includes the index producer and the call. Look for
 Additional bodies of each kind have numeric suffixes starting at `.2`.
 Follow the selected snapshot through loop layout and rollback.
 
+## Scalar inlining
+
+Join events within one inlining attempt by caller and callee IDs. The
+group's `goal-comparison` follows its layout and timing records and
+precedes `inline-selection`. Helper placement can produce several prices.
+
+- `inline-growth-estimate` reports the automatic allowance and predicted
+  growth. A null estimate passes the group to measurement. Requested
+  groups bypass this filter.
+- `inline-expansion` records the proposed form (`value`, `constant` or
+  `boolean`). Each direct route gives the original call block and
+  operation, unsigned comparison, literal and operand order, leaf
+  return block (null for a Boolean outcome), exact byte, selected
+  successor, public slot and proposed write. A retained write records
+  the first observation blocker and its MIR location.
+- `inline-layout` reports caller sizes, signed image change and exclusive
+  occupied ends. The charge is the larger of positive caller growth and
+  positive image growth.
+- `inline-path-cost` compares the old minimum with the new maximum,
+  less relocation penalty, for each visited site exit and for other
+  exits that miss the bound. The balanced minimum is four cycles per
+  site in that region and zero in unaffected regions. A balanced walk
+  can stop before it even reaches the proposed site.
+  `inline-timing-blocked` records a failed correspondence or incomplete
+  walk, with the available block, exit and ordered calls.
+- `inline-selection` gives the group decision. A proposed write omission
+  affects the emitted image only if its expansion wins and survives the
+  enclosing selectors. Zero credited cycles with `Uncertain` gives no
+  timing guarantee.
+
+The work counters `inline_observation_queries`, `inline_observation_points`
+and `inline_observation_callers` count distinct successor queries, visited
+program points and lazy reverse call indexes built across groups.
+See the [linked examples](benchmarks/6502-direct-returns/README.md).
+
 ## Reading evidence
 
 Attempts form a tree, not a linear list of optimization passes.
