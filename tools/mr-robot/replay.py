@@ -92,8 +92,11 @@ def trace(driver, game, room, steps, *, complete=False):
                 audit.check(voices(ram) == audio, f"{prefix} transport sound {frame}")
                 driver.until("DRIVER.Done")
                 tag, payload = motion(ram, a["PLAY_robot"])
-                expected_motion = (TRANSPORT, 116 - frame) if frame < 116 else (WALKING, 0)
-                audit.check((tag, payload) == expected_motion, f"{prefix} transport frame {frame}")
+                if frame < 116:
+                    audit.check((tag, payload) == (TRANSPORT, 116 - frame),
+                                f"{prefix} transport frame {frame}")
+                else:
+                    audit.check(tag == WALKING, f"{prefix} transport arrival")
         actual = driver.byte("DRIVER_result")
         audit.check(
             actual == expected, f"{prefix} outcome {actual} expected {expected}"

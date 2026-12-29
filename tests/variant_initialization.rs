@@ -104,16 +104,39 @@ fn check(source: &str, target: TargetId) -> Vec<Range<u32>> {
         .unwrap();
     let mut actual = Vec::new();
     writes(&main.body, &mut actual);
-    let mut coverage = vec![0u8; variant.size as usize];
+    // Inspect active writes separately from staging fills. These test cases
+    // have only an outer tag and non-overlapping scalar or copied fields.
+    let mut coverage = vec![None; variant.size as usize];
     for write in &actual {
         for offset in write.bytes.clone() {
-            coverage[offset as usize] += 1;
+            let written = &mut coverage[offset as usize];
+            assert!(
+                written.replace(!write.zero).is_none(),
+                "{target:?}: duplicate byte {offset}: {actual:?}"
+            );
         }
     }
-    assert!(
-        coverage.iter().all(|n| *n == 1),
-        "{target:?}: {actual:?}: {coverage:?}"
-    );
+    let mut gaps = vec![];
+    let mut start = None;
+    for (i, used) in coverage.into_iter().chain([Some(true)]).enumerate() {
+        if used == Some(true) {
+            if let Some(first) = start.take() {
+                gaps.push(first..i as u32);
+            }
+        } else {
+            start.get_or_insert(i as u32);
+        }
+    }
+    let staged = main
+        .body
+        .iter()
+        .any(|stmt| matches!(stmt, SemStmt::RecordCopy { .. }));
+    if !staged {
+        assert!(
+            actual.iter().all(|w| !w.zero),
+            "{target:?}: direct clear: {actual:?}"
+        );
+    }
     assert!(
         actual.last().unwrap().tag,
         "tag must be the last constructor write: {actual:?}"
@@ -148,11 +171,7 @@ fn check(source: &str, target: TargetId) -> Vec<Range<u32>> {
             _ => {}
         }
     }
-    actual
-        .into_iter()
-        .filter(|w| w.zero)
-        .map(|w| w.bytes)
-        .collect()
+    gaps
 }
 
 #[test]
@@ -175,7 +194,7 @@ fn fully_written_and_tag_only_constructors_need_no_clear() {
 }
 
 #[test]
-fn construction_zeros_only_alignment_gaps_and_unused_alternative_bytes() {
+fn active_writes_exclude_alignment_gaps_and_unused_alternative_bytes() {
     for target in TARGETS {
         assert_eq!(
             check(

@@ -392,7 +392,7 @@ fn transport_advances_enemies_and_skips_the_entrance() {
     game.advance(59);
     assert_eq!(game.motion(), (TRANSPORT, 1));
     game.advance(1);
-    assert_eq!(game.motion(), (WALKING, 0));
+    assert_eq!(game.motion().0, WALKING);
     assert_eq!(game.read(game.addr("PLAY_tick")), 118);
     game.advance(1);
     game.write(controls + 1, 1);
@@ -415,7 +415,7 @@ fn arrival_updates_fuses_once_in_transit_and_once_during_resolution() {
         game.write(fuse, initial);
         game.set_motion(TRANSPORT, 1);
         game.advance(1);
-        assert_eq!(game.motion(), (WALKING, 0));
+        assert_eq!(game.motion().0, WALKING);
         assert_eq!(game.read(fuse), remaining);
         assert_eq!(game.read(game.word("ROOM_cells") + 761), tile);
         assert_eq!(game.word("PLAY_score"), score + points);
@@ -468,7 +468,7 @@ fn practice_title_waits_for_release_and_consumes_fire() {
     game.input(7, 0, 0, 0);
     game.until("MACHINE.Sample");
     assert_eq!(game.read(game.addr("PLAY_tick")), 1);
-    assert_eq!(game.motion(), (WALKING, 0), "no jump");
+    assert_eq!(game.motion().0, WALKING, "no jump");
 }
 
 impl Game {

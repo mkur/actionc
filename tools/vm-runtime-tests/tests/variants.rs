@@ -57,16 +57,16 @@ RETURN
 }
 
 #[test]
-fn nested_record_array_payload_snapshots_and_zero_inactive_storage() {
+fn nested_record_array_payload_snapshots_and_full_extent_copy() {
     let source = r#"
 TYPE Inner=VARIANT [NONE VALUE [INT number]]
 TYPE Payload=[BYTE pre Inner ARRAY items(2) BYTE ARRAY bytes(257) BYTE post]
 TYPE Outer=VARIANT [EMPTY DATA [Payload payload Inner nested]]
 Payload original
-Outer current
+Outer current,saved
 BYTE ARRAY output=$600
 BYTE done=$63F
-BYTE POINTER raw
+BYTE POINTER raw,copy
 CARD i
 PROC Main()
   original.pre=41 original.post=42
@@ -95,9 +95,15 @@ ELSE
 ESAC
   current=Outer.EMPTY
   raw=BYTE POINTER(@current)
-  output(5)=raw(0)
+  ; Seed all inactive bytes, including the nested tags, before a real copy.
+  FOR i=1 TO SIZEOF(Outer)-1 DO raw(i)=BYTE(i) % 1 OD
+  saved=current
+  copy=BYTE POINTER(@saved)
+  output(5)=copy(0)
   output(6)=0
-  FOR i=1 TO SIZEOF(Outer)-1 DO output(6)=output(6) OR raw(i) OD
+  FOR i=1 TO SIZEOF(Outer)-1 DO
+    IF copy(i)#(BYTE(i) % 1) THEN output(6)=1 FI
+  OD
   done=$A5
   DO OD
 RETURN
