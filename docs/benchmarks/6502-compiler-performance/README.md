@@ -1,0 +1,86 @@
+# Standalone MIR6502 compiler performance
+
+29 December 2026 · [Refactor](../../MIR6502_COMPILER_PERFORMANCE_REFACTOR.md)
+· [Plan](../../MIR6502_COMPILER_PERFORMANCE_IMPLEMENTATION_PLAN.md)
+· [Paired timings](timing.csv) · [Work per build](work.csv)
+
+## 1. Reference
+
+A and B are independent locked release builds of `9d66a132` on an
+M4 Pro with macOS 15.8.5 and Rust 1.99.0. Both use the system allocator
+with `MallocNanoZone` unset. The [42 inputs](../6502-inline-profitability/inputs.csv)
+and [standalone images](../6502-inline-profitability/images.csv) match
+build C of the inline study. The source, listings, diagnostics, ordered
+decision hashes, phase counts and allocation counts agree between A and B.
+
+| Standalone `-O2` | A median (range), s | B median (range), s | Requests | Peak live bytes |
+|---|---|---|---:|---:|
+| Full game | 6.233 (6.178–6.246) | 6.187 (6.158–6.221) | 112,838,054 | 115,005,204 |
+| TN | 1.767 (1.758–1.770) | 1.765 (1.759–1.768) | 32,058,684 | 63,916,217 |
+
+The new probe takes one fewer allocation than the original scratch
+executable. Counts include process startup. Peak live bytes cover Rust
+allocations. The timing table records maximum process RSS in KiB separately.
+The accounting test grows, shrinks and frees an allocation alongside a
+zeroed one. A deliberately different binary fails the control comparison.
+
+[Full game](robot-full.work.json) and [TN](tn-standalone.work.json)
+histograms list counts for zero, one, two and three or more entries,
+then maximum length. Sizes are base, post-home, terminator and memory
+summary bytes. Post-home calls also enter the base classifier. A single
+element covers 86% of nonempty base read lists in the game and 84% in
+TN. Two elements cover over 98% in each. Start with one element and
+measure overflow. Only 48 of 65,487 game snapshots and 23 of 18,626 TN
+post-home snapshots requested both home analyses.
+
+The optional allocation sample attributed every request sampled. Of
+110,318 game stacks, 20,682 reached `push_unique_mem` and 13,651 reached
+`push_unique_range` as the nearest compiler frame. TN had 5,942 and 3,632
+of 31,338. There were 220,550 and 62,646 frames outside the executable's
+text, including system thread entry points.
+
+## Reproduction
+
+Run from the root with Python 3.12, Rust 1.99 and the [generated game
+modules](../../../samples/mr-robot/README.md#build-and-test). Keep assertions
+enabled. The serial driver uses POSIX wait4. Use a fresh work directory.
+Prepare once and repeat the build steps with a new letter for each change.
+
+```sh
+set -eu
+p=docs/benchmarks/6502-compiler-performance
+w=build/mir-perf
+python3 "$p/run.py" "$w" prepare
+label=A
+mkdir "$w/$label"
+cargo build --locked --release --lib --bin actionc --bin actionc-emit
+cp target/release/actionc target/release/actionc-emit target/release/libactionc.rlib "$w/$label/"
+python3 "$p/run.py" "$w" identify "$label"
+python3 "$p/run.py" "$w" images "$label"
+python3 "$p/probes.py" "$w" "$label" alloc
+python3 "$p/probes.py" "$w" "$label" work
+```
+
+Generate A before B. Collect the probes before changing the compiler source.
+For a separate Cargo target directory, pass its `release/deps` path as the
+last argument of the allocation probe. On Apple silicon use `sample` in
+place of `alloc` for a separate allocation stack sample with Apple nm.
+The work probe instruments an isolated copy and checks LF and CRLF edits.
+It uses the same fixed input and XEX controls as the normal binaries.
+
+After building B, run the following comparison by itself. Each pair gets
+a new name. The first letter identifies the preceding build. A remains
+the fixed control for every XEX, listing, diagnostic and decision check.
+
+```sh
+python3 "$p/run.py" "$w" compare AB
+python3 "$p/report.py" "$w" AB
+```
+
+The driver collects selector events with routine details restricted to
+r0 and checks for truncation. It measures compiler counters separately
+from three timed rounds after warm-up, rotating order. A spread above 5%
+or slowdown above 2% triggers a reverse-order repeat. Pass all pair names
+to the reporter to retain earlier results. For final qualification use
+`compare` with A first and `--final` and append the pair name with suffix
+`-final` to the report arguments. All jobs require standalone output.
