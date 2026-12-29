@@ -97,3 +97,17 @@ controls. All other analysis counts, selector decisions and images match.
 The 12 machine-liveness tests and the standalone integration and VM
 checks cover both entry paths, carry and unknown effects, two origins
 and the LF and CRLF source variants.
+
+## 3a. Storage identities
+
+D stores the first item of each point or address list inline. A second
+distinct item moves the pair to a vector. The operation and memory
+summaries remain 568 and 208 bytes. Collection lengths and peak live
+bytes match C. Including overflow, requests fall by 19,055,853 for the
+game and 5,359,646 for TN. The paired medians fall from 6.202 to 5.934 s
+and 1.751 to 1.686 s. Process RSS varies across runs, so check it again
+after the range change.
+
+All 31 effects tests passed, including comparisons with forced vector
+storage. The standalone home invalidation integration and VM tests passed
+for LF and CRLF. Listings, decisions, diagnostics and XEX bytes match A.
