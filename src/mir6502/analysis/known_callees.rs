@@ -614,18 +614,8 @@ fn summarize_mir_routine(
     };
     let mut saw_return = false;
     for block in &routine.blocks {
-        if !matches!(block.terminator, MirTerminator::Return)
-            || !values
-                .block_by_id(block.id)
-                .is_some_and(|facts| facts.reachable)
-        {
+        let Some((accumulator_value, zn_value)) = values.reachable_return_values(block) else {
             continue;
-        }
-        let site = MirSite::Terminator { block: block.id };
-        let (Ok(accumulator_value), Ok(zn_value)) =
-            (values.accumulator_at(site), values.zn_value_at(site))
-        else {
-            return MirKnownCalleeExitSummary::default();
         };
         let Some(preserved_at_return) = preservation.get(&block.id) else {
             return MirKnownCalleeExitSummary::default();
@@ -3228,6 +3218,29 @@ mod tests {
                 .and_then(|summary| summary.accumulator()),
             Some(&MirMachineValue::DirectMem(return_slot))
         );
+    }
+
+    #[test]
+    fn unreachable_return_contributes_no_exit_value_or_preservation() {
+        let mut r = routine(0, vec![], MirTerminator::Jump(
+            crate::mir6502::ir::MirEdge::plain(MirBlockId(0)),
+        ));
+        r.blocks.push(MirBlock {
+            id: MirBlockId(1),
+            label: "dead".into(),
+            params: vec![],
+            ops: vec![MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::A),
+                value: 42,
+                width: MirWidth::Byte,
+            }],
+            terminator: MirTerminator::Return,
+        });
+        let summaries = MirKnownCalleeSummaries::analyze(&program(vec![r], vec![]));
+        let summary = summaries.get(RoutineId(0)).unwrap();
+        assert_eq!(summary.accumulator, None);
+        assert_eq!(summary.zn, None);
+        assert_eq!(summary.preserves, MirRegisterSet::default());
     }
 
     #[test]

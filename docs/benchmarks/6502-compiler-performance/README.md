@@ -145,3 +145,26 @@ All 22 focused library checks passed, including opaque reads preceding
 fixed slots, restricted callers, overlapping arguments, possible writes,
 query order, sibling snapshots and rollback. Both standalone home
 invalidation checks passed. All control outputs match.
+
+## 5. Callee returns
+
+G takes option 5b. Every reachable return preserves A and N/Z. Reading
+the solved outputs removes 665,234 replayed operations in Mr. Robot and
+208,116 in TN. Classifications drop by exactly those counts. The number
+of routine summaries, graph constructions, preservation solves and block
+evaluations stays constant. Requests fall by 606,209 and 178,448, with
+unchanged peak live bytes. Medians fall from 5.710 to 5.622 s and 1.635
+to 1.607 s. The general site queries remain available.
+
+The 88 analysis tests include full rounds versus scheduled solves,
+cycles, edits, indirect accesses, agreement at joins and an unreachable
+return. Both standalone consumer checks passed. In a separate observer
+build the test assertions compared both return values with the old site
+queries for both applications. The work counts above exclude that check.
+All control outputs match.
+
+In 4,378 game and 1,229 TN worker samples, block replay now accounts
+for 3.8% and 1.6% inclusive. Graph construction accounts for 5.0% and
+4.8% across *all* consumers. Placement proposals account for 32.3% and
+44.8%. This favors investigating placement before retaining more solver
+state or caching callee graphs.

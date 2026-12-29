@@ -6,8 +6,8 @@ use crate::mir6502::analysis::effects::{MirFlagSet, classify_op};
 use crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries;
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{
-    MirAddr, MirBlockId, MirCond, MirDef, MirFixedZpSlot, MirMem, MirMemoryEffect, MirOp, MirReg,
-    MirRoutine, MirTerminator, MirValue, MirWidth,
+    MirAddr, MirBlock, MirBlockId, MirCond, MirDef, MirFixedZpSlot, MirMem, MirMemoryEffect, MirOp,
+    MirReg, MirRoutine, MirTerminator, MirValue, MirWidth,
 };
 
 /// A value known to occupy a physical 6502 register.
@@ -360,6 +360,27 @@ impl MirMachineValueAvailability {
         self.block_indices
             .get(&block)
             .and_then(|index| self.blocks.get(*index))
+    }
+
+    /// Return preserves A and N/Z. Its solved outputs are exactly the values
+    /// immediately before the terminator, even when either value is unknown.
+    pub(super) fn reachable_return_values(
+        &self,
+        block: &MirBlock,
+    ) -> Option<(Option<MirMachineValue>, Option<MirMachineValue>)> {
+        if !matches!(block.terminator, MirTerminator::Return) {
+            return None;
+        }
+        let facts = self.block_by_id(block.id).filter(|facts| facts.reachable)?;
+        debug_assert!(terminator_preserves_accumulator(&block.terminator));
+        debug_assert!(terminator_preserves_flags(&block.terminator));
+        #[cfg(test)]
+        {
+            let site = MirSite::Terminator { block: block.id };
+            assert_eq!(facts.accumulator_out, self.accumulator_at(site).unwrap());
+            assert_eq!(facts.zn_out, self.zn_value_at(site).unwrap());
+        }
+        Some((facts.accumulator_out.clone(), facts.zn_out.clone()))
     }
 
     pub(in crate::mir6502) fn accumulator_equals_index_at(&self, site: MirSite, index: MirReg) -> bool {
