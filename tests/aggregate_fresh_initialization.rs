@@ -68,8 +68,7 @@ fn fresh_literal_uses_its_binding_home_but_case_still_takes_a_snapshot() {
             panic!()
         };
         let id = declarations[0].symbol.id;
-        // Native layouts can insert gap stores between payload and tag. The
-        // actual canonical field stores still go to the fresh binding itself.
+        // All canonical field stores go to the fresh binding itself.
         let fields: Vec<_> = body
             .iter()
             .filter_map(|stmt| match stmt {
@@ -113,6 +112,27 @@ fn fresh_literal_uses_its_binding_home_but_case_still_takes_a_snapshot() {
             1,
             "CASE remains a separate snapshot"
         );
+    }
+}
+
+#[test]
+fn fresh_constructors_skip_native_alignment_and_inactive_storage() {
+    for target in TARGETS {
+        for (value, stores) in [("None", 1), ("Word(1234)", 2), ("Small(52)", 2)] {
+            let (semir, raw) = lower(
+                &format!(
+                    "TYPE Item=VARIANT [None Word [CARD n] Small [BYTE n]] \
+                     PROC Main() LET item=Item.{value} RETURN"
+                ),
+                target,
+            );
+            assert!(main_semir(&semir).locals.is_empty(), "{target:?}: {value}");
+            let routine = main_nir(&raw);
+            assert_eq!(copies(routine), 0);
+            let writes = routine.blocks.iter().flat_map(|b| &b.ops)
+                .filter(|op| matches!(op, NirOp::Store { .. })).count();
+            assert_eq!(writes, stores, "{target:?}: {value}");
+        }
     }
 }
 

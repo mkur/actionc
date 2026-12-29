@@ -17,6 +17,14 @@ enum AggregateValidation {
     CaseDispatch,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Construction {
+    /// The value is already in its final home. Only active fields matter.
+    InPlace,
+    /// A private object will supply a complete bytewise transfer.
+    Transfer,
+}
+
 impl IrBuilder<'_> {
     pub(super) fn lower_variant_case(
         &mut self,
@@ -482,11 +490,12 @@ impl IrBuilder<'_> {
         vec![initialize, iteration]
     }
 
-    fn constructor_zero_ranges(
+    fn constructor_transfer_gaps(
         &self,
         place: &SemLValue,
         tag: FieldId,
         fields: &[FieldId],
+        construction: Construction,
     ) -> Vec<std::ops::Range<u32>> {
         let size = self
             .value_storage_width(&place.ty)
@@ -496,35 +505,21 @@ impl IrBuilder<'_> {
             .as_aggregate_identity()
             .and_then(|id| id.symbol)
             .expect("constructor owner");
-        // Active aggregate fields are copied in full, including their own
-        // padding. Only gaps outside those copies belong to this constructor.
-        let mut written: Vec<_> = std::iter::once(&tag)
-            .chain(fields)
-            .map(|id| {
-                let field = &self.model.fields[id.0];
-                assert_eq!(field.owner, owner);
-                let end = field
-                    .offset
-                    .checked_add(field.size)
-                    .expect("checked field extent");
-                assert!(end <= size);
-                field.offset..end
-            })
-            .collect();
-        written.sort_by_key(|range| range.start);
+        // A constructor's fields follow its tag in layout order. Check every
+        // extent, including copied record/union padding, on both paths.
         let mut cursor = 0;
         let mut gaps = Vec::new();
-        for range in written {
-            assert!(
-                cursor <= range.start,
-                "active constructor fields must not overlap"
-            );
-            if cursor < range.start {
-                gaps.push(cursor..range.start);
+        for &id in std::iter::once(&tag).chain(fields) {
+            let field = &self.model.fields[id.0];
+            assert_eq!(field.owner, owner);
+            assert!(cursor <= field.offset, "active constructor fields must not overlap");
+            if construction == Construction::Transfer && cursor < field.offset {
+                gaps.push(cursor..field.offset);
             }
-            cursor = range.end;
+            cursor = field.offset.checked_add(field.size).expect("checked field extent");
+            assert!(cursor <= size);
         }
-        if cursor < size {
+        if construction == Construction::Transfer && cursor < size {
             gaps.push(cursor..size);
         }
         gaps
@@ -574,6 +569,7 @@ impl IrBuilder<'_> {
             capture.clone(),
             expr,
             validation,
+            Construction::Transfer,
         );
         AggregateValue {
             place: capture,
@@ -594,6 +590,7 @@ impl IrBuilder<'_> {
             capture,
             expr,
             AggregateValidation::BeforeUse,
+            Construction::InPlace,
         )
     }
 
@@ -603,6 +600,7 @@ impl IrBuilder<'_> {
         capture: SemLValue,
         expr: &Expr,
         validation: AggregateValidation,
+        construction: Construction,
     ) -> Vec<SemStmt> {
         let expected = &capture.ty;
         // A later call/fault must not expose an earlier partially initialized
@@ -633,7 +631,9 @@ impl IrBuilder<'_> {
                 _ => &[],
             };
             assert_eq!(args.len(), constructor.fields.len());
-            let zero_ranges = self.constructor_zero_ranges(&capture, tag_field, &constructor.fields);
+            let gaps = self.constructor_transfer_gaps(
+                &capture, tag_field, &constructor.fields, construction,
+            );
             for (arg, field) in args.iter().zip(&constructor.fields) {
                 let destination = self.canonical_field_place(&capture, *field);
                 if destination.ty.is_record() {
@@ -641,8 +641,8 @@ impl IrBuilder<'_> {
                         // Inert nested constructors and complete ordinary
                         // record/union images need no intermediate home. Calls
                         // never reach this path: ABI results remain whole homes.
-                        preparation.extend(self.initialize_aggregate_value(
-                            scope, destination, arg,
+                        preparation.extend(self.initialize_aggregate_value_with_validation(
+                            scope, destination, arg, AggregateValidation::BeforeUse, construction,
                         ));
                     } else {
                         let value = self.capture_aggregate_value(scope, &destination.ty, arg);
@@ -659,13 +659,11 @@ impl IrBuilder<'_> {
                     });
                 }
             }
-            // The capture is private until complete. Do not pre-clear bytes
-            // that payload evaluation/copies overwrite; preserve argument order
-            // and zero only this alternative's alignment gaps and unused tail.
-            for range in zero_ranges {
+            // Only a staged image needs backing bytes for its full transfer.
+            // In-place construction leaves inactive bytes unspecified.
+            for range in gaps {
                 preparation.extend(self.zero_byte_range(scope, &capture, range));
             }
-            // Commit the tag after every payload and padding byte is defined.
             preparation.push(SemStmt::Assign {
                 target: self.canonical_field_place(&capture, tag_field),
                 value: Self::integer_expr(ScalarType::Byte, u64::from(id.tag), expr.span),

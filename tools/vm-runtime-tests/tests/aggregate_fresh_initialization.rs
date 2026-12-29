@@ -56,7 +56,7 @@ fn each_output(semir: &SemProgram, check: impl Fn(&CodegenOutput, &str)) {
     }
 }
 
-fn check_poisoned_constructor(definition: &str, initializer: &str, expected: &[u8], minimal: bool) {
+fn check_poisoned_constructor(definition: &str, initializer: &str, expected: &[u8], extent: usize, minimal: bool) {
     let semir = lower(&format!(
         "{definition} Value current BYTE done=$600 \
         PROC Main() LET item={initializer} current=item done=$A5 DO OD RETURN"
@@ -68,7 +68,7 @@ fn check_poisoned_constructor(definition: &str, initializer: &str, expected: &[u
             .iter()
             .find(|s| s.name.to_ascii_lowercase().ends_with("::item"))
             .unwrap_or_else(|| panic!("{lane}: {:?}", output.map.storage_symbols));
-        assert_eq!(usize::from(slot.size), expected.len());
+        assert_eq!(usize::from(slot.size), extent);
         let mut vm = CompilerVm::default();
         vm.load_atari_object_for_execution(
             if output.map.runtime == Runtime::ActionCart {
@@ -149,7 +149,11 @@ fn check_poisoned_constructor(definition: &str, initializer: &str, expected: &[u
         let actual: Vec<_> = (current.address..current.address + current.size)
             .map(|a| vm.bus().ram().read(a))
             .collect();
-        assert_eq!(actual, expected, "{lane}: later complete-value use");
+        assert_eq!(&actual[..expected.len()], expected, "{lane}: active value");
+        let stored: Vec<_> = (slot.address..slot.address + slot.size)
+            .map(|a| vm.bus().ram().read(a))
+            .collect();
+        assert_eq!(actual, stored, "{lane}: later full-width copy");
         assert!((0x601..=0x6FF).all(|a| vm.bus().ram().read(a) == 0xCC));
     });
 }
@@ -160,6 +164,7 @@ fn fresh_literal_is_ten_bytes_twelve_cycles_in_every_lane() {
         "TYPE Value=VARIANT [NONE SOME [BYTE value]]",
         "Value.SOME(42)",
         &[2, 42],
+        2,
         true,
     );
 }
@@ -236,30 +241,18 @@ fn maybe_byte_example_reports_cost_to_printbe_without_running_printing() {
 }
 
 #[test]
-fn fresh_nullary_nested_and_page_crossing_values_define_every_poisoned_byte_once() {
-    for (definition, initializer, expected) in [
-        (
-            "TYPE Value=VARIANT [NONE SOME [BYTE value]]",
-            "Value.NONE",
-            vec![1, 0],
-        ),
-        ("TYPE Value=VARIANT [ONLY]", "Value.ONLY", vec![1]),
-        (
-            "TYPE Inner=VARIANT [NONE SOME [BYTE value]] TYPE Value=VARIANT [NONE DATA [Inner inner]]",
-            "Value.DATA(Inner.SOME(42))",
-            vec![2, 2, 42],
-        ),
-        (
-            "TYPE Payload=[BYTE ARRAY bytes(257)] TYPE Value=VARIANT [EMPTY DATA [Payload payload] SMALL [BYTE code]]",
-            "Value.SMALL(42)",
-            {
-                let mut bytes = vec![0; 258];
-                bytes[..2].copy_from_slice(&[3, 42]);
-                bytes
-            },
-        ),
+fn fresh_nullary_nested_and_page_crossing_values_write_only_active_bytes() {
+    let nested = "TYPE Inner=VARIANT [NONE SOME [BYTE value]] TYPE Value=VARIANT [NONE DATA [Inner inner]]";
+    let wide = "TYPE Payload=[BYTE ARRAY bytes(257)] TYPE Value=VARIANT [EMPTY DATA [Payload payload] SMALL [BYTE code]]";
+    for (definition, initializer, expected, extent) in [
+        ("TYPE Value=VARIANT [NONE SOME [BYTE value]]", "Value.NONE", vec![1], 2),
+        ("TYPE Value=VARIANT [ONLY]", "Value.ONLY", vec![1], 1),
+        (nested, "Value.DATA(Inner.SOME(42))", vec![2, 2, 42], 3),
+        (nested, "Value.DATA(Inner.NONE)", vec![2, 1], 3),
+        (wide, "Value.EMPTY", vec![1], 258),
+        (wide, "Value.SMALL(42)", vec![3, 42], 258),
     ] {
-        check_poisoned_constructor(definition, initializer, &expected, false);
+        check_poisoned_constructor(definition, initializer, &expected, extent, false);
     }
 }
 
