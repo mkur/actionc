@@ -123,6 +123,16 @@ fn leaf_goal_run(
     runtime: Runtime,
     goal: actionc::compiler::OptimizationGoal,
 ) -> (usize, Vec<(u8, u8)>, u64) {
+    run_bytes(source, runtime, goal, true, 0x3000)
+}
+
+fn run_bytes(
+    source: &str,
+    runtime: Runtime,
+    goal: actionc::compiler::OptimizationGoal,
+    inline: bool,
+    origin: u16,
+) -> (usize, Vec<(u8, u8)>, u64) {
     let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
     let model =
         actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
@@ -131,10 +141,11 @@ fn leaf_goal_run(
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
     let config = Mir6502Config {
         optimization_goal: goal,
+        enable_small_leaf_inlining: inline,
         ..Mir6502Config::optimized()
     };
     let output =
-        mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime).unwrap();
+        mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, runtime).unwrap();
     let image = actionc::codegen::format_load_file(&output);
     let (mut vm, profile) = support::vm_for(runtime);
     vm.load_atari_object_for_execution(profile, &image).unwrap();
@@ -205,6 +216,68 @@ fn boolean_actual_is_evaluated_once_and_the_caller_and_public_slot_agree() {
             for (x, pair) in results.into_iter().enumerate() {
                 let expected = u8::from(matches!(x, 3 | 9));
                 assert_eq!(pair, (expected, expected), "{runtime:?} {requested}x={x}");
+            }
+        }
+    }
+}
+
+#[test]
+fn branch_on_known_results_preserves_exact_bytes_and_argument_effects() {
+    use actionc::compiler::OptimizationGoal::Balanced;
+    let probes = [
+        (
+            "BYTE FUNC Pick(BYTE x) IF x=3 THEN RETURN(3) FI RETURN(9)",
+            "=3",
+        ),
+        (
+            "Color FUNC Pick(BYTE x) IF x=3 THEN RETURN(Color.Red) FI RETURN(Color.Blue)",
+            "=Color.Red",
+        ),
+        ("BYTE FUNC Pick(BYTE x) RETURN(x<128)", "#0"),
+        (
+            "BYTE FUNC Pick(BYTE x) RETURN((x=3 OR x=9) AND x<128)",
+            "=0",
+        ),
+        (
+            "BYTE FUNC Pick(BYTE x) IF x=3 THEN RETURN(3) FI IF x=9 THEN RETURN(9) FI RETURN(255)",
+            "<10",
+        ),
+    ];
+    for (i, (body, test)) in probes.into_iter().enumerate() {
+        for request in ["", "INLINE "] {
+            let input = if i == 3 { "ReadOnce()" } else { "raw" };
+            let source = format!(
+                "TYPE Color=ENUM [Red=3 Blue=9]
+                BYTE raw=$600,result=$601,count=$602,slot=$A0
+                BYTE FUNC ReadOnce() count==+1 RETURN(raw)
+                {request}{body}
+                PROC Main()
+                  count=0
+                  IF Pick({input}){test} THEN result=slot FI
+                  IF count#{} THEN result=77 FI
+                RETURN",
+                u8::from(i == 3)
+            );
+            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                let origin = if i == 2 { 0x30eb } else { 0x3000 };
+                let run = |inline| run_bytes(&source, runtime, Balanced, inline, origin);
+                let control = run(false);
+                let selected = run(true);
+                assert_eq!(selected.1, control.1, "{runtime:?} {source}");
+                for (x, (result, slot)) in selected.1.into_iter().enumerate() {
+                    let matched = matches!(x, 3 | 9);
+                    let (byte, taken) = match i {
+                        0 | 1 => (if x == 3 { 3 } else { 9 }, x == 3),
+                        2 => (u8::from(x < 128), x < 128),
+                        3 => (u8::from(matched), !matched),
+                        _ => (if matched { x as u8 } else { 255 }, matched),
+                    };
+                    assert_eq!(
+                        (result, slot),
+                        (if taken { byte } else { 0xcc }, byte),
+                        "{source} x={x}"
+                    );
+                }
             }
         }
     }

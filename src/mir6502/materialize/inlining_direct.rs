@@ -363,3 +363,19 @@ pub(super) fn valid(original: &MirRoutine, candidate: &MirRoutine, plan: &Plan<'
             })
     })
 }
+
+impl Plan<'_> {
+    pub(super) fn routes(&self) -> Vec<serde_json::Value> {
+        self.sites
+            .iter()
+            .flat_map(|(block, site)| {
+                site.exits.iter().map(move |exit| serde_json::json!({
+                "block":block.0, "op":site.index, "compare":format!("{:?}",site.comparison.op),
+                "literal":site.comparison.literal, "reversed":site.comparison.reversed,
+                "return":exit.block.map(|b|b.0), "byte":exit.byte, "target":exit.target.0,
+                "slot":self.slot.0, "write":true,
+            }))
+            })
+            .collect()
+    }
+}

@@ -1181,3 +1181,70 @@ fn leaf_loop_selection_precedes_publication_in_each_checked_attempt() {
         }
     }
 }
+
+#[test]
+fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
+    let source = "TYPE Color=ENUM [Red=3 Blue=9]
+        BYTE raw=$0600,result=$0601
+        Color FUNC Pick(BYTE x)
+          IF x=3 THEN RETURN(Color.Red) FI
+        RETURN(Color.Blue)
+        PROC Main()
+          IF Pick(raw)=Color.Red THEN result=5 FI
+        RETURN";
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let config = Mir6502Config::optimized();
+        let mut reference = None;
+        for text in [source.to_owned(), source.replace('\n', "\r\n")] {
+            let input = nir(&text);
+            let plain =
+                mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime)
+                    .unwrap();
+            let xex = actionc::codegen::format_load_file(&plain);
+            assert_eq!(reference.get_or_insert_with(|| xex.clone()), &xex);
+            let mut session = Mir6502Trace::default();
+            let output =
+                mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, &mut session)
+                    .unwrap();
+            assert_eq!(output, plain);
+            let events = session.events();
+            let expansion = events
+                .iter()
+                .find(|e| e.kind == "inline-expansion")
+                .unwrap();
+            assert_eq!(expansion.data["form"], "constant");
+            let routes = expansion.data["routes"].as_array().unwrap();
+            assert_eq!(routes.len(), 2);
+            for (route, value) in routes.iter().zip([3, 9]) {
+                assert_eq!(route["byte"], value);
+                assert_eq!(route["slot"], 0xa0);
+                assert_eq!(route["write"], true);
+            }
+            assert_ne!(routes[0]["target"], routes[1]["target"]);
+            let related = |kind| {
+                events
+                    .iter()
+                    .filter(move |e| e.kind == kind && e.attempt == expansion.attempt)
+            };
+            let costs: Vec<_> = related("inline-path-cost").collect();
+            assert_eq!(costs.len(), 2);
+            for cost in costs {
+                let d = &cost.data;
+                assert_eq!(d["required"], 4);
+                assert!(d["saved"].as_i64().unwrap() >= 4);
+                assert_eq!(
+                    d["old_min"].as_i64().unwrap()
+                        - d["new_max"].as_i64().unwrap()
+                        - d["penalty"].as_i64().unwrap(),
+                    d["saved"].as_i64().unwrap()
+                );
+            }
+            assert_eq!(related("inline-layout").count(), 1);
+            assert_eq!(
+                related("inline-selection").next().unwrap().data["outcome"],
+                "applied"
+            );
+            assert_eq!(session.manifest()["work"]["inline_trials"], 1);
+        }
+    }
+}

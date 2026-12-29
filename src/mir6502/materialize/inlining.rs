@@ -742,6 +742,11 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         if let Some(plan) = &plan {
             stats.record_many(caller_id, "leaf-inline-direct-trial", plan.sites.len());
         }
+        trace.event("inline-expansion", || serde_json::json!({
+            "caller":caller_id.0, "callee":callee_id.0, "sites":count,
+            "form":plan.as_ref().map_or("value", |p| if p.tree.is_some() {"boolean"} else {"constant"}),
+            "routes":plan.as_ref().map(|p| p.routes()),
+        }));
         trials[policy] += 1;
         stats.record(caller_id, "leaf-inline-trials");
         trace.count("inline_trials", 1);
@@ -794,6 +799,11 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 (image.bytes.len(), image.occupied_end),
             );
             let caller = image.routine_bytes(caller_id).saturating_sub(before.routine_bytes(caller_id));
+            trace.event("inline-layout", || serde_json::json!({
+                "caller":caller_id.0, "callee":callee_id.0,
+                "caller_before":before.routine_bytes(caller_id), "caller_after":image.routine_bytes(caller_id),
+                "image_delta": change.bytes, "before_end":before.occupied_end, "after_end":image.occupied_end,
+            }));
             let charge = caller.max(change.bytes.max(0) as usize);
             let within = within_growth_budget(
                 growth_budget(goal, requested), expansion.sites, charge,
@@ -840,7 +850,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 before, image, old_caller,
                 trial.routines.iter().find(|r| r.id == caller_id).unwrap(),
                 callee_id, &expansion.origins, &expansion.sites_by_block,
-                plan.is_some(), goal == OptimizationGoal::Balanced,
+                plan.is_some(), goal == OptimizationGoal::Balanced, trace,
             );
             let result = timing.ok_or("declined-cost-uncertain").and_then(|cost| {
                 change.decide(goal, cost, matches!(cost, Timing::Faster(_)), true)

@@ -766,7 +766,15 @@ pub(super) fn saving(
     sites: &BTreeMap<MirBlockId, usize>,
     direct: bool,
     balanced: bool,
+    trace: &crate::mir6502::trace::Trace,
 ) -> Option<Timing> {
+    let blocked = |reason: &str, block: Option<MirBlockId>, exit: Option<&Exit>| {
+        trace.event("inline-timing-blocked", || serde_json::json!({
+            "caller":old_caller.id.0, "callee":leaf.0, "reason":reason,
+            "block":block.map(|b| b.0), "exit":exit.and_then(|e|e.block).map(|b|b.0),
+            "calls":exit.map(|e|e.calls.iter().map(|r|r.0).collect::<Vec<_>>())
+        }));
+    };
     let leaf_ranges = before
         .blocks
         .iter()
@@ -776,7 +784,8 @@ pub(super) fn saving(
     let leaf_entry = before
         .entries
         .iter()
-        .find_map(|(pc, r)| (*r == leaf).then_some(*pc))?;
+        .find_map(|(pc, r)| (*r == leaf).then_some(*pc))
+        .or_else(|| { blocked("leaf-entry", None, None); None })?;
     let mut walker = Walk {
         image: before,
         boundaries: BTreeMap::new(),
@@ -786,7 +795,7 @@ pub(super) fn saving(
         memo: BTreeMap::new(),
         fuel: 4096,
     };
-    let leaf_paths = walker.at(leaf_entry)?;
+    let leaf_paths = walker.at(leaf_entry).or_else(|| { blocked("leaf-walk",None,None); None })?;
     // A helper-bearing leaf is admitted only with a separate typed input
     // witness from expansion. Its ordered events, ABI and effects must also
     // survive final materialization. Ordinary nested calls remain unsupported.
@@ -799,6 +808,7 @@ pub(super) fn saving(
                     .is_none_or(|decl| !decl.helper.is_wide())
             })
     }) {
+        blocked("leaf-effects",None,None);
         return None;
     }
     let starts = |image: &Image| -> BTreeMap<_, _> {
@@ -811,8 +821,9 @@ pub(super) fn saving(
     };
     let old_starts = starts(before);
     let new_starts = starts(after);
-    if old_starts.keys().ne(new_starts.keys()) || sites.keys().any(|b| !old_starts.contains_key(b))
-    {
+    if let Some(id) = old_starts.keys().chain(new_starts.keys()).chain(sites.keys())
+        .find(|b| !old_starts.contains_key(b) || !new_starts.contains_key(b)) {
+        blocked("region-correspondence",Some(*id),None);
         return None;
     }
     let mut total = 0u32;
@@ -840,8 +851,10 @@ pub(super) fn saving(
                 };
                 walker.at(entry)
             };
-        let old = paths(before, &old_starts, *start, true)?;
-        let new = paths(after, &new_starts, new_starts[id], false)?;
+        let old = paths(before, &old_starts, *start, true)
+            .or_else(|| { blocked("old-walk",Some(*id),None); None })?;
+        let new = paths(after, &new_starts, new_starts[id], false)
+            .or_else(|| { blocked("new-walk",Some(*id),None); None })?;
         let mut old = old;
         let mut new = new;
         if direct && old.keys().ne(new.keys()) {
@@ -851,7 +864,10 @@ pub(super) fn saving(
             align_return(before, old_caller, &old, &mut new);
             align_return(after, new_caller, &new, &mut old);
         }
-        if old.keys().ne(new.keys()) {
+        if let Some(exit) = old.keys().chain(new.keys())
+            .find(|e| !old.contains_key(e) || !new.contains_key(e)) {
+            blocked(if old.contains_key(exit) {"missing-exit-or-call"} else {"extra-exit-or-call"},
+                Some(*id),Some(exit));
             return None;
         }
         let count = sites.get(id).copied().unwrap_or(0) as u32;
@@ -873,16 +889,25 @@ pub(super) fn saving(
         {
             continue;
         }
-        let saved = old
-            .iter()
-            .map(|(exit, bounds)| {
-                let penalty = helper_relocation_penalty(before, after, &exit.calls)?;
-                Some(i64::from(bounds.min) - i64::from(new[exit].max) - i64::from(penalty))
-            })
-            .collect::<Option<Vec<_>>>()?
-            .into_iter()
-            .min()?;
-        if balanced && saved < i64::from(count * MIN_CYCLES_PER_SITE) {
+        let required = if balanced { count * MIN_CYCLES_PER_SITE } else { 0 };
+        let mut worst = None;
+        for (exit, bounds) in &old {
+            let Some(penalty) = helper_relocation_penalty(before, after, &exit.calls) else {
+                blocked("relocation", Some(*id), Some(exit));
+                return None;
+            };
+            let saved = i64::from(bounds.min) - i64::from(new[exit].max) - i64::from(penalty);
+            if count > 0 || saved < i64::from(required) {
+                trace.event("inline-path-cost", || serde_json::json!({
+                    "caller":old_caller.id.0, "callee":leaf.0, "block":id.0,
+                    "exit":exit.block.map(|b|b.0), "sites":count, "old_min":bounds.min,
+                    "new_max":new[exit].max,"penalty":penalty,"required":required,"saved":saved
+                }));
+            }
+            worst = Some(worst.map_or(saved, |n:i64| n.min(saved)));
+        }
+        let saved = worst.or_else(|| { blocked("empty-region",Some(*id),None); None })?;
+        if balanced && saved < i64::from(required) {
             // Preserve the old early rejection. No equivalence conclusion can
             // be drawn from a walk stopped at the first missed threshold.
             return Some(Timing::Uncertain);
@@ -1000,7 +1025,7 @@ mod tests {
         };
         let walk = |target, balanced| saving(
             &image(6), &image(target), &caller, &caller, leaf,
-            &BTreeMap::from([(a,a), (b,b)]), &BTreeMap::from([(a,1), (b,1)]), false, balanced,
+            &BTreeMap::from([(a,a), (b,b)]), &BTreeMap::from([(a,1), (b,1)]), false, balanced, &crate::mir6502::trace::Trace::disabled(),
         );
         assert_eq!(walk(7, true), Some(Timing::Uncertain));
         assert_eq!(walk(7, false), None);
