@@ -577,13 +577,29 @@ mod tests {
     const SOURCE: &str = "TYPE Choice=VARIANT [Empty Found [BYTE value]]
         TYPE Box=[BYTE guard Choice item BYTE pad]
         Box result
-        PROC Clear() result.item=Choice.Empty RETURN
-        PROC Fill(BYTE amount) result.item=Choice.Found(amount-1) RETURN
+        PROC Clear() (@result.item)^=Choice.Empty RETURN
+        PROC Fill(BYTE amount) (@result.item)^=Choice.Found(amount-1) RETURN
         PROC Main() Clear() Fill(42) RETURN";
     fn input(text: &str, opt: bool) -> nir::NirProgram {
         let ast = crate::parser::parse(&crate::lexer::tokenize(text).unwrap()).unwrap();
         let m = semantic::analyze_with_options(&ast, SemanticOptions::modern()).unwrap();
-        let raw = nir::lower_program(&semantic::ir::lower_program(&ast, &m));
+        // An indirect destination exercises real staging even when ordinary
+        // fields are constructed directly. Collapse just &*(&object) in the
+        // fixture to give the selector a known saved destination address.
+        use semantic::ir::{SemExprKind, SemItem, SemLValueKind, SemStmt};
+        let mut sem = semantic::ir::lower_program(&ast, &m);
+        for item in sem.modules.iter_mut().flat_map(|m| &mut m.items) {
+            if let SemItem::Routine(r) = item
+                && let Some(SemStmt::Assign { value, .. }) = r.body.first_mut()
+                && let SemExprKind::AddressOf(place) = &value.kind
+                && let SemLValueKind::Deref { pointer } = &place.kind
+                && matches!(pointer.kind, SemExprKind::AddressOf(_))
+            {
+                *value = *pointer.clone();
+            }
+        }
+        let raw = nir::lower_program(&sem);
+        nir::verify_program(&raw).unwrap();
         if opt {
             nir::optimize_program(&raw).unwrap()
         } else {
@@ -913,7 +929,7 @@ mod tests {
             (" [CARD a,b,c,d]", "($1201,$3402,$5603,5)", false),
         ] {
             let text = format!(
-                "TYPE V=VARIANT [None Some{fields}] V result PROC Run() result=V.Some{values} RETURN PROC Main() Run() RETURN"
+                "TYPE V=VARIANT [None Some{fields}] V result PROC Run() (@result)^=V.Some{values} RETURN PROC Main() Run() RETURN"
             );
             let p = mir6502::lower_program(&input(&text, true)).unwrap();
             assert_eq!(candidates(&p, &cfg).is_some(), eligible, "{text}");
