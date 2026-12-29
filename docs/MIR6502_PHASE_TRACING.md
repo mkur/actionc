@@ -177,7 +177,8 @@ precedes `inline-selection`. Each group receives at most one linked price.
 The work counters `inline_observation_queries`, `inline_observation_points`
 and `inline_observation_callers` count distinct successor queries, visited
 program points and lazy reverse call indexes built across groups.
-See the [linked examples](benchmarks/6502-direct-returns/README.md).
+See [direct return examples](benchmarks/6502-direct-returns/README.md)
+and [standalone exit costs and limiting paths](benchmarks/6502-inline-profitability/README.md#decisions-at-the-inline-selector).
 
 ## Reading evidence
 

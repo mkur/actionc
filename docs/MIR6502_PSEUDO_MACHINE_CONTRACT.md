@@ -488,8 +488,10 @@ A speed win needs a reachable site and a positive saving on all site paths.
 Loops, disconnected regions, unknown successors and exhausted bounds
 retain the local decision. A missed threshold is uncertain. An unmatched
 walk always declines. Size requires a strict image saving or
-a faster tie, and a checked nonincreasing allocation end. The charge is
-the larger of positive caller and image growth. Only committed charges
+a faster tie, and a checked nonincreasing allocation end. Compare extent and bytes
+at this selector's linked images. Later parameter placement can change
+the relative sizes, as in the [standalone size measurements](benchmarks/6502-inline-profitability/README.md#final-images-and-execution).
+The charge is the larger of positive caller and image growth. Only committed charges
 consume the separate and combined budgets. Shrinks never refund growth.
 
 After placement and product selection, optimized size builds with

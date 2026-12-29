@@ -69,8 +69,8 @@ two operations that today call each other.
 The selected state owns the resolved pre-home MIR, the exact settings
 for core lowering, the resulting [prepared program](../src/mir6502/preparation.rs),
 its checkpoint if still valid, and any measurement of that exact result.
-Keep accepted helper order, resource charges, outstanding safety checks
-and report data with this state. The original source, the checkpoint
+Keep resource charges, outstanding safety checks and report data with
+this state. The original source, the checkpoint
 after preparation and the lowered program serve different consumers.
 Never reconstruct one by reversing transformations on another.
 

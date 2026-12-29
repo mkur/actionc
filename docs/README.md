@@ -222,9 +222,10 @@ crowding the active reference set.
   - [Implementation plan](MIR6502_DIRECT_PREDICATE_INLINING_IMPLEMENTATION_PLAN.md)
     and [linked measurements](benchmarks/6502-direct-returns/README.md)
     for direct branches and omitted result stores.
-- [MIR6502 inline profitability plan](MIR6502_INLINE_PROFITABILITY_IMPLEMENTATION_PLAN.md)
-  - separate branch alignment from inline costs, compare matching paths
-    and account for caller code changes in Walk, TryClimb and Jump.
+- [MIR6502 inline profitability](MIR6502_INLINE_PROFITABILITY_IMPLEMENTATION_PLAN.md)
+  - [Standalone measurements and traces](benchmarks/6502-inline-profitability/README.md)
+    for branch alignment, shared tests, register transfers and path savings
+    in `Walk`, `TryClimb` and `Jump`.
 - [MIR6502 generalized code outlining and tail merging](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
   - [implemented size savings](benchmarks/6502-generalized-outlining/README.md)
     from sharing common endings and instruction sequences under `-Os` with
