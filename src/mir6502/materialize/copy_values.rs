@@ -392,18 +392,21 @@ pub(super) fn captured_lane(
 mod tests {
     use super::*;
 
-    fn lower(source: &str, optimized: bool) -> MirProgram {
+    fn nir(source: &str, optimized: bool) -> crate::nir::NirProgram {
         let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
         let model =
             crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
                 .unwrap();
         let raw = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
-        let nir = if optimized {
+        if optimized {
             crate::nir::optimize_program(&raw).unwrap()
         } else {
             raw
-        };
-        crate::mir6502::lower_program(&nir).unwrap()
+        }
+    }
+
+    fn lower(source: &str, optimized: bool) -> MirProgram {
+        crate::mir6502::lower_program(&nir(source, optimized)).unwrap()
     }
 
     const CHOICE: &str = "TYPE Choice=VARIANT [EMPTY FOUND [CARD address]] Choice result Choice FUNC Make(CARD n) IF n=0 THEN RETURN(Choice.EMPTY) FI RETURN(Choice.FOUND(n)) PROC Main() result=Make(1234) RETURN";
@@ -766,6 +769,37 @@ mod tests {
                 }
                 assert!(occupied_zero_page(&new).is_subset(&occupied_zero_page(&old)));
             }
+        }
+    }
+
+    #[test]
+    fn staged_variant_field_assignment_reaches_copy_forwarding() {
+        use crate::mir6502::{generate_output_with_trace, trace::Mir6502Trace};
+        use crate::runtime::Runtime;
+
+        let input = nir(
+            "TYPE State=VARIANT [Idle Active [BYTE count]]
+             TYPE Item=[BYTE id State mode]
+             Item item1
+             PROC Activate() (@item1.mode)^=State.Active(31) RETURN
+             PROC Main() Activate() RETURN",
+            true,
+        );
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let mut session = Mir6502Trace::new(Default::default());
+            generate_output_with_trace(
+                &input,
+                0x3000,
+                &Mir6502Config::optimized(),
+                runtime,
+                &mut session,
+            )
+            .unwrap();
+            assert!(session.events().iter().any(|e| {
+                e.kind == "selection"
+                    && e.data["stage"] == "copy_values"
+                    && e.data["outcome"] == "accepted"
+            }));
         }
     }
 
