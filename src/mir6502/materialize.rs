@@ -210,7 +210,7 @@ pub(super) fn unused_spill_candidates(routine: &super::ir::MirRoutine) -> Vec<Mi
 }
 
 use lea::{lower_address_to_def, lower_lea_addrs_with_final_layout};
-use machine_value_census::fold_redundant_register_reloads;
+use machine_value_census::fold_register_reloads;
 pub(in crate::mir6502) use memory::op_may_write_mem;
 #[cfg(test)]
 use memory::{mem_is_read_after, op_definitely_writes_mem};
@@ -2049,7 +2049,10 @@ fn finish_core_callee_tail(
     if stats::reporting_enabled(config) {
         register_copies::record_candidates(program, &final_layout, peephole_stats);
     }
-    fold_redundant_register_reloads(program, &final_layout, &final_known_callees, peephole_stats);
+    fold_register_reloads(
+        program, &final_layout, &final_known_callees, peephole_stats,
+        config.enable_peepholes && config.enable_register_value_reuse,
+    );
     for routine in &mut program.routines {
         if config.enable_peepholes {
             let selected = small_loops::coalesce_chained_shift_xor_stores(routine, &final_layout);

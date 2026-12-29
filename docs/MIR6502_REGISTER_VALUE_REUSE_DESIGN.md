@@ -18,6 +18,22 @@ knowing that two operations use the same value. In a loop, X may change
 on every iteration. An indexed compare and the first load on its swap
 edge can still use the same X on every execution of that edge.
 
+## Parameter transfers before inline pricing
+
+The existing post-home reload fold also consumes a register relation from
+machine-value analysis. A byte TXA or TYA makes A equal to the corresponding
+index register even when the value has no constant or memory identity.
+An unsigned immediate byte compare to flags preserves this equality.
+Keep it through simple transfers of control only when every incoming
+edge agrees. Other operations, including calls and machine blocks, clear it.
+
+With peepholes and `enable_register_value_reuse` enabled, remove a repeated
+transfer only if its N and Z definitions are dead. CMP leaves both register
+values intact but gives the flags different meanings. Rebase any fused
+compare producer after deletion. This runs on ordinary and expanded bodies
+before the selector sees either image. The late rules below retain their
+own placement and cost checks.
+
 ## Evidence after loop layout
 
 The [earlier audit](benchmarks/6502-loop-layout/README.md#what-else-is-worth-doing)
