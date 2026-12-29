@@ -13,6 +13,7 @@ use crate::mir6502::rewrite::context::PreHomeRewriteContext;
 enum Outcome<'a> {
     Return(&'a MirAddr),
     Value,
+    Branch(MirBlockId, MirBlockId),
 }
 
 struct Region<'a> {
@@ -25,6 +26,7 @@ impl Outcome<'_> {
         match self {
             Self::Return(_) => "boolean-return",
             Self::Value => "boolean-value",
+            Self::Branch(..) => "boolean-branch",
         }
     }
 }
@@ -38,6 +40,57 @@ fn rejected(stats: &mut MirPeepholeStats, id: RoutineId, kind: &str, reason: Rej
         Rejection::Depth => "depth",
     };
     stats.record_dynamic(id, format!("{kind}-blocked-{why}"));
+}
+
+/// Earlier branch fusion has first refusal. Only consume a remaining
+/// zero test when neither it nor its input escapes on a value edge.
+fn branch(c: &PreHomeRewriteContext<'_, '_>, expr: &Expression<'_>) -> Option<Outcome<'static>> {
+    let b = expr.block;
+    let [
+        MirOp::Compare {
+            dst: MirCondDest::Temp(test),
+            left: MirValue::Def(MirDef::VTemp(input)),
+            right: MirValue::ConstU8(0) | MirValue::ConstU16(0),
+            op,
+            width: MirWidth::Byte,
+            signed: false,
+        },
+    ] = &b.ops[expr.end..]
+    else {
+        return None;
+    };
+    let MirTerminator::Branch {
+        cond: MirCond::BoolValue(MirValue::Def(MirDef::VTemp(id))),
+        then_edge,
+        else_edge,
+    } = &b.terminator
+    else {
+        return None;
+    };
+    if *input != expr.root
+        || id != test
+        || !then_edge.args.is_empty()
+        || !else_edge.args.is_empty()
+        || c.temp_uses(expr.root).len() != 1
+        || !c
+            .exclusive_byte_temp_flow(
+                *test,
+                MirSite::Op {
+                    block: b.id,
+                    op_index: expr.end,
+                },
+                MirSite::Terminator { block: b.id },
+            )
+            .is_proven()
+        || !c.branch_machine_state_dead(b.id).is_proven()
+    {
+        return None;
+    }
+    match op {
+        MirCompareOp::Ne => Some(Outcome::Branch(then_edge.target, else_edge.target)),
+        MirCompareOp::Eq => Some(Outcome::Branch(else_edge.target, then_edge.target)),
+        _ => None,
+    }
 }
 
 /// Scan backward to give an outer tree priority. A rejected match consumes
@@ -81,6 +134,11 @@ fn regions<'a>(
                 continue;
             }
         };
+        if let Some(outcome) = branch(c, &expr) {
+            limit = expr.start;
+            found.push(Region { expr, outcome });
+            continue;
+        }
         if ![MirReg::A, MirReg::X, MirReg::Y]
             .into_iter()
             .all(|reg| c.register_dead_after(reg, point).is_proven())
@@ -223,17 +281,26 @@ fn rebuild(
     for Region { expr, outcome } in sites {
         head.ops.extend_from_slice(&b.ops[cursor..expr.start]);
         cursor = expr.end;
-        let yes = MirBlockId(last.checked_add(u32::try_from(expr.leaves).ok()?)?);
-        let no = MirBlockId(yes.0.checked_add(1)?);
-        *last = no.0;
+        let end = last.checked_add(u32::try_from(expr.leaves).ok()?)?;
+        let (yes, no) = match outcome {
+            Outcome::Branch(yes, no) => {
+                *last = end - 1;
+                (*yes, *no)
+            }
+            _ => {
+                *last = end.checked_add(1)?;
+                (MirBlockId(end), MirBlockId(*last))
+            }
+        };
         let mut tests = Vec::with_capacity(expr.leaves);
-        wire(&expr.tree, yes, no, &mut tests, yes.0);
+        wire(&expr.tree, yes, no, &mut tests, end);
         let first = tests.pop()?;
         head.ops.extend(first.ops);
         head.terminator = first.terminator;
         blocks.push(head);
         blocks.extend(tests.into_iter().rev());
         match outcome {
+            Outcome::Branch(..) => return Some(blocks),
             Outcome::Return(dst) => {
                 for (id, value) in [(yes, 1), (no, 0)] {
                     let mut exit = empty(id, "bool_return");

@@ -325,3 +325,106 @@ fn preserves_the_call_between_a_binding_and_a_direct_return() {
         1
     );
 }
+
+fn branch_program(op: MirCompareOp) -> MirProgram {
+    let mut p = program("(x>=127 AND x<=128) OR x=255");
+    let r = &mut p.routines[0];
+    let test = MirTempId(101);
+    r.temps.push(MirTemp { id: test });
+    let b = &mut r.blocks[0];
+    let MirOp::Store { src, dst, .. } = b.ops.pop().unwrap() else {
+        panic!()
+    };
+    b.ops.push(MirOp::Compare {
+        dst: MirCondDest::Temp(test),
+        left: src,
+        right: MirValue::ConstU8(0),
+        op,
+        width: MirWidth::Byte,
+        signed: false,
+    });
+    b.terminator = MirTerminator::Branch {
+        cond: MirCond::BoolValue(MirValue::Def(MirDef::VTemp(test))),
+        then_edge: MirEdge::plain(MirBlockId(11)),
+        else_edge: MirEdge::plain(MirBlockId(12)),
+    };
+    for (id, value) in [(11, 1), (12, 0)] {
+        let mut b = empty(MirBlockId(id), "exit");
+        b.ops.push(MirOp::Store {
+            dst: dst.clone(),
+            src: MirValue::ConstU8(value),
+            width: MirWidth::Byte,
+        });
+        r.blocks.push(b);
+    }
+    p
+}
+
+#[test]
+fn branch_only_trees_preserve_zero_test_polarity_without_a_join() {
+    for op in [MirCompareOp::Eq, MirCompareOp::Ne] {
+        let p = branch_program(op);
+        let r = rewritten(p, 0);
+        assert_eq!(r.blocks.len(), 5);
+        for x in 0..=255 {
+            let yes = matches!(x, 127 | 128 | 255);
+            assert_eq!(evaluate(&r, x), u8::from(yes == (op == MirCompareOp::Ne)));
+        }
+        let mut again = branch_program(op);
+        again.routines[0] = r.clone();
+        assert_eq!(rewritten(again, 0), r);
+    }
+}
+
+#[test]
+fn branch_delivery_preserves_extra_uses_and_rejects_live_state() {
+    let mut p = branch_program(MirCompareOp::Ne);
+    let r = &mut p.routines[0];
+    let MirOp::Compare { left, .. } = r.blocks[0].ops.last().unwrap() else {
+        panic!()
+    };
+    let value = left.clone();
+    r.blocks[1].ops.insert(
+        0,
+        MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Absolute(0x700)),
+            src: value.clone(),
+            width: MirWidth::Byte,
+        },
+    );
+    assert_eq!(
+        rewritten(p, 1)
+            .blocks
+            .iter()
+            .filter(|b| !b.params.is_empty())
+            .count(),
+        1
+    );
+
+    let mut p = branch_program(MirCompareOp::Ne);
+    let r = &mut p.routines[0];
+    r.blocks[1].params.push(MirBlockParam {
+        dest: MirTempId(111),
+        width: MirWidth::Byte,
+    });
+    let MirTerminator::Branch { then_edge, .. } = &mut r.blocks[0].terminator else {
+        panic!()
+    };
+    then_edge.args.push(MirEdgeArg {
+        value: MirValue::ConstU8(5),
+        width: MirWidth::Byte,
+    });
+    let r = rewritten(p, 1);
+    assert!(
+        matches!(&r.blocks.last().unwrap().terminator,MirTerminator::Branch{then_edge,..} if then_edge.args.len()==1)
+    );
+
+    let mut p = branch_program(MirCompareOp::Ne);
+    let r = &mut p.routines[0];
+    r.blocks[1].terminator = MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::CSet),
+        then_edge: MirEdge::plain(r.blocks[0].id),
+        else_edge: MirEdge::plain(r.blocks[2].id),
+    };
+    assert_eq!(rewritten(p.clone(), 0), p.routines[0]);
+}
