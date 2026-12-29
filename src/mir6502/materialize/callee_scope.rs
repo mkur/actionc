@@ -58,12 +58,77 @@ impl Scope {
     }
 }
 
+/// The first published program already owns the physical bindings. Keep
+/// only the planning layout and the IDs whose loops relied on that layout.
+pub(super) struct LeafLoops {
+    layout: MaterializeLayout,
+    selected: Vec<RoutineId>,
+}
+
+pub(super) fn select_leaf_loops(
+    program: &mut MirProgram,
+    origin: u16,
+    stats: &mut MirPeepholeStats,
+) -> Result<Option<LeafLoops>, Vec<MirDiagnostic>> {
+    let mut layout = None;
+    let mut selected = Vec::new();
+    for index in 0..program.routines.len() {
+        if !cfg::early_loop_register_candidate(&program.routines[index]) {
+            continue;
+        }
+        let layout = layout.get_or_insert_with(|| {
+            MaterializeLayout::new(program, origin).with_census(&stats.trace, "leaf-loops")
+        });
+        let routine = &mut program.routines[index];
+        if select_loop_registers(routine, layout, stats, LoopRegisterPass::Early) > 0 {
+            verify_cfg_after_transform(routine, "early loop register selection")?;
+            selected.push(routine.id);
+        }
+    }
+    Ok(layout.filter(|_| !selected.is_empty()).map(|layout| LeafLoops { layout, selected }))
+}
+
+impl LeafLoops {
+    // Call-result reuse can prune another frame's spills. Check before
+    // refreshing the scope, while the original bindings are still available.
+    pub(super) fn valid_after_reuse(
+        &self,
+        scope: Option<&Scope>,
+        program: &MirProgram,
+        layout: &MaterializeLayout,
+        trace: &Trace,
+    ) -> bool {
+        let reject = |routine, fact| {
+            decline(trace, "post-call-result-zp-reuse", MirCalleeContractChange { routine, fact });
+            false
+        };
+        if self.layout != *layout {
+            return reject(None, "leaf-loop-layout");
+        }
+        let Some((source, _)) = scope.and_then(|s| s.published.as_ref()) else {
+            return reject(None, "leaf-loop-bindings");
+        };
+        for &id in &self.selected {
+            let previous = source.routines.iter().find(|r| r.id == id);
+            let current = program.routines.iter().find(|r| r.id == id);
+            if !previous.zip(current).is_some_and(|(a, b)| {
+                a.frame.zero_page_allocations == b.frame.zero_page_allocations
+            }) {
+                return reject(Some(id), "leaf-loop-bindings");
+            }
+        }
+        true
+    }
+}
+
 fn decline(trace: &Trace, boundary: &'static str, change: MirCalleeContractChange) {
     trace.count(
         match change.fact {
             "source-domain" | "fixed-backing" | "publication-policy" => {
                 "core_callee_domain_declines"
             }
+            "leaf-loop-layout" => "core_callee_leaf_layout_declines",
+            "leaf-loop-bindings" => "core_callee_leaf_binding_declines",
             "expanded-reads" | "unknown-reads" => "core_callee_read_declines",
             "expanded-writes" | "unknown-writes" => "core_callee_write_declines",
             _ => "core_callee_machine_declines",

@@ -1777,14 +1777,31 @@ fn materialize_core(
     })
 }
 
+enum LoopRegisterPass {
+    Early,
+    Late,
+}
+
 fn select_loop_registers(
     routine: &mut super::ir::MirRoutine,
     layout: &MaterializeLayout,
     stats: &mut MirPeepholeStats,
+    pass: LoopRegisterPass,
 ) -> usize {
     let count = cfg::select_counted_loop_register_carriers(routine, layout);
+    if count == 0 {
+        return 0;
+    }
+    let (stage, counter) = match pass {
+        LoopRegisterPass::Early => ("early", "core_loop_registers_early"),
+        LoopRegisterPass::Late => ("late", "core_loop_registers_late"),
+    };
+    stats.trace.count(counter, count);
+    stats.trace.event("core-loop-registers", || {
+        serde_json::json!({"routine": routine.id.0, "stage": stage, "selected": count})
+    });
     stats.record_many(routine.id, "register-carried-induction-selected", count);
-    if count > 0 && layout_blocks_in_reverse_postorder(routine) {
+    if layout_blocks_in_reverse_postorder(routine) {
         stats.record(routine.id, "register-carried-induction-layout");
     }
     count
@@ -1868,6 +1885,13 @@ fn finish_core_callee_tail(
         }
     }
     allocate_zero_page_slots(program);
+    // Make local clobbers visible to the first whole-program solve. Both
+    // the early publication policy and conservative retry keep the late pass.
+    let early = if config.delay_callee_analysis() && scope.is_some() {
+        callee_scope::select_leaf_loops(program, object_origin, peephole_stats)?
+    } else {
+        None
+    };
     let zero_page_known_callees = match scope.as_deref_mut() {
         Some(facts) => match facts.refresh(program, trace, "post-zp-remapping") {
             Some(f) => f,
@@ -1893,6 +1917,13 @@ fn finish_core_callee_tail(
             tracker.apply_zero_page_remap(&remap);
         }
     }
+    let final_layout =
+        MaterializeLayout::new(program, object_origin).with_census(trace, "post-zp-core");
+    if let Some(early) = early
+        && !early.valid_after_reuse(scope.as_deref(), program, &final_layout, trace)
+    {
+        return Ok(false);
+    }
     // Zero-page coloring can make two previously distinct logical homes the
     // same physical byte at a CFG edge. Rebuild machine-value and exact Z/N
     // provenance facts after that remap so final physical reloads can be
@@ -1904,8 +1935,6 @@ fn finish_core_callee_tail(
         },
         None => MirKnownCalleeSummaries::default(),
     };
-    let final_layout =
-        MaterializeLayout::new(program, object_origin).with_census(trace, "post-zp-core");
     for routine in &mut program.routines {
         // A word return can leave its high byte in A. With delayed facts,
         // select that placement here using the remapped layout and the
@@ -1942,7 +1971,7 @@ fn finish_core_callee_tail(
         // the analyzed selector here so countdown latches become DEC/BNE (or
         // INC/BNE) without changing live A/carry/overflow state.
         run_analyzed_direct_inc_dec_updates(routine, &final_layout, peephole_stats)?;
-        select_loop_registers(routine, &final_layout, peephole_stats);
+        select_loop_registers(routine, &final_layout, peephole_stats, LoopRegisterPass::Late);
         if layout_blocks_in_reverse_postorder(routine) {
             peephole_stats.record(routine.id, "cfg-cost-aware-layout");
         }
