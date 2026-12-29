@@ -31,6 +31,8 @@ enum Unsupported {
     Storage,
     Overflow,
     Relaxation,
+    Convergence,
+    Relocation,
 }
 
 /// The variant records addressing mode and the processor operation. Routine
@@ -171,35 +173,43 @@ fn select<'a>(
     let mut blocks = Vec::new();
     for routine in &mir.routines {
         for block in &routine.blocks {
-            let tail = is_tail_call(routine, block);
-            let end = Site {
-                routine: routine.id,
-                block: block.id,
-                op: None,
-            };
-            let mut state = FormState::default();
-            let mut items = Vec::new();
-            for (index, op) in block.ops.iter().enumerate() {
-                let site = Site {
-                    op: Some(index),
-                    ..end
-                };
-                let form = operation(layout, site, op, tail && index + 1 == block.ops.len())?
-                    .choose(&mut state);
-                items.push(Item { site, form });
-            }
-            let width = items
-                .iter()
-                .map(|item| usize::from(item.form.size_and_cycles().0))
-                .sum();
-            blocks.push(Region {
-                routine,
-                block,
-                items,
-                width,
-                tail,
-            });
+            blocks.push(region(routine, block, layout)?);
         }
     }
     Ok(blocks)
+}
+
+fn region<'a>(
+    routine: &'a MirRoutine,
+    block: &'a MirBlock,
+    layout: &MirObjectLayout,
+) -> Result<Region<'a>, Unsupported> {
+    let tail = is_tail_call(routine, block);
+    let end = Site {
+        routine: routine.id,
+        block: block.id,
+        op: None,
+    };
+    let mut state = FormState::default();
+    let mut items = Vec::new();
+    for (index, op) in block.ops.iter().enumerate() {
+        let site = Site {
+            op: Some(index),
+            ..end
+        };
+        let form =
+            operation(layout, site, op, tail && index + 1 == block.ops.len())?.choose(&mut state);
+        items.push(Item { site, form });
+    }
+    let width = items
+        .iter()
+        .map(|item| usize::from(item.form.size_and_cycles().0))
+        .sum();
+    Ok(Region {
+        routine,
+        block,
+        items,
+        width,
+        tail,
+    })
 }

@@ -226,3 +226,53 @@ fn branch_positions_and_self_shortening() {
         }
     }
 }
+
+fn with_deferred(mut mir: MirProgram) -> MirProgram {
+    let global = &mut mir.globals[2];
+    global.backing = MirGlobalBacking::Ordinary { offset: 0 };
+    global.storage_size = 300;
+    global.init = Some(MirGlobalInit::ZeroFill {
+        bytes: 300,
+        mutable: true,
+        section: "bss".into(),
+        array: Some(mir6502::ir::MirArrayGlobalFact {
+            elem_size: 1,
+            length: Some(300),
+            pointer_backed: false,
+            address_initializer: None,
+        }),
+    });
+    mir
+}
+
+#[test]
+fn coupled_layout_relocates_and_checks_limits() {
+    let mir = with_deferred(fixture(true));
+    let counts = std::rc::Rc::default();
+    let trace = Trace::with_counts(std::rc::Rc::clone(&counts));
+    let plan = resolve(&mir, 0xf5, &trace).unwrap();
+    assert!(counts.borrow()["plan_reselected_blocks"] > 0);
+    assert_eq!(
+        plan.occupied_end,
+        0xf5 + plan.positions.payload as u32 + 300
+    );
+    let mut out = TrackedEmitter::with_origin(0xf5);
+    let summary = emit_program(&mir, 0xf5, &mut out).unwrap();
+    assert_eq!(plan.layout.plan.skipped_ranges(), summary.skipped_ranges);
+    assert_eq!(
+        plan.relocations,
+        out.finish_with_relocations().unwrap().relocations
+    );
+    assert_eq!(checked_address(1, -1), Ok(0));
+    assert!(checked_address(0, -1).is_err());
+    assert!(checked_address(65535, 1).is_err());
+    assert!(matches!(
+        solve(&mir, 0xf5, &trace, 1),
+        Err(Unsupported::Convergence)
+    ));
+    assert!(matches!(
+        resolve(&mir, 0xff00, &trace),
+        Err(Unsupported::Overflow)
+    ));
+    assert!(!counts.borrow().contains_key("emission_invocations"));
+}

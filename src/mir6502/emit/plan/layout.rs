@@ -1,4 +1,5 @@
 use super::*;
+use crate::codegen::CodegenRelocation;
 
 pub(super) struct Positions {
     pub(super) measurements: MirEmissionMeasurements,
@@ -13,6 +14,7 @@ pub(super) struct Resolved<'a> {
     pub(super) layout: MirObjectLayout,
     pub(super) positions: Positions,
     pub(super) occupied_end: u32,
+    pub(super) relocations: Vec<CodegenRelocation>,
 }
 
 impl Resolved<'_> {
@@ -138,28 +140,149 @@ pub(super) fn resolve<'a>(
     origin: u16,
     trace: &Trace,
 ) -> Result<Resolved<'a>, Unsupported> {
-    let layout = place(mir, origin, origin)?;
-    trace.count("plan_form_passes", 1);
-    let regions = select(mir, &layout)?;
-    trace.count("plan_layout_solves", 1);
-    let storage = usize::from(layout.storage_end - origin);
-    let positions = relax(mir, &regions, storage, trace)?;
-    let base = u16::try_from(usize::from(origin) + positions.payload)
-        .map_err(|_| Unsupported::Overflow)?;
+    solve(mir, origin, trace, 16)
+}
+
+pub(super) fn solve<'a>(
+    mir: &'a MirProgram,
+    origin: u16,
+    trace: &Trace,
+    limit: usize,
+) -> Result<Resolved<'a>, Unsupported> {
+    let inline = place(mir, origin, origin)?;
+    let mut base = inline.storage_end;
     let mut layout = place(mir, origin, base)?;
-    layout.plan.push(
-        MirSegmentKind::Code,
-        layout.storage_end,
-        base - layout.storage_end,
-    );
-    let occupied_end = layout
-        .plan
-        .checked_end(origin)
-        .ok_or(Unsupported::Overflow)?;
-    Ok(Resolved {
-        regions,
-        layout,
-        positions,
-        occupied_end,
-    })
+    let storage = usize::from(layout.storage_end - origin);
+    trace.count("plan_form_passes", 1);
+    let mut regions = select(mir, &layout)?;
+    trace.count("plan_layout_solves", 1);
+    for _ in 0..limit {
+        trace.count("plan_layout_iterations", 1);
+        let positions = relax(mir, &regions, storage, trace)?;
+        let next = u16::try_from(usize::from(origin) + positions.payload)
+            .map_err(|_| Unsupported::Overflow)?;
+        if next <= base {
+            layout.plan.push(
+                MirSegmentKind::Code,
+                layout.storage_end,
+                next - layout.storage_end,
+            );
+            let occupied_end = layout
+                .plan
+                .checked_end(origin)
+                .ok_or(Unsupported::Overflow)?;
+            let relocations = validate(&regions, &positions, origin)?;
+            return Ok(Resolved {
+                regions,
+                layout,
+                positions,
+                occupied_end,
+                relocations,
+            });
+        }
+        let moved = place(mir, origin, next)?;
+        if moved.storage_end != layout.storage_end {
+            return Err(Unsupported::Storage);
+        }
+        // State is forgotten at each bound label. Re-select the entire block
+        // for a changed operand, including any previously omitted load.
+        if layout
+            .plan
+            .allocations
+            .iter()
+            .any(|a| a.segment == MirSegmentKind::DeferredData)
+        {
+            for r in &mut regions {
+                trace.count("plan_dependency_visits", 1);
+                if r.block.ops.iter().any(|op| match op {
+                    MirOp::Load {
+                        src: MirAddr::Direct(m),
+                        ..
+                    }
+                    | MirOp::Store {
+                        dst: MirAddr::Direct(m),
+                        ..
+                    } => layout.direct_mem(r.routine.id, m) != moved.direct_mem(r.routine.id, m),
+                    _ => false,
+                }) {
+                    trace.count("plan_reselected_blocks", 1);
+                    *r = region(r.routine, r.block, &moved)?;
+                }
+            }
+        }
+        base = next;
+        layout = moved;
+    }
+    Err(Unsupported::Convergence)
+}
+
+pub(super) fn checked_address(base: u16, addend: i32) -> Result<u16, Unsupported> {
+    i32::from(base)
+        .checked_add(addend)
+        .and_then(|v| u16::try_from(v).ok())
+        .ok_or(Unsupported::Relocation)
+}
+
+fn validate(
+    regions: &[Region<'_>],
+    p: &Positions,
+    origin: u16,
+) -> Result<Vec<CodegenRelocation>, Unsupported> {
+    let mut relocations = Vec::new();
+    for (i, r) in regions.iter().enumerate() {
+        let mut pc = p.ranges[i].2.start;
+        for form in r
+            .items
+            .iter()
+            .map(|item| item.form)
+            .chain(p.ends[i].iter().copied())
+        {
+            let fixup = match form {
+                Form::Branch(_, label) | Form::Jump(label) | Form::Call(label) => {
+                    let target = *p.labels.get(&label).ok_or(Unsupported::Relocation)?;
+                    let kind = if matches!(form, Form::Branch(..)) {
+                        branch::displacement(pc, target).ok_or(Unsupported::Relocation)?;
+                        CodegenRelocationKind::Relative8
+                    } else {
+                        CodegenRelocationKind::Word16
+                    };
+                    Some((
+                        u16::try_from(target).map_err(|_| Unsupported::Relocation)?,
+                        kind,
+                    ))
+                }
+                Form::Byte(Byte::Lda(a) | Byte::Ldx(a) | Byte::Sta(a) | Byte::Stx(a)) => match a {
+                    Access::Absolute(addr) if addr.is_output_relative() => Some((
+                        addr.address()
+                            .checked_sub(origin)
+                            .ok_or(Unsupported::Relocation)?,
+                        CodegenRelocationKind::Word16,
+                    )),
+                    Access::Absolute(addr) if addr.address() <= 255 => {
+                        return Err(Unsupported::Relocation);
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some((target_offset, kind)) = fixup {
+                checked_address(origin, i32::from(target_offset))?;
+                let value_offset = u16::try_from(pc + 1).map_err(|_| Unsupported::Relocation)?;
+                if pc + 1 + usize::from(kind.width()) > p.payload {
+                    return Err(Unsupported::Relocation);
+                }
+                relocations.push(CodegenRelocation {
+                    value_offset,
+                    target_offset,
+                    addend: 0,
+                    kind,
+                });
+            }
+            pc += usize::from(form.size_and_cycles().0);
+        }
+        if pc != p.ranges[i].2.end {
+            return Err(Unsupported::Relocation);
+        }
+    }
+    Ok(relocations)
 }
