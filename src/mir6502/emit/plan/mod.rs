@@ -1,7 +1,9 @@
 //! Private standalone selection records. No instruction positions are inferred
 //! from printed MIR or from a previous encoding.
+mod layout;
 use super::*;
 use crate::codegen::tracked_emitter::byte::{Access, Byte, FormState};
+use layout::*;
 
 #[cfg(test)]
 mod tests;
@@ -24,6 +26,8 @@ enum Unsupported {
     Operation(Site),
     Terminator(Site),
     Prologue,
+    Storage,
+    Overflow,
 }
 
 /// The variant records addressing mode and the processor operation. Routine
@@ -139,10 +143,18 @@ fn operation(
     })
 }
 
-fn select(
-    mir: &MirProgram,
+struct Region<'a> {
+    routine: &'a MirRoutine,
+    block: &'a MirBlock,
+    items: Vec<Item>,
+    width: usize,
+    tail: bool,
+}
+
+fn select<'a>(
+    mir: &'a MirProgram,
     layout: &MirObjectLayout,
-) -> Result<Vec<(Label, Vec<Item>)>, Unsupported> {
+) -> Result<Vec<Region<'a>>, Unsupported> {
     if crate::mir6502::parameter_homes::persistent::initializers(mir)
         .next()
         .is_some()
@@ -169,19 +181,17 @@ fn select(
                     .choose(&mut state);
                 items.push(Item { site, form });
             }
-            if !tail {
-                if !matches!(
-                    block.terminator,
-                    MirTerminator::Return | MirTerminator::Exit
-                ) {
-                    return Err(Unsupported::Terminator(end));
-                }
-                items.push(Item {
-                    site: end,
-                    form: Form::Return,
-                });
-            }
-            blocks.push((Label::Block(routine.id, block.id), items));
+            let width = items
+                .iter()
+                .map(|item| usize::from(item.form.size_and_cycles().0))
+                .sum();
+            blocks.push(Region {
+                routine,
+                block,
+                items,
+                width,
+                tail,
+            });
         }
     }
     Ok(blocks)

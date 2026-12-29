@@ -44,7 +44,7 @@ fn forwarding_inventory() {
         assert!(errors.is_empty());
         let blocks = select(&mir, &layout).unwrap();
         assert_eq!(blocks.len(), 3);
-        let body = &blocks[1].1;
+        let body = &blocks[1].items;
         assert!(matches!(body[0].form, Form::Byte(Byte::Sta(_))));
         assert!(matches!(
             body.last().unwrap().form,
@@ -60,7 +60,7 @@ fn forwarding_inventory() {
                 .sum::<u8>(),
             if forward { 9 } else { 11 }
         );
-        assert_eq!(blocks[0].1.last().unwrap().form, Form::Return);
+        assert!(!blocks[0].tail);
         let mut other = mir.clone();
         other.routines[0].blocks[0].ops[0] = MirOp::Move {
             dst: MirDef::Reg(MirReg::Y),
@@ -131,4 +131,26 @@ fn planned_and_tracked_states_match_at_each_instruction() {
         writer.finish_with_relocations().unwrap(),
         emitter.finish_with_relocations().unwrap()
     );
+}
+
+#[test]
+fn fixed_placement_matches_both_origins() {
+    for origin in [0x3000, 0x41c7] {
+        let mir = program(&SOURCE.replace("\r\n", "\n"), true, origin);
+        let plan = resolve(&mir, origin, &Trace::disabled()).unwrap();
+        let mut out = TrackedEmitter::with_origin(origin);
+        let summary = emit_program(&mir, origin, &mut out).unwrap();
+        assert_eq!(plan.positions.ranges, summary.block_ranges);
+        assert_eq!(plan.positions.payload, out.position());
+        assert_eq!(plan.packaged_len(), out.position() + 12);
+        assert_eq!(Some(plan.occupied_end), summary.occupied_end);
+        assert_eq!(plan.layout.storage_symbols(&mir), summary.storage_symbols);
+        for (region, address) in plan.regions.iter().zip(summary.routine_addresses) {
+            assert_eq!(
+                plan.positions.labels[&Label::Routine(region.routine.id)],
+                usize::from(address.address - origin)
+            );
+        }
+        assert_eq!(plan.positions.ends[0], [Form::Return]);
+    }
 }
