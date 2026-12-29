@@ -1,0 +1,126 @@
+#let paper = rgb("#f7f3e7")
+#let ink = rgb("#1d1b19")
+#let blue = rgb("#073a84")
+#let stone = rgb("#eae5d8")
+#let spectrum = ("#8d429b", "#624cb0", "#3e5fb6", "#197fb6", "#099baf", "#24a481", "#60a94a").map(rgb)
+#let sans = sys.inputs.sans
+#let serif = sys.inputs.serif
+#let display(body, size: 25pt) = text(font: sans, weight: 900, tracking: -0.02em, size: size, body)
+#let book(body, size: 11pt) = text(font: sans, weight: 400, size: size, body)
+#set document(title: [$title$ — $subtitle$], date: none)
+#set text(font: serif, size: 10.7pt, fill: ink, lang: "en")
+#set par(leading: 0.53em)
+
+#set page(paper: "a4", margin: 0pt, fill: rgb("#cccfcb"))
+#place(top + left, dx: 38pt, dy: 38pt, block(width: 290pt)[
+  #set par(leading: 4pt)
+  #display(size: 36pt, upper[$title$])
+])
+#place(top + right, dx: -12pt, dy: 22pt, rotate(90deg, reflow: true, {
+  for (i, c) in "ACTIONC".clusters().enumerate() {
+    text(fill: spectrum.at(i), font: sans, weight: 900, size: 90pt, tracking: -0.04em, c)
+  }
+}))
+#place(top + left, dx: 50pt, dy: 245pt,
+  image("/images/hello-world.svg", width: 420pt, alt: "An Action! program prints Hello, world!"))
+#place(top + left, dx: 38pt, dy: 620pt, book(size: 36pt, upper[$subtitle$]))
+$if(tagline)$
+#place(top + left, dx: 40pt, dy: 678pt, book(size: 12.3pt, text(tracking: 0.07em, upper[$tagline$])))
+$endif$
+#place(bottom + left, dx: 40pt, dy: -38pt,
+  grid(columns: (auto, auto, auto), column-gutter: 12pt, align: horizon,
+    stack(dir: ltr, spacing: 2pt, ..spectrum.map(c =>
+      skew(ax: -16deg, rect(width: 4pt, height: 16pt, fill: c)))),
+    display(size: 16pt)[actionc], book(size: 9pt, upper[$edition$   /   $date$   /   $revision$])))
+#pagebreak()
+
+#let margin = 53pt
+#set page(margin: (x: margin, top: 45pt, bottom: 40pt), fill: paper, footer: context {
+  let number = book(size: 10pt, counter(page).display())
+  let headings = query(heading.where(level: 1).before(here()))
+  let section = if headings.len() > 0 { headings.last().body } else { [$edition$] }
+  let title = book(size: 8pt, upper[$title$   /   #section])
+  if calc.even(counter(page).get().first()) {
+    [#number #h(1fr) #title]
+  } else {
+    [#title #h(1fr) #number]
+  }
+})
+#set block(spacing: 8pt)
+#let opener(body) = block(width: 100%, above: 0pt, below: 12pt, sticky: true)[
+  #set par(leading: 3pt)
+  #layout(area => {
+    let title = upper(body)
+    let ratio = area.width / measure(display(title)).width
+    display(title, size: calc.clamp(ratio * 24.9, 19, 25) * 1pt)
+  })
+  #v(3pt)
+  #block(width: 100%, outset: (x: margin), height: 10pt, fill: black)
+]
+
+#opener[Contents]
+#block(inset: (x: 24pt, top: 24pt))[
+  #show outline.entry: it => {
+    let chapter = str(it.element.label).contains(regex("^[0-9]"))
+    link(it.element.location(), block(
+      width: 100%, stroke: (top: 0.6pt + ink), spacing: 0pt,
+      inset: (y: 7pt, left: if chapter { 18pt } else { 0pt }), [
+        #text(fill: blue, display(size: if chapter { 10pt } else { 12pt }, upper(it.body())))
+        #h(1fr) #book(it.page())
+      ]))
+  }
+  #outline(title: none, depth: 1)
+]
+#v(1fr)
+#book(size: 9pt)[Typeset in #sans, #serif and DejaVu Sans Mono.  /  Compiler $revision$]
+
+#show heading.where(level: 1): it => {
+  if it.label == <outline-part-vi-practical-programming> {
+    v(24pt)
+  } else {
+    pagebreak(weak: true)
+  }
+  opener(it.body)
+}
+// Keep a worked example and its explanation on the same page in print.
+#let new-page = (
+  <04-structure-names-and-punctuation>, <05-variables-integer-types>,
+  <06-expressions-choosing-the-arithmetic-width>, <06-expressions-converting-a-value>,
+  <07-control-selecting-with-case>, <07-control-counting-with-for>,
+  <08-routines-keeping-state-across-calls>, <09-arrays-declaring-a-buffer>,
+  <10-pointers-an-absent-pointer>, <11-records-copying-or-sharing>,
+  <12-source-files-including-source-text>, <outline-13-real-and-fixed-point-numbers>,
+)
+#show heading.where(level: 2): it => {
+  if it.label in new-page { pagebreak(weak: true) }
+  block(width: 100%, above: 17pt, below: 7pt,
+    sticky: true, stroke: (bottom: 2pt + blue), inset: (bottom: 4pt), book(upper(it.body)))
+}
+#show heading.where(level: 3): it => block(above: 13pt, below: 4pt, sticky: true)[
+  #show strong: part => text(fill: blue, display(size: 10.5pt, part.body))
+  #book(size: 10.5pt, upper(it.body))
+]
+#show link: it => text(fill: blue, underline(offset: 2pt, stroke: 0.45pt, it))
+#show raw: set text(font: "DejaVu Sans Mono", size: 9.6pt)
+#show raw.where(block: false): it => box(fill: stone, inset: (x: 2pt, y: 1pt), it)
+#show raw.where(block: true): it => if it.lang == "output" {
+  block(width: 100%, above: 0pt, fill: blue, inset: (x: 10pt, y: 6pt),
+    text(fill: white, grid(columns: (60pt, 1fr), display(size: 9pt)[OUTPUT], it)))
+} else {
+  block(width: 100%, above: 4pt, below: if it.lang == "action" { 0pt } else { 8pt },
+    breakable: false, inset: 10pt, fill: stone, stroke: (top: 1.5pt + blue), it)
+}
+#show image: set image(width: 100%)
+#show quote.where(block: true): it => block(
+  stroke: (left: 3pt + blue), inset: (left: 9pt, y: 3pt), it.body)
+#set enum(numbering: n => display(size: 15pt, str(n)), body-indent: 10pt, spacing: 6pt)
+#set table(stroke: none, inset: (x: 8pt, y: 4pt),
+  fill: (_, row) => if row == 0 { blue } else if calc.odd(row) { stone })
+#show table.cell.where(y: 0): set text(font: sans, size: 10pt, weight: 900, fill: white)
+// Fill the text column when the author hasn't specified column widths.
+#show table: it => if it.columns.all(width => width == auto) {
+  let widths = if it.columns.len() == 2 { (2fr, 3fr) } else { (1fr,) * it.columns.len() }
+  let alignment = it.align.map(a => if a == auto { left } else { a })
+  table(columns: widths, align: alignment, ..it.children)
+} else { it }
+$body$

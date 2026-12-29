@@ -1,0 +1,17 @@
+title: Action! with actionc
+subtitle: Programmer’s Manual
+tagline: Modern Action! for Atari 8-bit computers
+edition: Preview edition
+sources:
+  - guide.md
+  - contents.md
+  - chapters/04-structure.md
+  - chapters/05-variables.md
+  - chapters/06-expressions.md
+  - chapters/07-control.md
+  - chapters/08-routines.md
+  - chapters/09-arrays.md
+  - chapters/10-pointers.md
+  - chapters/11-records.md
+  - chapters/12-source-files.md
+  - outline.md

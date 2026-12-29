@@ -72,8 +72,8 @@ all three compiler modes and both runtimes are covered.
 
 [`long-integers/`](long-integers/) demonstrates unsigned `LONGCARD` and signed
 `LONGINT` with factorial, Fibonacci, decimal printing, and explicit widening.
-Its README contains build instructions and expected output. Atari execution
-requires MIR6502; both standalone and cartridge-linked runtimes are covered.
+Its README contains build instructions and expected output. All three Atari
+compiler modes run the example with either the cartridge or standalone runtime.
 
 `variant-tree.act` demonstrates recursive variant data in a checked fixed arena
 with an EMPTY sentinel and iterative insertion/traversal. Both Atari backends

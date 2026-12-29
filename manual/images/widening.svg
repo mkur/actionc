@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="104" viewBox="0 0 968 104">
+  <title>Adding one to 65,535 in 16 and 32 bits</title>
+  <desc>The 16-bit sum is zero. Only the four-byte result has room to set bit 16.</desc>
+  <path fill="#eae5d8" d="M470 0h150v48H470z M626 0h150v48H626z M158 56h150v48H158z M470 56h150v48H470z M626 56h150v48H626z"/>
+  <rect x="314" y="56" width="150" height="48" fill="#073a84"/>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="24" fill="#1d1b19">
+    <text x="0" y="33">16 BITS</text>
+    <text x="0" y="89">32 BITS</text>
+    <g text-anchor="middle">
+      <text x="545" y="33">00000000</text>
+      <text x="701" y="33">00000000</text>
+      <text x="233" y="89">00000000</text>
+      <text x="389" y="89" fill="#fff">00000001</text>
+      <text x="545" y="89">00000000</text>
+      <text x="701" y="89">00000000</text>
+    </g>
+    <text x="968" y="33" text-anchor="end">0</text>
+    <text x="968" y="89" text-anchor="end">65,536</text>
+  </g>
+</svg>

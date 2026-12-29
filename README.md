@@ -260,6 +260,8 @@ cargo install --path . --bin actionc-emit
 
 ## Documentation
 
+- [Action! with actionc — Programmer’s Manual preview](manual/README.md)
+  and [the modern core language reference](manual/contents.md#part-ii-the-core-language)
 - [Command-line usage](USAGE.md)
 - [Running programs with actionc-run](docs/ACTIONC_RUN.md)
 - [Modules tutorial](docs/tutorials/MODULES.md)
@@ -290,6 +292,7 @@ samples/    maintained user-facing Action! programs
 corpora/    archived disks, original sources, and raw comparison material
 surveys/    compatibility sweeps, VM captures, and investigation reports
 docs/       current reference documentation and archived implementation notes
+manual/     programmer’s manual sources and HTML/PDF publisher
 tools/      local build, comparison, ATR, and emulator helpers
 ```
 
