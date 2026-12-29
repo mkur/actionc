@@ -1,0 +1,288 @@
+//! General block selection. A bound label resets the CPU tracker. Keep
+//! block-local offsets until the transfer solver has placed its labels.
+use super::*;
+use crate::mir6502::{branch_sharing, outline};
+use std::ops::Range;
+use std::sync::Arc;
+
+type Result<T> = std::result::Result<T, Vec<MirDiagnostic>>;
+
+pub(in crate::mir6502::emit) struct Body {
+    stream: TrackedEmitter,
+    calls: outline::CallLayout,
+    sites: outline::Sites,
+    sharing: Option<outline::Operations>,
+    offsets: Vec<(usize, usize, bool)>,
+    redirect: Option<usize>,
+    counter: u32,
+    scaled: Option<u16>,
+    machine: bool,
+}
+
+impl Body {
+    fn select(
+        ctx: &mut MirEmitContext<'_>,
+        r: &MirRoutine,
+        b: &MirBlock,
+        collect: bool,
+        calls: bool,
+        observe: bool,
+    ) -> Self {
+        let mut stream = TrackedEmitter::planning(ctx.origin);
+        ctx.operation_ranges = observe.then(Vec::new);
+        let redirect = select_body(ctx, r, b, &mut stream, is_tail_call(r, b), collect, calls);
+        let summary = &mut ctx.summary;
+        Self {
+            stream,
+            redirect,
+            calls: std::mem::take(&mut summary.calls),
+            sites: std::mem::take(&mut summary.outline_sites),
+            sharing: summary.sharing.as_mut().map(std::mem::take),
+            offsets: ctx.operation_ranges.take().unwrap_or_default(),
+            counter: ctx.indirect_call_counter,
+            scaled: ctx.scaled_y_offset,
+            machine: b
+                .ops
+                .iter()
+                .any(|o| matches!(o, MirOp::MachineBlock { .. })),
+        }
+    }
+
+    pub(in crate::mir6502::emit) fn link(
+        self,
+        ctx: &mut MirEmitContext<'_>,
+        r: &MirRoutine,
+        b: &MirBlock,
+        out: &mut TrackedEmitter,
+        tail: bool,
+        collect: bool,
+        calls: bool,
+    ) -> Option<usize> {
+        // Current-address expressions and inline literals require their
+        // final PC. Do not retain provisional machine observations.
+        if self.machine {
+            return select_body(ctx, r, b, out, tail, collect, calls);
+        }
+        let base = out.position();
+        let shift = |range: Range<usize>| base + range.start..base + range.end;
+        ctx.indirect_call_counter = self.counter;
+        ctx.scaled_y_offset = self.scaled;
+        ctx.summary.calls.direct.extend(
+            self.calls
+                .direct
+                .into_iter()
+                .map(|(key, (id, range))| (key, (id, shift(range)))),
+        );
+        ctx.summary.outline_sites.extend(
+            self.sites
+                .into_iter()
+                .map(|(key, site)| (key, site.shifted(base))),
+        );
+        if let (Some(all), Some(sites)) = (&mut ctx.summary.sharing, self.sharing) {
+            all.extend(sites.into_iter().map(|(key, range)| (key, shift(range))));
+        }
+        for (i, (start, end, tail)) in self.offsets.into_iter().enumerate() {
+            ctx.trace
+                .emitted_range(r.id, b.id, Some(i), base + start, base + end, tail);
+        }
+        if let Err(d) = out.append_forms(self.stream) {
+            ctx.diagnostics
+                .push(MirDiagnostic::block(&r.name, &b.label, d.message));
+        }
+        self.redirect.map(|pc| base + pc)
+    }
+}
+
+fn error(message: &str) -> Vec<MirDiagnostic> {
+    vec![MirDiagnostic {
+        routine: None,
+        block: None,
+        message: message.into(),
+    }]
+}
+
+/// A linked sharing proposal has already frozen some transfers. Its
+/// direct branches neither participate in nor seed ordinary relaxation.
+fn frozen(
+    layout: &MirObjectLayout,
+    r: &MirRoutine,
+    b: &MirBlock,
+    next: Option<MirBlockId>,
+) -> Result<Option<usize>> {
+    let Some(plan) = &layout.branches else {
+        return Ok(None);
+    };
+    let key = (r.id, b.id);
+    match &b.terminator {
+        MirTerminator::Jump(e) => Ok(plan.carry_opcode(key, e, next).map_err(error)?.map(|_| 2)),
+        MirTerminator::Branch {
+            cond,
+            then_edge,
+            else_edge,
+        } => Ok(plan
+            .redirect(key, cond, then_edge, else_edge, next)
+            .map_err(error)?
+            .map(|d| {
+                2 + d.remaining.map_or(0, |t| {
+                    if edge_is_pure_return(
+                        r,
+                        if t == then_edge.target {
+                            then_edge
+                        } else {
+                            else_edge
+                        },
+                    ) {
+                        1
+                    } else {
+                        3
+                    }
+                })
+            })),
+        _ => Ok(None),
+    }
+}
+
+pub(in crate::mir6502::emit) fn link(
+    input: &PreEmission<'_>,
+    view: View<'_>,
+    trace: &Trace,
+    outline: Option<&Arc<outline::Plan>>,
+    branches: Option<&Arc<branch_sharing::Plan>>,
+) -> Result<(TrackedEmitter, MirEmissionSummary, MirObjectLayout)> {
+    input.verify()?;
+    let mir = input.program();
+    let origin = input.origin();
+    let mut diagnostics = Vec::new();
+    let inline = MirObjectLayout::new(mir, origin, Some(origin), &mut diagnostics);
+    let mut base = inline.storage_end;
+    let storage = usize::from(base.saturating_sub(origin));
+    let mut bodies: Vec<Body> = Vec::new();
+    let mut regions = Vec::new();
+    trace.work("plan_layout_solves");
+    for iteration in 0..16 {
+        trace.count("plan_layout_iterations", 1);
+        let mut errors = Vec::new();
+        let mut layout = MirObjectLayout::new(mir, origin, Some(base), &mut errors);
+        layout.outline = outline.cloned();
+        layout.branches = branches.cloned();
+        let mut ctx = MirEmitContext::with_layout(mir, origin, layout, Default::default());
+        let physical = matches!(view, View::Physical(..));
+        if physical {
+            ctx.summary.storage_layout = Some(MirStorageLayoutProof::from_layout(&ctx.layout));
+            ctx.summary.sharing = matches!(view, View::Physical(_, true)).then(Default::default);
+        }
+        let mut index = 0;
+        regions.clear();
+        if iteration == 0 {
+            trace.work("plan_form_passes");
+        }
+        for r in &mir.routines {
+            let collect = ctx.summary.sharing.is_some() && outline::candidate(r);
+            let calls = collect
+                || (physical
+                    && r.blocks.iter().any(|b| {
+                        (0..b.ops.len()).any(|i| outline::Recipe::at(&b.ops, i).is_some())
+                    }));
+            let mut prologue = TrackedEmitter::planning(origin);
+            select_prologue(mir, r, &mut prologue);
+            for (j, b) in r.blocks.iter().enumerate() {
+                if iteration != 0 {
+                    trace.count("plan_dependency_visits", 1);
+                }
+                if iteration == 0 || bodies[index].stream.depends_on_deferred(inline.storage_end) {
+                    let body = Body::select(
+                        &mut ctx,
+                        r,
+                        b,
+                        collect,
+                        calls,
+                        trace.final_artifact() && trace.wants(r.id),
+                    );
+                    if iteration == 0 {
+                        bodies.push(body)
+                    } else {
+                        trace.count("plan_reselected_blocks", 1);
+                        bodies[index] = body;
+                    }
+                } else {
+                    ctx.scaled_y_offset = bodies[index].scaled;
+                    ctx.indirect_call_counter = bodies[index].counter;
+                }
+                let body = &bodies[index];
+                let end = frozen(&ctx.layout, r, b, r.blocks.get(j + 1).map(|b| b.id))?;
+                regions.push(Region {
+                    routine: r,
+                    block: b,
+                    items: Vec::new(),
+                    entry: if j == 0 { prologue.position() } else { 0 },
+                    width: body.stream.position() + end.unwrap_or(0),
+                    tail: is_tail_call(r, b) || body.redirect.is_some() || end.is_some(),
+                });
+                index += 1;
+            }
+        }
+        let mut helpers = TrackedEmitter::planning(origin);
+        emit_outline(&mut ctx, &mut helpers);
+        if !ctx.diagnostics.is_empty() {
+            errors.extend(ctx.diagnostics);
+        }
+        let positions = layout::relax(mir, &regions, storage, trace)
+            .map_err(|_| error("MIR forward-branch relaxation did not converge"))?;
+        let size = positions.payload + helpers.position();
+        let next = origin.saturating_add(size as u16);
+        if next > base {
+            base = next;
+            continue;
+        }
+        diagnostics.append(&mut errors);
+        let mut layout = ctx.layout;
+        layout.plan.push(
+            MirSegmentKind::Code,
+            layout.storage_end,
+            next.saturating_sub(layout.storage_end),
+        );
+        let mut ctx = MirEmitContext::with_layout(mir, origin, layout, positions.branches);
+        ctx.summary.occupied_end = ctx.layout.plan.checked_end(origin);
+        ctx.diagnostics = diagnostics;
+        if trace.final_artifact() {
+            ctx.trace = trace.clone();
+            trace_final_layout(&ctx);
+        }
+        if let View::Physical(references, sharing) = view {
+            ctx.summary.sharing = sharing.then(Default::default);
+            ctx.summary.storage_layout = Some(MirStorageLayoutProof::from_layout(&ctx.layout));
+            populate_physical_memory(
+                &mut ctx.summary.physical_memory,
+                mir,
+                origin,
+                &ctx.layout,
+                references,
+                trace,
+            );
+        }
+        ctx.record_machine_blocks = !matches!(view, View::Plain);
+        ctx.bodies = bodies.into_iter();
+        let mut out = TrackedEmitter::planning(origin);
+        emit_storage(&mut ctx, &mut out);
+        for routine in &mir.routines {
+            emit_routine(&mut ctx, routine, &mut out);
+        }
+        emit_outline(&mut ctx, &mut out);
+        if !ctx.diagnostics.is_empty() {
+            return Err(ctx.diagnostics);
+        }
+        if size != out.position()
+            || positions.ranges != ctx.summary.block_ranges
+            || !ctx.bodies.as_slice().is_empty()
+        {
+            return Err(error(
+                "internal MIR6502 plan disagreement: linked block boundary",
+            ));
+        }
+        return Ok((out, ctx.summary, ctx.layout));
+    }
+    diagnostics.extend(error(
+        "MIR layout did not converge while placing deferred storage",
+    ));
+    Err(diagnostics)
+}

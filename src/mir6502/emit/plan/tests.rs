@@ -634,3 +634,49 @@ fn forwarding_fixture_accepts_both_host_line_endings() {
         program(&lf.replace('\n', "\r\n"), false, 0x3000)
     );
 }
+
+#[test]
+fn linked_form_stream_matches_ordinary_physical_output() {
+    let source = include_str!("../../../../fixtures/runtime/argument_x_forwarding.act")
+        .replace("\r\n", "\n");
+    for mir in [
+        fixture(false),
+        fixture(true),
+        with_deferred(fixture(true)),
+        program(&source, true, 0x3000),
+        branch_fixture(126, true),
+    ] {
+        for origin in [0x3000, 0x41c7] {
+            let input = PreEmission::new(&mir, origin);
+            let mut out = TrackedEmitter::with_origin(origin);
+            let reference =
+                emit_input(&input, &mut out, true, &[&mir], &Trace::disabled()).unwrap();
+            let counts = std::rc::Rc::default();
+            let (mut plan, selected, _) = link(
+                &input,
+                View::Physical(&[&mir], false),
+                &Trace::with_counts(std::rc::Rc::clone(&counts)),
+                None,
+                None,
+            )
+            .unwrap();
+            let expected = out.finish_with_relocations().unwrap();
+            assert_eq!(plan.checked_relocations().unwrap(), expected.relocations);
+            assert_eq!(selected.block_ranges, reference.block_ranges);
+            assert_eq!(selected.physical_memory, reference.physical_memory);
+            assert_eq!(selected.terminators, reference.terminators);
+            let actual = mir6502::codegen_output(
+                plan.finish_with_relocations().unwrap(),
+                origin,
+                selected,
+                Runtime::Standalone,
+                &mir,
+            );
+            let expected =
+                mir6502::codegen_output(expected, origin, reference, Runtime::Standalone, &mir);
+            assert_eq!(actual, expected);
+            assert_eq!(counts.borrow()["plan_form_passes"], 1);
+            assert!(!counts.borrow().contains_key("sizing_walks"));
+        }
+    }
+}

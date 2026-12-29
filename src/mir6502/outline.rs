@@ -30,6 +30,13 @@ pub(super) struct Extent {
 }
 
 impl Extent {
+    pub(super) fn shifted(mut self, by: usize) -> Self {
+        let shift = |r: Range<usize>| by + r.start..by + r.end;
+        self.full = shift(self.full);
+        self.replaced = self.replaced.map(shift);
+        self
+    }
+
     pub fn copy(full: Range<usize>) -> Self {
         Self {
             replaced: Some(full.clone()),

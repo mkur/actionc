@@ -2,6 +2,7 @@ use super::*;
 use crate::codegen::CodegenRelocation;
 
 pub(super) struct Positions {
+    pub(super) branches: MirBranchRelaxationPlan,
     pub(super) measurements: MirEmissionMeasurements,
     pub(super) labels: HashMap<Label, usize>,
     pub(super) ranges: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
@@ -67,11 +68,12 @@ fn positions(
         let id = region.routine.id;
         let block = region.block.id;
         labels.entry(Label::Routine(id)).or_insert(payload);
+        payload += region.entry;
         labels.insert(Label::Block(id, block), payload);
         let start = payload;
         measurements.block_positions.insert((id, block), start);
         payload += region.width;
-        if matches!(region.block.terminator, MirTerminator::Branch { .. }) {
+        if !region.tail && matches!(region.block.terminator, MirTerminator::Branch { .. }) {
             measurements.branch_positions.insert((id, block), payload);
         }
         let next = regions
@@ -89,6 +91,7 @@ fn positions(
         ranges.push((id, block, start..payload));
     }
     Ok(Positions {
+        branches: MirBranchRelaxationPlan::default(),
         measurements,
         labels,
         ranges,
@@ -97,7 +100,7 @@ fn positions(
     })
 }
 
-fn relax(
+pub(super) fn relax(
     mir: &MirProgram,
     regions: &[Region<'_>],
     storage: usize,
@@ -132,7 +135,7 @@ fn relax(
             plan.direct_targets.insert(target);
             continue;
         }
-        return Ok(current);
+        return Ok(Positions {branches: plan, ..current});
     }
     Err(Unsupported::Relaxation)
 }

@@ -2,6 +2,8 @@
 //! from printed MIR or from a previous encoding.
 mod branch;
 mod layout;
+mod linked;
+pub(super) use linked::{Body, link};
 mod physical;
 use super::*;
 use crate::codegen::tracked_emitter::byte::{Access, Byte, FormState};
@@ -210,6 +212,7 @@ struct Region<'a> {
     block: &'a MirBlock,
     items: Vec<Item>,
     width: usize,
+    entry: usize,
     tail: bool,
 }
 
@@ -262,6 +265,7 @@ fn region<'a>(
         block,
         items,
         width,
+        entry: 0,
         tail,
     })
 }
