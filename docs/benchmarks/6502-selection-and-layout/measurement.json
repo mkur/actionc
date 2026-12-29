@@ -8,6 +8,7 @@
     "changed": {},
     "errors": [],
     "first": null,
+    "first_plan_item": null,
     "policy": [],
     "work": {
       "byte_encodings": [
@@ -77,6 +78,7 @@
     "changed": {},
     "errors": [],
     "first": null,
+    "first_plan_item": null,
     "policy": [],
     "work": {
       "byte_encodings": [

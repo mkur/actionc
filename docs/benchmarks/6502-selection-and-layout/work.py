@@ -27,7 +27,9 @@ def journal(out):
         chain = [s for s in (*contexts, *scopes[a]) if s not in STRUCTURAL]
         if k in ('work', 'work-begin', 'work-end', 'core-entry',
                  'attempt-start', 'attempt-end', 'selection', 'inline-selection',
-                 'snapshot', 'final-layout') or k.endswith(('-group', '-result')):
+                 'snapshot', 'final-layout', 'inline-expansion', 'stage', 'goal-comparison',
+                 'aggregate-layout-fallback', 'sargs-link', 'row-address-link',
+                 'copy-scalar-choice') or k.endswith(('-group', '-result')):
             yield e, '/'.join(chain) or 'root'
         if k == 'work-end':
             assert contexts.pop() == d['name']
@@ -35,6 +37,8 @@ def journal(out):
 
 
 def audit(out):
+    if not __debug__:
+        raise RuntimeError("run with assertions enabled")
     m = manifest(out)
     expected = Counter(m['work'])
     starts, cores, pending, executions = {}, {}, {}, {}

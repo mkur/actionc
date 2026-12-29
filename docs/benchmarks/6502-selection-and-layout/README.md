@@ -17,7 +17,7 @@ ordered selector records agree across the fresh pair.
 | Standalone -O2 | XEX bytes | Builds | Emissions | Sizing probes | Decisions and supporting records | Median A / A2 (s) | Peak RSS A / A2 (KiB) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Mr. Robot full | 25,170 | 10 | 44 | 376 | 452 | 5.390 / 5.396 | 250,416 / 256,416 |
-| TN | 9,182 | 3 | 24 | 144 | 222 | 1.548 / 1.568 | 105,312 / 131,216 |
+| TN | 9,182 | 3 | 24 | 144 | 225 | 1.548 / 1.568 | 105,312 / 131,216 |
 
 The five emission columns in the CSV come from the parent of each
 emission attempt. They count actual invocations. Timings use one warmup
@@ -68,7 +68,9 @@ the same Rust debug format. A representation change needs review.
 * `measurement A B` requires equal decisions and artifacts. The JSON report
   shows work deltas, the first divergent decision and all changes paired
   by kind, selector and occurrence. A missing side denotes an omitted or
-  added record.
+  added record. The report also identifies the first differing ordered
+  `plan-item` payload when a mechanism emits those records. The current
+  emitter has no separate plan yet.
 * `policy B C` keeps diagnostic equality and reports both outputs and
   changed decisions. It requires a `policy.json` beside each XEX supplied
   by the qualifying runtime and proof checks. Include `xex` (SHA-256),
@@ -117,3 +119,60 @@ cross-call homes and widened products. TN starts with the baseline, tries
 captured comparisons and resumes for cross-call homes. Neither case needed
 a fallback. The game also reuses five earlier winner costs. Both reuse
 eight selected programs before requesting any new lowering for those inputs.
+The current emitter still chooses instructions during its sizing and
+encoding walks. These visits are counted separately from the form pass
+inside core lowering.
+
+## Observe one shared slot
+
+Run the observer against complete M captures from the preceding section.
+
+```sh
+python3 "$q/budget.py" "$v" M
+python3 "$q/test_budget.py"
+```
+
+[Counts by request type](budget.csv) and [ordered competing requests](proposals.csv)
+describe the existing search. The first request for a complete alternative
+takes the slot even if it fails. The observer never modifies the compiler.
+
+| Standalone -O2 | First proposal | Current result | First denial | Later requests including that denial |
+|---|---|---|---|---:|
+| Mr. Robot full | Inline r29 into r30 at four sites | Applied, 60 bytes growth | Inline r29 into r34 | 32 |
+| TN | Captured comparisons | Kept r15, r51 and r52, restored r57 | Register copies | 17 |
+
+A denial can change the next proposal's input. Even the current result of
+a nested trial is provisional until its parent accepts it. The observer
+conservatively flags all decision records after the first denial in each
+case's `budget.json`. The CSV's `after_denial` flag is evaluated when the
+request starts. Its `observed` column always comes from the current run.
+Some denied requests are inside parents that would themselves be denied.
+The counts cannot predict the eventual winner, work saved or output size.
+
+### Reading the observer
+
+The reference core is mandatory. The observer follows selectors in journal
+order and separates the request from work inside it.
+
+* Reused winners, retained costs and proof checks using existing evidence
+  are local. A fixed-program layout request can also reuse an existing
+  measurement. The work ledger distinguishes those hits from new solves.
+* The inline evaluator still needs patched bytes. A finalization consumes
+  bytes for its enclosing proposal or reference. These consumers share
+  the charge for the program that requested them.
+* Inline trials, pre-home family trials and restorations, aggregate
+  proposals, placement batches, products and grouped final layout edits
+  compete. Entering an outer selector to evaluate its control leaves the
+  slot open. A nested request cannot create a fresh slot.
+* For the reviewed late selectors, the first measurement is the immutable
+  original. Its successful measurement stays with that owner until the
+  end of the attempt. A later fresh measurement therefore identifies a
+  separate proposal or restored subset. Re-reading either owner's evidence
+  adds no proposal. Cleanup marks the proposed program explicitly before
+  asking for another complete layout. The observer rejects unfamiliar
+  selector paths. Revisit these rules when ownership or request order changes.
+
+For both `-O2` controls the ordinary compiler and the filtered trace
+produced identical XEX bytes. With a zero-byte journal both also matched
+the filtered run's XEX, diagnostics and complete work counters. Focused tests cover failed verification before layout, immutable
+owner reuse, nested requests, rejection, and layout-only competition.

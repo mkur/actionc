@@ -80,8 +80,8 @@ def decisions(out):
     counts, reasons = Counter(), Counter()
     legacy = sha256()
     scopes, snapshots = {}, {}
-    sequence, positions = [], []
-    selected = None
+    sequence, positions, plan = [], [], []
+    selected = occupied_end = None
     for e, line in events(out):
         k, d, a = e['kind'], e['data'], e['attempt']
         if k == 'attempt-start':
@@ -92,11 +92,17 @@ def decisions(out):
             snapshots[e['id']] = d['program_identity']
         if e['id'] == m['final_layout'] and k == 'final-layout':
             selected = d['snapshot']
+            occupied_end = d.get('occupied_end')
+        if k == 'plan-item':
+            plan.append(d)
         if k.endswith(('-result', '-selection', '-decision', '-comparison')) or k == 'selection':
             legacy.update(line)
         elif not (k.startswith(('inline-', 'loop-layout-', 'branch-sharing-', 'cross-call-'))
                   or k in ('stage', 'placement-consolidation', 'source-home-inline',
-                           'fixed-local-sharing', 'preservation-family', 'row-address-final')):
+                           'fixed-local-sharing', 'preservation-family', 'row-address-final',
+                           'selection-refinement', 'copy-scalar-choice', 'aggregate-layout-fallback',
+                           'sargs-link', 'sargs-size', 'sargs-final', 'row-address-link',
+                           'outline-discovery', 'outline-sharing', 'constant-byte-product-group')):
             continue
         if k == 'final-artifact-selection':
             if selected != d['snapshot'] or selected != m['final_snapshot']:
@@ -112,19 +118,27 @@ def decisions(out):
         raise ValueError(f'incomplete selection history in {out}')
     dump(out/'positions.json', positions)
     dump(out/'decisions.json', sequence)
-    return sequence, reasons, legacy.hexdigest()
+    return sequence, reasons, legacy.hexdigest(), plan, occupied_end
 
 
 def summarize(out):
-    sequence, reasons, legacy = decisions(out)
+    sequence, reasons, legacy, plan, occupied_end = decisions(out)
     hashes = {name: matrix.digest(out/name) for name in
               ('xex', 'listing', 'output', 'diagnostics', 'trace.log')}
     result = dict(inputs=read(out/'input.json'), hashes=hashes,
                   size=(out/'xex').stat().st_size, work=manifest(out)['work'],
-                  emissions=reasons, legacy=legacy, decisions=sequence)
+                  emissions=reasons, legacy=legacy, decisions=sequence,
+                  plan=plan, occupied_end=occupied_end)
     if (out/'policy.json').exists():
         result['policy'] = read(out/'policy.json')
     return result
+
+
+def first_difference(before, after):
+    for index in range(max(len(before), len(after))):
+        if before[index:index+1] != after[index:index+1]:
+            return dict(index=index, left=before[index:index+1], right=after[index:index+1])
+    return None
 
 
 def compare(left, right, mode):
@@ -139,19 +153,19 @@ def compare(left, right, mode):
     if mode == 'strict' and (work or left['emissions'] != right['emissions']):
         errors.append('work')
     before, after = left['decisions'], right['decisions']
-    first = None
-    if before != after:
-        for index in range(max(len(before), len(after))):
-            if before[index:index+1] != after[index:index+1]:
-                first = dict(index=index, left=before[index:index+1], right=after[index:index+1])
-                break
-        if mode != 'policy':
-            errors.append('decisions')
+    first = first_difference(before, after)
+    if first and mode != 'policy':
+        errors.append('decisions')
+    plan_diff = first_difference(left['plan'], right['plan'])
+    if mode == 'strict' and plan_diff:
+        errors.append('plan')
     policy = []
     if mode == 'policy':
         for item in (left, right):
             evidence = item.get('policy', {})
             if (evidence.get('xex') != item['hashes']['xex']
+                    or (item['occupied_end'] is not None
+                        and evidence.get('occupied_end') != item['occupied_end'])
                     or evidence.get('proofs_passed') is not True
                     or not evidence.get('behavior') or not evidence.get('abi')
                     or not evidence.get('cycles') or not evidence.get('occupied_end')):
@@ -164,6 +178,7 @@ def compare(left, right, mode):
         return {f"{r['kind']}/{r['selector']}/{r['occurrence']}": r['data'] for r in seq}
     a, b = keyed(before), keyed(after)
     return dict(errors=errors, work=work, artifacts=artifacts, first=first,
+                first_plan_item=plan_diff,
                 bytes=[left['size'], right['size']], policy=policy,
                 changed={k: [a.get(k), b.get(k)] for k in a.keys() | b.keys()
                          if a.get(k) != b.get(k)})

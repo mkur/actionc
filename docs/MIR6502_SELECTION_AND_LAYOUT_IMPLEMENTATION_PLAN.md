@@ -1,8 +1,12 @@
 # MIR6502 selection and layout implementation plan
 
-29 December 2026 · Proposed · Standalone
+29 December 2026 · In progress · Standalone
 · [Design](MIR6502_SELECTION_AND_LAYOUT_DESIGN.md)
 · [Measured baseline](benchmarks/6502-compiler-performance/README.md)
+
+Milestone 1 is complete. The [work audit and budget observation](benchmarks/6502-selection-and-layout/README.md)
+cover both development controls. The default compiler still runs its
+current search. The next step is [slice 3](#3-select-concrete-forms-for-a-small-routine).
 
 **First remove an emission from a real decision without changing the
 winner. Then give the entire compilation one allowance for a competing

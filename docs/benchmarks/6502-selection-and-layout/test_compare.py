@@ -59,6 +59,16 @@ class Comparison(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.write()
 
+    def test_first_plan_item_and_input_mismatch(self):
+        other = deepcopy(self.left)
+        self.left['plan'] = [{'form': 'short'}, {'form': 'long'}]
+        other['plan'] = [{'form': 'short'}]
+        report = compare(self.left, other, 'measurement')
+        self.assertEqual(report['first_plan_item']['index'], 1)
+        self.assertEqual(self.errors(other, 'strict'), ['plan'])
+        other['inputs'] = {'inputs': 'changed'}
+        self.assertEqual(self.errors(other), ['inputs'])
+
     def test_policy_requires_evidence(self):
         other = deepcopy(self.left)
         other['decisions'].pop(0)
