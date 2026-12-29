@@ -1,93 +1,289 @@
-//! Compile proven comparison trees to shared constant returns.
+//! Route a proved tree to shared outcomes, preserving the original consumer.
 
 use super::{compare_branch::materialize_byte_compare_branch, stats::MirPeepholeStats};
-use crate::mir6502::analysis::boolean_returns::{
-    self, BooleanReturn, PrivateInputs, Rejection, Tree,
-};
 use crate::mir6502::analysis::{
-    cfg::MirCfg,
+    boolean_returns::{self, Expression, PrivateInputs, Rejection, Tree},
+    effects::MirFlagSet,
     prehome::PreHomeAnalysisSnapshot,
     sites::{MirRoutineGeneration, MirSite},
 };
 use crate::mir6502::ir::*;
 use crate::mir6502::rewrite::context::PreHomeRewriteContext;
 
-/// One immutable analysis for all original return sites. The proof borrows
-/// its source block, so it cannot survive a mutation of the routine.
+enum Outcome<'a> {
+    Return(&'a MirAddr),
+    Value,
+}
+
+struct Region<'a> {
+    expr: Expression<'a>,
+    outcome: Outcome<'a>,
+}
+
+impl Outcome<'_> {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Return(_) => "boolean-return",
+            Self::Value => "boolean-value",
+        }
+    }
+}
+
+fn rejected(stats: &mut MirPeepholeStats, id: RoutineId, kind: &str, reason: Rejection) {
+    let why = match reason {
+        Rejection::Result => "result",
+        Rejection::Shape => "shape",
+        Rejection::Input => "input",
+        Rejection::Flow => "flow",
+        Rejection::Depth => "depth",
+    };
+    stats.record_dynamic(id, format!("{kind}-blocked-{why}"));
+}
+
+/// Scan backward to give an outer tree priority. A rejected match consumes
+/// nothing. All matches refer to the unchanged routine.
+fn regions<'a>(
+    r: &'a MirRoutine,
+    b: &'a MirBlock,
+    c: &PreHomeRewriteContext<'_, '_>,
+    inputs: &PrivateInputs,
+    stats: &mut MirPeepholeStats,
+) -> Vec<Region<'a>> {
+    let mut found = Vec::new();
+    let mut limit = b.ops.len();
+    if boolean_returns::return_candidate(b) {
+        stats.record(r.id, "boolean-return-candidate");
+        match boolean_returns::discover(r, c, c.point(MirSite::Terminator { block: b.id }), inputs)
+        {
+            Ok(proof) => {
+                limit = proof.expression.start;
+                found.push(Region {
+                    expr: proof.expression,
+                    outcome: Outcome::Return(proof.destination),
+                });
+            }
+            Err(reason) => rejected(stats, r.id, "boolean-return", reason),
+        }
+    }
+    for op_index in (0..limit).rev() {
+        if op_index >= limit || boolean_returns::root(&b.ops[op_index]).is_none() {
+            continue;
+        }
+        let point = c.point(MirSite::Op {
+            block: b.id,
+            op_index,
+        });
+        stats.record(r.id, "boolean-value-candidate");
+        let expr = match boolean_returns::expression(r, c, point, inputs) {
+            Ok(expr) => expr,
+            Err(reason) => {
+                rejected(stats, r.id, "boolean-value", reason);
+                continue;
+            }
+        };
+        if ![MirReg::A, MirReg::X, MirReg::Y]
+            .into_iter()
+            .all(|reg| c.register_dead_after(reg, point).is_proven())
+            || !c.flags_dead_after(MirFlagSet::all(), point.site)
+        {
+            stats.record(r.id, "boolean-value-blocked-state");
+            continue;
+        }
+        limit = expr.start;
+        found.push(Region {
+            expr,
+            outcome: Outcome::Value,
+        });
+    }
+    found.reverse();
+    found
+}
+
 pub(super) fn expand(r: &mut MirRoutine, inputs: &PrivateInputs, stats: &mut MirPeepholeStats) {
-    if !r.blocks.iter().any(boolean_returns::return_candidate) {
+    if !r.blocks.iter().any(boolean_returns::possible_tree) {
         return;
     }
     let Ok(snapshot) = PreHomeAnalysisSnapshot::new(r, MirRoutineGeneration::initial()) else {
         return;
     };
     let context = PreHomeRewriteContext::new(&snapshot);
-    let mut last_id = r.blocks.iter().map(|b| b.id.0).max().unwrap_or_default();
-    let mut candidate = None;
-    let (mut sites, mut leaves) = (0, 0);
-    for (index, block) in r.blocks.iter().enumerate() {
-        if !boolean_returns::return_candidate(block) {
-            continue;
-        }
-        stats.record(r.id, "boolean-return-candidate");
-        let point = context.point(MirSite::Terminator { block: block.id });
-        let proof = match boolean_returns::discover(r, &context, point, inputs) {
-            Ok(proof) => proof,
-            Err(reason) => {
-                stats.record(
-                    r.id,
-                    match reason {
-                        Rejection::Result => "boolean-return-blocked-result",
-                        Rejection::Shape => "boolean-return-blocked-shape",
-                        Rejection::Input => "boolean-return-blocked-input",
-                        Rejection::Flow => "boolean-return-blocked-flow",
-                        Rejection::Depth => "boolean-return-blocked-depth",
-                    },
-                );
-                continue;
-            }
-        };
-        let Some(mut blocks) = replacement(&proof, last_id) else {
-            stats.record(r.id, "boolean-return-blocked-id");
-            continue;
-        };
-        sites += 1;
-        leaves += proof.expression.leaves;
-        let selected = candidate.get_or_insert_with(|| r.clone());
-        selected.blocks[index] = blocks.remove(0);
-        last_id = blocks.last().unwrap().id.0;
-        selected.blocks.extend(blocks);
-    }
-    let Some(candidate) = candidate else { return };
-    if MirCfg::from_routine(&candidate).is_err() {
-        stats.record_many(r.id, "boolean-return-blocked-cfg", sites);
+    let plans: Vec<_> = r
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| boolean_returns::possible_tree(b))
+        .filter_map(|(i, b)| {
+            let sites = regions(r, b, &context, inputs, stats);
+            (!sites.is_empty()).then_some((i, sites))
+        })
+        .collect();
+    if plans.is_empty() {
         return;
     }
+    let mut candidate = r.clone();
+    let mut last = r.blocks.iter().map(|b| b.id.0).max().unwrap_or_default();
+    let mut joins = Vec::new();
+    for (index, sites) in &plans {
+        let Some(mut blocks) = rebuild(sites, &mut last, &mut joins) else {
+            stats.record(r.id, "boolean-blocked-split");
+            return;
+        };
+        candidate.blocks[*index] = blocks.remove(0);
+        candidate.blocks.extend(blocks);
+    }
+    if !valid_replacement(&snapshot, &candidate, &joins) {
+        stats.record(r.id, "boolean-blocked-cfg");
+        return;
+    }
+    for site in plans.iter().flat_map(|(_, sites)| sites) {
+        let name = site.outcome.name();
+        stats.record_dynamic(r.id, format!("{name}-selected"));
+        stats.record_many_dynamic(r.id, format!("{name}-leaves"), site.expr.leaves);
+    }
     *r = candidate;
-    stats.record_many(r.id, "boolean-return-selected", sites);
-    stats.record_many(r.id, "boolean-return-leaves", leaves);
 }
 
-fn replacement(proof: &BooleanReturn<'_>, last: u32) -> Option<Vec<MirBlock>> {
-    // Reuse the original entry and reserve n-1 test IDs plus two exits.
-    let yes = MirBlockId(last.checked_add(u32::try_from(proof.expression.leaves).ok()?)?);
-    let no = MirBlockId(yes.0.checked_add(1)?);
-    let mut blocks = Vec::with_capacity(proof.expression.leaves + 2);
-    wire(&proof.expression.tree, yes, no, proof, &mut blocks, yes.0);
-    blocks.reverse();
-    for (id, value) in [(yes, 1), (no, 0)] {
-        blocks.push(MirBlock {
-            id,
-            label: format!("bool_return_{}", id.0),
-            params: vec![],
-            ops: vec![MirOp::Store {
-                dst: proof.destination.clone(),
-                src: MirValue::ConstU8(value),
-                width: MirWidth::Byte,
-            }],
-            terminator: MirTerminator::Return,
-        });
+/// Only new edges with arguments target the value joins. Check their
+/// transport and re-prove the root uses in the rebuilt generation.
+fn valid_replacement(
+    before: &PreHomeAnalysisSnapshot<'_>,
+    r: &MirRoutine,
+    joins: &[(MirBlockId, MirTempId)],
+) -> bool {
+    let Ok(after) = PreHomeAnalysisSnapshot::new(r, before.routine().generation().next()) else {
+        return false;
+    };
+    let c = PreHomeRewriteContext::new(&after);
+    for &(block, temp) in joins {
+        let preds = c.cfg().predecessors(block);
+        if preds.len() != 2
+            || !preds.iter().all(|id| {
+                let b = &r.blocks[c.cfg().block_index(*id).unwrap()];
+                let MirTerminator::Jump(edge) = &b.terminator else {
+                    return false;
+                };
+                matches!(
+                    edge.args.as_slice(),
+                    [MirEdgeArg {
+                        value: MirValue::ConstU8(0 | 1),
+                        width: MirWidth::Byte
+                    }]
+                )
+            })
+            || !boolean_returns::root_flow(&c, temp, MirSite::BlockEntry { block })
+        {
+            return false;
+        }
     }
+    // A logical compare against a virtual byte is not yet a physical
+    // flag definition in machine liveness. Check physical state at each
+    // original split instead. Every new flag branch follows its own compare.
+    // Compatibility temp liveness treats a full use of a byte parameter
+    // as needing its absent high lane. The join proof above checks all
+    // actual uses of these scalar bytes. No other input may be introduced.
+    (0..before.cfg().block_ids().len()).all(|i| {
+        let old = before.temp_liveness().live_in(i).unwrap();
+        let new = after.temp_liveness().live_in(i).unwrap();
+        new.full_temps().all(|t| old.full_temp_live(t))
+            && new.exact_lanes().all(|(t, b)| {
+                old.full_temp_live(t)
+                    || old.exact_lane_live(t, b)
+                    || (b == 1 && joins.iter().any(|&(_, root)| root == t))
+            })
+    })
+}
+
+fn empty(id: MirBlockId, label: &str) -> MirBlock {
+    MirBlock {
+        id,
+        label: format!("{label}_{}", id.0),
+        params: vec![],
+        ops: vec![],
+        terminator: MirTerminator::Return,
+    }
+}
+
+/// Reserve one ID for each additional test, then the exits and join.
+/// A later failure discards every change, including earlier block splits.
+fn rebuild(
+    sites: &[Region<'_>],
+    last: &mut u32,
+    joins: &mut Vec<(MirBlockId, MirTempId)>,
+) -> Option<Vec<MirBlock>> {
+    let b = sites.first()?.expr.block;
+    let mut head = MirBlock {
+        id: b.id,
+        label: b.label.clone(),
+        params: b.params.clone(),
+        ops: vec![],
+        terminator: MirTerminator::Return,
+    };
+    let mut blocks = Vec::new();
+    let mut cursor = 0;
+    for Region { expr, outcome } in sites {
+        head.ops.extend_from_slice(&b.ops[cursor..expr.start]);
+        cursor = expr.end;
+        let yes = MirBlockId(last.checked_add(u32::try_from(expr.leaves).ok()?)?);
+        let no = MirBlockId(yes.0.checked_add(1)?);
+        *last = no.0;
+        let mut tests = Vec::with_capacity(expr.leaves);
+        wire(&expr.tree, yes, no, &mut tests, yes.0);
+        let first = tests.pop()?;
+        head.ops.extend(first.ops);
+        head.terminator = first.terminator;
+        blocks.push(head);
+        blocks.extend(tests.into_iter().rev());
+        match outcome {
+            Outcome::Return(dst) => {
+                for (id, value) in [(yes, 1), (no, 0)] {
+                    let mut exit = empty(id, "bool_return");
+                    exit.ops.push(MirOp::Store {
+                        dst: (*dst).clone(),
+                        src: MirValue::ConstU8(value),
+                        width: MirWidth::Byte,
+                    });
+                    blocks.push(exit);
+                }
+                return Some(blocks);
+            }
+            Outcome::Value => {
+                *last = last.checked_add(1)?;
+                let join = MirBlockId(*last);
+                for (id, value) in [(yes, 1), (no, 0)] {
+                    let mut exit = empty(id, "bool_value");
+                    exit.terminator = MirTerminator::Jump(MirEdge {
+                        target: join,
+                        args: vec![MirEdgeArg {
+                            value: MirValue::ConstU8(value),
+                            width: MirWidth::Byte,
+                        }],
+                    });
+                    blocks.push(exit);
+                }
+                head = empty(join, "bool_join");
+                head.params.push(MirBlockParam {
+                    dest: expr.root,
+                    width: MirWidth::Byte,
+                });
+                joins.push((join, expr.root));
+            }
+        }
+    }
+    head.ops.extend_from_slice(&b.ops[cursor..]);
+    head.terminator = b.terminator.clone();
+    if let MirTerminator::Branch {
+        cond: MirCond::FusedCompare { producer, .. },
+        ..
+    } = &mut head.terminator
+    {
+        if producer.block != b.id {
+            return None;
+        }
+        producer.block = head.id;
+        producer.op_index = producer.op_index.checked_sub(cursor)?;
+        head.ops.get(producer.op_index)?;
+    }
+    blocks.push(head);
     Some(blocks)
 }
 
@@ -97,18 +293,17 @@ fn wire(
     tree: &Tree<'_>,
     yes: MirBlockId,
     no: MirBlockId,
-    proof: &BooleanReturn<'_>,
     blocks: &mut Vec<MirBlock>,
     end: u32,
 ) -> MirBlockId {
     match tree {
         Tree::And(pair) => {
-            let right = wire(&pair.1, yes, no, proof, blocks, end);
-            wire(&pair.0, right, no, proof, blocks, end)
+            let right = wire(&pair.1, yes, no, blocks, end);
+            wire(&pair.0, right, no, blocks, end)
         }
         Tree::Or(pair) => {
-            let right = wire(&pair.1, yes, no, proof, blocks, end);
-            wire(&pair.0, yes, right, proof, blocks, end)
+            let right = wire(&pair.1, yes, no, blocks, end);
+            wire(&pair.0, yes, right, blocks, end)
         }
         Tree::Test {
             load,
@@ -116,36 +311,21 @@ fn wire(
             left,
             right,
         } => {
-            let (id, label, params, mut ops) = if blocks.len() + 1 == proof.expression.leaves {
-                let b = proof.expression.block;
-                (
-                    b.id,
-                    b.label.clone(),
-                    b.params.clone(),
-                    b.ops[..proof.expression.start].to_vec(),
-                )
-            } else {
-                let id = MirBlockId(end - 1 - blocks.len() as u32);
-                (id, format!("bool_test_{}", id.0), vec![], vec![])
-            };
+            // The first test is spliced into the existing entry.
+            let id = MirBlockId(end - 1 - blocks.len() as u32);
+            let mut test = empty(id, "bool_test");
             if let Some(load) = load {
-                ops.push((*load).clone());
+                test.ops.push((*load).clone());
             }
-            let terminator = materialize_byte_compare_branch(
-                &mut ops,
+            test.terminator = materialize_byte_compare_branch(
+                &mut test.ops,
                 *op,
                 (*left).clone(),
                 (*right).clone(),
                 yes,
                 no,
             );
-            blocks.push(MirBlock {
-                id,
-                label,
-                params,
-                ops,
-                terminator,
-            });
+            blocks.push(test);
             id
         }
     }

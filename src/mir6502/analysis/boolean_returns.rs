@@ -244,19 +244,7 @@ pub(in crate::mir6502) fn expression<'a>(
     }
     let b = &r.blocks[c.cfg().block_index(block).ok_or(Rejection::Flow)?];
     let temp = root(&b.ops[op_index]).ok_or(Rejection::Shape)?;
-    let lane = MirTempLane { temp, byte: 0 };
-    let def = MirDefSite {
-        site: point.site,
-        lane,
-    };
-    let uses = c.temp_uses(temp);
-    if c.temp_definitions(temp) != [def]
-        || uses.is_empty()
-        || !uses.into_iter().all(|u| {
-            c.unique_reaching_definition(u, lane)
-                == crate::mir6502::rewrite::context::MirProof::Proven(def)
-        })
-    {
+    if !root_flow(c, temp, point.site) {
         return Err(Rejection::Flow);
     }
     let mut matcher = Matcher {
@@ -279,6 +267,22 @@ pub(in crate::mir6502) fn expression<'a>(
         tree,
         leaves: matcher.leaves,
     })
+}
+
+pub(in crate::mir6502) fn root_flow(
+    c: &PreHomeRewriteContext<'_, '_>,
+    temp: MirTempId,
+    site: MirSite,
+) -> bool {
+    let lane = MirTempLane { temp, byte: 0 };
+    let def = MirDefSite { site, lane };
+    let uses = c.temp_uses(temp);
+    c.temp_definitions(temp) == [def]
+        && !uses.is_empty()
+        && uses.into_iter().all(|u| {
+            c.unique_reaching_definition(u, lane)
+                == crate::mir6502::rewrite::context::MirProof::Proven(def)
+        })
 }
 
 struct Matcher<'a> {

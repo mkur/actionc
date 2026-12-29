@@ -126,3 +126,39 @@ fn compound_returns_need_both_switches_and_a_private_byte_operand() {
         }
     }
 }
+
+#[test]
+fn shared_values_reduce_adjacent_assignments_without_inlining() {
+    use actionc::compiler::OptimizationGoal::{Balanced, Size, Speed};
+    let text = "BYTE tile,first,second
+        PROC Main()
+          LET direction=tile & 12
+          LET ladder=tile=22 OR tile=23
+          LET walking=direction=4 OR direction=8
+          first=ladder second=walking
+        RETURN";
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(text).unwrap()).unwrap();
+    let model =
+        actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
+            .unwrap();
+    let sem = actionc::semantic::ir::lower_program(&ast, &model);
+    let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for goal in [Size, Balanced, Speed] {
+            let build = |enabled| {
+                let config = Mir6502Config {
+                    enable_boolean_returns: enabled,
+                    enable_small_leaf_inlining: false,
+                    optimization_goal: goal,
+                    ..Mir6502Config::optimized()
+                };
+                mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
+                    .unwrap()
+                    .bytes
+                    .len()
+            };
+            let (before, after) = (build(false), build(true));
+            assert!(after < before, "{runtime:?} {goal:?} {before} -> {after}");
+        }
+    }
+}

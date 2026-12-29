@@ -81,7 +81,7 @@ pub struct Mir6502Config {
     pub enable_bounded_rows: bool,
     /// Allow a single shared table per bounded word stride.
     pub enable_row_tables: bool,
-    /// Lower private comparison trees to shared constant byte returns.
+    /// Lower proven comparison trees to shared byte values and returns.
     pub enable_boolean_returns: bool,
     /// Terminal, frame-preserving private-store cleanup with selected-proof replay.
     pub enable_late_private_store_cleanup: bool,

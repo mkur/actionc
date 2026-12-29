@@ -180,6 +180,19 @@ const RETURNS: &str = r#"
 TYPE Tile=ENUM [Low=22 High]
 BYTE first=$7100,second=$7101,calls=$7102,sequence=$7103,changed=$7104
 BYTE input=$7105,output=$7106
+BYTE cell,leftResult=$7110,rightResult=$7111,mixed=$7112,after=$7113
+BYTE masked=$7114,ones=$7115
+PROC Bindings(BYTE x)
+  LET direction=x & 12
+  cell=x
+  LET ladder=cell=22 OR cell=23
+  LET walking=direction=4 OR direction=8
+  mixed=(x>=127 AND x<=128) OR (x<1 OR x>254)
+  cell=cell#1 AND cell#2
+  leftResult=ladder rightResult=walking after=cell
+  masked=x AND (x=2 OR x=255)
+  ones=x OR (x=2 OR x=255)
+RETURN
 
 BYTE FUNC Pair(Tile x)
 RETURN(x=Tile.Low OR x=Tile.High)
@@ -219,6 +232,7 @@ BYTE FUNC Conditional()
 RETURN(0)
 
 PROC Main()
+  Bindings(input)
   output=Pair(Tile.Low)
   output=Caller(Tile.Low)
   output=Far(input)
@@ -271,6 +285,19 @@ fn boolean_returns_preserve_grouping_abi_and_eager_evaluation() {
             .unwrap();
             let mut reads = Reads::default();
             for x in 0..=u8::MAX {
+                vm = machine::call(vm, &mut reads, entry("Bindings"), &[x]);
+                let flag = u8::from(x == 2) | u8::from(x == 255);
+                assert_eq!(
+                    machine::bytes(&vm, 0x7110, 6),
+                    [
+                        u8::from(x == 22) | u8::from(x == 23),
+                        u8::from(x & 12 == 4) | u8::from(x & 12 == 8),
+                        u8::from(matches!(x, 0 | 127 | 128 | 255)),
+                        u8::from(x != 1) & u8::from(x != 2),
+                        x & flag, x | flag
+                    ],
+                    "{runtime:?} enabled={enabled} x={x}"
+                );
                 for (name, expected) in [
                     ("Pair", u8::from(matches!(x, 22 | 23))),
                     ("Caller", if matches!(x, 22 | 23) { 14 } else { 9 }),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::mir6502::analysis::cfg::MirCfg;
 use boolean_returns::{
     private_inputs,
     tests::{chain, program},
@@ -189,5 +190,138 @@ fn several_returns_use_one_snapshot_and_distinct_exits() {
             .filter(|b| matches!(b.terminator, MirTerminator::Return))
             .count(),
         4
+    );
+}
+
+fn rewritten(mut p: MirProgram, values: usize) -> MirRoutine {
+    let inputs = private_inputs(&p);
+    let mut r = p.routines.remove(0);
+    let mut stats = MirPeepholeStats::default();
+    expand(&mut r, &inputs, &mut stats);
+    assert_eq!(
+        stats.count_for(r.id, "boolean-value-selected"),
+        values,
+        "{:?}",
+        stats.aggregate_counts()
+    );
+    r
+}
+
+#[test]
+fn adjacent_bindings_preserve_stores_multiple_uses_and_the_fused_suffix() {
+    let mut p = boolean_returns::tests::bindings();
+    let b = &mut p.routines[0].blocks[0];
+    let last = b
+        .ops
+        .iter()
+        .rposition(|op| boolean_returns::root(op).is_some())
+        .unwrap();
+    let extra = b.ops[last + 1].clone();
+    b.ops.push(extra);
+    let compare = b.ops.len();
+    b.ops.push(MirOp::Compare {
+        dst: MirCondDest::Flags,
+        op: MirCompareOp::Eq,
+        left: MirValue::ConstU8(0),
+        right: MirValue::ConstU8(4),
+        width: MirWidth::Byte,
+        signed: false,
+    });
+    b.terminator = MirTerminator::Branch {
+        cond: MirCond::FusedCompare {
+            producer: MirOpRef {
+                block: b.id,
+                op_index: compare,
+            },
+            flag_test: MirFlagTest::ZSet,
+        },
+        then_edge: MirEdge::plain(b.id),
+        else_edge: MirEdge::plain(MirBlockId(77)),
+    };
+    let suffix = b.ops[last + 1..].to_vec();
+    let stores = b
+        .ops
+        .iter()
+        .filter(|op| matches!(op, MirOp::Store { .. }))
+        .count();
+    p.routines[0].blocks.push(empty(MirBlockId(77), "done"));
+    let mut r = rewritten(p, 2);
+    assert_eq!(r.blocks.iter().filter(|b| !b.params.is_empty()).count(), 2);
+    assert_eq!(
+        r.blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .filter(|op| matches!(op, MirOp::Store { .. }))
+            .count(),
+        stores
+    );
+    let tail = r.blocks.last().unwrap();
+    assert_eq!(tail.ops, suffix);
+    let MirTerminator::Branch {
+        cond: MirCond::FusedCompare { producer, .. },
+        ..
+    } = tail.terminator
+    else {
+        panic!()
+    };
+    assert_eq!(
+        (producer.block, producer.op_index),
+        (tail.id, suffix.len() - 1)
+    );
+    super::super::lower_block_arguments(&mut r).unwrap();
+    assert!(r.blocks.iter().all(|b| b.params.is_empty()));
+}
+
+#[test]
+fn split_checks_the_actual_live_suffix_and_rolls_back_the_whole_batch() {
+    let mut p = boolean_returns::tests::bindings();
+    p.routines[0].blocks[0].id = MirBlockId(u32::MAX - 5);
+    assert_eq!(rewritten(p.clone(), 0), p.routines[0]);
+    for reg in [MirReg::A, MirReg::X, MirReg::Y] {
+        let mut p = program("x=1 OR x=2");
+        let b = &mut p.routines[0].blocks[0];
+        let store = b.ops.len() - 1;
+        b.ops.insert(
+            store,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x600)),
+                src: MirValue::Def(MirDef::Reg(reg)),
+                width: MirWidth::Byte,
+            },
+        );
+        assert_eq!(rewritten(p.clone(), 0), p.routines[0]);
+    }
+    let mut p = program("x=1 OR x=2");
+    let b = &mut p.routines[0].blocks[0];
+    b.terminator = MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::CSet),
+        then_edge: MirEdge::plain(b.id),
+        else_edge: MirEdge::plain(b.id),
+    };
+    assert_eq!(rewritten(p.clone(), 0), p.routines[0]);
+}
+
+#[test]
+fn preserves_the_call_between_a_binding_and_a_direct_return() {
+    let mut p = boolean_returns::tests::source_program(
+        "BYTE out PROC Save(BYTE y) out=y RETURN
+        BYTE FUNC Test(BYTE x) LET keep=x=1 OR x=7 Save(keep) RETURN(x=2 OR x=3)",
+    );
+    p.routines.swap(0, 1);
+    let r = rewritten(p, 1);
+    assert_eq!(
+        r.blocks
+            .iter()
+            .filter(|b| matches!(b.terminator, MirTerminator::Return))
+            .count(),
+        2
+    );
+    assert_eq!(
+        r.blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .filter(|op| matches!(op, MirOp::Call { .. }))
+            .count(),
+        1
     );
 }
