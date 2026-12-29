@@ -84,3 +84,16 @@ or slowdown above 2% triggers a reverse-order repeat. Pass all pair names
 to the reporter to retain earlier results. For final qualification use
 `compare` with A first and `--final` and append the pair name with suffix
 `-final` to the report arguments. All jobs require standalone output.
+
+## 2. Entry flags
+
+C passes one classification to the ordinary transfer and the extra
+entry-flag check. It saves exactly 704,459 classifications in Mr. Robot
+and 224,778 in TN. Requests fall by 1,601,766 and 434,203. Both peak live
+counts are unchanged. Timings move from 6.217 to 6.173 s and 1.766 to
+1.744 s. These small differences are comparable with variation in the
+controls. All other analysis counts, selector decisions and images match.
+
+The 12 machine-liveness tests and the standalone integration and VM
+checks cover both entry paths, carry and unknown effects, two origins
+and the LF and CRLF source variants.
