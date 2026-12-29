@@ -702,7 +702,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         let mut plan = (config.enable_peepholes && config.enable_boolean_returns)
             .then(|| direct::plan(&current.routines[caller_index], leaf)).flatten();
         if let Some(plan) = &mut plan {
-            observation::prove(&current, caller_id, origin, plan, trace);
+            observation::prove(&current, caller_id, &census, origin, plan, trace);
         }
         if !requested && let Some(image) = &baseline_image {
             let allowance = remaining_growth(

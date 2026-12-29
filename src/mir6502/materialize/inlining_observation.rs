@@ -9,6 +9,49 @@ use crate::mir6502::analysis::{
 use std::collections::BTreeSet;
 
 const MAX_POINTS: usize = 512;
+const MAX_DEPTH: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct State {
+    point: Point,
+    // A call entered during this walk has exactly one continuation. An
+    // initial return with no matching call must cover every possible caller.
+    returns: Vec<Point>,
+    outer: Vec<RoutineId>,
+}
+
+#[derive(Default)]
+struct Incoming {
+    continuations: BTreeMap<RoutineId, Vec<Point>>,
+    escaped: BTreeSet<RoutineId>,
+}
+
+impl Incoming {
+    fn new(program: &MirProgram) -> Self {
+        let mut incoming = Self {
+            escaped: super::super::escaped_routines(program),
+            ..Self::default()
+        };
+        for caller in &program.routines {
+            for b in &caller.blocks {
+                for (i, op) in b.ops.iter().enumerate() {
+                    if let MirOp::Call {
+                        target: MirCallTarget::Routine(id),
+                        ..
+                    } = op
+                    {
+                        incoming.continuations.entry(*id).or_default().push(Point {
+                            routine: caller.id,
+                            block: b.id,
+                            index: i + 1,
+                        });
+                    }
+                }
+            }
+        }
+        incoming
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Point {
@@ -32,6 +75,8 @@ impl Evidence {
 
 struct Proof<'a> {
     program: &'a MirProgram,
+    census: &'a LeafCensus,
+    incoming: std::cell::OnceCell<Incoming>,
     origin: u16,
     slot: MirFixedZpSlot,
     fuel: usize,
@@ -164,28 +209,71 @@ impl Proof<'_> {
         )
     }
 
+    fn call(&self, op: &MirOp, id: RoutineId) -> Result<&MirRoutine, &'static str> {
+        use crate::mir6502::abi;
+        let MirOp::Call {
+            target: MirCallTarget::Routine(target),
+            abi,
+            args,
+            effects,
+            ..
+        } = op
+        else {
+            return Err("unknown-call");
+        };
+        let r = self
+            .program
+            .routines
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or("missing-routine")?;
+        if *target != id
+            || r.abi != MirRoutineAbi::Action
+            || r.direct_result_abi.is_none()
+            || abi.library.is_some()
+            || effects.opaque
+            || effects.may_call_os
+            || effects.reads != MirRegisterSet::default()
+            || effects.stack_depth_delta.is_some_and(|d| d != 0)
+            || !abi::direct_parameter_frame_matches(r)
+            || abi::canonical_call_lanes(r, args).is_err()
+            || abi::validate_direct_call_result(r, op).is_err()
+            || abi.params.iter().ne(args.iter().map(|a| &a.home))
+            || args.iter().any(|a| !plain_argument(&a.value))
+        {
+            return Err("unproved-call");
+        }
+        Ok(r)
+    }
+
     fn check(&mut self, entry: Point) -> Result<(), Evidence> {
+        let entry = State {
+            point: entry,
+            returns: vec![],
+            outer: vec![],
+        };
         let mut pending = vec![(entry, false)];
         let mut active = BTreeSet::new();
         let mut done = BTreeSet::new();
-        while let Some((point, finish)) = pending.pop() {
+        while let Some((mut state, finish)) = pending.pop() {
             if finish {
-                active.remove(&point);
-                done.insert(point);
+                active.remove(&state);
+                done.insert(state);
                 continue;
             }
-            if done.contains(&point) {
+            if done.contains(&state) {
                 continue;
             }
+            let point = state.point;
             let blocked = |reason| Evidence { point, reason };
-            if !active.insert(point) {
+            if !active.insert(state.clone()) {
                 return Err(blocked("cycle"));
             }
             self.fuel = self
                 .fuel
                 .checked_sub(1)
                 .ok_or_else(|| blocked("work-limit"))?;
-            pending.push((point, true));
+            pending.push((state.clone(), true));
             let r = self
                 .program
                 .routines
@@ -198,14 +286,45 @@ impl Proof<'_> {
                 .find(|b| b.id == point.block)
                 .ok_or_else(|| blocked("missing-block"))?;
             if let Some(op) = b.ops.get(point.index) {
-                if !self.operation(r, op).map_err(blocked)? {
-                    pending.push((
-                        Point {
-                            index: point.index + 1,
-                            ..point
-                        },
-                        false,
-                    ));
+                state.point.index += 1;
+                if let MirOp::Call {
+                    target: MirCallTarget::Routine(id),
+                    ..
+                } = op
+                {
+                    let called = self.call(op, *id).map_err(blocked)?;
+                    // A later expansion could also omit this result. Never
+                    // let two calls discharge each other's obligations.
+                    if self
+                        .census
+                        .leaves
+                        .get(id)
+                        .is_some_and(|l| l.return_widths == [MirWidth::Byte])
+                    {
+                        return Err(blocked("replaceable-result"));
+                    }
+                    if state.returns.len() + state.outer.len() >= MAX_DEPTH {
+                        return Err(blocked("depth-limit"));
+                    }
+                    if *id == r.id
+                        || state.returns.iter().any(|p| p.routine == *id)
+                        || state.outer.contains(id)
+                    {
+                        return Err(blocked("recursion"));
+                    }
+                    state.returns.push(state.point);
+                    state.point = Point {
+                        routine: *id,
+                        block: called
+                            .blocks
+                            .first()
+                            .ok_or_else(|| blocked("unknown-entry"))?
+                            .id,
+                        index: 0,
+                    };
+                    pending.push((state, false));
+                } else if !self.operation(r, op).map_err(blocked)? {
+                    pending.push((state, false));
                 }
                 continue;
             }
@@ -215,10 +334,13 @@ impl Proof<'_> {
             }
             let edge = |e: &MirEdge| {
                 (
-                    Point {
-                        block: e.target,
-                        index: 0,
-                        ..point
+                    State {
+                        point: Point {
+                            block: e.target,
+                            index: 0,
+                            ..point
+                        },
+                        ..state.clone()
                     },
                     false,
                 )
@@ -233,22 +355,84 @@ impl Proof<'_> {
                     pending.push(edge(then_edge));
                 }
                 MirTerminator::Jump(e) => pending.push(edge(e)),
-                _ => return Err(blocked("return")),
+                MirTerminator::Return => {
+                    // A declared result protects an output. It does not by
+                    // itself prove that any path has actually written it.
+                    if r.direct_result_abi != Some(MirDirectResultAbi::Void) {
+                        return Err(blocked("promised-output"));
+                    }
+                    if let Some(cont) = state.returns.pop() {
+                        state.point = cont;
+                        pending.push((state, false));
+                        continue;
+                    }
+                    if r.abi != MirRoutineAbi::Action {
+                        return Err(blocked("open-entry"));
+                    }
+                    let incoming = self
+                        .incoming
+                        .get_or_init(|| Incoming::new(self.program));
+                    if incoming.escaped.contains(&r.id) {
+                        return Err(blocked("escaped"));
+                    }
+                    let paths = incoming
+                        .continuations
+                        .get(&r.id)
+                        .ok_or_else(|| blocked("unknown-caller"))?;
+                    if state.outer.len() >= MAX_DEPTH || paths.len() > self.fuel {
+                        return Err(blocked("caller-limit"));
+                    }
+                    state.outer.push(r.id);
+                    for &cont in paths.iter().rev() {
+                        if state.outer.contains(&cont.routine) {
+                            return Err(blocked("recursion"));
+                        }
+                        let caller = self
+                            .program
+                            .routines
+                            .iter()
+                            .find(|c| c.id == cont.routine)
+                            .unwrap();
+                        let source = caller.blocks.iter().find(|b| b.id == cont.block).unwrap();
+                        self.call(&source.ops[cont.index - 1], r.id)
+                            .map_err(blocked)?;
+                        pending.push((
+                            State {
+                                point: cont,
+                                ..state.clone()
+                            },
+                            false,
+                        ));
+                    }
+                }
+                _ => return Err(blocked("open-exit")),
             }
         }
         Ok(())
     }
 }
 
+fn plain_argument(value: &MirValue) -> bool {
+    matches!(
+        value,
+        MirValue::ConstU8(_)
+            | MirValue::ConstU16(_)
+            | MirValue::Def(MirDef::VTemp(_) | MirDef::VTempByte { .. })
+    )
+}
+
 pub(super) fn prove(
     program: &MirProgram,
     caller: RoutineId,
+    census: &LeafCensus,
     origin: u16,
     plan: &mut Plan<'_>,
     trace: &crate::mir6502::trace::Trace,
 ) {
     let mut proof = Proof {
         program,
+        census,
+        incoming: std::cell::OnceCell::new(),
         slot: plan.slot,
         origin,
         fuel: MAX_POINTS,
@@ -263,6 +447,9 @@ pub(super) fn prove(
             };
             exit.proof = Some(*checked.entry(entry).or_insert_with(|| proof.check(entry)));
         }
+    }
+    if proof.incoming.get().is_some() {
+        trace.count("inline_observation_callers", 1);
     }
     trace.count("inline_observation_points", MAX_POINTS - proof.fuel);
     trace.count("inline_observation_queries", checked.len());

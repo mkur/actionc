@@ -630,6 +630,7 @@ fn proved_exits(source: &str, caller: usize) -> Vec<(u8, bool)> {
     observation::prove(
         &p,
         p.routines[caller].id,
+        &census,
         0x3000,
         &mut plan,
         &crate::mir6502::trace::Trace::disabled(),
@@ -732,4 +733,84 @@ fn direct_selected_overwrites_drop_only_private_stores() {
         assert_eq!(stores(RoutineId(1)), 1);
         assert_eq!(stores(RoutineId(0)), 2);
     }
+}
+
+#[test]
+fn direct_overwrite_walk_checks_every_call_and_return_context() {
+    let source = |inside: &str, main: &str| {
+        format!(
+            "BYTE raw=$600,result=$601,slot=$A0
+        BYTE FUNC Pick(BYTE x) IF x=3 THEN RETURN(3) FI RETURN(9)
+        PROC Pass() result=7 RETURN
+        BYTE FUNC Observe() result=slot RETURN(5)
+        BYTE FUNC Independent() result=7 RETURN(5)
+        PROC Check() IF Pick(raw)=3 THEN result=5 FI {inside} RETURN
+        PROC Tail() Check() RETURN
+        PROC Main() {main} RETURN"
+        )
+    };
+    for (inside, main, omit) in [
+        ("", "Tail() slot=5", true),
+        ("", "Tail() result=slot slot=5", false),
+        (
+            "",
+            "IF raw=0 THEN Tail() slot=3 ELSE Check() slot=7 FI",
+            true,
+        ),
+        (
+            "",
+            "IF raw=0 THEN Tail() slot=3 ELSE Check() result=slot FI",
+            false,
+        ),
+        ("Pass()", "Tail() slot=6", true),
+        ("Pass()", "Tail() result=slot", false),
+        ("result=Observe()", "Tail() slot=6", false),
+        ("result=Independent()", "Tail() result=slot", true),
+        ("", "Tail() result=slot", false),
+        ("", "CARD ptr=$604 ptr=@Check Tail() slot=7", false),
+    ] {
+        let s = source(inside, main);
+        assert_eq!(
+            proved_exits(&s, 4),
+            [(3, omit), (9, omit)],
+            "{inside} {main}"
+        );
+    }
+    let deep = source("", "Tail() slot=6")
+        .replace(
+            "PROC Main()",
+            &format!(
+                "{} PROC Main()",
+                (0..10)
+                    .map(|i| format!(
+                        "PROC F{i}() {}() RETURN ",
+                        if i == 0 {
+                            "Tail".into()
+                        } else {
+                            format!("F{}", i - 1)
+                        }
+                    ))
+                    .collect::<String>()
+            ),
+        )
+        .replace("Main() Tail()", "Main() F9()");
+    assert!(proved_exits(&deep, 4).iter().all(|(_, omitted)| !omitted));
+    let loop_call = source("", "Tail() slot=7").replace(
+        "PROC Tail() Check()",
+        "PROC Tail() Check() IF raw=4 THEN Tail() FI",
+    );
+    assert!(
+        proved_exits(&loop_call, 4)
+            .iter()
+            .all(|(_, omitted)| !omitted)
+    );
+}
+
+#[test]
+fn direct_later_callee_cannot_justify_an_earlier_omission() {
+    let source="BYTE raw=$600,result=$601,slot=$A0
+        BYTE FUNC Pick(BYTE x) IF x=3 THEN RETURN(3) FI RETURN(9)
+        BYTE FUNC Other(BYTE y) RETURN(y<9)
+        PROC Main() IF Pick(raw)=3 THEN result=5 FI IF Other(raw)=0 THEN result=7 FI slot=77 RETURN";
+    assert_eq!(proved_exits(source, 2), [(3, false), (9, false)]);
 }

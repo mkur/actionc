@@ -574,3 +574,59 @@ fn leaf_loop_callers_recover_indices_and_keep_independent_result_reuse() {
         }
     }
 }
+
+#[test]
+fn inline_public_byte_survives_caller_returns_and_callee_entry_reads() {
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for (next, expected) in [
+            ("Tail() result=slot", None),
+            ("Tail() Pass() result=slot", None),
+            ("Tail() raw=ReadFirst()", None),
+            ("Tail() Pass() slot=99 result=slot", Some(99)),
+            ("IF raw=3 THEN Tail() ELSE Check() FI result=slot", None),
+        ] {
+            let source = format!(
+                "BYTE raw=$600,result=$601,slot=$A0,other=$602
+                BYTE FUNC Pick(BYTE x) IF x=3 THEN RETURN(3) FI RETURN(9)
+                PROC Pass() other=2 RETURN
+                BYTE FUNC ReadFirst() result=slot RETURN(5)
+                PROC Check() IF Pick(raw)=3 THEN other=4 FI RETURN
+                PROC Tail() Check() RETURN
+                PROC Main() {next} RETURN"
+            );
+            for inline in [true, false] {
+                let config = Mir6502Config {
+                    enable_small_leaf_inlining: inline,
+                    ..Mir6502Config::optimized()
+                };
+                let out = compile(&source, &config, runtime);
+                let mut vm = load(&out, runtime);
+                let start = entry(&out, "Main");
+                vm.bus_mut()
+                    .ram_mut()
+                    .map(0x680, &[0x20, start as u8, (start >> 8) as u8, 0xea])
+                    .unwrap();
+                for x in 0..=u8::MAX {
+                    vm.bus_mut().ram_mut().write(0x600, x);
+                    vm.bus_mut().ram_mut().write(0x601, 0xcc);
+                    vm.bus_mut().ram_mut().write(0xa0, 0xaa);
+                    let sp = vm.cpu().registers().sp;
+                    vm.set_pc(0x680);
+                    for _ in 0..1000 {
+                        if vm.cpu().registers().pc == 0x683 {
+                            break;
+                        }
+                        vm.step_cpu().unwrap();
+                    }
+                    assert_eq!(vm.cpu().registers().pc, 0x683);
+                    assert_eq!(vm.cpu().registers().sp, sp);
+                    assert_eq!(
+                        vm.bus().ram().read(0x601),
+                        expected.unwrap_or(if x == 3 { 3 } else { 9 }),
+                        "{runtime:?} inline={inline} {next} x={x}"
+                    );
+                }
+            }
+        }
+    }
+}
