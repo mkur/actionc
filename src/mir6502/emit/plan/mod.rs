@@ -71,8 +71,10 @@ impl Form {
         })
     }
 
-    fn size_and_cycles(self) -> (u8, u8) {
-        match self {
+    /// Base cycles exclude taken-branch penalties. Literal machine bytes
+    /// are opaque, even when their length is known.
+    fn size_and_cycles(self) -> (u8, Option<u8>) {
+        let (size, cycles) = match self {
             Self::Byte(Byte::LdaImm(_) | Byte::LdxImm(_) | Byte::LdyImm(_)) => (2, 2),
             Self::Byte(Byte::Lda(a) | Byte::Ldx(a) | Byte::Sta(a) | Byte::Stx(a)) => match a {
                 Access::ZeroPage(_) => (2, 3),
@@ -81,12 +83,13 @@ impl Form {
             Self::Byte(Byte::Iny | Byte::Dey | Byte::Tax) => (1, 2),
             Self::Call(_) => (3, 6),
             Self::Branch(..) => (2, 2),
-            Self::Machine(_, size) => (size, 0),
+            Self::Machine(_, size) => return (size, None),
             Self::Bind(_) => (0, 0),
             Self::Jump(_) => (3, 3),
             Self::Return => (1, 6),
             Self::Byte(Byte::Omit) | Self::Barrier => (0, 0),
-        }
+        };
+        (size, Some(cycles))
     }
 }
 
@@ -94,6 +97,79 @@ impl Form {
 struct Item {
     site: Site,
     form: Form,
+}
+
+// Admission and selection must agree on every operation. Only selection
+// has a layout, processor state and a decision about tail calls.
+enum Request<'a> {
+    Fixed(Form),
+    Call(RoutineId),
+    Load(MirReg, &'a MirMem),
+    Store(MirReg, &'a MirMem),
+}
+
+fn request<'a>(mir: &MirProgram, op: &'a MirOp) -> Option<Request<'a>> {
+    Some(match op {
+        MirOp::LoadImm {
+            dst: MirDef::Reg(r),
+            value,
+            width: MirWidth::Byte,
+        } => Request::Fixed(Form::immediate(*r, *value as u8)),
+        MirOp::Move {
+            dst: MirDef::Reg(r),
+            src,
+            width: MirWidth::Byte,
+        } if const_u8(src).is_some() => Request::Fixed(Form::immediate(*r, const_u8(src)?)),
+        MirOp::Move {
+            dst: MirDef::Reg(MirReg::X),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        } => Request::Fixed(Form::Byte(Byte::Tax)),
+        MirOp::Load {
+            dst: MirDef::Reg(r @ (MirReg::A | MirReg::X)),
+            src: MirAddr::Direct(mem),
+            width: MirWidth::Byte,
+        } => Request::Load(*r, mem),
+        MirOp::Store {
+            dst: MirAddr::Direct(mem),
+            src: MirValue::Def(MirDef::Reg(r @ (MirReg::A | MirReg::X))),
+            width: MirWidth::Byte,
+        } => Request::Store(*r, mem),
+        MirOp::Call {
+            target: MirCallTarget::Routine(id),
+            ..
+        } => Request::Call(*id),
+        MirOp::Barrier { .. } => Request::Fixed(Form::Barrier),
+        MirOp::MachineBlock { id, .. } => {
+            let code = mir
+                .machine_blocks
+                .iter()
+                .find(|b| b.id == *id)
+                .filter(|b| {
+                    !b.items.is_empty()
+                        && b.items.iter().all(|i| matches!(i, MirMachineItem::Byte(_)))
+                })?;
+            Request::Fixed(Form::Machine(*id, u8::try_from(code.items.len()).ok()?))
+        }
+        _ => return None,
+    })
+}
+
+pub(in crate::mir6502) fn supports(mir: &MirProgram, trace: &Trace) -> bool {
+    trace.work("plan_coverage_checks");
+    physical::check_storage(mir).is_ok()
+        && crate::mir6502::parameter_homes::persistent::initializers(mir)
+            .next()
+            .is_none()
+        && mir.routines.iter().flat_map(|r| &r.blocks).all(|b| {
+            !matches!(
+                b.terminator,
+                MirTerminator::Branch {
+                    cond: MirCond::Deferred | MirCond::BoolValue(_),
+                    ..
+                }
+            ) && b.ops.iter().all(|op| request(mir, op).is_some())
+        })
 }
 
 fn operation(
@@ -110,68 +186,23 @@ fn operation(
             .map(Access::from)
             .ok_or(Unsupported::Operation(site))
     };
-    Ok(match op {
-        MirOp::LoadImm {
-            dst: MirDef::Reg(r),
-            value,
-            width: MirWidth::Byte,
-        } => Form::immediate(*r, *value as u8),
-        MirOp::Move {
-            dst: MirDef::Reg(r),
-            src,
-            width: MirWidth::Byte,
-        } if const_u8(src).is_some() => Form::immediate(*r, const_u8(src).unwrap()),
-        MirOp::Move {
-            dst: MirDef::Reg(MirReg::X),
-            src: MirValue::Def(MirDef::Reg(MirReg::A)),
-            width: MirWidth::Byte,
-        } => Form::Byte(Byte::Tax),
-        MirOp::Load {
-            dst: MirDef::Reg(r @ (MirReg::A | MirReg::X)),
-            src: MirAddr::Direct(mem),
-            width: MirWidth::Byte,
-        } => Form::Byte(if *r == MirReg::A {
-            Byte::Lda(access(mem)?)
-        } else {
-            Byte::Ldx(access(mem)?)
-        }),
-        MirOp::Store {
-            dst: MirAddr::Direct(mem),
-            src: MirValue::Def(MirDef::Reg(r @ (MirReg::A | MirReg::X))),
-            width: MirWidth::Byte,
-        } => Form::Byte(if *r == MirReg::A {
-            Byte::Sta(access(mem)?)
-        } else {
-            Byte::Stx(access(mem)?)
-        }),
-        MirOp::Call {
-            target: MirCallTarget::Routine(id),
-            ..
-        } => {
-            if tail {
-                Form::Jump(Label::Routine(*id))
+    Ok(
+        match request(mir, op).ok_or(Unsupported::Operation(site))? {
+            Request::Fixed(f) => f,
+            Request::Call(id) if tail => Form::Jump(Label::Routine(id)),
+            Request::Call(id) => Form::Call(Label::Routine(id)),
+            Request::Load(r, mem) => Form::Byte(if r == MirReg::A {
+                Byte::Lda(access(mem)?)
             } else {
-                Form::Call(Label::Routine(*id))
-            }
-        }
-        MirOp::Barrier { .. } => Form::Barrier,
-        MirOp::MachineBlock { id, .. } => {
-            let code = mir
-                .machine_blocks
-                .iter()
-                .find(|b| b.id == *id)
-                .filter(|b| {
-                    !b.items.is_empty()
-                        && b.items.iter().all(|i| matches!(i, MirMachineItem::Byte(_)))
-                })
-                .ok_or(Unsupported::Operation(site))?;
-            Form::Machine(
-                *id,
-                u8::try_from(code.items.len()).map_err(|_| Unsupported::Operation(site))?,
-            )
-        }
-        _ => return Err(Unsupported::Operation(site)),
-    })
+                Byte::Ldx(access(mem)?)
+            }),
+            Request::Store(r, mem) => Form::Byte(if r == MirReg::A {
+                Byte::Sta(access(mem)?)
+            } else {
+                Byte::Stx(access(mem)?)
+            }),
+        },
+    )
 }
 
 struct Region<'a> {
@@ -214,7 +245,8 @@ fn region<'a>(
         op: None,
     };
     let mut state = FormState::default();
-    let mut items = Vec::new();
+    let mut items = Vec::with_capacity(block.ops.len());
+    let mut width = 0;
     for (index, op) in block.ops.iter().enumerate() {
         let site = Site {
             op: Some(index),
@@ -222,12 +254,9 @@ fn region<'a>(
         };
         let form = operation(mir, layout, site, op, tail && index + 1 == block.ops.len())?
             .choose(&mut state);
+        width += usize::from(form.size_and_cycles().0);
         items.push(Item { site, form });
     }
-    let width = items
-        .iter()
-        .map(|item| usize::from(item.form.size_and_cycles().0))
-        .sum();
     Ok(Region {
         routine,
         block,
@@ -237,32 +266,31 @@ fn region<'a>(
     })
 }
 
-/// Test the covered answers at the selector boundary, including the removed
-/// accesses the final replay still has to resolve.
-#[cfg(test)]
-pub(in crate::mir6502) fn check_against_writer(
-    trial: &PreEmission<'_>,
-    before: &MirProgram,
+/// A failed proof leaves this proposal unmeasured. Never start a second
+/// measurement after a solve has already been attempted.
+pub(in crate::mir6502) fn measure(
+    input: &PreEmission<'_>,
     trace: &Trace,
-) {
-    let quiet = Trace::disabled();
-    let Ok(plan) = resolve(trial.program(), trial.origin(), &quiet) else {
-        return;
-    };
-    let Some(actual) = trial.measure(&quiet) else {
-        return;
-    };
-    let facts = plan.measurement();
-    let planned = MeasuredInput {
-        mir: trial.program(),
-        origin: trial.origin(),
-        facts: &facts,
-    };
-    assert_eq!(planned.bytes(), actual.bytes());
-    assert_eq!(planned.block_ranges(), actual.block_ranges());
-    assert_eq!(
-        planned.physical_memory(&[before], &quiet),
-        actual.physical_memory(&[before], &quiet)
-    );
-    trace.count("x_plan_comparisons", 1);
+) -> Option<SelectorMeasurement> {
+    trace.work("selector_plan_measurements");
+    input.verify().ok()?;
+    match resolve(input.program(), input.origin(), trace) {
+        Ok(plan) => {
+            trace.event("plan-evidence", || {
+                serde_json::json!({
+                    "routines":plan.mir.routines.len(), "blocks":plan.regions.len(),
+                    "fixups":plan.relocations.len(), "occupied_end":plan.occupied_end,
+                    "payload":plan.positions.payload, "packaged_len":plan.packaged_len(),
+                })
+            });
+            Some(plan.measurement())
+        }
+        Err(reason) => {
+            trace.event(
+                "plan-declined",
+                || serde_json::json!({"reason":format!("{reason:?}")}),
+            );
+            None
+        }
+    }
 }

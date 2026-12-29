@@ -43,15 +43,17 @@ impl Resolved<'_> {
         let address = |offset: usize| self.origin + offset as u16;
         for (i, region) in self.regions.iter().enumerate() {
             let r = region.routine.id;
-            let mut cursor = self.positions.ranges[i].2.start;
-            for item in &region.items {
-                let next = cursor + usize::from(item.form.size_and_cycles().0);
-                if let Form::Machine(id, _) = item.form {
-                    let range = address(cursor)..address(next);
-                    execution_ranges.push((range.start, range.end));
-                    machine_ranges.record_machine_block(r, id, range);
+            if !self.mir.machine_blocks.is_empty() {
+                let mut cursor = self.positions.ranges[i].2.start;
+                for item in &region.items {
+                    let next = cursor + usize::from(item.form.size_and_cycles().0);
+                    if let Form::Machine(id, _) = item.form {
+                        let range = address(cursor)..address(next);
+                        execution_ranges.push((range.start, range.end));
+                        machine_ranges.record_machine_block(r, id, range);
+                    }
+                    cursor = next;
                 }
-                cursor = next;
             }
             if self
                 .regions

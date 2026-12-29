@@ -156,9 +156,9 @@ pub(super) fn solve<'a>(
     let mut base = inline.storage_end;
     let mut layout = place(mir, origin, base)?;
     let storage = usize::from(layout.storage_end - origin);
-    trace.count("plan_form_passes", 1);
+    trace.work("plan_form_passes");
     let mut regions = select(mir, &layout)?;
-    trace.count("plan_layout_solves", 1);
+    trace.work("plan_layout_solves");
     for _ in 0..limit {
         trace.count("plan_layout_iterations", 1);
         let positions = relax(mir, &regions, storage, trace)?;
@@ -174,7 +174,7 @@ pub(super) fn solve<'a>(
                 .plan
                 .checked_end(origin)
                 .ok_or(Unsupported::Overflow)?;
-            let relocations = validate(&regions, &positions, origin)?;
+            let relocations = validate(&regions, &positions, origin, trace)?;
             return Ok(Resolved {
                 mir,
                 origin,
@@ -232,6 +232,7 @@ fn validate(
     regions: &[Region<'_>],
     p: &Positions,
     origin: u16,
+    trace: &Trace,
 ) -> Result<Vec<CodegenRelocation>, Unsupported> {
     let mut relocations = Vec::new();
     for (i, r) in regions.iter().enumerate() {
@@ -247,6 +248,13 @@ fn validate(
                     let target = *p.labels.get(&label).ok_or(Unsupported::Relocation)?;
                     let kind = if matches!(form, Form::Branch(..)) {
                         branch::displacement(pc, target).ok_or(Unsupported::Relocation)?;
+                        trace.event("plan-branch", || {
+                            serde_json::json!({
+                                "pc": pc, "target":target,
+                                "taken":branch::branch_cycles(origin,pc,target,true),
+                                "untaken":branch::branch_cycles(origin,pc,target,false)
+                            })
+                        });
                         CodegenRelocationKind::Relative8
                     } else {
                         CodegenRelocationKind::Word16

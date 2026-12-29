@@ -111,16 +111,15 @@ impl Byte {
 }
 
 /// Fresh at every bound block label, just like TrackedEmitter.
-#[cfg(test)]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FormState(NativeProcessorState);
 
-#[cfg(test)]
 impl FormState {
     pub(crate) fn select(&mut self, op: Byte) -> Byte {
         op.choose(&mut self.0)
     }
 
+    #[cfg(test)]
     pub(crate) fn matches(&self, emitter: &super::TrackedEmitter) -> bool {
         self.0 == emitter.state
     }

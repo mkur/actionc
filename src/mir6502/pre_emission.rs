@@ -52,6 +52,7 @@ impl LateProgram {
         PreEmission {
             program: &self.program,
             origin: self.origin,
+            plan: false,
             evidence: InputEvidence::Shared(&self.evidence),
         }
     }
@@ -72,6 +73,7 @@ pub(super) struct PreEmission<'a> {
     program: &'a MirProgram,
     origin: u16,
     evidence: InputEvidence<'a>,
+    plan: bool,
 }
 
 impl<'a> PreEmission<'a> {
@@ -79,6 +81,7 @@ impl<'a> PreEmission<'a> {
         Self {
             program,
             origin,
+            plan: false,
             evidence: InputEvidence::Local(Evidence::default()),
         }
     }
@@ -89,6 +92,13 @@ impl<'a> PreEmission<'a> {
 
     pub fn origin(&self) -> u16 {
         self.origin
+    }
+
+    /// Only X forwarding may request the experimental measurement. The
+    /// verified evidence still belongs to this exact program and origin.
+    pub fn x_trial(mut self, plan: bool) -> Self {
+        self.plan = plan;
+        self
     }
 
     fn evidence(&self) -> &Evidence {
@@ -122,7 +132,11 @@ impl<'a> PreEmission<'a> {
             trace.work("selector_measurement_hits");
             return Some(measured);
         }
-        let measured = super::emit::measure_selector(self, trace)?;
+        let measured = if self.plan {
+            super::emit::plan::measure(self, trace)?
+        } else {
+            super::emit::measure_selector(self, trace)?
+        };
         cell.set(Box::new(measured)).ok()?;
         cell.get().map(Box::as_ref)
     }

@@ -453,6 +453,69 @@ fn repeat_y(mir: &mut MirProgram, zp: bool) {
     ops.insert(0, y);
 }
 
+fn compare_selection(mir: &MirProgram, outcome: &str, plans: u64) -> MirProgram {
+    let run = |enabled| {
+        let trace = mir6502::trace::Mir6502Trace::default();
+        let (selected, reasons) = mir6502::materialize::stats::capture(true, || {
+            mir6502::materialize::argument_staging::x_forwarding::select_using(
+                mir6502::LateProgram::new(mir.clone(), 0x3000),
+                &Mir6502Config {
+                    peephole_report: mir6502::MirPeepholeReportMode::PerRoutine,
+                    ..Mir6502Config::optimized()
+                },
+                enabled,
+                &trace.context(),
+            )
+            .unwrap()
+        });
+        let events = trace.events();
+        let decision = events.iter().find(|e| e.kind == "selection").unwrap();
+        assert_eq!(decision.data["outcome"], outcome);
+        let work = trace.manifest()["work"].clone();
+
+        (
+            selected.into_program(),
+            (decision.data.clone(), reasons),
+            work,
+        )
+    };
+    let (reference, expected, old) = run(false);
+    let (actual, decision, new) = run(true);
+    assert_eq!(actual, reference);
+    assert_eq!(decision, expected);
+    assert_eq!(
+        new["selector_plan_measurements"]
+            .as_u64()
+            .unwrap_or_default(),
+        plans
+    );
+    assert_eq!(new["plan_form_passes"].as_u64().unwrap_or_default(), plans);
+    assert_eq!(new["plan_coverage_checks"], 1);
+    assert_eq!(
+        new["x_plan_unsupported"].as_u64().unwrap_or_default(),
+        u64::from(plans == 0)
+    );
+    assert_eq!(
+        old["selector_measurement_requests"],
+        new["selector_measurement_requests"]
+    );
+    assert_eq!(
+        old["selector_measurement_hits"],
+        new["selector_measurement_hits"]
+    );
+    for counter in ["emission_invocations", "byte_encodings", "sizing_walks"] {
+        assert_eq!(
+            old[counter].as_u64().unwrap() - new[counter].as_u64().unwrap(),
+            if counter == "sizing_walks" {
+                plans * 2
+            } else {
+                plans
+            }
+        );
+    }
+    actual
+}
+
 #[test]
 fn x_forwarding_measures_real_wins_ties_and_growth() {
     for case in 0..3 {
@@ -461,21 +524,113 @@ fn x_forwarding_measures_real_wins_ties_and_growth() {
             repeat_y(&mut mir, case == 2);
             PreEmission::new(&mir, 0x3000).verify().unwrap();
         }
-        let trace = mir6502::trace::Mir6502Trace::default();
-        let selected = mir6502::materialize::argument_staging::select_x_forwarding_costed_traced(
-            mir6502::LateProgram::new(mir.clone(), 0x3000),
-            &Mir6502Config::optimized(),
-            Runtime::Standalone,
-            &trace.context(),
+        // Establish the actual proposed delta independently of the verdict.
+        use mir6502::analysis::{argument_x_forwarding as facts, sites::MirSite};
+        let mut proposal = mir.clone();
+        let r = &mut proposal.routines[1];
+        let shape = facts::shape(
+            r,
+            MirSite::Op {
+                block: r.blocks[0].id,
+                op_index: usize::from(case != 0),
+            },
         )
         .unwrap();
-        let events = trace.events();
-        let decision = events.iter().find(|e| e.kind == "selection").unwrap();
-        assert_eq!(trace.manifest()["work"]["x_plan_comparisons"], 1);
-        assert_eq!(selected.program() != &mir, case == 0);
+        let replacement = facts::replacement(r, &shape).unwrap();
+        r.blocks[0].ops.splice(shape.range(), replacement);
+        let trace = Trace::disabled();
+        let old = PreEmission::new(&mir, 0x3000);
+        let trial = PreEmission::new(&proposal, 0x3000);
+        let planned = PreEmission::new(&proposal, 0x3000).x_trial(true);
+        let reference = trial.measure(&trace).unwrap();
+        let facts = planned.measure(&trace).unwrap();
         assert_eq!(
-            decision.data["outcome"],
-            if case == 0 { "accepted" } else { "rejected" }
+            reference.bytes() as isize - old.measure(&trace).unwrap().bytes() as isize,
+            [-2, 0, 1][case]
+        );
+        assert_eq!(facts.bytes(), reference.bytes());
+        assert_eq!(facts.block_ranges(), reference.block_ranges());
+        assert_eq!(
+            facts.physical_memory(&[&mir], &trace),
+            reference.physical_memory(&[&mir], &trace)
+        );
+        let selected = compare_selection(&mir, if case == 0 { "accepted" } else { "rejected" }, 1);
+        assert_eq!(selected != mir, case == 0);
+    }
+}
+
+#[test]
+fn x_forwarding_restores_growth_and_prices_the_surviving_subset() {
+    let mut mir = fixture(false);
+    let mut sibling = mir.routines[1].clone();
+    sibling.id = RoutineId(3);
+    sibling.name = "Sibling".into();
+    mir.routines.push(sibling);
+    repeat_y(&mut mir, true);
+    PreEmission::new(&mir, 0x3000).verify().unwrap();
+    let selected = compare_selection(&mir, "partial", 2);
+    assert_eq!(selected.routines[1], mir.routines[1]);
+    assert_ne!(selected.routines[3], mir.routines[3]);
+}
+
+#[test]
+fn x_forwarding_unsupported_shape_uses_only_the_ordinary_writer() {
+    let mut mir = fixture(false);
+    mir.routines[2].blocks[0].ops.insert(
+        0,
+        MirOp::Move {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        },
+    );
+    compare_selection(&mir, "accepted", 0);
+}
+
+#[test]
+fn x_forwarding_smaller_image_cannot_override_a_changed_callee_exit() {
+    use mir6502::{
+        analysis::known_callees::MirKnownCalleeSummaries as Summaries,
+        materialize::argument_staging::x_forwarding::exits_preserved,
+    };
+    let before = fixture(false);
+    let mut after = fixture(true);
+    let id = before.routines[0].id;
+    let old = Summaries::analyze_for_rewriting(&before);
+    assert!(exits_preserved(
+        &old,
+        &Summaries::analyze_for_rewriting(&after),
+        id
+    ));
+    // Replace the callee's final store by a load defining N/Z.
+    *after.routines[0].blocks[0].ops.last_mut().unwrap() = MirOp::LoadImm {
+        dst: MirDef::Reg(MirReg::Y),
+        value: 0,
+        width: MirWidth::Byte,
+    };
+    let trace = Trace::disabled();
+    for plan in [false, true] {
+        let candidate = PreEmission::new(&after, 0x3000).x_trial(plan);
+        assert!(
+            candidate.measure(&trace).unwrap().bytes()
+                < PreEmission::new(&before, 0x3000)
+                    .measure(&trace)
+                    .unwrap()
+                    .bytes()
         );
     }
+    assert!(!exits_preserved(
+        &old,
+        &Summaries::analyze_for_rewriting(&after),
+        id
+    ));
+}
+
+#[test]
+fn forwarding_fixture_accepts_both_host_line_endings() {
+    let lf = SOURCE.replace("\r\n", "\n");
+    assert_eq!(
+        program(&lf, false, 0x3000),
+        program(&lf.replace('\n', "\r\n"), false, 0x3000)
+    );
 }

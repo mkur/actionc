@@ -1,4 +1,3 @@
-#[cfg(test)]
 pub(super) mod plan;
 mod sargs;
 use std::collections::{HashMap, HashSet};

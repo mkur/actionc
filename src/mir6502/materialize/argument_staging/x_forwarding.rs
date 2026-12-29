@@ -311,7 +311,7 @@ fn apply_with_policy_traced(
     }
     Some((p, stats, affected))
 }
-fn exits_preserved(
+pub(in crate::mir6502) fn exits_preserved(
     old: &MirKnownCalleeSummaries,
     new: &MirKnownCalleeSummaries,
     id: RoutineId,
@@ -343,7 +343,19 @@ pub(in crate::mir6502) fn select_costed(
 pub(in crate::mir6502) fn select_costed_traced(
     input: LateProgram,
     config: &Mir6502Config,
-    _runtime: crate::runtime::Runtime,
+    runtime: crate::runtime::Runtime,
+    trace: &crate::mir6502::trace::Trace,
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    // Build-time comparison only. Keep the public defaults through qualification.
+    let enabled = runtime == crate::runtime::Runtime::Standalone
+        && option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") == Some("1");
+    select_using(input, config, enabled, trace)
+}
+
+pub(in crate::mir6502) fn select_using(
+    input: LateProgram,
+    config: &Mir6502Config,
+    enabled: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
     trace.run("argument_staging/x_forwarding", |trace| {
@@ -375,13 +387,15 @@ pub(in crate::mir6502) fn select_costed_traced(
             return Ok(input);
         }
         let mut selection = input.proposal(proposed);
-        let trial = selection.view();
+        // The only edit replaces a direct LDX with TAX. Both are supported,
+        // so the same admission covers every restored subset of this input.
+        let planned = enabled && crate::mir6502::emit::plan::supports(baseline, trace);
+        if enabled && !planned {
+            trace.work("x_plan_unsupported");
+        }
+        let trial = selection.view().x_trial(planned);
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
-        #[cfg(test)]
-        if _runtime == crate::runtime::Runtime::Standalone && cost.is_some() {
-            crate::mir6502::emit::plan::check_against_writer(&trial, baseline, trace);
-        }
         let old_exits = summaries;
         let proposal = RewriteInput::new(selection.program());
         let exits_before_filter = proposal.summaries();
@@ -399,14 +413,16 @@ pub(in crate::mir6502) fn select_costed_traced(
                     && !declined_exits.contains(&id)
             })
             .collect::<BTreeSet<_>>();
-        let (candidate, proposal, retained) = if accepted == affected {
-            (trial, proposal, cost)
-        } else {
-            selection = restore_proposal(&input, selection, &affected, &accepted);
-            (selection.view(), RewriteInput::new(selection.program()), None)
-        };
-        let proposed = selection.program();
+        // A complete rejection returns the original owner. Only a genuine
+        // subset needs a new program and fresh placement evidence.
         if !accepted.is_empty() {
+            let (candidate, proposal, retained) = if accepted == affected {
+                (trial, proposal, cost)
+            } else {
+                selection = restore_proposal(&input, selection, &affected, &accepted);
+                (selection.view().x_trial(planned), RewriteInput::new(selection.program()), None)
+            };
+            let proposed = selection.program();
             let replay_summaries = old_exits
                 .clone()
                 .with_precise_entry_flags(proposed, &entry_targets);
