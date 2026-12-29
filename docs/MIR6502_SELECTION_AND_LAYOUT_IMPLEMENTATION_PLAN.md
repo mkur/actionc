@@ -4,9 +4,11 @@
 · [Design](MIR6502_SELECTION_AND_LAYOUT_DESIGN.md)
 · [Measured baseline](benchmarks/6502-compiler-performance/README.md)
 
-Milestone 1 is complete. The [work audit and budget observation](benchmarks/6502-selection-and-layout/README.md)
-cover both development controls. The default compiler still runs its
-current search. The next step is [slice 3](#3-select-concrete-forms-for-a-small-routine).
+Milestones 1 and 2 are complete. The [work audit](benchmarks/6502-selection-and-layout/README.md#where-the-work-went)
+covers both development controls. The [first planned measurement](benchmarks/6502-selection-and-layout/README.md#first-planned-measurement)
+removes a trial emission from standalone X forwarding in a private build.
+The current compiler defaults and search policy are unchanged. Continue
+with [slice 7a](#7-cover-the-remaining-forms-and-measurement-clients).
 
 **First remove an emission from a real decision without changing the
 winner. Then give the entire compilation one allowance for a competing

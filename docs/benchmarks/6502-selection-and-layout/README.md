@@ -69,8 +69,8 @@ the same Rust debug format. A representation change needs review.
   shows work deltas, the first divergent decision and all changes paired
   by kind, selector and occurrence. A missing side denotes an omitted or
   added record. The report also identifies the first differing ordered
-  `plan-item` payload when a mechanism emits those records. The current
-  emitter has no separate plan yet.
+  `plan-item` payload when a mechanism emits those records. The first
+  X-forwarding experiment compares individual forms in library tests.
 * `policy B C` keeps diagnostic equality and reports both outputs and
   changed decisions. It requires a `policy.json` beside each XEX supplied
   by the qualifying runtime and proof checks. Include `xex` (SHA-256),
@@ -193,5 +193,84 @@ one inline parameter byte. There is no embedded runtime or machine block.
 Forwarding keeps the ABI store and inserts TAX before loading zero. The
 body shrinks from 11 bytes to 9. A later placement can change the home
 and the saving. [Selection records](../../../src/mir6502/emit/plan/mod.rs)
-use MIR IDs and operation indices. The optional path declines uncovered
-forms. Labels and source names are rendered only at the writer boundary.
+use MIR IDs and operation indices. Uncovered forms keep the ordinary
+measurement path. Labels and source names are rendered only at the writer boundary.
+
+## First planned measurement
+
+[P](P.json) is a locked release build of `3702bd32` with
+`ACTIONC_EXPERIMENTAL_X_PLAN=1` set **at build time**. It keeps the
+selection order and cost rules of M. The switch is private and defaults
+to off. Only standalone X-forwarding proposals and their restored subsets
+can use the plan. The original owner supplies ordinary placement evidence.
+The final artifact still comes from ordinary emission.
+
+The [release comparison](forward.json) of [forward.act](forward.act)
+at `-O2`, origin `$3000`, accepted routine 1 in both builds. All 18
+decision records matched. Both produced the same 34-byte XEX, listing,
+diagnostics, map, relocations and proof records. The exclusive occupied
+end was `$3016`.
+
+| Full compile | M | P |
+|---|---:|---:|
+| Selector measurement requests / hits | 4 / 2 | 4 / 2 |
+| Ordinary encodings | 4 | 3 |
+| Sizing walks | 8 | 6 |
+| Basic blocks visited by ordinary sizing and encoding | 36 | 27 |
+| Plan coverage checks | 0 | 1 |
+| Whole-program plan form passes | 0 | 1 |
+| Planned layout solves / iterations / block visits | 0 / 0 / 0 | 1 / 2 / 6 |
+
+The cost request still occurs. One form pass replaces two sizing walks
+and one encoding. The coverage check inspects MIR operations once and can
+stop at the first unsupported form. Both layout iterations use the selected
+block widths. Changing a deferred address can require selecting a dependent
+block again. A failed solve declines the proposal without retrying emission.
+
+[Selector tests](../../../src/mir6502/emit/plan/tests.rs) start with a
+fresh original at fixed placement. They compare selected MIR, accepted
+and rejected routine IDs, and per-routine reports. Repeating an immediate
+Y load across the saved argument makes the inserted TAX invalidate the
+flags needed to omit the second load.
+
+| Proposed body change | Decision | Ordinary encodings M → P | Sizing walks M → P | New form passes |
+|---|---|---:|---:|---:|
+| Absolute reload removed, −2 bytes | Accept | 2 → 1 | 4 → 2 | 1 |
+| Absolute reload with repeated LDY, 0 bytes | Reject at strict image check | 2 → 1 | 4 → 2 | 1 |
+| Zero-page reload with repeated LDY, +1 byte | Reject before replay | 2 → 1 | 4 → 2 | 1 |
+| One growing and one winning routine | Restore growth, remeasure winner | 3 → 1 | 6 → 2 | 2 |
+
+The [VM control](../../../tools/vm-runtime-tests/tests/argument_x_forwarding.rs)
+runs all 256 input bytes at `$3000` and `$41C7`. It checks A and X at
+the callee, output bytes and ordered accesses to the input and captured
+argument. The store remains and the reload disappears. Separate checks
+exercise changed callee exits, aliases exposed by movement, and a checked
+writer that rejects inconsistent lengths or fixups before publication.
+
+The [development comparisons](forward-games.json) preserve all 452
+records and 25,170 XEX bytes for Mr. Robot, and all 225 records and
+9,182 XEX bytes for TN. All four X-forwarding checks in the game and
+both in TN encountered unsupported forms. The ordinary emission and
+sizing counts remain 44 / 376 and 24 / 144 respectively. The scope of
+this result is the covered selector path. Whole-game performance still
+depends on extending coverage.
+
+### Reproduce the experiment
+
+Use the prepared work directory and captured M above. P needs a fresh
+target directory. [forward.py](forward.py) uses the artifact probes
+built by `capture` for both labels.
+
+```sh
+mkdir "$v/P"
+ACTIONC_EXPERIMENTAL_X_PLAN=1 cargo build --locked --release --lib --bin actionc --bin actionc-emit --target-dir "$v/target-P"
+cp "$v/target-P/release/"{actionc,actionc-emit,libactionc.rlib} "$v/P/"
+python3 "$p/run.py" "$v" identify P
+python3 "$q/compare.py" "$v" capture P
+python3 "$q/compare.py" "$v" measurement M P
+python3 "$q/work.py" "$v" P
+python3 "$q/forward.py" "$v" M P
+ACTIONC_EXPERIMENTAL_X_PLAN=1 cargo test --locked --lib -- mir6502::emit::plan::tests
+ACTIONC_EXPERIMENTAL_X_PLAN=1 cargo test --locked --test mir6502_argument_x_forwarding standalone
+ACTIONC_EXPERIMENTAL_X_PLAN=1 cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test argument_x_forwarding standalone
+```

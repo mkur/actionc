@@ -1,6 +1,6 @@
 # MIR6502 selection and layout before emission
 
-29 December 2026 · Proposed · Modern Atari 6502 · Standalone scope
+29 December 2026 · In progress · Modern Atari 6502 · Standalone scope
 · [Implementation plan](MIR6502_SELECTION_AND_LAYOUT_IMPLEMENTATION_PLAN.md)
 
 **Choose a program before writing its bytes.** Build one complete program
@@ -14,6 +14,10 @@ design priority. Keep the [existing analysis improvements](MIR6502_COMPILER_PERF
 and [bounded selection](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md)
 as the reference. Defer further cross-trial caching until the new workload
 is measurable.
+
+The [first standalone experiment](benchmarks/6502-selection-and-layout/README.md#first-planned-measurement)
+uses this mechanism only to measure covered X-forwarding proposals.
+The shared search budget and final encoding from plans remain future work.
 
 ## What multiplies the work
 

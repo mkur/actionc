@@ -274,9 +274,21 @@ joins these records and checks them against the manifest.
   Count one build for the pair. A failure before the loop still costs a core
   entry. `routines_lowered` counts entries to the loop body including hits.
 - `selector_measurement_requests` includes `selector_measurement_hits`.
-  A miss starts an emission. An invocation may fail verification before
+  A miss starts an emission or a `selector_plan_measurements` attempt
+  in the [X-forwarding experiment](benchmarks/6502-selection-and-layout/README.md#first-planned-measurement).
+  An emission may fail verification before
   `layout_solves` starts. `layout_iterations` counts deferred storage rounds
   and `relaxation_iterations` counts branch rounds within them.
+- `plan_coverage_checks` counts admission checks. `x_plan_unsupported`
+  counts trials routed to ordinary emission before planning. Each
+  `plan_form_passes` entry charges a whole-program selection. A
+  `plan_layout_solves` entry covers the following `plan_layout_iterations`
+  and `plan_relaxation_iterations`. `plan_region_visits` includes tentative
+  positions for `plan_shortening_trials`. Deferred address checks and
+  changed block selections increment `plan_dependency_visits` and
+  `plan_reselected_blocks` respectively. The `plan-evidence` event reports
+  lengths, occupied end and fixup count. `plan-branch` gives payload offsets
+  and taken and untaken cycles. `plan-declined` records a failed solve.
 - `sizing_walks` includes every `inner_emission_probes` visit, including
   extra branch probes. `byte_encodings` starts the output walk, even for
   speculative results. `code_regions_visited` sums routine basic blocks
@@ -300,7 +312,7 @@ and allocation overhead. For peak process memory and isolated timing
 see the [qualification](benchmarks/6502-bounded-selection/README.md).
 
 Within a late selector, cost and physical map requests for one immutable
-program at one origin can share a successful emission. A reuse adds no
+program at one origin can share a successful measurement. A reuse adds no
 emission attempt and increments neither `emission_invocations` nor
 `inner_emission_probes`. Each physical view still resolves the requested
 references and increments `source_storage_inventory_builds`. A restored
