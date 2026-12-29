@@ -50,6 +50,16 @@ write is a CLI error; recording its failure status is best effort if the
 filesystem itself is unavailable. Frontend failures also leave a failed manifest.
 A partial trace is useful for inspection but does not qualify a diagnosis.
 
+For [loop register selection](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md),
+`core-loop-registers` records the routine ID, stage (`early` or `late`) and
+`selected` count. Match events by attempt to `core-callee-first-publication`
+and `core-callee-scope-selected`. A `core-callee-contract-declined` reason
+of `leaf-loop-layout` or `leaf-loop-bindings` identifies a changed input to
+early selection. The work counters `core_loop_registers_early` and
+`core_loop_registers_late` include discarded attempts. Check
+`core_callee_scope_fallbacks` for retries and the optimization statistic
+`register-carried-induction-selected` for conversions retained on selection.
+
 Optimized executable generation now includes `late-private-store-cleanup` after
 T10 checked-range retention. Its input/proposed/returned snapshots and
 `late-cleanup-result` distinguish accepted savings from rollback;

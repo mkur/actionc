@@ -482,3 +482,95 @@ fn callee_facts_directional_stores_keep_state_and_handle_aliasing() {
         }
     }
 }
+
+#[test]
+fn leaf_loop_callers_recover_indices_and_keep_independent_result_reuse() {
+    let source =
+        include_str!("../../../fixtures/runtime/leaf_loop_callers.act").replace("\r\n", "\n");
+    let values: Vec<_> = (0u8..=255).map(|i| i.wrapping_mul(17) ^ 0xa5).collect();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for zp in [false, true] {
+            let config = Mir6502Config {
+                enable_small_leaf_inlining: false,
+                enable_parameter_home_selection: zp,
+                enable_cross_call_home_selection: zp,
+                ..Mir6502Config::optimized()
+            };
+            let out = compile(&source, &config, runtime);
+            let code = |name: &str| {
+                let r = out
+                    .map
+                    .routine_ranges
+                    .iter()
+                    .find(|r| r.name == name)
+                    .unwrap();
+                &out.bytes[usize::from(r.start - out.origin)..usize::from(r.end - out.origin)]
+            };
+            let after_call = |caller: &str, callee: &str| {
+                let body = code(caller);
+                let [lo, hi] = entry(&out, callee).to_le_bytes();
+                let call = body
+                    .windows(3)
+                    .position(|w| w == [0x20, lo, hi])
+                    .unwrap_or_else(|| panic!("{caller} missing JSR {callee}: {body:02x?}"));
+                &body[call + 3..]
+            };
+            assert!(
+                code("Copy8").windows(3).any(|w| w == [0xe8, 0xe0, 8]),
+                "{:02x?}",
+                code("Copy8")
+            );
+            assert!(
+                code("CopyPage").windows(2).any(|w| w == [0xc8, 0xd0]),
+                "{:02x?}",
+                code("CopyPage")
+            );
+            // The independent function already returns its result in A.
+            assert!(
+                after_call("Saved", "Keep").starts_with(&[0x8d, 0x81, 0x06]),
+                "{:02x?}",
+                code("Saved")
+            );
+            for (wrapper, leaf) in [("Wrap8", "Copy8"), ("WrapPage", "CopyPage")] {
+                let [lo, hi] = entry(&out, leaf).to_le_bytes();
+                assert!(
+                    code(wrapper)
+                        .windows(3)
+                        .any(|w| matches!(w[0], 0x20 | 0x4c) && w[1..] == [lo, hi])
+                );
+            }
+            let mut vm = load(&out, runtime);
+            vm.bus_mut().ram_mut().map(0x7000, &values).unwrap();
+            vm.bus_mut().ram_mut().map(0x7200, &values).unwrap();
+            for (caller, callee, copied, last) in [
+                ("Direct8", "Copy8", 2..10, 8),
+                ("Via8", "Wrap8", 2..10, 8),
+                ("DirectPage", "CopyPage", 0..256, 255),
+                ("ViaPage", "WrapPage", 0..256, 255),
+                ("Saved", "Keep", 0..0, 4),
+            ] {
+                if caller != "Saved" {
+                    assert!(
+                        matches!(after_call(caller, callee)[0], 0xa4 | 0xac),
+                        "{caller}: {:02x?}",
+                        code(caller)
+                    );
+                }
+                let mut expected = [0x5a; 256];
+                expected[copied.clone()].copy_from_slice(&values[copied]);
+                for index in [1u8, 37, 0x84, 0xfe] {
+                    vm.bus_mut().ram_mut().map(0x7100, &[0x5a; 256]).unwrap();
+                    vm = machine::call(vm, &mut Observe, entry(&out, caller), &[index]);
+                    assert_eq!(
+                        machine::bytes(&vm, 0x680, 2),
+                        [values[index as usize].wrapping_mul(2), last],
+                        "{caller}"
+                    );
+                    assert_eq!(machine::bytes(&vm, 0x7100, 256), expected);
+                    assert_eq!(machine::bytes(&vm, 0x70ff, 1), [values[255]]);
+                    assert_eq!(machine::bytes(&vm, 0x7200, 1), [values[0]]);
+                }
+            }
+        }
+    }
+}

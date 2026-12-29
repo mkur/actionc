@@ -1,0 +1,75 @@
+; Keep the caller's index live across direct and forwarded calls.
+BYTE ARRAY src(256)=$7000,dst(256)=$7100,tab(256)=$7200
+BYTE observed=$0680,final=$0681,count=$E0
+
+PROC Copy8(BYTE offset)
+  BYTE line,bits
+
+  FOR line=0 TO 7 DO
+    bits=src(offset)
+    dst(offset)=bits
+    offset==+1
+  OD
+  final=0
+  final=line
+RETURN
+
+PROC CopyPage()
+  BYTE bits
+
+  FOR count=0 TO 255 DO
+    bits=src(count)
+    dst(count)=bits
+  OD
+  final=0
+  final=count
+RETURN
+
+PROC Wrap8()
+  Copy8(2)
+RETURN
+
+PROC WrapPage()
+  CopyPage()
+RETURN
+
+BYTE FUNC Keep()
+RETURN(4)
+
+PROC Direct8(BYTE idx)
+  observed=tab(idx)
+  Copy8(2)
+  observed==+tab(idx)
+RETURN
+
+PROC DirectPage(BYTE idx)
+  observed=tab(idx)
+  CopyPage()
+  observed==+tab(idx)
+RETURN
+
+PROC Via8(BYTE idx)
+  observed=tab(idx)
+  Wrap8()
+  observed==+tab(idx)
+RETURN
+
+PROC ViaPage(BYTE idx)
+  observed=tab(idx)
+  WrapPage()
+  observed==+tab(idx)
+RETURN
+
+PROC Saved(BYTE idx)
+  observed=tab(idx)
+  final=Keep()
+  observed==+tab(idx)
+RETURN
+
+PROC Main()
+  Direct8(5)
+  DirectPage(9)
+  Via8(11)
+  ViaPage(12)
+  Saved(13)
+RETURN

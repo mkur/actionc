@@ -1118,3 +1118,66 @@ fn scalar_windows_stop_after_sixteen_whole_operations() {
         }
     }
 }
+
+#[test]
+fn leaf_loop_selection_precedes_publication_in_each_checked_attempt() {
+    let source = include_str!("../fixtures/runtime/leaf_loop_callers.act").replace("\r\n", "\n");
+    let config = Mir6502Config {
+        enable_small_leaf_inlining: false,
+        ..Mir6502Config::optimized()
+    };
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        let mut trace = Mir6502Trace::default();
+        let mut image = None;
+        for text in [source.clone(), source.replace('\n', "\r\n")] {
+            let input = nir(&text);
+            let expected =
+                mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime)
+                    .unwrap();
+            let traced =
+                mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, &mut trace)
+                    .unwrap();
+            // Source spans count the actual input bytes. Compare the entire
+            // artifact within one encoding, then the load files across both.
+            assert_eq!(traced, expected);
+            let bytes = actionc::codegen::format_load_file(&traced);
+            assert_eq!(image.get_or_insert_with(|| bytes.clone()), &bytes);
+        }
+        let manifest = trace.manifest();
+        assert_eq!(manifest["status"], "complete");
+        let work = &manifest["work"];
+        let runs = work["materializations"].as_u64().unwrap();
+        assert!(runs > 0);
+        assert_eq!(work["core_loop_registers_early"], 2 * runs);
+        assert!(work["core_loop_registers_late"].is_null());
+        assert!(work["core_callee_scope_fallbacks"].is_null());
+        let events = trace.events();
+        let publications: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == "core-callee-first-publication")
+            .collect();
+        assert_eq!(publications.len() as u64, runs);
+        for publication in publications {
+            assert_eq!(publication.data["boundary"], "post-zp-remapping");
+            let mut selected = std::collections::BTreeSet::new();
+            let mut checked = 0;
+            for e in events.iter().filter(|e| e.attempt == publication.attempt) {
+                match e.kind {
+                    "core-loop-registers" => {
+                        assert!(e.id < publication.id);
+                        assert_eq!(e.data["stage"], "early");
+                        assert_eq!(e.data["selected"], 1);
+                        assert!(selected.insert(e.data["routine"].as_u64().unwrap()));
+                    }
+                    "core-callee-scope-selected" => {
+                        assert!(e.id > publication.id);
+                        assert_eq!(e.data["mode"], "checked");
+                        checked += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!((selected.len(), checked), (2, 1));
+        }
+    }
+}

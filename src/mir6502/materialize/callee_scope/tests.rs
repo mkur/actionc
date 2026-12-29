@@ -513,8 +513,14 @@ fn changed_leaf_layout_or_zp_binding_retries_once_on_the_original_loop() {
         let local = MirMem::Local { id, offset: 0 };
         for op in p.routines[0].blocks.iter_mut().flat_map(|b| &mut b.ops) {
             match op {
-                MirOp::Store { dst: MirAddr::Direct(m), .. }
-                | MirOp::Load { src: MirAddr::Direct(m), .. }
+                MirOp::Store {
+                    dst: MirAddr::Direct(m),
+                    ..
+                }
+                | MirOp::Load {
+                    src: MirAddr::Direct(m),
+                    ..
+                }
                 | MirOp::UpdateMem { mem: m, .. } => *m = local.clone(),
                 _ => {}
             }
@@ -573,6 +579,19 @@ fn changed_leaf_layout_or_zp_binding_retries_once_on_the_original_loop() {
         );
         let work = &session.manifest()["work"];
         assert_eq!(work["core_callee_scope_fallbacks"], 1);
+        assert_eq!(work["core_loop_registers_early"], 1);
+        assert_eq!(work["core_loop_registers_late"], 1);
+        let events = session.events();
+        let mut choices = events.iter().filter(|e| e.kind == "core-loop-registers");
+        let early = choices.next().unwrap();
+        let late = choices.next().unwrap();
+        assert!(choices.next().is_none());
+        assert_ne!(early.attempt, late.attempt);
+        assert_eq!(early.data["stage"], "early");
+        assert_eq!(late.data["stage"], "late");
+        assert!(events.iter().any(|e| e.attempt == late.attempt
+            && e.kind == "core-callee-scope-selected"
+            && e.data["mode"] == "conservative"));
         let reason = if move_zp {
             "core_callee_leaf_binding_declines"
         } else {
