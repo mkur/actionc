@@ -129,8 +129,12 @@ fn fresh_constructors_skip_native_alignment_and_inactive_storage() {
             assert!(main_semir(&semir).locals.is_empty(), "{target:?}: {value}");
             let routine = main_nir(&raw);
             assert_eq!(copies(routine), 0);
-            let writes = routine.blocks.iter().flat_map(|b| &b.ops)
-                .filter(|op| matches!(op, NirOp::Store { .. })).count();
+            let writes = routine
+                .blocks
+                .iter()
+                .flat_map(|b| &b.ops)
+                .filter(|op| matches!(op, NirOp::Store { .. }))
+                .count();
             assert_eq!(writes, stores, "{target:?}: {value}");
         }
     }
@@ -248,7 +252,70 @@ fn record_union_and_checked_variant_snapshots_keep_one_complete_copy() {
 }
 
 #[test]
-fn effects_faults_unknown_backing_and_replacement_keep_constructor_staging() {
+fn ordinary_variant_replacements_store_only_the_active_fields_and_tag() {
+    for target in TARGETS {
+        for (source, stores, locals) in [
+            (
+                "MaybeByte item PROC Main() item=MaybeByte.NONE RETURN",
+                1,
+                0,
+            ),
+            (
+                "PROC Main() MaybeByte item item=MaybeByte.SOME(42) RETURN",
+                2,
+                1,
+            ),
+            (
+                "MaybeByte item PROC Main() USE ALL FROM MaybeByte item=SOME(3) RETURN",
+                2,
+                0,
+            ),
+            (
+                "TYPE Box=[BYTE left MaybeByte item BYTE right] Box box1 PROC Main(BYTE phase) box1.item=MaybeByte.SOME(phase-1) RETURN",
+                2,
+                0,
+            ),
+            (
+                "TYPE Option<T>=VARIANT [NONE SOME [T value]] Option<CARD> item PROC Main(CARD n) item=Option<CARD>.SOME(n) RETURN",
+                2,
+                0,
+            ),
+        ] {
+            let (semir, raw) = lower(&format!("{MAYBE} {source}"), target);
+            let main = main_semir(&semir);
+            assert_eq!(main.locals.len(), locals, "{source}");
+            let body = match main.body.as_slice() {
+                [SemStmt::LexicalBlock { body, .. }] => body.as_slice(),
+                body => body,
+            };
+            let Some((SemStmt::Return { .. }, writes)) = body.split_last() else {
+                panic!("{source}")
+            };
+            assert_eq!(writes.len(), stores, "{source}");
+            assert!(writes.iter().all(|s| matches!(s, SemStmt::Assign { .. })));
+            assert!(matches!(writes.last(), Some(SemStmt::Assign {
+                target: SemLValue { kind: SemLValueKind::Field { field, .. }, .. }, ..
+            }) if field.name == "__variant_tag"));
+            assert_eq!(main_nir(&raw).locals.len(), locals, "{source}");
+            // Native entry still copies the invalid-zero declaration image.
+            let entry = if semir.target_layout.routine_activation
+                == RoutineActivationModel::NativeReentrant
+            {
+                locals
+            } else {
+                0
+            };
+            assert_eq!(copies(main_nir(&raw)), entry, "{target:?} {source}");
+            assert_eq!(
+                copies(main_nir(&nir::optimize_program(&raw).unwrap())),
+                entry
+            );
+        }
+    }
+}
+
+#[test]
+fn effects_faults_and_unknown_backing_keep_constructor_staging() {
     for target in TARGETS {
         for (declarations, expression) in [
             ("BYTE FUNC Next() RETURN(42)", "Next()"),
@@ -260,23 +327,32 @@ fn effects_faults_unknown_backing_and_replacement_keep_constructor_staging() {
             ("BYTE POINTER link", "link^"),
             ("BYTE ARRAY bytes(4) BYTE index", "bytes(index)"),
         ] {
+            for binding in ["LET item", "existing"] {
+                let (_, raw) = lower(
+                    &format!(
+                        "{MAYBE} MaybeByte existing {declarations} \
+                         PROC Main() {binding}=MaybeByte.SOME({expression}) RETURN"
+                    ),
+                    target,
+                );
+                assert_eq!(
+                    copies(main_nir(&raw)),
+                    1,
+                    "{target:?}: {binding} {expression}"
+                );
+            }
+        }
+        for (declarations, destination) in [
+            ("MaybeByte POINTER link", "link^"),
+            ("TYPE Box=[MaybeByte item] Box POINTER link", "link.item"),
+            ("MaybeByte ARRAY items(3) BYTE i", "items(i)"),
+        ] {
             let (_, raw) = lower(
-                &format!(
-                    "{MAYBE} {declarations} \
-                PROC Main() LET item=MaybeByte.SOME({expression}) RETURN"
-                ),
+                &format!("{MAYBE} {declarations} PROC Main() {destination}=MaybeByte.NONE RETURN"),
                 target,
             );
-            assert_eq!(copies(main_nir(&raw)), 1, "{target:?}: {expression}");
+            assert_eq!(copies(main_nir(&raw)), 1, "{target:?}: {declarations}");
         }
-        let (_, raw) = lower(
-            &format!(
-                "{MAYBE} MaybeByte existing \
-            PROC Main() existing=MaybeByte.SOME(42) RETURN"
-            ),
-            target,
-        );
-        assert_eq!(copies(main_nir(&raw)), 1, "replacement remains staged");
     }
 }
 

@@ -751,6 +751,62 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_variant_assignments_need_no_linked_trial_or_capture() {
+        use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
+        let n = input(
+            "TYPE State=VARIANT [Idle Active [BYTE count]]
+             TYPE Item=[BYTE id State mode]
+             Item item1
+             BYTE total
+             PROC Clear() item1.mode=State.Idle RETURN
+             PROC Activate(BYTE amount) item1.mode=State.Active(amount-1) RETURN
+             BYTE FUNC Sum(BYTE a,b) BYTE t t=a+b RETURN(t+a)
+             PROC Main() Clear() Activate(32) total=Sum(item1.id,4) RETURN",
+            true,
+        );
+        for runtime in [ActionCart, Standalone] {
+            for optimization_goal in [Balanced, Speed, Size] {
+                for enable_peepholes in [false, true] {
+                    let config = Mir6502Config {
+                        optimization_goal,
+                        enable_peepholes,
+                        ..Mir6502Config::optimized()
+                    };
+                    let mut session = mir6502::trace::Mir6502Trace::new(Default::default());
+                    let output = mir6502::generate_output_with_trace(
+                        &n,
+                        0x3000,
+                        &config,
+                        runtime,
+                        &mut session,
+                    )
+                    .unwrap();
+                    let work = &session.manifest()["work"];
+                    for key in [
+                        "direct_aggregate_trials",
+                        "aggregate_control_core_runs",
+                        "aggregate_proposal_core_runs",
+                    ] {
+                        assert_eq!(work[key].as_u64().unwrap_or_default(), 0, "{key}: {work}");
+                    }
+                    if enable_peepholes {
+                        for name in ["a", "b"] {
+                            assert!(
+                                output
+                                    .map
+                                    .storage_symbols
+                                    .iter()
+                                    .any(|symbol| symbol.name == name && symbol.address < 0x100),
+                                "{runtime:?} {optimization_goal:?}: Sum.{name}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn no_extra_trial_for_an_unrelated_program() {
         let n = input("BYTE a PROC Main() a=1 RETURN", true);
         let cfg = Mir6502Config::optimized();
@@ -979,7 +1035,7 @@ mod tests {
         let n = input(
             "TYPE V=VARIANT [Empty Found [BYTE value]]
              V result
-             PROC Clear() result=V.Empty RETURN
+             PROC Clear() (@result)^=V.Empty RETURN
              PROC Main() BYTE counter=[1] Clear() counter==+1 result=V.Found(counter) RETURN",
             true,
         );

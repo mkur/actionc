@@ -577,8 +577,7 @@ impl IrBuilder<'_> {
         }
     }
 
-    /// The caller owns this fresh, private destination until preparation is
-    /// complete. Replacement assignments still prepare in a separate capture.
+    /// The caller has proved a fresh binding or a safe in-place replacement.
     pub(super) fn initialize_aggregate_value(
         &mut self,
         scope: ScopeId,
@@ -790,6 +789,28 @@ impl IrBuilder<'_> {
         value: &Expr,
         span: Span,
     ) -> Vec<SemStmt> {
+        let site = super::super::ExpressionSite::new(scope, value.span);
+        let constructor = self.model.variants.expressions.get(&site);
+        // Decide before reserving any pointer or staging homes. A scalar
+        // assignment evaluates its entire input before the first field store.
+        if let Some(id) = constructor
+            && let Some((root, offset)) = Self::direct_aggregate_object(&destination)
+            && destination.access == PlaceAccess::Assignable
+            && !destination.is_volatile
+            && self.ordinary_value_symbols.contains(&root)
+            && let Some(root_ty) = &self.model.symbols.symbols[root.0].ty
+            && self.value_storage_width(root_ty).is_some_and(|size| {
+                offset.checked_add(self.model.variants.types[&id.owner].size)
+                    .is_some_and(|end| end <= size)
+            })
+            && let fields = &self.model.variants.types[&id.owner].constructors[usize::from(id.tag) - 1].fields
+            && fields.len() <= 1
+            && fields.iter().all(|field| !self.model.fields[field.0].ty.is_record())
+            && self.inert_fresh_initializer(scope, value)
+        {
+            return self.initialize_aggregate_value(scope, destination, value);
+        }
+
         // Capture the destination before any RHS call or index evaluation.
         let pointer =
             self.private_value_place(scope, ValueType::pointer_to(destination.ty.clone()), span);
@@ -804,8 +825,7 @@ impl IrBuilder<'_> {
         // Keep the general RecordCopy contract overlap-safe for other users.
         if self.aggregate_requires_validation(&destination.ty)
             && !self.is_aggregate_call_source(scope, value)
-            && !self.model.variants.expressions.contains_key(
-                &super::super::ExpressionSite::new(scope, value.span))
+            && constructor.is_none()
         {
             let source = self.lower_lvalue(scope, value);
             let direct_objects = Self::direct_aggregate_object(&destination)
@@ -860,7 +880,7 @@ impl IrBuilder<'_> {
     fn direct_aggregate_object(place: &SemLValue) -> Option<(SymbolId, u32)> {
         match &place.kind {
             SemLValueKind::Symbol(symbol) if symbol.ty.as_ref().is_some_and(|ty| ty.is_record()) => Some((symbol.id, 0)),
-            SemLValueKind::Field { base, field } => {
+            SemLValueKind::Field { base, field } if base.ty.is_record() => {
                 let (id, offset) = Self::direct_aggregate_object(base)?;
                 Some((id, offset.checked_add(field.offset?)?))
             }
