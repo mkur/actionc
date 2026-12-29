@@ -1,5 +1,6 @@
 //! Only a complete tree of private comparisons can skip eager value operations.
 
+use super::{prehome::PreHomeAnalysisSnapshot, sites::MirRoutineGeneration};
 use super::sites::{MirProgramPoint, MirSite};
 use super::storage_ownership::ObjectAddressControl;
 use super::use_def::{MirDefSite, MirTempLane};
@@ -310,13 +311,12 @@ pub(in crate::mir6502) fn root_flow(
         })
 }
 
-/// Estimate only complete parameter trees with the same single-byte
-/// capture and result transport used by automatic leaf expansion.
-pub(in crate::mir6502) fn clone_leaf_count(
+/// A complete parameter-only expression. Only direct branching can also
+/// consume a single comparison or an identity move into the result store.
+pub(in crate::mir6502) fn parameter_tree(
     leaf: &super::leaf_routines::LeafRoutine,
-    caller: &MirRoutine,
-) -> Option<usize> {
-    use super::{prehome::PreHomeAnalysisSnapshot, sites::MirRoutineGeneration};
+    direct: bool,
+) -> Option<(Tree<'_>, usize)> {
     let template = &leaf.routine;
     let [b] = template.blocks.as_slice() else {
         return None;
@@ -336,23 +336,84 @@ pub(in crate::mir6502) fn clone_leaf_count(
     }
     let snapshot = PreHomeAnalysisSnapshot::new(template, MirRoutineGeneration::initial()).ok()?;
     let c = PreHomeRewriteContext::new(&snapshot);
-    // The classified leaf's parameter is replaced by a fresh block
-    // parameter. Its original backing is never read by the clone.
-    let mut inputs = PrivateInputs::default();
-    inputs
-        .frame
-        .insert((template.id, MirMem::Param { id: *id, offset: 0 }));
-    let expr = discover(
-        template,
-        &c,
-        c.point(MirSite::Terminator { block: b.id }),
-        &inputs,
-    )
-    .ok()?
-    .expression;
-    if expr.start != 0 || b.ops.len() != expr.leaves * 3 {
+    let Some(abi @ MirDirectResultAbi::Scalar(MirAbiIntegerWidth::Byte)) =
+        template.direct_result_abi
+    else {
+        return None;
+    };
+    let MirOp::Store {
+        dst: MirAddr::Direct(MirMem::FixedZeroPage(slot)),
+        src: MirValue::Def(MirDef::VTemp(output)),
+        width: MirWidth::Byte,
+    } = b.ops.last()?
+    else {
+        return None;
+    };
+    if b.terminator != MirTerminator::Return
+        || crate::mir6502::abi::direct_result_slots(abi) != [slot.0]
+        || !c.branch_machine_state_dead(b.id).is_proven()
+    {
         return None;
     }
+    let mut user = b.ops.len() - 1;
+    let mut temp = *output;
+    let site = |op_index| MirSite::Op {
+        block: b.id,
+        op_index,
+    };
+    if direct
+        && let MirOp::Move {
+            dst: MirDef::VTemp(dst),
+            src: MirValue::Def(MirDef::VTemp(input)),
+            width: MirWidth::Byte,
+        } = b.ops.get(user.checked_sub(1)?)?
+    {
+        if *dst != temp
+            || !c
+                .exclusive_byte_temp_flow(temp, site(user - 1), site(user))
+                .is_proven()
+        {
+            return None;
+        }
+        temp = *input;
+        user -= 1;
+    }
+    let cursor = user.checked_sub(1)?;
+    if !c
+        .exclusive_byte_temp_flow(temp, site(cursor), site(user))
+        .is_proven()
+    {
+        return None;
+    }
+    let mut matcher = Matcher {
+        block: b,
+        cursor,
+        input: None,
+        leaves: 0,
+    };
+    let tree = matcher
+        .parse(&c, &MirValue::Def(MirDef::VTemp(temp)), user, 0)
+        .ok()?;
+    // Each test consumes one parameter load and one comparison. No external
+    // captures, skipped producers or other effects may survive substitution.
+    if matcher.cursor != 0
+        || matcher.leaves * 3 != user + 1
+        || (!direct && matcher.leaves < 2)
+        || matcher.input != Some(Input::Cell(&MirMem::Param { id: *id, offset: 0 }))
+    {
+        return None;
+    }
+    Some((tree, matcher.leaves))
+}
+
+/// Estimate only complete parameter trees with the same single-byte
+/// capture and result transport used by automatic leaf expansion.
+pub(in crate::mir6502) fn clone_leaf_count(
+    leaf: &super::leaf_routines::LeafRoutine,
+    caller: &MirRoutine,
+) -> Option<usize> {
+    let (_, leaves) = parameter_tree(leaf, false)?;
+    let template = &leaf.routine;
     let snapshot = PreHomeAnalysisSnapshot::new(caller, MirRoutineGeneration::initial()).ok()?;
     let c = PreHomeRewriteContext::new(&snapshot);
     let state =
@@ -407,7 +468,7 @@ pub(in crate::mir6502) fn clone_leaf_count(
             }
         }
     }
-    matched.then_some(expr.leaves)
+    matched.then_some(leaves)
 }
 
 struct Matcher<'a> {

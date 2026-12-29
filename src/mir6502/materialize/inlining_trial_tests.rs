@@ -374,3 +374,157 @@ fn clone_estimate_requires_result_transport_at_every_site() {
     *result = None;
     assert_eq!(clone_leaf_count(leaf, caller), None);
 }
+
+const PICK: &str = "BYTE raw=$0600,result=$0601
+    BYTE FUNC Pick(BYTE x) IF x=3 THEN RETURN(3) FI RETURN(9)
+    PROC Main() IF Pick(raw)=3 THEN result=5 FI RETURN";
+const COLOR_PICK: &str = "TYPE Color=ENUM [Red=3 Blue=9]
+    BYTE raw=$0600,result=$0601
+    Color FUNC Pick(BYTE x) IF x=3 THEN RETURN(Color.Red) FI RETURN(Color.Blue)
+    PROC Main() IF Pick(raw)=Color.Red THEN result=5 FI RETURN";
+const TEST_BRANCH: &str = "BYTE raw,result BYTE FUNC Test(BYTE x) RETURN(x=22 OR x=23)
+    PROC Main() IF Test(raw)=0 THEN result=5 FI RETURN";
+
+#[test]
+fn direct_unsigned_byte_pairs() {
+    use MirCompareOp::*;
+    for a in 0..=u8::MAX {
+        for b in 0..=u8::MAX {
+            for (op, expected) in [
+                (Eq, a == b),
+                (Ne, a != b),
+                (Ge, a >= b),
+                (Gt, a > b),
+                (Le, a <= b),
+                (Lt, a < b),
+            ] {
+                for (literal, byte, reversed) in [(b, a, false), (a, b, true)] {
+                    assert_eq!(
+                        direct::Comparison {
+                            op,
+                            literal,
+                            reversed
+                        }
+                        .evaluate(byte),
+                        expected
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn direct_match(source: &str) -> Option<(usize, usize, Vec<u8>)> {
+    let program = modern_trial_program(source);
+    let census = analyze(&program);
+    let leaf = census.leaves.get(&RoutineId(0))?;
+    let plan = direct::plan(program.routines.last()?, leaf)?;
+    let bytes = plan
+        .sites
+        .values()
+        .next()?
+        .exits
+        .iter()
+        .map(|e| e.byte)
+        .collect();
+    Some((plan.sites.len(), plan.tree.map_or(0, |(_, n)| n), bytes))
+}
+
+#[test]
+fn direct_proof_covers_known_exits_and_all_sites() {
+    for s in [PICK, COLOR_PICK] {
+        assert_eq!(direct_match(s), Some((1, 0, vec![3, 9])));
+    }
+    assert_eq!(
+        direct_match(&PICK.replace("Pick(raw)=3", "5>Pick(raw)")),
+        Some((1, 0, vec![3, 9]))
+    );
+    let triple = PICK
+        .replace("BYTE FUNC", "INLINE BYTE FUNC")
+        .replace("RETURN(9)", "IF x=9 THEN RETURN(9) FI RETURN(255)")
+        .replace("Pick(raw)=3", "Pick(raw)<10");
+    assert_eq!(direct_match(&triple), Some((1, 0, vec![3, 9, 255])));
+    assert_eq!(
+        direct_match(&triple.replace("RETURN(9)", "RETURN(3)")),
+        Some((1, 0, vec![3, 3, 255]))
+    );
+    assert!(direct_match(&triple.replace("INLINE ", "")).is_none());
+    for (tree, n) in [
+        ("x=3", 1),
+        ("x=22 OR x=23", 2),
+        ("(x=22 OR x=23) AND x<128", 3),
+    ] {
+        let s = TEST_BRANCH
+            .replace("x=22 OR x=23", tree)
+            .replace("BYTE FUNC", "INLINE BYTE FUNC");
+        assert_eq!(direct_match(&s), Some((1, n, vec![0, 1])));
+        let two = s.replace("FI RETURN", "FI IF Test(result)#0 THEN raw=0 FI RETURN");
+        assert_eq!(direct_match(&two), Some((2, n, vec![0, 1])));
+    }
+    for s in [
+        PICK.replace("RETURN(9)", "RETURN(x)"),
+        PICK.replace("Pick(raw)=3", "Pick(raw)=raw"),
+        PICK.replace("Pick(raw)=3", "Pick(raw)<10"),
+        PICK.replace("result=5", "result=Pick(raw)"),
+        TEST_BRANCH.replace("x=22 OR x=23", "x AND 7"),
+        TEST_BRANCH.replace("Test(raw)=0", "(Test(raw) OR Test(result))=0"),
+    ] {
+        assert!(direct_match(&s).is_none(), "{s}");
+    }
+}
+
+#[test]
+fn direct_rejects_bad_flow_and_result_contracts() {
+    let p = modern_trial_program(TEST_BRANCH);
+    let census = analyze(&p);
+    let leaf = &census.leaves[&RoutineId(0)];
+    let caller = p.routines.last().unwrap();
+    let plan = direct::plan(caller, leaf).unwrap();
+    let s = plan.sites.values().next().unwrap();
+    let mut bad = leaf.clone();
+    bad.routine.direct_result_abi = None;
+    assert!(direct::plan(caller, &bad).is_none());
+    for case in 0..6 {
+        let mut r = caller.clone();
+        let b = &mut r.blocks[0];
+        let op = b.ops[0].clone();
+        match case {
+            0 => b.ops.insert(s.index + 1, op),
+            1 => b.ops.insert(0, op),
+            2 => {
+                if let MirOp::Compare { signed, .. } = &mut b.ops[s.index + 1] {
+                    *signed = true;
+                }
+            }
+            3 => {
+                if let MirTerminator::Branch { then_edge, .. } = &mut b.terminator {
+                    then_edge.args.push(MirEdgeArg {
+                        value: MirValue::Def(MirDef::VTemp(s.result)),
+                        width: MirWidth::Byte,
+                    });
+                }
+            }
+            4 => {
+                if let MirOp::Call {
+                    result: Some(out), ..
+                } = &mut b.ops[s.index]
+                {
+                    out.home = MirResultHome::ReturnSlot { offset: 1 };
+                }
+            }
+            _ => r.blocks[1].ops.insert(
+                0,
+                MirOp::Binary {
+                    dst: MirDef::VTemp(MirTempId(101)),
+                    op: MirBinaryOp::Add,
+                    left: MirValue::ConstU8(0),
+                    right: MirValue::ConstU8(1),
+                    carry_in: Some(MirCarryIn::FromPrevious),
+                    carry_out: MirCarryOut::Ignore,
+                    width: MirWidth::Byte,
+                },
+            ),
+        }
+        assert!(direct::plan(&r, leaf).is_none(), "{case}");
+    }
+}

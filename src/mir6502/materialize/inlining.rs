@@ -1,4 +1,6 @@
 //! Program transactions for costed scalar leaf expansion, before ABI lowering.
+#[path = "inlining_direct.rs"]
+mod direct;
 use std::collections::BTreeMap;
 
 use super::inlining_cost::{Image, saving};
