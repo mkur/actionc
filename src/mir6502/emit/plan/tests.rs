@@ -154,3 +154,75 @@ fn fixed_placement_matches_both_origins() {
         assert_eq!(plan.positions.ends[0], [Form::Return]);
     }
 }
+
+fn branch_fixture(padding: usize, compound: bool) -> MirProgram {
+    let mut mir = fixture(false);
+    mir.routines.truncate(1);
+    let r = &mut mir.routines[0];
+    let mut block = r.blocks[0].clone();
+    block.ops.clear();
+    block.terminator = MirTerminator::Branch {
+        cond: if compound {
+            MirCond::AnyFlagTest([MirFlagTest::CClear, MirFlagTest::ZSet])
+        } else {
+            MirCond::FlagTest(MirFlagTest::ZSet)
+        },
+        then_edge: MirEdge::plain(MirBlockId(2)),
+        else_edge: MirEdge::plain(MirBlockId(1)),
+    };
+    let mut space = block.clone();
+    space.id = MirBlockId(1);
+    space.label = "space".into();
+    space.ops = vec![
+        MirOp::Move {
+            dst: MirDef::Reg(MirReg::X),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte
+        };
+        padding
+    ];
+    space.terminator = MirTerminator::Return;
+    let mut target = space.clone();
+    target.id = MirBlockId(2);
+    target.label = "target".into();
+    target.ops.truncate(1);
+    r.blocks = vec![block, space, target];
+    mir
+}
+
+#[test]
+fn branch_positions_and_self_shortening() {
+    for delta in [-129isize, -128, 127, 128] {
+        let target = (202 + delta) as usize;
+        assert_eq!(branch::displacement(200, target), i8::try_from(delta).ok());
+        assert_eq!(branch_offset_fits(200, target), i8::try_from(delta).is_ok());
+    }
+    assert_eq!(branch::branch_cycles(0x30fc, 0, 4, true), 4);
+    assert_eq!(branch::branch_cycles(0x30fc, 0, 4, false), 2);
+    assert_eq!(branch::branch_cycles(0x3100, 0, 4, true), 3);
+    for compound in [false, true] {
+        for padding in [1, 124, 125, 126, 127, 128, 160] {
+            let mir = branch_fixture(padding, compound);
+            let counts = std::rc::Rc::default();
+            let trace = Trace::with_counts(std::rc::Rc::clone(&counts));
+            let plan = resolve(&mir, 0x30fc, &trace).unwrap();
+            let mut out = TrackedEmitter::with_origin(0x30fc);
+            let summary = emit_program(&mir, 0x30fc, &mut out).unwrap();
+            assert_eq!(
+                plan.positions.ranges, summary.block_ranges,
+                "{compound} {padding}"
+            );
+            assert_eq!(plan.positions.payload, out.position());
+            let counts = counts.borrow();
+            assert!(!counts.contains_key("inner_emission_probes"));
+            let trials = counts.get("plan_shortening_trials").copied().unwrap_or(0);
+            if padding == 125 && !compound {
+                assert!(trials > 0);
+            }
+            assert_eq!(
+                counts["plan_region_visits"],
+                3 * (counts["plan_relaxation_iterations"] + trials)
+            );
+        }
+    }
+}

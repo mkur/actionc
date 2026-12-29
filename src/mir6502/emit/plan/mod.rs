@@ -1,5 +1,6 @@
 //! Private standalone selection records. No instruction positions are inferred
 //! from printed MIR or from a previous encoding.
+mod branch;
 mod layout;
 use super::*;
 use crate::codegen::tracked_emitter::byte::{Access, Byte, FormState};
@@ -11,6 +12,7 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Label {
     Routine(RoutineId),
+    Bridge(RoutineId, MirBlockId),
     Block(RoutineId, MirBlockId),
 }
 
@@ -28,6 +30,7 @@ enum Unsupported {
     Prologue,
     Storage,
     Overflow,
+    Relaxation,
 }
 
 /// The variant records addressing mode and the processor operation. Routine
@@ -37,6 +40,8 @@ enum Form {
     Byte(Byte),
     Call(Label),
     Jump(Label),
+    Branch(u8, Label),
+    Bind(Label),
     Return,
     Barrier,
 }
@@ -68,6 +73,8 @@ impl Form {
             },
             Self::Byte(Byte::Iny | Byte::Dey | Byte::Tax) => (1, 2),
             Self::Call(_) => (3, 6),
+            Self::Branch(..) => (2, 2),
+            Self::Bind(_) => (0, 0),
             Self::Jump(_) => (3, 3),
             Self::Return => (1, 6),
             Self::Byte(Byte::Omit) | Self::Barrier => (0, 0),

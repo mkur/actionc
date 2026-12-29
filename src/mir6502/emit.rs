@@ -637,6 +637,17 @@ fn find_self_enabling_branch_relaxation_traced(
     plan: &MirBranchRelaxationPlan,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(RoutineId, MirBlockId, MirBlockId)> {
+    self_enabling_target(mir, measurements, plan, |trial| {
+        emission_probe_for_layout_traced(mir, origin, layout.clone(), trial, trace).1
+    })
+}
+
+fn self_enabling_target(
+    mir: &MirProgram,
+    measurements: &MirEmissionMeasurements,
+    plan: &MirBranchRelaxationPlan,
+    mut probe: impl FnMut(MirBranchRelaxationPlan) -> MirEmissionMeasurements,
+) -> Option<(RoutineId, MirBlockId, MirBlockId)> {
     const MAX_SELF_RELAXATION_SAVING: isize = 3;
 
     for routine in &mir.routines {
@@ -678,13 +689,7 @@ fn find_self_enabling_branch_relaxation_traced(
 
                 let mut trial_plan = plan.clone();
                 trial_plan.direct_targets.insert(key);
-                let (_, trial_measurements, _) = emission_probe_for_layout_traced(
-                    mir,
-                    origin,
-                    layout.clone(),
-                    trial_plan,
-                    trace,
-                );
+                let trial_measurements = probe(trial_plan);
                 let Some(&trial_branch_position) = trial_measurements
                     .branch_positions
                     .get(&(routine.id, block.id))

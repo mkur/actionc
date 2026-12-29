@@ -1,6 +1,7 @@
 use super::*;
 
 pub(super) struct Positions {
+    pub(super) measurements: MirEmissionMeasurements,
     pub(super) labels: HashMap<Label, usize>,
     pub(super) ranges: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
     pub(super) ends: Vec<Vec<Form>>,
@@ -49,45 +50,87 @@ fn place(mir: &MirProgram, origin: u16, base: u16) -> Result<MirObjectLayout, Un
 fn positions(
     regions: &[Region<'_>],
     storage: usize,
+    branches: &MirBranchRelaxationPlan,
     trace: &Trace,
 ) -> Result<Positions, Unsupported> {
+    let mut measurements = MirEmissionMeasurements::default();
     let mut labels = HashMap::new();
     let mut ranges = Vec::new();
     let mut ends = Vec::new();
     let mut payload = storage;
-    for region in regions {
+    for (i, region) in regions.iter().enumerate() {
         trace.count("plan_region_visits", 1);
         let id = region.routine.id;
         let block = region.block.id;
         labels.entry(Label::Routine(id)).or_insert(payload);
         labels.insert(Label::Block(id, block), payload);
         let start = payload;
+        measurements.block_positions.insert((id, block), start);
         payload += region.width;
-        let mut end = Vec::new();
-        if !region.tail {
-            match region.block.terminator {
-                MirTerminator::Exit | MirTerminator::Return => end.push(Form::Return),
-                _ => {
-                    return Err(Unsupported::Terminator(Site {
-                        routine: id,
-                        block,
-                        op: None,
-                    }));
-                }
-            }
+        if matches!(region.block.terminator, MirTerminator::Branch { .. }) {
+            measurements.branch_positions.insert((id, block), payload);
         }
+        let next = regions
+            .get(i + 1)
+            .filter(|r| r.routine.id == id)
+            .map(|r| r.block.id);
+        let end = branch::transfers(region, next, payload, &measurements, branches)?;
         for form in &end {
+            if let Form::Bind(label) = form {
+                labels.insert(*label, payload);
+            }
             payload += usize::from(form.size_and_cycles().0);
         }
         ends.push(end);
         ranges.push((id, block, start..payload));
     }
     Ok(Positions {
+        measurements,
         labels,
         ranges,
         ends,
         payload,
     })
+}
+
+fn relax(
+    mir: &MirProgram,
+    regions: &[Region<'_>],
+    storage: usize,
+    trace: &Trace,
+) -> Result<Positions, Unsupported> {
+    let count = regions
+        .iter()
+        .filter(|r| matches!(r.block.terminator, MirTerminator::Branch { .. }))
+        .count();
+    let mut plan = MirBranchRelaxationPlan::default();
+    for _ in 0..=count.saturating_mul(2) {
+        trace.count("plan_relaxation_iterations", 1);
+        let current = positions(regions, storage, &plan, trace)?;
+        if extend_branch_relaxation_plan(mir, &current.measurements, &mut plan) {
+            continue;
+        }
+        let mut failure = None;
+        let target = self_enabling_target(mir, &current.measurements, &plan, |trial| {
+            trace.count("plan_shortening_trials", 1);
+            match positions(regions, storage, &trial, trace) {
+                Ok(p) => p.measurements,
+                Err(reason) => {
+                    failure = Some(reason);
+                    MirEmissionMeasurements::default()
+                }
+            }
+        });
+        if let Some(reason) = failure {
+            return Err(reason);
+        }
+        if let Some(target) = target {
+            plan.direct_targets.insert(target);
+            continue;
+        }
+        return Ok(current);
+    }
+    Err(Unsupported::Relaxation)
 }
 
 pub(super) fn resolve<'a>(
@@ -100,7 +143,7 @@ pub(super) fn resolve<'a>(
     let regions = select(mir, &layout)?;
     trace.count("plan_layout_solves", 1);
     let storage = usize::from(layout.storage_end - origin);
-    let positions = positions(&regions, storage, trace)?;
+    let positions = relax(mir, &regions, storage, trace)?;
     let base = u16::try_from(usize::from(origin) + positions.payload)
         .map_err(|_| Unsupported::Overflow)?;
     let mut layout = place(mir, origin, base)?;
