@@ -79,6 +79,11 @@ Follow one frame through [Main](main.act), [PlayTick](play.act),
 per running tick. Redrawing the screen leaves effects alone. Pause mutes
 all four voices and preserves their progress.
 
+The robot's `Motion` variant carries a phase while jumping and a countdown
+while travelling. Follow `Motion.Transport(ticksLeft)` from `PlayTick` to
+`Travel`, then see how the sound and color routines read the same countdown.
+The last destination survives arrival so the next trip advances to a new pad.
+
 `STEP` is a language keyword. [ROOM](room.act)
 expands a bounded record, then scans the 20 × 40 cells from bottom right
 to assign slots. The module paths select [PACK](practice/pack.act) for

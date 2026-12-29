@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from check import BUILD, ROOT, symbols
+from replay import MOTION_OFFSET, TRANSPORT, WALKING, motion
 
 
 class Atari:
@@ -21,6 +22,11 @@ class Atari:
         )
         listing = (BUILD / (stem + ".asm")).read_text()
         self.addr = symbols(listing, 0)
+        # The 64 CARD addresses in MACHINE.bitmap follow the loaded bytes.
+        # A check of the XEX length alone misses a collision with WorkFont.
+        bitmap_end = self.addr["MACHINE_bitmap"] + 64 * 2
+        if bitmap_end > 0x9800:
+            raise AssertionError(f"MACHINE.bitmap reaches ${bitmap_end - 1:04X}, past $97FF")
         for key, p in re.findall(
             r"^; ===== DATA (\S+) \$([0-9A-F]{4})", listing, re.MULTILINE
         ):
@@ -119,6 +125,9 @@ class Atari:
     def press_fire(self):
         self.run(0, fire=1)
         self.run(0)
+
+    def motion(self):
+        return motion(self.read(self.addr["PLAY_robot"], MOTION_OFFSET + 2))
 
     def state(self):
         data = self.read(0x3000, 0x7000)
@@ -222,7 +231,7 @@ def pause_and_redraw():
         redraw(atari)
         atari.command(select_button)
         atari.run(0, 1, 1)
-        if atari.read(addr["PLAY_robot"] + 8, 1)[0] != 255 or atari.state()[3] != 51:
+        if atari.motion()[0] != WALKING or atari.state()[3] != 51:
             raise AssertionError("Resume created a fire edge")
         redraw(atari)
     with Atari("game") as atari:
@@ -611,7 +620,8 @@ def progression(use_atari_art=False):
                 controlled(atari, stick, fire, decision)
                 frames += 1
                 if fire:
-                    travel = value("PLAY_transit")
+                    tag, payload = atari.motion()
+                    travel = payload if tag == TRANSPORT else 0
                     for _ in range(travel):
                         controlled(atari, 0, 0, decision)
                     frames += travel

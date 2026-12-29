@@ -27,6 +27,18 @@ values without starting the display. Preserve each enemy slot's identity
 when interpreting collision bits, even when an enemy moves or disappears
 during the tick.
 
+### What belongs to a movement state
+
+`PLAY.robot.state` occupies two bytes. The first selects a `Motion`
+constructor. The second holds the phase for `Jumping` or the ticks left
+for `Transport`. A landing switches to `Walking`, including when the jump
+has spent several frames at phase zero. The audio mixer can keep the jump
+sweep going after landing because it owns the envelope.
+
+A trip starts at `Transport(116)`. At 60 ticks left, `Travel` chooses a pad
+and moves the robot. The last pad belongs to the room and survives arrival.
+The next trip starts its search from that pad.
+
 ### Where artwork meets the display
 
 The module search path selects `PACK` and `ARTWORK` at build time. Both
@@ -169,8 +181,8 @@ The original Atari program runs **117 fuse updates over 116 transport
 frames**. Each iteration calls the fuse routine at `$8BF3` from `$8B7A`.
 On the last iteration the normal game loop resumes and calls it again
 from `$7F9D` before the clock advances. The Action! code matches this
-order. `PlayTick()` calls `Fuses()` before `Travel()`. When `transit`
-reaches zero, `Resolve()` calls `Fuses()` again.
+order. `Travel()` calls `Fuses()` on every tick. On the final tick it
+switches to `Walking` and calls `Resolve()`, which runs `Fuses()` again.
 
 No [built-in room](benchmarks/6502-mr-robot-feasibility/rooms.csv) contains
 both bombs and transporters. To exercise the boundary, a CPU comparison
@@ -185,9 +197,10 @@ three cases.
 | 2 | 1 | 0 | `Cell.Empty` | 0 |
 | 1 | 0 | 0 | `Cell.Empty` | 0 |
 
-Add these cases to the [VM tests](../tools/vm-runtime-tests/tests/mr_robot.rs)
-with `transit = 1`. The first catches a missing blast on arrival. The last
-checks that an expired fuse stays inactive and `burning` drops only once.
+The [VM tests](../tools/vm-runtime-tests/tests/mr_robot.rs) cover all three
+cases with `Motion.Transport(1)`. The first catches a missing blast on
+arrival. The last checks that an expired fuse stays inactive and `burning`
+drops only once.
 
 ## PAL timing for both graphics options
 
@@ -197,8 +210,13 @@ deterministic decision byte. GTIA supplied the contacts.
 
 | Artwork | Build | XEX bytes | Play ticks | Redraw checks | Missed deadlines | Peak elapsed VCOUNT | Approx. scanlines left |
 | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |
-| Sample | `-O2` | 21,202 | 38,481 | 393 | 0 | 147 in room 10 | 18 |
-| Datamost with DLIs | `-O3` | 24,885 | 38,315 | 392 | 0 | 154 in room 9 | 4 |
+| Sample | `-O2` | 21,915 | 38,481 | 393 | 0 | 147 in room 10 | 18 |
+| Datamost with DLIs | `-O3` | 25,601 | 38,315 | 392 | 0 | 154 in rooms 3 and 9 | 4 |
+
+With the Datamost artwork at the default `$3000` origin, the XEX loads
+through `$93F4`. Static arrays extend beyond it. The last one,
+`MACHINE.bitmap`, ends at `$955C`, leaving 675 bytes before the work font
+at `$9800`. The PAL monitor checks that boundary before starting the game.
 
 `MACHINE.Sample()` measures elapsed VCOUNT before waiting for the next
 vertical blank. A PAL frame spans 156 units of two scanlines each. The
@@ -218,6 +236,6 @@ The builds use different optimization levels and some routes differ.
 Compare each build with its own baseline. After a frame-loop change, run
 the [VM checks and both PAL progressions](../samples/mr-robot/README.md#build-and-test).
 Check collisions and redraws as well as peak time and missed deadlines.
-The six-scanline margin in rooms 3 and 9 makes the Datamost run particularly
+The four-scanline margin in rooms 3 and 9 makes the Datamost run particularly
 important. All four POKEY channels are in use. Any future music driver
 would need an explicit sharing policy and coordinated writes to `AUDCTL`.

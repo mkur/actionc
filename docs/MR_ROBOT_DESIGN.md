@@ -162,10 +162,12 @@ Write grid indices as `cells(row,column)` and report coordinates as
 indexing. Keep the decision to fall, stop or lose a life in the movement
 rule. This matters when an actor extends above the first row.
 
-Use a movement enum for walking, jumping, falling, climbing, sliding and
-transport. Keep direction, jump phase, last supported height and timed
-effects in separate fields. Walking and jumping can both occur while
-energized. Model the jump with integer displacements indexed by phase.
+Use the `Motion` variant for walking, jumping, falling, climbing, sliding
+and transport. Only `Jumping(phase)` has a jump phase. Phase zero still
+means the robot is airborne until it lands. Only `Transport(remaining)`
+has a travel countdown. Keep the last destination for the next trip.
+Direction, last supported height and effects such as the shield can span
+several states. Model the jump with integer displacements indexed by phase.
 Let surface rules handle treadmill direction, escalator motion, ladder
 alignment and trampoline launches. Keep the display origin consistent
 between `MACHINE` and the selected `ARTWORK` implementation.

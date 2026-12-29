@@ -8,6 +8,13 @@ mod support;
 #[path = "support/tn_symbols.rs"]
 mod symbols;
 
+// PLAY.Actor stores the stick, then a Motion constructor tag and its payload.
+const STICK_OFFSET: u16 = 8;
+const MOTION_OFFSET: u16 = STICK_OFFSET + 1;
+const WALKING: u8 = 1;
+const JUMPING: u8 = 2;
+const TRANSPORT: u8 = 6;
+
 struct Game {
     vm: CompilerVm,
     listing: String,
@@ -59,6 +66,15 @@ impl Game {
     }
     fn write(&mut self, addr: u16, n: u8) {
         self.vm.bus_mut().ram_mut().write(addr, n);
+    }
+    fn motion(&self) -> (u8, u8) {
+        let p = self.addr("PLAY_robot") + MOTION_OFFSET;
+        (self.read(p), self.read(p + 1))
+    }
+    fn set_motion(&mut self, tag: u8, payload: u8) {
+        let p = self.addr("PLAY_robot") + MOTION_OFFSET;
+        self.write(p, tag);
+        self.write(p + 1, payload);
     }
     fn until(&mut self, name: &str) {
         self.until_pc(symbols::routine_address(&self.listing, name));
@@ -331,7 +347,7 @@ fn spring_relaunches_and_bonus_life_is_optional() {
     game.advance(1);
     game.write(controls + 1, 0);
     game.advance(32);
-    assert_eq!(game.read(actor + 8), 31);
+    assert_eq!(game.motion(), (JUMPING, 31));
     assert_eq!(game.read(game.addr("PLAY_bounce")), 8);
     let center = game.addr("PLAY_springCenter");
     assert_eq!((game.read(center), game.read(center + 1)), (3, 19));
@@ -350,7 +366,7 @@ fn spring_relaunches_and_bonus_life_is_optional() {
     game.advance(1);
     game.write(actor + 4, 100); // Peak Y, 52 scanlines above this landing.
     game.advance(1);
-    assert_eq!(game.read(actor + 8), 31);
+    assert_eq!(game.motion(), (JUMPING, 31));
     assert_eq!(game.read(game.addr("PLAY_bounce")), 0);
 }
 
@@ -364,24 +380,50 @@ fn transport_advances_enemies_and_skips_the_entrance() {
     }
     game.until("DRIVER.Done");
     let controls = game.addr("DRIVER_input");
-    let transit = game.addr("PLAY_transit");
     game.write(game.addr("DRIVER_command"), 1);
     game.advance(1);
     game.write(controls + 1, 1);
     game.advance(1);
-    assert_eq!(game.read(transit), 116);
+    assert_eq!(game.motion(), (TRANSPORT, 116));
     game.write(controls + 1, 0);
     game.advance(56);
+    assert_eq!(game.motion(), (TRANSPORT, 60));
     assert_eq!(game.word("PLAY_robot"), 68);
-    game.advance(60);
-    assert_eq!(game.read(transit), 0);
+    game.advance(59);
+    assert_eq!(game.motion(), (TRANSPORT, 1));
+    game.advance(1);
+    assert_eq!(game.motion(), (WALKING, 0));
     assert_eq!(game.read(game.addr("PLAY_tick")), 118);
     game.advance(1);
     game.write(controls + 1, 1);
     game.advance(1);
-    assert_eq!(game.read(transit), 116);
+    assert_eq!(game.motion(), (TRANSPORT, 116));
     game.advance(56);
+    assert_eq!(game.motion(), (TRANSPORT, 60));
     assert_eq!(game.word("PLAY_robot"), 36);
+}
+
+#[test]
+fn arrival_updates_fuses_once_in_transit_and_once_during_resolution() {
+    // No built-in room has both a transporter and a bomb.
+    for (initial, remaining, tile, points) in [(22, 20, 10, 50), (2, 0, 0, 0), (1, 0, 0, 0)] {
+        let mut game = Game::new();
+        game.surface(19);
+        game.advance(1);
+        let fuse = game.addr("PLAY_fuse");
+        let score = game.word("PLAY_score");
+        game.write(fuse, initial);
+        game.set_motion(TRANSPORT, 1);
+        game.advance(1);
+        assert_eq!(game.motion(), (WALKING, 0));
+        assert_eq!(game.read(fuse), remaining);
+        assert_eq!(game.read(game.word("ROOM_cells") + 761), tile);
+        assert_eq!(game.word("PLAY_score"), score + points);
+        assert_eq!(
+            game.read(game.addr("PLAY_burning")),
+            u8::from(remaining > 0)
+        );
+    }
 }
 
 #[test]
@@ -426,7 +468,7 @@ fn practice_title_waits_for_release_and_consumes_fire() {
     game.input(7, 0, 0, 0);
     game.until("MACHINE.Sample");
     assert_eq!(game.read(game.addr("PLAY_tick")), 1);
-    assert_eq!(game.read(game.addr("PLAY_robot") + 8), 255, "no jump");
+    assert_eq!(game.motion(), (WALKING, 0), "no jump");
 }
 
 impl Game {
@@ -544,7 +586,7 @@ fn redraws_leave_overlapping_voices_alone_and_sound_off_cancels_them() {
         game.call("MACHINE.Paint");
         assert!(game.sound_writes().is_empty());
     }
-    game.write(game.addr("PLAY_robot") + 8, 30);
+    game.set_motion(JUMPING, 30);
     game.call("PLAY.ClearEvents");
     assert_eq!(
         game.update(),
@@ -552,10 +594,10 @@ fn redraws_leave_overlapping_voices_alone_and_sound_off_cancels_them() {
     );
 
     game.write(game.addr("PLAY_sound"), 0);
-    game.write(game.addr("PLAY_transit"), 116);
+    game.set_motion(TRANSPORT, 116);
     assert_eq!(game.update(), QUIET);
     game.write(game.addr("PLAY_sound"), 1);
-    game.write(game.addr("PLAY_transit"), 0);
+    game.set_motion(WALKING, 0);
     game.write(game.addr("PLAY_shield"), 0);
     assert_eq!(game.update(), QUIET);
 }
@@ -601,10 +643,9 @@ fn bonus_and_blast_death_play_their_pulses_before_room_change() {
 #[test]
 fn transporter_covers_the_walking_voice_for_both_halves() {
     let mut game = Game::with_audio_trace();
-    let transit = game.addr("PLAY_transit");
-    game.write(game.addr("PLAY_robot") + 9, 8);
+    game.write(game.addr("PLAY_robot") + STICK_OFFSET, 8);
     for (remaining, pitch) in [(116, 15), (61, 1), (60, 0), (1, 14)] {
-        game.write(transit, remaining);
+        game.set_motion(TRANSPORT, remaining);
         assert_eq!(
             game.update(),
             [Some((pitch, 0x80 | pitch)), None, None, None]
@@ -713,8 +754,8 @@ fn routine_costs<'a>(listing: &'a str, cycles: &[u64]) -> Vec<(u64, &'a str, usi
 fn practice_frame_cost() {
     let image = Game::practice_image();
     let bytes = image.object_bytes().len();
-    // Includes the disk-free title, trampoline and animated game-over screen.
-    assert!(bytes <= 15_550, "practice XEX grew to {bytes} bytes");
+    // Includes the disk-free title, checked Motion variants and game-over screen.
+    assert!(bytes <= 16_200, "practice XEX grew to {bytes} bytes");
     for (actors, play_limit, draw_limit, peak_limit) in [
         (false, 365_000, 130_000, 9_000),
         (true, 435_000, 540_000, 17_300),

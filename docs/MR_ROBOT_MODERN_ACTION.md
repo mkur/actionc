@@ -4,12 +4,14 @@
 
 Use Mr. Robot to show how expressive Modern Action! can be on a 6502 and to
 measure what those abstractions cost. The sample already uses named modules,
-records, enums, a two-dimensional grid and explicit input for each tick.
-Keep those boundaries. Start with rules whose meaning becomes clearer when
-expressed as a value, a pattern or a group of related fields.
+records, enums, a movement variant, a two-dimensional grid and explicit
+input for each tick. Keep those boundaries. Start with rules whose meaning
+becomes clearer when expressed as a value, a pattern or a group of related
+fields.
 
-The snippets below are proposed refactorings. They have not been compiled
-or benchmarked. The measurements at the end describe the existing game.
+The snippets below are proposed refactorings. The measurements at the end
+describe the earlier baseline. See the [current PAL results](MR_ROBOT_ABSTRACTIONS.md#pal-timing-for-both-graphics-options)
+for the version with the movement variant.
 
 ## 1. Express movement decisions as values
 
@@ -151,10 +153,6 @@ TYPE Session=[
   BYTE lives,sound
 ]
 
-TYPE TransportState=[
-  BYTE remaining,destination
-]
-
 TYPE PlayerEffects=[
   BYTE shield,magnetic,bounce
   INT pull
@@ -166,12 +164,14 @@ TYPE ContactInfo=[
 ]
 ```
 
-Use static instances such as `gameSession.lives`, `effects.shield`,
-`transport.remaining` and `contact.floor`. Keep the terrain light count
-distinct from the transport countdown. Preserve the points at which contact
-values are refreshed. A fresh grid read on every use could change the order
-of landing and collection. Measure the cost of any record passed by value
-inside the frame loop.
+Use static instances such as `gameSession.lives`, `effects.shield` and
+`contact.floor`. The movement variant already separates the lifetimes of
+`Motion.Transport(remaining)` and the room's last destination. The countdown
+ends on arrival and the destination survives for the next trip.
+
+Preserve the points at which contact values are refreshed. A fresh grid
+read on every use could change the order of landing and collection.
+Measure the cost of any record passed by value inside the frame loop.
 
 ## 6. Choose features by purpose
 
@@ -210,8 +210,7 @@ and options before comparing a refactoring against it.
    routines in the assembly listing.
 2. Run the [VM tests](../tools/vm-runtime-tests/tests/mr_robot.rs).
    Update any test probes that depend on renamed symbols or field offsets.
-   Preserve the transport and fuse timing described in the abstraction
-   review until the open question there is resolved.
+   Preserve the [two fuse updates on arrival](MR_ROBOT_ABSTRACTIONS.md#preserve-both-fuse-updates-on-arrival).
 3. Follow the [build and replay instructions](../samples/mr-robot/README.md#build-and-test).
    Compare room completion, collision inputs, redraws, peak elapsed VCOUNT
    and missed deadlines. Record which packs and routes were exercised.

@@ -4,6 +4,16 @@ import struct
 
 from pack import audit
 
+# PLAY.Actor has four INTs and the stick before the Motion tag and payload.
+MOTION_OFFSET = 9
+WALKING, JUMPING, TRANSPORT = 1, 2, 6
+
+
+def motion(data, actor=0):
+    tag, payload = struct.unpack_from("BB", data, actor + MOTION_OFFSET)
+    audit.check(WALKING <= tag <= TRANSPORT, f"Bad motion tag {tag}")
+    return tag, payload
+
 
 def voices(memory):
     """Compare POKEY control and pitch, ignoring stale dividers on silent channels."""
@@ -74,13 +84,16 @@ def trace(driver, game, room, steps, *, complete=False):
         driver.until("DRIVER.Done")
         prefix = f"Room {room}, tick {tick}, inputs {inputs.hex()}"
         # The original waits inside its transporter routine for 116 frames.
-        if original.transport_audio or driver.byte("PLAY_transit"):
-            audit.check(len(original.transport_audio) == driver.byte("PLAY_transit") == 116,
+        tag, payload = motion(ram, a["PLAY_robot"])
+        if original.transport_audio or tag == TRANSPORT:
+            audit.check(tag == TRANSPORT and len(original.transport_audio) == payload == 116,
                         f"{prefix} transport start")
             for frame, audio in enumerate(original.transport_audio, 1):
                 audit.check(voices(ram) == audio, f"{prefix} transport sound {frame}")
                 driver.until("DRIVER.Done")
-            audit.check(not driver.byte("PLAY_transit"), "Transport duration")
+                tag, payload = motion(ram, a["PLAY_robot"])
+                expected_motion = (TRANSPORT, 116 - frame) if frame < 116 else (WALKING, 0)
+                audit.check((tag, payload) == expected_motion, f"{prefix} transport frame {frame}")
         actual = driver.byte("DRIVER_result")
         audit.check(
             actual == expected, f"{prefix} outcome {actual} expected {expected}"
@@ -92,7 +105,8 @@ def trace(driver, game, room, steps, *, complete=False):
         actual_audio, expected_audio = voices(ram), voices(m)
         audit.check(actual_audio == expected_audio,
                     f"{prefix} sound {actual_audio} expected {expected_audio}")
-        x, y, phase = struct.unpack_from("<hh4xB", ram, a["PLAY_robot"])
+        x, y = struct.unpack_from("<hh", ram, a["PLAY_robot"])
+        phase = payload if tag == JUMPING else 255  # Original's inactive jump byte.
         for field, value, want in (
             ("x", x, m[0xAB] - 44),
             ("y", y, m[0xAC] - 72),

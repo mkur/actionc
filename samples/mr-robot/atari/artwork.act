@@ -168,7 +168,8 @@ BYTE FUNC Pose()
 
   CASE PLAY.robot.state OF
   WHEN PLAY.Motion.Climbing THEN RETURN(18+((BYTE(PLAY.robot.y) RSH 2) & 1))
-  WHEN PLAY.Motion.Jumping,PLAY.Motion.Falling THEN index=3
+  WHEN PLAY.Motion.Jumping(_) THEN index=3
+  WHEN PLAY.Motion.Falling THEN index=3
   WHEN PLAY.Motion.Sliding THEN index=8
   ELSE
     IF PLAY.robot.stick & PLAY.HorizontalMask THEN
