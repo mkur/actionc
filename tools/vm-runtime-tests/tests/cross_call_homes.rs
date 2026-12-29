@@ -248,9 +248,18 @@ fn tn_print_digit_preserves_result_when_dead_divisor_is_clobbered() {
 }
 
 #[test]
-fn live_call_homes_preserve_values_between_alternating_subtrees() {
+fn live_call_homes_preserve_values_between_alternating_subtrees_standalone() {
+    check_live_call_homes_preserve_values_between_alternating_subtrees(&[Runtime::Standalone]);
+}
+
+#[test]
+fn live_call_homes_preserve_values_between_alternating_subtrees_cartridge() {
+    check_live_call_homes_preserve_values_between_alternating_subtrees(&[Runtime::ActionCart]);
+}
+
+fn check_live_call_homes_preserve_values_between_alternating_subtrees(runtimes: &[Runtime]) {
     let lf = include_str!("../../../fixtures/runtime/live_call_homes.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for enabled in [false, true] {
             let mut expected_image = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {

@@ -918,7 +918,43 @@ mod tests {
     }
 
     #[test]
+    fn deferred_helpers_still_require_disjoint_parameter_storage() {
+        let mut p = source("PROC Echo(CARD x) RETURN");
+        bind(&mut p, MirParamHome::ZeroPage(MirFixedZpSlot(0xe2)));
+        p.routines[0].frame.fixed_zero_page.extend([
+            MirFixedZpSlot(0xe2), MirFixedZpSlot(0xe3),
+        ]);
+        p.runtime_helpers.push(super::super::materialize::deferred_helper_decl(
+            MirRuntimeHelper::Mul,
+        ));
+        let verify = |program: &MirProgram| super::super::verify::verify_before_helper_resolution(
+            program, MirPhase::PostMaterialization, 0x3000,
+        );
+        verify(&p).unwrap();
+        p.globals.push(MirGlobal {
+            id: crate::nir::SymbolId(999),
+            name: "reserved".into(),
+            kind: "byte".into(),
+            width: Some(MirWidth::Byte),
+            storage_size: 1,
+            backing: MirGlobalBacking::Absolute(0xe3),
+            init: None,
+        });
+        let errors = verify(&p).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("source-owned storage")));
+    }
+
+    #[test]
     fn later_trials_keep_the_exact_selected_input_and_executable() {
+        check_later_trials_keep_the_exact_selected_input_and_executable(crate::runtime::Runtime::ActionCart);
+    }
+
+    #[test]
+    fn later_trials_keep_the_exact_selected_input_and_executable_standalone() {
+        check_later_trials_keep_the_exact_selected_input_and_executable(crate::runtime::Runtime::Standalone);
+    }
+
+    fn check_later_trials_keep_the_exact_selected_input_and_executable(runtime: crate::runtime::Runtime) {
         let ast = crate::parser::parse(
             &crate::lexer::tokenize(
                 &include_str!("../../fixtures/runtime/parameter_registers.act")
@@ -939,7 +975,6 @@ mod tests {
             enable_parameter_argument_handoff: true,
             ..super::super::Mir6502Config::optimized()
         };
-        let runtime = crate::runtime::Runtime::ActionCart;
         for leaf_path in 0..3 {
             let session = super::super::trace::Mir6502Trace::default();
             let trace = session.context();
@@ -1049,6 +1084,15 @@ mod tests {
 
     #[test]
     fn invalid_and_growing_trials_restore_the_complete_fallback() {
+        check_invalid_and_growing_trials_restore_the_complete_fallback(crate::runtime::Runtime::ActionCart);
+    }
+
+    #[test]
+    fn invalid_and_growing_trials_restore_the_complete_fallback_standalone() {
+        check_invalid_and_growing_trials_restore_the_complete_fallback(crate::runtime::Runtime::Standalone);
+    }
+
+    fn check_invalid_and_growing_trials_restore_the_complete_fallback(runtime: crate::runtime::Runtime) {
         let ast = crate::parser::parse(
             &crate::lexer::tokenize("CARD FUNC Echo(CARD x) RETURN(x)").unwrap(),
         )
@@ -1065,7 +1109,7 @@ mod tests {
                 &nir,
                 0x3000,
                 &config,
-                crate::runtime::Runtime::ActionCart,
+                runtime,
                 &trace,
             )
             .unwrap();
@@ -1073,7 +1117,7 @@ mod tests {
                 &nir,
                 program,
                 0x3000,
-                crate::runtime::Runtime::ActionCart,
+                runtime,
                 &trace,
             )
             .unwrap();
@@ -1096,7 +1140,7 @@ mod tests {
                 "parameter-homes",
                 &config,
                 0x3000,
-                crate::runtime::Runtime::ActionCart,
+                runtime,
                 &trace,
             );
             assert_eq!(result.executable.output, expected);

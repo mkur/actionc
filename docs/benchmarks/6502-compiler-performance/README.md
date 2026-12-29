@@ -168,3 +168,41 @@ for 3.8% and 1.6% inclusive. Graph construction accounts for 5.0% and
 4.8% across *all* consumers. Placement proposals account for 32.3% and
 44.8%. This favors investigating placement before retaining more solver
 state or caching callee graphs.
+
+## 6. Placement trials
+
+In G, 1,387 game and 539 TN worker samples were inside a resumed
+placement image. The table counts inclusive frames within proposals.
+Verification can run during emission, so the columns overlap.
+
+| Standalone `-O2` | Resume core | Callee exits | Verify bindings | Emit with layout | Prefix hits / executions |
+|---|---:|---:|---:|---:|---:|
+| Full game | 439 | 328 | 229 | 250 | 581 / 429 |
+| TN | 161 | 199 | 138 | 118 | 66 / 225 |
+
+Prefix counts cover the full compile. The game accepted a parameter
+placement and a cross-call placement. TN accepted a cross-call placement.
+A separate run compared the whole MIR program, entry stage and origin at
+each construction of `ResidenceCalls`. There were 18 distinct inputs for
+33 requests in the game and 14 for 27 in TN. Repeats include different
+owners and verification boundaries. These totals overstate how often a
+single immutable input could safely serve both clients.
+
+The clearest repeats were two checks of the same candidate with deferred
+helpers. The verifier already waits for resolved bindings to validate
+residence in this case. H uses that same condition before computing the
+call facts. Every structural and storage check still runs. No cache,
+program comparison or cross-trial state is needed in the compiler.
+
+H removes four of the 33 constructions in the game and two of 27 in TN.
+That saves 796 and 434 routine-summary visits, 428,706 and 173,982
+allocation requests, and 107,831,572 and 47,139,922 requested bytes.
+Peak live bytes remain unchanged. The paired medians fall from 5.568 to
+5.508 s and 1.599 to 1.576 s.
+
+All four focused verifier and placement tests passed. They cover
+conflicting reservations with deferred helpers, final helper resolution,
+smaller, equal, larger and invalid proposals, and successful selection
+followed by rejection. Rollback preserves the selected input, emitted
+output, memory, costs and trace snapshot. Both standalone parameter and
+cross-call home checks passed, as did the output and decision comparisons.

@@ -321,7 +321,12 @@ impl MirVerifier<'_> {
             let stage = if self.phase == MirPhase::PreMaterialization {
                 MirCalleeEntryStage::PlannedCapture
             } else { MirCalleeEntryStage::ActualEntry };
-            let needs_calls = self.phase != MirPhase::PreMaterialization && program.routines.iter().any(|r|
+            // Before helper resolution the structural and storage checks still
+            // run, but deferred bindings cannot supply residence facts yet.
+            let check_residence = self.phase != MirPhase::PreMaterialization
+                && (self.bindings_ready || !program.runtime_helpers.iter()
+                    .any(|d| matches!(d.target, MirRuntimeHelperTarget::Deferred)));
+            let needs_calls = check_residence && program.routines.iter().any(|r|
                 (r.frame.parameter_homes.is_some() || r.frame.local_homes.is_some()) && r.frame.parameter_handoff.is_none()
                 && (!r.frame.block_reviews.is_empty() || r.blocks.iter().flat_map(|b| &b.ops)
                     .any(|op| matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. }))));
@@ -329,8 +334,7 @@ impl MirVerifier<'_> {
             let addresses = super::analysis::storage_ownership::ObjectAddressControl::for_home_placement(program);
             for routine in &program.routines {
                 self.diagnostics.extend(super::parameter_homes::verify_storage_with_address_control(program, routine, stage, &addresses));
-                if self.phase != MirPhase::PreMaterialization && (self.bindings_ready
-                    || !program.runtime_helpers.iter().any(|d| matches!(d.target, MirRuntimeHelperTarget::Deferred))) {
+                if check_residence {
                     self.diagnostics.extend(super::parameter_homes::verify_residence(routine, calls.as_mut(), Some(&addresses)));
                 }
             }
