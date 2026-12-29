@@ -18,17 +18,21 @@ def capture(work, label, final):
     build = work / label
     for case, goal, args in jobs(work, final):
         out = build / goal / case
-        out.mkdir(parents=True)
-        result = run([build/'actionc', *args, '--listing', out/'listing', '-o', out/'xex'],
-                     stderr=sp.PIPE)
-        (out/'diagnostics').write_bytes(result.stderr)
-        cmd = [build/'actionc-emit', '--profile', 'modern', '--backend', 'mir6502',
-               *args[2:], '--trace-mir6502', out/'trace', '--trace-routine', 'r0',
-               '--trace-max-bytes', str(512 << 20), '--emit-load']
-        result = run(cmd, stdout=sp.PIPE, stderr=sp.PIPE)
-        check_bytes(result.stdout, out/'xex')
-        (out/'trace.log').write_bytes(result.stderr)
-        dump(out/'input.json', dict(args=args, inputs=matrix.digest(work/'inputs.csv')))
+        capture_case(build, out, args, matrix.digest(work/'inputs.csv'))
+
+
+def capture_case(build, out, args, inputs):
+    out.mkdir(parents=True)
+    result = run([build/'actionc', *args, '--listing', out/'listing', '-o', out/'xex'],
+                 stderr=sp.PIPE)
+    (out/'diagnostics').write_bytes(result.stderr)
+    cmd = [build/'actionc-emit', '--profile', 'modern', '--backend', 'mir6502',
+           *args[2:], '--trace-mir6502', out/'trace', '--trace-routine', 'r0',
+           '--trace-max-bytes', str(512 << 20), '--emit-load']
+    result = run(cmd, stdout=sp.PIPE, stderr=sp.PIPE)
+    check_bytes(result.stdout, out/'xex')
+    (out/'trace.log').write_bytes(result.stderr)
+    dump(out/'input.json', dict(args=args, inputs=inputs))
 
 
 def artifacts(work, label, final):

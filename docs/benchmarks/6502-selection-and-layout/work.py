@@ -8,6 +8,7 @@ from compare import dump, events, jobs, manifest, matrix
 CORE = ('form_selection_passes', 'routines_lowered', 'prefix_hits', 'prefix_executions')
 LAYOUT = ('layout_solves', 'layout_iterations', 'relaxation_iterations', 'sizing_walks',
           'byte_encodings', 'code_regions_visited')
+PLAN = ('selector_plan_measurements', 'plan_form_passes', 'plan_layout_solves')
 REUSE = ('selection_winner_reuses', 'winner_cost_reuses')
 STRUCTURAL = {'core-materialization', 'core-with-helpers', 'candidate-materialization',
               'source-materialization', 'baseline-materialization', 'fallback-or-selected-replay',
@@ -42,6 +43,7 @@ def audit(out):
     m = manifest(out)
     expected = Counter(m['work'])
     starts, cores, pending, executions = {}, {}, {}, {}
+    planned = {}
     counts, records = Counter(), []
 
     def record(kind, reason):
@@ -81,6 +83,13 @@ def audit(out):
                 start = starts[a]
                 reason = start['purpose'] if start['stage'] == 'emission-request' else 'selector-view'
                 pending[a] = record('selector', reason)
+            elif site == 'selector_plan_measurements':
+                r = pending.pop(a)
+                r.update(status='planned', selector_plan_measurements=1)
+                planned[a] = r
+            elif site in PLAN:
+                assert site not in planned[a]
+                planned[a][site] = 1
             elif site == 'selector_measurement_hits':
                 pending.pop(a)['status'] = 'hit'
             else:
@@ -89,7 +98,7 @@ def audit(out):
             counts['occupied_end'] = d['occupied_end']
     assert not pending and all('status' in r for r in executions.values())
     occupied_end = counts.pop('occupied_end')
-    for key in counts.keys() | set(CORE + LAYOUT + REUSE):
+    for key in counts.keys() | set(CORE + LAYOUT + REUSE + PLAN):
         assert counts[key] == expected[key], (key, counts[key], expected[key])
     assert len(cores) == expected['materializations']
     assert len(executions) == expected['emission_invocations']
@@ -99,7 +108,8 @@ def audit(out):
     assert all(r['form_selection_passes'] == 1 for r in cores.values())
     assert all(r['byte_encodings'] == r['layout_solves'] == 1 for r in executions.values())
     assert counts['selector_measurement_requests'] == (
-        counts['selector_measurement_hits'] + sum(r['kind'] == 'selector' for r in executions.values()))
+        counts['selector_measurement_hits'] + counts['selector_plan_measurements']
+        + sum(r['kind'] == 'selector' for r in executions.values()))
     dump(out/'ledger.json', records)
     return records, occupied_end
 
@@ -116,7 +126,10 @@ def main():
         out = base/goal/case
         records, end = audit(out)
         keys = ('materializations', *CORE, 'selector_measurement_requests',
-                'selector_measurement_hits', *REUSE, 'emission_invocations', *LAYOUT)
+                'selector_measurement_hits', *REUSE, 'emission_invocations', *LAYOUT,
+                *PLAN, 'plan_coverage_checks', 'x_plan_unsupported', 'plan_layout_iterations',
+                'plan_relaxation_iterations', 'plan_region_visits', 'plan_dependency_visits',
+                'plan_shortening_trials', 'plan_reselected_blocks')
         counts = Counter(manifest(out)['work'])
         totals.append(dict(case=case, goal=goal, occupied_end=end,
                            **{k: counts[k] for k in keys},
@@ -128,7 +141,7 @@ def main():
             values = groups.setdefault(key, Counter())
             values['requests'] += 1
             values['hits'] += r.get('status') == 'hit' or r['kind'] == 'reuse'
-            for k in (*CORE, *LAYOUT):
+            for k in (*CORE, *LAYOUT, *PLAN):
                 values[k] += r.get(k, 0)
         for (kind, caller, reason), group in groups.items():
             rows.append(dict(case=case, goal=goal, kind=kind, caller=caller, reason=reason, **group))
