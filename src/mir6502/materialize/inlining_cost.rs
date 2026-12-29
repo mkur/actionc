@@ -119,9 +119,12 @@ impl Image {
     pub(super) fn estimate_growth(
         &self,
         caller: &MirRoutine,
-        template: &MirRoutine,
+        leaf: &crate::mir6502::analysis::leaf_routines::LeafRoutine,
         sites: usize,
+        boolean_values: bool,
     ) -> Option<usize> {
+        use crate::mir6502::analysis::boolean_returns;
+        let template = &leaf.routine;
         let callee = template.id;
         for block in &caller.blocks {
             for (index, op) in block.ops.iter().enumerate() {
@@ -178,22 +181,28 @@ impl Image {
                 pc += size;
             }
         }
-        // A straight-line Boolean template with two emitted returns
-        // gained shared exits. Inlining replaces Return with a jump to
-        // the caller's continuation, losing that terminal optimization.
-        // Price the numeric comparisons that the clone will materialize.
+        // A terminal Boolean tree can retain its shared outcomes in a
+        // clone only when every site supplies the proved byte capture.
         if returns == 2
             && let [block] = template.blocks.as_slice()
-            && crate::mir6502::analysis::boolean_returns::return_candidate(block)
+            && boolean_returns::return_candidate(block)
         {
-            let leaves = block.ops.iter().filter(|op| matches!(op, MirOp::Compare { .. })).count();
-            // n loads, n comparisons, n-1 logical operations and one store.
-            if leaves >= 2 && block.ops.len() == 3 * leaves {
-                // CMP #k, branch, two LDA # / STA abs arms and a JMP.
-                const TEST: usize = 2 + 2 + 2 * (2 + 3) + 3;
-                // Reload the parameter, combine the two spill bytes, store.
-                const COMBINE: usize = 2 + 3 + 3 + 2;
-                body = body.max(leaves * TEST + (leaves - 1) * COMBINE);
+            if boolean_values && let Some(leaves) = boolean_returns::clone_leaf_count(leaf, caller) {
+                const CAPTURE: usize = 3;
+                const TEST: usize = 2 + 2; // CMP #k and branch
+                const OUTCOMES: usize = 2 * 2 + 3; // two LDA # and one JMP
+                const RESULT: usize = 2 + 3 + 3; // STA $A0 and continuation transport
+                body = body.max(CAPTURE + leaves * TEST + OUTCOMES + RESULT);
+            } else {
+                // Keep the eager estimate when capture or result delivery is uncertain.
+                let leaves = block.ops.iter().filter(|op| matches!(op, MirOp::Compare { .. })).count();
+                if leaves >= 2 && block.ops.len() == 3 * leaves {
+                    // CMP #k, branch, two LDA # / STA abs arms and a JMP.
+                    const TEST: usize = 2 + 2 + 2 * (2 + 3) + 3;
+                    // Reload the parameter, combine the two spill bytes, store.
+                    const COMBINE: usize = 2 + 3 + 3 + 2;
+                    body = body.max(leaves * TEST + (leaves - 1) * COMBINE);
+                }
             }
         }
         // Credit each removed JSR and up to one absolute store/reload pair

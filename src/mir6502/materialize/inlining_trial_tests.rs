@@ -1,13 +1,14 @@
-// With separate input and output storage the byte disjunction exceeds the
-// automatic growth limit. Map is a profitable control with the same arity.
-const EXPENSIVE: &str = "BYTE input,output BYTE FUNC Either(BYTE x) RETURN(x=3 OR x=9)
+const PAIR: &str = "BYTE input,output BYTE FUNC Either(BYTE x) RETURN(x=3 OR x=9)
      PROC Main() output=Either(input) RETURN";
+// An eager XOR leaf exceeds the automatic budget independently of Boolean lowering.
+const EXPENSIVE: &str = "BYTE input,output BYTE FUNC Parity(BYTE x) RETURN((x=3) XOR (x=9) XOR (x=11))
+     PROC Main() output=Parity(input) RETURN";
 const MIXED: &str = "BYTE input,output
      BYTE FUNC Map(BYTE value)
        IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI
      RETURN(value LSH 1)
-     BYTE FUNC Either(BYTE x) RETURN(x=3 OR x=9)
-     PROC Main() output=Map(input) output=Either(output) RETURN";
+     BYTE FUNC Parity(BYTE x) RETURN((x=3) XOR (x=9) XOR (x=11))
+     PROC Main() output=Map(input) output=Parity(output+1) RETURN";
 
 fn modern_trial_program(source: &str) -> MirProgram {
     use crate::{lexer, mir6502, nir, parser, semantic};
@@ -95,13 +96,13 @@ fn inline_trial_costs_and_returned_program_follow_the_winner() {
 fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
     use crate::mir6502::trace::Mir6502Trace;
     for (expr, sites) in [
-        ("Either(input)", 1),
-        ("Either(input) OR Either(input)", 2),
-        ("Either(7)", 0),
-        ("Either(input+1)", 0),
+        ("Parity(input)", 1),
+        ("Parity(input) OR Parity(input)", 2),
+        ("Parity(7)", 0),
+        ("Parity(input+1)", 0),
     ] {
         let session = Mir6502Trace::default();
-        let source = EXPENSIVE.replace("Either(input)", expr);
+        let source = EXPENSIVE.replace("Parity(input)", expr);
         inline_trial::<false>(&source, &session.context());
         let events = session.events();
         let event = |name| &events.iter().find(|e| e.kind == name).unwrap().data;
@@ -111,17 +112,16 @@ fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
         } else {
             assert_eq!(estimate["sites"], sites);
             let growth = estimate["estimated_growth_bytes"].as_u64().unwrap();
-            assert!(growth > estimate["allowance_bytes"].as_u64().unwrap());
+            assert!(growth > estimate["allowance_bytes"].as_u64().unwrap(), "{estimate}");
             let actual = event("inline-selection");
             assert_eq!(actual["outcome"], "declined-growth-budget");
             assert!(growth <= actual["growth_bytes"].as_u64().unwrap());
         }
     }
-    // Explicit requests always get measured. A shared-return callee is
-    // faster than the numeric expression copied into the caller.
-    for (enabled, expected) in [(false, "applied"), (true, "declined-non-improvement")] {
+    // Explicit requests always get measured under both lowering policies.
+    for (enabled, expected) in [(false, "applied"), (true, "applied")] {
         let session = Mir6502Trace::default();
-        let program = modern_trial_program(&EXPENSIVE.replace("BYTE FUNC", "INLINE BYTE FUNC"));
+        let program = modern_trial_program(&PAIR.replace("BYTE FUNC", "INLINE BYTE FUNC"));
         let census = analyze(&program);
         let config = Mir6502Config { enable_boolean_returns: enabled, ..Mir6502Config::optimized() };
         let winner = select::<true>(&crate::mir6502::selection::Driver::default(),
@@ -132,7 +132,7 @@ fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
         assert_eq!(session.manifest()["work"]["inline_trials"], 1);
         let decision = events.iter().find(|e| e.kind == "inline-selection").unwrap();
         assert_eq!(decision.data["outcome"], expected);
-        assert_eq!(calls_to(&winner, RoutineId(0)), usize::from(enabled));
+        assert_eq!(calls_to(&winner, RoutineId(0)), usize::from(expected != "applied"));
     }
 }
 
@@ -142,15 +142,16 @@ fn inline_early_declines_preserve_the_search_window() {
     // The final small leaf would win a full trial. Skipping the first
     // sixteen groups must not promote it into the search window.
     let mut source = String::from(
-        "BYTE input,output BYTE FUNC Either(BYTE x) RETURN(x=3 OR x=9)
+        "BYTE input,output BYTE FUNC Parity(BYTE x) RETURN((x=3) XOR (x=9) XOR (x=11))
          BYTE FUNC Small(BYTE x) RETURN(x+1) ",
     );
     for n in 0..MAX_TRIALS {
-        source.push_str(&format!("PROC Caller{n}() output=Either(input) RETURN "));
+        source.push_str(&format!("PROC Caller{n}() output=Parity(input) RETURN "));
     }
     source.push_str("PROC Main() output=Small(input) RETURN");
     let session = Mir6502Trace::default();
     let result = inline_trial::<true>(&source, &session.context());
+    assert_eq!(result, inline_trial::<false>(&source, &Mir6502Trace::default().context()));
     let work = &session.manifest()["work"];
     assert_eq!(work["inline_early_declines"], MAX_TRIALS);
     assert!(work["inline_trials"].is_null());
@@ -166,9 +167,9 @@ fn inline_early_declines_preserve_the_search_window() {
 fn inline_early_decline_still_allows_later_profitable_groups() {
     use crate::mir6502::trace::Mir6502Trace;
     let source = "BYTE a,b,c
-        BYTE FUNC Either(BYTE x) RETURN(x=3 OR x=9)
+        BYTE FUNC Parity(BYTE x) RETURN((x=3) XOR (x=9) XOR (x=11))
         BYTE FUNC Small(BYTE x) RETURN(x+1)
-        PROC Main() b=Either(a) c=Small(a) RETURN";
+        PROC Main() b=Parity(a) c=Small(a) RETURN";
     let session = Mir6502Trace::default();
     let winner = inline_trial::<true>(source, &session.context());
     let control = inline_trial::<false>(source, &Mir6502Trace::default().context());
@@ -205,7 +206,7 @@ fn speed_expands_an_automatic_group_after_the_estimate_and_replays_the_winner() 
 fn bounded_inline_trials_do_not_multiply_family_batches() {
     use crate::mir6502::selection::{Driver, Family};
     use crate::mir6502::trace::Trace;
-    for source in [EXPENSIVE, MIXED, SOURCE, "PROC Main() RETURN"] {
+    for source in [PAIR, EXPENSIVE, MIXED, SOURCE, "PROC Main() RETURN"] {
         let p = modern_trial_program(source);
         let counts = std::rc::Rc::new(std::cell::RefCell::new(BTreeMap::new()));
         let trace = Trace::with_counts(counts.clone());
@@ -256,9 +257,9 @@ fn boolean_clone_preserves_result_slot_and_remapped_value() {
     };
     for requested in [false, true] {
         let text = if requested {
-            EXPENSIVE.replace("BYTE FUNC", "INLINE BYTE FUNC")
+            PAIR.replace("BYTE FUNC", "INLINE BYTE FUNC")
         } else {
-            EXPENSIVE.into()
+            PAIR.into()
         };
         let mut p = modern_trial_program(&text);
         let census = analyze(&p);
@@ -267,7 +268,7 @@ fn boolean_clone_preserves_result_slot_and_remapped_value() {
         let r = &mut p.routines[1];
         lower_block_arguments(r).unwrap();
         let mut stats = MirPeepholeStats::default();
-        boolean_returns::expand_trees::<true>(r, &inputs, &mut stats);
+        boolean_returns::expand(r, &inputs, &mut stats);
         assert_eq!(
             stats.count_for(r.id, "boolean-value-selected"),
             1,
@@ -309,4 +310,67 @@ fn boolean_clone_preserves_result_slot_and_remapped_value() {
             2
         );
     }
+}
+
+#[test]
+fn shared_boolean_clones_reach_the_linked_trial_for_every_dynamic_site() {
+    use crate::mir6502::trace::Mir6502Trace;
+    for (expr, sites) in [("Either(input)", 1), ("Either(input) OR Either(input)", 2)] {
+        let source = PAIR.replace("Either(input)", expr);
+        let session = Mir6502Trace::default();
+        let winner = inline_trial::<true>(&source, &session.context());
+        let reference = inline_trial::<false>(&source, &Mir6502Trace::default().context());
+        assert_eq!(winner, reference);
+        let events = session.events();
+        let event = |name| &events.iter().find(|e| e.kind == name).unwrap().data;
+        let estimate = event("inline-growth-estimate");
+        let actual = event("inline-selection");
+        assert_eq!(estimate["sites"], sites);
+        assert_eq!(
+            estimate["estimated_growth_bytes"],
+            17 * sites,
+            "{estimate} {actual}"
+        );
+        let expected = if sites == 1 {
+            "applied"
+        } else {
+            "declined-non-improvement"
+        };
+        assert_eq!(actual["outcome"], expected, "{expr} {actual}");
+        assert_eq!(
+            calls_to(&winner, RoutineId(0)),
+            if sites == 1 { 0 } else { 2 }
+        );
+        let work = &session.manifest()["work"];
+        assert_eq!(work["inline_trials"], 1);
+        assert_eq!(work["materializations"], 2);
+        assert_eq!(work["inline_winner_reuses"], 1);
+        assert!(work["inline_early_declines"].is_null());
+    }
+}
+
+#[test]
+fn clone_estimate_requires_result_transport_at_every_site() {
+    use crate::mir6502::analysis::boolean_returns::clone_leaf_count;
+    let mut p =
+        modern_trial_program(&PAIR.replace("Either(input)", "Either(input) OR Either(input)"));
+    let census = analyze(&p);
+    let leaf = &census.leaves[&RoutineId(0)];
+    let caller = &mut p.routines[1];
+    assert_eq!(clone_leaf_count(leaf, caller), Some(2));
+    let result = caller
+        .blocks
+        .iter_mut()
+        .flat_map(|b| &mut b.ops)
+        .filter_map(|op| {
+            if let MirOp::Call { result, .. } = op {
+                Some(result)
+            } else {
+                None
+            }
+        })
+        .nth(1)
+        .unwrap();
+    *result = None;
+    assert_eq!(clone_leaf_count(leaf, caller), None);
 }

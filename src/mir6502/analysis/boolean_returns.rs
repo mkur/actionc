@@ -310,6 +310,106 @@ pub(in crate::mir6502) fn root_flow(
         })
 }
 
+/// Estimate only complete parameter trees with the same single-byte
+/// capture and result transport used by automatic leaf expansion.
+pub(in crate::mir6502) fn clone_leaf_count(
+    leaf: &super::leaf_routines::LeafRoutine,
+    caller: &MirRoutine,
+) -> Option<usize> {
+    use super::{prehome::PreHomeAnalysisSnapshot, sites::MirRoutineGeneration};
+    let template = &leaf.routine;
+    let [b] = template.blocks.as_slice() else {
+        return None;
+    };
+    let [
+        super::leaf_routines::LeafParam {
+            id,
+            offset: 0,
+            width: MirWidth::Byte,
+        },
+    ] = leaf.params.as_slice()
+    else {
+        return None;
+    };
+    if leaf.return_widths != [MirWidth::Byte] {
+        return None;
+    }
+    let snapshot = PreHomeAnalysisSnapshot::new(template, MirRoutineGeneration::initial()).ok()?;
+    let c = PreHomeRewriteContext::new(&snapshot);
+    // The classified leaf's parameter is replaced by a fresh block
+    // parameter. Its original backing is never read by the clone.
+    let mut inputs = PrivateInputs::default();
+    inputs
+        .frame
+        .insert((template.id, MirMem::Param { id: *id, offset: 0 }));
+    let expr = discover(
+        template,
+        &c,
+        c.point(MirSite::Terminator { block: b.id }),
+        &inputs,
+    )
+    .ok()?
+    .expression;
+    if expr.start != 0 || b.ops.len() != expr.leaves * 3 {
+        return None;
+    }
+    let snapshot = PreHomeAnalysisSnapshot::new(caller, MirRoutineGeneration::initial()).ok()?;
+    let c = PreHomeRewriteContext::new(&snapshot);
+    let state =
+        super::machine_liveness::MirMachineLiveness::for_value_split(caller, snapshot.cfg());
+    let mut matched = false;
+    for block in &caller.blocks {
+        for (i, op) in block.ops.iter().enumerate() {
+            let MirOp::Call {
+                target: MirCallTarget::Routine(target),
+                args,
+                result,
+                additional_results,
+                ..
+            } = op
+            else {
+                continue;
+            };
+            if *target != template.id {
+                continue;
+            }
+            matched = true;
+            let [
+                MirCallArg {
+                    value: MirValue::Def(MirDef::VTemp(input)),
+                    width: MirWidth::Byte,
+                    home: MirArgHome::Reg(MirReg::A),
+                },
+            ] = args.as_slice()
+            else {
+                return None;
+            };
+            let Some(MirCallResult {
+                dst: MirDef::VTemp(out),
+                width: MirWidth::Byte,
+                home: MirResultHome::ReturnSlot { offset: 0 },
+            }) = result
+            else {
+                return None;
+            };
+            let site = |op_index| MirSite::Op {
+                block: block.id,
+                op_index,
+            };
+            if !additional_results.is_empty()
+                || !c
+                    .exclusive_byte_temp_flow(*input, site(i.checked_sub(1)?), site(i))
+                    .is_proven()
+                || !root_flow(&c, *out, site(i))
+                || !state.value_split_dead(site(i))
+            {
+                return None;
+            }
+        }
+    }
+    matched.then_some(expr.leaves)
+}
+
 struct Matcher<'a> {
     block: &'a MirBlock,
     cursor: usize,

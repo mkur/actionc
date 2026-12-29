@@ -185,7 +185,10 @@ impl MirMachineLiveness {
     /// but does not itself execute a machine instruction. Keep actual
     /// volatile accesses, machine blocks and explicit observations intact.
     pub(in crate::mir6502) fn for_value_split(routine: &MirRoutine, cfg: &MirCfg) -> Self {
-        use crate::mir6502::ir::{MirCompareOp, MirCondDest, MirDef, MirEffects, MirMemoryEffect, MirValue, MirWidth};
+        use crate::mir6502::ir::{
+            MirBinaryOp, MirCarryOut, MirCompareOp, MirCondDest, MirDef, MirEffects,
+            MirMemoryEffect, MirValue, MirWidth,
+        };
 
         let fence = MirEffects {
             memory_reads: MirMemoryEffect::All,
@@ -197,6 +200,14 @@ impl MirMachineLiveness {
             let mut writes = MirMachineLiveSet::default();
             match op {
                 MirOp::Barrier { effects } if *effects == fence => {}
+                // A widened shift explicitly passes its shifted-out bit
+                // to the next lane. No carry enters the initial shift.
+                MirOp::Binary {
+                    op: MirBinaryOp::Lsh | MirBinaryOp::Rsh, width: MirWidth::Byte,
+                    left: MirValue::Def(MirDef::VTemp(_) | MirDef::VTempByte { .. }),
+                    right: MirValue::ConstU8(1), dst: MirDef::VTempByte { .. },
+                    carry_in: None, carry_out: MirCarryOut::Produce,
+                } => writes.flags.c = true,
                 // These logical flag producers consume a virtual byte, so
                 // physical liveness does not recognize the compare yet.
                 // Claim only the condition required by this branch recipe.
@@ -214,6 +225,13 @@ impl MirMachineLiveness {
         };
         Self::analyze_with_policy(routine, cfg, MirRegisterSet::default(),
             &MirKnownCalleeSummaries::default(), false, Some(&transfer))
+    }
+
+    pub(in crate::mir6502) fn value_split_dead(&self, site: MirSite) -> bool {
+        self.live_after(site).is_ok_and(|live| {
+            !live.flags_live(MirFlagSet::all())
+                && ![MirReg::A, MirReg::X, MirReg::Y].into_iter().any(|reg| live.register_live(reg))
+        })
     }
 
     fn analyze_with_policy(

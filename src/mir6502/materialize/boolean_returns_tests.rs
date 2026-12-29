@@ -456,9 +456,9 @@ fn captured_volatile_input_stays_in_the_prefix_and_must_be_unique() {
     ambiguous.blocks[0].ops.insert(2, prefix[1].clone());
     let control = ambiguous.clone();
     let mut stats = MirPeepholeStats::default();
-    expand_trees::<true>(&mut ambiguous, &inputs, &mut stats);
+    expand(&mut ambiguous, &inputs, &mut stats);
     assert_eq!(ambiguous, control);
-    expand_trees::<true>(&mut r, &inputs, &mut stats);
+    expand(&mut r, &inputs, &mut stats);
     assert_eq!(stats.count_for(r.id, "boolean-value-selected"), 1);
     assert_eq!(&r.blocks[0].ops[..2], &prefix);
     assert_eq!(
@@ -509,5 +509,38 @@ fn later_volatile_fences_pass_state_through_and_branch_compares_define_their_con
     assert_eq!(rewritten(explicit.clone(), 0), explicit.routines[0]);
     let b = &mut p.routines[0].blocks[0];
     b.ops.pop();
+    assert_eq!(rewritten(p.clone(), 0), p.routines[0]);
+}
+
+#[test]
+fn widened_shift_consumes_its_own_carry_and_a_missing_producer_blocks_the_split() {
+    let mut p = program("x=3 OR x=9");
+    let b = &mut p.routines[0].blocks[0];
+    b.ops.push(MirOp::Binary {
+        op: MirBinaryOp::Lsh,
+        width: MirWidth::Byte,
+        dst: MirDef::VTempByte {
+            id: MirTempId(5),
+            byte: 0,
+        },
+        left: MirValue::Def(MirDef::VTemp(MirTempId(4))),
+        right: MirValue::ConstU8(1),
+        carry_in: None,
+        carry_out: MirCarryOut::Produce,
+    });
+    b.ops.push(MirOp::Binary {
+        op: MirBinaryOp::Add,
+        width: MirWidth::Byte,
+        dst: MirDef::VTempByte {
+            id: MirTempId(5),
+            byte: 1,
+        },
+        left: MirValue::ConstU8(0),
+        right: MirValue::ConstU8(0),
+        carry_in: Some(MirCarryIn::FromPrevious),
+        carry_out: MirCarryOut::Ignore,
+    });
+    rewritten(p.clone(), 1);
+    p.routines[0].blocks[0].ops.remove(6);
     assert_eq!(rewritten(p.clone(), 0), p.routines[0]);
 }

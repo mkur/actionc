@@ -660,7 +660,8 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 program_growth.iter().sum(),
             );
             let estimate = image.estimate_growth(
-                &current.routines[caller_index], &census.leaves[&callee_id].routine, count,
+                &current.routines[caller_index], &census.leaves[&callee_id], count,
+                config.enable_peepholes && config.enable_boolean_returns,
             );
             trace.event("inline-growth-estimate", || serde_json::json!({
                 "caller": caller_id.0, "callee": callee_id.0, "sites": count,

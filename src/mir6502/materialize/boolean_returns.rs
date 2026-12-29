@@ -3,7 +3,6 @@
 use super::{compare_branch::materialize_byte_compare_branch, stats::MirPeepholeStats};
 use crate::mir6502::analysis::{
     boolean_returns::{self, Expression, PrivateInputs, Rejection, Tree},
-    effects::MirFlagSet,
     machine_liveness::MirMachineLiveness,
     prehome::PreHomeAnalysisSnapshot,
     sites::{MirRoutineGeneration, MirSite},
@@ -94,12 +93,9 @@ fn branch(c: &PreHomeRewriteContext<'_, '_>, expr: &Expression<'_>) -> Option<Ou
     }
 }
 
-// Enable together with automatic clone pricing.
-const CAPTURES: bool = false;
-
 /// Scan backward to give an outer tree priority. A rejected match consumes
 /// nothing. All matches refer to the unchanged routine.
-fn regions<'a, const CAPTURE: bool>(
+fn regions<'a>(
     r: &'a MirRoutine,
     b: &'a MirBlock,
     c: &PreHomeRewriteContext<'_, '_>,
@@ -139,10 +135,6 @@ fn regions<'a, const CAPTURE: bool>(
                 continue;
             }
         };
-        if !CAPTURE && matches!(expr.input, boolean_returns::Input::Capture(_)) {
-            stats.record(r.id, "boolean-value-blocked-capture");
-            continue;
-        }
         if let Some(outcome) = branch(c, &expr) {
             limit = expr.start;
             found.push(Region { expr, outcome });
@@ -163,14 +155,6 @@ fn regions<'a, const CAPTURE: bool>(
 }
 
 pub(super) fn expand(r: &mut MirRoutine, inputs: &PrivateInputs, stats: &mut MirPeepholeStats) {
-    expand_trees::<CAPTURES>(r, inputs, stats);
-}
-
-pub(super) fn expand_trees<const CAPTURE: bool>(
-    r: &mut MirRoutine,
-    inputs: &PrivateInputs,
-    stats: &mut MirPeepholeStats,
-) {
     if !r.blocks.iter().any(boolean_returns::possible_tree) {
         return;
     }
@@ -180,21 +164,14 @@ pub(super) fn expand_trees<const CAPTURE: bool>(
     let context = PreHomeRewriteContext::new(&snapshot);
     let machine =
         std::cell::LazyCell::new(|| MirMachineLiveness::for_value_split(r, snapshot.cfg()));
-    let state_dead = |site| {
-        machine.live_after(site).is_ok_and(|live| {
-            !live.flags_live(MirFlagSet::all())
-                && ![MirReg::A, MirReg::X, MirReg::Y]
-                    .into_iter()
-                    .any(|reg| live.register_live(reg))
-        })
-    };
+    let state_dead = |site| machine.value_split_dead(site);
     let plans: Vec<_> = r
         .blocks
         .iter()
         .enumerate()
         .filter(|(_, b)| boolean_returns::possible_tree(b))
         .filter_map(|(i, b)| {
-            let sites = regions::<CAPTURE>(r, b, &context, &state_dead, inputs, stats);
+            let sites = regions(r, b, &context, &state_dead, inputs, stats);
             (!sites.is_empty()).then_some((i, sites))
         })
         .collect();
