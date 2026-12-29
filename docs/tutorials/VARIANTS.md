@@ -95,11 +95,11 @@ runtime assignment before reading them. An invalid tag, including an active
 nested variant's tag, invokes Error(105) on Atari before any arm or value copy
 is exposed. Even ELSE does not catch invalid storage.
 
-Construction evaluates payloads once, left to right, zeros only unused storage
-and alignment gaps, then writes the tag last in its private temporary. It does
-not clear active payload bytes before overwriting them. For example, a two-byte
-`SOME [BYTE value]` alternative needs just payload and tag writes, with no
-clearing loop. Aggregate payload copies preserve their complete byte image.
+Construction evaluates payloads once, left to right, initializes all active
+fields and writes the tag last. Changing from `SOME(42)` to `NONE` makes
+the old payload irrelevant. Its byte may still contain 42. A `CASE` on
+`NONE` ignores that byte. Switching back to `SOME` always supplies a new
+value. A compiler-generated temporary may also have zeroes in those bytes.
 
 Scalars, records, unions, variants and data pointers can be payloads. Record
 payloads may contain embedded fixed arrays. A [union](UNIONS.md) payload is a raw
@@ -301,10 +301,13 @@ pointees. Caller-owned results and callee-private value parameters do not add
 recursive/reentrant Atari routine activation. Unknown foreign aggregate ABIs
 remain errors rather than guessed signatures.
 
-Tags are assigned in declaration order, inactive bytes are zeroed by construction,
-and copies preserve the full extent. Reordering alternatives or changing target
-layout can change raw bytes; there is no tag cast, stable serialization format or
-ABI guarantee for foreign aggregate calls. Zero-filled storage is not a value.
+Tags are assigned in declaration order. The
+[storage contract](../VARIANT_STORAGE_CONTRACT.md#what-a-constructor-defines)
+leaves inactive payload bytes and variant padding unspecified on construction.
+Copies preserve the full stored extent. When writing a file or sending a
+message, encode the selected alternative and its active fields explicitly.
+Layout and tag numbers can change. There is no tag cast or guaranteed
+foreign aggregate ABI. Zero-filled storage is not a value.
 
 See the [code-quality baseline](../ADT_CODEGEN_BASELINE.md) for measured image
 size, CPU cycles, capture storage, checks and copies. There is currently meaningful

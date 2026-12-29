@@ -239,9 +239,9 @@ Before home allocation and ABI prologues, MIR6502 can replace a closed
 word-counter loop that stores one constant byte into one through eight
 consecutive bytes of an ordinary local object. Selection uses typed storage
 IDs, exact constant bounds and an in-object byte window. It does not inspect
-variant types, constructor names or source syntax. SemIR still owns the rule
-that inactive variant payload bytes are zeroed; NIR retains the original typed
-stores and loop.
+variant types, constructor names or source syntax. SemIR determines which
+[constructor writes](VARIANT_STORAGE_CONTRACT.md#what-a-constructor-defines)
+are required. The selector only transforms actual typed fills in its input.
 
 The matched pointer setup and counter have no other executable, alias or data
 relocation uses. Other frame-address exposure, observable routine entries,
@@ -2861,7 +2861,8 @@ order. All values are captured before the first destination write, so exposed
 source storage, identical objects and either direction of overlap remain safe.
 It neither removes CASE snapshots nor changes variant validation, tag
 publication in the constructor, or the aggregate-call ABI. Tiny constant fill
-selection may first expose the stores for an inactive payload.
+selection may first expose explicit stores. An omitted constructor write
+provides no byte to forward. Full coverage is still required for `CopyBytes`.
 
 `enable_copy_value_forwarding` is enabled by default with peepholes. Selection
 is accepted only after full materialization and emission show a smaller total

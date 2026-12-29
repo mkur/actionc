@@ -164,6 +164,17 @@ crowding the active reference set.
 - [PRIVATE_AGGREGATE_FRESH_INITIALIZATION.md](PRIVATE_AGGREGATE_FRESH_INITIALIZATION.md)
   - slice 2 direct fresh initialization, conservative fallbacks, regression
   coverage and before/after code-size and VM-cycle measurements.
+- [Direct aggregate construction and assignment](DIRECT_AGGREGATE_CONSTRUCTION_AND_ASSIGNMENT_DESIGN.md)
+  - direct variant construction in SemIR and MIR6502 handling of remaining
+    fills and copies, with snapshot and zero-page placement guarantees.
+- [Direct variant construction implementation plan](DIRECT_VARIANT_CONSTRUCTION_IMPLEMENTATION_PLAN.md)
+  - six slices covering active field writes, safe replacement, nested
+    constructors and checks for redundant linked builds.
+- [Direct variant construction results](benchmarks/6502-direct-variants/README.md)
+  - paired compiler timings, code size, routine cycles and 22-room PAL runs.
+- [Earlier MIR6502 aggregate implementation plan](DIRECT_AGGREGATE_CONSTRUCTION_AND_ASSIGNMENT_IMPLEMENTATION_PLAN.md)
+  - seven slices covering recognition, direct stores, placement checks,
+    temporary storage removal and qualification on both Atari runtimes.
 - [PRIVATE_AGGREGATE_BOUNDED_FORWARDING.md](PRIVATE_AGGREGATE_BOUNDED_FORWARDING.md)
   - slice 3 same-block snapshot proofs, complete reference accounting, retained
   mutation/ABI boundaries and four-target NIR/Atari VM measurements.
@@ -320,8 +331,8 @@ crowding the active reference set.
   six-byte Atari packed-decimal type and its first-party libraries.
 - [Variants and pattern matching](tutorials/VARIANTS.md) - constructors, immutable
   snapshots, generic records/variants, nested patterns, guards and fixed arenas.
-- [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - identical/disjoint
-  checked transfers, overlap faults and single-copy assignment lowering.
+- [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - active fields,
+  unspecified inactive bytes, checked transfers and overlap faults.
 - [Untagged unions](tutorials/UNIONS.md) - overlapping typed storage, snapshots,
   generics, volatile access and the backend support matrix.
 - [Union code-quality baseline](Action_2027/UNIONS_CODEGEN_AUDIT.md) - direct

@@ -694,14 +694,19 @@ not a global no-alias assumption. Payload/tag fields are not source lvalues.
 Ordinary records, embedded arrays and typed pointers reuse
 their existing layouts and aggregate-copy semantics.
 
-Tags are BYTE on every target: 1..255 in declaration order; zero is invalid.
-Construction zeros padding/inactive payload bytes and writes the tag last.
-The private constructor capture is filled in argument order, then only gaps
-outside the tag and complete active field extents are zeroed. Fully covered
-constructors perform no clearing. Copied aggregate fields retain their entire
-byte image, including internal padding and union storage; they are not cleared
-again. The completed capture is published through the existing whole-value copy,
-so argument effects and failures cannot expose a partially built destination.
+Tags are BYTE on every target, numbered 1..255 in declaration order. Zero
+is invalid. The [revised constructor contract](VARIANT_STORAGE_CONTRACT.md#what-a-constructor-defines)
+requires every active field to be initialized and the tag written last.
+Inactive payload bytes and variant padding are unspecified. Existing aggregate
+values copied into active fields retain their entire stored image, including
+internal padding and union storage.
+
+SemIR prefers direct construction when the destination is stable and all
+payload evaluations, old-value reads and checks can finish before the first
+replacement store. Otherwise construct in private storage and perform the
+existing whole-value transfer. Neither path may expose a partial replacement
+to an argument expression or a fault handler.
+
 Variant-containing declarations have an explicit zero image: load time for
 Atari routine-static/global storage, activation entry for native automatic
 storage. Immutable captures initialize at execution, not activation entry.
