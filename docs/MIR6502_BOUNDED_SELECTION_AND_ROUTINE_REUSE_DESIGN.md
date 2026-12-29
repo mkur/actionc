@@ -293,8 +293,9 @@ Extend the reusable work only where measurements justify it.
 No routine result carries physical authorization, a placement checkpoint,
 an emission, branch distances or a proof that a previous winner remains
 profitable. A new origin or layout requires fresh evidence at the
-existing owner. This design leaves the `PublishSlot` register fallback
-and allocation inside effect classification as separate investigations.
+existing owner. The [loop register proposal](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
+addresses the `PublishSlot` fallback separately. Allocation inside effect
+classification remains a separate investigation.
 
 ### Ownership and memory
 

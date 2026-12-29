@@ -256,6 +256,35 @@ fn audit_counted_loop_latch_candidates(
     report
 }
 
+/// A scheduling filter only. The selector still proves the loop, including
+/// disjointness of indexed accesses, against the current physical layout.
+pub(super) fn early_loop_register_candidate(routine: &MirRoutine) -> bool {
+    if routine.frame.contains_source_asm
+        || routine.abi == crate::mir6502::ir::MirRoutineAbi::ExternalInterface
+    {
+        return false;
+    }
+    let mut update = false;
+    for op in routine.blocks.iter().flat_map(|b| &b.ops) {
+        match op {
+            MirOp::Call { .. }
+            | MirOp::RuntimeHelper { .. }
+            | MirOp::MachineBlock { .. }
+            | MirOp::SArgsCapture { .. }
+            | MirOp::ReadVolatileByte { .. }
+            | MirOp::WriteVolatileByte { .. }
+            | MirOp::Barrier { .. } => return false,
+            MirOp::UpdateMem {
+                op: MirUpdateOp::Inc | MirUpdateOp::Dec,
+                width: MirWidth::Byte,
+                ..
+            } => update = true,
+            _ => {}
+        }
+    }
+    update
+}
+
 /// Carries a canonical byte induction value in X or Y across a loop backedge.
 ///
 /// This is deliberately a late, target-owned home decision. It runs only
@@ -3416,7 +3445,7 @@ fn resolved_empty_jump_target(
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::mir6502::materialize) mod tests {
     use super::*;
     use crate::mir6502::ir::{
         MirAddr, MirBinaryOp, MirCarryIn, MirCarryOut, MirCompareOp, MirCondDest, MirDef, MirEdge, MirFlagTest, MirMem, MirProgram,
@@ -4562,7 +4591,7 @@ mod tests {
         }));
     }
 
-    fn ascending_head_tested_loop(initial: u8, exclusive_bound: u8) -> MirRoutine {
+    pub(in crate::mir6502::materialize) fn ascending_head_tested_loop(initial: u8, exclusive_bound: u8) -> MirRoutine {
         let counter = MirMem::Absolute(0x0080);
         MirRoutine {
             direct_result_abi: None,
@@ -5432,6 +5461,89 @@ mod tests {
                 MirTerminator::Jump(ref edge) if edge.target == MirBlockId(2)
             ));
         }
+    }
+
+    #[test]
+    fn early_carrier_requires_a_leaf_even_after_the_last_update() {
+        use crate::mir6502::ir::{MirCallAbi, RoutineId};
+        let mut routine = ascending_head_tested_loop(0, 8);
+        assert!(early_loop_register_candidate(&routine));
+        let update = routine.blocks[2].ops.pop().unwrap();
+        assert!(!early_loop_register_candidate(&routine));
+        routine.blocks[2].ops.push(update);
+        for op in [
+            MirOp::Call {
+                target: MirCallTarget::Routine(RoutineId(1)),
+                args: vec![],
+                result: None,
+                additional_results: vec![],
+                effects: Default::default(),
+                abi: MirCallAbi {
+                    library: None,
+                    params: vec![],
+                    result: None,
+                    additional_results: vec![],
+                    clobbers: crate::mir6502::abi::action_call_clobbers(),
+                    preserves: Default::default(),
+                },
+            },
+            MirOp::ReadVolatileByte { source: MirMem::Absolute(0xd40b) },
+            MirOp::Barrier { effects: Default::default() },
+        ] {
+            routine.blocks[3].ops.push(op);
+            assert!(!early_loop_register_candidate(&routine));
+            routine.blocks[3].ops.pop();
+        }
+    }
+
+    #[test]
+    fn loop_register_batch_keeps_y_index_and_counts_each_loop_once() {
+        let mut routine = ascending_head_tested_loop(0, 8);
+        let body = &mut routine.blocks[2].ops;
+        body.splice(0..1, [
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::Y),
+                src: MirAddr::Direct(MirMem::Absolute(0x81)),
+                width: MirWidth::Byte,
+            },
+            MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::AbsoluteIndexedY { base: MirMem::Absolute(0x4000) },
+                width: MirWidth::Byte,
+            },
+            MirOp::Store {
+                dst: MirAddr::AbsoluteIndexedY { base: MirMem::Absolute(0x5000) },
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+        ]);
+        // The first loop's exit is the second preheader.
+        let mut second = ascending_head_tested_loop(1, 5);
+        for block in &mut second.blocks {
+            block.id.0 += 3;
+            block.label = format!("b{}", block.id.0);
+            match &mut block.terminator {
+                MirTerminator::Jump(edge) => edge.target.0 += 3,
+                MirTerminator::Branch { then_edge, else_edge, .. } => {
+                    then_edge.target.0 += 3;
+                    else_edge.target.0 += 3;
+                }
+                _ => {}
+            }
+        }
+        routine.blocks.pop();
+        routine.blocks.extend(second.blocks);
+        assert!(early_loop_register_candidate(&routine));
+        let layout = layout_for(&routine);
+        let mut stats = Default::default();
+        assert_eq!(super::super::select_loop_registers(&mut routine, &layout, &mut stats), 2);
+        let ops = &routine.blocks.iter().find(|b| b.id == MirBlockId(2)).unwrap().ops;
+        assert!(matches!(ops[2], MirOp::Store { dst: MirAddr::AbsoluteIndexedY { .. }, .. }));
+        assert!(matches!(ops[3], MirOp::UpdateReg { reg: MirReg::X, .. }));
+        let selected = routine.clone();
+        assert_eq!(super::super::select_loop_registers(&mut routine, &layout, &mut stats), 0);
+        assert_eq!(routine, selected);
+        assert_eq!(stats.count_for(routine.id, "register-carried-induction-selected"), 2);
     }
 
     #[test]

@@ -964,6 +964,10 @@ substitute.
 
 ### Delayed callee analysis
 
+The [loop register proposal](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
+would move eligible local counter choices ahead of the first publication
+below. All compatibility checks after publication would remain in force.
+
 With `enable_delayed_callee_analysis`, MIR6502 defers the first publication of native callee
 summaries for core rewrites until block-local spills have physical zero-page
 addresses. The [allocation audit](benchmarks/6502-zp-allocation-audit/README.md)

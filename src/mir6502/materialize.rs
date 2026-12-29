@@ -1777,6 +1777,19 @@ fn materialize_core(
     })
 }
 
+fn select_loop_registers(
+    routine: &mut super::ir::MirRoutine,
+    layout: &MaterializeLayout,
+    stats: &mut MirPeepholeStats,
+) -> usize {
+    let count = cfg::select_counted_loop_register_carriers(routine, layout);
+    stats.record_many(routine.id, "register-carried-induction-selected", count);
+    if count > 0 && layout_blocks_in_reverse_postorder(routine) {
+        stats.record(routine.id, "register-carried-induction-layout");
+    }
+    count
+}
+
 /// One optional interprocedural tail, with mandatory lowering on both attempts.
 fn finish_core_callee_tail(
     program: &mut MirProgram,
@@ -1929,11 +1942,7 @@ fn finish_core_callee_tail(
         // the analyzed selector here so countdown latches become DEC/BNE (or
         // INC/BNE) without changing live A/carry/overflow state.
         run_analyzed_direct_inc_dec_updates(routine, &final_layout, peephole_stats)?;
-        let carried = cfg::select_counted_loop_register_carriers(routine, &final_layout);
-        peephole_stats.record_many(routine.id, "register-carried-induction-selected", carried);
-        if carried > 0 && layout_blocks_in_reverse_postorder(routine) {
-            peephole_stats.record(routine.id, "register-carried-induction-layout");
-        }
+        select_loop_registers(routine, &final_layout, peephole_stats);
         if layout_blocks_in_reverse_postorder(routine) {
             peephole_stats.record(routine.id, "cfg-cost-aware-layout");
         }
