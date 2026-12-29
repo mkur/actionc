@@ -1,6 +1,7 @@
 //! Private standalone selection records. No instruction positions are inferred
 //! from printed MIR or from a previous encoding.
 use super::*;
+use crate::codegen::tracked_emitter::byte::{Access, Byte, FormState};
 
 #[cfg(test)]
 mod tests;
@@ -25,31 +26,11 @@ enum Unsupported {
     Prologue,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Access {
-    ZeroPage(u8),
-    Absolute(Absolute),
-}
-
-impl Access {
-    fn direct(mem: ResolvedMem) -> Self {
-        let abs = resolved_mem_absolute(mem);
-        if !abs.is_output_relative() && abs.address() <= 255 {
-            Self::ZeroPage(abs.low())
-        } else {
-            Self::Absolute(abs)
-        }
-    }
-}
-
 /// The variant records addressing mode and the processor operation. Routine
 /// transfers have a Word16 fixup. Absolute distinguishes fixed and image data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Form {
-    Immediate(MirReg, u8),
-    Load(MirReg, Access),
-    Store(MirReg, Access),
-    Tax,
+    Byte(Byte),
     Call(Label),
     Jump(Label),
     Return,
@@ -57,18 +38,35 @@ enum Form {
 }
 
 impl Form {
+    fn choose(self, state: &mut FormState) -> Self {
+        if let Self::Byte(op) = self {
+            Self::Byte(state.select(op))
+        } else {
+            *state = FormState::default();
+            self
+        }
+    }
+
+    fn immediate(reg: MirReg, value: u8) -> Self {
+        Self::Byte(match reg {
+            MirReg::A => Byte::LdaImm(value),
+            MirReg::X => Byte::LdxImm(value),
+            MirReg::Y => Byte::LdyImm(value),
+        })
+    }
+
     fn size_and_cycles(self) -> (u8, u8) {
         match self {
-            Self::Immediate(..) => (2, 2),
-            Self::Load(_, a) | Self::Store(_, a) => match a {
+            Self::Byte(Byte::LdaImm(_) | Byte::LdxImm(_) | Byte::LdyImm(_)) => (2, 2),
+            Self::Byte(Byte::Lda(a) | Byte::Ldx(a) | Byte::Sta(a) | Byte::Stx(a)) => match a {
                 Access::ZeroPage(_) => (2, 3),
                 Access::Absolute(_) => (3, 4),
             },
-            Self::Tax => (1, 2),
+            Self::Byte(Byte::Iny | Byte::Dey | Byte::Tax) => (1, 2),
             Self::Call(_) => (3, 6),
             Self::Jump(_) => (3, 3),
             Self::Return => (1, 6),
-            Self::Barrier => (0, 0),
+            Self::Byte(Byte::Omit) | Self::Barrier => (0, 0),
         }
     }
 }
@@ -88,7 +86,8 @@ fn operation(
     let access = |mem| {
         layout
             .direct_mem(site.routine, mem)
-            .map(Access::direct)
+            .map(resolved_mem_absolute)
+            .map(Access::from)
             .ok_or(Unsupported::Operation(site))
     };
     Ok(match op {
@@ -96,27 +95,35 @@ fn operation(
             dst: MirDef::Reg(r),
             value,
             width: MirWidth::Byte,
-        } => Form::Immediate(*r, *value as u8),
+        } => Form::immediate(*r, *value as u8),
         MirOp::Move {
             dst: MirDef::Reg(r),
             src,
             width: MirWidth::Byte,
-        } if const_u8(src).is_some() => Form::Immediate(*r, const_u8(src).unwrap()),
+        } if const_u8(src).is_some() => Form::immediate(*r, const_u8(src).unwrap()),
         MirOp::Move {
             dst: MirDef::Reg(MirReg::X),
             src: MirValue::Def(MirDef::Reg(MirReg::A)),
             width: MirWidth::Byte,
-        } => Form::Tax,
+        } => Form::Byte(Byte::Tax),
         MirOp::Load {
             dst: MirDef::Reg(r @ (MirReg::A | MirReg::X)),
             src: MirAddr::Direct(mem),
             width: MirWidth::Byte,
-        } => Form::Load(*r, access(mem)?),
+        } => Form::Byte(if *r == MirReg::A {
+            Byte::Lda(access(mem)?)
+        } else {
+            Byte::Ldx(access(mem)?)
+        }),
         MirOp::Store {
             dst: MirAddr::Direct(mem),
             src: MirValue::Def(MirDef::Reg(r @ (MirReg::A | MirReg::X))),
             width: MirWidth::Byte,
-        } => Form::Store(*r, access(mem)?),
+        } => Form::Byte(if *r == MirReg::A {
+            Byte::Sta(access(mem)?)
+        } else {
+            Byte::Stx(access(mem)?)
+        }),
         MirOp::Call {
             target: MirCallTarget::Routine(id),
             ..
@@ -151,13 +158,15 @@ fn select(
                 block: block.id,
                 op: None,
             };
+            let mut state = FormState::default();
             let mut items = Vec::new();
             for (index, op) in block.ops.iter().enumerate() {
                 let site = Site {
                     op: Some(index),
                     ..end
                 };
-                let form = operation(layout, site, op, tail && index + 1 == block.ops.len())?;
+                let form = operation(layout, site, op, tail && index + 1 == block.ops.len())?
+                    .choose(&mut state);
                 items.push(Item { site, form });
             }
             if !tail {

@@ -1,3 +1,5 @@
+pub(crate) mod byte;
+use byte::{Access, Byte};
 use crate::diagnostic::Diagnostic;
 use crate::source::Span;
 
@@ -33,6 +35,11 @@ impl<'a> TrackedOptimizationGuard<'a> {
 }
 
 impl TrackedEmitter {
+    #[inline]
+    fn emit_byte_form(&mut self, op: Byte) {
+        op.choose(&mut self.state).write(&mut self.emitter);
+    }
+
     pub(crate) fn with_origin(origin: u16) -> Self {
         Self {
             emitter: Emitter::with_origin(origin),
@@ -198,8 +205,7 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_lda_imm(&mut self, value: u8) {
-        self.emitter.emit_lda_imm(value);
-        self.state.load_a_immediate(value);
+        self.emit_byte_form(Byte::LdaImm(value));
     }
 
     pub(crate) fn emit_lda_immediate(&mut self, immediate: Immediate, byte_index: u16) {
@@ -208,29 +214,7 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_lda_abs(&mut self, address: impl Into<Absolute>) {
-        let address = address.into();
-        let raw_address = address.address();
-        // Only compiler-owned image storage proves an ordinary memory read.
-        // A raw absolute store may address ROM or hardware and need not write
-        // the value back; it cannot justify suppressing a subsequent read.
-        if address.is_output_relative()
-            && self.state.can_skip_load_a_memory(raw_address)
-            && self.state.flags_match_a_value()
-        {
-            return;
-        }
-        if !address.is_output_relative()
-            && let Some(zero_page) = direct_zero_page(raw_address)
-        {
-            self.emit_lda_zero_page(zero_page);
-            return;
-        }
-        self.emitter.emit_lda_absolute(address);
-        if address.is_output_relative() {
-            self.state.load_a_memory(raw_address);
-        } else {
-            self.state.load_a_unknown();
-        }
+        self.emit_byte_form(Byte::Lda(Access::from(address.into())));
     }
 
     pub(crate) fn emit_lda_abs_x(&mut self, address: impl Into<AbsoluteX>) {
@@ -244,8 +228,7 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_lda_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emitter.emit_lda_zero_page(zero_page);
-        self.state.load_a_memory(u16::from(zero_page.address()));
+        self.emit_byte_form(Byte::Lda(Access::ZeroPage(zero_page.address())));
     }
 
     pub(crate) fn emit_lda_zero_page_x(&mut self, zero_page_x: ZeroPageX) {
@@ -259,8 +242,7 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_ldx_imm(&mut self, value: u8) {
-        self.emitter.emit_ldx_imm(value);
-        self.state.load_x_immediate(value);
+        self.emit_byte_form(Byte::LdxImm(value));
     }
 
     pub(crate) fn emit_ldx_immediate(&mut self, immediate: Immediate, byte_index: u16) {
@@ -269,39 +251,15 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_ldx_abs(&mut self, address: impl Into<Absolute>) {
-        let address = address.into();
-        let raw_address = address.address();
-        if !address.is_output_relative()
-            && let Some(zero_page) = direct_zero_page(raw_address)
-        {
-            self.emit_ldx_zero_page(zero_page);
-            return;
-        }
-        self.emitter.emit_ldx_absolute(address);
-        self.state.load_x_memory(raw_address);
+        self.emit_byte_form(Byte::Ldx(Access::from(address.into())));
     }
 
     pub(crate) fn emit_ldx_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emitter.emit_ldx_zero_page(zero_page);
-        self.state.load_x_memory(u16::from(zero_page.address()));
+        self.emit_byte_form(Byte::Ldx(Access::ZeroPage(zero_page.address())));
     }
 
     pub(crate) fn emit_ldy_imm(&mut self, value: u8) {
-        if self.state.can_skip_load_y_immediate(value) {
-            return;
-        }
-        if let Some(current) = self.state.y_immediate() {
-            if current.wrapping_add(1) == value {
-                self.emit_iny();
-                return;
-            }
-            if current.wrapping_sub(1) == value {
-                self.emit_dey();
-                return;
-            }
-        }
-        self.emitter.emit_ldy_imm(value);
-        self.state.load_y_immediate(value);
+        self.emit_byte_form(Byte::LdyImm(value));
     }
 
     pub(crate) fn emit_ldy_immediate(&mut self, immediate: Immediate, byte_index: u16) {
@@ -328,8 +286,7 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_tax(&mut self) {
-        self.emitter.emit_tax();
-        self.state.transfer_a_to_x();
+        self.emit_byte_form(Byte::Tax);
     }
 
     pub(crate) fn emit_tay(&mut self) {
@@ -348,19 +305,11 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_sta_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emitter.emit_sta_zero_page(zero_page);
-        self.state.store_a_memory(u16::from(zero_page.address()));
+        self.emit_byte_form(Byte::Sta(Access::ZeroPage(zero_page.address())));
     }
 
     pub(crate) fn emit_sta_absolute(&mut self, absolute: Absolute) {
-        if !absolute.is_output_relative()
-            && let Some(zero_page) = direct_zero_page(absolute.address())
-        {
-            self.emit_sta_zero_page(zero_page);
-            return;
-        }
-        self.emitter.emit_sta_absolute(absolute);
-        self.state.store_a_memory(absolute.address());
+        self.emit_byte_form(Byte::Sta(absolute.into()));
     }
 
     pub(crate) fn emit_sta_abs_x(&mut self, address: impl Into<AbsoluteX>) {
@@ -384,19 +333,11 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_stx_absolute(&mut self, absolute: Absolute) {
-        if !absolute.is_output_relative()
-            && let Some(zero_page) = direct_zero_page(absolute.address())
-        {
-            self.emit_stx_zero_page(zero_page);
-            return;
-        }
-        self.emitter.emit_stx_absolute(absolute);
-        self.state.store_x_memory(absolute.address());
+        self.emit_byte_form(Byte::Stx(absolute.into()));
     }
 
     pub(crate) fn emit_stx_zero_page(&mut self, zero_page: ZeroPage) {
-        self.emitter.emit_stx_zero_page(zero_page);
-        self.state.store_x_memory(u16::from(zero_page.address()));
+        self.emit_byte_form(Byte::Stx(Access::ZeroPage(zero_page.address())));
     }
 
     pub(crate) fn emit_sty_absolute(&mut self, absolute: Absolute) {
@@ -717,8 +658,7 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_iny(&mut self) {
-        self.emitter.emit_iny();
-        self.state.increment_y();
+        self.emit_byte_form(Byte::Iny);
     }
 
     pub(crate) fn emit_inx(&mut self) {
@@ -728,8 +668,7 @@ impl TrackedEmitter {
     }
 
     pub(crate) fn emit_dey(&mut self) {
-        self.emitter.emit_dey();
-        self.state.decrement_y();
+        self.emit_byte_form(Byte::Dey);
     }
 
     pub(crate) fn emit_dex(&mut self) {

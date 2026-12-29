@@ -45,12 +45,15 @@ fn forwarding_inventory() {
         let blocks = select(&mir, &layout).unwrap();
         assert_eq!(blocks.len(), 3);
         let body = &blocks[1].1;
-        assert!(matches!(body[0].form, Form::Store(MirReg::A, _)));
+        assert!(matches!(body[0].form, Form::Byte(Byte::Sta(_))));
         assert!(matches!(
             body.last().unwrap().form,
             Form::Jump(Label::Routine(_))
         ));
-        assert_eq!(body.iter().any(|item| item.form == Form::Tax), forward);
+        assert_eq!(
+            body.iter().any(|item| item.form == Form::Byte(Byte::Tax)),
+            forward
+        );
         assert_eq!(
             body.iter()
                 .map(|item| item.form.size_and_cycles().0)
@@ -69,4 +72,63 @@ fn forwarding_inventory() {
             Err(Unsupported::Operation(Site { op: Some(0), .. }))
         ));
     }
+}
+
+#[test]
+fn planned_and_tracked_states_match_at_each_instruction() {
+    use crate::codegen::Emitter;
+    let mut emitter = TrackedEmitter::with_origin(0x80);
+    let mut writer = Emitter::with_origin(0x80);
+    let mut state = FormState::default();
+    let data = Absolute::output_relative(0x80);
+    for (op, expected) in [
+        (Byte::LdaImm(3), Byte::LdaImm(3)),
+        (Byte::Sta(data.into()), Byte::Sta(Access::Absolute(data))),
+        (Byte::Lda(data.into()), Byte::Omit),
+        (Byte::LdyImm(3), Byte::LdyImm(3)),
+        (Byte::LdyImm(4), Byte::Iny),
+        (Byte::LdyImm(3), Byte::Dey),
+        (Byte::LdyImm(3), Byte::Omit),
+        (
+            Byte::Lda(Absolute::new(0xff).into()),
+            Byte::Lda(Access::ZeroPage(255)),
+        ),
+        (
+            Byte::Lda(Absolute::new(0x100).into()),
+            Byte::Lda(Access::Absolute(Absolute::new(256))),
+        ),
+    ] {
+        match op {
+            Byte::LdaImm(v) => emitter.emit_lda_imm(v),
+            Byte::Sta(Access::Absolute(a)) => emitter.emit_sta_absolute(a),
+            Byte::Lda(Access::Absolute(a)) => emitter.emit_lda_abs(a),
+            Byte::Lda(Access::ZeroPage(a)) => emitter.emit_lda_abs(u16::from(a)),
+            Byte::LdyImm(v) => emitter.emit_ldy_imm(v),
+            _ => unreachable!(),
+        }
+        let chosen = state.select(op);
+        assert_eq!(chosen, expected);
+        let before = writer.position();
+        chosen.write(&mut writer);
+        assert_eq!(
+            writer.position() - before,
+            usize::from(Form::Byte(chosen).size_and_cycles().0)
+        );
+        assert_eq!(writer.position(), emitter.position());
+        assert!(state.matches(&emitter));
+    }
+    emitter.compiler_barrier();
+    Form::Barrier.choose(&mut state);
+    assert!(state.matches(&emitter));
+    for a in [data, Absolute::new(0xd200), Absolute::new(0xd200)] {
+        let op = Byte::Lda(a.into());
+        assert_eq!(state.select(op), op);
+        op.write(&mut writer);
+        emitter.emit_lda_abs(a);
+        assert!(state.matches(&emitter));
+    }
+    assert_eq!(
+        writer.finish_with_relocations().unwrap(),
+        emitter.finish_with_relocations().unwrap()
+    );
 }
