@@ -56,9 +56,10 @@ The final worker profiles contain 4,737 samples for the game and 1,309
 for TN. Resuming candidate images remains expensive at 46.9% and 43.5%
 of samples. Callee exit analysis accounts for 16.4% and 28.7%. Allocator
 functions are the leaf frame in 23.8% and 27.1%. These figures overlap.
-The next experiment worth measuring is sharing immutable exit summaries
-between consumers of one unchanged candidate at the same origin. Keep
-each consumer's bindings and mutable entry analysis local.
+The [next design proposal](../../MIR6502_SELECTION_AND_LAYOUT_DESIGN.md)
+targets the number of candidate builds and emission requests. Sharing
+immutable exit summaries between consumers of an unchanged candidate
+remains an option if the new profile still warrants it.
 
 ## 1. Reference
 

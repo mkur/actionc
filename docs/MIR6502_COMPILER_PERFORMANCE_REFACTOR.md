@@ -7,6 +7,10 @@ show that the first six slices reduced full-game compile time by 10.7%
 and TN compile time by 10.1% at `-O2`. Allocation requests fell by 31.2%
 and 29.4%. The estimates below describe the original profile.
 
+The next proposal, [selection and layout before emission](MIR6502_SELECTION_AND_LAYOUT_DESIGN.md),
+addresses the number of complete builds and instruction walks. It separates
+output-preserving changes from changes to the optimization policy.
+
 **Start by reducing the cost of describing what one 6502 instruction
 reads and writes.** Two helpers that grow short vectors account for an
 estimated 35.1 million allocation requests in Mr. Robot and 9.8 million in

@@ -267,7 +267,7 @@ crowding the active reference set.
 - [MIR6502 measurement and whole-program emission](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
   - reuse measurements within a selector and verify the selected layout.
 - [MIR6502 bounded selection and reuse of unchanged routines](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md)
-  - proposed limits on nested optimization trials and the conditions for
+  - implemented limits on nested optimization trials and the conditions for
     sharing routine work across candidates and placement changes.
   - [Implementation plan](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_IMPLEMENTATION_PLAN.md)
     with independent checks for output equivalence, code quality and compile time.
@@ -278,6 +278,12 @@ crowding the active reference set.
     with six slices and focused checks.
   - [Standalone benchmark results](benchmarks/6502-compiler-performance/README.md)
     with before-and-after timings, allocation counts and output comparisons.
+- [MIR6502 selection and layout before emission](MIR6502_SELECTION_AND_LAYOUT_DESIGN.md)
+  - proposed limits on complete candidate builds, routine-local cost decisions,
+    coordinated storage placement and branch relaxation before byte emission.
+  - [Implementation plan](MIR6502_SELECTION_AND_LAYOUT_IMPLEMENTATION_PLAN.md)
+    with an X forwarding pilot and separate checks for layout accuracy,
+    search limits and generated-code quality.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
