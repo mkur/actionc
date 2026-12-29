@@ -294,7 +294,8 @@ fn boolean_returns_preserve_grouping_abi_and_eager_evaluation() {
                         u8::from(x & 12 == 4) | u8::from(x & 12 == 8),
                         u8::from(matches!(x, 0 | 127 | 128 | 255)),
                         u8::from(x != 1) & u8::from(x != 2),
-                        x & flag, x | flag
+                        x & flag,
+                        x | flag
                     ],
                     "{runtime:?} enabled={enabled} x={x}"
                 );
@@ -339,6 +340,80 @@ fn boolean_returns_preserve_grouping_abi_and_eager_evaluation() {
             vm = machine::call(vm, &mut reads, entry("Observe"), &[]);
             assert_eq!(reads.0, [0x7100, 0x7101]);
             assert_eq!(vm.bus().ram().read(0xA0), 1);
+        }
+    }
+}
+
+#[test]
+fn shared_values_and_distant_targets_improve_every_linked_path_at_both_origins() {
+    use actionc::mir6502::{self, Mir6502Config};
+    let ast = actionc::parser::parse(&actionc::lexer::tokenize(RETURNS).unwrap()).unwrap();
+    let model =
+        actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
+            .unwrap();
+    let sem = actionc::semantic::ir::lower_program(&ast, &model);
+    let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for origin in [0x3000, 0x41C7] {
+            let measure = |enabled| {
+                let config = Mir6502Config {
+                    enable_boolean_returns: enabled,
+                    enable_small_leaf_inlining: false,
+                    ..Mir6502Config::optimized()
+                };
+                let image = mir6502::generate_output_with_config_and_runtime(
+                    &nir, origin, &config, runtime,
+                )
+                .unwrap();
+                let (mut vm, profile) = support::vm_for(runtime);
+                vm.load_atari_object_for_execution(
+                    profile,
+                    &actionc::codegen::format_load_file(&image),
+                )
+                .unwrap();
+                let mut reads = Reads::default();
+                let mut times = Vec::new();
+                for name in ["Bindings", "Far"] {
+                    let entry = image
+                        .routine_addresses
+                        .iter()
+                        .find(|r| r.name.eq_ignore_ascii_case(name))
+                        .unwrap()
+                        .address;
+                    let mut paths = Vec::new();
+                    for x in 0..=u8::MAX {
+                        let start = vm.cpu().cycles();
+                        vm = machine::call(vm, &mut reads, entry, &[x]);
+                        let elapsed = vm.cpu().cycles() - start;
+                        let result = if name == "Bindings" {
+                            machine::bytes(&vm, 0x7110, 6)
+                        } else {
+                            vec![vm.cpu().registers().a, vm.bus().ram().read(0xA0)]
+                        };
+                        paths.push((elapsed, result));
+                    }
+                    times.push((name, paths));
+                }
+                (image.bytes.len(), times)
+            };
+            let (before, eager) = measure(false);
+            let (after, shared) = measure(true);
+            assert!(after < before);
+            for ((name, old), (_, new)) in eager.iter().zip(&shared) {
+                for (x, ((a, expected), (b, actual))) in old.iter().zip(new).enumerate() {
+                    assert_eq!(expected, actual, "{runtime:?} {origin:#x} {name}({x})");
+                    assert!(b < a, "{runtime:?} {origin:#x} {name}({x}) {a} -> {b}");
+                }
+                let span = |paths: &[(u64, Vec<u8>)]| {
+                    let cycles = paths.iter().map(|p| p.0);
+                    (cycles.clone().min().unwrap(), cycles.max().unwrap())
+                };
+                eprintln!(
+                    "{runtime:?} {origin:#x} {name} {:?} -> {:?}",
+                    span(old),
+                    span(new)
+                );
+            }
         }
     }
 }

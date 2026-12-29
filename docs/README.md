@@ -207,6 +207,12 @@ crowding the active reference set.
 - [MIR6502 optimization goal results](benchmarks/6502-optimization-goals/README.md)
   - 32 linked images, TN directory and copy workloads, cycle tests at
     two origins and the extra compiler work for speed builds.
+- [Generalized Boolean expression lowering](MIR6502_GENERALIZED_BOOLEAN_LOWERING_DESIGN.md)
+  - shared comparisons for byte assignments, `LET` bindings and
+    inline continuations, with eager evaluation and ABI guarantees.
+  - [Implementation plan](MIR6502_GENERALIZED_BOOLEAN_LOWERING_IMPLEMENTATION_PLAN.md)
+    and [focused measurements](benchmarks/6502-boolean-lowering/README.md)
+    for value lowering and inlining decisions.
 - [MIR6502 generalized code outlining and tail merging](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
   - [implemented size savings](benchmarks/6502-generalized-outlining/README.md)
     from sharing common endings and instruction sequences under `-Os` with

@@ -327,9 +327,12 @@ fn preserves_the_call_between_a_binding_and_a_direct_return() {
 }
 
 fn branch_program(op: MirCompareOp) -> MirProgram {
-    let mut p = program("(x>=127 AND x<=128) OR x=255");
+    branch_from(program("(x>=127 AND x<=128) OR x=255"), op)
+}
+
+fn branch_from(mut p: MirProgram, op: MirCompareOp) -> MirProgram {
     let r = &mut p.routines[0];
-    let test = MirTempId(101);
+    let test = MirTempId(r.temps.iter().map(|t| t.id.0).max().unwrap() + 1);
     r.temps.push(MirTemp { id: test });
     let b = &mut r.blocks[0];
     let MirOp::Store { src, dst, .. } = b.ops.pop().unwrap() else {
@@ -374,6 +377,29 @@ fn branch_only_trees_preserve_zero_test_polarity_without_a_join() {
         again.routines[0] = r.clone();
         assert_eq!(rewritten(again, 0), r);
     }
+}
+
+#[test]
+fn branch_only_trees_reach_distant_exits_and_retain_a_back_edge() {
+    // All additional tests follow the two original successor blocks.
+    let r = rewritten(branch_from(chain(48), MirCompareOp::Ne), 0);
+    assert_eq!(r.blocks.len(), 50);
+    for x in 0..=255 {
+        assert_eq!(evaluate(&r, x), u8::from(x < 48));
+    }
+
+    let mut p = branch_program(MirCompareOp::Ne);
+    let r = &mut p.routines[0];
+    let entry = r.blocks[0].id;
+    r.blocks[1].terminator = MirTerminator::Jump(MirEdge::plain(entry));
+    let r = rewritten(p, 0);
+    assert_eq!(r.blocks.len(), 5);
+    assert_eq!(
+        r.blocks[1].terminator,
+        MirTerminator::Jump(MirEdge::plain(entry))
+    );
+    assert!(r.blocks.iter().all(|block| block.params.is_empty()));
+    assert_eq!(evaluate(&r, 0), 0);
 }
 
 #[test]

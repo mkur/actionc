@@ -2533,30 +2533,48 @@ Rules:
 
 ### Shared Boolean returns
 
-Modern comparison values produce BYTE 0 or 1. Bitwise AND and OR on
-such results are equivalent to conjunction and disjunction. Value
-operands are eager. An early exit is legal only when every operation
-it bypasses is an unobservable load of a stable private scalar byte
-parameter, an unsigned comparison with a byte constant or a combination
-of canonical results. A truthy byte or a mask provides no such proof.
+Modern comparison results are BYTE 0 or 1. Bitwise AND and OR on these
+values agree with conjunction and disjunction. Value operands remain
+eager. Skipping a leaf requires a proof that it has no observable effect.
+A truthy byte or an arbitrary mask is insufficient.
 
-Before generic comparison value expansion, a complete return tree may
-replace one contiguous block suffix. Each leaf loads the same parameter
-by identity and offset. The read can be an adjacent explicit load or
-the direct `PointerCell(Param)` operand produced by comparison folding.
-This operand reads the parameter byte itself. Indirect reads do not
-qualify. Source-address control must exclude escapes.
-All temps have one reaching definition and one use, including edge and
-terminator uses. No intervening operations or live outgoing register or
-flag obligations are allowed. The declared scalar BYTE result and the
-terminal store must agree on the exact Action result slot.
+Before generic comparison value expansion, a complete contiguous tree of
+unsigned byte comparisons against constants may share outcomes. Each
+leaf must use the same stable byte. An adjacent load or a direct
+`PointerCell` operand can read a compiler-controlled parameter, local or
+ordinary scalar global. Require the exact storage identity and offset.
+An already captured byte must have a unique definition reaching every
+read. Keep its producer in place even when it performs a call or volatile
+read. The tree may contain no indirect access, intervening effect,
+observable read or escaping intermediate. Every bypassed computation has
+one definition and exactly its expected use, counting edges and terminators.
 
-Keep the prefix, block identity and incoming arguments. Branch from each
-comparison in original leaf order. AND continues on true and OR continues
-on false. Both exits use the ordinary constant result store and return.
-The result can reuse the parameter slot after its last read. A failed
-proof leaves the entire value expression for normal expansion. See the
-[implementation plan](archive/implementation-plans/mir6502/MIR6502_BOOLEAN_EXPRESSION_LOWERING_IMPLEMENTATION_PLAN.md).
+Route AND to its next test on true and OR on false, in source order.
+The consumer determines how the tree completes.
+
+- **Direct return.** For a parameter tree ending in the exact scalar BYTE
+  result store and `Return`, emit the normal constant result store and
+  return on each exit. The declared ABI determines the slot.
+- **Value.** Pass 0 or 1 to one byte block parameter defining the original
+  root. Every original use must see this definition. Resume the suffix
+  exactly once, including any public result store and caller result move.
+- **Branch.** For an exclusive adjacent zero test and plain successor
+  edges, target the original successors directly. Reverse them for equality
+  with zero. Preserve existing branch fusion and call predicates.
+
+Preserve each original entry ID, arguments and prefix. Check live machine
+state at the split, including the suffix and successors. An ordering
+fence passes live state through. A byte compare producing a branch
+condition or an explicit carry-producing shift supplies its own condition.
+Keep flag producers with their consumers, remap surviving fused producer
+references and validate the reconstructed CFG and temp flow before
+publishing the batch. A failed reconstruction leaves the routine unchanged.
+
+Prefix reuse requires identical program-level input facts. Recheck local
+proofs after inline expansion. A growth estimate can admit a trial only.
+The linked size and timing rules still decide whether to retain a clone.
+See the [design](MIR6502_GENERALIZED_BOOLEAN_LOWERING_DESIGN.md) and
+[focused results](benchmarks/6502-boolean-lowering/README.md).
 
 ## ABI Model
 
