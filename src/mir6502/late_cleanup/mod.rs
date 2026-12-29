@@ -452,6 +452,9 @@ fn apply_traced(
     facts: Option<&InvocationHomes<'_>>,
 ) -> Result<CleanupCandidate, Declined> {
     let t = trace.child("late-cleanup-analysis", purpose);
+    if matches!(purpose, "final-placement-deletion-replay" | "outlined-layout-replay") {
+        t.work("cleanup_proof_replays");
+    }
     let result = apply_with_observations(
         source,
         memory,

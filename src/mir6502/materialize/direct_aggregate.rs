@@ -498,7 +498,7 @@ pub(in crate::mir6502) fn select(
         | "unexpected-cell"),
     ) = choice
     {
-        trace.count("direct_aggregate_layout_fallbacks", 1);
+        trace.work("direct_aggregate_layout_fallbacks");
         trace.event(
             "aggregate-layout-fallback",
             || serde_json::json!({"reason":reason}),

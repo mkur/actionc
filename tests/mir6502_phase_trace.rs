@@ -16,6 +16,69 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
 }
 
 #[test]
+fn standalone_work_is_independent_of_trace_detail() {
+    let input = nir(
+        "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN",
+    );
+    let config = Mir6502Config::optimized();
+    let runtime = Runtime::Standalone;
+    let ordinary =
+        mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime).unwrap();
+    let mut previous = None;
+    for (routines, max_bytes) in [
+        (vec![], 32 << 20),
+        (vec!["r0".into()], 32 << 20),
+        (vec![], 0),
+    ] {
+        let mut trace = Mir6502Trace::new(TraceOptions {
+            routines,
+            max_bytes,
+            ..TraceOptions::default()
+        });
+        let output =
+            mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, &mut trace)
+                .unwrap();
+        assert_eq!(ordinary, output);
+        let manifest = trace.manifest();
+        let work = &manifest["work"];
+        if let Some(expected) = previous.replace(work.clone()) {
+            assert_eq!(expected, *work);
+        }
+        let count = |key: &str| work[key].as_u64().unwrap_or_default();
+        assert!(count("materializations") > 0);
+        assert_eq!(count("form_selection_passes"), count("materializations"));
+        assert_eq!(
+            count("routines_lowered"),
+            count("prefix_hits") + count("prefix_executions")
+        );
+        assert_eq!(count("layout_solves"), count("emission_invocations"));
+        assert!(count("layout_iterations") >= count("layout_solves"));
+        assert_eq!(count("byte_encodings"), count("layout_solves"));
+        assert_eq!(count("sizing_walks"), count("inner_emission_probes"));
+        assert!(count("code_regions_visited") > 0);
+        let events = trace.events();
+        if max_bytes == 0 {
+            assert_eq!(manifest["status"], "truncated");
+            assert!(events.is_empty());
+            continue;
+        }
+        assert_eq!(manifest["status"], "complete");
+        let mut regions = 0;
+        for event in events.iter().filter(|e| e.kind == "work") {
+            if let Some(n) = event.data["regions"].as_u64() {
+                regions += n;
+                assert!(events.iter().any(|e| {
+                    e.attempt == event.attempt
+                        && e.kind == "attempt-start"
+                        && e.data["stage"] == "emission"
+                }));
+            }
+        }
+        assert_eq!(regions, count("code_regions_visited"));
+    }
+}
+
+#[test]
 fn traced_generation_preserves_artifacts_and_captures_the_actual_final_mir() {
     let source =
         include_str!("../fixtures/runtime/checked_pointer_ranges.act").replace("\r\n", "\n");

@@ -137,7 +137,7 @@ impl PreparedProgram {
             return Cost::measure_traced(self, origin, trace);
         };
         if let Some(cost) = choice.cost.get() {
-            trace.count("winner_cost_reuses", 1);
+            trace.work("winner_cost_reuses");
             return Some(cost.clone());
         }
         let cost = Cost::measure_traced(self, origin, trace)?;
@@ -419,7 +419,7 @@ impl Driver {
         if let Some(winner) = &self.winner {
             let choice = winner.choice.as_ref().unwrap();
             if choice.settings == *config && choice.source == program {
-                trace.count("selection_winner_reuses", 1);
+                trace.work("selection_winner_reuses");
                 return Ok((**winner).clone());
             }
             if family == Family::Inline {
@@ -439,7 +439,7 @@ impl Driver {
                     "core_entry_family"
                 }
                 1 => {
-                    trace.count("selection_restorations", 1);
+                    trace.work("selection_restorations");
                     "core_entry_restore"
                 }
                 _ => unreachable!("a batch can only restore one subset"),

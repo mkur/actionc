@@ -302,6 +302,22 @@ impl Trace {
         }
     }
 
+    /// Keep aggregate counts even when the detail journal is full. The
+    /// attempt chain gives the caller independently of this immediate site.
+    pub(super) fn work(&self, site: &'static str) {
+        self.count(site, 1);
+        self.event("work", || json!({"site":site}));
+    }
+
+    /// Synchronous callbacks can reuse their caller's trace. Bracket them
+    /// without changing attempt ownership, including on an Err return.
+    pub(super) fn work_scope<T>(&self, name: &'static str, f: impl FnOnce() -> T) -> T {
+        self.event("work-begin", || json!({"name":name}));
+        let result = f();
+        self.event("work-end", || json!({"name":name}));
+        result
+    }
+
     /// One immediate reason per entry. Parent scopes (inlining, products,
     /// aggregate sides) can include more than one such entry.
     pub(super) fn for_core(&self, reason: &'static str) -> Self {
@@ -327,7 +343,7 @@ impl Trace {
             }).unwrap_or(0)
         };
         let before = total();
-        let result = f();
+        let result = self.work_scope(counter, f);
         self.count(counter, total() - before);
         result
     }

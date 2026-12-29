@@ -83,6 +83,7 @@ pub(super) fn select<T, C>(
         } else {
             // A guarded rewrite can make the earlier proofs inseparable from
             // their original materialization. Reconstruct from source only here.
+            trace.work("product_checkpoint_fallbacks");
             build(source.clone(), config, false).map(|(output, _)| output)
         }
     };
@@ -98,7 +99,9 @@ pub(super) fn select<T, C>(
             },
             1,
         );
-        let (result, report) = stats::capture(buffered, || alternative(&on));
+        let (result, report) = stats::capture(buffered, || {
+            trace.work_scope("widened-byte-products", || alternative(&on))
+        });
         let candidate = result.ok().filter(|candidate| {
             let new = program(candidate);
             calls(new, MirRuntimeHelper::MulByte) > calls(old, MirRuntimeHelper::MulByte)
@@ -130,8 +133,9 @@ pub(super) fn select<T, C>(
             });
             trace.count("constant_byte_product_trials", 1);
             trace.count("constant_byte_product_resumes", 1);
-            let candidate =
-                resume(checkpoint, winner, &special, None).map_err(|_| "replay failed")?;
+            let candidate = trace.work_scope("constant-byte-products", || {
+                resume(checkpoint, winner, &special, None)
+            }).map_err(|_| "replay failed")?;
             let helper = MirRuntimeHelper::MulByteShiftAdd { shift: group.shift };
             if factors::group(program(&candidate), helper)? != group {
                 return Err("changed factor sequence");
@@ -171,8 +175,9 @@ pub(super) fn select<T, C>(
                 let changed = inline_products::apply(input, &plan.sites).ok_or("changed sites")?;
                 trace.count("inline_byte_product_trials", 1);
                 trace.count("inline_byte_product_resumes", 1);
-                let candidate = resume(checkpoint, control, &policy, Some(&changed))
-                    .map_err(|_| "replay failed")?;
+                let candidate = trace.work_scope("inline-byte-products", || {
+                    resume(checkpoint, control, &policy, Some(&changed))
+                }).map_err(|_| "replay failed")?;
                 if !plan.replayed(program(control), program(&candidate)) {
                     return Err("changed calls or tables");
                 }

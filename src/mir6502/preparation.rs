@@ -165,7 +165,7 @@ pub(super) fn resume_output(
     trace: &super::trace::Trace,
     spill_fallback: Option<&Executable>,
 ) -> Result<Executable, Vec<super::MirDiagnostic>> {
-    trace.count("parameter_home_trials", 1);
+    trace.work("parameter_home_trials");
     let original = &resume.core.checkpoint.input;
     let input = CoreInput {
         program: proposal,
@@ -226,6 +226,7 @@ pub(super) fn resume_products(
     let input = resume.core.product_input(selected, config);
     let mut candidate = resume_image(nir, resume, input, config, origin, runtime, &trace.for_core("core_entry_product"),
         spills.then_some(control), true)?;
+    trace.work("product_relocation_replays");
     super::parameter_homes::verify_relocation(control, &candidate, retained, selected)?;
     if candidate.outline_proof.is_some() {
         super::outline::Proof::placement(&mut candidate, Arc::new(selected.clone()), retained != selected);
@@ -283,7 +284,10 @@ fn resume_image(
     if let Some(before) = spill_baseline.filter(|_| !spill_homes.is_empty()) {
         // Re-emitting the unmodified core provides authoritative addresses for
         // the original spill identities, before downstream cleanup can retire them.
-        let old = super::finalize_output(nir, before, origin, runtime, trace)?;
+        let old = trace.work_scope("spill-reference", || {
+            super::finalize_output(nir, before, origin, runtime, trace)
+        })?;
+        trace.work("spill_proof_replays");
         super::parameter_homes::spills::verify_at(&spill_homes, &old, &candidate,
             spill_source.as_ref().unwrap(), spill_fallback.unwrap(), origin)?;
     }

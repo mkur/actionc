@@ -75,3 +75,45 @@ the same Rust debug format. A representation change needs review.
   `behavior` and `abi` (comparable observations), `proofs_passed` (true),
   `cycles` and `occupied_end` (exclusive address). Missing evidence fails.
   This comparison consumes evidence and does not run the VM itself.
+
+## Where the work went
+
+[M](M.json) is the same driver with work-site tracing. Its compiler patch
+is the `src` diff of the commit adding this section against `b080ecd8`.
+The [comparison](measurement.json) shows only added counters. Every earlier
+counter, decision and artifact matched A. Rebuild as M using the loop above
+and run the following against the same inputs.
+
+```sh
+python3 "$q/compare.py" "$v" capture M
+python3 "$q/compare.py" "$v" measurement A M
+python3 "$q/work.py" "$v" M
+```
+
+[Work totals](work.csv) and [callers](callers.csv) include unsuccessful
+proposals. Each case also retains an ordered `ledger.json` with event and
+attempt IDs in the working directory. Callers include nested product and
+placement scopes. A root entry belongs directly to output generation.
+
+| Standalone -O2 | Mr. Robot full | TN |
+|---|---:|---:|
+| Core entries, each with a form pass | 10 | 3 |
+| Routines entering lowering | 1,010 | 291 |
+| Reused prefixes | 581 | 66 |
+| Selector measurement requests | 82 | 52 |
+| Already measured | 56 | 36 |
+| Fresh selector emissions | 26 | 16 |
+| Direct emissions for cleanup, inlining or finalization | 18 | 8 |
+| Layout solves and corresponding encodings | 44 | 24 |
+| Deferred storage iterations | 88 | 48 |
+| Relaxation iterations | 364 | 144 |
+| Sizing walks including additional branch probes | 376 | 144 |
+| Basic blocks visited across sizing and encoding | 432,669 | 85,680 |
+| Preservation, cleanup and relocation replays | 31 | 22 |
+
+The game starts with the baseline, tries three inline groups, loop motion,
+scalar captures and captured comparisons, then resumes for parameter homes,
+cross-call homes and widened products. TN starts with the baseline, tries
+captured comparisons and resumes for cross-call homes. Neither case needed
+a fallback. The game also reuses five earlier winner costs. Both reuse
+eight selected programs before requesting any new lowering for those inputs.

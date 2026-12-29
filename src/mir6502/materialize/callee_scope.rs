@@ -262,7 +262,7 @@ fn run_with(
         || serde_json::json!({"diagnostics": outcome.err().map(|d| format!("{d:?}"))}),
     );
     checked.finish_attempt("core-callee-scope", None, "rejected");
-    trace.count("core_callee_scope_fallbacks", 1);
+    trace.work("core_callee_scope_fallbacks");
     *program = baseline;
     *stats = old_stats;
     *homes = old_homes;

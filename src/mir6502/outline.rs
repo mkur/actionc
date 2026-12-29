@@ -494,6 +494,7 @@ impl Proof {
         config: &Mir6502Config, trace: &Trace,
     ) -> Result<(), &'static str> {
         let placement = self.input.as_deref().unwrap_or(&before.program);
+        trace.work("sharing_relocation_replays");
         super::parameter_homes::verify_relocation(before, after, placement, placement)
             .map_err(|_| "placement")?;
         self.validate(after, nir, config, trace)

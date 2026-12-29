@@ -267,6 +267,9 @@ pub(super) fn select_with_history(
         let map = m.protected_memory(&[p], trace);
         let fallback = index_only(config);
         for (i, option) in [config, &fallback].into_iter().enumerate() {
+            if i != 0 {
+                trace.work("row_index_fallbacks");
+            }
             let Some(changed) = proposal(p, &map, option, trace) else {
                 return Ok(input);
             };

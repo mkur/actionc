@@ -414,6 +414,7 @@ fn select_trial_result(
 ) -> SelectedPlacement {
     let baseline = &selected.executable;
     let trial = trial.and_then(|candidate| {
+        child.work("placement_relocation_replays");
         physical::verify_relocation(baseline, &candidate, &selected.input, &input)?;
         Ok(candidate)
     });

@@ -149,7 +149,7 @@ impl Preservation {
                 "preservation-family",
                 || serde_json::json!({"family": format!("{:?}", d.family)}),
             );
-            t.count("late_cleanup_preservation_replays", 1);
+            t.work("late_cleanup_preservation_replays");
             let (a, b, ids) = (&d.before, &d.selected, &d.routines);
             let valid = match d.family {
                 RecordBases => materialize::record_bases::replay_selected(a, b, memory, config, &t),

@@ -354,6 +354,7 @@ fn emit_with_layout(
 
     let result = (|| {
         input.verify()?;
+        trace.work("layout_solves");
         let mut layout_diagnostics = Vec::new();
         let inline_probe = MirObjectLayout::new(mir, origin, Some(origin), &mut layout_diagnostics);
         let mut deferred_base = inline_probe.storage_end;
@@ -362,6 +363,7 @@ fn emit_with_layout(
         let mut branch_plan = MirBranchRelaxationPlan::default();
         let mut converged = false;
         for _ in 0..16 {
+            trace.work("layout_iterations");
             let mut iteration_diagnostics = Vec::new();
             let mut candidate =
                 MirObjectLayout::new(mir, origin, Some(deferred_base), &mut iteration_diagnostics);
@@ -388,6 +390,7 @@ fn emit_with_layout(
             deferred_base = next_deferred_base;
         }
         if !converged {
+            trace.work("layout_iteration_limit");
             layout_diagnostics.push(MirDiagnostic {
                 routine: None,
                 block: None,
@@ -412,6 +415,7 @@ fn emit_with_layout(
         }
         ctx.record_machine_blocks = !matches!(view, View::Plain);
         ctx.diagnostics.append(&mut layout_diagnostics);
+        record_walk(trace, mir, "byte_encodings");
         emit_storage(&mut ctx, emitter);
         for routine in &mir.routines {
             emit_routine(&mut ctx, routine, emitter);
@@ -453,6 +457,7 @@ fn emitted_size_for_layout_traced(
         .count();
 
     for _ in 0..=branch_count.saturating_mul(2) {
+        trace.work("relaxation_iterations");
         let (emitted_size, measurements, mut probe_diagnostics) = emission_probe_for_layout_traced(
             mir,
             origin,
@@ -483,6 +488,7 @@ fn emitted_size_for_layout_traced(
         block: None,
         message: "MIR forward-branch relaxation did not converge".to_string(),
     });
+    trace.work("relaxation_limit_fallbacks");
     let (emitted_size, _, mut probe_diagnostics) =
         emission_probe_for_layout_traced(mir, origin, layout, branch_plan.clone(), trace);
     diagnostics.append(&mut probe_diagnostics);
@@ -499,6 +505,18 @@ fn emission_probe_for_layout(
     emission_probe_for_layout_traced(mir, origin, layout, branch_plan, &crate::mir6502::trace::Trace::disabled())
 }
 
+/// Both loops visit every routine and every basic block, even when
+/// diagnostics accumulate. Count code regions at block granularity.
+fn record_walk(trace: &Trace, mir: &MirProgram, site: &'static str) {
+    if !trace.counting() {
+        return;
+    }
+    let regions = mir.routines.iter().map(|r| r.blocks.len()).sum::<usize>();
+    trace.count(site, 1);
+    trace.count("code_regions_visited", regions);
+    trace.event("work", || serde_json::json!({"site":site,"regions":regions}));
+}
+
 fn emission_probe_for_layout_traced(
     mir: &MirProgram,
     origin: u16,
@@ -507,6 +525,7 @@ fn emission_probe_for_layout_traced(
     trace: &crate::mir6502::trace::Trace,
 ) -> (u16, MirEmissionMeasurements, Vec<MirDiagnostic>) {
     trace.count("inner_emission_probes", 1);
+    record_walk(trace, mir, "sizing_walks");
     let mut ctx = MirEmitContext::with_layout(mir, origin, layout, branch_plan);
     let mut emitter = TrackedEmitter::with_origin(origin);
     emit_storage(&mut ctx, &mut emitter);
@@ -2307,6 +2326,7 @@ fn trace_final_layout(ctx: &MirEmitContext<'_>) {
     let trace = &ctx.trace;
     trace.event("final-layout", || {
         serde_json::json!({"snapshot":trace.final_snapshot(),"origin":ctx.origin,
+        "occupied_end":ctx.summary.occupied_end,
         "authority":"final emission; artifact completion is recorded separately",
         "storage_symbols":ctx.summary.storage_symbols.iter().map(|s|serde_json::json!({"name":s.name,"scope":format!("{:?}",s.scope),"kind":format!("{:?}",s.kind),"address":s.address,"bytes":s.size})).collect::<Vec<_>>()})
     });

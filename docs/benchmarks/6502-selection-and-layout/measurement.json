@@ -1,0 +1,136 @@
+{
+  "O2/robot-full": {
+    "artifacts": [],
+    "bytes": [
+      25170,
+      25170
+    ],
+    "changed": {},
+    "errors": [],
+    "first": null,
+    "policy": [],
+    "work": {
+      "byte_encodings": [
+        null,
+        44
+      ],
+      "cleanup_proof_replays": [
+        null,
+        5
+      ],
+      "code_regions_visited": [
+        null,
+        432669
+      ],
+      "form_selection_passes": [
+        null,
+        10
+      ],
+      "layout_iterations": [
+        null,
+        88
+      ],
+      "layout_solves": [
+        null,
+        44
+      ],
+      "placement_relocation_replays": [
+        null,
+        2
+      ],
+      "product_relocation_replays": [
+        null,
+        1
+      ],
+      "relaxation_iterations": [
+        null,
+        364
+      ],
+      "routines_lowered": [
+        null,
+        1010
+      ],
+      "selector_measurement_hits": [
+        null,
+        56
+      ],
+      "selector_measurement_requests": [
+        null,
+        82
+      ],
+      "sharing_relocation_replays": [
+        null,
+        1
+      ],
+      "sizing_walks": [
+        null,
+        376
+      ]
+    }
+  },
+  "O2/tn-standalone": {
+    "artifacts": [],
+    "bytes": [
+      9182,
+      9182
+    ],
+    "changed": {},
+    "errors": [],
+    "first": null,
+    "policy": [],
+    "work": {
+      "byte_encodings": [
+        null,
+        24
+      ],
+      "cleanup_proof_replays": [
+        null,
+        3
+      ],
+      "code_regions_visited": [
+        null,
+        85680
+      ],
+      "form_selection_passes": [
+        null,
+        3
+      ],
+      "layout_iterations": [
+        null,
+        48
+      ],
+      "layout_solves": [
+        null,
+        24
+      ],
+      "placement_relocation_replays": [
+        null,
+        1
+      ],
+      "relaxation_iterations": [
+        null,
+        144
+      ],
+      "routines_lowered": [
+        null,
+        291
+      ],
+      "selector_measurement_hits": [
+        null,
+        36
+      ],
+      "selector_measurement_requests": [
+        null,
+        52
+      ],
+      "sharing_relocation_replays": [
+        null,
+        1
+      ],
+      "sizing_walks": [
+        null,
+        144
+      ]
+    }
+  }
+}

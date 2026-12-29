@@ -1653,7 +1653,11 @@ fn materialize_core(
         let boolean_inputs = (config.enable_peepholes && config.enable_boolean_returns)
             .then(|| super::analysis::boolean_returns::private_inputs(&program));
         trial.begin(config, &layout, boolean_inputs.as_ref(), trace);
+        // This form selection belongs to the enclosing core build. Even a
+        // prefix hit still runs the rest of the per-routine lowering.
+        trace.work("form_selection_passes");
         for routine in &mut program.routines {
+            trace.work("routines_lowered");
             trial.lower(routine, &layout, config, boolean_inputs.as_ref(), &mut peephole_stats)?;
             let divmod_pairs =
                 runtime::fuse_adjacent_divmod(routine, config, &layout, &mut helpers);

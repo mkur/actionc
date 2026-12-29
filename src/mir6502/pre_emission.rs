@@ -117,7 +117,9 @@ impl<'a> PreEmission<'a> {
         trace: &super::trace::Trace,
     ) -> Option<&super::emit::SelectorMeasurement> {
         let cell = &self.evidence().measurement;
+        trace.work("selector_measurement_requests");
         if let Some(measured) = cell.get() {
+            trace.work("selector_measurement_hits");
             return Some(measured);
         }
         let measured = super::emit::measure_selector(self, trace)?;
@@ -189,6 +191,8 @@ mod tests {
         assert!(moved.verified());
         assert!(moved.view().measured());
         moved.view().measure(&trace).unwrap();
+        assert_eq!(counts.borrow()["selector_measurement_requests"], 2);
+        assert_eq!(counts.borrow()["selector_measurement_hits"], 1);
         assert_eq!(counts.borrow()["emission_invocations"], 1);
 
         let local = PreEmission::new(moved.program(), moved.origin());
@@ -225,6 +229,10 @@ mod tests {
             assert!(!input.measured());
             assert!(!input.evidence().verified.get());
         }
+        // Each failed verification charged an invocation, neither started layout.
+        assert_eq!(counts.borrow()["emission_invocations"], 7);
+        assert_eq!(counts.borrow()["layout_solves"], 5);
+        assert_eq!(counts.borrow()["byte_encodings"], 5);
         let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(0x3000);
         assert_eq!(
             crate::mir6502::emit::emit_program(&p, 0x3000, &mut emitter)

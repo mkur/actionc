@@ -263,6 +263,32 @@ Aggregate sides and enclosing attempts overlap those counts. A callee
 fallback can do additional work inside a single entry. A zero event
 budget keeps the work counters, including when a detailed trace truncates.
 
+A `work` event names the counter at the point work starts. Its attempt
+identifies the immediate caller. Follow parent attempts for the surrounding
+selection. Paired `work-begin` and `work-end` events bracket synchronous
+callbacks that share a caller's trace, such as a product resume. They carry
+no additional build charge. The [standalone audit](benchmarks/6502-selection-and-layout/README.md#where-the-work-went)
+joins these records and checks them against the manifest.
+
+- `form_selection_passes` starts the all-routine loop inside its core entry.
+  Count one build for the pair. A failure before the loop still costs a core
+  entry. `routines_lowered` counts entries to the loop body including hits.
+- `selector_measurement_requests` includes `selector_measurement_hits`.
+  A miss starts an emission. An invocation may fail verification before
+  `layout_solves` starts. `layout_iterations` counts deferred storage rounds
+  and `relaxation_iterations` counts branch rounds within them.
+- `sizing_walks` includes every `inner_emission_probes` visit, including
+  extra branch probes. `byte_encodings` starts the output walk, even for
+  speculative results. `code_regions_visited` sums routine basic blocks
+  across both kinds of walk. The `regions` field splits that total by walk.
+  The selected `final-layout` reports the exclusive `occupied_end`.
+- Replay counters cover earlier late decisions, cleanup deletions, relocation
+  checks on placement, products and sharing, and spill evidence. Fallback
+  sites distinguish a conservative callee retry, an aggregate layout retry,
+  a missing product checkpoint, an index-only row retry and exhaustion of
+  branch relaxation. Inspect the work site and its enclosing selection before
+  charging any further build.
+
 At the [routine boundary](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md#first-reusable-work),
 `prefix_requests` equals `prefix_hits` plus `prefix_executions`. Executions
 include bypasses. A `prefix_miss_*` records the first failed dependency.
