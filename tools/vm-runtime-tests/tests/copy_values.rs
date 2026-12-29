@@ -269,8 +269,8 @@ fn forwarded_copy_limit_keeps_all_bytes_and_the_larger_fallback() {
 }
 
 #[test]
-fn replacement_keeps_the_old_value_until_the_complete_transfer() {
-    // All destination bytes change, so the intermediate states also check order.
+fn direct_fields_precede_the_tag_and_effectful_replacements_keep_transfer_order() {
+    // Observe the two surrounding guards at every change of the object.
     struct Watch(u16, Vec<Vec<u8>>);
     impl VmRunHooks for Watch {
         type Error = String;
@@ -321,23 +321,24 @@ fn replacement_keeps_the_old_value_until_the_complete_transfer() {
                     .ram_mut()
                     .map(address, &[55, 2, 47, 88])
                     .unwrap();
-                for (name, before, after) in [
-                    ("Clear", [2, 47], [1, 0]),
-                    ("Fill", [1, 0], [2, 30]),
-                    ("Clear", [2, 30], [1, 0]),
-                    ("ReadOld", [1, 0], [2, 1]),
+                // Empty writes only its tag. Found writes the active byte
+                // before publishing the new tag, even on repeated entry.
+                for (name, argument, states) in [
+                    ("Clear", 0, vec![[2, 47], [1, 47]]),
+                    ("Fill", 31, vec![[1, 47], [1, 30], [2, 30]]),
+                    ("Fill", 21, vec![[2, 30], [2, 20]]),
+                    ("Clear", 0, vec![[2, 20], [1, 20]]),
+                    // Observe reads both old bytes (1 + 20) before the
+                    // complete staged image is copied in address order.
+                    ("ReadOld", 0, vec![[1, 20], [2, 20], [2, 21]]),
                 ] {
                     let mut watch = Watch(address, vec![]);
-                    vm = machine::call(vm, &mut watch, entry(name), &[31]);
-                    assert_eq!(
-                        watch.1,
-                        [
-                            vec![55, before[0], before[1], 88],
-                            vec![55, after[0], before[1], 88],
-                            vec![55, after[0], after[1], 88]
-                        ],
-                        "{runtime:?} {name}"
-                    );
+                    vm = machine::call(vm, &mut watch, entry(name), &[argument]);
+                    let expected: Vec<_> = states
+                        .into_iter()
+                        .map(|[tag, payload]| vec![55, tag, payload, 88])
+                        .collect();
+                    assert_eq!(watch.1, expected, "{runtime:?} {name}");
                 }
                 assert_eq!(vm.bus().ram().read(storage("calls")), 1);
                 for name in ["src", "first"] {
