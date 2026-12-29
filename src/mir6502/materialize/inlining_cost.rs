@@ -5,6 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::codegen::{AddressingMode, decode_6502_opcode, tracked_emitter::TrackedEmitter};
 use crate::mir6502::{emit, goal::Timing, ir::*};
 
+#[path = "inlining_pairs.rs"]
+mod pairs;
+
 const MIN_CYCLES_PER_SITE: u32 = 4;
 
 pub(super) struct Image {
@@ -293,7 +296,21 @@ struct Walk<'a> {
     fuel: usize,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn region(image: &'a Image, caller: RoutineId, starts: &BTreeMap<MirBlockId, usize>,
+              leaf: Option<(RoutineId, Paths)>) -> Self {
+        Self {
+            image,
+            boundaries: starts.iter().map(|(b, p)| (*p, *b)).collect(),
+            allowed: image.blocks.iter().filter(|(r, _, _)| *r == caller)
+                .map(|(_, _, range)| range.clone()).collect(),
+            leaf,
+            visiting: BTreeSet::new(),
+            memo: BTreeMap::new(),
+            fuel: 16384,
+        }
+    }
+
     fn next(&mut self, pc: usize) -> Option<Paths> {
         if let Some(block) = self.boundaries.get(&pc) {
             return Some(terminal(Some(*block)));
@@ -645,7 +662,7 @@ fn equivalent_private_block(old: &MirRoutine, new: &MirRoutine, id: MirBlockId) 
     }
     let old_block = old.blocks.iter().find(|b| b.id == id);
     let new_block = new.blocks.iter().find(|b| b.id == id);
-    old_block == new_block
+    old_block.is_some() && old_block == new_block
         || normalized(old, id)
             .zip(normalized(new, id))
             .is_some_and(|(a, b)| a == b)
@@ -726,35 +743,12 @@ pub(super) fn saving(
     }
     let mut total = 0u32;
     let mut uncertain = false;
+    let mut pairing = pairs::Pairing::new(old_caller, new_caller, trace);
     for (id, start) in &old_starts {
-        let paths =
-            |image: &Image, starts: &BTreeMap<MirBlockId, usize>, entry: usize, original: bool| {
-                let allowed = image
-                    .blocks
-                    .iter()
-                    // Materialization can introduce compare/continuation
-                    // blocks. Walk them until the next original boundary;
-                    // their generated IDs need no guessed source identity.
-                    .filter(|(r, _, _)| *r == old_caller.id)
-                    .map(|(_, _, range)| range.clone())
-                    .collect();
-                let mut walker = Walk {
-                    image,
-                    boundaries: starts.iter().map(|(b, p)| (*p, *b)).collect(),
-                    allowed,
-                    leaf: original.then_some((leaf, leaf_paths.clone())),
-                    visiting: BTreeSet::new(),
-                    memo: BTreeMap::new(),
-                    fuel: 16384,
-                };
-                walker.at(entry)
-            };
-        let old = paths(before, &old_starts, *start, true)
-            .or_else(|| { blocked("old-walk",Some(*id),None); None })?;
-        let new = paths(after, &new_starts, new_starts[id], false)
-            .or_else(|| { blocked("new-walk",Some(*id),None); None })?;
-        let mut old = old;
-        let mut new = new;
+        let mut left = Walk::region(before, old_caller.id, &old_starts, Some((leaf, leaf_paths.clone())));
+        let mut right = Walk::region(after, new_caller.id, &new_starts, None);
+        let mut old = left.at(*start).or_else(|| { blocked("old-walk", Some(*id), None); None })?;
+        let mut new = right.at(new_starts[id]).or_else(|| { blocked("new-walk", Some(*id), None); None })?;
         if direct && old.keys().ne(new.keys()) {
             // emit_jump_or_return can put the RTS on an earlier exit instead
             // of transferring to the original pure return. Compare both
@@ -775,32 +769,22 @@ pub(super) fn saving(
                 return None;
             }
         }
-        // Identical unaffected MIR regions can retain identical path estimates.
-        if count == 0
-            && old == new
-            && equivalent_private_block(old_caller, new_caller, *id)
-            && old_caller
-                .blocks
-                .iter()
-                .filter(|b| !origins.contains_key(&b.id))
-                .eq(new_caller
-                    .blocks
-                    .iter()
-                    .filter(|b| !origins.contains_key(&b.id)))
-        {
-            continue;
-        }
+        // A singleton range needs no correlation. Equal variable ranges
+        // alone say nothing about which outcome the same input will take.
+        let unchanged = count == 0 && old == new && old.values().any(|b| b.min != b.max)
+            && pairing.unchanged(*id, &left, &right).is_some();
         let required = if balanced { count * MIN_CYCLES_PER_SITE } else { 0 };
         let mut worst = None;
         for (exit, bounds) in &old {
-            let saved = i64::from(bounds.min) - i64::from(new[exit].max);
-            if count > 0 || saved < i64::from(required) {
-                trace.event("inline-path-cost", || serde_json::json!({
-                    "caller":old_caller.id.0, "callee":leaf.0, "block":id.0,
-                    "exit":exit.block.map(|b|b.0), "sites":count, "old_min":bounds.min,
-                    "new_max":new[exit].max,"penalty":0,"required":required,"saved":saved
-                }));
-            }
+            let independent = i64::from(bounds.min) - i64::from(new[exit].max);
+            let (proof, saved) = if unchanged { ("unchanged", 0) } else { ("independent", independent) };
+            trace.event("inline-path-cost", || serde_json::json!({
+                "caller":old_caller.id.0, "callee":leaf.0, "block":id.0,
+                "exit":exit.block.map(|b|b.0), "calls":exit.calls.iter().map(|r|r.0).collect::<Vec<_>>(),
+                "sites":count, "old_min":bounds.min, "old_max":bounds.max,
+                "new_min":new[exit].min, "new_max":new[exit].max,"penalty":0,
+                "required":required,"independent":independent,"proof":proof,"saved":saved
+            }));
             worst = Some(worst.map_or(saved, |n:i64| n.min(saved)));
         }
         let saved = worst.or_else(|| { blocked("empty-region",Some(*id),None); None })?;

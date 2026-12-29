@@ -395,10 +395,15 @@ in both images. Unknown helper correspondence rejects the proposal.
 No data-dependent helper is assigned a fixed execution cost.
 
 Generated comparison/continuation blocks are included until the next original
-caller boundary. An unchanged region may retain its path estimates after
-bijective renumbering of block-local virtual zero-page bytes, only when those
-bytes have no incoming/outgoing value or exposed address and control remains
-identical. Helper relocation is still checked for unchanged regions.
+caller boundary. For an unaffected region with variable path costs, pair
+only its reachable blocks and instructions. Require a bijection of generated
+successors, matching typed operands, no live A/X/Y or flags at entry,
+and identical linked operations and transfers up to relocation. Compare
+routine and original exit IDs, including ordered calls and helper identity.
+Block-local virtual zero-page bytes may be renumbered only without an
+incoming or outgoing value or exposed address. A successful match credits
+zero per exit. Ambiguity or budget exhaustion keeps the independent bound.
+Equal ranges alone cannot establish equal timing for the same execution.
 
 Price linked relative branches at two cycles untaken and three taken.
 Use the actual linked control flow at each origin, including relaxed

@@ -153,8 +153,10 @@ precedes `inline-selection`. Each group receives at most one linked price.
   positive image growth. The `branch_timing` value `untaken-2-taken-3`
   excludes page alignment. There are no inline placement trials.
 - `inline-path-cost` compares the old minimum with the new maximum.
-  The legacy `penalty` is zero. The trace includes each site exit and other
-  exits that miss the bound. The balanced minimum is four cycles per
+  Each visited exit reports both ranges, ordered calls, the signed
+  `independent` bound, `proof` and credited `saved` cycles. An `unchanged`
+  proof cancels equivalent work. `inline_paired_states` counts charged
+  instruction pairs across comparisons. The legacy `penalty` is zero. The balanced minimum is four cycles per
   site in that region and zero in unaffected regions. A balanced walk
   can stop before it even reaches the proposed site.
   `inline-timing-blocked` records a failed correspondence or incomplete
