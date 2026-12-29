@@ -276,3 +276,91 @@ fn coupled_layout_relocates_and_checks_limits() {
     ));
     assert!(!counts.borrow().contains_key("emission_invocations"));
 }
+
+#[test]
+fn historical_references_use_the_new_placement() {
+    let old = with_deferred(fixture(false));
+    let new = with_deferred(fixture(true));
+    let trace = Trace::disabled();
+    let alias = resolve(&new, 0x3000, &trace)
+        .unwrap()
+        .layout
+        .plan
+        .skipped_ranges()[0]
+        .start;
+    let mut before = old.clone();
+    let owner = before.routines[0].id;
+    let removed = MirMem::Absolute(alias);
+    before.routines[0].blocks[0].ops.extend([
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirAddr::Direct(removed.clone()),
+            width: MirWidth::Byte,
+        },
+        MirOp::Store {
+            dst: MirAddr::Direct(removed.clone()),
+            src: MirValue::Def(MirDef::Reg(MirReg::X)),
+            width: MirWidth::Byte,
+        },
+    ]);
+    for (mir, overlap) in [(&old, false), (&new, true)] {
+        let facts = resolve(mir, 0x3000, &trace).unwrap().measurement();
+        let planned = MeasuredInput {
+            mir,
+            origin: 0x3000,
+            facts: &facts,
+        };
+        let input = PreEmission::new(mir, 0x3000);
+        let reference = input.measure(&trace).unwrap();
+        for witnesses in [&[mir, &before][..], &[&before, mir][..], &[mir][..]] {
+            let memory = planned.protected_memory(witnesses, &trace);
+            assert_eq!(memory, reference.protected_memory(witnesses, &trace));
+            assert_eq!(memory.address(owner, &removed), Some(alias));
+            assert_eq!(
+                memory != planned.protected_memory(&[mir], &trace),
+                witnesses.len() == 2
+            );
+            assert_eq!(memory.contains_write(alias, 1), overlap);
+            assert_eq!(
+                memory.program_image.as_ref().unwrap().end,
+                facts.layout.plan.runtime_high_water(0x3000)
+            );
+        }
+    }
+}
+
+#[test]
+fn literal_machine_ranges_match_execution_intervals() {
+    use crate::mir6502::ir::MirMachineBlock;
+    let mut mir = branch_fixture(1, false);
+    let id = MirMachineBlockId(0);
+    mir.machine_blocks.push(MirMachineBlock {
+        id,
+        source_span: None,
+        items: vec![MirMachineItem::Byte(0xea); 125],
+    });
+    mir.routines[0].blocks[1].ops = vec![MirOp::MachineBlock {
+        id,
+        effects: MirEffects::default(),
+    }];
+    let trace = Trace::disabled();
+    let facts = resolve(&mir, 0x3000, &trace).unwrap().measurement();
+    let planned = MeasuredInput {
+        mir: &mir,
+        origin: 0x3000,
+        facts: &facts,
+    };
+    let input = PreEmission::new(&mir, 0x3000);
+    let memory = planned.protected_memory(&[&mir], &trace);
+    assert_eq!(
+        memory,
+        input
+            .measure(&trace)
+            .unwrap()
+            .protected_memory(&[&mir], &trace)
+    );
+    assert_eq!(
+        memory.machine_block_byte(mir.routines[0].id, id, 0),
+        Some(vec![0x3002])
+    );
+}

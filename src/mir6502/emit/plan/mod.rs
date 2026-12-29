@@ -2,8 +2,10 @@
 //! from printed MIR or from a previous encoding.
 mod branch;
 mod layout;
+mod physical;
 use super::*;
 use crate::codegen::tracked_emitter::byte::{Access, Byte, FormState};
+use crate::mir6502::ir::MirMachineBlockId;
 use layout::*;
 
 #[cfg(test)]
@@ -46,6 +48,7 @@ enum Form {
     Bind(Label),
     Return,
     Barrier,
+    Machine(MirMachineBlockId, u8),
 }
 
 impl Form {
@@ -76,6 +79,7 @@ impl Form {
             Self::Byte(Byte::Iny | Byte::Dey | Byte::Tax) => (1, 2),
             Self::Call(_) => (3, 6),
             Self::Branch(..) => (2, 2),
+            Self::Machine(_, size) => (size, 0),
             Self::Bind(_) => (0, 0),
             Self::Jump(_) => (3, 3),
             Self::Return => (1, 6),
@@ -91,6 +95,7 @@ struct Item {
 }
 
 fn operation(
+    mir: &MirProgram,
     layout: &MirObjectLayout,
     site: Site,
     op: &MirOp,
@@ -148,6 +153,21 @@ fn operation(
             }
         }
         MirOp::Barrier { .. } => Form::Barrier,
+        MirOp::MachineBlock { id, .. } => {
+            let code = mir
+                .machine_blocks
+                .iter()
+                .find(|b| b.id == *id)
+                .filter(|b| {
+                    !b.items.is_empty()
+                        && b.items.iter().all(|i| matches!(i, MirMachineItem::Byte(_)))
+                })
+                .ok_or(Unsupported::Operation(site))?;
+            Form::Machine(
+                *id,
+                u8::try_from(code.items.len()).map_err(|_| Unsupported::Operation(site))?,
+            )
+        }
         _ => return Err(Unsupported::Operation(site)),
     })
 }
@@ -173,13 +193,14 @@ fn select<'a>(
     let mut blocks = Vec::new();
     for routine in &mir.routines {
         for block in &routine.blocks {
-            blocks.push(region(routine, block, layout)?);
+            blocks.push(region(mir, routine, block, layout)?);
         }
     }
     Ok(blocks)
 }
 
 fn region<'a>(
+    mir: &MirProgram,
     routine: &'a MirRoutine,
     block: &'a MirBlock,
     layout: &MirObjectLayout,
@@ -197,8 +218,8 @@ fn region<'a>(
             op: Some(index),
             ..end
         };
-        let form =
-            operation(layout, site, op, tail && index + 1 == block.ops.len())?.choose(&mut state);
+        let form = operation(mir, layout, site, op, tail && index + 1 == block.ops.len())?
+            .choose(&mut state);
         items.push(Item { site, form });
     }
     let width = items

@@ -10,6 +10,8 @@ pub(super) struct Positions {
 }
 
 pub(super) struct Resolved<'a> {
+    pub(super) mir: &'a MirProgram,
+    pub(super) origin: u16,
     pub(super) regions: Vec<Region<'a>>,
     pub(super) layout: MirObjectLayout,
     pub(super) positions: Positions,
@@ -149,6 +151,7 @@ pub(super) fn solve<'a>(
     trace: &Trace,
     limit: usize,
 ) -> Result<Resolved<'a>, Unsupported> {
+    physical::check_storage(mir)?;
     let inline = place(mir, origin, origin)?;
     let mut base = inline.storage_end;
     let mut layout = place(mir, origin, base)?;
@@ -173,6 +176,8 @@ pub(super) fn solve<'a>(
                 .ok_or(Unsupported::Overflow)?;
             let relocations = validate(&regions, &positions, origin)?;
             return Ok(Resolved {
+                mir,
+                origin,
                 regions,
                 layout,
                 positions,
@@ -206,7 +211,7 @@ pub(super) fn solve<'a>(
                     _ => false,
                 }) {
                     trace.count("plan_reselected_blocks", 1);
-                    *r = region(r.routine, r.block, &moved)?;
+                    *r = region(mir, r.routine, r.block, &moved)?;
                 }
             }
         }
