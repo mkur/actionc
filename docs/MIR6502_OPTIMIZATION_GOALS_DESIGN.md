@@ -168,9 +168,13 @@ rules. The user's image goal still applies.
 The [cost walk](../src/mir6502/materialize/inlining_cost.rs) checks
 matching exits, ordered helper calls and kernel identity as well as
 timing. A failed walk always declines. A successful walk can establish
-a positive saving, non-regression or inconclusive timing. Only balanced
-can stop early on a missed threshold. Size and speed finish checking all
-regions before using the timing evidence.
+a positive saving, non-regression or inconclusive timing. All goals finish
+correspondence before using timing evidence. Local savings suffice
+when every site region wins and other regions cannot lose. On a
+miss, a single-entry acyclic caller can pool savings along each path.
+Check the minimum balance on site paths and bypasses separately.
+Each executed site costs four cycles against the balanced threshold.
+Speed evidence always requires positive minimum savings on site paths.
 
 * **Balanced** retains today's [inliner](../src/mir6502/materialize/inlining.rs),
   including its positive cycle-saving requirement, early rejections,

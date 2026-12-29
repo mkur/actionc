@@ -158,10 +158,15 @@ precedes `inline-selection`. Each group receives at most one linked price.
   proof cancels equivalent work. A `masked-prefix` proof compares the
   suffixes of the same taken and untaken cases separately and credits
   the smaller saving per exit. `inline_paired_states` counts charged
-  instruction pairs across comparisons. The legacy `penalty` is zero. The balanced minimum is four cycles per
-  site in that region and zero in unaffected regions. A balanced walk
-  can stop before it even reaches the proposed site.
-  `inline-timing-blocked` records a failed correspondence or incomplete
+  instruction pairs across comparisons. The legacy `penalty` is zero.
+  The balanced minimum is four cycles per executed site.
+- `inline-path-balance` follows a local miss on a complete acyclic graph.
+  Each reachable `class` (site or bypass) has a `minimum_saved` and a
+  separate minimum `balance` after site charges. The block IDs in `path`
+  witness the limiting balance. `inline_graph_edges` counts the graph
+  work submitted, capped at 4,096 per comparison. If that proof cannot
+  run, `inline-balance-unavailable` leaves the local decision in force.
+- `inline-timing-blocked` records a failed correspondence or incomplete
   walk, with the available block, exit and ordered calls. A
   `helper-mismatch` identifies failed kernel, ABI or target correspondence.
 - `inline-selection` gives the group decision. A proposed write omission

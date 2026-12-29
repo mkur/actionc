@@ -1227,18 +1227,27 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
                     .filter(move |e| e.kind == kind && e.attempt == expansion.attempt)
             };
             let costs: Vec<_> = related("inline-path-cost").collect();
-            assert_eq!(costs.len(), 2);
+            // The trace includes the two unaffected returns as well as both
+            // exits from the expanded site.
+            assert_eq!(costs.iter().filter(|e| e.data["sites"] == 1).count(), 2);
+            assert_eq!(costs.iter().filter(|e| e.data["sites"] == 0).count(), 2);
             for cost in costs {
                 let d = &cost.data;
-                assert_eq!(d["required"], 4);
-                assert!(d["saved"].as_i64().unwrap() >= 4);
+                let required = 4 * d["sites"].as_i64().unwrap();
+                assert_eq!(d["required"], required);
+                assert_eq!(d["penalty"], 0);
+                assert_eq!(d["proof"], "independent");
+                assert!(d["saved"].as_i64().unwrap() >= required);
+                assert_eq!(d["saved"], d["independent"]);
                 assert_eq!(
-                    d["old_min"].as_i64().unwrap()
-                        - d["new_max"].as_i64().unwrap()
-                        - d["penalty"].as_i64().unwrap(),
-                    d["saved"].as_i64().unwrap()
+                    d["old_min"].as_i64().unwrap() - d["new_max"].as_i64().unwrap(),
+                    d["independent"].as_i64().unwrap()
                 );
             }
+            assert_eq!(
+                related("inline-layout").next().unwrap().data["branch_timing"],
+                "untaken-2-taken-3"
+            );
             assert_eq!(related("inline-layout").count(), 1);
             assert_eq!(
                 related("inline-selection").next().unwrap().data["outcome"],

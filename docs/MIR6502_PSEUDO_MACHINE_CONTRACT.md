@@ -474,12 +474,20 @@ the original continuation. The moved call cannot prove another site's
 stack capacity.
 
 The [program-wide goal](MIR6502_OPTIMIZATION_GOALS_DESIGN.md) changes
-profitability after the selector proves legality. Balanced retains the
-four-cycle per-site threshold. Other goals check every corresponding
-region, including unchanged regions and helper calls. A negative
-lower bound gives uncertain timing. A failed walk always declines.
-Speed requires a nonnegative bound in each region and a positive saving
-for equal or greater image size. Size requires a strict image saving or
+profitability after the selector proves legality. First check every exit locally.
+Balanced requires four cycles saved per site. Unaffected regions must
+break even. A positive lower bound at every site and no local loss give
+a speed win. All goals require complete correspondence.
+
+After a local miss, a single-entry acyclic region graph of at most
+4,096 edges may carry signed savings to a return or proved tail transfer.
+Reuse the linked exit costs. In topological order, keep the minimum actual
+saving and the minimum balance after any balanced charge separately for
+paths with and without a site. Every terminal balance must be nonnegative.
+A speed win needs a reachable site and a positive saving on all site paths.
+Loops, disconnected regions, unknown successors and exhausted bounds
+retain the local decision. A missed threshold is uncertain. An unmatched
+walk always declines. Size requires a strict image saving or
 a faster tie, and a checked nonincreasing allocation end. The charge is
 the larger of positive caller and image growth. Only committed charges
 consume the separate and combined budgets. Shrinks never refund growth.

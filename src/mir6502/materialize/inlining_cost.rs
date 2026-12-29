@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::codegen::{AddressingMode, decode_6502_opcode, tracked_emitter::TrackedEmitter};
 use crate::mir6502::{emit, goal::Timing, ir::*};
 
+#[path = "inlining_balance.rs"]
+mod balance;
 #[path = "inlining_pairs.rs"]
 mod pairs;
 
@@ -668,8 +670,8 @@ fn equivalent_private_block(old: &MirRoutine, new: &MirRoutine, id: MirBlockId) 
             .is_some_and(|(a, b)| a == b)
 }
 
-/// Prove every expanded region's worst path beats the old region's best
-/// path, grouped by exit and intervening opaque calls. Cycles and unsupported
+/// Bound signed savings by exit and ordered opaque calls. Allow a local
+/// miss only with a complete path proof. Cycles and unsupported
 /// code inside a region are unknown (never guessed or assigned zero cost).
 pub(super) fn saving(
     before: &Image,
@@ -741,8 +743,9 @@ pub(super) fn saving(
         blocked("region-correspondence",Some(*id),None);
         return None;
     }
-    let mut total = 0u32;
-    let mut uncertain = false;
+    let mut graph = balance::Graph::default();
+    let mut local_site = None;
+    let mut missed = false;
     let mut pairing = pairs::Pairing::new(old_caller, new_caller, trace);
     for (id, start) in &old_starts {
         let mut left = Walk::region(before, old_caller.id, &old_starts, Some((leaf, leaf_paths.clone())));
@@ -797,26 +800,29 @@ pub(super) fn saving(
                 "new_min":new[exit].min, "new_max":new[exit].max,"penalty":0,
                 "required":required,"independent":independent,"proof":proof,"saved":saved
             }));
+            graph.record(*id, exit.block, saved, count);
             worst = Some(worst.map_or(saved, |n:i64| n.min(saved)));
         }
         let saved = worst.or_else(|| { blocked("empty-region",Some(*id),None); None })?;
-        if balanced && saved < i64::from(required) {
-            // Preserve the old early rejection. No equivalence conclusion can
-            // be drawn from a walk stopped at the first missed threshold.
-            return Some(Timing::Uncertain);
+        missed |= saved < i64::from(required);
+        if count > 0 {
+            local_site = Some(local_site.map_or(saved, |n: i64| n.min(saved)));
         }
-        // A lower bound below zero is inconclusive. Keep checking later
-        // regions for unmatched exits, and helper mismatches.
-        uncertain |= saved < 0;
-        total = total.checked_add(u32::try_from(saved.max(0)).ok()?)?;
     }
-    Some(if uncertain {
-        Timing::Uncertain
-    } else if total == 0 {
-        Timing::NoWorse
-    } else {
-        Timing::Faster(total)
-    })
+    // A positive saving on every site and no local loss suffice, even in
+    // loops. Report a lower bound, without adding mutually exclusive wins.
+    let minimum = local_site?;
+    if !missed && minimum > 0 {
+        return Some(Timing::Faster(u32::try_from(minimum).ok()?));
+    }
+    let entry = old_caller.blocks.first()?.id;
+    let timing = graph.timing(entry, balanced, old_caller.id, leaf, trace);
+    if timing.is_none() {
+        trace.event("inline-balance-unavailable", || serde_json::json!({
+            "caller":old_caller.id.0, "callee":leaf.0, "entry":entry.0,
+        }));
+    }
+    Some(timing.unwrap_or(if missed { Timing::Uncertain } else { Timing::NoWorse }))
 }
 
 #[cfg(test)]
@@ -929,7 +935,7 @@ mod tests {
             &image(6), &image(target), &caller, &caller, leaf,
             &BTreeMap::from([(a,a), (b,b)]), &BTreeMap::from([(a,1), (b,1)]), false, balanced, &crate::mir6502::trace::Trace::disabled(),
         );
-        assert_eq!(walk(7, true), Some(Timing::Uncertain));
+        assert_eq!(walk(7, true), None);
         assert_eq!(walk(7, false), None);
         assert_eq!(walk(6, false), Some(Timing::NoWorse));
     }
@@ -1032,6 +1038,14 @@ mod tests {
             check_helpers(&make_div(0xf000), &make_div(0xf001), &[id]),
             None
         );
+    }
+
+    #[test]
+    fn terminal_tail_transfer_keeps_its_ordered_call_and_return_cost() {
+        let id = RoutineId(2);
+        let exits = costs(&[0x4c, 0x10, 0x30], 0x3000, BTreeMap::from([(16, id)]), None).unwrap();
+        let exit = Exit { block: None, calls: vec![id] };
+        assert_eq!(exits, BTreeMap::from([(exit, Bounds { min: 9, max: 9 })]));
     }
 
     #[test]
