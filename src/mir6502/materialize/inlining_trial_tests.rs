@@ -528,3 +528,96 @@ fn direct_rejects_bad_flow_and_result_contracts() {
         assert!(direct::plan(&r, leaf).is_none(), "{case}");
     }
 }
+
+#[test]
+fn direct_expansion_keeps_private_writes_and_plain_tests() {
+    for s in [
+        PICK.to_owned(),
+        COLOR_PICK.to_owned(),
+        TEST_BRANCH.to_owned(),
+        TEST_BRANCH.replace("result=5", "result=5 FI IF Test(result)#0 THEN raw=1"),
+        TEST_BRANCH.replace(
+            "IF Test(raw)=0 THEN result=5 FI",
+            "WHILE Test(raw)=0 DO raw==+1 OD",
+        ),
+        PICK.replace("BYTE FUNC", "INLINE BYTE FUNC")
+            .replace("RETURN(9)", "IF x=9 THEN RETURN(9) FI RETURN(255)")
+            .replace("Pick(raw)=3", "Pick(raw)<10"),
+    ] {
+        let p = modern_trial_program(&s);
+        let census = analyze(&p);
+        let leaf = &census.leaves[&RoutineId(0)];
+        let r = p.routines.last().unwrap();
+        let plan = direct::plan(r, leaf).unwrap();
+        let mut candidate = p.clone();
+        let c = candidate.routines.last_mut().unwrap();
+        let expansion = expand_planned(c, leaf, Some(&plan)).unwrap();
+        assert!(direct::valid(r, c, &plan), "{s}");
+        assert!(caller_supported(c));
+        assert_eq!(expansion.sites, plan.sites.len());
+        assert_eq!(c.blocks.len(), expansion.origins.len());
+        for (block, site) in &plan.sites {
+            let region: Vec<_> = c
+                .blocks
+                .iter()
+                .filter(|b| expansion.origins[&b.id] == *block)
+                .collect();
+            let ops = region.iter().flat_map(|b| &b.ops);
+            assert!(!ops.clone().any(|op| matches!(op, MirOp::Call { .. })));
+            assert_eq!(
+                ops.clone()
+                    .filter(|op| matches!(op, MirOp::Compare { .. }))
+                    .count(),
+                leaf.routine
+                    .blocks
+                    .iter()
+                    .flat_map(|b| &b.ops)
+                    .filter(|op| matches!(op, MirOp::Compare { .. }))
+                    .count()
+            );
+            for e in &site.exits {
+                assert!(region.iter().any(|b| b.terminator
+                    == MirTerminator::Jump(MirEdge::plain(e.target))
+                    && b.ops.last().and_then(return_store) == Some(&MirValue::ConstU8(e.byte))));
+            }
+        }
+        crate::mir6502::verify_program(&candidate, MirPhase::PreMaterialization).unwrap();
+        let mut exhausted = r.clone();
+        exhausted.temps.push(MirTemp {
+            id: MirTempId(u32::MAX),
+        });
+        assert!(expand_planned(&mut exhausted, leaf, Some(&plan)).is_err());
+    }
+}
+
+#[test]
+fn direct_linked_choice_matches_unpruned_search() {
+    use crate::mir6502::trace::Mir6502Trace;
+    for s in [
+        PICK,
+        COLOR_PICK,
+        TEST_BRANCH,
+        "BYTE raw,result BYTE FUNC Test(BYTE x) RETURN(x=3)
+        BYTE FUNC Other(BYTE y) RETURN(y<9)
+        PROC Main() IF Test(raw)=1 THEN result=4 FI IF Other(raw)=0 THEN result=5 FI RETURN",
+    ] {
+        let trial = Mir6502Trace::default();
+        let selected = inline_trial::<true>(s, &trial.context());
+        let control = Mir6502Trace::default();
+        assert_eq!(selected, inline_trial::<false>(s, &control.context()));
+        let decisions = |t: &Mir6502Trace| {
+            t.events()
+                .into_iter()
+                .filter(|e| e.kind == "inline-selection")
+                .map(|e| e.data)
+                .collect::<Vec<_>>()
+        };
+        let choices = decisions(&trial);
+        assert_eq!(choices, decisions(&control));
+        assert!(
+            choices[0]["outcome"] == "applied"
+                && choices.len() == s.matches("BYTE FUNC").count().max(1),
+            "{s} {choices:?}"
+        );
+    }
+}

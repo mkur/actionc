@@ -1,6 +1,6 @@
 //! Program transactions for costed scalar leaf expansion, before ABI lowering.
 #[path = "inlining_direct.rs"]
-mod direct;
+pub(super) mod direct;
 use std::collections::BTreeMap;
 
 use super::inlining_cost::{Image, saving};
@@ -197,9 +197,15 @@ fn fold_inline_copies(ops: &mut Vec<MirOp>, fresh: &std::collections::BTreeSet<M
     });
 }
 
-fn expand_group(
+#[cfg(test)]
+fn expand_group(caller: &mut MirRoutine, leaf: &LeafRoutine) -> Result<Expansion, Vec<MirDiagnostic>> {
+    expand_planned(caller, leaf, None)
+}
+
+fn expand_planned(
     caller: &mut MirRoutine,
     leaf: &LeafRoutine,
+    direct: Option<&direct::Plan<'_>>,
 ) -> Result<Expansion, Vec<MirDiagnostic>> {
     let mut origins = caller
         .blocks
@@ -248,7 +254,21 @@ fn expand_group(
         let results: Vec<_> = result.into_iter().chain(additional_results).collect();
         let parent = origins[&caller.blocks[block_index].id];
         *sites_by_block.entry(parent).or_default() += 1;
-        let continuation_id = MirBlockId(fresh(&mut next_block, caller)?);
+        let route = direct.map(|plan| &plan.sites[&parent]);
+        if let Some(site) = route {
+            caller.temps.retain(|t| t.id != site.result && t.id != site.test);
+            if let Some(plan) = direct && let Some((tree, leaves)) = &plan.tree {
+                let blocks = direct::expand_tree(caller, block_index, site, tree, *leaves,
+                    plan.slot, &mut next_block, &mut next_temp)?;
+                origins.extend(blocks.iter().map(|b| (b.id, parent)));
+                caller.blocks.splice(block_index+1..block_index+1, blocks);
+                sites += 1;
+                continue;
+            }
+        }
+        let continuation = if route.is_none() {
+            Some(MirBlockId(fresh(&mut next_block, caller)?))
+        } else { None };
         let blocks = leaf
             .routine
             .blocks
@@ -312,7 +332,15 @@ fn expand_group(
                 .collect();
             match &mut block.terminator {
                 MirTerminator::Return => {
-                    let mut edge = MirEdge::plain(continuation_id);
+                    if let Some(site) = route {
+                        let exit = site.exits.iter().find(|e| e.block == Some(original.id))
+                            .expect("complete return coverage");
+                        block.terminator = MirTerminator::Jump(MirEdge::plain(exit.target));
+                        origins.insert(block.id, parent);
+                        cloned.push(block);
+                        continue;
+                    }
+                    let mut edge = MirEdge::plain(continuation.unwrap());
                     for result in &results {
                         let MirResultHome::ReturnSlot { offset } = result.home else {
                             unreachable!("classified call result home")
@@ -446,26 +474,28 @@ fn expand_group(
                     .collect(),
             }),
         );
-        let params = results
-            .into_iter()
-            .map(|result| {
-                let MirDef::VTemp(dest) = result.dst else {
-                    unreachable!("classified call result")
-                };
-                MirBlockParam {
-                    dest,
-                    width: result.width,
-                }
-            })
-            .collect();
-        cloned.push(MirBlock {
-            id: continuation_id,
-            label: format!("inline_continue_{}", continuation_id.0),
-            params,
-            ops: suffix,
-            terminator: old_terminator,
-        });
-        origins.insert(continuation_id, parent);
+        if let Some(continuation_id) = continuation {
+            let params = results
+                .into_iter()
+                .map(|result| {
+                    let MirDef::VTemp(dest) = result.dst else {
+                        unreachable!("classified call result")
+                    };
+                    MirBlockParam {
+                        dest,
+                        width: result.width,
+                    }
+                })
+                .collect();
+            cloned.push(MirBlock {
+                id: continuation_id,
+                label: format!("inline_continue_{}", continuation_id.0),
+                params,
+                ops: suffix,
+                terminator: old_terminator,
+            });
+            origins.insert(continuation_id, parent);
+        }
         caller
             .blocks
             .splice(block_index + 1..block_index + 1, cloned);
@@ -653,6 +683,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             );
             continue;
         }
+        let leaf = &census.leaves[&callee_id];
+        let mut plan = (config.enable_peepholes && config.enable_boolean_returns)
+            .then(|| direct::plan(&current.routines[caller_index], leaf)).flatten();
         if !requested && let Some(image) = &baseline_image {
             let allowance = remaining_growth(
                 growth_budget(config.optimization_goal, false),
@@ -663,7 +696,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             );
             let estimate = image.estimate_growth(
                 &current.routines[caller_index], &census.leaves[&callee_id], count,
-                config.enable_peepholes && config.enable_boolean_returns,
+                config.enable_peepholes && config.enable_boolean_returns, plan.as_ref(),
             );
             trace.event("inline-growth-estimate", || serde_json::json!({
                 "caller": caller_id.0, "callee": callee_id.0, "sites": count,
@@ -685,10 +718,14 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             }
         }
         let mut candidate = current.clone();
-        let expansion = expand_group(
-            &mut candidate.routines[caller_index],
-            &census.leaves[&callee_id],
-        )?;
+        let mut expansion = expand_planned(&mut candidate.routines[caller_index], leaf, plan.as_ref())?;
+        if let Some(direct) = &plan && !direct::valid(
+            &current.routines[caller_index], &candidate.routines[caller_index], direct,
+        ) {
+            candidate.routines[caller_index] = current.routines[caller_index].clone();
+            expansion = expand_planned(&mut candidate.routines[caller_index], leaf, None)?;
+            plan = None;
+        }
         if !expansion.helper_inputs_proven {
             report_decision(
                 &mut stats,
@@ -702,6 +739,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             continue;
         }
         crate::mir6502::verify_program(&candidate, MirPhase::PreMaterialization)?;
+        if let Some(plan) = &plan {
+            stats.record_many(caller_id, "leaf-inline-direct-trial", plan.sites.len());
+        }
         trials[policy] += 1;
         stats.record(caller_id, "leaf-inline-trials");
         trace.count("inline_trials", 1);
@@ -800,7 +840,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 before, image, old_caller,
                 trial.routines.iter().find(|r| r.id == caller_id).unwrap(),
                 callee_id, &expansion.origins, &expansion.sites_by_block,
-                goal == OptimizationGoal::Balanced,
+                plan.is_some(), goal == OptimizationGoal::Balanced,
             );
             let result = timing.ok_or("declined-cost-uncertain").and_then(|cost| {
                 change.decide(goal, cost, matches!(cost, Timing::Faster(_)), true)

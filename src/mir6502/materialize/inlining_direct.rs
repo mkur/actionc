@@ -1,5 +1,4 @@
 //! Group-local proof for routing a known return byte to a caller edge.
-#![allow(dead_code)] // Consumed by the next expansion slice.
 use super::*;
 use crate::mir6502::analysis::{
     boolean_returns::{Tree, parameter_tree},
@@ -227,4 +226,140 @@ pub(super) fn plan<'a>(caller: &MirRoutine, leaf: &'a LeafRoutine) -> Option<Pla
         }
     }
     Some(Plan { tree, slot, sites })
+}
+
+/// Captured actuals are constants or already evaluated virtual bytes. Only
+/// the comparisons are repeated, never the producer of the actual.
+pub(super) fn expand_tree(
+    caller: &mut MirRoutine,
+    block_index: usize,
+    site: &Site,
+    tree: &Tree<'_>,
+    leaves: usize,
+    slot: MirFixedZpSlot,
+    next_block: &mut u32,
+    next_temp: &mut u32,
+) -> Result<Vec<MirBlock>, Vec<MirDiagnostic>> {
+    let parent = caller.blocks[block_index].id;
+    let mut exits = Vec::new();
+    for exit in &site.exits {
+        let id = MirBlockId(fresh(next_block, caller)?);
+        exits.push(MirBlock {
+            id,
+            label: format!("inline_return_{}", id.0),
+            params: vec![],
+            ops: vec![MirOp::Store {
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(slot)),
+                src: MirValue::ConstU8(exit.byte),
+                width: MirWidth::Byte,
+            }],
+            terminator: MirTerminator::Jump(MirEdge::plain(exit.target)),
+        });
+    }
+    let mut ids = Vec::with_capacity(leaves);
+    for i in 0..leaves {
+        let id = if i == 0 {
+            parent
+        } else {
+            MirBlockId(fresh(next_block, caller)?)
+        };
+        let temp = MirTempId(fresh(next_temp, caller)?);
+        caller.temps.push(MirTemp { id: temp });
+        ids.push((id, temp));
+    }
+    let mut tests = Vec::with_capacity(leaves);
+    super::super::boolean_returns::wire(
+        tree,
+        exits[1].id,
+        exits[0].id,
+        &mut |_, op, _, right, yes, no| {
+            let (id, temp) = ids.pop().expect("one ID per proved comparison");
+            tests.push(MirBlock {
+                id,
+                label: format!("inline_test_{}", id.0),
+                params: vec![],
+                ops: vec![MirOp::Compare {
+                    dst: MirCondDest::Temp(temp),
+                    op,
+                    left: site.args[0].value.clone(),
+                    right: right.clone(),
+                    signed: false,
+                    width: MirWidth::Byte,
+                }],
+                terminator: MirTerminator::Branch {
+                    cond: MirCond::BoolValue(MirValue::Def(MirDef::VTemp(temp))),
+                    then_edge: MirEdge::plain(yes),
+                    else_edge: MirEdge::plain(no),
+                },
+            });
+            id
+        },
+    );
+    let head = &mut caller.blocks[block_index];
+    let first = tests.pop().expect("nonempty tree");
+    head.ops.truncate(site.index);
+    head.ops.extend(first.ops);
+    head.terminator = first.terminator;
+    tests.reverse();
+    tests.extend(exits);
+    Ok(tests)
+}
+
+/// Compare by stable ID across splices. A full reference to a one-byte
+/// temp can leave its absent high lane live in compatibility liveness.
+pub(super) fn valid(original: &MirRoutine, candidate: &MirRoutine, plan: &Plan<'_>) -> bool {
+    let generation = MirRoutineGeneration::initial();
+    let Ok(before) = PreHomeAnalysisSnapshot::new(original, generation) else {
+        return false;
+    };
+    let Ok(after) = PreHomeAnalysisSnapshot::new(candidate, generation.next()) else {
+        return false;
+    };
+    let c = PreHomeRewriteContext::new(&after);
+    for site in plan.sites.values() {
+        for temp in [site.result, site.test] {
+            if !c.temp_definitions(temp).is_empty() || !c.temp_uses(temp).is_empty() {
+                return false;
+            }
+        }
+        for arg in &site.args {
+            if let MirValue::Def(MirDef::VTemp(t)) = arg.value {
+                let defs = c.temp_definitions(t);
+                let [def] = defs.as_slice() else {
+                    return false;
+                };
+                if !crate::mir6502::analysis::boolean_returns::root_flow(&c, t, def.site) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    // Compatibility liveness also deliberately ignores compare kills.
+    // Exempt only fresh scalar temps with proved reaching definitions.
+    let high = original.temps.iter().map(|t| t.id).max();
+    let mut verified = std::collections::BTreeSet::new();
+    let mut private = |t| {
+        if Some(t) <= high {
+            return false;
+        }
+        if verified.contains(&t) {
+            return true;
+        }
+        matches!(c.temp_definitions(t).as_slice(), [def] if def.lane.byte == 0
+            && crate::mir6502::analysis::boolean_returns::root_flow(&c,t,def.site))
+            && verified.insert(t)
+    };
+    original.blocks.iter().enumerate().all(|(i, b)| {
+        let Some(j) = after.cfg().block_index(b.id) else {
+            return false;
+        };
+        let old = before.temp_liveness().live_in(i).unwrap();
+        let new = after.temp_liveness().live_in(j).unwrap();
+        new.full_temps()
+            .all(|t| old.full_temp_live(t) || private(t))
+            && new.exact_lanes().all(|(t, lane)| {
+                old.full_temp_live(t) || old.exact_lane_live(t, lane) || (lane == 1 && private(t))
+            })
+    })
 }

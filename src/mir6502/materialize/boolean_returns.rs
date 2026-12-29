@@ -293,7 +293,28 @@ fn rebuild(
             }
         };
         let mut tests = Vec::with_capacity(expr.leaves);
-        wire(&expr.tree, yes, no, &mut tests, end);
+        wire(
+            &expr.tree,
+            yes,
+            no,
+            &mut |load, op, left, right, yes, no| {
+                let id = MirBlockId(end - 1 - tests.len() as u32);
+                let mut test = empty(id, "bool_test");
+                if let Some(load) = load {
+                    test.ops.push(load.clone());
+                }
+                test.terminator = materialize_byte_compare_branch(
+                    &mut test.ops,
+                    op,
+                    left.clone(),
+                    right.clone(),
+                    yes,
+                    no,
+                );
+                tests.push(test);
+                id
+            },
+        );
         let first = tests.pop()?;
         head.ops.extend(first.ops);
         head.terminator = first.terminator;
@@ -356,45 +377,34 @@ fn rebuild(
 
 /// Build right to left so the right entry is available to the left
 /// subtree. Reversing the completed tests restores source order.
-fn wire(
+pub(super) fn wire(
     tree: &Tree<'_>,
     yes: MirBlockId,
     no: MirBlockId,
-    blocks: &mut Vec<MirBlock>,
-    end: u32,
+    emit: &mut impl FnMut(
+        Option<&MirOp>,
+        MirCompareOp,
+        &MirValue,
+        &MirValue,
+        MirBlockId,
+        MirBlockId,
+    ) -> MirBlockId,
 ) -> MirBlockId {
     match tree {
         Tree::And(pair) => {
-            let right = wire(&pair.1, yes, no, blocks, end);
-            wire(&pair.0, right, no, blocks, end)
+            let right = wire(&pair.1, yes, no, emit);
+            wire(&pair.0, right, no, emit)
         }
         Tree::Or(pair) => {
-            let right = wire(&pair.1, yes, no, blocks, end);
-            wire(&pair.0, yes, right, blocks, end)
+            let right = wire(&pair.1, yes, no, emit);
+            wire(&pair.0, yes, right, emit)
         }
         Tree::Test {
             load,
             op,
             left,
             right,
-        } => {
-            // The first test is spliced into the existing entry.
-            let id = MirBlockId(end - 1 - blocks.len() as u32);
-            let mut test = empty(id, "bool_test");
-            if let Some(load) = load {
-                test.ops.push((*load).clone());
-            }
-            test.terminator = materialize_byte_compare_branch(
-                &mut test.ops,
-                *op,
-                (*left).clone(),
-                (*right).clone(),
-                yes,
-                no,
-            );
-            blocks.push(test);
-            id
-        }
+        } => emit(*load, *op, left, right, yes, no),
     }
 }
 

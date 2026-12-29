@@ -122,6 +122,7 @@ impl Image {
         leaf: &crate::mir6502::analysis::leaf_routines::LeafRoutine,
         sites: usize,
         boolean_values: bool,
+        direct: Option<&super::inlining::direct::Plan<'_>>,
     ) -> Option<usize> {
         use crate::mir6502::analysis::boolean_returns;
         let template = &leaf.routine;
@@ -180,6 +181,20 @@ impl Image {
                 }
                 pc += size;
             }
+        }
+        if let Some(plan) = direct {
+            if returns == 0 || calls != sites || plan.sites.len() != sites {
+                return None;
+            }
+            // The linked constant body already includes its internal CFG
+            // and result writes. A tree has one immediate test per leaf and
+            // two shared LDA/STA outcomes. Count a possible capture spill
+            // and the transfers out. Credit only the identified JSR.
+            let capture = 3;
+            let bytes = plan.tree.as_ref().map_or(body, |(_, n)| 4 * n + 2 * 4);
+            return Some(plan.sites.values().map(|site| {
+                (capture + bytes + 3 * site.exits.len()).saturating_sub(3)
+            }).sum());
         }
         // A terminal Boolean tree can retain its shared outcomes in a
         // clone only when every site supplies the proved byte capture.
@@ -597,6 +612,31 @@ fn helper_relocation_penalty(before: &Image, after: &Image, calls: &[RoutineId])
     Some(penalty)
 }
 
+/// Match exactly one missing, single-instruction return against exactly
+/// one extra terminal path. Preserve the ordered calls and all other keys.
+fn align_return(image: &Image, caller: &MirRoutine, reference: &Paths, folded: &mut Paths) {
+    let mut missing = reference.keys().filter(|e| !folded.contains_key(e));
+    let Some(exit) = missing.next() else { return };
+    let Some(id) = exit.block else { return };
+    let terminal = Exit { block: None, calls: exit.calls.clone() };
+    if missing.next().is_some() || reference.contains_key(&terminal)
+        || folded.len() != reference.len()
+        || !caller.blocks.iter().any(|b| b.id == id && b.params.is_empty() && b.ops.is_empty()
+            && matches!(b.terminator, MirTerminator::Return | MirTerminator::Exit))
+        || !image.blocks.iter().any(|(r,b,range)| *r == caller.id && *b == id
+            && image.bytes.get(range.clone()) == Some(&[0x60]))
+    {
+        return;
+    }
+    // The folded path already includes the six cycles of RTS. Compare at
+    // entry to that exact instruction, as the unfused walk does.
+    if let Some(cost) = folded.get(&terminal).copied() && cost.min >= 6 {
+        folded.remove(&terminal);
+        folded.insert(exit.clone(), Bounds { min: cost.min - 6, max: cost.max - 6 });
+    }
+}
+
+
 /// Renumbered block-local virtual ZP bytes do not change an unchanged region's
 /// computation. Require no incoming/outgoing value, address escape or indirect
 /// access for every renamed byte; all other operations and control stay exact.
@@ -724,6 +764,7 @@ pub(super) fn saving(
     leaf: RoutineId,
     origins: &BTreeMap<MirBlockId, MirBlockId>,
     sites: &BTreeMap<MirBlockId, usize>,
+    direct: bool,
     balanced: bool,
 ) -> Option<Timing> {
     let leaf_ranges = before
@@ -801,6 +842,15 @@ pub(super) fn saving(
             };
         let old = paths(before, &old_starts, *start, true)?;
         let new = paths(after, &new_starts, new_starts[id], false)?;
+        let mut old = old;
+        let mut new = new;
+        if direct && old.keys().ne(new.keys()) {
+            // emit_jump_or_return can put the RTS on an earlier exit instead
+            // of transferring to the original pure return. Compare both
+            // paths at RTS and keep the original destination identity.
+            align_return(before, old_caller, &old, &mut new);
+            align_return(after, new_caller, &new, &mut old);
+        }
         if old.keys().ne(new.keys()) {
             return None;
         }
@@ -950,7 +1000,7 @@ mod tests {
         };
         let walk = |target, balanced| saving(
             &image(6), &image(target), &caller, &caller, leaf,
-            &BTreeMap::from([(a,a), (b,b)]), &BTreeMap::from([(a,1), (b,1)]), balanced,
+            &BTreeMap::from([(a,a), (b,b)]), &BTreeMap::from([(a,1), (b,1)]), false, balanced,
         );
         assert_eq!(walk(7, true), Some(Timing::Uncertain));
         assert_eq!(walk(7, false), None);
