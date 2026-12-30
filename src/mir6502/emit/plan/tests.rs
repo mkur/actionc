@@ -742,3 +742,103 @@ fn standalone_suffix_exact_cost_and_fixups_match_fresh_emission() {
         expected.finish_with_relocations().unwrap()
     );
 }
+
+fn regional_input(mir: &MirProgram, origin: u16) -> (Trace, mir6502::trace::Mir6502Trace) {
+    use mir6502::selection::{planning::Policy, transaction::Edit};
+    let journal = mir6502::trace::Mir6502Trace::default();
+    let mut trace = journal.context().for_edit(Edit::Late(
+        mir6502::late_cleanup::preservation::Family::ArgumentXForwarding,
+    ));
+    trace.planned = true;
+    trace.policy = Policy::Local;
+    trace.transaction = Some(Default::default());
+    trace.transaction.as_ref().unwrap().core().unwrap();
+    freeze(mir, origin, &trace).unwrap();
+    (trace, journal)
+}
+
+#[test]
+fn standalone_regional_forwarding_prices_saving_tie_and_growth() {
+    for case in 0..3 {
+        let mut mir = fixture(false);
+        if case > 0 {
+            repeat_y(&mut mir, case == 2);
+        }
+        let (trace, journal) = regional_input(&mir, 0x3000);
+        let selected = mir6502::materialize::argument_staging::x_forwarding::select_costed_traced(
+            mir6502::LateProgram::new(mir.clone(), 0x3000),
+            &Mir6502Config::optimized(),
+            Runtime::Standalone,
+            &trace,
+        )
+        .unwrap();
+        trace.retain_measurement(selected.program());
+        assert_eq!(*selected.program() != mir, case == 0);
+        let tx = trace.transaction.as_ref().unwrap();
+        assert_eq!(tx.plans.borrow()[0].input().0, selected.program());
+        assert!(tx.available());
+        let work = &journal.manifest()["work"];
+        assert_eq!(work["regional_exact"], 1);
+        assert_eq!(work["plan_layout_solves"], 1);
+    }
+}
+
+fn compare_regional_relocation(before: &MirProgram, after: &MirProgram, origin: u16) {
+    let (trace, journal) = regional_input(before, origin);
+    let input = PreEmission::new(after, origin);
+    trace.authorize_measurement(&input).unwrap();
+    let (forms, measured, _) =
+        link(&input, View::Physical(&[before], false), &trace, None, None).unwrap();
+    let mut output = TrackedEmitter::with_origin(origin);
+    let full = emit_input(&input, &mut output, true, &[before], &Trace::disabled()).unwrap();
+    assert_eq!(measured.block_ranges, full.block_ranges);
+    assert_eq!(measured.skipped_ranges, full.skipped_ranges);
+    assert_eq!(measured.physical_memory, full.physical_memory);
+    assert_eq!(measured.occupied_end, full.occupied_end);
+    assert_eq!(
+        forms.finish_with_relocations().unwrap(),
+        output.finish_with_relocations().unwrap()
+    );
+    assert_eq!(journal.manifest()["work"]["plan_layout_solves"], 1);
+}
+
+#[test]
+fn standalone_regional_relocation_moves_deferred_data_and_machine_bytes() {
+    let before = with_deferred(fixture(false));
+    let after = with_deferred(fixture(true));
+    compare_regional_relocation(&before, &after, 0x30fc);
+    let add_machine = |mut mir: MirProgram| {
+        let id = MirMachineBlockId(0);
+        mir.machine_blocks.push(mir6502::ir::MirMachineBlock {
+            id,
+            source_span: None,
+            items: vec![MirMachineItem::Byte(0xea); 3],
+        });
+        mir.routines.last_mut().unwrap().blocks[0].ops.insert(
+            0,
+            MirOp::MachineBlock {
+                id,
+                effects: MirEffects::default(),
+            },
+        );
+        mir
+    };
+    compare_regional_relocation(
+        &add_machine(fixture(false)),
+        &add_machine(fixture(true)),
+        0x41c7,
+    );
+}
+
+#[test]
+fn standalone_regional_relocation_relaxes_changed_conditional_transfers() {
+    let make = |padding| {
+        let mut mir = fixture(false);
+        mir.routines[0] = branch_fixture(padding, false).routines.remove(0);
+        mir
+    };
+    let short = make(125);
+    let long = make(128);
+    compare_regional_relocation(&short, &long, 0x30fc);
+    compare_regional_relocation(&long, &short, 0x30fc);
+}
