@@ -78,13 +78,35 @@ struct Attempt {
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Study {
+    // Ordinary / placed, each with materialization, cleanup and finalization.
+    pub entries: [[usize; 3]; 2],
+    pub binding: bool,
+    core_plan: Option<bool>,
+    pub ordinary_plan: Option<bool>,
     trials: Vec<Attempt>,
     pub guarded: bool,
     selected: Option<usize>,
     final_program: Option<MirProgram>,
 }
 
+pub(in crate::mir6502) fn current_plan(trace: &Trace, program: &MirProgram, origin: u16) -> bool {
+    trace.transaction.as_ref().is_some_and(|tx| {
+        let plans = tx.plans.borrow();
+        matches!(plans.as_slice(), [p] if p.input()==(program,origin))
+    })
+}
+
 impl Study {
+    pub fn boundary(
+        &mut self,
+        trace: &Trace,
+        program: &MirProgram,
+        origin: u16,
+        core: Option<&preparation::SelectedCore>,
+    ) {
+        self.core_plan = core
+            .map(|c| c.checkpoint.resolved() == program && current_plan(trace, program, origin));
+    }
     pub fn stage(
         &mut self,
         ordinary: &SelectedPlacement,
@@ -172,7 +194,9 @@ fn standalone_early_placement_capture() {
             trial.ordinary.executable.image_len(),
             trial.winner.as_ref().unwrap().image_len()
         );
-        assert!(!c.checkpoint.resolved().routines.is_empty());
+        assert_eq!(run.entries, [[1; 3]; 2]);
+        assert_eq!(run.core_plan, Some(true));
+        assert_eq!(run.ordinary_plan, Some(true));
     });
 }
 
@@ -211,5 +235,29 @@ fn standalone_early_placement_exports_only_surviving_choice() {
     assert_eq!(
         capture(&empty, &cfg, 0x3000).0.winner().err(),
         Some("no proposal")
+    );
+}
+
+#[test]
+fn standalone_early_placement_requires_a_current_checkpoint() {
+    let (n, config) = example();
+    let (run, _) = capture(&n, &config, 0x41c7);
+    let cp = &run.winner().unwrap().choice.checkpoint;
+    let prepared = preparation::PreparedProgram::new(cp.resolved().clone(), Some(cp.input.clone()));
+    assert!(prepared.checkpoint().is_some());
+    assert!(
+        prepared
+            .clone()
+            .guard_checkpoint(true)
+            .checkpoint()
+            .is_none()
+    );
+    let mut stale = prepared;
+    stale.routines.swap(0, 1);
+    assert!(stale.checkpoint().is_none());
+    assert!(
+        preparation::PreparedProgram::new(cp.resolved().clone(), None)
+            .checkpoint()
+            .is_none()
     );
 }

@@ -131,10 +131,14 @@ pub(super) fn select_output(
                 let input = Arc::new(proposal);
                 #[cfg(test)]
                 let pending = trace.early(|run| {
+                    run.ordinary_plan = Some(super::selection::early::current_plan(trace, &initial.executable.program, origin));
+                    run.binding = true;
                     run.stage(&initial, resume, &input, config, origin, runtime, stage)
                         .map(|id| (id, Arc::clone(&input)))
                 }).flatten();
                 let trial = super::preparation::place_procedures(nir,resume,&input,config,origin,runtime,&child);
+                #[cfg(test)]
+                trace.early(|run| run.binding = false);
                 let result = select_trial_result(initial,input,trial,stage,&child);
                 #[cfg(test)]
                 let result = if let Some((id, input)) = pending {

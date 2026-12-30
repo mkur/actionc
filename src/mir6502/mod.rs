@@ -207,6 +207,20 @@ fn materialize_program_with_origin_and_runtime_preserving(
     preservation: &mut late_cleanup::preservation::Preservation,
     selected_core: Option<&mut Option<preparation::SelectedCore>>,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    let (baseline, staging) = select_materialized_core(
+        program, config, origin, runtime, trace, preservation, selected_core)?;
+    finish_materialization(baseline, config, origin, runtime, trace, preservation, &staging)
+}
+
+fn select_materialized_core(
+    program: MirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &crate::mir6502::trace::Trace,
+    preservation: &mut late_cleanup::preservation::Preservation,
+    selected_core: Option<&mut Option<preparation::SelectedCore>>,
+) -> Result<(MirProgram, BTreeSet<RoutineId>), Vec<MirDiagnostic>> {
     verify::verify_program(&program, MirPhase::PreMaterialization)
         .map_err(|diagnostics| phase_diagnostics("pre-materialization", diagnostics))?;
     if config.enable_peepholes && config.enable_pointer_loop_retention {
@@ -271,7 +285,7 @@ fn materialize_program_with_origin_and_runtime_preserving(
             checkpoint, staging_routines: staging_routines.clone(), counters: preservation.counters.clone(),
         });
     }
-    finish_materialization(baseline.into_program(), config, origin, runtime, trace, preservation, &staging_routines)
+    Ok((baseline.into_program(), staging_routines))
 }
 
 fn finish_materialization(
@@ -279,6 +293,8 @@ fn finish_materialization(
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
     staging_routines: &BTreeSet<RoutineId>,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    #[cfg(test)]
+    trace.early(|run| run.entries[usize::from(run.binding)][0] += 1);
     use late_cleanup::preservation::Family;
     use selection::transaction::Edit;
     if !trace.replaying_late() {
@@ -477,6 +493,34 @@ fn prepare_program_for_emission(
     Ok((prepared.0, prepared.1))
 }
 
+// Keep the verified core and everything needed by its late continuation
+// together. Only the exact retained input can be used to change homes.
+struct EmissionCore {
+    program: MirProgram,
+    staging: BTreeSet<RoutineId>,
+    preservation: late_cleanup::preservation::Preservation,
+    core: Option<preparation::SelectedCore>,
+    range_source: Option<MirProgram>,
+}
+
+fn prepare_emission_core(
+    mir: MirProgram, origin: u16, config: &Mir6502Config,
+    runtime: crate::runtime::Runtime, trace: &trace::Trace,
+) -> Result<EmissionCore, Vec<MirDiagnostic>> {
+    trace.bind_routines(&mir);
+    trace.snapshot("lowered", &mir);
+    let range_source = (config.enable_peepholes && config.enable_pointer_call_retention
+        && config.enable_checked_range_pointer_retention && !mir.machine_blocks.is_empty()).then(|| mir.clone());
+    let mut preservation = late_cleanup::preservation::Preservation::new(
+        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || branch_sharing::enabled(config)));
+    let mut core = None;
+    let (program, staging) = select_materialized_core(
+        mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
+    #[cfg(test)]
+    trace.early(|run| run.boundary(trace, &program, origin, core.as_ref()));
+    Ok(EmissionCore { program, staging, preservation, core, range_source })
+}
+
 fn prepare_emission_input(
     nir: &NirProgram,
     mir: MirProgram,
@@ -485,15 +529,9 @@ fn prepare_emission_input(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<(MirProgram, Option<preparation::Resume>, Option<std::sync::Arc<outline::Proof>>), Vec<MirDiagnostic>> {
-    trace.bind_routines(&mir);
-    trace.snapshot("lowered", &mir);
-    let range_source = (config.enable_peepholes && config.enable_pointer_call_retention
-        && config.enable_checked_range_pointer_retention && !mir.machine_blocks.is_empty()).then(|| mir.clone());
-    let mut preservation = late_cleanup::preservation::Preservation::new(
-        config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || branch_sharing::enabled(config)));
-    let mut core = None;
-    let mir = materialize_program_with_origin_and_runtime_preserving(
-        mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
+    let EmissionCore { program, staging, mut preservation, core, range_source } =
+        prepare_emission_core(mir, origin, config, runtime, trace)?;
+    let mir = finish_materialization(program, config, origin, runtime, trace, &mut preservation, &staging)?;
     let mir = finish_emission_preparation(nir, mir, &range_source, config, runtime, trace, &mut preservation)?;
     if core.is_some() {
         trace.retain_late(&mir, &preservation);
@@ -507,6 +545,8 @@ fn finish_emission_preparation(
     config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    #[cfg(test)]
+    trace.early(|run| run.entries[usize::from(run.binding)][1] += 1);
     use selection::transaction::Edit;
     let mir = input.program();
     let address_ranges = range_source.as_ref().filter(|_| materialize::pointer_retention::checked_ranges::has_candidate(mir)).map(|source| {
@@ -692,6 +732,8 @@ fn finalize_image(
     nir: &NirProgram, mir: MirProgram, origin: u16, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, image: FinalImage,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
+    #[cfg(test)]
+    trace.early(|run| run.entries[usize::from(run.binding)][2] += 1);
     let defer = trace.planned && matches!(image, FinalImage::Prepared | FinalImage::SharingInput);
     let input = PreEmission::new(&mir, origin);
     // Keep preparation diagnostics before the artifact snapshot.
