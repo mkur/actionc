@@ -384,3 +384,50 @@ fn standalone_validation_reads_allow_irrelevant_changes_but_reject_other_routine
         );
     }
 }
+
+#[test]
+fn standalone_validation_x_forwarding_rechecks_entry_flags() {
+    use crate::{mir6502 as mir, runtime::Runtime};
+    let n = source(
+        "BYTE first=$0680,second=$0681,observed=$0682,input=$0690
+        PROC Flags() [$08 $68 $8D $82 $06] RETURN
+        PROC Observe(BYTE a,b) first=a second=b & $7F Flags() RETURN
+        PROC Forward(BYTE tag) Observe(0,tag) RETURN
+        PROC Main() Forward(input) RETURN",
+    );
+    let mut cfg = Mir6502Config {
+        enable_precise_callee_entry_flags: false,
+        ..Mir6502Config::optimized()
+    };
+    let p = mir::materialize_program_with_origin_and_runtime(
+        mir::lower_program(&n).unwrap(),
+        &cfg,
+        0x3000,
+        Runtime::Standalone,
+    )
+    .unwrap();
+    cfg.enable_precise_callee_entry_flags = true;
+    let map = mir::analysis::argument_x_forwarding::tests::memory(&p);
+    let t = validation_request(validation::Mode::Reuse);
+    let mut h = history(&t);
+    h.select(Family::ArgumentXForwarding, p, |p| {
+        materialize::argument_staging::x_forwarding::select_costed(
+            p,
+            &cfg,
+            0x3000,
+            Runtime::Standalone,
+        )
+    })
+    .unwrap();
+    assert_eq!(h.decisions.len(), 1);
+    let check = |cfg: &Mir6502Config| h.validate(&map, None, cfg, 0x3000, &t);
+    check(&cfg).unwrap();
+    assert_eq!(
+        check(&Mir6502Config {
+            enable_precise_callee_entry_flags: false,
+            ..cfg.clone()
+        }),
+        Err(Family::ArgumentXForwarding)
+    );
+    check(&cfg).unwrap();
+}

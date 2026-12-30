@@ -144,14 +144,27 @@ fn compare_validation(
     policy: planning::Policy,
 ) -> crate::codegen::CodegenOutput {
     use mir::late_cleanup::preservation::validation::Mode;
-    let run = |mode| {
+    let run = |mode, shared, exact, reads, max_bytes: Option<usize>| {
         let work = std::rc::Rc::default();
-        let mut t = Trace::with_counts(std::rc::Rc::clone(&work));
+        let session = max_bytes.map(|max_bytes| {
+            Mir6502Trace::new(mir::trace::TraceOptions {
+                max_bytes,
+                ..Default::default()
+            })
+        });
+        let mut t = session.as_ref().map_or_else(
+            || Trace::with_counts(std::rc::Rc::clone(&work)),
+            Mir6502Trace::context,
+        );
         t.planned = true;
         t.policy = policy;
         let mut tx = super::super::transaction::Transaction::default();
         tx.revisions.mode = super::super::revisions::Mode::Incremental;
-        std::sync::Arc::get_mut(&mut tx.validation).unwrap().mode = mode;
+        let validation = std::sync::Arc::get_mut(&mut tx.validation).unwrap();
+        validation.mode = mode;
+        validation.shared = shared;
+        validation.exact = exact;
+        validation.reads = reads;
         tx.replay.replace(Some(ReplayInputs::default()));
         tx.validation
             .fixed
@@ -162,20 +175,32 @@ fn compare_validation(
         let out = mir::generate_request(input, origin, config, Runtime::Standalone, &t).unwrap();
         let tx = t.transaction.as_ref().unwrap();
         let counts = work.borrow();
-        let count = |k| counts.get(k).copied().unwrap_or_default();
+        let manifest = session.as_ref().map(|s| s.manifest());
+        let count = |k: &str| {
+            manifest.as_ref().map_or_else(
+                || counts.get(k).copied().unwrap_or_default(),
+                |m| m["work"][k].as_u64().unwrap_or_default() as usize,
+            )
+        };
         let checks = count("rewrite_validation_checks");
         let hits = count("rewrite_validation_hits");
         assert_eq!(checks, hits + count("rewrite_validation_fresh"));
         eprintln!(
-            "{policy:?} {origin:#06x} {mode:?} checks={checks} hits={hits} visits={}",
+            "{policy:?} {origin:#06x} {mode:?} shared={shared} exact={exact} reads={reads} journal={max_bytes:?} checks={checks} hits={hits} visits={}",
             tx.census.totals().visits
         );
         let observed = tx.validation.fixed.lock().unwrap().take().unwrap();
         (out, observed, tx.replay.take().unwrap().queue)
     };
-    let (expected, reference, inputs) = run(Mode::Fresh);
-    for mode in [Mode::Shadow, Mode::Reuse] {
-        let (actual, checks, steps) = run(mode);
+    let (expected, reference, inputs) = run(Mode::Fresh, false, false, false, None);
+    for (mode, exact, reads, budget) in [
+        (Mode::Shadow, true, false, Some(0)),
+        (Mode::Shadow, false, true, Some(512 << 20)),
+        (Mode::Reuse, true, false, None),
+        (Mode::Reuse, false, true, None),
+        (Mode::Reuse, false, false, Some(0)),
+    ] {
+        let (actual, checks, steps) = run(mode, true, exact, reads, budget);
         assert!(inputs == steps, "changed proposal sequence");
         reference.compare(&checks);
         assert!(expected == actual, "changed output");
