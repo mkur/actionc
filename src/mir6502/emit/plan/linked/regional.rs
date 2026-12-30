@@ -64,6 +64,11 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         if a == b {
             continue;
         }
+        // A missing entry cannot be treated as a zero-byte replacement.
+        // Signatures and other non-emitting interfaces may stay unchanged.
+        if a.blocks.is_empty() || b.blocks.is_empty() {
+            return decline("regional_missing_entry");
+        }
         // The enclosing selector owns allocation legality. For a changed
         // frame require exact outside storage identity before using any body.
         let mut same = a.clone();
@@ -127,15 +132,39 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     for (a, r) in old.routines.iter().zip(&mir.routines) {
         if changed.contains(&r.id) {
             trace.count("regional_routines", 1);
-            let mut last = None;
-            for _ in &a.blocks {
-                last = Some(source.next()?);
-            }
-            for b in &r.blocks {
-                let body = select(&mut ctx, r, b, trace);
-                if body.machine {
-                    return decline("regional_open_machine");
-                }
+            let saved = source.as_slice().get(..a.blocks.len())?;
+            let last = saved.last()?;
+            source.nth(a.blocks.len().checked_sub(1)?)?;
+            let collect = outline::candidate(r);
+            let calls = collect
+                || r.blocks
+                    .iter()
+                    .any(|b| (0..b.ops.len()).any(|i| outline::Recipe::at(&b.ops, i).is_some()));
+            for (i, b) in r.blocks.iter().enumerate() {
+                let prior = saved.get(i).filter(|body| {
+                    !rebound
+                        && a.temps == r.temps
+                        && a.blocks.get(i) == Some(b)
+                        && body.entry == Entry::new(&ctx, r, b, collect, calls)
+                        && !body.machine
+                });
+                let body = if let Some(prior) = prior {
+                    ctx.indirect_call_counter = prior.counter;
+                    ctx.scaled_y_offset = prior.scaled;
+                    trace.count("procedure_shared_blocks", 1);
+                    Arc::clone(prior)
+                } else {
+                    if let Some(tx) = &trace.transaction
+                        && !tx.work.borrow_mut().select(r.id, b, mir, trace)
+                    {
+                        return decline("regional_open_selection_budget");
+                    }
+                    let body = select(&mut ctx, r, b, trace);
+                    if body.machine {
+                        return decline("regional_open_machine");
+                    }
+                    Arc::new(body)
+                };
                 regions.push(Region {
                     routine: r,
                     block: b,
@@ -144,9 +173,9 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                     width: body.stream.position(),
                     tail: is_tail_call(r, b) || body.redirect.is_some(),
                 });
-                bodies.push(Arc::new(body));
+                bodies.push(body);
             }
-            if ctx.indirect_call_counter != last?.counter || ctx.scaled_y_offset != last?.scaled {
+            if ctx.indirect_call_counter != last.counter || ctx.scaled_y_offset != last.scaled {
                 return decline("regional_open_processor_state");
             }
         } else {
@@ -198,6 +227,11 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
             for b in &r.blocks {
                 let body = entries.next()?;
                 if body.stream.depends_on_deferred(next.storage_end) {
+                    if let Some(tx) = &trace.transaction
+                        && !tx.work.borrow_mut().select(r.id, b, mir, trace)
+                    {
+                        return decline("regional_open_deferred_budget");
+                    }
                     let replacement = select(&mut rebind, r, b, trace);
                     if body.stream.position() != replacement.stream.position()
                         || body.redirect != replacement.redirect
@@ -297,4 +331,45 @@ fn standalone_interior_measurement_agrees_with_independent_link() {
         );
         assert!(revise(&base[0], &PreEmission::new(&after, origin + 1), &t).is_none());
     }
+}
+
+#[test]
+fn standalone_local_failure_preserves_prior_version_and_sibling_blocks() {
+    use crate::mir6502::selection::planning::Policy;
+    let src = "BYTE src=$0681,dst=$0682
+        PROC Draw() IF src=1 THEN dst=3 ELSE dst=5 FI RETURN
+        PROC Main() Draw() RETURN";
+    let origin = 0x3000;
+    let before = super::super::tests::program(src, false, origin);
+    let next = super::super::tests::program(&src.replace("dst=3", "dst=4"), false, origin);
+    let mut trace = Trace::disabled();
+    trace.planned = true;
+    trace.transaction = Some(Default::default());
+    trace.policy = Policy::Local;
+    let tx = trace.transaction.as_ref().unwrap();
+    tx.core().unwrap();
+    freeze(&before, origin, &trace).unwrap();
+    let plans = tx.plans.borrow();
+    let first = revise(&plans[0], &PreEmission::new(&next, origin), &trace).unwrap();
+    let a = &plans[0].index.as_ref().unwrap().bodies;
+    let b = &first.index.as_ref().unwrap().bodies;
+    let n = before.routines[0].blocks.len();
+    assert!(a[..n].iter().zip(&b[..n]).any(|(x, y)| Arc::ptr_eq(x, y)));
+    let mut broken = next.clone();
+    broken.routines[0].blocks.clear();
+    assert!(revise(&first, &PreEmission::new(&broken, origin), &trace).is_none());
+    let control = build(
+        &PreEmission::new(&next, origin),
+        View::Physical(&[], true),
+        &Trace::disabled(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        first.linked.0.finish_with_relocations().unwrap(),
+        control.0.finish_with_relocations().unwrap()
+    );
+    assert!(tx.available());
 }
