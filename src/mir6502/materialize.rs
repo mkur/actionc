@@ -1861,7 +1861,7 @@ fn finish_core_callee_tail(
     }
     let zp_before = trace.snapshot("before-zp-remapping", program);
     let zero_page_remaps =
-        spills::lower_block_local_byte_spills_to_zero_page_traced(program, trace);
+        spills::lower_block_local_byte_spills_to_zero_page_traced(program, source_zero_page, trace);
     let zp_after = trace.snapshot("after-zp-remapping", program);
     for (routine, remap) in zero_page_remaps {
         trace.remap("block-local-zp", routine, zp_before, zp_after, ||serde_json::json!(remap.iter().map(|(a,b)|serde_json::json!({"from":trace::homes::memory(routine,&MirMem::Spill{id:*a,offset:0}),"to":trace::homes::memory(routine,&MirMem::ZeroPage(*b))})).collect::<Vec<_>>()));

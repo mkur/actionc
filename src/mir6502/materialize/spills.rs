@@ -1655,14 +1655,15 @@ fn op_may_write_fixed_pair(op: &MirOp, fixed_lo: MirFixedZpSlot) -> bool {
 pub(super) fn lower_block_local_byte_spills_to_zero_page(
     program: &mut MirProgram,
 ) -> BTreeMap<RoutineId, BTreeMap<MirSpillId, MirZpSlot>> {
-    lower_block_local_byte_spills_to_zero_page_traced(program, &crate::mir6502::trace::Trace::disabled())
+    let slots = source_zero_page_slots(program);
+    lower_block_local_byte_spills_to_zero_page_traced(program, &slots, &crate::mir6502::trace::Trace::disabled())
 }
 
 pub(super) fn lower_block_local_byte_spills_to_zero_page_traced(
     program: &mut MirProgram,
+    source_zero_page: &[MirFixedZpSlot],
     trace: &crate::mir6502::trace::Trace,
 ) -> BTreeMap<RoutineId, BTreeMap<MirSpillId, MirZpSlot>> {
-    let source_zero_page = source_zero_page_slots(program);
     let ownership = std::cell::LazyCell::new(|| StorageOwnership::new(program));
     let candidates: Vec<_> = program
         .routines
@@ -1682,7 +1683,7 @@ pub(super) fn lower_block_local_byte_spills_to_zero_page_traced(
     let mut remaps = BTreeMap::new();
     for (routine, mut intervals) in program.routines.iter_mut().zip(candidates) {
         let mut used = [false; 256];
-        for fixed in &source_zero_page {
+        for fixed in source_zero_page {
             used[fixed.0 as usize] = true;
         }
         for fixed in &routine.frame.fixed_zero_page {

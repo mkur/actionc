@@ -35,6 +35,14 @@ fn discover(program: &MirProgram, multiple: bool) -> Vec<Placement> {
 }
 
 pub(in crate::mir6502) fn discover_at(program: &MirProgram, multiple: bool, origin: u16) -> Vec<Placement> {
+    discover_with_pool(program, multiple, origin, None)
+}
+
+pub(in crate::mir6502) fn discover_with_pool(
+    program: &MirProgram, multiple: bool, origin: u16, pool: Option<&Pool>,
+) -> Vec<Placement> {
+    // Expanded code may introduce additional operands. The provider exception
+    // for named homes does not authorize spills in those bytes.
     // A known missing inventory must not invalidate unrelated source-home
     // candidates in the shared batch. Decodable symbolic operands may wait for layout.
     let Ok(observations) = physical::numeric_observations(program, None) else {
@@ -42,6 +50,9 @@ pub(in crate::mir6502) fn discover_at(program: &MirProgram, multiple: bool, orig
     };
     let mut calls = ResidenceCalls::at_origin(program, MirCalleeEntryStage::ActualEntry, origin);
     let mut contexts = Contexts::new(program, &mut calls);
+    if let Some(pool) = pool {
+        contexts.reserved.extend(pool.slots());
+    }
     contexts.reserved.extend((0xe0..=0xef).filter(|&byte| observations.iter().any(|&(start, bytes)|
         u16::from(byte).wrapping_sub(start) < bytes)));
     let ownership = StorageOwnership::new(program);
@@ -57,7 +68,13 @@ pub(in crate::mir6502) fn discover_at(program: &MirProgram, multiple: bool, orig
             continue;
         };
         if !contexts.frames.contains_key(&r.id) { continue; }
-        let mut used = super::source_zero_page(program, r);
+        let mut used = if pool.is_some() {
+            let mut local = BTreeSet::new();
+            super::reserve_routine_bytes(r, &mut local, false);
+            local
+        } else {
+            super::source_zero_page(program, r)
+        };
         used.extend(r.frame.fixed_zero_page.iter().filter(|s| !r.frame.named_zp_reservations.contains(s)).map(|s| s.0));
         for a in &r.frame.zero_page_allocations {
             used.extend((0..a.size).map(|i| a.start.0.wrapping_add(i)));
@@ -127,6 +144,13 @@ pub(in crate::mir6502) fn place_at(
     trace: &super::super::trace::Trace,
 ) -> Vec<Placement> {
     let placements = discover_at(program, multiple, origin);
+    install(program, &placements, trace);
+    placements
+}
+
+pub(in crate::mir6502) fn install(
+    program: &mut MirProgram, placements: &[Placement], trace: &super::super::trace::Trace,
+) {
     for r in &mut program.routines {
         let homes: Vec<_> = placements.iter().filter(|p| p.owner == r.id).collect();
         if homes.is_empty() {
@@ -155,7 +179,6 @@ pub(in crate::mir6502) fn place_at(
         }
         remapping::prune_unused_spills_traced(r, trace);
     }
-    placements
 }
 
 /// Recheck against the final candidate, including late scratch selection and

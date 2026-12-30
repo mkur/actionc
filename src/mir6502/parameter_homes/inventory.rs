@@ -268,7 +268,7 @@ pub(super) fn joint_candidate(
 ) -> Option<MirProgram> {
     let requests = Requests::collect_from(input, program, memory, config, shares, origin, trace, shared);
     cross_call::assign(input, program, memory, core, origin, trace, Some(&requests)).or_else(|| {
-        (!spills::discover_at(program, config.enable_multiple_leaf_call_homes, origin).is_empty())
+        (!spills::discover_with_pool(program, config.enable_multiple_leaf_call_homes, origin, shared).is_empty())
             .then(|| input.clone())
     })
 }
