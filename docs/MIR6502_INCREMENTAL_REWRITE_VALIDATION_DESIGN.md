@@ -15,7 +15,9 @@ Strict and Estimated share immutable MIR and reuse successful
 `PointerBytePlusOne` validations. One proof covers the same accepted
 decision even as later edits move code and data. `RegisterCopies`
 observes physical addresses and still replays on every visit in
-the qualified configuration.
+the qualified configuration. The initial standalone placement path
+also [defers pointer retention](benchmarks/6502-late-pointer-validation/README.md)
+across a group of provisional late edits.
 
 Keep the established search (B) independent. Hold discovery order, profitability,
 bindings, ABI, runtime and the [work limits](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#work-limits-and-recovery)
@@ -226,10 +228,36 @@ be recomputed. If the array moves elsewhere, a full replay can still
 succeed and establish the next record. Never reject a candidate solely
 because a dependency changed.
 
+## Pointer retention across provisional edits
+
+On the initial standalone zero-page path, a continuous Estimated history
+can defer the replay of one identified `PointerRetention` decision.
+[Pointer-byte fusion, pointer-load sharing, X forwarding and word-load sharing](../src/mir6502/mod.rs#L361)
+still run in order. Each proposed edit keeps its verification, cost,
+layout and other preservation checks. A deferred check creates no proof.
+Only a changed winner replaces the pending map, including the addresses
+of removed references and the protected execution ranges.
+
+An accepted cleanup has already checked the pointer on its proposed
+layout and passed the remaining capture and cost checks. Otherwise
+[validate the retained map](../src/mir6502/late_cleanup/preservation/pointer.rs)
+using the original before and selected programs, counter homes and
+configuration. Settle first if another selector becomes active. No
+pending decision may reach proof retention, relocation or emission.
+
+The [transaction](../src/mir6502/selection/transaction.rs#L316)
+holds the entering linked plan until validation succeeds. Failure,
+missing placement or broken history discards provisional decisions
+and proofs. Retry once from the entering program with immediate checks.
+Work on the discarded branch remains charged. An intermediate alias
+can cause immediate selection to decline an edit that would be legal
+if a later layout removes the overlap. The surviving layout must pass
+the complete pointer validator in either case.
+
 ## Boundaries that stay independent
 
-Keep full replay for every unqualified family. In particular, preserve
-the following checks at their existing call sites.
+Keep full replay for every unqualified family. The following checks
+remain independent of the provisional group.
 
 * [Pointer retention and promotion](../src/mir6502/materialize/pointer_retention.rs)
   consume configuration and counter-home evidence. X forwarding also

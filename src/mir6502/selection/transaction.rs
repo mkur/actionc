@@ -310,7 +310,7 @@ impl Trace {
         if let Some(setting) = self.transaction.as_ref().and_then(|tx| tx.try_pointer.get()) {
             return setting;
         }
-        matches!(option_env!("ACTIONC_LATE_POINTER"), Some("defer" | "retry"))
+        matches!(option_env!("ACTIONC_LATE_POINTER"), None | Some("defer" | "retry"))
     }
 
     pub(in crate::mir6502) fn begin_pointer_trial(&self, input: &MirProgram, origin: u16) -> bool {

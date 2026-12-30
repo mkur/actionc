@@ -248,3 +248,28 @@ fn standalone_late_pointer_trace_detail_does_not_change_work() {
         );
     }
 }
+
+#[test]
+fn standalone_late_pointer_default_requires_initial_placement() {
+    if option_env!("ACTIONC_LATE_POINTER").is_some()
+        || option_env!("ACTIONC_MIR6502_SELECTION").is_some()
+    {
+        return;
+    }
+    let nir = source(GROUP);
+    for standard in [true, false] {
+        let config = Mir6502Config {
+            enable_late_private_store_cleanup: standard,
+            ..Mir6502Config::optimized()
+        };
+        let mut session = Mir6502Trace::default();
+        mir::generate_output_with_trace(&nir, 0x3000, &config, Runtime::Standalone, &mut session)
+            .unwrap();
+        let work = &session.manifest()["work"];
+        assert_eq!(
+            work["pointer_deferred_checks"].as_u64().unwrap_or(0),
+            if standard { 2 } else { 0 }
+        );
+        assert!(work["pointer_group_retries"].is_null());
+    }
+}
