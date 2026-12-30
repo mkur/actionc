@@ -337,3 +337,37 @@ fn standalone_callee_open_edges_never_supply_a_positive_proof() {
     let facts = MirKnownCalleeSummaries::analyze_for_rewriting(&changed);
     assert!(!facts.get(RoutineId(1)).unwrap().preserves.x);
 }
+
+#[test]
+fn standalone_callee_one_changed_return_keeps_memory_but_breaks_the_old_register_proof() {
+    use crate::mir6502::ir::{MirCond, MirEdge, MirFlagTest};
+    let mut leaf = routine(0, vec![], MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::ZSet),
+        then_edge: MirEdge::plain(MirBlockId(1)),
+        else_edge: MirEdge::plain(MirBlockId(2)),
+    });
+    for id in [1, 2] {
+        leaf.blocks.extend(routine(id, vec![load(MirReg::A, 7)], MirTerminator::Return).blocks);
+    }
+    let before = program(vec![leaf, routine(3, vec![call(0)], MirTerminator::Return)], vec![]);
+    let old = MirKnownCalleeSummaries::analyze_for_rewriting(&before);
+    for (ops, reason) in [
+        (vec![load(MirReg::A, 7), load(MirReg::X, 9)], "register-preservation"),
+        (vec![], "accumulator"),
+    ] {
+        let mut after = before.clone();
+        after.routines[0].blocks[2].ops = ops;
+        let new = old.rewrite_after(&before, &after);
+        assert_eq!(new, MirKnownCalleeSummaries::analyze_for_rewriting(&after));
+        let a = old.get(RoutineId(0)).unwrap();
+        let b = new.get(RoutineId(0)).unwrap();
+        assert_eq!((a.reads(), a.writes()), (b.reads(), b.writes()));
+        if reason == "register-preservation" {
+            assert!(a.preserves_register(MirReg::X));
+            assert!(!b.preserves_register(MirReg::X));
+        } else {
+            assert!(b.accumulator().is_none());
+        }
+        assert_eq!(old.contracts_preserved_by(&after, &new).unwrap_err().fact, reason);
+    }
+}
