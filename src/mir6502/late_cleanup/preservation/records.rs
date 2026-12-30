@@ -12,6 +12,7 @@ pub(super) enum Probe {
     Unqualified,
     Incomplete,
     Cold,
+    Changed,
     Shadow,
     Hit,
 }
@@ -23,7 +24,11 @@ pub(super) fn pointer_replay(d: &SelectedDecision, trace: &Trace) -> bool {
 }
 
 impl Preservation {
+    #[cfg(test)]
     pub(super) fn probe(&self, d: &SelectedDecision, t: &Trace) -> Probe {
+        self.lookup(d, t, &mut Context::new(&Default::default(), 0))
+    }
+    pub(super) fn lookup(&self, d: &SelectedDecision, t: &Trace, ctx: &mut Context<'_>) -> Probe {
         use super::validation::Mode;
         let Some(h) = &self.history else {
             return Probe::Fresh;
@@ -36,6 +41,7 @@ impl Preservation {
         }
         match d.family {
             Family::PointerBytePlusOne => (),
+            Family::RegisterCopies if h.request.exact => (),
             Family::RecordBases
             | Family::RegisterCopies
             | Family::PointerRetention
@@ -55,6 +61,15 @@ impl Preservation {
         if !Arc::ptr_eq(&record.owner, &h.request) || Some(record.identity) != d.identity {
             return Probe::Incomplete;
         }
+        match (&record.evidence, d.family) {
+            (Evidence::Pointer, Family::PointerBytePlusOne) => (),
+            (Evidence::Physical { map, origin }, Family::RegisterCopies) => {
+                if *origin != ctx.origin || !ctx.same(map) {
+                    return Probe::Changed;
+                }
+            }
+            _ => return Probe::Incomplete,
+        }
         match h.request.mode {
             Mode::Shadow => Probe::Shadow,
             Mode::Reuse => Probe::Hit,
@@ -63,10 +78,65 @@ impl Preservation {
     }
 }
 
+use super::MirPhysicalMemory;
+
+#[derive(Clone)]
+pub(super) enum Evidence {
+    Pointer,
+    Physical {
+        origin: u16,
+        map: Arc<MirPhysicalMemory>,
+    },
+}
+
+/// The caller has already protected this map. One copy per walk, and
+/// at most one comparison against each previously retained map.
+pub(super) struct Context<'a> {
+    current: &'a MirPhysicalMemory,
+    origin: u16,
+    saved: Option<Arc<MirPhysicalMemory>>,
+    compared: Vec<(Arc<MirPhysicalMemory>, bool)>,
+}
+
+impl<'a> Context<'a> {
+    pub fn new(current: &'a MirPhysicalMemory, origin: u16) -> Self {
+        Self {
+            current,
+            origin,
+            saved: None,
+            compared: vec![],
+        }
+    }
+
+    fn same(&mut self, old: &Arc<MirPhysicalMemory>) -> bool {
+        if let Some((_, same)) = self.compared.iter().find(|(m, _)| Arc::ptr_eq(old, m)) {
+            return *same;
+        }
+        let same = self.current == old.as_ref();
+        self.compared.push((old.clone(), same));
+        same
+    }
+
+    pub fn capture(&mut self, family: Family) -> Evidence {
+        match family {
+            Family::PointerBytePlusOne => Evidence::Pointer,
+            Family::RegisterCopies => Evidence::Physical {
+                origin: self.origin,
+                map: self
+                    .saved
+                    .get_or_insert_with(|| Arc::new(self.current.clone()))
+                    .clone(),
+            },
+            _ => unreachable!("no validation record for this family"),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Record {
     pub owner: Arc<Validation>,
     pub identity: Identity,
+    pub evidence: Evidence,
 }
 
 #[derive(Default)]

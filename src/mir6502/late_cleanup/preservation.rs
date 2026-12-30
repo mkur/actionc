@@ -228,6 +228,7 @@ impl Preservation {
         origin: u16,
         trace: &Trace,
     ) -> Result<records::Updates, Family> {
+        let mut context = records::Context::new(memory, origin);
         let mut staged = records::Updates::default();
         for (position, d) in self.decisions.iter().enumerate() {
             let t = trace.child("preservation-replay", "selected-late-decision");
@@ -236,14 +237,18 @@ impl Preservation {
                 || serde_json::json!({"family": format!("{:?}", d.family)}),
             );
             let start = self.history.as_ref().and_then(validation::History::start);
-            let probe = self.probe(d, trace);
+            let probe = self.lookup(d, trace, &mut context);
+            let elapsed = || start.map_or(0, |t| t.elapsed().as_micros());
+            let lookup = elapsed();
             let valid = probe == records::Probe::Hit ||
                 self.replay(d,memory,ranges,config,origin,&t);
             if probe == records::Probe::Shadow {
                 assert!(valid, "stale {:?} proof at decision {position}", d.family);
             }
-            if valid && probe == records::Probe::Cold {
+            let replay = elapsed().saturating_sub(lookup);
+            if valid && matches!(probe, records::Probe::Cold | records::Probe::Changed) {
                 staged.0.push((position, records::Record {
+                    evidence: context.capture(d.family),
                     owner: self.history.as_ref().unwrap().request.clone(),
                     identity: d.identity.unwrap(),
                 }));
@@ -251,7 +256,8 @@ impl Preservation {
             #[cfg(test)]
             self.observe(position, d, memory, ranges, config, origin, valid);
             if let Some(history) = &self.history {
-                history.checked(std::panic::Location::caller(), trace, position, d.family, probe, valid, start);
+                history.checked(std::panic::Location::caller(), trace, position, d.family, probe, valid,
+                    lookup, replay, elapsed().saturating_sub(lookup + replay));
             }
             t.event("attempt-end", || serde_json::json!({
                 "stage": "preservation-replay", "status": if valid { "returned" } else { "failed" },

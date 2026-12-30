@@ -455,3 +455,43 @@ fn register_copy_final_transaction_preserves_published_callee_accumulator() {
     .unwrap();
     assert_eq!(selected, p);
 }
+
+/// A second routine can observe the removed scratch store after placement.
+pub(in crate::mir6502) fn validation_alias()
+-> (MirProgram, MirProgram, MirPhysicalMemory, MirPhysicalMemory) {
+    let scratch = MirMem::Spill {
+        id: MirSpillId(0),
+        offset: 0,
+    };
+    let mut p = program(vec![
+        load(MirReg::Y, mem(0)),
+        MirOp::Move {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirValue::Def(MirDef::Reg(MirReg::Y)),
+            width: MirWidth::Byte,
+        },
+        store(scratch.clone(), MirReg::A),
+        imm(MirReg::A, 77),
+        load(MirReg::A, scratch.clone()),
+        store(mem(1), MirReg::A),
+        imm(MirReg::A, 7),
+    ]);
+    p.routines[0].frame.spills.push(MirSpillId(0));
+    let mut other = program(vec![load(MirReg::X, mem(5)), store(mem(2), MirReg::X)])
+        .routines
+        .remove(0);
+    other.id = RoutineId(1);
+    other.name = "Observer".into();
+    p.routines.push(other);
+    let mut map = MirPhysicalMemory::default();
+    for i in 0..6 {
+        map.global(SymbolId(i), 0x5200 + i as u16, 1, true);
+    }
+    map.insert(RoutineId(0), scratch, 0x5100, true);
+    let selected = apply(&p, 0x3000, &map).unwrap().0;
+    assert_ne!(selected, p);
+    let mut alias = map.clone();
+    alias.global(SymbolId(5), 0x5100, 1, true);
+    assert_ne!(apply(&p, 0x3000, &alias).unwrap().0, selected);
+    (p, selected, map, alias)
+}

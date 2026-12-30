@@ -116,6 +116,7 @@ fn standalone_validation_records_are_private_until_the_branch_wins() {
             0,
             records::Record {
                 owner: owner.clone(),
+                evidence: records::Evidence::Pointer,
                 identity: h.decisions[0].identity.unwrap(),
             },
         )])
@@ -290,4 +291,49 @@ fn standalone_validation_shares_only_a_continuous_history() {
     let (b, shared) = run(true);
     assert_eq!(a, b);
     assert!(owned > shared);
+}
+
+#[test]
+fn standalone_validation_register_map_change_refreshes_only_on_success() {
+    use records::{Context, Probe};
+    for mode in [validation::Mode::Shadow, validation::Mode::Reuse] {
+        let mut t = validation_request(mode);
+        let tx = std::rc::Rc::get_mut(t.transaction.as_mut().unwrap()).unwrap();
+        std::sync::Arc::get_mut(&mut tx.validation).unwrap().exact = true;
+        let mut h = history(&t);
+        let (p, selected, map, alias) = materialize::register_copies::tests::validation_alias();
+        h.select(Family::RegisterCopies, p, |_| Ok(selected))
+            .unwrap();
+        let cfg = Mir6502Config::optimized();
+        let probe = |h: &Preservation, map: &MirPhysicalMemory, origin| {
+            h.lookup(&h.decisions[0], &t, &mut Context::new(map, origin))
+        };
+        let hit = if mode == validation::Mode::Shadow {
+            Probe::Shadow
+        } else {
+            Probe::Hit
+        };
+        assert_eq!(probe(&h, &map, 0x3000), Probe::Cold);
+        h.check(&map, None, &cfg, 0x3000, &t)
+            .unwrap()
+            .publish(&mut h);
+        assert_eq!(probe(&h, &map.clone(), 0x3000), hit);
+        h.validate(&map, None, &cfg, 0x3000, &t).unwrap();
+        assert_eq!(probe(&h, &map, 0x3100), Probe::Changed);
+        assert_eq!(probe(&h, &alias, 0x3000), Probe::Changed);
+        assert_eq!(
+            h.validate(&alias, None, &cfg, 0x3000, &t),
+            Err(Family::RegisterCopies)
+        );
+        assert_eq!(probe(&h, &map, 0x3000), hit);
+        let mut moved = map.clone();
+        moved.protect_execution_ranges(vec![(0x5000, 0x5100)]);
+        assert_eq!(probe(&h, &moved, 0x3000), Probe::Changed);
+        moved.global(crate::nir::SymbolId(42), 0x7000, 2, true);
+        let updated = h.check(&moved, None, &cfg, 0x3000, &t).unwrap();
+        assert_eq!(probe(&h, &map, 0x3000), hit);
+        updated.publish(&mut h);
+        assert_eq!(probe(&h, &moved, 0x3000), hit);
+        assert_eq!(probe(&h, &map, 0x3000), Probe::Changed);
+    }
 }

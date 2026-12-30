@@ -31,6 +31,7 @@ impl Default for Mode {
 }
 
 pub(in crate::mir6502) struct Validation {
+    pub exact: bool,
     pub shared: bool,
     snapshots: Arc<super::snapshot::Counts>,
     pub mode: Mode,
@@ -42,10 +43,26 @@ pub(in crate::mir6502) struct Validation {
 
 impl Default for Validation {
     fn default() -> Self {
+        // The study build can time all variants with one executable.
+        // Ordinary compilers never consult a runtime override.
+        let mut shared = option_env!("ACTIONC_MIR6502_HISTORY") == Some("shared");
+        let mut exact = option_env!("ACTIONC_MIR6502_MAPS") == Some("exact");
+        let mut mode = Mode::default();
+        if option_env!("ACTIONC_MIR6502_VALIDATION") == Some("study") {
+            let study = std::env::var("ACTIONC_VALIDATION_RUN").unwrap_or_default();
+            shared = matches!(study.as_str(), "shared" | "pointer-shared" | "exact");
+            exact = study == "exact";
+            mode = match study.as_str() {
+                "pointer" | "pointer-shared" | "exact" => Mode::Reuse,
+                "fresh" | "shared" | "" => Mode::Fresh,
+                _ => panic!("unknown validation study"),
+            };
+        }
         Self {
-            shared: option_env!("ACTIONC_MIR6502_HISTORY") == Some("shared"),
+            shared,
+            exact,
+            mode,
             snapshots: Default::default(),
-            mode: Mode::default(),
             #[cfg(test)]
             fixed: Default::default(),
             histories: Default::default(),
@@ -72,7 +89,9 @@ pub(super) struct Row {
     family: Family,
     probe: super::records::Probe,
     valid: bool,
-    micros: u128,
+    lookup: u128,
+    replay: u128,
+    capture: u128,
 }
 
 impl Preservation {
@@ -139,7 +158,9 @@ impl History {
         family: Family,
         probe: super::records::Probe,
         valid: bool,
-        start: Option<std::time::Instant>,
+        lookup: u128,
+        replay: u128,
+        capture: u128,
     ) {
         if !self.timing {
             return;
@@ -152,7 +173,9 @@ impl History {
             family,
             probe,
             valid,
-            micros: start.map_or(0, |t| t.elapsed().as_micros()),
+            lookup,
+            replay,
+            capture,
         });
     }
 }
@@ -186,7 +209,7 @@ impl Drop for Report<'_> {
                 t.event("rewrite-validation", || serde_json::json!({
                     "file":r.caller.file(), "line":r.caller.line(), "edit":format!("{:?}",r.edit),
                     "mode":format!("{:?}",tx.validation.mode),"history":r.history,"position":r.position,"family":format!("{:?}",r.family),
-                    "probe":format!("{:?}",r.probe),"valid":r.valid,"micros":r.micros,
+                    "probe":format!("{:?}",r.probe),"valid":r.valid,"lookup_us":r.lookup,"replay_us":r.replay,"capture_us":r.capture,
                 }));
             }
         }

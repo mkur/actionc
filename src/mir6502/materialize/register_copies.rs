@@ -452,7 +452,7 @@ pub(super) fn record_candidates(
 
 #[cfg(test)]
 #[path = "register_copies_tests.rs"]
-mod tests;
+pub(in crate::mir6502) mod tests;
 
 pub(in crate::mir6502) fn replay_selected(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
