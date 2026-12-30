@@ -1578,7 +1578,7 @@ fn lower_prefix(
 }
 
 fn materialize_core(
-    mut program: MirProgram,
+    program: MirProgram,
     config: &Mir6502Config,
     object_origin: u16,
     report: bool,
@@ -1593,7 +1593,27 @@ fn materialize_core(
     trace.run("core-materialization", |trace| {
         trace.core_entry();
         trace.snapshot("attempt-input", &program);
+        expand_routines(program, config, object_origin, report, trace, prepared_helpers, checkpoint, trial)
+    })
+}
 
+/// The regional entry has already closed the direct call graph. It cannot
+/// re-enter the driver, allocate a full build, or publish a complete seed.
+pub(super) fn expand_region(
+    program: MirProgram, config: &Mir6502Config, origin: u16, trace: &trace::Trace,
+) -> Result<(MirProgram, Option<super::preparation::CoreInput>), Vec<MirDiagnostic>> {
+    trace.count("regional_expansions", program.routines.len());
+    let mut input = None;
+    let expanded = expand_routines(program, config, origin, false, &trace::Trace::disabled(),
+        None, Some(&mut input), &mut prefix::Trial::default())?;
+    Ok((expanded, input))
+}
+
+fn expand_routines(
+    mut program: MirProgram, config: &Mir6502Config, object_origin: u16, report: bool,
+    trace: &trace::Trace, prepared_helpers: Option<Vec<MirRuntimeHelper>>,
+    checkpoint: Option<&mut Option<super::preparation::CoreInput>>, trial: &mut prefix::Trial,
+) -> Result<MirProgram, Vec<MirDiagnostic>> {
         // Legalization can introduce mandatory helpers before optional rewrites.
         // Discover them even when helper-selection/peephole passes are disabled.
         let resuming = prepared_helpers.is_some();
@@ -1781,7 +1801,6 @@ fn materialize_core(
             maybe_report_peepholes(&program, &peephole_stats, config);
         }
         Ok(program)
-    })
 }
 
 enum LoopRegisterPass {

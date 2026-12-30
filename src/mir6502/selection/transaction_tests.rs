@@ -303,3 +303,26 @@ fn standalone_regional_forwarding_preserves_the_comparison() {
         assert!(t.transaction.as_ref().unwrap().available());
     }
 }
+
+#[test]
+fn standalone_regional_capture_reproduces_the_complete_winner() {
+    let n = source("MODULE BYTE index=$E0,result=$0680
+       PROC Keep(BYTE POINTER p) IF index<=p^ THEN result=17 ELSE result=29 FI RETURN
+       PROC Other() result=9 RETURN
+       PROC Main() result=7 RETURN");
+    let input = mir::lower_program(&n).unwrap();
+    let cfg = Mir6502Config::optimized();
+    let select = |t: &Trace| {
+        Driver::new(true).bounded(&[Family::Captured], None, input.clone(), &cfg,
+            0x3000, Runtime::Standalone, t).unwrap()
+    };
+    let session = Mir6502Trace::default();
+    let mut t = budget(session.context());
+    t.policy = planning::Policy::Local;
+    let selected = select(&t);
+    let work = &session.manifest()["work"];
+    assert_eq!(work["materializations"], 1, "{work}");
+    assert_eq!(work["plan_layout_solves"], 1);
+    assert_eq!(work["regional_core_measurements"], 1, "{work}");
+    assert_eq!(selected, select(&Trace::disabled()));
+}

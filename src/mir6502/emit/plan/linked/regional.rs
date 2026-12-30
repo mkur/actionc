@@ -51,13 +51,17 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         return None;
     }
     let mut changed = HashSet::new();
+    let mut rebound = false;
     for (a, b) in old.routines.iter().zip(&mir.routines) {
         if a == b {
             continue;
         }
-        // Entry, ABI, identity and allocation are independently fixed.
+        // The enclosing selector owns allocation legality. For a changed
+        // frame require exact outside storage identity before using any body.
         let mut same = a.clone();
         same.blocks.clone_from(&b.blocks);
+        rebound |= a.frame != b.frame;
+        same.frame.clone_from(&b.frame);
         if &same != b {
             return None;
         }
@@ -67,7 +71,40 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         return None;
     }
     input.verify().ok()?;
-    let mut ctx = context(mir, origin, layout.clone(), Default::default());
+    let mut storage_delta = 0isize;
+    let initial = if rebound {
+        if crate::mir6502::parameter_homes::persistent::initializers(old).ne(
+            crate::mir6502::parameter_homes::persistent::initializers(mir),
+        ) || !summary.skipped_ranges.is_empty()
+            || !mir.machine_blocks.is_empty()
+        {
+            return None;
+        }
+        let mut diagnostics = vec![];
+        let candidate = MirObjectLayout::new(mir, origin, Some(origin), &mut diagnostics);
+        if !diagnostics.is_empty() {
+            return None;
+        }
+        let outside = |layout: &MirObjectLayout| {
+            let mut proof = MirStorageLayoutProof::from_layout(layout);
+            proof.routines.retain(|id, _| !changed.contains(id));
+            proof
+                .data
+                .retain(|(id, _, _)| id.is_none_or(|id| !changed.contains(&id)));
+            proof
+        };
+        if outside(layout) != outside(&candidate) {
+            return None;
+        }
+        storage_delta =
+            isize::try_from(i32::from(candidate.storage_end) - i32::from(layout.storage_end))
+                .ok()?;
+        candidate
+    } else {
+        layout.clone()
+    };
+    let storage_end = initial.storage_end;
+    let mut ctx = context(mir, origin, initial, Default::default());
     let mut bodies = vec![];
     let mut source = index.bodies.iter();
     let mut regions = vec![];
@@ -126,12 +163,13 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         .extend(positions.branches.direct_targets);
     let size = stream
         .position()
+        .checked_add_signed(storage_delta)?
         .checked_sub(old_width)?
         .checked_add(positions.payload)?;
     let end = origin.checked_add(u16::try_from(size).ok()?)?;
     let mut diagnostics = vec![];
     let mut next = MirObjectLayout::new(mir, origin, Some(end), &mut diagnostics);
-    if !diagnostics.is_empty() || next.storage_end != layout.storage_end {
+    if !diagnostics.is_empty() || next.storage_end != storage_end {
         return None;
     }
     // A changed deferred address can affect omission, operand width and

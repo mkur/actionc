@@ -11,6 +11,7 @@ type Result = std::result::Result<preparation::PreparedProgram, Vec<MirDiagnosti
 pub(super) mod transaction;
 pub(super) mod planning;
 pub(super) mod graph;
+mod region;
 use transaction::{Edit, Proposal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -343,6 +344,9 @@ impl Driver {
                 Err(_) if self.attempts.get() > 0 => *self.winner.take().unwrap(),
                 Err(errors) => return Err(errors),
             };
+            if trace.policy.regional() {
+                trace.for_edit(Edit::Core(family)).retain_measurement(&selected.program);
+            }
             if may_compete
                 && self.winner.as_ref().is_some_and(|baseline| {
                     let before = baseline.choice.as_ref().unwrap();
@@ -439,6 +443,9 @@ impl Driver {
             trace.skipped("copy_values", "pending-scalar-needs-named-reads");
             return Err(vec![MirDiagnostic::routine("<selection>", "conflicting scalar capture")]);
         }
+        if trace.policy.regional() {
+            return Ok(());
+        }
         // Allocation, actual callee entry and helper inventory are still
         // unknown at this boundary. Only the exact winner can be reused.
         trace.count("local_unknown", 1);
@@ -493,6 +500,9 @@ impl Driver {
             self.attempts.set(attempt + 1);
             verify::verify_program(&program, MirPhase::PreMaterialization)?;
             self.authorize(family, &program, trace)?;
+            if trace.policy.regional() {
+                return self.regional(family, program, config, origin, runtime, trace);
+            }
             return self.fixed(program, config, origin, runtime, &trace.for_core(reason));
         }
         // Each nested selector owns its speculative replacements. Its first
