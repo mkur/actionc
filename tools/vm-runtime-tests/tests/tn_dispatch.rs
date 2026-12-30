@@ -970,3 +970,6 @@ fn standalone_selected_directory_panels_and_copy() {
     copy::check(&compiled, false);
     menus::check(&compiled, load_tn);
 }
+
+#[path = "support/window.rs"]
+mod window;
