@@ -521,6 +521,8 @@ PUBLIC Outcome FUNC PlayTick(TickInput input)
   FI
 
   IF robot.y>=178 THEN RETURN(Outcome.Died) FI
+  ; A landing can switch the robot to Walking later in this tick.
+  ; Keep peakY through that switch so the next tick can measure the fall.
   IF robot.y<robot.peakY THEN
     robot.peakY=robot.y
   ELSEIF floor#Cell.Empty AND jumpingNow=0 THEN
