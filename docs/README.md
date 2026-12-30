@@ -352,6 +352,9 @@ crowding the active reference set.
   - [Updated standalone time audit](benchmarks/6502-standalone-time-reaudit/README.md)
     measures repeated MIR inputs and how often a rewrite asks for a
     definition already present in the same basic block.
+  - [Local reaching definitions implementation plan](MIR6502_LOCAL_REACHING_DEFINITIONS_IMPLEMENTATION_PLAN.md)
+    starts with a backward lookup in the current block and keeps the
+    whole-routine solver for unresolved queries.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
