@@ -1,5 +1,6 @@
 //! Choose private storage from the retained input and its resolved core.
 //! No ordinary executable, address map or recorded choice is an input.
+pub(in crate::mir6502) mod ordered;
 use super::*;
 use crate::mir6502::{
     self as mir, Mir6502Config,

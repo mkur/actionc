@@ -1,0 +1,151 @@
+//! Allocate from typed operations and the scratch lanes already required by
+//! the selected addressing forms. No resolved instructions are available here.
+use super::*;
+use std::collections::BTreeMap;
+
+pub(in crate::mir6502) struct Assignment {
+    pub(super) input: Option<Arc<MirProgram>>,
+    // The local spill allocator uses the remaining E0..EF window. Freeze
+    // that capacity after named assignment, even if an object later dies.
+    spare: BTreeMap<RoutineId, u16>,
+}
+
+fn mask(byte: u8) -> u16 {
+    if (0xe0..=0xef).contains(&byte) {
+        1 << (byte - 0xe0)
+    } else {
+        0
+    }
+}
+
+impl Assignment {
+    fn capacity(p: &MirProgram, pool: &Pool) -> BTreeMap<RoutineId, u16> {
+        let reserved = pool.slots().fold(0, |m, b| m | mask(b));
+        p.routines
+            .iter()
+            .map(|r| {
+                let used = r
+                    .frame
+                    .fixed_zero_page
+                    .iter()
+                    .chain(&r.frame.named_zp_reservations)
+                    .fold(reserved, |m, slot| m | mask(slot.0));
+                (r.id, !used)
+            })
+            .collect()
+    }
+
+    pub(super) fn check(
+        &self,
+        image: &MirProgram,
+        trace: &Trace,
+    ) -> Result<(), Vec<MirDiagnostic>> {
+        let mut unused = 0;
+        for r in &image.routines {
+            let mut available = self.spare.get(&r.id).copied().unwrap_or_default();
+            for byte in zero_page::scratch_bytes(r) {
+                let bit = mask(byte);
+                if bit & available == 0 {
+                    return Err(vec![MirDiagnostic::routine(
+                        &r.name,
+                        "scratch outside assigned spill capacity",
+                    )]);
+                }
+                available &= !bit;
+            }
+            unused += available.count_ones() as usize;
+        }
+        trace.count("ordered_unused_spill_lanes", unused);
+        Ok(())
+    }
+}
+
+pub(in crate::mir6502) fn assign(
+    p: &mut MirProgram,
+    cfg: &Mir6502Config,
+    origin: u16,
+    pool: &Pool,
+    trace: &Trace,
+) -> Result<Assignment, Vec<MirDiagnostic>> {
+    let bad = |reason| vec![MirDiagnostic::routine("<zero-page>", reason)];
+    if pool.missing.is_some() {
+        return Err(bad("unresolved program observation"));
+    }
+    let source = pool
+        .scratch
+        .as_deref()
+        .ok_or_else(|| bad("missing retained reservations"))?;
+    let reservations = pressure::Reservations::collect(p, source);
+    let mut chosen = None;
+    if cfg.enable_parameter_home_selection
+        && cfg.enable_cross_call_home_selection
+        && cfg.acyclic_call_homes_enabled()
+        && cfg.enable_zp_home_lifetimes
+        && !cfg.enable_fixed_local_parameter_sharing
+        && mir::analysis::storage_ownership::local_aliases_bounded(p)
+        && abi_only::propose(p, origin).is_none()
+    {
+        // Both views have the original CFG. Physical writes created later
+        // are checked by residence verification against actual callee effects.
+        let requests = inventory::Requests::collect_from(
+            p,
+            p,
+            None,
+            cfg,
+            &Default::default(),
+            origin,
+            trace,
+            Some(pool),
+        );
+        if let Some(candidate) = cross_call::assign(p, p, None, cfg, origin, trace, Some(&requests))
+        {
+            for r in &candidate.routines {
+                if r.frame.parameter_homes.is_none() && r.frame.local_homes.is_none() {
+                    continue;
+                }
+                if !reservations.allows(r)
+                    || zero_page::scratch_bytes(r)
+                        .any(|b| r.frame.named_zp_reservations.contains(&MirFixedZpSlot(b)))
+                {
+                    return Err(bad("invalid home reservation"));
+                }
+                trace.count("ordered_bound_routines", 1);
+            }
+            chosen = Some(Arc::new(candidate.clone()));
+            *p = candidate;
+        }
+    }
+    trace.count("procedure_scratch_bytes", reservations.scratch_bytes());
+    if let Some(tx) = &trace.transaction {
+        tx.reservations.replace(reservations);
+    }
+    Ok(Assignment {
+        input: chosen,
+        spare: Assignment::capacity(p, pool),
+    })
+}
+
+#[test]
+fn standalone_ordered_inventory_excludes_fixed_split_and_late_spills() {
+    let nir = mir::selection::transaction_tests::source(
+        "BYTE cell=$E1 CARD FUNC Add(CARD x) RETURN(x+1) PROC Main() cell=Add(3) RETURN",
+    );
+    let mut p = mir::lower_program(&nir).unwrap();
+    let trace = Trace::disabled();
+    let pool = Pool::shared(&p, &trace);
+    p.routines[0]
+        .frame
+        .fixed_zero_page
+        .push(MirFixedZpSlot(0xe3));
+    let assignment = assign(&mut p, &Mir6502Config::optimized(), 0x3000, &pool, &trace).unwrap();
+    assert_eq!(assignment.spare[&p.routines[0].id] & 0b1010, 0);
+    let r = &mut p.routines[0];
+    r.frame.zero_page_allocations.push(MirZpAllocation {
+        slot: MirZpSlot(0),
+        start: MirFixedZpSlot(0xe0),
+        size: 2,
+    });
+    assert!(assignment.check(&p, &trace).is_err());
+    p.routines[0].frame.zero_page_allocations.clear();
+    assignment.check(&p, &trace).unwrap();
+}
