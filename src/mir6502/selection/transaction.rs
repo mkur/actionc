@@ -282,6 +282,7 @@ impl Trace {
                     preservation::Family::RecordBases
                         | preservation::Family::RegisterCopies
                         | preservation::Family::PointerRetention
+                        | preservation::Family::PointerLoadSharing
                         | preservation::Family::ArgumentXForwarding
                 )
             )
