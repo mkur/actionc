@@ -15,6 +15,7 @@ pub(super) fn prepare(
             continue;
         }
         let changed = match family {
+            Family::Motion => materialize::loop_motion::plan(input),
             Family::Scalar => materialize::scalar_captures::plan(input, config, origin),
             _ => continue,
         };

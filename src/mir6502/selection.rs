@@ -315,7 +315,7 @@ impl Driver {
         // baseline. Each still owns exactly one slot and its normal checks.
         let mut competing_copy: Option<(PreparedProgram, String, Vec<Witness>)> = None;
         for (index, &family) in families.iter().enumerate() {
-            if !family.enabled(config) || (trace.ordered() && family == Family::Scalar) {
+            if !family.enabled(config) || (trace.ordered() && matches!(family, Family::Motion | Family::Scalar)) {
                 continue;
             }
             trace.discovered(Edit::Core(family));
