@@ -39,6 +39,7 @@ COMMON_FILES = {
     "licenses/ACTION-ROM-NOTICE.md",
     "licenses/ACTION-RUNTIME-NOTICE.md",
     "licenses/ALTIRRAOS-LICENSE",
+    "licenses/MIMALLOC-LICENSE.txt",
     "licenses/MYDOS-NOTICE.md",
     "licenses/MYDOS-SOURCE-README.md",
     "licenses/MYDOS453.ARC",

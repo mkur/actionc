@@ -34,12 +34,20 @@ layout, and running real programs correctly.
 
 ## Quick start
 
-You need a recent stable Rust toolchain with Cargo. From a clone of this
-repository, install the user-facing compiler:
+You need a recent stable Rust toolchain with Cargo and a native C compiler
+(C++17 on MSVC) for mimalloc. From a clone of this repository, install
+the user-facing compiler with
 
 ```sh
 cargo install --path . --bin actionc
 ```
+
+The `actionc`, `actionc-emit`, `actionc-run` and `actionc-65816` executables
+use [mimalloc](licenses/MIMALLOC-LICENSE.txt) by default. Add
+`--no-default-features` to build with the system allocator and omit the
+native dependency. The `actionc` library leaves allocator selection to
+the application. Library consumers can use `default-features = false` to
+omit mimalloc altogether.
 
 Compile the minimal [Hello World](samples/hello-world.act) sample and generate
 a source-annotated 6502 listing at the same time:
