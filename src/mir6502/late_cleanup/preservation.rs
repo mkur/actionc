@@ -92,6 +92,8 @@ impl Preservation {
         }
         self.enabled = true;
         let t = trace.for_edit(Edit::Late(family));
+        let started = t.counting().then(std::time::Instant::now);
+        let mut outcome = "unchanged";
         let result = self.select_with_history(family, before, |input, history| {
             let previous = history.selected().expect("tracked late input");
             let trial = select(input)?;
@@ -107,11 +109,19 @@ impl Preservation {
                     history.validate(&memory, None, config, trial.origin(), &t).is_ok()
                 });
             if !valid {
+                outcome = "invalidated";
                 t.count("regional_invalidations", 1);
                 return Ok(trial.proposal(previous.clone()));
             }
+            outcome = "accepted";
             Ok(trial)
         })?;
+        if let Some(started) = started {
+            let micros = started.elapsed().as_micros() as usize;
+            t.event("procedure-late", || serde_json::json!({
+                "family":format!("{family:?}"), "outcome":outcome, "micros":micros
+            }));
+        }
         t.retain_measurement(result.program());
         Ok(result)
     }

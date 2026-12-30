@@ -98,9 +98,25 @@ impl Driver {
             return None;
         }
         let expand = |input: &MirProgram| {
-            trace.regional_copy(input);
-            let mut part = input.clone();
-            part.routines.retain(|r| ids.contains(&r.id));
+            let tx = trace.transaction.as_ref()?;
+            for &id in &ids {
+                if !tx.work.borrow_mut().expand(id, input, trace) {
+                    return None;
+                }
+            }
+            let part = MirProgram {
+                routines: input
+                    .routines
+                    .iter()
+                    .filter(|r| ids.contains(&r.id))
+                    .cloned()
+                    .collect(),
+                globals: input.globals.clone(),
+                statics: input.statics.clone(),
+                machine_blocks: input.machine_blocks.clone(),
+                runtime_helpers: input.runtime_helpers.clone(),
+            };
+            trace.regional_copy(&part);
             let (mut output, checkpoint) =
                 materialize::expand_region(part, settings, origin, trace).ok()?;
             runtime::resolve_helpers(&mut output, runtime).ok()?;

@@ -385,7 +385,28 @@ impl Frozen {
         input: &PreEmission<'_>,
         trace: &Trace,
     ) -> Option<Self> {
-        regional::revise(self, input, trace)
+        let revised = regional::revise(self, input, trace)?;
+        // Untimed differential build only. Give a fresh selector the exact
+        // edited MIR, never an index, layout or branch choice from the trial.
+        if option_env!("ACTIONC_VERIFY_PROCEDURES") == Some("1") {
+            let full = build(
+                input,
+                View::Physical(&[], true),
+                &Trace::disabled(),
+                None,
+                None,
+                None,
+            )
+            .expect("fixed selection failed");
+            assert_eq!(revised.linked.1.block_ranges, full.1.block_ranges);
+            assert_eq!(revised.linked.1.occupied_end, full.1.occupied_end);
+            assert_eq!(
+                revised.linked.0.clone().finish_with_relocations().unwrap(),
+                full.0.finish_with_relocations().unwrap()
+            );
+            trace.count("fixed_procedure_links_checked", 1);
+        }
+        Some(revised)
     }
 
     pub(in crate::mir6502) fn input(&self) -> (&MirProgram, u16) {
