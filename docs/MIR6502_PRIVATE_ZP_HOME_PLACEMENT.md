@@ -1,5 +1,108 @@
 # Private zero-page homes in MIR6502
 
+## Proposed decision for standalone MIR6502
+
+30 December 2026 · [Compiler audit](MIR6502_ZERO_PAGE_ALLOCATION_AUDIT.md) · [Current implementation](#current-implementation)
+
+**Assign private storage once, before late optimization.** When the
+compiler controls an object's address, it may choose zero page (ZP) as
+the object's first home. There is no previous inline address to preserve.
+The compiler must still honor every address the program can legitimately
+observe in the chosen layout.
+
+The [joint allocator](../src/mir6502/parameter_homes/inventory.rs) already
+collects program reservations and places parameters and locals bottom up.
+[Scratch](../src/mir6502/materialize/zp.rs) and
+[spills](../src/mir6502/parameter_homes/spills.rs) still collect their own
+reservations. Sharing one pool across all four consumers and finishing
+only the chosen layout are proposed changes.
+
+### 1. Who owns each byte
+
+The target and runtime define which bytes each kind of storage can use.
+Fixed program storage and permanent runtime reservations take precedence.
+Dedicated persistent homes stay occupied between calls. ABI argument,
+result and scratch bytes are busy while their values are needed.
+
+Apply the [storage access contract](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#storage-access-contract)
+before allocation. Taking a cell's address or exposing an alias keeps
+it addressable. Dereferencing a pointer exposes its target without
+necessarily exposing the cell holding the pointer.
+
+### 2. Reserve explicit uses across the whole program
+
+Scan the linked MIR before assigning any optional home. Mark every byte
+of fixed declarations, numeric reads and writes, known buffer ranges and
+decoded machine operands. Include access width, indexing and 16-bit wrap.
+Continue past an opaque block and record what remains unknown.
+
+Keep one immutable reservation mask for that program. Each allocator
+starts with its legal bytes minus this mask. A 256-bit mask represents
+the entire page, including holes. No new source annotations are required.
+
+### 3. Allocate callees before callers
+
+Give each routine a fresh copy of the available bytes. Place required
+scratch first. For each optional value, exclude overlapping lifetimes
+and bytes clobbered by calls it survives, including argument setup,
+descendants and result delivery. Use the first suitable byte or
+contiguous range. If a whole object or capture frame cannot fit, keep
+it inline. Publish the routine's byte usage to its callers.
+
+In the [standalone regression](../src/mir6502/parameter_homes/cross_call/tests.rs),
+the program reserves `$A0–$A3` and `$E3–$E4`. Legacy code reads `$E0`
+and writes `$E2`. The gap at `$E1` is too small for a word.
+
+| Lifetime | Assignment |
+|---|---|
+| Two siblings run sequentially | Both use `$E5–$E6`. |
+| A caller's last use passes the argument | It can also use `$E5–$E6`. |
+| A caller needs its word after both calls | It uses `$E7–$E8`. |
+
+### 4. Freeze the assignment
+
+Use estimated savings to settle competition for scarce bytes. Freeze
+the assignments, run late optimization once and verify the resulting
+instructions, lifetimes and physical addresses. A late rewrite that
+needs an occupied byte must preserve its owner or be declined.
+
+This changes the [current size rule](../src/mir6502/preparation.rs#L206-L209).
+An estimate can choose a larger XEX. Compare final sizes against the
+existing compiler during qualification instead of requiring a second
+finished image on every successful allocation.
+
+### 5. Preserve legacy behavior
+
+Across unknown calls, opaque assembly, recursion, callbacks and
+interrupts, share only where the ABI or verified effects establish
+preservation. For an explicit physical access of uncertain extent,
+exclude every byte it could reach. Check symbolic operands against the
+actual layout. If correctness depends on a previous address or final
+verification fails, discard the proposal and use the existing checked path.
+
+The [early placement study](benchmarks/6502-early-parameter-placement/README.md#decision-after-discovery)
+found two useful controls. TN needed old inline locations for numeric
+buffers. Full Mr. Robot needed a relocated base to check indexed
+wraparound. A reservation mask alone resolves neither case.
+
+### What can retire
+
+For qualified initial allocations, retire these mechanisms.
+
+- Separate reservation scans for parameters, locals, scratch and spills.
+- Finishing an ordinary image solely to compare packaged sizes.
+- Rebinding the finished program and replaying late passes.
+- Checking hypothetical inline addresses of private cells.
+
+Keep the checks for actual moves of observable storage.
+
+Before switching the default, compare standalone VM behavior, XEX
+size, cycles and whole-request compile time on TN and full Mr. Robot.
+Count every fallback and include its cost. Confirm that the successful
+path runs late optimization once.
+
+## Current implementation
+
 **Zero page is the default memory home for ordinary locals and parameters
 whose address the compiler controls.** In optimized MIR6502, enter each such
 object into ZP allocation. Choose inline storage for that object when the
