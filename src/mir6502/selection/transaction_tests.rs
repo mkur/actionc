@@ -623,3 +623,30 @@ fn standalone_plan_calls_before_placement() {
     assert!(tx.inline.borrow().is_empty() && tx.plans.borrow().is_empty());
     mir::verify_program(&p, mir::MirPhase::PreMaterialization).unwrap();
 }
+
+#[test]
+fn standalone_ordered_declined_group_leaves_next_caller_edit_available() {
+    let n = source(&format!(
+        "BYTE input=$600,output=$601
+         INLINE BYTE FUNC First(BYTE value) RETURN(value+1)
+         INLINE BYTE FUNC Second(BYTE value) RETURN(value+2)
+         PROC Main() {} output=Second(input) RETURN",
+        "output=First(input) ".repeat(9)
+    ));
+    let mut p = mir::lower_program(&n).unwrap();
+    let trace = budget(Trace::disabled());
+    let tx = trace.transaction.as_ref().unwrap();
+    tx.schedule.replace(procedure::Plan::collect(&p, true));
+    let census = mir::analysis::leaf_routines::analyze(&p);
+    assert_eq!(census.leaves.len(), 2);
+    materialize::inlining::plan::apply(
+        &mut p, census, &Mir6502Config::optimized(), 0x3000, &trace,
+    ).unwrap();
+    let targets = p.routines[2].blocks.iter().flat_map(|b| &b.ops).filter_map(|op| match op {
+        mir::MirOp::Call { target: mir::MirCallTarget::Routine(id), .. } => Some(*id),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(targets, vec![p.routines[0].id; 9]);
+    assert_eq!(tx.schedule.borrow().graph, graph::Calls::collect(&p));
+    assert!(tx.plans.borrow().is_empty());
+}

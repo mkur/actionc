@@ -169,3 +169,27 @@ pub(in crate::mir6502) fn apply(
     maybe_report_peepholes(p, &stats, config);
     Ok(())
 }
+
+#[test]
+fn standalone_ordered_inline_budget_is_atomic_and_cumulative() {
+    let mut budget = Budget::default();
+    let cost = estimate::Estimate {
+        reserve: MAX_BYTES_PER_SITE,
+        growth: 1,
+        cycles: super::super::inlining_cost::MIN_CYCLES_PER_SITE,
+    };
+    let id = RoutineId(0);
+    let more = estimate::Estimate { reserve: cost.reserve + 1, ..cost };
+    assert!(budget.admit(id, false, 1, more).is_err());
+    assert_eq!(budget.charged, [0, 0]);
+    for caller in [id, RoutineId(1)] {
+        for _ in 0..MAX_BYTES_PER_CALLER / cost.reserve {
+            budget.admit(caller, false, 1, cost).unwrap();
+            budget.commit(caller, false, cost.reserve);
+        }
+        assert!(budget.admit(caller, false, 1, cost).is_err());
+    }
+    assert_eq!(budget.charged, [MAX_BYTES_PER_PROGRAM, 0]);
+    assert!(budget.admit(RoutineId(2), false, 1, cost).is_err());
+    assert!(budget.admit(id, true, 1, cost).is_ok());
+}
