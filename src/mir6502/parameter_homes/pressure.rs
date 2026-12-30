@@ -70,3 +70,63 @@ fn standalone_mandatory_reservations_exclude_split_pairs_and_fixed_lanes() {
         assert_eq!(r.allows(&body), ok);
     }
 }
+
+// All private bytes are conservatively live over nested calls. Sequential
+// children share a maximum, never a sum. Unknown paths provide no credit.
+use crate::mir6502::selection::graph::Calls;
+fn peak(calls: &Calls, demand: &BTreeMap<RoutineId, usize>) -> Option<usize> {
+    let mut peaks = BTreeMap::new();
+    for component in &calls.components {
+        let [id] = component.as_slice() else {
+            return None;
+        };
+        if calls.open.contains(id) {
+            return None;
+        }
+        let mut child = 0;
+        for target in &calls.callees[id] {
+            child = child.max(*peaks.get(target)?);
+        }
+        peaks.insert(*id, demand.get(id)?.checked_add(child)?);
+    }
+    peaks.values().max().copied()
+}
+
+pub(super) fn estimate(p: &MirProgram) -> Option<usize> {
+    let calls = Calls::collect(p);
+    let mut demand = BTreeMap::new();
+    for r in &p.routines {
+        if !matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry) {
+            return None;
+        }
+        let slots = &r.frame.zero_page_allocations;
+        let scratch = slots.iter().map(|s| usize::from(s.size)).sum::<usize>();
+        demand.insert(r.id, r.frame.named_zp_reservations.len() + scratch);
+    }
+    peak(&calls, &demand)
+}
+
+#[test]
+fn standalone_peak_demand_counts_nested_and_sequential_calls() {
+    let n = crate::mir6502::selection::transaction_tests::source(
+        "BYTE x=$0600
+        PROC A() x=1 RETURN PROC B() x=2 RETURN PROC Main() A() B() RETURN",
+    );
+    let p = crate::mir6502::lower_program(&n).unwrap();
+    let mut calls = Calls::collect(&p);
+    let ids = p.routines.iter().map(|r| r.id).collect::<Vec<_>>();
+    let test = |calls: &Calls, a, b| {
+        peak(
+            calls,
+            &BTreeMap::from([(ids[0], a), (ids[1], b), (ids[2], 2)]),
+        )
+    };
+    assert_eq!(test(&calls, 4, 2), Some(6));
+    assert_eq!(test(&calls, 4, 4), Some(6));
+    assert_eq!(test(&calls, 6, 2), Some(8));
+    calls.open.insert(ids[0]);
+    assert_eq!(test(&calls, 4, 2), None);
+    calls.open.clear();
+    calls.callees.get_mut(&ids[0]).unwrap().insert(ids[0]);
+    assert_eq!(test(&calls, 4, 2), None);
+}

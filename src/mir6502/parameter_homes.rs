@@ -96,6 +96,9 @@ pub(super) fn select_output(
         let placement = trace.may_try(Edit::Placement).then(|| collect(
             &initial, config, &resume.core.checkpoint.input.config, &shares, origin, trace)).flatten();
         if let Some((proposal, _)) = &placement && trace.policy.procedures() && trace.counting() {
+            trace.event("procedure-pressure", || serde_json::json!({
+                "before":pressure::estimate(&initial.input),"after":pressure::estimate(proposal)
+            }));
             for (a,b) in initial.input.routines.iter().zip(&proposal.routines).filter(|(a,b)|a!=b) {
                 if let Some(actual) = initial.executable.program.routines.iter().find(|r| r.id==a.id) {
                     let cost=price::estimate(&initial.input,actual,b);
