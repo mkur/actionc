@@ -6,9 +6,10 @@ crowding the active reference set.
 
 ## Start Here
 
-- [Action! with actionc](../manual/README.md) covers the
-  [modern core language](../manual/contents.md#part-ii-the-core-language)
-  and explains how to build the PDF and HTML editions.
+- [Modern Action! — Programmer’s Manual](../manual/README.md) covers the
+  [modern core language](../manual/contents.md#part-ii-the-core-language) and
+  [advanced types and modules](../manual/advanced.md).
+  It also explains how to build the PDF and HTML editions.
 - [../USAGE.md](../USAGE.md) - command-line reference for `actionc` and the run
   helper.
 - [ACTIONC_RUN.md](ACTIONC_RUN.md) - cross-platform `actionc-run` usage,

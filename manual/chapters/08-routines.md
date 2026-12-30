@@ -9,12 +9,15 @@ the list is empty.
 ### **Listing 8–1.** Add a bonus without changing the base score
 
 ```action
+MODULE AWARDS
+USE SYS
+
 CARD FUNC Award(CARD base BYTE targets,rate)
 RETURN(base+targets*rate)
 
 PROC Show(CARD amount)
-  Print("POINTS ")
-  PrintCE(amount)
+  SYS.Print("POINTS ")
+  SYS.PrintCE(amount)
 RETURN
 
 PROC Main()
@@ -22,6 +25,8 @@ PROC Main()
   Show(Award(total,4,25))
   Show(total)
 RETURN
+
+ENDMODULE
 ```
 
 ```output
@@ -67,6 +72,9 @@ start afresh each time. Use `LET` to name a result for the current call.
 ### **Listing 8–2.** Number the rounds
 
 ```action
+MODULE ROUNDS
+USE SYS
+
 BYTE FUNC NextRound()
   OWN BYTE round=[0]
   round==+1
@@ -75,10 +83,12 @@ RETURN(round)
 PROC Main()
   LET first=NextRound()
   LET second=NextRound()
-  PrintBE(first)
-  PrintBE(second)
-  PrintBE(first)
+  SYS.PrintBE(first)
+  SYS.PrintBE(second)
+  SYS.PrintBE(first)
 RETURN
+
+ENDMODULE
 ```
 
 ```output
@@ -119,5 +129,70 @@ Callers use the same syntax. The optimized classic compiler retains an
 ordinary call. The experimental MIR6502 backend can expand suitable
 routines. A program must give the same answer either way.
 
-> **Try it.** Replace the final `PrintBE(first)` with `PrintBE(NextRound())`.
+> **Try it.** Replace the final `SYS.PrintBE(first)` with `SYS.PrintBE(NextRound())`.
 > The third line becomes 3. Reading a binding never repeats its initializer.
+
+## Dividing a game into routines
+
+In [the guessing game](07-control.md#nesting-a-test-inside-a-loop)
+the last line always reads DONE. Suppose you want to tell the player
+how many guesses it took. Give the search to a function. Let its
+caller decide what to print when the search fails.
+
+### **Listing 8–3.** Play two rounds
+
+```action
+MODULE GUESSING
+USE SYS
+
+BYTE FUNC Tries(BYTE secret)
+  BYTE guess,count
+  count=0
+  FOR guess=2 TO 8 STEP 2 DO
+    count==+1
+    IF guess=secret THEN RETURN(count) FI
+  OD
+RETURN(0)
+
+PROC Round(BYTE target)
+  LET n=Tries(target)
+  IF n=0 THEN
+    SYS.PrintE("NO MATCH")
+  ELSE
+    SYS.Print("GUESSES ")
+    SYS.PrintBE(n)
+  FI
+RETURN
+
+PROC Main()
+  Round(6)
+  Round(5)
+RETURN
+
+ENDMODULE
+```
+
+```output
+GUESSES 3
+NO MATCH
+```
+
+Read the calls in the order they happen. `Main` passes 6 to `Round`,
+where it is called `target`. `Round` passes that value on to `Tries`,
+where it is called `secret`. The third guess matches. `RETURN(count)`
+leaves both the loop and the function. Back in `Round`, `n` receives 3.
+
+The next call starts by setting `count` to zero again. This time the
+loop runs to completion. The return after `OD` supplies zero. We can
+use zero to mean failure because even the quickest win takes one guess.
+
+Declare a helper before the first routine that calls it. This is why
+the listing defines `Tries` first even though execution starts in `Main`.
+
+All three routines belong to `GUESSING`. Only the printing routines
+need the `SYS.` prefix. [Chapter 18](18-modules.md) shows how to give
+another program access to a routine with `PUBLIC`.
+
+> **Try it.** Add `Round(2)` after `Round(5)`. Expect GUESSES 1.
+> Move the reset into the declaration as `BYTE guess,count=[0]` and
+> remove `count=0`. On Atari the last line now reads GUESSES 8.

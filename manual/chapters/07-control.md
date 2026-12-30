@@ -24,6 +24,7 @@ precedence.
 | `x==&$7F` | `x=x & $7F` |
 
 The same form works with division, `MOD`, `LSH`, `OR` and `XOR`.
+You can also write `==REM` for `==MOD`. In an expression, use `MOD`.
 In a condition a single `=` asks whether two values are equal.
 
 ## IF as a statement or a value
@@ -31,6 +32,9 @@ In a condition a single `=` asks whether two values are equal.
 ### **Listing 7–1.** Award an extra ship
 
 ```action
+MODULE EXTRASHIP
+USE SYS
+
 PROC Main()
   BYTE ships
   LET score=500
@@ -38,13 +42,15 @@ PROC Main()
   LET bonus=IF score>=500 THEN 1 ELSE 0 FI
   ships==+bonus
   IF ships=0 THEN
-    PrintE("GAME OVER")
+    SYS.PrintE("GAME OVER")
   ELSEIF ships=1 THEN
-    PrintE("LAST SHIP")
+    SYS.PrintE("LAST SHIP")
   ELSE
-    PrintBE(ships)
+    SYS.PrintBE(ships)
   FI
 RETURN
+
+ENDMODULE
 ```
 
 ```output
@@ -64,17 +70,22 @@ is evaluated once. List constants after `WHEN`, separated by commas.
 ### **Listing 7–2.** Classify a hit
 
 ```action
+MODULE HITS
+USE SYS
+
 PROC Main()
   LET hit=8
   LET shield=1
   LET loss=CASE hit OF
-  WHEN 0 THEN 0
-  WHEN 1 TO 9 IF shield#0 THEN 1
-  WHEN 1 TO 9 THEN 2
-  ELSE 3
+    WHEN 0 THEN 0
+    WHEN 1 TO 9 IF shield#0 THEN 1
+    WHEN 1 TO 9 THEN 2
+    ELSE 3
   ESAC
-  PrintBE(loss)
+  SYS.PrintBE(loss)
 RETURN
+
+ENDMODULE
 ```
 
 ```output
@@ -113,10 +124,11 @@ Declare the counter before the loop. `FOR i=1 TO 5 DO` visits 1, 2, 3,
 and 1. End the body with `OD`. An initial value already beyond the limit
 in the direction of travel skips the body.
 
-The start expression runs once. The limit is tested again on each pass.
-Use `LET last=...` before the loop to freeze a changing limit. In optimized
-mode choose a nonzero constant step. For a step calculated during the
-loop, use `WHILE` and update the counter explicitly.
+The start expression runs once. Keep the limit stable. A simple variable
+can be read again on each test, while the optimized compiler can save
+an indexed limit on entry. Use `LET last=...` before the loop to fix the
+limit explicitly. Choose a nonzero constant step. For a changing limit
+or a calculated step, use `WHILE` and update the counter yourself.
 
 ## Testing before or after a pass
 
@@ -129,6 +141,9 @@ loop, use `WHILE` and update the counter explicitly.
 ### **Listing 7–3.** Find the first empty slot
 
 ```action
+MODULE FREESLOT
+USE SYS
+
 BYTE ARRAY slots(5)=[4 2 0 7 0]
 
 PROC Main()
@@ -138,15 +153,17 @@ PROC Main()
     IF slots(i)=0 THEN EXIT FI
     i==+1
   OD
-  PrintBE(i)
+  SYS.PrintBE(i)
 
   DO
-    PrintB(i)
+    SYS.PrintB(i)
     i==-1
   UNTIL i=0
   OD
-  PutE()
+  SYS.PutE()
 RETURN
+
+ENDMODULE
 ```
 
 ```output
@@ -156,9 +173,74 @@ RETURN
 
 `EXIT` leaves the innermost loop, even inside an `IF` or `CASE`. The
 first loop stops at index 2 before the increment. The second prints 2
-and 1 without a separator. `PutE()` finishes the line. A `RETURN` would
+and 1 without a separator. `SYS.PutE()` finishes the line. A `RETURN` would
 leave the entire routine.
 
 > **Check the first pass.** If the first slot is empty, the countdown
 > starts at zero and the byte wraps to 255. To skip the countdown in that
 > case, use `WHILE i>0 DO` and remove the `UNTIL` test.
+
+## Nesting a test inside a loop
+
+The Atari has picked a secret number. Each guess gets one of three
+answers. A correct guess ends the game immediately. To make the game
+easy to check, let the computer try 2, 4, 6 and 8 in order.
+
+### **Listing 7–4.** Guess an even number
+
+```action
+MODULE GUESSING
+USE SYS
+
+PROC Main()
+  BYTE guess
+  LET secret=6
+  FOR guess=2 TO 8 STEP 2 DO
+    SYS.PrintB(guess)
+    IF guess<secret THEN
+      SYS.PrintE(" TOO LOW")
+    ELSEIF guess>secret THEN
+      SYS.PrintE(" TOO HIGH")
+    ELSE
+      SYS.PrintE(" RIGHT")
+      EXIT
+    FI
+  OD
+  SYS.PrintE("DONE")
+RETURN
+
+ENDMODULE
+```
+
+```output
+2 TOO LOW
+4 TOO LOW
+6 RIGHT
+DONE
+```
+
+Pair each opening word with its closing word, starting from the inside.
+`FI` closes the choice of answers. `OD` closes the loop. The first
+two guesses reach `OD` and the loop adds 2. On the third pass both
+comparisons fail. `EXIT` takes control straight to `SYS.PrintE("DONE")`.
+The loop never tries 8.
+
+## Leaving an arm empty
+
+Suppose the game gives hints only for the first two guesses.
+Set `secret` to 5 and replace the first line of the `IF` with these lines.
+
+```text
+IF guess>4 AND guess#secret THEN  ; Withhold the hint
+ELSEIF guess<secret THEN
+```
+
+The first arm contains a comment and no instructions. Older manuals
+call this a **null statement**. When the test succeeds, control goes
+straight past `FI`. Move `SYS.PrintB(guess)` into each arm that prints a
+message so a silent guess leaves no stray digit. Now you see two
+low guesses followed by DONE.
+
+> **Try it.** In the original listing, set `secret` to 5. Two guesses
+> are low and two are high. [Chapter 8](08-routines.md#dividing-a-game-into-routines)
+> shows how to report that the player ran out of guesses.

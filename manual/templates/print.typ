@@ -12,9 +12,9 @@
 #set par(leading: 0.53em)
 
 #set page(paper: "a4", margin: 0pt, fill: rgb("#cccfcb"))
-#place(top + left, dx: 38pt, dy: 38pt, block(width: 290pt)[
-  #set par(leading: 4pt)
-  #display(size: 36pt, upper[$title$])
+#place(top + left, dx: 38pt, dy: 38pt, block(width: 385pt)[
+  #set par(leading: 7pt)
+  #display(size: 64pt, upper[$title$])
 ])
 #place(top + right, dx: -12pt, dy: 22pt, rotate(90deg, reflow: true, {
   for (i, c) in "ACTIONC".clusters().enumerate() {
@@ -75,38 +75,60 @@ $endif$
 #book(size: 9pt)[Typeset in #sans, #serif and DejaVu Sans Mono.  /  Compiler $revision$]
 
 #show heading.where(level: 1): it => {
-  if it.label == <outline-part-vi-practical-programming> {
+  if it.label == <reference-part-vi-practical-programming> {
     v(24pt)
   } else {
     pagebreak(weak: true)
   }
   opener(it.body)
 }
-// Keep a worked example and its explanation on the same page in print.
+// Keep each worked example or lookup table with its explanation in print.
 #let new-page = (
-  <04-structure-names-and-punctuation>, <05-variables-integer-types>,
+  <04-structure-reading-the-file-from-the-top>, <04-structure-names-and-punctuation>,
+  <05-variables-integer-types>,
   <06-expressions-choosing-the-arithmetic-width>, <06-expressions-converting-a-value>,
   <07-control-selecting-with-case>, <07-control-counting-with-for>,
   <08-routines-keeping-state-across-calls>, <09-arrays-declaring-a-buffer>,
   <10-pointers-an-absent-pointer>, <11-records-copying-or-sharing>,
-  <12-source-files-including-source-text>, <outline-13-real-and-fixed-point-numbers>,
+  <12-source-files-including-source-text>, <13-numbers-getting-a-whole-number>,
+  <14-arrays-finding-a-row-in-memory>, <15-unions-saving-the-whole-union>,
+  <16-variants-trying-the-most-specific-case-first>, <17-generics-a-record-with-a-type-parameter>,
+  <18-modules-when-two-modules-use-the-same-name>, <19-interfaces-once-per-session-or-once-per-game>,
+  <04-structure-reading-a-line-of-action>, <05-variables-choosing-storage>,
+  <06-expressions-testing-two-conditions>, <07-control-nesting-a-test-inside-a-loop>,
+  <08-routines-dividing-a-game-into-routines>, <09-arrays-building-a-string-one-character-at-a-time>,
+  <10-pointers-returning-two-answers>, <11-records-from-a-byte-table-to-an-array-of-records>,
+  <12-source-files-splitting-a-working-program>, <13-numbers-keeping-a-fraction-of-a-pixel>,
+  <14-arrays-putting-the-row-inside-a-record>, <16-variants-matching-a-value-inside-another-value>,
+  <17-generics-combining-two-questions>, <18-modules-finding-a-module-on-disk>,
+  <19-interfaces-reading-a-library-interface>, <26-machine-code-how-arguments-reach-the-6502>,
+  <26-machine-code-calling-a-routine-at-a-fixed-address>, <action-36-differences-that-can-change-an-answer>,
+  <reference-contextual-keywords-and-built-in-names>, <reference-operators-and-special-symbols>,
+  <reference-b-operator-precedence>,
 )
 #show heading.where(level: 2): it => {
   if it.label in new-page { pagebreak(weak: true) }
   block(width: 100%, above: 17pt, below: 7pt,
     sticky: true, stroke: (bottom: 2pt + blue), inset: (bottom: 4pt), book(upper(it.body)))
 }
-#show heading.where(level: 3): it => block(above: 13pt, below: 4pt, sticky: true)[
-  #show strong: part => text(fill: blue, display(size: 10.5pt, part.body))
-  #book(size: 10.5pt, upper(it.body))
-]
+#show heading.where(level: 3): it => {
+  if it.label in new-page { pagebreak(weak: true) }
+  block(above: 13pt, below: 4pt, sticky: true)[
+    #show strong: part => text(fill: blue, display(size: 10.5pt, part.body))
+    #book(size: 10.5pt, upper(it.body))
+  ]
+}
 #show link: it => text(fill: blue, underline(offset: 2pt, stroke: 0.45pt, it))
 #show raw: set text(font: "DejaVu Sans Mono", size: 9.6pt)
 #show raw.where(block: false): it => box(fill: stone, inset: (x: 2pt, y: 1pt), it)
-#show raw.where(block: true): it => if it.lang == "output" {
-  block(width: 100%, above: 0pt, fill: blue, inset: (x: 10pt, y: 6pt),
-    text(fill: white, grid(columns: (60pt, 1fr), display(size: 9pt)[OUTPUT], it)))
+#show raw.where(block: true): it => if it.lang in ("input", "output") {
+  let typed = it.lang == "input"
+  block(width: 100%, above: 0pt, fill: if typed { stone } else { blue }, inset: (x: 10pt, y: 6pt),
+    text(fill: if typed { ink } else { white }, grid(columns: (60pt, 1fr),
+      display(size: 9pt, upper(it.lang)), it)))
 } else {
+  // Keep the module header, program and output together on the printed page.
+  set par(leading: 0.38em) if it.lang == "action"
   block(width: 100%, above: 4pt, below: if it.lang == "action" { 0pt } else { 8pt },
     breakable: false, inset: 10pt, fill: stone, stroke: (top: 1.5pt + blue), it)
 }
@@ -119,8 +141,13 @@ $endif$
 #show table.cell.where(y: 0): set text(font: sans, size: 10pt, weight: 900, fill: white)
 // Fill the text column when the author hasn't specified column widths.
 #show table: it => if it.columns.all(width => width == auto) {
-  let widths = if it.columns.len() == 2 { (2fr, 3fr) } else { (1fr,) * it.columns.len() }
+  // Leave the middle column of a chapter index free for the description.
+  let head = it.children.first()
+  let index = it.columns.len() == 3 and head.func() == table.header and head.children.last().body == [Chapter]
+  let widths = if index { (auto, 1fr, auto) } else if it.columns.len() == 2 { (2fr, 3fr) } else { (1fr,) * it.columns.len() }
   let alignment = it.align.map(a => if a == auto { left } else { a })
+  set text(size: 10pt) if index
+  set table(inset: (x: 8pt, y: 3pt)) if index
   table(columns: widths, align: alignment, ..it.children)
 } else { it }
 $body$

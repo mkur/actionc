@@ -1,0 +1,46 @@
+# Part III. Advanced types and modules
+
+How do you move a ball one and a half pixels per frame when the
+screen can show it only at whole pixels? Keep the exact position
+in the program and work out where to draw it just before each frame.
+Chapter 13 shows how much you can do with two bytes.
+
+## Numbers and tables
+
+[**13. Real and fixed-point numbers**](chapters/13-numbers.md)\
+Time a lap, round the result and
+[move a ball](chapters/13-numbers.md#keeping-a-fraction-of-a-pixel)
+without losing a fraction of a pixel.
+
+[**14. Rectangular and embedded arrays**](chapters/14-arrays.md)\
+Give each player a row. Pass a row to a routine or
+[save it inside a scorecard](chapters/14-arrays.md#putting-the-row-inside-a-record).
+
+## Choosing a type
+
+[**15. Unions and storage views**](chapters/15-unions.md)\
+Read two bytes as one score. See which bytes change when you
+[clear the score](chapters/15-unions.md#saving-the-whole-union).
+
+[**16. Variants and pattern matching**](chapters/16-variants.md)\
+Handle joystick moves and [key commands](chapters/16-variants.md#trying-the-most-specific-case-first)
+in a drawing program.
+
+[**17. Generic types**](chapters/17-generics.md)\
+Return an index only on success. Distinguish a missing score
+from a [read error](chapters/17-generics.md#combining-two-questions).
+
+## Programs in several files
+
+[**18. Modules and imports**](chapters/18-modules.md)\
+Give the score printer its own file. Let two games
+[share one copy](chapters/18-modules.md#finding-a-module-on-disk).
+
+[**19. Interfaces and initialization**](chapters/19-interfaces.md)\
+Keep the high score and decide [what to reset](chapters/19-interfaces.md#once-per-session-or-once-per-game)
+when a new player takes a turn.
+
+> **Building the examples.** Keep using `--mode optimized`. In the
+> last two chapters, each `; File` comment starts a new file.
+> Save the files in the directories shown and compile `./main.act`.
+> Each numbered listing is a separate program.
