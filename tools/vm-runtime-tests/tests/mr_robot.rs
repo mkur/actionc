@@ -15,6 +15,7 @@ const MAGNETIC_OFFSET: u16 = MOTION_OFFSET + 2;
 const WALKING: u8 = 1;
 const JUMPING: u8 = 2;
 const TELEPORTING: u8 = 6;
+const RIDING_ELEVATOR: u8 = 7;
 
 struct Game {
     vm: CompilerVm,
@@ -283,6 +284,29 @@ fn surfaces_move_on_their_own_cadence() {
             "tile {tile}"
         );
     }
+}
+
+#[test]
+fn elevator_carries_the_robot_until_the_next_floor() {
+    let mut game = Game::new();
+    game.surface(3); // Cell.Escalator at the starting position.
+    game.write(game.word("ROOM_cells") + 18 * 40 + 1, 17); // Platform one row up.
+    let actor = game.addr("PLAY_robot");
+    let controls = game.addr("DRIVER_input");
+    game.write(controls, 8); // Hold right and fire during the ride.
+    game.write(controls + 1, 1);
+    for tick in 1..=32 {
+        game.advance(1);
+        assert_eq!(game.motion().0, RIDING_ELEVATOR, "tick {tick}");
+        assert_eq!(game.word("PLAY_robot"), 4);
+        assert_eq!(game.read(actor + 2), 152 - tick / 4);
+    }
+
+    game.write(controls + 1, 0);
+    game.advance(1);
+    assert_eq!(game.motion().0, WALKING);
+    game.advance(1);
+    assert_eq!(game.word("PLAY_robot"), 5);
 }
 
 #[test]

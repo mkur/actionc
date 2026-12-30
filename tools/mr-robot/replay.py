@@ -6,12 +6,12 @@ from pack import audit
 
 # PLAY.Actor has four INTs and moveDir before the Motion tag and payload.
 MOTION_OFFSET = 9
-WALKING, JUMPING, TELEPORTING = 1, 2, 6
+WALKING, JUMPING, TELEPORTING, RIDING_ELEVATOR = 1, 2, 6, 7
 
 
 def motion(data, actor=0):
     tag, payload = struct.unpack_from("BB", data, actor + MOTION_OFFSET)
-    audit.check(WALKING <= tag <= TELEPORTING, f"Bad motion tag {tag}")
+    audit.check(WALKING <= tag <= RIDING_ELEVATOR, f"Bad motion tag {tag}")
     return tag, payload
 
 

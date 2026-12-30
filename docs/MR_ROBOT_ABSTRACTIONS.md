@@ -35,6 +35,11 @@ for `Teleporting`. A landing switches to `Walking`, including when the jump
 has spent several frames at phase zero. The audio mixer can keep the jump
 sweep going after landing because it owns the envelope.
 
+`RidingElevator` needs no payload. `RideElevator` uses the game clock to
+lift the robot every fourth tick. `Walk` checks the floor again each tick,
+so the robot can step off when it reaches a platform. Conveyor belts leave
+the robot free to walk or jump.
+
 A trip starts at `Teleporting(116)`. With 60 ticks left, `Teleport` chooses
 a pad and moves the robot. It saves the pad index in `lastPad` so the next
 trip can resume the search from there.

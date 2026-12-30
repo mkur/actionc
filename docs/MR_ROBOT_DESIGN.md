@@ -162,10 +162,11 @@ Write grid indices as `cells(row,column)` and report coordinates as
 indexing. Keep the decision to fall, stop or lose a life in the movement
 rule. This matters when an actor extends above the first row.
 
-Use the `Motion` variant for walking, jumping, falling, climbing, sliding
-and teleporting. Only `Jumping(phase)` has a jump phase. Phase zero still
-means the robot is airborne until it lands. Only `Teleporting(ticksLeft)`
-has a countdown. Keep the last destination for the next trip.
+Use the `Motion` variant for walking, jumping, falling, climbing, sliding,
+teleporting and riding an elevator. Only `Jumping(phase)` has a jump phase.
+Phase zero still means the robot is airborne until it lands. Only
+`Teleporting(ticksLeft)` has a countdown. Keep the last destination for
+the next trip.
 
 `input.stick` holds the current joystick reading. At takeoff or on a
 rebound, the robot copies it into `robot.moveDir`. Moving the stick
@@ -177,13 +178,14 @@ On landing, `robot.y - robot.peakY` gives the fall distance in scanlines.
 The shield and magnet timers can span several movement states.
 
 Model the jump with integer displacements indexed by phase.
-Let surface rules handle treadmill direction, escalator motion, ladder
+Let surface rules handle treadmill direction, elevator motion, ladder
 alignment and trampoline launches. Keep the display origin consistent
 between `MACHINE` and the selected `ARTWORK` implementation.
 
 | Rule | State and invariant |
 |---|---|
 | Start and arrival | The player's contact point starts at `(4 × column, 8 × (row + 1))`. Arrival on a transporter uses `(4 × column, 8 × row)`. |
+| Elevator | On `Cell.Escalator`, `Walk` calls `RideElevator` and the robot enters `Motion.RidingElevator`. The elevator lifts the robot one scanline every fourth tick. At the next row boundary, the tile underfoot determines whether the ride continues. |
 | Pickup | Change a required pickup to spent terrain, credit it once and decrement the remaining count together. Reaching zero completes the room. Energizers, lives and bombs are independent. |
 | Transporter | Set `lastPad` to zero on room entry. Teleporting requires four pads. Advance modulo four, skip the entrance and save the selected pad in `lastPad` for the next trip. |
 | Bomb | Keep dormant bombs in the grid. Track only ignited bombs in 16 timer slots. The original tries the next circular slot and defers ignition if that slot is busy. |

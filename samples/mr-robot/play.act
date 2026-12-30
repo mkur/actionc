@@ -18,6 +18,7 @@ PUBLIC TYPE Motion=VARIANT [
   Climbing
   Sliding
   Teleporting [BYTE ticksLeft]
+  RidingElevator
 ]
 PUBLIC TYPE Outcome=ENUM [Running Cleared Died]
 
@@ -447,17 +448,19 @@ PROC Slide()
   robot.moveDir=StickNeutral
 RETURN
 
+PROC RideElevator()
+  robot.state=Motion.RidingElevator
+  fireHeld=0
+  IF (tick & 3)=0 THEN
+    robot.moveDir=StickNeutral
+    robot.y==-1
+  FI
+  MoveAcross()
+RETURN
+
 PROC Walk(TickInput input)
   IF floor=Cell.Pole OR below=Cell.Pole THEN Slide() RETURN FI
-  IF floor=Cell.Escalator THEN
-    fireHeld=0
-    IF (tick & 3)=0 THEN
-      robot.moveDir=StickNeutral
-      robot.y==-1
-    FI
-    MoveAcross()
-    RETURN
-  FI
+  IF floor=Cell.Escalator THEN RideElevator() RETURN FI
   IF floor=Cell.Empty OR robot.y<0 OR robot.y>152 THEN Fall() RETURN FI
 
   firePressed=input.fire AND fireHeld=0
