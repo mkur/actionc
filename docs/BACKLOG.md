@@ -16,6 +16,31 @@ for evidence, priority and the conditions for reopening release triage.
   multiple origins. Keep further jump sharing deferred until a program
   needs the space.
 
+## NIR optimizer scheduling and verification
+
+Deferred until after the [MIR6502 placement and selection work](benchmarks/6502-standalone-cost/README.md#what-repeats).
+
+On the standalone `-O2` inputs at `f754d871`, a separate instrumented
+release build on Apple M4 Pro measured the following medians over six runs.
+
+| Input | NIR optimization | Passes that left NIR unchanged | Frontend NIR verifier calls |
+|---|---:|---:|---:|
+| TN | 42 ms | 15 ms | 14 |
+| Full Mr. Robot | 255 ms | 146 ms | 55 |
+
+Nine aggregate captures in Mr. Robot trigger [whole-program storage
+cleanup](../src/nir.rs#L94) before and after scalar promotion. Two of
+four rounds only confirmed convergence across 101 routines. They took
+97 ms of the 146 ms spent in unchanged passes. Some of that work is
+necessary to prove convergence.
+
+- Track changed routines and revisit only passes whose inputs changed.
+  Include dependencies on shared storage and call effects.
+- Investigate reusing analysis and verification results when their inputs
+  are provably unchanged. Preserve all NIR verifier guarantees.
+- Compare optimized NIR and generated output against the current schedule.
+  Remeasure both programs, including verifier calls and time to linked NIR.
+
 ## MIR6502 redundant parameter stores at routine entry
 
 Resolved for TN. The [release listings](benchmarks/6502-release-quality/procedures.csv)
