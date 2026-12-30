@@ -281,6 +281,7 @@ impl Trace {
                 Edit::Late(
                     preservation::Family::RecordBases
                         | preservation::Family::RegisterCopies
+                        | preservation::Family::PointerRetention
                         | preservation::Family::ArgumentXForwarding
                 )
             )
