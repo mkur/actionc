@@ -210,7 +210,7 @@ impl Executable {
 }
 
 mod leaf;
-pub(super) use leaf::{place_leaf,place_procedures};
+pub(super) use leaf::{place_leaf,place_procedures,bind_initial};
 
 pub(super) fn resume_output(
     nir: &crate::nir::NirProgram,

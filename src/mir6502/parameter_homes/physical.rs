@@ -179,8 +179,8 @@ pub(super) fn verify_initial(
             if !addresses.iter().all(|a| a.compiler_controls_address(r.id, &mem)) {
                 return Err(error("retained source exposure"));
             }
-            if memory.address(r.id, &mem) != Some(u16::from(slot.0)) {
-                return Err(error("unresolved resident byte"));
+            if memory.assembly_address(r.id, &mem) != Some(u16::from(slot.0)) {
+                return Err(error(&format!("unresolved resident byte in {:?} {mem:?}", r.id)));
             }
         }
         for byte in zero_page::scratch_bytes(r) {

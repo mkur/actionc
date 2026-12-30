@@ -1707,6 +1707,7 @@ fn expand_routines(
         let source_zero_page = match pool.as_ref().and_then(|pool| pool.scratch.as_deref()) {
             Some(slots) => slots,
             None => {
+                owner.count("zp_declaration_scans", 1);
                 ordinary = source_zero_page_slots(&program);
                 &ordinary
             }

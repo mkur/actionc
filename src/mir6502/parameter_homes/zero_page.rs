@@ -17,6 +17,7 @@ pub(in crate::mir6502) struct Pool {
 
 impl Pool {
     pub(super) fn collect(input: &MirProgram, trace: &crate::mir6502::trace::Trace) -> Self {
+        trace.count("zp_program_scans", 1);
         let (observed, missing) = physical::observed_zero_page(input, trace);
         let mut pool = Self { reserved: [0; 4], missing, scratch: None };
         for byte in input.declared_zero_page().into_iter().chain(observed).chain(persistent::slots(input)) {
@@ -26,7 +27,6 @@ impl Pool {
     }
 
     pub(in crate::mir6502) fn shared(input: &MirProgram, trace: &crate::mir6502::trace::Trace) -> Self {
-        trace.count("zp_program_scans", 1);
         let mut pool = Self::collect(input, trace);
         pool.scratch = Some(pool.slots().map(MirFixedZpSlot).collect());
         pool

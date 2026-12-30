@@ -295,6 +295,7 @@ fn finish_materialization(
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
     #[cfg(test)]
     trace.early(|run| run.entries[usize::from(run.binding)][0] += 1);
+    trace.count("late_materialization_entries", 1);
     use late_cleanup::preservation::Family;
     use selection::transaction::Edit;
     if !trace.replaying_late() {
@@ -547,6 +548,7 @@ fn finish_emission_preparation(
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
     #[cfg(test)]
     trace.early(|run| run.entries[usize::from(run.binding)][1] += 1);
+    trace.count("late_cleanup_entries", 1);
     use selection::transaction::Edit;
     let mir = input.program();
     let address_ranges = range_source.as_ref().filter(|_| materialize::pointer_retention::checked_ranges::has_candidate(mir)).map(|source| {
@@ -575,10 +577,28 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
-    generate_request(nir, origin, config, runtime, &trace.output_request(runtime))
+    generate_request(nir, origin, config, runtime, &trace.output_request(runtime, config))
 }
 
 fn generate_request(
+    nir: &NirProgram, origin: u16, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace,
+) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
+    let result = run_request(nir, origin, config, runtime, trace);
+    if trace.initial_zp && let Err(errors) = &result {
+        trace.count("zp_fallbacks", 1);
+        trace.event("zp-fallback", || serde_json::json!({"reason": errors.first().map(|e| &e.message)}));
+        // Only accounting is shared. Recreate the transaction, form store,
+        // rewrite proofs and MIR from the caller's unchanged verified NIR.
+        let mut clean = trace.child("zp-fallback", "checked-request");
+        clean.initial_zp = false;
+        clean.transaction = Some(Default::default());
+        return run_request(nir, origin, config, runtime, &clean);
+    }
+    result
+}
+
+fn run_request(
     nir: &NirProgram, origin: u16, config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
@@ -626,7 +646,8 @@ fn linked_image(
     trace: &trace::Trace,
     input: MirProgram,
 ) -> Result<LinkedImage, Vec<MirDiagnostic>> {
-    let (selected, placed) = select_lowered_image(nir, origin, config, runtime, trace, input)?;
+    let initial = std::cell::OnceCell::new();
+    let (selected, placed) = select_lowered_image(nir, origin, config, runtime, trace, input, &initial)?;
     // Sharing and rotation inspect patched instruction paths. Discarded
     // placement and product trials have never needed those bytes.
     #[cfg(test)]
@@ -656,6 +677,10 @@ fn linked_image(
     };
     #[cfg(test)]
     let selected = preparation::Executable { placement_id, ..selected };
+    if let Some(frozen) = initial.get() {
+        frozen.validate(&selected, origin, trace)?;
+        trace.count("zp_verified_images", 1);
+    }
     Ok(LinkedImage { executable: selected, placed, register_reuse })
 }
 
@@ -667,7 +692,7 @@ fn select_image(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
-    select_lowered_image(nir, origin, config, runtime, trace, lower_program(nir)?).map(|p| p.0)
+    select_lowered_image(nir, origin, config, runtime, trace, lower_program(nir)?, &Default::default()).map(|p| p.0)
 }
 
 fn select_lowered_image(
@@ -677,10 +702,15 @@ fn select_lowered_image(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
     input: MirProgram,
+    initial: &std::cell::OnceCell<parameter_homes::initial::Frozen>,
 ) -> Result<(preparation::Executable, bool), Vec<MirDiagnostic>> {
     byte_products::select(
         input, config, trace,
         |mir, config, _| {
+            if trace.initial_zp {
+                let core = prepare_emission_core(mir, origin, config, runtime, trace)?;
+                return parameter_homes::initial::choose(nir, core, config, origin, runtime, trace, initial);
+            }
             #[cfg(test)]
             if trace.fixed_placement(true) {
                 let EmissionCore { core, range_source, .. } =
@@ -746,6 +776,7 @@ fn finalize_image(
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
     #[cfg(test)]
     trace.early(|run| run.entries[usize::from(run.binding)][2] += 1);
+    trace.count("final_image_entries", 1);
     let defer = trace.planned && matches!(image, FinalImage::Prepared | FinalImage::SharingInput);
     let input = PreEmission::new(&mir, origin);
     // Keep preparation diagnostics before the artifact snapshot.

@@ -116,6 +116,18 @@ pub(in crate::mir6502) fn place_procedures(
     runtime: crate::runtime::Runtime,
     trace: &Trace,
 ) -> Result<Executable, Vec<super::super::MirDiagnostic>> {
+    bind_initial(nir, resume, candidate, config, origin, runtime, trace).map(|p| p.0)
+}
+
+pub(in crate::mir6502) fn bind_initial(
+    nir: &crate::nir::NirProgram,
+    resume: &Resume,
+    candidate: &MirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &Trace,
+) -> Result<(Executable, Vec<super::super::parameter_homes::spills::Placement>), Vec<super::super::MirDiagnostic>> {
     let tx = trace.transaction.as_ref().unwrap();
     let checkpoint = &resume.core.checkpoint;
     let reject = |reason| vec![super::super::MirDiagnostic::routine("<binding>", reason)];
@@ -125,6 +137,16 @@ pub(in crate::mir6502) fn place_procedures(
     let mut core =
         materialize::rebind_procedures(candidate.clone(), &checkpoint.input, origin, trace)?;
     super::super::runtime::resolve_helpers(&mut core, runtime)?;
+    // Spill identities are local to this coloring. Bind before freezing
+    // the forms and keep these exact identities through the late passes.
+    let mut homes = Vec::new();
+    if trace.initial_zp {
+        use super::super::parameter_homes::spills;
+        let pool = checkpoint.input.pool.as_deref().ok_or_else(|| reject("missing retained reservations"))?;
+        homes = spills::discover_with_pool(&core, config.enable_multiple_leaf_call_homes, origin, Some(pool));
+        spills::install(&mut core, &homes, trace);
+        trace.count("zp_cross_call_spills", homes.len());
+    }
     #[cfg(test)]
     trace.early(|run| run.bound_core = Some(core.clone()));
     let bound = PreEmission::after_resolution(&core, origin, trace)?;
@@ -184,5 +206,5 @@ pub(in crate::mir6502) fn place_procedures(
         Err(reject("changed inline paths"))
     };
     tx.plans.replace(reference);
-    trial
+    trial.map(|image| (image, homes))
 }

@@ -334,3 +334,57 @@ fn standalone_early_placement_dependencies() {
         eprintln!("dependencies {name} {observed}");
     });
 }
+
+#[test]
+fn standalone_initial_zp_one_continuation_and_clean_recovery() {
+    let (n, cfg) = example();
+    let (_, reference) = capture(&n, &cfg, 0x41c7);
+    for failure in [None, Some("reserved"), Some("symbolic"), Some("late-conflict"), Some("unresolved-address")] {
+        let session = mir::trace::Mir6502Trace::default();
+        let mut trace = session.context();
+        trace.initial_zp = true;
+        let tx = std::rc::Rc::new(transaction::Transaction::default());
+        tx.fault.set(failure);
+        trace.transaction = Some(tx.clone());
+        let (run, out, _) = execute(&n, &cfg, 0x41c7, Study::default(), trace).unwrap();
+        let w = &session.manifest()["work"];
+        assert!(tx.fault.get().is_none(), "{failure:?}");
+        assert_eq!(w["zp_fallbacks"].as_u64().unwrap_or(0), u64::from(failure.is_some()), "{w}");
+        assert!(run.trials.is_empty());
+        if failure.is_none() {
+            assert_eq!(run.entries, [[0; 3], [1; 3]]);
+            assert_eq!(w["zp_verified_images"], 1);
+            assert_eq!(w["procedure_binding_trials"], 1);
+        } else {
+            assert!(reference == out, "{failure:?}");
+        }
+    }
+    let empty = super::transaction_tests::source("PROC Main() RETURN");
+    let mut trace = Trace::disabled();
+    trace.initial_zp = true;
+    let (run, _, _) = execute(&empty, &cfg, 0x3000, Study::default(), trace).unwrap();
+    assert_eq!(run.entries, [[1; 3], [0; 3]]);
+    assert!(run.trials.is_empty());
+
+    // The failed speculative image must never mask the checked diagnostic.
+    let errors = |initial_zp| {
+        let mut trace = Trace::disabled();
+        trace.initial_zp = initial_zp;
+        execute(&n, &cfg, u16::MAX, Study::default(), trace).err().unwrap()
+    };
+    assert_eq!(errors(true), errors(false));
+}
+
+#[test]
+#[ignore = "uses both standalone applications"]
+fn standalone_initial_zp_full_requests() {
+    super::fixed::workload::applications(|name, nir, cfg, origin| {
+        let mut trace = Trace::disabled();
+        trace.initial_zp = true;
+        trace.planned = true;
+        trace.policy = Policy::Estimated;
+        trace.transaction = Some(Default::default());
+        let out = mir::run_request(nir, origin, cfg, Runtime::Standalone, &trace).unwrap();
+        eprintln!("{name} initial XEX {}", crate::codegen::format_load_file(&out).len());
+    });
+}

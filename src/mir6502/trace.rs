@@ -218,7 +218,7 @@ impl Trace {
         let planned = runtime == crate::runtime::Runtime::Standalone
             && match option_env!("ACTIONC_MIR6502_SELECTION") {
                 None => option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") != Some("1"),
-                Some("plan" | "budget" | "observe" | "reserve" | "joint" | "local" | "priority" | "goal" | "strict" | "estimated") => true,
+                Some("plan" | "budget" | "observe" | "reserve" | "joint" | "local" | "priority" | "goal" | "strict" | "estimated" | "pool") => true,
                 Some(_) => false,
             };
         let policy = if planned { super::selection::planning::Policy::standalone() } else { Default::default() };
@@ -232,13 +232,25 @@ impl Trace {
         Self { edit: Some(edit), ..self.clone() }
     }
 
-    pub(super) fn output_request(&self, runtime: crate::runtime::Runtime) -> Self {
+    pub(super) fn output_request(&self, runtime: crate::runtime::Runtime, config: &super::Mir6502Config) -> Self {
         let mut context = self.for_runtime(runtime);
+        if option_env!("ACTIONC_MIR6502_SELECTION") == Some("pool")
+            && runtime == crate::runtime::Runtime::Standalone && config.enable_peepholes
+            && config.enable_parameter_home_selection
+            && config.optimization_goal == crate::compiler::OptimizationGoal::Balanced
+        {
+            context.initial_zp = true;
+            context.policy = super::selection::planning::Policy::Estimated;
+        }
         if context.policy == super::selection::planning::Policy::Observe {
             context.observation = Some(Default::default());
         }
         if context.planned && let Some(s) = &context.session {
-            s.state.borrow_mut().selection_policy = Some(format!("{:?}", context.policy));
+            s.state.borrow_mut().selection_policy = Some(if context.initial_zp {
+                "InitialZeroPage".to_owned()
+            } else {
+                format!("{:?}", context.policy)
+            });
         }
         if !matches!(context.policy, super::selection::planning::Policy::Established | super::selection::planning::Policy::Observe) {
             context.transaction = Some(Rc::default());

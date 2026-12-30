@@ -1,10 +1,18 @@
 //! Choose private storage from the retained input and its resolved core.
 //! No ordinary executable, address map or recorded choice is an input.
 use super::*;
-use crate::mir6502::{Mir6502Config, preparation::Checkpoint, trace::Trace};
+use crate::mir6502::{
+    self as mir, Mir6502Config,
+    preparation::{self, Checkpoint},
+    selection::transaction::Edit,
+    trace::Trace,
+};
 
 pub(in crate::mir6502) fn discover(
-    cp: &Checkpoint, cfg: &Mir6502Config, origin: u16, trace: &Trace,
+    cp: &Checkpoint,
+    cfg: &Mir6502Config,
+    origin: u16,
+    trace: &Trace,
 ) -> Result<Option<MirProgram>, &'static str> {
     let input = &cp.input.program;
     let core = &cp.input.config;
@@ -23,7 +31,11 @@ pub(in crate::mir6502) fn discover(
         return Err("unsupported joint inventory");
     }
     if trace.initial_zp {
-        let pool = cp.input.pool.as_deref().ok_or("missing retained reservations")?;
+        let pool = cp
+            .input
+            .pool
+            .as_deref()
+            .ok_or("missing retained reservations")?;
         let tx = trace.transaction.as_ref().ok_or("missing transaction")?;
         if !matches!(tx.plans.borrow().as_slice(), [p] if p.input() == (cp.resolved(), origin)) {
             return Err("stale placement input");
@@ -45,19 +57,104 @@ pub(in crate::mir6502) fn discover(
     ))
 }
 
-// The final image verifier has already checked ordinary residence and
-// pointer writes. Check the original accesses and the frozen choices too.
-pub(in crate::mir6502) fn validate(
-    source: &MirProgram, chosen: &MirProgram, image: &Executable, homes: &[spills::Placement],
-    origin: u16, trace: &Trace,
-) -> Result<(), Vec<MirDiagnostic>> {
-    inventory::check_installation(chosen, &image.program, trace)?;
-    physical::verify_initial(source, &image.program, &image.memory)?;
-    if !homes.is_empty() {
-        let observations = physical::resolve_sources(&[
-            (source, &image.memory), (&image.program, &image.memory),
-        ])?;
-        spills::verify_current(homes, image, origin, &observations, None)?;
+pub(in crate::mir6502) struct Frozen {
+    checkpoint: Arc<Checkpoint>,
+    chosen: Option<Arc<MirProgram>>,
+    spills: Vec<spills::Placement>,
+}
+
+impl Frozen {
+    pub(in crate::mir6502) fn validate(
+        &self,
+        image: &Executable,
+        origin: u16,
+        trace: &Trace,
+    ) -> Result<(), Vec<MirDiagnostic>> {
+        #[cfg(test)]
+        trace.inject_failure("late-conflict")?;
+        let source = &self.checkpoint.input.program;
+        let chosen = self.chosen.as_deref().unwrap_or(source);
+        let homes = &self.spills;
+        inventory::check_installation(chosen, &image.program, trace)?;
+        physical::verify_initial(source, &image.program, &image.memory)?;
+        if !homes.is_empty() {
+            let observations = physical::resolve_sources(&[
+                (source, &image.memory),
+                (&image.program, &image.memory),
+            ])?;
+            spills::verify_current(homes, image, origin, &observations, None)?;
+        }
+        Ok(())
     }
-    Ok(())
+}
+
+type Selection = ((Executable, bool), Option<(Resume, Arc<MirProgram>)>);
+
+pub(in crate::mir6502) fn choose(
+    nir: &crate::nir::NirProgram,
+    prefix: mir::EmissionCore,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &Trace,
+    frozen: &std::cell::OnceCell<Frozen>,
+) -> Result<Selection, Vec<MirDiagnostic>> {
+    let reject = |reason| vec![MirDiagnostic::routine("<zero-page>", reason)];
+    if frozen.get().is_some() || !trace.may_try(Edit::Placement) {
+        return Err(reject("placement unavailable"));
+    }
+    let core = prefix.core.ok_or_else(|| reject("no current checkpoint"))?;
+    let checkpoint = Arc::clone(&core.checkpoint);
+    let resume = Resume {
+        core,
+        range_source: prefix.range_source,
+    };
+    trace.count("zp_decisions", 1);
+    #[cfg(test)]
+    trace.inject_failure("unresolved-address")?;
+    let decision = discover(&checkpoint, config, origin, trace).map_err(reject)?;
+    let Some(proposal) = decision else {
+        trace.count("zp_unchanged", 1);
+        let image = preparation::finish_resume(
+            nir,
+            &resume,
+            prefix.program,
+            config,
+            origin,
+            runtime,
+            trace,
+        )?;
+        frozen
+            .set(Frozen {
+                checkpoint,
+                chosen: None,
+                spills: vec![],
+            })
+            .map_err(|_| reject("duplicate allocation"))?;
+        return Ok(((image, false), None));
+    };
+    let tx = trace.transaction.as_ref().unwrap();
+    if proposal.routines.iter().any(|r| {
+        (r.frame.parameter_homes.is_some() || r.frame.local_homes.is_some())
+            && !tx.reservations.borrow().allows(r)
+    }) {
+        return Err(reject("invalid home reservation"));
+    }
+    let input = Arc::new(proposal);
+    let child = trace.child("cross-call-homes", "procedure-binding");
+    #[cfg(test)]
+    trace.early(|run| run.binding = true);
+    let result = preparation::bind_initial(nir, &resume, &input, config, origin, runtime, &child);
+    #[cfg(test)]
+    trace.early(|run| run.binding = false);
+    let (mut image, spills) = result?;
+    mir::outline::Proof::placement(&mut image, Arc::clone(&input), false);
+    frozen
+        .set(Frozen {
+            checkpoint,
+            chosen: Some(Arc::clone(&input)),
+            spills,
+        })
+        .map_err(|_| reject("duplicate allocation"))?;
+    Ok(((image, true), Some((resume, input))))
 }
