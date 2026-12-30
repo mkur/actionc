@@ -146,7 +146,7 @@ Keep the early return in `TakeItem` so the scan collects at most one bonus.
 
 The robot can jump while a magnet pulls it sideways. Changing `robot.state`
 from walking to jumping leaves the `robot.magnetic` timer running.
-Transport pauses the timer and `Enter` clears it on room entry.
+Teleporting pauses the timer and `Enter` clears it on room entry.
 
 Session values survive room entry. Contact values describe the most recent
 terrain probe. Make those lifetimes visible in the declarations.
@@ -170,7 +170,7 @@ TYPE ContactInfo=[
 
 Use static instances such as `gameSession.lives`, `effects.shield` and
 `contact.floor`. The movement variant already separates the lifetimes of
-`Motion.Transport(remaining)` and the room's last destination. The countdown
+`Motion.Teleporting(ticksLeft)` and the room's last destination. The countdown
 ends on arrival and the destination survives for the next trip.
 
 Preserve the points at which contact values are refreshed. A fresh grid

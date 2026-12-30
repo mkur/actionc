@@ -9,7 +9,7 @@ PUBLIC CONST StickMask=StickUp % StickDown % HorizontalMask
 CONST StickUpRight=StickUp % StickRight
 
 PUBLIC TYPE TickInput=[BYTE stick,fire,hits,random]
-PUBLIC CONST LaunchPhase=31,TransportTicks=116,ArrivalTicks=60
+PUBLIC CONST LaunchPhase=31,TeleportTicks=116,ArrivalTicks=60
 
 PUBLIC TYPE Motion=VARIANT [
   Walking
@@ -17,7 +17,7 @@ PUBLIC TYPE Motion=VARIANT [
   Falling
   Climbing
   Sliding
-  Transport [BYTE remaining]
+  Teleporting [BYTE ticksLeft]
 ]
 PUBLIC TYPE Outcome=ENUM [Running Cleared Died]
 
@@ -336,7 +336,7 @@ PUBLIC BYTE FUNC SelectPad(BYTE previous,x,y)
   IF pads(i).x=x AND pads(i).y=y THEN i=(i+1) & 3 FI
 RETURN(i)
 
-Outcome FUNC Travel(BYTE ticksLeft,hits)
+Outcome FUNC Teleport(BYTE ticksLeft,hits)
   UpdateBombs()
   IF ticksLeft=1 THEN
     ; Arrival also runs the normal fuse update in ResolveHazards.
@@ -345,7 +345,7 @@ Outcome FUNC Travel(BYTE ticksLeft,hits)
   FI
 
   ticksLeft==-1
-  robot.state=Motion.Transport(ticksLeft)
+  robot.state=Motion.Teleporting(ticksLeft)
   IF ticksLeft=ArrivalTicks THEN
     lastPad=SelectPad(lastPad,col,row)
     robot.x=pads(lastPad).x*4
@@ -467,7 +467,7 @@ PROC Walk(TickInput input)
 
   IF firePressed THEN
     IF floor=Cell.Portal AND portals=4 THEN
-      robot.state=Motion.Transport(TransportTicks)
+      robot.state=Motion.Teleporting(TeleportTicks)
       RETURN
     FI
     Launch()
@@ -506,7 +506,7 @@ PUBLIC Outcome FUNC PlayTick(TickInput input)
   MoveEnemy(input.random)
 
   CASE robot.state OF
-  WHEN Motion.Transport(ticksLeft) THEN RETURN(Travel(ticksLeft,input.hits))
+  WHEN Motion.Teleporting(ticksLeft) THEN RETURN(Teleport(ticksLeft,input.hits))
   WHEN Motion.Jumping(_) THEN jumpingNow=1
   ELSE jumpingNow=0
   ESAC
@@ -547,7 +547,7 @@ PUBLIC Outcome FUNC PlayTick(TickInput input)
   ESAC
 
   CASE robot.state OF
-  WHEN Motion.Transport(_) THEN RETURN(Outcome.Running)
+  WHEN Motion.Teleporting(_) THEN RETURN(Outcome.Running)
   ELSE RETURN(ResolveHazards(input.hits))
   ESAC
 ENDMODULE

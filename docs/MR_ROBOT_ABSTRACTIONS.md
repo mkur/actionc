@@ -31,13 +31,13 @@ during the tick.
 
 `PLAY.robot.state` occupies two bytes. The first selects a `Motion`
 constructor. The second holds the phase for `Jumping` or the ticks left
-for `Transport`. A landing switches to `Walking`, including when the jump
+for `Teleporting`. A landing switches to `Walking`, including when the jump
 has spent several frames at phase zero. The audio mixer can keep the jump
 sweep going after landing because it owns the envelope.
 
-A trip starts at `Transport(116)`. At 60 ticks left, `Travel` chooses a pad
-and moves the robot. It saves the pad index in `lastPad` so the next trip
-can resume the search from there.
+A trip starts at `Teleporting(116)`. With 60 ticks left, `Teleport` chooses
+a pad and moves the robot. It saves the pad index in `lastPad` so the next
+trip can resume the search from there.
 
 ### Where artwork meets the display
 
@@ -140,7 +140,7 @@ Each running tick starts with all four volume controls cleared.
 
 | POKEY channel | Effects and priority |
 | --- | --- |
-| 1 | Footsteps, falling, pole sliding and ladder clicks. Transport covers footsteps while their rhythm continues. |
+| 1 | Footsteps, falling, pole sliding and ladder clicks. The transporter masks footsteps while their rhythm continues. |
 | 2 | Shield or extra-life pickup, then a defeated enemy, then the shield buzz. A missile contact starts the enemy sweep on the next tick. |
 | 3 | A jump or spring rebound starts a sweep that continues after landing. |
 | 4 | An explosion covers the fuse hiss while its timer runs down. The magnet sounds when both are quiet. |
@@ -177,29 +177,29 @@ and sampling time observed by `PLAY`.
 
 ## Preserve both fuse updates on arrival
 
-The original Atari program runs **117 fuse updates over 116 transport
-frames**. Each iteration calls the fuse routine at `$8BF3` from `$8B7A`.
+The original Atari program runs **117 fuse updates over 116 frames**
+while teleporting. Each iteration calls the fuse routine at `$8BF3` from `$8B7A`.
 On the last iteration the normal game loop resumes and calls it again
 from `$7F9D` before the clock advances. The Action! code matches this
-order. `Travel()` calls `UpdateBombs()` on every tick. On the final tick it
+order. `Teleport()` calls `UpdateBombs()` on every tick. On the final tick it
 switches to `Walking` and calls `ResolveHazards()`, which runs
 `UpdateBombs()` again.
 
 No [built-in room](benchmarks/6502-mr-robot-feasibility/rooms.csv) contains
 both bombs and transporters. To exercise the boundary, a CPU comparison
 started a trip in room 6 and placed one lit bomb at (0, 0) immediately
-before the last transport frame. The [original program under py65](../tools/mr-robot/replay.py)
+before the final frame of the trip. The [original program under py65](../tools/mr-robot/replay.py)
 and the [compiled Action! driver](../tools/mr-robot/test.act) agreed in all
 three cases.
 
-| Fuse at entry | After travel update | After normal update | Final cell | Points added |
+| Fuse at entry | After teleport update | After normal update | Final cell | Points added |
 | ---: | ---: | ---: | --- | ---: |
 | 22 | 21 | 20 | `Cell.Blast` | 50 |
 | 2 | 1 | 0 | `Cell.Empty` | 0 |
 | 1 | 0 | 0 | `Cell.Empty` | 0 |
 
 The [VM tests](../tools/vm-runtime-tests/tests/mr_robot.rs) cover all three
-cases with `Motion.Transport(1)`. The first catches a missing blast on
+cases with `Motion.Teleporting(1)`. The first catches a missing blast on
 arrival. The last checks that an expired fuse stays inactive and `burning`
 drops only once.
 

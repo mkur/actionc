@@ -49,8 +49,10 @@ def samples(stem):
     portals = address("ROOM_portals")
     results = {}
     for name in ("TryClimb", "StartWalking", "Slide", "Fall", "Launch", "Jump", "Travel", "Walk"):
+        # Keep the original report key when comparing listings across the rename.
+        symbol = "(?:Teleport|Travel)" if name == "Travel" else name
         match = re.search(
-            rf"; ===== PROC PLAY\.{name} \$([0-9A-F]+)\.\.\$([0-9A-F]+)", listing
+            rf"; ===== PROC PLAY\.{symbol} \$([0-9A-F]+)\.\.\$([0-9A-F]+)", listing
         )
         pc, end = (int(value, 16) for value in match.groups())
         for value, tile, top, bottom in cases(name):

@@ -80,9 +80,10 @@ per running tick. Redrawing the screen leaves effects alone. Pause mutes
 all four voices and preserves their progress.
 
 The robot's `Motion` variant carries a phase while jumping and a countdown
-while travelling. Follow `Motion.Transport(ticksLeft)` from `PlayTick` to
-`Travel`, then see how the sound and color routines read the same countdown.
-The last destination survives arrival so the next trip advances to a new pad.
+while teleporting. Follow `Motion.Teleporting(ticksLeft)` from `PlayTick` to
+`Teleport`. The countdown starts at 116. With 60 ticks left, the robot moves
+to the next pad. The sound and color routines read the same countdown.
+`lastPad` remembers the destination for the next trip.
 
 `STEP` is a language keyword. [ROOM](room.act)
 expands a bounded record, then scans the 20 × 40 cells from bottom right

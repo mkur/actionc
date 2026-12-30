@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from check import BUILD, ROOT, symbols
-from replay import MOTION_OFFSET, TRANSPORT, WALKING, motion
+from replay import MOTION_OFFSET, TELEPORTING, WALKING, motion
 
 
 class Atari:
@@ -621,10 +621,10 @@ def progression(use_atari_art=False):
                 frames += 1
                 if fire:
                     tag, payload = atari.motion()
-                    travel = payload if tag == TRANSPORT else 0
-                    for _ in range(travel):
+                    ticks_left = payload if tag == TELEPORTING else 0
+                    for _ in range(ticks_left):
                         controlled(atari, 0, 0, decision)
-                    frames += travel
+                    frames += ticks_left
             state = atari.state()
             if state[0] != room % 22 + 1:
                 raise AssertionError((room, state))

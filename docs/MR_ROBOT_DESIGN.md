@@ -124,7 +124,7 @@ a transition ends play in the current room.
    A change in the player's displayed position does not itself collect a cell.
 4. Advance the shield, active bombs and trampoline animation. Resolve enemy
    contacts, update the score and apply the periodic energy change. During
-   transport and death, use explicit states to control which timers advance.
+   teleportation and death, use explicit states to control which timers advance.
 5. While play continues, call `AUDIO.Update()` once before `MACHINE.Paint()`.
    The mixer reads the actor state and the events for this tick. Repeated
    redraws leave sound alone. Pause mutes every channel and freezes the
@@ -163,9 +163,9 @@ indexing. Keep the decision to fall, stop or lose a life in the movement
 rule. This matters when an actor extends above the first row.
 
 Use the `Motion` variant for walking, jumping, falling, climbing, sliding
-and transport. Only `Jumping(phase)` has a jump phase. Phase zero still
-means the robot is airborne until it lands. Only `Transport(remaining)`
-has a travel countdown. Keep the last destination for the next trip.
+and teleporting. Only `Jumping(phase)` has a jump phase. Phase zero still
+means the robot is airborne until it lands. Only `Teleporting(ticksLeft)`
+has a countdown. Keep the last destination for the next trip.
 
 `input.stick` holds the current joystick reading. At takeoff or on a
 rebound, the robot copies it into `robot.moveDir`. Moving the stick
@@ -185,7 +185,7 @@ between `MACHINE` and the selected `ARTWORK` implementation.
 |---|---|
 | Start and arrival | The player's contact point starts at `(4 × column, 8 × (row + 1))`. Arrival on a transporter uses `(4 × column, 8 × row)`. |
 | Pickup | Change a required pickup to spent terrain, credit it once and decrement the remaining count together. Reaching zero completes the room. Energizers, lives and bombs are independent. |
-| Transporter | Set `lastPad` to zero on room entry. Travel requires four pads. Advance modulo four, skip the entrance and save the selected pad in `lastPad` for the next trip. |
+| Transporter | Set `lastPad` to zero on room entry. Teleporting requires four pads. Advance modulo four, skip the entrance and save the selected pad in `lastPad` for the next trip. |
 | Bomb | Keep dormant bombs in the grid. Track only ignited bombs in 16 timer slots. The original tries the next circular slot and defers ignition if that slot is busy. |
 | Trampoline | A jump landing bends the center of the struck mat for eight ticks, including the flat first and last frames. A long fall relaunches the robot without bending the mat. Keep the collision grid and shared font unchanged. |
 | Enemy | Preserve slot numbers across the room. A defeated enemy leaves an inactive slot. Keep its rendering and collision data out of terrain. |
@@ -258,7 +258,7 @@ inputs. Hardware timing and collision alignment need a full Atari emulator.
 | Check | Evidence required |
 |---|---|
 | Room setup | Match all cells, starts, ordered enemy slots, pickup counts and 64 transporter selections in the [audit](benchmarks/6502-mr-robot-feasibility/audit.py). Compare the production loader too. |
-| Movement | Compare input traces at ladder ends, falls, moving surfaces, bounce and transport. Confirm magnetic contact behavior in rooms 10 and 22 before combining any of their cell kinds. |
+| Movement | Compare input traces at ladder ends, falls, moving surfaces, bounce and teleportation. Confirm magnetic contact behavior in rooms 10 and 22 before combining any of their cell kinds. |
 | Changes during play | Test simultaneous effects, a busy bomb slot, overlapping enemies, death and retry. Check the displayed cells against a full redraw. |
 | Playability | Complete each of the 22 rooms from normal entry with recorded input. Track the first divergent tick when a route fails. |
 | Timing | Measure the busiest update including video and audio on PAL. Record missed frames and verify that movement and input cadence remain stable. |

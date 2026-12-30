@@ -14,7 +14,7 @@ const MOTION_OFFSET: u16 = MOVE_DIR_OFFSET + 1;
 const MAGNETIC_OFFSET: u16 = MOTION_OFFSET + 2;
 const WALKING: u8 = 1;
 const JUMPING: u8 = 2;
-const TRANSPORT: u8 = 6;
+const TELEPORTING: u8 = 6;
 
 struct Game {
     vm: CompilerVm,
@@ -372,7 +372,7 @@ fn spring_relaunches_and_bonus_life_is_optional() {
 }
 
 #[test]
-fn transport_advances_enemies_and_skips_the_entrance() {
+fn teleporting_advances_enemies_and_skips_the_entrance() {
     let mut game = Game::new();
     game.until("ROOM.IndexMarkers");
     let grid = game.word("ROOM_cells");
@@ -385,22 +385,22 @@ fn transport_advances_enemies_and_skips_the_entrance() {
     game.advance(1);
     game.write(controls + 1, 1);
     game.advance(1);
-    assert_eq!(game.motion(), (TRANSPORT, 116));
+    assert_eq!(game.motion(), (TELEPORTING, 116));
     game.write(controls + 1, 0);
     game.advance(56);
-    assert_eq!(game.motion(), (TRANSPORT, 60));
+    assert_eq!(game.motion(), (TELEPORTING, 60));
     assert_eq!(game.word("PLAY_robot"), 68);
     game.advance(59);
-    assert_eq!(game.motion(), (TRANSPORT, 1));
+    assert_eq!(game.motion(), (TELEPORTING, 1));
     game.advance(1);
     assert_eq!(game.motion().0, WALKING);
     assert_eq!(game.read(game.addr("PLAY_tick")), 118);
     game.advance(1);
     game.write(controls + 1, 1);
     game.advance(1);
-    assert_eq!(game.motion(), (TRANSPORT, 116));
+    assert_eq!(game.motion(), (TELEPORTING, 116));
     game.advance(56);
-    assert_eq!(game.motion(), (TRANSPORT, 60));
+    assert_eq!(game.motion(), (TELEPORTING, 60));
     assert_eq!(game.word("PLAY_robot"), 36);
 }
 
@@ -414,7 +414,7 @@ fn arrival_updates_fuses_once_in_transit_and_once_during_resolution() {
         let fuse = game.addr("PLAY_fuse");
         let score = game.word("PLAY_score");
         game.write(fuse, initial);
-        game.set_motion(TRANSPORT, 1);
+        game.set_motion(TELEPORTING, 1);
         game.advance(1);
         assert_eq!(game.motion().0, WALKING);
         assert_eq!(game.read(fuse), remaining);
@@ -612,7 +612,7 @@ fn redraws_leave_overlapping_voices_alone_and_sound_off_cancels_them() {
     );
 
     game.write(game.addr("PLAY_sound"), 0);
-    game.set_motion(TRANSPORT, 116);
+    game.set_motion(TELEPORTING, 116);
     assert_eq!(game.update(), QUIET);
     game.write(game.addr("PLAY_sound"), 1);
     game.set_motion(WALKING, 0);
@@ -662,8 +662,8 @@ fn bonus_and_blast_death_play_their_pulses_before_room_change() {
 fn transporter_covers_the_walking_voice_for_both_halves() {
     let mut game = Game::with_audio_trace();
     game.write(game.addr("PLAY_robot") + MOVE_DIR_OFFSET, 8);
-    for (remaining, pitch) in [(116, 15), (61, 1), (60, 0), (1, 14)] {
-        game.set_motion(TRANSPORT, remaining);
+    for (ticks_left, pitch) in [(116, 15), (61, 1), (60, 0), (1, 14)] {
+        game.set_motion(TELEPORTING, ticks_left);
         assert_eq!(
             game.update(),
             [Some((pitch, 0x80 | pitch)), None, None, None]

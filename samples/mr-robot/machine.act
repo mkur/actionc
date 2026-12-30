@@ -498,8 +498,8 @@ PUBLIC PROC Paint()
 
   StatusLine()
   CASE PLAY.robot.state OF
-  WHEN PLAY.Motion.Transport(n) THEN
-    OS.PCOLR0=(n RSH 2) & 14
+  WHEN PLAY.Motion.Teleporting(ticksLeft) THEN
+    OS.PCOLR0=(ticksLeft RSH 2) & 14
   ELSE
     OS.PCOLR0=ARTWORK.White
     IF PLAY.robot.magnetic THEN OS.PCOLR0=PLAY.robot.magnetic FI
