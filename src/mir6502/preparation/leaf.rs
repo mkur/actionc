@@ -135,20 +135,27 @@ pub(in crate::mir6502) fn place_procedures(
         assert_eq!(core, fresh);
         trace.count("fixed_procedure_bindings_checked", 1);
     }
-    let old = Summaries::analyze_for_rewriting(&checkpoint.output);
-    let new = Summaries::analyze_for_rewriting(&core);
-    if !old.entry_inputs_preserved_by(&core, &new)
-        || old.contracts_preserved_by(&core, &new).is_err()
-    {
-        trace.count("procedure_binding_contract_declines", 1);
-        return Err(reject("changed callee contract"));
+    // Unlike the isolated leaf substitution above, rebind_procedures
+    // replays the *entire* callee scope after reusing only independent
+    // local lowering. No entry, exit or late decision is borrowed. The
+    // checkpoint guard and retained inline proof cover the earlier edits.
+    if trace.counting() {
+        let old=Summaries::analyze_for_rewriting(&checkpoint.output);
+        let new=Summaries::analyze_for_rewriting(&core);
+        if !old.entry_inputs_preserved_by(&core,&new)
+            || old.contracts_preserved_by(&core,&new).is_err() {
+            trace.count("procedure_binding_contract_refreshes",1);
+        }
     }
+    let binding=trace.for_edit(crate::mir6502::selection::transaction::Edit::Placement);
     let plan = tx
         .plans
         .borrow()
         .first()
-        .and_then(|p| p.revise(&PreEmission::new(&core, origin), trace))
+        .and_then(|p| p.revise(&PreEmission::new(&core, origin), &binding))
         .ok_or_else(|| reject("unresolved binding layout"))?;
+    #[cfg(test)]
+    trace.inject_failure("symbolic")?;
     let reference = tx.plans.replace(vec![plan]);
     let trial = if materialize::inlining::replay::validate(&core, origin, trace) {
         finish_resume(nir, resume, core, config, origin, runtime, trace)

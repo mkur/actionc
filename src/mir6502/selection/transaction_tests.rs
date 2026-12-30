@@ -522,3 +522,37 @@ fn standalone_procedure_register_assignment_matches_fresh() {
     assert!(session.events().iter().any(|e|e.kind=="parameter-home-result" && e.data["accepted"]==true),"{w}");
     assert_eq!(got,run(&Trace::disabled()));
 }
+
+#[test]
+fn standalone_procedure_failure_restores_earlier_edits_and_budget() {
+    let n=source("BYTE input=$0680,observed=$0690
+        PROC Other() BYTE temp temp=1 temp=2 observed=temp RETURN
+        BYTE FUNC Keep(BYTE first,v,last) RETURN(v)
+        PROC Forward(BYTE tag) observed=Keep(0,tag,0) RETURN
+        PROC Main() Other() Forward(input) RETURN");
+    let cfg=Mir6502Config { enable_small_leaf_inlining:false, enable_parameter_home_selection:true,
+        enable_cross_call_home_selection:false, ..Mir6502Config::optimized() };
+    let rt=Runtime::Standalone;
+    let strict=|context|{let mut t=budget(context); t.policy=planning::Policy::Strict; t};
+    let t=strict(Trace::disabled());
+    let (program,_)=mir::prepare_program_for_emission(&n,0x3000,&cfg,rt,&t).unwrap();
+    let expected=mir::finalize_output(&n,program,0x3000,rt,&t).unwrap().output;
+    for point in ["reserved","allocated","symbolic","replayed","relocated"]{
+        for limit in [None,Some(0),Some(8<<20)] {
+            let session=Mir6502Trace::new(TraceOptions{max_bytes:limit.unwrap_or_default(),..Default::default()});
+            let t=strict(limit.map_or_else(Trace::disabled,|_|session.context()));
+            let tx=t.transaction.as_ref().unwrap();
+            tx.fault.set(Some(point));
+            let got=mir::generate_request(&n,0x3000,&cfg,rt,&t).unwrap();
+            assert!(tx.fault.get().is_none(),"{point}");
+            assert_eq!(got,expected,"{point}");
+            assert!(tx.available());
+            if limit.is_some(){
+                let work=&session.manifest()["work"];
+                for k in ["materializations","plan_form_passes","plan_layout_solves","byte_encodings"]{
+                    assert_eq!(work[k],1,"{point} {k}");
+                }
+            }
+        }
+    }
+}
