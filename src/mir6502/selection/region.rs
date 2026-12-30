@@ -220,7 +220,12 @@ impl Driver {
         }
         trace.count("regional_verified_pairs", 1);
         let old = winner.entering_facts(trace, origin);
-        let new = revisions::candidate_facts(&output, winner, &old, trace.transaction.as_ref()?.revisions.mode);
+        let mode = if family == Family::Captured && winner.revision(trace,origin).is_some() {
+            trace.rewrite_mode()
+        } else {
+            revisions::Mode::Fresh
+        };
+        let new = revisions::candidate_facts(&output, winner, &old, mode);
         #[cfg(test)]
         trace.inject_failure("candidate-analysis").ok()?;
         if trace.counting() {

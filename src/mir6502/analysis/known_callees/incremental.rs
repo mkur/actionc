@@ -116,6 +116,31 @@ impl MirKnownCalleeSummaries {
         Ok(result)
     }
 
+    #[track_caller]
+    pub(in crate::mir6502) fn rewrite_after(
+        &self,
+        before: &MirProgram,
+        after: &MirProgram,
+    ) -> Self {
+        let mut work = census::Work::default();
+        match self.changed_exits(before, after, &mut work) {
+            Ok(result) => {
+                work.requests = 1;
+                census::record("rewrite", work);
+                #[cfg(test)]
+                census::independent(|trial| {
+                    oracle::check(trial, &result, &Self::analyze_for_rewriting(after))
+                });
+                result
+            }
+            Err(reason) => {
+                work.rebuild(reason);
+                census::record("rewrite", work);
+                Self::analyze_for_rewriting(after)
+            }
+        }
+    }
+
     pub(in crate::mir6502) fn shadow_rewrite(
         &self,
         before: &MirProgram,

@@ -89,7 +89,13 @@ fn compare(
         let mut trace = Trace::disabled();
         trace.planned = true;
         trace.policy = policy;
-        trace.transaction = Some(Default::default());
+        let mut tx = super::super::transaction::Transaction::default();
+        tx.revisions.mode = if requests.fresh {
+            super::super::revisions::Mode::Fresh
+        } else {
+            super::super::revisions::Mode::Incremental
+        };
+        trace.transaction = Some(std::rc::Rc::new(tx));
         trace.transaction.as_ref().unwrap().census.1.set(true);
         let slot = &trace.transaction.as_ref().unwrap().replay;
         slot.replace(Some(requests));

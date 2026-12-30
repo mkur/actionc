@@ -11,15 +11,26 @@ pub(in crate::mir6502) enum Mode {
     Fresh,
     Identical,
     Shadow,
+    Incremental,
 }
 
 impl Default for Mode {
     fn default() -> Self {
         match option_env!("ACTIONC_MIR6502_ANALYSIS") {
+            Some("incremental") => Self::Incremental,
             Some("shadow") => Self::Shadow,
             Some("identical") => Self::Identical,
             _ => Self::Fresh,
         }
+    }
+}
+
+impl Trace {
+    pub(in crate::mir6502) fn rewrite_mode(&self) -> Mode {
+        self.transaction
+            .as_ref()
+            .filter(|_| self.policy.procedures())
+            .map_or(Mode::Fresh, |t| t.revisions.mode)
     }
 }
 
@@ -96,6 +107,9 @@ pub(super) fn candidate_facts(
     mode: Mode,
 ) -> Summaries {
     let _phase = census::phase("candidate");
+    if mode == Mode::Incremental {
+        return old.rewrite_after(winner, output);
+    }
     if mode == Mode::Shadow {
         return old.shadow_rewrite(winner, output);
     }
@@ -140,7 +154,14 @@ fn standalone_sibling_proposals_share_only_the_entering_analysis() {
         let counts = t.transaction.as_ref().unwrap().census.totals();
         assert_eq!(
             (counts.requests, counts.builds),
-            (6, if mode == Mode::Fresh { 6 } else { 4 })
+            (
+                6,
+                match mode {
+                    Mode::Fresh => 6,
+                    Mode::Incremental => 1,
+                    _ => 4,
+                }
+            )
         );
         if mode != Mode::Fresh {
             assert!(Rc::ptr_eq(
@@ -151,6 +172,7 @@ fn standalone_sibling_proposals_share_only_the_entering_analysis() {
     };
     run(Mode::Fresh, true);
     run(Mode::Identical, true);
+    run(Mode::Incremental, true);
     run(Mode::Identical, false);
 }
 

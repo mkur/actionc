@@ -590,6 +590,6 @@ fn standalone_callee_failed_candidate_keeps_winner_for_next_sibling() {
         (selected, outcomes)
     };
     for point in ["candidate-analysis","candidate-contracts","candidate-link"] {
-        assert_eq!(run(point,revisions::Mode::Fresh),run(point,revisions::Mode::Shadow));
+        assert_eq!(run(point,revisions::Mode::Fresh),run(point,revisions::Mode::Incremental));
     }
 }
