@@ -265,13 +265,13 @@ the experiment could afford. Production selection remains unchanged.
   bindings requires checking old inline addresses against buffer ranges.
   Named observations also reach into the actual image. No single exclusion
   of the load region can cover them.
-* Full Mr. Robot failed on the indexed machine operand in routine `r2`,
-  block `m0`, global `SymbolId(16)`. The
-  [redirect check](../../../src/mir6502/parameter_homes/physical.rs#L590)
-  uses ownership of the complete indexed range and the ordinary image
-  extent. The zero actual overlaps are known only after resolving the
-  layout. An unknown old extent cannot exclude 115 ranges from the
-  potential inline region by origin alone.
+* Full Mr. Robot first failed to resolve global `SymbolId(16)` in
+  routine `r2`. The [indexed access check](../../../src/mir6502/parameter_homes/physical.rs#L531)
+  covers both loads and stores. It uses the relocated base, the maximum
+  X or Y index of 255 and the access width to detect a direct zero-page
+  overlap or wraparound past `$FFFF`. The diagnostic uses `m0` as a
+  placeholder here. The test identified this first missing fact. It did
+  not establish which further checks would require exact addresses.
 
 These are two concrete dependencies of the current validator. The
 experiment does not rule out a more precise proof. Reopen placement

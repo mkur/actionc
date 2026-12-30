@@ -13,9 +13,10 @@
 measured 254–268 ms of avoided work on TN and 569–579 ms on full Mr. Robot.
 The [independent predictions](benchmarks/6502-early-parameter-placement/README.md#decision-after-discovery)
 matched both joint assignments. TN still needs old storage locations for
-numeric observations. The game still needs ownership and bounds for an
-indexed machine write. Both requests failed the existing relocation
-check when the ordinary storage inventory was removed.
+numeric observations. The game's first unresolved check asks whether an
+indexed global access can reach zero page, including through address
+wraparound. Both requests failed the existing relocation check when the
+ordinary storage inventory was removed.
 
 The experiment stops at the second milestone. Reconsider early placement
 when a useful class can prove those exclusions without ordinary completion.
