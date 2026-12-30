@@ -1121,6 +1121,24 @@ mod tests {
     }
 
     #[test]
+    fn initial_placement_keeps_one_image_for_a_constant_pair() {
+        let mut session = mir6502::trace::Mir6502Trace::default();
+        mir6502::generate_output_with_trace(
+            &input(SOURCE, true),
+            0x3000,
+            &Mir6502Config::optimized(),
+            crate::runtime::Runtime::Standalone,
+            &mut session,
+        )
+        .unwrap();
+        let work = &session.manifest()["work"];
+        assert_eq!(work["zp_verified_images"], 1);
+        assert_eq!(work["materializations"], 1);
+        assert_eq!(work["direct_aggregate_declined"], 1);
+        assert!(work["direct_aggregate_trials"].is_null());
+    }
+
+    #[test]
     fn placed_constant_pair_has_two_stores_and_no_inline_capture() {
         use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
         let n = input(SOURCE, true);
@@ -1130,13 +1148,14 @@ mod tests {
                     optimization_goal: goal,
                     ..Mir6502Config::optimized()
                 };
-                let mut session = mir6502::trace::Mir6502Trace::new(mir6502::trace::TraceOptions {
+                let session = mir6502::trace::Mir6502Trace::new(mir6502::trace::TraceOptions {
                     max_bytes: 1,
                     ..Default::default()
                 });
-                let out =
-                    mir6502::generate_output_with_trace(&n, 0x3000, &cfg, runtime, &mut session)
-                        .unwrap();
+                // Exercise the linked comparison for every goal. Initial ZP
+                // placement does not admit a second aggregate image.
+                let trace = session.context().output_request(runtime, false);
+                let out = mir6502::generate_request(&n, 0x3000, &cfg, runtime, &trace).unwrap();
                 let work = &session.manifest()["work"];
                 assert_eq!(work["direct_aggregate_trials"], 1);
                 assert_eq!(
