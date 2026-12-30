@@ -1,6 +1,6 @@
 # Persistent procedure analysis and incremental rebinding for MIR6502
 
-30 December 2026 · Proposed · Modern Atari 6502 · Standalone only
+30 December 2026 · Qualified · Modern Atari 6502 · Standalone only
 · [Implementation plan](MIR6502_PERSISTENT_PROCEDURE_ANALYSIS_AND_REBINDING_IMPLEMENTATION_PLAN.md)
 · [Procedure compilation](MIR6502_PROCEDURE_COMPILATION_DESIGN.md)
 · [Call facts](MIR6502_CALL_FACT_CONTRACT_DESIGN.md)
@@ -28,9 +28,28 @@ and verified NIR supply the same facts. Emission retains ownership of
 final addresses, fixups, maps, listings and bytes. All retained analysis
 expires with the request.
 
-## Where the work remains
+## Qualified scope
 
-The [latest standalone measurements](benchmarks/6502-incremental-rewrite-validation/README.md#standalone-timing-matrix)
+The [standalone study](benchmarks/6502-persistent-procedure-analysis/README.md)
+supports retaining plain rewrite summaries in Strict and Estimated.
+The [branch](../src/mir6502/late_cleanup/preservation/summaries.rs)
+owns the summaries. They stay separate from the frozen programs and
+the records of successful physical checks. A successful ordered walk
+may stage a bundle. Only adoption by the same request and snapshot
+can publish it. No proof becomes valid merely because its summaries
+are available.
+
+Three experiments remain disabled. The resolved source-home borrow
+saved one analysis per control. Exact layout observations covered
+only two moved routines per control. The direct byte operand binder
+avoided hundreds of selections in the full game, with very little
+effect on total compile time. Each case still had to run the bound
+tail and rebuild the final link. The existing policy and scope
+boundaries remain in force.
+
+## Baseline before persistent analysis
+
+The [previous standalone measurements](benchmarks/6502-incremental-rewrite-validation/README.md#standalone-timing-matrix)
 put Estimated at 1.739 s for TN and 3.320 s for full Mr. Robot at
 `-O2` on the M4 Pro. Both already use one complete materialization,
 form selection, layout solve and encoding. Repeated work remains
@@ -51,7 +70,7 @@ The two analysis sites account for **71% and 59% of callee evaluations**.
 Measure time and repeat inputs separately before estimating potential
 savings. The [site breakdown](benchmarks/6502-incremental-callee-analysis/phases.csv)
 uses `EDelta`, `request/other`, `late_rewrite.rs#54` and
-`parameter_homes/calls.rs#29`. Both counts persist in the latest
+`parameter_homes/calls.rs#29`. Both counts persist in the earlier
 `EBoth` traces. The [current totals](benchmarks/6502-incremental-rewrite-validation/work.csv)
 exclude diagnostic comparisons and already reflect the six pointer
 proof hits on TN.

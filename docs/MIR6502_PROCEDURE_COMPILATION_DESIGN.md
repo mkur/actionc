@@ -55,10 +55,12 @@ same policies with fresh analysis. The
 records coverage. The remaining code quality and timing gates for
 changing the compiler default still apply.
 
-The [persistent analysis and rebinding proposal](MIR6502_PERSISTENT_PROCEDURE_ANALYSIS_AND_REBINDING_DESIGN.md)
-extends this boundary to historical rewrite inputs and source homes.
-It separates the evidence needed to retain a lowered routine from the
-evidence needed to rebind an operand in a selected block.
+[Persistent analysis](MIR6502_PERSISTENT_PROCEDURE_ANALYSIS_AND_REBINDING_DESIGN.md#qualified-scope)
+extends this boundary to historical rewrite inputs in Strict and
+Estimated. Each validator still checks current physical observations.
+The [standalone study](benchmarks/6502-persistent-procedure-analysis/README.md)
+also evaluates source homes, lowerings and operand rebinding. Those
+experiments remain disabled.
 
 ## What the experiment exposed
 

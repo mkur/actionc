@@ -11,6 +11,23 @@ pointer proof hits and shared histories. Keep public settings, ABI,
 origins, runtime, NIR and selection order fixed. Commit each slice
 after its focused standalone checks.
 
+## Implementation status
+
+All seven slices are complete. The [standalone report](benchmarks/6502-persistent-procedure-analysis/README.md)
+records the work, elapsed time, memory and qualification of each option.
+Only reuse of frozen rewrite summaries is enabled in the two private
+procedure policies. B remains the compiler default.
+
+| Slice | Result |
+|---|---|
+| 1 | The [input census](../src/mir6502/analysis/known_callees/census/homes.rs) separates consumers, full MIR, origin and entry stage. |
+| 2 | [Branch-owned facts](../src/mir6502/late_cleanup/preservation/summaries.rs) reduce TN pointer-retention builds from ten to two. All ten physical checks still run. |
+| 3 | [Source-home borrowing](../src/mir6502/parameter_homes/calls/bound.rs) saves one build per control. Keep it experimental. |
+| 4 | [Frame observations](../src/mir6502/materialize/layout/reads.rs) permit two hits per control. Recompute the bound tail. Each had only one binding replay. |
+| 5 | The [operand binder](../src/mir6502/emit/plan/linked/regional/operands.rs) rechecks byte forms and typed relocations. Keep ordinary selection enabled. |
+| 6 | [Independent requests](../src/mir6502/selection/fixed/workload.rs) matched for both programs and policies across all journal settings. |
+| 7 | The [audit](benchmarks/6502-persistent-procedure-analysis/persistence_report.py) checks reservations, actual work, images, physical checks and VM observations against the previous release. |
+
 ## 1. Establish independent controls
 
 Extend the [Fixed workload driver](../src/mir6502/selection/fixed/workload.rs)

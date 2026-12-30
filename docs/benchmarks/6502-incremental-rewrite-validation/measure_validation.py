@@ -27,10 +27,10 @@ def configure(label):
         os.environ['ACTIONC_VALIDATION_RUN'] = MODES[label[1:]]
 
 
-def capture(root, label, final):
+def capture(root, label, final, *, configure=configure, base='Exact'):
     configure(label)
     build = root / label
-    src = root / (label[0] + 'Exact')
+    src = root / (label[0] + base)
     if not build.exists():
         build.mkdir()
         for f in ('actionc', 'actionc-emit', 'libactionc.rlib', 'changes.patch', 'source.json'):
@@ -44,7 +44,7 @@ def capture(root, label, final):
     artifacts(root, label, final)
 
 
-def allocations(root, label):
+def allocations(root, label, *, configure=configure):
     configure(label)
     build = root / label
     link(build, root / ('target-' + label) / 'release/deps', 'alloc')
@@ -65,7 +65,7 @@ def repeat_pair(before, after, final):
     return repeat(before, after) or (final and all(a < b for a, b in zip(before, after)))
 
 
-def timed(root, labels, final):
+def timed(root, labels, final, *, configure=configure):
     """Share warm-up and samples between pairs. Repeat noisy pairs in reverse order."""
     from statistics import median
     pairs = list(combinations(labels, 2))
