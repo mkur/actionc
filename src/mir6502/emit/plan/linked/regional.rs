@@ -38,6 +38,14 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     let origin = input.origin();
     let old = &previous.program;
     let (stream, summary, layout) = &previous.linked;
+    let decline = |reason: &'static str| {
+        trace.count(reason, 1);
+        trace.event(
+            "regional-dependency",
+            || serde_json::json!({"reason":reason}),
+        );
+        None
+    };
     let index = previous.index.as_ref()?;
     if origin != previous.origin
         || mir.routines.len() != old.routines.len()
@@ -48,7 +56,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         || layout.branches.is_some()
         || layout.outline.is_some()
     {
-        return None;
+        return decline("regional_open_inventory");
     }
     let mut changed = HashSet::new();
     let mut rebound = false;
@@ -63,16 +71,20 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         rebound |= a.frame != b.frame;
         same.frame.clone_from(&b.frame);
         same.temps.clone_from(&b.temps);
-        if trace.transaction.as_ref().is_some_and(|tx| tx.timed.borrow().contains(&b.id)) {
-            return None;
+        if trace
+            .transaction
+            .as_ref()
+            .is_some_and(|tx| tx.timed.borrow().contains(&b.id))
+        {
+            return decline("regional_open_timing");
         }
         if &same != b {
-            return None;
+            return decline("regional_open_interface");
         }
         changed.insert(b.id);
     }
     if changed.is_empty() || changed.len() == mir.routines.len() {
-        return None;
+        return decline("regional_open_no_partial_region");
     }
     input.verify().ok()?;
     let mut storage_delta = 0isize;
@@ -82,12 +94,12 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         ) || !summary.skipped_ranges.is_empty()
             || !mir.machine_blocks.is_empty()
         {
-            return None;
+            return decline("regional_open_entry_or_deferred");
         }
         let mut diagnostics = vec![];
         let candidate = MirObjectLayout::new(mir, origin, Some(origin), &mut diagnostics);
         if !diagnostics.is_empty() {
-            return None;
+            return decline("regional_open_invalid_storage");
         }
         let outside = |layout: &MirObjectLayout| {
             let mut proof = MirStorageLayoutProof::from_layout(layout);
@@ -98,7 +110,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
             proof
         };
         if outside(layout) != outside(&candidate) {
-            return None;
+            return decline("regional_open_external_storage");
         }
         storage_delta =
             isize::try_from(i32::from(candidate.storage_end) - i32::from(layout.storage_end))
@@ -122,7 +134,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
             for b in &r.blocks {
                 let body = select(&mut ctx, r, b, trace);
                 if body.machine {
-                    return None;
+                    return decline("regional_open_machine");
                 }
                 regions.push(Region {
                     routine: r,
@@ -135,7 +147,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                 bodies.push(body);
             }
             if ctx.indirect_call_counter != last?.counter || ctx.scaled_y_offset != last?.scaled {
-                return None;
+                return decline("regional_open_processor_state");
             }
         } else {
             for _ in &r.blocks {
@@ -147,7 +159,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         }
     }
     if source.next().is_some() || !ctx.diagnostics.is_empty() {
-        return None;
+        return decline("regional_open_selection");
     }
     let old_width: usize = summary
         .block_ranges
@@ -174,7 +186,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     let mut diagnostics = vec![];
     let mut next = MirObjectLayout::new(mir, origin, Some(end), &mut diagnostics);
     if !diagnostics.is_empty() || next.storage_end != storage_end {
-        return None;
+        return decline("regional_open_storage_end");
     }
     // A changed deferred address can affect omission, operand width and
     // helper sequences. Re-select only its users and reject width changes.
@@ -192,7 +204,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                         || body.counter != replacement.counter
                         || body.scaled != replacement.scaled
                     {
-                        return None;
+                        return decline("regional_open_deferred_width");
                     }
                     *body = replacement;
                 } else {
@@ -203,7 +215,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
             }
         }
         if !untouched || !rebind.diagnostics.is_empty() {
-            return None;
+            return decline("regional_open_deferred_coverage");
         }
     }
     next.plan.push(
@@ -220,9 +232,10 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         emit_routine(&mut ctx, r, &mut out);
     }
     if !ctx.diagnostics.is_empty() || out.position() != size || !ctx.bodies.as_slice().is_empty() {
-        return None;
+        return decline("regional_open_relink");
     }
     out.checked_relocations().ok()?;
+    trace.regional_copy(mir);
     trace.count("regional_relinks", 1);
     Some(Frozen {
         origin,

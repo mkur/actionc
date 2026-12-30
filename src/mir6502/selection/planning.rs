@@ -110,3 +110,35 @@ impl Trace {
         });
     }
 }
+
+impl Trace {
+    /// Count owned MIR at explicit regional copy sites. Vector backing for
+    /// blocks, temps and operations is included. Strings and nested vectors
+    /// make the true copy volume larger. Allocation traffic is measured separately.
+    pub(in crate::mir6502) fn regional_copy(&self, program: &MirProgram) {
+        use std::mem::size_of_val;
+        if !self.counting() {
+            return;
+        }
+        let bytes = size_of_val(program)
+            + size_of_val(program.statics.as_slice())
+            + size_of_val(program.globals.as_slice())
+            + size_of_val(program.machine_blocks.as_slice())
+            + size_of_val(program.runtime_helpers.as_slice())
+            + size_of_val(program.routines.as_slice())
+            + program
+                .routines
+                .iter()
+                .map(|r| {
+                    size_of_val(r.blocks.as_slice())
+                        + size_of_val(r.temps.as_slice())
+                        + r.blocks
+                            .iter()
+                            .map(|b| size_of_val(b.ops.as_slice()))
+                            .sum::<usize>()
+                })
+                .sum::<usize>();
+        self.count("regional_program_copies", 1);
+        self.count("regional_program_bytes_min", bytes);
+    }
+}

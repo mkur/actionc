@@ -64,6 +64,7 @@ pub(in crate::mir6502) fn place_leaf(
     }
     verify::verify_program(candidate, MirPhase::PreMaterialization).ok()?;
     let expand = |r: &MirRoutine| {
+        trace.regional_copy(input);
         let single = MirProgram {
             routines: vec![r.clone()],
             ..input.clone()
@@ -75,6 +76,7 @@ pub(in crate::mir6502) fn place_leaf(
         }
         part.routines.pop()
     };
+    trace.regional_copy(&checkpoint.output);
     let mut core = checkpoint.output.clone();
     let leaf = core.routines.iter_mut().find(|r| r.id == a.id)?;
     if *leaf != expand(a)? {

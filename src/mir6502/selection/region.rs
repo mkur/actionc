@@ -98,6 +98,7 @@ impl Driver {
             return None;
         }
         let expand = |input: &MirProgram| {
+            trace.regional_copy(input);
             let mut part = input.clone();
             part.routines.retain(|r| ids.contains(&r.id));
             let (mut output, checkpoint) =
@@ -124,6 +125,7 @@ impl Driver {
             return None;
         }
         trace.count("regional_expanded_pairs", 1);
+        trace.regional_copy(&winner.program);
         let mut output = winner.program.clone();
         let install = |whole: &mut MirProgram, part: MirProgram| -> Option<()> {
             for r in part.routines {
@@ -143,6 +145,7 @@ impl Driver {
                         .iter()
                         .all(|r| full.input.program.routines.contains(r)) =>
             {
+                trace.regional_copy(&full.input.program);
                 let mut next = full.input.clone();
                 install(&mut next.program, b.program)?;
                 verify::verify_program(&next.program, MirPhase::PreMaterialization).ok()?;
