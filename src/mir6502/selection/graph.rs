@@ -16,26 +16,35 @@ impl Calls {
     pub fn collect(program: &MirProgram) -> Self {
         let mut graph = Self::default();
         for r in &program.routines {
-            let edges = graph.callees.entry(r.id).or_default();
-            for op in r.blocks.iter().flat_map(|b| &b.ops) {
-                match op {
-                    MirOp::Call {
-                        target: MirCallTarget::Routine(id),
-                        ..
-                    } => {
-                        edges.insert(*id);
-                    }
-                    MirOp::Call { .. }
-                    | MirOp::MachineBlock { .. }
-                    | MirOp::RuntimeHelper { .. } => {
-                        graph.open.insert(r.id);
-                    }
-                    _ => {}
-                }
-            }
+            graph.scan(r);
         }
         graph.index();
         graph
+    }
+
+    fn scan(&mut self, r: &MirRoutine) {
+        self.open.remove(&r.id);
+        self.callees.remove(&r.id);
+        let edges = self.callees.entry(r.id).or_default();
+        for op in r.blocks.iter().flat_map(|b| &b.ops) {
+            match op {
+                MirOp::Call {
+                    target: MirCallTarget::Routine(id),
+                    ..
+                } => {
+                    edges.insert(*id);
+                }
+                MirOp::Call { .. } | MirOp::MachineBlock { .. } | MirOp::RuntimeHelper { .. } => {
+                    self.open.insert(r.id);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn replace(&mut self, r: &MirRoutine) {
+        self.scan(r);
+        self.index();
     }
 
     fn index(&mut self) {

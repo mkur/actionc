@@ -931,6 +931,15 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         current = candidate;
         driver.inline_winner(&trial);
         if trace.policy.regional() && let Some(tx) = &trace.transaction {
+            if trace.policy.procedures() {
+                let mut schedule = tx.schedule.borrow_mut();
+                let (users, helpers) = schedule.copied(&current.routines[caller_index], &leaf.routine);
+                debug_assert_eq!(schedule.graph, crate::mir6502::selection::graph::Calls::collect(&current));
+                trace.event("procedure-inline", || serde_json::json!({
+                    "caller":caller_id.0, "callee":callee_id.0, "direct_users":users,
+                    "helper_sites":helpers, "retired_bytes":0
+                }));
+            }
             tx.timed.borrow_mut().extend([caller_id, callee_id]);
             trace.count("regional_inline_acceptances", 1);
             trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&trial.program);
