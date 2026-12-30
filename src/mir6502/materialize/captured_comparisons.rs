@@ -1,5 +1,11 @@
 //! Qualify capture-preserving comparison selection after home and branch layout.
 use super::*;
+use crate::mir6502::{
+    preparation::PreparedProgram,
+    selection::{Driver, Family, transaction::Edit},
+    trace::Trace,
+};
+use crate::runtime::Runtime;
 
 pub(in crate::mir6502) fn eligible(routine: &crate::mir6502::ir::MirRoutine) -> bool {
     captured_byte_compare_rank(routine) > 0
@@ -93,47 +99,15 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         let participants = candidates.difference(&competing).copied().collect::<BTreeSet<_>>();
         let baseline = fallback(original.clone(), false)?;
         let (proposed,accepted) = if trace.policy.procedures() {
-            use crate::mir6502::selection::{Family,transaction::Edit};
-            let tx = trace.transaction.as_ref().unwrap();
-            let order = tx.schedule.borrow().order().filter(|id|participants.contains(id)).collect::<Vec<_>>();
-            let mut accepted = BTreeSet::new();
-            let mut best = None;
-            let mut source = original.clone();
-            let old = baseline.measure(origin,trace);
-            let mut limit = old.clone();
-            let zp = occupied_zero_page(&baseline);
-            let owner = trace.for_edit(Edit::Core(Family::Captured));
-            for id in order {
-                let Some(i) = source.routines.iter().position(|r|r.id==id) else { continue };
-                // The logical analysis above used the current revision, including
-                // any earlier inline or scalar changes. Never install a stale edit.
-                if tx.schedule.borrow().captures.get(&id) != Some(&original.routines[i]) {
-                    trace.count("procedure_capture_reanalyses",1);
-                }
-                let mut trial = source.clone();
-                trial.routines[i] = selected.routines[i].clone();
-                let entering = best.as_ref().unwrap_or(&baseline);
-                let candidate = driver.patch(entering, Family::Captured, trial.clone(), &off,
-                    origin, runtime, trace);
-                let new = candidate.as_ref().and_then(|p|p.measure(origin,trace));
-                let wins = old.as_ref().zip(limit.as_ref()).zip(new.as_ref()).is_some_and(|((base,prior),n)|
-                    n.bytes <= prior.bytes && n.does_not_grow(base,id)
-                    && accepted.iter().all(|&r| n.does_not_grow(base,r))
-                    && occupied_zero_page(candidate.as_ref().unwrap()).is_subset(&zp));
-                trace.event("procedure-capture",||serde_json::json!({
-                    "routine":id.0,"accepted":wins,
-                    "before":old.as_ref().and_then(|c|c.routine(id)),
-                    "after":new.as_ref().and_then(|c|c.routine(id))
-                }));
-                if wins {
-                    best = candidate;
-                    accepted.insert(id);
-                    source = trial;
-                    limit = new;
-                }
-                owner.retain_measurement(best.as_ref().unwrap_or(&baseline));
+            ProcedureTrials {
+                driver,
+                baseline: &baseline,
+                settings: &off,
+                origin,
+                runtime,
+                trace,
             }
-            (best,accepted)
+            .ordered(&original, &selected, &participants)
         } else {
             let mut proposed = if participants.is_empty() {
                 None
@@ -200,6 +174,75 @@ pub(in crate::mir6502) fn materialize_costed_traced(
             proposed.unwrap()
         })
     })
+}
+
+struct ProcedureTrials<'a> {
+    driver: &'a Driver,
+    baseline: &'a PreparedProgram,
+    settings: &'a Mir6502Config,
+    origin: u16,
+    runtime: Runtime,
+    trace: &'a Trace,
+}
+
+impl ProcedureTrials<'_> {
+    fn ordered(
+        &self,
+        original: &MirProgram,
+        selected: &MirProgram,
+        participants: &BTreeSet<RoutineId>,
+    ) -> (Option<PreparedProgram>, BTreeSet<RoutineId>) {
+        let trace = self.trace;
+        let tx = trace.transaction.as_ref().unwrap();
+        let order = tx.schedule.borrow().order()
+            .filter(|id| participants.contains(id))
+            .collect::<Vec<_>>();
+        let mut accepted = BTreeSet::new();
+        let mut best = None;
+        let mut source = original.clone();
+        let old = self.baseline.measure(self.origin, trace);
+        let mut limit = old.clone();
+        let zp = occupied_zero_page(self.baseline);
+        let owner = trace.for_edit(Edit::Core(Family::Captured));
+        for id in order {
+            let Some(i) = source.routines.iter().position(|r| r.id == id) else {
+                continue;
+            };
+            // Discovery used the current revision, including earlier inline
+            // and scalar edits. The schedule only supplies the order.
+            if tx.schedule.borrow().captures.get(&id) != Some(&original.routines[i]) {
+                trace.count("procedure_capture_reanalyses", 1);
+            }
+            let mut trial = source.clone();
+            trial.routines[i] = selected.routines[i].clone();
+            let entering = best.as_ref().unwrap_or(self.baseline);
+            let candidate = self.driver.patch(
+                entering, Family::Captured, trial.clone(), self.settings,
+                self.origin, self.runtime, trace,
+            );
+            let new = candidate.as_ref().and_then(|p| p.measure(self.origin, trace));
+            let wins = old.as_ref().zip(limit.as_ref()).zip(new.as_ref())
+                .is_some_and(|((base, prior), n)| {
+                    n.bytes <= prior.bytes
+                        && n.does_not_grow(base, id)
+                        && accepted.iter().all(|&r| n.does_not_grow(base, r))
+                        && occupied_zero_page(candidate.as_ref().unwrap()).is_subset(&zp)
+                });
+            trace.event("procedure-capture", || serde_json::json!({
+                "routine": id.0, "accepted": wins,
+                "before": old.as_ref().and_then(|c| c.routine(id)),
+                "after": new.as_ref().and_then(|c| c.routine(id))
+            }));
+            if wins {
+                best = candidate;
+                accepted.insert(id);
+                source = trial;
+                limit = new;
+            }
+            owner.retain_measurement(best.as_ref().unwrap_or(self.baseline));
+        }
+        (best, accepted)
+    }
 }
 
 #[cfg(test)]
