@@ -45,13 +45,15 @@ certificates below describe the target design. See the
 [implementation status](MIR6502_PROCEDURE_COMPILATION_IMPLEMENTATION_PLAN.md#implementation-status)
 for the remaining evidence.
 
-The next experiment is [incremental callee analysis across trials](#incremental-callee-analysis-across-trials).
-The [implementation plan](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
-starts with repeated comparisons against an unchanged winner.
-With Estimated at `-O2`, [callee work](benchmarks/6502-procedure-compilation/candidate-profile.csv)
-accounted for 632 of 1,374 worker samples on TN. Expansion dominated
-full Mr. Robot at 1,255 of 2,842 samples. These shares identify where
-to measure. Only part of that work may be reusable.
+[Incremental callee analysis](#incremental-callee-analysis-across-trials)
+is enabled within Strict and Estimated. The
+[matched releases](benchmarks/6502-incremental-callee-analysis/README.md) preserved
+selection, proofs, output and runtime observations. At `-O2`, TN took
+7.2–8.5% less time and full Mr. Robot took 3.1–5.1% less time than the
+same policies with fresh analysis. The
+[implementation plan](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md#implementation-status)
+records coverage. The remaining code quality and timing gates for
+changing the compiler default still apply.
 
 ## What the experiment exposed
 
@@ -237,22 +239,21 @@ and [known-callee analyses](../src/mir6502/analysis/known_callees.rs).
 
 ### Incremental callee analysis across trials
 
-The [exit solver](../src/mir6502/analysis/known_callees.rs#L437-L507)
-already schedules affected callers **within one solve** for rewriting
-and origin-specific source homes. Every new solve starts with all
-non-machine routines pending. The [core scope](../src/mir6502/materialize/callee_scope.rs#L16-L58)
-can reuse its last result for an identical program. The
-[regional evaluator](../src/mir6502/selection/region.rs#L223-L245)
-computes summaries for both the winner and the proposal before it
-compares them. Its dependency records currently serve diagnostics.
+The [exit solver](../src/mir6502/analysis/known_callees.rs#L465-L544)
+schedules affected callers within a complete solve. For standalone
+procedure trials, [prepared revisions](../src/mir6502/selection/revisions.rs)
+share an immutable winner's plain rewrite summaries across proposals.
+A replacement gets a distinct identity. Mutable access retires that
+identity. A successful link can stage facts on a candidate. Only
+selection promotes them. A dropped candidate cannot change the winner.
 
-Give the [request transaction](../src/mir6502/selection/transaction.rs)
-one MIR6502 analysis manager. Keep the current winner's immutable
-summaries and dependencies available to every trial. Start by computing
-the winner's rewrite summaries once for all proposals against that
-revision. Validate each candidate afresh at the
-[existing rewrite boundary](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#frozen-summaries-during-a-rewrite-batch).
-No general pass manager or cache across compiler invocations is needed.
+The [regional evaluator](../src/mir6502/selection/region.rs#L221-L262)
+uses the helper-resolved output. The [core scope](../src/mir6502/materialize/callee_scope.rs)
+and [late selectors](../src/mir6502/late_rewrite.rs) borrow their own
+immutable inputs. A moved home changes the typed frame even if the
+operations still compare equal. Rebinding starts a new scope. Preserve
+delayed publication after remapping, the existing conservative retry,
+and physical replay against the actual candidate layout.
 
 **Reuse a result only when its input revision and policy match.** Use
 typed routine and revision IDs backed by immutable inputs. Allocate
@@ -267,14 +268,16 @@ rewrite query that includes terminal paths. Cache the complete bundle,
 including entry evidence and shared facts. A matching exit table alone
 is insufficient.
 
-**For a changed candidate**, start with rewrite summaries for acyclic
-direct calls. Run the following algorithm alongside an independent
-fresh solve.
+**For a changed candidate**, the [acyclic solver](../src/mir6502/analysis/known_callees/incremental.rs)
+follows the [frozen batch contract](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#frozen-summaries-during-a-rewrite-batch).
+The independent solver remains active during Fixed verification.
 
-1. Stage changed bodies, bindings and graph edges privately. Use both
-   the old and new reverse edges so a removed call still invalidates its
-   former users. Recompute affected call graph components after a split
-   or merge. Include direct calls hidden by a current analysis blocker.
+1. Reconstruct both call graphs and the new inventory. Check the
+   materialized bodies, frames, shared definitions and copied inputs.
+   A removed call changes its caller's body. A redirected call replaces
+   its edge even if the new callee currently returns identical facts.
+   Include direct calls hidden by a blocker. Rebuild machine summaries
+   on the candidate and keep unclassified calls conservative.
 2. Reanalyze each changed producer from its new inputs. Visit callees
    before callers and coalesce repeated requests. Track dependencies
    even when a query returns unknown. Replace the producer's dependency
@@ -289,11 +292,12 @@ fresh solve.
 4. Check the [prior guarantees](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#compatibility-between-old-and-new-guarantees)
    and entry requirements before accepting the candidate. A current
    summary can still break an earlier caller rewrite. Replay that
-   decision or reject the change. Commit the program, summaries and
-   reverse dependencies together. Discard a rejected trial's changes
+   decision or reject the change. Commit the program and summaries
+   together. Derive reverse users from that immutable input on the next
+   change. Discard a rejected trial's changes
    while retaining the winner and charging all work.
 
-For an affected recursive component, use the existing fresh solve
+For any recursive component in either input, use the existing fresh solve
 until component-local solving reproduces its initial conditions,
 simultaneous rounds and iteration limit. Never seed a cycle with its
 old guarantees. Use fresh analysis for incomplete dependencies or

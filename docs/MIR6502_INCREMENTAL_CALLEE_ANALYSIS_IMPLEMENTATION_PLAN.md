@@ -1,6 +1,6 @@
 # Incremental callee analysis for MIR6502
 
-30 December 2026 · Proposed implementation plan · Modern Atari 6502 · Standalone only
+30 December 2026 · Implementation and qualification · Modern Atari 6502 · Standalone only
 · [Design](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#incremental-callee-analysis-across-trials)
 · [Call fact contract](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#summary-validity-across-transformations)
 · [Previous qualification](benchmarks/6502-procedure-compilation/README.md)
@@ -26,6 +26,30 @@ profitability rules and [request limits](MIR6502_PROCEDURE_COMPILATION_IMPLEMENT
 unchanged. Defer changes to instruction selection, placement policy and
 linking. Do not retain analysis state across output requests.
 
+## Implementation status
+
+[Standalone results](benchmarks/6502-incremental-callee-analysis/README.md) qualify incremental analysis
+inside Strict and Estimated. B remains the compiler default. The private
+`ACTIONC_MIR6502_ANALYSIS` setting selects `fresh`, `identical` or
+`incremental` for controlled comparisons. The last is the normal mode
+for procedure trials. Tracing cannot select a mode.
+
+| Slices | Result |
+|---|---|
+| 1–2 | [Request census](../src/mir6502/analysis/known_callees/census.rs) covers disabled regional traces. [Fixed replay](../src/mir6502/selection/fixed/workload.rs) checks the fresh oracle independently of the journal. |
+| 3–4 | [Prepared revisions](../src/mir6502/selection/revisions.rs) bind one immutable winner to a request. Three distinct sibling proposals require four full solves in identical mode. |
+| 5–7 | [Rewrite transfers](../src/mir6502/analysis/known_callees/incremental.rs) rebuild direct reads from both typed bodies, including blocked calls. Cycles or incomplete coverage use fresh rounds. |
+| 8–9 | The captured comparison passed Fixed replay under both policies. Rejection following analysis, validation or linking preserves the winner for the next trial. |
+| 10 | Extended the check to the core tail, rebinding, late selectors, cleanup and remaining regional trials. The direct dependency work was under 0.2% of visits. Defer a separate X-only scheduling index. |
+| 11–12 | [Paired releases](benchmarks/6502-incremental-callee-analysis/README.md#paired-release-times) compare each policy with its own pre-change, fresh and identical controls. The [matrix](benchmarks/6502-incremental-callee-analysis/README.md#correctness-and-coverage) retains both known Strict practice failures. |
+
+The numbered slices below describe the implementation and its acceptance
+criteria. The production check uses complete direct read sets derived
+from the actual candidate, including unknown answers. Recomputing both
+graphs avoids maintaining a second mutable dependency index on rollback.
+The current full-solve fallback covers **any** recursion in either graph.
+The measurements include the cost of those scans.
+
 ## Milestone 1. Locate repeated analysis
 
 ### 1. Count analyses at their actual entry points
@@ -44,10 +68,10 @@ Compare each policy with its own
 | Full game | Estimated | 5 | 1 | 15 |
 
 These are visits to the surrounding pipeline. Measure actual summary
-construction separately. The [exit solver](../src/mir6502/analysis/known_callees.rs#L437-L507)
+construction separately. The [exit solver](../src/mir6502/analysis/known_callees.rs#L465-L544)
 already schedules callers within a solve. Count requests, complete
 bundle builds, rounds and routine evaluations by policy, phase and
-consumer. Distinguish the two sides of a [regional comparison](../src/mir6502/selection/region.rs#L223-L245),
+consumer. Distinguish the two sides of a [regional comparison](../src/mir6502/selection/region.rs#L221-L262),
 [core refreshes](../src/mir6502/materialize/callee_scope.rs), placement
 and late cleanup. Separate checks performed only for diagnostics.
 
