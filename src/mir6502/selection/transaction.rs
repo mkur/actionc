@@ -302,7 +302,7 @@ impl Trace {
     fn can_compete(&self, edit: Edit) -> bool {
         use super::planning::Policy;
         match self.policy {
-            Policy::Reserve => edit == Edit::Placement,
+            Policy::Reserve | Policy::Joint => edit == Edit::Placement,
             _ => true,
         }
     }

@@ -89,6 +89,14 @@ pub(super) fn propose_configured(
     memory: Option<&super::super::analysis::record_bases::MirPhysicalMemory>,
     config: &crate::mir6502::Mir6502Config, origin: u16, trace: &super::super::trace::Trace,
 ) -> Option<MirProgram> {
+    assign(input,selected,memory,config,origin,trace,None)
+}
+
+pub(super) fn assign(
+    input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
+    config: &crate::mir6502::Mir6502Config, origin: u16, trace: &super::super::trace::Trace,
+    joint: Option<&inventory::Requests>,
+) -> Option<MirProgram> {
     let multiple = config.enable_multiple_leaf_call_homes;
     let lifetimes = config.enable_zp_home_lifetimes;
     let acyclic = config.acyclic_call_homes_enabled();
@@ -378,6 +386,9 @@ pub(super) fn propose_configured(
                 candidate.frame.reserve_named_lane(slot);
             }
             changed = true;
+        }
+        if let Some(requests)=joint {
+            changed = requests.choose(input, retained, actual, &mut candidate, changed, trace);
         }
         if changed {
             trace.event("cross-call-candidate", || serde_json::json!({

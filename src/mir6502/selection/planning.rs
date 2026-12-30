@@ -12,12 +12,14 @@ pub(in crate::mir6502) enum Policy {
     Budget,
     Observe,
     Reserve,
+    Joint,
 }
 
 impl Policy {
     pub fn standalone() -> Self {
         match option_env!("ACTIONC_MIR6502_SELECTION") {
             Some("budget") => Self::Budget,
+            Some("joint") => Self::Joint,
             Some("reserve") => Self::Reserve,
             Some("observe") => Self::Observe,
             _ => Self::Established,

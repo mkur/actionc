@@ -253,3 +253,24 @@ fn standalone_home_inventory_observes_without_installing() {
     assert!(work["planning_frame_requests"].as_u64().unwrap()>0);
     assert!(work["planning_cross_requests"].as_u64().unwrap()>0);
 }
+
+#[test]
+fn standalone_joint_placement_prices_only_the_fresh_assignment() {
+    let n=source("CARD FUNC Scan(BYTE POINTER p) WHILE p^ DO p==+1 OD RETURN(p)
+                   CARD FUNC Hold(CARD keep) Scan(1536) RETURN(keep+1)
+                   PROC Main() Hold(1) RETURN");
+    let cfg=Mir6502Config { enable_small_leaf_inlining:false,..Mir6502Config::optimized() };
+    let run=|policy| {
+        let session=Mir6502Trace::default();
+        let mut t=budget(session.context());
+        t.policy=policy;
+        let output=mir::generate_request(&n, 0x41c7,&cfg,Runtime::Standalone,&t).unwrap();
+        (output,session.manifest()["work"].clone())
+    };
+    let (_,work)=run(planning::Policy::Joint);
+    assert!(work["planning_home_choices"].as_u64().unwrap()>0);
+    assert_eq!(work["core_entry_placement"],1);
+    assert_eq!(work["placement_relocation_replays"],1);
+    assert_eq!(work["plan_layout_solves"],2);
+    assert_eq!(work["byte_encodings"],1);
+}

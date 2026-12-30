@@ -212,7 +212,7 @@ impl Trace {
         let planned = runtime == crate::runtime::Runtime::Standalone
             && match option_env!("ACTIONC_MIR6502_SELECTION") {
                 None => option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") != Some("1"),
-                Some("plan" | "budget" | "observe" | "reserve") => true,
+                Some("plan" | "budget" | "observe" | "reserve" | "joint") => true,
                 Some(_) => false,
             };
         let policy = if planned { super::selection::planning::Policy::standalone() } else { Default::default() };
@@ -231,7 +231,7 @@ impl Trace {
         if context.planned && let Some(s) = &context.session {
             s.state.borrow_mut().selection_policy = Some(format!("{:?}", context.policy));
         }
-        if matches!(context.policy, super::selection::planning::Policy::Budget | super::selection::planning::Policy::Reserve) {
+        if !matches!(context.policy, super::selection::planning::Policy::Established | super::selection::planning::Policy::Observe) {
             context.transaction = Some(Rc::default());
         }
         context

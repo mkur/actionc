@@ -85,8 +85,11 @@ pub(super) fn select_output(
     }
     let selected = if trace.transaction.is_some() {
         use super::selection::transaction::{Edit, Proposal};
+        let collect = if trace.policy == super::selection::planning::Policy::Joint {
+            inventory::joint
+        } else { consolidation::inventory };
         if trace.may_try(Edit::Placement)
-            && let Some((proposal, stage)) = consolidation::inventory(
+            && let Some((proposal, stage)) = collect(
                 &initial, config, &resume.core.checkpoint.input.config, &shares, origin, trace)
             && trace.permit(|| Proposal::new(Edit::Placement, &initial.input, &proposal))
         {

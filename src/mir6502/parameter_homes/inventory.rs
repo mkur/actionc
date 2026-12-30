@@ -96,3 +96,122 @@ impl Requests {
         }
     }
 }
+
+// Evaluate only the binding-dependent part of the expansion. Final cost,
+// call preservation and relocation still belong to the completed image.
+fn benefit(input: &MirProgram, actual: &MirRoutine, candidate: &MirRoutine) -> i64 {
+    let mut gain = 0;
+    for op in actual.blocks.iter().flat_map(|b| &b.ops) {
+        let memory = crate::mir6502::analysis::effects::classify_op(op).memory;
+        for access in memory.direct_reads.iter().chain(&memory.direct_writes) {
+            for offset in 0..access.bytes {
+                gain += match candidate.frame.object_lane(&access.base, offset) {
+                    Some(MirParamLane::Reg(_)) => 2,
+                    Some(MirParamLane::ZeroPage(_)) => 1,
+                    None => 0,
+                };
+            }
+        }
+    }
+    let captures = crate::mir6502::abi::direct_param_capture(candidate).len();
+    gain - captures as i64
+        - crate::mir6502::materialize::displaced_scratch_bytes(
+            input,
+            &actual.frame,
+            &candidate.frame,
+        )
+        .len() as i64
+}
+
+impl Requests {
+    pub fn choose(
+        &self,
+        input: &MirProgram,
+        retained: &MirRoutine,
+        actual: &MirRoutine,
+        candidate: &mut MirRoutine,
+        changed: bool,
+        trace: &Trace,
+    ) -> bool {
+        let Some(request) = self.frames.get(&retained.id) else {
+            return changed;
+        };
+        let mut alternative = retained.clone();
+        if let Some(handoff) = &request.handoff {
+            alternative.frame.parameter_handoff = Some(handoff.clone());
+            alternative.frame.parameter_homes = Some(request.bindings.clone());
+            for slot in &request.reserved {
+                alternative.frame.reserve_named_lane(*slot);
+            }
+        } else {
+            install_bindings(&mut alternative, request.bindings.clone());
+        }
+        if *candidate == alternative {
+            return true;
+        }
+        let leaf = benefit(input, actual, &alternative);
+        let cross = benefit(input, actual, candidate);
+        let prefer_frame = !changed || leaf > cross;
+        trace.event("home-conflict", || {
+            serde_json::json!({
+                "routine":retained.id.0, "frame_estimate":leaf,"cross_estimate":cross,
+                "choice":if prefer_frame {"frame"} else {"cross"},
+                "has_cross_request":self.cross.contains(&retained.id),
+                "users":self.calls.users.get(&retained.id).map_or(0, BTreeSet::len),
+            })
+        });
+        trace.count("planning_home_choices", 1);
+        if prefer_frame {
+            *candidate = alternative;
+        }
+        true
+    }
+}
+
+pub(super) fn joint(
+    reference: &SelectedPlacement,
+    config: &Mir6502Config,
+    core: &Mir6502Config,
+    shares: &fixed_sharing::Candidates,
+    origin: u16,
+    trace: &Trace,
+) -> Option<(MirProgram, &'static str)> {
+    if !config.enable_parameter_home_selection
+        || !config.enable_cross_call_home_selection
+        || !core.acyclic_call_homes_enabled()
+        || !core.enable_zp_home_lifetimes
+        || !shares.is_empty()
+        || abi_only::propose(&reference.input, origin).is_some()
+    {
+        return consolidation::inventory(reference, config, core, shares, origin, trace);
+    }
+    let requests = Requests::collect(reference, config, shares, origin, trace);
+    let actual = &reference.executable;
+    let proposal = cross_call::assign(
+        &reference.input,
+        &actual.program,
+        Some(&actual.memory),
+        core,
+        origin,
+        trace,
+        Some(&requests),
+    )
+    .or_else(|| {
+        (!spills::discover_at(
+            &actual.program,
+            config.enable_multiple_leaf_call_homes,
+            origin,
+        )
+        .is_empty())
+        .then(|| (*reference.input).clone())
+    });
+    let (proposal, stage) = match proposal {
+        Some(p) => (p, "cross-call-homes"),
+        None => (
+            unused::propose(&reference.input)?,
+            "unused-parameter-capture",
+        ),
+    };
+    physical::check_entering_homes(reference, &proposal).ok()?;
+    Some((proposal, stage))
+}
