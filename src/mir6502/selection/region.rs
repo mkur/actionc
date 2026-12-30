@@ -220,7 +220,7 @@ impl Driver {
         }
         trace.count("regional_verified_pairs", 1);
         let old = winner.entering_facts(trace, origin);
-        let new = revisions::candidate_facts(&output);
+        let new = revisions::candidate_facts(&output, winner, &old, trace.transaction.as_ref()?.revisions.mode);
         if trace.counting() {
             let entering = super::interface::publish(winner, origin, &old, trace);
             let leaving = super::interface::publish(&output, origin, &new, trace);

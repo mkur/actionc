@@ -10,11 +10,13 @@ use std::cell::OnceCell;
 pub(in crate::mir6502) enum Mode {
     Fresh,
     Identical,
+    Shadow,
 }
 
 impl Default for Mode {
     fn default() -> Self {
         match option_env!("ACTIONC_MIR6502_ANALYSIS") {
+            Some("shadow") => Self::Shadow,
             Some("identical") => Self::Identical,
             _ => Self::Fresh,
         }
@@ -87,8 +89,16 @@ impl PreparedProgram {
     }
 }
 
-pub(super) fn candidate_facts(output: &MirProgram) -> Summaries {
+pub(super) fn candidate_facts(
+    output: &MirProgram,
+    winner: &PreparedProgram,
+    old: &Summaries,
+    mode: Mode,
+) -> Summaries {
     let _phase = census::phase("candidate");
+    if mode == Mode::Shadow {
+        return old.shadow_rewrite(winner, output);
+    }
     Summaries::analyze_for_rewriting(output)
 }
 
@@ -121,7 +131,7 @@ fn standalone_sibling_proposals_share_only_the_entering_analysis() {
                 .label
                 .push_str(&i.to_string());
             candidate.identify(&t, 0x3000);
-            let fresh = candidate_facts(&candidate);
+            let fresh = candidate_facts(&candidate, &winner, &old, mode);
             candidate.retain_facts(&t, 0x3000, fresh);
             if i == 1 && promote {
                 winner = candidate

@@ -370,8 +370,8 @@ impl MirKnownCalleeSummaries {
         Self::analyze_exit_facts(program, false, Some(program), Some(origin))
     }
 
-    #[track_caller]
-    fn analyze_exit_facts(program: &MirProgram, mutable_return_flags: bool, normal: Option<&MirProgram>, source_home_origin: Option<u16>) -> Self {
+    fn initialize_exit_facts(program: &MirProgram, mutable_return_flags: bool, source_home_origin: Option<u16>)
+        -> (Self, BTreeMap<RoutineId, MirKnownCalleeExitSummary>, BTreeMap<RoutineId, MirRoutine>) {
         let direct_call_targets = program
             .routines
             .iter()
@@ -399,7 +399,7 @@ impl MirKnownCalleeSummaries {
         } else {
             BTreeMap::new()
         };
-        let mut summaries = Self {
+        let summaries = Self {
             mutable_return_flags,
             native_pointer_writes: source_home_origin.is_some(),
             indexed_cell_writers: if source_home_origin.is_some() {
@@ -430,6 +430,13 @@ impl MirKnownCalleeSummaries {
             direct_call_targets,
         };
 
+        (summaries, machine_summaries, capture_views)
+    }
+
+    #[track_caller]
+    fn analyze_exit_facts(program: &MirProgram, mutable_return_flags: bool, normal: Option<&MirProgram>, source_home_origin: Option<u16>) -> Self {
+        let (mut summaries, machine_summaries, capture_views) =
+            Self::initialize_exit_facts(program, mutable_return_flags, source_home_origin);
         let mut work = census::Work { requests: 1, builds: 1, ..Default::default() };
         summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views, &mut work);
         if let Some(origin) = summaries.source_home_origin() {

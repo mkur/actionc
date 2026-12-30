@@ -31,3 +31,101 @@ impl Reads {
         self.calls.users.get(&id).into_iter().flatten().copied()
     }
 }
+
+impl Reads {
+    fn recursive(&self) -> bool {
+        self.calls
+            .components
+            .iter()
+            .any(|ids| ids.len() != 1 || self.calls.callees[&ids[0]].contains(&ids[0]))
+    }
+}
+
+impl MirKnownCalleeSummaries {
+    // The previous program and its plain rewrite bundle are borrowed
+    // together from the immutable winner. No old exit enters the solve
+    // until the new body and every callee exit have been checked.
+    pub(super) fn changed_exits(
+        &self,
+        previous: &MirProgram,
+        program: &MirProgram,
+        work: &mut census::Work,
+    ) -> Result<Self, &'static str> {
+        if previous.globals != program.globals
+            || previous.statics != program.statics
+            || previous.machine_blocks != program.machine_blocks
+            || previous.runtime_helpers != program.runtime_helpers
+        {
+            return Err("shared-inputs");
+        }
+        let old = Reads::collect(previous).ok_or("coverage")?;
+        let next = Reads::collect(program).ok_or("coverage")?;
+        if !old.positions.keys().eq(next.positions.keys())
+            || !old.positions.keys().eq(self.routines.keys())
+            || !old.calls.users.keys().eq(self.direct_call_targets.iter())
+        {
+            return Err("coverage");
+        }
+        if old.recursive() || next.recursive() {
+            return Err("recursive");
+        }
+        let (mut result, machines, _) = Self::initialize_exit_facts(program, false, None);
+        if self.fixed_storage != result.fixed_storage
+            || self.mutable_return_flags
+            || self.native_pointer_writes
+            || !self.entry_flags.is_empty()
+            || !self.handlers.is_empty()
+        {
+            return Err("publication");
+        }
+        work.updates += 1;
+        let mut invalid = BTreeSet::new();
+        for group in &next.calls.components {
+            let id = group[0];
+            let routine = &program.routines[next.positions[&id]];
+            let changed = &previous.routines[old.positions[&id]] != routine;
+            if !machines.contains_key(&id) {
+                if changed || invalid.contains(&id) {
+                    if changed {
+                        work.body += 1;
+                    } else {
+                        work.dependency += 1;
+                    }
+                    #[cfg(test)]
+                    if !census::diagnostic() {
+                        census::VISITS.set(census::VISITS.get() + 1);
+                    }
+                    work.visits += 1;
+                    let mut summary = summarize_mir_routine(routine, &result, None, program);
+                    summary.zn = None;
+                    if summary == self.routines[&id] {
+                        work.equal += 1;
+                    }
+                    result.routines.insert(id, summary);
+                } else {
+                    work.retained += 1;
+                    result.routines.insert(id, self.routines[&id].clone());
+                    continue;
+                }
+            }
+            if result.routines[&id] != self.routines[&id] {
+                invalid.extend(next.users(id));
+            }
+        }
+        Ok(result)
+    }
+
+    pub(in crate::mir6502) fn shadow_rewrite(
+        &self,
+        before: &MirProgram,
+        after: &MirProgram,
+    ) -> Self {
+        let fresh = Self::analyze_for_rewriting(after);
+        let mut work = census::Work::default();
+        if let Ok(result) = self.changed_exits(before, after, &mut work) {
+            census::record("shadow",work);
+            assert_eq!(result, fresh);
+        }
+        fresh
+    }
+}

@@ -233,3 +233,46 @@ fn standalone_callee_reads_replace_equivalent_edges_and_record_absence() {
     p.routines.remove(1);
     assert!(incremental::Reads::collect(&p).is_none());
 }
+
+fn check_change(before: &MirProgram, after: &MirProgram) -> census::Work {
+    let old = MirKnownCalleeSummaries::analyze_for_rewriting(before);
+    let mut work = census::Work::default();
+    let delta = old.changed_exits(before, after, &mut work).unwrap();
+    assert_eq!(delta, MirKnownCalleeSummaries::analyze_for_rewriting(after));
+    assert_eq!(work.body + work.dependency, work.visits);
+    work
+}
+
+#[test]
+fn standalone_callee_diamond_propagates_changed_answers_once() {
+    let mut p = program(vec![
+        routine(7, vec![], MirTerminator::Return),
+        routine(3, vec![call(7)], MirTerminator::Return),
+        routine(2, vec![call(7)], MirTerminator::Return),
+        routine(0, vec![call(2),call(3)], MirTerminator::Return),
+        routine(4, vec![], MirTerminator::Return),
+    ], vec![]);
+    let mut next = p.clone();
+    next.routines[0].blocks[0].ops.push(load(MirReg::X,5));
+    let work = check_change(&p, &next);
+    assert_eq!((work.body,work.dependency,work.retained), (1,3,1));
+    p.routines[0].blocks[0].ops.push(load(MirReg::X,6));
+    let same = check_change(&p, &next);
+    assert_eq!((same.visits,same.equal), (1,1));
+    p.routines[0].blocks[0].ops.push(MirOp::Barrier { effects: Default::default() });
+    assert_eq!(check_change(&p,&next).dependency,3);
+}
+
+#[test]
+fn standalone_callee_redirect_replaces_the_read_even_for_equal_exits() {
+    let p = program(vec![routine(0,vec![],MirTerminator::Return),
+        routine(1,vec![],MirTerminator::Return),routine(2,vec![call(0)],MirTerminator::Return)],vec![]);
+    let mut redirected = p.clone();
+    redirected.routines[2].blocks[0].ops[0]=call(1);
+    assert_eq!(check_change(&p,&redirected).equal,1);
+    for id in 0..2 {
+        let mut edit = redirected.clone();
+        edit.routines[id].blocks[0].ops.push(store(0x700));
+        assert_eq!(check_change(&redirected,&edit).dependency,id);
+    }
+}

@@ -14,6 +14,11 @@ pub(in crate::mir6502) struct Work {
     pub builds: usize,
     pub rounds: usize,
     pub visits: usize,
+    pub updates: usize,
+    pub body: usize,
+    pub dependency: usize,
+    pub equal: usize,
+    pub retained: usize,
 }
 
 type Site = (&'static str, &'static str, &'static str, &'static str, u32);
@@ -32,6 +37,11 @@ impl Census {
             total.requests += row.requests;
             total.builds += row.builds;
             total.visits += row.visits;
+            total.updates += row.updates;
+            total.body += row.body;
+            total.dependency += row.dependency;
+            total.equal += row.equal;
+            total.retained += row.retained;
             total.rounds += row.rounds;
         }
         total
@@ -80,6 +90,7 @@ impl Drop for Request<'_> {
                     self.trace.count("callee_analysis_builds", item.builds);
                     self.trace.count("callee_analysis_rounds", item.rounds);
                     self.trace.count("callee_analysis_visits", item.visits);
+                    self.trace.count("callee_analysis_updates", item.updates);
                 }
             }
         }
@@ -125,6 +136,11 @@ pub(in crate::mir6502) fn record(policy: &'static str, work: Work) {
             row.builds += work.builds;
             row.rounds += work.rounds;
             row.visits += work.visits;
+            row.updates += work.updates;
+            row.body += work.body;
+            row.dependency += work.dependency;
+            row.equal += work.equal;
+            row.retained += work.retained;
         }
         OBSERVER.set(Some(owner));
     }
