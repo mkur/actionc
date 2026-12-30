@@ -97,6 +97,9 @@ impl Frozen {
         let source = &self.checkpoint.input.program;
         let chosen = self.chosen.as_deref().unwrap_or(source);
         let homes = &self.spills;
+        if trace.ordered() {
+            trace.transaction.as_ref().unwrap().structural.validate(&image.program)?;
+        }
         inventory::check_installation(chosen, &image.program, trace)?;
         physical::verify_initial(source, &image.program, &image.memory)?;
         if !homes.is_empty() {

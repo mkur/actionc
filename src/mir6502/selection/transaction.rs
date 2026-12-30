@@ -134,6 +134,7 @@ pub(in crate::mir6502) struct Transaction {
     pub(in crate::mir6502) reservations: std::cell::RefCell<crate::mir6502::parameter_homes::pressure::Reservations>,
     pub(in crate::mir6502) inline: std::cell::RefCell<Vec<super::materialize::inlining::replay::Proof>>,
     pub(in crate::mir6502) procedures: std::cell::RefCell<Option<super::materialize::procedure::Store>>,
+    pub(in crate::mir6502) structural: StructuralChecks,
     pub(in crate::mir6502) schedule: std::cell::RefCell<super::procedure::Plan>,
     pub(in crate::mir6502) work: std::cell::RefCell<super::work::Work>,
     pub(in crate::mir6502) prefix: std::cell::RefCell<Option<crate::mir6502::emit::plan::Prefix>>,
@@ -156,6 +157,22 @@ pub(in crate::mir6502) struct Transaction {
     pub(in crate::mir6502) capture_batch: Cell<Option<bool>>,
     #[cfg(test)]
     pub(super) fault: Cell<Option<&'static str>>,
+}
+
+type PhysicalCheck = Box<dyn Fn(&MirProgram) -> bool>;
+
+#[derive(Default)]
+pub(in crate::mir6502) struct StructuralChecks(std::cell::RefCell<Vec<PhysicalCheck>>);
+
+impl StructuralChecks {
+    pub fn retain(&self, check: impl Fn(&MirProgram) -> bool + 'static) {
+        self.0.borrow_mut().push(Box::new(check));
+    }
+
+    pub fn validate(&self, program: &MirProgram) -> Permission {
+        require(self.0.borrow().iter().all(|check| check(program)),
+            "structural choice lost its physical proof")
+    }
 }
 
 type Permission = Result<(), Vec<MirDiagnostic>>;

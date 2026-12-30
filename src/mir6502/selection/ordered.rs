@@ -10,12 +10,14 @@ pub(super) fn prepare(
     origin: u16,
     trace: &Trace,
 ) -> Result<(), Vec<MirDiagnostic>> {
+    let checks = &trace.transaction.as_ref().unwrap().structural;
     for &family in families {
         if !family.enabled(config) {
             continue;
         }
         let changed = match family {
             Family::Motion => materialize::loop_motion::plan(input),
+            Family::Comparison => materialize::comparison_loops::plan(input, origin, checks),
             Family::Scalar => materialize::scalar_captures::plan(input, config, origin),
             Family::Captured => materialize::captured_comparisons::plan(input, trace)?,
             _ => continue,
