@@ -283,14 +283,14 @@ impl Driver {
         if trace.ordered() && let Some(leaves) = census.take() {
             materialize::inlining::plan::apply(&mut program, leaves, config, origin, trace)?;
         }
-        if trace.ordered() {
-            ordered::prepare(&mut program, families, config, origin, trace)?;
-        }
         let mut ordinary = config.clone();
         for &family in families {
             if family.enabled(config) {
                 family.configure(&mut ordinary, None);
             }
+        }
+        if trace.ordered() {
+            ordered::prepare(&mut program, families, config, &mut ordinary, origin, trace)?;
         }
         let mut selected = self.fixed(
             program,
@@ -315,7 +315,7 @@ impl Driver {
         // baseline. Each still owns exactly one slot and its normal checks.
         let mut competing_copy: Option<(PreparedProgram, String, Vec<Witness>)> = None;
         for (index, &family) in families.iter().enumerate() {
-            if !family.enabled(config) || (trace.ordered() && matches!(family, Family::Motion | Family::Comparison | Family::Scalar | Family::Captured)) {
+            if !family.enabled(config) || (trace.ordered() && matches!(family, Family::Motion | Family::Comparison | Family::Call | Family::Scalar | Family::Captured)) {
                 continue;
             }
             trace.discovered(Edit::Core(family));
