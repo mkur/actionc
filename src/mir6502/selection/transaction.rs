@@ -281,6 +281,7 @@ impl Trace {
                 // Row address and SArgs change storage or helper inventory.
                 // CheckedRanges needs an external range projection at replay.
                 Edit::Core(Family::Motion)
+                    | Edit::Core(Family::Comparison)
                     | Edit::Core(Family::Captured)
                     | Edit::Cleanup
                     | Edit::Late(
