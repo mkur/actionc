@@ -5,6 +5,8 @@ pub(in crate::mir6502) mod replay;
 pub(super) mod direct;
 #[path = "inlining_observation.rs"]
 mod observation;
+#[path = "inlining_estimate.rs"]
+mod estimate;
 use std::collections::BTreeMap;
 
 use super::inlining_cost::{Image, saving};
@@ -755,6 +757,15 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         if let Some(plan) = &mut plan {
             observation::prove(&current, caller_id, &census, origin, plan, trace);
         }
+        trace.event("inline-planning-estimate", || {
+            let prediction = estimate::estimate(&current.routines[caller_index], leaf, count, plan.as_ref());
+            serde_json::json!({
+                "caller": caller_id.0, "callee": callee_id.0,
+                "growth": prediction.map(|p| p.growth),
+                "reserve": prediction.map(|p| p.reserve),
+                "cycles": prediction.map(|p| p.cycles)
+            })
+        });
         if !requested && let Some(image) = &baseline_image {
             let allowance = remaining_growth(
                 growth_budget(config.optimization_goal, false),
