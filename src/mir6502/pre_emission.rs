@@ -3,6 +3,11 @@
 use super::{MirDiagnostic, MirPhase, MirProgram, verify};
 use std::cell::{Cell, OnceCell};
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static VERIFICATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
 /// Verification can succeed even when a later emission or fixup fails.
 #[derive(Default)]
 struct Evidence {
@@ -130,6 +135,8 @@ impl<'a> PreEmission<'a> {
     pub fn verify(&self) -> Result<(), Vec<MirDiagnostic>> {
         let verified = &self.evidence().verified;
         if !verified.get() {
+            #[cfg(test)]
+            VERIFICATIONS.update(|count| count + 1);
             verify::verify_with_binding_phase(self.program, MirPhase::PreEmission, true, self.origin, self.homes.as_deref())?;
             verified.set(true);
         }
@@ -205,9 +212,11 @@ mod tests {
         };
         let input = PreEmission::new(&p, 0x3000);
         assert!(!input.evidence().verified.get());
+        let before = VERIFICATIONS.get();
         input.verify_prepared().unwrap();
         assert!(input.evidence().verified.get());
         input.verify().unwrap();
+        assert_eq!(VERIFICATIONS.get(), before + 1);
         assert!(!PreEmission::new(&p, 0x3100).evidence().verified.get());
         assert!(
             !PreEmission::new(&p.clone(), 0x3000)
@@ -258,6 +267,7 @@ mod tests {
         let invalid = LateProgram::new(p.clone(), 0x3000);
         let fresh =
             verify::verify_program_at_origin(&p, MirPhase::PreEmission, 0x3000).unwrap_err();
+        let before = VERIFICATIONS.get();
         for _ in 0..2 {
             let input = invalid.view();
             assert_eq!(input.verify().unwrap_err(), fresh);
@@ -265,6 +275,7 @@ mod tests {
             assert!(!input.measured());
             assert!(!input.evidence().verified.get());
         }
+        assert_eq!(VERIFICATIONS.get(), before + 4);
         // Each failed verification charged an invocation, neither started layout.
         assert_eq!(counts.borrow()["emission_invocations"], 7);
         assert_eq!(counts.borrow()["layout_solves"], 5);
@@ -280,5 +291,24 @@ mod tests {
             invalid.view().verify_prepared().unwrap_err(),
             crate::mir6502::phase_diagnostics("pre-emission", fresh)
         );
+    }
+
+    #[test]
+    #[ignore = "requires full standalone TN and Mr. Robot assets"]
+    fn standalone_count_verification_handoffs() {
+        use crate::{mir6502, runtime::Runtime};
+
+        mir6502::selection::fixed::workload::applications(|name, input, config, origin| {
+            VERIFICATIONS.set(0);
+            let output = mir6502::generate_output_with_config_and_runtime(
+                input,
+                origin,
+                config,
+                Runtime::Standalone,
+            )
+            .unwrap();
+            let size = crate::codegen::format_load_file(&output).len();
+            println!("{name},{size},{}", VERIFICATIONS.get());
+        });
     }
 }
