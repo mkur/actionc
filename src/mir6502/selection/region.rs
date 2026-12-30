@@ -166,7 +166,21 @@ impl Driver {
         trace.count("regional_verified_pairs", 1);
         let old = Summaries::analyze_for_rewriting(winner);
         let new = Summaries::analyze_for_rewriting(&output);
-        if trace.counting() { super::interface::publish(&output, origin, &new, trace); }
+        if trace.counting() {
+            let entering = super::interface::publish(winner, origin, &old, trace);
+            let leaving = super::interface::publish(&output, origin, &new, trace);
+            let mut reads = super::dependencies::Dependencies::from_calls(&old_graph);
+            if family == Family::Inline {
+                for &caller in &ids {
+                    for &target in &old_graph.callees[&caller] {
+                        if !new_graph.callees[&caller].contains(&target) {
+                            reads.copy(caller, target);
+                        }
+                    }
+                }
+            }
+            reads.changes(winner, &output, &entering, &leaving, trace);
+        }
         old.contracts_preserved_by(&output, &new).ok()?;
         if !old.entry_inputs_preserved_by(&output, &new) {
             return None;

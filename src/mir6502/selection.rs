@@ -15,6 +15,7 @@ mod region;
 mod inventory;
 mod work;
 mod interface;
+mod dependencies;
 mod deferred;
 use transaction::{Edit, Proposal};
 
