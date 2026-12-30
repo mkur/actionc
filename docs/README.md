@@ -303,6 +303,9 @@ crowding the active reference set.
   - [Standalone qualification](benchmarks/6502-procedure-compilation/README.md)
     with one-build measurements for Strict and Estimated, code quality
     checks and the decision to keep the established search.
+  - [Incremental callee analysis plan](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
+    for sharing summaries across trials, revisiting affected callers
+    and checking each result against fresh analysis.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

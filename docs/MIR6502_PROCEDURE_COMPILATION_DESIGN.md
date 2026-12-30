@@ -45,9 +45,18 @@ certificates below describe the target design. See the
 [implementation status](MIR6502_PROCEDURE_COMPILATION_IMPLEMENTATION_PLAN.md#implementation-status)
 for the remaining evidence.
 
+The next experiment is [incremental callee analysis across trials](#incremental-callee-analysis-across-trials).
+The [implementation plan](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md)
+starts with repeated comparisons against an unchanged winner.
+With Estimated at `-O2`, [callee work](benchmarks/6502-procedure-compilation/candidate-profile.csv)
+accounted for 632 of 1,374 worker samples on TN. Expansion dominated
+full Mr. Robot at 1,255 of 2,842 samples. These shares identify where
+to measure. Only part of that work may be reusable.
+
 ## What the experiment exposed
 
-The [bounded driver](../src/mir6502/selection.rs) materializes a reference
+In the [earlier placement-first experiment](benchmarks/6502-whole-program-planning/README.md),
+the [bounded driver](../src/mir6502/selection.rs) materializes a reference
 and freezes its layout before trying inline groups. The
 [regional evaluator](../src/mir6502/selection/region.rs) closes a change
 over callees from both versions, reproduces the old expansion, expands
@@ -69,13 +78,6 @@ show real late wins. They also show that all substantial inputs needed
 the second build. The [candidate records](benchmarks/6502-whole-program-planning/estimates.csv)
 lack comparable path costs across families. Reordering candidates can
 change which optimization survives while leaving the conflict intact.
-Profiling is still needed to attribute elapsed time to individual costs.
-
-The useful precedent from [Oscar64](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md#what-to-borrow-from-oscar64)
-is the order of decisions. Update calls after inlining, plan argument
-storage on the resulting graph and iterate on instructions within a
-procedure. Use actionc's own legality rules and measured cost evidence.
-We have no equivalent Oscar64 timing or code-quality comparison.
 
 ## Order of decisions
 
@@ -105,10 +107,12 @@ unavailable, keep the ordinary binding or decline the dependent edit.
 
 ### Plan calls before assigning homes
 
+Borrow [Oscar64's order of decisions](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md#what-to-borrow-from-oscar64).
 Visit [call graph](../src/mir6502/selection/graph.rs) components from
-callees to callers. Preserve inline preferences, eligibility, recursion
-exclusions and growth limits. Give every candidate a stable owner, body
-revision and typed site. Visit a group once in deterministic order.
+callees to callers. Preserve actionc's inline preferences, eligibility,
+recursion exclusions and growth limits. Give every candidate a stable
+owner, body revision and typed site. Visit a group once in deterministic
+order.
 
 When an inline group enters the plan, replace the call edges at its
 actual sites, incorporate the copied calls and effects, update argument
@@ -117,6 +121,12 @@ exported or otherwise reachable body even after its last direct call
 disappears. Charge a removed helper or body once, only on actual removal.
 Keep the [copy and scalar capture conflict](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md#a-conflict-between-copy-forwarding-and-scalar-captures)
 explicit. A proposed edit cannot erase the evidence for an earlier one.
+
+Follow [Oscar64's caller updates](https://github.com/drmortalwombat/oscar64/blob/f7bd3d5fccb34a0303fc542d67bb71c17069d1d8/oscar64/GlobalAnalyzer.cpp#L243-L281)
+and [GCC's summary updates after inlining](https://codebrowser.dev/gcc/gcc/ipa-fnsummary.cc.html#47).
+The caller now owns the copied operations. Recompute its effects with
+the actual arguments and bindings. Retain the dependency on the copied
+body even when the last direct edge disappears.
 
 For recursion, solve conservative summaries for the component and keep
 ordinary bindings wherever re-entry is unresolved. Unknown call targets,
@@ -154,6 +164,9 @@ on the final map. A later procedure cannot silently take another's slot.
 
 [LLVM-MOS scores uses in machine code](https://github.com/llvm-mos/llvm-mos/blob/5421e27274f30e0ec55924a832133dc0df6bc1ff/llvm/lib/Target/MOS/MOSZeroPageAlloc.cpp#L478-L640)
 and [tracks demand through the call graph](https://github.com/llvm-mos/llvm-mos/blob/5421e27274f30e0ec55924a832133dc0df6bc1ff/llvm/lib/Target/MOS/MOSZeroPageAlloc.cpp#L802-L892).
+Track both directions of dependence. A caller's new reservation can
+move a callee's slots. A callee's new demand can change the caller's
+peak even when its register and memory guarantees remain identical.
 For actionc, compare the peak simultaneous demand before and after each
 proposed assignment. Count live caller bytes across a call. Allow private
 bytes of sequential sibling calls to overlap only with a lifetime proof.
@@ -209,25 +222,104 @@ calls, implicit helpers and machine blocks. A caller may keep X across
 a call if the ABI permits it and preservation is certified. The same
 call can still be a memory barrier.
 
+[LLVM's register usage propagation](https://llvm.org/doxygen/RegUsageInfoPropagate_8cpp_source.html#l00012)
+uses a callee's register mask from actual allocation at the caller's
+call site. For MIR6502, a consumer that keeps X live across a call must
+record the particular preservation guarantee and its evidence. A later
+helper or spill that clobbers X requires rechecking that caller even
+when the source-level signature is unchanged.
+
 Invalidate users of a broken promise before publishing the replacement.
 More precise facts may help later callers without reopening earlier
 decisions. Never justify a cycle of assumptions using the proposed
 bodies themselves. Reuse the [existing compatibility rules](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#compatibility-between-old-and-new-guarantees)
 and [known-callee analyses](../src/mir6502/analysis/known_callees.rs).
 
+### Incremental callee analysis across trials
+
+The [exit solver](../src/mir6502/analysis/known_callees.rs#L437-L507)
+already schedules affected callers **within one solve** for rewriting
+and origin-specific source homes. Every new solve starts with all
+non-machine routines pending. The [core scope](../src/mir6502/materialize/callee_scope.rs#L16-L58)
+can reuse its last result for an identical program. The
+[regional evaluator](../src/mir6502/selection/region.rs#L223-L245)
+computes summaries for both the winner and the proposal before it
+compares them. Its dependency records currently serve diagnostics.
+
+Give the [request transaction](../src/mir6502/selection/transaction.rs)
+one MIR6502 analysis manager. Keep the current winner's immutable
+summaries and dependencies available to every trial. Start by computing
+the winner's rewrite summaries once for all proposals against that
+revision. Validate each candidate afresh at the
+[existing rewrite boundary](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#frozen-summaries-during-a-rewrite-batch).
+No general pass manager or cache across compiler invocations is needed.
+
+**Reuse a result only when its input revision and policy match.** Use
+typed routine and revision IDs backed by immutable inputs. Allocate
+distinct revisions to sibling trials even after rollback. A lookup
+should require no whole-program clone or scan. Track the MIR phase,
+effective settings, ABI, bindings, fixed storage and aliases, machine
+and helper definitions, call inventory and any origin or handler
+context the analysis reads.
+Keep [rewriting, immutable exits, residence and source homes](../src/mir6502/analysis/known_callees.rs#L344-L363)
+separate. For example, a successful-return footprint cannot answer a
+rewrite query that includes terminal paths. Cache the complete bundle,
+including entry evidence and shared facts. A matching exit table alone
+is insufficient.
+
+**For a changed candidate**, start with rewrite summaries for acyclic
+direct calls. Run the following algorithm alongside an independent
+fresh solve.
+
+1. Stage changed bodies, bindings and graph edges privately. Use both
+   the old and new reverse edges so a removed call still invalidates its
+   former users. Recompute affected call graph components after a split
+   or merge. Include direct calls hidden by a current analysis blocker.
+2. Reanalyze each changed producer from its new inputs. Visit callees
+   before callers and coalesce repeated requests. Track dependencies
+   even when a query returns unknown. Replace the producer's dependency
+   records on every recomputation. For example, redirecting a call to
+   an equivalent callee changes which future edits matter.
+3. Compare the staged facts with the previous answers in the
+   same domain. Follow [rustc's red-green principle](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation-in-detail.html#improving-accuracy-the-red-green-algorithm).
+   An unchanged answer stops propagation along that dependency. A
+   changed answer schedules its consumers, even when a stronger fact
+   still satisfies a prior guarantee. Independent changes to a caller's
+   own inputs still require work.
+4. Check the [prior guarantees](MIR6502_CALL_FACT_CONTRACT_DESIGN.md#compatibility-between-old-and-new-guarantees)
+   and entry requirements before accepting the candidate. A current
+   summary can still break an earlier caller rewrite. Replay that
+   decision or reject the change. Commit the program, summaries and
+   reverse dependencies together. Discard a rejected trial's changes
+   while retaining the winner and charging all work.
+
+For an affected recursive component, use the existing fresh solve
+until component-local solving reproduces its initial conditions,
+simultaneous rounds and iteration limit. Never seed a cycle with its
+old guarantees. Use fresh analysis for incomplete dependencies or
+untracked changes to shared facts. Preserve the existing conservative
+rules for opaque calls, machine blocks, indexed writes through
+descendants and the second solve after handler discovery. A fresh
+analysis cannot authorize an extra materialization or layout solve.
+
 ### Dependencies and invalidation
 
-Every optimization declares the facts it reads and the facts its edits
-invalidate or preserve. Track reverse users of contracts, copied bodies,
-block entry state, bindings, helpers, addresses and timing. Start with
-equality of the whole relevant contract where a finer query is unavailable.
+[LLVM's analysis manager](https://blog.llvm.org/posts/2021-03-26-the-new-pass-manager/)
+lets transformations declare which analyses they preserve.
+[LLVM's Attributor](https://llvm.org/doxygen/Attributor_8h_source.html#l00028)
+records dependencies as one property queries another. Apply both ideas
+to MIR6502. Each edit declares what it preserves. Analysis queries
+record what they read independently of tracing. Track reverse users of
+contracts, copied bodies, block entry state, bindings, helpers,
+addresses and timing. Compare the whole relevant contract until the
+query records precisely which facts it consumed.
 Missing input dependencies prevent reuse. Treat unclassified effects of
 an edit as invalidating the affected analyses. A routine ID or hash alone
 cannot validate a result.
 
 | Change | Minimum required work |
 |---|---|
-| Callee body changes, consumed guarantees hold | Compile the callee and revisit callers that copied its body. Relink affected references. |
+| Callee body changes, consumed facts are equal | Reanalyze the callee and revisit callers that copied its body. Relink affected references. |
 | A callee may now write a previously preserved byte | Invalidate callers relying on that exclusion, including forwarded values and cleanup proofs. Propagate changed guarantees to their users. |
 | A call disappears | Update edges, live-across-call values, body and helper users, reservations and affected callers. |
 | An object moves within the same addressing class | Patch its references. Recheck physical overlap, timing and any decision depending on its exact address. |
@@ -239,6 +331,15 @@ unchanged procedures shared and store replacements by ID. Coalesce
 overlapping invalidations before compiling. If a dependency cannot be
 bounded, classify the affected decision as global or decline it. Never
 assume an opaque callee preserves state because its body stayed unchanged.
+
+For example, suppose `Main` calls `Print` and `Draw`, and both call
+`Putchar`. An edit to `Putchar` with identical published facts stops
+there for ordinary calls. An inlined copy still needs review. Once
+individual queries are tracked, loss of X preservation revisits `Print`
+if it relied on X. A `Draw` decision that consumed only unchanged memory
+facts survives. If `Print` still publishes the same interface after
+repair, this path causes no further analysis of `Main`. Address and
+timing checks follow their own dependencies.
 
 ### Recover a local edit within its procedure
 
@@ -445,6 +546,27 @@ cycle saving. Schedule a follow-up only when its input facts can have
 changed, with a conservative fallback for incomplete dependencies.
 
 ## Evidence required before changing the default
+
+### Qualify reuse with fixed choices
+
+Qualify reuse independently of selection policy. Extend the
+[Fixed workload replay](../src/mir6502/selection/fixed/workload.rs)
+on both standalone `-O2` controls. Compare each incremental result
+against a fresh analysis of the same candidate and policy, including
+unknowns, entry requirements, preservation verdicts and rejected
+trials. The fresh run must have no access to the cache. Inject a stale
+dependency, change a copied body, remove a call, create and break a
+cycle, and reject a trial before a sibling uses the same winner.
+Require identical decisions and artifacts. Keep the independent guard
+until the covered cases qualify under the call fact contract.
+
+Count complete analyses, identical-input hits, routines revisited by
+cause, propagation stopped on equal answers and conservative rebuilds.
+Measure time and allocations with the same choices, outside the
+differential run. Report lowering, analysis, selection and linking
+separately so fewer summary visits cannot hide more work elsewhere.
+
+### Qualify the complete pipeline
 
 1. **Hold choices fixed.** Feed identical decisions and bindings to
    independent complete compilation and procedure compilation. Require

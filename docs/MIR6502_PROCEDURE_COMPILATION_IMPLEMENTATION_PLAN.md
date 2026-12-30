@@ -576,8 +576,9 @@ and 1.957 s for Estimated. Neither policy reached either time target.
 The experimental work limits remain unchanged.
 
 The [work measurements](benchmarks/6502-procedure-compilation/README.md#what-counts-as-one-build)
-point to the next experiment. Hold choices fixed and reuse the result
-of interprocedural analysis only where all consumed facts still match.
+motivate the [incremental callee analysis plan](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md).
+Hold choices fixed. Reuse interprocedural analysis only where all
+consumed facts still match.
 Check changed calls, bindings and helper effects against fresh analysis.
 Measure that saving separately from changes to placement policy.
 
