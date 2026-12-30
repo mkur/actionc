@@ -1,0 +1,5 @@
+case,goal,build,xex,end,sha256,vm,cycles,median,rss_kib,requests,bytes,peak,materializations,routines_lowered,plan_form_passes,plan_layout_solves,plan_layout_iterations,byte_encodings,sizing_walks,proof_replays,fallbacks
+tn-standalone,O2,B,9182,0x5ab2,a11acd10c3659c0522091c421c2967a948217be9b54bf169934cbd85275ef391,pass,directory=638758 swap=874 copy1=35789 copy2=234365,,,,,,3,291,24,24,48,3,0,22,0
+tn-standalone,O2,C,9917,0x5d91,61a862d250bea5e6c5816306b85d165658348e4c7092669fe68b6aa8367ecc08,pass,directory=892431 swap=890 copy1=39262 copy2=267876,,,,,,2,194,2,2,4,1,0,0,0
+robot-full,O2,B,25170,0x93ae,f5d5a7f451cc944349321f406765076b377a49b7e519c0d39ff249098133e3cb,pass,play=3652 draw=9192,,,,,,10,1010,44,44,88,3,0,31,0
+robot-full,O2,C,27186,0x9b8e,b34ed73ed05812a0f1fc9d7066e93f11aa04046fdbe802a6c3e7eee2a4a1ca7e,fail,,,,,,,2,202,2,2,4,1,0,0,0
