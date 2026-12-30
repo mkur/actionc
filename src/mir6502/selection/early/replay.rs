@@ -31,7 +31,15 @@ fn bind(
         .expect("private replay");
     let reject = |reason| vec![MirDiagnostic::routine("<replay>", reason)];
     if !trace
-        .early(|r| r.core_plan == Some(true) && r.ordinary_plan == Some(true))
+        .early(|r| {
+            r.core_plan == Some(true)
+                && if r.early {
+                    r.ordinary_plan.is_none()
+                        && current_plan(trace, resume.core.checkpoint.resolved(), origin)
+                } else {
+                    r.ordinary_plan == Some(true)
+                }
+        })
         .unwrap_or_default()
         || trace.policy != Policy::Estimated
         || !trace.may_try(Edit::Placement)
@@ -101,17 +109,24 @@ pub(super) fn check(trial: &Attempt, run: &Study, trace: &Trace) {
 pub(super) fn compare(nir: &crate::nir::NirProgram, config: &Mir6502Config, origin: u16) {
     let (control, expected) = capture(nir, config, origin);
     let trial = control.winner().unwrap();
-    let mut study = Study::default();
-    study.replay = Some(trial.choice.clone());
-    let (actual, output, trace) = execute(nir, config, origin, study, Trace::disabled()).unwrap();
-    assert_eq!(actual.entries, [[1; 3]; 2]);
-    check(trial, &actual, &trace);
-    assert!(control.final_program == actual.final_program);
-    assert!(expected == output);
+    for early in [false, true] {
+        let mut study = Study {
+            early,
+            ..Default::default()
+        };
+        study.replay = Some(trial.choice.clone());
+        let (actual, output, trace) =
+            execute(nir, config, origin, study, Trace::disabled()).unwrap();
+        assert_eq!(actual.entries, [[usize::from(!early); 3], [1; 3]]);
+        assert!(control.bound_core.is_some() && control.bound_core == actual.bound_core);
+        check(trial, &actual, &trace);
+        assert!(control.final_program == actual.final_program);
+        assert!(expected == output);
+    }
 }
 
 #[test]
-fn standalone_early_placement_late_matches_estimated() {
+fn standalone_early_placement_both_match_estimated() {
     let (n, cfg) = example();
     compare(&n, &cfg, 0x41c7);
 }
@@ -177,4 +192,83 @@ fn standalone_early_placement_requires_reservations_and_both_maps() {
         mir::parameter_homes::verify_relocation(&old, new, &trial.ordinary.input, &removed)
             .is_err()
     );
+}
+
+#[test]
+fn standalone_early_placement_never_retries_failed_binding() {
+    let (n, cfg) = example();
+    let (control, _) = capture(&n, &cfg, 0x41c7);
+    let choice = &control.winner().unwrap().choice;
+    for point in ["reserved", "allocated", "symbolic"] {
+        let session = mir::trace::Mir6502Trace::default();
+        let mut trace = session.context();
+        let tx = std::rc::Rc::new(transaction::Transaction::default());
+        trace.transaction = Some(tx.clone());
+        tx.fault.set(Some(point));
+        let study = Study {
+            early: true,
+            replay: Some(choice.clone()),
+            ..Default::default()
+        };
+        let errors = execute(&n, &cfg, 0x41c7, study, trace).err().unwrap();
+        assert_eq!(errors[0].message, point);
+        assert!(tx.fault.get().is_none());
+        let run = tx.early.take().unwrap();
+        assert_eq!(run.entries, [[0; 3]; 2]);
+        assert!(run.candidate.is_none());
+        let w = &session.manifest()["work"];
+        assert_eq!(w["plan_layout_solves"], 1);
+        assert_eq!(
+            w["procedure_binding_trials"].as_u64().unwrap_or_default(),
+            u64::from(point != "reserved")
+        );
+    }
+}
+
+#[test]
+fn standalone_early_placement_refuses_stale_forms_and_busy_budget() {
+    let (n, cfg) = example();
+    let (control, _) = capture(&n, &cfg, 0x41c7);
+    let choice = &control.winner().unwrap().choice;
+    for stale in [true, false] {
+        let mut trace = Trace::disabled();
+        trace.planned = true;
+        trace.policy = Policy::Estimated;
+        let tx = std::rc::Rc::new(transaction::Transaction::default());
+        trace.transaction = Some(tx.clone());
+        tx.early.replace(Some(Study {
+            early: true,
+            replay: Some(choice.clone()),
+            ..Default::default()
+        }));
+        let core = mir::prepare_emission_core(
+            mir::lower_program(&n).unwrap(),
+            0x41c7,
+            &cfg,
+            Runtime::Standalone,
+            &trace,
+        )
+        .unwrap();
+        if stale {
+            tx.plans.borrow_mut().clear();
+        } else {
+            trace.policy = Policy::Joint;
+            assert!(tx.admit(
+                Proposal::new(
+                    Edit::Placement,
+                    &choice.checkpoint.input.program,
+                    &choice.proposal
+                ),
+                &trace
+            ));
+            trace.policy = Policy::Estimated;
+            assert!(!trace.may_try(Edit::Placement));
+        }
+        let resume = Resume {
+            core: core.core.unwrap(),
+            range_source: core.range_source,
+        };
+        assert!(bind(&n, &resume, &cfg, 0x41c7, Runtime::Standalone, &trace).is_err());
+        assert_eq!(tx.early.take().unwrap().entries, [[0; 3]; 2]);
+    }
 }

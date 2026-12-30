@@ -125,6 +125,8 @@ pub(in crate::mir6502) fn place_procedures(
     let mut core =
         materialize::rebind_procedures(candidate.clone(), &checkpoint.input, origin, trace)?;
     super::super::runtime::resolve_helpers(&mut core, runtime)?;
+    #[cfg(test)]
+    trace.early(|run| run.bound_core = Some(core.clone()));
     let bound = PreEmission::after_resolution(&core, origin, trace)?;
     #[cfg(test)]
     trace.inject_failure("allocated")?;

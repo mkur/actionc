@@ -11,8 +11,9 @@ use std::{collections::BTreeMap, sync::Arc};
 pub(in crate::mir6502) mod replay;
 
 impl Trace {
-    pub(in crate::mir6502) fn fixed_late(&self) -> bool {
-        self.early(|r| r.replay.is_some()).unwrap_or_default()
+    pub(in crate::mir6502) fn fixed_placement(&self, early: bool) -> bool {
+        self.early(|r| r.replay.is_some() && r.early == early)
+            .unwrap_or_default()
     }
 
     pub(in crate::mir6502) fn early<T>(&self, f: impl FnOnce(&mut Study) -> T) -> Option<T> {
@@ -89,7 +90,9 @@ pub(in crate::mir6502) struct Study {
     pub binding: bool,
     core_plan: Option<bool>,
     pub ordinary_plan: Option<bool>,
+    early: bool,
     replay: Option<Arc<Choice>>,
+    pub bound_core: Option<MirProgram>,
     candidate: Option<Executable>,
     trials: Vec<Attempt>,
     pub guarded: bool,
@@ -183,7 +186,7 @@ fn execute(
 ) -> std::result::Result<(Study, crate::codegen::CodegenOutput, Trace), Vec<MirDiagnostic>> {
     trace.planned = true;
     trace.policy = Policy::Estimated;
-    trace.transaction = Some(Default::default());
+    trace.transaction.get_or_insert_with(Default::default);
     let state = &trace.transaction.as_ref().unwrap().early;
     state.replace(Some(study));
     let output = mir::generate_request(nir, origin, cfg, Runtime::Standalone, &trace)?;

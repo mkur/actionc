@@ -681,11 +681,18 @@ fn select_lowered_image(
     byte_products::select(
         input, config, trace,
         |mir, config, _| {
+            #[cfg(test)]
+            if trace.fixed_placement(true) {
+                let EmissionCore { core, range_source, .. } =
+                    prepare_emission_core(mir, origin, config, runtime, trace)?;
+                let resume = core.map(|core| preparation::Resume { core, range_source });
+                return selection::early::replay::placed(nir, resume, config, origin, runtime, trace);
+            }
             let (mir, resume, proof) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
             let mut baseline = finalize_image(nir, mir, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { FinalImage::SharingInput } else { FinalImage::Prepared })?;
             baseline.outline_proof = proof;
             #[cfg(test)]
-            if trace.fixed_late() {
+            if trace.fixed_placement(false) {
                 trace.early(|run| run.ordinary_plan = Some(selection::early::current_plan(trace, &baseline.program, origin)));
                 return selection::early::replay::placed(nir, resume, config, origin, runtime, trace);
             }
