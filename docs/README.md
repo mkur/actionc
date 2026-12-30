@@ -356,6 +356,10 @@ crowding the active reference set.
     covers the backward scan in the current block and the fallback
     to the whole-routine solver. The [release results](benchmarks/6502-local-reaching-definitions/README.md)
     show how many solves the default lookup avoids and how much time it saves.
+  - [Pre-emission verification handoffs](MIR6502_VERIFICATION_HANDOFFS_IMPLEMENTATION_PLAN.md)
+    keep a successful check with the selected program through binding,
+    cleanup and final emission. The [release results](benchmarks/6502-verification-handoffs/README.md)
+    compare each transfer and their combined effect.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

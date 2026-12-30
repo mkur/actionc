@@ -4,6 +4,10 @@
 · [Time audit](benchmarks/6502-standalone-time-reaudit/README.md#three-boundaries-worth-investigating)
 · [Starting release](benchmarks/6502-local-reaching-definitions/README.md)
 
+**Result.** [Standalone qualification](benchmarks/6502-verification-handoffs/README.md)
+measured one fewer check per handoff. TN went from 15 checks to 12
+and full Mr. Robot from 16 to 13.
+
 **Goal.** Check each selected, immutable pre-emission input once through
 binding, late selection, cleanup and final emission. The audit found the
 following second checks of identical inputs before local reaching lookup.

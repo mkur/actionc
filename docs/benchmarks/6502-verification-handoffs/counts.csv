@@ -1,0 +1,9 @@
+case,step,revision,verifications,xex
+tn-standalone,control,656eaa12,15,9193
+robot-full,control,656eaa12,16,25200
+tn-standalone,cleanup,2f704a82,14,9193
+robot-full,cleanup,2f704a82,15,25200
+tn-standalone,final,9093d9c0,13,9193
+robot-full,final,9093d9c0,14,25200
+tn-standalone,binding,59ae2deb,12,9193
+robot-full,binding,59ae2deb,13,25200
