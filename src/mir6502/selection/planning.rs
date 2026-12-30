@@ -77,12 +77,15 @@ impl Trace {
         }
         self.count("planning_changed_regions", sites.len());
         self.count("planning_proposals", 1);
+        let graph = super::graph::Calls::collect(before);
+        let impacted = graph.dependents(proposal.affected.iter().copied());
+        self.count("planning_impacted_routines", impacted.len());
         proposal.report(self, 0, "observed");
         self.event("planning-input", || {
             serde_json::json!({
                 "entering": self.planning_attempt(), "edit":format!("{edit:?}"),
                 "sites":sites.iter().map(|(r,s)|(r.0,format!("{s:?}"))).collect::<Vec<_>>(),
-                "binding_conflicts":frames,"operation_delta":added as i64 - removed as i64
+                "impacted":impacted.iter().map(|r|r.0).collect::<Vec<_>>(), "binding_conflicts":frames,"operation_delta":added as i64 - removed as i64
             })
         });
     }

@@ -10,6 +10,7 @@ type Result = std::result::Result<preparation::PreparedProgram, Vec<MirDiagnosti
 
 pub(super) mod transaction;
 pub(super) mod planning;
+pub(super) mod graph;
 use transaction::{Edit, Proposal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -64,7 +64,7 @@ impl Edit {
 #[derive(Debug)]
 pub(in crate::mir6502) struct Proposal {
     edit: Edit,
-    affected: Vec<RoutineId>,
+    pub(super) affected: Vec<RoutineId>,
     dependencies: Vec<RoutineId>,
 }
 
