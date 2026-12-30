@@ -14,6 +14,8 @@ crowding the active reference set.
   helper.
 - [ACTIONC_RUN.md](ACTIONC_RUN.md) - cross-platform `actionc-run` usage,
   emulator discovery, and artifact lifetime.
+- [Building actionc from source](DEVELOPMENT.md) covers installation,
+  compiler inspection, tests and repository layout.
 - [Modules tutorial](tutorials/MODULES.md) - step-by-step introduction to
   project modules, imports, embedded Atari interfaces, and runtime selection.
 - [ATARI_SIO_LIBRARY_DESIGN.md](ATARI_SIO_LIBRARY_DESIGN.md) - FujiNet-focused
@@ -21,6 +23,7 @@ crowding the active reference set.
   calls and optional buffering.
 - [Native REAL tutorial](tutorials/REAL.md) - practical introduction to REAL
   arithmetic, conversions, storage, math, and I/O.
+- [C strings on native 65816](cstring.md) covers literals and the `CSTRING` library.
 - [CODEGEN_PROFILES.md](CODEGEN_PROFILES.md) - user-facing profile/backend
   naming and policy.
 - [ACTION_STORAGE_LAYOUT.md](ACTION_STORAGE_LAYOUT.md) - Action! storage layout
