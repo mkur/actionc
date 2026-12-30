@@ -280,13 +280,13 @@ pub(super) fn lower(
             active.record_frame(r.id);
         }
         let active = recording.as_ref().unwrap_or(layout);
-        let started = (dirty.contains(&r.id) && owner.counting()).then(std::time::Instant::now);
+        let started = (dirty.contains(&r.id) && owner.enabled()).then(std::time::Instant::now);
         let (tracker, requested) = compile(r, config, active, private, zp, trial, stats, trace)?;
         if let Some(started) = started {
-            owner.count(
-                "binding_lowering_us",
-                started.elapsed().as_micros() as usize,
-            );
+            owner.event("binding-duration", || {
+                serde_json::json!({"stage":"lowering", "routine":id.0,
+                    "micros":started.elapsed().as_micros()})
+            });
         }
         if let Some((body, old_fates, old_helpers, covered)) = shadow {
             let same = body == *r && old_fates == tracker && old_helpers == requested;
