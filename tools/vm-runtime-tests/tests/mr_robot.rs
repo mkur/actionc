@@ -8,9 +8,10 @@ mod support;
 #[path = "support/tn_symbols.rs"]
 mod symbols;
 
-// PLAY.Actor stores the stick, then a Motion constructor tag and its payload.
+// PLAY.Actor stores the stick, the two-byte Motion variant, then the magnet timer.
 const STICK_OFFSET: u16 = 8;
 const MOTION_OFFSET: u16 = STICK_OFFSET + 1;
+const MAGNETIC_OFFSET: u16 = MOTION_OFFSET + 2;
 const WALKING: u8 = 1;
 const JUMPING: u8 = 2;
 const TRANSPORT: u8 = 6;
@@ -429,14 +430,16 @@ fn arrival_updates_fuses_once_in_transit_and_once_during_resolution() {
 #[test]
 fn magnets_pull_every_four_ticks_and_housings_support_weight() {
     let mut game = Game::new();
+    let magnetic = game.addr("PLAY_robot") + MAGNETIC_OFFSET;
     for (bonus, x) in [(12, 3), (13, 5)] {
         game.surface(32);
+        assert_eq!(game.read(magnetic), 0);
         game.write(game.word("ROOM_cells") + 641, bonus);
         game.advance(3);
         assert_eq!(game.word("PLAY_robot"), 4);
         game.advance(1);
         assert_eq!(game.word("PLAY_robot"), x);
-        assert_eq!(game.read(game.addr("PLAY_magnetic")), 252);
+        assert_eq!(game.read(magnetic), 252);
     }
     for tile in 32..=39 {
         game.surface(tile);
@@ -446,6 +449,21 @@ fn magnets_pull_every_four_ticks_and_housings_support_weight() {
 }
 
 const AUDF1: u16 = 0xd200;
+
+#[test]
+fn magnet_color_and_sound_follow_the_timer_across_a_jump() {
+    let mut game = Game::with_audio_trace();
+    let magnetic = game.addr("PLAY_robot") + MAGNETIC_OFFSET;
+    game.write(game.word("ROOM_cells") + 641, 13);
+
+    for (fire, motion, ticks) in [(0, WALKING, 255), (1, JUMPING, 254)] {
+        let voices = game.audio_frame(7, fire);
+        assert_eq!(game.motion().0, motion);
+        assert_eq!(game.read(magnetic), ticks);
+        assert_eq!(game.read(0x02c0), ticks); // PCOLR0
+        assert_eq!(voices[3], Some((100 + (ticks & 15), 0xa6)));
+    }
+}
 
 #[test]
 fn practice_title_waits_for_release_and_consumes_fire() {

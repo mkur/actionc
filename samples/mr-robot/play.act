@@ -21,11 +21,10 @@ PUBLIC TYPE Motion=VARIANT [
 ]
 PUBLIC TYPE Outcome=ENUM [Running Cleared Died]
 
-PUBLIC TYPE Actor=[INT x,y,peak,dx BYTE stick Motion state]
+PUBLIC TYPE Actor=[INT x,y,peak,dx BYTE stick Motion state BYTE magnetic]
 PUBLIC Actor robot
 PUBLIC BYTE tick
 PUBLIC CARD score
-PUBLIC BYTE magnetic
 INT pull
 BYTE pressed,held
 PUBLIC Cell floor
@@ -211,7 +210,7 @@ PUBLIC PROC Enter()
   SYS.SetBlock(fuse,16,0)
   nextBomb=0 burning=0
   shield=0 energy=99 bounce=0
-  destination=0 magnetic=0
+  destination=0
   ClearEvents()
 
   robot.x=4*spawn.x
@@ -220,6 +219,7 @@ PUBLIC PROC Enter()
   robot.dx=1
   StartWalking()
   robot.stick=StickNeutral
+  robot.magnetic=0
   floor=Cell.Empty
   held=0 tick=0
 RETURN
@@ -268,8 +268,8 @@ PROC TakeItem()
          tile=Cell.MagnetL OR tile=Cell.MagnetR THEN
         IF Covered(x,y)=0 THEN
           CASE tile OF
-          WHEN Cell.MagnetL THEN pull=-1 magnetic=255
-          WHEN Cell.MagnetR THEN pull=1 magnetic=255
+          WHEN Cell.MagnetL THEN pull=-1 robot.magnetic=255
+          WHEN Cell.MagnetR THEN pull=1 robot.magnetic=255
           WHEN Cell.Power THEN shield=255 events.bonus=1
           WHEN Cell.Life THEN lives==+1 events.bonus=1
           ELSE sound=sound XOR 1
@@ -477,8 +477,8 @@ PROC Walk(TickInput input)
 RETURN
 
 PROC Magnet()
-  IF magnetic=0 THEN RETURN FI
-  magnetic==-1
+  IF robot.magnetic=0 THEN RETURN FI
+  robot.magnetic==-1
   IF (tick & 3)=0 THEN
     robot.x==+pull
     IF robot.x<0 THEN robot.x=0 FI

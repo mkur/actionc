@@ -144,6 +144,10 @@ Keep the early return in `TakeItem` so the scan collects at most one bonus.
 
 ## 5. Group state by lifetime
 
+The robot can jump while a magnet pulls it sideways. Changing `robot.state`
+from walking to jumping leaves the `robot.magnetic` timer running.
+Transport pauses the timer and `Enter` clears it on room entry.
+
 Session values survive room entry. Contact values describe the most recent
 terrain probe. Make those lifetimes visible in the declarations.
 
@@ -154,7 +158,7 @@ TYPE Session=[
 ]
 
 TYPE PlayerEffects=[
-  BYTE shield,magnetic,bounce
+  BYTE shield,bounce
   INT pull
 ]
 

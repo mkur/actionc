@@ -176,7 +176,7 @@ PUBLIC PROC Update()
 
   Shield()
   Jump()
-  Bombs(PLAY.magnetic)
+  Bombs(PLAY.robot.magnetic)
 RETURN
 
 PUBLIC PROC Tone(BYTE pitch)

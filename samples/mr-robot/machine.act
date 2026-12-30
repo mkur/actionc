@@ -502,7 +502,7 @@ PUBLIC PROC Paint()
     OS.PCOLR0=(n RSH 2) & 14
   ELSE
     OS.PCOLR0=ARTWORK.White
-    IF PLAY.magnetic THEN OS.PCOLR0=PLAY.magnetic FI
+    IF PLAY.robot.magnetic THEN OS.PCOLR0=PLAY.robot.magnetic FI
   ESAC
   Present()
 RETURN
