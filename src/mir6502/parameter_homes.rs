@@ -1159,3 +1159,49 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn standalone_local_forwarding_survives_rejected_placement() {
+    use crate::mir6502::{self as mir, selection::transaction::{Edit, Proposal}};
+    use crate::runtime::Runtime::Standalone;
+    let source = include_str!("../../docs/benchmarks/6502-selection-and-layout/forward.act")
+        .replace("\r\n", "\n");
+    let ast = crate::parser::parse(&crate::lexer::tokenize(&source).unwrap()).unwrap();
+    let model = crate::semantic::analyze_with_options(&ast,crate::semantic::SemanticOptions::modern()).unwrap();
+    let nir = crate::nir::optimize_program(&crate::nir::lower_program(
+        &crate::semantic::ir::lower_program(&ast,&model))).unwrap();
+    let config = mir::Mir6502Config {
+        enable_small_leaf_inlining: false,
+        enable_parameter_home_selection: true,
+        enable_late_private_store_cleanup: false,
+        enable_argument_x_forwarding: true,
+        ..mir::Mir6502Config::optimized()
+    };
+    let session = mir::trace::Mir6502Trace::default();
+    let mut trace = session.context();
+    trace.planned = true;
+    trace.transaction = Some(Default::default());
+    let (program, resume) = mir::prepare_program_for_emission(&nir,0x3000,&config,Standalone,&trace).unwrap();
+    assert_eq!(session.manifest()["work"]["local_acceptances"], 1);
+    let mut reference = mir::finalize_image(&nir, program, 0x3000, Standalone, &trace, mir::FinalImage::Prepared).unwrap();
+    let expected = reference.clone().encode(&mir::trace::Trace::disabled(),"control").unwrap();
+    let resume = resume.unwrap();
+    let input = Arc::new(resume.core.checkpoint.input.program.clone());
+    let mut proposal = (*input).clone();
+    proposal.routines[0].frame.parameter_homes = Some(vec![]);
+    assert!(trace.permit(|| Proposal::new(Edit::Placement,&input,&proposal)));
+
+    let snapshot = reference.trace_snapshot;
+    let selected = try_proposal(&nir,
+        SelectedPlacement {input: Arc::clone(&input),executable:reference},
+        &resume,proposal,"parameter-homes",&config,0x3000,Standalone,&trace);
+    assert!(Arc::ptr_eq(&input,&selected.input));
+    reference = selected.executable.encode(&trace,"final-artifact").unwrap();
+    assert_eq!(reference.output,expected.output);
+    assert_eq!(reference.memory,expected.memory);
+    assert_eq!(reference.costs,expected.costs);
+    assert_eq!(reference.trace_snapshot,snapshot);
+    assert!(!trace.may_try(Edit::Rotation));
+    assert_eq!(session.manifest()["work"]["plan_layout_solves"],1);
+}
