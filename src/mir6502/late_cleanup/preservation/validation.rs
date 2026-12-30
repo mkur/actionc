@@ -1,0 +1,98 @@
+//! Request-local work ledger. History owners carry the observer through
+//! disabled child traces. Measurements never authorize a validation.
+use super::{Family, Preservation, Trace};
+use std::{
+    panic::Location,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+#[derive(Default)]
+pub(in crate::mir6502) struct Validation {
+    histories: AtomicUsize,
+    rows: Mutex<Vec<Row>>,
+}
+
+#[derive(Clone)]
+pub(super) struct History {
+    pub request: Arc<Validation>,
+    number: usize,
+    timing: bool,
+}
+
+#[derive(Debug)]
+pub(super) struct Row {
+    caller: &'static Location<'static>,
+    edit: Option<crate::mir6502::selection::transaction::Edit>,
+    history: usize,
+    position: usize,
+    family: Family,
+    valid: bool,
+    micros: u128,
+}
+
+impl Preservation {
+    pub(in crate::mir6502) fn start_history(&mut self, trace: &Trace) {
+        if let Some(tx) = &trace.transaction
+            && trace.policy.procedures()
+        {
+            let request = tx.validation.clone();
+            let number = request.histories.fetch_add(1, Ordering::Relaxed) + 1;
+            self.history = Some(History {
+                request,
+                number,
+                timing: trace.counting(),
+            });
+        }
+    }
+}
+
+impl History {
+    pub(super) fn start(&self) -> Option<std::time::Instant> {
+        self.timing.then(std::time::Instant::now)
+    }
+    pub(super) fn checked(
+        &self,
+        caller: &'static Location<'static>,
+        trace: &Trace,
+        position: usize,
+        family: Family,
+        valid: bool,
+        start: Option<std::time::Instant>,
+    ) {
+        if !self.timing {
+            return;
+        }
+        self.request.rows.lock().unwrap().push(Row {
+            caller,
+            edit: trace.edit,
+            history: self.number,
+            position,
+            family,
+            valid,
+            micros: start.map_or(0, |t| t.elapsed().as_micros()),
+        });
+    }
+}
+
+pub(in crate::mir6502) struct Report<'a>(pub(in crate::mir6502) &'a Trace);
+impl Drop for Report<'_> {
+    fn drop(&mut self) {
+        let t = self.0;
+        if let Some(tx) = &t.transaction
+            && t.policy.procedures()
+        {
+            for r in tx.validation.rows.lock().unwrap().iter() {
+                t.count("rewrite_validation_checks", 1);
+                t.count("rewrite_validation_fresh", 1);
+                t.event("rewrite-validation", || serde_json::json!({
+                    "file":r.caller.file(), "line":r.caller.line(), "edit":format!("{:?}",r.edit),
+                    "history":r.history,"position":r.position,"family":format!("{:?}",r.family),
+                    "valid":r.valid,"micros":r.micros,
+                }));
+            }
+        }
+    }
+}

@@ -117,6 +117,7 @@ struct Registered {
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Transaction {
+    pub(in crate::mir6502) validation: std::sync::Arc<preservation::validation::Validation>,
     pub(in crate::mir6502) revisions: super::revisions::Revisions,
     pub(in crate::mir6502) census: std::rc::Rc<crate::mir6502::analysis::known_callees::census::Census>,
     pub(in crate::mir6502) reservations: std::cell::RefCell<crate::mir6502::parameter_homes::pressure::Reservations>,

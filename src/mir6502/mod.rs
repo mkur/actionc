@@ -281,7 +281,10 @@ fn finish_materialization(
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
     use late_cleanup::preservation::Family;
     use selection::transaction::Edit;
-    if !trace.replaying_late() { preservation.begin(&baseline); }
+    if !trace.replaying_late() {
+        preservation.start_history(trace);
+        preservation.begin(&baseline);
+    }
     let baseline = LateProgram::new(baseline, origin);
     let baseline = if trace.may_try(Edit::Late(Family::RecordBases)) && config.enable_peepholes && config.enable_record_base_reuse {
         preservation.select_late(config, trace, Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RecordBases))))?
@@ -539,6 +542,7 @@ fn generate_request(
     nir: &NirProgram, origin: u16, config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
+    let _validation = late_cleanup::preservation::validation::Report(trace);
     let _census = analysis::known_callees::census::observe(trace);
     let study;
     let config = if trace.policy.procedures() && option_env!("ACTIONC_PROCEDURE_MATRIX") == Some("1") {

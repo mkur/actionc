@@ -1,4 +1,7 @@
 //! Compilation-local witnesses, independent of tracing and speculative trials.
+pub(in crate::mir6502) mod validation;
+#[cfg(test)]
+mod standalone;
 use crate::mir6502::analysis::{address_ranges::MirAddressRanges, record_bases::MirPhysicalMemory};
 use crate::mir6502::{Mir6502Config, MirDiagnostic, ir::*, materialize, trace::Trace};
 use std::collections::BTreeSet;
@@ -34,6 +37,7 @@ struct SelectedDecision {
 pub(in crate::mir6502) struct Preservation {
     pub(in crate::mir6502) counters: super::super::analysis::counted_loops::rotated::CounterHomes,
     enabled: bool,
+    history: Option<validation::History>,
     core: Option<MirProgram>,
     untracked: bool,
     decisions: Vec<SelectedDecision>,
@@ -44,6 +48,7 @@ impl Preservation {
         Self {
             counters: Default::default(),
             enabled,
+            history: None,
             core: None,
             untracked: false,
             decisions: Vec::new(),
@@ -187,6 +192,7 @@ impl Preservation {
             || crate::mir6502::sargs::current(current, memory, config)
     }
 
+    #[track_caller]
     pub fn validate(
         &self,
         memory: &MirPhysicalMemory,
@@ -196,12 +202,13 @@ impl Preservation {
         trace: &Trace,
     ) -> Result<(), Family> {
         use Family::*;
-        for d in &self.decisions {
+        for (position, d) in self.decisions.iter().enumerate() {
             let t = trace.child("preservation-replay", "selected-late-decision");
             t.event(
                 "preservation-family",
                 || serde_json::json!({"family": format!("{:?}", d.family)}),
             );
+            let start = self.history.as_ref().and_then(validation::History::start);
             t.work("late_cleanup_preservation_replays");
             let (a, b, ids) = (&d.before, &d.selected, &d.routines);
             let valid = match d.family {
@@ -246,6 +253,9 @@ impl Preservation {
                     )
                 }),
             };
+            if let Some(history) = &self.history {
+                history.checked(std::panic::Location::caller(), trace, position, d.family, valid, start);
+            }
             t.event("attempt-end", || serde_json::json!({
                 "stage": "preservation-replay", "status": if valid { "returned" } else { "failed" },
                 "returned_snapshot": null,
