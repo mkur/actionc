@@ -181,9 +181,18 @@ pub(super) fn lower(
                 }
             }
         } else {
+            let reservations =
+                super::super::parameter_homes::pressure::Reservations::collect(program, zp);
+            owner.count("procedure_scratch_bytes", reservations.scratch_bytes());
+            owner
+                .transaction
+                .as_ref()
+                .unwrap()
+                .reservations
+                .replace(reservations);
             **slot = Some(Store {
                 config: config.clone(),
-                layout: layout.clone(),
+                layout: layout.detached(),
                 private: private.cloned(),
                 zp: zp.to_vec(),
                 versions: BTreeMap::new(),

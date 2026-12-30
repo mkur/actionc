@@ -779,7 +779,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod transaction_tests;
+pub(super) mod transaction_tests;
 
 #[cfg(test)]
 mod fixed;

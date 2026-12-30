@@ -117,6 +117,7 @@ struct Registered {
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Transaction {
+    pub(in crate::mir6502) reservations: std::cell::RefCell<crate::mir6502::parameter_homes::pressure::Reservations>,
     pub(in crate::mir6502) inline: std::cell::RefCell<Vec<super::materialize::inlining::replay::Proof>>,
     pub(in crate::mir6502) procedures: std::cell::RefCell<Option<super::materialize::procedure::Store>>,
     pub(in crate::mir6502) schedule: std::cell::RefCell<super::procedure::Plan>,

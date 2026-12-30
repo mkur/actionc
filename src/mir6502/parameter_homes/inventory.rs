@@ -230,6 +230,10 @@ pub(super) fn check_installation(
         if planned.frame.parameter_homes.is_none() && planned.frame.local_homes.is_none() {
             continue;
         }
+        if trace.policy.procedures() && !trace.transaction.as_ref().unwrap()
+            .reservations.borrow().allows(planned) {
+            return Err(vec![MirDiagnostic::routine(&planned.name, "home overlaps mandatory reservation")]);
+        }
         let expected = &planned.frame;
         if !by_id.get(&planned.id).is_some_and(|r| {
             let actual = &r.frame;

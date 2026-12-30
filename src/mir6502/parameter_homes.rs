@@ -11,6 +11,7 @@ mod abi_only;
 pub(super) mod unused;
 mod admission;
 mod lifetimes;
+pub(super) mod pressure;
 pub(super) mod fixed_sharing;
 mod logical;
 mod observations;
