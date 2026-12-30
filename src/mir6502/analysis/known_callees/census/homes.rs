@@ -26,9 +26,9 @@ pub(in crate::mir6502) fn observe<T>(f: impl FnOnce() -> T) -> (T, Inputs) {
 
 #[track_caller]
 pub(in crate::mir6502) fn record(p: &MirProgram, origin: u16, stage: Stage) {
+    let loc = std::panic::Location::caller();
     AUDIT.with_borrow_mut(|slot| {
         let Some(a) = slot else { return };
-        let loc = std::panic::Location::caller();
         let id = a
             .programs
             .iter()
@@ -57,6 +57,7 @@ fn standalone_persistent_census_separates_origins_stages_and_backing() {
         p.globals[0].backing = crate::mir6502::ir::MirGlobalBacking::Absolute(0x700);
         record(&p, 0x3000, Stage::ActualEntry);
     });
+    assert_ne!(a.requests[0].2, a.requests[4].2);
     assert_eq!(
         a.requests.iter().map(|r| r.0).collect::<Vec<_>>(),
         [0, 1, 2, 0, 3]
