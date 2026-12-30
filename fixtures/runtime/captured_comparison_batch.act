@@ -1,0 +1,17 @@
+BYTE index=$E0, result=$0680
+PROC Observe()
+  result=9
+RETURN
+PROC Keep(BYTE POINTER p)
+  IF index<=p^ THEN Observe() ELSE result=29 FI
+RETURN
+BYTE FUNC Two(BYTE POINTER p,q)
+  IF p^>q^ THEN RETURN(17) FI
+  IF p^<=q^ THEN RETURN(29) FI
+RETURN(3)
+INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
+PROC Main()
+  result=Map(index)
+  Keep($4567)
+  result=Two($4567,$4568)
+RETURN

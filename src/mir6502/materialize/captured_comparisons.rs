@@ -1,6 +1,6 @@
 //! Qualify capture-preserving comparison selection after home and branch layout.
-use super::*;
 use super::address_values::Cost;
+use super::*;
 use crate::mir6502::{
     preparation::PreparedProgram,
     selection::{Driver, Family, transaction::Edit},
@@ -177,6 +177,27 @@ pub(in crate::mir6502) fn materialize_costed_traced(
     })
 }
 
+// A saving in one routine cannot pay for growth in a sibling. Cost
+// compares machine code and storage separately, even at equal totals.
+fn check_batch_cost(
+    order: &[RoutineId],
+    baseline: &MirProgram,
+    before: &Cost,
+    candidate: &MirProgram,
+    after: &Cost,
+) -> Result<(), &'static str> {
+    if after.bytes > before.bytes {
+        return Err("capture_batch_image_growth");
+    }
+    if !order.iter().all(|&id| after.does_not_grow(before, id)) {
+        return Err("capture_batch_routine_growth");
+    }
+    if !occupied_zero_page(candidate).is_subset(&occupied_zero_page(baseline)) {
+        return Err("capture_batch_zero_page");
+    }
+    Ok(())
+}
+
 struct ProcedureTrials<'a> {
     driver: &'a Driver,
     baseline: &'a PreparedProgram,
@@ -221,6 +242,9 @@ impl ProcedureTrials<'_> {
                     return (Some(winner), participants);
                 }
                 Err(reason) => {
+                    // A priced group may have left a second plan in the
+                    // transaction. Discard it without refunding work or
+                    // replacing the lowering cache used by the next trial.
                     trace.count("capture_batch_fallbacks", 1);
                     trace.count(reason, 1);
                     owner.retain_measurement(self.baseline);
@@ -254,15 +278,11 @@ impl ProcedureTrials<'_> {
         let after = candidate
             .measure(self.origin, self.trace)
             .ok_or("capture_batch_cost")?;
-        if after.bytes > before.bytes {
-            return Err("capture_batch_image_growth");
-        }
-        if !order.iter().all(|&id| after.does_not_grow(&before, id)) {
-            return Err("capture_batch_routine_growth");
-        }
-        if !occupied_zero_page(&candidate).is_subset(&occupied_zero_page(self.baseline)) {
-            return Err("capture_batch_zero_page");
-        }
+        #[cfg(test)]
+        self.trace
+            .inject_failure("capture-cost")
+            .map_err(|_| "capture_batch_cost")?;
+        check_batch_cost(order, self.baseline, &before, &candidate, &after)?;
         for &id in order {
             self.record(id, true, Some(&before), Some(&after));
         }
@@ -348,6 +368,51 @@ mod tests {
         let raw = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
         let nir = crate::nir::optimize_program(&raw).unwrap();
         crate::mir6502::lower_program(&nir).unwrap()
+    }
+
+    #[test]
+    fn standalone_capture_batch_rejects_growth_hidden_by_another_routine() {
+        // Price real layouts. Moving one store to Second while removing
+        // several from First shrinks the image but makes Second larger.
+        let make = |first: &str, second: &str| {
+            let input = capture_input(&format!(
+                "BYTE out=$D01A
+                     PROC First() out=1 {first} RETURN
+                     PROC Second() out=2 {second} RETURN
+                     PROC Main() First() Second() RETURN"
+            ));
+            Driver::new(false)
+                .bounded(
+                    &[],
+                    None,
+                    input,
+                    &Mir6502Config::optimized(),
+                    0x41c7,
+                    Runtime::Standalone,
+                    &Trace::disabled(),
+                )
+                .unwrap()
+        };
+        let original = make("out=3 out=4 out=5 out=6", "");
+        let changed = make("", "out=7");
+        let before = original.measure(0x41c7, &Trace::disabled()).unwrap();
+        let after = changed.measure(0x41c7, &Trace::disabled()).unwrap();
+        let ids = [original.routines[0].id, original.routines[1].id];
+        assert!(after.bytes < before.bytes);
+        assert!(after.does_not_grow(&before, ids[0]));
+        assert_eq!(
+            check_batch_cost(&ids, &original, &before, &changed, &after),
+            Err("capture_batch_routine_growth"),
+        );
+        let mut extra = (*original).clone();
+        extra.routines[0]
+            .frame
+            .fixed_zero_page
+            .push(MirFixedZpSlot(0x90));
+        assert_eq!(
+            check_batch_cost(&ids, &original, &before, &extra, &before),
+            Err("capture_batch_zero_page"),
+        );
     }
 
     #[test]

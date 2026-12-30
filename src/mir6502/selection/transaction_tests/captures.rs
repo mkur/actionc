@@ -107,3 +107,66 @@ fn standalone_capture_batch_counts_routines_and_keeps_dual_indirect() {
     let pair = input.routines.iter().find(|r| r.name == "Pair").unwrap();
     assert!(grouped.choice.unwrap().source.routines.contains(pair));
 }
+
+const MIXED: &str = include_str!("../../../../fixtures/runtime/captured_comparison_batch.act");
+
+#[test]
+fn standalone_capture_batch_restores_the_entering_plan() {
+    let control = Mir6502Trace::default();
+    let expected = select(TWO, &trial_trace(control.context(), false), 0x3000);
+    for point in [
+        "candidate-analysis",
+        "candidate-contracts",
+        "candidate-link",
+        "capture-cost",
+    ] {
+        let session = Mir6502Trace::default();
+        let trace = trial_trace(session.context(), true);
+        let tx = trace.transaction.as_ref().unwrap();
+        tx.fault.set(Some(point));
+        let got = select(TWO, &trace, 0x3000);
+        assert_eq!(tx.fault.get(), None, "{point}");
+        assert!(got == expected, "{point}");
+        assert_eq!(decisions(&session), decisions(&control), "{point}");
+        let plans = tx.plans.borrow();
+        assert_eq!(plans.len(), 1);
+        assert!(plans[0].input() == (&*got, 0x3000));
+        let w = &session.manifest()["work"];
+        assert_eq!(w["capture_batch_fallbacks"], 1, "{point}");
+        assert_eq!(w["procedure_tail_replays"], 3);
+        assert_eq!(w["procedure_unique_expansions"], 2);
+        assert!(w["capture_batch_wins"].is_null());
+        assert_eq!(w["plan_layout_solves"], 1);
+    }
+}
+
+#[test]
+fn standalone_capture_batch_keeps_a_profitable_sibling_through_placement() {
+    let input = source(MIXED);
+    let run = |batch| {
+        let session = Mir6502Trace::default();
+        let t = trial_trace(session.context(), batch);
+        let out = mir::generate_request(
+            &input,
+            0x3000,
+            &Mir6502Config::optimized(),
+            Runtime::Standalone,
+            &t,
+        )
+        .unwrap();
+        let work = &session.manifest()["work"];
+        assert_eq!(work["zp_verified_images"], 1, "{work}");
+        assert!(work["zp_fallbacks"].is_null());
+        assert_eq!(work["byte_encodings"], 1);
+        assert_eq!(t.transaction.as_ref().unwrap().inline.borrow().len(), 1);
+        assert_eq!(work["procedure_tail_replays"], if batch { 4 } else { 3 });
+        if batch {
+            assert_eq!(work["capture_batch_fallbacks"], 1, "{work}");
+        }
+        let captures = decisions(&session);
+        assert_eq!(captures.len(), 2);
+        assert_eq!(captures.iter().filter(|e| e["accepted"] == true).count(), 1);
+        (out, captures)
+    };
+    assert!(run(true) == run(false));
+}
