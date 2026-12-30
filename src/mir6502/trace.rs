@@ -202,8 +202,14 @@ impl Trace {
     // Carry the compilation mode even without a collector or after truncation.
     // No trace option or observation can enable a different evaluator.
     pub(super) fn for_runtime(&self, runtime: crate::runtime::Runtime) -> Self {
+        // The two-build policy remains a private experiment. The ordinary
+        // writer and the narrower X pilot remain independent controls.
         let planned = runtime == crate::runtime::Runtime::Standalone
-            && matches!(option_env!("ACTIONC_MIR6502_SELECTION"), Some("plan" | "budget"));
+            && match option_env!("ACTIONC_MIR6502_SELECTION") {
+                None => option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") != Some("1"),
+                Some("plan" | "budget") => true,
+                Some(_) => false,
+            };
         Self { planned, ..self.clone() }
     }
 

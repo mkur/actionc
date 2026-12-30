@@ -302,8 +302,9 @@ reverse order, verifying each sample against that build's own saved XEX.
 
 ## Standalone qualification
 
-**Use planned measurement with the established search. Keep the two-build
-policy experimental.** The writer preserved every ordered decision and
+**Standalone builds now use planned measurement with the established
+search.** Set `ACTIONC_MIR6502_SELECTION=ordinary` at build time for
+the previous writer. The two-build policy remains a private experiment. The writer preserved every ordered decision and
 artifact while removing the sizing walks. The search limit met its work
 targets in all nine cases. It lost enough optimization to break a game.
 

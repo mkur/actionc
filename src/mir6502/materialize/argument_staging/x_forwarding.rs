@@ -346,8 +346,8 @@ pub(in crate::mir6502) fn select_costed_traced(
     runtime: crate::runtime::Runtime,
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
-    // Build-time comparison only. Keep the public defaults through qualification.
-    let enabled = runtime == crate::runtime::Runtime::Standalone
+    // The historical X-only experiment cannot bypass the general planner.
+    let enabled = !trace.planned && runtime == crate::runtime::Runtime::Standalone
         && option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") == Some("1");
     select_using(input, config, enabled, trace)
 }
