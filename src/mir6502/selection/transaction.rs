@@ -278,7 +278,9 @@ impl Trace {
         self.policy.regional()
             && matches!(
                 edit,
-                Edit::Late(
+                // Row address and SArgs change storage or helper inventory.
+                // CheckedRanges needs an external range projection at replay.
+                Edit::Cleanup | Edit::Late(
                     preservation::Family::RecordBases
                         | preservation::Family::RegisterCopies
                         | preservation::Family::PointerRetention

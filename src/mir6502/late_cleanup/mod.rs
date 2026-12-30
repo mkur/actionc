@@ -613,6 +613,18 @@ pub(super) fn select(
     runtime: crate::runtime::Runtime,
     trace: &Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    if trace.policy.regional() {
+        // Deleting an access never grants permission to retire its cell.
+        // Frame compaction has a separate placement and proof obligation.
+        let (selected, _) = select_definitions(
+            baseline, preservation, ranges, config, origin, runtime, trace,
+        )?;
+        trace.retain_measurement(&selected);
+        if config.enable_late_spill_pruning {
+            trace.skipped("late-spill-pruning", "requires-frame-relocation");
+        }
+        return Ok(selected);
+    }
     if !config.enable_late_spill_pruning || !preservation.covers(&baseline) {
         return select_definitions(
             baseline,
