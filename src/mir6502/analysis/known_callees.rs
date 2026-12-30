@@ -316,6 +316,7 @@ impl MirKnownCalleeExitSummary {
 /// Program-wide summaries for direct MIR routine calls.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::mir6502) struct MirKnownCalleeSummaries {
+    plain_rewrite: bool,
     mutable_return_flags: bool,
     native_pointer_writes: bool,
     fixed_storage: Arc<MirFixedStorage>,
@@ -400,6 +401,7 @@ impl MirKnownCalleeSummaries {
             BTreeMap::new()
         };
         let summaries = Self {
+            plain_rewrite: !mutable_return_flags && source_home_origin.is_none(),
             mutable_return_flags,
             native_pointer_writes: source_home_origin.is_some(),
             indexed_cell_writers: if source_home_origin.is_some() {
@@ -437,6 +439,7 @@ impl MirKnownCalleeSummaries {
     fn analyze_exit_facts(program: &MirProgram, mutable_return_flags: bool, normal: Option<&MirProgram>, source_home_origin: Option<u16>) -> Self {
         let (mut summaries, machine_summaries, capture_views) =
             Self::initialize_exit_facts(program, mutable_return_flags, source_home_origin);
+        summaries.plain_rewrite &= normal.is_none();
         let mut work = census::Work { requests: 1, builds: 1, ..Default::default() };
         summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views, &mut work);
         if let Some(origin) = summaries.source_home_origin() {

@@ -70,7 +70,8 @@ impl MirKnownCalleeSummaries {
             return Err("recursive");
         }
         let (mut result, machines, _) = Self::initialize_exit_facts(program, false, None);
-        if self.fixed_storage != result.fixed_storage
+        if !self.plain_rewrite
+            || self.fixed_storage != result.fixed_storage
             || self.mutable_return_flags
             || self.native_pointer_writes
             || !self.entry_flags.is_empty()
@@ -122,10 +123,11 @@ impl MirKnownCalleeSummaries {
     ) -> Self {
         let fresh = Self::analyze_for_rewriting(after);
         let mut work = census::Work::default();
-        if let Ok(result) = self.changed_exits(before, after, &mut work) {
-            census::record("shadow",work);
-            assert_eq!(result, fresh);
+        match self.changed_exits(before, after, &mut work) {
+            Ok(result) => assert_eq!(result, fresh),
+            Err(reason) => work.rebuild(reason),
         }
+        census::record("shadow", work);
         fresh
     }
 }

@@ -19,6 +19,27 @@ pub(in crate::mir6502) struct Work {
     pub dependency: usize,
     pub equal: usize,
     pub retained: usize,
+    pub rebuilds: BTreeMap<&'static str, usize>,
+}
+
+impl Work {
+    pub(super) fn rebuild(&mut self, reason: &'static str) {
+        *self.rebuilds.entry(reason).or_default() += 1;
+    }
+    fn add(&mut self, work: &Self) {
+        self.requests += work.requests;
+        self.builds += work.builds;
+        self.rounds += work.rounds;
+        self.visits += work.visits;
+        self.updates += work.updates;
+        self.body += work.body;
+        self.dependency += work.dependency;
+        self.equal += work.equal;
+        self.retained += work.retained;
+        for (&reason, &count) in &work.rebuilds {
+            *self.rebuilds.entry(reason).or_default() += count;
+        }
+    }
 }
 
 type Site = (&'static str, &'static str, &'static str, &'static str, u32);
@@ -34,14 +55,7 @@ impl Census {
     pub(in crate::mir6502) fn totals(&self) -> Work {
         let mut total = Work::default();
         for row in self.0.borrow().values() {
-            total.requests += row.requests;
-            total.builds += row.builds;
-            total.visits += row.visits;
-            total.updates += row.updates;
-            total.body += row.body;
-            total.dependency += row.dependency;
-            total.equal += row.equal;
-            total.retained += row.retained;
+            total.add(row);
             total.rounds += row.rounds;
         }
         total
@@ -132,15 +146,7 @@ pub(in crate::mir6502) fn record(policy: &'static str, work: Work) {
         {
             let mut rows = owner.0.borrow_mut();
             let row = rows.entry(key).or_default();
-            row.requests += work.requests;
-            row.builds += work.builds;
-            row.rounds += work.rounds;
-            row.visits += work.visits;
-            row.updates += work.updates;
-            row.body += work.body;
-            row.dependency += work.dependency;
-            row.equal += work.equal;
-            row.retained += work.retained;
+            row.add(&work);
         }
         OBSERVER.set(Some(owner));
     }
