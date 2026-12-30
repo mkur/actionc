@@ -559,6 +559,10 @@ fn generate_request(
         trace.event("register-reuse-selection", || data);
     }
     let selected = selected.executable;
+    #[cfg(test)]
+    if let Some(tx) = &trace.transaction && let Some(run) = &mut *tx.validation.fixed.lock().unwrap() {
+        run.selected(&selected.program);
+    }
     row_address::inventory(&selected.program, trace);
     sargs::inventory(&selected.program, trace);
     if let Some(tx) = &trace.transaction { tx.work.borrow().finish(&selected.program, trace); }

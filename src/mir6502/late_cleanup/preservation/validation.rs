@@ -9,8 +9,28 @@ use std::{
     },
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::mir6502) enum Mode {
+    Fresh,
+    Shadow,
+    Reuse,
+}
+
+impl Default for Mode {
+    fn default() -> Self {
+        match option_env!("ACTIONC_MIR6502_VALIDATION") {
+            Some("shadow") => Self::Shadow,
+            Some("reuse") => Self::Reuse,
+            _ => Self::Fresh,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::mir6502) struct Validation {
+    pub mode: Mode,
+    #[cfg(test)]
+    pub fixed: Mutex<Option<super::fixed::Observations>>,
     histories: AtomicUsize,
     rows: Mutex<Vec<Row>>,
 }
@@ -18,7 +38,7 @@ pub(in crate::mir6502) struct Validation {
 #[derive(Clone)]
 pub(super) struct History {
     pub request: Arc<Validation>,
-    number: usize,
+    pub(super) number: usize,
     timing: bool,
 }
 
@@ -89,7 +109,7 @@ impl Drop for Report<'_> {
                 t.count("rewrite_validation_fresh", 1);
                 t.event("rewrite-validation", || serde_json::json!({
                     "file":r.caller.file(), "line":r.caller.line(), "edit":format!("{:?}",r.edit),
-                    "history":r.history,"position":r.position,"family":format!("{:?}",r.family),
+                    "mode":format!("{:?}",tx.validation.mode),"history":r.history,"position":r.position,"family":format!("{:?}",r.family),
                     "valid":r.valid,"micros":r.micros,
                 }));
             }

@@ -1,6 +1,8 @@
 //! Compilation-local witnesses, independent of tracing and speculative trials.
 pub(in crate::mir6502) mod validation;
 #[cfg(test)]
+pub(in crate::mir6502) mod fixed;
+#[cfg(test)]
 mod standalone;
 use crate::mir6502::analysis::{address_ranges::MirAddressRanges, record_bases::MirPhysicalMemory};
 use crate::mir6502::{Mir6502Config, MirDiagnostic, ir::*, materialize, trace::Trace};
@@ -253,6 +255,8 @@ impl Preservation {
                     )
                 }),
             };
+            #[cfg(test)]
+            self.observe(position, d, memory, ranges, config, origin, valid);
             if let Some(history) = &self.history {
                 history.checked(std::panic::Location::caller(), trace, position, d.family, valid, start);
             }

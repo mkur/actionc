@@ -13,6 +13,7 @@ enum Step {
     Link(Option<Edit>),
 }
 
+#[derive(PartialEq)]
 struct Input {
     step: Step,
     origin: u16,
@@ -127,6 +128,59 @@ fn compare(
 #[test]
 #[ignore = "uses the two standalone captures and original packed graphics"]
 fn standalone_fixed_workloads() {
+    workloads(compare)
+}
+
+#[test]
+#[ignore = "uses the two standalone captures and original packed graphics"]
+fn standalone_validation_workloads() {
+    workloads(compare_validation)
+}
+
+fn compare_validation(
+    input: &NirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    policy: planning::Policy,
+) -> crate::codegen::CodegenOutput {
+    use mir::late_cleanup::preservation::validation::Mode;
+    let run = |mode| {
+        let mut t = Trace::disabled();
+        t.planned = true;
+        t.policy = policy;
+        let mut tx = super::super::transaction::Transaction::default();
+        tx.revisions.mode = super::super::revisions::Mode::Incremental;
+        std::sync::Arc::get_mut(&mut tx.validation).unwrap().mode = mode;
+        tx.replay.replace(Some(ReplayInputs::default()));
+        tx.validation
+            .fixed
+            .lock()
+            .unwrap()
+            .replace(Default::default());
+        t.transaction = Some(std::rc::Rc::new(tx));
+        let out = mir::generate_request(input, origin, config, Runtime::Standalone, &t).unwrap();
+        let tx = t.transaction.as_ref().unwrap();
+        let observed = tx.validation.fixed.lock().unwrap().take().unwrap();
+        (out, observed, tx.replay.take().unwrap().queue)
+    };
+    let (expected, reference, inputs) = run(Mode::Fresh);
+    for mode in [Mode::Shadow, Mode::Reuse] {
+        let (actual, checks, steps) = run(mode);
+        assert!(inputs == steps, "changed proposal sequence");
+        reference.compare(&checks);
+        assert!(expected == actual, "changed output");
+    }
+    expected
+}
+
+fn workloads(
+    compare: fn(
+        &NirProgram,
+        &Mir6502Config,
+        u16,
+        planning::Policy,
+    ) -> crate::codegen::CodegenOutput,
+) {
     use crate::{
         compiler::linked,
         includes::{ModuleLoadOptions, load_compilation},
@@ -202,4 +256,5 @@ fn standalone_fixed_recompute_trials_without_a_journal() {
         ..Mir6502Config::optimized()
     };
     compare(&n, &config, 0x3000, planning::Policy::Strict);
+    compare_validation(&n, &config, 0x3000, planning::Policy::Strict);
 }

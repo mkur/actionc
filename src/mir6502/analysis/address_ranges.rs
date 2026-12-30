@@ -34,6 +34,7 @@ pub(in crate::mir6502) struct NumericHomeRange {
     pub max: u16,
 }
 
+#[cfg_attr(test, derive(PartialEq))]
 #[derive(Clone, Debug)]
 struct CallProjection {
     caller: Arc<MirRoutine>,
@@ -51,6 +52,17 @@ pub(in crate::mir6502) struct MirAddressRanges<'a> {
     _source: &'a nir::NirProgram,
     calls: BTreeMap<(RoutineId, RoutineId), CallProjection>,
 }
+#[cfg(test)]
+#[derive(PartialEq)]
+pub(in crate::mir6502) struct Projection(BTreeMap<(RoutineId, RoutineId), CallProjection>);
+
+#[cfg(test)]
+impl MirAddressRanges<'_> {
+    pub(in crate::mir6502) fn projection(&self) -> Projection {
+        Projection(self.calls.clone())
+    }
+}
+
 impl<'a> MirAddressRanges<'a> {
     pub fn project(
         source: &'a nir::NirProgram,

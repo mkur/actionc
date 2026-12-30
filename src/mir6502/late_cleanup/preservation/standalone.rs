@@ -5,11 +5,11 @@ use crate::mir6502::{
     trace::{Mir6502Trace, TraceOptions},
 };
 
-fn baseline() -> MirProgram {
+pub(super) fn baseline() -> MirProgram {
     crate::mir6502::lower_program(&source("PROC Main() RETURN")).unwrap()
 }
 
-fn request(mut trace: Trace) -> Trace {
+pub(super) fn request(mut trace: Trace) -> Trace {
     trace.policy = Policy::Strict;
     trace.planned = true;
     trace.transaction = Some(Default::default());
