@@ -62,6 +62,10 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         same.blocks.clone_from(&b.blocks);
         rebound |= a.frame != b.frame;
         same.frame.clone_from(&b.frame);
+        same.temps.clone_from(&b.temps);
+        if trace.transaction.as_ref().is_some_and(|tx| tx.timed.borrow().contains(&b.id)) {
+            return None;
+        }
         if &same != b {
             return None;
         }

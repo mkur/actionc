@@ -637,9 +637,18 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         .collect::<Vec<_>>();
     // Cheap ranking only: actual target costs below decide acceptance.
     groups.sort_by_key(|(caller, callee, count)| {
+        let leaf = &census.leaves[callee];
+        // The original body remains in the output, including after its
+        // final use. Charge duplicated operations, helpers and live temps.
+        let transport = count * (12 + 4 * leaf.params.len());
+        let pressure = if trace.policy.regional() {
+            let forms: usize = leaf.routine.blocks.iter().flat_map(|b| &b.ops)
+                .map(|op| if matches!(op, MirOp::RuntimeHelper { .. }) { 6 } else { 1 }).sum();
+            count * (forms + leaf.routine.temps.len())
+        } else { 0 };
         (
             !census.leaves[callee].routine.inline.requested(),
-            std::cmp::Reverse(count * (12 + 4 * census.leaves[callee].params.len())),
+            std::cmp::Reverse(transport as i64 - pressure as i64),
             *caller,
             *callee,
         )
@@ -777,13 +786,16 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         trials[policy] += 1;
         stats.record(caller_id, "leaf-inline-trials");
         trace.count("inline_trials", 1);
-        let trial = trace.count_materializations("inline_candidate_materializations", || {
+        let trial = if trace.policy.regional() {
+            driver.patch(&baseline, Family::Inline, candidate.clone(), config, origin, runtime, trace)
+                .ok_or_else(|| vec![MirDiagnostic::routine("<inline>", "open regional dependency")])
+        } else { trace.count_materializations("inline_candidate_materializations", || {
             trace.run("candidate-materialization", |trace| {
                 driver.after(crate::mir6502::selection::Family::Inline,
                     candidate.clone(), config, origin, runtime, false, trace,
                 )
             })
-        });
+        }) };
         let Some((trial, image)) = trial
             .ok()
             .and_then(|p| Image::build_traced(&p, origin, trace).map(|image| (p, image)))
@@ -909,10 +921,20 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         program_growth[policy] += charged;
         current = candidate;
         driver.inline_winner(&trial);
-        baseline = trial;
+        if trace.policy.regional() && let Some(tx) = &trace.transaction {
+            tx.timed.borrow_mut().extend([caller_id, callee_id]);
+            trace.count("regional_inline_acceptances", 1);
+            trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&trial.program);
+        }
+        // Until relocation can replay the timing proof, keep its bindings.
+        baseline = trial.guard_checkpoint(trace.policy.regional());
         baseline_image = Some(image);
     }
     maybe_report_peepholes(&current, &stats, config);
+    if trace.policy.regional() {
+        use crate::mir6502::selection::{Family, transaction::Edit};
+        trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&baseline.program);
+    }
     trace.snapshot("inline-selected-source", &current);
     let result = if OPTIMIZE_TRIALS && (driver.is_bounded() || !super::stats::reporting_enabled(config)) {
         // Rejected trials never advance the winning source and image.

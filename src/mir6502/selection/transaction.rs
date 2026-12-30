@@ -119,6 +119,7 @@ struct Registered {
 pub(in crate::mir6502) struct Transaction {
     pub(in crate::mir6502) prefix: std::cell::RefCell<Option<crate::mir6502::emit::plan::Prefix>>,
     pub(in crate::mir6502) plans: std::cell::RefCell<Vec<crate::mir6502::emit::plan::Frozen>>,
+    pub(in crate::mir6502) timed: std::cell::RefCell<std::collections::BTreeSet<RoutineId>>,
     priority: Cell<usize>,
     generation: Cell<usize>,
     reference: Cell<bool>,
@@ -280,7 +281,8 @@ impl Trace {
                 edit,
                 // Row address and SArgs change storage or helper inventory.
                 // CheckedRanges needs an external range projection at replay.
-                Edit::Core(Family::Motion)
+                Edit::Core(Family::Inline)
+                    | Edit::Core(Family::Motion)
                     | Edit::Core(Family::Comparison)
                     | Edit::Core(Family::Call)
                     | Edit::Core(Family::Address)

@@ -326,3 +326,30 @@ fn standalone_regional_capture_reproduces_the_complete_winner() {
     assert_eq!(work["regional_core_measurements"], 1, "{work}");
     assert_eq!(selected, select(&Trace::disabled()));
 }
+
+#[test]
+fn standalone_regional_inline_uses_the_retained_callee_and_one_layout() {
+    let n = source("BYTE input=$600,output=$601
+        INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
+        PROC A() output=8 RETURN
+        PROC B() output=9 RETURN
+        PROC C() output=10 RETURN
+        PROC Main() output=Map(input) RETURN");
+    let cfg = Mir6502Config {
+        enable_small_leaf_inlining: true,
+        enable_parameter_home_selection: false,
+        ..Mir6502Config::optimized()
+    };
+    let session = Mir6502Trace::default();
+    let mut t = budget(session.context());
+    t.policy = planning::Policy::Local;
+    let (selected, _) = mir::prepare_program_for_emission(&n, 0x3000, &cfg,
+        Runtime::Standalone, &t).unwrap();
+    let work = &session.manifest()["work"];
+    assert_eq!(work["regional_inline_acceptances"], 1, "{work}");
+    assert_eq!(work["plan_layout_solves"], 1);
+    assert_eq!(work["materializations"], 1);
+    let full = mir::prepare_program_for_emission(&n, 0x3000, &cfg, Runtime::Standalone,
+        &Trace::disabled()).unwrap().0;
+    assert_eq!(selected, full);
+}

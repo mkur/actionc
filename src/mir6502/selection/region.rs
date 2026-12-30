@@ -16,18 +16,27 @@ impl Driver {
         runtime: Runtime,
         trace: &Trace,
     ) -> Result {
-        self.patch(family, source, settings, origin, runtime, trace)
-            .ok_or_else(|| {
-                trace.count("regional_core_deferrals", 1);
-                vec![MirDiagnostic::routine(
-                    "<selection>",
-                    "open regional dependency",
-                )]
-            })
+        self.patch(
+            self.winner.as_ref().unwrap(),
+            family,
+            source,
+            settings,
+            origin,
+            runtime,
+            trace,
+        )
+        .ok_or_else(|| {
+            trace.count("regional_core_deferrals", 1);
+            vec![MirDiagnostic::routine(
+                "<selection>",
+                "open regional dependency",
+            )]
+        })
     }
 
-    fn patch(
+    pub(in crate::mir6502) fn patch(
         &self,
+        winner: &PreparedProgram,
         family: Family,
         source: MirProgram,
         settings: &Mir6502Config,
@@ -35,7 +44,6 @@ impl Driver {
         runtime: Runtime,
         trace: &Trace,
     ) -> Option<PreparedProgram> {
-        let winner = self.winner.as_ref()?;
         let choice = winner.choice.as_ref()?;
         let previous = &choice.source;
         if previous.globals != source.globals
