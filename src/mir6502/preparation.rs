@@ -275,6 +275,13 @@ fn resume_image(
     let mut program = resume_resolved(resume.core.prefix.clone(), input, origin, runtime, trace, report)?;
     // Discover against this materialization: spill IDs are not stable across
     // core replay or coloring. Retain its unmodified layout for observation checks.
+    // A spill witness needs the original addresses after coloring. The
+    // transaction cannot insert a third layout between two placements.
+    let spill_fallback = spill_fallback.filter(|known| {
+        if trace.transaction.is_none() || known.program == program { return true; }
+        trace.skipped("cross-call-spills", "unproved-recolored-reference");
+        false
+    });
     let spill_baseline = spill_fallback.map(|_| program.clone());
     let spill_homes = if spill_fallback.is_some() {
         super::parameter_homes::spills::place_at(&mut program, config.enable_multiple_leaf_call_homes, origin, trace)
@@ -310,11 +317,17 @@ fn resume_image(
     if let Some(before) = spill_baseline.filter(|_| !spill_homes.is_empty()) {
         // Re-emitting the unmodified core provides authoritative addresses for
         // the original spill identities, before downstream cleanup can retire them.
-        let old = trace.work_scope("spill-reference", || {
-            super::finalize_output(nir, before, origin, runtime, trace)
-        })?;
+        let measured;
+        let old = if trace.transaction.is_some() {
+            spill_fallback.unwrap()
+        } else {
+            measured = trace.work_scope("spill-reference", || {
+                super::finalize_output(nir, before, origin, runtime, trace)
+            })?;
+            &measured
+        };
         trace.work("spill_proof_replays");
-        super::parameter_homes::spills::verify_at(&spill_homes, &old, &candidate,
+        super::parameter_homes::spills::verify_at(&spill_homes, old, &candidate,
             spill_source.as_ref().unwrap(), spill_fallback.unwrap(), origin)?;
     }
     Ok(candidate)
