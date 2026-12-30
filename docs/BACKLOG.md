@@ -16,6 +16,20 @@ for evidence, priority and the conditions for reopening release triage.
   multiple origins. Keep further jump sharing deferred until a program
   needs the space.
 
+## MIR6502 TN assembly audit for SArgs specialization
+
+Deferred. At `dcd3fe2c`, standalone TN at `-O2` still uses generic `SArgs`
+for [Range](../samples/tn/modern/LIB.ACT#L779). The `sargs-machine` trace
+accepts five routines including `MovePage`, then reports
+`unknown-machine-reads` for [Getchar](../samples/tn/modern/LIB.ACT#L259).
+Its `abi-inputs-only` annotation leaves physical reads unspecified.
+
+- Audit `Getchar`, including the indirect `K:` GET handler, and the remaining
+  assembly routines against the [SArgs annotation contract](ACTIONC_ANNOTATIONS.md#assembly-routines-and-sargs-capture).
+  Add read annotations only where the implementation supports them.
+- Recheck `sargs-link` and the selected form for `Range`. Compare standalone
+  image size and VM behavior, and record any remaining blockers.
+
 ## NIR optimizer scheduling and verification
 
 Deferred until after the [MIR6502 placement and selection work](benchmarks/6502-standalone-cost/README.md#what-repeats).
