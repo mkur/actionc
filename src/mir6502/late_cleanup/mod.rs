@@ -57,7 +57,7 @@ struct Measurement {
     instruction_bytes: BTreeMap<RoutineId, usize>,
 }
 
-/// One converged emission supplies every placement/cost consumer. There are no
+/// One converged layout supplies every placement/cost consumer. There are no
 /// separate physical-map or load-image probes hidden inside the transaction.
 fn measure(
     program: &MirProgram,
@@ -72,24 +72,28 @@ fn measure(
 fn measure_input(
     input: &PreEmission<'_>,
     references: &[&MirProgram],
-    runtime: crate::runtime::Runtime,
+    _runtime: crate::runtime::Runtime,
     trace: &Trace,
 ) -> Result<Measurement, Vec<MirDiagnostic>> {
-    let program = input.program();
-    let origin = input.origin();
     let t = trace.child("emission-request", "late-cleanup-cost-and-layout");
-    let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
-    let summary = emit::emit_input(input, &mut emitter, true, references, &t)?;
-    let emission = emitter.finish_with_relocations().map_err(|errors| {
-        errors
-            .into_iter()
-            .map(|e| MirDiagnostic {
-                routine: None,
-                block: None,
-                message: e.message,
-            })
-            .collect::<Vec<_>>()
-    })?;
+    let (summary, image_bytes) = if trace.planned {
+        emit::cleanup_plan(input, references, &t)?
+    } else {
+        let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(input.origin());
+        let summary = emit::emit_input(input, &mut emitter, true, references, &t)?;
+        let emission = emitter.finish_with_relocations().map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|e| MirDiagnostic {
+                    routine: None,
+                    block: None,
+                    message: e.message,
+                })
+                .collect::<Vec<_>>()
+        })?;
+        (summary, crate::codegen::load_file_len(emission.bytes.len()))
+    };
+
     let mut memory = summary.physical_memory.clone();
     memory.protect_execution_ranges(
         summary
@@ -103,12 +107,11 @@ fn measure_input(
         *instruction_bytes.entry(*id).or_default() += range.len();
     }
     let storage_layout = summary.storage_layout.clone();
-    let output = super::codegen_output(emission, origin, summary, runtime, program);
     Ok(Measurement {
         storage_layout,
         memory,
         instruction_bytes,
-        image_bytes: crate::codegen::format_load_file(&output).len(),
+        image_bytes,
     })
 }
 

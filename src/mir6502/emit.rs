@@ -156,6 +156,17 @@ pub(super) fn emit_input(
     emit_with_layout(input, emitter, view, trace, None, None).map(|(summary, _)| summary)
 }
 
+pub(super) fn cleanup_plan(
+    input: &PreEmission<'_>, references: &[&MirProgram], trace: &Trace,
+) -> Result<(MirEmissionSummary, usize), Vec<MirDiagnostic>> {
+    trace.work("cleanup_plan_measurements");
+    let (mut forms, summary, _) = plan::link(input, View::Physical(references, false), trace, None, None)?;
+    forms.checked_relocations().map_err(|errors| errors.into_iter().map(|d| MirDiagnostic {
+        routine: None, block: None, message: d.message,
+    }).collect::<Vec<_>>())?;
+    Ok((summary, crate::codegen::load_file_len(forms.position())))
+}
+
 enum View<'a> {
     Plain,
     Physical(&'a [&'a MirProgram], bool),
