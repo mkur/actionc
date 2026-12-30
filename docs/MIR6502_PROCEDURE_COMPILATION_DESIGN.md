@@ -1,9 +1,9 @@
 # Procedure compilation for MIR6502
 
-30 December 2026 · Proposal · Modern Atari 6502 · Standalone only
+30 December 2026 · Experimental · Modern Atari 6502 · Standalone only
 · [Implementation plan](MIR6502_PROCEDURE_COMPILATION_IMPLEMENTATION_PLAN.md)
 · [Whole-program planning](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md)
-· [Qualification results](benchmarks/6502-whole-program-planning/README.md)
+· [Standalone results](benchmarks/6502-procedure-compilation/README.md)
 
 **Plan calls and reserve mandatory storage early. Choose optional homes
 from the instructions each procedure needs.** Keep those instructions
@@ -18,6 +18,32 @@ neither separate source compilation nor a persistent object format.
 Keep the established search with planned measurement (B) as the default
 and as an independent control. Preserve the Action! ABI, public options,
 SemIR and verified NIR. All new decisions belong to MIR6502.
+
+## Current boundary and default
+
+**Keep the established search (B).** Both private policies complete
+one materialization, form selection, layout solve and encoding on each
+of the [nine standalone inputs](benchmarks/6502-procedure-compilation/README.md#standalone-results).
+Strict exceeds the practice frame budget. Estimated passes those nine
+checks. Both miss the distant inline and loop layout quality checks and
+the two host time targets. The two policies require a private build setting.
+
+The [procedure compiler](../src/mir6502/materialize/procedure.rs) can
+reuse a lowered routine when its complete local inputs match. The
+[regional linker](../src/mir6502/emit/plan/linked/regional.rs) can
+share selected blocks and relink changes. These are separate guarantees.
+A matching lowered body alone cannot authorize reuse of a call proof,
+an incoming register value or a physical address.
+
+The prototype still starts with ordinary placement, independently
+prices edits against that layout and rechecks optional bindings. It
+copies whole MIR programs and repeats interprocedural checks. The
+[interface](../src/mir6502/selection/interface.rs) and
+[dependency](../src/mir6502/selection/dependencies.rs) tables observe
+changes. They cannot yet authorize skipping those checks. The order and
+certificates below describe the target design. See the
+[implementation status](MIR6502_PROCEDURE_COMPILATION_IMPLEMENTATION_PLAN.md#implementation-status)
+for the remaining evidence.
 
 ## What the experiment exposed
 

@@ -1,7 +1,8 @@
 # MIR6502 procedure compilation implementation plan
 
-30 December 2026 · Proposed · Modern Atari 6502 · Standalone only
+30 December 2026 · Experimental · Modern Atari 6502 · Standalone only
 · [Design](MIR6502_PROCEDURE_COMPILATION_DESIGN.md)
+· [Standalone results](benchmarks/6502-procedure-compilation/README.md)
 · [Previous qualification](benchmarks/6502-whole-program-planning/README.md)
 
 **First compile the same choices more cheaply. Then change when the
@@ -31,6 +32,22 @@ The milestones describe development order. In the [finished pipeline](MIR6502_PR
 plan calls and reserve storage before symbolic procedure compilation.
 Bind optional homes before branch relaxation and final layout. Use fixed
 bindings in milestones 2–4 to establish parity before changing placement.
+
+## Implementation status
+
+The [standalone experiment](benchmarks/6502-procedure-compilation/README.md)
+reached the default decision with several design requirements still
+open. The numbered slices below retain their original acceptance criteria.
+
+| Milestone | Implemented and checked | Remaining evidence or work |
+|---|---|---|
+| 1. Controls | Reproduced B and Priority. Replayed typed inputs on both `-O2` controls. Tracked repeated visits and surviving edits. | Exercise arbitrary B choices across all families. Measure full copying costs and costs of superseded edits. |
+| 2. Interfaces | Separated body and contract changes. Reused matching local expansions including callees of edited callers. | Certify effects on selected instructions and use complete dependencies to avoid repeated interprocedural checks. |
+| 3. Layout | Shared selected blocks, tracked incoming state, checked regional links against fresh selection and exercised rollback. | Replace whole-program MIR copies and repeated image scans. Prove when a cleanup scan can be skipped. |
+| 4. Calls | Collected the call graph before lowering, updated copies and uses, selected TN captures individually and replayed inline paths. | Settle choices before the ordinary reference build and prove timing through more binding changes. The game still has an unresolved inline path. |
+| 5. Homes | Separated reservations, estimated peak demand and lane costs, staged a verified assignment and exercised failure recovery. | Keep optional operands symbolic through placement. Resolve incomplete pressure and cost facts. Global comparisons without a reserved recovery path remain disabled. |
+| 6. Policies | Calibrated 582 pairs, separated workload semantics from quality checks and measured constant Y in the VM. | Resolve the two quality losses. Only 118 pairs had comparable costs. The Y experiment made no compiler change. |
+| 7. Qualification | Both policies used one complete build on all nine cases. Reproduced B and retained the failures. | Neither policy qualifies for the default. |
 
 ## Comparisons and limits
 
@@ -548,6 +565,21 @@ If a policy qualifies, record the decision before enabling it. Check
 a clean release with private settings unset against the qualified
 candidate on all nine cases, including decisions, proofs, work and
 artifacts. Update the design status and documentation index.
+
+**Decision on 30 December 2026.** Keep B. Strict takes 550,187
+cycles to draw four actors in practice at `-O2` and `-O3`, above the
+540,000 cycle limit. Estimated passes
+all nine workload checks, but both policies miss the distant inline
+and loop rotation quality assertions. At `-O2` the paired medians for
+full Mr. Robot and TN were 3.109 s and 1.951 s for Strict, 3.523 s
+and 1.957 s for Estimated. Neither policy reached either time target.
+The experimental work limits remain unchanged.
+
+The [work measurements](benchmarks/6502-procedure-compilation/README.md#what-counts-as-one-build)
+point to the next experiment. Hold choices fixed and reuse the result
+of interprocedural analysis only where all consumed facts still match.
+Check changed calls, bindings and helper effects against fresh analysis.
+Measure that saving separately from changes to placement policy.
 
 ## Focused checks during implementation
 

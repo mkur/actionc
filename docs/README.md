@@ -296,12 +296,13 @@ crowding the active reference set.
     with paired timings, allocation counts, VM results and the decision
     to retain the established search.
 - [Procedure compilation for MIR6502](MIR6502_PROCEDURE_COMPILATION_DESIGN.md)
-  - proposed procedure interfaces, early storage reservations, optional
-    placement using symbolic instructions, local recovery and final linking.
-    Uses TN and Mr. Robot to show which optimizations must work together.
-  - [Implementation plan](MIR6502_PROCEDURE_COMPILATION_IMPLEMENTATION_PLAN.md)
-    with separate checks for procedure reuse, planning policy and
-    one-build standalone compilation.
+  - experimental procedure reuse, call planning, storage reservations,
+    local comparisons and linking.
+  - [Implementation status](MIR6502_PROCEDURE_COMPILATION_IMPLEMENTATION_PLAN.md#implementation-status)
+    with remaining work on callee contracts and symbolic placement.
+  - [Standalone qualification](benchmarks/6502-procedure-compilation/README.md)
+    with one-build measurements for Strict and Estimated, code quality
+    checks and the decision to keep the established search.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
