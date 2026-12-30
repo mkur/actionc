@@ -129,6 +129,7 @@ pub(in crate::mir6502) struct PointerReads {
     capture_body: Option<RoutineId>,
     sites: Vec<ReadObservation>,
     other: Vec<(Option<u16>, u16)>,
+    unresolved_buffer_read: bool,
 }
 
 impl PointerReads {
@@ -159,7 +160,7 @@ fn pointer_reads(
 ) -> (PointerReads, u16) {
     use super::runtime_contracts::observations::{Consumer, Observations};
     let coverage = Observations::collect(program, Consumer::PointerReads, trace);
-    let sites = collect_reads(program, memory, true, coverage.capture_body);
+    let (sites, unresolved_buffer_read) = collect_reads(program, memory, true, coverage.capture_body);
     let mut reads = Vec::new();
     if coverage.unknown_capture {
         reads.push((None, 1));
@@ -177,7 +178,13 @@ fn pointer_reads(
             .into_iter()
             .map(|(address, bytes)| (Some(address), bytes)),
     );
-    (PointerReads { sites, other: reads, capture_body: coverage.capture_body }, coverage.capture_bytes)
+    let aliases = PointerReads {
+        sites,
+        other: reads,
+        capture_body: coverage.capture_body,
+        unresolved_buffer_read,
+    };
+    (aliases, coverage.capture_bytes)
 }
 
 // A decoded operand has a known owner but no individual MIR site.
@@ -218,7 +225,7 @@ fn read_observations(
     memory: &MirPhysicalMemory,
     scratch_lifetimes: bool,
 ) -> Vec<ReadObservation> {
-    collect_reads(program, memory, scratch_lifetimes, None)
+    collect_reads(program, memory, scratch_lifetimes, None).0
 }
 
 fn collect_reads(
@@ -226,7 +233,7 @@ fn collect_reads(
     memory: &MirPhysicalMemory,
     scratch_lifetimes: bool,
     capture_body: Option<RoutineId>,
-) -> Vec<ReadObservation> {
+) -> (Vec<ReadObservation>, bool) {
     let ownership = StorageOwnership::new(program);
     let mut reads = Vec::new();
     for r in &program.routines {
@@ -278,11 +285,12 @@ fn collect_reads(
     }
     // Assembly's explicit operands remain observations even when its complete
     // read footprint is unknown (or no exit summary can be established).
-    reads.extend(collect_machine_observations(program, memory, false, capture_body));
+    let (machine, unresolved) = collect_machine_observations(program, memory, false, capture_body);
+    reads.extend(machine);
     // Scratch lifetimes use site-specific reads and explicit machine operands.
     // Only the whole-program alias inventory adds transitive callee reads.
     if scratch_lifetimes {
-        return reads;
+        return (reads, unresolved);
     }
     let callees = MirKnownCalleeSummaries::analyze_for_rewriting(program);
     for r in &program.routines {
@@ -300,7 +308,7 @@ fn collect_reads(
             }
         }
     }
-    reads
+    (reads, unresolved)
 }
 
 fn machine_observations(
@@ -308,7 +316,7 @@ fn machine_observations(
     memory: &MirPhysicalMemory,
     writes: bool,
 ) -> Vec<ReadObservation> {
-    collect_machine_observations(program, memory, writes, None)
+    collect_machine_observations(program, memory, writes, None).0
 }
 
 fn collect_machine_observations(
@@ -316,11 +324,27 @@ fn collect_machine_observations(
     memory: &MirPhysicalMemory,
     writes: bool,
     capture_body: Option<RoutineId>,
-) -> Vec<ReadObservation> {
-    let mut observations: Vec<_> = crate::mir6502::analysis::known_callees::numeric_buffer_observations(program)
-        .into_iter().filter(|(_, _, _, write)| *write == writes)
-        .map(|(owner, address, bytes, _)| ReadObservation { owner, origin: ObservationOrigin::Unscoped,
-            mem: None, address: Some(address), bytes }).collect();
+) -> (Vec<ReadObservation>, bool) {
+    let mut observations = Vec::new();
+    let mut unresolved = false;
+    // Unknown pointees do not expose every private home. Retain the
+    // uncertainty separately for consumers that need a physical bound.
+    super::analysis::known_callees::visit_reviewed_buffers(program, |owner, address, bytes, write| {
+        if write != writes {
+            return;
+        }
+        if address.is_none() {
+            unresolved = true;
+            return;
+        }
+        observations.push(ReadObservation {
+            owner,
+            origin: ObservationOrigin::Unscoped,
+            mem: None,
+            address,
+            bytes,
+        });
+    });
     for routine in &program.routines {
         if !writes && Some(routine.id) == capture_body {
             continue;
@@ -352,7 +376,7 @@ fn collect_machine_observations(
             }
         }
     }
-    observations
+    (observations, unresolved)
 }
 
 #[cfg(test)]

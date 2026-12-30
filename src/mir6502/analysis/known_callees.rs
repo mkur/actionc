@@ -21,7 +21,9 @@ pub(in crate::mir6502) use observations::{fixed_storage_address, machine_storage
 mod entry_inputs;
 mod reviewed_inputs;
 mod reviewed_buffers;
-pub(in crate::mir6502) use reviewed_buffers::{ReviewedBuffers, numeric_buffer_observations};
+pub(in crate::mir6502) use reviewed_buffers::{
+    ReviewedBuffers, numeric_buffer_observations, visit_reviewed_buffers,
+};
 pub(in crate::mir6502) use reviewed_inputs::{abi_inputs_review_fingerprint, body_fingerprint, reviewed_contract};
 pub(in crate::mir6502) use entry_inputs::{MirAcyclicEntryAnalysis, MirCalleeEntryFact, MirCalleeEntryStage};
 pub(in crate::mir6502) use bounded_memory::BoundedMachine;

@@ -162,6 +162,21 @@ observes only incoming argument lanes as entry requirements. A review can
 certify ordinary argument sufficiency with `abi-inputs-only` even if an
 instruction observes an incoming flag whose value cannot affect the outcome.
 
+### Assembly routines and SArgs capture
+
+MIR6502 can [specialize SArgs](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
+in a program containing reviewed assembly. A current `reviewed-6502`
+routine needs `entry-reads abi` or a complete `reads-only` declaration.
+`abi-inputs-only` alone leaves physical reads open. Describe any source
+buffers with `reads-buffer`. The compiler checks their actual addresses
+and lengths along with fixed operands and declared data ranges.
+
+An assembly read that can observe the old descriptor at `$82–$85`
+keeps the generic helper. A possible read of `$A0–$A2` can instead require
+an inline copy that still stages the registers. In a MIR6502 trace,
+`sargs-machine` identifies the assembly routine and the review outcome.
+`sargs-link` reports the decision for the whole program.
+
 ### Installed callbacks
 
 A reviewed wrapper can forward part of a callback's normal-return guarantee.

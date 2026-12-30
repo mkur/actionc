@@ -419,6 +419,14 @@ generic call has a descriptor. Listing metadata identifies inline frames.
   direct entries and their callers together when a return reservation or
   private home blocks the shared proof. A failed proof leaves the staged
   forms available before the single linked trial.
+* A [reviewed assembly entry](ACTIONC_ANNOTATIONS.md#reviewing-an-assembly-entry-for-zero-page-homes)
+  can participate when its body, ABI and dependencies still match and
+  either `entry-reads abi` or `reads-only` bounds its reads. The
+  [capture check](../src/mir6502/sargs/proof.rs) retains the routine's
+  explicit operands, declared ranges and argument buffers as observations.
+  Alternate entries, unresolved read buffers and possible reads of the
+  removed stack writes prevent specialization. A possible read of an
+  incoming staging byte can still allow a staged copy.
 * Preserve X and reproduce Y = `$FF`, N set and Z clear. Loop and unrolled
   forms also preserve the final A. Decline direct stores when A is live.
   Restore live carry with `CLC` and live overflow with `CLV`. A valid

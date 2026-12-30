@@ -16,6 +16,86 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
 }
 
 #[test]
+fn standalone_sargs_checks_the_current_assembly_review_and_its_reads() {
+    let leaf = ";@actionc reviewed-6502 7862b9362f71c385
+;@actionc reads-only none
+;@actionc writes-only none
+PROC Scale=*()
+ASM OPAQUE
+  asl a
+  asl a
+  asl a
+  asl a
+  tax
+  rts
+ENDASM";
+    let check = |body: &str, setup: &str, config: &Mir6502Config, form: &str, reason: &str| {
+        let input = nir(&format!(
+            "BYTE result=$600 CARD target=$610
+             {body}
+             PROC Receive(BYTE a,b,c,d,e) result=a+e RETURN
+             PROC Main() Receive(1,2,3,4,5) {setup} Scale() RETURN"
+        ));
+        let mut trace = Mir6502Trace::default();
+        let image = mir6502::generate_output_with_trace(
+            &input,
+            0x3000,
+            config,
+            Runtime::Standalone,
+            &mut trace,
+        )
+        .unwrap();
+        let events = trace.events();
+        let event = |kind| &events.iter().find(|e| e.kind == kind).unwrap().data;
+        assert_eq!(event("sargs-final")["form"], form);
+        assert_eq!(
+            image
+                .map
+                .runtime_bindings
+                .iter()
+                .any(|b| b.helper == "SArgs"),
+            form == "generic"
+        );
+        assert_eq!(event("sargs-machine")["name"], "Scale");
+        assert_eq!(event("sargs-link")["outcome"], reason);
+        if *config == Mir6502Config::optimized() {
+            let work = &trace.manifest()["work"];
+            assert_eq!(work["plan_layout_solves"], 1);
+            assert_eq!(work["byte_encodings"], 1);
+        }
+    };
+    let run = |body: &str, setup: &str, form: &str, reason: &str| {
+        check(body, setup, &Mir6502Config::optimized(), form, reason)
+    };
+    run(leaf, "", "direct", "accepted");
+    let bare = &leaf[leaf.find("PROC Scale").unwrap()..];
+    run(bare, "", "generic", "opaque-machine");
+    let reads = |range| leaf.replacen("none", range, 1);
+    run(&reads("$A2"), "", "unrolled", "accepted");
+    run(&reads("$81-$82"), "", "generic", "machine-or-buffer");
+    run(&reads("$01FA"), "", "generic", "unbounded-or-stack-read");
+    run(
+        &leaf.replace("reads-only none", "abi-inputs-only"),
+        "",
+        "generic",
+        "unknown-machine-reads",
+    );
+    // The initial ZP scan already rejects stale bodies. Use the ordinary
+    // standalone path to exercise the selector's own identity check.
+    check(
+        &leaf.replace("asl a", "lsr a"),
+        "",
+        &Mir6502Config {
+            enable_small_leaf_inlining: false,
+            ..Mir6502Config::optimized()
+        },
+        "generic",
+        "stale-machine-review",
+    );
+    run(leaf, "target=@Scale", "generic", "alternate-entry");
+}
+
+#[test]
 fn standalone_work_is_independent_of_trace_detail() {
     let input = nir(
         "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN",

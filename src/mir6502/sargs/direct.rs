@@ -135,7 +135,7 @@ pub(super) fn validate(
     rows: &crate::mir6502::late_cleanup::row_reads::RowReads<'_>,
     trace: &Trace,
 ) -> Result<(), &'static str> {
-    let reason = match rows.prove_lanes(&LANES) {
+    let reason = match super::proof::lanes(rows, &LANES, trace) {
         Ok(()) => {
             trace.event("sargs-direct", || serde_json::json!({"outcome":"fast"}));
             return Ok(());

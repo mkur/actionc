@@ -1197,6 +1197,60 @@ fn fpp_products_preserve_homes_outside_the_package_workspace() {
 }
 
 #[test]
+fn standalone_sargs_keeps_reviewed_copy_buffers_observable() {
+    let lf =
+        std::fs::read_to_string(root().join("fixtures/runtime/bounded_call_pointer_retention.act"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    for (fixture, src, generic) in [
+        (&lf, "$720", false),
+        (&crlf, "$720", false),
+        (&lf, "$81", true),
+        (&lf, "$1FE", true),
+        (&lf, "srcAddr", true),
+    ] {
+        let fixture = fixture.replace("\r\n", "\n");
+        let (copy, _) = fixture.split_once("PROC ReadAcrossCopy").unwrap();
+        let source = format!(
+            "{copy}
+             BYTE left=$720,right=$721 CARD srcAddr=$730
+             PROC Receive(BYTE a,b,c,d,e) left=a right=e RETURN
+             PROC Main() Receive(23,2,3,4,91) CopyBytes($740,{src},2) RETURN"
+        );
+        let runtime = Runtime::Standalone;
+        let image = arithmetic_output(&source, runtime);
+        assert_eq!(
+            image
+                .map
+                .runtime_bindings
+                .iter()
+                .any(|b| b.helper == "SArgs"),
+            generic,
+            "{src}"
+        );
+        let main = image
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "Main")
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&image))
+            .unwrap();
+        vm.bus_mut()
+            .ram_mut()
+            .map(0x730, &0x720u16.to_le_bytes())
+            .unwrap();
+        vm = machine::call(vm, &mut NoHooks, main, &[]);
+        assert_eq!(machine::bytes(&vm, 0x720, 2), [23, 91]);
+        if matches!(src, "$720" | "srcAddr") {
+            assert_eq!(machine::bytes(&vm, 0x740, 2), [23, 91]);
+        }
+    }
+}
+
+#[test]
 fn sargs_capture_inlines_and_preserves_all_five_bytes_across_fpp_multiply() {
     let source = "REAL left=$700,right=$706,product=$70C
         CARD first=$720,second=$722 BYTE last=$724
