@@ -56,6 +56,7 @@ pub(super) fn select<T, C>(
     }
     use super::selection::transaction::{Edit, Proposal};
     trace.discovered(Edit::Product);
+    trace.offer(Edit::Product, candidates.iter().copied(), None, None);
     let report = off.peephole_report;
     let buffered = super::selection::BOUNDED && stats::reporting_enabled(config);
     if !buffered { off.peephole_report = MirPeepholeReportMode::Off; }

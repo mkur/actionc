@@ -83,6 +83,10 @@ fn movable(block: &MirBlock) -> bool {
         }
 }
 
+pub(super) fn candidates(program: &MirProgram) -> Vec<RoutineId> {
+    program.routines.iter().filter(|r| !discover(r).is_empty()).map(|r| r.id).collect()
+}
+
 fn discover(r: &MirRoutine) -> Vec<Plan> {
     let blocks = &r.blocks;
     if !blocks.windows(2).any(|w| {

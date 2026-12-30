@@ -450,6 +450,8 @@ pub(in crate::mir6502) fn select(
     }
     use crate::mir6502::selection::transaction::{Edit, Proposal};
     trace.discovered(Edit::Aggregate);
+    trace.offer(Edit::Aggregate, batch.changes.keys().copied(),
+        Some(batch.changes.values().map(|c| (c.fills + c.stores + c.transfers) as i64 * 2).sum()), None);
     let quiet = Mir6502Config {
         peephole_report: MirPeepholeReportMode::Off,
         ..config.clone()

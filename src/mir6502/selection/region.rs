@@ -27,6 +27,7 @@ impl Driver {
         )
         .ok_or_else(|| {
             trace.count("regional_core_deferrals", 1);
+                trace.unresolved(Edit::Core(family), "requires-earlier-checkpoint");
             vec![MirDiagnostic::routine(
                 "<selection>",
                 "open regional dependency",

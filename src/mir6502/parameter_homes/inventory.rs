@@ -99,7 +99,7 @@ impl Requests {
 
 // Evaluate only the binding-dependent part of the expansion. Final cost,
 // call preservation and relocation still belong to the completed image.
-fn benefit(input: &MirProgram, actual: &MirRoutine, candidate: &MirRoutine) -> i64 {
+pub(super) fn benefit(input: &MirProgram, actual: &MirRoutine, candidate: &MirRoutine) -> i64 {
     let mut gain = 0;
     for op in actual.blocks.iter().flat_map(|b| &b.ops) {
         let memory = crate::mir6502::analysis::effects::classify_op(op).memory;

@@ -120,6 +120,7 @@ pub(in crate::mir6502) struct Transaction {
     pub(in crate::mir6502) prefix: std::cell::RefCell<Option<crate::mir6502::emit::plan::Prefix>>,
     pub(in crate::mir6502) plans: std::cell::RefCell<Vec<crate::mir6502::emit::plan::Frozen>>,
     pub(in crate::mir6502) timed: std::cell::RefCell<std::collections::BTreeSet<RoutineId>>,
+    pub(super) inventory: super::inventory::Inventory,
     priority: Cell<usize>,
     generation: Cell<usize>,
     reference: Cell<bool>,
@@ -363,6 +364,7 @@ impl Trace {
                 return Ok(());
             }
             self.count("regional_unknown", 1);
+            self.unresolved(edit, "open-layout-dependency");
             self.event(
                 "regional-decline",
                 || serde_json::json!({"edit":format!("{edit:?}"), "reason":"open-dependency"}),

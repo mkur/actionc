@@ -796,6 +796,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 )
             })
         }) };
+        if trial.is_err() && trace.policy.regional() {
+            trace.unresolved(Edit::Core(Family::Inline), "requires-inline-entry");
+        }
         let Some((trial, image)) = trial
             .ok()
             .and_then(|p| Image::build_traced(&p, origin, trace).map(|image| (p, image)))

@@ -62,13 +62,16 @@ pub(super) fn select_output(
     trace: &super::trace::Trace,
 ) -> (Executable, Option<Arc<MirProgram>>) {
     if !config.enable_peepholes {
+        trace.linked_offers(&baseline, config);
         return (baseline, None);
     }
     let Some(resume) = resume else {
+        trace.linked_offers(&baseline, config);
         trace.skipped("parameter-homes", "no-current-checkpoint");
         return (baseline, None);
     };
     if !super::analysis::storage_ownership::local_aliases_bounded(&resume.core.checkpoint.input.program) {
+        trace.linked_offers(&baseline, config);
         trace.skipped("parameter-homes", "local-alias-extent-unresolved");
         return (baseline, None);
     }
@@ -88,10 +91,17 @@ pub(super) fn select_output(
         let collect = if trace.policy.joint() {
             inventory::joint
         } else { consolidation::inventory };
-        if trace.may_try(Edit::Placement)
-            && let Some((proposal, stage)) = collect(
-                &initial, config, &resume.core.checkpoint.input.config, &shares, origin, trace)
-        {
+        let placement = trace.may_try(Edit::Placement).then(|| collect(
+            &initial, config, &resume.core.checkpoint.input.config, &shares, origin, trace)).flatten();
+        if let Some((proposal, _)) = &placement && trace.collecting() {
+            let changed: Vec<_> = initial.input.routines.iter().zip(&proposal.routines)
+                .filter_map(|(a,b)| (a != b).then_some(b)).collect();
+            let gain: i64 = changed.iter().filter_map(|b| initial.executable.program.routines.iter()
+                .find(|a| a.id == b.id).map(|a| inventory::benefit(&initial.input, a, b))).sum();
+            trace.offer(Edit::Placement, changed.iter().map(|r| r.id), Some(gain), None);
+        }
+        trace.linked_offers(&initial.executable, config);
+        if let Some((proposal, stage)) = placement {
             if trace.policy.regional() && stage == "parameter-homes"
                 && let Some(candidate) = super::preparation::place_leaf(
                     nir, resume, &proposal, config, origin, runtime, trace)

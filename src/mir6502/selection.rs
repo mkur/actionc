@@ -12,6 +12,7 @@ pub(super) mod transaction;
 pub(super) mod planning;
 pub(super) mod graph;
 mod region;
+mod inventory;
 use transaction::{Edit, Proposal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
