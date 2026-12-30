@@ -4,7 +4,7 @@ mod branch;
 mod layout;
 mod linked;
 pub(super) use linked::{Body, link};
-pub(in crate::mir6502) use linked::{Frozen, freeze};
+pub(in crate::mir6502) use linked::{Frozen, Prefix, freeze, price_suffix};
 mod physical;
 use super::*;
 use crate::codegen::tracked_emitter::byte::{Access, Byte, FormState};

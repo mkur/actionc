@@ -267,7 +267,33 @@ fn build(
         ctx.bodies = bodies.into_iter();
         let mut out = TrackedEmitter::planning(origin);
         emit_storage(&mut ctx, &mut out);
-        for routine in &mir.routines {
+        let boundary = trace.transaction.as_ref().and_then(|tx| {
+            (tx.plans.borrow().is_empty()
+                && mir.machine_blocks.is_empty()
+                && ctx
+                    .layout
+                    .plan
+                    .allocations
+                    .iter()
+                    .all(|a| a.segment != MirSegmentKind::DeferredData))
+            .then(|| boundary(mir))
+            .flatten()
+        });
+        for (index, routine) in mir.routines.iter().enumerate() {
+            if boundary == Some(index) {
+                trace
+                    .transaction
+                    .as_ref()
+                    .unwrap()
+                    .prefix
+                    .replace(Some(Prefix {
+                        index,
+                        stream: out.clone(),
+                        summary: ctx.summary.clone(),
+                        counter: ctx.indirect_call_counter,
+                        scaled: ctx.scaled_y_offset,
+                    }));
+            }
             emit_routine(&mut ctx, routine, &mut out);
         }
         emit_outline(&mut ctx, &mut out);
@@ -394,4 +420,112 @@ pub(in crate::mir6502::emit) fn link(
         );
     }
     Ok((stream, summary, layout))
+}
+
+/// A tail of at most four straight-line routines. Entry labels kill
+/// tracked CPU state. Only symbolic calls cross the boundary, so resolving
+/// their operands again is sufficient even when routine addresses move.
+pub(in crate::mir6502) struct Prefix {
+    index: usize,
+    stream: TrackedEmitter,
+    summary: MirEmissionSummary,
+    counter: u32,
+    scaled: Option<u16>,
+}
+
+fn boundary(mir: &MirProgram) -> Option<usize> {
+    let count = mir
+        .routines
+        .iter()
+        .rev()
+        .take(4)
+        .take_while(|r| {
+            r.blocks.len() == 1
+                && matches!(
+                    r.blocks[0].terminator,
+                    MirTerminator::Return | MirTerminator::Exit
+                )
+                && r.blocks[0].ops.len() <= 64
+        })
+        .count()
+        .min(mir.routines.len().saturating_sub(1));
+    (count > 0).then_some(mir.routines.len() - count)
+}
+
+/// Exact packaged byte delta or unknown. The caller still owes all alias,
+/// register, exit, timing and per-routine checks. Never infer legality here.
+pub(in crate::mir6502) fn price_suffix(
+    before: &PreEmission<'_>,
+    after: &PreEmission<'_>,
+    trace: &Trace,
+) -> Option<isize> {
+    let tx = trace.transaction.as_ref()?;
+    let Prefix {
+        index,
+        mut stream,
+        summary,
+        counter,
+        scaled,
+    } = tx.prefix.take()?;
+    let previous = before.program();
+    let mir = after.program();
+    let origin = after.origin();
+    if origin != before.origin()
+        || boundary(mir)? != index
+        || previous.routines.len() != mir.routines.len()
+    {
+        return None;
+    }
+    // Require identical helpers, storage, frames, signatures and CFG.
+    // The local rewrite owns the exact operation changes in this suffix.
+    let mut same = previous.clone();
+    for (old, new) in same.routines[index..]
+        .iter_mut()
+        .zip(&mir.routines[index..])
+    {
+        old.blocks[0].ops.clone_from(&new.blocks[0].ops);
+    }
+    if same != *mir {
+        return None;
+    }
+    after.verify().ok()?;
+    let (layout, old_len) = {
+        let plans = tx.plans.borrow();
+        let p = plans
+            .iter()
+            .find(|p| p.program == *previous && p.origin == origin)?;
+        (p.linked.2.clone(), p.linked.0.position())
+    };
+    let mut ctx = MirEmitContext::with_layout(mir, origin, layout, Default::default());
+    ctx.summary = summary;
+    ctx.indirect_call_counter = counter;
+    ctx.scaled_y_offset = scaled;
+    for routine in &mir.routines[index..] {
+        trace.count("local_region_visits", 1);
+        emit_routine(&mut ctx, routine, &mut stream);
+    }
+    if !ctx.diagnostics.is_empty() {
+        return None;
+    }
+    let code = ctx.layout.plan.allocations.last_mut()?;
+    if code.segment != MirSegmentKind::Code {
+        return None;
+    }
+    code.len = origin
+        .checked_add(u16::try_from(stream.position()).ok()?)?
+        .checked_sub(code.start)?;
+    let end = ctx.layout.plan.checked_end(origin)?;
+    if end > ctx.summary.occupied_end? {
+        return None;
+    }
+    ctx.summary.occupied_end = Some(end);
+    stream.checked_relocations().ok()?;
+    let delta = crate::codegen::load_file_len(stream.position()) as isize
+        - crate::codegen::load_file_len(old_len) as isize;
+    tx.plans.borrow_mut().push(Frozen {
+        program: mir.clone(),
+        origin,
+        linked: (stream, ctx.summary, ctx.layout),
+    });
+    Some(delta)
 }

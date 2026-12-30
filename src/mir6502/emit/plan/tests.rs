@@ -710,3 +710,35 @@ fn linked_selector_keeps_evidence_on_exact_owner_only() {
     assert_eq!(counts["selector_measurement_hits"], 1);
     assert!(!counts.contains_key("byte_encodings"));
 }
+
+#[test]
+fn standalone_suffix_exact_cost_and_fixups_match_fresh_emission() {
+    let before = fixture(false);
+    let after = fixture(true);
+    let mut trace = Trace::disabled();
+    trace.planned = true;
+    trace.transaction = Some(Default::default());
+    let tx = trace.transaction.as_ref().unwrap();
+    tx.core().unwrap();
+    freeze(&before, 0x3000, &trace).unwrap();
+    let input = PreEmission::new(&after, 0x3000);
+    let delta = price_suffix(&PreEmission::new(&before, 0x3000), &input, &trace).unwrap();
+    assert!(tx.available());
+    let (stream, summary, _) =
+        link(&input, View::Physical(&[&after], false), &trace, None, None).unwrap();
+    let mut expected = TrackedEmitter::with_origin(0x3000);
+    let ordinary = emit_input(&input, &mut expected, true, &[&after], &Trace::disabled()).unwrap();
+    let mut control = TrackedEmitter::with_origin(0x3000);
+    emit_program(&before, 0x3000, &mut control).unwrap();
+    assert_eq!(
+        delta,
+        expected.position() as isize - control.position() as isize
+    );
+    assert_eq!(summary.block_ranges, ordinary.block_ranges);
+    assert_eq!(summary.physical_memory, ordinary.physical_memory);
+    assert_eq!(summary.occupied_end, ordinary.occupied_end);
+    assert_eq!(
+        stream.finish_with_relocations().unwrap(),
+        expected.finish_with_relocations().unwrap()
+    );
+}
