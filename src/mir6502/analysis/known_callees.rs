@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::mir6502) mod census;
+#[cfg(test)]
+pub(in crate::mir6502) mod oracle;
 mod bounded_memory;
 mod fixed_storage;
 mod native_writes;
@@ -441,6 +443,11 @@ impl MirKnownCalleeSummaries {
         census::record(if mutable_return_flags { "immutable" } else if source_home_origin.is_some() {
             "source-homes"
         } else if normal.is_some() { "residence" } else { "rewrite" }, work);
+        #[cfg(test)]
+        census::independent(|trial| {
+            let fresh=Self::analyze_exit_facts(program,mutable_return_flags,normal,source_home_origin);
+            oracle::check(trial,&summaries,&fresh);
+        });
         summaries
     }
 

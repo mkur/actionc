@@ -18,7 +18,11 @@ pub(in crate::mir6502) struct Work {
 
 type Site = (&'static str, &'static str, &'static str, &'static str, u32);
 #[derive(Default)]
-pub(in crate::mir6502) struct Census(RefCell<BTreeMap<Site, Work>>);
+pub(in crate::mir6502) struct Census(
+    RefCell<BTreeMap<Site, Work>>,
+    #[cfg(test)] pub(in crate::mir6502) Cell<bool>,
+    #[cfg(test)] Cell<usize>,
+);
 
 thread_local! {
     static OBSERVER: Cell<Option<Rc<Census>>> = const { Cell::new(None) };
@@ -109,6 +113,26 @@ pub(in crate::mir6502) fn record(policy: &'static str, work: Work) {
             row.visits += work.visits;
         }
         OBSERVER.set(Some(owner));
+    }
+}
+
+#[cfg(test)]
+pub(in crate::mir6502) fn independent(check: impl FnOnce(usize)) {
+    // Remove the observer while recomputing. No request handles, counters,
+    // revision tables or decisions are visible to the reference.
+    struct Restore(Rc<Census>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OBSERVER.set(Some(self.0.clone()));
+        }
+    }
+    if let Some(owner) = OBSERVER.take() {
+        let saved = Restore(owner);
+        if saved.0.1.get() {
+            let trial = saved.0.2.get() + 1;
+            saved.0.2.set(trial);
+            check(trial);
+        }
     }
 }
 

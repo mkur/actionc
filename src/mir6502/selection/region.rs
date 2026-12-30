@@ -244,6 +244,8 @@ impl Driver {
             }
             reads.changes(winner, &output, &entering, &leaving, trace);
         }
+        #[cfg(test)]
+        crate::mir6502::analysis::known_callees::oracle::comparison(winner, &old, &output, &new);
         old.contracts_preserved_by(&output, &new).ok()?;
         if !old.entry_inputs_preserved_by(&output, &new) {
             return None;

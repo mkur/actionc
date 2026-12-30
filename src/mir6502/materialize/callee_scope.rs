@@ -41,6 +41,9 @@ impl Scope {
             MirKnownCalleeSummaries::analyze_for_rewriting(program)
         };
         if let Some((_, previous)) = &self.published {
+            #[cfg(test)]
+            crate::mir6502::analysis::known_callees::oracle::comparison(
+                &self.published.as_ref().unwrap().0,previous,program,&next);
             trace.count("core_callee_contract_checks", 1);
             if let Err(change) = previous.contracts_preserved_by(program, &next) {
                 trace.event("core-callee-contract-context", || serde_json::json!({

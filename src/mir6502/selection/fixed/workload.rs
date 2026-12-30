@@ -90,6 +90,7 @@ fn compare(
         trace.planned = true;
         trace.policy = policy;
         trace.transaction = Some(Default::default());
+        trace.transaction.as_ref().unwrap().census.1.set(true);
         let slot = &trace.transaction.as_ref().unwrap().replay;
         slot.replace(Some(requests));
         let result =
