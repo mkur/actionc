@@ -47,11 +47,15 @@ physical-memory or per-routine proof. Pre-home edits and inline groups
 requiring new allocation remain global requests. A pending scalar capture
 can veto copy forwarding that would destroy its named-read evidence.
 
-The next policy decision is how to retain independent improvements before
-the first global comparison. An inline or captured-comparison win can
-exclude all home changes. A residence conflict keeps one eligible proposal,
-and a recolored spill without evidence for its prior address must stay in
-memory. No subsequent selector can reopen the allowance after a loss.
+An inline or captured-comparison win can exclude all home changes. A
+residence conflict keeps one eligible proposal, and a recolored spill
+without evidence for its prior address must stay in memory. No subsequent
+selector can reopen the allowance after a loss.
+
+The [whole-program planning proposal](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md)
+keeps these work limits and revises how the comparison is assigned.
+It coordinates call and storage choices before ranking the decisions
+that still need a second linked result.
 
 ## What multiplies the work
 

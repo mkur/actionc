@@ -279,11 +279,19 @@ crowding the active reference set.
   - [Standalone benchmark results](benchmarks/6502-compiler-performance/README.md)
     with before-and-after timings, allocation counts and output comparisons.
 - [MIR6502 selection and layout before emission](MIR6502_SELECTION_AND_LAYOUT_DESIGN.md)
-  - proposed limits on complete candidate builds, routine-local cost decisions,
-    coordinated storage placement and branch relaxation before byte emission.
+  - standalone builds use planned instruction forms and branch relaxation
+    with the established search. The two-build policy remains experimental.
   - [Implementation plan](MIR6502_SELECTION_AND_LAYOUT_IMPLEMENTATION_PLAN.md)
     with an X forwarding pilot and separate checks for layout accuracy,
     search limits and generated-code quality.
+  - [Standalone qualification](benchmarks/6502-selection-and-layout/README.md#standalone-qualification)
+    with compile times, work counts, image sizes and VM results.
+- [Whole-program planning for MIR6502](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md)
+  - proposed call and storage planning, routine-local comparisons and a rule
+    for choosing which unresolved alternative gets a second build.
+  - [Implementation plan](MIR6502_WHOLE_PROGRAM_PLANNING_IMPLEMENTATION_PLAN.md)
+    with separate experiments for scheduling, joint placement, local
+    decisions and final selection under the standalone work limits.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
