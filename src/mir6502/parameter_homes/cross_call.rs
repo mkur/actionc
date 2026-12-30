@@ -178,7 +178,9 @@ pub(super) fn assign(
         .collect();
     if candidates.is_empty() {
         let mut proposal = None;
-        if acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
+        // A dedicated home would change the program-wide reservations after
+    // scratch was assigned. Keep existing persistent storage on this path.
+    if pool.scratch.is_none() && acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
         return proposal;
     }
     let chains = acyclic.then(|| chains::CallChains::new(input, selected));
@@ -186,6 +188,13 @@ pub(super) fn assign(
         .unwrap_or_else(|| candidates.iter().map(|(_, r, _)| r.id).collect());
     let mut candidates: BTreeMap<_, _> = candidates.into_iter().map(|c| (c.1.id, c)).collect();
     let mut planned = resumed_captures(selected);
+    if pool.scratch.is_some() {
+        // Seed even ineligible vertices before propagating their descendants.
+        // Calls that disappear during lowering can reappear when we bind homes.
+        for r in &selected.routines {
+            planned.entry(r.id).or_default().extend(zero_page::scratch_bytes(r));
+        }
+    }
     let mut facts = if acyclic { ResidenceCalls::at_origin(selected, MirCalleeEntryStage::ActualEntry, origin) }
         else { ResidenceCalls::new(selected, MirCalleeEntryStage::ActualEntry) };
     let fixed = facts.fixed_storage();
@@ -413,7 +422,9 @@ pub(super) fn assign(
             proposal.get_or_insert_with(|| input.clone()).routines[index] = candidate;
         }
     }
-    if acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
+    // A dedicated home would change the program-wide reservations after
+    // scratch was assigned. Keep existing persistent storage on this path.
+    if pool.scratch.is_none() && acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
     proposal
 }
 

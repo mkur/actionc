@@ -445,7 +445,8 @@ pub(super) fn requests<'a>(
             })
         });
         if !reserved.is_empty() {
-            let owned = pool().for_routine(routine, allowed);
+            let actual = selected.and_then(|p| p.routines.iter().find(|r| r.id == routine.id)).unwrap_or(routine);
+            let owned = pool().for_routine(routine, actual, allowed);
             if reserved.iter().any(|s| owned[usize::from(s.0)]) {
                 continue;
             }

@@ -78,7 +78,7 @@ pub(in crate::mir6502::parameter_homes) fn allocate(
     let Some(total) = routine.frame.abi_parameter_bytes() else {
         return false;
     };
-    let mut used = used_bytes(pool, routine, &BTreeSet::new());
+    let mut used = used_bytes(pool, routine, selected, &BTreeSet::new());
     let mut params = Vec::new();
     let mut locals = Vec::new();
     let mut candidates = Vec::new();
