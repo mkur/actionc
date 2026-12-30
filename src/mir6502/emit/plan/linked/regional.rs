@@ -4,7 +4,7 @@
 use super::*;
 
 pub(super) struct Index {
-    pub bodies: Vec<Body>,
+    pub bodies: Vec<Arc<Body>>,
     pub branches: MirBranchRelaxationPlan,
 }
 
@@ -144,7 +144,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                     width: body.stream.position(),
                     tail: is_tail_call(r, b) || body.redirect.is_some(),
                 });
-                bodies.push(body);
+                bodies.push(Arc::new(body));
             }
             if ctx.indirect_call_counter != last?.counter || ctx.scaled_y_offset != last?.scaled {
                 return decline("regional_open_processor_state");
@@ -206,7 +206,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                     {
                         return decline("regional_open_deferred_width");
                     }
-                    *body = replacement;
+                    *body = Arc::new(replacement);
                 } else {
                     untouched |= !changed.contains(&r.id) && !body.machine;
                     rebind.indirect_call_counter = body.counter;
@@ -225,7 +225,13 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     );
     let mut ctx = context(mir, origin, next, branches.clone());
     ctx.summary.occupied_end = Some(ctx.layout.plan.checked_end(origin)?);
-    ctx.bodies = bodies.clone().into_iter();
+    // The owned linker consumes its stream. Only the new aggregate copy
+    // needs to be materialized. Both immutable indices share old bodies.
+    ctx.bodies = bodies
+        .iter()
+        .map(|b| b.as_ref().clone())
+        .collect::<Vec<_>>()
+        .into_iter();
     let mut out = TrackedEmitter::planning(origin);
     emit_storage(&mut ctx, &mut out);
     for r in &mir.routines {
@@ -279,6 +285,10 @@ fn standalone_interior_measurement_agrees_with_independent_link() {
             None,
         )
         .unwrap();
+        let first = &base[0].index.as_ref().unwrap().bodies;
+        let second = &revised.index.as_ref().unwrap().bodies;
+        assert!(first.iter().zip(second).any(|(a, b)| Arc::ptr_eq(a, b)));
+        assert!(first.iter().zip(second).any(|(a, b)| !Arc::ptr_eq(a, b)));
         assert_eq!(revised.linked.1.block_ranges, full.1.block_ranges);
         assert_eq!(revised.linked.1.occupied_end, full.1.occupied_end);
         assert_eq!(

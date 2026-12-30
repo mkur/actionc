@@ -312,7 +312,7 @@ fn build(
         if let Some(slot) = capture.take() {
             *slot = Some(regional::Index {
                 branches: ctx.branch_plan.clone(),
-                bodies: bodies.clone(),
+                bodies: bodies.iter().cloned().map(Arc::new).collect(),
             });
         }
         ctx.bodies = bodies.into_iter();
