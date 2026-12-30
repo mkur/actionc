@@ -501,6 +501,16 @@ fn select_trial_result(
         Ok(candidate)
     });
     let accepted = trial.as_ref().is_ok_and(|p| p.improves(baseline));
+    if child.policy.procedures() && child.counting() {
+        for (old,new) in selected.input.routines.iter().zip(&input.routines).filter(|(a,b)|a!=b) {
+            let Some(before) = baseline.costs.get(&old.id) else { continue };
+            let delta = trial.as_ref().ok().and_then(|p|p.costs.get(&new.id))
+                .map(|after|*before as i64 - *after as i64);
+            child.event("procedure-price-result",||serde_json::json!({
+                "routine":old.id.0, "bytes":delta, "accepted":accepted
+            }));
+        }
+    }
     child.event(match stage {
         "parameter-homes" => "parameter-home-result",
         "cross-call-homes" => "cross-call-home-result",
