@@ -1,9 +1,18 @@
 # MIR6502 decision order implementation plan
 
-30 December 2026 · Proposed · Modern standalone `-O2`
+30 December 2026 · Private implementation · Modern standalone `-O2`
 · [Design](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#order-of-decisions)
 · [Current allocator](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
 · [Inline investigation](benchmarks/6502-leaf-eligibility/README.md)
+
+**Release decision.** Keep the current standalone default. The
+[qualification report](benchmarks/6502-decision-order/README.md#standalone-qualification)
+records the host savings, output changes and remaining limits.
+The private build uses `ACTIONC_MIR6502_SELECTION=order` at compile time.
+`timing` isolates the earlier placement experiment. Both use the normal
+standalone eligibility check.
+
+## Implementation sequence
 
 **First establish what happens when the compiler keeps both the inline
 and the placement.** Then remove the need to build competing images to
@@ -13,8 +22,8 @@ selected program once.
 Commit after each checked slice. Where a step covers multiple families,
 commit one family at a time. Keep the current release
 available as an independent control. Develop behind a private selector
-using the [existing eligibility check](../src/mir6502/parameter_homes/initial.rs#L15-L31).
-Route the experiment through the same [initial ZP entry](../src/mir6502/mod.rs#L620-L624).
+using the [existing eligibility check](../src/mir6502/parameter_homes/initial.rs#L16-L32).
+Route the experiment through the same [initial ZP entry](../src/mir6502/mod.rs#L620-L630).
 Changing the private policy alone can bypass that entry and would
 compare different allocators. Test the effective policy with tracing
 both on and off.
@@ -298,6 +307,23 @@ release as well. A target alone cannot justify a regression. If safety,
 code quality or compilation cost remains unresolved, keep the current
 default and identify the first failing slice. Otherwise enable the
 qualified standalone path and retire redundant work only for that path.
+
+### Outcome of slice 12
+
+The [structural build](benchmarks/6502-decision-order/structural.csv)
+preserves every measured cycle count. Slice 4 misses two profitable
+groups because the reservations exceed the limit. The first size loss
+is three bytes in slice 6. The first substantial regression is slice 9,
+when the slice 8 inventory supplies homes without the expanded core.
+TN grows from 9,193 to 9,590 bytes and full Mr. Robot grows from 25,200
+to 25,489 bytes. The game spends 180 more cycles in play.
+
+The [work checks](benchmarks/6502-decision-order/work.csv) and host
+targets pass. Keep the path private until the planner can account for
+entry inputs, helper and temporary writes before lowering, and establish
+growth bounds across the supported layouts. Keep final residence checks
+independent of estimates. Requalify all three standalone presets before
+changing the default.
 
 ## Focused validation during development
 

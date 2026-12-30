@@ -1,6 +1,6 @@
 # Procedure compilation for MIR6502
 
-30 December 2026 · Proposed revision · Modern Atari 6502 · Standalone
+30 December 2026 · Experimental implementation · Modern Atari 6502 · Standalone
 · [Implementation plan for this revision](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md)
 · [Current allocator](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
 · [Compile-time audit](benchmarks/6502-standalone-profile/README.md)
@@ -19,6 +19,13 @@ The unit of compilation is a MIR6502 routine within one output request.
 The compiler still sees the entire program.
 
 ## Current boundary and default
+
+The [standalone comparison](benchmarks/6502-decision-order/README.md#standalone-qualification)
+keeps the existing allocator as the default. The private implementation
+removes the initial unbound lowering, but loses useful placements when
+entry and write facts require expanded code. A typed temporary alone
+cannot certify which physical bytes a callee preserves. Retain the
+actual residence and address checks as independent obligations.
 
 The [qualified default](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
 already chooses private homes once before late optimization for eligible
