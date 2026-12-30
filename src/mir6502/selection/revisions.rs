@@ -2,9 +2,29 @@
 //! Handles survive cloning. Only this allocator can issue a new identity.
 use std::{cell::Cell, rc::Rc};
 
+use super::{MirProgram, PreparedProgram, Trace};
+use crate::mir6502::analysis::known_callees::{MirKnownCalleeSummaries as Summaries, census};
+use std::cell::OnceCell;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::mir6502) enum Mode {
+    Fresh,
+    Identical,
+}
+
+impl Default for Mode {
+    fn default() -> Self {
+        match option_env!("ACTIONC_MIR6502_ANALYSIS") {
+            Some("identical") => Self::Identical,
+            _ => Self::Fresh,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::mir6502) struct Revisions {
     owner: Rc<()>,
+    pub mode: Mode,
     next: Cell<u64>,
 }
 
@@ -12,6 +32,7 @@ pub(in crate::mir6502) struct Revisions {
 pub(in crate::mir6502) struct Revision {
     owner: Rc<()>,
     origin: u16,
+    rewrite: OnceCell<Rc<Summaries>>,
     serial: u64,
 }
 
@@ -26,12 +47,101 @@ impl Revisions {
         Rc::new(Revision {
             owner: self.owner.clone(),
             origin,
+            rewrite: OnceCell::new(),
             serial,
         })
     }
     pub(in crate::mir6502) fn owns(&self, r: &Revision, origin: u16) -> bool {
         Rc::ptr_eq(&self.owner, &r.owner) && origin == r.origin && r.serial <= self.next.get()
     }
+}
+
+// Only this immutable, post-resolution body can supply its own bundle.
+// No witness for one candidate is published on another candidate's revision.
+impl PreparedProgram {
+    pub(super) fn entering_facts(&self, trace: &Trace, origin: u16) -> Rc<Summaries> {
+        let _phase = census::phase("winner");
+        if let Some(revision) = self.revision(trace, origin) {
+            if revision.rewrite.get().is_some() {
+                census::record(
+                    "rewrite",
+                    census::Work {
+                        requests: 1,
+                        ..Default::default()
+                    },
+                );
+                trace.count("callee_winner_hits", 1);
+            }
+            return revision
+                .rewrite
+                .get_or_init(|| Rc::new(Summaries::analyze_for_rewriting(self)))
+                .clone();
+        }
+        Rc::new(Summaries::analyze_for_rewriting(self))
+    }
+
+    pub(super) fn retain_facts(&self, trace: &Trace, origin: u16, new: Summaries) {
+        if let Some(r) = self.revision(trace, origin) {
+            assert!(r.rewrite.set(Rc::new(new)).is_ok());
+        }
+    }
+}
+
+pub(super) fn candidate_facts(output: &MirProgram) -> Summaries {
+    let _phase = census::phase("candidate");
+    Summaries::analyze_for_rewriting(output)
+}
+
+#[test]
+fn standalone_sibling_proposals_share_only_the_entering_analysis() {
+    use super::{planning::Policy, transaction::Transaction, transaction_tests::source};
+    let n = source("BYTE x=$600 PROC Main() x=7 RETURN");
+    let input = crate::mir6502::lower_program(&n).unwrap();
+    let run = |mode, promote: bool| {
+        let mut t = Trace::disabled();
+        t.policy = Policy::Strict;
+        let mut tx = Transaction::default();
+        tx.revisions.mode = mode;
+        t.transaction = Some(Rc::new(tx));
+        let _observer = census::observe(&t);
+        let mut original = PreparedProgram::new(input.clone(), None);
+        original.identify(&t, 0x3000);
+        let mut winner = original.clone();
+        let mut first = None;
+        for i in 0..3 {
+            let old = winner.entering_facts(&t, 0x3000);
+            if i == 0 {
+                first = Some(old.clone())
+            }
+            if mode != Mode::Fresh {
+                assert_eq!(Rc::ptr_eq(&old, first.as_ref().unwrap()), !promote || i < 2);
+            }
+            let mut candidate = original.clone();
+            candidate.routines[0].blocks[0]
+                .label
+                .push_str(&i.to_string());
+            candidate.identify(&t, 0x3000);
+            let fresh = candidate_facts(&candidate);
+            candidate.retain_facts(&t, 0x3000, fresh);
+            if i == 1 && promote {
+                winner = candidate
+            }
+        }
+        let counts = t.transaction.as_ref().unwrap().census.totals();
+        assert_eq!(
+            (counts.requests, counts.builds),
+            (6, if mode == Mode::Fresh { 6 } else { 4 })
+        );
+        if mode != Mode::Fresh {
+            assert!(Rc::ptr_eq(
+                &original.entering_facts(&t, 0x3000),
+                &first.unwrap()
+            ));
+        }
+    };
+    run(Mode::Fresh, true);
+    run(Mode::Identical, true);
+    run(Mode::Identical, false);
 }
 
 #[test]
@@ -44,7 +154,11 @@ fn standalone_revision_is_immutable_and_request_local() {
         t.transaction = Some(Default::default());
         t
     };
-    let t = make();
+    let mut t = make();
+    Rc::get_mut(t.transaction.as_mut().unwrap())
+        .unwrap()
+        .revisions
+        .mode = Mode::Identical;
     let mut p = PreparedProgram::new(crate::mir6502::lower_program(&n).unwrap(), None);
     p.identify(&t, 0x3000);
     let initial = p.revision(&t, 0x3000).unwrap();

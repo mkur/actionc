@@ -63,7 +63,7 @@ impl PreparedProgram {
 
     pub fn identify(&mut self, trace: &super::trace::Trace, origin: u16) {
         self.revision = trace.transaction.as_ref()
-            .filter(|_| trace.policy.procedures())
+            .filter(|tx| trace.policy.procedures() && tx.revisions.mode != super::selection::revisions::Mode::Fresh)
             .map(|tx| tx.revisions.issue(origin));
     }
 

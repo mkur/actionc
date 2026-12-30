@@ -24,6 +24,20 @@ pub(in crate::mir6502) struct Census(
     #[cfg(test)] Cell<usize>,
 );
 
+#[cfg(test)]
+impl Census {
+    pub(in crate::mir6502) fn totals(&self) -> Work {
+        let mut total = Work::default();
+        for row in self.0.borrow().values() {
+            total.requests += row.requests;
+            total.builds += row.builds;
+            total.visits += row.visits;
+            total.rounds += row.rounds;
+        }
+        total
+    }
+}
+
 thread_local! {
     static OBSERVER: Cell<Option<Rc<Census>>> = const { Cell::new(None) };
     static PATH: Cell<&'static str> = const { Cell::new("request") };

@@ -1,9 +1,7 @@
 //! Re-expand a closed set of routines. Reproducing the entering expansion
 //! exactly protects against implicit differences in entry and layout facts.
 use super::*;
-use crate::mir6502::{
-    analysis::known_callees::MirKnownCalleeSummaries as Summaries, pre_emission::PreEmission,
-};
+use crate::mir6502::pre_emission::PreEmission;
 use std::collections::BTreeSet;
 
 impl Driver {
@@ -221,14 +219,8 @@ impl Driver {
             return None;
         }
         trace.count("regional_verified_pairs", 1);
-        let old = {
-            let _phase = crate::mir6502::analysis::known_callees::census::phase("winner");
-            Summaries::analyze_for_rewriting(winner)
-        };
-        let new = {
-            let _phase = crate::mir6502::analysis::known_callees::census::phase("candidate");
-            Summaries::analyze_for_rewriting(&output)
-        };
+        let old = winner.entering_facts(trace, origin);
+        let new = revisions::candidate_facts(&output);
         if trace.counting() {
             let entering = super::interface::publish(winner, origin, &old, trace);
             let leaving = super::interface::publish(&output, origin, &new, trace);
@@ -264,6 +256,7 @@ impl Driver {
         trace.count("regional_core_measurements", 1);
         let mut prepared = PreparedProgram::new(output, checkpoint);
         prepared.identify(trace, origin);
+        prepared.retain_facts(trace, origin, new);
         prepared.choice = Some(Rc::new(Choice {
             source,
             settings: settings.clone(),
