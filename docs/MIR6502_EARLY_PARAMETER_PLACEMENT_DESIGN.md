@@ -1,6 +1,7 @@
 # Early parameter placement for MIR6502
 
 30 December 2026 · Proposed · Modern Atari 6502 · Standalone only
+· [Implementation plan](MIR6502_EARLY_PARAMETER_PLACEMENT_IMPLEMENTATION_PLAN.md)
 · [Compiler costs](benchmarks/6502-standalone-cost/README.md)
 · [Procedure compilation](MIR6502_PROCEDURE_COMPILATION_DESIGN.md)
 · [Parameter homes](MIR6502_PARAMETER_HOME_SELECTION_DESIGN.md)
