@@ -79,7 +79,10 @@ impl Plan {
     // Only the accepted group changes demand. A last direct use is not
     // proof of dead code (addresses and machine callbacks may still exist).
     pub fn copied(&mut self, caller: &MirRoutine, callee: &MirRoutine) -> (usize, usize) {
-        self.copies.entry(callee.id).or_default().insert(caller.id, callee.clone());
+        self.copies
+            .entry(callee.id)
+            .or_default()
+            .insert(caller.id, callee.clone());
         self.graph.replace(caller);
         self.growth.insert(caller.id, Self::growth(caller));
         self.helpers.insert(caller.id, Self::helpers(caller));
@@ -92,6 +95,32 @@ impl Plan {
             self.graph.users.get(&callee.id).map_or(0, BTreeSet::len),
             self.helpers.values().map(Vec::len).sum(),
         )
+    }
+
+    // A copy observes the callee body even when its exit is unchanged.
+    // Invalidation only schedules another transfer. Inline replay separately
+    // verifies that the copied instructions are still admissible.
+    pub fn changed_copies(&self, source: &MirProgram) -> BTreeSet<RoutineId> {
+        let mut affected = BTreeSet::new();
+        for (id, users) in &self.copies {
+            let body = source.routines.iter().find(|r| r.id == *id);
+            for (caller, old) in users {
+                if body != Some(old) {
+                    affected.insert(*caller);
+                }
+            }
+        }
+        let mut pending = affected.iter().copied().collect::<Vec<_>>();
+        while let Some(id) = pending.pop() {
+            if let Some(users) = self.copies.get(&id) {
+                for &caller in users.keys() {
+                    if affected.insert(caller) {
+                        pending.push(caller);
+                    }
+                }
+            }
+        }
+        affected
     }
 
     pub fn order(&self) -> impl Iterator<Item = RoutineId> + '_ {
@@ -141,4 +170,10 @@ fn standalone_copy_edges_keep_the_body_after_the_last_direct_call() {
         assert_eq!(plan.copies[&leaf.id][&p.routines[index].id], leaf);
         assert!(plan.graph.callees.contains_key(&leaf.id));
     }
+    assert!(plan.changed_copies(&p).is_empty());
+    p.routines[0].blocks[0].label.push_str("-new");
+    assert_eq!(
+        plan.changed_copies(&p),
+        BTreeSet::from([p.routines[1].id, p.routines[2].id])
+    );
 }

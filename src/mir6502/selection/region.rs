@@ -220,12 +220,17 @@ impl Driver {
         }
         trace.count("regional_verified_pairs", 1);
         let old = winner.entering_facts(trace, origin);
-        let mode = if family == Family::Captured && winner.revision(trace,origin).is_some() {
+        let mode = if winner.revision(trace,origin).is_some() {
             trace.rewrite_mode()
         } else {
             revisions::Mode::Fresh
         };
-        let new = revisions::candidate_facts(&output, winner, &old, mode);
+        let copies = if mode == revisions::Mode::Incremental {
+            trace.transaction.as_ref()?.schedule.borrow().changed_copies(&source)
+        } else {
+            BTreeSet::new()
+        };
+        let new = revisions::candidate_facts(&output, winner, &old, mode, copies);
         #[cfg(test)]
         trace.inject_failure("candidate-analysis").ok()?;
         if trace.counting() {

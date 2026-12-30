@@ -30,9 +30,7 @@ impl Reads {
     pub fn users(&self, id: RoutineId) -> impl Iterator<Item = RoutineId> + '_ {
         self.calls.users.get(&id).into_iter().flatten().copied()
     }
-}
 
-impl Reads {
     fn recursive(&self) -> bool {
         self.calls
             .components
@@ -49,6 +47,7 @@ impl MirKnownCalleeSummaries {
         &self,
         previous: &MirProgram,
         program: &MirProgram,
+        mut invalid: BTreeSet<RoutineId>,
         work: &mut census::Work,
     ) -> Result<Self, &'static str> {
         if previous.globals != program.globals
@@ -60,7 +59,8 @@ impl MirKnownCalleeSummaries {
         }
         let old = Reads::collect(previous).ok_or("coverage")?;
         let next = Reads::collect(program).ok_or("coverage")?;
-        if !old.positions.keys().eq(next.positions.keys())
+        if !invalid.iter().all(|id| next.positions.contains_key(id))
+            || !old.positions.keys().eq(next.positions.keys())
             || !old.positions.keys().eq(self.routines.keys())
             || !old.calls.users.keys().eq(self.direct_call_targets.iter())
         {
@@ -80,7 +80,6 @@ impl MirKnownCalleeSummaries {
             return Err("publication");
         }
         work.updates += 1;
-        let mut invalid = BTreeSet::new();
         for group in &next.calls.components {
             let id = group[0];
             let routine = &program.routines[next.positions[&id]];
@@ -122,8 +121,18 @@ impl MirKnownCalleeSummaries {
         before: &MirProgram,
         after: &MirProgram,
     ) -> Self {
+        self.rewrite_with_copies(before, after, BTreeSet::new())
+    }
+
+    #[track_caller]
+    pub(in crate::mir6502) fn rewrite_with_copies(
+        &self,
+        before: &MirProgram,
+        after: &MirProgram,
+        copies: BTreeSet<RoutineId>,
+    ) -> Self {
         let mut work = census::Work::default();
-        match self.changed_exits(before, after, &mut work) {
+        match self.changed_exits(before, after, copies, &mut work) {
             Ok(result) => {
                 work.requests = 1;
                 census::record("rewrite", work);
@@ -148,7 +157,7 @@ impl MirKnownCalleeSummaries {
     ) -> Self {
         let fresh = Self::analyze_for_rewriting(after);
         let mut work = census::Work::default();
-        match self.changed_exits(before, after, &mut work) {
+        match self.changed_exits(before, after, BTreeSet::new(), &mut work) {
             Ok(result) => assert_eq!(result, fresh),
             Err(reason) => work.rebuild(reason),
         }

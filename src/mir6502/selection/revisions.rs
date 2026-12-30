@@ -105,10 +105,11 @@ pub(super) fn candidate_facts(
     winner: &PreparedProgram,
     old: &Summaries,
     mode: Mode,
+    copies: std::collections::BTreeSet<crate::mir6502::ir::RoutineId>,
 ) -> Summaries {
     let _phase = census::phase("candidate");
     if mode == Mode::Incremental {
-        return old.rewrite_after(winner, output);
+        return old.rewrite_with_copies(winner, output, copies);
     }
     if mode == Mode::Shadow {
         return old.shadow_rewrite(winner, output);
@@ -145,7 +146,7 @@ fn standalone_sibling_proposals_share_only_the_entering_analysis() {
                 .label
                 .push_str(&i.to_string());
             candidate.identify(&t, 0x3000);
-            let fresh = candidate_facts(&candidate, &winner, &old, mode);
+            let fresh = candidate_facts(&candidate, &winner, &old, mode, Default::default());
             candidate.retain_facts(&t, 0x3000, fresh);
             if i == 1 && promote {
                 winner = candidate

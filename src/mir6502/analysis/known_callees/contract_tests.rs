@@ -237,7 +237,7 @@ fn standalone_callee_reads_replace_equivalent_edges_and_record_absence() {
 fn check_change(before: &MirProgram, after: &MirProgram) -> census::Work {
     let old = MirKnownCalleeSummaries::analyze_for_rewriting(before);
     let mut work = census::Work::default();
-    let delta = old.changed_exits(before, after, &mut work).unwrap();
+    let delta = old.changed_exits(before, after, BTreeSet::new(), &mut work).unwrap();
     assert_eq!(delta, MirKnownCalleeSummaries::analyze_for_rewriting(after));
     assert_eq!(work.body + work.dependency, work.visits);
     work
@@ -258,6 +258,11 @@ fn standalone_callee_diamond_propagates_changed_answers_once() {
     assert_eq!((work.body,work.dependency,work.retained), (1,3,1));
     p.routines[0].blocks[0].ops.push(load(MirReg::X,6));
     let same = check_change(&p, &next);
+    let old = MirKnownCalleeSummaries::analyze_for_rewriting(&p);
+    let mut copied = census::Work::default();
+    let got = old.changed_exits(&p, &next, BTreeSet::from([RoutineId(4)]), &mut copied).unwrap();
+    assert_eq!(got, MirKnownCalleeSummaries::analyze_for_rewriting(&next));
+    assert_eq!((copied.visits,copied.equal), (2,2));
     assert_eq!((same.visits,same.equal), (1,1));
     p.routines[0].blocks[0].ops.push(MirOp::Barrier { effects: Default::default() });
     assert_eq!(check_change(&p,&next).dependency,3);
@@ -284,7 +289,7 @@ fn standalone_callee_rebuilds_on_cycles_missing_inputs_and_policy_changes() {
     let fallback = |before: &MirProgram, after: &MirProgram, cause| {
         let old = MirKnownCalleeSummaries::analyze_for_rewriting(before);
         let mut work = census::Work::default();
-        assert_eq!(old.changed_exits(before,after,&mut work).unwrap_err(), cause);
+        assert_eq!(old.changed_exits(before,after,BTreeSet::new(), &mut work).unwrap_err(), cause);
         assert_eq!(work.visits, 0);
         assert_eq!(old.shadow_rewrite(before,after), MirKnownCalleeSummaries::analyze_for_rewriting(after));
     };
@@ -312,7 +317,7 @@ fn standalone_callee_rebuilds_on_cycles_missing_inputs_and_policy_changes() {
     for old in [MirKnownCalleeSummaries::analyze(&p),
         MirKnownCalleeSummaries::analyze_for_residence(&p),
         MirKnownCalleeSummaries::analyze_for_source_homes(&p,0x3000)] {
-        assert_eq!(old.changed_exits(&p,&p,&mut Default::default()).unwrap_err(),"publication");
+        assert_eq!(old.changed_exits(&p,&p,BTreeSet::new(), &mut Default::default()).unwrap_err(),"publication");
     }
 }
 
