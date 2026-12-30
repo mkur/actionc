@@ -350,3 +350,5 @@ fn standalone_fixed_rebind_register_without_reusing_the_control_image() {
         );
     }
 }
+
+pub(in crate::mir6502) mod workload;

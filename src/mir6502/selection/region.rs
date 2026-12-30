@@ -104,6 +104,18 @@ impl Driver {
                 assert_eq!(output, fresh);
                 trace.count("fixed_procedure_expansions_checked", 1);
             }
+            #[cfg(test)]
+            let (output, checkpoint) = if trace.fixed_expansion(family, &source, settings, origin) {
+                let (mut fresh, fresh_input) = materialize::expand_region(
+                    source.clone(), settings, origin, &Trace::disabled(),
+                ).unwrap();
+                runtime::resolve_helpers(&mut fresh, runtime).unwrap();
+                assert!(output == fresh, "changed procedure expansion");
+                assert!(checkpoint == fresh_input, "changed placement continuation");
+                (fresh, fresh_input)
+            } else {
+                (output, checkpoint)
+            };
             (output, checkpoint)
         } else {
             let mut visit: Vec<_> = ids.iter().copied().collect();

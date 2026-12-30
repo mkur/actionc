@@ -135,6 +135,16 @@ pub(in crate::mir6502) fn place_procedures(
         assert_eq!(core, fresh);
         trace.count("fixed_procedure_bindings_checked", 1);
     }
+    #[cfg(test)]
+    let core = if trace.fixed_assignment(candidate, &checkpoint.input, origin) {
+        let mut input = checkpoint.input.clone();
+        input.program = candidate.clone();
+        let fresh = resume_resolved(None, input, origin, runtime, &Trace::disabled(), false)?;
+        assert!(core == fresh, "changed procedure assignment");
+        fresh
+    } else {
+        core
+    };
     // Unlike the isolated leaf substitution above, rebind_procedures
     // replays the *entire* callee scope after reusing only independent
     // local lowering. No entry, exit or late decision is borrowed. The

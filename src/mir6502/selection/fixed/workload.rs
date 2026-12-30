@@ -1,0 +1,198 @@
+//! Record typed inputs outside the journal. Both invocations run admission
+//! and coverage checks. In the second one replace each successful regional
+//! result with the result of independent whole-program preparation or link.
+//! Neither run receives any output, admission verdict or proof from the other.
+use super::*;
+use std::collections::VecDeque;
+use std::path::Path;
+
+#[derive(PartialEq, Eq)]
+enum Step {
+    Expand(Family, Mir6502Config),
+    Assign(Mir6502Config, Vec<MirRuntimeHelper>),
+    Link(Option<Edit>),
+}
+
+struct Input {
+    step: Step,
+    origin: u16,
+    program: MirProgram,
+}
+
+#[derive(Default)]
+pub(in crate::mir6502) struct ReplayInputs {
+    fresh: bool,
+    queue: VecDeque<Input>,
+}
+
+impl Trace {
+    fn replay_input(&self, step: impl FnOnce() -> Step, program: &MirProgram, origin: u16) -> bool {
+        let Some(tx) = &self.transaction else {
+            return false;
+        };
+        let mut replay = tx.replay.borrow_mut();
+        let Some(r) = &mut *replay else { return false };
+        if r.fresh {
+            let expected = r.queue.pop_front().expect("unexpected procedure trial");
+            assert_eq!(expected.origin, origin);
+            assert!(
+                expected.step == step(),
+                "changed trial order or configuration"
+            );
+            assert!(
+                expected.program == *program,
+                "different typed input before fresh replay"
+            );
+        } else {
+            r.queue.push_back(Input {
+                step: step(),
+                program: program.clone(),
+                origin,
+            });
+        }
+        r.fresh
+    }
+
+    pub(in crate::mir6502) fn fixed_expansion(
+        &self,
+        family: Family,
+        p: &MirProgram,
+        c: &Mir6502Config,
+        origin: u16,
+    ) -> bool {
+        self.replay_input(|| Step::Expand(family, c.clone()), p, origin)
+    }
+    pub(in crate::mir6502) fn fixed_assignment(
+        &self,
+        p: &MirProgram,
+        input: &preparation::CoreInput,
+        origin: u16,
+    ) -> bool {
+        self.replay_input(
+            || Step::Assign(input.config.clone(), input.helpers.clone()),
+            p,
+            origin,
+        )
+    }
+    pub(in crate::mir6502) fn fixed_link(&self, p: &MirProgram, origin: u16) -> bool {
+        self.replay_input(|| Step::Link(self.edit), p, origin)
+    }
+}
+
+fn compare(
+    input: &NirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    policy: planning::Policy,
+) -> crate::codegen::CodegenOutput {
+    let run = |requests: ReplayInputs| {
+        let mut trace = Trace::disabled();
+        trace.planned = true;
+        trace.policy = policy;
+        trace.transaction = Some(Default::default());
+        let slot = &trace.transaction.as_ref().unwrap().replay;
+        slot.replace(Some(requests));
+        let result =
+            mir::generate_request(input, origin, config, Runtime::Standalone, &trace).unwrap();
+        (slot.take().unwrap(), result)
+    };
+    let (mut recorded, expected) = run(ReplayInputs::default());
+    let mut counts = [0usize; 3];
+    for input in &recorded.queue {
+        counts[match input.step {
+            Step::Expand(..) => 0,
+            Step::Assign(..) => 1,
+            Step::Link(..) => 2,
+        }] += 1;
+    }
+    eprintln!("{policy:?} {origin:#06x} expansion, binding, link {counts:?}");
+    assert!(counts.into_iter().all(|n| n > 0));
+    recorded.fresh = true;
+    let (unused, actual) = run(recorded);
+    assert!(unused.queue.is_empty(), "lost trials");
+    assert!(
+        expected == actual,
+        "changed final output under fresh replay"
+    );
+    expected
+}
+
+#[test]
+#[ignore = "uses the two standalone captures and original packed graphics"]
+fn standalone_fixed_workloads() {
+    use crate::{
+        compiler::linked,
+        includes::{ModuleLoadOptions, load_compilation},
+        linker, semantic,
+    };
+    let root = std::env::var_os("ACTIONC_PROCEDURE_CAPTURES")
+        .expect("path to the standalone measurements");
+    for (name, file, origin, dirs) in [
+        ("tn-standalone", "samples/tn/modern/TN.ACT", 0x2c00, &[][..]),
+        (
+            "robot-full",
+            "samples/mr-robot/main.act",
+            0x3000,
+            &[
+                "build/mr-robot/original",
+                "samples/mr-robot/atari",
+                "build/mr-robot/graphics",
+            ][..],
+        ),
+    ] {
+        let loaded = load_compilation(
+            Path::new(file),
+            &ModuleLoadOptions {
+                project_root: None,
+                module_paths: dirs.iter().map(Into::into).collect(),
+            },
+        )
+        .unwrap();
+        let model = semantic::analyze_compilation_with_options(
+            &loaded,
+            semantic::SemanticOptions::modern(),
+        )
+        .unwrap();
+        let sem = semantic::ir::lower_compilation(&loaded, &model);
+        let (sem, mut plan) =
+            linker::select_semir_with_plan(&sem, linker::SemLinkPolicy::EntryReachable).unwrap();
+        let (_, input) = linked::prepare(&sem, &mut plan, true).unwrap();
+        let config = Mir6502Config {
+            initial_error_handler_exits: true,
+            default_error_vector: false,
+            integer_card_output: false,
+            ..Mir6502Config::optimized()
+        };
+        for (policy, label) in [
+            (planning::Policy::Strict, "Strict"),
+            (planning::Policy::Estimated, "Forecast"),
+        ] {
+            let image = compare(&input, &config, origin, policy);
+            let dir = Path::new(&root).join(label).join("O2").join(name);
+            let bytes = std::fs::read(dir.join("xex")).unwrap();
+            assert!(
+                bytes == crate::codegen::format_load_file(&image),
+                "different XEX for {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn standalone_fixed_recompute_trials_without_a_journal() {
+    let n = super::super::transaction_tests::source(
+        "BYTE input=$0680,observed=$0690
+        PROC Other() BYTE temp temp=1 temp=2 observed=temp RETURN
+        BYTE FUNC Keep(BYTE first,v,last) RETURN(v)
+        PROC Forward(BYTE tag) observed=Keep(0,tag,0) RETURN
+        INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
+        PROC Main() Other() Forward(input) observed=Map(input) RETURN",
+    );
+    let config = Mir6502Config {
+        enable_small_leaf_inlining: true,
+        enable_parameter_home_selection: true,
+        enable_cross_call_home_selection: false,
+        ..Mir6502Config::optimized()
+    };
+    compare(&n, &config, 0x3000, planning::Policy::Strict);
+}

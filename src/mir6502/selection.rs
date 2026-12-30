@@ -782,4 +782,4 @@ mod tests {
 pub(super) mod transaction_tests;
 
 #[cfg(test)]
-mod fixed;
+pub(super) mod fixed;

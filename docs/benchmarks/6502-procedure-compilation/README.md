@@ -99,9 +99,18 @@ The [untimed checks](../../../src/mir6502/emit/plan/linked.rs) repeat
 each successful regional link from its edited MIR and compare ranges,
 extent, bytes and relocations. They also repeat procedure expansion and
 assignment from fresh inputs. The paired complete invocations agree in
-decisions and final artifacts, including maps and proof records. The workload
-checks rerun the deterministic policy. They cannot force arbitrary B
-choices or reconstruct a full decision stream from a truncated trace.
+decisions and final artifacts, including maps and proof records.
+
+An additional [test-only replay](../../../src/mir6502/selection/fixed/workload.rs)
+runs with the journal disabled. A request records the typed inputs to
+successful expansion, assignment and link steps. A second request checks
+each input in order, repeats admission and carries the freshly rebuilt
+result forward. Both complete outputs must match, and each XEX must
+match its release capture. On TN both policies checked three expansions,
+one assignment and 18 links. On the full game Strict checked seven
+expansions, one assignment and 12 links. Estimated checked five, one
+and 15 respectively. This checks choices the prototype can make.
+Forcing an arbitrary B decision stream remains open.
 
 The [Fixed harness](../../../src/mir6502/selection/fixed.rs) compares
 fresh standalone preparation with Strict and Estimated at `$3000` and
@@ -273,6 +282,15 @@ The build-time setting names in the table omit the `ACTIONC_` prefix.
 
 Use [the recorded revisions](builds.csv). The verification builds are
 untimed. Their fresh shadow work is outside the measured transaction.
+For the additional standalone Fixed replay, use the repository root,
+the same module paths and the two `-O2` captures. Leave private build
+settings unset. This check is outside the timing and work measurements.
+
+```sh
+ACTIONC_PROCEDURE_CAPTURES=WORK cargo test --locked --release --lib \
+  selection::fixed::workload::standalone_fixed_workloads -- --ignored --nocapture
+```
+
 For `Study`, leave `ACTIONC_PROCEDURE_DISABLE` unset during capture.
 [The pairing script](pairs.py) sets this variable for each axis.
 With the two [matching VM test executables](../6502-selection-and-layout/README.md#reproduction)

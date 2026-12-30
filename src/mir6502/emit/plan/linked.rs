@@ -406,6 +406,20 @@ impl Frozen {
             );
             trace.count("fixed_procedure_links_checked", 1);
         }
+        #[cfg(test)]
+        if trace.fixed_link(input.program(), input.origin()) {
+            let mut index = None;
+            let linked = build(
+                input, View::Physical(&[], true), &Trace::disabled(), None, None, Some(&mut index),
+            ).expect("fresh standalone selection");
+            assert_eq!(revised.linked.1.block_ranges, linked.1.block_ranges);
+            assert_eq!(revised.linked.1.occupied_end, linked.1.occupied_end);
+            assert!(revised.linked.0.finish_with_relocations().unwrap()
+                == linked.0.clone().finish_with_relocations().unwrap(), "changed link");
+            return Some(Self {
+                origin: input.origin(), program: input.program().clone(), linked, index,
+            });
+        }
         Some(revised)
     }
 
