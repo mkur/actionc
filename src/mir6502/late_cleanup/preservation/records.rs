@@ -13,6 +13,7 @@ pub(super) enum Probe {
     Incomplete,
     Cold,
     Shadow,
+    Hit,
 }
 
 /// Layout-independent by construction. The frozen subset and both complete
@@ -54,7 +55,11 @@ impl Preservation {
         if !Arc::ptr_eq(&record.owner, &h.request) || Some(record.identity) != d.identity {
             return Probe::Incomplete;
         }
-        Probe::Shadow
+        match h.request.mode {
+            Mode::Shadow => Probe::Shadow,
+            Mode::Reuse => Probe::Hit,
+            Mode::Fresh => unreachable!(),
+        }
     }
 }
 

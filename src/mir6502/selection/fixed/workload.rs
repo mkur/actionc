@@ -145,7 +145,8 @@ fn compare_validation(
 ) -> crate::codegen::CodegenOutput {
     use mir::late_cleanup::preservation::validation::Mode;
     let run = |mode| {
-        let mut t = Trace::disabled();
+        let work = std::rc::Rc::default();
+        let mut t = Trace::with_counts(std::rc::Rc::clone(&work));
         t.planned = true;
         t.policy = policy;
         let mut tx = super::super::transaction::Transaction::default();
@@ -160,6 +161,15 @@ fn compare_validation(
         t.transaction = Some(std::rc::Rc::new(tx));
         let out = mir::generate_request(input, origin, config, Runtime::Standalone, &t).unwrap();
         let tx = t.transaction.as_ref().unwrap();
+        let counts = work.borrow();
+        let count = |k| counts.get(k).copied().unwrap_or_default();
+        let checks = count("rewrite_validation_checks");
+        let hits = count("rewrite_validation_hits");
+        assert_eq!(checks, hits + count("rewrite_validation_fresh"));
+        eprintln!(
+            "{policy:?} {origin:#06x} {mode:?} checks={checks} hits={hits} visits={}",
+            tx.census.totals().visits
+        );
         let observed = tx.validation.fixed.lock().unwrap().take().unwrap();
         (out, observed, tx.replay.take().unwrap().queue)
     };

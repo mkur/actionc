@@ -148,7 +148,14 @@ impl Drop for Report<'_> {
         {
             for r in tx.validation.rows.lock().unwrap().iter() {
                 t.count("rewrite_validation_checks", 1);
-                t.count("rewrite_validation_fresh", 1);
+                t.count(
+                    if r.probe == super::records::Probe::Hit {
+                        "rewrite_validation_hits"
+                    } else {
+                        "rewrite_validation_fresh"
+                    },
+                    1,
+                );
                 t.event("rewrite-validation", || serde_json::json!({
                     "file":r.caller.file(), "line":r.caller.line(), "edit":format!("{:?}",r.edit),
                     "mode":format!("{:?}",tx.validation.mode),"history":r.history,"position":r.position,"family":format!("{:?}",r.family),

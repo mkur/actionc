@@ -230,3 +230,25 @@ fn standalone_validation_shadow_detects_corrupt_retained_subset() {
     h.validate(&Default::default(), None, &cfg, 0x3000, &t)
         .unwrap();
 }
+
+#[test]
+fn standalone_validation_hit_skips_only_the_pointer_application() {
+    let t = validation_request(validation::Mode::Reuse);
+    let mut h = pointer_history(&t);
+    let cfg = Mir6502Config::optimized();
+    h.check(&Default::default(), None, &cfg, 0x3000, &t)
+        .unwrap()
+        .publish(&mut h);
+    assert_eq!(h.probe(&h.decisions[0], &t), records::Probe::Hit);
+    let winner = h.selected().unwrap().clone();
+    assert_eq!(h.references(&winner).len(), 3);
+    h.select(Family::CheckedRanges, winner, |mut p| {
+        p.routines.pop();
+        Ok(p)
+    })
+    .unwrap();
+    assert_eq!(
+        h.validate(&Default::default(), None, &cfg, 0x3000, &t),
+        Err(Family::CheckedRanges)
+    );
+}

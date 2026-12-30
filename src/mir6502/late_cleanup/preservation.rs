@@ -230,7 +230,6 @@ impl Preservation {
         origin: u16,
         trace: &Trace,
     ) -> Result<records::Updates, Family> {
-        use Family::*;
         let mut staged = records::Updates::default();
         for (position, d) in self.decisions.iter().enumerate() {
             let t = trace.child("preservation-replay", "selected-late-decision");
@@ -240,48 +239,8 @@ impl Preservation {
             );
             let start = self.history.as_ref().and_then(validation::History::start);
             let probe = self.probe(d, trace);
-            t.work("late_cleanup_preservation_replays");
-            let (a, b, ids) = (&d.before, &d.selected, &d.routines);
-            let valid = match d.family {
-                RecordBases => materialize::record_bases::replay_selected(a, b, memory, config, &t),
-                RegisterCopies => {
-                    materialize::register_copies::replay_selected(a, b, memory, origin, &t)
-                }
-                PointerRetention | PointerPromotion => {
-                    materialize::pointer_retention::replay_selected(
-                        a,
-                        b,
-                        memory,
-                        config,
-                        d.family == PointerPromotion,
-                        &self.counters,
-                        &t,
-                    )
-                }
-                ArgumentStaging => {
-                    materialize::argument_staging::replay_selected(a, b, memory, ids, &t)
-                }
-                PointerBytePlusOne => records::pointer_replay(d, &t),
-                PointerLoadSharing => {
-                    materialize::pointer_load_sharing::replay_selected(a, b, memory, ids, &t)
-                }
-                ArgumentXForwarding => {
-                    materialize::argument_staging::x_forwarding::replay_selected(
-                        a, b, memory, ids, config, &t,
-                    )
-                }
-                WordLoadSharing => {
-                    materialize::word_load_sharing::replay_selected(a, b, memory, ids, &t)
-                }
-                SArgs => crate::mir6502::sargs::replay(a, b, memory, config),
-                RowAddress => crate::mir6502::row_address::replay(a, b, memory, config),
-                ConstantSelection => materialize::constant_selection::replay(a, b, memory),
-                CheckedRanges => ranges.is_some_and(|ranges| {
-                    materialize::pointer_retention::checked_ranges::replay_selected(
-                        a, b, memory, ranges,
-                    )
-                }),
-            };
+            let valid = probe == records::Probe::Hit ||
+                self.replay(d,memory,ranges,config,origin,&t);
             if probe == records::Probe::Shadow {
                 assert!(valid, "stale {:?} proof at decision {position}", d.family);
             }
@@ -305,6 +264,53 @@ impl Preservation {
             }
         }
         Ok(staged)
+    }
+
+    fn replay(&self,d:&SelectedDecision,memory:&MirPhysicalMemory,
+        ranges:Option<&MirAddressRanges<'_>>, config:&Mir6502Config,origin:u16,t:&Trace)->bool {
+        use Family::*;
+        t.work("late_cleanup_preservation_replays");
+        let (a, b, ids) = (&d.before, &d.selected, &d.routines);
+        match d.family {
+            RecordBases => materialize::record_bases::replay_selected(a, b, memory, config, t),
+            RegisterCopies => {
+                materialize::register_copies::replay_selected(a, b, memory, origin, t)
+            }
+            PointerRetention | PointerPromotion => {
+                materialize::pointer_retention::replay_selected(
+                    a,
+                    b,
+                    memory,
+                    config,
+                    d.family == PointerPromotion,
+                    &self.counters,
+                    t,
+                )
+            }
+            ArgumentStaging => {
+                materialize::argument_staging::replay_selected(a, b, memory, ids, t)
+            }
+            PointerBytePlusOne => records::pointer_replay(d, t),
+            PointerLoadSharing => {
+                materialize::pointer_load_sharing::replay_selected(a, b, memory, ids, t)
+            }
+            ArgumentXForwarding => {
+                materialize::argument_staging::x_forwarding::replay_selected(
+                    a, b, memory, ids, config, t,
+                )
+            }
+            WordLoadSharing => {
+                materialize::word_load_sharing::replay_selected(a, b, memory, ids, t)
+            }
+            SArgs => crate::mir6502::sargs::replay(a, b, memory, config),
+            RowAddress => crate::mir6502::row_address::replay(a, b, memory, config),
+            ConstantSelection => materialize::constant_selection::replay(a, b, memory),
+            CheckedRanges => ranges.is_some_and(|ranges| {
+                materialize::pointer_retention::checked_ranges::replay_selected(
+                    a, b, memory, ranges,
+                )
+            }),
+        }
     }
 }
 
