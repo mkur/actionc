@@ -36,8 +36,8 @@ has spent several frames at phase zero. The audio mixer can keep the jump
 sweep going after landing because it owns the envelope.
 
 A trip starts at `Transport(116)`. At 60 ticks left, `Travel` chooses a pad
-and moves the robot. The last pad belongs to the room and survives arrival.
-The next trip starts its search from that pad.
+and moves the robot. It saves the pad index in `lastPad` so the next trip
+can resume the search from there.
 
 ### Where artwork meets the display
 
@@ -100,7 +100,7 @@ uses no zero page. The sample artwork leaves the display list unchanged.
 The interrupt's opaque assembly prevents MIR6502 from proving that it
 can remove row multiplications. `ROOM.IndexMarkers` records each row's
 address once for both simulation and drawing. The artwork also caches
-frame addresses at setup. `ROOM.Clean` resets only the start of each
+frame addresses at setup. `ROOM.ClearDirtyRows` resets only the start of each
 span. The first mark initializes both ends, and a clean start of 255
 keeps clipped enemies clear of stale end columns.
 
@@ -181,8 +181,9 @@ The original Atari program runs **117 fuse updates over 116 transport
 frames**. Each iteration calls the fuse routine at `$8BF3` from `$8B7A`.
 On the last iteration the normal game loop resumes and calls it again
 from `$7F9D` before the clock advances. The Action! code matches this
-order. `Travel()` calls `Fuses()` on every tick. On the final tick it
-switches to `Walking` and calls `Resolve()`, which runs `Fuses()` again.
+order. `Travel()` calls `UpdateBombs()` on every tick. On the final tick it
+switches to `Walking` and calls `ResolveHazards()`, which runs
+`UpdateBombs()` again.
 
 No [built-in room](benchmarks/6502-mr-robot-feasibility/rooms.csv) contains
 both bombs and transporters. To exercise the boundary, a CPU comparison

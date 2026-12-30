@@ -27,7 +27,7 @@ change a piece of state.
 |---|---|
 | `PACK` | Read-only offsets and compressed bytes for the selected room set. |
 | `ROOM` | Decode a room, index its markers, own the terrain grid, update pickups and record changed cells. |
-| `PLAY` | Own the session, actors, timers and transporter cursor. Apply one tick of rules and return the outcome. |
+| `PLAY` | Own the session, actors and timers. Remember the last transporter pad. Apply one tick of rules and return the outcome. |
 | `ARTWORK` | Supply the selected graphics, animate tiles, draw the player and shield and select enemy masks. |
 | `MACHINE` | Sample Atari input and collision registers, pace frames and compose the playfield, enemies and status strip. |
 | [`AUDIO`](../samples/mr-robot/audio.act) | Own the four POKEY channels, effect priorities and timing. |
@@ -107,8 +107,8 @@ or collision decisions.
 
 Target one simulation tick per PAL frame during normal play. The foreground
 loop owns state changes. A paused game freezes the simulation, including
-timers and the next enemy slot. Keep input history for press edges, so a held
-fire button cannot repeatedly start a jump.
+timers and the next enemy slot. In `Walk`, check `fireHeld` before updating
+it. That way `firePressed` starts a jump only on a fresh press.
 
 The order below follows the main loop at `$7F7C` in the supplied program.
 Each step has a short, named procedure. Return a terminal outcome as soon as
@@ -142,7 +142,7 @@ Return directly to the title after the blast. A fresh fire press skips
 the sequence. Wait for held fire or START to be released on the title
 before accepting another start.
 
-Initialize the enemy cursor to the number of enemies. Increment it modulo
+Initialize `enemySlot` to the number of enemies. Increment it modulo
 four **before** each visit. The first four visits are 1, 2, 3, 0 in room 1
 and 2, 3, 0, 1 in room 14. The sole enemy in room 14 occupies slot 0 and
 gets its first update on tick 3. The original slot order was
@@ -166,8 +166,13 @@ Use the `Motion` variant for walking, jumping, falling, climbing, sliding
 and transport. Only `Jumping(phase)` has a jump phase. Phase zero still
 means the robot is airborne until it lands. Only `Transport(remaining)`
 has a travel countdown. Keep the last destination for the next trip.
-Direction, last supported height and effects such as the shield can span
-several states. Model the jump with integer displacements indexed by phase.
+
+`robot.facing` remembers the last horizontal direction even when the robot
+stops. Screen Y increases downward, so a higher point has a smaller Y.
+On landing, `robot.y - robot.peakY` gives the fall distance in scanlines.
+The shield and magnet timers can span several movement states.
+
+Model the jump with integer displacements indexed by phase.
 Let surface rules handle treadmill direction, escalator motion, ladder
 alignment and trampoline launches. Keep the display origin consistent
 between `MACHINE` and the selected `ARTWORK` implementation.
@@ -176,7 +181,7 @@ between `MACHINE` and the selected `ARTWORK` implementation.
 |---|---|
 | Start and arrival | The player's contact point starts at `(4 × column, 8 × (row + 1))`. Arrival on a transporter uses `(4 × column, 8 × row)`. |
 | Pickup | Change a required pickup to spent terrain, credit it once and decrement the remaining count together. Reaching zero completes the room. Energizers, lives and bombs are independent. |
-| Transporter | Start with the cursor at zero for four occupied slots. Advance modulo four and skip the entrance. Store the selected cursor for the next trip. |
+| Transporter | Set `lastPad` to zero on room entry. Travel requires four pads. Advance modulo four, skip the entrance and save the selected pad in `lastPad` for the next trip. |
 | Bomb | Keep dormant bombs in the grid. Track only ignited bombs in 16 timer slots. The original tries the next circular slot and defers ignition if that slot is busy. |
 | Trampoline | A jump landing bends the center of the struck mat for eight ticks, including the flat first and last frames. A long fall relaunches the robot without bending the mat. Keep the collision grid and shared font unchanged. |
 | Enemy | Preserve slot numbers across the room. A defeated enemy leaves an inactive slot. Keep its rendering and collision data out of terrain. |

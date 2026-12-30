@@ -176,7 +176,7 @@ PROC TrackEnemies()
 
   FOR i=0 TO 3 DO
     alive=PLAY.bots(i).alive
-    IF i=PLAY.cursor OR visible(i)#alive THEN
+    IF i=PLAY.enemySlot OR visible(i)#alive THEN
       IF alive THEN
         x=PLAY.bots(i).x y=PLAY.bots(i).y
         left=x RSH 2
@@ -511,7 +511,7 @@ PUBLIC PROC Show(BYTE level)
   SYS.SetBlock(hud,40,64)
   ARTWORK.Reset()
   SYS.MoveBlock(Screen,BYTE POINTER(@cells(0,0)),Capacity)
-  Clean()
+  ClearDirtyRows()
 
   spanCount=0
   SYS.SetBlock(dirtySlot,4,0)

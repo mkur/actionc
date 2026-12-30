@@ -41,9 +41,11 @@ def samples(stem):
         return int(heads[-1], 16)
 
     robot = address("PLAY_robot")
-    floor, above, below, col, held = (
-        address("PLAY_" + name) for name in ("floor", "above", "below", "col", "held")
+    floor, above, below, col = (
+        address("PLAY_" + name) for name in ("floor", "above", "below", "col")
     )
+    # Retained benchmark listings predate the fireHeld rename.
+    fire_held = address("PLAY_fireHeld" if "global_PLAY_fireHeld:" in listing else "PLAY_held")
     portals = address("ROOM_portals")
     results = {}
     for name in ("TryClimb", "StartWalking", "Slide", "Fall", "Launch", "Jump", "Travel", "Walk"):
@@ -62,7 +64,7 @@ def samples(stem):
             ram[robot:robot + 11] = [20, 0, 80, 0, 0, 0, 0, 0, stick, initial_tag, value]
             ram[floor], ram[above], ram[below], ram[col] = tile, top, bottom, 4
             if name == "Walk":
-                ram[portals], ram[held] = 4, 0
+                ram[portals], ram[fire_held] = 4, 0
                 ram[0x600:0x604] = [value, 1, 0, 0]
                 cpu.x = 6  # A/X point to the TickInput value at $0600.
             cpu.stPushWord(0x1FFF)

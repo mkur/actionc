@@ -113,7 +113,7 @@ def trace(driver, game, room, steps, *, complete=False):
         for field, value, want in (
             ("x", x, m[0xAB] - 44),
             ("y", y, m[0xAC] - 72),
-            ("cursor", driver.byte("PLAY_cursor"), m[0x4067]),
+            ("enemy slot", driver.byte("PLAY_enemySlot"), m[0x4067]),
             ("shield", driver.byte("PLAY_shield"), m[0xD8]),
             ("phase", phase, m[0xB1]),
             ("remaining", driver.word("ROOM_remaining"), m[0x5412]),

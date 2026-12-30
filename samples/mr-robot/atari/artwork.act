@@ -177,7 +177,7 @@ BYTE FUNC Pose()
     ELSE stride=0 FI
     index=stride
   ESAC
-  IF PLAY.robot.dx<0 THEN index==+9 FI
+  IF PLAY.robot.facing<0 THEN index==+9 FI
 RETURN(index)
 
 PROC Shield(BYTE x,y)

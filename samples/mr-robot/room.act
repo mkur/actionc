@@ -51,7 +51,7 @@ PUBLIC PROC Change(BYTE y,x Cell value)
   Mark(y,x,x)
 RETURN
 
-PUBLIC PROC Clean()
+PUBLIC PROC ClearDirtyRows()
   SYS.SetBlock(first,Rows,CleanRow)
 RETURN
 
