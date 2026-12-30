@@ -167,8 +167,12 @@ and transport. Only `Jumping(phase)` has a jump phase. Phase zero still
 means the robot is airborne until it lands. Only `Transport(remaining)`
 has a travel countdown. Keep the last destination for the next trip.
 
-`robot.facing` remembers the last horizontal direction even when the robot
-stops. Screen Y increases downward, so a higher point has a smaller Y.
+`input.stick` holds the current joystick reading. At takeoff or on a
+rebound, the robot copies it into `robot.moveDir`. Moving the stick
+mid-jump leaves that direction unchanged. `robot.facing` remembers the
+last horizontal direction even when the robot stops.
+
+Screen Y increases downward, so a higher point has a smaller Y.
 On landing, `robot.y - robot.peakY` gives the fall distance in scanlines.
 The shield and magnet timers can span several movement states.
 

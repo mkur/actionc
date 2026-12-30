@@ -4,7 +4,7 @@ import struct
 
 from pack import audit
 
-# PLAY.Actor has four INTs and the stick before the Motion tag and payload.
+# PLAY.Actor has four INTs and moveDir before the Motion tag and payload.
 MOTION_OFFSET = 9
 WALKING, JUMPING, TRANSPORT = 1, 2, 6
 

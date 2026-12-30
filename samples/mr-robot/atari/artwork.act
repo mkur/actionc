@@ -172,7 +172,7 @@ BYTE FUNC Pose()
   WHEN PLAY.Motion.Falling THEN index=3
   WHEN PLAY.Motion.Sliding THEN index=8
   ELSE
-    IF PLAY.robot.stick & PLAY.HorizontalMask THEN
+    IF PLAY.robot.moveDir & PLAY.HorizontalMask THEN
       IF oldX#PLAY.robot.x THEN stride=(stride+1) & 7 FI
     ELSE stride=0 FI
     index=stride

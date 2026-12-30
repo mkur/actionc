@@ -8,9 +8,9 @@ mod support;
 #[path = "support/tn_symbols.rs"]
 mod symbols;
 
-// PLAY.Actor stores the stick, the two-byte Motion variant, then the magnet timer.
-const STICK_OFFSET: u16 = 8;
-const MOTION_OFFSET: u16 = STICK_OFFSET + 1;
+// PLAY.Actor stores moveDir, the two-byte Motion variant, then the magnet timer.
+const MOVE_DIR_OFFSET: u16 = 8;
+const MOTION_OFFSET: u16 = MOVE_DIR_OFFSET + 1;
 const MAGNETIC_OFFSET: u16 = MOTION_OFFSET + 2;
 const WALKING: u8 = 1;
 const JUMPING: u8 = 2;
@@ -661,7 +661,7 @@ fn bonus_and_blast_death_play_their_pulses_before_room_change() {
 #[test]
 fn transporter_covers_the_walking_voice_for_both_halves() {
     let mut game = Game::with_audio_trace();
-    game.write(game.addr("PLAY_robot") + STICK_OFFSET, 8);
+    game.write(game.addr("PLAY_robot") + MOVE_DIR_OFFSET, 8);
     for (remaining, pitch) in [(116, 15), (61, 1), (60, 0), (1, 14)] {
         game.set_motion(TRANSPORT, remaining);
         assert_eq!(

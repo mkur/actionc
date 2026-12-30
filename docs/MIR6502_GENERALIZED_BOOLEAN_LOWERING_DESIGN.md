@@ -30,7 +30,7 @@ Two adjacent bindings in [AUDIO.Movement](../samples/mr-robot/audio.act#L64-L72)
 illustrate the problem.
 
 ```action
-LET direction=PLAY.robot.stick & PLAY.HorizontalMask
+LET direction=PLAY.robot.moveDir & PLAY.HorizontalMask
 LET ladder=PLAY.floor=ROOM.Cell.LadderL OR PLAY.floor=ROOM.Cell.LadderR
 LET walking=direction=PLAY.StickLeft OR direction=PLAY.StickRight
 ```

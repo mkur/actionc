@@ -63,7 +63,7 @@ RETURN
 
 PROC Movement()
   BYTE pitch
-  LET direction=PLAY.robot.stick & PLAY.HorizontalMask
+  LET direction=PLAY.robot.moveDir & PLAY.HorizontalMask
   LET ladder=PLAY.floor=ROOM.Cell.LadderL OR PLAY.floor=ROOM.Cell.LadderR
   LET walking=direction=PLAY.StickLeft OR direction=PLAY.StickRight
 

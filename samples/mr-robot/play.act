@@ -23,7 +23,7 @@ PUBLIC TYPE Outcome=ENUM [Running Cleared Died]
 
 PUBLIC TYPE Actor=[
   INT x,y,peakY,facing
-  BYTE stick
+  BYTE moveDir
   Motion state
   BYTE magnetic
 ]
@@ -225,7 +225,7 @@ PUBLIC PROC Enter()
   robot.peakY=robot.y
   robot.facing=1
   StartWalking()
-  robot.stick=StickNeutral
+  robot.moveDir=StickNeutral
   robot.magnetic=0
   floor=Cell.Empty
   fireHeld=0 tick=0
@@ -317,14 +317,14 @@ RETURN(0)
 
 PROC MoveAcross()
   IF tick & 1 THEN RETURN FI
-  LET delta=Horizontal(robot.stick)
+  LET delta=Horizontal(robot.moveDir)
   IF delta#0 THEN robot.facing=delta FI
   robot.x==+delta
 
   IF robot.x<2 THEN
-    robot.x=2 robot.stick=StickUpRight
+    robot.x=2 robot.moveDir=StickUpRight
   ELSEIF robot.x>=159 THEN
-    robot.x=159 robot.stick=StickLeft
+    robot.x=159 robot.moveDir=StickLeft
   FI
 RETURN
 
@@ -362,9 +362,9 @@ BYTE FUNC Ladder(Cell tile)
 RETURN(tile=Cell.LadderL OR tile=Cell.LadderR)
 
 BYTE FUNC TryClimb()
-  IF (robot.stick & StickUp) AND (Ladder(floor) OR Ladder(above)) THEN
+  IF (robot.moveDir & StickUp) AND (Ladder(floor) OR Ladder(above)) THEN
     robot.y==-1
-  ELSEIF (robot.stick & StickDown)#0 AND (Ladder(floor) OR Ladder(below)) THEN
+  ELSEIF (robot.moveDir & StickDown)#0 AND (Ladder(floor) OR Ladder(below)) THEN
     robot.y==+1
   ELSE
     RETURN(0)
@@ -382,7 +382,7 @@ PROC Launch()
 RETURN
 
 PROC Rebound(BYTE stick)
-  robot.stick=stick
+  robot.moveDir=stick
   robot.peakY=robot.y
   Launch()
 RETURN
@@ -435,7 +435,7 @@ RETURN
 PROC Fall()
   robot.state=Motion.Falling
   robot.y==+1
-  robot.stick=StickNeutral
+  robot.moveDir=StickNeutral
 RETURN
 
 PROC Slide()
@@ -444,7 +444,7 @@ PROC Slide()
   IF robot.facing<0 THEN robot.x==+3 FI
   robot.peakY=robot.y
   robot.y==+1
-  robot.stick=StickNeutral
+  robot.moveDir=StickNeutral
 RETURN
 
 PROC Walk(TickInput input)
@@ -452,7 +452,7 @@ PROC Walk(TickInput input)
   IF floor=Cell.Escalator THEN
     fireHeld=0
     IF (tick & 3)=0 THEN
-      robot.stick=StickNeutral
+      robot.moveDir=StickNeutral
       robot.y==-1
     FI
     MoveAcross()
@@ -462,7 +462,7 @@ PROC Walk(TickInput input)
 
   firePressed=input.fire AND fireHeld=0
   fireHeld=input.fire
-  robot.stick=input.stick
+  robot.moveDir=input.stick
   StartWalking()
 
   IF firePressed THEN
