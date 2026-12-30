@@ -13,6 +13,7 @@ pub(super) mod planning;
 pub(super) mod graph;
 mod region;
 mod inventory;
+mod deferred;
 use transaction::{Edit, Proposal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -244,6 +245,9 @@ impl Driver {
             cost: OnceCell::new(),
             report,
         }));
+        if trace.retrying() {
+            super::emit::plan::freeze(&prepared.program, origin, trace)?;
+        }
         Ok(prepared)
     }
 
@@ -385,6 +389,7 @@ impl Driver {
             }
             materialize::stats::publish(&report);
         }
+        trace.retain_groups(&selected, !self.witnesses.borrow().is_empty());
         materialize::stats::publish(&selected.choice.as_ref().unwrap().report);
         Ok(selected)
     }
@@ -418,7 +423,7 @@ impl Driver {
         );
         let mut settings = config.clone();
         family.configure(&mut settings, None);
-        if trace.policy.regional() {
+        if trace.policy.regional() && !trace.retrying() {
             return self.regional(family, program, &settings, origin, runtime, trace);
         }
         self.fixed(
@@ -504,7 +509,7 @@ impl Driver {
             self.attempts.set(attempt + 1);
             verify::verify_program(&program, MirPhase::PreMaterialization)?;
             self.authorize(family, &program, trace)?;
-            if trace.policy.regional() {
+            if trace.policy.regional() && !trace.retrying() {
                 return self.regional(family, program, config, origin, runtime, trace);
             }
             return self.fixed(program, config, origin, runtime, &trace.for_core(reason));

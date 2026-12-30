@@ -373,7 +373,7 @@ pub(in crate::mir6502) fn freeze(program: &MirProgram, origin: u16, trace: &Trac
     linked.0.checked_relocations().map_err(patch_errors)?;
     // A resumed core owns a separate executable. Its caller retains the
     // complete reference for rollback, including all proof inputs.
-    tx.plans.borrow_mut().clear();
+    if !trace.retrying() { tx.plans.borrow_mut().clear(); }
     tx.plans.borrow_mut().push(Frozen {
         program: program.clone(),
         origin,

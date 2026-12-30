@@ -673,6 +673,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
     let mut program_growth = [0; 2];
     for (caller_id, callee_id, count) in groups {
         use crate::mir6502::selection::{Family, transaction::Edit};
+        if trace.retry_caller().is_some_and(|id| id != caller_id) { continue; }
         trace.discovered(Edit::Core(Family::Inline));
         let requested = census.leaves[&callee_id].routine.inline.requested();
         let policy = usize::from(requested);
@@ -786,7 +787,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         trials[policy] += 1;
         stats.record(caller_id, "leaf-inline-trials");
         trace.count("inline_trials", 1);
-        let trial = if trace.policy.regional() {
+        let trial = if trace.policy.regional() && !trace.retrying() {
             driver.patch(&baseline, Family::Inline, candidate.clone(), config, origin, runtime, trace)
                 .ok_or_else(|| vec![MirDiagnostic::routine("<inline>", "open regional dependency")])
         } else { trace.count_materializations("inline_candidate_materializations", || {
@@ -797,7 +798,12 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             })
         }) };
         if trial.is_err() && trace.policy.regional() {
-            trace.unresolved(Edit::Core(Family::Inline), "requires-inline-entry");
+            if trace.collecting() {
+                let body: usize = leaf.routine.blocks.iter().map(|b| b.ops.len()).sum();
+                let gain = (12 + 4 * leaf.params.len()) as i64 - body as i64;
+                trace.defer_group(Family::Inline, &baseline, vec![caller_id,callee_id],
+                    Some((caller_id,leaf.clone())), Some(count as i64 * gain));
+            }
         }
         let Some((trial, image)) = trial
             .ok()

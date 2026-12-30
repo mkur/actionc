@@ -423,3 +423,37 @@ fn standalone_ranked_placement_failure_restores_every_artifact() {
         }
     }
 }
+
+#[test]
+fn standalone_ranked_core_uses_only_the_chosen_group() {
+    for (code, group) in [
+        ("BYTE index=$E0,result=$0680
+          PROC Keep(BYTE POINTER p) IF index<=p^ THEN result=17 ELSE result=29 FI RETURN
+          PROC Main() Keep(1536) RETURN","Core(Captured)"),
+        ("BYTE input=$600,output=$601 INLINE BYTE FUNC Map(BYTE v) RETURN(v+1)
+          PROC Main() output=Map(input) RETURN","Core(Inline)"),
+    ] {
+        let session = Mir6502Trace::default();
+        let mut t = budget(session.context());
+        t.policy = planning::Policy::Goal;
+        let n=source(code);
+        let cfg=Mir6502Config {
+            enable_small_leaf_inlining:group == "Core(Inline)",
+            enable_parameter_home_selection:true,
+            ..Mir6502Config::optimized()
+        };
+        let got = mir::generate_request(&n, 0x3000, &cfg, Runtime::Standalone, &t).unwrap();
+        let events = session.events();
+        let selected = events.iter().find(|e| e.kind=="comparison-choice").unwrap();
+        let w = &session.manifest()["work"];
+        assert_eq!(selected.data["edit"], group, "{w}");
+        assert_eq!(w["budget_admissions"], 1);
+        assert_eq!(w["materializations"], 2, "{group} {w}");
+        assert_eq!(w["plan_layout_solves"], 2);
+        assert_eq!(w["byte_encodings"], 1);
+        assert!(w["core_entry_placement"].is_null());
+        let mut quiet = budget(Trace::disabled());
+        quiet.policy = planning::Policy::Goal;
+        assert_eq!(got,mir::generate_request(&n, 0x3000,&cfg,Runtime::Standalone,&quiet).unwrap());
+    }
+}

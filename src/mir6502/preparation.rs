@@ -317,7 +317,7 @@ fn resume_image(
     Ok(candidate)
 }
 
-fn finish_resume(
+pub(super) fn finish_resume(
     nir: &crate::nir::NirProgram, resume: &Resume, program: MirProgram, config: &Mir6502Config,
     origin: u16, runtime: crate::runtime::Runtime, trace: &super::trace::Trace,
 ) -> Result<Executable, Vec<super::MirDiagnostic>> {

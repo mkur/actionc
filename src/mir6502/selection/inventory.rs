@@ -17,6 +17,7 @@ pub(super) struct Inventory {
     requests: RefCell<Vec<Offer>>,
     closed: Cell<bool>,
     chosen: Cell<Option<Edit>>,
+    sites: RefCell<Vec<RoutineId>>,
 }
 
 impl Trace {
@@ -120,7 +121,11 @@ impl Trace {
         }
         if self.policy.ranked() {
             let priority = self.policy == super::planning::Policy::Priority;
-            let selected = choose(&requests, config.optimization_goal, priority);
+            let picked = pick(&requests, config.optimization_goal, priority);
+            let selected = picked.map(|o| o.edit);
+            if let Some(o) = picked {
+                inventory.sites.replace(o.sites.clone());
+            }
             inventory.chosen.set(selected);
             self.event("comparison-choice", || {
                 serde_json::json!({
@@ -133,6 +138,13 @@ impl Trace {
 }
 
 impl Inventory {
+    pub(super) fn selected_group(&self, edit: Edit, sites: &[RoutineId]) -> bool {
+        let mut ids = sites.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        self.selected(edit) && self.sites.borrow().as_slice() == ids
+    }
+
     pub(super) fn selected(&self, edit: Edit) -> bool {
         if self.closed.get() {
             self.chosen.get() == Some(edit)
@@ -146,9 +158,9 @@ use crate::compiler::OptimizationGoal;
 
 /// Input order is the fixed producer order. An unknown saving cannot be
 /// compared to zero. Retain the earlier producer on ties and incomparability.
-fn choose(requests: &[Offer], goal: OptimizationGoal, priority: bool) -> Option<Edit> {
+fn pick(requests: &[Offer], goal: OptimizationGoal, priority: bool) -> Option<&Offer> {
     if priority && requests.iter().any(|r| r.edit == Edit::Placement) {
-        return Some(Edit::Placement);
+        return requests.iter().find(|r| r.edit == Edit::Placement);
     }
     let better = |a: &Offer, b: &Offer| {
         let bytes = a.bytes.zip(b.bytes);
@@ -164,7 +176,11 @@ fn choose(requests: &[Offer], goal: OptimizationGoal, priority: bool) -> Option<
     requests
         .iter()
         .reduce(|winner, next| if better(next, winner) { next } else { winner })
-        .map(|r| r.edit)
+}
+
+#[cfg(test)]
+fn choose(requests: &[Offer], goal: OptimizationGoal, priority: bool) -> Option<Edit> {
+    pick(requests, goal, priority).map(|p| p.edit)
 }
 
 #[test]

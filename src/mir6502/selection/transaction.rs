@@ -120,6 +120,7 @@ pub(in crate::mir6502) struct Transaction {
     pub(in crate::mir6502) prefix: std::cell::RefCell<Option<crate::mir6502::emit::plan::Prefix>>,
     pub(in crate::mir6502) plans: std::cell::RefCell<Vec<crate::mir6502::emit::plan::Frozen>>,
     pub(in crate::mir6502) timed: std::cell::RefCell<std::collections::BTreeSet<RoutineId>>,
+    pub(super) deferred: super::deferred::Deferred,
     pub(super) inventory: super::inventory::Inventory,
     priority: Cell<usize>,
     generation: Cell<usize>,
@@ -280,7 +281,9 @@ mod tests {
 impl Trace {
     #[cfg(test)]
     pub(in crate::mir6502) fn inject_failure(&self, point: &'static str) -> Permission {
-        if let Some(tx) = &self.transaction && tx.fault.get() == Some(point) {
+        if let Some(tx) = &self.transaction
+            && tx.fault.get() == Some(point)
+        {
             tx.fault.set(None);
             return require(false, point);
         }
@@ -330,6 +333,12 @@ impl Trace {
                 if index != 0 {
                     self.count("regional_acceptances", 1);
                     plans.swap(0, index);
+                    if self.collecting()
+                        && tx.deferred.reference.borrow().is_some()
+                        && tx.deferred.forms.borrow().is_none()
+                    {
+                        tx.deferred.forms.replace(Some(plans.swap_remove(index)));
+                    }
                     tx.freeze();
                 } else {
                     self.count("regional_rejections", 1);

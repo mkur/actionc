@@ -101,6 +101,9 @@ pub(super) fn select_output(
             trace.offer(Edit::Placement, changed.iter().map(|r| r.id), Some(gain), None);
         }
         trace.linked_offers(&initial.executable, config);
+        if let Some(image) = trace.compare_group(nir, resume, config, origin, runtime) {
+            return (image, None);
+        }
         if let Some((proposal, stage)) = placement {
             if trace.policy.regional() && stage == "parameter-homes"
                 && let Some(candidate) = super::preparation::place_leaf(

@@ -16,6 +16,15 @@ impl Driver {
         runtime: Runtime,
         trace: &Trace,
     ) -> Result {
+        let owner = self.winner.as_ref().unwrap();
+        let affected = trace.policy.ranked().then(|| {
+            Proposal::new(
+                Edit::Core(family),
+                &owner.choice.as_ref().unwrap().source,
+                &source,
+            )
+            .affected
+        });
         self.patch(
             self.winner.as_ref().unwrap(),
             family,
@@ -27,7 +36,9 @@ impl Driver {
         )
         .ok_or_else(|| {
             trace.count("regional_core_deferrals", 1);
-                trace.unresolved(Edit::Core(family), "requires-earlier-checkpoint");
+            if let Some(sites) = affected {
+                trace.defer_group(family, owner, sites, None, None);
+            }
             vec![MirDiagnostic::routine(
                 "<selection>",
                 "open regional dependency",
