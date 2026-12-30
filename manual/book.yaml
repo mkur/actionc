@@ -1,6 +1,6 @@
-title: Action! with actionc
+title: Modern Action!
 subtitle: Programmer’s Manual
-tagline: Modern Action! for Atari 8-bit computers
+tagline: For Atari 8-bit computers
 edition: Preview edition
 sources:
   - guide.md
@@ -14,4 +14,15 @@ sources:
   - chapters/10-pointers.md
   - chapters/11-records.md
   - chapters/12-source-files.md
+  - advanced.md
+  - chapters/13-numbers.md
+  - chapters/14-arrays.md
+  - chapters/15-unions.md
+  - chapters/16-variants.md
+  - chapters/17-generics.md
+  - chapters/18-modules.md
+  - chapters/19-interfaces.md
   - outline.md
+  - chapters/26-machine-code.md
+  - reference.md
+  - action-36.md

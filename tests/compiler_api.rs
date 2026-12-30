@@ -622,6 +622,39 @@ fn standalone_arithmetic_fault_records_the_error_runtime_dependency() {
 }
 
 #[test]
+fn wait_for_key_calls_the_original_entry_at_the_reserved_origin() {
+    let temp = TestDir::new();
+    let source = write_source(
+        &temp,
+        "wait.act",
+        "ORG $4000\nBYTE ARRAY data(32)\nPROC Start()\n  data(0)=1\nRETURN\n",
+    );
+    for mode in [
+        CompileMode::Compatibility,
+        CompileMode::Optimized,
+        CompileMode::Mir6502,
+    ] {
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let options = CompileOptions::for_mode(mode).with_runtime(runtime);
+            let normal = compile_file(&source, &options.clone().with_origin(0x4011)).unwrap();
+            let waiting = compile_file(&source, &options.with_wait_for_key(true)).unwrap();
+            assert_eq!(waiting.origin(), 0x4000);
+            assert_eq!(waiting.run_address(), 0x4000);
+            let bytes = waiting.object_bytes();
+            assert_eq!(bytes.len(), normal.object_bytes().len() + 17);
+            assert_eq!(bytes[6], 0x20); // JSR
+            assert_eq!(&bytes[7..9], &normal.run_address().to_le_bytes());
+            assert_eq!(
+                &bytes[6 + 17..bytes.len() - 6],
+                &normal.object_bytes()[6..normal.object_bytes().len() - 6],
+                "{mode:?} {runtime:?}"
+            );
+            assert_eq!(&bytes[bytes.len() - 2..], &0x4000u16.to_le_bytes());
+        }
+    }
+}
+
+#[test]
 fn origin_precedence_is_consistent_in_all_modes() {
     let temp = TestDir::new();
     let source = write_source(

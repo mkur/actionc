@@ -1,54 +1,71 @@
 # A reader’s guide
 
-You have cleared level 3 of a game on your Atari. How many bonus points
-did you earn? In **modern Action!** you can write the rule for the
-bonus right where you give it a name.
+Here’s the program from the cover. Type these three lines into a text
+editor and save them as `hello.act`. You can also save a copy of
+[the sample](../samples/hello-world.act) under that name.
 
-### **First program.** A level bonus
+### **First program.** Hello, world!
 
 ```action
-MODULE ARCADE
-USE SYS
-
 PROC Main()
-  LET level=3
-  LET bonus=IF level>=3 THEN 50 ELSE 10 FI
-  SYS.Print("BONUS ")
-  SYS.PrintBE(bonus)
+  PrintE("Hello, world!")
 RETURN
-
-ENDMODULE
 ```
 
 ```output
-BONUS 50
+Hello, world!
 ```
 
-Save the program as `arcade.act`. With `actionc` installed, compile it
-from the directory containing the file.
+## Run it on your Atari
+
+If you still need to install `actionc`, start with
+[Chapter 2](contents.md#2-installing-and-using-the-compiler).
+Otherwise, open a terminal in the directory containing `hello.act`
+and compile it.
 
 ```sh
-actionc arcade.act
+actionc --wait-for-key hello.act
 ```
 
-Run `arcade.xex` on the Atari or in an emulator. Now change `level` to 2
-and build again. This time the second `LET` gives `bonus` the value 10.
+Load `hello.xex` on your Atari or in an emulator. The Atari prints
+`Hello, world!` and waits. Press SPACE to return to DOS.
 
-## Reading the program
+DOS may clear the screen as soon as a program finishes. Use
+`--wait-for-key` with the examples in this book so you have time
+to read the answer. The pause adds no text to the screen.
 
-`MODULE` names the program. `USE SYS` gives access to the system library.
-Execution starts in `Main`. Each `LET` names a value. The `IF` expression
-chooses one of two amounts. The first call writes a word and a space.
-`PrintBE` writes a byte as a decimal number and ends the line.
+## Change the greeting
+
+`PROC Main()` begins the procedure the Atari runs. The line between
+`PROC` and `RETURN` does the work. `PrintE` prints the text inside
+the quotation marks. The E stands for “end of line.”
+
+Change `world` to your name, keeping the quotation marks. Save
+`hello.act`, compile it again and run the new `hello.xex`.
+
+Now replace the middle line with these two lines.
+
+```text
+  Print("Hello, ")
+  PrintE("Jo!")
+```
+
+`Print` leaves the cursor just after the space. `PrintE` picks up
+there. The two calls together give you `Hello, Jo!` on one line.
+Try leaving out the space after the comma. Then put it back and
+change the first `Print` to `PrintE`. Where does the name appear now?
+
+In [Chapter 3](contents.md#3-reading-a-name-from-the-keyboard) you’ll
+have the Atari ask for a name each time the program runs.
 
 ## Finding a rule
 
 [Part II](contents.md#part-ii-the-core-language) is the language reference.
-Each chapter gives the rule, a program and its output. For example, look up
-[selection](chapters/07-control.md#selecting-with-case) to give each level a
-different award. [Part III](outline.md) takes the same ideas into larger
-types and projects. The remaining chapters and appendices are outlined
-with links to examples and reference material.
+Each chapter gives the rule, a program and its output.
+[Part III](advanced.md) covers advanced types and programs in several files.
+[Chapter 26](chapters/26-machine-code.md) follows a call into 6502 code.
+[Appendix F](action-36.md) connects the original cartridge manual’s
+language chapters to this book.
 
 > **Build setting.** The examples use the default settings for modern
 > Action! on the Atari. The MIR6502 backend builds a standalone program.

@@ -20,8 +20,10 @@ cargo install --path . --bin actionc-run
 Then compile and run a program with:
 
 ```sh
-actionc-run samples/hello-world.act
+actionc-run --wait-for-key samples/hello-world.act
 ```
+
+Press SPACE after you read the greeting to return to MyDOS.
 
 Atari800 runs use the bundled AltirraOS XL image. Altirra uses its built-in
 XL AltirraOS kernel.
@@ -69,7 +71,7 @@ actionc-run --runtime cart samples/hello-world.act
 
 ```text
 actionc-run [--mode compatibility|optimized|mir6502]
-            [--runtime cart|standalone]
+            [--runtime cart|standalone] [--wait-for-key]
             [--emulator auto|atari800|altirra]
             [--emulator-path <path>]
             [--cart <path>|--no-cart]
@@ -85,6 +87,9 @@ actionc-run [--mode compatibility|optimized|mir6502]
 - `--runtime` selects the same runtime provider as `actionc` and
   `actionc-emit`. The default is `standalone`. With `cart`, the runner uses the
   bundled cartridge unless `--cart` supplies a replacement.
+- `--wait-for-key` makes the Atari wait for a new key after the program
+  returns. The [pause](../USAGE.md#keeping-atari-output-on-screen) is part of
+  the executable, so it also works on disks saved with `--out-atr`.
 - `--emulator auto` is the default. On Windows it prefers Altirra and then
   Atari800; on Linux and macOS it looks for Atari800.
 - `--emulator-path` overrides executable discovery. With `auto`, recognized

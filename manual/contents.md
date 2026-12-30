@@ -2,16 +2,15 @@
 
 ## 1. Introduction to modern Action!
 
-An Atari screen, a joystick position and a player’s score all have a
-representation in memory. In Action! you can put a name on an individual
-byte, combine several bytes into a record and pass that record to a
-function. A module gathers the names other parts of a program will need.
+You write an Action! program on your computer and run it on the Atari.
+The compiler, `actionc`, turns the text you write into instructions
+for the Atari’s processor. The source file ends in `.act`. The program
+you load on the Atari ends in `.xex`.
 
-The [first program](guide.md) uses `LET` to give the bonus a name without
-making it another variable to maintain. When you need a score that changes,
-declare a `CARD` and assign to it. When you need a fixed rule for every
-level, declare a `CONST`. [Chapter 5](chapters/05-variables.md) compares
-all three choices.
+In [the first program](guide.md), changing the name means editing
+the source and compiling again. To let a friend type their own name,
+the program needs a way to read from the keyboard and a place to
+keep the text.
 
 ## 2. Installing and using the compiler
 
@@ -23,15 +22,15 @@ cargo install --path . --bin actionc
 cargo install --path . --bin actionc-run
 ```
 
-Return to the directory containing `arcade.act`. Ask for an assembly
-listing alongside the executable, or compile and launch in a configured
-emulator.
+In the directory containing `hello.act`, use the first command to build
+`hello.xex`. The second builds and runs it in a configured emulator.
 
 ```sh
-actionc --listing arcade.asm arcade.act
-actionc-run arcade.act
+actionc --wait-for-key hello.act
+actionc-run --wait-for-key hello.act
 ```
 
+Add `--listing hello.asm` to the first command to see the 6502 instructions.
 The default standalone runtime includes the library routines the program
 needs. Use `--runtime cart` for a machine with the Action! cartridge.
 Both choices support modern source. The default mode is `mir6502`.
@@ -39,64 +38,90 @@ Use `--mode optimized` for modern source on the classic backend, or
 `--mode compatibility` for legacy source. See the
 [command reference](../USAGE.md) for other targets and options.
 
-## 3. Your first programs
+## 3. Reading a name from the keyboard
 
-To try three awards, replace the second `LET` in the first program
-with this statement. Keep the two print calls.
+Replace the contents of `hello.act` with this version. Compile and run
+it again. Type your name and press RETURN. Read the greeting, then
+press SPACE to finish.
 
-```text
-LET bonus=CASE level OF
-WHEN 1 THEN 10
-WHEN 2 THEN 25
-ELSE 50
-ESAC
+### **Listing 3–1.** A personal greeting
+
+```action
+PROC Main()
+  CHAR ARRAY name(256)
+  PrintE("What is your name?")
+  InputS(name)
+  Print("Hello, ")
+  Print(name)
+  PrintE("!")
+RETURN
 ```
 
-Try levels 1, 2 and 3. The answers are 10, 25 and 50. To read a key
-instead of editing the source, look at [a program that waits for a
-keypress](../samples/modules/hello.act). It uses the same `SYS` module
-and imports `ATARI.OS` for the keyboard.
+```output
+What is your name?
+```
+
+```input
+Jo
+```
+
+```output
+Hello, Jo!
+```
+
+`CHAR ARRAY name(256)` reserves 256 bytes for a [string](chapters/09-arrays.md#strings-carry-their-length).
+`InputS(name)` waits for RETURN and stores what you typed.
+`Print(name)` reads it back. Try `Print("name")` in its place.
+Now the Atari says `Hello, name!` no matter what you type.
 
 # Part II. The core language
 
-Use these chapters to look up a construct or follow the examples in order.
-The listings assume modern Action!. A program without a module header is
-a complete single file. In either form the short names `PrintE`,
-`PrintBE`, `PrintCE` and `PrintIE` write a string, byte, unsigned word
-or signed word and end the line. Omit the final E to continue the line.
+Use these chapters to look up a rule or follow the examples in order.
+Each numbered listing is a complete program. In Chapter 4 the greeting
+gets a module name and `PrintE` becomes `SYS.PrintE`. Keep the module
+header when you type a listing.
 
 ## Program text and data
 
-- [4. Program structure and notation](chapters/04-structure.md) follows
-  execution from the entry procedure and explains names, literals and punctuation.
-- [5. Variables, constants and scope](chapters/05-variables.md) compares
-  `CONST`, `LET` and mutable storage, with a table of integer ranges.
-- [6. Expressions and operators](chapters/06-expressions.md) gives the
-  precedence table, conversions, bit masks, shifts and arithmetic rules.
+[**4. Modules and program structure**](chapters/04-structure.md)\
+[Import the system library](chapters/04-structure.md#calling-the-system-library)
+and find the entry procedure. Read names, punctuation and
+  [character codes](chapters/04-structure.md#reading-a-line-of-action).
+
+[**5. Variables, constants and scope**](chapters/05-variables.md)\
+Compare `CONST`, `LET` and variables. [Read the two bytes of a word](chapters/05-variables.md#two-names-for-the-same-memory).
+
+[**6. Expressions and operators**](chapters/06-expressions.md)\
+Look up precedence, conversions, masks and shifts. [Guard a division](chapters/06-expressions.md#testing-two-conditions).
 
 ## Decisions and routines
 
-- [7. Assignments and control flow](chapters/07-control.md) covers updates,
-  `IF` and `CASE` as statements and expressions, counting and loop exits.
-- [8. Procedures and functions](chapters/08-routines.md) explains calls,
-  parameter groups, results, persistent locals and indirect calls.
+[**7. Assignments and control flow**](chapters/07-control.md)\
+Choose with `IF` and `CASE`. Try a loop in [a guessing game](chapters/07-control.md#nesting-a-test-inside-a-loop).
+
+[**8. Procedures and functions**](chapters/08-routines.md)\
+Pass arguments and return results. Divide the game into
+  [three routines](chapters/08-routines.md#dividing-a-game-into-routines).
 
 ## Working with memory
 
-- [9. Arrays and strings](chapters/09-arrays.md) covers indexing, element
-  counts, buffers and length-prefixed text.
-- [10. Pointers and addresses](chapters/10-pointers.md) explains `@`, `^`,
-  `NULL`, typed callbacks and access to changing hardware.
-- [11. Records and enumerations](chapters/11-records.md) shows how fields
-  fit together, when a value is copied and how to name a state.
+[**9. Arrays and strings**](chapters/09-arrays.md)\
+Count elements and check bounds. [Collect three initials](chapters/09-arrays.md#building-a-string-one-character-at-a-time).
+
+[**10. Pointers and addresses**](chapters/10-pointers.md)\
+Follow an address with `^`. [Return two answers](chapters/10-pointers.md#returning-two-answers) from a search.
+
+[**11. Records and enumerations**](chapters/11-records.md)\
+Name the states of a game. Find the fields in [a score table](chapters/11-records.md#from-a-byte-table-to-an-array-of-records).
 
 ## Organizing a program
 
-- [12. Source files and directives](chapters/12-source-files.md) describes
-  modules, includes, definitions and the program’s load address.
+[**12. Source files and directives**](chapters/12-source-files.md)\
+Set the load address and import modules.
+  [Split a program into two files](chapters/12-source-files.md#splitting-a-working-program).
 
 > **Reading older code.** Older sources often use `DEFINE` for numbers,
 > a bare `MODULE` between sections and fixed addresses for library calls.
-> The [porting chapter](outline.md#33-porting-a-cartridge-program) and
-> [compatibility appendix](outline.md#f-differences-from-action-36)
-> collect the references for that work.
+> [Chapter 26](chapters/26-machine-code.md) explains the 6502 calls.
+> [Appendix F](action-36.md) gives page references to the original
+> manual and points out differences that matter when porting a program.

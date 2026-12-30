@@ -1,14 +1,26 @@
-# Action! with actionc
+# Modern Action!
 
-**Modern Action! for Atari 8-bit computers · Preview edition**
+**Programmer’s Manual for Atari 8-bit computers · Preview edition**
 
-Start with the [first modern Action! program](guide.md) and
-[build instructions](contents.md#part-i-getting-started). The examples use
-the default MIR6502 mode and standalone runtime. The
-[core language reference](contents.md#part-ii-the-core-language) covers
-Chapters 4–12, from declarations and expressions to records and source files.
-The [advanced types and modules preview](outline.md) introduces variants
-and outlines Chapters 13–34 and the appendices.
+Start with [the greeting on the cover](guide.md), then
+[read a name from the keyboard](contents.md#3-reading-a-name-from-the-keyboard). Use
+`actionc --wait-for-key` with the default MIR6502 mode and standalone runtime.
+
+The [core language reference](contents.md#part-ii-the-core-language) covers
+Chapters 4–12, from [using the system library](chapters/04-structure.md#calling-the-system-library)
+to records and source files.
+Follow the [guessing game](chapters/07-control.md#nesting-a-test-inside-a-loop)
+from a single loop to [a program with three routines](chapters/08-routines.md#dividing-a-game-into-routines).
+[Part III](advanced.md) covers advanced types and modules in Chapters 13–19.
+Try [moving a ball by half a pixel](chapters/13-numbers.md#keeping-a-fraction-of-a-pixel)
+or [sharing a score printer between games](chapters/18-modules.md#finding-a-module-on-disk).
+[Chapter 26](chapters/26-machine-code.md) introduces 6502 machine code.
+[Appendix A](reference.md#a-keywords-and-identifiers) lists keywords,
+built-in names and symbols with links to their use in the book.
+[Appendix F](action-36.md) maps the original cartridge manual’s Part IV
+to this book and explains how the language has changed. See the
+remaining chapters in the [Atari programming outline](outline.md) and
+[library and practical programming outline](reference.md).
 
 ## Build the preview
 
@@ -67,12 +79,15 @@ monospace font in the browser.
 ## Add a chapter
 
 1. Write a UTF-8 GitHub Flavored Markdown file in [chapters](chapters/).
-   Use a unique filename such as `13-real.md`. Start with a
+   Use a unique filename such as `20-memory.md`. Start with a
    level-one heading. Use level two for sections and level three for
    subsections.
 2. Add the file to the ordered `sources` list in [book.yaml](book.yaml).
-   Link to the chapter from [contents.md](contents.md) or
-   [outline.md](outline.md). Label partial chapters as previews.
+   Link to the chapter from the relevant part in [contents.md](contents.md),
+   [advanced.md](advanced.md), [outline.md](outline.md) or [reference.md](reference.md).
+   Label partial chapters as previews.
+   Add the chapter number to the [listing test](../tools/vm-runtime-tests/tests/manual_core.rs)
+   when it contains runnable programs.
 3. Link to other files with ordinary relative Markdown links. A link to a
    book source jumps to its first heading. Use a fragment such as
    [Moving bits](chapters/06-expressions.md#moving-bits) for a section. Keep images
@@ -91,9 +106,23 @@ the UTC build date. Set `SOURCE_DATE_EPOCH` to a Unix timestamp to fix it.
 - Teach modern Action! from the start. Introduce a feature where the reader
   first needs it. Include a short example, explain the result and give the
   reader a change to try. Note mode, runtime or target limits where they apply.
+- From Chapter 4, give each program a named module. Import `SYS` with
+  `USE SYS` in each file that calls the system library and qualify calls
+  such as `SYS.PrintE`. Keep traditional syntax when explaining older code.
+- Use two spaces per indentation level. In a `CASE`, indent `WHEN` and
+  `ELSE` one level and their multiline bodies one more. Align `ESAC`
+  with the start of the line containing `CASE`.
 - Follow each complete `action` fence with a blank line and an `output` fence
   containing the exact printed lines. Leave the entry procedure’s final
   `RETURN` on its own line. Use `text` for fragments and `sh` for commands.
+- For a program in several files, keep them together in one `action` fence.
+  Start each file with a comment such as `; File game/score.act`.
+  Put `; File main.act` last. The VM test creates the directories and
+  compiles this root file. See [Chapter 18](chapters/18-modules.md).
+- For a conversation, follow the prompt’s `output` fence with an `input`
+  fence and another `output` fence, separated by blank lines. Each input
+  line includes a press of RETURN. The VM queues the typed lines on channel
+  zero before it starts the program. See [Listing 3–1](contents.md#3-reading-a-name-from-the-keyboard).
 - Give a numbered listing a level-three heading such as
   `### **Listing 6–1.** Two ways to add one` immediately before the fence.
   Number listings and figures separately within each chapter. Give diagrams
@@ -108,9 +137,11 @@ the UTC build date. Set `SOURCE_DATE_EPOCH` to a Unix timestamp to fix it.
   change. Inspect both the Mac and portable layouts as chapters grow.
 
 The [listing test](../tools/vm-runtime-tests/tests/manual_core.rs) runs
-the reader’s guide, core chapters and Part III preview in the Atari VM.
-It checks output on both modern backends with cartridge and standalone
-services. The second test covers the [larger integer sample](../samples/long-integers/README.md)
+the reader’s guide, Parts I–III and Chapter 26 in the Atari VM.
+It compiles the printed programs with `--wait-for-key` on both modern
+backends with cartridge and standalone services. It checks the output,
+sends SPACE and verifies that the program returns to the loader without
+leaving a key pending. The second test covers the [larger integer sample](../samples/long-integers/README.md)
 used in Chapter 6.
 
 ```sh

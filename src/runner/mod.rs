@@ -160,6 +160,7 @@ fn parse_args(
     let mut mode = None;
     let mut optimization_goal = None;
     let mut no_run = false;
+    let mut wait_for_key = false;
     let mut output_atr = None;
     let mut emulator = EmulatorSelection::Auto;
     let mut emulator_path = None;
@@ -195,6 +196,10 @@ fn parse_args(
         }
         if let Some(value) = os_option_value(&arg, "--mode=") {
             mode = Some(parse_mode(value)?);
+            continue;
+        }
+        if arg == OsStr::new("--wait-for-key") {
+            wait_for_key = true;
             continue;
         }
         if arg == OsStr::new("--runtime") {
@@ -311,7 +316,8 @@ fn parse_args(
     };
     let mut compile = mode
         .map_or_else(CompileOptions::default, CompileOptions::for_mode)
-        .with_runtime(runtime);
+        .with_runtime(runtime)
+        .with_wait_for_key(wait_for_key);
     if let Some(goal) = optimization_goal {
         compile = compile.with_optimization_goal(goal);
     }
@@ -766,7 +772,7 @@ fn install_temporary_file(temporary: &Path, destination: &Path) -> io::Result<()
 fn print_help() {
     eprintln!(
         "usage: actionc-run [--mode compatibility|optimized|mir6502]\n\
-         \x20                  [--runtime cart|standalone]\n\
+         \x20                  [--runtime cart|standalone] [--wait-for-key]\n\
          \x20                  [--emulator auto|atari800|altirra]\n\
          \x20                  [--emulator-path <path>]\n\
          \x20                  [--cart <path>|--no-cart]\n\
@@ -775,7 +781,8 @@ fn print_help() {
          \x20     actionc-run --version\n\n\
          Defaults: --mode mir6502 and --runtime standalone. --no-cart also selects standalone.\n\
          Use --runtime cart for the bundled Action! cartridge or --cart <path>\n\
-         to supply a cartridge and select its runtime."
+         to supply a cartridge and select its runtime.\n\
+         --wait-for-key pauses after the program returns until a new key is pressed."
     );
     eprintln!("{}", crate::cli::optimization::HELP);
 }

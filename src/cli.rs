@@ -102,6 +102,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     let mut runtime_explicit = false;
     let mut initial_error_handler_exits = None;
     let mut integer_card_output = false;
+    let mut wait_for_key = false;
     let mut optimization_goal = None;
     let mut target = TargetId::Atari6502;
     let mut target_explicit = false;
@@ -153,6 +154,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             "--initial-error-handler-exits" => initial_error_handler_exits = Some(true),
             "--initial-error-handler-may-return" => initial_error_handler_exits = Some(false),
             "--integer-card-output" => integer_card_output = true,
+            "--wait-for-key" if flavor == CliFlavor::Compile => wait_for_key = true,
             "--no-opt" => native_flags.no_opt = true,
             "--no-codegen-opt" => native_flags.no_codegen_opt = true,
             "--emit-tokens" => emit_tokens = true,
@@ -396,6 +398,9 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     if integer_card_output && !uses_mir6502 {
         native::configuration("--integer-card-output requires Atari MIR6502");
     }
+    if wait_for_key && target != TargetId::Atari6502 {
+        native::configuration("--wait-for-key requires the atari-6502 target");
+    }
     let native_options = native_flags.resolve(
         target,
         selected_profile,
@@ -562,6 +567,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             runtime_explicit,
             initial_error_handler_exits,
             integer_card_output,
+            wait_for_key,
             optimization_goal,
             codegen_source,
             origin: origin_explicit.then_some(origin),
@@ -706,6 +712,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             runtime_explicit,
             initial_error_handler_exits,
             integer_card_output,
+            wait_for_key,
             optimization_goal,
             codegen_source,
             origin: origin_explicit.then_some(origin),
@@ -1719,7 +1726,7 @@ fn print_help_for(flavor: CliFlavor) {
 
 fn print_compile_help() {
     eprintln!(
-        "usage: actionc [--mode compatibility|optimized|mir6502] [--target <name>] [--runtime cart|standalone|bare|amiga] [--origin <addr>] [-o <file.xex>] [--listing <file.asm>] <file.act>\n       actionc --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nCompile Action! to Atari load format, a bare 68000 image or an Amiga executable.\nThe default target is atari-6502, mode mir6502, runtime standalone.\n--target motorola-68000 selects modern semantics, MIR68K and runtime bare.\nNative defaults: origin 0x10000, output <source-stem>.native.json plus payloads.\n--runtime amiga writes one relocatable <source-stem>.amiga Shell executable;\nAmiga load addresses are assigned by the OS, so --origin is invalid.\nNative --listing writes physical MIR68K inspection text. --no-opt disables NIR\noptimization; --no-codegen-opt independently selects conservative materialization.\nRepeated --module-path options add module search directories. Advanced users may select --profile and --backend directly instead\nof --mode. For Atari, no -o writes <source-stem>.xex in the current directory.\nAtari --listing writes re-originable, source-annotated MADS assembly. Change only\nACTIONC_ORIGIN in the generated listing to move its main segment."
+        "usage: actionc [--mode compatibility|optimized|mir6502] [--target <name>] [--runtime cart|standalone|bare|amiga] [--wait-for-key] [--origin <addr>] [-o <file.xex>] [--listing <file.asm>] <file.act>\n       actionc --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nCompile Action! to Atari load format, a bare 68000 image or an Amiga executable.\nThe default target is atari-6502, mode mir6502, runtime standalone.\n--wait-for-key pauses after an Atari program returns until a new key is pressed.\n--target motorola-68000 selects modern semantics, MIR68K and runtime bare.\nNative defaults: origin 0x10000, output <source-stem>.native.json plus payloads.\n--runtime amiga writes one relocatable <source-stem>.amiga Shell executable;\nAmiga load addresses are assigned by the OS, so --origin is invalid.\nNative --listing writes physical MIR68K inspection text. --no-opt disables NIR\noptimization; --no-codegen-opt independently selects conservative materialization.\nRepeated --module-path options add module search directories. Advanced users may select --profile and --backend directly instead\nof --mode. For Atari, no -o writes <source-stem>.xex in the current directory.\nAtari --listing writes re-originable, source-annotated MADS assembly. Change only\nACTIONC_ORIGIN in the generated listing to move its main segment."
     );
 }
 

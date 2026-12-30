@@ -74,7 +74,37 @@ fn help_documents_the_canonical_runtime_selector_and_no_cart_convenience() {
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stderr);
     assert!(help.contains("[--runtime cart|standalone]"));
+    assert!(help.contains("[--wait-for-key]"));
     assert!(help.contains("[--cart <path>|--no-cart]"));
+}
+
+#[test]
+fn wait_for_key_is_in_the_saved_program_for_both_runtimes() {
+    let temp = TestDir::new();
+    for (name, runtime, file) in [
+        ("cart", Runtime::ActionCart, "PROGRAM.AR1"),
+        ("standalone", Runtime::Standalone, "PROGRAM.AR0"),
+    ] {
+        let path = temp.path().join(format!("{name}.atr"));
+        let result = Command::new(env!("CARGO_BIN_EXE_actionc-run"))
+            .args(["--no-run", "--wait-for-key", "--runtime", name, "--out-atr"])
+            .arg(&path)
+            .arg(hello_world())
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let disk = AtrImage::from_bytes(fs::read(path).unwrap()).unwrap();
+        let program = disk.read_file_named(file).unwrap().unwrap();
+        let options = CompileOptions::default()
+            .with_runtime(runtime)
+            .with_wait_for_key(true);
+        let expected = compile_file(hello_world(), &options).unwrap();
+        assert_eq!(program, expected.object_bytes());
+    }
 }
 
 #[test]

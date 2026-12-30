@@ -1,35 +1,87 @@
 //! Check the printed modern Action! programs against their actual Atari output.
 use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
 use actionc_vm::{
-    CompilerVm, DEFAULT_CART_BASE, ExecutionProfile, ImageKind, OS_ROM_BASE, RunRequest,
-    StopReason, VmRunner,
+    CH_KEY_CODE, CIO_COMMAND_OPEN, CIOV, CompilerVm, DEFAULT_CART_BASE, ExecutionProfile,
+    IOCB_AUX1_BASE, IOCB_BUFFER_BASE, IOCB_COMMAND_BASE, IOCB_LENGTH_BASE, ImageKind, OS_ROM_BASE,
+    RunRequest, StopReason, VmRunner,
 };
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-struct Source(PathBuf);
+struct Project(PathBuf);
 
-impl Drop for Source {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+impl Project {
+    fn write(program: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("actionc-manual-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let project = Self(dir);
+        if let Some(files) = program.strip_prefix("; File ") {
+            for file in files.split("\n; File ") {
+                let (name, source) = file.split_once('\n').expect("source after filename");
+                let path = Path::new(name);
+                assert!(path.components().all(|c| matches!(c, Component::Normal(_))));
+                let path = project.0.join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, source).unwrap();
+            }
+        } else {
+            std::fs::write(project.0.join("main.act"), program).unwrap();
+        }
+        project
     }
 }
 
-fn check_program(root: &Path, label: &str, program: &str, output: &str) {
-    // Stop in the entry procedure so a return to the host cannot add output.
-    let (main, tail) = program.rsplit_once("\nRETURN").expect("entry RETURN");
-    let source =
-        Source(std::env::temp_dir().join(format!("actionc-manual-{}.act", std::process::id())));
-    std::fs::write(&source.0, format!("{main}\n  DO OD\nRETURN{tail}\n")).unwrap();
-    let expected: Vec<_> = output
-        .bytes()
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn atascii_lines(text: &str) -> Vec<u8> {
+    text.bytes()
         .map(|b| if b == b'\n' { 0x9b } else { b })
-        .collect();
+        .collect()
+}
+
+// Simulate the loader's JSR so a premature return is an observable test failure.
+const CALL: u16 = 0x0605;
+const RESUME: u16 = CALL + 3;
+
+fn start_program(vm: &mut CompilerVm, entry: u16, input: &[u8]) {
+    let ram = vm.bus_mut().ram_mut();
+    let [lo, hi] = entry.to_le_bytes();
+    ram.map(CALL, &[0x20, lo, hi, 0xEA]).unwrap(); // JSR entry, NOP
+    ram.write(CH_KEY_CODE, 0x0C); // RETURN left over from the loader
+    if input.is_empty() {
+        vm.set_pc(CALL);
+    } else {
+        // Open the VM's scripted Q: device on channel zero before calling the
+        // unmodified program. LDX #0 / JSR CIOV falls through to the call.
+        const DEVICE: u16 = 0x0610;
+        let [lo, hi] = CIOV.to_le_bytes();
+        ram.map(CALL - 5, &[0xA2, 0, 0x20, lo, hi]).unwrap();
+        ram.map(DEVICE, b"Q:\x9b").unwrap();
+        ram.write(IOCB_COMMAND_BASE, CIO_COMMAND_OPEN);
+        ram.write_word(IOCB_BUFFER_BASE, DEVICE);
+        ram.write_word(IOCB_LENGTH_BASE, 3);
+        ram.write(IOCB_AUX1_BASE, 4);
+        vm.bus_mut().queue_scripted_cio_input_bytes(input);
+        vm.set_pc(CALL - 5);
+    }
+}
+
+fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &str) {
+    let project = Project::write(program);
+    let source = project.0.join("main.act");
+    let input = atascii_lines(input);
+    let expected = atascii_lines(output);
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
             let case = format!("{label} {mode:?} {runtime:?}");
             let compiled = compile_file(
-                &source.0,
-                &CompileOptions::for_mode(mode).with_runtime(runtime),
+                &source,
+                &CompileOptions::for_mode(mode)
+                    .with_runtime(runtime)
+                    .with_wait_for_key(true),
             )
             .unwrap_or_else(|e| panic!("{case}: {e}"));
             let mut vm = CompilerVm::default();
@@ -52,11 +104,15 @@ fn check_program(root: &Path, label: &str, program: &str, output: &str) {
             } else {
                 ExecutionProfile::StandaloneObject
             };
-            vm.load_atari_object_for_execution(profile, compiled.object_bytes())
+            let load = vm
+                .load_atari_object_for_execution(profile, compiled.object_bytes())
                 .unwrap();
+            let sp = vm.cpu().registers().sp;
+            start_program(&mut vm, load.run_address.unwrap(), &input);
             let max_steps = 100_000;
             let run = VmRunner::new(vm).run(RunRequest {
                 max_steps,
+                stop_after_pc: Some(RESUME),
                 ..Default::default()
             });
             assert_eq!(
@@ -65,17 +121,45 @@ fn check_program(root: &Path, label: &str, program: &str, output: &str) {
                 "{case}"
             );
             assert_eq!(run.vm.bus().cio_channel0_output(), expected, "{case}");
+            assert_eq!(run.vm.bus().ram().read(CH_KEY_CODE), 0xFF, "{case}");
+
+            let mut vm = run.vm;
+            vm.bus_mut().queue_key_code(0x21); // SPACE
+            let resumed = VmRunner::new(vm).run(RunRequest {
+                max_steps: 64,
+                stop_after_pc: Some(RESUME),
+                ..Default::default()
+            });
+            assert_eq!(
+                resumed.stop_reason(),
+                StopReason::PcReached { pc: RESUME },
+                "{case}"
+            );
+            assert_eq!(resumed.vm.cpu().registers().sp, sp, "{case}");
+            assert_eq!(resumed.vm.bus().ram().read(CH_KEY_CODE), 0xFF, "{case}");
+            assert_eq!(resumed.vm.bus().cio_channel0_output(), expected, "{case}");
         }
     }
 }
 
-fn listings(markdown: &str) -> impl Iterator<Item = (&str, &str)> {
+fn listings(markdown: &str) -> impl Iterator<Item = (&str, String, String)> {
     markdown.split("\n```action\n").skip(1).map(|listing| {
         let (program, rest) = listing
             .split_once("\n```\n\n```output\n")
             .expect("missing output after listing");
-        let (output, _) = rest.split_once("```").expect("closing output fence");
-        (program, output)
+        let (first, mut rest) = rest.split_once("```").expect("closing output fence");
+        let mut output = first.to_owned();
+        let mut input = String::new();
+        while let Some(turn) = rest.strip_prefix("\n\n```input\n") {
+            let (typed, reply) = turn
+                .split_once("```\n\n```output\n")
+                .expect("reply after input");
+            let (printed, tail) = reply.split_once("```").expect("closing output fence");
+            input.push_str(typed);
+            output.push_str(printed);
+            rest = tail;
+        }
+        (program, input, output)
     })
 }
 
@@ -83,8 +167,8 @@ fn listings(markdown: &str) -> impl Iterator<Item = (&str, &str)> {
 fn modern_listings_print_the_documented_results() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manual = root.join("manual");
-    let mut files = vec![manual.join("guide.md"), manual.join("outline.md")];
-    for chapter in 4..=12 {
+    let mut files = vec![manual.join("guide.md"), manual.join("contents.md")];
+    for chapter in (4..=19).chain([26]) {
         let prefix = format!("{chapter:02}-");
         let path = std::fs::read_dir(manual.join("chapters"))
             .unwrap()
@@ -105,12 +189,13 @@ fn modern_listings_print_the_documented_results() {
             .replace("\r\n", "\n");
         let programs: Vec<_> = listings(&text).collect();
         assert!(!programs.is_empty(), "missing listing in {name}");
-        for (index, (program, output)) in programs.into_iter().enumerate() {
+        for (index, (program, input, output)) in programs.into_iter().enumerate() {
             check_program(
                 &root,
                 &format!("{name} listing {}", index + 1),
                 program,
-                output,
+                &input,
+                &output,
             );
         }
     }
