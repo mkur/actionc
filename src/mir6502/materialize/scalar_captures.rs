@@ -433,6 +433,18 @@ pub(in crate::mir6502) fn loses_store_elision(
         && !select(&mut before.clone(), config).kept.is_empty()
 }
 
+/// A guarded copy freezes the routines it rewrote. A scalar edit to one of
+/// those routines cannot be applied on top, even if all reads remain named.
+pub(in crate::mir6502) fn competes_with_copy(
+    before: &MirProgram,
+    after: &MirProgram,
+    config: &Mir6502Config,
+) -> bool {
+    before.routines.iter().zip(&after.routines).any(|(old, new)| {
+        old.frame.locals.iter().any(|slot| enabled(slot, config)) && old != new
+    }) || loses_store_elision(before, after, config)
+}
+
 // A forwarded load can still cost a load. Require a disappearing operation
 // and private allocation. Exclude layouts that need a physical alias witness.
 pub(in crate::mir6502) fn plan(p: &mut MirProgram, cfg: &Mir6502Config, origin: u16) -> usize {
@@ -867,6 +879,29 @@ mod tests {
             );
             crate::mir6502::verify_program(&program, MirPhase::PreMaterialization).unwrap();
         }
+    }
+
+    #[test]
+    fn guarded_copy_and_pattern_binding_compete_without_a_retry() {
+        use crate::mir6502::{materialize_program_with_origin_and_runtime_traced, trace::Mir6502Trace};
+        use crate::runtime::Runtime;
+
+        let session = Mir6502Trace::default();
+        let output = materialize_program_with_origin_and_runtime_traced(
+            lower(BINDING, false),
+            &Mir6502Config::default(),
+            0x3000,
+            Runtime::Standalone,
+            &session.context(),
+        )
+        .unwrap();
+        let work = &session.manifest()["work"];
+        assert_eq!(work["copy_scalar_competitions"], 1);
+        assert_eq!(work["materializations"], 3);
+        assert!(work["selection_stale_witness"].is_null());
+        assert!(output.routines[0].frame.locals.iter().all(|slot|
+            slot.purpose != MirStoragePurpose::PatternBinding
+        ));
     }
 
     #[test]

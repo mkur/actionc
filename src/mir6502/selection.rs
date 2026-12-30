@@ -316,9 +316,9 @@ impl Driver {
                 &self, input, census, &ordinary, origin, runtime, trace,
             )?;
         }
-        // An indirect copy expansion can erase the named-read proof needed by
-        // scalar captures. In that case the two batches compete at the same
-        // baseline. Each still owns exactly one slot and its normal checks.
+        // A copy can freeze the scalar's owner or invalidate its named-read
+        // proof. Compare incompatible batches from the same baseline. Each
+        // still owns exactly one slot and its normal checks.
         let mut competing_copy: Option<(PreparedProgram, String, Vec<Witness>)> = None;
         for (index, &family) in families.iter().enumerate() {
             if !family.enabled(config) {
@@ -388,7 +388,7 @@ impl Driver {
                     let before = baseline.choice.as_ref().unwrap();
                     let after = selected.choice.as_ref().unwrap();
                     !Rc::ptr_eq(before, after)
-                        && materialize::scalar_captures::loses_store_elision(
+                        && materialize::scalar_captures::competes_with_copy(
                             &before.source,
                             &after.source,
                             config,

@@ -126,10 +126,12 @@ back to it on a rejected trial would remove the bound.
 
 ### A conflict between copy forwarding and scalar captures
 
-Expanding a nonvolatile aggregate copy to pointer stores can invalidate
-the proof that all reads are named. Check for an actual pending scalar
-opportunity that needs this proof. In that case retain the qualified
-copy result while evaluating the scalar batch against the same input.
+A guarded copy freezes the bodies it changes. Check whether any of those
+routines contains an enabled scalar capture. A pointer store can also
+invalidate the proof that all reads are named, even in a different routine.
+Check for pending scalar stores whose removal needs that proof. In either
+case retain the qualified copy result while evaluating the scalar batch
+against the same input.
 Keep the smaller measured image. A tie favors the earlier copy. Each
 proposal still has to pass its own gates. Discard the losing report,
 witnesses and routine entries. No extra core evaluation or retry is
