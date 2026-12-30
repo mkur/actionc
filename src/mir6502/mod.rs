@@ -346,6 +346,9 @@ fn finish_materialization(
         trace.skipped("argument-staging", "disabled-or-ineligible");
         baseline
     };
+    if preservation.pointer_trial(baseline.program(), trace) {
+        trace.count("pointer_trial_eligible", 1);
+    }
     let baseline = if trace.may_try(Edit::Late(Family::PointerBytePlusOne)) && config.enable_peepholes && config.enable_pointer_byte_plus_one_fusion {
         preservation.select_late(config, trace, Family::PointerBytePlusOne, baseline, |baseline| materialize::pointer_byte_plus_one::select_costed_traced(
             baseline, config, runtime, &trace.for_edit(Edit::Late(Family::PointerBytePlusOne)),

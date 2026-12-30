@@ -1,5 +1,6 @@
 //! Compilation-local witnesses, independent of tracing and speculative trials.
 mod summaries;
+mod pointer;
 mod snapshot;
 use snapshot::Snapshot;
 mod records;
