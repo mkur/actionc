@@ -47,6 +47,7 @@ pub(in crate::mir6502) struct Preservation {
     pub(in crate::mir6502) counters: super::super::analysis::counted_loops::rotated::CounterHomes,
     enabled: bool,
     history: Option<validation::History>,
+    deferred: Option<pointer::Deferred>,
     core: Option<Snapshot>,
     untracked: bool,
     decisions: Vec<SelectedDecision>,
@@ -59,6 +60,7 @@ impl Preservation {
             counters: Default::default(),
             enabled,
             history: None,
+            deferred: None,
             core: None,
             untracked: false,
             decisions: Vec::new(),
@@ -104,23 +106,38 @@ impl Preservation {
         let started = t.counting().then(std::time::Instant::now);
         let mut staged = records::Updates::default();
         let mut outcome = "unchanged";
+        let defer = self.defer_for(family);
+        let mut winning_map = None;
         let result = self.select_with_history(family, before, |input, history| {
+            #[cfg(test)]
+            if defer.is_some() { t.inject_failure("pointer-untracked")?; }
+            if defer.is_some() && history.untracked { return Err(Self::retry_pointer()); }
             let previous = history.selected().expect("tracked late input");
             let trial = select(input)?;
             if trial.program() == previous {
                 return Ok(trial);
             }
             let view = trial.view();
-            let valid = emit::cleanup_plan(&view, &history.references(previous), &t)
-                .is_ok_and(|(summary, _)| {
-                    let mut memory = summary.physical_memory;
-                    memory.protect_execution_ranges(summary.source_ranges.into_iter()
-                        .map(|r| (r.start, r.end)).collect());
-                    match history.check(&memory, None, config, trial.origin(), &t) {
-                        Ok(updates) => { staged = updates; true }
-                        Err(_) => false,
+            let measurement = emit::cleanup_plan(&view, &history.references(previous), &t);
+            #[cfg(test)]
+            if defer.is_some() { t.inject_failure("pointer-missing-map")?; }
+            if defer.is_some() && measurement.is_err() {
+                return Err(Self::retry_pointer());
+            }
+            let valid = measurement.is_ok_and(|(summary, _)| {
+                let mut memory = summary.physical_memory;
+                memory.protect_execution_ranges(summary.source_ranges.into_iter()
+                    .map(|r| (r.start, r.end)).collect());
+                let checks = defer.map_or(pointer::Checks::All, pointer::Checks::Except);
+                match history.check_scope(&memory, None, config, trial.origin(), &t, checks) {
+                    Ok(updates) => {
+                        staged = updates;
+                        if defer.is_some() { winning_map = Some(memory); }
+                        true
                     }
-                });
+                    Err(_) => false,
+                }
+            });
             if !valid {
                 outcome = "invalidated";
                 t.count("regional_invalidations", 1);
@@ -132,6 +149,9 @@ impl Preservation {
         // This history belongs to the proposal until the enclosing
         // transaction accepts it. Never write into a sibling's prefix.
         staged.publish(self);
+        if let Some(memory) = winning_map {
+            self.deferred.as_mut().unwrap().memory = Some(Box::new(memory));
+        }
         if let Some(started) = started {
             let micros = started.elapsed().as_micros() as usize;
             t.event("procedure-late", || serde_json::json!({
@@ -236,9 +256,31 @@ impl Preservation {
         origin: u16,
         trace: &Trace,
     ) -> Result<records::Updates, Family> {
+        self.check_scope(memory, ranges, config, origin, trace, pointer::Checks::All)
+    }
+
+    #[track_caller]
+    fn check_scope(
+        &self,
+        memory: &MirPhysicalMemory,
+        ranges: Option<&MirAddressRanges<'_>>,
+        config: &Mir6502Config,
+        origin: u16,
+        trace: &Trace,
+        checks: pointer::Checks,
+    ) -> Result<records::Updates, Family> {
         let mut context = records::Context::new(memory, origin);
         let mut staged = records::Updates::default();
         for (position, d) in self.decisions.iter().enumerate() {
+            match checks {
+                pointer::Checks::Except(id) if d.identity == Some(id) && d.family == Family::PointerRetention => {
+                    trace.count("pointer_deferred_checks", 1);
+                    trace.event("pointer-deferred", || serde_json::json!({"family":"PointerRetention"}));
+                    continue;
+                }
+                pointer::Checks::Only(id) if d.identity != Some(id) => continue,
+                _ => {}
+            }
             let t = trace.child("preservation-replay", "selected-late-decision");
             t.event(
                 "preservation-family",
@@ -272,6 +314,8 @@ impl Preservation {
             } else {
                 self.replay(d, memory, ranges, config, origin, &t, &mut staged.bundles)
             };
+            #[cfg(test)]
+            let valid = valid && (d.family != Family::PointerRetention || t.inject_failure("pointer-failed").is_ok());
             if probe == records::Probe::Shadow {
                 assert!(valid, "stale {:?} proof at decision {position}", d.family);
             }

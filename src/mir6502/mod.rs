@@ -413,6 +413,7 @@ fn finish_late_selectors(
     let baseline = if trace.may_try(Edit::Late(Family::ConstantSelection)) && config.enable_peepholes && config.enable_branchless_constant_selection
         && baseline.program().routines.iter().any(analysis::constant_selection::possible)
     {
+        preservation.settle_pointer(baseline.program(), config, baseline.origin(), trace)?;
         preservation.select_late(config, trace, Family::ConstantSelection, baseline, |baseline| {
             materialize::constant_selection::select(baseline, config, &trace.for_edit(Edit::Late(Family::ConstantSelection)))
         })
@@ -423,6 +424,7 @@ fn finish_late_selectors(
     let baseline = if trace.may_try(Edit::Late(Family::RowAddress)) && config.enable_peepholes && config.enable_row_address
         && baseline.program().routines.iter().any(row_address::possible)
     {
+        preservation.settle_pointer(baseline.program(), config, baseline.origin(), trace)?;
         preservation.select_with_history(Family::RowAddress, baseline, |input, history| {
             row_address::select_with_history(input, config, &trace.for_edit(Edit::Late(Family::RowAddress)), history)
         })
@@ -432,6 +434,7 @@ fn finish_late_selectors(
     if trace.may_try(Edit::Late(Family::SArgs)) && config.enable_peepholes && config.enable_sargs_specialization
         && sargs::possible(baseline.program())
     {
+        preservation.settle_pointer(baseline.program(), config, baseline.origin(), trace)?;
         preservation.select_with_history(Family::SArgs, baseline, |input, history| {
             sargs::select(input, config, &trace.for_edit(Edit::Late(Family::SArgs)), history)
         })
@@ -588,17 +591,19 @@ fn finish_emission_preparation(
     }).transpose()?;
     let checked = Edit::Late(late_cleanup::preservation::Family::CheckedRanges);
     let selected = if let Some(ranges) = &address_ranges && trace.may_try(checked) {
+        preservation.settle_pointer(mir, config, input.origin(), trace)?;
         preservation.select(late_cleanup::preservation::Family::CheckedRanges, input, |program|
             materialize::pointer_retention::checked_ranges::select_costed_traced(program, ranges, config, &trace.for_edit(checked)))?
     } else { trace.skipped("checked-range-retention", "feature-gated-or-no-range-candidate"); input };
     let origin = selected.origin();
     let mir = selected.into_program();
     let mir = if config.enable_peepholes && config.enable_late_private_store_cleanup && trace.may_try(Edit::Cleanup) {
-        late_cleanup::select(mir, &preservation, address_ranges.as_ref(), config, origin, runtime, &trace.for_edit(Edit::Cleanup))?
+        late_cleanup::select_for_emission(mir, preservation, address_ranges.as_ref(), config, origin, runtime, &trace.for_edit(Edit::Cleanup))?
     } else {
         trace.skipped("late-private-store-cleanup", "disabled");
         mir
     };
+    preservation.settle_pointer(&mir, config, origin, trace)?;
     Ok(mir)
 }
 

@@ -616,6 +616,7 @@ fn count_stores(program: &MirProgram) -> usize {
         .count()
 }
 
+#[cfg(test)]
 pub(super) fn select(
     baseline: MirProgram,
     preservation: &Preservation,
@@ -625,12 +626,25 @@ pub(super) fn select(
     runtime: crate::runtime::Runtime,
     trace: &Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    select_for_emission(baseline, &mut preservation.clone(), ranges, config, origin, runtime, trace)
+}
+
+pub(super) fn select_for_emission(
+    baseline: MirProgram,
+    preservation: &mut Preservation,
+    ranges: Option<&MirAddressRanges<'_>>,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &Trace,
+) -> Result<MirProgram, Vec<MirDiagnostic>> {
     if trace.policy.regional() {
         // Deleting an access never grants permission to retire its cell.
         // Frame compaction has a separate placement and proof obligation.
-        let (selected, _) = select_definitions(
+        let (selected, _, accepted) = select_definitions(
             baseline, preservation, ranges, config, origin, runtime, trace,
         )?;
+        if accepted { preservation.cleanup_accepted(trace); }
         trace.retain_measurement(&selected);
         if config.enable_late_spill_pruning {
             trace.skipped("late-spill-pruning", "requires-frame-relocation");
@@ -646,11 +660,11 @@ pub(super) fn select(
             origin,
             runtime,
             trace,
-        ).map(|(program, _)| program);
+        ).map(|(program, _, _)| program);
     }
     // Keep the original proof references alive without treating them as storage.
     let references = preservation.references(&baseline);
-    let (cleaned, skip) = select_definitions(
+    let (cleaned, skip, _) = select_definitions(
         baseline.clone(),
         preservation,
         ranges,
@@ -706,7 +720,8 @@ fn select_definitions(
     origin: u16,
     runtime: crate::runtime::Runtime,
     trace: &Trace,
-) -> Result<(MirProgram, Option<&'static str>), Vec<MirDiagnostic>> {
+) -> Result<(MirProgram, Option<&'static str>, bool), Vec<MirDiagnostic>> {
+    let mut accepted = false;
     let mut skip_pruning = None;
     let program = trace.run("late-private-store-cleanup", |trace| {
         trace.snapshot("attempt-input", &baseline);
@@ -767,6 +782,10 @@ fn select_definitions(
             if !preservation.captures_preserved(&proposed, &new.memory, config) {
                 return Err(Declined::EarlierDecision(preservation::Family::SArgs));
             }
+            #[cfg(test)]
+            if trace.inject_failure("pointer-cleanup-reject").is_err() {
+                return Err(Declined::Cost);
+            }
             if !improves_cost(&old, &new) {
                 return Err(Declined::Cost);
             }
@@ -775,6 +794,7 @@ fn select_definitions(
         trace.decision("late-private-store-cleanup", affected.iter().copied(), |_| checked.is_ok());
         match checked {
             Ok(new) => {
+                accepted = true;
                 byte.accepted_trial(trace);
                 stores.accepted_trial(trace);
                 trace.event("late-cleanup-result", || serde_json::json!({
@@ -811,10 +831,16 @@ fn select_definitions(
                 }
                 Ok(proposed)
             }
-            Err(reason) => { reject(reason); Ok(baseline) }
+            Err(reason) => {
+                let retry = reason == Declined::EarlierDecision(Family::PointerRetention)
+                    && preservation.pending_pointer();
+                reject(reason);
+                if retry { return Err(Preservation::retry_pointer()); }
+                Ok(baseline)
+            }
         }
     })?;
-    Ok((program, skip_pruning))
+    Ok((program, skip_pruning, accepted))
 }
 
 #[cfg(test)]
