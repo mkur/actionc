@@ -47,7 +47,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         let Some(physical) = physical_memory_input(&original, baseline, trace) else {
             return Ok(input);
         };
-        let source = RewriteInput::new(baseline);
+        let source = RewriteInput::late(&input, trace);
         let Some((proposed, mut stats, affected)) =
             apply_traced(&source, origin, &physical, trace)
         else {
@@ -57,7 +57,9 @@ pub(in crate::mir6502) fn select_costed_traced(
             return Ok(input);
         }
         let callees = source.summaries();
-        let new_callees = MirKnownCalleeSummaries::analyze_for_rewriting(&proposed);
+        let trial = input.proposal(proposed);
+        let proposal = source.trial(&trial);
+        let new_callees = proposal.summaries();
         // Earlier caller rewrites can already rely on a callee's incidental A
         // result. Preserve those published exit values as well as the public ABI.
         let exits_preserved = baseline.routines.iter().all(|r| {
@@ -67,7 +69,6 @@ pub(in crate::mir6502) fn select_costed_traced(
         });
         // Deferred data can move when code shrinks. Re-run all proofs from the
         // unchanged baseline using the independently emitted proposed placement.
-        let trial = input.proposal(proposed);
         let proposed = trial.program();
         let candidate = trial.view();
         let replayed = physical_memory_input(&candidate, baseline, trace)

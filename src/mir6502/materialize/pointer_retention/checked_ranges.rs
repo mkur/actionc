@@ -131,7 +131,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         let Some(map) = memory_traced(&original, baseline, trace) else {
             return Ok(input);
         };
-        let source = RewriteInput::new(baseline);
+        let source = RewriteInput::late(&input, trace);
         let Some((proposed, affected)) = apply_ranges(baseline, &source, &map, ranges) else {
             return Ok(input);
         };
@@ -140,7 +140,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         }
         let trial = input.proposal(proposed);
         let proposed = trial.program();
-        let proposal = RewriteInput::new(proposed);
+        let proposal = source.trial(&trial);
         let old = source.summaries();
         let new = proposal.summaries();
         let exits = baseline.routines.iter().all(|r| {

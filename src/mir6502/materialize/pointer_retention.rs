@@ -733,7 +733,7 @@ fn select_traced(
     let Some(map) = memory_traced(&original, baseline, trace) else {
         return Ok(input);
     };
-    let source = RewriteInput::new(baseline);
+    let source = RewriteInput::late(&input, trace);
     let Some((proposed, mut stats, affected)) = apply_with_bounded_calls_traced(
         baseline,
         &source,
@@ -755,7 +755,7 @@ fn select_traced(
     }
     let trial = input.proposal(proposed);
     let proposed = trial.program();
-    let proposal = RewriteInput::new(proposed);
+    let proposal = source.trial(&trial);
     let old_callees = source.summaries();
     let new_callees = proposal.summaries();
     let carries = affected.iter().any(|id| stats.count_for(*id, "rotated-counter-x") != 0

@@ -11,11 +11,12 @@ struct Evidence {
 }
 
 /// Only a move preserves this program's evidence. Taking the MIR out for
-/// editing drops both cells, even if the caller restores an equal program.
+/// editing drops every cell, even if the caller restores an equal program.
 pub(super) struct LateProgram {
     program: MirProgram,
     origin: u16,
     evidence: Evidence,
+    rewrite: OnceCell<Box<super::analysis::known_callees::MirKnownCalleeSummaries>>,
 }
 
 impl LateProgram {
@@ -24,7 +25,12 @@ impl LateProgram {
             program,
             origin,
             evidence: Evidence::default(),
+            rewrite: OnceCell::new(),
         }
+    }
+
+    pub fn rewrite_cell(&self) -> &OnceCell<Box<super::analysis::known_callees::MirKnownCalleeSummaries>> {
+        &self.rewrite
     }
 
     pub fn proposal(&self, program: MirProgram) -> Self {

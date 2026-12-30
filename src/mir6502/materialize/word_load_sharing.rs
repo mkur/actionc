@@ -215,7 +215,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         let Some(memory) = work.physical(&original, baseline) else {
             return Ok(input);
         };
-        let source = RewriteInput::new(baseline);
+        let source = RewriteInput::late(&input, trace);
         let Some((proposed, mut stats, affected)) =
             apply_traced(&source, &memory, None, trace)
         else {
@@ -232,7 +232,7 @@ pub(in crate::mir6502) fn select_costed_traced(
         // Replay still needs the plain bundle. Refine only the exit check.
         let callees = source.summaries().clone()
             .with_precise_entry_flags(baseline, &affected);
-        let proposal = RewriteInput::new(selection.program());
+        let proposal = source.trial(&selection);
         let exits_before_filter = proposal.summaries();
         // Keep the original decline reason even if a routine is restored.
         let declined_exits: BTreeSet<_> = affected.iter().copied()
@@ -252,7 +252,7 @@ pub(in crate::mir6502) fn select_costed_traced(
             (trial, proposal, cost)
         } else {
             selection = restore_proposal(&input, selection, &affected, &accepted);
-            (selection.view(), RewriteInput::new(selection.program()), None)
+            (selection.view(), source.trial(&selection), None)
         };
         let proposed = selection.program();
         if !accepted.is_empty() {
