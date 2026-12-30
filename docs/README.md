@@ -337,6 +337,10 @@ crowding the active reference set.
     [implementation plan](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
     and [release measurements](benchmarks/6502-zero-page-allocation/README.md)
     cover TN and full Mr. Robot, including XEX sizes and VM cycles.
+  - [Where standalone compilation spends its time](benchmarks/6502-standalone-time-audit/README.md)
+    separates zero-page selection, procedure expansion, optimization trials,
+    verification and emission under the current standalone default. It also
+    measures allocation requests by stage on TN and full Mr. Robot.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
