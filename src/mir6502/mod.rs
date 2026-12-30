@@ -596,15 +596,14 @@ fn finish_emission_preparation(
             materialize::pointer_retention::checked_ranges::select_costed_traced(program, ranges, config, &trace.for_edit(checked)))?
     } else { trace.skipped("checked-range-retention", "feature-gated-or-no-range-candidate"); input };
     let origin = selected.origin();
-    let mir = selected.into_program();
-    let mir = if config.enable_peepholes && config.enable_late_private_store_cleanup && trace.may_try(Edit::Cleanup) {
-        late_cleanup::select_for_emission(mir, preservation, address_ranges.as_ref(), config, origin, runtime, &trace.for_edit(Edit::Cleanup))?
+    let selected = if config.enable_peepholes && config.enable_late_private_store_cleanup && trace.may_try(Edit::Cleanup) {
+        late_cleanup::select_for_emission(selected, preservation, address_ranges.as_ref(), config, runtime, &trace.for_edit(Edit::Cleanup))?
     } else {
         trace.skipped("late-private-store-cleanup", "disabled");
-        mir
+        selected
     };
-    preservation.settle_pointer(&mir, config, origin, trace)?;
-    Ok(mir)
+    preservation.settle_pointer(selected.program(), config, origin, trace)?;
+    Ok(selected.into_program())
 }
 
 fn generate_output_impl(

@@ -16,7 +16,7 @@ mod register_reuse;
 pub(super) use register_reuse::guarded_word_input;
 
 use super::{
-    Mir6502Config, MirDiagnostic, PreEmission, RewriteInput,
+    LateProgram, Mir6502Config, MirDiagnostic, PreEmission, RewriteInput,
     analysis::{
         address_ranges::MirAddressRanges,
         effects::classify_op,
@@ -626,50 +626,49 @@ pub(super) fn select(
     runtime: crate::runtime::Runtime,
     trace: &Trace,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
-    select_for_emission(baseline, &mut preservation.clone(), ranges, config, origin, runtime, trace)
+    select_for_emission(
+        LateProgram::new(baseline, origin), &mut preservation.clone(), ranges, config, runtime, trace,
+    ).map(LateProgram::into_program)
 }
 
 pub(super) fn select_for_emission(
-    baseline: MirProgram,
+    baseline: LateProgram,
     preservation: &mut Preservation,
     ranges: Option<&MirAddressRanges<'_>>,
     config: &Mir6502Config,
-    origin: u16,
     runtime: crate::runtime::Runtime,
     trace: &Trace,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     if trace.policy.regional() {
         // Deleting an access never grants permission to retire its cell.
         // Frame compaction has a separate placement and proof obligation.
         let (selected, _, accepted) = select_definitions(
-            baseline, preservation, ranges, config, origin, runtime, trace,
+            baseline, preservation, ranges, config, runtime, trace,
         )?;
         if accepted { preservation.cleanup_accepted(trace); }
-        trace.retain_measurement(&selected);
+        trace.retain_measurement(selected.program());
         if config.enable_late_spill_pruning {
             trace.skipped("late-spill-pruning", "requires-frame-relocation");
         }
         return Ok(selected);
     }
-    if !config.enable_late_spill_pruning || !preservation.covers(&baseline) {
+    if !config.enable_late_spill_pruning || !preservation.covers(baseline.program()) {
         return select_definitions(
             baseline,
             preservation,
             ranges,
             config,
-            origin,
             runtime,
             trace,
         ).map(|(program, _, _)| program);
     }
     // Keep the original proof references alive without treating them as storage.
-    let references = preservation.references(&baseline);
+    let references = preservation.references(baseline.program());
     let (cleaned, skip, _) = select_definitions(
-        baseline.clone(),
+        baseline.proposal(baseline.program().clone()),
         preservation,
         ranges,
         config,
-        origin,
         runtime,
         trace,
     )?;
@@ -677,8 +676,10 @@ pub(super) fn select_for_emission(
         trace.skipped("late-spill-pruning", reason);
         return Ok(cleaned);
     }
+    // Pruning can edit the frame and returns raw MIR.
+    let origin = cleaned.origin();
     pruning::select(
-        cleaned,
+        cleaned.into_program(),
         &references,
         preservation,
         ranges,
@@ -686,7 +687,7 @@ pub(super) fn select_for_emission(
         origin,
         runtime,
         trace,
-    )
+    ).map(|program| LateProgram::new(program, origin))
 }
 
 /// Repeat only the chosen cleanup under the outlined layout. A different
@@ -713,30 +714,31 @@ pub(super) fn replay_cleanup(
 }
 
 fn select_definitions(
-    baseline: MirProgram,
+    entering: LateProgram,
     preservation: &Preservation,
     ranges: Option<&MirAddressRanges<'_>>,
     config: &Mir6502Config,
-    origin: u16,
     runtime: crate::runtime::Runtime,
     trace: &Trace,
-) -> Result<(MirProgram, Option<&'static str>, bool), Vec<MirDiagnostic>> {
+) -> Result<(LateProgram, Option<&'static str>, bool), Vec<MirDiagnostic>> {
     let mut accepted = false;
     let mut skip_pruning = None;
     let program = trace.run("late-private-store-cleanup", |trace| {
-        trace.snapshot("attempt-input", &baseline);
+        let origin = entering.origin();
+        let baseline = entering.program();
+        trace.snapshot("attempt-input", baseline);
         let remove_producers = config.enable_late_dead_register_cleanup;
         let reject = |reason: Declined| {
             trace.event("late-cleanup-result", || serde_json::json!({"accepted": false, "reason": format!("{reason:?}")}));
         };
-        if !preservation.covers(&baseline) {
+        if !preservation.covers(baseline) {
             reject(Declined::UntrackedDecision);
-            return Ok(baseline);
+            return Ok(entering);
         }
         // No cost emission for programs whose definitions are all still live.
-        let source = RewriteInput::new(&baseline);
+        let source = RewriteInput::new(baseline);
         match apply_traced(&source, None, config, trace, "logical-discovery", None) {
-            Ok(p) if p.program == baseline && !indirect_stores::possible(&p.program, config)
+            Ok(p) if p.program == *baseline && !indirect_stores::possible(&p.program, config)
                 && !(config.enable_branching_tail_call_forwarding
                 && branching::possible_in(&p.program, origin))
                 && !(register_reuse::values::enabled(config)
@@ -744,42 +746,44 @@ fn select_definitions(
                 && !(config.enable_direct_parameter_byte_consumption
                     && p.program.routines.iter().any(direct_parameters::possible)) => {
                 reject(if remove_producers { Declined::NoDeadDefinitions } else { Declined::NoDeadStores });
-                return Ok(baseline);
+                return Ok(entering);
             }
-            Err(reason) => { reject(reason); return Ok(baseline); }
+            Err(reason) => { reject(reason); return Ok(entering); }
             _ => {}
         }
-        let references = preservation.references(&baseline);
+        let references = preservation.references(baseline);
         let facts = (config.enable_peepholes && config.enable_late_private_store_cleanup
             && config.enable_scoped_storage_observation
             && baseline.routines.iter().any(|r| !r.frame.resident_bytes().is_empty()))
             .then(|| {
                 trace.count("storage_observation_snapshot_builds", 1);
-                InvocationHomes::with_references_and_calls(&baseline, &references, config.acyclic_call_homes_enabled(), origin)
+                InvocationHomes::with_references_and_calls(baseline, &references, config.acyclic_call_homes_enabled(), origin)
             });
-        let old = measure(&baseline, &references, origin, runtime, trace)?;
+        let old = measure_input(&entering.view(), &references, runtime, trace)?;
         let CleanupCandidate { program: proposed, deletions, reuse, byte, stores, forwarded, direct, captures } = match apply_traced(&source, Some(&old.memory), config, trace, "physical-deletion", facts.as_ref()) {
-            Ok(p) if p.program != baseline => p,
-            Ok(_) => { reject(Declined::ObservableAlias); return Ok(baseline); }
-            Err(reason) => { reject(reason); return Ok(baseline); }
+            Ok(p) if p.program != *baseline => p,
+            Ok(_) => { reject(Declined::ObservableAlias); return Ok(entering); }
+            Err(reason) => { reject(reason); return Ok(entering); }
         };
-        trace.snapshot("proposed", &proposed);
+        let proposal = entering.proposal(proposed);
+        let proposed = proposal.program();
+        trace.snapshot("proposed", proposed);
         let affected: BTreeSet<_> = baseline.routines.iter().zip(&proposed.routines)
             .filter_map(|(a, b)| (a != b).then_some(a.id)).collect();
         let checked = (|| {
-            if !only_cleanup_deletions_with_observations(&baseline, &deletions, remove_producers, Some(&old.memory), facts.as_ref()) { return Err(Declined::InvalidChange); }
-            let candidate = PreEmission::new(&proposed, origin);
+            if !only_cleanup_deletions_with_observations(baseline, &deletions, remove_producers, Some(&old.memory), facts.as_ref()) { return Err(Declined::InvalidChange); }
+            let candidate = proposal.view();
             if let Err(diagnostics) = candidate.verify() {
                 trace.event("late-cleanup-verification", || serde_json::json!({"diagnostics": format!("{diagnostics:?}")}));
                 return Err(Declined::Verification);
             }
-            if !callee_contracts_preserved(&source, &proposed) { return Err(Declined::CalleeContract); }
+            if !callee_contracts_preserved(&source, proposed) { return Err(Declined::CalleeContract); }
             let new = measure_input(&candidate, &references, runtime, trace).map_err(|_| Declined::CandidateEmission)?;
             let replay = apply_traced(&source, Some(&new.memory), config, trace, "final-placement-deletion-replay", facts.as_ref())?;
-            if replay.program != proposed || replay.captures != captures || replay.reuse.edits != reuse.edits || replay.byte != byte || replay.stores != stores { return Err(Declined::DeletionReplay); }
+            if replay.program != *proposed || replay.captures != captures || replay.reuse.edits != reuse.edits || replay.byte != byte || replay.stores != stores { return Err(Declined::DeletionReplay); }
             drop(replay);
             preservation.validate(&new.memory, ranges, config, origin, trace).map_err(Declined::EarlierDecision)?;
-            if !preservation.captures_preserved(&proposed, &new.memory, config) {
+            if !preservation.captures_preserved(proposed, &new.memory, config) {
                 return Err(Declined::EarlierDecision(preservation::Family::SArgs));
             }
             #[cfg(test)]
@@ -798,8 +802,8 @@ fn select_definitions(
                 byte.accepted_trial(trace);
                 stores.accepted_trial(trace);
                 trace.event("late-cleanup-result", || serde_json::json!({
-                    "removed_stores": count_stores(&baseline) - count_stores(&deletions),
-                    "removed_producers": count_ops(&baseline) - count_ops(&deletions) - (count_stores(&baseline) - count_stores(&deletions)),
+                    "removed_stores": count_stores(baseline) - count_stores(&deletions),
+                    "removed_producers": count_ops(baseline) - count_ops(&deletions) - (count_stores(baseline) - count_stores(&deletions)),
                     "expanded_operations": reuse.expanded_operations,
                     "removed_reloads": reuse.removed_reloads,
                     "tail_reloads": forwarded.reloads, "tail_captures": forwarded.stores.values().map(Vec::len).sum::<usize>(),
@@ -829,14 +833,14 @@ fn select_definitions(
                         "sites":reuse.edits.iter().map(|e|e.description()).collect::<Vec<_>>(),
                     }));
                 }
-                Ok(proposed)
+                Ok(proposal)
             }
             Err(reason) => {
                 let retry = reason == Declined::EarlierDecision(Family::PointerRetention)
                     && preservation.pending_pointer();
                 reject(reason);
                 if retry { return Err(Preservation::retry_pointer()); }
-                Ok(baseline)
+                Ok(entering)
             }
         }
     })?;
