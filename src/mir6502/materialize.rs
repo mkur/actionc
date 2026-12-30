@@ -1587,6 +1587,9 @@ fn materialize_core(
     checkpoint: Option<&mut Option<super::preparation::CoreInput>>,
     trial: &mut prefix::Trial,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    if let Some(tx) = &trace.transaction {
+        tx.core()?;
+    }
     trace.run("core-materialization", |trace| {
         trace.core_entry();
         trace.snapshot("attempt-input", &program);

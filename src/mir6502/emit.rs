@@ -50,6 +50,7 @@ pub(super) fn routine_costs(mir: &MirProgram, summary: &MirEmissionSummary) -> s
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct MirEmissionSummary {
+    replay: Option<Vec<(RoutineId, MirBlockId, Option<usize>, usize, usize, bool)>>,
     pub occupied_end: Option<u32>,
     pub outline_sites: super::outline::Sites,
     pub sharing: Option<super::outline::Operations>,
@@ -364,6 +365,9 @@ pub(super) fn patch_errors(errors: Vec<crate::diagnostic::Diagnostic>) -> Vec<Mi
 pub(super) fn encode_checked(
     stream: TrackedEmitter, mir: &MirProgram, request: &Trace,
 ) -> Result<crate::codegen::FinalizedEmission, Vec<MirDiagnostic>> {
+    if let Some(tx) = &request.transaction {
+        tx.encode()?;
+    }
     let trace = request.child("emission", "encode-resolved-forms");
     trace.count("emission_invocations", 1);
     record_walk(&trace, mir, "byte_encodings");
@@ -799,6 +803,8 @@ impl<'a> MirEmitContext<'a> {
         if let Some(v) = &mut self.operation_ranges {
             debug_assert_eq!(op, Some(v.len()));
             v.push((start, end, tail));
+        } else if let Some(ranges) = &mut self.summary.replay {
+            ranges.push((r, b, op, start, end, tail));
         } else {
             self.trace.emitted_range(r, b, op, start, end, tail);
         }
@@ -2536,7 +2542,7 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
                 emitter,
             );
         }
-        ctx.trace.emitted_range(
+        ctx.op_range(
             routine.id,
             block.id,
             None,

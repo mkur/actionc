@@ -280,107 +280,108 @@ fn finish_materialization(
     staging_routines: &BTreeSet<RoutineId>,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
     use late_cleanup::preservation::Family;
+    use selection::transaction::Edit;
     preservation.begin(&baseline);
     let baseline = LateProgram::new(baseline, origin);
-    let baseline = if config.enable_peepholes && config.enable_record_base_reuse {
-        preservation.select(Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, trace))?
+    let baseline = if trace.may_try(Edit::Late(Family::RecordBases)) && config.enable_peepholes && config.enable_record_base_reuse {
+        preservation.select(Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RecordBases))))?
     } else {
         trace.skipped("record-base-reuse", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_register_copy_forwarding {
-        preservation.select(Family::RegisterCopies, baseline, |baseline| materialize::register_copies::select_costed_traced(baseline, config, true, trace))?
+    let baseline = if trace.may_try(Edit::Late(Family::RegisterCopies)) && config.enable_peepholes && config.enable_register_copy_forwarding {
+        preservation.select(Family::RegisterCopies, baseline, |baseline| materialize::register_copies::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RegisterCopies))))?
     } else {
         trace.skipped("register-copy-forwarding", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes
+    let baseline = if trace.may_try(Edit::Late(Family::PointerRetention)) && config.enable_peepholes
         && (config.enable_pointer_call_retention || config.enable_pointer_loop_retention)
     {
         let counters = preservation.counters.clone();
         preservation.select(Family::PointerRetention, baseline, |baseline| {
-            materialize::pointer_retention::select_costed_traced(baseline, config, true, &counters, trace)
+            materialize::pointer_retention::select_costed_traced(baseline, config, true, &counters, &trace.for_edit(Edit::Late(Family::PointerRetention)))
         })?
     } else {
         trace.skipped("pointer-retention", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_pointer_promotion {
+    let baseline = if trace.may_try(Edit::Late(Family::PointerPromotion)) && config.enable_peepholes && config.enable_pointer_promotion {
         preservation.select(Family::PointerPromotion, baseline, |baseline| materialize::pointer_retention::select_promotion_costed_traced(
-            baseline, config, true, trace,
+            baseline, config, true, &trace.for_edit(Edit::Late(Family::PointerPromotion)),
         ))?
     } else {
         trace.skipped("pointer-promotion", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if !staging_routines.is_empty() {
+    let baseline = if trace.may_try(Edit::Late(Family::ArgumentStaging)) && !staging_routines.is_empty() {
         preservation.select(Family::ArgumentStaging, baseline, |baseline| materialize::argument_staging::select_costed_traced(
             baseline,
             config,
             runtime,
             &staging_routines,
-            trace,
+            &trace.for_edit(Edit::Late(Family::ArgumentStaging)),
         ))?
     } else {
         trace.skipped("argument-staging", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_pointer_byte_plus_one_fusion {
+    let baseline = if trace.may_try(Edit::Late(Family::PointerBytePlusOne)) && config.enable_peepholes && config.enable_pointer_byte_plus_one_fusion {
         preservation.select(Family::PointerBytePlusOne, baseline, |baseline| materialize::pointer_byte_plus_one::select_costed_traced(
-            baseline, config, runtime, trace,
+            baseline, config, runtime, &trace.for_edit(Edit::Late(Family::PointerBytePlusOne)),
         ))?
     } else {
         trace.skipped("pointer-byte-plus-one", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_pointer_load_sharing {
+    let baseline = if trace.may_try(Edit::Late(Family::PointerLoadSharing)) && config.enable_peepholes && config.enable_pointer_load_sharing {
         preservation.select(Family::PointerLoadSharing, baseline, |baseline| materialize::pointer_load_sharing::select_costed_traced(
-            baseline, config, runtime, trace,
+            baseline, config, runtime, &trace.for_edit(Edit::Late(Family::PointerLoadSharing)),
         ))?
     } else {
         trace.skipped("pointer-load-sharing", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_argument_x_forwarding {
+    let baseline = if trace.may_try(Edit::Late(Family::ArgumentXForwarding)) && config.enable_peepholes && config.enable_argument_x_forwarding {
         preservation.select(Family::ArgumentXForwarding, baseline, |baseline| materialize::argument_staging::select_x_forwarding_costed_traced(
-            baseline, config, runtime, trace,
+            baseline, config, runtime, &trace.for_edit(Edit::Late(Family::ArgumentXForwarding)),
         ))?
     } else {
         trace.skipped("argument-x-forwarding", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_word_load_sharing {
+    let baseline = if trace.may_try(Edit::Late(Family::WordLoadSharing)) && config.enable_peepholes && config.enable_word_load_sharing {
         preservation.select(Family::WordLoadSharing, baseline, |baseline| materialize::word_load_sharing::select_costed_traced(
-            baseline, config, runtime, trace,
+            baseline, config, runtime, &trace.for_edit(Edit::Late(Family::WordLoadSharing)),
         ))?
     } else {
         trace.skipped("word-load-sharing", "disabled-or-ineligible");
         baseline
     };
-    let baseline = if config.enable_peepholes && config.enable_branchless_constant_selection
+    let baseline = if trace.may_try(Edit::Late(Family::ConstantSelection)) && config.enable_peepholes && config.enable_branchless_constant_selection
         && baseline.program().routines.iter().any(analysis::constant_selection::possible)
     {
         preservation.select(Family::ConstantSelection, baseline, |baseline| {
-            materialize::constant_selection::select(baseline, config, trace)
+            materialize::constant_selection::select(baseline, config, &trace.for_edit(Edit::Late(Family::ConstantSelection)))
         })
     } else {
         trace.skipped("constant-selection", "disabled-or-ineligible");
         Ok(baseline)
     }?;
-    let baseline = if config.enable_peepholes && config.enable_row_address
+    let baseline = if trace.may_try(Edit::Late(Family::RowAddress)) && config.enable_peepholes && config.enable_row_address
         && baseline.program().routines.iter().any(row_address::possible)
     {
         preservation.select_with_history(Family::RowAddress, baseline, |input, history| {
-            row_address::select_with_history(input, config, trace, history)
+            row_address::select_with_history(input, config, &trace.for_edit(Edit::Late(Family::RowAddress)), history)
         })
     } else {
         Ok(baseline)
     }?;
-    if config.enable_peepholes && config.enable_sargs_specialization
+    if trace.may_try(Edit::Late(Family::SArgs)) && config.enable_peepholes && config.enable_sargs_specialization
         && sargs::possible(baseline.program())
     {
         preservation.select_with_history(Family::SArgs, baseline, |input, history| {
-            sargs::select(input, config, trace, history)
+            sargs::select(input, config, &trace.for_edit(Edit::Late(Family::SArgs)), history)
         })
     } else {
         Ok(baseline)
@@ -500,18 +501,20 @@ fn finish_emission_preparation(
     config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    use selection::transaction::Edit;
     let mir = input.program();
     let address_ranges = range_source.as_ref().filter(|_| materialize::pointer_retention::checked_ranges::has_candidate(mir)).map(|source| {
         analysis::address_ranges::MirAddressRanges::project(nir, source, mir)
     }).transpose()?;
-    let selected = if let Some(ranges) = &address_ranges {
+    let checked = Edit::Late(late_cleanup::preservation::Family::CheckedRanges);
+    let selected = if let Some(ranges) = &address_ranges && trace.may_try(checked) {
         preservation.select(late_cleanup::preservation::Family::CheckedRanges, input, |program|
-            materialize::pointer_retention::checked_ranges::select_costed_traced(program, ranges, config, trace))?
+            materialize::pointer_retention::checked_ranges::select_costed_traced(program, ranges, config, &trace.for_edit(checked)))?
     } else { trace.skipped("checked-range-retention", "feature-gated-or-no-range-candidate"); input };
     let origin = selected.origin();
     let mir = selected.into_program();
-    let mir = if config.enable_peepholes && config.enable_late_private_store_cleanup {
-        late_cleanup::select(mir, &preservation, address_ranges.as_ref(), config, origin, runtime, trace)?
+    let mir = if config.enable_peepholes && config.enable_late_private_store_cleanup && trace.may_try(Edit::Cleanup) {
+        late_cleanup::select(mir, &preservation, address_ranges.as_ref(), config, origin, runtime, &trace.for_edit(Edit::Cleanup))?
     } else {
         trace.skipped("late-private-store-cleanup", "disabled");
         mir
@@ -526,7 +529,13 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
-    let trace = &trace.output_request(runtime);
+    generate_request(nir, origin, config, runtime, &trace.output_request(runtime))
+}
+
+fn generate_request(
+    nir: &NirProgram, origin: u16, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace,
+) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
     let selected = materialize::direct_aggregate::select(
         lower_program(nir)?, config, trace,
         |input, settings| linked_image(nir, origin, settings, runtime, trace, input),

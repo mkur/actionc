@@ -111,6 +111,7 @@ impl Proposal {
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Transaction {
+    pub(in crate::mir6502) plans: std::cell::RefCell<Vec<crate::mir6502::emit::plan::Frozen>>,
     priority: Cell<usize>,
     reference: Cell<bool>,
     competitor: Cell<Option<Edit>>,

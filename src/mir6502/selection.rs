@@ -265,6 +265,9 @@ impl Driver {
             runtime,
             &trace.for_core("core_entry_baseline"),
         )?;
+        if trace.transaction.is_some() {
+            super::emit::plan::freeze(&selected.program, origin, trace)?;
+        }
         if let Some(census) = census {
             self.seed.replace(selected.prefix.clone());
             let input = selected.choice.as_ref().unwrap().source.clone();

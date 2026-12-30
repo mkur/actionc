@@ -370,7 +370,7 @@ mod tests {
         assert_eq!(selected.checkpoint().unwrap().input.program, p);
     }
 
-    fn nir(text: &str) -> crate::nir::NirProgram {
+    pub(super) fn nir(text: &str) -> crate::nir::NirProgram {
         let ast = crate::parser::parse(&crate::lexer::tokenize(text).unwrap()).unwrap();
         let model =
             crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
@@ -550,6 +550,35 @@ mod tests {
 mod planned {
     use crate::mir6502::{self as mir, Mir6502Config, trace::Trace};
     use crate::runtime::Runtime;
+
+    #[test]
+    fn standalone_budget_bounds_actual_entries_across_nested_requests() {
+        for sites in [0, 1, 3, 32] {
+            let code = if sites == 0 { "PROC Main() RETURN".into() } else {
+                format!("BYTE input,output BYTE FUNC Map(BYTE v) IF (v AND $80)#0 THEN RETURN((v LSH 1) XOR $1B) FI RETURN(v LSH 1) PROC Main() {} RETURN",
+                        "output=Map(input) ".repeat(sites))
+            };
+            let nir = super::tests::nir(&code);
+            let config = Mir6502Config::optimized();
+            let counts = std::rc::Rc::default();
+            let mut context = Trace::with_counts(std::rc::Rc::clone(&counts));
+            context.planned = true;
+            context.transaction = Some(Default::default());
+            let output = mir::generate_request(&nir, 0x3000, &config, Runtime::Standalone, &context).unwrap();
+            assert!(!output.bytes.is_empty());
+            let counts = counts.borrow();
+            let n = |key| counts.get(key).copied().unwrap_or(0);
+            let allowed = 1 + n("budget_admissions");
+            assert!(allowed <= 2);
+            for name in ["materializations", "plan_layout_solves", "byte_encodings"] {
+                assert!((1..=allowed).contains(&n(name)), "{name} at {sites} sites");
+            }
+            assert_eq!(n("plan_form_passes"), n("plan_layout_solves"));
+            assert_eq!(n("inner_emission_probes") + n("layout_solves"), 0);
+            if sites == 0 { assert_eq!(allowed, 1); }
+            if sites == 1 { assert_eq!(n("materializations"), 2); }
+        }
+    }
 
     #[test]
     fn standalone_preparation_matches_checked_ordinary_artifact() {

@@ -82,8 +82,7 @@ impl Body {
             all.extend(sites.into_iter().map(|(key, range)| (key, shift(range))));
         }
         for (i, (start, end, tail)) in self.offsets.into_iter().enumerate() {
-            ctx.trace
-                .emitted_range(r.id, b.id, Some(i), base + start, base + end, tail);
+            ctx.op_range(r.id, b.id, Some(i), base + start, base + end, tail);
         }
         if let Err(d) = out.append_forms(self.stream) {
             ctx.diagnostics
@@ -142,7 +141,7 @@ fn frozen(
     }
 }
 
-pub(in crate::mir6502::emit) fn link(
+fn build(
     input: &PreEmission<'_>,
     view: View<'_>,
     trace: &Trace,
@@ -196,7 +195,7 @@ pub(in crate::mir6502::emit) fn link(
                         b,
                         collect,
                         calls,
-                        trace.final_artifact() && trace.wants(r.id),
+                        trace.transaction.is_some() || trace.final_artifact() && trace.wants(r.id),
                     );
                     if iteration == 0 {
                         bodies.push(body)
@@ -244,21 +243,25 @@ pub(in crate::mir6502::emit) fn link(
         let mut ctx = MirEmitContext::with_layout(mir, origin, layout, positions.branches);
         ctx.summary.occupied_end = ctx.layout.plan.checked_end(origin);
         ctx.diagnostics = diagnostics;
-        if trace.final_artifact() {
+        if trace.transaction.is_some() {
+            ctx.summary.replay = Some(Vec::new());
+        } else if trace.final_artifact() {
             ctx.trace = trace.clone();
             trace_final_layout(&ctx);
         }
         if let View::Physical(references, sharing) = view {
             ctx.summary.sharing = sharing.then(Default::default);
             ctx.summary.storage_layout = Some(MirStorageLayoutProof::from_layout(&ctx.layout));
-            populate_physical_memory(
-                &mut ctx.summary.physical_memory,
-                mir,
-                origin,
-                &ctx.layout,
-                references,
-                trace,
-            );
+            if trace.transaction.is_none() {
+                populate_physical_memory(
+                    &mut ctx.summary.physical_memory,
+                    mir,
+                    origin,
+                    &ctx.layout,
+                    references,
+                    trace,
+                );
+            }
         }
         ctx.record_machine_blocks = !matches!(view, View::Plain);
         ctx.bodies = bodies.into_iter();
@@ -285,4 +288,110 @@ pub(in crate::mir6502::emit) fn link(
         "MIR layout did not converge while placing deferred storage",
     ));
     Err(diagnostics)
+}
+
+type Linked = (TrackedEmitter, MirEmissionSummary, MirObjectLayout);
+
+/// No borrowed evidence survives an edit. The cache owns the exact verified
+/// input and unpatched forms. A caller supplies its own observation history.
+pub(in crate::mir6502) struct Frozen {
+    program: MirProgram,
+    origin: u16,
+    linked: Linked,
+}
+
+pub(in crate::mir6502) fn freeze(program: &MirProgram, origin: u16, trace: &Trace) -> Result<()> {
+    let tx = trace.transaction.as_ref().unwrap();
+    // A resumed or rebuilt core is already the admitted competitor.
+    if !tx.plans.borrow().is_empty() {
+        return Ok(());
+    }
+    let request = trace.child("emission-request", "reference-plan");
+    let input = PreEmission::new(program, origin);
+    input.verify()?;
+    tx.solve()?;
+    let mut linked = build(&input, View::Physical(&[], true), &request, None, None)?;
+    linked.0.checked_relocations().map_err(patch_errors)?;
+    tx.plans.borrow_mut().push(Frozen {
+        program: program.clone(),
+        origin,
+        linked,
+    });
+    tx.freeze();
+    Ok(())
+}
+
+pub(in crate::mir6502::emit) fn link(
+    input: &PreEmission<'_>,
+    view: View<'_>,
+    trace: &Trace,
+    outline: Option<&Arc<outline::Plan>>,
+    branches: Option<&Arc<branch_sharing::Plan>>,
+) -> Result<Linked> {
+    let Some(tx) = &trace.transaction else {
+        return build(input, view, trace, outline, branches);
+    };
+    input.verify()?;
+    let mir = input.program();
+    let origin = input.origin();
+    let plain = outline.is_none() && branches.is_none();
+    let cached = tx
+        .plans
+        .borrow()
+        .iter()
+        .find(|p| plain && p.origin == origin && p.program == *mir)
+        .map(|p| p.linked.clone());
+    let (stream, mut summary, layout) = if let Some(linked) = cached {
+        trace.work("plan_reuses");
+        linked
+    } else {
+        if tx.available() {
+            use crate::mir6502::selection::transaction::Proposal;
+            let edit = trace
+                .edit
+                .ok_or_else(|| error("no layout proposal submitted"))?;
+            let reference = tx.plans.borrow();
+            if !tx.admit(
+                Proposal::new(edit, &reference.last().unwrap().program, mir),
+                trace,
+            ) {
+                return Err(error("layout proposal declined"));
+            }
+        }
+        tx.solve()?;
+        let mut linked = build(input, View::Physical(&[], true), trace, outline, branches)?;
+        linked.0.checked_relocations().map_err(patch_errors)?;
+        if plain {
+            tx.plans.borrow_mut().push(Frozen {
+                program: mir.clone(),
+                origin,
+                linked: linked.clone(),
+            });
+        }
+        tx.freeze();
+        linked
+    };
+    if trace.final_artifact() {
+        let mut ctx = MirEmitContext::with_layout(mir, origin, layout.clone(), Default::default());
+        ctx.summary.occupied_end = summary.occupied_end;
+        ctx.trace = trace.clone();
+        trace_final_layout(&ctx);
+        for &(r, b, op, start, end, tail) in summary.replay.as_deref().unwrap_or_default() {
+            trace.emitted_range(r, b, op, start, end, tail);
+        }
+    }
+    if let View::Physical(references, sharing) = view {
+        if !sharing {
+            summary.sharing = None;
+        }
+        populate_physical_memory(
+            &mut summary.physical_memory,
+            mir,
+            origin,
+            &layout,
+            references,
+            trace,
+        );
+    }
+    Ok((stream, summary, layout))
 }

@@ -131,6 +131,7 @@ impl Mir6502Trace {
             attempt: 0,
             planned: false,
             transaction: None,
+            edit: None,
             core_reason: None,
             final_artifact: false,
             artifact_snapshot: None,
@@ -165,6 +166,7 @@ impl Default for Mir6502Trace {
 pub(crate) struct Trace {
     session: Option<Rc<Collector>>,
     pub(super) planned: bool,
+    pub(super) edit: Option<super::selection::transaction::Edit>,
     pub(super) transaction: Option<Rc<super::selection::transaction::Transaction>>,
     core_reason: Option<&'static str>,
     attempt: u64,
@@ -189,6 +191,7 @@ impl Trace {
             attempt: 0,
             planned: false,
             transaction: None,
+            edit: None,
             core_reason: None,
             final_artifact: false,
             artifact_snapshot: None,
@@ -202,6 +205,10 @@ impl Trace {
         let planned = runtime == crate::runtime::Runtime::Standalone
             && matches!(option_env!("ACTIONC_MIR6502_SELECTION"), Some("plan" | "budget"));
         Self { planned, ..self.clone() }
+    }
+
+    pub(super) fn for_edit(&self, edit: super::selection::transaction::Edit) -> Self {
+        Self { edit: Some(edit), ..self.clone() }
     }
 
     pub(super) fn output_request(&self, runtime: crate::runtime::Runtime) -> Self {
