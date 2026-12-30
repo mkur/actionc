@@ -1,0 +1,7 @@
+case,policy,xex,sha256,allocations,reason,zp_program_scans,zp_declaration_scans,zp_decisions,zp_verified_images,zp_cross_call_spills,zp_unchanged,zp_fallbacks,late_materialization_entries,late_cleanup_entries,final_image_entries,materializations,parameter_home_trials,procedure_binding_trials,procedure_binding_replays,plan_layout_solves,byte_encodings,regional_expansions,regional_relinks
+tn-standalone,plan,9182,a11acd10c3659c0522091c421c2967a948217be9b54bf169934cbd85275ef391,21848366,,2,3,0,0,0,0,0,2,2,4,3,1,0,0,24,3,0,0
+tn-standalone,estimated,9193,782ef0dd1ace6d60d03e42f4d473870967247a847ed8d126ae61c71d88f6bf44,18587391,,1,5,0,0,0,0,0,2,2,2,1,0,1,1,1,1,56,18
+tn-standalone,pool,9193,e2b6a3049ac520a9e75a1c8b95a56c6b90a084b3e1ac11dbebc5288e5b59ec5b,16557094,,4,0,1,1,0,0,0,1,1,1,1,0,1,1,1,1,56,11
+robot-full,plan,25170,f5d5a7f451cc944349321f406765076b377a49b7e519c0d39ff249098133e3cb,73710608,,3,10,0,0,0,0,0,4,4,6,10,2,0,0,44,3,0,0
+robot-full,estimated,25200,5b3c5d04ed53dabd7dad572a416a4cb76708135977bbc2eb4b2e7b7cf1814d7f,34706649,,1,7,0,0,0,0,0,2,2,2,1,0,1,1,1,1,75,15
+robot-full,pool,25200,1e25e0a204185c8ffa1961f52f70fa4b3c5b2158ef00359216bbe09e7b8817ca,30333620,,6,0,1,1,0,0,0,1,1,1,1,0,1,1,1,1,75,9
