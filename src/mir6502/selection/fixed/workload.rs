@@ -137,14 +137,40 @@ fn standalone_validation_workloads() {
     workloads(compare_validation)
 }
 
+#[test]
+#[ignore = "uses the two standalone captures and original packed graphics"]
+fn standalone_persistent_workloads() {
+    workloads(compare_persistent)
+}
+
 fn compare_validation(
     input: &NirProgram,
     config: &Mir6502Config,
     origin: u16,
     policy: planning::Policy,
 ) -> crate::codegen::CodegenOutput {
+    compare_modes(input, config, origin, policy, false)
+}
+
+fn compare_persistent(
+    input: &NirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    policy: planning::Policy,
+) -> crate::codegen::CodegenOutput {
+    compare_modes(input, config, origin, policy, true)
+}
+
+fn compare_modes(
+    input: &NirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    policy: planning::Policy,
+    persistent: bool,
+) -> crate::codegen::CodegenOutput {
+    use super::super::persistent::{Reuse, Strategy};
     use mir::late_cleanup::preservation::validation::Mode;
-    let run = |mode, shared, exact, reads, max_bytes: Option<usize>| {
+    let run = |reuse, mode, shared, exact, reads, max_bytes: Option<usize>| {
         let work = std::rc::Rc::default();
         let session = max_bytes.map(|max_bytes| {
             Mir6502Trace::new(mir::trace::TraceOptions {
@@ -160,6 +186,7 @@ fn compare_validation(
         t.policy = policy;
         let mut tx = super::super::transaction::Transaction::default();
         tx.revisions.mode = super::super::revisions::Mode::Incremental;
+        tx.persistence = Reuse::all(reuse);
         let validation = std::sync::Arc::get_mut(&mut tx.validation).unwrap();
         validation.mode = mode;
         validation.shared = shared;
@@ -189,18 +216,47 @@ fn compare_validation(
             "{policy:?} {origin:#06x} {mode:?} shared={shared} exact={exact} reads={reads} journal={max_bytes:?} checks={checks} hits={hits} visits={}",
             tx.census.totals().visits
         );
+        if persistent {
+            eprintln!(
+                "{reuse:?}: retention {}/{}, rewrite {}/{}, lowering {}, blocks {} + {}",
+                count("persistent_retention_hits"),
+                count("persistent_retention_requests"),
+                count("persistent_rewrite_hits"),
+                count("persistent_rewrite_requests"),
+                count("binding_covered"),
+                count("binding_shared_blocks"),
+                count("binding_patched_blocks")
+            );
+        }
         let observed = tx.validation.fixed.lock().unwrap().take().unwrap();
         (out, observed, tx.replay.take().unwrap().queue)
     };
-    let (expected, reference, inputs) = run(Mode::Fresh, false, false, false, None);
-    for (mode, exact, reads, budget) in [
-        (Mode::Shadow, true, false, Some(0)),
-        (Mode::Shadow, false, true, Some(512 << 20)),
-        (Mode::Reuse, true, false, None),
-        (Mode::Reuse, false, true, None),
-        (Mode::Reuse, false, false, Some(0)),
-    ] {
-        let (actual, checks, steps) = run(mode, true, exact, reads, budget);
+    let reference_mode = if persistent { Mode::Reuse } else { Mode::Fresh };
+    let (expected, reference, inputs) = run(
+        Strategy::Off,
+        reference_mode,
+        persistent,
+        false,
+        false,
+        None,
+    );
+    let trials: &[_] = if persistent {
+        &[
+            (Strategy::Shadow, Mode::Reuse, false, false, Some(0)),
+            (Strategy::Reuse, Mode::Reuse, false, false, Some(512 << 20)),
+            (Strategy::Reuse, Mode::Reuse, false, false, None),
+        ]
+    } else {
+        &[
+            (Strategy::Off, Mode::Shadow, true, false, Some(0)),
+            (Strategy::Off, Mode::Shadow, false, true, Some(512 << 20)),
+            (Strategy::Off, Mode::Reuse, true, false, None),
+            (Strategy::Off, Mode::Reuse, false, true, None),
+            (Strategy::Off, Mode::Reuse, false, false, Some(0)),
+        ]
+    };
+    for &(reuse, mode, exact, reads, budget) in trials {
+        let (actual, checks, steps) = run(reuse, mode, true, exact, reads, budget);
         assert!(inputs == steps, "changed proposal sequence");
         reference.compare(&checks);
         assert!(expected == actual, "changed output");
@@ -292,6 +348,7 @@ fn standalone_fixed_recompute_trials_without_a_journal() {
     };
     compare(&n, &config, 0x3000, planning::Policy::Strict);
     compare_validation(&n, &config, 0x3000, planning::Policy::Strict);
+    compare_persistent(&n, &config, 0x3000, planning::Policy::Strict);
 }
 
 #[test]
@@ -302,6 +359,9 @@ fn standalone_persistent_home_census() {
         t.policy = policy;
         t.planned = true;
         t.transaction = Some(Default::default());
+        std::rc::Rc::get_mut(t.transaction.as_mut().unwrap())
+            .unwrap()
+            .persistence = super::super::persistent::Reuse::OFF;
         let (output, audit) = mir::analysis::known_callees::census::homes::observe(|| {
             mir::generate_request(input, origin, config, Runtime::Standalone, &t).unwrap()
         });
