@@ -1,5 +1,6 @@
 use super::*;
 mod forms;
+pub(crate) use forms::FormReader;
 use forms::{Form, Forms};
 
 // Extracted from src/codegen.rs: emitter

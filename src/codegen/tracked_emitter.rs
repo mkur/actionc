@@ -4,6 +4,7 @@ use crate::diagnostic::Diagnostic;
 use crate::source::Span;
 
 use super::emitter::Emitter;
+pub(crate) use super::emitter::FormReader;
 use super::native_state::NativeProcessorState;
 use super::*;
 
@@ -58,6 +59,10 @@ impl TrackedEmitter {
     pub(crate) fn append_forms(&mut self, body: Self) -> Result<(), Diagnostic> {
         self.state = body.state;
         self.emitter.append_forms(body.emitter)
+    }
+
+    pub(crate) fn reader(self) -> Result<FormReader, Vec<Diagnostic>> {
+        self.emitter.reader()
     }
 
     pub(crate) fn checked_relocations(&mut self) -> Result<Vec<CodegenRelocation>, Vec<Diagnostic>> {

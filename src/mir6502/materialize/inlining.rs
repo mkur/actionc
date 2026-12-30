@@ -659,7 +659,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         })
     })?;
     let mut baseline_image = Image::build_traced(&baseline, origin, trace);
-    let initial_bytes = baseline_image.as_ref().map_or(0, |i| i.bytes.len());
+    let initial_bytes = baseline_image.as_ref().map_or(0, |i| i.len());
     let mut caller_growth = BTreeMap::<(RoutineId, bool), usize>::new();
     let mut program_growth = [0; 2];
     for (caller_id, callee_id, count) in groups {
@@ -808,8 +808,8 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         let goal = config.optimization_goal;
         let (change, charged, within) = {
             let change = Change::between(
-                (before.bytes.len(), before.occupied_end),
-                (image.bytes.len(), image.occupied_end),
+                (before.len(), before.occupied_end),
+                (image.len(), image.occupied_end),
             );
             let caller = image.routine_bytes(caller_id).saturating_sub(before.routine_bytes(caller_id));
             trace.event("inline-layout", || serde_json::json!({
@@ -823,7 +823,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 growth_budget(goal, requested), expansion.sites, charge,
                 caller_growth.get(&(caller_id, requested)).copied().unwrap_or(0),
                 program_growth[policy], program_growth.iter().sum(),
-                image.bytes.len().saturating_sub(initial_bytes),
+                image.len().saturating_sub(initial_bytes),
             );
             (change, charge, within)
         };

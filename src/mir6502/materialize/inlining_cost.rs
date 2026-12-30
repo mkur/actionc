@@ -14,6 +14,7 @@ const MIN_CYCLES_PER_SITE: u32 = 4;
 
 pub(super) struct Image {
     pub bytes: Vec<u8>,
+    forms: Option<crate::codegen::tracked_emitter::FormReader>,
     pub occupied_end: Option<u32>,
     pub blocks: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
     entries: BTreeMap<usize, RoutineId>,
@@ -23,6 +24,21 @@ pub(super) struct Image {
 }
 
 impl Image {
+    pub fn len(&self) -> usize {
+        self.forms.as_ref().map_or_else(||self.bytes.len(), |f| f.len())
+    }
+
+    fn byte(&self, pc: usize) -> Option<u8> {
+        match &self.forms {
+            Some(forms) => forms.byte(pc),
+            None => self.bytes.get(pc).copied(),
+        }
+    }
+
+    fn window(&self, range:std::ops::Range<usize>) -> Option<Vec<u8>> {
+        range.map(|pc|self.byte(pc)).collect()
+    }
+
 #[allow(dead_code)]
     pub fn build(program: &MirProgram, origin: u16) -> Option<Self> {
     Self::build_traced(program, origin, &crate::mir6502::trace::Trace::disabled())
@@ -37,10 +53,11 @@ impl Image {
         let trace = &invocation;
         let mut emitter = TrackedEmitter::with_origin(origin);
         let summary = emit::emit_program_traced(program, origin, &mut emitter, trace).ok()?;
-        let bytes = if trace.planned {
-            emit::encode_checked(emitter, program, trace).ok()?.bytes
+        let (bytes, forms) = if trace.planned {
+            trace.work("inline_plan_readers");
+            (Vec::new(), Some(emitter.reader().ok()?))
         } else {
-            emitter.finish_with_relocations().ok()?.bytes
+            (emitter.finish_with_relocations().ok()?.bytes, None)
         };
         let mut entries = BTreeMap::new();
         for routine in &program.routines {
@@ -101,7 +118,7 @@ impl Image {
         }
         Some(Self {
             nested_arithmetic,
-            bytes,
+            bytes, forms,
             occupied_end: summary.occupied_end,
             blocks: summary.block_ranges,
             entries,
@@ -118,7 +135,7 @@ impl Image {
     }
 
     fn target(&self, pc: usize) -> Option<usize> {
-        let address = u16::from_le_bytes([*self.bytes.get(pc + 1)?, *self.bytes.get(pc + 2)?]);
+        let address = u16::from_le_bytes([self.byte(pc + 1)?, self.byte(pc + 2)?]);
         usize::from(address).checked_sub(usize::from(self.origin))
     }
 
@@ -169,7 +186,7 @@ impl Image {
             }
             let mut pc = range.start;
             while pc < range.end {
-                let (name, mode, size) = decode_6502_opcode(*self.bytes.get(pc)?)?;
+                let (name, mode, size) = decode_6502_opcode(self.byte(pc)?)?;
                 if pc + size > range.end {
                     return None;
                 }
@@ -335,7 +352,7 @@ impl<'a> Walk<'a> {
         {
             return None;
         }
-        let opcode = *self.image.bytes.get(pc)?;
+        let opcode = self.image.byte(pc)?;
         let (name, mode, len) = decode_6502_opcode(opcode)?;
         let mut result = Paths::new();
         let fixed = |n| Bounds { min: n, max: n };
@@ -393,7 +410,7 @@ impl<'a> Walk<'a> {
             }
             _ if mode == AddressingMode::Relative => {
                 let next = pc + len;
-                let delta = *self.image.bytes.get(pc + 1)? as i8;
+                let delta = self.image.byte(pc + 1)? as i8;
                 let target = next.checked_add_signed(isize::from(delta))?;
                 let paths = self.next(next)?;
                 merge(&mut result, paths, fixed(2), &[])?;
@@ -503,8 +520,8 @@ fn check_helpers(before: &Image, after: &Image, calls: &[RoutineId]) -> Option<(
         if old_range.len() != expected.len() + 1 || new_range.len() != old_range.len() {
             return None;
         }
-        let old = before.bytes.get(old_range.clone())?;
-        let new = after.bytes.get(new_range.clone())?;
+        let old = before.window(old_range.clone())?;
+        let new = after.window(new_range.clone())?;
         for (offset, expected) in expected.iter().chain(std::iter::once(&0x60)).enumerate() {
             if error.is_some_and(|e| (e..e + 2).contains(&offset)) {
                 continue;
@@ -516,16 +533,16 @@ fn check_helpers(before: &Image, after: &Image, calls: &[RoutineId]) -> Option<(
         if let Some(operand) = error {
             let target = |image: &Image, start: usize| {
                 let address = u16::from_le_bytes([
-                    image.bytes[start + operand],
-                    image.bytes[start + operand + 1],
+                    image.byte(start + operand)?,
+                    image.byte(start + operand + 1)?,
                 ]);
                 let routine = usize::from(address)
                     .checked_sub(usize::from(image.origin))
                     .and_then(|p| image.entries.get(&p))
                     .copied();
-                (routine, routine.is_none().then_some(address))
+                Some((routine, routine.is_none().then_some(address)))
             };
-            if target(before, old_range.start) != target(after, new_range.start) {
+            if target(before, old_range.start)? != target(after, new_range.start)? {
                 return None;
             }
         }
@@ -545,7 +562,7 @@ fn align_return(image: &Image, caller: &MirRoutine, reference: &Paths, folded: &
         || !caller.blocks.iter().any(|b| b.id == id && b.params.is_empty() && b.ops.is_empty()
             && matches!(b.terminator, MirTerminator::Return | MirTerminator::Exit))
         || !image.blocks.iter().any(|(r,b,range)| *r == caller.id && *b == id
-            && image.bytes.get(range.clone()) == Some(&[0x60]))
+            && range.len()==1 && image.byte(range.start)==Some(0x60))
     {
         return;
     }
@@ -840,6 +857,7 @@ mod tests {
         leaf: Option<(RoutineId, Paths)>,
     ) -> Option<Paths> {
         let image = Image {
+            forms: None,
             bytes: bytes.to_vec(),
             occupied_end: None,
             blocks: vec![],
@@ -927,6 +945,7 @@ mod tests {
         let (a, b) = (MirBlockId(0), MirBlockId(1));
         let leaf = RoutineId(10);
         let image = |target| Image {
+            forms: None,
             bytes: vec![0x60, 0x20, target, 0x30, 0x60, 0x60, 0x60, 0x60],
             blocks: vec![(caller.id, a, 0..1), (caller.id, b, 1..5), (leaf, a, 5..6)],
             entries: BTreeMap::from([(5, leaf), (6, RoutineId(11)), (7, RoutineId(12))]),
@@ -1002,6 +1021,7 @@ mod tests {
             decl.target = MirRuntimeHelperTarget::Routine(id);
             bytes.push(0x60);
             Image {
+                forms: None,
                 blocks: vec![(id, MirBlockId(0), 0..bytes.len())],
                 entries: BTreeMap::from([(0, id)]),
                 helpers: BTreeMap::from([(id, decl)]),

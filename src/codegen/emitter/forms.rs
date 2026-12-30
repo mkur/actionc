@@ -21,13 +21,19 @@ pub(super) struct Forms {
 impl Forms {
     #[inline]
     pub fn push(&mut self, form: Form) {
-        self.cursor += match form {
+        self.cursor += form.width();
+        self.items.push(form);
+    }
+}
+
+impl Form {
+    fn width(self) -> usize {
+        match self {
             Form::Opcode(_) | Form::Byte(_) => 1,
             Form::Word(_) => 2,
             Form::Zeroes(n) => usize::from(n),
             Form::Reference(kind) => usize::from(kind.width()),
-        };
-        self.items.push(form);
+        }
     }
 }
 
@@ -107,6 +113,74 @@ impl Emitter {
     }
 }
 
+/// Random access for path proofs. Only the addressed operand is resolved,
+/// and looking at a branch does not materialize any other instruction.
+pub(crate) struct FormReader {
+    origin: u16,
+    len: usize,
+    items: Vec<(usize, Form)>,
+    fixups: Vec<CodegenRelocation>,
+}
+
+impl Emitter {
+    pub(crate) fn reader(mut self) -> Result<FormReader, Vec<Diagnostic>> {
+        let fixups = self.checked_relocations()?;
+        let forms = self.forms.take().ok_or_else(Self::mismatch)?;
+        let mut start = 0;
+        let mut items = Vec::with_capacity(forms.items.len());
+        for form in forms.items {
+            items.push((start, form));
+            start += form.width();
+        }
+        Ok(FormReader {
+            origin: self.origin,
+            len: forms.cursor,
+            items,
+            fixups,
+        })
+    }
+}
+
+impl FormReader {
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
+    pub(crate) fn byte(&self, pc: usize) -> Option<u8> {
+        if pc >= self.len {
+            return None;
+        }
+        let i = self
+            .fixups
+            .partition_point(|r| usize::from(r.value_offset) <= pc);
+        if i != 0 {
+            let r = &self.fixups[i - 1];
+            let lane = pc - usize::from(r.value_offset);
+            if lane < usize::from(r.kind.width()) {
+                let value = self
+                    .origin
+                    .wrapping_add(r.target_offset)
+                    .wrapping_add(r.addend as u16);
+                return Some(match r.kind {
+                    CodegenRelocationKind::Relative8 => {
+                        (usize::from(r.target_offset) as isize - (pc + 1) as isize) as u8
+                    }
+                    CodegenRelocationKind::Word16 => value.to_le_bytes()[lane],
+                    CodegenRelocationKind::High8 => (value >> 8) as u8,
+                    CodegenRelocationKind::Address8 | CodegenRelocationKind::Low8 => value as u8,
+                });
+            }
+        }
+        let idx = self.items.partition_point(|(start, _)| *start <= pc);
+        let &(start, form) = self.items.get(idx.checked_sub(1)?)?;
+        Some(match form {
+            Form::Byte(v) | Form::Opcode(v) => v,
+            Form::Word(v) => v.to_le_bytes()[pc - start],
+            Form::Zeroes(_) => 0,
+            Form::Reference(_) => return None,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,6 +236,14 @@ mod tests {
         let mut broken = plan.clone();
         broken.labels.remove("after");
         assert!(broken.checked_relocations().is_err());
+        let reader = plan.clone().reader().unwrap();
+        assert_eq!(
+            (0..reader.len())
+                .map(|pc| reader.byte(pc).unwrap())
+                .collect::<Vec<_>>(),
+            out.bytes
+        );
+        assert!(reader.byte(reader.len()).is_none());
         let actual = plan.finish_with_relocations().unwrap();
         assert_eq!(actual.bytes, out.bytes);
         assert_eq!(actual.relocations, out.relocations);

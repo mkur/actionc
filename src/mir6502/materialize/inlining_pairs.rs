@@ -86,7 +86,8 @@ impl<'a> Pairing<'a> {
                 .blocks
                 .iter()
                 .find(|(rid, b, _)| *rid == r.id && *b == id)?;
-            let [0xad, lo, hi, 0x29, imm, 0xd0, _] = walk.image.bytes.get(range.clone())? else {
+            let operands = walk.image.window(range.clone())?;
+            let [0xad, lo, hi, 0x29, imm, 0xd0, _] = operands.as_slice() else {
                 return None;
             };
             if imm != mask {
@@ -245,8 +246,8 @@ impl<'a> Pairing<'a> {
         };
         let (old, new) = (left.image, right.image);
         for (&pc, &other) in &addresses {
-            let opcode = old.bytes[pc];
-            if opcode != new.bytes[other] {
+            let opcode = old.byte(pc)?;
+            if opcode != new.byte(other)? {
                 return None;
             }
             let (name, mode, len) = decode_6502_opcode(opcode)?;
@@ -271,7 +272,7 @@ impl<'a> Pairing<'a> {
                     }
                 }
                 _ => {
-                    if old.bytes.get(pc + 1..next)? != new.bytes.get(other + 1..following)? {
+                    if old.window(pc + 1..next)? != new.window(other + 1..following)? {
                         return None;
                     }
                 }
@@ -285,7 +286,7 @@ impl<'a> Pairing<'a> {
 }
 
 fn relative(image: &Image, pc: usize) -> Option<usize> {
-    (pc + 2).checked_add_signed(isize::from(*image.bytes.get(pc + 1)? as i8))
+    (pc + 2).checked_add_signed(isize::from(image.byte(pc + 1)? as i8))
 }
 
 #[cfg(test)]
@@ -305,6 +306,7 @@ mod tests {
 
     fn image(r: &MirRoutine, bytes: &[u8], origin: u16) -> Image {
         Image {
+            forms: None,
             bytes: bytes.to_vec(),
             blocks: vec![(r.id, r.blocks[0].id, 0..bytes.len())],
             occupied_end: None,
