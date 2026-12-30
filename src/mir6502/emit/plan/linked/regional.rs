@@ -96,13 +96,19 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     let initial = if rebound {
         if crate::mir6502::parameter_homes::persistent::initializers(old).ne(
             crate::mir6502::parameter_homes::persistent::initializers(mir),
-        ) || !summary.skipped_ranges.is_empty()
-            || !mir.machine_blocks.is_empty()
-        {
+        ) {
+            return decline("regional_open_entry");
+        }
+        let deferred = !summary.skipped_ranges.is_empty() || !mir.machine_blocks.is_empty();
+        if deferred && !trace.policy.procedures() {
             return decline("regional_open_entry_or_deferred");
         }
+        // Compare both maps at the same deferred base. The subsequent
+        // width check revisits deferred users after the code size settles.
+        // Machine blocks are linked at their final PC in Body::link.
+        let prior_end = origin.checked_add(u16::try_from(stream.position()).ok()?)?;
         let mut diagnostics = vec![];
-        let candidate = MirObjectLayout::new(mir, origin, Some(origin), &mut diagnostics);
+        let candidate = MirObjectLayout::new(mir, origin, Some(prior_end), &mut diagnostics);
         if !diagnostics.is_empty() {
             return decline("regional_open_invalid_storage");
         }
