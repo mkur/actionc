@@ -112,7 +112,7 @@ impl Byte {
 
 /// Fresh at every bound block label, just like TrackedEmitter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct FormState(NativeProcessorState);
+pub(crate) struct FormState(pub(super) NativeProcessorState);
 
 impl FormState {
     pub(crate) fn select(&mut self, op: Byte) -> Byte {

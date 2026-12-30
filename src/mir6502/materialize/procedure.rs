@@ -215,6 +215,11 @@ pub(super) fn lower(
     let mut recording =
         (mode != Strategy::Off && regional.is_none() && !trial.has_seed()).then(|| layout.clone());
     for r in &mut program.routines {
+        let id = r.id;
+        let charge_expansion = || {
+            owner.count("regional_expansions", 1);
+            owner.event("procedure-expand", || serde_json::json!({"routine":id.0}));
+        };
         let prior = store
             .as_ref()
             .and_then(|s| s.as_ref())
@@ -234,6 +239,7 @@ pub(super) fn lower(
         if let Some((v, true)) = prior
             && mode == Strategy::Reuse
         {
+            charge_expansion();
             owner.count("binding_lowering_hits", 1);
             r.clone_from(&v.output);
             helpers.extend_from_slice(&v.helpers);
@@ -267,8 +273,8 @@ pub(super) fn lower(
         }
         let input = versions.as_ref().map(|_| r.clone());
         if regional.is_some() {
-            owner.count("regional_expansions", 1);
-            owner.event("procedure-expand", || serde_json::json!({"routine":r.id.0}));
+            charge_expansion();
+            owner.count("procedure_local_compilations", 1);
         }
         if let Some(active) = &mut recording {
             active.record_frame(r.id);

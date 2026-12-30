@@ -2,15 +2,21 @@
 //! and branch decisions of other routines, then rebind addresses and fixups.
 //! All physical checks still consume the replacement program's own map.
 use super::*;
+mod operands;
 
 pub(super) struct Index {
     pub bodies: Vec<Arc<Body>>,
     pub branches: MirBranchRelaxationPlan,
 }
 
-fn select(ctx: &mut MirEmitContext<'_>, r: &MirRoutine, b: &MirBlock, trace: &Trace) -> Body {
+fn charge_block(b: &MirBlock, trace: &Trace) {
     trace.count("regional_blocks", 1);
     trace.count("regional_ops", b.ops.len());
+}
+
+fn select(ctx: &mut MirEmitContext<'_>, r: &MirRoutine, b: &MirBlock, trace: &Trace) -> Body {
+    charge_block(b, trace);
+    trace.count("binding_block_selections", 1);
     let collect = outline::candidate(r);
     let calls = collect
         || r.blocks
@@ -167,13 +173,12 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                     .any(|b| (0..b.ops.len()).any(|i| outline::Recipe::at(&b.ops, i).is_some()));
             for (i, b) in r.blocks.iter().enumerate() {
                 let prior = saved.get(i).filter(|body| {
-                    !rebound
-                        && a.temps == r.temps
+                    a.temps == r.temps
                         && a.blocks.get(i) == Some(b)
                         && body.entry == Entry::new(&ctx, r, b, collect, calls)
                         && !body.machine
                 });
-                let body = if let Some(prior) = prior {
+                let body = if let Some(prior) = prior.filter(|_| !rebound) {
                     ctx.indirect_call_counter = prior.counter;
                     ctx.scaled_y_offset = prior.scaled;
                     trace.count("procedure_shared_blocks", 1);
@@ -184,11 +189,34 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                     {
                         return decline("regional_open_selection_budget");
                     }
-                    let body = select(&mut ctx, r, b, trace);
-                    if body.machine && (!trace.policy.procedures() || a.blocks.get(i) != Some(b)) {
-                        return decline("regional_open_machine");
+                    // Preserve the original coverage charge before consulting
+                    // the narrower evidence for a moved frame.
+                    let mode = trace.persistence().blocks;
+                    let reuse = prior.filter(|_| mode != operands::Strategy::Off)
+                        .and_then(|prior| operands::bind(prior, b, layout, &ctx.layout));
+                    if let Some(bound) = reuse {
+                        if prior.is_some_and(|p| Arc::ptr_eq(p, &bound)) {
+                            trace.count("binding_shared_blocks", 1);
+                        } else {
+                            trace.count("binding_patched_blocks", 1);
+                        }
+                        if mode == operands::Strategy::Shadow {
+                            let fresh = select(&mut ctx, r, b, trace);
+                            assert!(operands::same(&fresh, &bound), "changed bound block {:?}", b.id);
+                            Arc::new(fresh)
+                        } else {
+                            charge_block(b, trace);
+                            ctx.indirect_call_counter = bound.counter;
+                            ctx.scaled_y_offset = bound.scaled;
+                            bound
+                        }
+                    } else {
+                        let body = select(&mut ctx, r, b, trace);
+                        if body.machine && (!trace.policy.procedures() || a.blocks.get(i) != Some(b)) {
+                            return decline("regional_open_machine");
+                        }
+                        Arc::new(body)
                     }
-                    Arc::new(body)
                 };
                 regions.push(Region {
                     routine: r,

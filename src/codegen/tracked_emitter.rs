@@ -8,7 +8,7 @@ pub(crate) use super::emitter::FormReader;
 use super::native_state::NativeProcessorState;
 use super::*;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct TrackedEmitter {
     emitter: Emitter,
     state: NativeProcessorState,
@@ -54,6 +54,25 @@ impl TrackedEmitter {
 
     pub(crate) fn depends_on_deferred(&self, first: u16) -> bool {
         self.emitter.depends_on_deferred(first)
+    }
+
+    /// Rebind only explicit image references in a private, selected block.
+    /// The caller has replayed the byte transitions at the new addresses.
+    pub(crate) fn rebind_words(
+        &mut self, changes: &[(usize, u16, u16)], state: byte::FormState,
+    ) -> Option<()> {
+        for &(offset, before, after) in changes {
+            let reference = self.emitter.resolved_references.iter_mut()
+                .find(|r| r.value_offset == offset)?;
+            if reference.kind != CodegenRelocationKind::Word16
+                || reference.target_address != before || reference.addend != 0
+            {
+                return None;
+            }
+            reference.target_address = after;
+        }
+        self.state = state.0;
+        Some(())
     }
 
     pub(crate) fn append_forms(&mut self, body: Self) -> Result<(), Diagnostic> {
