@@ -12,6 +12,21 @@ pub(in crate::mir6502) fn eligible(routine: &crate::mir6502::ir::MirRoutine) -> 
     captured_byte_compare_rank(routine) > 0
 }
 
+// Keep the original read and the existing reaching-definition, exclusive
+// flow and exit-state proofs. Leave competing indirect pairs to lowering.
+pub(in crate::mir6502) fn plan(p: &mut MirProgram, trace: &Trace) -> Result<usize, Vec<MirDiagnostic>> {
+    let mut stats = MirPeepholeStats::with_trace(trace);
+    let mut count = 0;
+    for r in p.routines.iter_mut().filter(|r| eligible(r)) {
+        let mut candidate = r.clone();
+        if let CaptureChoice::Cost = run_analyzed_captured_byte_comparisons(&mut candidate, &mut stats)? {
+            *r = candidate;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
 fn occupied_zero_page(program: &MirProgram) -> BTreeSet<u8> {
     program
         .routines
@@ -472,6 +487,21 @@ mod tests {
                 assert_eq!(captured_byte_compare_rank(after), expected);
             }
         }
+    }
+
+    #[test]
+    fn standalone_structural_compares_preserve_dual_indirect() {
+        let source = "MODULE\nBYTE index=$E0,result=$0680\n\
+            PROC Keep(BYTE POINTER p)\n\
+              IF index<=p^ THEN result=17 ELSE result=29 FI\nRETURN\n\
+            BYTE FUNC Pair(BYTE POINTER p,q)\n\
+              IF p^>q^ THEN RETURN(17) ELSE RETURN(29) FI\n\
+            PROC Main()\nKeep($7000)\nresult=Pair($7000,$7100)\nRETURN\n";
+        let mut p = capture_input(source);
+        let before = p.routines[1].clone();
+        assert_eq!(plan(&mut p, &Trace::disabled()).unwrap(), 1);
+        assert_eq!(before, p.routines[1]);
+        crate::mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
     }
 
     #[test]

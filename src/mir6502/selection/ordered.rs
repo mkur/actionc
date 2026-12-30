@@ -17,6 +17,7 @@ pub(super) fn prepare(
         let changed = match family {
             Family::Motion => materialize::loop_motion::plan(input),
             Family::Scalar => materialize::scalar_captures::plan(input, config, origin),
+            Family::Captured => materialize::captured_comparisons::plan(input, trace)?,
             _ => continue,
         };
         trace.count("planned_structural_routines", changed);
