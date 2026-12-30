@@ -1,6 +1,11 @@
 # Reject losing MIR6502 optimization trials earlier
 
-Proposed · 30 December 2026 · modern standalone `-O2` · one commit per slice
+Superseded · 30 December 2026 · modern standalone `-O2`
+
+Follow the [decision order implementation plan](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md).
+The observations below remain useful controls. The revised design
+allows the planner to keep a call without running a full trial when
+its expected benefit is uncertain.
 
 **Start with scalar capture forwarding.** The [time audit](benchmarks/6502-standalone-profile/README.md)
 found three expensive trials that left Mr. Robot unchanged. The

@@ -1,6 +1,7 @@
 # Procedure compilation for MIR6502
 
 30 December 2026 · Proposed revision · Modern Atari 6502 · Standalone
+· [Implementation plan for this revision](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md)
 · [Current allocator](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
 · [Compile-time audit](benchmarks/6502-standalone-profile/README.md)
 · [Inline investigation](benchmarks/6502-leaf-eligibility/README.md)
@@ -29,10 +30,10 @@ when binding homes. The next design removes that dependency.
 One final encoding can hide repeated work. In the [standalone audit](benchmarks/6502-standalone-profile/README.md),
 four core trials in Mr. Robot spent 12.7 ms lowering procedures and
 259.6 ms on subsequent work across 404 routine visits. The
-[early rejection plan](MIR6502_EARLY_TRIAL_REJECTION_IMPLEMENTATION_PLAN.md)
-aims to make the current search cheaper while preserving its decisions.
-This revision changes the policy itself. It supersedes the requirement
-to run a full trial for every uncertain early decision on this path.
+[earlier rejection plan](MIR6502_EARLY_TRIAL_REJECTION_IMPLEMENTATION_PLAN.md)
+aimed to make the search cheaper while preserving its decisions. The
+[revised plan](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md) changes
+the policy itself, starting with inline timing during placement.
 
 The [original procedure study](benchmarks/6502-procedure-compilation/README.md)
 kept the established search (B) over Strict and Estimated. Those results
