@@ -1,0 +1,7 @@
+case,allocator,wall_us,min_us,max_us,cpu_us,rss_mib,paired_saving_us,wins,saving_pct
+tn-standalone,nano_off,955037.0,952537,956184,952848.0,101.1,-225784.0,0,-31.0
+tn-standalone,system,729366.0,728046,734318,727460.0,100.1,0.0,0,0.0
+tn-standalone,mimalloc,607925.5,606204,610027,606295.5,77.6,121241.5,6,16.6
+robot-full,nano_off,2311832.0,2306376,2340272,2308539.0,180.8,-530191.0,0,-29.8
+robot-full,system,1780723.5,1779285,1782421,1777726.5,200.8,0.0,0,0.0
+robot-full,mimalloc,1451938.0,1446037,1458743,1450025.0,135.1,329593.0,6,18.5

@@ -4,10 +4,9 @@
 
 **Timing environment.** This run inherited `MallocNanoZone=0` on macOS.
 The times and potential savings below apply to that setting. The
-[performance baseline](../../MIR6502_COMPILER_PERFORMANCE_REFACTOR.md#standalone-baseline)
-uses the macOS default with the variable unset. Compare routine counts
-across these environments and remeasure elapsed time before choosing
-an optimization.
+[allocator comparison](../6502-cli-allocator/README.md) measures the
+same applications with the macOS default and with mimalloc. Use its
+release times for planning.
 
 **Start with the first loop over routines in
 [`finish_core_callee_tail`](../../../src/mir6502/materialize.rs#L1796).**

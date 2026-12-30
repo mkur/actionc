@@ -367,6 +367,9 @@ crowding the active reference set.
   - [Standalone core trial audit](benchmarks/6502-core-tail-audit/README.md)
     measures which routines change when a local edit triggers another
     pass over the program, including layout and callee dependencies.
+  - [Compiler allocator measurements](benchmarks/6502-cli-allocator/README.md)
+    compare the default mimalloc executables with the system allocator
+    and isolate the effect of the macOS benchmark environment.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
