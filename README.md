@@ -61,6 +61,11 @@ actionc samples/hello-world.act \
 `actionc` creates missing output directories. If `--output` is omitted, it
 writes `<source-stem>.xex` in the current directory.
 
+All three Atari modes default to `--runtime standalone`. The executable
+includes the library routines it needs and runs without an Action! cartridge.
+The compiler warns when it links GPL runtime code. Use `--runtime cart` to
+build for the Action! cartridge. See [runtime selection](USAGE.md#runtimes).
+
 The `.xex` file is an Atari load-format executable. The optional `.asm` file is
 a re-originable, source-annotated MADS assembly listing. Generated addresses
 and bytes remain visible in comments, while routines and known storage use
@@ -89,7 +94,7 @@ cargo install --path . --bin actionc-run
 ```
 
 It compiles the source, creates a bootable MyDOS ATR in memory, and starts
-Atari800 or Altirra with the bundled Action! cartridge:
+Atari800 or Altirra without a cartridge by default.
 
 ```sh
 actionc-run samples/hello-world.act
@@ -97,7 +102,8 @@ actionc-run samples/hello-world.act
 
 On Windows, automatic discovery prefers Altirra and falls back to Atari800. On
 Linux and macOS it uses Atari800. Use `--no-run --out-atr <file>` to create the
-ATR without launching an emulator.
+ATR without launching an emulator. Use `--runtime cart` to compile for and
+mount the bundled Action! cartridge.
 
 See [Running programs with actionc-run](docs/ACTIONC_RUN.md) for emulator
 discovery, cartridge overrides, retained artifacts, and the complete runner

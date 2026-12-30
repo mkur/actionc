@@ -28,12 +28,12 @@ listing alongside the executable, or compile and launch in a configured
 emulator.
 
 ```sh
-actionc --mode optimized --runtime standalone --listing arcade.asm arcade.act
-actionc-run --mode optimized --runtime standalone arcade.act
+actionc --mode optimized --listing arcade.asm arcade.act
+actionc-run --mode optimized arcade.act
 ```
 
-Use `--runtime cart` for a machine with the Action! cartridge. The
-standalone runtime includes the library routines the program needs.
+The default standalone runtime includes the library routines the program
+needs. Use `--runtime cart` for a machine with the Action! cartridge.
 Both choices support modern source. `--mode mir6502` selects the
 experimental Atari backend. See the [command reference](../USAGE.md) for
 other targets and options.

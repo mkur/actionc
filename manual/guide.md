@@ -28,7 +28,7 @@ Save the program as `arcade.act`. With `actionc` installed, compile it
 from the directory containing the file.
 
 ```sh
-actionc --mode optimized --runtime standalone arcade.act
+actionc --mode optimized arcade.act
 ```
 
 Run `arcade.xex` on the Atari or in an emulator. Now change `level` to 2
@@ -52,5 +52,5 @@ with links to examples and reference material.
 
 > **Build setting.** Use `--mode optimized` for the examples throughout
 > this book. This selects the modern language on the classic Atari backend.
-> The default command without a mode selects compatibility. The choice of
-> cartridge or standalone runtime is separate.
+> Omitting the mode selects compatibility. All Atari modes build standalone
+> programs by default. Use `--runtime cart` for the Action! cartridge.

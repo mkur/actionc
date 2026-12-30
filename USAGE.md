@@ -249,11 +249,10 @@ and `--backend` flags override their corresponding annotation.
 
 Runtime selection is independent of profile and backend:
 
-- `--runtime cart` is the default and resolves helpers and library calls to the
-  Action! cartridge ABI.
-- `--runtime standalone` selectively links implemented GPL runtime routines
-  into the generated program and never silently falls back to a cartridge
-  address.
+- `--runtime standalone` is the Atari default. It links the GPL runtime
+  routines the program needs and never falls back to a cartridge address.
+- `--runtime cart` resolves helpers and library calls to the Action!
+  cartridge ABI.
 
 Both classic and MIR6502 support standalone output. The experimental surface
 includes compiler-required argument-copy and integer-arithmetic helpers plus
@@ -382,10 +381,10 @@ actionc-run samples/hello-world.act
 
 Use `--mode compatibility|optimized|mir6502` to select a compiler mode,
 `--emulator auto|atari800|altirra` to select an adapter, and
-`--emulator-path <path>` to override discovery. The bundled Action! cartridge
-is used by default; replace it with `--cart <path>` or disable it with
-`--no-cart`. `--no-cart` also selects standalone compilation, while the
-default and `--cart <path>` select cart compilation.
+`--emulator-path <path>` to override discovery. By default the runner compiles
+and launches standalone without a cartridge. `--no-cart` and
+`--runtime standalone` make this explicit. Use `--runtime cart` for the
+bundled Action! cartridge or `--cart <path>` to supply your own.
 
 To create an ATR without launching an emulator:
 
@@ -457,8 +456,9 @@ Helper options:
 - `--run-mode disk|host` selects how `atari800` is launched.
 - `--atari800 <path>` selects the emulator executable. The default is
   `$ATARI800` or `atari800`.
-- `--cart <rom>` attaches an Atari cartridge ROM when launching the emulator.
-- `--no-cart` launches with no cartridge, ignoring both the cartridge
+- `--cart <rom>` selects cartridge compilation and attaches the supplied ROM
+  when launching the emulator.
+- `--no-cart` selects the standalone default, ignoring both the cartridge
   environment variables and any cartridge saved in Atari800's user
   configuration.
 - `--os <rom>` selects the Atari XL/XE OS ROM passed to `atari800`.
@@ -480,7 +480,8 @@ Helper environment variables:
 - `ACTIONC_BACKEND` overrides the default helper backend.
 - `ACTIONC_CODEGEN_SOURCE` overrides the default helper codegen source for
   compiler-development runs.
-- `ACTIONC_ATARI800_CART` selects the cartridge ROM passed as `atari800 -cart`.
+- `ACTIONC_ATARI800_CART` selects cartridge compilation and supplies the ROM
+  passed as `atari800 -cart`.
 - `ACTION_VM_CART` is the fallback cartridge ROM setting shared with VM tools.
 - `ACTIONC_ATARI800_OS` selects the OS ROM passed as `atari800 -xlxe_rom`.
 - `ACTION_VM_OS` is the fallback OS ROM setting shared with VM tools.

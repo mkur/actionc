@@ -17,7 +17,7 @@ name_override=""
 run=1
 run_mode="disk"
 atari800_bin="${ATARI800:-atari800}"
-cart_rom="${ACTIONC_ATARI800_CART:-${ACTION_VM_CART:-$repo_root/roms/action.rom}}"
+cart_rom="${ACTIONC_ATARI800_CART:-${ACTION_VM_CART:-}}"
 os_rom="${ACTIONC_ATARI800_OS:-${ACTION_VM_OS:-$repo_root/roms/altirraos-xl.rom}}"
 default_source_atr="$repo_root/atr/mydos.atr"
 
@@ -46,8 +46,8 @@ Options:
   --pack-object <file.com>   skip compilation and pack this existing object
   --run-mode <disk|host>     disk: boot/attach ATR; host: atari800 -run object
   --atari800 <path>          atari800 executable, default: \$ATARI800 or atari800
-  --cart <rom>               attach an Atari cartridge ROM when launching
-  --no-cart                  launch without a configured or explicit cartridge
+  --cart <rom>               compile for the cartridge and mount the supplied ROM
+  --no-cart                  use standalone (default), ignoring cartridge settings
   --os <rom>                 Atari XL/XE OS ROM for atari800, default: roms/altirraos-xl.rom
   --no-os                    use atari800 config/default OS ROM
   --no-run                   build the ATR but do not start atari800
@@ -64,7 +64,7 @@ Environment:
   ACTIONC_CODEGEN_SOURCE      codegen source override for development runs
   ACTIONC_ATARI800_CART       cartridge ROM passed to atari800 as -cart
   ACTION_VM_CART              fallback cartridge ROM, shared with VM tools
-                              default: $repo_root/roms/action.rom
+                              default: no cartridge
   ACTIONC_ATARI800_OS         XL/XE OS ROM passed to atari800 as -xlxe_rom
   ACTION_VM_OS                fallback OS ROM, shared with VM tools
                               default: $repo_root/roms/altirraos-xl.rom
@@ -394,6 +394,9 @@ else
   (
     cd "$repo_root"
     actionc_args=(--profile "$profile" --backend "$backend" --codegen-source "$codegen_source")
+    if [[ -n "$cart_rom" ]]; then
+      actionc_args+=(--runtime cart)
+    fi
     if [[ ${#origin_args[@]} -ne 0 ]]; then
       actionc_args+=("${origin_args[@]}")
     fi
