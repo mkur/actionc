@@ -20,6 +20,7 @@ pub(super) fn prepare(
             Family::Motion => materialize::loop_motion::plan(input),
             Family::Comparison => materialize::comparison_loops::plan(input, origin, checks),
             Family::Call => materialize::call_predicates::plan(input, origin, trace, checks)?,
+            Family::Address => materialize::address_values::plan(input, origin, trace, checks)?,
             Family::Scalar => materialize::scalar_captures::plan(input, config, origin),
             Family::Captured => materialize::captured_comparisons::plan(input, trace)?,
             _ => continue,
@@ -30,7 +31,7 @@ pub(super) fn prepare(
             || serde_json::json!({"family":format!("{family:?}"),"changed":changed}),
         );
         if changed != 0 {
-            if family == Family::Call {
+            if matches!(family, Family::Call | Family::Address) {
                 family.configure(ordinary, Some(config));
             }
             verify::verify_program(input, MirPhase::PreMaterialization)?;
