@@ -9,8 +9,41 @@ type Result<T> = std::result::Result<T, Vec<MirDiagnostic>>;
 
 mod regional;
 
+/// A bound block starts a fresh CPU tracker. The two other pieces of
+/// incoming state cross that boundary. In particular a jump to a newly
+/// empty successor can change tail selection without changing this block.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Entry {
+    owner: (RoutineId, MirBlockId),
+    counter: u32,
+    scaled: Option<u16>,
+    tail: bool,
+    collect: bool,
+    calls: bool,
+}
+
+impl Entry {
+    fn new(
+        ctx: &MirEmitContext<'_>,
+        r: &MirRoutine,
+        b: &MirBlock,
+        collect: bool,
+        calls: bool,
+    ) -> Self {
+        Self {
+            owner: (r.id, b.id),
+            counter: ctx.indirect_call_counter,
+            scaled: ctx.scaled_y_offset,
+            tail: is_tail_call(r, b),
+            collect,
+            calls,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(in crate::mir6502::emit) struct Body {
+    entry: Entry,
     stream: TrackedEmitter,
     calls: outline::CallLayout,
     sites: outline::Sites,
@@ -33,9 +66,11 @@ impl Body {
     ) -> Self {
         let mut stream = TrackedEmitter::planning(ctx.origin);
         ctx.operation_ranges = observe.then(Vec::new);
-        let redirect = select_body(ctx, r, b, &mut stream, is_tail_call(r, b), collect, calls);
+        let entry = Entry::new(ctx, r, b, collect, calls);
+        let redirect = select_body(ctx, r, b, &mut stream, entry.tail, collect, calls);
         let summary = &mut ctx.summary;
         Self {
+            entry,
             stream,
             redirect,
             calls: std::mem::take(&mut summary.calls),
@@ -192,7 +227,10 @@ fn build(
                 if iteration != 0 {
                     trace.count("plan_dependency_visits", 1);
                 }
-                if iteration == 0 || bodies[index].stream.depends_on_deferred(inline.storage_end) {
+                if iteration == 0
+                    || bodies[index].entry != Entry::new(&ctx, r, b, collect, calls)
+                    || bodies[index].stream.depends_on_deferred(inline.storage_end)
+                {
                     let body = Body::select(
                         &mut ctx,
                         r,
@@ -281,7 +319,8 @@ fn build(
         let mut out = TrackedEmitter::planning(origin);
         emit_storage(&mut ctx, &mut out);
         let boundary = trace.transaction.as_ref().and_then(|tx| {
-            (!trace.policy.regional() && tx.plans.borrow().is_empty()
+            (!trace.policy.regional()
+                && tx.plans.borrow().is_empty()
                 && mir.machine_blocks.is_empty()
                 && ctx
                     .layout
@@ -341,7 +380,11 @@ pub(in crate::mir6502) struct Frozen {
 }
 
 impl Frozen {
-    pub(in crate::mir6502) fn revise(&self, input: &PreEmission<'_>, trace: &Trace) -> Option<Self> {
+    pub(in crate::mir6502) fn revise(
+        &self,
+        input: &PreEmission<'_>,
+        trace: &Trace,
+    ) -> Option<Self> {
         regional::revise(self, input, trace)
     }
 
@@ -361,7 +404,8 @@ pub(in crate::mir6502) fn freeze(program: &MirProgram, origin: u16, trace: &Trac
     input.verify()?;
     tx.solve()?;
     let mut index = None;
-    let capture = trace.policy.regional() || trace.policy == crate::mir6502::selection::planning::Policy::Observe;
+    let capture = trace.policy.regional()
+        || trace.policy == crate::mir6502::selection::planning::Policy::Observe;
     let mut linked = build(
         &input,
         View::Physical(&[], true),
@@ -373,7 +417,9 @@ pub(in crate::mir6502) fn freeze(program: &MirProgram, origin: u16, trace: &Trac
     linked.0.checked_relocations().map_err(patch_errors)?;
     // A resumed core owns a separate executable. Its caller retains the
     // complete reference for rollback, including all proof inputs.
-    if !trace.retrying() { tx.plans.borrow_mut().clear(); }
+    if !trace.retrying() {
+        tx.plans.borrow_mut().clear();
+    }
     tx.plans.borrow_mut().push(Frozen {
         program: program.clone(),
         origin,
@@ -590,4 +636,28 @@ pub(in crate::mir6502) fn price_suffix(
         index: None,
     });
     Some(delta)
+}
+
+#[test]
+fn standalone_symbolic_entry_includes_machine_context_and_owner() {
+    let origin = 0x3000;
+    let mir = super::tests::program(
+        "BYTE dst=$0685 PROC SaveValue() dst=1 RETURN PROC Main() SaveValue() RETURN",
+        false,
+        origin,
+    );
+    let r = &mir.routines[0];
+    let b = &r.blocks[0];
+    let mut diagnostics = Vec::new();
+    let layout = MirObjectLayout::new(&mir, origin, Some(origin), &mut diagnostics);
+    assert!(diagnostics.is_empty());
+    let mut ctx = MirEmitContext::with_layout(&mir, origin, layout, Default::default());
+    let body = Body::select(&mut ctx, r, b, false, false, true);
+    assert_eq!(body.entry.owner, (r.id, b.id));
+    assert_ne!(body.entry, Entry::new(&ctx, r, b, false, true));
+    ctx.indirect_call_counter = 1;
+    assert_ne!(body.entry, Entry::new(&ctx, r, b, false, false));
+    ctx.indirect_call_counter = 0;
+    ctx.scaled_y_offset = Some(0);
+    assert_ne!(body.entry, Entry::new(&ctx, r, b, false, false));
 }
