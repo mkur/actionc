@@ -767,3 +767,6 @@ mod tests {
 
 #[cfg(test)]
 mod transaction_tests;
+
+#[cfg(test)]
+mod fixed;

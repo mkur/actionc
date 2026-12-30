@@ -4,7 +4,7 @@ use crate::mir6502::{
     trace::{Mir6502Trace, TraceOptions},
 };
 
-fn source(text: &str) -> crate::nir::NirProgram {
+pub(super) fn source(text: &str) -> crate::nir::NirProgram {
     let ast = crate::parser::parse(&crate::lexer::tokenize(text).unwrap()).unwrap();
     let model =
         crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
