@@ -61,3 +61,39 @@ fn standalone_validation_counts_failed_attempts_without_a_journal() {
         }
     }
 }
+
+fn history(trace: &Trace) -> Preservation {
+    let mut h = Preservation::new(true);
+    h.start_history(trace);
+    h
+}
+
+#[test]
+fn standalone_validation_scopes_admitted_decisions_to_the_exact_branch() {
+    let t = request(Trace::disabled());
+    let mut h = history(&t);
+    let p = crate::mir6502::lower_program(&source(
+        "PROC A() RETURN PROC B() RETURN PROC Main() A() B() RETURN",
+    ))
+    .unwrap();
+    let mut selected = p.clone();
+    let retired = selected.routines.remove(1).id;
+    let admit = |h: &mut Preservation| {
+        h.select(Family::SArgs, p.clone(), |_| Ok(selected.clone()))
+            .unwrap();
+        let d = h.decisions.last().unwrap();
+        assert_eq!(d.routines, BTreeSet::from([retired]));
+        d.identity.unwrap()
+    };
+    h.select(Family::SArgs, p.clone(), Ok).unwrap();
+    assert!(h.decisions.is_empty());
+    let sibling = admit(&mut h.clone());
+    let winner = admit(&mut h);
+    assert_ne!(sibling, winner);
+    assert_ne!(winner, admit(&mut history(&t)));
+    assert_eq!(h.clone().decisions[0].identity, Some(winner));
+    h.select(Family::SArgs, p, |_| Ok(selected.clone()))
+        .unwrap();
+    assert!(!h.covers(&selected));
+    assert!(h.decisions.last().unwrap().identity.is_none());
+}

@@ -29,6 +29,7 @@ pub(in crate::mir6502) enum Family {
 
 #[derive(Clone)]
 struct SelectedDecision {
+    identity: Option<validation::Identity>,
     family: Family,
     before: MirProgram,
     selected: MirProgram,
@@ -171,7 +172,11 @@ impl Preservation {
                 witness.routines.iter().zip(&program.routines)
                     .filter_map(|(a, b)| (a != b).then_some(a.id)).collect()
             };
+            let identity = self.history.as_ref().filter(|_| !self.untracked).map(|h| {
+                h.admit(family, self.decisions.last().and_then(|d| d.identity))
+            });
             self.decisions.push(SelectedDecision {
+                identity,
                 family,
                 before: witness,
                 selected: program.clone(),

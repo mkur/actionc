@@ -38,9 +38,36 @@ impl Trace {
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Revisions {
+    pub late: LateIds,
     owner: Rc<()>,
     pub mode: Mode,
     next: Cell<u64>,
+}
+
+/// Immutable late histories can escape into shared outline evidence. Use
+/// their own allocator so these identities cannot name prepared programs.
+#[derive(Clone, Default, Debug)]
+pub(in crate::mir6502) struct LateIds(std::sync::Arc<std::sync::atomic::AtomicU64>);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::mir6502) struct LateSnapshotId(u64);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::mir6502) struct DecisionId(u64);
+
+impl LateIds {
+    fn issue(&self) -> u64 {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.0
+            .try_update(Relaxed, Relaxed, |n| n.checked_add(1))
+            .expect("late revision overflow")
+    }
+    pub fn snapshot(&self) -> LateSnapshotId {
+        LateSnapshotId(self.issue())
+    }
+    pub fn decision(&self) -> DecisionId {
+        DecisionId(self.issue())
+    }
 }
 
 #[derive(Debug)]

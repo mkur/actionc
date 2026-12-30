@@ -1,6 +1,10 @@
 //! Request-local work ledger. History owners carry the observer through
 //! disabled child traces. Measurements never authorize a validation.
 use super::{Family, Preservation, Trace};
+use crate::mir6502::selection::{
+    planning::Policy,
+    revisions::{DecisionId, LateIds, LateSnapshotId},
+};
 use std::{
     panic::Location,
     sync::{
@@ -37,6 +41,8 @@ pub(in crate::mir6502) struct Validation {
 
 #[derive(Clone)]
 pub(super) struct History {
+    ids: LateIds,
+    policy: Policy,
     pub request: Arc<Validation>,
     pub(super) number: usize,
     timing: bool,
@@ -61,10 +67,37 @@ impl Preservation {
             let request = tx.validation.clone();
             let number = request.histories.fetch_add(1, Ordering::Relaxed) + 1;
             self.history = Some(History {
+                ids: tx.revisions.late.clone(),
+                policy: trace.policy,
                 request,
                 number,
                 timing: trace.counting(),
             });
+        }
+    }
+}
+
+/// Unique within a request. Only admission can construct this witness.
+/// Its two immutable programs and routine set are owned by SelectedDecision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Identity {
+    decision: DecisionId,
+    history: usize,
+    policy: Policy,
+    family: Family,
+    before: LateSnapshotId,
+    selected: LateSnapshotId,
+}
+
+impl History {
+    pub(super) fn admit(&self, family: Family, previous: Option<Identity>) -> Identity {
+        Identity {
+            decision: self.ids.decision(),
+            history: self.number,
+            policy: self.policy,
+            family,
+            before: previous.map_or_else(|| self.ids.snapshot(), |p| p.selected),
+            selected: self.ids.snapshot(),
         }
     }
 }
