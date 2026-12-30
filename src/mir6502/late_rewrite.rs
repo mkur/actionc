@@ -57,6 +57,8 @@ impl<'a> RewriteInput<'a> {
         // A shared hit is charged once per new source borrow, including
         // repeated discovery after another late selector declined a trial.
         if cell.get().is_some() && !self.seen.replace(true) {
+            #[cfg(test)]
+            super::analysis::known_callees::oracle::cached(self.program, cell.get().unwrap());
             census::record(
                 "rewrite",
                 census::Work {

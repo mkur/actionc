@@ -24,6 +24,8 @@ impl Scope {
     ) -> Option<MirKnownCalleeSummaries> {
         if let Some((source, facts)) = &self.published {
             if source == program {
+                #[cfg(test)]
+                crate::mir6502::analysis::known_callees::oracle::cached(program, facts);
                 return Some(facts.clone());
             }
             if !same_domain(source, program) {

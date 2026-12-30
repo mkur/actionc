@@ -551,6 +551,15 @@ impl MirKnownCalleeSummaries {
                 summary: super::entry_flags::MirKnownCalleeEntryFlags::analyze(r),
             });
         }
+        #[cfg(test)]
+        census::independent(|trial| {
+            let fresh = Self::default().with_precise_entry_flags(program, targets);
+            for &id in targets {
+                assert_eq!(self.entry_flag_fact(id), fresh.entry_flag_fact(id),
+                    "analysis {trial}, routine {id:?}: entry flags");
+            }
+            assert_eq!(self.entry_flags.len(), fresh.entry_flags.len(), "analysis {trial}: extra flags");
+        });
         self
     }
     pub(in crate::mir6502) fn entry_flag_fact(&self, id: RoutineId) -> Option<&super::entry_flags::MirCalleeEntryFlagFact> {

@@ -17,7 +17,9 @@ pub(in crate::mir6502) enum Mode {
 impl Default for Mode {
     fn default() -> Self {
         match option_env!("ACTIONC_MIR6502_ANALYSIS") {
-            Some("incremental") => Self::Incremental,
+            // The transaction consults this setting only for the two
+            // standalone procedure policies. B remains an independent control.
+            None | Some("incremental") => Self::Incremental,
             Some("shadow") => Self::Shadow,
             Some("identical") => Self::Identical,
             _ => Self::Fresh,
@@ -83,6 +85,11 @@ impl PreparedProgram {
                         ..Default::default()
                     },
                 );
+                #[cfg(test)]
+                crate::mir6502::analysis::known_callees::oracle::cached(
+                    self,
+                    revision.rewrite.get().unwrap(),
+                );
                 trace.count("callee_winner_hits", 1);
             }
             return revision
@@ -115,6 +122,26 @@ pub(super) fn candidate_facts(
         return old.shadow_rewrite(winner, output);
     }
     Summaries::analyze_for_rewriting(output)
+}
+
+#[test]
+fn standalone_callee_reuse_requires_a_procedure_policy_and_transaction() {
+    use super::planning::Policy;
+    let mut trace = Trace::disabled();
+    trace.policy = Policy::Strict;
+    assert_eq!(trace.rewrite_mode(), Mode::Fresh);
+    trace.transaction = Some(Default::default());
+    for policy in [Policy::Strict, Policy::Estimated] {
+        trace.policy = policy;
+        assert_eq!(trace.rewrite_mode(), Mode::default());
+        if option_env!("ACTIONC_MIR6502_ANALYSIS").is_none() {
+            assert_eq!(trace.rewrite_mode(), Mode::Incremental);
+        }
+    }
+    for policy in [Policy::Established, Policy::Goal, Policy::Priority] {
+        trace.policy = policy;
+        assert_eq!(trace.rewrite_mode(), Mode::Fresh);
+    }
 }
 
 #[test]

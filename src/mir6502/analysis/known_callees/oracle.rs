@@ -78,6 +78,13 @@ pub(super) fn check(
     }
 }
 
+pub(in crate::mir6502) fn cached(program: &MirProgram, actual: &MirKnownCalleeSummaries) {
+    census::independent(|trial| {
+        let fresh = MirKnownCalleeSummaries::analyze_for_rewriting(program);
+        check(trial, actual, &fresh);
+    });
+}
+
 pub(in crate::mir6502) fn comparison(
     before: &MirProgram,
     old: &MirKnownCalleeSummaries,
