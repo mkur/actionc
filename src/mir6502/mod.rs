@@ -549,6 +549,7 @@ fn generate_request(
     let selected = selected.executable;
     row_address::inventory(&selected.program, trace);
     sargs::inventory(&selected.program, trace);
+    if let Some(tx) = &trace.transaction { tx.work.borrow().finish(&selected.program, trace); }
     trace.select_final_artifact(selected.trace_snapshot);
     Ok(selected.output)
 }

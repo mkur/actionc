@@ -117,6 +117,7 @@ struct Registered {
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Transaction {
+    pub(in crate::mir6502) work: std::cell::RefCell<super::work::Work>,
     pub(in crate::mir6502) prefix: std::cell::RefCell<Option<crate::mir6502::emit::plan::Prefix>>,
     pub(in crate::mir6502) plans: std::cell::RefCell<Vec<crate::mir6502::emit::plan::Frozen>>,
     pub(in crate::mir6502) timed: std::cell::RefCell<std::collections::BTreeSet<RoutineId>>,
@@ -333,6 +334,9 @@ impl Trace {
             {
                 if index != 0 {
                     self.count("regional_acceptances", 1);
+                    if let Some(edit) = self.edit {
+                        tx.work.borrow_mut().accepted(edit, plans[0].input().0, winner, self);
+                    }
                     plans.swap(0, index);
                     if self.collecting()
                         && tx.deferred.reference.borrow().is_some()

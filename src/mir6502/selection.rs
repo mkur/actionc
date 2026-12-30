@@ -13,6 +13,7 @@ pub(super) mod planning;
 pub(super) mod graph;
 mod region;
 mod inventory;
+mod work;
 mod deferred;
 use transaction::{Edit, Proposal};
 
