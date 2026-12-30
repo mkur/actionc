@@ -152,3 +152,81 @@ fn standalone_validation_records_are_private_until_the_branch_wins() {
     drop((sibling, h, t));
     assert!(weak.upgrade().is_none());
 }
+
+fn validation_request(mode: validation::Mode) -> Trace {
+    let mut t = request(Trace::disabled());
+    let tx = std::rc::Rc::get_mut(t.transaction.as_mut().unwrap()).unwrap();
+    std::sync::Arc::get_mut(&mut tx.validation).unwrap().mode = mode;
+    t
+}
+
+fn pointer_history(t: &Trace) -> Preservation {
+    use crate::{mir6502 as mir, runtime::Runtime};
+    let n = source(
+        "CARD dst=$0680,other=$0682 BYTE tag=$0684 CARD input=$0690,second=$0692
+        PROC Observe(CARD a,b BYTE len) dst=a other=b tag=len RETURN
+        PROC Forward(CHAR POINTER p,q) Observe(p+p^+1,q+1,q^) RETURN
+        PROC Main() Forward(input,second) RETURN",
+    );
+    let config = Mir6502Config {
+        enable_argument_x_forwarding: false,
+        enable_pointer_load_sharing: false,
+        enable_pointer_byte_plus_one_fusion: false,
+        ..Mir6502Config::optimized()
+    };
+    let p = mir::materialize_program_with_origin_and_runtime(
+        mir::lower_program(&n).unwrap(),
+        &config,
+        0x3000,
+        Runtime::Standalone,
+    )
+    .unwrap();
+    let mut h = history(t);
+    h.select(Family::PointerBytePlusOne, p, |p| {
+        materialize::pointer_byte_plus_one::select_costed(
+            p,
+            &Mir6502Config::optimized(),
+            0x3000,
+            Runtime::Standalone,
+        )
+    })
+    .unwrap();
+    assert_eq!(h.decisions.len(), 1);
+    h
+}
+
+#[test]
+fn standalone_validation_pointer_shadow_survives_movement_and_rejects_foreign_evidence() {
+    use records::Probe;
+    let t = validation_request(validation::Mode::Shadow);
+    let mut h = pointer_history(&t);
+    assert_eq!(h.probe(&h.decisions[0], &t), Probe::Cold);
+    let cfg = Mir6502Config::optimized();
+    let mut map = MirPhysicalMemory::default();
+    let staged = h.check(&map, None, &cfg, 0x3000, &t).unwrap();
+    assert_eq!(h.probe(&h.decisions[0], &t), Probe::Cold);
+    staged.publish(&mut h);
+    map.own_data(0x7000, 2);
+    assert_eq!(h.probe(&h.decisions[0], &t), Probe::Shadow);
+    h.validate(&map, None, &cfg, 0x3000, &t).unwrap();
+    let mut another = pointer_history(&t);
+    another.decisions[0].record = h.decisions[0].record.clone();
+    assert_eq!(another.probe(&another.decisions[0], &t), Probe::Incomplete);
+    let mut switched = t.clone();
+    switched.policy = Policy::Estimated;
+    assert_eq!(h.probe(&h.decisions[0], &switched), Probe::Incomplete);
+}
+
+#[test]
+#[should_panic(expected = "stale PointerBytePlusOne proof")]
+fn standalone_validation_shadow_detects_corrupt_retained_subset() {
+    let t = validation_request(validation::Mode::Shadow);
+    let mut h = pointer_history(&t);
+    let cfg = Mir6502Config::optimized();
+    h.check(&Default::default(), None, &cfg, 0x3000, &t)
+        .unwrap()
+        .publish(&mut h);
+    h.decisions[0].routines.clear();
+    h.validate(&Default::default(), None, &cfg, 0x3000, &t)
+        .unwrap();
+}

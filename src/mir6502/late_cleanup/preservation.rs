@@ -231,7 +231,7 @@ impl Preservation {
         trace: &Trace,
     ) -> Result<records::Updates, Family> {
         use Family::*;
-        let staged = records::Updates::default();
+        let mut staged = records::Updates::default();
         for (position, d) in self.decisions.iter().enumerate() {
             let t = trace.child("preservation-replay", "selected-late-decision");
             t.event(
@@ -239,6 +239,7 @@ impl Preservation {
                 || serde_json::json!({"family": format!("{:?}", d.family)}),
             );
             let start = self.history.as_ref().and_then(validation::History::start);
+            let probe = self.probe(d, trace);
             t.work("late_cleanup_preservation_replays");
             let (a, b, ids) = (&d.before, &d.selected, &d.routines);
             let valid = match d.family {
@@ -260,9 +261,7 @@ impl Preservation {
                 ArgumentStaging => {
                     materialize::argument_staging::replay_selected(a, b, memory, ids, &t)
                 }
-                PointerBytePlusOne => {
-                    materialize::pointer_byte_plus_one::replay_selected(a, b, ids, &t)
-                }
+                PointerBytePlusOne => records::pointer_replay(d, &t),
                 PointerLoadSharing => {
                     materialize::pointer_load_sharing::replay_selected(a, b, memory, ids, &t)
                 }
@@ -283,10 +282,19 @@ impl Preservation {
                     )
                 }),
             };
+            if probe == records::Probe::Shadow {
+                assert!(valid, "stale {:?} proof at decision {position}", d.family);
+            }
+            if valid && probe == records::Probe::Cold {
+                staged.0.push((position, records::Record {
+                    owner: self.history.as_ref().unwrap().request.clone(),
+                    identity: d.identity.unwrap(),
+                }));
+            }
             #[cfg(test)]
             self.observe(position, d, memory, ranges, config, origin, valid);
             if let Some(history) = &self.history {
-                history.checked(std::panic::Location::caller(), trace, position, d.family, valid, start);
+                history.checked(std::panic::Location::caller(), trace, position, d.family, probe, valid, start);
             }
             t.event("attempt-end", || serde_json::json!({
                 "stage": "preservation-replay", "status": if valid { "returned" } else { "failed" },

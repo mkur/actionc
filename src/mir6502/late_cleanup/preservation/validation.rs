@@ -55,6 +55,7 @@ pub(super) struct Row {
     history: usize,
     position: usize,
     family: Family,
+    probe: super::records::Probe,
     valid: bool,
     micros: u128,
 }
@@ -103,6 +104,12 @@ impl History {
 }
 
 impl History {
+    pub(super) fn owns(&self, t: &Trace) -> bool {
+        t.policy == self.policy
+            && t.transaction
+                .as_ref()
+                .is_some_and(|tx| Arc::ptr_eq(&tx.validation, &self.request))
+    }
     pub(super) fn start(&self) -> Option<std::time::Instant> {
         self.timing.then(std::time::Instant::now)
     }
@@ -112,6 +119,7 @@ impl History {
         trace: &Trace,
         position: usize,
         family: Family,
+        probe: super::records::Probe,
         valid: bool,
         start: Option<std::time::Instant>,
     ) {
@@ -124,6 +132,7 @@ impl History {
             history: self.number,
             position,
             family,
+            probe,
             valid,
             micros: start.map_or(0, |t| t.elapsed().as_micros()),
         });
@@ -143,7 +152,7 @@ impl Drop for Report<'_> {
                 t.event("rewrite-validation", || serde_json::json!({
                     "file":r.caller.file(), "line":r.caller.line(), "edit":format!("{:?}",r.edit),
                     "mode":format!("{:?}",tx.validation.mode),"history":r.history,"position":r.position,"family":format!("{:?}",r.family),
-                    "valid":r.valid,"micros":r.micros,
+                    "probe":format!("{:?}",r.probe),"valid":r.valid,"micros":r.micros,
                 }));
             }
         }
