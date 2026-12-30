@@ -148,3 +148,32 @@ impl Trace {
         self.count("regional_program_bytes_min", bytes);
     }
 }
+
+// Available only to the separately built factorial experiment. Changing a
+// single axis must leave every other switch, including the goal, untouched.
+pub(in crate::mir6502) fn study(
+    settings: &super::Mir6502Config,
+    disabled: &str,
+) -> super::Mir6502Config {
+    let mut cfg = settings.clone();
+    for family in disabled.split(',') {
+        match family {
+            "" => {}
+            "captured" => cfg.enable_captured_byte_comparisons = false,
+            "inline" => cfg.enable_small_leaf_inlining = false,
+            "homes" => cfg.enable_parameter_home_selection = false,
+            _ => panic!("unknown procedure study axis"),
+        }
+    }
+    cfg
+}
+
+#[test]
+fn standalone_study_axes_change_only_the_requested_setting() {
+    let mut cfg = super::Mir6502Config::optimized();
+    assert_eq!(cfg, study(&cfg, ""));
+    let changed = study(&cfg, "captured,homes");
+    cfg.enable_captured_byte_comparisons = false;
+    cfg.enable_parameter_home_selection = false;
+    assert_eq!(changed, cfg);
+}

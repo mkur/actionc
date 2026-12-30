@@ -539,6 +539,13 @@ fn generate_request(
     nir: &NirProgram, origin: u16, config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
+    let study;
+    let config = if trace.policy.procedures() && option_env!("ACTIONC_PROCEDURE_MATRIX") == Some("1") {
+        let disabled = std::env::var("ACTIONC_PROCEDURE_DISABLE").unwrap_or_default();
+        study = selection::planning::study(config, &disabled);
+        trace.event("procedure-study", || serde_json::json!({"disabled":disabled}));
+        &study
+    } else { config };
     let selected = materialize::direct_aggregate::select(
         lower_program(nir)?, config, trace,
         |input, settings| linked_image(nir, origin, settings, runtime, trace, input),
