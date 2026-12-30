@@ -495,3 +495,16 @@ pub(in crate::mir6502) fn validation_alias()
     assert_ne!(apply(&p, 0x3000, &alias).unwrap().0, selected);
     (p, selected, map, alias)
 }
+
+#[test]
+fn standalone_validation_records_register_reads_through_the_last_round() {
+    let (p, selected, map, alias) = validation_alias();
+    let t = crate::mir6502::trace::Trace::disabled();
+    for (m, expected) in [(&map, true), (&alias, false)] {
+        let captured = recorded_replay(&p, &selected, m, 0x3000, &t);
+        let fresh = audit_replay(&p, &selected, m, 0x3000, &t);
+        assert_eq!(fresh.0, expected);
+        assert_eq!(captured, fresh);
+        assert_ne!(fresh.1, Default::default());
+    }
+}
