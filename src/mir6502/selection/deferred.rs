@@ -24,6 +24,9 @@ pub(super) struct Deferred {
     pub(super) reference: RefCell<Option<PreparedProgram>>,
     pub(super) forms: RefCell<Option<Frozen>>,
     active: Cell<Option<Family>>,
+    pub(super) late: RefCell<Vec<Proposal>>,
+    history: RefCell<Option<crate::mir6502::late_cleanup::preservation::Preservation>>,
+    pub(super) replay: Cell<Option<Edit>>,
     caller: Cell<Option<RoutineId>>,
 }
 
@@ -189,5 +192,72 @@ impl Trace {
         .ok()?;
         materialize::stats::publish(&report);
         Some(image)
+    }
+}
+
+impl Trace {
+    pub(in crate::mir6502) fn replaying_late(&self) -> bool {
+        self.transaction
+            .as_ref()
+            .is_some_and(|t| t.deferred.replay.get().is_some())
+    }
+
+    pub(in crate::mir6502) fn retain_late(
+        &self,
+        program: &MirProgram,
+        history: &crate::mir6502::late_cleanup::preservation::Preservation,
+    ) {
+        if !self.policy.ranked() || !self.collecting() || !history.covers(program) {
+            return;
+        }
+        let deferred = &self.transaction.as_ref().unwrap().deferred;
+        if !self.transaction.as_ref().unwrap().timed.borrow().is_empty() {
+            return;
+        }
+        let requests = deferred.late.borrow();
+        if requests.is_empty() {
+            return;
+        }
+        for p in &*requests {
+            self.offer(p.edit, p.affected.iter().copied(), None, None);
+        }
+        deferred.history.replace(Some(history.clone()));
+    }
+
+    pub(in crate::mir6502) fn compare_late(
+        &self,
+        nir: &crate::nir::NirProgram,
+        resume: &Resume,
+        baseline: &Executable,
+        config: &Mir6502Config,
+        origin: u16,
+        runtime: Runtime,
+    ) -> Option<Executable> {
+        let tx = self.transaction.as_ref()?;
+        let deferred = &tx.deferred;
+        let history = deferred.history.take()?;
+        let chosen = deferred
+            .late
+            .take()
+            .into_iter()
+            .find(|p| tx.inventory.selected_group(p.edit, &p.affected))?;
+        let edit = chosen.edit;
+        if !history.covers(&baseline.program) || !self.permit(|| chosen) {
+            return None;
+        }
+        deferred.replay.set(Some(edit));
+        let result = preparation::finish_late(
+            nir,
+            resume,
+            baseline.program.clone(),
+            config,
+            origin,
+            runtime,
+            self,
+            history,
+        );
+        deferred.replay.set(None);
+        let image = result.ok()?;
+        (image.program != baseline.program).then_some(image)
     }
 }

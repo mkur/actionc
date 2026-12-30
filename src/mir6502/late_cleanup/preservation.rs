@@ -22,6 +22,7 @@ pub(in crate::mir6502) enum Family {
     CheckedRanges,
 }
 
+#[derive(Clone)]
 struct SelectedDecision {
     family: Family,
     before: MirProgram,
@@ -29,6 +30,7 @@ struct SelectedDecision {
     routines: BTreeSet<RoutineId>,
 }
 
+#[derive(Clone)]
 pub(in crate::mir6502) struct Preservation {
     pub(in crate::mir6502) counters: super::super::analysis::counted_loops::rotated::CounterHomes,
     enabled: bool,

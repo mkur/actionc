@@ -63,7 +63,7 @@ impl Edit {
 /// dependency. Call, storage and transfer witnesses can span the whole input.
 #[derive(Debug)]
 pub(in crate::mir6502) struct Proposal {
-    edit: Edit,
+    pub(super) edit: Edit,
     pub(super) affected: Vec<RoutineId>,
     dependencies: Vec<RoutineId>,
 }
@@ -214,6 +214,7 @@ impl Transaction {
 
     pub fn freeze(&self) {
         assert!(self.solves.get() > 0);
+        self.deferred.late.borrow_mut().clear();
         self.generation.set(self.generation.get() + 1);
         self.reference.set(true);
     }
@@ -360,6 +361,10 @@ impl Trace {
         let Some(edit @ (Edit::Late(_) | Edit::Cleanup)) = self.edit else {
             return Ok(());
         };
+        if tx.deferred.replay.get() == Some(edit) {
+            // A selected unresolved family has already reserved the solve.
+            return Ok(());
+        }
         if !tx.available() && !self.local_edit(edit) {
             return Ok(());
         }
@@ -377,6 +382,12 @@ impl Trace {
         input.verify()?;
         if self.local_edit(edit) {
             let revised = plans[0].revise(input, self);
+            if revised.is_none() && self.policy.ranked() && self.collecting() {
+                let mut pending = tx.deferred.late.borrow_mut();
+                if !pending.iter().any(|p| p.edit == edit) {
+                    pending.push(Proposal::new(edit, plans[0].input().0, input.program()));
+                }
+            }
             drop(plans);
             if let Some(revised) = revised {
                 self.count("regional_exact", 1);
@@ -423,6 +434,9 @@ impl Trace {
         let Some(tx) = &self.transaction else {
             return true;
         };
+        if let Some(chosen) = tx.deferred.replay.get() {
+            return edit == chosen;
+        }
         let pilot = matches!(edit, Edit::Late(preservation::Family::ArgumentXForwarding));
         if self.local_edit(edit) || tx.available() && (self.can_compete(edit) || pilot) {
             return true;

@@ -104,8 +104,11 @@ pub(super) fn select_output(
         if let Some(image) = trace.compare_group(nir, resume, config, origin, runtime) {
             return (image, None);
         }
+        if let Some(image) = trace.compare_late(nir, resume, &initial.executable, config, origin, runtime) {
+            return (image, Some(initial.input));
+        }
         if let Some((proposal, stage)) = placement {
-            if trace.policy.regional() && stage == "parameter-homes"
+            if trace.policy.regional() && stage == "parameter-homes" && trace.may_try(Edit::Placement)
                 && let Some(candidate) = super::preparation::place_leaf(
                     nir, resume, &proposal, config, origin, runtime, trace)
             {

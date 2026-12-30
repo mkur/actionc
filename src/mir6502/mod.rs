@@ -281,7 +281,7 @@ fn finish_materialization(
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
     use late_cleanup::preservation::Family;
     use selection::transaction::Edit;
-    preservation.begin(&baseline);
+    if !trace.replaying_late() { preservation.begin(&baseline); }
     let baseline = LateProgram::new(baseline, origin);
     let baseline = if trace.may_try(Edit::Late(Family::RecordBases)) && config.enable_peepholes && config.enable_record_base_reuse {
         preservation.select_late(config, trace, Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RecordBases))))?
@@ -492,6 +492,9 @@ fn prepare_emission_input(
     let mir = materialize_program_with_origin_and_runtime_preserving(
         mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
     let mir = finish_emission_preparation(nir, mir, &range_source, config, runtime, trace, &mut preservation)?;
+    if core.is_some() {
+        trace.retain_late(&mir, &preservation);
+    }
     let proof = outline::Proof::retain(config, &mir, preservation, &range_source);
     Ok((mir, core.map(|core| preparation::Resume { core, range_source }), proof))
 }

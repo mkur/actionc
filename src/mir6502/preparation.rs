@@ -325,6 +325,14 @@ pub(super) fn finish_resume(
         config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || super::branch_sharing::enabled(config)),
     );
     preservation.counters = resume.core.counters.clone().for_runtime(runtime);
+    finish_late(nir, resume, program, config, origin, runtime, trace, preservation)
+}
+
+pub(super) fn finish_late(
+    nir: &crate::nir::NirProgram, resume: &Resume, program: MirProgram, config: &Mir6502Config,
+    origin: u16, runtime: crate::runtime::Runtime, trace: &super::trace::Trace,
+    mut preservation: super::late_cleanup::preservation::Preservation,
+) -> Result<Executable, Vec<super::MirDiagnostic>> {
     let program = super::finish_materialization(
         program,
         config,
