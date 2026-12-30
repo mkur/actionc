@@ -210,3 +210,26 @@ fn indexed_writer_resolves_each_base_in_its_own_caller() {
     writer.blocks[0].ops.push(store(0xe4));
     check(&p, true);
 }
+
+#[test]
+fn standalone_callee_reads_replace_equivalent_edges_and_record_absence() {
+    let a = RoutineId(7);
+    let b = RoutineId(5);
+    let c = RoutineId(3);
+    let mut p = program(vec![
+        routine(7, vec![], MirTerminator::Return),
+        routine(5, vec![], MirTerminator::Return),
+        routine(3, vec![MirOp::Barrier { effects: Default::default() }, call(7), call(7)], MirTerminator::Return),
+    ], vec![]);
+    let old = incremental::Reads::collect(&p).unwrap();
+    let before = MirKnownCalleeSummaries::analyze_for_rewriting(&p);
+    p.routines[2].blocks[0].ops.splice(1..,[call(5)]);
+    let new = incremental::Reads::collect(&p).unwrap();
+    assert_eq!(before.get(c), MirKnownCalleeSummaries::analyze_for_rewriting(&p).get(c));
+    assert_eq!(old.users(a).collect::<Vec<_>>(), [c]);
+    assert_eq!(new.users(a).count(), 0);
+    assert_eq!(new.users(b).collect::<Vec<_>>(), [c]);
+    assert_eq!(new.positions[&c], 2);
+    p.routines.remove(1);
+    assert!(incremental::Reads::collect(&p).is_none());
+}

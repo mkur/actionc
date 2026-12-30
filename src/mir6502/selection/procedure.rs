@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub(in crate::mir6502) struct Plan {
     pub growth: BTreeMap<RoutineId, i64>,
-    copies: BTreeMap<(RoutineId, RoutineId), MirRoutine>,
+    // Copied code depends on a specific source body even after the last JSR.
+    copies: BTreeMap<RoutineId, BTreeMap<RoutineId, MirRoutine>>,
     helpers: BTreeMap<RoutineId, Vec<MirRuntimeHelper>>,
     pub graph: Calls,
     pub reserved: BTreeSet<u8>,
@@ -78,7 +79,7 @@ impl Plan {
     // Only the accepted group changes demand. A last direct use is not
     // proof of dead code (addresses and machine callbacks may still exist).
     pub fn copied(&mut self, caller: &MirRoutine, callee: &MirRoutine) -> (usize, usize) {
-        self.copies.insert((caller.id, callee.id), callee.clone());
+        self.copies.entry(callee.id).or_default().insert(caller.id, callee.clone());
         self.graph.replace(caller);
         self.growth.insert(caller.id, Self::growth(caller));
         self.helpers.insert(caller.id, Self::helpers(caller));
@@ -136,7 +137,8 @@ fn standalone_copy_edges_keep_the_body_after_the_last_direct_call() {
         let (remaining, _) = plan.copied(r, &leaf);
         assert_eq!(remaining, 2 - index);
         assert_eq!(plan.graph, Calls::collect(&p));
-        assert_eq!(plan.copies.len(), index);
+        assert_eq!(plan.copies[&leaf.id].len(), index);
+        assert_eq!(plan.copies[&leaf.id][&p.routines[index].id], leaf);
         assert!(plan.graph.callees.contains_key(&leaf.id));
     }
 }

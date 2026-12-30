@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(in crate::mir6502) mod census;
 #[cfg(test)]
 pub(in crate::mir6502) mod oracle;
+mod incremental;
 mod bounded_memory;
 mod fixed_storage;
 mod native_writes;
