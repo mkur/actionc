@@ -8,7 +8,13 @@ use crate::mir6502::{
 };
 use std::{collections::BTreeMap, sync::Arc};
 
+pub(in crate::mir6502) mod replay;
+
 impl Trace {
+    pub(in crate::mir6502) fn fixed_late(&self) -> bool {
+        self.early(|r| r.replay.is_some()).unwrap_or_default()
+    }
+
     pub(in crate::mir6502) fn early<T>(&self, f: impl FnOnce(&mut Study) -> T) -> Option<T> {
         self.transaction
             .as_ref()?
@@ -83,6 +89,8 @@ pub(in crate::mir6502) struct Study {
     pub binding: bool,
     core_plan: Option<bool>,
     pub ordinary_plan: Option<bool>,
+    replay: Option<Arc<Choice>>,
+    candidate: Option<Executable>,
     trials: Vec<Attempt>,
     pub guarded: bool,
     selected: Option<usize>,
@@ -162,14 +170,25 @@ fn capture(
     cfg: &Mir6502Config,
     origin: u16,
 ) -> (Study, crate::codegen::CodegenOutput) {
-    let mut trace = Trace::disabled();
+    let (run, out, _) = execute(nir, cfg, origin, Study::default(), Trace::disabled()).unwrap();
+    (run, out)
+}
+
+fn execute(
+    nir: &crate::nir::NirProgram,
+    cfg: &Mir6502Config,
+    origin: u16,
+    study: Study,
+    mut trace: Trace,
+) -> std::result::Result<(Study, crate::codegen::CodegenOutput, Trace), Vec<MirDiagnostic>> {
     trace.planned = true;
     trace.policy = Policy::Estimated;
     trace.transaction = Some(Default::default());
     let state = &trace.transaction.as_ref().unwrap().early;
-    state.replace(Some(Study::default()));
-    let output = mir::generate_request(nir, origin, cfg, Runtime::Standalone, &trace).unwrap();
-    (state.take().unwrap(), output)
+    state.replace(Some(study));
+    let output = mir::generate_request(nir, origin, cfg, Runtime::Standalone, &trace)?;
+    let run = state.take().unwrap();
+    Ok((run, output, trace))
 }
 
 #[test]

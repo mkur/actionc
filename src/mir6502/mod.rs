@@ -684,6 +684,11 @@ fn select_lowered_image(
             let (mir, resume, proof) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
             let mut baseline = finalize_image(nir, mir, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { FinalImage::SharingInput } else { FinalImage::Prepared })?;
             baseline.outline_proof = proof;
+            #[cfg(test)]
+            if trace.fixed_late() {
+                trace.early(|run| run.ordinary_plan = Some(selection::early::current_plan(trace, &baseline.program, origin)));
+                return selection::early::replay::placed(nir, resume, config, origin, runtime, trace);
+            }
             let (mut selected, input) = parameter_homes::select_output(
                 nir, baseline, resume.as_ref(), config, origin, runtime, trace,
             );

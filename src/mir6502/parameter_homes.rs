@@ -52,6 +52,31 @@ pub(super) use lifetimes::verify as verify_lifetimes;
 pub(super) use lifetimes::verify_with_address_control as verify_residence;
 pub(super) use calls::{BoundHomes, ResidenceCalls};
 
+#[cfg(test)]
+pub(super) fn check_replay_installation(input: &MirProgram, output: &MirProgram, trace: &super::trace::Trace)
+    -> Result<(), Vec<MirDiagnostic>> {
+    inventory::check_installation(input, output, trace)
+}
+
+// Run after the request so replay cannot see the ordinary map or its cost.
+#[cfg(test)]
+pub(super) fn verify_replay(
+    old: &SelectedPlacement, proposal: &MirProgram, candidate: &Executable,
+    config: &super::Mir6502Config, core: &super::Mir6502Config, origin: u16, trace: &super::trace::Trace,
+) -> Result<(), Vec<MirDiagnostic>> {
+    let shares = if config.enable_fixed_local_parameter_sharing && config.enable_parameter_home_selection {
+        fixed_sharing::candidates(&old.input, &old.executable.program, &old.executable.memory, trace)
+    } else { Default::default() };
+    let (predicted, stage) = inventory::joint(old, config, core, &shares, origin, trace)
+        .expect("recorded proposal no longer admitted");
+    assert_eq!(stage, "cross-call-homes");
+    assert!(predicted == *proposal, "changed joint assignment");
+    physical::check_entering_homes(old, proposal)?;
+    physical::verify_relocation(&old.executable, candidate, &old.input, proposal)?;
+    assert!(candidate.improves(&old.executable));
+    Ok(())
+}
+
 /// Keep the accepted input paired with the executable, including when a later
 /// proposal fails or the fixed-local comparison chooses the ordinary path.
 pub(super) fn select_output(
