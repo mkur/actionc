@@ -60,7 +60,8 @@ def audit(out):
                 r = pending.pop(parent, None)
                 if r is None:
                     r = record('direct', starts[parent]['purpose'])
-                r.update(emission=a, **dict.fromkeys(LAYOUT, 0))
+                r.update(emission=a, encoded_plan=d['purpose'] == 'encode-resolved-forms',
+                         **dict.fromkeys(LAYOUT, 0))
                 executions[a] = r
         elif k == 'attempt-end' and a in executions:
             executions[a]['status'] = d['status']
@@ -88,6 +89,10 @@ def audit(out):
                 r.update(status='planned', selector_plan_measurements=1)
                 planned[a] = r
             elif site in PLAN:
+                if a not in planned:
+                    r = record('direct', starts[a]['purpose'])
+                    r.update(status='planned')
+                    planned[a] = r
                 assert site not in planned[a]
                 planned[a][site] = 1
             elif site == 'selector_measurement_hits':
@@ -106,7 +111,9 @@ def audit(out):
     assert counts['routines_lowered'] == counts['prefix_hits'] + counts['prefix_executions']
     assert counts['routines_lowered'] == expected['prefix_requests']
     assert all(r['form_selection_passes'] == 1 for r in cores.values())
-    assert all(r['byte_encodings'] == r['layout_solves'] == 1 for r in executions.values())
+    assert all(r['byte_encodings'] == 1 and r['layout_solves'] == int(not r['encoded_plan'])
+               for r in executions.values())
+    assert counts['plan_form_passes'] == counts['plan_layout_solves']
     assert counts['selector_measurement_requests'] == (
         counts['selector_measurement_hits'] + counts['selector_plan_measurements']
         + sum(r['kind'] == 'selector' for r in executions.values()))
@@ -127,7 +134,8 @@ def main():
         records, end = audit(out)
         keys = ('materializations', *CORE, 'selector_measurement_requests',
                 'selector_measurement_hits', *REUSE, 'emission_invocations', *LAYOUT,
-                *PLAN, 'plan_coverage_checks', 'x_plan_unsupported', 'plan_layout_iterations',
+                *PLAN, 'cleanup_plan_measurements', 'inline_plan_readers', 'plan_reuses',
+                'plan_coverage_checks', 'x_plan_unsupported', 'plan_layout_iterations',
                 'plan_relaxation_iterations', 'plan_region_visits', 'plan_dependency_visits',
                 'plan_shortening_trials', 'plan_reselected_blocks')
         counts = Counter(manifest(out)['work'])

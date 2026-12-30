@@ -274,3 +274,28 @@ ACTIONC_EXPERIMENTAL_X_PLAN=1 cargo test --locked --lib -- mir6502::emit::plan::
 ACTIONC_EXPERIMENTAL_X_PLAN=1 cargo test --locked --test mir6502_argument_x_forwarding standalone
 ACTIONC_EXPERIMENTAL_X_PLAN=1 cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test argument_x_forwarding standalone
 ```
+
+## Whole-program form coverage
+
+[Build B](B.json) uses the compile-time setting
+`ACTIONC_MIR6502_SELECTION=plan`. In [the comparison](mechanism.csv) R
+is the instrumented [M](M.json) reference, retaining A's search and writer.
+All nine standalone cases match on the ordered decisions, XEX, diagnostics,
+listing and complete compiled record, including addresses, relocations
+and proofs. No converted request used a sizing walk or fell back. The
+unchanged search still needs these complete solves per compilation.
+
+| Case | Solves at O2 / O3 / Os | R sizing walks | B encodings |
+|---|---:|---:|---:|
+| Practice Mr. Robot | 44 / 44 / 45 | 352 / 352 / 354 | 3 / 3 / 4 |
+| TN | 24 / 24 / 25 | 144 / 144 / 150 | 3 / 3 / 4 |
+| Full Mr. Robot | 44 / 44 / 45 | 376 / 376 / 382 | 3 / 3 / 4 |
+
+All remaining encodings serve linked images. Placement, cleanup, inline
+path inspection and physical-map requests write no bytes. Machine blocks
+use the final PC and a deferred-storage change can reselect affected bodies
+inside a solve. This distinction matters when comparing work and memory.
+Use `compare.py WORK measurement R B --final`, `work.py WORK B --final`,
+`compare.py WORK time R B --rounds 3 --final` and, separately,
+`allocations.py WORK R B`. Timing repeats noisy or slower pairs in
+reverse order, verifying each sample against that build's own saved XEX.

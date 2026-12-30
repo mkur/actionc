@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess as sp
 import sys
+from statistics import median
 
 HERE = Path(__file__).resolve().parent
 PERF = HERE.parent / '6502-compiler-performance'
@@ -48,14 +49,22 @@ def time_pair(work, labels, final, rounds):
     from measure import run_timed
     rows = []
     for case, goal, args in jobs(work, final):
-        for n in range(rounds + 1):
-            for label in labels if n % 2 else labels[::-1]:
-                dest = work/label
-                path = dest/'timed.xex'
-                usage = run_timed(dest/'actionc', args, path)
-                check_bytes(path.read_bytes(), dest/goal/case/'xex')
-                if n:
-                    rows.append(dict(case=case, goal=goal, build=label, round=n, **usage))
+        for reverse in (False, True):
+            order = labels[::-1] if reverse else labels
+            times = {key: [] for key in labels}
+            for n in range(rounds + 1):
+                for label in order if n % 2 else order[::-1]:
+                    dest = work/label
+                    path = dest/'timed.xex'
+                    usage = run_timed(dest/'actionc', args, path)
+                    check_bytes(path.read_bytes(), dest/goal/case/'xex')
+                    if n:
+                        times[label].append(usage['wall_s'])
+                        rows.append(dict(case=case, goal=goal, build=label,
+                                         reverse=int(reverse), round=n, **usage))
+            if (all(max(t) <= min(t)*1.05 for t in times.values())
+                    and median(times[labels[1]]) <= median(times[labels[0]])*1.02):
+                break
     matrix.write(work/('-'.join(labels)+'.csv'), rows)
 
 
@@ -216,9 +225,9 @@ def report(work, labels, final, mode):
             pair.append(r)
             counts = r['work']
             rows.append(dict(build=label, case=case, goal=goal, size=r['size'],
-                             **{k: counts[k] for k in ('materializations', 'pipeline_attempts',
+                             **{k: counts.get(k, 0) for k in ('materializations', 'pipeline_attempts',
                                                         'emission_invocations', 'inner_emission_probes')},
-                             **{k: r['emissions'][k] for k in ('cost', 'physical-map',
+                             **{k: r['emissions'].get(k, 0) for k in ('cost', 'physical-map',
                                 'late-cleanup-cost-and-layout', 'inline-image', 'final-artifact')},
                              decisions=len(r['decisions']), semantic=matrix.digest(out/'decisions.json'),
                              **r['hashes']))
