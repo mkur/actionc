@@ -418,7 +418,7 @@ impl Trace {
     fn can_compete(&self, edit: Edit) -> bool {
         use super::planning::Policy;
         match self.policy {
-            Policy::Strict => false,
+            Policy::Strict | Policy::Estimated => false,
             Policy::Priority | Policy::Goal => self
                 .transaction
                 .as_ref()

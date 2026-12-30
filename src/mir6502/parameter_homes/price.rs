@@ -86,3 +86,46 @@ fn standalone_price_separates_bytes_cycles_and_unavailable_transfers() {
     assert_eq!(access(reg(X), Y, false), None);
     assert_eq!(access(reg(Y), A, true), None);
 }
+
+// Compare like-for-like forms only. Require a Pareto improvement so an
+// unresolved path or a bytes/cycles conflict retains the original ranking.
+pub(super) fn prefer(a: Saving, b: Saving, pressure: Option<(usize, usize)>) -> Option<bool> {
+    if a.unknown != 0 || b.unknown != 0 {
+        return None;
+    }
+    if a.bytes == b.bytes && a.cycles == b.cycles {
+        return pressure.filter(|(x, y)| x != y).map(|(x, y)| x < y);
+    }
+    if a.bytes >= b.bytes && a.cycles >= b.cycles {
+        Some(true)
+    } else if a.bytes <= b.bytes && a.cycles <= b.cycles {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+#[test]
+fn standalone_estimated_order_declines_incomparable_forms() {
+    let a = Saving {
+        bytes: 2,
+        cycles: 3,
+        unknown: 0,
+    };
+    assert_eq!(prefer(a, a, Some((6, 8))), Some(true));
+    assert_eq!(prefer(a, a, None), None);
+    assert_eq!(
+        prefer(
+            a,
+            Saving {
+                bytes: 1,
+                cycles: 4,
+                ..a
+            },
+            None
+        ),
+        None
+    );
+    assert_eq!(prefer(a, Saving { unknown: 1, ..a }, None), None);
+    assert_eq!(prefer(a, Saving::default(), None), Some(true));
+}

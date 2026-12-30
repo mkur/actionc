@@ -17,6 +17,7 @@ pub(in crate::mir6502) enum Policy {
     Priority,
     Goal,
     Strict,
+    Estimated,
 }
 
 impl Policy {
@@ -29,7 +30,7 @@ impl Policy {
     }
 
     pub fn procedures(self) -> bool {
-        self == Self::Strict
+        matches!(self, Self::Strict | Self::Estimated)
     }
 
     pub fn ranked(self) -> bool {
@@ -38,6 +39,7 @@ impl Policy {
 
     pub fn standalone() -> Self {
         match option_env!("ACTIONC_MIR6502_SELECTION") {
+            Some("estimated") => Self::Estimated,
             Some("strict") => Self::Strict,
             Some("budget") => Self::Budget,
             Some("priority") => Self::Priority,

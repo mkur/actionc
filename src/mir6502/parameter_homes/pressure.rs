@@ -93,9 +93,14 @@ fn peak(calls: &Calls, demand: &BTreeMap<RoutineId, usize>) -> Option<usize> {
 }
 
 pub(super) fn estimate(p: &MirProgram) -> Option<usize> {
+    with_assignment(p, None)
+}
+
+pub(super) fn with_assignment(p: &MirProgram, replace: Option<&MirRoutine>) -> Option<usize> {
     let calls = Calls::collect(p);
     let mut demand = BTreeMap::new();
     for r in &p.routines {
+        let r = replace.filter(|other| other.id == r.id).unwrap_or(r);
         if !matches!(r.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry) {
             return None;
         }

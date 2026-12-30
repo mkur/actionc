@@ -151,7 +151,24 @@ impl Requests {
         }
         let leaf = benefit(input, actual, &alternative);
         let cross = benefit(input, actual, candidate);
-        let prefer_frame = !changed || leaf > cross;
+        let mut prefer_frame = !changed || leaf > cross;
+        if changed && trace.policy == crate::mir6502::selection::planning::Policy::Estimated {
+            let frame = price::estimate(input, actual, &alternative);
+            let across = price::estimate(input, actual, candidate);
+            let pressure = if frame == across && frame.unknown == 0 {
+                let peak = |r: &MirRoutine| pressure::with_assignment(input, Some(r));
+                peak(&alternative).zip(peak(candidate))
+            } else {
+                None
+            };
+            if let Some(prediction) = price::prefer(frame, across, pressure) {
+                trace.count("procedure_estimated_orders", 1);
+                if prefer_frame != prediction {
+                    trace.count("procedure_estimated_changes", 1);
+                }
+                prefer_frame = prediction;
+            }
+        }
         trace.event("home-conflict", || {
             serde_json::json!({
                 "routine":retained.id.0, "frame_estimate":leaf,"cross_estimate":cross,
@@ -230,9 +247,19 @@ pub(super) fn check_installation(
         if planned.frame.parameter_homes.is_none() && planned.frame.local_homes.is_none() {
             continue;
         }
-        if trace.policy.procedures() && !trace.transaction.as_ref().unwrap()
-            .reservations.borrow().allows(planned) {
-            return Err(vec![MirDiagnostic::routine(&planned.name, "home overlaps mandatory reservation")]);
+        if trace.policy.procedures()
+            && !trace
+                .transaction
+                .as_ref()
+                .unwrap()
+                .reservations
+                .borrow()
+                .allows(planned)
+        {
+            return Err(vec![MirDiagnostic::routine(
+                &planned.name,
+                "home overlaps mandatory reservation",
+            )]);
         }
         let expected = &planned.frame;
         if !by_id.get(&planned.id).is_some_and(|r| {
