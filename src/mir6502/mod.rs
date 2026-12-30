@@ -293,12 +293,14 @@ fn finish_materialization(
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
     staging_routines: &BTreeSet<RoutineId>,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
-    let baseline = begin_materialization(baseline, config, origin, runtime, trace, preservation, staging_routines)?;
+    let baseline = begin_materialization(
+        LateProgram::new(baseline, origin), config, runtime, trace, preservation, staging_routines,
+    )?;
     finish_late_selectors(baseline, config, runtime, trace, preservation)
 }
 
 fn begin_materialization(
-    baseline: MirProgram, config: &Mir6502Config, origin: u16, runtime: crate::runtime::Runtime,
+    baseline: LateProgram, config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
     staging_routines: &BTreeSet<RoutineId>,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
@@ -309,9 +311,8 @@ fn begin_materialization(
     use selection::transaction::Edit;
     if !trace.replaying_late() {
         preservation.start_history(trace);
-        preservation.begin(&baseline);
+        preservation.begin(baseline.program());
     }
-    let baseline = LateProgram::new(baseline, origin);
     let baseline = if trace.may_try(Edit::Late(Family::RecordBases)) && config.enable_peepholes && config.enable_record_base_reuse {
         preservation.select_late(config, trace, Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RecordBases))))?
     } else {

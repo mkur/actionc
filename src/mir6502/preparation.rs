@@ -351,22 +351,28 @@ pub(super) fn finish_resume(
     nir: &crate::nir::NirProgram, resume: &Resume, program: MirProgram, config: &Mir6502Config,
     origin: u16, runtime: crate::runtime::Runtime, trace: &super::trace::Trace,
 ) -> Result<Executable, Vec<super::MirDiagnostic>> {
+    finish_bound_resume(nir, resume, super::LateProgram::new(program, origin), config, runtime, trace)
+}
+
+fn finish_bound_resume(
+    nir: &crate::nir::NirProgram, resume: &Resume, program: super::LateProgram, config: &Mir6502Config,
+    runtime: crate::runtime::Runtime, trace: &super::trace::Trace,
+) -> Result<Executable, Vec<super::MirDiagnostic>> {
     let mut preservation = super::late_cleanup::preservation::Preservation::new(
         config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || super::branch_sharing::enabled(config)),
     );
     preservation.counters = resume.core.counters.clone().for_runtime(runtime);
-    finish_late(nir, resume, program, config, origin, runtime, trace, preservation)
+    finish_late(nir, resume, program, config, runtime, trace, preservation)
 }
 
 pub(super) fn finish_late(
-    nir: &crate::nir::NirProgram, resume: &Resume, program: MirProgram, config: &Mir6502Config,
-    origin: u16, runtime: crate::runtime::Runtime, trace: &super::trace::Trace,
+    nir: &crate::nir::NirProgram, resume: &Resume, program: super::LateProgram, config: &Mir6502Config,
+    runtime: crate::runtime::Runtime, trace: &super::trace::Trace,
     mut preservation: super::late_cleanup::preservation::Preservation,
 ) -> Result<Executable, Vec<super::MirDiagnostic>> {
     let program = super::begin_materialization(
         program,
         config,
-        origin,
         runtime,
         trace,
         &mut preservation,

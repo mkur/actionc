@@ -249,9 +249,8 @@ impl Trace {
         let result = preparation::finish_late(
             nir,
             resume,
-            baseline.program.clone(),
+            crate::mir6502::LateProgram::new(baseline.program.clone(), origin),
             config,
-            origin,
             runtime,
             self,
             history,

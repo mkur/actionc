@@ -3,7 +3,7 @@
 use super::*;
 use crate::mir6502::{
     analysis::known_callees::MirKnownCalleeSummaries as Summaries, materialize,
-    pre_emission::PreEmission, trace::Trace, verify,
+    pre_emission::{LateProgram, PreEmission}, trace::Trace, verify,
 };
 
 pub(in crate::mir6502) fn place_leaf(
@@ -149,14 +149,15 @@ pub(in crate::mir6502) fn bind_initial(
     }
     #[cfg(test)]
     trace.early(|run| run.bound_core = Some(core.clone()));
-    let bound = PreEmission::after_resolution(&core, origin, trace)?;
+    let core = LateProgram::new(core, origin);
+    let bound = core.after_resolution(trace)?;
     #[cfg(test)]
     trace.inject_failure("allocated")?;
     if option_env!("ACTIONC_VERIFY_PROCEDURES") == Some("1") {
         let mut input = checkpoint.input.clone();
         input.program = candidate.clone();
         let fresh = resume_resolved(None, input, origin, runtime, &Trace::disabled(), false)?;
-        assert_eq!(core, fresh);
+        assert_eq!(core.program(), &fresh);
         trace.count("fixed_procedure_bindings_checked", 1);
     }
     #[cfg(test)]
@@ -164,14 +165,14 @@ pub(in crate::mir6502) fn bind_initial(
         let mut input = checkpoint.input.clone();
         input.program = candidate.clone();
         let fresh = resume_resolved(None, input, origin, runtime, &Trace::disabled(), false)?;
-        assert!(core == fresh, "changed procedure assignment");
-        Some(fresh)
+        assert!(core.program() == &fresh, "changed procedure assignment");
+        Some(core.proposal(fresh))
     } else {
         None
     };
     #[cfg(test)]
     let bound = match &replacement {
-        Some(fresh) => PreEmission::new(fresh, origin),
+        Some(fresh) => fresh.view(),
         None => bound,
     };
     // Unlike the isolated leaf substitution above, rebind_procedures
@@ -181,9 +182,9 @@ pub(in crate::mir6502) fn bind_initial(
     if trace.counting() {
         let _phase = crate::mir6502::analysis::known_callees::census::phase("diagnostic");
         let old=Summaries::analyze_for_rewriting(&checkpoint.output);
-        let new=Summaries::analyze_for_rewriting(&core);
-        if !old.entry_inputs_preserved_by(&core,&new)
-            || old.contracts_preserved_by(&core,&new).is_err() {
+        let new=Summaries::analyze_for_rewriting(core.program());
+        if !old.entry_inputs_preserved_by(core.program(),&new)
+            || old.contracts_preserved_by(core.program(),&new).is_err() {
             trace.count("procedure_binding_contract_refreshes",1);
         }
     }
@@ -200,8 +201,8 @@ pub(in crate::mir6502) fn bind_initial(
     #[cfg(test)]
     trace.inject_failure("symbolic")?;
     let reference = tx.plans.replace(vec![plan]);
-    let trial = if materialize::inlining::replay::validate(&core, origin, trace) {
-        finish_resume(nir, resume, core, config, origin, runtime, trace)
+    let trial = if materialize::inlining::replay::validate(core.program(), origin, trace) {
+        finish_bound_resume(nir, resume, core, config, runtime, trace)
     } else {
         Err(reject("changed inline paths"))
     };

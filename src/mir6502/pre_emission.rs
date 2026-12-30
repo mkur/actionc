@@ -59,6 +59,29 @@ impl LateProgram {
         self.evidence.verified.get()
     }
 
+    /// Post-materialization always has its own verdict. Only the normal
+    /// binding context can share pre-emission verification with late edits.
+    pub fn after_resolution(
+        &self,
+        trace: &super::trace::Trace,
+    ) -> Result<PreEmission<'_>, Vec<MirDiagnostic>> {
+        let homes = super::parameter_homes::BoundHomes::new(self.program(), self.origin, trace);
+        verify::verify_with_binding_phase(
+            self.program(),
+            MirPhase::PostMaterialization,
+            true,
+            self.origin,
+            homes.as_deref(),
+        )?;
+        if homes.is_some() {
+            let mut input = PreEmission::new(self.program(), self.origin);
+            input.homes = homes;
+            Ok(input)
+        } else {
+            Ok(self.view())
+        }
+    }
+
     pub fn view(&self) -> PreEmission<'_> {
         PreEmission {
             program: &self.program,
@@ -98,16 +121,6 @@ impl<'a> PreEmission<'a> {
             homes: None,
             evidence: InputEvidence::Local(Evidence::default()),
         }
-    }
-
-    /// Post-materialization and pre-emission check the same resolved,
-    /// immutable candidate. Each verifier still checks its own phase.
-    pub fn after_resolution(program: &'a MirProgram, origin: u16, trace: &super::trace::Trace)
-        -> Result<Self, Vec<MirDiagnostic>> {
-        let mut input = Self::new(program, origin);
-        input.homes = super::parameter_homes::BoundHomes::new(program, origin, trace);
-        verify::verify_with_binding_phase(program, MirPhase::PostMaterialization, true, origin, input.homes.as_deref())?;
-        Ok(input)
     }
 
     pub fn program(&self) -> &'a MirProgram {
@@ -201,15 +214,55 @@ mod tests {
     use super::*;
     use crate::mir6502::{ir::*, materialize};
 
-    #[test]
-    fn only_the_selected_owner_carries_successful_verification_and_layout() {
-        let p = MirProgram {
+    fn empty() -> MirProgram {
+        MirProgram {
             statics: vec![],
             globals: vec![],
             routines: vec![],
             machine_blocks: vec![],
             runtime_helpers: vec![],
+        }
+    }
+
+    #[test]
+    fn standalone_bound_owner_keeps_phase_and_home_contexts_separate() {
+        use crate::mir6502::{
+            selection::{persistent::Strategy, planning::Policy},
+            trace::Trace,
         };
+        for homes in [Strategy::Off, Strategy::Reuse, Strategy::Shadow] {
+            let mut trace = Trace::disabled();
+            trace.policy = Policy::Strict;
+            trace.transaction = Some(Default::default());
+            std::rc::Rc::get_mut(trace.transaction.as_mut().unwrap())
+                .unwrap()
+                .persistence
+                .homes = homes;
+            let owner = LateProgram::new(empty(), 0x3000);
+            let before = VERIFICATIONS.get();
+            let bound = owner.after_resolution(&trace).unwrap();
+            assert!(
+                !owner.verified(),
+                "post-materialization is a different phase"
+            );
+            bound.verify().unwrap();
+            bound.verify().unwrap();
+            assert_eq!(VERIFICATIONS.get(), before + 1);
+            drop(bound);
+            assert_eq!(owner.verified(), homes == Strategy::Off);
+            owner.view().verify().unwrap();
+            assert_eq!(
+                VERIFICATIONS.get(),
+                before + 1 + usize::from(homes != Strategy::Off)
+            );
+            assert!(!owner.proposal(owner.program().clone()).verified());
+            assert!(!LateProgram::new(owner.into_program(), 0x3200).verified());
+        }
+    }
+
+    #[test]
+    fn only_the_selected_owner_carries_successful_verification_and_layout() {
+        let p = empty();
         let input = PreEmission::new(&p, 0x3000);
         assert!(!input.evidence().verified.get());
         let before = VERIFICATIONS.get();
