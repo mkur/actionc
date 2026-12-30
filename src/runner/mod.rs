@@ -773,7 +773,7 @@ fn print_help() {
          \x20                  [--no-run] [--out-atr <file.atr>] [--keep]\n\
          \x20                  <file.act>\n\
          \x20     actionc-run --version\n\n\
-         The default is --runtime standalone, also selected by --no-cart.\n\
+         Defaults: --mode mir6502 and --runtime standalone. --no-cart also selects standalone.\n\
          Use --runtime cart for the bundled Action! cartridge or --cart <path>\n\
          to supply a cartridge and select its runtime."
     );

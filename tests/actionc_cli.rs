@@ -342,7 +342,7 @@ fn compiles_object_and_listing_in_one_invocation() {
     let listing_text = fs::read_to_string(&listing).expect("read listing");
     assert!(listing_text.contains("PROC Main"));
     assert!(listing_text.contains("; Runtime: standalone"));
-    assert!(listing_text.contains("JSR.A proc_resident_PrintE"));
+    assert!(listing_text.contains("JMP.A proc_resident_PrintE"));
     assert!(listing_text.contains("ORG $02E2"));
 
     let emitted = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
@@ -475,7 +475,7 @@ fn source_configuration_annotations_drive_bare_actionc() {
     let object = temp.path().join("annotated-default.com");
     fs::write(
         &source,
-        ";@actionc profile modern\n;@actionc backend mir6502\nPROC Main()\nRETURN\n",
+        ";@actionc backend classic\nPROC Main()\n  PrintE(\"classic\")\nRETURN\n",
     )
     .expect("write annotated source");
 
@@ -495,7 +495,7 @@ fn source_configuration_annotations_drive_bare_actionc() {
         .arg("--profile")
         .arg("modern")
         .arg("--backend")
-        .arg("mir6502")
+        .arg("classic")
         .arg("--emit-load")
         .arg(&source)
         .output()
@@ -666,6 +666,7 @@ fn invalid_profile_backend_combination_remains_a_configuration_error() {
     let temp = TestDir::new();
     let object = temp.path().join("invalid.com");
     let output = Command::new(env!("CARGO_BIN_EXE_actionc"))
+        .args(["--profile", "legacy"])
         .arg("--backend")
         .arg("mir6502")
         .arg("--output")

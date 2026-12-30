@@ -761,23 +761,13 @@ fn source_annotations_fill_defaults_but_do_not_override_an_explicit_mode() {
     let source = write_source(
         &temp,
         "annotated.act",
-        ";@actionc profile modern\n;@actionc backend mir6502\nPROC Main()\nRETURN\n",
+        ";@actionc backend classic\nPROC Main() PrintE(\"classic\") RETURN\n",
     );
-
-    let implicit = compile_file(&source, &CompileOptions::default()).expect("compile annotations");
-    let explicit_mir = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502))
-        .expect("compile explicit MIR6502");
-    assert_eq!(implicit.object_bytes(), explicit_mir.object_bytes());
-
-    let explicit_compatibility = compile_file(
-        &source,
-        &CompileOptions::for_mode(CompileMode::Compatibility),
-    )
-    .expect("compile explicit compatibility");
-    assert_eq!(
-        explicit_compatibility.object_bytes(),
-        baseline_object(&source, CompileMode::Compatibility)
-    );
+    let implicit = compile_file(&source, &CompileOptions::default()).unwrap();
+    let classic = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized)).unwrap();
+    let mir = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502)).unwrap();
+    assert_eq!(implicit, classic);
+    assert_ne!(implicit.object_bytes(), mir.object_bytes());
 }
 
 #[test]

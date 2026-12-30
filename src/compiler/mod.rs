@@ -31,10 +31,11 @@ pub use diagnostics::{
     CompileError, CompileErrorKind, CompilerDiagnostic, CompilerPhase, DiagnosticSite,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum CompileMode {
     Compatibility,
     Optimized,
+    #[default]
     Mir6502,
 }
 
@@ -115,10 +116,11 @@ pub(crate) struct CompileRequest {
 
 impl Default for CompileRequest {
     fn default() -> Self {
+        let (profile, backend) = mode_profile_backend(CompileMode::default());
         Self {
-            profile: CodegenProfile::Compat,
+            profile,
             profile_explicit: false,
-            backend: Backend::Classic,
+            backend,
             backend_explicit: false,
             runtime: Runtime::default(),
             runtime_explicit: false,
@@ -195,6 +197,8 @@ impl CompileOptions {
         self
     }
 
+    /// The explicit mode, if any. With no override, source settings take
+    /// precedence over the default Atari mode.
     pub fn mode(&self) -> Option<CompileMode> {
         self.mode
     }
@@ -713,27 +717,22 @@ fn resolve_request(
     root_source: &str,
     request: &CompileRequest,
 ) -> Result<ResolvedCompileRequest, CompileError> {
-    let mut profile = request.profile;
-    let mut backend = request.backend;
-    let mut target = request.target;
     let settings = settings::SourceSettings::parse(source);
-    if !request.profile_explicit {
-        profile = settings.profile.unwrap_or(profile);
+    let target = if request.target_explicit {
+        request.target
+    } else {
+        settings.target.unwrap_or(request.target)
+    };
+    if !request.backend_explicit && settings.backend == Some(settings::BackendSetting::Mir68k) {
+        return Err(CompileError::configuration(
+            "MIR68K requires the native compiler API or --target motorola-68000 CLI path",
+        ));
     }
-    if !request.target_explicit {
-        target = settings.target.unwrap_or(target);
-    }
-    if !request.backend_explicit {
-        match settings.backend {
-            Some(settings::BackendSetting::Atari(selected)) => backend = selected,
-            Some(settings::BackendSetting::Mir68k) => {
-                return Err(CompileError::configuration(
-                    "MIR68K requires the native compiler API or --target motorola-68000 CLI path",
-                ));
-            }
-            None => {}
-        }
-    }
+    let (profile, backend) = settings.profile_backend(
+        target,
+        request.profile_explicit.then_some(request.profile),
+        request.backend_explicit.then_some(request.backend),
+    );
 
     if profile == CodegenProfile::Compat && backend == Backend::Mir6502 {
         return Err(CompileError::configuration(

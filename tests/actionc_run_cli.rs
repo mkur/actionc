@@ -168,7 +168,7 @@ fn no_cart_writes_the_compiler_object_directly_as_ar0() {
         .expect("find PROGRAM.AR0");
     let compiled = compile_file(
         standalone_minimal(),
-        &CompileOptions::default().with_runtime(Runtime::Standalone),
+        &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
     )
     .expect("compile expected standalone object");
 
@@ -243,7 +243,7 @@ fn default_and_explicit_standalone_write_the_same_program_directly_as_ar0() {
         .expect("find PROGRAM.AR0");
     let compiled = compile_file(
         hello_world(),
-        &CompileOptions::default().with_runtime(Runtime::Standalone),
+        &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
     )
     .expect("compile expected standalone object");
 
@@ -548,6 +548,59 @@ fn keep_retains_and_reports_the_complete_run_directory() {
 }
 
 #[test]
+fn unannotated_atari_programs_default_to_modern_mir6502_across_tools() {
+    let temp = TestDir::new();
+    let source = temp.path().join("modern.act");
+    fs::write(&source, "PROC Main() LET value=42 PrintCE(value) RETURN").unwrap();
+    let expected = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502)).unwrap();
+    assert_eq!(
+        compile_file(&source, &CompileOptions::default()).unwrap(),
+        expected
+    );
+
+    let run = |bin: &str, args: &[&str]| {
+        let out = Command::new(bin)
+            .current_dir(temp.path())
+            .args(args)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    run(env!("CARGO_BIN_EXE_actionc"), &[]);
+    assert_eq!(
+        fs::read(temp.path().join("modern.xex")).unwrap(),
+        expected.object_bytes()
+    );
+    let emit = env!("CARGO_BIN_EXE_actionc-emit");
+    assert_eq!(run(emit, &["--emit-load"]), expected.object_bytes());
+    run(env!("CARGO_BIN_EXE_actionc-run"), &["--no-run", "-O2"]);
+    let disk = AtrImage::from_bytes(fs::read(temp.path().join("modern.atr")).unwrap()).unwrap();
+    assert_eq!(
+        disk.read_file_named("PROGRAM.AR0").unwrap().unwrap(),
+        expected.object_bytes()
+    );
+
+    let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_optimization_goal(actionc::compiler::OptimizationGoal::Size)
+        .with_integer_card_output(true)
+        .with_initial_error_handler_exits(false);
+    let optimized = compile_file(&source, &options).unwrap();
+    let flags = [
+        "-Os",
+        "--integer-card-output",
+        "--initial-error-handler-may-return",
+        "--emit-load",
+    ];
+    assert_eq!(run(emit, &flags), optimized.object_bytes());
+}
+
+#[test]
 fn optimization_goal_reaches_compiler_runner_and_inspection() {
     use actionc::compiler::OptimizationGoal::{Balanced, Size, Speed};
     let temp = TestDir::new();
@@ -653,7 +706,8 @@ fn explicit_goals_reject_conflicts_unsupported_routes_and_unused_requests() {
     assert!(
         compile_file(
             &src,
-            &CompileOptions::default().with_optimization_goal(OptimizationGoal::Balanced)
+            &CompileOptions::for_mode(CompileMode::Compatibility)
+                .with_optimization_goal(OptimizationGoal::Balanced)
         )
         .is_err()
     );
@@ -672,7 +726,7 @@ fn explicit_goals_reject_conflicts_unsupported_routes_and_unused_requests() {
         );
     };
     let compiler = env!("CARGO_BIN_EXE_actionc");
-    reject(compiler, &["-Os"]);
+    reject(compiler, &["--mode", "compatibility", "-Os"]);
     reject(compiler, &["--mode", "optimized", "-O2"]);
     reject(compiler, &["--target", "motorola-68000", "-O3"]);
     for flags in [
