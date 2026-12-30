@@ -663,6 +663,8 @@ fn select<const OPTIMIZE_TRIALS: bool>(
     let mut caller_growth = BTreeMap::<(RoutineId, bool), usize>::new();
     let mut program_growth = [0; 2];
     for (caller_id, callee_id, count) in groups {
+        use crate::mir6502::selection::{Family, transaction::Edit};
+        trace.discovered(Edit::Core(Family::Inline));
         let requested = census.leaves[&callee_id].routine.inline.requested();
         let policy = usize::from(requested);
         stats.record_many(caller_id, "leaf-inline-candidate", count);
@@ -733,6 +735,14 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 );
                 continue;
             }
+        }
+        // Expansion changes the caller CFG and can change helper selection.
+        // Each group needs its own path and growth evidence.
+        if !trace.may_try(Edit::Core(Family::Inline)) {
+            stats.record_many(caller_id, "leaf-inline-blocked-budget", count);
+            report_decision(&mut stats, &current, caller_id, callee_id,
+                "declined-request-budget", None, None);
+            continue;
         }
         let mut candidate = current.clone();
         let mut expansion = expand_planned(&mut candidate.routines[caller_index], leaf, plan.as_ref())?;
