@@ -431,9 +431,6 @@ impl Trace {
         let child = self.child(stage, "pipeline-attempt");
         child.count("pipeline_attempts", 1);
         let result = f(&child);
-        if let Ok(winner) = &result {
-            child.retain_measurement(winner.borrow());
-        }
         child.finish_attempt(
             stage, result.as_ref().ok().map(|p| p.borrow()),
             if result.is_ok() { "returned" } else { "failed" },

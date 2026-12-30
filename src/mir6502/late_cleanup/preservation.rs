@@ -73,6 +73,47 @@ impl Preservation {
                 == Some(program)
     }
 
+    /// A later edit can move a physical observation of an earlier winner.
+    /// Keep the old owner until every witness has seen this exact layout.
+    pub fn select_late(
+        &mut self,
+        config: &Mir6502Config,
+        trace: &Trace,
+        family: Family,
+        before: crate::mir6502::pre_emission::LateProgram,
+        select: impl FnOnce(crate::mir6502::pre_emission::LateProgram)
+            -> Result<crate::mir6502::pre_emission::LateProgram, Vec<MirDiagnostic>>,
+    ) -> Result<crate::mir6502::pre_emission::LateProgram, Vec<MirDiagnostic>> {
+        use crate::mir6502::{emit, selection::transaction::Edit};
+        if !trace.policy.regional() {
+            return self.select(family, before, select);
+        }
+        self.enabled = true;
+        let t = trace.for_edit(Edit::Late(family));
+        let result = self.select_with_history(family, before, |input, history| {
+            let previous = history.selected().expect("tracked late input");
+            let trial = select(input)?;
+            if trial.program() == previous {
+                return Ok(trial);
+            }
+            let view = trial.view();
+            let valid = emit::cleanup_plan(&view, &history.references(previous), &t)
+                .is_ok_and(|(summary, _)| {
+                    let mut memory = summary.physical_memory;
+                    memory.protect_execution_ranges(summary.source_ranges.into_iter()
+                        .map(|r| (r.start, r.end)).collect());
+                    history.validate(&memory, None, config, trial.origin(), &t).is_ok()
+                });
+            if !valid {
+                t.count("regional_invalidations", 1);
+                return Ok(trial.proposal(previous.clone()));
+            }
+            Ok(trial)
+        })?;
+        t.retain_measurement(result.program());
+        Ok(result)
+    }
+
     pub fn select<P: std::borrow::Borrow<MirProgram>>(
         &mut self,
         family: Family,

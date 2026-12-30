@@ -273,7 +273,7 @@ mod tests {
 impl Trace {
     fn local_edit(&self, edit: Edit) -> bool {
         self.policy.regional() && matches!(edit,
-            Edit::Late(preservation::Family::ArgumentXForwarding))
+            Edit::Late(preservation::Family::RecordBases | preservation::Family::ArgumentXForwarding))
     }
 
     // Only the owning selector can advance the entering choice. A measurement

@@ -284,13 +284,13 @@ fn finish_materialization(
     preservation.begin(&baseline);
     let baseline = LateProgram::new(baseline, origin);
     let baseline = if trace.may_try(Edit::Late(Family::RecordBases)) && config.enable_peepholes && config.enable_record_base_reuse {
-        preservation.select(Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RecordBases))))?
+        preservation.select_late(config, trace, Family::RecordBases, baseline, |baseline| materialize::record_bases::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RecordBases))))?
     } else {
         trace.skipped("record-base-reuse", "disabled-or-ineligible");
         baseline
     };
     let baseline = if trace.may_try(Edit::Late(Family::RegisterCopies)) && config.enable_peepholes && config.enable_register_copy_forwarding {
-        preservation.select(Family::RegisterCopies, baseline, |baseline| materialize::register_copies::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RegisterCopies))))?
+        preservation.select_late(config, trace, Family::RegisterCopies, baseline, |baseline| materialize::register_copies::select_costed_traced(baseline, config, true, &trace.for_edit(Edit::Late(Family::RegisterCopies))))?
     } else {
         trace.skipped("register-copy-forwarding", "disabled-or-ineligible");
         baseline
@@ -299,7 +299,7 @@ fn finish_materialization(
         && (config.enable_pointer_call_retention || config.enable_pointer_loop_retention)
     {
         let counters = preservation.counters.clone();
-        preservation.select(Family::PointerRetention, baseline, |baseline| {
+        preservation.select_late(config, trace, Family::PointerRetention, baseline, |baseline| {
             materialize::pointer_retention::select_costed_traced(baseline, config, true, &counters, &trace.for_edit(Edit::Late(Family::PointerRetention)))
         })?
     } else {
@@ -307,7 +307,7 @@ fn finish_materialization(
         baseline
     };
     let baseline = if trace.may_try(Edit::Late(Family::PointerPromotion)) && config.enable_peepholes && config.enable_pointer_promotion {
-        preservation.select(Family::PointerPromotion, baseline, |baseline| materialize::pointer_retention::select_promotion_costed_traced(
+        preservation.select_late(config, trace, Family::PointerPromotion, baseline, |baseline| materialize::pointer_retention::select_promotion_costed_traced(
             baseline, config, true, &trace.for_edit(Edit::Late(Family::PointerPromotion)),
         ))?
     } else {
@@ -315,7 +315,7 @@ fn finish_materialization(
         baseline
     };
     let baseline = if trace.may_try(Edit::Late(Family::ArgumentStaging)) && !staging_routines.is_empty() {
-        preservation.select(Family::ArgumentStaging, baseline, |baseline| materialize::argument_staging::select_costed_traced(
+        preservation.select_late(config, trace, Family::ArgumentStaging, baseline, |baseline| materialize::argument_staging::select_costed_traced(
             baseline,
             config,
             runtime,
@@ -327,7 +327,7 @@ fn finish_materialization(
         baseline
     };
     let baseline = if trace.may_try(Edit::Late(Family::PointerBytePlusOne)) && config.enable_peepholes && config.enable_pointer_byte_plus_one_fusion {
-        preservation.select(Family::PointerBytePlusOne, baseline, |baseline| materialize::pointer_byte_plus_one::select_costed_traced(
+        preservation.select_late(config, trace, Family::PointerBytePlusOne, baseline, |baseline| materialize::pointer_byte_plus_one::select_costed_traced(
             baseline, config, runtime, &trace.for_edit(Edit::Late(Family::PointerBytePlusOne)),
         ))?
     } else {
@@ -335,7 +335,7 @@ fn finish_materialization(
         baseline
     };
     let baseline = if trace.may_try(Edit::Late(Family::PointerLoadSharing)) && config.enable_peepholes && config.enable_pointer_load_sharing {
-        preservation.select(Family::PointerLoadSharing, baseline, |baseline| materialize::pointer_load_sharing::select_costed_traced(
+        preservation.select_late(config, trace, Family::PointerLoadSharing, baseline, |baseline| materialize::pointer_load_sharing::select_costed_traced(
             baseline, config, runtime, &trace.for_edit(Edit::Late(Family::PointerLoadSharing)),
         ))?
     } else {
@@ -343,7 +343,7 @@ fn finish_materialization(
         baseline
     };
     let baseline = if trace.may_try(Edit::Late(Family::ArgumentXForwarding)) && config.enable_peepholes && config.enable_argument_x_forwarding {
-        preservation.select(Family::ArgumentXForwarding, baseline, |baseline| materialize::argument_staging::select_x_forwarding_costed_traced(
+        preservation.select_late(config, trace, Family::ArgumentXForwarding, baseline, |baseline| materialize::argument_staging::select_x_forwarding_costed_traced(
             baseline, config, runtime, &trace.for_edit(Edit::Late(Family::ArgumentXForwarding)),
         ))?
     } else {
@@ -351,7 +351,7 @@ fn finish_materialization(
         baseline
     };
     let baseline = if trace.may_try(Edit::Late(Family::WordLoadSharing)) && config.enable_peepholes && config.enable_word_load_sharing {
-        preservation.select(Family::WordLoadSharing, baseline, |baseline| materialize::word_load_sharing::select_costed_traced(
+        preservation.select_late(config, trace, Family::WordLoadSharing, baseline, |baseline| materialize::word_load_sharing::select_costed_traced(
             baseline, config, runtime, &trace.for_edit(Edit::Late(Family::WordLoadSharing)),
         ))?
     } else {
@@ -361,7 +361,7 @@ fn finish_materialization(
     let baseline = if trace.may_try(Edit::Late(Family::ConstantSelection)) && config.enable_peepholes && config.enable_branchless_constant_selection
         && baseline.program().routines.iter().any(analysis::constant_selection::possible)
     {
-        preservation.select(Family::ConstantSelection, baseline, |baseline| {
+        preservation.select_late(config, trace, Family::ConstantSelection, baseline, |baseline| {
             materialize::constant_selection::select(baseline, config, &trace.for_edit(Edit::Late(Family::ConstantSelection)))
         })
     } else {
