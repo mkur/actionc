@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Plan {
+    pub growth: BTreeMap<RoutineId, i64>,
     copies: BTreeMap<(RoutineId, RoutineId), MirRoutine>,
     helpers: BTreeMap<RoutineId, Vec<MirRuntimeHelper>>,
     pub graph: Calls,
@@ -25,6 +26,11 @@ impl Plan {
             }
         }
         Self {
+            growth: input
+                .routines
+                .iter()
+                .map(|r| (r.id, Self::growth(r)))
+                .collect(),
             copies: Default::default(),
             helpers: input
                 .routines
@@ -35,6 +41,26 @@ impl Plan {
             reserved: input.declared_zero_page(),
             captures: candidates,
         }
+    }
+
+    // Per-site estimate before layout. Charge cloned operations and
+    // potential temporary traffic, credit JSR and direct argument capture.
+    // The callee is retained even on its last direct use.
+    fn growth(r: &MirRoutine) -> i64 {
+        let ops: i64 = r
+            .blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .map(|op| match op {
+                MirOp::Move { .. } => 1,
+                MirOp::LoadImm { .. } => 2,
+                MirOp::RuntimeHelper { .. } | MirOp::Call { .. } => 6,
+                _ => 3,
+            })
+            .sum();
+        ops + r.temps.len() as i64 + 2 * r.blocks.len().saturating_sub(1) as i64
+            - 3
+            - 3 * r.frame.params.len() as i64
     }
 
     fn helpers(r: &MirRoutine) -> Vec<MirRuntimeHelper> {
@@ -54,6 +80,7 @@ impl Plan {
     pub fn copied(&mut self, caller: &MirRoutine, callee: &MirRoutine) -> (usize, usize) {
         self.copies.insert((caller.id, callee.id), callee.clone());
         self.graph.replace(caller);
+        self.growth.insert(caller.id, Self::growth(caller));
         self.helpers.insert(caller.id, Self::helpers(caller));
         if self.captures.contains_key(&caller.id)
             || materialize::captured_comparisons::eligible(caller)

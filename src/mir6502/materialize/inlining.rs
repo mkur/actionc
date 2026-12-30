@@ -712,6 +712,23 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             continue;
         }
         let leaf = &census.leaves[&callee_id];
+        if trace.policy.procedures() && !requested {
+            let prediction = trace.transaction.as_ref().unwrap()
+                .schedule.borrow().growth.get(&callee_id).copied();
+            let limit = if config.optimization_goal == OptimizationGoal::Size { 0 }
+                else { growth_budget(config.optimization_goal,false).site as i64 };
+            let skip = trace.policy == crate::mir6502::selection::planning::Policy::Estimated
+                && prediction.is_some_and(|p|p>limit);
+            trace.event("procedure-call-prediction",||serde_json::json!({
+                "caller":caller_id.0,"callee":callee_id.0,"sites":count,
+                "growth_per_site":prediction,"limit":limit,"skipped":skip
+            }));
+            if skip {
+                trace.count("procedure_call_predictions_declined",1);
+                report_decision(&mut stats,&current,caller_id,callee_id,"declined-estimate",None,None);
+                continue;
+            }
+        }
         let mut plan = (config.enable_peepholes && config.enable_boolean_returns)
             .then(|| direct::plan(&current.routines[caller_index], leaf)).flatten();
         if let Some(plan) = &mut plan {
