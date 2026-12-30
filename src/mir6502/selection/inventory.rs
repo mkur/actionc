@@ -16,6 +16,7 @@ struct Offer {
 pub(super) struct Inventory {
     requests: RefCell<Vec<Offer>>,
     closed: Cell<bool>,
+    chosen: Cell<Option<Edit>>,
 }
 
 impl Trace {
@@ -117,5 +118,74 @@ impl Trace {
                 "patched_bytes":matches!(p.edit,Edit::Outline|Edit::Sharing|Edit::Rotation)
             }));
         }
+        if self.policy.ranked() {
+            let priority = self.policy == super::planning::Policy::Priority;
+            let selected = choose(&requests, config.optimization_goal, priority);
+            inventory.chosen.set(selected);
+            self.event("comparison-choice", || {
+                serde_json::json!({
+                    "edit":selected.map(|e|format!("{e:?}")), "placement_priority":priority,
+                    "goal":format!("{:?}",config.optimization_goal)
+                })
+            });
+        }
     }
+}
+
+impl Inventory {
+    pub(super) fn selected(&self, edit: Edit) -> bool {
+        if self.closed.get() {
+            self.chosen.get() == Some(edit)
+        } else {
+            edit == Edit::Placement
+        }
+    }
+}
+
+use crate::compiler::OptimizationGoal;
+
+/// Input order is the fixed producer order. An unknown saving cannot be
+/// compared to zero. Retain the earlier producer on ties and incomparability.
+fn choose(requests: &[Offer], goal: OptimizationGoal, priority: bool) -> Option<Edit> {
+    if priority && requests.iter().any(|r| r.edit == Edit::Placement) {
+        return Some(Edit::Placement);
+    }
+    let better = |a: &Offer, b: &Offer| {
+        let bytes = a.bytes.zip(b.bytes);
+        let cycles = a.cycles.zip(b.cycles);
+        match goal {
+            OptimizationGoal::Size => bytes.is_some_and(|(x, y)| x > y),
+            OptimizationGoal::Speed => cycles.is_some_and(|(x, y)| x > y),
+            OptimizationGoal::Balanced => bytes
+                .zip(cycles)
+                .is_some_and(|((x, y), (i, j))| x >= y && i >= j && (x > y || i > j)),
+        }
+    };
+    requests
+        .iter()
+        .reduce(|winner, next| if better(next, winner) { next } else { winner })
+        .map(|r| r.edit)
+}
+
+#[test]
+fn standalone_ranking_preserves_incomparable_paths_and_stable_ties() {
+    use OptimizationGoal::*;
+    let offer = |edit, bytes, cycles| Offer {
+        edit,
+        sites: vec![],
+        bytes: Some(bytes),
+        cycles,
+    };
+    let mut group = [
+        offer(Edit::Core(super::Family::Inline), 2, Some(4)),
+        offer(Edit::Placement, 2, None),
+        offer(Edit::Rotation, 0, Some(8)),
+    ];
+    assert_eq!(choose(&[], Speed, false), None);
+    assert_eq!(choose(&group, Size, true), Some(Edit::Placement));
+    assert_eq!(choose(&group, Size, false), Some(group[0].edit));
+    assert_eq!(choose(&group[..2], Speed, false), Some(group[0].edit));
+    assert_eq!(choose(&group, Speed, false), Some(Edit::Rotation));
+    group[1].cycles = Some(6);
+    assert_eq!(choose(&group, Balanced, false), Some(Edit::Placement));
 }

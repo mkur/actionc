@@ -379,6 +379,10 @@ impl Trace {
     fn can_compete(&self, edit: Edit) -> bool {
         use super::planning::Policy;
         match self.policy {
+            Policy::Priority | Policy::Goal => self
+                .transaction
+                .as_ref()
+                .is_some_and(|tx| tx.inventory.selected(edit)),
             Policy::Reserve | Policy::Joint | Policy::Local => edit == Edit::Placement,
             _ => true,
         }
