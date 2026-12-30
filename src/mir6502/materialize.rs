@@ -1727,6 +1727,7 @@ fn expand_routines(
         }
         callee_scope::run(
             &mut program, config, object_origin, &mut peephole_stats, &mut home_fates, trace,
+            regional.unwrap_or(trace).rewrite_mode(),
         )?;
         record_final_home_allocations(&program, &mut peephole_stats);
         for routine in &program.routines {

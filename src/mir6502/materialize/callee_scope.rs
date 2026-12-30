@@ -4,13 +4,16 @@ use crate::mir6502::analysis::known_callees::MirCalleeContractChange;
 use crate::mir6502::ir::{MirRoutine, MirStorageSlot};
 use crate::mir6502::trace::Trace;
 
+use crate::mir6502::selection::revisions::Mode;
+
 pub(super) struct Scope {
+    mode: Mode,
     published: Option<(MirProgram, MirKnownCalleeSummaries)>,
 }
 
 impl Scope {
-    fn new() -> Self {
-        Self { published: None }
+    fn new(mode: Mode) -> Self {
+        Self { mode, published: None }
     }
 
     pub(super) fn refresh(
@@ -38,7 +41,11 @@ impl Scope {
         trace.count("core_callee_summary_builds", 1);
         let next = {
             let _phase = crate::mir6502::analysis::known_callees::census::phase(boundary);
-            MirKnownCalleeSummaries::analyze_for_rewriting(program)
+            match (&self.published, self.mode) {
+                (Some((before,old)), Mode::Incremental) => old.rewrite_after(before, program),
+                (Some((before,old)), Mode::Shadow) => old.shadow_rewrite(before, program),
+                _ => MirKnownCalleeSummaries::analyze_for_rewriting(program),
+            }
         };
         if let Some((_, previous)) = &self.published {
             #[cfg(test)]
@@ -227,8 +234,9 @@ pub(super) fn run(
     stats: &mut MirPeepholeStats,
     homes: &mut BTreeMap<RoutineId, HomeFateTracker>,
     trace: &Trace,
+    mode: Mode,
 ) -> Result<(), Vec<MirDiagnostic>> {
-    run_with(program, stats, homes, trace, |p, s, h, facts, t| {
+    run_with(program, stats, homes, trace, mode, |p, s, h, facts, t| {
         super::finish_core_callee_tail(p, config, origin, s, h, facts, t)
     })
 }
@@ -238,6 +246,7 @@ fn run_with(
     stats: &mut MirPeepholeStats,
     homes: &mut BTreeMap<RoutineId, HomeFateTracker>,
     trace: &Trace,
+    mode: Mode,
     mut apply: impl FnMut(
         &mut MirProgram,
         &mut MirPeepholeStats,
@@ -252,7 +261,7 @@ fn run_with(
     let checked = trace.child("core-callee-scope", "checked");
     checked.snapshot("attempt-input", program);
     stats.trace = checked.clone();
-    let mut scope = Scope::new();
+    let mut scope = Scope::new(mode);
     let outcome = apply(program, stats, homes, Some(&mut scope), &checked);
     if matches!(outcome, Ok(true)) {
         stats.trace = old_stats.trace;

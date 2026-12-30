@@ -96,7 +96,7 @@ fn program() -> MirProgram {
 fn core_callee_scope_reuses_unchanged_boundary_and_refreshes_compatible_body() {
     let mut p = program();
     let session = Mir6502Trace::new(TraceOptions::default());
-    let mut scope = Scope::new();
+    let mut scope = Scope::new(Mode::Incremental);
     assert!(scope.refresh(&p, &session.context(), "initial").is_some());
     assert!(scope.refresh(&p, &session.context(), "unchanged").is_some());
     assert_eq!(session.manifest()["work"]["core_callee_summary_builds"], 1);
@@ -118,7 +118,7 @@ fn core_callee_scope_reuses_unchanged_boundary_and_refreshes_compatible_body() {
 fn core_callee_scope_rechecks_metadata_calls_and_current_zp_allocation() {
     let baseline = program();
     for variant in 0..4 {
-        let mut scope = Scope::new();
+        let mut scope = Scope::new(Mode::Incremental);
         scope
             .refresh(&baseline, &Trace::disabled(), "initial")
             .unwrap();
@@ -163,7 +163,7 @@ fn core_callee_scope_rechecks_metadata_calls_and_current_zp_allocation() {
         src: MirValue::Def(MirDef::Reg(MirReg::A)),
         width: MirWidth::Byte,
     });
-    let mut scope = Scope::new();
+    let mut scope = Scope::new(Mode::Incremental);
     scope.refresh(&p, &Trace::disabled(), "initial").unwrap();
     p.routines[0].frame.zero_page_allocations[0].start = MirFixedZpSlot(0xe5);
     assert!(scope.refresh(&p, &Trace::disabled(), "moved").is_none());
@@ -197,6 +197,7 @@ fn check_rollback(reversed: bool, boundary: &'static str, reason: &str) {
         &mut stats,
         &mut homes,
         &session.context(),
+        Mode::Incremental,
         |p, stats, homes, mut scope, trace| {
             attempts += 1;
             assert_eq!(*p, baseline);
@@ -306,6 +307,7 @@ fn failed_conservative_lowering_returns_its_diagnostic_without_a_third_attempt()
         &mut Default::default(),
         &mut Default::default(),
         &Trace::disabled(),
+        Mode::Incremental,
         |_, _, _, scope, _| {
             calls += 1;
             if scope.is_some() {
@@ -373,7 +375,7 @@ fn first_publication_sees_the_remapped_spill_before_caller_rewrites() {
                 ..Mir6502Config::optimized()
             };
             let mut p = baseline.clone();
-            let mut scope = Scope::new();
+            let mut scope = Scope::new(Mode::Incremental);
             let session = Mir6502Trace::default();
             let ok = super::super::finish_core_callee_tail(
                 &mut p,
@@ -478,7 +480,7 @@ fn first_publication_includes_loop_clobbers_through_direct_calls() {
                 .unwrap()
                 .unwrap();
             assert_eq!(early.selected, [RoutineId(0)]);
-            let mut scope = Scope::new();
+            let mut scope = Scope::new(Mode::Incremental);
             let first = scope.refresh(&p, &trace, "post-zp-remapping").unwrap();
             for id in [RoutineId(0), RoutineId(2), RoutineId(1)] {
                 assert!(original.get(id).unwrap().preserves_register(carrier));
@@ -536,6 +538,7 @@ fn changed_leaf_layout_or_zp_binding_retries_once_on_the_original_loop() {
             &mut stats,
             &mut Default::default(),
             &session.context(),
+            Mode::Incremental,
             |p, stats, _, scope, trace| {
                 attempts += 1;
                 assert_eq!(*p, original);
@@ -621,6 +624,7 @@ fn late_loop_after_caller_forwarding_restores_the_required_reload() {
         &mut stats,
         &mut Default::default(),
         &session.context(),
+        Mode::Incremental,
         |p, stats, _, mut scope, trace| {
             assert_eq!(p.routines[1], caller);
             assert!(select_leaf_loops(p, 0x3000, stats)?.is_none());
