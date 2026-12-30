@@ -53,6 +53,27 @@ fn growth_budget(goal: OptimizationGoal, requested: bool) -> GrowthBudget {
     }
 }
 
+// A growing copy with two still-unbound frames can displace parameter
+// storage on either side of the timing comparison. For Estimated, keep the
+// call until there is evidence that the copied forms pay for that risk.
+fn estimate_limit(goal: OptimizationGoal, homes: bool, caller_lanes: usize, callee_lanes: usize) -> i64 {
+    if goal == OptimizationGoal::Size || (homes && caller_lanes > 0 && callee_lanes > 0) {
+        0
+    } else {
+        growth_budget(goal,false).site as i64
+    }
+}
+
+#[test]
+fn standalone_estimated_calls_charge_unsettled_frame_pairs() {
+    for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
+        assert_eq!(estimate_limit(goal,true,2,1),0);
+        assert!(estimate_limit(goal,false,2,1)>0);
+        assert!(estimate_limit(goal,true,0,1)>0);
+    }
+    assert_eq!(estimate_limit(OptimizationGoal::Size,false,0,0),0);
+}
+
 fn remaining_growth(
     budget: GrowthBudget,
     sites: usize,
@@ -715,8 +736,8 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         if trace.policy.procedures() && !requested {
             let prediction = trace.transaction.as_ref().unwrap()
                 .schedule.borrow().growth.get(&callee_id).copied();
-            let limit = if config.optimization_goal == OptimizationGoal::Size { 0 }
-                else { growth_budget(config.optimization_goal,false).site as i64 };
+            let limit = estimate_limit(config.optimization_goal, config.enable_parameter_home_selection,
+                current.routines[caller_index].frame.params.len(),leaf.routine.frame.params.len());
             let skip = trace.policy == crate::mir6502::selection::planning::Policy::Estimated
                 && prediction.is_some_and(|p|p>limit);
             trace.event("procedure-call-prediction",||serde_json::json!({
