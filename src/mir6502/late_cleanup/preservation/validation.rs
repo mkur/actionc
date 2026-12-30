@@ -30,13 +30,28 @@ impl Default for Mode {
     }
 }
 
-#[derive(Default)]
 pub(in crate::mir6502) struct Validation {
+    pub shared: bool,
+    snapshots: Arc<super::snapshot::Counts>,
     pub mode: Mode,
     #[cfg(test)]
     pub fixed: Mutex<Option<super::fixed::Observations>>,
     histories: AtomicUsize,
     rows: Mutex<Vec<Row>>,
+}
+
+impl Default for Validation {
+    fn default() -> Self {
+        Self {
+            shared: option_env!("ACTIONC_MIR6502_HISTORY") == Some("shared"),
+            snapshots: Default::default(),
+            mode: Mode::default(),
+            #[cfg(test)]
+            fixed: Default::default(),
+            histories: Default::default(),
+            rows: Default::default(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -104,6 +119,9 @@ impl History {
 }
 
 impl History {
+    pub(super) fn counts(&self) -> Option<Arc<super::snapshot::Counts>> {
+        self.timing.then(|| self.request.snapshots.clone())
+    }
     pub(super) fn owns(&self, t: &Trace) -> bool {
         t.policy == self.policy
             && t.transaction
@@ -146,6 +164,15 @@ impl Drop for Report<'_> {
         if let Some(tx) = &t.transaction
             && t.policy.procedures()
         {
+            let snapshots = &tx.validation.snapshots;
+            t.count(
+                "rewrite_validation_copies",
+                snapshots.copies.load(Ordering::Relaxed),
+            );
+            t.count(
+                "rewrite_validation_peak_snapshots",
+                snapshots.peak.load(Ordering::Relaxed),
+            );
             for r in tx.validation.rows.lock().unwrap().iter() {
                 t.count("rewrite_validation_checks", 1);
                 t.count(

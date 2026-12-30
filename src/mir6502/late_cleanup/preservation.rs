@@ -1,4 +1,6 @@
 //! Compilation-local witnesses, independent of tracing and speculative trials.
+mod snapshot;
+use snapshot::Snapshot;
 mod records;
 pub(in crate::mir6502) mod validation;
 #[cfg(test)]
@@ -33,8 +35,8 @@ struct SelectedDecision {
     record: Option<records::Record>,
     identity: Option<validation::Identity>,
     family: Family,
-    before: MirProgram,
-    selected: MirProgram,
+    before: Snapshot,
+    selected: Snapshot,
     routines: BTreeSet<RoutineId>,
 }
 
@@ -43,7 +45,7 @@ pub(in crate::mir6502) struct Preservation {
     pub(in crate::mir6502) counters: super::super::analysis::counted_loops::rotated::CounterHomes,
     enabled: bool,
     history: Option<validation::History>,
-    core: Option<MirProgram>,
+    core: Option<Snapshot>,
     untracked: bool,
     decisions: Vec<SelectedDecision>,
 }
@@ -62,27 +64,20 @@ impl Preservation {
 
     pub fn begin(&mut self, core: &MirProgram) {
         if self.enabled {
-            self.core = Some(core.clone());
+            self.core = Some(self.freeze(core));
         }
     }
 
     pub(in crate::mir6502) fn selected(&self) -> Option<&MirProgram> {
-        if self.untracked { return None; }
-        self.decisions.last().map(|d| &d.selected).or(self.core.as_ref())
+        self.latest().map(|s| &**s)
     }
 
     pub(in crate::mir6502) fn range_input(&self) -> Option<&MirProgram> {
-        self.decisions.iter().find(|d| d.family == Family::CheckedRanges).map(|d| &d.before)
+        self.decisions.iter().find(|d| d.family == Family::CheckedRanges).map(|d| &*d.before)
     }
 
     pub fn covers(&self, program: &MirProgram) -> bool {
-        !self.untracked
-            && self
-                .decisions
-                .last()
-                .map(|d| &d.selected)
-                .or(self.core.as_ref())
-                == Some(program)
+        self.selected() == Some(program)
     }
 
     /// A later edit can move a physical observation of an earlier winner.
@@ -167,10 +162,13 @@ impl Preservation {
         if !self.covers(before.borrow()) {
             self.untracked = true;
         }
-        let witness = before.borrow().clone();
+        let witness = match self.latest() {
+            Some(s @ Snapshot::Shared(_)) => s.clone(),
+            _ => self.freeze(before.borrow()),
+        };
         let selected = select(before, self)?;
         let program = selected.borrow();
-        if &witness != program {
+        if &*witness != program {
             let routines = if family == Family::SArgs {
                 // Capture can retire one helper. Never pair shifted neighbors.
                 let current = program.routines.iter().map(|r| (r.id, r))
@@ -189,7 +187,7 @@ impl Preservation {
                 identity,
                 family,
                 before: witness,
-                selected: program.clone(),
+                selected: self.freeze(program),
                 routines,
             });
         }
@@ -200,7 +198,7 @@ impl Preservation {
     /// or executable operations. All frames are retained by the late pipeline.
     pub fn references<'a>(&'a self, baseline: &'a MirProgram) -> Vec<&'a MirProgram> {
         std::iter::once(baseline)
-            .chain(self.decisions.iter().flat_map(|d| [&d.before, &d.selected]))
+            .chain(self.decisions.iter().flat_map(|d| [&*d.before, &*d.selected]))
             .collect()
     }
 
@@ -270,7 +268,7 @@ impl Preservation {
         ranges:Option<&MirAddressRanges<'_>>, config:&Mir6502Config,origin:u16,t:&Trace)->bool {
         use Family::*;
         t.work("late_cleanup_preservation_replays");
-        let (a, b, ids) = (&d.before, &d.selected, &d.routines);
+        let (a, b, ids) = (&*d.before, &*d.selected, &d.routines);
         match d.family {
             RecordBases => materialize::record_bases::replay_selected(a, b, memory, config, t),
             RegisterCopies => {

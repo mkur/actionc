@@ -252,3 +252,42 @@ fn standalone_validation_hit_skips_only_the_pointer_application() {
         Err(Family::CheckedRanges)
     );
 }
+
+#[test]
+fn standalone_validation_shares_only_a_continuous_history() {
+    let run = |shared| {
+        let session = Mir6502Trace::default();
+        let mut t = request(session.context());
+        let tx = std::rc::Rc::get_mut(t.transaction.as_mut().unwrap()).unwrap();
+        std::sync::Arc::get_mut(&mut tx.validation).unwrap().shared = shared;
+        let _report = validation::Report(&t);
+        let mut h = pointer_history(&t);
+        let winner = h.selected().unwrap().clone();
+        let mut branch = h.clone();
+        let selected = branch
+            .select(Family::CheckedRanges, winner.clone(), |mut p| {
+                p.routines.pop();
+                Ok(p)
+            })
+            .unwrap();
+        assert_eq!(branch.range_input(), Some(&winner));
+        assert!(h.covers(&winner));
+        assert!(branch.covers(&selected));
+        let refs = branch.references(&selected);
+        assert_eq!(refs.len(), 5);
+        assert_eq!(std::ptr::eq(refs[2], refs[3]), shared);
+        assert_eq!(std::ptr::eq(h.selected().unwrap(), refs[2]), shared);
+        h.select(Family::SArgs, baseline(), Ok).unwrap();
+        assert!(h.selected().is_none());
+        drop(_report);
+        let work = &session.manifest()["work"];
+        (
+            selected,
+            work["rewrite_validation_copies"].as_u64().unwrap(),
+        )
+    };
+    let (a, owned) = run(false);
+    let (b, shared) = run(true);
+    assert_eq!(a, b);
+    assert!(owned > shared);
+}
