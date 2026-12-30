@@ -284,6 +284,7 @@ impl Trace {
                         | preservation::Family::PointerRetention
                         | preservation::Family::PointerLoadSharing
                         | preservation::Family::WordLoadSharing
+                        | preservation::Family::ArgumentStaging
                         | preservation::Family::ArgumentXForwarding
                 )
             )
