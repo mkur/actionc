@@ -99,11 +99,18 @@ The [untimed checks](../../../src/mir6502/emit/plan/linked.rs) repeat
 each successful regional link from its edited MIR and compare ranges,
 extent, bytes and relocations. They also repeat procedure expansion and
 assignment from fresh inputs. The paired complete invocations agree in
-decisions and final artifacts, including maps and proof records. Only
-the focused [forwarding harness](../../../src/mir6502/selection/fixed.rs)
-takes an independent typed request listing its choices. The workload
+decisions and final artifacts, including maps and proof records. The workload
 checks rerun the deterministic policy. They cannot force arbitrary B
 choices or reconstruct a full decision stream from a truncated trace.
+
+The [Fixed harness](../../../src/mir6502/selection/fixed.rs) compares
+fresh standalone preparation with Strict and Estimated at `$3000` and
+`$41C7`. It checks the unchanged case, X forwarding, a captured comparison
+across a call and requested inlining. It also supplies a typed assignment
+of the middle argument to X, alone and with a requested inline group.
+Each run constructs its own continuation. A swapped parameter order
+is rejected before placement. Run `cargo test --lib selection::fixed::standalone`
+for these comparisons.
 
 For the full game at `-O2`, Estimated reused 531 lowered routines across
 six visits to the interprocedural tail. It expanded 75 routines again,

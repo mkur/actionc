@@ -18,6 +18,9 @@ struct Fixed {
     entering: MirProgram,
     frames: BTreeMap<RoutineId, MirFrame>,
     forwarding: Option<(RoutineId, MirBlockId, usize)>,
+    capture: Option<RoutineId>,
+    inline: Option<(RoutineId, RoutineId)>,
+    assignment: Option<(RoutineId, Vec<MirParamBinding>)>,
 }
 
 struct Replay {
@@ -80,6 +83,9 @@ impl Fixed {
             entering,
             frames,
             forwarding,
+            capture: None,
+            inline: None,
+            assignment: None,
         }
     }
 
@@ -122,7 +128,7 @@ impl Fixed {
         if policy != planning::Policy::Established {
             trace.transaction = Some(Default::default());
         }
-        let (program, _, _) = mir::prepare_emission_input(
+        let (program, resume, _) = mir::prepare_emission_input(
             nir,
             input,
             origin,
@@ -134,12 +140,74 @@ impl Fixed {
         mir::PreEmission::new(&program, origin)
             .verify_prepared()
             .map_err(|_| "verification")?;
-        let image = mir::finalize_output(nir, program, origin, Runtime::Standalone, &trace)
-            .map_err(|_| "emission")?;
+        let rt = Runtime::Standalone;
+        let image = if let Some((id, homes)) = &self.assignment {
+            // Derive the continuation independently. Only the typed assignment
+            // crosses the boundary between the two runs.
+            let resume = resume.as_ref().ok_or("continuation")?;
+            let mut candidate = resume.core.checkpoint.input.program.clone();
+            let r = candidate
+                .routines
+                .iter_mut()
+                .find(|r| r.id == *id)
+                .ok_or("owner")?;
+            if r.frame.parameter_homes.is_some()
+                || r.frame.params.len() != homes.len()
+                || !r
+                    .frame
+                    .params
+                    .iter()
+                    .zip(homes)
+                    .all(|(param, b)| param.base == MirStorageBase::Param(b.param))
+            {
+                return Err("assignment");
+            }
+            r.frame.parameter_homes = Some(homes.clone());
+            verify::verify_program(&candidate, MirPhase::PreMaterialization)
+                .map_err(|_| "assignment")?;
+            if policy.procedures() {
+                preparation::place_procedures(
+                    nir,
+                    resume,
+                    &candidate,
+                    &self.settings,
+                    origin,
+                    rt,
+                    &trace,
+                )
+            } else {
+                preparation::resume_output(
+                    nir,
+                    resume,
+                    candidate,
+                    &self.settings,
+                    origin,
+                    rt,
+                    &trace,
+                    None,
+                )
+            }
+            .map_err(|_| "rebind")?
+            .encode(&trace, "fixed")
+            .map_err(|_| "encode")?
+        } else {
+            mir::finalize_output(nir, program, origin, rt, &trace).map_err(|_| "emission")?
+        };
+        if let Some((id, homes)) = &self.assignment
+            && image
+                .program
+                .routines
+                .iter()
+                .find(|r| r.id == *id)
+                .and_then(|r| r.frame.parameter_homes.as_ref())
+                != Some(homes)
+        {
+            return Err("installed assignment");
+        }
         let decisions: Vec<_> = session
             .events()
             .into_iter()
-            .filter(|e| e.kind == "selection")
+            .filter(|e| matches!(e.kind, "selection" | "inline-selection"))
             .map(|e| e.data)
             .collect();
         if let Some((id, _, _)) = self.forwarding
@@ -149,6 +217,21 @@ impl Fixed {
             })
         {
             return Err("choice");
+        }
+        if let Some(id) = self.capture
+            && !decisions.iter().any(|d| {
+                d["stage"] == "captured_comparisons"
+                    && d["accepted_routines"] == serde_json::json!([id.0])
+            })
+        {
+            return Err("capture");
+        }
+        if let Some((caller, callee)) = self.inline
+            && !decisions.iter().any(|d| {
+                d["caller"] == caller.0 && d["callee"] == callee.0 && d["outcome"] == "applied"
+            })
+        {
+            return Err("inline");
         }
         Ok(Replay { image, decisions })
     }
@@ -166,8 +249,10 @@ fn standalone_fixed_choices_are_independent() {
             assert_eq!(fresh.difference(&other), None);
             other.image.output.bytes[0] ^= 1;
             assert_eq!(fresh.difference(&other), Some("bytes"));
-            let linked = spec.run(&n, origin, Local).unwrap();
-            assert_eq!(fresh.difference(&linked), None);
+            for policy in [Local, Strict, Estimated] {
+                let linked = spec.run(&n, origin, policy).unwrap();
+                assert_eq!(fresh.difference(&linked), None);
+            }
         }
     }
 }
@@ -184,4 +269,84 @@ fn standalone_fixed_rejects_stale_request() {
     assert_eq!(spec.run(&n, 0x3000, Established).err(), Some("binding"));
     spec.entering.routines.reverse();
     assert_eq!(spec.run(&n, 0x3000, Established).err(), Some("revision"));
+}
+
+fn compare_procedures(n: &NirProgram, spec: &Fixed) {
+    use planning::Policy::*;
+    let fresh = spec.run(n, spec.origin, Established).unwrap();
+    for policy in [Strict, Estimated] {
+        let linked = spec.run(n, spec.origin, policy).unwrap();
+        assert_eq!(fresh.difference(&linked), None, "{policy:?}");
+    }
+}
+
+#[test]
+fn standalone_fixed_capture_and_requested_inline() {
+    use super::transaction_tests::source;
+    let capture = source(
+        "BYTE index=$E0,result=$0680
+       PROC Observe() result=9 RETURN
+       PROC Keep(BYTE POINTER p) IF index<=p^ THEN Observe() ELSE result=29 FI RETURN
+       PROC Main() Keep($4567) RETURN",
+    );
+    let inline = source(
+        "BYTE input=$600,output=$601
+       INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
+       PROC A() output=8 RETURN PROC B() output=9 RETURN
+       PROC C() output=10 RETURN PROC Main() output=Map(input) RETURN",
+    );
+    for origin in [0x3000, 0x41c7] {
+        let mut spec = Fixed::new(&capture, origin, false);
+        spec.capture = Some(spec.entering.routines[1].id);
+        compare_procedures(&capture, &spec);
+        let mut spec = Fixed::new(&inline, origin, false);
+        spec.settings.enable_small_leaf_inlining = true;
+        spec.inline = Some((spec.entering.routines[4].id, spec.entering.routines[0].id));
+        compare_procedures(&inline, &spec);
+    }
+}
+
+#[test]
+fn standalone_fixed_rebind_register_without_reusing_the_control_image() {
+    let n = super::transaction_tests::source(
+        "BYTE input=$0680,observed=$0690
+        PROC Other() BYTE temp temp=1 temp=2 observed=temp RETURN
+        BYTE FUNC Keep(BYTE first,v,last) RETURN(v)
+        PROC Forward(BYTE tag) observed=Keep(0,tag,0) RETURN
+        INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
+        PROC Main() Other() Forward(input) observed=Map(input) RETURN",
+    );
+    for origin in [0x3000, 0x41c7] {
+        let mut spec = Fixed::new(&n, origin, false);
+        spec.settings.enable_parameter_home_selection = true;
+        spec.settings.enable_cross_call_home_selection = false;
+        let leaf = &spec.entering.routines[1];
+        let homes = leaf
+            .frame
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| {
+                let MirStorageBase::Param(param) = slot.base else {
+                    panic!()
+                };
+                let home = if i == 1 {
+                    MirParamHome::Registers(vec![MirReg::X])
+                } else {
+                    MirParamHome::Absent
+                };
+                MirParamBinding { param, home }
+            })
+            .collect();
+        spec.assignment = Some((leaf.id, homes));
+        compare_procedures(&n, &spec);
+        spec.settings.enable_small_leaf_inlining = true;
+        spec.inline = Some((spec.entering.routines[4].id, spec.entering.routines[3].id));
+        compare_procedures(&n, &spec);
+        spec.assignment.as_mut().unwrap().1.swap(0, 1);
+        assert_eq!(
+            spec.run(&n, origin, planning::Policy::Strict).err(),
+            Some("assignment")
+        );
+    }
 }
