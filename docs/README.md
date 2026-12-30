@@ -324,11 +324,13 @@ crowding the active reference set.
     on TN and the full Mr. Robot game. It measures the work repeated
     after parameter placement and checks how the larger images run.
   - [Early parameter placement](MIR6502_EARLY_PARAMETER_PLACEMENT_DESIGN.md)
-    proposes replaying the same winning assignment before and after late
-    optimization to measure the cost of finishing the ordinary image.
-    The [implementation plan](MIR6502_EARLY_PARAMETER_PLACEMENT_IMPLEMENTATION_PLAN.md)
-    starts with that measurement and defines when to proceed to early
-    discovery, safety and size proofs, and standalone qualification.
+    measured the cost of finishing the ordinary image. The
+    [standalone results](benchmarks/6502-early-parameter-placement/README.md#decision-after-discovery)
+    explain why the [experiment](MIR6502_EARLY_PARAMETER_PLACEMENT_IMPLEMENTATION_PLAN.md)
+    stopped after predicting both assignments correctly.
+  - [Zero-page allocation in six 6502 compilers](MIR6502_ZERO_PAGE_ALLOCATION_AUDIT.md)
+    compares workspace reservations, calls, overflow and placement costs
+    with the checks for moving parameters in actionc.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
