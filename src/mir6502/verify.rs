@@ -734,7 +734,7 @@ impl MirVerifier<'_> {
         let Ok(cfg) = MirCfg::from_routine(routine) else {
             return;
         };
-        let missing = if matches!(option_env!("ACTIONC_PRIVATE_READS"), Some("private")) {
+        let missing = if matches!(option_env!("ACTIONC_PRIVATE_READS"), None | Some("private")) {
             let reads = super::analysis::private_reads::undefined_private_reads(routine, &cfg);
             #[cfg(test)]
             assert_eq!(

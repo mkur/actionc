@@ -13,6 +13,7 @@ from qualify import cli, export
 
 WORK = cli.WORK = Path("build/private-reads").resolve()
 FULL = "MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads()"
+PRIVATE = "super::analysis::private_reads::undefined_private_reads(routine, &cfg)"
 
 
 def images():
@@ -23,7 +24,14 @@ def images():
 def instrument(tree, expression):
     source = Path(tree) / "src/mir6502/verify.rs"
     text = source.read_text()
-    site = f"for (site, home) in {expression} {{"
+    if expression == PRIVATE:
+        # Time the candidate call directly in the disposable export.
+        start = text.index('let missing = if matches!(option_env!("ACTIONC_PRIVATE_READS")')
+        loop = "for (site, home) in missing {"
+        site = text[start:text.index(loop, start) + len(loop)]
+        text = text.replace("use super::analysis::home_definitions::MirHomeDefinitions;", "")
+    else:
+        site = f"for (site, home) in {expression} {{"
     if text.count(site) != 1:
         raise ValueError(f"verifier query moved in {source}")
     source.write_text(text.replace(site, f"""let start = std::time::Instant::now();
@@ -77,5 +85,7 @@ def measure(name):
 
 
 if __name__ == "__main__":
-    build("baseline", "b16240c2", FULL)
-    measure("baseline")
+    for name in sys.argv[1:] or ["baseline", "candidate"]:
+        revision, query = {"baseline": ("b16240c2", FULL), "candidate": ("a49f8192", PRIVATE)}[name]
+        build(name, revision, query)
+        measure(name)

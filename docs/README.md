@@ -360,6 +360,10 @@ crowding the active reference set.
     keep a successful check with the selected program through binding,
     cleanup and final emission. The [release results](benchmarks/6502-verification-handoffs/README.md)
     compare each transfer and their combined effect.
+  - [Private byte initialization](MIR6502_PRIVATE_INITIALIZATION_IMPLEMENTATION_PLAN.md)
+    checks spills and virtual zero-page reads without building store-use
+    maps in the verifier. The [release results](benchmarks/6502-private-initialization/README.md)
+    separate verifier time from the end-to-end compile time.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

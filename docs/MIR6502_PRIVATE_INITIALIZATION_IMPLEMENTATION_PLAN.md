@@ -4,6 +4,10 @@
 · [Previous release](benchmarks/6502-verification-handoffs/README.md)
 · [Earlier caller audit](benchmarks/6502-standalone-time-reaudit/callers.csv)
 
+**Completed.** The private check is enabled by default.
+[Standalone qualification](benchmarks/6502-private-initialization/README.md)
+measured paired savings of 20.5 ms on TN and 73.8 ms on full Mr. Robot.
+
 **Goal.** Report exactly the same reads of uninitialized compiler-private
 bytes without constructing the optimizer's store identities, reaching
 sets, explicit fixed-pair proofs and use maps for each routine.
