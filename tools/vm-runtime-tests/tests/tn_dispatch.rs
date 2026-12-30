@@ -957,3 +957,16 @@ fn optimization_goal_directory_panel_and_copy_cycles() {
         }
     }
 }
+
+#[path = "support/selection.rs"]
+mod selection;
+
+#[test]
+#[ignore = "requires a captured standalone TN image"]
+fn standalone_selected_directory_panels_and_copy() {
+    let compiled = selection::image("tn-standalone");
+    directory::check(&compiled, load_tn);
+    panels::check(&compiled, false);
+    copy::check(&compiled, false);
+    menus::check(&compiled, load_tn);
+}
