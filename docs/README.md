@@ -334,6 +334,9 @@ crowding the active reference set.
   - [Proposed standalone zero-page allocation](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#proposed-decision-for-standalone-mir6502)
     describes one program-wide pool, lifetime sharing across calls and
     the conditions for choosing storage before late optimization.
+    The [implementation plan](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
+    starts with scratch and spills and qualifies the change on TN and
+    full Mr. Robot.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

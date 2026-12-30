@@ -2,7 +2,7 @@
 
 ## Proposed decision for standalone MIR6502
 
-30 December 2026 · [Compiler audit](MIR6502_ZERO_PAGE_ALLOCATION_AUDIT.md) · [Current implementation](#current-implementation)
+30 December 2026 · [Implementation plan](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md) · [Compiler audit](MIR6502_ZERO_PAGE_ALLOCATION_AUDIT.md) · [Current implementation](#current-implementation)
 
 **Assign private storage once, before late optimization.** When the
 compiler controls an object's address, it may choose zero page (ZP) as
