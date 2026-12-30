@@ -567,6 +567,12 @@ mod planned {
         assert_eq!(baseline.image_len(),selected.image_len());
         assert_eq!(baseline.costs,selected.costs);
         assert_eq!(baseline.memory,selected.memory);
+        assert!(selected.output.bytes.is_empty());
+        assert!(!counts.borrow().contains_key("byte_encodings"));
+        let mut damaged=selected.clone();
+        damaged.output.relocations.clear();
+        assert!(damaged.encode(&Trace::disabled(),"final-artifact").is_err());
+        let selected=selected.encode(&trace,"final-artifact").unwrap();
         let selected=selected.encode(&trace,"final-artifact").unwrap();
         assert_eq!(baseline.output,selected.output);
         assert_eq!(counts.borrow()["byte_encodings"],1);

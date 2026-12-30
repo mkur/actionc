@@ -556,6 +556,9 @@ fn linked_image(
     input: MirProgram,
 ) -> Result<LinkedImage, Vec<MirDiagnostic>> {
     let (selected, placed) = select_lowered_image(nir, origin, config, runtime, trace, input)?;
+    // Sharing and rotation inspect patched instruction paths. Discarded
+    // placement and product trials have never needed those bytes.
+    let selected = selected.encode(trace, "final-artifact")?;
     // Price loop rotations at the final helper and branch addresses.
     let (selected, outline) = outline::select(selected, nir, config, runtime, trace);
     let (selected, branches) = branch_sharing::select(
@@ -654,6 +657,7 @@ fn finalize_image(
     nir: &NirProgram, mir: MirProgram, origin: u16, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, image: FinalImage,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
+    let defer = trace.planned && matches!(image, FinalImage::Prepared | FinalImage::SharingInput);
     let input = PreEmission::new(&mir, origin);
     // Keep preparation diagnostics before the artifact snapshot.
     if matches!(image, FinalImage::Prepared | FinalImage::SharingInput) {
@@ -706,8 +710,10 @@ fn finalize_image(
         }
         span.is_some()
     });
-    preparation::Executable { layout, output, pending, costs, memory, program: mir, trace_snapshot, outline_proof: None }
-        .encode(trace, "final-artifact")
+    let selected = preparation::Executable {
+        layout, output, pending, costs, memory, program: mir, trace_snapshot, outline_proof: None,
+    };
+    if defer { Ok(selected) } else { selected.encode(trace, "final-artifact") }
 }
 
 /// Diagnostic metadata only. Callable meaning comes from verified NIR by ID;
