@@ -5,12 +5,13 @@ use crate::mir6502::analysis::dominance::MirDominance;
 use crate::mir6502::analysis::home_liveness::MirHomeLiveness;
 use crate::mir6502::analysis::machine_liveness::MirMachineLiveness;
 use crate::mir6502::analysis::param_availability::MirParamRegisterAvailability;
-use crate::mir6502::analysis::reaching_defs::MirReachingDefinitions;
-use crate::mir6502::analysis::sites::{MirRoutineGeneration, MirRoutineSnapshot};
+use crate::mir6502::analysis::reaching_defs::{MirReachingDefinitionError, MirReachingDefinitions};
+use crate::mir6502::analysis::sites::{MirRoutineGeneration, MirRoutineSnapshot, MirSite};
 use crate::mir6502::analysis::temp_liveness::MirTempLiveness;
-use crate::mir6502::analysis::use_def::MirTempUseDefIndex;
+use crate::mir6502::analysis::use_def::{MirDefSite, MirTempLane, MirTempUseDefIndex, MirUseSite};
 use crate::mir6502::ir::MirRoutine;
 use std::cell::OnceCell;
+use std::collections::BTreeSet;
 
 /// Validate the CFG when the snapshot is created. Each analysis is computed
 /// on first use and belongs only to this borrowed routine and generation.
@@ -65,8 +66,44 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
     }
 
     pub(in crate::mir6502) fn reaching_definitions(&self) -> &MirReachingDefinitions {
-        self.reaching_definitions
-            .get_or_init(|| MirReachingDefinitions::analyze(self.source, self.cfg()))
+        self.reaching_definitions.get_or_init(|| {
+            #[cfg(test)]
+            study::SOLVES.update(|n| n + 1);
+            MirReachingDefinitions::analyze(self.source, self.cfg())
+        })
+    }
+
+    pub(in crate::mir6502) fn definitions_reaching_site(
+        &self,
+        site: MirSite,
+        lane: MirTempLane,
+    ) -> Result<BTreeSet<MirDefSite>, MirReachingDefinitionError> {
+        #[cfg(test)]
+        study::QUERIES.update(|n| n + 1);
+        self.reaching_definitions()
+            .definitions_reaching_site(site, lane)
+    }
+
+    pub(in crate::mir6502) fn definition_reaches_use(
+        &self,
+        definition: MirDefSite,
+        usage: MirUseSite,
+    ) -> Result<bool, MirReachingDefinitionError> {
+        if !usage.requirement.requires(definition.lane) {
+            return Ok(false);
+        }
+        Ok(self
+            .definitions_reaching_site(usage.site, definition.lane)?
+            .contains(&definition))
+    }
+
+    pub(in crate::mir6502) fn value_available_at(
+        &self,
+        definition: MirDefSite,
+        site: MirSite,
+    ) -> Result<bool, MirReachingDefinitionError> {
+        let definitions = self.definitions_reaching_site(site, definition.lane)?;
+        Ok(definitions.len() == 1 && definitions.contains(&definition))
     }
 
     pub(in crate::mir6502) fn temp_liveness(&self) -> &MirTempLiveness {
@@ -93,3 +130,7 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
 #[cfg(test)]
 #[path = "prehome_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "prehome_study.rs"]
+mod study;
