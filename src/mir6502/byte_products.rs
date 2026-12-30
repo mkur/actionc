@@ -54,6 +54,10 @@ pub(super) fn select<T, C>(
     if candidates.is_empty() && !constants && !inline {
         return build(source, &off, false).map(|(output, _)| output);
     }
+    if trace.ordered() {
+        trace.count("planned_ordinary_products", 1);
+        return build(source, &off, false).map(|(output, _)| output);
+    }
     use super::selection::transaction::{Edit, Proposal};
     trace.discovered(Edit::Product);
     trace.offer(Edit::Product, candidates.iter().copied(), None, None);

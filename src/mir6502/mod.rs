@@ -223,14 +223,17 @@ fn select_materialized_core(
 ) -> Result<(MirProgram, BTreeSet<RoutineId>), Vec<MirDiagnostic>> {
     verify::verify_program(&program, MirPhase::PreMaterialization)
         .map_err(|diagnostics| phase_diagnostics("pre-materialization", diagnostics))?;
-    if config.enable_peepholes && config.enable_pointer_loop_retention {
-        preservation.counters = analysis::counted_loops::rotated::CounterHomes::collect(&program).for_runtime(runtime);
-    }
-    let staging_routines = if config.enable_peepholes && config.enable_argument_staging_reduction {
-        materialize::argument_staging::eligible_routines_traced(&program, trace)
-    } else {
-        BTreeSet::new()
+    let dependencies = |program: &MirProgram, preservation: &mut late_cleanup::preservation::Preservation| {
+        if config.enable_peepholes && config.enable_pointer_loop_retention {
+            preservation.counters = analysis::counted_loops::rotated::CounterHomes::collect(program).for_runtime(runtime);
+        }
+        if config.enable_peepholes && config.enable_argument_staging_reduction {
+            materialize::argument_staging::eligible_routines_traced(program, trace)
+        } else {
+            BTreeSet::new()
+        }
     };
+    let original = (!trace.ordered()).then(|| dependencies(&program, preservation));
     let mut program = program;
     let inline_census = (config.enable_peepholes && config.enable_small_leaf_inlining)
         .then(|| analysis::leaf_routines::analyze(&program));
@@ -279,6 +282,10 @@ fn select_materialized_core(
             trace,
         )?
     };
+    // Structural edits can remove calls and change counted loop inputs.
+    let staging_routines = original.unwrap_or_else(|| {
+        dependencies(&baseline.choice.as_ref().unwrap().source, preservation)
+    });
     if let Some(selected_core) = selected_core {
         *selected_core = baseline.checkpoint().map(|checkpoint| preparation::SelectedCore {
             prefix: baseline.prefix.clone(),

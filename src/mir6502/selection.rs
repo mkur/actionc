@@ -128,7 +128,7 @@ use std::{
 /// Only fixed evaluations carry these fields. Nested trials remain unchanged.
 #[derive(Debug)]
 pub(super) struct Choice {
-    source: MirProgram,
+    pub(super) source: MirProgram,
     settings: Mir6502Config,
     origin: u16,
     cost: OnceCell<Cost>,
@@ -291,6 +291,7 @@ impl Driver {
         }
         if trace.ordered() {
             ordered::prepare(&mut program, families, config, &mut ordinary, origin, trace)?;
+            trace.transaction.as_ref().unwrap().schedule.borrow_mut().refresh(&program);
         }
         let mut selected = self.fixed(
             program,

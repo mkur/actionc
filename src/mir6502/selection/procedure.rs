@@ -100,6 +100,12 @@ impl Plan {
     // A copy observes the callee body even when its exit is unchanged.
     // Invalidation only schedules another transfer. Inline replay separately
     // verifies that the copied instructions are still admissible.
+    pub fn refresh(&mut self, input: &MirProgram) {
+        let copies = std::mem::take(&mut self.copies);
+        *self = Self::collect(input, false);
+        self.copies = copies;
+    }
+
     pub fn changed_copies(&self, source: &MirProgram) -> BTreeSet<RoutineId> {
         let mut affected = BTreeSet::new();
         for (id, users) in &self.copies {

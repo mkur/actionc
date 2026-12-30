@@ -424,6 +424,10 @@ pub(in crate::mir6502) fn select(
     {
         return build(source, config);
     }
+    if trace.ordered() {
+        trace.count("planned_ordinary_aggregates", 1);
+        return build(source, config);
+    }
     verify_program(&source, MirPhase::PreMaterialization)?;
     let Some((mut trial, mut batch)) = candidates(&source, config) else {
         return build(source, config);
