@@ -224,7 +224,7 @@ fn physical() -> (MirProgram, MirPhysicalMemory) {
 }
 
 fn count(p: &MirProgram, m: &MirPhysicalMemory) -> usize {
-    discover(p, m, &Trace::disabled()).unwrap().len()
+    discover(None, p, m, &Trace::disabled()).unwrap().len()
 }
 
 #[test]
@@ -321,11 +321,11 @@ fn scalar_store_preserves_load_and_marks_both_pointer_reads() {
         };
         assert!(!possible(&p, &off));
         assert_eq!(
-            apply(&mut p, &m, &off, &Trace::disabled()).unwrap().len(),
+            apply(None, &mut p, &m, &off, &Trace::disabled()).unwrap().len(),
             0
         );
         let before = p.clone();
-        let edits = apply(&mut p, &m, &size(), &Trace::disabled()).unwrap();
+        let edits = apply(None, &mut p, &m, &size(), &Trace::disabled()).unwrap();
         assert_eq!(edits.len(), 1);
         let b = &p.routines[0].blocks[0];
         assert_eq!(b.ops[..5], before.routines[0].blocks[0].ops[..5]);
@@ -376,7 +376,7 @@ fn retain_flags_before_calls_and_reject_interior_call() {
     p.routines[0].blocks[0].ops.push(call);
     let before = p.clone();
     assert_eq!(
-        apply(&mut p, &m, &size(), &Trace::disabled())
+        apply(None, &mut p, &m, &size(), &Trace::disabled())
             .unwrap()
             .len(),
         0

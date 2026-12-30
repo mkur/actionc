@@ -251,13 +251,14 @@ fn windows(r: &MirRoutine) -> impl Iterator<Item = (&MirBlock, Window)> {
 }
 
 fn discover(
+    source: Option<&RewriteInput<'_>>,
     p: &MirProgram,
     memory: &MirPhysicalMemory,
     trace: &Trace,
 ) -> Result<Vec<Edit>, Declined> {
     let reads = std::cell::LazyCell::new(|| pointer_reads(p, memory, trace));
     let physical = std::cell::LazyCell::new(|| row_reads::RowReads::new(p, memory, &reads.0));
-    let known = std::cell::LazyCell::new(|| MirKnownCalleeSummaries::analyze_for_rewriting(p));
+    let known = std::cell::LazyCell::new(|| cleanup_summaries(source, p));
     let mut edits = vec![];
     for r in &p.routines {
         let mut sites = vec![];
@@ -491,6 +492,7 @@ fn entry_preserved(r: &MirRoutine, candidate: &MirRoutine) -> Result<bool, Decli
 }
 
 pub(super) fn apply(
+    source: Option<&RewriteInput<'_>>,
     p: &mut MirProgram,
     memory: &MirPhysicalMemory,
     config: &Mir6502Config,
@@ -499,7 +501,7 @@ pub(super) fn apply(
     if !enabled(config) {
         return Ok(Edits::default());
     }
-    let mut edits = discover(p, memory, trace)?;
+    let mut edits = discover(source, p, memory, trace)?;
     // Discovery admits at most one store per block. Recheck the public
     // entry contract even when a nested call has narrower local effects.
     for r in &mut p.routines {

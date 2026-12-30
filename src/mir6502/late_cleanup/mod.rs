@@ -446,6 +446,16 @@ struct CleanupCandidate {
     captures: caller_captures::Decisions,
 }
 
+// Each cleanup step owns a different mutable candidate. Reuse only the
+// frozen source's plain exits, after checking the actual body at this step.
+#[track_caller]
+fn cleanup_summaries(source: Option<&RewriteInput<'_>>, program: &MirProgram) -> MirKnownCalleeSummaries {
+    if let Some(input) = source {
+        return input.summaries().rewrite_after(input.program(), program);
+    }
+    MirKnownCalleeSummaries::analyze_for_rewriting(program)
+}
+
 fn apply_traced(
     source: &RewriteInput<'_>,
     memory: Option<&MirPhysicalMemory>,
@@ -465,9 +475,11 @@ fn apply_traced(
         &t,
         facts,
     ).and_then(|deletions| {
+        let previous = (trace.rewrite_mode() == crate::mir6502::selection::revisions::Mode::Incremental)
+            .then_some(source);
         let mut program = deletions.clone();
         let mut reuse = if config.enable_late_register_reuse {
-            register_reuse::apply(&mut program, memory, &t)?
+            register_reuse::apply(previous, &mut program, memory, &t)?
         } else { register_reuse::ReuseStats::default() };
         if register_reuse::values::enabled(config) {
             reuse.edits = register_reuse::values::apply(&mut program, memory, &t)?;
@@ -477,9 +489,9 @@ fn apply_traced(
                 }));
             }
         }
-        let byte = byte::apply(&mut program, config, &t)?;
+        let byte = byte::apply(previous, &mut program, config, &t)?;
         let stores = match memory {
-            Some(m) => indirect_stores::apply(&mut program, m, config, &t)?,
+            Some(m) => indirect_stores::apply(previous, &mut program, m, config, &t)?,
             None => indirect_stores::Edits::default(),
         };
         let direct = match memory {
