@@ -526,7 +526,7 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
-    let trace = &trace.for_runtime(runtime);
+    let trace = &trace.output_request(runtime);
     let selected = materialize::direct_aggregate::select(
         lower_program(nir)?, config, trace,
         |input, settings| linked_image(nir, origin, settings, runtime, trace, input),

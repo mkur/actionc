@@ -8,7 +8,9 @@ use crate::runtime::Runtime;
 
 type Result = std::result::Result<preparation::PreparedProgram, Vec<MirDiagnostic>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) mod transaction;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Family {
     Inline,
     Motion,

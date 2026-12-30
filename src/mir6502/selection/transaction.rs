@@ -1,0 +1,224 @@
+//! Request-local authority. Counters and journal events only observe decisions.
+//! A permit is consumed on entry, including when evaluation subsequently fails.
+use super::{Family, MirDiagnostic, MirProgram, Trace};
+use crate::mir6502::{RoutineId, late_cleanup::preservation};
+use std::cell::Cell;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::mir6502) enum Edit {
+    Core(Family),
+    Late(preservation::Family),
+    Cleanup,
+    Placement,
+    Product,
+    Aggregate,
+    Outline,
+    Sharing,
+    Rotation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Evidence {
+    InlinePaths,
+    CallerAndCallee,
+    PhysicalReplay,
+    Relocation,
+    HelperAndStorage,
+    StackAndTransfers,
+    LoopPaths,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rule {
+    GrowthAndCycles,
+    FamilyLimits,
+    PackagedSaving,
+    LinkedGoal,
+}
+
+impl Edit {
+    fn contract(self) -> (Rule, Evidence) {
+        use self::{Evidence::*, Rule::*};
+        match self {
+            Self::Core(Family::Inline) => (GrowthAndCycles, InlinePaths),
+            Self::Core(_) => (FamilyLimits, CallerAndCallee),
+            Self::Late(_) => (FamilyLimits, PhysicalReplay),
+            Self::Cleanup => (PackagedSaving, PhysicalReplay),
+            Self::Placement => (PackagedSaving, Relocation),
+            Self::Product | Self::Aggregate => (FamilyLimits, HelperAndStorage),
+            Self::Outline | Self::Sharing => (LinkedGoal, StackAndTransfers),
+            Self::Rotation => (LinkedGoal, LoopPaths),
+        }
+    }
+
+    fn needs_core(self) -> bool {
+        matches!(
+            self,
+            Self::Core(_) | Self::Placement | Self::Product | Self::Aggregate
+        )
+    }
+}
+
+/// The owner never conflates an unchanged routine with an unaffected
+/// dependency. Call, storage and transfer witnesses can span the whole input.
+#[derive(Debug)]
+pub(in crate::mir6502) struct Proposal {
+    edit: Edit,
+    affected: Vec<RoutineId>,
+    dependencies: Vec<RoutineId>,
+}
+
+impl Proposal {
+    pub fn new(edit: Edit, before: &MirProgram, after: &MirProgram) -> Self {
+        let mut affected: Vec<_> = before
+            .routines
+            .iter()
+            .filter(|r| !after.routines.iter().any(|other| other == *r))
+            .map(|r| r.id)
+            .collect();
+        affected.extend(
+            after
+                .routines
+                .iter()
+                .filter(|r| !before.routines.iter().any(|other| other.id == r.id))
+                .map(|r| r.id),
+        );
+        Self::routines(edit, after, affected)
+    }
+
+    pub fn routines(edit: Edit, input: &MirProgram, mut affected: Vec<RoutineId>) -> Self {
+        affected.sort_unstable();
+        affected.dedup();
+        Self {
+            edit,
+            affected,
+            dependencies: input.routines.iter().map(|r| r.id).collect(),
+        }
+    }
+
+    fn report(&self, trace: &Trace, priority: usize, outcome: &'static str) {
+        let (rule, evidence) = self.edit.contract();
+        trace.event("proposal", || {
+            serde_json::json!({
+                "edit":format!("{:?}", self.edit), "priority":priority,
+                "routines":self.affected.iter().map(|id| id.0).collect::<Vec<_>>(),
+                "dependencies":self.dependencies.iter().map(|id| id.0).collect::<Vec<_>>(),
+                "rule":format!("{rule:?}"), "evidence":format!("{evidence:?}"), "outcome":outcome
+            })
+        });
+    }
+}
+
+#[derive(Default)]
+pub(in crate::mir6502) struct Transaction {
+    priority: Cell<usize>,
+    reference: Cell<bool>,
+    competitor: Cell<Option<Edit>>,
+    cores: Cell<usize>,
+    solves: Cell<usize>,
+    encodings: Cell<usize>,
+}
+
+type Permission = Result<(), Vec<MirDiagnostic>>;
+
+fn require(ok: bool, message: &'static str) -> Permission {
+    if ok {
+        Ok(())
+    } else {
+        Err(vec![MirDiagnostic::routine("<selection>", message)])
+    }
+}
+
+impl Transaction {
+    pub fn available(&self) -> bool {
+        self.reference.get() && self.competitor.get().is_none()
+    }
+
+    pub fn admit(&self, request: Proposal, trace: &Trace) -> bool {
+        let index = self.priority.get();
+        self.priority.set(index + 1);
+        request.report(trace, index, "eligible");
+        if !self.available() {
+            trace.count("budget_denials", 1);
+            request.report(trace, index, "declined");
+            return false;
+        }
+        self.competitor.set(Some(request.edit));
+        trace.count("budget_admissions", 1);
+        request.report(trace, index, "reserved");
+        true
+    }
+
+    pub fn core(&self) -> Permission {
+        let count = self.cores.get();
+        require(
+            count == 0 || count == 1 && self.competitor.get().is_some_and(Edit::needs_core),
+            "no core evaluation reserved",
+        )?;
+        self.cores.set(count + 1);
+        Ok(())
+    }
+
+    pub fn solve(&self) -> Permission {
+        let count = self.solves.get();
+        require(
+            count == 0 && self.cores.get() == 1
+                || count == 1
+                    && self
+                        .competitor
+                        .get()
+                        .is_some_and(|e| !e.needs_core() || self.cores.get() == 2),
+            "no layout reserved",
+        )?;
+        self.solves.set(count + 1);
+        Ok(())
+    }
+
+    pub fn freeze(&self) {
+        assert!(self.solves.get() > 0);
+        self.reference.set(true);
+    }
+
+    pub fn encode(&self) -> Permission {
+        let count = self.encodings.get();
+        require(count < self.solves.get(), "no encoding reserved")?;
+        self.encodings.set(count + 1);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn request(edit: Edit) -> Proposal {
+        Proposal {
+            edit,
+            affected: vec![],
+            dependencies: vec![],
+        }
+    }
+
+    #[test]
+    fn reservations_survive_failure_and_layout_edits_exclude_core_edits() {
+        for edit in [Edit::Placement, Edit::Rotation] {
+            let tx = Transaction::default();
+            let trace = Trace::disabled();
+            assert!(!tx.admit(request(Edit::Aggregate), &trace));
+            tx.core().unwrap();
+            assert!(tx.core().is_err());
+            tx.solve().unwrap();
+            tx.freeze();
+            assert!(tx.admit(request(edit), &trace));
+            assert_eq!(tx.core().is_ok(), edit == Edit::Placement);
+            tx.solve().unwrap();
+            for _ in 0..100 {
+                assert!(!tx.admit(request(Edit::Product), &trace));
+                assert!(tx.core().is_err());
+                assert!(tx.solve().is_err());
+            }
+            tx.encode().unwrap();
+            tx.encode().unwrap();
+            assert!(tx.encode().is_err());
+        }
+    }
+}
