@@ -11,6 +11,7 @@ mod abi_only;
 pub(super) mod unused;
 mod admission;
 mod lifetimes;
+mod price;
 pub(super) mod pressure;
 pub(super) mod fixed_sharing;
 mod logical;
@@ -94,6 +95,17 @@ pub(super) fn select_output(
         } else { consolidation::inventory };
         let placement = trace.may_try(Edit::Placement).then(|| collect(
             &initial, config, &resume.core.checkpoint.input.config, &shares, origin, trace)).flatten();
+        if let Some((proposal, _)) = &placement && trace.policy.procedures() && trace.counting() {
+            for (a,b) in initial.input.routines.iter().zip(&proposal.routines).filter(|(a,b)|a!=b) {
+                if let Some(actual) = initial.executable.program.routines.iter().find(|r| r.id==a.id) {
+                    let cost=price::estimate(&initial.input,actual,b);
+                    trace.event("procedure-estimate",||serde_json::json!({
+                        "routine":a.id.0,"bytes":cost.bytes,"cycles":cost.cycles,"unknown":cost.unknown,
+                        "legacy":inventory::benefit(&initial.input,actual,b),
+                    }));
+                }
+            }
+        }
         if let Some((proposal, _)) = &placement && trace.collecting() {
             let changed: Vec<_> = initial.input.routines.iter().zip(&proposal.routines)
                 .filter_map(|(a,b)| (a != b).then_some(b)).collect();
