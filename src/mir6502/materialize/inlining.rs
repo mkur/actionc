@@ -1,4 +1,6 @@
 //! Program transactions for costed scalar leaf expansion, before ABI lowering.
+#[path = "inlining_replay.rs"]
+pub(in crate::mir6502) mod replay;
 #[path = "inlining_direct.rs"]
 pub(super) mod direct;
 #[path = "inlining_observation.rs"]
@@ -932,6 +934,13 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         driver.inline_winner(&trial);
         if trace.policy.regional() && let Some(tx) = &trace.transaction {
             if trace.policy.procedures() {
+                tx.inline.borrow_mut().push(replay::Proof {
+                    before: baseline_image.take().unwrap(), caller: old_caller.clone(),
+                    replacement: trial.routines.iter().find(|r| r.id == caller_id).unwrap().clone(),
+                    callee: baseline.routines.iter().find(|r|r.id == callee_id).unwrap().clone(),
+                    origins: expansion.origins, sites: expansion.sites_by_block,
+                    direct: plan.is_some(), goal, charge: charged, timing: decision.1.unwrap(),
+                });
                 let mut schedule = tx.schedule.borrow_mut();
                 let (users, helpers) = schedule.copied(&current.routines[caller_index], &leaf.routine);
                 debug_assert_eq!(schedule.graph, crate::mir6502::selection::graph::Calls::collect(&current));
@@ -944,8 +953,8 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             trace.count("regional_inline_acceptances", 1);
             trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&trial.program);
         }
-        // Until relocation can replay the timing proof, keep its bindings.
-        baseline = trial.guard_checkpoint(trace.policy.regional());
+        // Only procedure placement can replay the original paths.
+        baseline = trial.guard_checkpoint(trace.policy.regional() && !trace.policy.procedures());
         baseline_image = Some(image);
     }
     maybe_report_peepholes(&current, &stats, config);

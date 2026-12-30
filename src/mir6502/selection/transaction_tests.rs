@@ -480,3 +480,22 @@ fn standalone_procedure_capture_reuses_unchanged_callee() {
     assert_eq!(work["regional_core_measurements"],1,"{work}");
     assert_eq!(selected,run(&Trace::disabled()));
 }
+
+#[test]
+fn standalone_procedure_inline_replays_only_the_staged_revision() {
+    let n=source("BYTE input=$600,output=$601
+        INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
+        PROC A() output=8 RETURN PROC B() output=9 RETURN
+        PROC C() output=10 RETURN PROC Main() output=Map(input) RETURN");
+    let cfg=Mir6502Config { enable_small_leaf_inlining:true,
+        enable_parameter_home_selection:true, ..Mir6502Config::optimized() };
+    let session=Mir6502Trace::default();
+    let mut t=budget(session.context());
+    t.policy=planning::Policy::Strict;
+    let (selected,_)=mir::prepare_program_for_emission(&n,0x3000,&cfg,Runtime::Standalone,&t).unwrap();
+    assert_eq!(t.transaction.as_ref().unwrap().inline.borrow().len(),1);
+    let ok=materialize::inlining::replay::validate;
+    assert!(ok(&selected,0x3000,&t));
+    assert!(!ok(&selected,0x3001,&t));
+    assert_eq!(session.manifest()["work"]["plan_layout_solves"],1);
+}

@@ -100,7 +100,9 @@ pub(in crate::mir6502) fn place_leaf(
         .revise(&PreEmission::new(&core, origin), trace)?;
     // Isolate speculative late decisions until the owner has checked both maps.
     let reference = tx.plans.replace(vec![plan]);
-    let trial = finish_resume(nir, resume, core, config, origin, runtime, trace);
+    let trial = materialize::inlining::replay::validate(&core, origin, trace)
+        .then(|| finish_resume(nir, resume, core, config, origin, runtime, trace).ok())
+        .flatten();
     tx.plans.replace(reference);
-    trial.ok()
+    trial
 }
