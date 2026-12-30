@@ -284,3 +284,17 @@ fn standalone_late_pointer_default_requires_initial_placement() {
         assert!(work["pointer_group_retries"].is_null());
     }
 }
+
+#[test]
+fn standalone_ordered_pointer_arguments_reserve_register_staging() {
+    let session = Mir6502Trace::default();
+    let mut trace = session.context().output_request(Runtime::Standalone, true);
+    trace.ordered = true;
+    mir::run_request(&source(GROUP), 0x3000, &Mir6502Config::optimized(), Runtime::Standalone, &trace)
+        .unwrap();
+    let accepted = winners(&session);
+    for family in ["PointerRetention", "ArgumentXForwarding", "SArgs", "Cleanup"] {
+        assert!(accepted.iter().any(|f| f == family), "{accepted:?}");
+    }
+    assert_eq!(session.manifest()["work"]["zp_verified_images"], 1);
+}

@@ -337,12 +337,22 @@ fn standalone_early_placement_dependencies() {
 
 #[test]
 fn standalone_initial_zp_one_continuation_and_clean_recovery() {
+    check_recovery(false);
+}
+
+#[test]
+fn standalone_ordered_one_continuation_and_clean_recovery() {
+    check_recovery(true);
+}
+
+fn check_recovery(ordered: bool) {
     let (n, cfg) = example();
     let (_, reference) = capture(&n, &cfg, 0x41c7);
     for failure in [None, Some("reserved"), Some("symbolic"), Some("late-conflict"), Some("unresolved-address")] {
         let session = mir::trace::Mir6502Trace::default();
         let mut trace = session.context();
         trace.initial_zp = true;
+        trace.ordered = ordered;
         let tx = std::rc::Rc::new(transaction::Transaction::default());
         tx.fault.set(failure);
         trace.transaction = Some(tx.clone());
@@ -352,9 +362,21 @@ fn standalone_initial_zp_one_continuation_and_clean_recovery() {
         assert_eq!(w["zp_fallbacks"].as_u64().unwrap_or(0), u64::from(failure.is_some()), "{w}");
         assert!(run.trials.is_empty());
         if failure.is_none() {
-            assert_eq!(run.entries, [[0; 3], [1; 3]]);
             assert_eq!(w["zp_verified_images"], 1);
-            assert_eq!(w["procedure_binding_trials"], 1);
+            if ordered {
+                assert_eq!(run.entries, [[1; 3], [0; 3]]);
+                for operation in ["zp_program_scans", "ordered_assignments", "form_selection_passes",
+                    "materializations", "late_materialization_entries", "plan_layout_solves", "byte_encodings"] {
+                    assert_eq!(w[operation], 1, "{operation}: {w}");
+                }
+                for operation in ["procedure_binding_trials", "selection_batches", "regional_expansions"] {
+                    assert_eq!(w[operation].as_u64().unwrap_or_default(), 0, "{operation}");
+                }
+                assert!(w["ordered_bound_routines"].as_u64().unwrap_or_default() > 0);
+            } else {
+                assert_eq!(run.entries, [[0; 3], [1; 3]]);
+                assert_eq!(w["procedure_binding_trials"], 1);
+            }
         } else {
             assert!(reference == out, "{failure:?}");
         }
@@ -362,6 +384,7 @@ fn standalone_initial_zp_one_continuation_and_clean_recovery() {
     let empty = super::transaction_tests::source("PROC Main() RETURN");
     let mut trace = Trace::disabled();
     trace.initial_zp = true;
+    trace.ordered = ordered;
     let (run, _, _) = execute(&empty, &cfg, 0x3000, Study::default(), trace).unwrap();
     assert_eq!(run.entries, [[1; 3], [0; 3]]);
     assert!(run.trials.is_empty());
@@ -370,6 +393,7 @@ fn standalone_initial_zp_one_continuation_and_clean_recovery() {
     let errors = |initial_zp| {
         let mut trace = Trace::disabled();
         trace.initial_zp = initial_zp;
+        trace.ordered = ordered;
         execute(&n, &cfg, u16::MAX, Study::default(), trace).err().unwrap()
     };
     assert_eq!(errors(true), errors(false));

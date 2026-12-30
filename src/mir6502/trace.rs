@@ -133,6 +133,7 @@ impl Mir6502Trace {
             attempt: 0,
             planned: false,
             initial_zp: false,
+            ordered: false,
             policy: super::selection::planning::Policy::Established,
             observation: None,
             transaction: None,
@@ -172,6 +173,7 @@ pub(crate) struct Trace {
     session: Option<Rc<Collector>>,
     pub(super) planned: bool,
     pub(super) initial_zp: bool,
+    pub(super) ordered: bool,
     pub(super) observation: Option<Rc<RefCell<Option<super::emit::plan::Frozen>>>>,
     pub(super) policy: super::selection::planning::Policy,
     pub(super) edit: Option<super::selection::transaction::Edit>,
@@ -199,6 +201,7 @@ impl Trace {
             attempt: 0,
             planned: false,
             initial_zp: false,
+            ordered: false,
             policy: super::selection::planning::Policy::Established,
             observation: None,
             transaction: None,
@@ -235,28 +238,27 @@ impl Trace {
     // Private standalone policies always share initial allocation with
     // the control. A clean fallback never inherits experimental decisions.
     pub(super) fn ordered(&self) -> bool {
-        self.initial_zp && option_env!("ACTIONC_MIR6502_SELECTION") == Some("order")
+        self.initial_zp && self.ordered
     }
 
     pub(super) fn independent_placement(&self) -> bool {
-        self.initial_zp && match option_env!("ACTIONC_MIR6502_SELECTION") {
-            Some("timing") => true,
-            Some("order") => true,
-            _ => false,
-        }
+        self.ordered() || (self.initial_zp && option_env!("ACTIONC_MIR6502_SELECTION") == Some("timing"))
     }
 
     pub(super) fn output_request(&self, runtime: crate::runtime::Runtime, initial_zp: bool) -> Self {
         let mut context = self.for_runtime(runtime);
         if context.planned && initial_zp {
             context.initial_zp = true;
+            context.ordered = option_env!("ACTIONC_MIR6502_SELECTION") == Some("order");
             context.policy = super::selection::planning::Policy::Estimated;
         }
         if context.policy == super::selection::planning::Policy::Observe {
             context.observation = Some(Default::default());
         }
         if context.planned && let Some(s) = &context.session {
-            s.state.borrow_mut().selection_policy = Some(if context.initial_zp {
+            s.state.borrow_mut().selection_policy = Some(if context.ordered() {
+                "DecisionOrder".to_owned()
+            } else if context.initial_zp {
                 "InitialZeroPage".to_owned()
             } else {
                 format!("{:?}", context.policy)

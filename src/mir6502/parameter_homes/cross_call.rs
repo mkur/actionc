@@ -249,6 +249,15 @@ pub(super) fn assign(
                     .map_err(|reason| CallFailure { reason, blocker: None }))
         };
         for (call_index, (site, call)) in calls.iter().enumerate() {
+            // A wide Action call can stage the register prefix at A0..A2
+            // while evaluating a later argument. The logical call names only
+            // A/X/Y and A3 onward. Reserve the entire setup before lowering.
+            if trace.ordered() && let MirOp::Call { args, .. } = call {
+                let bytes = args.iter().map(|a| crate::mir6502::abi::action_arg_width_bytes(a.width)).sum::<u16>();
+                if bytes > 3 {
+                    fixed_inputs.extend((0..bytes).filter_map(|i| u8::try_from(0xa0 + i).ok()));
+                }
+            }
             if lifetimes {
                 match facts.inputs_at(routine, *site, call) {
                     Ok(inputs) => fixed_inputs.extend(inputs),
