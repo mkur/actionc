@@ -1,4 +1,5 @@
 //! Compilation-local witnesses, independent of tracing and speculative trials.
+mod records;
 pub(in crate::mir6502) mod validation;
 #[cfg(test)]
 pub(in crate::mir6502) mod fixed;
@@ -29,6 +30,7 @@ pub(in crate::mir6502) enum Family {
 
 #[derive(Clone)]
 struct SelectedDecision {
+    record: Option<records::Record>,
     identity: Option<validation::Identity>,
     family: Family,
     before: MirProgram,
@@ -101,6 +103,7 @@ impl Preservation {
         self.enabled = true;
         let t = trace.for_edit(Edit::Late(family));
         let started = t.counting().then(std::time::Instant::now);
+        let mut staged = records::Updates::default();
         let mut outcome = "unchanged";
         let result = self.select_with_history(family, before, |input, history| {
             let previous = history.selected().expect("tracked late input");
@@ -114,7 +117,10 @@ impl Preservation {
                     let mut memory = summary.physical_memory;
                     memory.protect_execution_ranges(summary.source_ranges.into_iter()
                         .map(|r| (r.start, r.end)).collect());
-                    history.validate(&memory, None, config, trial.origin(), &t).is_ok()
+                    match history.check(&memory, None, config, trial.origin(), &t) {
+                        Ok(updates) => { staged = updates; true }
+                        Err(_) => false,
+                    }
                 });
             if !valid {
                 outcome = "invalidated";
@@ -124,6 +130,9 @@ impl Preservation {
             outcome = "accepted";
             Ok(trial)
         })?;
+        // This history belongs to the proposal until the enclosing
+        // transaction accepts it. Never write into a sibling's prefix.
+        staged.publish(self);
         if let Some(started) = started {
             let micros = started.elapsed().as_micros() as usize;
             t.event("procedure-late", || serde_json::json!({
@@ -176,6 +185,7 @@ impl Preservation {
                 h.admit(family, self.decisions.last().and_then(|d| d.identity))
             });
             self.decisions.push(SelectedDecision {
+                record: None,
                 identity,
                 family,
                 before: witness,
@@ -208,7 +218,20 @@ impl Preservation {
         origin: u16,
         trace: &Trace,
     ) -> Result<(), Family> {
+        self.check(memory, ranges, config, origin, trace).map(drop)
+    }
+
+    #[track_caller]
+    fn check(
+        &self,
+        memory: &MirPhysicalMemory,
+        ranges: Option<&MirAddressRanges<'_>>,
+        config: &Mir6502Config,
+        origin: u16,
+        trace: &Trace,
+    ) -> Result<records::Updates, Family> {
         use Family::*;
+        let staged = records::Updates::default();
         for (position, d) in self.decisions.iter().enumerate() {
             let t = trace.child("preservation-replay", "selected-late-decision");
             t.event(
@@ -273,7 +296,7 @@ impl Preservation {
                 return Err(d.family);
             }
         }
-        Ok(())
+        Ok(staged)
     }
 }
 

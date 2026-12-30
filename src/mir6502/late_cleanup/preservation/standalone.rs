@@ -97,3 +97,58 @@ fn standalone_validation_scopes_admitted_decisions_to_the_exact_branch() {
     assert!(!h.covers(&selected));
     assert!(h.decisions.last().unwrap().identity.is_none());
 }
+
+#[test]
+fn standalone_validation_records_are_private_until_the_branch_wins() {
+    let t = request(Trace::disabled());
+    let owner = &t.transaction.as_ref().unwrap().validation;
+    let weak = std::sync::Arc::downgrade(owner);
+    let mut h = history(&t);
+    let p = baseline();
+    let empty = h
+        .select(Family::CheckedRanges, p.clone(), |mut p| {
+            p.routines.clear();
+            Ok(p)
+        })
+        .unwrap();
+    let proposed = || {
+        records::Updates(vec![(
+            0,
+            records::Record {
+                owner: owner.clone(),
+                identity: h.decisions[0].identity.unwrap(),
+            },
+        )])
+    };
+    let mut branch = h.clone();
+    proposed().publish(&mut branch);
+    assert!(branch.decisions[0].record.is_some());
+    drop(branch);
+    let mut sibling = h.clone();
+    assert!(sibling.decisions[0].record.is_none());
+    sibling.select(Family::SArgs, empty, |_| Ok(p)).unwrap();
+    assert_eq!(
+        sibling.validate(
+            &Default::default(),
+            None,
+            &Mir6502Config::optimized(),
+            0x3000,
+            &t
+        ),
+        Err(Family::CheckedRanges)
+    );
+    let mut wrong = history(&request(Trace::disabled()));
+    wrong
+        .select(Family::CheckedRanges, baseline(), |mut p| {
+            p.routines.clear();
+            Ok(p)
+        })
+        .unwrap();
+    proposed().publish(&mut wrong);
+    assert!(wrong.decisions[0].record.is_none());
+    let updates = proposed();
+    updates.publish(&mut h);
+    assert!(h.decisions[0].record.is_some());
+    drop((sibling, h, t));
+    assert!(weak.upgrade().is_none());
+}
