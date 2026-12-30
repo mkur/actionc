@@ -8,6 +8,7 @@ use crate::mir6502::{
 };
 use std::{collections::BTreeMap, sync::Arc};
 
+mod audit;
 pub(in crate::mir6502) mod replay;
 
 impl Trace {
@@ -88,6 +89,7 @@ pub(in crate::mir6502) struct Study {
     // Ordinary / placed, each with materialization, cleanup and finalization.
     pub entries: [[usize; 3]; 2],
     pub binding: bool,
+    prefix: usize,
     core_plan: Option<bool>,
     pub ordinary_plan: Option<bool>,
     early: bool,
@@ -115,6 +117,11 @@ impl Study {
         origin: u16,
         core: Option<&preparation::SelectedCore>,
     ) {
+        if let Some(tx) = &trace.transaction
+            && let Some(inputs) = tx.replay.borrow().as_ref()
+        {
+            self.prefix = inputs.len();
+        }
         self.core_plan = core
             .map(|c| c.checkpoint.resolved() == program && current_plan(trace, program, origin));
     }

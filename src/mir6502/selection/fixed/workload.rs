@@ -380,3 +380,37 @@ fn standalone_persistent_home_census() {
         output
     });
 }
+
+// Compare decisions on either side of the deliberately omitted ordinary
+// continuation, including the exact typed program at every winning link.
+impl ReplayInputs {
+    pub(in crate::mir6502) fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    pub(in crate::mir6502) fn fresh(mut self) -> Self {
+        self.fresh = true;
+        self
+    }
+
+    pub(in crate::mir6502) fn compare_placement(&self, other: &Self, prefix: usize, early: bool) {
+        let assignment = |input: &Self| {
+            input
+                .queue
+                .iter()
+                .position(|i| matches!(i.step, Step::Assign(..)))
+                .expect("missing binding")
+        };
+        let (a, b) = (assignment(self), assignment(other));
+        assert!(prefix <= a);
+        assert_eq!(b, if early { prefix } else { a });
+        assert!(
+            self.queue.iter().take(b).eq(other.queue.iter().take(b)),
+            "changed entering decisions"
+        );
+        assert!(
+            self.queue.iter().skip(a).eq(other.queue.iter().skip(b)),
+            "changed winning decisions"
+        );
+    }
+}

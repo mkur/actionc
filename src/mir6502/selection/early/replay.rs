@@ -102,7 +102,10 @@ pub(super) fn check(trial: &Attempt, run: &Study, trace: &Trace) {
     let a = expected.layout.as_ref().unwrap();
     let b = candidate.layout.as_ref().unwrap();
     assert!(
-        a.blocks == b.blocks && a.terminators == b.terminators && a.occupied_end == b.occupied_end
+        a.storage == b.storage
+            && a.blocks == b.blocks
+            && a.terminators == b.terminators
+            && a.occupied_end == b.occupied_end
     );
 }
 
