@@ -310,6 +310,11 @@ pub(super) fn select(
             return control;
         }
     }
+    use super::selection::transaction::{Edit, Proposal};
+    trace.discovered(Edit::Rotation);
+    if !trace.permit(|| Proposal::new(Edit::Rotation, &control.program, &program)) {
+        return control;
+    }
     trace.count("loop_layout_trials", 1);
     let attempt = trace.child("loop-layout", "grouped-finalization");
     let result = finalize(program, &attempt)
