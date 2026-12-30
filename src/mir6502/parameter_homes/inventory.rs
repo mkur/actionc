@@ -12,6 +12,7 @@ pub(super) struct Frame {
 }
 
 pub(super) struct Requests {
+    pub pool: zero_page::Pool,
     pub calls: Calls,
     pub frames: BTreeMap<RoutineId, Frame>,
     pub cross: BTreeSet<RoutineId>,
@@ -46,6 +47,7 @@ impl Requests {
         origin: u16,
         trace: &Trace,
     ) -> Self {
+        let pool = zero_page::Pool::collect(input, trace);
         let calls = Calls::collect(input);
         let mut frames = BTreeMap::new();
         let mut cross = BTreeSet::new();
@@ -57,7 +59,7 @@ impl Requests {
                 config.enable_zp_home_lifetimes,
                 origin,
                 shares,
-                trace,
+                &pool,
                 |i, bindings| {
                     frames.insert(
                         input.routines[i].id,
@@ -74,6 +76,7 @@ impl Requests {
                     input,
                     Some(program),
                     shares,
+                    || &pool,
                     |i, bindings, reserved, contract| {
                         frames.entry(input.routines[i].id).or_insert(Frame {
                             bindings,
@@ -110,6 +113,7 @@ impl Requests {
         trace.count("planning_frame_requests", frames.len());
         trace.count("planning_cross_requests", cross.len());
         Self {
+            pool,
             calls,
             frames,
             cross,

@@ -68,7 +68,7 @@ fn weights(routine: &MirRoutine) -> BTreeMap<logical::ObjectByte, usize> {
 }
 
 pub(in crate::mir6502::parameter_homes) fn allocate(
-    program: &MirProgram,
+    pool: &Pool,
     routine: &mut MirRoutine,
     selected: &MirRoutine,
     addresses: &ObjectAddressControl<'_>,
@@ -78,7 +78,7 @@ pub(in crate::mir6502::parameter_homes) fn allocate(
     let Some(total) = routine.frame.abi_parameter_bytes() else {
         return false;
     };
-    let mut used = used_bytes(program, routine, &BTreeSet::new());
+    let mut used = used_bytes(pool, routine, &BTreeSet::new());
     let mut params = Vec::new();
     let mut locals = Vec::new();
     let mut candidates = Vec::new();
@@ -298,7 +298,7 @@ mod tests {
         let mut routine = p.routines[0].clone();
         let trace = crate::mir6502::trace::Mir6502Trace::default();
         assert!(allocate(
-            &p,
+            &Pool::collect(&p, &trace.context()),
             &mut routine,
             &p.routines[0],
             &ObjectAddressControl::new(&p),

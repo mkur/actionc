@@ -101,9 +101,14 @@ pub(super) fn assign(
     let lifetimes = config.enable_zp_home_lifetimes;
     let acyclic = config.acyclic_call_homes_enabled();
     let addresses = ObjectAddressControl::for_home_placement(input);
-    let buffers = std::cell::LazyCell::new(|| physical::buffer_zero_page(input));
-    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers, trace));
-    let empty = BTreeSet::new();
+    let separate_pool;
+    let pool = match joint {
+        Some(requests) => &requests.pool,
+        None => {
+            separate_pool = zero_page::Pool::collect(input, trace);
+            &separate_pool
+        }
+    };
     // Bindings and source exposure belong to the retained input. Only call
     // enumeration and site-based analyses use the expanded planning routine.
     let mut views = BTreeMap::new();
@@ -159,20 +164,16 @@ pub(super) fn assign(
                 .collect();
             let default_leaf = acyclic && lifetimes && calls.is_empty();
             if !default_leaf && (calls.is_empty() || (!multiple && calls.len() != 1)) { return None; }
-            let observed_zp = if physical::needs_observation_proof(input, retained) {
-                match &*observations {
-                    Ok(bytes) if lifetimes => bytes,
-                    Ok(_) => &empty,
-                    Err(observation) => {
-                        trace.event("cross-call-ineligible", || serde_json::json!({
-                            "routine": routine.name, "reason": "unresolved explicit observation",
-                            "observation": observation,
-                        }));
-                        return None;
-                    }
-                }
-            } else { &*buffers };
-            Some((index, routine, calls, observed_zp))
+            if let Some(observation) = &pool.missing
+                && physical::needs_observation_proof(input, retained)
+            {
+                trace.event("cross-call-ineligible", || serde_json::json!({
+                    "routine": routine.name, "reason": "unresolved explicit observation",
+                    "observation": observation,
+                }));
+                return None;
+            }
+            Some((index, routine, calls))
         })
         .collect();
     if candidates.is_empty() {
@@ -182,7 +183,7 @@ pub(super) fn assign(
     }
     let chains = acyclic.then(|| chains::CallChains::new(input, selected));
     let order = chains.as_ref().map(|c| c.order.clone())
-        .unwrap_or_else(|| candidates.iter().map(|(_, r, _, _)| r.id).collect());
+        .unwrap_or_else(|| candidates.iter().map(|(_, r, _)| r.id).collect());
     let mut candidates: BTreeMap<_, _> = candidates.into_iter().map(|c| (c.1.id, c)).collect();
     let mut planned = resumed_captures(selected);
     let mut facts = if acyclic { ResidenceCalls::at_origin(selected, MirCalleeEntryStage::ActualEntry, origin) }
@@ -195,7 +196,7 @@ pub(super) fn assign(
             let inherited = chains.inherited(id, &planned);
             planned.entry(id).or_default().extend(inherited);
         }
-        let Some((index, routine, calls, observed_zp)) = candidates.remove(&id) else { continue; };
+        let Some((index, routine, calls)) = candidates.remove(&id) else { continue; };
         let logical = if lifetimes {
             let Some(logical) = logical::LogicalHomes::new(routine) else { continue; };
             Some(logical)
@@ -303,8 +304,7 @@ pub(super) fn assign(
         let expanded = std::cell::LazyCell::new(|| expanded::ExpandedConflicts::new(actual, &mut facts, conflicts));
         let forbidden = |mem: &MirMem, width: u16| {
             if !addresses.compiler_controls_address(routine.id, mem) { return None; }
-            let mut forbidden = observed_zp.clone();
-            forbidden.extend(&fixed_inputs);
+            let mut forbidden = fixed_inputs.clone();
             if let Some(plan) = views.get(&id) {
                 forbidden.extend(&plan.setup_writes);
             }
@@ -372,15 +372,20 @@ pub(super) fn assign(
             Some(forbidden)
         };
         let mut candidate = retained.clone();
-        let mut changed = acyclic && lifetimes && zero_page::allocate(input, &mut candidate,
+        let reference;
+        let pool = if !lifetimes && physical::needs_observation_proof(input, retained) {
+            reference = zero_page::Pool::routine_only(input, retained);
+            &reference
+        } else { pool };
+        let mut changed = acyclic && lifetimes && zero_page::allocate(pool, &mut candidate,
             actual, &addresses, &forbidden, trace);
         if !(acyclic && lifetimes) && candidate.frame.parameter_homes.is_none()
-            && let Some(bindings) = zero_page::bindings_avoiding(input, &candidate, actual, &forbidden, &addresses, &BTreeSet::new())
+            && let Some(bindings) = zero_page::bindings_avoiding(pool, &candidate, actual, &forbidden, &addresses, &BTreeSet::new())
         {
             install_bindings(&mut candidate, bindings);
             changed = true;
         }
-        if !(acyclic && lifetimes) && candidate.frame.local_homes.is_none() && let Some(bindings) = zero_page::local_bindings(input, &candidate, &forbidden, &addresses) {
+        if !(acyclic && lifetimes) && candidate.frame.local_homes.is_none() && let Some(bindings) = zero_page::local_bindings(pool, &candidate, &forbidden, &addresses) {
             candidate.frame.local_homes = Some(bindings);
             for (_, slot) in candidate.frame.resident_bytes() {
                 candidate.frame.reserve_named_lane(slot);

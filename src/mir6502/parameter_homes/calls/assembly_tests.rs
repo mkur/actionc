@@ -566,7 +566,7 @@ fn tn_copy_locals_can_cross_the_inner_tag_call_on_both_runtimes() {
                 assert!(!free(0xa0) && !free(0xa1), "{runtime:?} {writes:?}");
                 let occupied: BTreeSet<_> = (0..=255).filter(|&lane| !free(lane)).collect();
                 let bindings = super::super::zero_page::local_bindings(
-                    &input,
+                    &super::super::zero_page::Pool::collect(&input, &crate::mir6502::trace::Trace::disabled()),
                     retained,
                     &|mem, _| match mem {
                         MirMem::Local { id, .. } if locals.iter().any(|(local, _)| local == id) => {

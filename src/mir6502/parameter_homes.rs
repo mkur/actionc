@@ -310,7 +310,8 @@ fn propose_with_layout(
 ) -> Option<MirProgram> {
     let mut proposal = input.clone();
     let mut changed = false;
-    leaf_requests(input,selected,memory,mixed,origin,shares,trace,|index, bindings| {
+    let pool = zero_page::Pool::collect(input, trace);
+    leaf_requests(input,selected,memory,mixed,origin,shares,&pool,|index, bindings| {
         let routine=&mut proposal.routines[index];
         install_bindings(routine, bindings);
         fixed_sharing::record(routine, shares.get(&routine.id).unwrap_or(&BTreeSet::new()));
@@ -321,12 +322,10 @@ fn propose_with_layout(
 
 fn leaf_requests(
     input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
-    mixed: bool, origin: u16, shares: &fixed_sharing::Candidates, trace: &super::trace::Trace,
+    mixed: bool, origin: u16, shares: &fixed_sharing::Candidates, pool: &zero_page::Pool,
     mut request: impl FnMut(usize,Vec<MirParamBinding>),
 ) {
     let addresses = ObjectAddressControl::for_home_placement(input);
-    let buffers = std::cell::LazyCell::new(|| physical::buffer_zero_page(input));
-    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers, trace));
     let empty = BTreeSet::new();
     let layout = std::cell::LazyCell::new(|| super::materialize::MaterializeLayout::new(input, origin));
     let unproven = indirect_subtraction::unproven(selected, memory);
@@ -341,16 +340,12 @@ fn leaf_requests(
             || super::materialize::arithmetic_homes::reduced_constants(routine, &layout)
                 .is_some_and(|view| admission::check(&addresses, &view, false, mixed, Some(selected)).is_ok());
         if !admitted { continue; }
-        let forbidden = if physical::needs_observation_proof(input, routine) {
-            let Ok(bytes) = &*observations else { continue };
-            bytes
-        } else { &*buffers };
+        if pool.missing.is_some() && physical::needs_observation_proof(input, routine) { continue; }
         let allowed = shares.get(&routine.id).unwrap_or(&empty);
-        let forbidden = forbidden.difference(allowed).copied().collect();
         if let Some(bindings) =
             routine.frame.params.iter().all(|p| eligible_parameter(&addresses, routine, p))
                 .then(|| register_bindings(routine)).flatten()
-                .or_else(|| zero_page::bindings(input, routine, actual, &addresses, &forbidden, allowed))
+                .or_else(|| zero_page::bindings(pool, routine, actual, &addresses, allowed))
         {
             request(index, bindings);
         }
@@ -600,9 +595,14 @@ fn source_zero_page(program: &MirProgram, routine: &MirRoutine) -> BTreeSet<u8> 
 }
 
 fn source_zero_page_except(program: &MirProgram, routine: &MirRoutine, allowed: &BTreeSet<u8>) -> BTreeSet<u8> {
-    use super::analysis::effects::{classify_op, classify_terminator};
     let mut owned = program.declared_zero_page();
     owned.retain(|b| !allowed.contains(b));
+    reserve_routine_bytes(routine, &mut owned, true);
+    owned
+}
+
+fn reserve_routine_bytes(routine: &MirRoutine, owned: &mut BTreeSet<u8>, include_direct: bool) {
+    use super::analysis::effects::{classify_op, classify_terminator};
     for block in &routine.blocks {
         for op in &block.ops {
             match op {
@@ -620,6 +620,7 @@ fn source_zero_page_except(program: &MirProgram, routine: &MirRoutine, allowed: 
                 _ => {}
             }
         }
+        if !include_direct { continue; }
         for memory in block.ops.iter().map(|op| classify_op(op).memory)
             .chain(std::iter::once(classify_terminator(&block.terminator).memory)) {
             for range in memory.direct_reads.iter().chain(&memory.direct_writes) {
@@ -641,7 +642,6 @@ fn source_zero_page_except(program: &MirProgram, routine: &MirRoutine, allowed: 
             }
         }
     }
-    owned
 }
 
 #[cfg(test)]
@@ -922,7 +922,10 @@ mod tests {
             backing: MirGlobalBacking::Absolute(0xa0),
             init: None,
         });
-        assert!(zero_page::bindings(&p, &p.routines[0], &p.routines[0], &ObjectAddressControl::new(&p), &BTreeSet::new(), &BTreeSet::new()).is_none());
+        let pool = zero_page::Pool::collect(&p, &super::super::trace::Trace::disabled());
+        assert!(zero_page::bindings(
+            &pool, &p.routines[0], &p.routines[0], &ObjectAddressControl::new(&p), &BTreeSet::new(),
+        ).is_none());
     }
 
     #[test]

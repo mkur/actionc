@@ -63,17 +63,12 @@ fn pool_overlap(ranges: &[(u16, u16)]) -> BTreeSet<u8> {
         u16::from(byte).wrapping_sub(start) < bytes)).collect()
 }
 
-/// Even a read-only routine can observe a physical byte written by a caller
-/// before the call. It need not assume any machine inputs to do so.
-pub(super) fn buffer_zero_page(p: &MirProgram) -> BTreeSet<u8> {
-    pool_overlap(&buffer_ranges(p, None))
-}
-
-/// Symbolic overlaps with the old inline homes still require the final layouts.
-pub(super) fn observed_zero_page(p: &MirProgram, buffers: &BTreeSet<u8>, trace: &Trace) -> Result<BTreeSet<u8>, UnresolvedObservation> {
-    let mut bytes = pool_overlap(&non_buffer_ranges(p, None, false, Some(trace))?);
-    bytes.extend(buffers);
-    Ok(bytes)
+/// Reserve every known operand, even in a routine unrelated to the borrower.
+/// A missing decode still disqualifies homes that need a complete inventory.
+pub(super) fn observed_zero_page(p: &MirProgram, trace: &Trace) -> (BTreeSet<u8>, Option<UnresolvedObservation>) {
+    let mut ranges = buffer_ranges(p, None);
+    let missing = collect_non_buffer_ranges(p, None, false, Some(trace), &mut ranges).err();
+    (pool_overlap(&ranges), missing)
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -434,9 +429,18 @@ fn named_ranges(p: &MirProgram, memory: &MirPhysicalMemory) -> Result<Vec<(u16, 
 }
 
 fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool, homes: Option<&Trace>) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
+    let mut out = Vec::new();
+    collect_non_buffer_ranges(p, memory, site_checked, homes, &mut out)?;
+    Ok(out)
+}
+
+fn collect_non_buffer_ranges(
+    p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool,
+    homes: Option<&Trace>, out: &mut Vec<(u16, u16)>,
+) -> Result<(), UnresolvedObservation> {
     use crate::mir6502::analysis::sites::MirSite;
     use crate::mir6502::runtime_contracts::{buffers, library, library_invocation};
-    let mut out = Vec::new();
+    let mut missing = None;
     use crate::mir6502::runtime_contracts::observations::{Consumer, Observations};
     let coverage = match homes {
         Some(trace) => Observations::collect(p, Consumer::NamedHomes, trace),
@@ -563,13 +567,13 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
                         machine_block: id.0,
                         stage: "decode", operand: None,
                     };
-                    let machine = p
-                        .machine_blocks
-                        .iter()
-                        .find(|m| m.id == *id)
-                        .ok_or_else(unresolved)?;
-                    let inventory =
-                        machine_storage_observations(machine, r, p).ok_or_else(unresolved)?;
+                    let Some(inventory) = p.machine_blocks.iter().find(|m| m.id == *id)
+                        .and_then(|machine| machine_storage_observations(machine, r, p))
+                    else {
+                        if memory.is_some() { return Err(unresolved()); }
+                        missing.get_or_insert_with(unresolved);
+                        continue;
+                    };
                     if let Some(layout) = memory {
                         for offset in &inventory.inline_bytes {
                             let bytes = layout.machine_block_byte(r.id, *id, *offset)
@@ -623,7 +627,7 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
             }
         }
     }
-    Ok(out)
+    missing.map_or(Ok(()), Err)
 }
 
 fn patched_write_may_redirect(layout: &MirPhysicalMemory, base: u16, bytes: u16, owned_global: bool) -> bool {
@@ -670,7 +674,8 @@ mod tests {
                 let p = materialize_program_with_origin_and_runtime(
                     lower_program(&nir).unwrap(), &Mir6502Config::optimized(), 0x3000, runtime,
                 ).unwrap();
-                let named = observed_zero_page(&p, &buffer_zero_page(&p), &Trace::disabled()).unwrap();
+                let (named, missing) = observed_zero_page(&p, &Trace::disabled());
+                assert!(missing.is_none());
                 let found: Vec<_> = (0xa0..0xa4).filter(|x| named.contains(x)).collect();
                 assert_eq!(found, expected, "{runtime:?} {calls}");
                 if runtime == Runtime::Standalone {

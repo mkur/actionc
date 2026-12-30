@@ -23,6 +23,36 @@ fn programs(source: &str) -> (MirProgram, MirProgram) {
 }
 
 #[test]
+fn standalone_program_pool_reserves_late_legacy_uses_before_sharing() {
+    let source = "BYTE a0=$A0,a1=$A1,a2=$A2,a3=$A3
+        CARD FUNC First(CARD x) x==+1 RETURN(x)
+        CARD FUNC Second(CARD x) x==+2 RETURN(x)
+        CARD FUNC Hold(CARD keep) First(1) Second(2) RETURN(keep+1)
+        CARD FUNC Gone(CARD x) x==+1 Second(x) RETURN(7)
+        PROC Legacy() CARD saved=$E3 [$A5 $E0 $85 $E2] RETURN
+        PROC Main() Legacy() Hold(1) Gone(2) RETURN";
+    let mut input = mir::lower_program(&nir(source)).unwrap();
+    let config = mir::Mir6502Config::optimized();
+    let selected = mir::materialize_program_with_origin_and_runtime(
+        input.clone(), &Default::default(), 0x3000, crate::runtime::Runtime::Standalone,
+    ).unwrap();
+    for _ in 0..2 {
+        let proposal = inventory::joint_candidate(
+            &input, &selected, None, &config, &config, &Default::default(), 0x3000, &Trace::disabled(),
+        ).unwrap();
+        let bytes = |name| proposal.routines.iter().find(|r| r.name == name).unwrap()
+            .frame.resident_bytes().into_iter().map(|(_, slot)| slot.0).collect::<Vec<_>>();
+        // E1 is free, but cannot hold a word. Both siblings can use E5/E6.
+        assert_eq!(bytes("First"), [0xe5, 0xe6]);
+        assert_eq!(bytes("Second"), bytes("First"));
+        assert_eq!(bytes("Hold"), [0xe7, 0xe8]);
+        // The last use of x supplies the argument. Its lifetime ends at the call.
+        assert_eq!(bytes("Gone"), bytes("Second"));
+        input.routines.reverse();
+    }
+}
+
+#[test]
 fn live_caller_byte_avoids_the_outgoing_fourth_argument_lane() {
     let source = "BYTE a0=$A0,a1=$A1,a2=$A2
 ;@actionc reviewed-6502 1111111111111111

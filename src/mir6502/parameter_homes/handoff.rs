@@ -330,7 +330,10 @@ fn propose_filtered(
     shares: &fixed_sharing::Candidates,
 ) -> Option<MirProgram> {
     let mut proposal = None;
-    requests(input,selected,shares,|index, bindings, reserved, handoff| {
+    let pool = std::cell::LazyCell::new(|| {
+        zero_page::Pool::collect(input, &crate::mir6502::trace::Trace::disabled())
+    });
+    requests(input,selected,shares,|| &pool,|index, bindings, reserved, handoff| {
         let result=proposal.get_or_insert_with(||input.clone());
         let r=&mut result.routines[index];
         for slot in reserved { r.frame.reserve_named_lane(slot); }
@@ -341,10 +344,11 @@ fn propose_filtered(
     proposal
 }
 
-pub(super) fn requests(
+pub(super) fn requests<'a>(
     input: &MirProgram,
     selected: Option<&MirProgram>,
     shares: &fixed_sharing::Candidates,
+    pool: impl Fn() -> &'a zero_page::Pool,
     mut request: impl FnMut(usize,Vec<MirParamBinding>,Vec<MirFixedZpSlot>,MirParamHandoff),
 ) {
     let empty = BTreeSet::new();
@@ -373,7 +377,6 @@ pub(super) fn requests(
             continue;
         };
         let allowed = shares.get(&routine.id).unwrap_or(&empty);
-        let owned = source_zero_page_except(input, routine, allowed);
         let mut offset = 0u8;
         let mut bindings = Vec::new();
         let mut reserved = Vec::new();
@@ -441,8 +444,11 @@ pub(super) fn requests(
             MirParamHome::Lanes(lanes) if lanes.contains(&MirParamLane::ZeroPage(*slot)))
             })
         });
-        if reserved.iter().any(|s| owned.contains(&s.0)) {
-            continue;
+        if !reserved.is_empty() {
+            let owned = pool().for_routine(routine, allowed);
+            if reserved.iter().any(|s| owned[usize::from(s.0)]) {
+                continue;
+            }
         }
         request(index, bindings, reserved, facts.contract());
     }

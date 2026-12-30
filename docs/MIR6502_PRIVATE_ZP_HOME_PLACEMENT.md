@@ -30,6 +30,24 @@ unknown returning writes can exclude every pool byte for a crossing value.
 
 ## Allocating a home
 
+The [joint allocator](../src/mir6502/parameter_homes/inventory.rs) starts
+with one [pool](../src/mir6502/parameter_homes/zero_page.rs) for the retained
+program. Before assigning any optional home it removes fixed declarations,
+persistent homes and known [numeric accesses](../src/mir6502/parameter_homes/physical.rs),
+including decoded machine reads and writes in other routines. An undecodable
+block still prevents placement where a complete inventory is required.
+The scan continues so later declarations and operands stay protected.
+
+Visit callees before callers. Each routine starts with the same remaining
+pool. Sequential callees can reuse a pair. A caller can share that pair
+if its last use supplies the argument. A word needed after the call must
+avoid every byte that call can overwrite. The
+[standalone regression](../src/mir6502/parameter_homes/cross_call/tests.rs)
+checks that reversing routine order leaves all three choices unchanged.
+Symbolic accesses that depend on layout still require final verification.
+With lifetime allocation disabled, the reference selector retains its
+late rejection of cross-routine numeric conflicts.
+
 1. Establish address control from verified IR before placement. Taking
    `@mem`, fixing the address, or exposing an alias to the cell uses the
    existing addressable-storage rules. A local alias pins the inline slots from
