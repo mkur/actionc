@@ -106,3 +106,55 @@ pub(in crate::mir6502) fn place_leaf(
     tx.plans.replace(reference);
     trial
 }
+
+pub(in crate::mir6502) fn place_procedures(
+    nir: &crate::nir::NirProgram,
+    resume: &Resume,
+    candidate: &MirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &Trace,
+) -> Result<Executable, Vec<super::super::MirDiagnostic>> {
+    let tx = trace.transaction.as_ref().unwrap();
+    let checkpoint = &resume.core.checkpoint;
+    let reject = |reason| vec![super::super::MirDiagnostic::routine("<binding>", reason)];
+    #[cfg(test)]
+    trace.inject_failure("reserved")?;
+    trace.count("procedure_binding_trials", 1);
+    let mut core =
+        materialize::rebind_procedures(candidate.clone(), &checkpoint.input, origin, trace)?;
+    super::super::runtime::resolve_helpers(&mut core, runtime)?;
+    verify::verify_program_at_origin(&core, MirPhase::PostMaterialization, origin)?;
+    #[cfg(test)]
+    trace.inject_failure("allocated")?;
+    if option_env!("ACTIONC_VERIFY_PROCEDURES") == Some("1") {
+        let mut input = checkpoint.input.clone();
+        input.program = candidate.clone();
+        let fresh = resume_resolved(None, input, origin, runtime, &Trace::disabled(), false)?;
+        assert_eq!(core, fresh);
+        trace.count("fixed_procedure_bindings_checked", 1);
+    }
+    let old = Summaries::analyze_for_rewriting(&checkpoint.output);
+    let new = Summaries::analyze_for_rewriting(&core);
+    if !old.entry_inputs_preserved_by(&core, &new)
+        || old.contracts_preserved_by(&core, &new).is_err()
+    {
+        trace.count("procedure_binding_contract_declines", 1);
+        return Err(reject("changed callee contract"));
+    }
+    let plan = tx
+        .plans
+        .borrow()
+        .first()
+        .and_then(|p| p.revise(&PreEmission::new(&core, origin), trace))
+        .ok_or_else(|| reject("unresolved binding layout"))?;
+    let reference = tx.plans.replace(vec![plan]);
+    let trial = if materialize::inlining::replay::validate(&core, origin, trace) {
+        finish_resume(nir, resume, core, config, origin, runtime, trace)
+    } else {
+        Err(reject("changed inline paths"))
+    };
+    tx.plans.replace(reference);
+    trial
+}

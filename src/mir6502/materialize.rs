@@ -1619,6 +1619,17 @@ pub(super) fn expand_leaf(
         Some(Vec::new()), None, &mut prefix::Trial::default(), None)
 }
 
+pub(super) fn rebind_procedures(
+    program: MirProgram, input: &super::preparation::CoreInput, origin: u16, owner: &trace::Trace,
+) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    super::verify_program(&program, MirPhase::PreMaterialization)?;
+    owner.count("procedure_binding_replays", 1);
+    let output=expand_routines(program, &input.config, origin, false, &trace::Trace::disabled(),
+        Some(input.helpers.clone()), None, &mut prefix::Trial::default(), Some(owner))?;
+    super::verify::verify_before_helper_resolution(&output, MirPhase::PostMaterialization, origin)?;
+    Ok(output)
+}
+
 pub(super) fn revise_procedures(
     program: MirProgram, config: &Mir6502Config, origin: u16, owner: &trace::Trace,
 ) -> Result<(MirProgram, Option<super::preparation::CoreInput>), Vec<MirDiagnostic>> {

@@ -124,7 +124,11 @@ pub(super) fn select_output(
             return (image, Some(initial.input));
         }
         if let Some((proposal, stage)) = placement {
-            if trace.policy.regional() && stage == "parameter-homes" && trace.may_try(Edit::Placement)
+            if trace.policy.procedures() {
+                let child = trace.child(stage,"procedure-binding");
+                let trial = super::preparation::place_procedures(nir,resume,&proposal,config,origin,runtime,&child);
+                select_trial_result(initial,Arc::new(proposal),trial,stage,&child)
+            } else if trace.policy.regional() && stage == "parameter-homes" && trace.may_try(Edit::Placement)
                 && let Some(candidate) = super::preparation::place_leaf(
                     nir, resume, &proposal, config, origin, runtime, trace)
             {

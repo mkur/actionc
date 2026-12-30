@@ -112,6 +112,20 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         if !diagnostics.is_empty() {
             return decline("regional_open_invalid_storage");
         }
+        if trace.policy.procedures() {
+            let a = MirStorageLayoutProof::from_layout(layout);
+            let b = MirStorageLayoutProof::from_layout(&candidate);
+            // Ordinary operands name only their own frame. Machine expressions
+            // are always resolved again by the linker at the final address.
+            for r in &mir.routines {
+                if a.routines.get(&r.id) != b.routines.get(&r.id) && changed.insert(r.id) {
+                    if trace.transaction.as_ref()?.timed.borrow().contains(&r.id) {
+                        return decline("regional_open_moved_timing");
+                    }
+                    trace.count("procedure_moved_frames", 1);
+                }
+            }
+        }
         let outside = |layout: &MirObjectLayout| {
             let mut proof = MirStorageLayoutProof::from_layout(layout);
             proof.routines.retain(|id, _| !changed.contains(id));

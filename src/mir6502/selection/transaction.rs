@@ -447,6 +447,9 @@ impl Trace {
             return edit == chosen;
         }
         let pilot = matches!(edit, Edit::Late(preservation::Family::ArgumentXForwarding));
+        if self.policy.procedures() && edit==Edit::Placement {
+            return tx.available();
+        }
         if self.local_edit(edit) || tx.available() && (self.can_compete(edit) || pilot) {
             return true;
         }

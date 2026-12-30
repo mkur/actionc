@@ -499,3 +499,26 @@ fn standalone_procedure_inline_replays_only_the_staged_revision() {
     assert!(!ok(&selected,0x3001,&t));
     assert_eq!(session.manifest()["work"]["plan_layout_solves"],1);
 }
+
+#[test]
+fn standalone_procedure_register_assignment_matches_fresh() {
+    let n=source("BYTE input=$0680,observed=$0690
+        PROC Other() BYTE temp temp=1 temp=2 observed=temp RETURN
+        BYTE FUNC Keep(BYTE first,v,last) RETURN(v)
+        PROC Forward(BYTE tag) observed=Keep(0,tag,0) RETURN
+        PROC Main() Other() Forward(input) RETURN");
+    let cfg=Mir6502Config { enable_small_leaf_inlining:false, enable_parameter_home_selection:true,
+        enable_cross_call_home_selection:false, ..Mir6502Config::optimized() };
+    let session=Mir6502Trace::default();
+    let mut t=budget(session.context());
+    t.policy=planning::Policy::Strict;
+    let run=|t:&Trace|mir::generate_request(&n,0x3000,&cfg,Runtime::Standalone,t).unwrap();
+    let got=run(&t);
+    let w=&session.manifest()["work"];
+    assert_eq!(w["procedure_binding_trials"],1,"{w}");
+    assert_eq!(w["materializations"],1);
+    assert_eq!(w["plan_layout_solves"],1);
+    assert_eq!(w["byte_encodings"],1);
+    assert!(session.events().iter().any(|e|e.kind=="parameter-home-result" && e.data["accepted"]==true),"{w}");
+    assert_eq!(got,run(&Trace::disabled()));
+}

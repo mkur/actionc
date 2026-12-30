@@ -41,6 +41,14 @@ struct MaterializeRoutineStorage {
 }
 
 impl MaterializeLayout {
+    // Per-routine lowering can query global/static objects and the frame
+    // of the current routine. Call-site analysis runs again in the driver.
+    pub(super) fn matches_for(&self,other:&Self,id:RoutineId)->bool {
+        self.origin==other.origin && self.globals==other.globals && self.statics==other.statics
+            && self.routine_storage(id)==other.routine_storage(id)
+            && self.ordinary_bounds.matches_for(&other.ordinary_bounds,self.origin,id)
+    }
+
     pub(super) fn detached(&self) -> Self {
         Self { census: None, ..self.clone() }
     }

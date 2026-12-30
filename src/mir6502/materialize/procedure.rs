@@ -150,25 +150,33 @@ pub(super) fn lower(
         .as_ref()
         .filter(|_| owner.policy.procedures())
         .map(|tx| tx.procedures.borrow_mut());
+    let mut dirty = BTreeSet::new();
     if let Some(slot) = &mut store {
         if regional.is_some() {
             let Some(s) = slot.as_ref() else {
                 return Err(declined("procedure_missing_store"));
             };
-            if &s.config != config
-                || &s.layout != layout
-                || s.private.as_ref() != private
-                || s.zp != zp
-            {
+            if &s.config != config || s.private.as_ref() != private || s.zp != zp {
                 return Err(declined("procedure_changed_lowering_context"));
             }
             // Reserve before lowering. Count repeated visits even though only
             // the first miss for a routine adds to distinct coverage.
+            if &s.layout != layout {
+                dirty.extend(
+                    program
+                        .routines
+                        .iter()
+                        .filter(|r| !s.layout.matches_for(layout, r.id))
+                        .map(|r| r.id),
+                );
+                owner.count("procedure_binding_invalidations", dirty.len());
+            }
             for r in &program.routines {
-                if !s
-                    .versions
-                    .get(&r.id)
-                    .is_some_and(|versions| versions.iter().any(|v| v.input == *r))
+                if (dirty.contains(&r.id)
+                    || !s
+                        .versions
+                        .get(&r.id)
+                        .is_some_and(|versions| versions.iter().any(|v| v.input == *r)))
                     && !owner
                         .transaction
                         .as_ref()
@@ -203,6 +211,7 @@ pub(super) fn lower(
         let versions = store
             .as_mut()
             .and_then(|s| s.as_mut())
+            .filter(|_| !dirty.contains(&r.id))
             .map(|s| s.versions.entry(r.id).or_default());
         if let Some(v) = versions
             .as_ref()
