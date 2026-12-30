@@ -1,0 +1,15 @@
+case,visit,reference,same_config,same_full_layout,same_facts,same_local_layout,same_routine,matching,ms,requests,changed_output,changed_tracker,changed_records,same_final_layout,same_final_facts
+tn-standalone,Captured,previous,1,0,1,94,94,94,18.005,201163,0,0,0,1,0
+tn-standalone,Captured,initial,1,0,1,94,94,94,18.005,201163,0,0,0,1,0
+tn-standalone,binding,previous,1,0,1,42,66,42,1.294,19114,0,0,0,0,0
+tn-standalone,binding,initial,1,0,1,42,66,42,1.294,19114,0,0,0,0,0
+robot-full,Inline,previous,1,0,1,39,100,39,12.096,142334,0,0,0,0,0
+robot-full,Inline,initial,1,0,1,39,100,39,12.096,142334,0,0,0,0,0
+robot-full,Motion,previous,1,0,1,39,99,39,12.143,142340,0,0,0,0,0
+robot-full,Motion,initial,1,1,1,101,100,100,43.145,514070,0,0,0,0,0
+robot-full,Scalar,previous,1,1,1,101,99,99,42.895,489663,0,0,0,0,0
+robot-full,Scalar,initial,1,1,1,101,100,100,43.56,497332,0,0,0,1,1
+robot-full,Captured,previous,1,0,1,99,98,98,41.096,494042,0,0,0,1,1
+robot-full,Captured,initial,1,0,1,99,99,99,43.137,518446,0,0,0,1,1
+robot-full,binding,previous,1,0,1,17,67,17,0.89,10386,0,0,0,0,0
+robot-full,binding,initial,1,0,1,17,67,17,0.89,10386,0,0,0,0,0

@@ -364,6 +364,9 @@ crowding the active reference set.
     checks spills and virtual zero-page reads without building store-use
     maps in the verifier. The [release results](benchmarks/6502-private-initialization/README.md)
     separate verifier time from the end-to-end compile time.
+  - [Standalone core trial audit](benchmarks/6502-core-tail-audit/README.md)
+    measures which routines change when a local edit triggers another
+    pass over the program, including layout and callee dependencies.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

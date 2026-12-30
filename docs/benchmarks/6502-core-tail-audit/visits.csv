@@ -1,0 +1,10 @@
+case,visit,lowered,lower_ms,input_vs_initial,output_vs_initial,calls,ms,requests,routine_visits,changed,same_input,repeated_changes,different_result,same_pair_ms,no_change_ms
+tn-standalone,initial,97,89.45,0,0,1,47.271,490827,97,56,0,0,0,,
+tn-standalone,Captured,3,2.345,3,3,1,47.34,488638,97,56,94,53,0,,
+tn-standalone,binding,53,76.948,31,31,1,47.459,493195,97,56,66,26,0,,
+robot-full,initial,101,184.797,0,0,1,104.193,1116054,101,81,0,0,0,,
+robot-full,Inline,1,6.764,1,1,1,106.809,1126495,101,81,100,80,0,,
+robot-full,Motion,1,4.049,1,1,1,105.256,1116917,101,81,99,79,0,,
+robot-full,Scalar,1,9.922,1,1,1,107.647,1116165,101,81,99,79,0,,
+robot-full,Captured,2,2.538,2,2,1,105.167,1115614,101,81,98,78,0,,
+robot-full,binding,70,171.281,34,34,1,106.075,1135800,101,81,67,48,0,,
