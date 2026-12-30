@@ -1,0 +1,5 @@
+case,omit,ms,saved_ms,faster,xex,added_bytes,identical,tails,relinks,replays,sha256
+tn-standalone,full,634.8245,0.0,0,9193,0,True,1,9,15,e2b6a3049ac520a9e75a1c8b95a56c6b90a084b3e1ac11dbebc5288e5b59ec5b
+tn-standalone,combined,631.1925,2.5845,5,9193,0,True,1,9,15,e2b6a3049ac520a9e75a1c8b95a56c6b90a084b3e1ac11dbebc5288e5b59ec5b
+robot-full,full,1444.484,0.0,0,25200,0,True,4,8,9,1e25e0a204185c8ffa1961f52f70fa4b3c5b2158ef00359216bbe09e7b8817ca
+robot-full,combined,1181.9805,261.811,6,25200,0,True,1,7,9,1e25e0a204185c8ffa1961f52f70fa4b3c5b2158ef00359216bbe09e7b8817ca

@@ -1,0 +1,7 @@
+case,run,samples,dataflow,effects,map_build,address,ordinary,cfg,machine,mi
+tn-standalone,0,517,156,74,37,3,5,30,119,50
+tn-standalone,1,525,146,82,37,6,4,34,104,39
+tn-standalone,2,523,135,77,37,7,6,33,107,40
+robot-full,0,1265,280,165,61,21,26,71,161,103
+robot-full,1,1254,249,184,62,19,29,80,129,88
+robot-full,2,1252,242,161,63,16,35,75,151,100
