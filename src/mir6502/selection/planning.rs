@@ -16,6 +16,7 @@ pub(in crate::mir6502) enum Policy {
     Local,
     Priority,
     Goal,
+    Strict,
 }
 
 impl Policy {
@@ -24,7 +25,11 @@ impl Policy {
     }
 
     pub fn regional(self) -> bool {
-        self == Self::Local || self.ranked()
+        self == Self::Local || self.ranked() || self.procedures()
+    }
+
+    pub fn procedures(self) -> bool {
+        self == Self::Strict
     }
 
     pub fn ranked(self) -> bool {
@@ -33,6 +38,7 @@ impl Policy {
 
     pub fn standalone() -> Self {
         match option_env!("ACTIONC_MIR6502_SELECTION") {
+            Some("strict") => Self::Strict,
             Some("budget") => Self::Budget,
             Some("priority") => Self::Priority,
             Some("goal") => Self::Goal,

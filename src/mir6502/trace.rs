@@ -215,7 +215,7 @@ impl Trace {
         let planned = runtime == crate::runtime::Runtime::Standalone
             && match option_env!("ACTIONC_MIR6502_SELECTION") {
                 None => option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") != Some("1"),
-                Some("plan" | "budget" | "observe" | "reserve" | "joint" | "local" | "priority" | "goal") => true,
+                Some("plan" | "budget" | "observe" | "reserve" | "joint" | "local" | "priority" | "goal" | "strict") => true,
                 Some(_) => false,
             };
         let policy = if planned { super::selection::planning::Policy::standalone() } else { Default::default() };

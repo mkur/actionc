@@ -117,6 +117,7 @@ struct Registered {
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Transaction {
+    pub(in crate::mir6502) schedule: std::cell::RefCell<super::procedure::Plan>,
     pub(in crate::mir6502) work: std::cell::RefCell<super::work::Work>,
     pub(in crate::mir6502) prefix: std::cell::RefCell<Option<crate::mir6502::emit::plan::Prefix>>,
     pub(in crate::mir6502) plans: std::cell::RefCell<Vec<crate::mir6502::emit::plan::Frozen>>,
@@ -414,6 +415,7 @@ impl Trace {
     fn can_compete(&self, edit: Edit) -> bool {
         use super::planning::Policy;
         match self.policy {
+            Policy::Strict => false,
             Policy::Priority | Policy::Goal => self
                 .transaction
                 .as_ref()

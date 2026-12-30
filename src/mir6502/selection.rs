@@ -12,6 +12,7 @@ pub(super) mod transaction;
 pub(super) mod planning;
 pub(super) mod graph;
 mod region;
+mod procedure;
 mod inventory;
 mod work;
 mod interface;
@@ -264,6 +265,15 @@ impl Driver {
         runtime: Runtime,
         trace: &Trace,
     ) -> Result {
+        if trace.policy.procedures() {
+            verify::verify_program(&program, MirPhase::PreMaterialization)?;
+            let plan = procedure::Plan::collect(&program,
+                families.contains(&Family::Captured) && Family::Captured.enabled(config));
+            trace.count("procedure_planned_routines", plan.order().count());
+            trace.count("procedure_planned_captures", plan.captures.len());
+            trace.count("procedure_declared_bytes", plan.reserved.len());
+            trace.transaction.as_ref().unwrap().schedule.replace(plan);
+        }
         let mut ordinary = config.clone();
         for &family in families {
             if family.enabled(config) {

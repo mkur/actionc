@@ -1,6 +1,10 @@
 //! Qualify capture-preserving comparison selection after home and branch layout.
 use super::*;
 
+pub(in crate::mir6502) fn eligible(routine: &crate::mir6502::ir::MirRoutine) -> bool {
+    captured_byte_compare_rank(routine) > 0
+}
+
 fn occupied_zero_page(program: &MirProgram) -> BTreeSet<u8> {
     program
         .routines
