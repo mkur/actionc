@@ -619,7 +619,7 @@ fn select_lowered_image(
             nir, resume, input, changed.unwrap_or(input), &control.0, config, origin, runtime, trace,
         ).map(|candidate| (candidate, true)),
         |(executable, _)| &executable.program,
-        |(executable, _)| Some(crate::codegen::format_load_file(&executable.output).len()),
+        |(executable, _)| Some(executable.image_len()),
         |(image, _), check| {
             let mut memory = image.memory.clone();
             memory.protect_execution_ranges(image.output.map.source_ranges.iter()
@@ -677,16 +677,13 @@ fn finalize_image(
         }
         _ => emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?,
     };
-    let emission = emitter.finish_with_relocations().map_err(|diagnostics| {
-        diagnostics
-            .into_iter()
-            .map(|diagnostic| MirDiagnostic {
-                routine: None,
-                block: None,
-                message: diagnostic.message,
-            })
-            .collect::<Vec<_>>()
-    })?;
+    let (emission, pending) = if trace.planned {
+        let relocations = emitter.checked_relocations().map_err(emit::patch_errors)?;
+        (crate::codegen::FinalizedEmission { bytes: Vec::new(), relocations },
+            Some(std::sync::Arc::new(emitter)))
+    } else {
+        (emitter.finish_with_relocations().map_err(emit::patch_errors)?, None)
+    };
     let costs = emit::routine_costs(&mir, &summary);
     let layout = preparation::LinkedLayout::take(&mut summary);
     let memory = summary.physical_memory.clone();
@@ -709,7 +706,8 @@ fn finalize_image(
         }
         span.is_some()
     });
-    Ok(preparation::Executable { layout, output, costs, memory, program: mir, trace_snapshot, outline_proof: None })
+    preparation::Executable { layout, output, pending, costs, memory, program: mir, trace_snapshot, outline_proof: None }
+        .encode(trace, "final-artifact")
 }
 
 /// Diagnostic metadata only. Callable meaning comes from verified NIR by ID;

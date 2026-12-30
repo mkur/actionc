@@ -37,7 +37,11 @@ impl Image {
         let trace = &invocation;
         let mut emitter = TrackedEmitter::with_origin(origin);
         let summary = emit::emit_program_traced(program, origin, &mut emitter, trace).ok()?;
-        let bytes = emitter.finish_with_relocations().ok()?.bytes;
+        let bytes = if trace.planned {
+            emit::encode_checked(emitter, program, trace).ok()?.bytes
+        } else {
+            emitter.finish_with_relocations().ok()?.bytes
+        };
         let mut entries = BTreeMap::new();
         for routine in &program.routines {
             let first = routine.blocks.first()?;

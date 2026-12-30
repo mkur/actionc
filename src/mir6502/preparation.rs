@@ -140,6 +140,9 @@ pub(super) struct Executable {
     pub layout: Option<Arc<LinkedLayout>>,
     pub program: MirProgram,
     pub memory: super::analysis::record_bases::MirPhysicalMemory,
+    /// Metadata is available after validation. The immutable selected
+    /// forms remain with this owner until a byte consumer requests them.
+    pub pending: Option<std::sync::Arc<crate::codegen::tracked_emitter::TrackedEmitter>>,
     pub output: crate::codegen::CodegenOutput,
     /// Routine inventory and diagnostic costs, not a per-routine growth veto.
     pub costs: std::collections::BTreeMap<RoutineId, usize>,
@@ -148,9 +151,32 @@ pub(super) struct Executable {
 }
 
 impl Executable {
+    pub fn image_len(&self) -> usize {
+        crate::codegen::load_file_len(self.pending.as_ref()
+            .map_or_else(||self.output.bytes.len(), |forms|forms.position()))
+    }
+
+    pub fn encode(mut self, trace: &super::trace::Trace, reason: &'static str)
+        -> Result<Self, Vec<super::MirDiagnostic>>
+    {
+        if let Some(forms) = self.pending.take() {
+            let request = trace.child("emission-request", reason);
+            let result = super::emit::encode_checked(
+                std::sync::Arc::unwrap_or_clone(forms), &self.program, &request,
+            )?;
+            if self.output.relocations != result.relocations {
+                return Err(vec![super::MirDiagnostic {
+                    routine: None, block: None,
+                    message: "internal MIR6502 plan disagreement: relocation table".into(),
+                }]);
+            }
+            self.output.bytes = result.bytes;
+        }
+        Ok(self)
+    }
+
     pub fn improves(&self, baseline: &Self) -> bool {
-        crate::codegen::format_load_file(&self.output).len()
-            < crate::codegen::format_load_file(&baseline.output).len()
+        self.image_len() < baseline.image_len()
             && self.costs.keys().eq(baseline.costs.keys())
     }
 }
@@ -517,5 +543,33 @@ mod tests {
                 .iter()
                 .any(|e| e.kind == "parameter-home-result")
         );
+    }
+}
+
+#[cfg(test)]
+mod planned {
+    use crate::mir6502::{self as mir, Mir6502Config, trace::Trace};
+    use crate::runtime::Runtime;
+
+    #[test]
+    fn standalone_preparation_matches_checked_ordinary_artifact() {
+        let source = include_str!("../../docs/benchmarks/6502-selection-and-layout/forward.act").replace("\r\n","\n");
+        let ast=crate::parser::parse(&crate::lexer::tokenize(&source).unwrap()).unwrap();
+        let model=crate::semantic::analyze_with_options(&ast,crate::semantic::SemanticOptions::modern()).unwrap();
+        let nir=crate::nir::optimize_program(&crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast,&model))).unwrap();
+        let runtime=Runtime::Standalone;
+        let (program,_) = mir::prepare_program_for_emission(&nir,0x3000,&Mir6502Config::optimized(),runtime,&Trace::disabled()).unwrap();
+        let baseline = mir::finalize_output(&nir,program.clone(),0x3000,runtime,&Trace::disabled()).unwrap();
+        let counts=std::rc::Rc::default();
+        let mut trace=Trace::with_counts(std::rc::Rc::clone(&counts));
+        trace.planned=true;
+        let selected=mir::finalize_image(&nir,program,0x3000,runtime,&trace,mir::FinalImage::Prepared).unwrap();
+        assert_eq!(baseline.image_len(),selected.image_len());
+        assert_eq!(baseline.costs,selected.costs);
+        assert_eq!(baseline.memory,selected.memory);
+        let selected=selected.encode(&trace,"final-artifact").unwrap();
+        assert_eq!(baseline.output,selected.output);
+        assert_eq!(counts.borrow()["byte_encodings"],1);
+        assert!(!counts.borrow().contains_key("materializations"));
     }
 }

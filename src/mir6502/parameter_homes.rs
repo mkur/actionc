@@ -433,8 +433,8 @@ fn select_trial_result(
             (before != after).then(|| serde_json::json!({"routine": r.name, "before": before, "after": after}))
         }).collect::<Vec<_>>()),
         "diagnostics": trial.as_ref().err().map(|errors| format!("{errors:?}")),
-        "before_bytes": crate::codegen::format_load_file(&baseline.output).len(),
-        "after_bytes": trial.as_ref().ok().map(|p| crate::codegen::format_load_file(&p.output).len()),
+        "before_bytes": baseline.image_len(),
+        "after_bytes": trial.as_ref().ok().map(|p| p.image_len()),
         "reason": match &trial {
             Err(_) => "invalid-trial",
             Ok(p) if !p.costs.keys().eq(baseline.costs.keys()) => "incompatible-routine-inventory",

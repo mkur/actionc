@@ -161,9 +161,7 @@ pub(super) fn cleanup_plan(
 ) -> Result<(MirEmissionSummary, usize), Vec<MirDiagnostic>> {
     trace.work("cleanup_plan_measurements");
     let (mut forms, summary, _) = plan::link(input, View::Physical(references, false), trace, None, None)?;
-    forms.checked_relocations().map_err(|errors| errors.into_iter().map(|d| MirDiagnostic {
-        routine: None, block: None, message: d.message,
-    }).collect::<Vec<_>>())?;
+    forms.checked_relocations().map_err(patch_errors)?;
     Ok((summary, crate::codegen::load_file_len(forms.position())))
 }
 
@@ -357,6 +355,24 @@ pub(super) fn emit_sharing(
         .map(|(summary, _)| summary)
 }
 
+pub(super) fn patch_errors(errors: Vec<crate::diagnostic::Diagnostic>) -> Vec<MirDiagnostic> {
+    errors.into_iter().map(|d| MirDiagnostic {
+        routine: None, block: None, message: d.message,
+    }).collect()
+}
+
+pub(super) fn encode_checked(
+    stream: TrackedEmitter, mir: &MirProgram, request: &Trace,
+) -> Result<crate::codegen::FinalizedEmission, Vec<MirDiagnostic>> {
+    let trace = request.child("emission", "encode-resolved-forms");
+    trace.count("emission_invocations", 1);
+    record_walk(&trace, mir, "byte_encodings");
+    let result = stream.finish_with_relocations().map_err(patch_errors);
+    trace.event("attempt-end", || serde_json::json!({"scope":"emission",
+        "status": if result.is_ok() {"completed"} else {"failed"}}));
+    result
+}
+
 fn emit_with_layout(
     input: &PreEmission<'_>,
     emitter: &mut TrackedEmitter,
@@ -365,6 +381,11 @@ fn emit_with_layout(
     outline: Option<&std::sync::Arc<super::outline::Plan>>,
     branches: Option<&std::sync::Arc<super::branch_sharing::Plan>>,
 ) -> Result<(MirEmissionSummary, MirObjectLayout), Vec<MirDiagnostic>> {
+    if trace.planned {
+        let (forms, summary, layout) = plan::link(input, view, trace, outline, branches)?;
+        *emitter = forms;
+        return Ok((summary, layout));
+    }
     let mir = input.program();
     let origin = input.origin();
     let invocation = trace.child("emission", "layout-and-emission");

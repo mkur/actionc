@@ -7,6 +7,7 @@ use super::emitter::Emitter;
 use super::native_state::NativeProcessorState;
 use super::*;
 
+#[derive(Clone)]
 pub(crate) struct TrackedEmitter {
     emitter: Emitter,
     state: NativeProcessorState,
