@@ -394,6 +394,12 @@ pub(in crate::mir6502) fn select_using(
             trace.work("x_plan_unsupported");
         }
         let trial = selection.view().x_trial(planned);
+        let local = trace.transaction.as_ref().and_then(|_| {
+            let change = crate::mir6502::emit::plan::price_suffix(&original, &trial, trace);
+            trace.count(if change.is_some() { "local_exact" } else { "local_unknown" }, 1);
+            trace.event("local-cost", || serde_json::json!({"family":"x-forwarding","delta":change}));
+            change
+        });
         let old = address_values::Cost::measure_input(&original, trace);
         let cost = address_values::Cost::measure_input(&trial, trace);
         let old_exits = summaries;
@@ -456,6 +462,9 @@ pub(in crate::mir6502) fn select_using(
             if !good {
                 accepted.clear();
             }
+        }
+        if local.is_some() {
+            trace.count(if accepted.is_empty() { "local_rejections" } else { "local_acceptances" }, 1);
         }
         trace.decision(
             "argument_staging/x_forwarding",
