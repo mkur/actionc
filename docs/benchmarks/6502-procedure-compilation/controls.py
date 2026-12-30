@@ -1,16 +1,19 @@
 """Audit captured standalone controls and take independent macOS worker samples."""
-from collections import Counter
+
 import csv
 import json
-from pathlib import Path
 import re
 import subprocess as sp
 import sys
+from collections import Counter
+from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OLD = HERE.parent / '6502-whole-program-planning'
 sys.path.insert(0, str(OLD))
 from report import check_work, runtime
+
+# isort: split
 from compare import check_bytes, jobs, matrix, read, summarize
 from cpu import symbols
 from probes import link
@@ -35,7 +38,8 @@ def classify(path, names):
     graph = path.read_text().split(': actionc\n', 1)[1].split('Total number in stack')[0]
     stack, counts = [], Counter()
     for prefix, samples, symbol, lib in re.findall(
-            r'^([ +!|:]*)(\d+) (\S+)  \(in ([^)]+)\)', graph, re.M):
+        r'^([ +!|:]*)(\d+) (\S+)  \(in ([^)]+)\)', graph, re.MULTILINE
+    ):
         depth = (len(prefix) - 6) // 2
         if not 0 <= depth <= len(stack):
             raise ValueError('incomplete sample stack')
@@ -47,8 +51,9 @@ def classify(path, names):
         if frame == 'actionc::cli::run_compiler':
             stage = 'other'
         if stage:
-            stage = next((k for k, patterns in STAGES.items()
-                          if any(p in frame for p in patterns)), stage)
+            stage = next(
+                (k for k, patterns in STAGES.items() if any(p in frame for p in patterns)), stage
+            )
             counts[stage] += int(samples)
         stack.append(stage)
     if not counts or min(counts.values()) < 0:
@@ -70,20 +75,29 @@ def profile(work, label):
             if child.wait():
                 raise ValueError('profiled compilation failed')
         check_bytes(output.read_bytes(), capture / 'xex')
-        allocation = run([folder/'alloc', *args, '-o', output], capture_output=True)
+        allocation = run([folder / 'alloc', *args, '-o', output], capture_output=True)
         check_bytes(output.read_bytes(), capture / 'xex')
         check_bytes(allocation.stderr, capture / 'diagnostics')
         stats = json.loads(allocation.stdout)
-        rows.append(dict(build=label, case=case, **classify(raw, names),
-                         **{k: stats[k] for k in ('requests', 'bytes', 'peak')}))
+        rows.append(
+            dict(
+                build=label,
+                case=case,
+                **classify(raw, names),
+                **{k: stats[k] for k in ('requests', 'bytes', 'peak')},
+            )
+        )
     matrix.write(folder / 'profile.csv', rows)
 
 
 def audit(work, previous):
     rows = []
     with (OLD / 'qualification.csv').open(newline='') as stream:
-        controls = {(r['build'], r['case']): r for r in csv.DictReader(stream)
-                    if r['goal'] == 'O2' and r['pair'] == 'B-Priority'}
+        controls = {
+            (r['build'], r['case']): r
+            for r in csv.DictReader(stream)
+            if r['goal'] == 'O2' and r['pair'] == 'B-Priority'
+        }
     for label in ('B', 'Priority'):
         folder = work / label
         source = read(folder / 'source.json')
@@ -95,7 +109,7 @@ def audit(work, previous):
             ref = previous / label / goal / case
             row = controls[label, case]
             actual, baseline = summarize(dest), summarize(ref)
-            if actual['inputs'] != dict(args=args, inputs=matrix.digest(work/'inputs.csv')):
+            if actual['inputs'] != {'args': args, 'inputs': matrix.digest(work / 'inputs.csv')}:
                 raise ValueError(f'wrong input for {dest}')
             for field in ('inputs', 'hashes', 'decisions', 'occupied_end'):
                 if actual[field] != baseline[field]:
@@ -103,19 +117,40 @@ def audit(work, previous):
             vm = runtime(dest, case)
             counts = actual['work']
             check_work(counts, label != 'B')
-            metrics = {k: counts.get(k, 0) for k in ('materializations', 'plan_form_passes',
-                       'plan_layout_solves', 'byte_encodings', 'sizing_walks')}
-            if (vm[0] != 'pass' or runtime(ref, case) != vm
-                    or actual['hashes']['xex'] != row['sha256']
-                    or any(v != int(row[k]) for k, v in metrics.items())):
+            metrics = {
+                k: counts.get(k, 0)
+                for k in (
+                    'materializations',
+                    'plan_form_passes',
+                    'plan_layout_solves',
+                    'byte_encodings',
+                    'sizing_walks',
+                )
+            }
+            if (
+                vm[0] != 'pass'
+                or runtime(ref, case) != vm
+                or actual['hashes']['xex'] != row['sha256']
+                or any(v != int(row[k]) for k, v in metrics.items())
+            ):
                 raise ValueError(f'control mismatch for {dest}')
-            rows.append(dict(build=label, case=case, revision=source['revision'],
-                             compiler=source['hashes']['actionc'],
-                             emitter=source['hashes']['actionc-emit'],
-                             inputs=actual['inputs']['inputs'], xex=actual['size'],
-                             sha256=row['sha256'], decisions=len(actual['decisions']),
-                             vm=vm[0], cycles=row['cycles'], **metrics))
-    matrix.write(work/'controls.csv', rows)
+            rows.append(
+                dict(
+                    build=label,
+                    case=case,
+                    revision=source['revision'],
+                    compiler=source['hashes']['actionc'],
+                    emitter=source['hashes']['actionc-emit'],
+                    inputs=actual['inputs']['inputs'],
+                    xex=actual['size'],
+                    sha256=row['sha256'],
+                    decisions=len(actual['decisions']),
+                    vm=vm[0],
+                    cycles=row['cycles'],
+                    **metrics,
+                )
+            )
+    matrix.write(work / 'controls.csv', rows)
 
 
 if __name__ == '__main__':

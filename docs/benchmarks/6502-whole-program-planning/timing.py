@@ -14,8 +14,9 @@ def repeat(before, after):
             or median(after) > median(before)*1.02)
 
 
-def time_cases(work):
-    labels = ('B', 'Priority', 'Goal')
+def time_cases(work, labels=('B', 'Priority', 'Goal')):
+    if len(labels)<2 or len(set(labels))!=len(labels):
+        raise ValueError('supply at least two distinct builds')
     samples = {pair: [] for pair in combinations(labels, 2)}
     for label in labels:
         folder = work / label
@@ -56,4 +57,4 @@ def time_cases(work):
 
 
 if __name__ == '__main__':
-    time_cases(Path(sys.argv[1]))
+    time_cases(Path(sys.argv[1]), tuple(sys.argv[2:]) or ('B', 'Priority', 'Goal'))
