@@ -7,8 +7,9 @@
 
 ## Implementation status
 
-Planned. **Start by measuring how much time we save when we already
-know the winning assignment.** Commit each numbered slice after its
+**Milestone 1 passed.** The [fixed replay study](benchmarks/6502-early-parameter-placement/README.md#timing-decision)
+found 254–268 ms of paired saving on TN and 569–579 ms on full Mr. Robot.
+Proceed to observational discovery. Commit each numbered slice after its
 focused checks. Record the result at each milestone before starting
 the next. Stop if the evidence fails to justify further work.
 
@@ -63,7 +64,7 @@ assignment. Check the placement comparisons against 9,750 → 9,193 and
 
 ### 2. Expose the common core before the first late rewrite
 
-Split [preparation](../src/mir6502/mod.rs#L268) immediately after core
+Split [preparation](../src/mir6502/mod.rs#L282) immediately after core
 selection. Preserve the ordinary continuation for all existing callers,
 including callers that request no checkpoint. Carry the selected program,
 validated [checkpoint](../src/mir6502/preparation.rs), prefix, staging
@@ -81,7 +82,7 @@ changed after checkpoint creation. None may admit an early assignment.
 
 ### 3. Replay late and build the independent checker
 
-Finish the ordinary program normally. At the [placement boundary](../src/mir6502/parameter_homes.rs#L57)
+Finish the ordinary program normally. At the [placement boundary](../src/mir6502/parameter_homes.rs#L82)
 substitute the recorded choice for discovery in the private replay.
 Match all inputs and reconstruct the proposal on this request's own
 checkpoint. Share this matching and installation code with slice 4.
@@ -111,7 +112,7 @@ bound program. Check the plan's origin and exact entering program first.
 Measure any extra blocks that need selection from this earlier starting
 point.
 
-Validate retained inline paths, then use [the existing continuation](../src/mir6502/preparation.rs#L341)
+Validate retained inline paths, then use [the existing continuation](../src/mir6502/preparation.rs#L348)
 with fresh preservation history. Return the placed input and executable
 to the common outer selectors. Skip the ordinary late pass, ordinary
 finalization and subsequent placement submission. Route the result
@@ -125,7 +126,7 @@ silent return to fixed late would invalidate the measurement.
 ### 5. Verify the three paths independently
 
 Add focused `standalone_early_placement` library cases and an ignored
-workload test using the [existing application loader](../src/mir6502/selection/fixed/workload.rs#L268).
+workload test using the [existing application loader](../src/mir6502/selection/fixed/workload.rs#L294).
 Compare the common prefix and winning decisions in order. Account for
 the intentionally omitted ordinary work separately. In untimed runs
 rebuild the bound core and link from fresh inputs. Check form selection,
@@ -236,7 +237,7 @@ their cost. Drop any case that still requires the old map.
 
 ### 10. Establish a strict packaged saving
 
-Keep the [existing cost rule](../src/mir6502/preparation.rs#L199).
+Keep the [existing cost rule](../src/mir6502/preparation.rs#L206).
 Require the same routine IDs. Prove an exact packaged difference or
 derive a lower bound for ordinary length and an upper bound for
 candidate length. The candidate upper bound must be strictly smaller.

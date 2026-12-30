@@ -1,6 +1,6 @@
 # Early parameter placement for MIR6502
 
-30 December 2026 · Proposed · Modern Atari 6502 · Standalone only
+30 December 2026 · Private experiment · Modern Atari 6502 · Standalone only
 · [Implementation plan](MIR6502_EARLY_PARAMETER_PLACEMENT_IMPLEMENTATION_PLAN.md)
 · [Compiler costs](benchmarks/6502-standalone-cost/README.md)
 · [Procedure compilation](MIR6502_PROCEDURE_COMPILATION_DESIGN.md)
@@ -8,7 +8,13 @@
 
 ## Decision
 
-**Measure the cost of finishing only the winning placement.** First
+**The [fixed replay study](benchmarks/6502-early-parameter-placement/README.md#timing-decision)
+justifies investigating discovery at the selected core.** Skipping ordinary
+completion with a known assignment saved 254–268 ms on TN and 569–579 ms
+on the full game. Independent discovery, safety and cost proofs remain
+prerequisites for a compiler change.
+
+To measure the cost of finishing only the winning placement, first
 replay the exact assignment that Estimated chose in an independent
 compilation. Apply it after the core choices and before the first late
 rewrite. Keep the work needed to rebind procedures, validate calls and
@@ -49,18 +55,18 @@ about 587 ms to reach 0.8 s. Measure the remaining gap separately.
 
 [Core selection](../src/mir6502/selection.rs#L261) already freezes forms
 and can revise them as inlining and other core edits win. At the
-[last checkpoint before late optimization](../src/mir6502/mod.rs#L268),
+[last checkpoint before late optimization](../src/mir6502/mod.rs#L282),
 keep the selected input and its resolved output together. The checkpoint
 must still match the selected program and carry the original helpers
 and configuration. Preserve the prefix, staging routines, counter homes,
 inline obligations and the range source owned by
-[emission preparation](../src/mir6502/mod.rs#L480).
+[emission preparation](../src/mir6502/mod.rs#L506).
 
-Today [selection](../src/mir6502/mod.rs#L627) finishes the ordinary
-program and builds its physical map. [Home selection](../src/mir6502/parameter_homes.rs#L57)
+Today [selection](../src/mir6502/mod.rs#L673) finishes the ordinary
+program and builds its physical map. [Home selection](../src/mir6502/parameter_homes.rs#L82)
 uses that result to propose an assignment to the retained input.
 [Procedure placement](../src/mir6502/preparation/leaf.rs#L110) rebinds
-that input and [runs the late passes again](../src/mir6502/preparation.rs#L341).
+that input and [runs the late passes again](../src/mir6502/preparation.rs#L348).
 Planned emission defers byte encoding until selection.
 
 | Path from the same selected core | Work before rebinding | Work after rebinding |
@@ -80,7 +86,7 @@ publish an unchecked replay result.
 Use the typed input checks in [Fixed replay](../src/mir6502/selection/fixed/workload.rs)
 as a starting point. Its `fixed_assignment` hook sees a **trial** before
 final validation. Stage that input, then retain it only when
-[the selector accepts it](../src/mir6502/parameter_homes.rs#L483) and
+[the selector accepts it](../src/mir6502/parameter_homes.rs#L530) and
 its branch survives the outer choices. Report rejected trials, absent
 proposals, guarded checkpoints and ambiguous final winners separately.
 None supplies a winning assignment.
@@ -140,7 +146,7 @@ each input and expanded program against its own map. Check fixed sharing,
 numeric and machine observations, indirect writes, displaced storage,
 helper scratch, lifetime and prior preservation obligations.
 
-Require [the existing acceptance rule](../src/mir6502/preparation.rs#L199)
+Require [the existing acceptance rule](../src/mir6502/preparation.rs#L206)
 at the placement boundary. The routine inventories must match and the
 packaged candidate must be strictly smaller than the ordinary image.
 The comparison precedes subsequent whole-image choices. A tie, unknown
