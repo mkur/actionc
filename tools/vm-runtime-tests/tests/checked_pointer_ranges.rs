@@ -60,6 +60,8 @@ fn compile(source: &str, opt: bool, rt: Runtime, origin: u16, enabled: bool) -> 
         &nir,
         origin,
         &Mir6502Config {
+            // Match the placement policy used by the linked byte comparison.
+            enable_placement_consolidation: false,
             enable_checked_range_pointer_retention: enabled,
             ..Mir6502Config::optimized()
         },

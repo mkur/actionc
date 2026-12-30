@@ -96,6 +96,8 @@ fn the_complete_candidate_is_measured_once_and_replayed_with_its_final_layout() 
     let source = FIXTURE.replace("\r\n", "\n");
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         let control = Mir6502Config {
+            // Both sides must replay the same placement trials.
+            enable_placement_consolidation: false,
             enable_direct_parameter_byte_consumption: false,
             ..Mir6502Config::optimized()
         };
