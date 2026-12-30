@@ -215,3 +215,40 @@ pub(super) fn joint(
     physical::check_entering_homes(reference, &proposal).ok()?;
     Some((proposal, stage))
 }
+
+/// The final verifier checks every selected lifetime at the actual entry.
+/// Also require the requested frame to survive lowering: changes to scratch
+/// numbering are allowed, substituting a different capture is not.
+pub(super) fn check_installation(
+    input: &MirProgram,
+    output: &MirProgram,
+    trace: &Trace,
+) -> Result<(), Vec<MirDiagnostic>> {
+    let by_id: BTreeMap<_, _> = output.routines.iter().map(|r| (r.id, r)).collect();
+    let mut changed = vec![];
+    for planned in &input.routines {
+        if planned.frame.parameter_homes.is_none() && planned.frame.local_homes.is_none() {
+            continue;
+        }
+        let expected = &planned.frame;
+        if !by_id.get(&planned.id).is_some_and(|r| {
+            let actual = &r.frame;
+            actual.parameter_homes == expected.parameter_homes
+                && actual.local_homes == expected.local_homes
+                && actual.parameter_handoff == expected.parameter_handoff
+                && expected
+                    .named_zp_reservations
+                    .iter()
+                    .all(|slot| actual.named_zp_reservations.contains(slot))
+        }) {
+            return Err(vec![MirDiagnostic::routine(
+                &planned.name,
+                "planned frame did not survive expansion",
+            )]);
+        }
+        changed.push(planned.id);
+    }
+    let affected = Calls::collect(output).dependents(changed);
+    trace.count("placement_verified_routines", affected.len());
+    Ok(())
+}
