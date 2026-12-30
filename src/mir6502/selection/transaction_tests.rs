@@ -274,3 +274,32 @@ fn standalone_joint_placement_prices_only_the_fresh_assignment() {
     assert_eq!(work["plan_layout_solves"],2);
     assert_eq!(work["byte_encodings"],1);
 }
+
+#[test]
+fn standalone_regional_forwarding_preserves_the_comparison() {
+    let n = source("BYTE left=$0685,right=$0686,source=$0694
+        PROC Observe(BYTE first,second) left=first right=second RETURN
+        PROC Forward(BYTE tag) Observe(0,tag) RETURN
+        PROC Other() left=1 RETURN
+        PROC Main() Forward(source) Other() RETURN");
+    for origin in [0x3000, 0x41c7] {
+        let config = Mir6502Config {
+            enable_small_leaf_inlining: false,
+            enable_parameter_home_selection: false,
+            enable_late_private_store_cleanup: false,
+            enable_argument_x_forwarding: true,
+            ..Mir6502Config::optimized()
+        };
+        let session = Mir6502Trace::default();
+        let mut t = budget(session.context());
+        t.policy = planning::Policy::Local;
+        let (p, _) = mir::prepare_program_for_emission(&n, origin, &config, Runtime::Standalone, &t).unwrap();
+        let expected = mir::finalize_output(&n, p.clone(), origin, Runtime::Standalone, &Trace::disabled()).unwrap();
+        let actual = mir::finalize_output(&n, p, origin, Runtime::Standalone, &t).unwrap();
+        assert_eq!(expected.output, actual.output);
+        let work = &session.manifest()["work"];
+        assert_eq!(work["regional_acceptances"], 1, "{work}");
+        assert_eq!(work["plan_layout_solves"], 1);
+        assert!(t.transaction.as_ref().unwrap().available());
+    }
+}

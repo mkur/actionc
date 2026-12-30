@@ -281,7 +281,7 @@ fn build(
         let mut out = TrackedEmitter::planning(origin);
         emit_storage(&mut ctx, &mut out);
         let boundary = trace.transaction.as_ref().and_then(|tx| {
-            (tx.plans.borrow().is_empty()
+            (!trace.policy.regional() && tx.plans.borrow().is_empty()
                 && mir.machine_blocks.is_empty()
                 && ctx
                     .layout
@@ -341,6 +341,10 @@ pub(in crate::mir6502) struct Frozen {
 }
 
 impl Frozen {
+    pub(in crate::mir6502) fn revise(&self, input: &PreEmission<'_>, trace: &Trace) -> Option<Self> {
+        regional::revise(self, input, trace)
+    }
+
     pub(in crate::mir6502) fn input(&self) -> (&MirProgram, u16) {
         (&self.program, self.origin)
     }
@@ -349,7 +353,7 @@ impl Frozen {
 pub(in crate::mir6502) fn freeze(program: &MirProgram, origin: u16, trace: &Trace) -> Result<()> {
     let tx = trace.transaction.as_ref().unwrap();
     // A resumed or rebuilt core is already the admitted competitor.
-    if !tx.plans.borrow().is_empty() {
+    if !tx.plans.borrow().is_empty() && !(trace.policy.regional() && tx.needs_layout()) {
         return Ok(());
     }
     let request = trace.child("emission-request", "reference-plan");
@@ -357,7 +361,7 @@ pub(in crate::mir6502) fn freeze(program: &MirProgram, origin: u16, trace: &Trac
     input.verify()?;
     tx.solve()?;
     let mut index = None;
-    let capture = trace.policy == crate::mir6502::selection::planning::Policy::Observe;
+    let capture = trace.policy.regional() || trace.policy == crate::mir6502::selection::planning::Policy::Observe;
     let mut linked = build(
         &input,
         View::Physical(&[], true),
@@ -367,6 +371,9 @@ pub(in crate::mir6502) fn freeze(program: &MirProgram, origin: u16, trace: &Trac
         capture.then_some(&mut index),
     )?;
     linked.0.checked_relocations().map_err(patch_errors)?;
+    // A resumed core owns a separate executable. Its caller retains the
+    // complete reference for rollback, including all proof inputs.
+    tx.plans.borrow_mut().clear();
     tx.plans.borrow_mut().push(Frozen {
         program: program.clone(),
         origin,

@@ -85,7 +85,7 @@ pub(super) fn select_output(
     }
     let selected = if trace.transaction.is_some() {
         use super::selection::transaction::{Edit, Proposal};
-        let collect = if trace.policy == super::selection::planning::Policy::Joint {
+        let collect = if trace.policy.joint() {
             inventory::joint
         } else { consolidation::inventory };
         if trace.may_try(Edit::Placement)
@@ -444,7 +444,7 @@ fn select_trial_result(
 ) -> SelectedPlacement {
     let baseline = &selected.executable;
     let trial = trial.and_then(|candidate| {
-        if child.policy == super::selection::planning::Policy::Joint {
+        if child.policy.joint() {
             inventory::check_installation(&input, &candidate.program, child)?;
         }
         child.work("placement_relocation_replays");

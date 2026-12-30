@@ -394,7 +394,7 @@ pub(in crate::mir6502) fn select_using(
             trace.work("x_plan_unsupported");
         }
         let trial = selection.view().x_trial(planned);
-        let local = trace.transaction.as_ref().and_then(|_| {
+        let local = trace.transaction.as_ref().filter(|_| !trace.policy.regional()).and_then(|_| {
             let change = crate::mir6502::emit::plan::price_suffix(&original, &trial, trace);
             trace.count(if change.is_some() { "local_exact" } else { "local_unknown" }, 1);
             trace.event("local-cost", || serde_json::json!({"family":"x-forwarding","delta":change}));

@@ -287,6 +287,9 @@ fn resume_image(
         super::parameter_homes::spills::place_at(&mut program, config.enable_multiple_leaf_call_homes, origin, trace)
     } else { Vec::new() };
     super::verify::verify_program_at_origin(&program, MirPhase::PostMaterialization, origin)?;
+    if trace.policy.regional() && trace.transaction.is_some() {
+        super::emit::plan::freeze(&program, origin, trace)?;
+    }
     let mut preservation = super::late_cleanup::preservation::Preservation::new(
         config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || super::branch_sharing::enabled(config)),
     );

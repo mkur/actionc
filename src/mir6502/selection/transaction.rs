@@ -185,6 +185,10 @@ impl Transaction {
         Ok(())
     }
 
+    pub fn needs_layout(&self) -> bool {
+        self.cores.get() > self.solves.get()
+    }
+
     pub fn solve(&self) -> Permission {
         let count = self.solves.get();
         require(
@@ -267,6 +271,29 @@ mod tests {
 }
 
 impl Trace {
+    fn local_edit(&self, edit: Edit) -> bool {
+        self.policy.regional() && matches!(edit,
+            Edit::Late(preservation::Family::ArgumentXForwarding))
+    }
+
+    // Only the owning selector can advance the entering choice. A measurement
+    // alone says nothing about whether the selector's proofs succeeded.
+    pub(in crate::mir6502) fn retain_measurement(&self, winner: &MirProgram) {
+        if let Some(tx) = &self.transaction && self.edit.is_some_and(|e| self.local_edit(e)) {
+            let mut plans = tx.plans.borrow_mut();
+            if plans.len() > 1 && let Some(index) = plans.iter().position(|p| p.input().0 == winner) {
+                if index != 0 {
+                    self.count("regional_acceptances", 1);
+                    plans.swap(0, index);
+                    tx.freeze();
+                } else {
+                    self.count("regional_rejections", 1);
+                }
+                plans.truncate(1);
+            }
+        }
+    }
+
     /// Only the selector that owns a cost question can request another
     /// program. Looking up an unrelated input at the linker never admits it.
     pub(in crate::mir6502) fn authorize_measurement(
@@ -279,7 +306,7 @@ impl Trace {
         let Some(edit @ (Edit::Late(_) | Edit::Cleanup)) = self.edit else {
             return Ok(());
         };
-        if !tx.available() {
+        if !tx.available() && !self.local_edit(edit) {
             return Ok(());
         }
         let plans = tx.plans.borrow();
@@ -294,6 +321,18 @@ impl Trace {
             return Ok(());
         }
         input.verify()?;
+        if self.local_edit(edit) {
+            let revised = plans[0].revise(input, self);
+            drop(plans);
+            if let Some(revised) = revised {
+                self.count("regional_exact", 1);
+                tx.plans.borrow_mut().push(revised);
+                return Ok(());
+            }
+            self.count("regional_unknown", 1);
+            self.event("regional-decline", || serde_json::json!({"edit":format!("{edit:?}"), "reason":"open-dependency"}));
+            return require(false, "unresolved local measurement");
+        }
         let proposal = Proposal::new(edit, plans.last().unwrap().input().0, input.program());
         drop(plans);
         require(tx.admit(proposal, self), "unreserved measurement")
@@ -302,7 +341,7 @@ impl Trace {
     fn can_compete(&self, edit: Edit) -> bool {
         use super::planning::Policy;
         match self.policy {
-            Policy::Reserve | Policy::Joint => edit == Edit::Placement,
+            Policy::Reserve | Policy::Joint | Policy::Local => edit == Edit::Placement,
             _ => true,
         }
     }
@@ -323,7 +362,7 @@ impl Trace {
             return true;
         };
         let pilot = matches!(edit, Edit::Late(preservation::Family::ArgumentXForwarding));
-        if tx.available() && (self.can_compete(edit) || pilot) {
+        if self.local_edit(edit) || tx.available() && (self.can_compete(edit) || pilot) {
             return true;
         }
         self.count("budget_denials", 1);

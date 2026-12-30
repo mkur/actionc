@@ -13,12 +13,22 @@ pub(in crate::mir6502) enum Policy {
     Observe,
     Reserve,
     Joint,
+    Local,
 }
 
 impl Policy {
+    pub fn joint(self) -> bool {
+        self == Self::Joint || self.regional()
+    }
+
+    pub fn regional(self) -> bool {
+        self == Self::Local
+    }
+
     pub fn standalone() -> Self {
         match option_env!("ACTIONC_MIR6502_SELECTION") {
             Some("budget") => Self::Budget,
+            Some("local") => Self::Local,
             Some("joint") => Self::Joint,
             Some("reserve") => Self::Reserve,
             Some("observe") => Self::Observe,
