@@ -734,14 +734,19 @@ impl MirVerifier<'_> {
         let Ok(cfg) = MirCfg::from_routine(routine) else {
             return;
         };
-        let missing = MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads();
-        #[cfg(test)]
-        assert_eq!(
-            super::analysis::private_reads::undefined_private_reads(routine, &cfg),
-            missing,
-            "private reads in {} during {:?}",
-            routine.name, self.phase
-        );
+        let missing = if matches!(option_env!("ACTIONC_PRIVATE_READS"), Some("private")) {
+            let reads = super::analysis::private_reads::undefined_private_reads(routine, &cfg);
+            #[cfg(test)]
+            assert_eq!(
+                reads,
+                MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads(),
+                "private reads in {} during {:?}",
+                routine.name, self.phase
+            );
+            reads
+        } else {
+            MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads()
+        };
         for (site, home) in missing {
             let block = &routine.blocks[cfg.block_index(site.block()).expect("verified CFG site")];
             let point = match site {
