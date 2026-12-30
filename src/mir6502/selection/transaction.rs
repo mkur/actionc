@@ -164,7 +164,10 @@ impl Transaction {
             generation,
             priority: index,
         } = pending;
-        if !self.available() || generation != self.generation.get() || !trace.can_compete(request.edit) {
+        if !self.available()
+            || generation != self.generation.get()
+            || !trace.can_compete(request.edit)
+        {
             trace.count("budget_denials", 1);
             request.report(trace, index, "declined");
             return false;
@@ -272,16 +275,27 @@ mod tests {
 
 impl Trace {
     fn local_edit(&self, edit: Edit) -> bool {
-        self.policy.regional() && matches!(edit,
-            Edit::Late(preservation::Family::RecordBases | preservation::Family::ArgumentXForwarding))
+        self.policy.regional()
+            && matches!(
+                edit,
+                Edit::Late(
+                    preservation::Family::RecordBases
+                        | preservation::Family::RegisterCopies
+                        | preservation::Family::ArgumentXForwarding
+                )
+            )
     }
 
     // Only the owning selector can advance the entering choice. A measurement
     // alone says nothing about whether the selector's proofs succeeded.
     pub(in crate::mir6502) fn retain_measurement(&self, winner: &MirProgram) {
-        if let Some(tx) = &self.transaction && self.edit.is_some_and(|e| self.local_edit(e)) {
+        if let Some(tx) = &self.transaction
+            && self.edit.is_some_and(|e| self.local_edit(e))
+        {
             let mut plans = tx.plans.borrow_mut();
-            if plans.len() > 1 && let Some(index) = plans.iter().position(|p| p.input().0 == winner) {
+            if plans.len() > 1
+                && let Some(index) = plans.iter().position(|p| p.input().0 == winner)
+            {
                 if index != 0 {
                     self.count("regional_acceptances", 1);
                     plans.swap(0, index);
@@ -330,7 +344,10 @@ impl Trace {
                 return Ok(());
             }
             self.count("regional_unknown", 1);
-            self.event("regional-decline", || serde_json::json!({"edit":format!("{edit:?}"), "reason":"open-dependency"}));
+            self.event(
+                "regional-decline",
+                || serde_json::json!({"edit":format!("{edit:?}"), "reason":"open-dependency"}),
+            );
             return require(false, "unresolved local measurement");
         }
         let proposal = Proposal::new(edit, plans.last().unwrap().input().0, input.program());
