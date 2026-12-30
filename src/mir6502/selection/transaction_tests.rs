@@ -556,3 +556,40 @@ fn standalone_procedure_failure_restores_earlier_edits_and_budget() {
         }
     }
 }
+
+#[test]
+fn standalone_callee_failed_candidate_keeps_winner_for_next_sibling() {
+    let n=source("BYTE index=$E0,result=$0680
+       PROC Observe() result=9 RETURN
+       PROC First(BYTE POINTER p) IF index<=p^ THEN Observe() ELSE result=29 FI RETURN
+       PROC Second(BYTE POINTER p) IF index<=p^ THEN Observe() ELSE result=31 FI RETURN
+       PROC Main() First($4567) Second($4568) RETURN");
+    let input=mir::lower_program(&n).unwrap();
+    let run=|point, mode| {
+        let session=Mir6502Trace::default();
+        let mut t=budget(session.context());
+        t.policy=planning::Policy::Strict;
+        let tx=std::rc::Rc::get_mut(t.transaction.as_mut().unwrap()).unwrap();
+        tx.revisions.mode=mode;
+        tx.fault.set(Some(point));
+        tx.census.1.set(true);
+        let _observer=mir::analysis::known_callees::census::observe(&t);
+        let selected=Driver::new(true).bounded(&[Family::Captured],None,input.clone(),
+            &Mir6502Config::optimized(),0x3000,Runtime::Standalone,&t).unwrap();
+        let tx=t.transaction.as_ref().unwrap();
+        assert_eq!(tx.fault.get(),None,"{point}");
+        let work=&session.manifest()["work"];
+        assert_eq!(work["regional_verified_pairs"],2,"{point}");
+        if mode!=revisions::Mode::Fresh {
+            assert_eq!(work["callee_winner_hits"],1);
+        }
+        let outcomes=session.events().iter().filter(|e|e.kind=="procedure-capture")
+            .map(|e|e.data.clone()).collect::<Vec<_>>();
+        assert_eq!(outcomes.len(),2);
+        assert_eq!(outcomes[0]["accepted"],false);
+        (selected, outcomes)
+    };
+    for point in ["candidate-analysis","candidate-contracts","candidate-link"] {
+        assert_eq!(run(point,revisions::Mode::Fresh),run(point,revisions::Mode::Shadow));
+    }
+}
