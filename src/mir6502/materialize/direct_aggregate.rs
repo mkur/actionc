@@ -702,6 +702,28 @@ mod tests {
         (image, session.events())
     }
     #[test]
+    fn standalone_aggregate_has_one_competing_build_including_inner_search() {
+        let n = input(SOURCE, true);
+        let config = Mir6502Config {
+            enable_peepholes: true, enable_tiny_constant_fills: true,
+            enable_copy_value_forwarding: true,
+            ..Default::default()
+        };
+        let session = mir6502::trace::Mir6502Trace::default();
+        let mut trace = session.context();
+        trace.transaction = Some(Default::default());
+        trace.planned = true;
+        mir6502::generate_request(&n, 0x3000, &config, crate::runtime::Runtime::Standalone, &trace).unwrap();
+        let w = &session.manifest()["work"];
+        assert_eq!(w["budget_admissions"], 1);
+        assert_eq!(w["materializations"], 2);
+        assert!(w["plan_layout_solves"].as_u64().unwrap() <= 2);
+        assert!(w["byte_encodings"].as_u64().unwrap() <= 2);
+        assert!(w["direct_aggregate_layout_fallbacks"].is_null());
+        assert!(w["direct_aggregate_trials"] == 1 || w["direct_aggregate_declined"] == 1);
+    }
+
+    #[test]
     fn one_linked_trial_for_two_assignments() {
         use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
         let n = input(SOURCE, true);

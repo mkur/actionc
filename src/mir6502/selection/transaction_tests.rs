@@ -1,0 +1,193 @@
+use super::*;
+use crate::mir6502::{
+    self as mir,
+    trace::{Mir6502Trace, TraceOptions},
+};
+
+fn source(text: &str) -> crate::nir::NirProgram {
+    let ast = crate::parser::parse(&crate::lexer::tokenize(text).unwrap()).unwrap();
+    let model =
+        crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())
+            .unwrap();
+    crate::nir::optimize_program(&crate::nir::lower_program(
+        &crate::semantic::ir::lower_program(&ast, &model),
+    ))
+    .unwrap()
+}
+
+fn budget(mut trace: Trace) -> Trace {
+    trace.planned = true;
+    trace.transaction = Some(Default::default());
+    trace
+}
+
+#[test]
+fn standalone_rotation_is_priced_only_if_the_slot_survives() {
+    let nir = source(
+        "BYTE ARRAY flags(8192)=$8000
+         CARD first=$0600, stride=$0602, k=$E4
+         PROC Main()
+           k=first
+           WHILE k<=8191 DO flags(k)=0 k==+stride OD
+         RETURN",
+    );
+    let config = Mir6502Config {
+        enable_late_private_store_cleanup: false,
+        ..Mir6502Config::optimized()
+    };
+    let rt = Runtime::Standalone;
+    let run = |inject| {
+        let session = Mir6502Trace::default();
+        let trace = budget(session.context());
+        let (program, _) =
+            mir::prepare_program_for_emission(&nir, 0x3000, &config, rt, &trace).unwrap();
+        let control = mir::finalize_output(&nir, program, 0x3000, rt, &trace).unwrap();
+        let mut selected = control.clone();
+        let rotate = |input, fail| {
+            mir::loop_layout::select(
+                input,
+                config.optimization_goal,
+                &trace,
+                None,
+                None,
+                |program, trial| {
+                    let candidate = mir::finalize_output(&nir, program, 0x3000, rt, trial)?;
+                    if fail {
+                        Err(vec![MirDiagnostic::routine(
+                            "Main",
+                            "injected rejection after encoding",
+                        )])
+                    } else {
+                        Ok(candidate)
+                    }
+                },
+            )
+        };
+        if inject {
+            selected = rotate(selected, true);
+            assert_eq!(selected.output, control.output);
+            assert_eq!(selected.trace_snapshot, control.trace_snapshot);
+            assert_eq!(selected.memory, control.memory);
+            assert_eq!(selected.costs, control.costs);
+        } else {
+            // Discovery and a local proof failure must leave the slot free.
+            trace.discovered(Edit::Placement);
+            trace.skipped("parameter-homes", "no-candidates");
+        }
+        let selected = rotate(selected, false);
+        trace.select_final_artifact(selected.trace_snapshot);
+        let work = &session.manifest()["work"];
+        assert_eq!(work["budget_admissions"], 1);
+        assert_eq!(work["byte_encodings"], 2);
+        assert_eq!(work["plan_layout_solves"], 2);
+        assert_eq!(work["materializations"], 1);
+        assert_eq!(work["loop_layout_trials"], 1);
+        assert_eq!(
+            session.manifest()["final_snapshot"],
+            selected.trace_snapshot.unwrap()
+        );
+        assert_eq!(selected.output == control.output, inject);
+        (control.output, selected.output)
+    };
+    let (a, b) = run(false);
+    let (c, d) = run(true);
+    assert_eq!(a, c);
+    assert_ne!(a, b);
+    assert_eq!(c, d);
+}
+
+#[test]
+fn standalone_policy_does_not_depend_on_journal_or_reporting() {
+    let nir = source("BYTE x,y BYTE FUNC Add(BYTE v) RETURN(v+1) PROC Main() y=Add(x) RETURN");
+    for enabled in [false, true] {
+        let cfg = Mir6502Config {
+            enable_peepholes: enabled,
+            enable_small_leaf_inlining: enabled,
+            enable_cross_call_home_selection: false,
+            ..Mir6502Config::optimized()
+        };
+        let build = |cfg, t| {
+            mir::generate_request(&nir, 0x3000, cfg, Runtime::Standalone, &budget(t)).unwrap()
+        };
+        let output = build(&cfg, Trace::disabled());
+        let mut totals = None;
+        for (routines, max_bytes) in [
+            (vec![], 32 << 20),
+            (vec!["r0".into()], 32 << 20),
+            (vec![], 0),
+        ] {
+            let session = Mir6502Trace::new(TraceOptions {
+                routines,
+                max_bytes,
+                ..Default::default()
+            });
+            assert_eq!(output, build(&cfg, session.context()));
+            let work = session.manifest()["work"].clone();
+            assert!(work["inner_emission_probes"].is_null());
+            assert!(work["materializations"].as_u64().unwrap() <= 2);
+            if let Some(first) = totals.replace(work.clone()) {
+                assert_eq!(first, work);
+            }
+        }
+        let reporting = Mir6502Config {
+            peephole_report: mir::MirPeepholeReportMode::Aggregate,
+            ..cfg
+        };
+        assert_eq!(output, build(&reporting, Trace::disabled()));
+    }
+}
+
+#[test]
+fn standalone_product_rebuild_and_resume_own_the_same_allowance() {
+    let n = mir::byte_products::tests::nir("c=CARD(a)*40");
+    for checkpoint in [false, true] {
+        let session = Mir6502Trace::default();
+        let trace = budget(session.context());
+        let cfg = Mir6502Config {
+            enable_peepholes: true,
+            select_runtime_helpers: true,
+            enable_parameter_home_selection: checkpoint,
+            enable_widened_byte_products: true,
+            enable_constant_byte_products: true,
+            ..Default::default()
+        };
+        mir::generate_request(&n, 0x3000, &cfg, Runtime::Standalone, &trace).unwrap();
+        let w = &session.manifest()["work"];
+        let key = if checkpoint {
+            "widened_byte_product_resumes"
+        } else {
+            "widened_byte_product_rebuilds"
+        };
+        assert_eq!(w[key], 1, "{w}");
+        assert_eq!(w["materializations"], 2);
+        assert!(w["plan_layout_solves"].as_u64().unwrap() <= 2);
+        assert!(w["constant_byte_product_trials"].is_null());
+        assert_eq!(w["byte_encodings"], 1);
+    }
+}
+
+#[test]
+fn standalone_failed_request_has_no_selected_output() {
+    let session = Mir6502Trace::default();
+    let trace = budget(session.context());
+    let mut n = source("BYTE n PROC Main() n=1 RETURN");
+    n.target_layout.address_bits = 0;
+    let result = mir::generate_request(
+        &n,
+        0x3000,
+        &Mir6502Config::optimized(),
+        Runtime::Standalone,
+        &trace,
+    );
+    session.finish(&result);
+    assert!(result.is_err());
+    let report = session.manifest();
+    assert!(report["final_layout"].is_null());
+    assert!(report["work"]["byte_encodings"].is_null());
+    assert!(
+        report["work"]["materializations"]
+            .as_u64()
+            .unwrap_or_default()
+            <= 1
+    );
+}

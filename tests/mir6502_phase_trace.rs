@@ -51,9 +51,15 @@ fn standalone_work_is_independent_of_trace_detail() {
             count("routines_lowered"),
             count("prefix_hits") + count("prefix_executions")
         );
-        assert_eq!(count("layout_solves"), count("emission_invocations"));
-        assert!(count("layout_iterations") >= count("layout_solves"));
-        assert_eq!(count("byte_encodings"), count("layout_solves"));
+        assert_eq!(count("byte_encodings"), count("emission_invocations"));
+        if count("plan_layout_solves") != 0 {
+            assert_eq!(count("plan_form_passes"), count("plan_layout_solves"));
+            assert!(count("plan_layout_iterations") >= count("plan_layout_solves"));
+            assert_eq!(count("sizing_walks") + count("layout_solves"), 0);
+        } else {
+            assert_eq!(count("layout_solves"), count("emission_invocations"));
+            assert!(count("layout_iterations") >= count("layout_solves"));
+        }
         assert_eq!(count("sizing_walks"), count("inner_emission_probes"));
         assert!(count("code_regions_visited") > 0);
         let events = trace.events();
@@ -258,11 +264,12 @@ fn shared_measurements_count_real_emissions_and_preserve_selection() {
             if let Some(decision) = events.iter().find(|e| {
                 e.attempt == attempt && e.kind == "selection" && e.data["outcome"] == "accepted"
             }) {
-                // The selected input arrives measured. Emit the intact proposal
+                // The selected input arrives measured. Price the proposal
                 // once and rebuild both physical views from their own references.
-                let count = emissions
+                let count = events
                     .iter()
-                    .filter(|(id, _)| start < *id && *id < decision.id)
+                    .filter(|e| start < e.id && e.id < decision.id && e.kind == "work"
+                        && matches!(e.data["site"].as_str(), Some("layout_solves" | "plan_layout_solves")))
                     .count();
                 assert_eq!(count, 1);
                 compared += 1;

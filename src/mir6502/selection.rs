@@ -740,3 +740,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod transaction_tests;
