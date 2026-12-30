@@ -1,7 +1,8 @@
 # Incremental validation of late MIR6502 rewrites
 
-30 December 2026 · Implementation plan · Modern Atari 6502 · Standalone only
+30 December 2026 · Implementation and qualification · Modern Atari 6502 · Standalone only
 · [Design](MIR6502_INCREMENTAL_REWRITE_VALIDATION_DESIGN.md)
+· [Standalone results](benchmarks/6502-incremental-rewrite-validation/README.md)
 · [Previous qualification](benchmarks/6502-incremental-callee-analysis/README.md)
 · [Work limits](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#work-limits-and-recovery)
 
@@ -24,6 +25,26 @@ control. Work inside the private Strict and Estimated policies. Hold
 selection, trial order, budgets, cost tests, bindings, ABI and runtime
 fixed. Leave SemIR, NIR, the public options and emission policy
 unchanged. No evidence survives an output request.
+
+## Implementation status
+
+All 13 slices ran. The [release comparisons](benchmarks/6502-incremental-rewrite-validation/README.md#paired-release-times)
+qualify pointer validation and shared snapshots inside Strict and
+Estimated. B remains the compiler default. For private comparisons,
+set `ACTIONC_MIR6502_VALIDATION` to `fresh`, `shadow` or `reuse` at
+build time. Fresh uses owned history by default. Override storage with
+`ACTIONC_MIR6502_HISTORY=owned` or `shared`. The two experimental
+`ACTIONC_MIR6502_MAPS` settings are `exact` and `reads`. Leave this
+setting unset for the qualified path.
+
+| Slices | Result |
+|---|---|
+| 1–2 | [Request accounting](../src/mir6502/late_cleanup/preservation/validation.rs) separates checks from applications. [Fixed replay](../src/mir6502/selection/fixed/workload.rs) compares independent requests and rejected trials. |
+| 3–4 | [Late identities](../src/mir6502/selection/revisions.rs) bind immutable inputs to a branch. [Staged updates](../src/mir6502/late_cleanup/preservation/records.rs) publish only with an accepted result. |
+| 5–6 | The TN prediction held under both policies at all three goals. Eight applications fell to two while all 36 checks remained. |
+| 7 | [Shared snapshots](../src/mir6502/late_cleanup/preservation/snapshot.rs) reduced deep copies on TN from 29 to 13. |
+| 8–10 | Both exact maps and [typed observations](../src/mir6502/materialize/register_copies/observations.rs) required fresh register-copy validation on every repeat. Leave both disabled. |
+| 11–13 | [Standalone qualification](benchmarks/6502-incremental-rewrite-validation/README.md#standalone-qualification) matched the previous release, including the two known Strict practice failures. |
 
 ## Milestone 1. Measure the work
 

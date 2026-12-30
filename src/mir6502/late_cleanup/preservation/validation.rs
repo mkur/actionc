@@ -24,7 +24,8 @@ impl Default for Mode {
     fn default() -> Self {
         match option_env!("ACTIONC_MIR6502_VALIDATION") {
             Some("shadow") => Self::Shadow,
-            Some("reuse") => Self::Reuse,
+            // Only Strict and Estimated attach a validation history.
+            None | Some("reuse") => Self::Reuse,
             _ => Self::Fresh,
         }
     }
@@ -46,10 +47,13 @@ impl Default for Validation {
     fn default() -> Self {
         // The study build can time all variants with one executable.
         // Ordinary compilers never consult a runtime override.
-        let mut shared = option_env!("ACTIONC_MIR6502_HISTORY") == Some("shared");
+        let mut mode = Mode::default();
+        let mut shared = match option_env!("ACTIONC_MIR6502_HISTORY") {
+            None => mode != Mode::Fresh,
+            Some(setting) => setting == "shared",
+        };
         let mut exact = option_env!("ACTIONC_MIR6502_MAPS") == Some("exact");
         let mut reads = option_env!("ACTIONC_MIR6502_MAPS") == Some("reads");
-        let mut mode = Mode::default();
         if option_env!("ACTIONC_MIR6502_VALIDATION") == Some("study") {
             let study = std::env::var("ACTIONC_VALIDATION_RUN").unwrap_or_default();
             shared = matches!(

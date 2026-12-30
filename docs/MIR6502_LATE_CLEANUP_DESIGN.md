@@ -413,7 +413,7 @@ These validators perform no emission, materialization or profitability search.
 Snapshots also supply address references removed by earlier transformations;
 those references never allocate storage or become executable operations.
 
-The [incremental rewrite validation proposal](MIR6502_INCREMENTAL_REWRITE_VALIDATION_DESIGN.md)
+The [incremental rewrite validation contract](MIR6502_INCREMENTAL_REWRITE_VALIDATION_DESIGN.md)
 describes how to reuse a successful replay for an immutable decision.
 Each family must establish which inputs can affect its answer before
 it can skip a later application.

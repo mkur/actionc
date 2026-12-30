@@ -1,7 +1,8 @@
 # Incremental validation of late MIR6502 rewrites
 
-30 December 2026 · Proposed · Modern Atari 6502 · Standalone only
+30 December 2026 · Modern Atari 6502 · Standalone only
 · [Implementation plan](MIR6502_INCREMENTAL_REWRITE_VALIDATION_IMPLEMENTATION_PLAN.md)
+· [Standalone qualification](benchmarks/6502-incremental-rewrite-validation/README.md)
 · [Procedure compilation](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#dependencies-and-invalidation)
 · [Late cleanup contract](MIR6502_LATE_CLEANUP_DESIGN.md#layout-and-earlier-proofs)
 · [Callee analysis results](benchmarks/6502-incremental-callee-analysis/README.md)
@@ -10,24 +11,24 @@
 
 **Keep every earlier rewrite obligation. Reuse a successful validation
 when the decision and every input to its validator still match.**
-Start with `PointerBytePlusOne`. Its preservation check can be proved
-once per accepted decision even as later edits move code and data.
-Use `RegisterCopies` to test how far the same idea extends to a proof
-that observes physical addresses.
+Strict and Estimated share immutable MIR and reuse successful
+`PointerBytePlusOne` validations. One proof covers the same accepted
+decision even as later edits move code and data. `RegisterCopies`
+observes physical addresses and still replays on every visit in
+the qualified configuration.
 
-Work inside the private Strict and Estimated policies. Keep the
-established search (B) independent. Hold discovery order, profitability,
+Keep the established search (B) independent. Hold discovery order, profitability,
 bindings, ABI, runtime and the [work limits](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#work-limits-and-recovery)
 fixed. This is a MIR6502 change. SemIR and NIR supply no new facts.
 Emission still owns the converged layout and the final artifact.
 
 ## The repeated work
 
-[Late selection](../src/mir6502/mod.rs#L276-L388) records a sequence of
-accepted changes. For a changed regional trial, [`select_late`](../src/mir6502/late_cleanup/preservation.rs#L80-L122)
+[Late selection](../src/mir6502/mod.rs#L277-L393) records a sequence of
+accepted changes. For a changed regional trial, [`select_late`](../src/mir6502/late_cleanup/preservation.rs#L85-L139)
 gets the proposed layout, protects execution ranges and validates the
 earlier decisions in order. A failure restores the entering program.
-Each [validator](../src/mir6502/late_cleanup/preservation.rs#L190-L257)
+Each [validator](../src/mir6502/late_cleanup/preservation.rs#L211-L345)
 can run discovery and application again on historical MIR. Cleanup
 and later whole-image changes can ask for the same checks again.
 
@@ -55,9 +56,9 @@ Each accepts one pointer-byte rewrite decision. Each decision is checked
 again after pointer load sharing, X forwarding and word load sharing,
 then during cleanup. The [site counts](benchmarks/6502-incremental-callee-analysis/phases.csv)
 charge eight fresh summary builds and 1,128 routine evaluations to
-`pointer_byte_plus_one.rs` in each policy. **The first experiment should
-reduce eight full replays to two, with six validated hits.** This is a
-testable prediction. The game is a control for the cost of the new
+`pointer_byte_plus_one.rs` in each policy. **The first experiment
+reduced eight full replays to two, with six validated hits.** The
+game is a control for the cost of the new
 machinery. Its pointer-byte selector retained no decision on this input.
 
 ## What a successful check means
@@ -85,7 +86,7 @@ cannot repair a later clobber, grant another trial or commit a layout.
 
 ## Ownership and rollback
 
-Keep the closed [`Preservation` history](../src/mir6502/late_cleanup/preservation.rs#L8-L78)
+Keep the closed [`Preservation` history](../src/mir6502/late_cleanup/preservation.rs#L13-L81)
 as the owner. Use the [request's revision allocator](../src/mir6502/selection/revisions.rs)
 for identity and lifetime. Give late snapshots their own phase and
 type. A prepared output, a late snapshot and a layout generation have
@@ -115,8 +116,12 @@ frozen decision alone, an exact protected map and origin, or a
 complete set of typed observations. Keep the validator and its input
 type together so adding a family requires an explicit choice.
 
-The first experiment can attach records to existing owned snapshots.
-Measure snapshot sharing separately. During migration, preserve the
+The [implementation](../src/mir6502/late_cleanup/preservation/records.rs)
+attaches records to the decision on the accepting branch. Only a
+changed regional selection publishes updates. Callers with read-only
+access to the history may consume a hit and discard any new records.
+[Sharing snapshots](../src/mir6502/late_cleanup/preservation/snapshot.rs)
+is independent of the validation mode. Preserve the
 existing structural equality check at boundaries without a trusted
 identity. Never infer identity from a routine number, an address, a
 hash match or an edit list.
@@ -125,7 +130,7 @@ hash match or an edit list.
 
 1. Establish history coverage and obtain the same protected candidate
    map and range evidence the caller would supply today. Preserve the
-   [historical references](../src/mir6502/late_cleanup/preservation.rs#L177-L188)
+   [historical references](../src/mir6502/late_cleanup/preservation.rs#L199-L208)
    even on hits. A removed access can still need an address for proof.
    It contributes no storage or executable operation.
 2. Visit decisions in their original order. Check identity, family
@@ -177,14 +182,14 @@ arbitrary validator does not qualify as a layout-independent proof.
 
 ## Physical proofs, starting with RegisterCopies
 
-[`RegisterCopies`](../src/mir6502/materialize/register_copies.rs#L180-L272)
+[`RegisterCopies`](../src/mir6502/materialize/register_copies.rs#L183-L278)
 builds an origin-dependent layout, scans explicit reads in every routine,
 constructs local memory maps and tests candidate folds against physical
 storage. It can remove a private store only while no observable read
 can alias the home. A different routine can invalidate that claim.
 
 Start with exact equality of the complete, protected
-[`MirPhysicalMemory`](../src/mir6502/analysis/record_bases.rs#L42-L77)
+[`MirPhysicalMemory`](../src/mir6502/analysis/record_bases.rs#L42-L56)
 and the origin, in addition to the frozen decision. Share a single
 immutable map per validation context. Compare a pair of maps once.
 Measure how often that comparison saves replay and how much memory it
@@ -246,6 +251,12 @@ the following checks at their existing call sites.
   entry never waives any of these checks.
 
 ## Evidence required to enable reuse
+
+The [standalone study](benchmarks/6502-incremental-rewrite-validation/README.md#work-removed)
+confirmed six pointer hits per TN compilation and no register-copy
+hits on either development case. Both physical strategies remain
+experimental. The register-copy selector and its local placement
+proof still run even when history reuse is enabled.
 
 Extend the [Fixed workload replay](../src/mir6502/selection/fixed/workload.rs)
 on standalone TN at `$2C00` and full Mr. Robot at `$3000`, both at

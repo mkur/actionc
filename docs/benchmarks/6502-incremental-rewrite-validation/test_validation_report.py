@@ -1,9 +1,17 @@
 from unittest import TestCase
 
+from measure_validation import repeat_pair
 from validation_report import reconcile
 
 
 class ValidationAudit(TestCase):
+    def test_matrix_rechecks_consistent_small_slowdowns(self):
+        baseline = [1.0, 1.0, 1.0]
+        self.assertTrue(repeat_pair(baseline, [1.01] * 3, True))
+        self.assertFalse(repeat_pair(baseline, [1.01] * 3, False))
+        self.assertFalse(repeat_pair(baseline, [1.01, 0.99, 1.01], True))
+        self.assertTrue(repeat_pair(baseline, [1.0, 1.0, 1.07], False))
+
     def test_application_counts_and_order(self):
         names = ['PointerBytePlusOne', 'SArgs']
         rows = [dict(probe='Hit', family=names[0], valid=True),

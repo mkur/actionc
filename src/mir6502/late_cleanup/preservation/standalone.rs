@@ -431,3 +431,104 @@ fn standalone_validation_x_forwarding_rechecks_entry_flags() {
     );
     check(&cfg).unwrap();
 }
+
+#[test]
+fn standalone_validation_qualified_defaults_are_scoped_to_procedure_policies() {
+    let mut t = request(Trace::disabled());
+    t.policy = Policy::Established;
+    let original = pointer_history(&t);
+    assert!(original.history.is_none());
+    assert!(original.decisions[0].identity.is_none());
+    assert!(matches!(original.decisions[0].before, Snapshot::Owned(_)));
+
+    if option_env!("ACTIONC_MIR6502_VALIDATION").is_some()
+        || option_env!("ACTIONC_MIR6502_HISTORY").is_some()
+        || option_env!("ACTIONC_MIR6502_MAPS").is_some()
+    {
+        return;
+    }
+    for policy in [Policy::Strict, Policy::Estimated] {
+        let mut t = request(Trace::disabled());
+        t.policy = policy;
+        let mut h = pointer_history(&t);
+        let settings = &t.transaction.as_ref().unwrap().validation;
+        assert!(settings.shared && !settings.reads && !settings.exact);
+        assert!(matches!(h.decisions[0].before, Snapshot::Shared(_)));
+        h.check(
+            &Default::default(),
+            None,
+            &Mir6502Config::optimized(),
+            0x3000,
+            &t,
+        )
+        .unwrap()
+        .publish(&mut h);
+        assert_eq!(h.probe(&h.decisions[0], &t), records::Probe::Hit);
+        assert_eq!(
+            h.probe(&h.decisions[0], &request(Trace::disabled())),
+            records::Probe::Incomplete
+        );
+        assert_eq!(
+            original.probe(&original.decisions[0], &t),
+            records::Probe::Fresh
+        );
+    }
+}
+
+#[test]
+fn standalone_validation_losing_late_branch_cannot_warm_a_sibling() {
+    use crate::mir6502::pre_emission::LateProgram;
+    let counts = std::rc::Rc::default();
+    let mut t = request(Trace::with_counts(std::rc::Rc::clone(&counts)));
+    let tx = std::rc::Rc::get_mut(t.transaction.as_mut().unwrap()).unwrap();
+    std::sync::Arc::get_mut(&mut tx.validation).unwrap().mode = validation::Mode::Reuse;
+    tx.core().unwrap();
+    let parent = pointer_history(&t);
+    let mut trial = parent.clone();
+    let cfg = Mir6502Config::optimized();
+    let input = LateProgram::new(parent.selected().unwrap().clone(), 0x3000);
+    crate::mir6502::emit::plan::freeze(input.program(), input.origin(), &t).unwrap();
+    // Stand in for a selector returning an unrelated change. The new
+    // decision cannot later reproduce this edit as word load sharing.
+    let change = |input: LateProgram| {
+        let mut p = input.program().clone();
+        let entry = p
+            .routines
+            .iter_mut()
+            .find(|r| r.abi == MirRoutineAbi::ProgramEntry)
+            .unwrap();
+        entry.blocks[0].ops.insert(
+            0,
+            MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::A),
+                value: 7,
+                width: MirWidth::Byte,
+            },
+        );
+        Ok(input.proposal(p))
+    };
+    let proposed = trial
+        .select_late(&cfg, &t, Family::WordLoadSharing, input, change)
+        .unwrap();
+    assert_eq!(trial.decisions.len(), 2);
+    assert_eq!(trial.probe(&trial.decisions[0], &t), records::Probe::Hit);
+    let previous = proposed.program().clone();
+    let restored = trial
+        .select_late(&cfg, &t, Family::ConstantSelection, proposed, change)
+        .unwrap();
+    assert_eq!(restored.program(), &previous);
+    drop(validation::Report(&t));
+    assert_eq!(counts.borrow()["rewrite_validation_hits"], 1);
+    assert_eq!(counts.borrow()["rewrite_validation_checks"], 3);
+    assert_eq!(trial.decisions.len(), 2);
+    assert_eq!(
+        trial.validate(&Default::default(), None, &cfg, 0x3000, &t),
+        Err(Family::WordLoadSharing)
+    );
+    drop(trial);
+    let sibling = parent.clone();
+    assert_eq!(
+        sibling.probe(&sibling.decisions[0], &t),
+        records::Probe::Cold
+    );
+}

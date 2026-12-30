@@ -60,6 +60,11 @@ def allocations(root, label):
     save(build / 'probe.csv', table)
 
 
+def repeat_pair(before, after, final):
+    # Also recheck small but consistent slowdowns in the qualification matrix.
+    return repeat(before, after) or (final and all(a < b for a, b in zip(before, after)))
+
+
 def timed(root, labels, final):
     """Share warm-up and samples between pairs. Repeat noisy pairs in reverse order."""
     from statistics import median
@@ -102,7 +107,7 @@ def timed(root, labels, final):
                         for pair in pending:
                             if label in pair:
                                 samples[pair].append(row)
-            pending = [p for p in pending if repeat(*(times[k] for k in p))]
+            pending = [p for p in pending if repeat_pair(times[p[0]], times[p[1]], final)]
             print(case, goal, reverse, {k: round(median(v), 4) for k, v in times.items()}, flush=True)
         for pair, data in samples.items():
             save(root / ('-'.join(pair) + ('.matrix' if final else '.controls') + '.csv'), data)
