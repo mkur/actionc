@@ -231,3 +231,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+pub(in crate::mir6502) mod homes;

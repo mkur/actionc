@@ -293,3 +293,21 @@ fn standalone_fixed_recompute_trials_without_a_journal() {
     compare(&n, &config, 0x3000, planning::Policy::Strict);
     compare_validation(&n, &config, 0x3000, planning::Policy::Strict);
 }
+
+#[test]
+#[ignore = "compares complete inputs on the two standalone captures"]
+fn standalone_persistent_home_census() {
+    workloads(|input, config, origin, policy| {
+        let mut t = Trace::disabled();
+        t.policy = policy;
+        t.planned = true;
+        t.transaction = Some(Default::default());
+        let (output, audit) = mir::analysis::known_callees::census::homes::observe(|| {
+            mir::generate_request(input, origin, config, Runtime::Standalone, &t).unwrap()
+        });
+        for (group, file, line) in audit.requests {
+            eprintln!("home {policy:?} {origin:#06x} {group} {file} {line}");
+        }
+        output
+    });
+}

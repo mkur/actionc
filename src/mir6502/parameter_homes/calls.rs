@@ -51,7 +51,10 @@ impl<'a> ResidenceCalls<'a> {
         Self::at_origin(program, stage, 0)
     }
 
+    #[cfg_attr(test, track_caller)]
     pub fn at_origin(program: &'a MirProgram, stage: MirCalleeEntryStage, origin: u16) -> Self {
+        #[cfg(test)]
+        crate::mir6502::analysis::known_callees::census::homes::record(program, origin, stage);
         Self::with_entries(program, stage, Some(origin))
     }
 
