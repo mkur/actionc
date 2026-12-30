@@ -75,9 +75,11 @@ linked against the default library and reproduced both images.
 These runs and the traces are separate from the timing samples.
 
 One [standalone CLI assertion](../../../tests/actionc_cli.rs#L1010)
-fails on the five-argument fixture. It expects no `SArgs` runtime
+failed on the five-argument fixture. It expects no `SArgs` runtime
 binding. The pre-change release and both allocator builds emitted
-the same map with the binding at `$3020`.
+the same map with the binding at `$3020`. A subsequent
+[regional linker change](../../MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#one-linked-decision)
+restored direct capture and reduced this standalone XEX from 89 to 54 bytes.
 
 ## Reproduce
 

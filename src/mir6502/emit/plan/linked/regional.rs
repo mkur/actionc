@@ -40,6 +40,8 @@ fn context(
 }
 
 pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) -> Option<Frozen> {
+    use crate::mir6502::{late_cleanup::preservation::Family, sargs, selection::transaction::Edit};
+
     let mir = input.program();
     let origin = input.origin();
     let old = &previous.program;
@@ -54,19 +56,37 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     };
     let index = previous.index.as_ref()?;
     if origin != previous.origin
-        || mir.routines.len() != old.routines.len()
-        || mir.runtime_helpers != old.runtime_helpers
         || mir.globals != old.globals
         || mir.statics != old.statics
-        || mir.machine_blocks != old.machine_blocks
         || layout.branches.is_some()
         || layout.outline.is_some()
     {
         return decline("regional_open_inventory");
     }
+    let retired = if trace.initial_zp && trace.edit == Some(Edit::Late(Family::SArgs)) {
+        let Some(id) = sargs::retired_body(old, mir) else {
+            return decline("regional_open_inventory");
+        };
+        // Removing code can shift deferred data, but the helper itself
+        // must not contribute any slots to the retained storage layout.
+        if layout.storage_items.iter().any(
+            |item| matches!(item, MirStorageItem::RoutineSlot { routine, .. } if *routine == id),
+        ) {
+            return decline("regional_open_external_storage");
+        }
+        Some(id)
+    } else if mir.routines.len() == old.routines.len()
+        && mir.runtime_helpers == old.runtime_helpers
+        && mir.machine_blocks == old.machine_blocks
+    {
+        None
+    } else {
+        return decline("regional_open_inventory");
+    };
     let mut changed = HashSet::new();
     let mut rebound = false;
-    for (a, b) in old.routines.iter().zip(&mir.routines) {
+    let surviving = old.routines.iter().filter(|r| Some(r.id) != retired);
+    for (a, b) in surviving.zip(&mir.routines) {
         if a == b {
             continue;
         }
@@ -86,8 +106,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
             .transaction
             .as_ref()
             .is_some_and(|tx| tx.timed.borrow().contains(&b.id))
-            && !(trace.policy.procedures()
-                && trace.edit == Some(crate::mir6502::selection::transaction::Edit::Placement))
+            && !(trace.policy.procedures() && trace.edit == Some(Edit::Placement))
         {
             return decline("regional_open_timing");
         }
@@ -99,6 +118,9 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     if changed.is_empty() || changed.len() == mir.routines.len() {
         return decline("regional_open_no_partial_region");
     }
+    // Include the retired block in the old width and branch accounting.
+    // It has no replacement region and contributes no new branch targets.
+    changed.extend(retired);
     input.verify().ok()?;
     let mut storage_delta = 0isize;
     let initial = if rebound {
@@ -128,8 +150,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
             for r in &mir.routines {
                 if a.routines.get(&r.id) != b.routines.get(&r.id) && changed.insert(r.id) {
                     if trace.transaction.as_ref()?.timed.borrow().contains(&r.id)
-                        && trace.edit
-                            != Some(crate::mir6502::selection::transaction::Edit::Placement)
+                        && trace.edit != Some(Edit::Placement)
                     {
                         return decline("regional_open_moved_timing");
                     }
@@ -160,7 +181,19 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     let mut bodies = vec![];
     let mut source = index.bodies.iter();
     let mut regions = vec![];
-    for (a, r) in old.routines.iter().zip(&mir.routines) {
+    let mut current = mir.routines.iter();
+    for a in &old.routines {
+        if Some(a.id) == retired {
+            let body = source.next()?;
+            if !body.machine
+                || body.counter != ctx.indirect_call_counter
+                || body.scaled != ctx.scaled_y_offset
+            {
+                return decline("regional_open_processor_state");
+            }
+            continue;
+        }
+        let r = current.next()?;
         if changed.contains(&r.id) {
             trace.count("regional_routines", 1);
             let saved = source.as_slice().get(..a.blocks.len())?;

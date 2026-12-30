@@ -50,10 +50,12 @@ The following limits apply to the implementation of this design.
   reselects changed routines and affected deferred-data users. It
   relaxes changed transfers, rebinds addresses across the image and
   rebuilds physical observations. It returns an exact layout or declines
-  the edit. There is no general interval cost model. Row address and
-  SArgs can change storage or helper requirements. Checked ranges need
-  an external range projection. These three families remain outside
-  local pricing.
+  the edit. There is no general interval cost model. The experiments
+  excluded row addressing, SArgs and checked ranges from local pricing.
+  The subsequent standalone path with initial zero-page placement supports
+  [retiring the private SArgs helper](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#one-linked-decision).
+  Row addressing can change storage or helper requirements. Checked
+  ranges need an external range projection.
 * [Deferred groups](../src/mir6502/selection/deferred.rs) require their
   own entering evidence. An earlier untracked change or missing
   checkpoint can leave a family ineligible. A linked offer can still

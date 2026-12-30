@@ -436,9 +436,12 @@ fn finish_late_selectors(
         && sargs::possible(baseline.program())
     {
         preservation.settle_pointer(baseline.program(), config, baseline.origin(), trace)?;
-        preservation.select_with_history(Family::SArgs, baseline, |input, history| {
-            sargs::select(input, config, &trace.for_edit(Edit::Late(Family::SArgs)), history)
-        })
+        let t = trace.for_edit(Edit::Late(Family::SArgs));
+        let selected = preservation.select_with_history(Family::SArgs, baseline, |input, history| {
+            sargs::select(input, config, &t, history)
+        })?;
+        t.retain_measurement(selected.program());
+        Ok(selected)
     } else {
         Ok(baseline)
     }

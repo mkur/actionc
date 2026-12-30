@@ -340,6 +340,51 @@ pub(in crate::mir6502) fn applications(
 }
 
 #[test]
+fn standalone_sargs_relinks_both_entries_and_preserves_later_helpers() {
+    use mir::late_cleanup::preservation::Family as Late;
+
+    let input = super::super::transaction_tests::source(
+        "CARD out=$900, src=$680
+         PROC Receive(BYTE a CARD b BYTE c,d) out=b*src RETURN
+         PROC Second(BYTE a CARD b BYTE c,d,e) out=b/src RETURN
+         PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN",
+    );
+    let runtime = Runtime::Standalone;
+    let config = Mir6502Config::optimized();
+    let run = |requests| {
+        let session = Mir6502Trace::default();
+        let trace = session.context().output_request(runtime, true);
+        let slot = &trace.transaction.as_ref().unwrap().replay;
+        slot.replace(Some(requests));
+        let image = mir::generate_request(&input, 0x41c7, &config, runtime, &trace).unwrap();
+        let work = &session.manifest()["work"];
+        for key in [
+            "sargs_trials",
+            "plan_layout_solves",
+            "plan_form_passes",
+            "byte_encodings",
+        ] {
+            assert_eq!(work[key], 1, "{key}");
+        }
+        assert_eq!(work["zp_fallbacks"].as_u64().unwrap_or_default(), 0);
+        let bound = |name| image.map.runtime_bindings.iter().any(|b| b.helper == name);
+        assert!(!bound("SArgs"));
+        assert!(bound("MultI") && bound("DivU16"));
+        (slot.take().unwrap(), image)
+    };
+    let (recorded, selected) = run(ReplayInputs::default());
+    assert!(
+        recorded
+            .queue
+            .iter()
+            .any(|i| i.step == Step::Link(Some(Edit::Late(Late::SArgs))))
+    );
+    let (remaining, fresh) = run(recorded.fresh());
+    assert!(remaining.queue.is_empty());
+    assert_eq!(selected, fresh);
+}
+
+#[test]
 fn standalone_fixed_recompute_trials_without_a_journal() {
     let n = super::super::transaction_tests::source(
         "BYTE input=$0680,observed=$0690

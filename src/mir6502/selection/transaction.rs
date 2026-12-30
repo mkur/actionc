@@ -368,10 +368,13 @@ impl Trace {
     }
 
     fn local_edit(&self, edit: Edit) -> bool {
+        if self.initial_zp && edit == Edit::Late(preservation::Family::SArgs) {
+            return true;
+        }
         self.policy.regional()
             && matches!(
                 edit,
-                // Row address and SArgs change storage or helper inventory.
+                // Row address can change storage and helper inventory.
                 // CheckedRanges needs an external range projection at replay.
                 Edit::Core(Family::Inline)
                     | Edit::Core(Family::Motion)

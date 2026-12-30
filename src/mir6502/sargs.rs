@@ -170,7 +170,7 @@ mod direct;
 pub(super) use direct::{private_capture, unobserved_capture};
 mod proof;
 mod selector;
-pub(super) use selector::{current, possible, replay, select};
+pub(super) use selector::{current, possible, replay, retired_body, select};
 
 #[cfg(test)]
 mod tests;

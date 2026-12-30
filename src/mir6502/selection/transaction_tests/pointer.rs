@@ -69,6 +69,7 @@ fn winners(session: &Mir6502Trace) -> Vec<String> {
             "procedure-late" if event.data["outcome"] == "accepted" => {
                 result.push(event.data["family"].as_str().unwrap().to_owned())
             }
+            "sargs-link" if event.data["outcome"] == "accepted" => result.push("SArgs".into()),
             "late-cleanup-result" if event.data["accepted"] == true => {
                 result.push("Cleanup".into())
             }
@@ -89,6 +90,7 @@ fn standalone_late_pointer_retry_restores_entering_selection() {
             "PointerRetention",
             "PointerBytePlusOne",
             "ArgumentXForwarding",
+            "SArgs",
             "Cleanup"
         ]
     );
@@ -131,6 +133,8 @@ fn replays(session: &Mir6502Trace) -> usize {
 fn standalone_late_pointer_checks_the_surviving_layout() {
     for (enabled, reject) in [(true, false), (true, true), (false, false)] {
         let config = Mir6502Config {
+            // Cleanup must be the first consumer of the pending check.
+            enable_sargs_specialization: false,
             enable_late_private_store_cleanup: enabled,
             ..Mir6502Config::optimized()
         };
@@ -193,7 +197,13 @@ fn standalone_late_pointer_settles_before_an_active_selector() {
         .position(|e| e.kind == "procedure-late" && e.data["family"] == "ConstantSelection")
         .unwrap();
     assert!(checked < outside);
-    assert_eq!(replays(&session), 3);
+    // Both constant selection and SArgs now change the layout before cleanup.
+    assert!(
+        events
+            .iter()
+            .any(|e| e.kind == "sargs-link" && e.data["outcome"] == "accepted")
+    );
+    assert_eq!(replays(&session), 4);
 }
 
 #[test]
@@ -203,6 +213,7 @@ fn standalone_late_pointer_no_change_creates_no_pending_check() {
         enable_pointer_load_sharing: false,
         enable_argument_x_forwarding: false,
         enable_word_load_sharing: false,
+        enable_sargs_specialization: false,
         enable_late_private_store_cleanup: false,
         ..Mir6502Config::optimized()
     };

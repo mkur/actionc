@@ -442,6 +442,16 @@ iteration. Each changed entry must beat the generic minimum of
 `79 + 15 × byte_count` cycles. Measure at most one proposal for each input
 and require a strictly smaller linked load file.
 
+On the standalone path with initial zero-page placement, the
+[regional linker](../src/mir6502/emit/plan/linked/regional.rs) can retire
+the private `SArgs` binding, its routine and its single machine block
+together. The helper must own no storage slots. All other bindings and
+machine blocks must match the original inventory in order. The linker
+subtracts the helper's width once, reselects changed entries and resolves
+addresses again. The selector keeps the revised link only after the size
+and preservation checks pass. Both outcomes reuse the original layout
+solve and encode only the winner.
+
 #### Evidence required before enabling specialization
 
 Check both providers, ZP and absolute frames, relocated operands, page
