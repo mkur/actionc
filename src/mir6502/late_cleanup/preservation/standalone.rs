@@ -337,3 +337,50 @@ fn standalone_validation_register_map_change_refreshes_only_on_success() {
         assert_eq!(probe(&h, &map, 0x3000), Probe::Changed);
     }
 }
+
+#[test]
+fn standalone_validation_reads_allow_irrelevant_changes_but_reject_other_routine_aliases() {
+    use records::{Context, Probe};
+    for mode in [validation::Mode::Shadow, validation::Mode::Reuse] {
+        let mut t = validation_request(mode);
+        let tx = std::rc::Rc::get_mut(t.transaction.as_mut().unwrap()).unwrap();
+        std::sync::Arc::get_mut(&mut tx.validation).unwrap().reads = true;
+        let mut h = history(&t);
+        let (p, selected, map, alias) = materialize::register_copies::tests::validation_alias();
+        h.select(Family::RegisterCopies, p, |_| Ok(selected))
+            .unwrap();
+        let cfg = Mir6502Config::optimized();
+        h.check(&map, None, &cfg, 0x3000, &t)
+            .unwrap()
+            .publish(&mut h);
+        let mut moved = map;
+        moved.global(crate::nir::SymbolId(42), 0x6500, 1, true);
+        let probe =
+            |m: &MirPhysicalMemory| h.lookup(&h.decisions[0], &t, &mut Context::new(m, 0x3000));
+        assert_eq!(
+            probe(&moved),
+            if mode == validation::Mode::Shadow {
+                Probe::Shadow
+            } else {
+                Probe::Hit
+            }
+        );
+        h.validate(&moved, None, &cfg, 0x3000, &t).unwrap();
+        assert_eq!(probe(&alias), Probe::Changed);
+        assert_eq!(
+            h.validate(&alias, None, &cfg, 0x3000, &t),
+            Err(Family::RegisterCopies)
+        );
+        moved.global(crate::nir::SymbolId(5), 0x6800, 1, true);
+        assert_eq!(probe(&moved), Probe::Changed);
+        let replacement = h.check(&moved, None, &cfg, 0x3000, &t).unwrap();
+        assert_eq!(replacement.0.len(), 1);
+        replacement.publish(&mut h);
+        assert!(
+            h.check(&moved, None, &cfg, 0x3000, &t)
+                .unwrap()
+                .0
+                .is_empty()
+        );
+    }
+}

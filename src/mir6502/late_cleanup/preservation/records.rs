@@ -41,7 +41,7 @@ impl Preservation {
         }
         match d.family {
             Family::PointerBytePlusOne => (),
-            Family::RegisterCopies if h.request.exact => (),
+            Family::RegisterCopies if h.request.exact || h.request.reads => (),
             Family::RecordBases
             | Family::RegisterCopies
             | Family::PointerRetention
@@ -63,6 +63,11 @@ impl Preservation {
         }
         match (&record.evidence, d.family) {
             (Evidence::Pointer, Family::PointerBytePlusOne) => (),
+            (Evidence::Reads { inputs, origin }, Family::RegisterCopies) => {
+                if *origin != ctx.origin || !inputs.matches(ctx.current) {
+                    return Probe::Changed;
+                }
+            }
             (Evidence::Physical { map, origin }, Family::RegisterCopies) => {
                 if *origin != ctx.origin || !ctx.same(map) {
                     return Probe::Changed;
@@ -83,10 +88,25 @@ use super::MirPhysicalMemory;
 #[derive(Clone)]
 pub(super) enum Evidence {
     Pointer,
+    Reads {
+        origin: u16,
+        inputs: Arc<materialize::register_copies::Observations>,
+    },
     Physical {
         origin: u16,
         map: Arc<MirPhysicalMemory>,
     },
+}
+
+impl Evidence {
+    pub fn bytes(&self) -> usize {
+        size_of::<Record>()
+            + match self {
+                Self::Reads { inputs, .. } => inputs.storage(),
+                Self::Physical { map, .. } => map.proof_payload_bytes(),
+                Self::Pointer => 0,
+            }
+    }
 }
 
 /// The caller has already protected this map. One copy per walk, and

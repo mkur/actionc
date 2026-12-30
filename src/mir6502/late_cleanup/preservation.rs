@@ -240,15 +240,40 @@ impl Preservation {
             let probe = self.lookup(d, trace, &mut context);
             let elapsed = || start.map_or(0, |t| t.elapsed().as_micros());
             let lookup = elapsed();
-            let valid = probe == records::Probe::Hit ||
-                self.replay(d,memory,ranges,config,origin,&t);
+            let mut observed = None;
+            let valid = if probe == records::Probe::Hit {
+                true
+            } else if d.family == Family::RegisterCopies
+                && matches!(probe, records::Probe::Cold | records::Probe::Changed | records::Probe::Shadow)
+                && self.history.as_ref().is_some_and(|h| h.request.reads)
+            {
+                use materialize::register_copies::{audit_replay, recorded_replay};
+                t.work("late_cleanup_preservation_replays");
+                let (valid, inputs) = recorded_replay(&d.before, &d.selected, memory, origin, &t);
+                if self.history.as_ref().unwrap().request.mode == validation::Mode::Shadow {
+                    let (fresh, reads) = audit_replay(&d.before, &d.selected, memory, origin, &Trace::disabled());
+                    assert!(fresh == valid && reads == inputs, "uncovered register copy read");
+                    if probe == records::Probe::Shadow {
+                        let records::Evidence::Reads { inputs: previous, .. } =
+                            &d.record.as_ref().unwrap().evidence else { unreachable!() };
+                        assert!(reads == **previous, "stale register copy read");
+                    }
+                }
+                observed = Some(records::Evidence::Reads { origin, inputs: std::sync::Arc::new(inputs) });
+                valid
+            } else {
+                self.replay(d, memory, ranges, config, origin, &t)
+            };
             if probe == records::Probe::Shadow {
                 assert!(valid, "stale {:?} proof at decision {position}", d.family);
             }
             let replay = elapsed().saturating_sub(lookup);
+            let mut bytes = 0;
             if valid && matches!(probe, records::Probe::Cold | records::Probe::Changed) {
+                let evidence = observed.unwrap_or_else(|| context.capture(d.family));
+                if start.is_some() { bytes = evidence.bytes(); }
                 staged.0.push((position, records::Record {
-                    evidence: context.capture(d.family),
+                    evidence,
                     owner: self.history.as_ref().unwrap().request.clone(),
                     identity: d.identity.unwrap(),
                 }));
@@ -257,7 +282,7 @@ impl Preservation {
             self.observe(position, d, memory, ranges, config, origin, valid);
             if let Some(history) = &self.history {
                 history.checked(std::panic::Location::caller(), trace, position, d.family, probe, valid,
-                    lookup, replay, elapsed().saturating_sub(lookup + replay));
+                    lookup, replay, elapsed().saturating_sub(lookup + replay), bytes);
             }
             t.event("attempt-end", || serde_json::json!({
                 "stage": "preservation-replay", "status": if valid { "returned" } else { "failed" },
@@ -270,8 +295,10 @@ impl Preservation {
         Ok(staged)
     }
 
-    fn replay(&self,d:&SelectedDecision,memory:&MirPhysicalMemory,
-        ranges:Option<&MirAddressRanges<'_>>, config:&Mir6502Config,origin:u16,t:&Trace)->bool {
+    fn replay(
+        &self, d: &SelectedDecision, memory: &MirPhysicalMemory,
+        ranges: Option<&MirAddressRanges<'_>>, config: &Mir6502Config, origin: u16, t: &Trace,
+    ) -> bool {
         use Family::*;
         t.work("late_cleanup_preservation_replays");
         let (a, b, ids) = (&*d.before, &*d.selected, &d.routines);

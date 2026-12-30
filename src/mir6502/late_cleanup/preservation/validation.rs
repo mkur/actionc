@@ -32,6 +32,7 @@ impl Default for Mode {
 
 pub(in crate::mir6502) struct Validation {
     pub exact: bool,
+    pub reads: bool,
     pub shared: bool,
     snapshots: Arc<super::snapshot::Counts>,
     pub mode: Mode,
@@ -47,13 +48,18 @@ impl Default for Validation {
         // Ordinary compilers never consult a runtime override.
         let mut shared = option_env!("ACTIONC_MIR6502_HISTORY") == Some("shared");
         let mut exact = option_env!("ACTIONC_MIR6502_MAPS") == Some("exact");
+        let mut reads = option_env!("ACTIONC_MIR6502_MAPS") == Some("reads");
         let mut mode = Mode::default();
         if option_env!("ACTIONC_MIR6502_VALIDATION") == Some("study") {
             let study = std::env::var("ACTIONC_VALIDATION_RUN").unwrap_or_default();
-            shared = matches!(study.as_str(), "shared" | "pointer-shared" | "exact");
+            shared = matches!(
+                study.as_str(),
+                "shared" | "pointer-shared" | "exact" | "reads"
+            );
             exact = study == "exact";
+            reads = study == "reads";
             mode = match study.as_str() {
-                "pointer" | "pointer-shared" | "exact" => Mode::Reuse,
+                "pointer" | "pointer-shared" | "exact" | "reads" => Mode::Reuse,
                 "fresh" | "shared" | "" => Mode::Fresh,
                 _ => panic!("unknown validation study"),
             };
@@ -61,6 +67,7 @@ impl Default for Validation {
         Self {
             shared,
             exact,
+            reads,
             mode,
             snapshots: Default::default(),
             #[cfg(test)]
@@ -92,6 +99,7 @@ pub(super) struct Row {
     lookup: u128,
     replay: u128,
     capture: u128,
+    bytes: usize,
 }
 
 impl Preservation {
@@ -161,6 +169,7 @@ impl History {
         lookup: u128,
         replay: u128,
         capture: u128,
+        bytes: usize,
     ) {
         if !self.timing {
             return;
@@ -176,6 +185,7 @@ impl History {
             lookup,
             replay,
             capture,
+            bytes,
         });
     }
 }
@@ -209,7 +219,7 @@ impl Drop for Report<'_> {
                 t.event("rewrite-validation", || serde_json::json!({
                     "file":r.caller.file(), "line":r.caller.line(), "edit":format!("{:?}",r.edit),
                     "mode":format!("{:?}",tx.validation.mode),"history":r.history,"position":r.position,"family":format!("{:?}",r.family),
-                    "probe":format!("{:?}",r.probe),"valid":r.valid,"lookup_us":r.lookup,"replay_us":r.replay,"capture_us":r.capture,
+                    "probe":format!("{:?}",r.probe),"valid":r.valid,"lookup_us":r.lookup,"replay_us":r.replay,"capture_us":r.capture,"record_bytes":r.bytes,
                 }));
             }
         }

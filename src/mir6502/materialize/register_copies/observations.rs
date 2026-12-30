@@ -2,7 +2,6 @@
 //! only these two queries, including its whole-program observer scan.
 //! All other layout decisions derive from the frozen MIR and origin.
 use super::{MirMem, MirPhysicalMemory, RoutineId};
-#[cfg(test)]
 use std::cell::RefCell;
 
 pub(super) trait Physical {
@@ -19,24 +18,33 @@ impl Physical for MirPhysicalMemory {
     }
 }
 
-#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Read {
     Address(RoutineId, MirMem, u16, Option<u16>),
     Ordinary(RoutineId, MirMem, bool),
 }
 
-#[cfg(test)]
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub(in crate::mir6502) struct Observations(Vec<Read>);
 
-#[cfg(test)]
+impl Observations {
+    pub fn matches(&self, map: &MirPhysicalMemory) -> bool {
+        self.0.iter().all(|q| match q {
+            Read::Address(id, mem, _, answer) => map.address(*id, mem) == *answer,
+            Read::Ordinary(id, mem, answer) => map.ordinary(*id, mem) == *answer,
+        })
+    }
+
+    pub fn storage(&self) -> usize {
+        self.0.capacity() * size_of::<Read>()
+    }
+}
+
 pub(super) struct Capture<'a> {
     map: &'a MirPhysicalMemory,
     reads: RefCell<Observations>,
 }
 
-#[cfg(test)]
 impl<'a> Capture<'a> {
     pub fn new(map: &'a MirPhysicalMemory) -> Self {
         Self {
@@ -49,7 +57,6 @@ impl<'a> Capture<'a> {
     }
 }
 
-#[cfg(test)]
 impl Physical for Capture<'_> {
     fn resolve(&self, owner: RoutineId, mem: &MirMem, width: u16) -> Option<u16> {
         let address = self.map.address(owner, mem);
@@ -71,12 +78,10 @@ impl Physical for Capture<'_> {
 
 // Observe the independent replay without consulting any proposed inputs.
 // Keep its implementation separate so missing reads in Capture are visible.
-#[cfg(test)]
 pub(super) struct Audit<'a> {
     pub map: &'a MirPhysicalMemory,
     pub reads: RefCell<Observations>,
 }
-#[cfg(test)]
 impl Physical for Audit<'_> {
     fn resolve(&self, owner: RoutineId, mem: &MirMem, width: u16) -> Option<u16> {
         let result = self.map.resolve(owner, mem, width);
@@ -123,6 +128,16 @@ mod tests {
         assert_ne!(log, all);
         map.global(crate::nir::SymbolId(3), 0x5100, 2, false);
         assert_eq!(map.resolve(id, &m, 2), Some(0x5100));
-        assert!(!map.ordinary_byte(id, &m));
+        assert!(
+            log.matches(&map),
+            "omitting absence would allow a stale hit"
+        );
+        assert!(!all.matches(&map));
+        map.global(crate::nir::SymbolId(3), 0x5100, 2, true);
+        assert!(
+            !log.matches(&map),
+            "classification changed at the same address"
+        );
+        assert!(map.ordinary_byte(id, &m));
     }
 }

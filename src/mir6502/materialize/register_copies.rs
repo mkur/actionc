@@ -1,5 +1,6 @@
 //! Diagnostics and rewrites for direct byte copies through the accumulator.
 mod observations;
+pub(in crate::mir6502) use observations::Observations;
 use observations::Physical;
 use crate::mir6502::{LateProgram, PreEmission, RewriteInput};
 use super::{layout::MaterializeLayout, stats::MirPeepholeStats};
@@ -452,8 +453,7 @@ pub(super) fn record_candidates(
     }
 }
 
-#[cfg(test)]
-fn recorded_replay(
+pub(in crate::mir6502) fn recorded_replay(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
     origin: u16, trace: &crate::mir6502::trace::Trace,
 ) -> (bool, observations::Observations) {
@@ -463,8 +463,7 @@ fn recorded_replay(
     (valid, capture.finish())
 }
 
-#[cfg(test)]
-fn audit_replay(
+pub(in crate::mir6502) fn audit_replay(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
     origin: u16, trace: &crate::mir6502::trace::Trace,
 ) -> (bool, observations::Observations) {
