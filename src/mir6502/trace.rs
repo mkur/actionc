@@ -218,7 +218,7 @@ impl Trace {
         let planned = runtime == crate::runtime::Runtime::Standalone
             && match option_env!("ACTIONC_MIR6502_SELECTION") {
                 None => option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") != Some("1"),
-                Some("plan" | "budget" | "observe" | "reserve" | "joint" | "local" | "priority" | "goal" | "strict" | "estimated" | "pool") => true,
+                Some("plan" | "budget" | "observe" | "reserve" | "joint" | "local" | "priority" | "goal" | "strict" | "estimated" | "pool" | "timing" | "order") => true,
                 Some(_) => false,
             };
         let policy = if planned { super::selection::planning::Policy::standalone() } else { Default::default() };
@@ -230,6 +230,16 @@ impl Trace {
 
     pub(super) fn for_edit(&self, edit: super::selection::transaction::Edit) -> Self {
         Self { edit: Some(edit), ..self.clone() }
+    }
+
+    // Private standalone policies always share initial allocation with
+    // the control. A clean fallback never inherits experimental decisions.
+    pub(super) fn independent_placement(&self) -> bool {
+        self.initial_zp && match option_env!("ACTIONC_MIR6502_SELECTION") {
+            Some("timing") => true,
+            Some("order") => true,
+            _ => false,
+        }
     }
 
     pub(super) fn output_request(&self, runtime: crate::runtime::Runtime, initial_zp: bool) -> Self {

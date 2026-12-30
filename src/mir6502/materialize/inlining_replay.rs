@@ -78,7 +78,7 @@ impl Proof {
 }
 
 pub(in crate::mir6502) fn validate(p: &MirProgram, origin: u16, t: &Trace) -> bool {
-    validate_with(p, origin, t, true)
+    validate_with(p, origin, t, !t.independent_placement())
 }
 
 pub(in crate::mir6502) fn validate_with(
