@@ -221,8 +221,14 @@ impl Driver {
             return None;
         }
         trace.count("regional_verified_pairs", 1);
-        let old = Summaries::analyze_for_rewriting(winner);
-        let new = Summaries::analyze_for_rewriting(&output);
+        let old = {
+            let _phase = crate::mir6502::analysis::known_callees::census::phase("winner");
+            Summaries::analyze_for_rewriting(winner)
+        };
+        let new = {
+            let _phase = crate::mir6502::analysis::known_callees::census::phase("candidate");
+            Summaries::analyze_for_rewriting(&output)
+        };
         if trace.counting() {
             let entering = super::interface::publish(winner, origin, &old, trace);
             let leaving = super::interface::publish(&output, origin, &new, trace);

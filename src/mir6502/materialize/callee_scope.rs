@@ -36,7 +36,10 @@ impl Scope {
             }
         }
         trace.count("core_callee_summary_builds", 1);
-        let next = MirKnownCalleeSummaries::analyze_for_rewriting(program);
+        let next = {
+            let _phase = crate::mir6502::analysis::known_callees::census::phase(boundary);
+            MirKnownCalleeSummaries::analyze_for_rewriting(program)
+        };
         if let Some((_, previous)) = &self.published {
             trace.count("core_callee_contract_checks", 1);
             if let Err(change) = previous.contracts_preserved_by(program, &next) {

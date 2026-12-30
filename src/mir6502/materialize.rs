@@ -1648,6 +1648,8 @@ fn expand_routines(
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
         // Legalization can introduce mandatory helpers before optional rewrites.
         // Discover them even when helper-selection/peephole passes are disabled.
+        let _analysis_path = super::analysis::known_callees::census::expansion(
+            regional.unwrap_or(trace), regional.is_some(), prepared_helpers.is_some());
         let resuming = prepared_helpers.is_some();
         let mut helpers = prepared_helpers.unwrap_or_else(|| program
             .routines

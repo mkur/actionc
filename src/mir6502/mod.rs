@@ -539,6 +539,7 @@ fn generate_request(
     nir: &NirProgram, origin: u16, config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
+    let _census = analysis::known_callees::census::observe(trace);
     let study;
     let config = if trace.policy.procedures() && option_env!("ACTIONC_PROCEDURE_MATRIX") == Some("1") {
         let disabled = std::env::var("ACTIONC_PROCEDURE_DISABLE").unwrap_or_default();

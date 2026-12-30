@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(in crate::mir6502) mod census;
 mod bounded_memory;
 mod fixed_storage;
 mod native_writes;
@@ -341,6 +342,7 @@ impl MirKnownCalleeSummaries {
             .then(|| self.fixed_storage.origin())
     }
 
+    #[track_caller]
     pub(in crate::mir6502) fn analyze(program: &MirProgram) -> Self {
         Self::analyze_exit_facts(program, true, None, None)
     }
@@ -348,20 +350,24 @@ impl MirKnownCalleeSummaries {
     /// Local rewrites do not yet preserve an interprocedural N/Z exit contract.
     /// Keep exact flags from immutable machine routines, but do not publish a
     /// mutable MIR routine's incidental return flags to another routine.
+    #[track_caller]
     pub(in crate::mir6502) fn analyze_for_rewriting(program: &MirProgram) -> Self {
         Self::analyze_exit_facts(program, false, None, None)
     }
 
     /// Successful-return footprints are scoped to residence validation. Generic
     /// rewriting retains all invocation observations, including terminal paths.
+    #[track_caller]
     pub(in crate::mir6502) fn analyze_for_residence(program: &MirProgram) -> Self {
         Self::analyze_exit_facts(program, false, Some(program), None)
     }
 
+    #[track_caller]
     pub(in crate::mir6502) fn analyze_for_source_homes(program: &MirProgram, origin: u16) -> Self {
         Self::analyze_exit_facts(program, false, Some(program), Some(origin))
     }
 
+    #[track_caller]
     fn analyze_exit_facts(program: &MirProgram, mutable_return_flags: bool, normal: Option<&MirProgram>, source_home_origin: Option<u16>) -> Self {
         let direct_call_targets = program
             .routines
@@ -421,16 +427,20 @@ impl MirKnownCalleeSummaries {
             direct_call_targets,
         };
 
-        summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views);
+        let mut work = census::Work { requests: 1, builds: 1, ..Default::default() };
+        summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views, &mut work);
         if let Some(origin) = summaries.source_home_origin() {
             let handlers = crate::mir6502::runtime_contracts::error::HandlerContexts::analyze(
                 program, origin, &summaries,
             );
             if !handlers.is_empty() {
                 summaries.handlers = Arc::new(handlers);
-                summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views);
+                summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views, &mut work);
             }
         }
+        census::record(if mutable_return_flags { "immutable" } else if source_home_origin.is_some() {
+            "source-homes"
+        } else if normal.is_some() { "residence" } else { "rewrite" }, work);
         summaries
     }
 
@@ -440,6 +450,7 @@ impl MirKnownCalleeSummaries {
         normal: Option<&MirProgram>,
         machine_summaries: &BTreeMap<RoutineId, MirKnownCalleeExitSummary>,
         capture_views: &BTreeMap<RoutineId, MirRoutine>,
+        work: &mut census::Work,
     ) {
         // A solve has fixed bodies, machine summaries, handler contexts and
         // entry views. Build dependencies anew on the second handler solve.
@@ -473,11 +484,15 @@ impl MirKnownCalleeSummaries {
         // edges. A routine whose inputs did not change retains its last exit.
         let mut changes = Vec::new();
         for _ in 0..=program.routines.len() {
+            work.rounds += 1;
             for (index, routine) in program.routines.iter().enumerate() {
                 if !pending[index] || machine_summaries.contains_key(&routine.id) {
                     continue;
                 }
                 let view = capture_views.get(&routine.id).unwrap_or(routine);
+                #[cfg(test)]
+                if !census::diagnostic() { census::VISITS.set(census::VISITS.get()+1); }
+                work.visits += 1;
                 let mut summary = summarize_mir_routine(view, self, normal, program);
                 if !self.mutable_return_flags {
                     summary.zn = None;

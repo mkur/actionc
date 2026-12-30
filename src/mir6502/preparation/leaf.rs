@@ -150,6 +150,7 @@ pub(in crate::mir6502) fn place_procedures(
     // local lowering. No entry, exit or late decision is borrowed. The
     // checkpoint guard and retained inline proof cover the earlier edits.
     if trace.counting() {
+        let _phase = crate::mir6502::analysis::known_callees::census::phase("diagnostic");
         let old=Summaries::analyze_for_rewriting(&checkpoint.output);
         let new=Summaries::analyze_for_rewriting(&core);
         if !old.entry_inputs_preserved_by(&core,&new)
