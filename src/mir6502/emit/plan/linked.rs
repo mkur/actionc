@@ -329,6 +329,12 @@ pub(in crate::mir6502) struct Frozen {
     linked: Linked,
 }
 
+impl Frozen {
+    pub(in crate::mir6502) fn input(&self) -> (&MirProgram, u16) {
+        (&self.program, self.origin)
+    }
+}
+
 pub(in crate::mir6502) fn freeze(program: &MirProgram, origin: u16, trace: &Trace) -> Result<()> {
     let tx = trace.transaction.as_ref().unwrap();
     // A resumed or rebuilt core is already the admitted competitor.
@@ -374,19 +380,6 @@ pub(in crate::mir6502::emit) fn link(
         trace.work("plan_reuses");
         linked
     } else {
-        if tx.available() {
-            use crate::mir6502::selection::transaction::Proposal;
-            let edit = trace
-                .edit
-                .ok_or_else(|| error("no layout proposal submitted"))?;
-            let reference = tx.plans.borrow();
-            if !tx.admit(
-                Proposal::new(edit, &reference.last().unwrap().program, mir),
-                trace,
-            ) {
-                return Err(error("layout proposal declined"));
-            }
-        }
         tx.solve()?;
         let mut linked = build(input, View::Physical(&[], true), trace, outline, branches)?;
         linked.0.checked_relocations().map_err(patch_errors)?;

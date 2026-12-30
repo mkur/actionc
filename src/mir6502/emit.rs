@@ -161,6 +161,7 @@ pub(super) fn cleanup_plan(
     input: &PreEmission<'_>, references: &[&MirProgram], trace: &Trace,
 ) -> Result<(MirEmissionSummary, usize), Vec<MirDiagnostic>> {
     trace.work("cleanup_plan_measurements");
+    trace.authorize_measurement(input)?;
     let (mut forms, summary, _) = plan::link(input, View::Physical(references, false), trace, None, None)?;
     forms.checked_relocations().map_err(patch_errors)?;
     Ok((summary, crate::codegen::load_file_len(forms.position())))
@@ -229,6 +230,7 @@ pub(super) fn measure_selector(
 ) -> Option<SelectorMeasurement> {
     let (summary, layout, bytes) = if trace.planned {
         trace.work("selector_plan_measurements");
+        trace.authorize_measurement(input).ok()?;
         let (mut forms, summary, layout) = plan::link(input, View::Selector, trace, None, None).ok()?;
         forms.checked_relocations().ok()?;
         (summary, layout, forms.position())

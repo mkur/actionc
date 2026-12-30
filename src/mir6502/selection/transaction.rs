@@ -109,11 +109,18 @@ impl Proposal {
     }
 }
 
+struct Registered {
+    request: Proposal,
+    generation: usize,
+    priority: usize,
+}
+
 #[derive(Default)]
 pub(in crate::mir6502) struct Transaction {
     pub(in crate::mir6502) prefix: std::cell::RefCell<Option<crate::mir6502::emit::plan::Prefix>>,
     pub(in crate::mir6502) plans: std::cell::RefCell<Vec<crate::mir6502::emit::plan::Frozen>>,
     priority: Cell<usize>,
+    generation: Cell<usize>,
     reference: Cell<bool>,
     competitor: Cell<Option<Edit>>,
     cores: Cell<usize>,
@@ -136,11 +143,28 @@ impl Transaction {
         self.reference.get() && self.competitor.get().is_none()
     }
 
-    pub fn admit(&self, request: Proposal, trace: &Trace) -> bool {
+    fn register(&self, request: Proposal, trace: &Trace) -> Registered {
         let index = self.priority.get();
         self.priority.set(index + 1);
         request.report(trace, index, "eligible");
-        if !self.available() {
+        Registered {
+            request,
+            generation: self.generation.get(),
+            priority: index,
+        }
+    }
+
+    pub fn admit(&self, request: Proposal, trace: &Trace) -> bool {
+        self.reserve(self.register(request, trace), trace)
+    }
+
+    fn reserve(&self, pending: Registered, trace: &Trace) -> bool {
+        let Registered {
+            request,
+            generation,
+            priority: index,
+        } = pending;
+        if !self.available() || generation != self.generation.get() {
             trace.count("budget_denials", 1);
             request.report(trace, index, "declined");
             return false;
@@ -178,6 +202,7 @@ impl Transaction {
 
     pub fn freeze(&self) {
         assert!(self.solves.get() > 0);
+        self.generation.set(self.generation.get() + 1);
         self.reference.set(true);
     }
 
@@ -198,6 +223,22 @@ mod tests {
             affected: vec![],
             dependencies: vec![],
         }
+    }
+
+    #[test]
+    fn registration_is_free_and_scoped_to_the_entering_choice() {
+        let tx = Transaction::default();
+        let trace = Trace::disabled();
+        tx.core().unwrap();
+        tx.solve().unwrap();
+        tx.freeze();
+        let stale = tx.register(request(Edit::Rotation), &trace);
+        tx.freeze();
+        assert!(!tx.reserve(stale, &trace));
+        assert!(tx.available());
+        assert!(tx.solve().is_err());
+        assert!(tx.admit(request(Edit::Placement), &trace));
+        assert!(!tx.admit(request(Edit::Rotation), &trace));
     }
 
     #[test]
@@ -226,6 +267,38 @@ mod tests {
 }
 
 impl Trace {
+    /// Only the selector that owns a cost question can request another
+    /// program. Looking up an unrelated input at the linker never admits it.
+    pub(in crate::mir6502) fn authorize_measurement(
+        &self,
+        input: &crate::mir6502::pre_emission::PreEmission<'_>,
+    ) -> Permission {
+        let Some(tx) = &self.transaction else {
+            return Ok(());
+        };
+        let Some(edit @ (Edit::Late(_) | Edit::Cleanup)) = self.edit else {
+            return Ok(());
+        };
+        if !tx.available() {
+            return Ok(());
+        }
+        let plans = tx.plans.borrow();
+        require(
+            plans.last().is_some_and(|p| p.input().1 == input.origin()),
+            "different origin",
+        )?;
+        if plans
+            .iter()
+            .any(|p| p.input() == (input.program(), input.origin()))
+        {
+            return Ok(());
+        }
+        input.verify()?;
+        let proposal = Proposal::new(edit, plans.last().unwrap().input().0, input.program());
+        drop(plans);
+        require(tx.admit(proposal, self), "unreserved measurement")
+    }
+
     /// Discovery only records that a selector has work. Eligibility and a
     /// deterministic rank within that selector are decided before submission.
     pub(in crate::mir6502) fn discovered(&self, edit: Edit) {
