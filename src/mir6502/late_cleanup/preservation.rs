@@ -139,6 +139,10 @@ impl Preservation {
             }));
         }
         t.retain_measurement(result.program());
+        #[cfg(test)]
+        if outcome == "accepted" && t.in_pointer_trial() {
+            t.inject_failure("pointer-first")?;
+        }
         Ok(result)
     }
 

@@ -293,6 +293,15 @@ fn finish_materialization(
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
     staging_routines: &BTreeSet<RoutineId>,
 ) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    let baseline = begin_materialization(baseline, config, origin, runtime, trace, preservation, staging_routines)?;
+    finish_late_selectors(baseline, config, runtime, trace, preservation)
+}
+
+fn begin_materialization(
+    baseline: MirProgram, config: &Mir6502Config, origin: u16, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
+    staging_routines: &BTreeSet<RoutineId>,
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     #[cfg(test)]
     trace.early(|run| run.entries[usize::from(run.binding)][0] += 1);
     trace.count("late_materialization_entries", 1);
@@ -346,9 +355,15 @@ fn finish_materialization(
         trace.skipped("argument-staging", "disabled-or-ineligible");
         baseline
     };
-    if preservation.pointer_trial(baseline.program(), trace) {
-        trace.count("pointer_trial_eligible", 1);
-    }
+    Ok(baseline)
+}
+
+fn pointer_followers(
+    baseline: LateProgram, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    use late_cleanup::preservation::Family;
+    use selection::transaction::Edit;
     let baseline = if trace.may_try(Edit::Late(Family::PointerBytePlusOne)) && config.enable_peepholes && config.enable_pointer_byte_plus_one_fusion {
         preservation.select_late(config, trace, Family::PointerBytePlusOne, baseline, |baseline| materialize::pointer_byte_plus_one::select_costed_traced(
             baseline, config, runtime, &trace.for_edit(Edit::Late(Family::PointerBytePlusOne)),
@@ -381,6 +396,20 @@ fn finish_materialization(
         trace.skipped("word-load-sharing", "disabled-or-ineligible");
         baseline
     };
+    Ok(baseline)
+}
+
+fn finish_late_selectors(
+    baseline: LateProgram, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
+    use late_cleanup::preservation::Family;
+    use selection::transaction::Edit;
+    let baseline = pointer_followers(baseline, config, runtime, trace, preservation)?;
+    #[cfg(test)]
+    if trace.in_pointer_trial() {
+        trace.inject_failure("pointer-last")?;
+    }
     let baseline = if trace.may_try(Edit::Late(Family::ConstantSelection)) && config.enable_peepholes && config.enable_branchless_constant_selection
         && baseline.program().routines.iter().any(analysis::constant_selection::possible)
     {

@@ -363,7 +363,7 @@ pub(super) fn finish_late(
     origin: u16, runtime: crate::runtime::Runtime, trace: &super::trace::Trace,
     mut preservation: super::late_cleanup::preservation::Preservation,
 ) -> Result<Executable, Vec<super::MirDiagnostic>> {
-    let program = super::finish_materialization(
+    let program = super::begin_materialization(
         program,
         config,
         origin,
@@ -372,15 +372,12 @@ pub(super) fn finish_late(
         &mut preservation,
         &resume.core.staging_routines,
     )?;
-    let program = super::finish_emission_preparation(
-        nir,
-        program,
-        &resume.range_source,
-        config,
-        runtime,
-        trace,
-        &mut preservation,
-    )?;
+    let program = preservation.with_pointer_trial(program, trace, |input, history| {
+        let selected = super::finish_late_selectors(input, config, runtime, trace, history)?;
+        super::finish_emission_preparation(
+            nir, selected, &resume.range_source, config, runtime, trace, history,
+        )
+    })?;
     let proof = super::outline::Proof::retain(config, &program, preservation, &resume.range_source);
     let mut candidate = super::finalize_image(
         nir, program, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { super::FinalImage::SharingInput } else { super::FinalImage::Prepared },

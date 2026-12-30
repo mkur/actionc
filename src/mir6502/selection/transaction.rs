@@ -115,8 +115,18 @@ struct Registered {
     priority: usize,
 }
 
+// Save the entering plan by moving it out on the first replacement. No
+// selector in this group needs a second solve or a ranked replay slot.
+struct PointerTrial {
+    entering: Option<crate::mir6502::emit::plan::Frozen>,
+    commits: usize,
+}
+
 #[derive(Default)]
 pub(in crate::mir6502) struct Transaction {
+    pointer_trial: std::cell::RefCell<Option<PointerTrial>>,
+    #[cfg(test)]
+    pub(super) try_pointer: Cell<Option<bool>>,
     pub(in crate::mir6502) persistence: super::persistent::Reuse,
     pub(in crate::mir6502) validation: std::sync::Arc<preservation::validation::Validation>,
     pub(in crate::mir6502) revisions: super::revisions::Revisions,
@@ -295,6 +305,57 @@ mod tests {
 }
 
 impl Trace {
+    pub(in crate::mir6502) fn try_pointer(&self) -> bool {
+        #[cfg(test)]
+        if let Some(setting) = self.transaction.as_ref().and_then(|tx| tx.try_pointer.get()) {
+            return setting;
+        }
+        matches!(option_env!("ACTIONC_LATE_POINTER"), Some("defer" | "retry"))
+    }
+
+    pub(in crate::mir6502) fn begin_pointer_trial(&self, input: &MirProgram, origin: u16) -> bool {
+        let Some(tx) = &self.transaction else { return false };
+        if tx.pointer_trial.borrow().is_some() || tx.deferred.reference.borrow().is_some()
+            || !matches!(&tx.plans.borrow()[..], [plan] if plan.input() == (input, origin))
+        {
+            return false;
+        }
+        tx.pointer_trial.replace(Some(PointerTrial {
+            entering: None,
+            commits: tx.work.borrow().commits.len(),
+        }));
+        self.event("pointer-trial-start", || serde_json::json!({}));
+        true
+    }
+
+    #[cfg(test)]
+    pub(in crate::mir6502) fn in_pointer_trial(&self) -> bool {
+        self.transaction.as_ref().is_some_and(|tx| tx.pointer_trial.borrow().is_some())
+    }
+
+    pub(in crate::mir6502) fn finish_pointer_trial(&self, commit: bool) {
+        let tx = self.transaction.as_ref().unwrap();
+        let trial = tx.pointer_trial.take().unwrap();
+        if commit {
+            if trial.entering.is_some() {
+                tx.freeze();
+            }
+            self.event("pointer-trial-commit", || serde_json::json!({}));
+        } else {
+            // Coverage and actual work stay charged, only the winners rewind.
+            tx.work.borrow_mut().commits.truncate(trial.commits);
+            let mut plans = tx.plans.borrow_mut();
+            if let Some(entering) = trial.entering {
+                plans.clear();
+                plans.push(entering);
+            } else {
+                plans.truncate(1);
+            }
+            self.count("pointer_group_retries", 1);
+            self.event("pointer-trial-rollback", || serde_json::json!({}));
+        }
+    }
+
     #[cfg(test)]
     pub(in crate::mir6502) fn inject_failure(&self, point: &'static str) -> Permission {
         if let Some(tx) = &self.transaction
@@ -352,13 +413,19 @@ impl Trace {
                         tx.work.borrow_mut().accepted(edit, plans[0].input().0, winner, self);
                     }
                     plans.swap(0, index);
-                    if self.collecting()
-                        && tx.deferred.reference.borrow().is_some()
-                        && tx.deferred.forms.borrow().is_none()
-                    {
-                        tx.deferred.forms.replace(Some(plans.swap_remove(index)));
+                    if let Some(trial) = tx.pointer_trial.borrow_mut().as_mut() {
+                        if trial.entering.is_none() {
+                            trial.entering = Some(plans.swap_remove(index));
+                        }
+                    } else {
+                        if self.collecting()
+                            && tx.deferred.reference.borrow().is_some()
+                            && tx.deferred.forms.borrow().is_none()
+                        {
+                            tx.deferred.forms.replace(Some(plans.swap_remove(index)));
+                        }
+                        tx.freeze();
                     }
-                    tx.freeze();
                 } else {
                     self.count("regional_rejections", 1);
                 }

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(in crate::mir6502) struct Work {
     selected: BTreeSet<(RoutineId, MirBlockId)>,
     expanded: BTreeSet<RoutineId>,
-    commits: Vec<(Edit, RoutineId, MirBlock)>,
+    pub(super) commits: Vec<(Edit, RoutineId, MirBlock)>,
 }
 
 impl Work {

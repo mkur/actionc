@@ -595,3 +595,5 @@ fn standalone_callee_failed_candidate_keeps_winner_for_next_sibling() {
 }
 
 mod captures;
+
+mod pointer;
