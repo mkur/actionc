@@ -593,3 +593,5 @@ fn standalone_callee_failed_candidate_keeps_winner_for_next_sibling() {
         assert_eq!(run(point,revisions::Mode::Fresh),run(point,revisions::Mode::Incremental));
     }
 }
+
+mod captures;

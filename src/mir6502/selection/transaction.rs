@@ -143,6 +143,8 @@ pub(in crate::mir6502) struct Transaction {
     #[cfg(test)]
     pub(super) replay: std::cell::RefCell<Option<super::fixed::workload::ReplayInputs>>,
     #[cfg(test)]
+    pub(in crate::mir6502) capture_batch: Cell<Option<bool>>,
+    #[cfg(test)]
     pub(super) fault: Cell<Option<&'static str>>,
 }
 

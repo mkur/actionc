@@ -1,5 +1,6 @@
 //! Qualify capture-preserving comparison selection after home and branch layout.
 use super::*;
+use super::address_values::Cost;
 use crate::mir6502::{
     preparation::PreparedProgram,
     selection::{Driver, Family, transaction::Edit},
@@ -107,7 +108,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
                 runtime,
                 trace,
             }
-            .ordered(&original, &selected, &participants)
+            .select(&original, &selected, participants)
         } else {
             let mut proposed = if participants.is_empty() {
                 None
@@ -186,17 +187,105 @@ struct ProcedureTrials<'a> {
 }
 
 impl ProcedureTrials<'_> {
+    fn select(
+        &self,
+        original: &MirProgram,
+        selected: &MirProgram,
+        participants: BTreeSet<RoutineId>,
+    ) -> (Option<PreparedProgram>, BTreeSet<RoutineId>) {
+        let trace = self.trace;
+        let tx = trace.transaction.as_ref().unwrap();
+        let order = tx
+            .schedule
+            .borrow()
+            .order()
+            .filter(|id| participants.contains(id))
+            .collect::<Vec<_>>();
+        // Discovery uses the current input after inline and scalar edits.
+        // The schedule supplies only the order, never a replacement body.
+        for r in &original.routines {
+            if participants.contains(&r.id) && tx.schedule.borrow().captures.get(&r.id) != Some(r) {
+                trace.count("procedure_capture_reanalyses", 1);
+            }
+        }
+        let enabled = option_env!("ACTIONC_CAPTURE_BATCH") == Some("1");
+        #[cfg(test)]
+        let enabled = tx.capture_batch.get().unwrap_or(enabled);
+        if enabled && trace.initial_zp && order.len() >= 2 && order.len() == participants.len() {
+            trace.count("capture_batch_attempts", 1);
+            let owner = trace.for_edit(Edit::Core(Family::Captured));
+            match self.batch(selected, &order) {
+                Ok(winner) => {
+                    trace.count("capture_batch_wins", 1);
+                    owner.retain_measurement(&winner);
+                    return (Some(winner), participants);
+                }
+                Err(reason) => {
+                    trace.count("capture_batch_fallbacks", 1);
+                    trace.count(reason, 1);
+                    owner.retain_measurement(self.baseline);
+                }
+            }
+        }
+        self.ordered(original, selected, order)
+    }
+
+    fn batch(
+        &self,
+        selected: &MirProgram,
+        order: &[RoutineId],
+    ) -> Result<PreparedProgram, &'static str> {
+        let before = self
+            .baseline
+            .measure(self.origin, self.trace)
+            .ok_or("capture_batch_cost")?;
+        let candidate = self
+            .driver
+            .patch(
+                self.baseline,
+                Family::Captured,
+                selected.clone(),
+                self.settings,
+                self.origin,
+                self.runtime,
+                self.trace,
+            )
+            .ok_or("capture_batch_patch")?;
+        let after = candidate
+            .measure(self.origin, self.trace)
+            .ok_or("capture_batch_cost")?;
+        if after.bytes > before.bytes {
+            return Err("capture_batch_image_growth");
+        }
+        if !order.iter().all(|&id| after.does_not_grow(&before, id)) {
+            return Err("capture_batch_routine_growth");
+        }
+        if !occupied_zero_page(&candidate).is_subset(&occupied_zero_page(self.baseline)) {
+            return Err("capture_batch_zero_page");
+        }
+        for &id in order {
+            self.record(id, true, Some(&before), Some(&after));
+        }
+        Ok(candidate)
+    }
+
+    fn record(&self, id: RoutineId, wins: bool, old: Option<&Cost>, new: Option<&Cost>) {
+        self.trace.event("procedure-capture", || {
+            serde_json::json!({
+                "routine": id.0, "accepted": wins,
+                "before": old.and_then(|c| c.routine(id)),
+                "after": new.and_then(|c| c.routine(id))
+            })
+        });
+    }
+
     fn ordered(
         &self,
         original: &MirProgram,
         selected: &MirProgram,
-        participants: &BTreeSet<RoutineId>,
+        order: Vec<RoutineId>,
     ) -> (Option<PreparedProgram>, BTreeSet<RoutineId>) {
         let trace = self.trace;
-        let tx = trace.transaction.as_ref().unwrap();
-        let order = tx.schedule.borrow().order()
-            .filter(|id| participants.contains(id))
-            .collect::<Vec<_>>();
         let mut accepted = BTreeSet::new();
         let mut best = None;
         let mut source = original.clone();
@@ -208,31 +297,32 @@ impl ProcedureTrials<'_> {
             let Some(i) = source.routines.iter().position(|r| r.id == id) else {
                 continue;
             };
-            // Discovery used the current revision, including earlier inline
-            // and scalar edits. The schedule only supplies the order.
-            if tx.schedule.borrow().captures.get(&id) != Some(&original.routines[i]) {
-                trace.count("procedure_capture_reanalyses", 1);
-            }
             let mut trial = source.clone();
             trial.routines[i] = selected.routines[i].clone();
             let entering = best.as_ref().unwrap_or(self.baseline);
             let candidate = self.driver.patch(
-                entering, Family::Captured, trial.clone(), self.settings,
-                self.origin, self.runtime, trace,
+                entering,
+                Family::Captured,
+                trial.clone(),
+                self.settings,
+                self.origin,
+                self.runtime,
+                trace,
             );
-            let new = candidate.as_ref().and_then(|p| p.measure(self.origin, trace));
-            let wins = old.as_ref().zip(limit.as_ref()).zip(new.as_ref())
+            let new = candidate
+                .as_ref()
+                .and_then(|p| p.measure(self.origin, trace));
+            let wins = old
+                .as_ref()
+                .zip(limit.as_ref())
+                .zip(new.as_ref())
                 .is_some_and(|((base, prior), n)| {
                     n.bytes <= prior.bytes
                         && n.does_not_grow(base, id)
                         && accepted.iter().all(|&r| n.does_not_grow(base, r))
                         && occupied_zero_page(candidate.as_ref().unwrap()).is_subset(&zp)
                 });
-            trace.event("procedure-capture", || serde_json::json!({
-                "routine": id.0, "accepted": wins,
-                "before": old.as_ref().and_then(|c| c.routine(id)),
-                "after": new.as_ref().and_then(|c| c.routine(id))
-            }));
+            self.record(id, wins, old.as_ref(), new.as_ref());
             if wins {
                 best = candidate;
                 accepted.insert(id);
