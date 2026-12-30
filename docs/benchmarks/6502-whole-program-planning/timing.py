@@ -14,7 +14,7 @@ def repeat(before, after):
             or median(after) > median(before)*1.02)
 
 
-def time_cases(work, labels=('B', 'Priority', 'Goal')):
+def time_cases(work, labels=('B', 'Priority', 'Goal'), *, cases=None):
     if len(labels)<2 or len(set(labels))!=len(labels):
         raise ValueError('supply at least two distinct builds')
     samples = {pair: [] for pair in combinations(labels, 2)}
@@ -23,7 +23,8 @@ def time_cases(work, labels=('B', 'Priority', 'Goal')):
         for name, digest in read(folder/'source.json')['hashes'].items():
             if matrix.digest(folder/name) != digest:
                 raise ValueError(f'stale binary or patch in {folder}')
-    for case, goal, args in jobs(work, True):
+    workload = jobs(work, True) if cases is None else cases
+    for case, goal, args in workload:
         inputs = [read(work/label/goal/case/'input.json') for label in labels]
         if any(data != inputs[0] or data['args'] != list(args)
                or data['inputs'] != matrix.digest(work/'inputs.csv') for data in inputs):
