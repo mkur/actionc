@@ -50,7 +50,7 @@ pub(super) fn unobserved_stack_page(p: &MirProgram, memory: &MirPhysicalMemory) 
 #[cfg(test)]
 pub(super) use lifetimes::verify as verify_lifetimes;
 pub(super) use lifetimes::verify_with_address_control as verify_residence;
-pub(super) use calls::ResidenceCalls;
+pub(super) use calls::{BoundHomes, ResidenceCalls};
 
 /// Keep the accepted input paired with the executable, including when a later
 /// proposal fails or the fixed-local comparison chooses the ordinary path.

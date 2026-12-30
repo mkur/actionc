@@ -43,21 +43,25 @@ pub(super) fn verify_program(
 }
 
 pub(super) fn verify_program_at_origin(program: &MirProgram, phase: MirPhase, origin: u16) -> Result<(), Vec<MirDiagnostic>> {
-    verify_with_binding_phase(program, phase, true, origin)
+    verify_with_binding_phase(program, phase, true, origin, None)
 }
 
 /// Internal core boundary only: structural/storage checks still run here.
 /// Call-dependent residence is mandatory again immediately after resolution.
 pub(super) fn verify_before_helper_resolution(program: &MirProgram, phase: MirPhase, origin: u16) -> Result<(), Vec<MirDiagnostic>> {
-    verify_with_binding_phase(program, phase, false, origin)
+    verify_with_binding_phase(program, phase, false, origin, None)
 }
 
-fn verify_with_binding_phase(program: &MirProgram, phase: MirPhase, bindings_ready: bool, origin: u16) -> Result<(), Vec<MirDiagnostic>> {
+pub(super) fn verify_with_binding_phase(
+    program: &MirProgram, phase: MirPhase, bindings_ready: bool, origin: u16,
+    homes: Option<&super::parameter_homes::BoundHomes<'_>>,
+) -> Result<(), Vec<MirDiagnostic>> {
     let mut verifier = MirVerifier {
         program,
         diagnostics: Vec::new(),
         phase,
         bindings_ready,
+        homes,
         origin,
         global_ids: BTreeSet::new(),
         static_ids: BTreeSet::new(),
@@ -81,6 +85,7 @@ struct MirVerifier<'a> {
     diagnostics: Vec<MirDiagnostic>,
     phase: MirPhase,
     bindings_ready: bool,
+    homes: Option<&'a super::parameter_homes::BoundHomes<'a>>,
     origin: u16,
     global_ids: BTreeSet<SymbolId>,
     static_ids: BTreeSet<SymbolId>,
@@ -330,7 +335,12 @@ impl MirVerifier<'_> {
                 (r.frame.parameter_homes.is_some() || r.frame.local_homes.is_some()) && r.frame.parameter_handoff.is_none()
                 && (!r.frame.block_reviews.is_empty() || r.blocks.iter().flat_map(|b| &b.ops)
                     .any(|op| matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. }))));
-            let mut calls = needs_calls.then(|| super::parameter_homes::ResidenceCalls::at_origin(program, stage, self.origin));
+            let mut calls = needs_calls.then(|| {
+                if self.bindings_ready && let Some(homes) = self.homes {
+                    return homes.calls(program, stage, self.origin);
+                }
+                super::parameter_homes::ResidenceCalls::at_origin(program, stage, self.origin)
+            });
             let addresses = super::analysis::storage_ownership::ObjectAddressControl::for_home_placement(program);
             for routine in &program.routines {
                 self.diagnostics.extend(super::parameter_homes::verify_storage_with_address_control(program, routine, stage, &addresses));

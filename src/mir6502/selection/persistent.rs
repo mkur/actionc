@@ -12,14 +12,19 @@ pub(in crate::mir6502) enum Strategy {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::mir6502) struct Reuse {
     pub facts: Strategy,
+    pub homes: Strategy,
 }
 
 impl Reuse {
     pub const OFF: Self = Self {
         facts: Strategy::Off,
+        homes: Strategy::Off,
     };
     pub fn all(mode: Strategy) -> Self {
-        Self { facts: mode }
+        Self {
+            facts: mode,
+            homes: mode,
+        }
     }
 }
 
@@ -37,8 +42,13 @@ impl Default for Reuse {
         match setting {
             "shadow" => Self::all(Strategy::Shadow),
             "all" => Self::all(Strategy::Reuse),
+            "homes" => Self {
+                homes: Strategy::Reuse,
+                ..Self::OFF
+            },
             "facts" => Self {
                 facts: Strategy::Reuse,
+                ..Self::OFF
             },
             _ => Self::OFF,
         }

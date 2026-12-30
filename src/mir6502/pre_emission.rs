@@ -59,6 +59,7 @@ impl LateProgram {
             program: &self.program,
             origin: self.origin,
             plan: false,
+            homes: None,
             evidence: InputEvidence::Shared(&self.evidence),
         }
     }
@@ -79,6 +80,7 @@ pub(super) struct PreEmission<'a> {
     program: &'a MirProgram,
     origin: u16,
     evidence: InputEvidence<'a>,
+    homes: Option<Box<super::parameter_homes::BoundHomes<'a>>>,
     plan: bool,
 }
 
@@ -88,8 +90,19 @@ impl<'a> PreEmission<'a> {
             program,
             origin,
             plan: false,
+            homes: None,
             evidence: InputEvidence::Local(Evidence::default()),
         }
+    }
+
+    /// Post-materialization and pre-emission check the same resolved,
+    /// immutable candidate. Each verifier still checks its own phase.
+    pub fn after_resolution(program: &'a MirProgram, origin: u16, trace: &super::trace::Trace)
+        -> Result<Self, Vec<MirDiagnostic>> {
+        let mut input = Self::new(program, origin);
+        input.homes = super::parameter_homes::BoundHomes::new(program, origin, trace);
+        verify::verify_with_binding_phase(program, MirPhase::PostMaterialization, true, origin, input.homes.as_deref())?;
+        Ok(input)
     }
 
     pub fn program(&self) -> &'a MirProgram {
@@ -117,7 +130,7 @@ impl<'a> PreEmission<'a> {
     pub fn verify(&self) -> Result<(), Vec<MirDiagnostic>> {
         let verified = &self.evidence().verified;
         if !verified.get() {
-            verify::verify_program_at_origin(self.program, MirPhase::PreEmission, self.origin)?;
+            verify::verify_with_binding_phase(self.program, MirPhase::PreEmission, true, self.origin, self.homes.as_deref())?;
             verified.set(true);
         }
         Ok(())

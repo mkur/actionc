@@ -10,7 +10,7 @@ use crate::mir6502::runtime_contracts::error::{self, ErrorVector};
 
 pub(in crate::mir6502) struct ResidenceCalls<'a> {
     program: &'a MirProgram,
-    known: MirKnownCalleeSummaries,
+    known: std::borrow::Cow<'a, MirKnownCalleeSummaries>,
     entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     reviewed_fingerprints: BTreeMap<RoutineId, Option<u64>>,
     acyclic: Option<MirAcyclicEntryAnalysis<'a>>,
@@ -30,6 +30,11 @@ impl<'a> ResidenceCalls<'a> {
         } else {
             MirKnownCalleeSummaries::analyze_for_residence(program)
         };
+        Self::with_facts(program, stage, origin, std::borrow::Cow::Owned(known))
+    }
+
+    fn with_facts(program: &'a MirProgram, stage: MirCalleeEntryStage, origin: Option<u16>,
+        known: std::borrow::Cow<'a, MirKnownCalleeSummaries>) -> Self {
         let acyclic = origin.map(|origin| MirAcyclicEntryAnalysis::at_origin(program, origin)
             .with_handlers(known.handlers().clone()));
         Self {
@@ -82,7 +87,7 @@ impl<'a> ResidenceCalls<'a> {
     }
 
     pub(super) fn plan_writer_homes(&mut self, selected: &MirRoutine, planned: &MirRoutine) {
-        self.known.plan_writer_homes(self.program, selected, planned);
+        self.known.to_mut().plan_writer_homes(self.program, selected, planned);
     }
 
     fn entry(&mut self, target: RoutineId) -> Option<Arc<MirCalleeEntryFact>> {
@@ -821,3 +826,6 @@ mod tests {
         }
     }
 }
+
+mod bound;
+pub(in crate::mir6502) use bound::BoundHomes;

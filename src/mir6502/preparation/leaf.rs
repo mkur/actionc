@@ -125,7 +125,7 @@ pub(in crate::mir6502) fn place_procedures(
     let mut core =
         materialize::rebind_procedures(candidate.clone(), &checkpoint.input, origin, trace)?;
     super::super::runtime::resolve_helpers(&mut core, runtime)?;
-    verify::verify_program_at_origin(&core, MirPhase::PostMaterialization, origin)?;
+    let bound = PreEmission::after_resolution(&core, origin, trace)?;
     #[cfg(test)]
     trace.inject_failure("allocated")?;
     if option_env!("ACTIONC_VERIFY_PROCEDURES") == Some("1") {
@@ -136,14 +136,19 @@ pub(in crate::mir6502) fn place_procedures(
         trace.count("fixed_procedure_bindings_checked", 1);
     }
     #[cfg(test)]
-    let core = if trace.fixed_assignment(candidate, &checkpoint.input, origin) {
+    let replacement = if trace.fixed_assignment(candidate, &checkpoint.input, origin) {
         let mut input = checkpoint.input.clone();
         input.program = candidate.clone();
         let fresh = resume_resolved(None, input, origin, runtime, &Trace::disabled(), false)?;
         assert!(core == fresh, "changed procedure assignment");
-        fresh
+        Some(fresh)
     } else {
-        core
+        None
+    };
+    #[cfg(test)]
+    let bound = match &replacement {
+        Some(fresh) => PreEmission::new(fresh, origin),
+        None => bound,
     };
     // Unlike the isolated leaf substitution above, rebind_procedures
     // replays the *entire* callee scope after reusing only independent
@@ -163,8 +168,11 @@ pub(in crate::mir6502) fn place_procedures(
         .plans
         .borrow()
         .first()
-        .and_then(|p| p.revise(&PreEmission::new(&core, origin), &binding))
+        .and_then(|p| p.revise(&bound, &binding))
         .ok_or_else(|| reject("unresolved binding layout"))?;
+    drop(bound);
+    #[cfg(test)]
+    let core = replacement.unwrap_or(core);
     #[cfg(test)]
     trace.inject_failure("symbolic")?;
     let reference = tx.plans.replace(vec![plan]);
