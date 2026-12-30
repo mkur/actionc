@@ -12,6 +12,7 @@ pub(super) mod transaction;
 pub(super) mod planning;
 pub(super) mod graph;
 pub(super) mod revisions;
+pub(super) mod persistent;
 mod region;
 mod procedure;
 mod inventory;

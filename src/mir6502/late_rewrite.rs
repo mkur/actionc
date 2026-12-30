@@ -10,6 +10,7 @@ use std::{cell::OnceCell, collections::BTreeSet};
 pub(super) struct RewriteInput<'a> {
     program: &'a MirProgram,
     summaries: OnceCell<MirKnownCalleeSummaries>,
+    retained: Option<&'a MirKnownCalleeSummaries>,
     seen: std::cell::Cell<bool>,
     shared: Option<&'a OnceCell<Box<MirKnownCalleeSummaries>>>,
     previous: Option<(&'a MirProgram, &'a MirKnownCalleeSummaries)>,
@@ -20,6 +21,7 @@ impl<'a> RewriteInput<'a> {
         Self {
             program,
             summaries: OnceCell::new(),
+            retained: None,
             seen: std::cell::Cell::new(false),
             shared: None,
             previous: None,
@@ -47,7 +49,16 @@ impl<'a> RewriteInput<'a> {
         self.program
     }
 
+    pub fn retained(program: &'a MirProgram, facts: &'a MirKnownCalleeSummaries) -> Self {
+        Self { retained: Some(facts), ..Self::new(program) }
+    }
+
+    pub fn into_summaries(self) -> Option<MirKnownCalleeSummaries> {
+        self.summaries.into_inner()
+    }
+
     pub fn summaries(&self) -> &MirKnownCalleeSummaries {
+        if let Some(facts) = self.retained { return facts; }
         let Some(cell) = self.shared else {
             return self
                 .summaries

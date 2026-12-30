@@ -1,4 +1,5 @@
 //! Compilation-local witnesses, independent of tracing and speculative trials.
+mod summaries;
 mod snapshot;
 use snapshot::Snapshot;
 mod records;
@@ -48,6 +49,7 @@ pub(in crate::mir6502) struct Preservation {
     core: Option<Snapshot>,
     untracked: bool,
     decisions: Vec<SelectedDecision>,
+    bundles: Vec<summaries::Bundle>,
 }
 
 impl Preservation {
@@ -59,6 +61,7 @@ impl Preservation {
             core: None,
             untracked: false,
             decisions: Vec::new(),
+            bundles: Vec::new(),
         }
     }
 
@@ -262,7 +265,7 @@ impl Preservation {
                 observed = Some(records::Evidence::Reads { origin, inputs: std::sync::Arc::new(inputs) });
                 valid
             } else {
-                self.replay(d, memory, ranges, config, origin, &t)
+                self.replay(d, memory, ranges, config, origin, &t, &mut staged.bundles)
             };
             if probe == records::Probe::Shadow {
                 assert!(valid, "stale {:?} proof at decision {position}", d.family);
@@ -272,7 +275,7 @@ impl Preservation {
             if valid && matches!(probe, records::Probe::Cold | records::Probe::Changed) {
                 let evidence = observed.unwrap_or_else(|| context.capture(d.family));
                 if start.is_some() { bytes = evidence.bytes(); }
-                staged.0.push((position, records::Record {
+                staged.proofs.push((position, records::Record {
                     evidence,
                     owner: self.history.as_ref().unwrap().request.clone(),
                     identity: d.identity.unwrap(),
@@ -298,6 +301,7 @@ impl Preservation {
     fn replay(
         &self, d: &SelectedDecision, memory: &MirPhysicalMemory,
         ranges: Option<&MirAddressRanges<'_>>, config: &Mir6502Config, origin: u16, t: &Trace,
+        pending: &mut Vec<summaries::Bundle>,
     ) -> bool {
         use Family::*;
         t.work("late_cleanup_preservation_replays");
@@ -305,25 +309,23 @@ impl Preservation {
         match d.family {
             RecordBases => materialize::record_bases::replay_selected(a, b, memory, config, t),
             RegisterCopies => {
-                materialize::register_copies::replay_selected(a, b, memory, origin, t)
-            }
-            PointerRetention | PointerPromotion => {
-                materialize::pointer_retention::replay_selected(
-                    a,
-                    b,
-                    memory,
-                    config,
-                    d.family == PointerPromotion,
-                    &self.counters,
-                    t,
+                self.with_input(d, t, pending, |source|
+                    materialize::register_copies::replay_selected(source, b, memory, origin, t)
                 )
             }
+            PointerRetention | PointerPromotion => self.with_input(d, t, pending, |source|
+                materialize::pointer_retention::replay_input(
+                    a, source, memory, config, d.family == PointerPromotion, &self.counters, t,
+                )
+            ),
             ArgumentStaging => {
                 materialize::argument_staging::replay_selected(a, b, memory, ids, t)
             }
             PointerBytePlusOne => records::pointer_replay(d, t),
             PointerLoadSharing => {
-                materialize::pointer_load_sharing::replay_selected(a, b, memory, ids, t)
+                self.with_input(d, t, pending, |source|
+                    materialize::pointer_load_sharing::replay_selected(source, b, memory, ids, t)
+                )
             }
             ArgumentXForwarding => {
                 materialize::argument_staging::x_forwarding::replay_selected(
@@ -331,7 +333,9 @@ impl Preservation {
                 )
             }
             WordLoadSharing => {
-                materialize::word_load_sharing::replay_selected(a, b, memory, ids, t)
+                self.with_input(d, t, pending, |source|
+                    materialize::word_load_sharing::replay_selected(source, b, memory, ids, t)
+                )
             }
             SArgs => crate::mir6502::sargs::replay(a, b, memory, config),
             RowAddress => crate::mir6502::row_address::replay(a, b, memory, config),

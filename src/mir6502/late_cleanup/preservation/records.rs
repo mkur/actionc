@@ -160,7 +160,10 @@ pub(super) struct Record {
 }
 
 #[derive(Default)]
-pub(super) struct Updates(pub Vec<(usize, Record)>);
+pub(super) struct Updates {
+    pub proofs: Vec<(usize, Record)>,
+    pub bundles: Vec<super::summaries::Bundle>,
+}
 
 impl Updates {
     pub fn publish(self, target: &mut Preservation) {
@@ -168,7 +171,12 @@ impl Updates {
         if target.untracked {
             return;
         }
-        for (position, record) in self.0 {
+        for bundle in self.bundles {
+            if bundle.belongs_to(target) {
+                target.bundles.push(bundle);
+            }
+        }
+        for (position, record) in self.proofs {
             if let Some(d) = target.decisions.get_mut(position)
                 && Arc::ptr_eq(&record.owner, &h.request)
                 && d.identity == Some(record.identity)

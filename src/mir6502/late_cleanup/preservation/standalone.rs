@@ -111,15 +111,16 @@ fn standalone_validation_records_are_private_until_the_branch_wins() {
             Ok(p)
         })
         .unwrap();
-    let proposed = || {
-        records::Updates(vec![(
+    let proposed = || records::Updates {
+        proofs: vec![(
             0,
             records::Record {
                 owner: owner.clone(),
                 evidence: records::Evidence::Pointer,
                 identity: h.decisions[0].identity.unwrap(),
             },
-        )])
+        )],
+        ..Default::default()
     };
     let mut branch = h.clone();
     proposed().publish(&mut branch);
@@ -374,12 +375,12 @@ fn standalone_validation_reads_allow_irrelevant_changes_but_reject_other_routine
         moved.global(crate::nir::SymbolId(5), 0x6800, 1, true);
         assert_eq!(probe(&moved), Probe::Changed);
         let replacement = h.check(&moved, None, &cfg, 0x3000, &t).unwrap();
-        assert_eq!(replacement.0.len(), 1);
+        assert_eq!(replacement.proofs.len(), 1);
         replacement.publish(&mut h);
         assert!(
             h.check(&moved, None, &cfg, 0x3000, &t)
                 .unwrap()
-                .0
+                .proofs
                 .is_empty()
         );
     }

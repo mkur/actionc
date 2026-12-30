@@ -132,8 +132,8 @@ pub(super) struct Identity {
     history: usize,
     policy: Policy,
     family: Family,
-    before: LateSnapshotId,
-    selected: LateSnapshotId,
+    pub(super) before: LateSnapshotId,
+    pub(super) selected: LateSnapshotId,
 }
 
 impl History {

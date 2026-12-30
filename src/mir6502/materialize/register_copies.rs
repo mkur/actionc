@@ -478,8 +478,8 @@ pub(in crate::mir6502) fn audit_replay(
 pub(in crate::mir6502) mod tests;
 
 pub(in crate::mir6502) fn replay_selected(
-    before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
+    source: &RewriteInput<'_>, selected: &MirProgram, map: &MirPhysicalMemory,
     origin: u16, trace: &crate::mir6502::trace::Trace,
 ) -> bool {
-    apply_traced(&RewriteInput::new(before), origin, map, trace).is_some_and(|(p, _, _)| p == *selected)
+    apply_traced(source, origin, map, trace).is_some_and(|(p, _, _)| p == *selected)
 }
