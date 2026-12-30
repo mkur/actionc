@@ -395,6 +395,7 @@ fn try_proposal(
     runtime: crate::runtime::Runtime,
     trace: &super::trace::Trace,
 ) -> SelectedPlacement {
+    trace.observe_change(super::selection::transaction::Edit::Placement, &selected.input, &proposal);
     let child = trace.child(stage, "batch-trial");
     if stage == "parameter-argument-handoff" {
         child.count("parameter_argument_handoff_trials", 1);

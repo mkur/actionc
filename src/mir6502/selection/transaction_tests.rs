@@ -191,3 +191,25 @@ fn standalone_failed_request_has_no_selected_output() {
             <= 1
     );
 }
+
+#[test]
+fn standalone_observe_keeps_selection_without_a_journal() {
+    use super::planning::Policy;
+    let nir = source("BYTE x,y BYTE FUNC Add(BYTE v) RETURN(v+1) PROC Main() y=Add(x) RETURN");
+    let run = |mut trace: Trace, policy| {
+        trace.planned = true;
+        trace.policy = policy;
+        mir::generate_request(&nir, 0x3000, &Mir6502Config::optimized(), Runtime::Standalone, &trace).unwrap()
+    };
+    let expected = run(Trace::disabled(), Policy::Established);
+    let work = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
+    assert_eq!(expected, run(Trace::with_counts(work.clone()), Policy::Observe));
+    assert!(work.borrow()["planning_proposals"] > 0);
+    for max_bytes in [0, 32 << 20] {
+        let session = Mir6502Trace::new(TraceOptions { max_bytes, ..Default::default() });
+        assert_eq!(expected, run(session.context(), Policy::Observe));
+        for key in ["planning_proposals","planning_summary_visits","planning_form_operations","materializations","plan_layout_solves","byte_encodings"] {
+            assert_eq!(session.manifest()["work"][key], work.borrow()[key]);
+        }
+    }
+}

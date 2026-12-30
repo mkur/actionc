@@ -96,7 +96,7 @@ impl Proposal {
         }
     }
 
-    fn report(&self, trace: &Trace, priority: usize, outcome: &'static str) {
+    pub(super) fn report(&self, trace: &Trace, priority: usize, outcome: &'static str) {
         let (rule, evidence) = self.edit.contract();
         trace.event("proposal", || {
             serde_json::json!({

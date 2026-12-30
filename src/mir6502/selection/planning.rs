@@ -1,0 +1,87 @@
+//! Request-local planning. These records are observations, never proof of a rewrite.
+use super::{
+    MirProgram, Trace,
+    transaction::{Edit, Proposal},
+};
+use crate::mir6502::{RoutineId, analysis::sites::MirSite};
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::mir6502) enum Policy {
+    #[default]
+    Established,
+    Budget,
+    Observe,
+}
+
+impl Policy {
+    pub fn standalone() -> Self {
+        match option_env!("ACTIONC_MIR6502_SELECTION") {
+            Some("budget") => Self::Budget,
+            Some("observe") => Self::Observe,
+            _ => Self::Established,
+        }
+    }
+}
+
+impl Trace {
+    pub(in crate::mir6502) fn observe_change(
+        &self,
+        edit: Edit,
+        before: &MirProgram,
+        after: &MirProgram,
+    ) {
+        if self.policy != Policy::Observe {
+            return;
+        }
+        let proposal = Proposal::new(edit, before, after);
+        let mut sites: Vec<(RoutineId, MirSite)> = vec![];
+        let mut removed = 0;
+        let mut added = 0;
+        let mut frames = vec![];
+        for old in &before.routines {
+            self.count("planning_summary_visits", 1);
+            let new = after.routines.iter().find(|r| r.id == old.id);
+            if Some(old) == new {
+                continue;
+            }
+            if new.is_none_or(|r| old.frame != r.frame) {
+                frames.push(old.id.0);
+            }
+            for block in &old.blocks {
+                let other = new.and_then(|r| r.blocks.iter().find(|b| b.id == block.id));
+                if other == Some(block) {
+                    continue;
+                }
+                let index =
+                    other.and_then(|b| block.ops.iter().zip(&b.ops).position(|(a, b)| a != b));
+                let site = if let Some(op_index) = index {
+                    MirSite::Op {
+                        block: block.id,
+                        op_index,
+                    }
+                } else if other.is_none_or(|b| b.ops != block.ops) {
+                    MirSite::BlockEntry { block: block.id }
+                } else {
+                    MirSite::Terminator { block: block.id }
+                };
+                sites.push((old.id, site));
+            }
+            removed += old.blocks.iter().map(|b| b.ops.len()).sum::<usize>();
+        }
+        for r in &after.routines {
+            if !before.routines.contains(r) {
+                added += r.blocks.iter().map(|b| b.ops.len()).sum::<usize>();
+            }
+        }
+        self.count("planning_changed_regions", sites.len());
+        self.count("planning_proposals", 1);
+        proposal.report(self, 0, "observed");
+        self.event("planning-input", || {
+            serde_json::json!({
+                "entering": self.planning_attempt(), "edit":format!("{edit:?}"),
+                "sites":sites.iter().map(|(r,s)|(r.0,format!("{s:?}"))).collect::<Vec<_>>(),
+                "binding_conflicts":frames,"operation_delta":added as i64 - removed as i64
+            })
+        });
+    }
+}

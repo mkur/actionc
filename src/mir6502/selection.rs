@@ -9,6 +9,7 @@ use crate::runtime::Runtime;
 type Result = std::result::Result<preparation::PreparedProgram, Vec<MirDiagnostic>>;
 
 pub(super) mod transaction;
+pub(super) mod planning;
 use transaction::{Edit, Proposal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -423,6 +424,9 @@ impl Driver {
     fn authorize(&self, family: Family, program: &MirProgram, trace: &Trace)
         -> std::result::Result<(), Vec<MirDiagnostic>>
     {
+        if let Some(c) = self.winner.as_ref().and_then(|w| w.choice.as_ref()) {
+            trace.observe_change(Edit::Core(family), &c.source, program);
+        }
         let Some(_) = &trace.transaction else { return Ok(()) };
         let previous = &self.winner.as_ref().unwrap().choice.as_ref().unwrap().source;
         // A later scalar pass cannot reclaim a named-read proof once an

@@ -45,6 +45,7 @@ pub struct TraceEvent {
 
 #[derive(Default)]
 struct State {
+    selection_policy: Option<String>,
     layout: layout::Census,
     events: Vec<TraceEvent>,
     bytes: usize,
@@ -105,6 +106,7 @@ impl Mir6502Trace {
     pub fn manifest(&self) -> Value {
         let s = self.inner.state.borrow();
         json!({
+            "selection_policy": s.selection_policy,
             "schema_version": SCHEMA_VERSION,
             "status": if !s.finished { "incomplete" } else if s.failed { "compilation-failed" }
                 else if !s.filter_errors.is_empty() { "filter-error" }
@@ -130,6 +132,7 @@ impl Mir6502Trace {
             session: Some(Rc::clone(&self.inner)),
             attempt: 0,
             planned: false,
+            policy: super::selection::planning::Policy::Established,
             transaction: None,
             edit: None,
             core_reason: None,
@@ -166,6 +169,7 @@ impl Default for Mir6502Trace {
 pub(crate) struct Trace {
     session: Option<Rc<Collector>>,
     pub(super) planned: bool,
+    pub(super) policy: super::selection::planning::Policy,
     pub(super) edit: Option<super::selection::transaction::Edit>,
     pub(super) transaction: Option<Rc<super::selection::transaction::Transaction>>,
     core_reason: Option<&'static str>,
@@ -190,6 +194,7 @@ impl Trace {
             session: None,
             attempt: 0,
             planned: false,
+            policy: super::selection::planning::Policy::Established,
             transaction: None,
             edit: None,
             core_reason: None,
@@ -207,10 +212,14 @@ impl Trace {
         let planned = runtime == crate::runtime::Runtime::Standalone
             && match option_env!("ACTIONC_MIR6502_SELECTION") {
                 None => option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") != Some("1"),
-                Some("plan" | "budget") => true,
+                Some("plan" | "budget" | "observe") => true,
                 Some(_) => false,
             };
-        Self { planned, ..self.clone() }
+        let policy = if planned { super::selection::planning::Policy::standalone() } else { Default::default() };
+        Self { planned, policy, ..self.clone() }
+    }
+    pub(super) fn planning_attempt(&self) -> u64 {
+        self.attempt
     }
 
     pub(super) fn for_edit(&self, edit: super::selection::transaction::Edit) -> Self {
@@ -219,7 +228,10 @@ impl Trace {
 
     pub(super) fn output_request(&self, runtime: crate::runtime::Runtime) -> Self {
         let mut context = self.for_runtime(runtime);
-        if context.planned && option_env!("ACTIONC_MIR6502_SELECTION") == Some("budget") {
+        if context.planned && let Some(s) = &context.session {
+            s.state.borrow_mut().selection_policy = Some(format!("{:?}", context.policy));
+        }
+        if context.policy == super::selection::planning::Policy::Budget {
             context.transaction = Some(Rc::default());
         }
         context

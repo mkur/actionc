@@ -197,6 +197,9 @@ fn build(
                         calls,
                         trace.transaction.is_some() || trace.final_artifact() && trace.wants(r.id),
                     );
+                    if trace.policy == crate::mir6502::selection::planning::Policy::Observe {
+                        trace.count("planning_form_operations", b.ops.len());
+                    }
                     if iteration == 0 {
                         bodies.push(body)
                     } else {
