@@ -345,6 +345,9 @@ crowding the active reference set.
     lets several routine edits share one whole-program pass. The
     [release results](benchmarks/6502-captured-comparison-batching/README.md)
     include the cost of retrying edits individually when the group fails.
+  - [Deferred pointer retention validation](MIR6502_LATE_POINTER_VALIDATION_IMPLEMENTATION_PLAN.md)
+    proposes checking the surviving layout once across several late edits
+    and retrying those edits individually if the group fails.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
