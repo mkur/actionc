@@ -133,6 +133,7 @@ impl Mir6502Trace {
             attempt: 0,
             planned: false,
             policy: super::selection::planning::Policy::Established,
+            observation: None,
             transaction: None,
             edit: None,
             core_reason: None,
@@ -169,6 +170,7 @@ impl Default for Mir6502Trace {
 pub(crate) struct Trace {
     session: Option<Rc<Collector>>,
     pub(super) planned: bool,
+    pub(super) observation: Option<Rc<RefCell<Option<super::emit::plan::Frozen>>>>,
     pub(super) policy: super::selection::planning::Policy,
     pub(super) edit: Option<super::selection::transaction::Edit>,
     pub(super) transaction: Option<Rc<super::selection::transaction::Transaction>>,
@@ -195,6 +197,7 @@ impl Trace {
             attempt: 0,
             planned: false,
             policy: super::selection::planning::Policy::Established,
+            observation: None,
             transaction: None,
             edit: None,
             core_reason: None,
@@ -228,6 +231,9 @@ impl Trace {
 
     pub(super) fn output_request(&self, runtime: crate::runtime::Runtime) -> Self {
         let mut context = self.for_runtime(runtime);
+        if context.policy == super::selection::planning::Policy::Observe {
+            context.observation = Some(Default::default());
+        }
         if context.planned && let Some(s) = &context.session {
             s.state.borrow_mut().selection_policy = Some(format!("{:?}", context.policy));
         }

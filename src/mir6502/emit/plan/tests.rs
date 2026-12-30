@@ -7,7 +7,7 @@ use crate::{
 const SOURCE: &str =
     include_str!("../../../../docs/benchmarks/6502-selection-and-layout/forward.act");
 
-fn program(source: &str, forward: bool, origin: u16) -> MirProgram {
+pub(super) fn program(source: &str, forward: bool, origin: u16) -> MirProgram {
     let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
     let model =
         crate::semantic::analyze_with_options(&ast, crate::semantic::SemanticOptions::modern())

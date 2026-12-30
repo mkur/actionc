@@ -1,0 +1,235 @@
+//! Only intra-routine transfers can change width. Reuse the selected forms
+//! and branch decisions of other routines, then rebind addresses and fixups.
+//! All physical checks still consume the replacement program's own map.
+use super::*;
+
+pub(super) struct Index {
+    pub bodies: Vec<Body>,
+    pub branches: MirBranchRelaxationPlan,
+}
+
+fn select(ctx: &mut MirEmitContext<'_>, r: &MirRoutine, b: &MirBlock, trace: &Trace) -> Body {
+    trace.count("regional_blocks", 1);
+    trace.count("regional_ops", b.ops.len());
+    let collect = outline::candidate(r);
+    let calls = collect
+        || r.blocks
+            .iter()
+            .any(|b| (0..b.ops.len()).any(|i| outline::Recipe::at(&b.ops, i).is_some()));
+    Body::select(ctx, r, b, collect, calls, true)
+}
+
+fn context(
+    mir: &MirProgram,
+    origin: u16,
+    layout: MirObjectLayout,
+    branches: MirBranchRelaxationPlan,
+) -> MirEmitContext<'_> {
+    let mut ctx = MirEmitContext::with_layout(mir, origin, layout, branches);
+    ctx.summary.storage_layout = Some(MirStorageLayoutProof::from_layout(&ctx.layout));
+    ctx.summary.sharing = Some(Default::default());
+    ctx.summary.replay = Some(Vec::new());
+    ctx.record_machine_blocks = true;
+    ctx
+}
+
+pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) -> Option<Frozen> {
+    let mir = input.program();
+    let origin = input.origin();
+    let old = &previous.program;
+    let (stream, summary, layout) = &previous.linked;
+    let index = previous.index.as_ref()?;
+    if origin != previous.origin
+        || mir.routines.len() != old.routines.len()
+        || mir.runtime_helpers != old.runtime_helpers
+        || mir.globals != old.globals
+        || mir.statics != old.statics
+        || mir.machine_blocks != old.machine_blocks
+        || layout.branches.is_some()
+        || layout.outline.is_some()
+    {
+        return None;
+    }
+    let mut changed = HashSet::new();
+    for (a, b) in old.routines.iter().zip(&mir.routines) {
+        if a == b {
+            continue;
+        }
+        // Entry, ABI, identity and allocation are independently fixed.
+        let mut same = a.clone();
+        same.blocks.clone_from(&b.blocks);
+        if &same != b {
+            return None;
+        }
+        changed.insert(b.id);
+    }
+    if changed.is_empty() || changed.len() == mir.routines.len() {
+        return None;
+    }
+    input.verify().ok()?;
+    let mut ctx = context(mir, origin, layout.clone(), Default::default());
+    let mut bodies = vec![];
+    let mut source = index.bodies.iter();
+    let mut regions = vec![];
+    for (a, r) in old.routines.iter().zip(&mir.routines) {
+        if changed.contains(&r.id) {
+            trace.count("regional_routines", 1);
+            let mut last = None;
+            for _ in &a.blocks {
+                last = Some(source.next()?);
+            }
+            for b in &r.blocks {
+                let body = select(&mut ctx, r, b, trace);
+                if body.machine {
+                    return None;
+                }
+                regions.push(Region {
+                    routine: r,
+                    block: b,
+                    items: vec![],
+                    entry: 0,
+                    width: body.stream.position(),
+                    tail: is_tail_call(r, b) || body.redirect.is_some(),
+                });
+                bodies.push(body);
+            }
+            if ctx.indirect_call_counter != last?.counter || ctx.scaled_y_offset != last?.scaled {
+                return None;
+            }
+        } else {
+            for _ in &r.blocks {
+                let saved = source.next()?;
+                ctx.indirect_call_counter = saved.counter;
+                ctx.scaled_y_offset = saved.scaled;
+                bodies.push(saved.clone());
+            }
+        }
+    }
+    if source.next().is_some() || !ctx.diagnostics.is_empty() {
+        return None;
+    }
+    let old_width: usize = summary
+        .block_ranges
+        .iter()
+        .filter(|(id, _, _)| changed.contains(id))
+        .map(|(_, _, r)| r.len())
+        .sum();
+    // Displacements are invariant under translation of a whole routine.
+    // Prologues precede the first target and are unchanged by this edit.
+    let positions = layout::relax(mir, &regions, 0, trace).ok()?;
+    let mut branches = index.branches.clone();
+    branches
+        .direct_targets
+        .retain(|(id, _, _)| !changed.contains(id));
+    branches
+        .direct_targets
+        .extend(positions.branches.direct_targets);
+    let size = stream
+        .position()
+        .checked_sub(old_width)?
+        .checked_add(positions.payload)?;
+    let end = origin.checked_add(u16::try_from(size).ok()?)?;
+    let mut diagnostics = vec![];
+    let mut next = MirObjectLayout::new(mir, origin, Some(end), &mut diagnostics);
+    if !diagnostics.is_empty() || next.storage_end != layout.storage_end {
+        return None;
+    }
+    // A changed deferred address can affect omission, operand width and
+    // helper sequences. Re-select only its users and reject width changes.
+    if size != stream.position() && !summary.skipped_ranges.is_empty() {
+        let mut rebind = context(mir, origin, next.clone(), Default::default());
+        let mut entries = bodies.iter_mut();
+        let mut untouched = false;
+        for r in &mir.routines {
+            for b in &r.blocks {
+                let body = entries.next()?;
+                if body.stream.depends_on_deferred(next.storage_end) {
+                    let replacement = select(&mut rebind, r, b, trace);
+                    if body.stream.position() != replacement.stream.position()
+                        || body.redirect != replacement.redirect
+                        || body.counter != replacement.counter
+                        || body.scaled != replacement.scaled
+                    {
+                        return None;
+                    }
+                    *body = replacement;
+                } else {
+                    untouched |= !changed.contains(&r.id) && !body.machine;
+                    rebind.indirect_call_counter = body.counter;
+                    rebind.scaled_y_offset = body.scaled;
+                }
+            }
+        }
+        if !untouched || !rebind.diagnostics.is_empty() {
+            return None;
+        }
+    }
+    next.plan.push(
+        MirSegmentKind::Code,
+        next.storage_end,
+        end.checked_sub(next.storage_end)?,
+    );
+    let mut ctx = context(mir, origin, next, branches.clone());
+    ctx.summary.occupied_end = Some(ctx.layout.plan.checked_end(origin)?);
+    ctx.bodies = bodies.clone().into_iter();
+    let mut out = TrackedEmitter::planning(origin);
+    emit_storage(&mut ctx, &mut out);
+    for r in &mir.routines {
+        emit_routine(&mut ctx, r, &mut out);
+    }
+    if !ctx.diagnostics.is_empty() || out.position() != size || !ctx.bodies.as_slice().is_empty() {
+        return None;
+    }
+    out.checked_relocations().ok()?;
+    trace.count("regional_relinks", 1);
+    Some(Frozen {
+        origin,
+        program: mir.clone(),
+        linked: (out, ctx.summary, ctx.layout),
+        index: Some(Index { bodies, branches }),
+    })
+}
+
+#[test]
+fn standalone_interior_measurement_agrees_with_independent_link() {
+    use crate::mir6502::selection::planning::Policy;
+    let src = "BYTE left=$0685,right=$0686,source=$0694
+        PROC Observe(BYTE first,second) left=first right=second RETURN
+        PROC Forward(BYTE tag) Observe(0,tag) RETURN
+        PROC Other() left=1 RETURN
+        PROC Main() Forward(source) Other() RETURN";
+    for origin in [0x3000, 0x41c7] {
+        let before = super::super::tests::program(src, false, origin);
+        let after = super::super::tests::program(src, true, origin);
+        assert!(
+            before.routines[1..before.routines.len() - 1]
+                != after.routines[1..after.routines.len() - 1]
+        );
+        let mut t = Trace::disabled();
+        t.policy = Policy::Observe;
+        t.planned = true;
+        t.transaction = Some(Default::default());
+        let tx = t.transaction.as_ref().unwrap();
+        tx.core().unwrap();
+        freeze(&before, origin, &t).unwrap();
+        let base = tx.plans.borrow();
+        let trial = PreEmission::new(&after, origin);
+        let revised = revise(&base[0], &trial, &t).unwrap();
+        let full = build(
+            &trial,
+            View::Physical(&[], true),
+            &Trace::disabled(),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(revised.linked.1.block_ranges, full.1.block_ranges);
+        assert_eq!(revised.linked.1.occupied_end, full.1.occupied_end);
+        assert_eq!(
+            revised.linked.0.finish_with_relocations().unwrap(),
+            full.0.finish_with_relocations().unwrap()
+        );
+        assert!(revise(&base[0], &PreEmission::new(&after, origin + 1), &t).is_none());
+    }
+}

@@ -7,6 +7,9 @@ use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, Vec<MirDiagnostic>>;
 
+mod regional;
+
+#[derive(Clone)]
 pub(in crate::mir6502::emit) struct Body {
     stream: TrackedEmitter,
     calls: outline::CallLayout,
@@ -147,6 +150,7 @@ fn build(
     trace: &Trace,
     outline: Option<&Arc<outline::Plan>>,
     branches: Option<&Arc<branch_sharing::Plan>>,
+    mut capture: Option<&mut Option<regional::Index>>,
 ) -> Result<(TrackedEmitter, MirEmissionSummary, MirObjectLayout)> {
     input.verify()?;
     let mir = input.program();
@@ -267,6 +271,12 @@ fn build(
             }
         }
         ctx.record_machine_blocks = !matches!(view, View::Plain);
+        if let Some(slot) = capture.take() {
+            *slot = Some(regional::Index {
+                branches: ctx.branch_plan.clone(),
+                bodies: bodies.clone(),
+            });
+        }
         ctx.bodies = bodies.into_iter();
         let mut out = TrackedEmitter::planning(origin);
         emit_storage(&mut ctx, &mut out);
@@ -327,6 +337,7 @@ pub(in crate::mir6502) struct Frozen {
     program: MirProgram,
     origin: u16,
     linked: Linked,
+    index: Option<regional::Index>,
 }
 
 impl Frozen {
@@ -345,12 +356,22 @@ pub(in crate::mir6502) fn freeze(program: &MirProgram, origin: u16, trace: &Trac
     let input = PreEmission::new(program, origin);
     input.verify()?;
     tx.solve()?;
-    let mut linked = build(&input, View::Physical(&[], true), &request, None, None)?;
+    let mut index = None;
+    let capture = trace.policy == crate::mir6502::selection::planning::Policy::Observe;
+    let mut linked = build(
+        &input,
+        View::Physical(&[], true),
+        &request,
+        None,
+        None,
+        capture.then_some(&mut index),
+    )?;
     linked.0.checked_relocations().map_err(patch_errors)?;
     tx.plans.borrow_mut().push(Frozen {
         program: program.clone(),
         origin,
         linked,
+        index,
     });
     tx.freeze();
     Ok(())
@@ -364,7 +385,36 @@ pub(in crate::mir6502::emit) fn link(
     branches: Option<&Arc<branch_sharing::Plan>>,
 ) -> Result<Linked> {
     let Some(tx) = &trace.transaction else {
-        return build(input, view, trace, outline, branches);
+        if let Some(history) = &trace.observation
+            && outline.is_none()
+            && branches.is_none()
+        {
+            let prediction = history
+                .borrow()
+                .as_ref()
+                .and_then(|base| regional::revise(base, input, trace));
+            let mut index = None;
+            let result = build(input, view, trace, None, None, Some(&mut index))?;
+            if let Some(expected) = prediction {
+                if expected.linked.0.position() != result.0.position()
+                    || expected.linked.1.block_ranges != result.1.block_ranges
+                    || expected.linked.1.occupied_end != result.1.occupied_end
+                {
+                    return Err(error(
+                        "regional prediction disagrees with complete measurement",
+                    ));
+                }
+                trace.count("regional_predictions_checked", 1);
+            }
+            history.replace(Some(Frozen {
+                origin: input.origin(),
+                program: input.program().clone(),
+                linked: result.clone(),
+                index,
+            }));
+            return Ok(result);
+        }
+        return build(input, view, trace, outline, branches, None);
     };
     input.verify()?;
     let mir = input.program();
@@ -381,13 +431,21 @@ pub(in crate::mir6502::emit) fn link(
         linked
     } else {
         tx.solve()?;
-        let mut linked = build(input, View::Physical(&[], true), trace, outline, branches)?;
+        let mut linked = build(
+            input,
+            View::Physical(&[], true),
+            trace,
+            outline,
+            branches,
+            None,
+        )?;
         linked.0.checked_relocations().map_err(patch_errors)?;
         if plain {
             tx.plans.borrow_mut().push(Frozen {
                 program: mir.clone(),
                 origin,
                 linked: linked.clone(),
+                index: None,
             });
         }
         tx.freeze();
@@ -522,6 +580,7 @@ pub(in crate::mir6502) fn price_suffix(
         program: mir.clone(),
         origin,
         linked: (stream, ctx.summary, ctx.layout),
+        index: None,
     });
     Some(delta)
 }
