@@ -384,6 +384,7 @@ fn first_publication_sees_the_remapped_spill_before_caller_rewrites() {
                 &mut Default::default(),
                 &mut Default::default(),
                 Some(&mut scope),
+                &[],
                 &session.context(),
             )
             .unwrap();

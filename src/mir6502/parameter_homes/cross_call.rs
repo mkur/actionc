@@ -404,7 +404,7 @@ pub(super) fn assign(
             if acyclic && let Some(bytes) = planned.get_mut(&id) {
                 facts.plan_writer_homes(actual, &candidate);
                 bytes.extend(candidate.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
-                let displaced = super::super::materialize::displaced_scratch_bytes(input, &actual.frame, &candidate.frame);
+                let displaced = super::super::materialize::displaced_scratch_bytes(input, &actual.frame, &candidate.frame, pool.scratch.as_deref());
                 bytes.extend(&displaced);
                 trace.event("cross-call-planned-subtree", || serde_json::json!({
                     "routine": routine.name, "routine_id": id.0, "resident_bytes": bytes, "replacement_scratch": displaced,

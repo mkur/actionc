@@ -35,6 +35,7 @@ impl Requests {
             shares,
             origin,
             trace,
+            None,
         )
     }
 
@@ -46,8 +47,9 @@ impl Requests {
         shares: &fixed_sharing::Candidates,
         origin: u16,
         trace: &Trace,
+        shared: Option<&Pool>,
     ) -> Self {
-        let pool = zero_page::Pool::collect(input, trace);
+        let pool = shared.cloned().unwrap_or_else(|| Pool::collect(input, trace));
         let calls = Calls::collect(input);
         let mut frames = BTreeMap::new();
         let mut cross = BTreeSet::new();
@@ -123,7 +125,7 @@ impl Requests {
 
 // Evaluate only the binding-dependent part of the expansion. Final cost,
 // call preservation and relocation still belong to the completed image.
-pub(super) fn benefit(input: &MirProgram, actual: &MirRoutine, candidate: &MirRoutine) -> i64 {
+pub(super) fn benefit(input: &MirProgram, actual: &MirRoutine, candidate: &MirRoutine, scratch: Option<&[MirFixedZpSlot]>) -> i64 {
     let mut gain = 0;
     for op in actual.blocks.iter().flat_map(|b| &b.ops) {
         let memory = crate::mir6502::analysis::effects::classify_op(op).memory;
@@ -143,6 +145,7 @@ pub(super) fn benefit(input: &MirProgram, actual: &MirRoutine, candidate: &MirRo
             input,
             &actual.frame,
             &candidate.frame,
+            scratch,
         )
         .len() as i64
 }
@@ -173,12 +176,13 @@ impl Requests {
         if *candidate == alternative {
             return true;
         }
-        let leaf = benefit(input, actual, &alternative);
-        let cross = benefit(input, actual, candidate);
+        let scratch = self.pool.scratch.as_deref();
+        let leaf = benefit(input, actual, &alternative, scratch);
+        let cross = benefit(input, actual, candidate, scratch);
         let mut prefer_frame = !changed || leaf > cross;
         if changed && trace.policy == crate::mir6502::selection::planning::Policy::Estimated {
-            let frame = price::estimate(input, actual, &alternative);
-            let across = price::estimate(input, actual, candidate);
+            let frame = price::estimate(input, actual, &alternative, scratch);
+            let across = price::estimate(input, actual, candidate, scratch);
             let pressure = if frame == across && frame.unknown == 0 {
                 let peak = |r: &MirRoutine| pressure::with_assignment(input, Some(r));
                 peak(&alternative).zip(peak(candidate))
@@ -236,6 +240,7 @@ pub(super) fn joint(
         shares,
         origin,
         trace,
+        None,
     );
     let (proposal, stage) = match proposal {
         Some(p) => (p, "cross-call-homes"),
@@ -259,8 +264,9 @@ pub(super) fn joint_candidate(
     shares: &fixed_sharing::Candidates,
     origin: u16,
     trace: &Trace,
+    shared: Option<&Pool>,
 ) -> Option<MirProgram> {
-    let requests = Requests::collect_from(input, program, memory, config, shares, origin, trace);
+    let requests = Requests::collect_from(input, program, memory, config, shares, origin, trace, shared);
     cross_call::assign(input, program, memory, core, origin, trace, Some(&requests)).or_else(|| {
         (!spills::discover_at(program, config.enable_multiple_leaf_call_homes, origin).is_empty())
             .then(|| input.clone())

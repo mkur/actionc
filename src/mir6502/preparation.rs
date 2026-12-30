@@ -8,6 +8,7 @@ use std::{
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CoreInput {
+    pub pool: Option<Arc<super::parameter_homes::Pool>>,
     pub program: MirProgram,
     pub config: Mir6502Config,
     pub helpers: Vec<MirRuntimeHelper>,
@@ -227,6 +228,7 @@ pub(super) fn resume_output(
     trace.work("parameter_home_trials");
     let original = &resume.core.checkpoint.input;
     let input = CoreInput {
+        pool: None,
         program: proposal,
         config: original.config.clone(),
         helpers: original.helpers.clone(),
@@ -245,6 +247,7 @@ impl SelectedCore {
         settings.byte_product_shift = config.byte_product_shift;
         settings.peephole_report = config.peephole_report;
         CoreInput {
+            pool: None,
             program: program.clone(),
             config: settings,
             helpers: original.helpers.clone(),
@@ -403,6 +406,7 @@ mod tests {
     fn selected_result_owns_its_checkpoint_and_mutation_invalidates_it() {
         let p = empty();
         let input = CoreInput {
+            pool: None,
             program: p.clone(),
             config: Mir6502Config::default(),
             helpers: vec![],

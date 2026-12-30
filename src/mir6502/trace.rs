@@ -132,6 +132,7 @@ impl Mir6502Trace {
             session: Some(Rc::clone(&self.inner)),
             attempt: 0,
             planned: false,
+            initial_zp: false,
             policy: super::selection::planning::Policy::Established,
             observation: None,
             transaction: None,
@@ -170,6 +171,7 @@ impl Default for Mir6502Trace {
 pub(crate) struct Trace {
     session: Option<Rc<Collector>>,
     pub(super) planned: bool,
+    pub(super) initial_zp: bool,
     pub(super) observation: Option<Rc<RefCell<Option<super::emit::plan::Frozen>>>>,
     pub(super) policy: super::selection::planning::Policy,
     pub(super) edit: Option<super::selection::transaction::Edit>,
@@ -196,6 +198,7 @@ impl Trace {
             session: None,
             attempt: 0,
             planned: false,
+            initial_zp: false,
             policy: super::selection::planning::Policy::Established,
             observation: None,
             transaction: None,

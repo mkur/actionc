@@ -31,6 +31,7 @@ mod mixed_tests;
 #[cfg(test)]
 mod handoff_tests;
 mod zero_page;
+pub(super) use zero_page::Pool;
 mod physical;
 mod indirect_subtraction;
 pub(super) mod persistent;
@@ -130,10 +131,10 @@ pub(super) fn select_output(
             }));
             for (a,b) in initial.input.routines.iter().zip(&proposal.routines).filter(|(a,b)|a!=b) {
                 if let Some(actual) = initial.executable.program.routines.iter().find(|r| r.id==a.id) {
-                    let cost=price::estimate(&initial.input,actual,b);
+                    let cost=price::estimate(&initial.input,actual,b,None);
                     trace.event("procedure-estimate",||serde_json::json!({
                         "routine":a.id.0,"bytes":cost.bytes,"cycles":cost.cycles,"unknown":cost.unknown,
-                        "legacy":inventory::benefit(&initial.input,actual,b),
+                        "legacy":inventory::benefit(&initial.input,actual,b,None),
                     }));
                 }
             }
@@ -142,7 +143,7 @@ pub(super) fn select_output(
             let changed: Vec<_> = initial.input.routines.iter().zip(&proposal.routines)
                 .filter_map(|(a,b)| (a != b).then_some(b)).collect();
             let gain: i64 = changed.iter().filter_map(|b| initial.executable.program.routines.iter()
-                .find(|a| a.id == b.id).map(|a| inventory::benefit(&initial.input, a, b))).sum();
+                .find(|a| a.id == b.id).map(|a| inventory::benefit(&initial.input, a, b, None))).sum();
             trace.offer(Edit::Placement, changed.iter().map(|r| r.id), Some(gain), None);
         }
         trace.linked_offers(&initial.executable, Some(input), config);

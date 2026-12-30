@@ -7,31 +7,55 @@ pub(super) use contenders::allocate;
 
 /// One immutable starting pool for the whole placement proposal. Each routine
 /// gets a copy so unrelated callees can reuse the same physical bytes.
-pub(super) struct Pool {
-    reserved: [bool; 256],
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::mir6502) struct Pool {
+    reserved: [u64; 4],
+    // Only the initial allocation policy shares these reservations with scratch.
+    pub(in crate::mir6502) scratch: Option<Vec<MirFixedZpSlot>>,
     pub(super) missing: Option<physical::UnresolvedObservation>,
 }
 
 impl Pool {
     pub(super) fn collect(input: &MirProgram, trace: &crate::mir6502::trace::Trace) -> Self {
         let (observed, missing) = physical::observed_zero_page(input, trace);
-        let mut reserved = [false; 256];
+        let mut pool = Self { reserved: [0; 4], missing, scratch: None };
         for byte in input.declared_zero_page().into_iter().chain(observed).chain(persistent::slots(input)) {
-            reserved[usize::from(byte)] = true;
+            pool.reserve(byte);
         }
-        Self { reserved, missing }
+        pool
+    }
+
+    pub(in crate::mir6502) fn shared(input: &MirProgram, trace: &crate::mir6502::trace::Trace) -> Self {
+        trace.count("zp_program_scans", 1);
+        let mut pool = Self::collect(input, trace);
+        pool.scratch = Some(pool.slots().map(MirFixedZpSlot).collect());
+        pool
+    }
+
+    fn reserve(&mut self, byte: u8) {
+        self.reserved[usize::from(byte / 64)] |= 1u64 << (byte % 64);
+    }
+
+    pub(in crate::mir6502) fn contains(&self, byte: u8) -> bool {
+        self.reserved[usize::from(byte / 64)] & (1u64 << (byte % 64)) != 0
+    }
+
+    pub(in crate::mir6502) fn slots(&self) -> impl Iterator<Item = u8> + '_ {
+        (0..=u8::MAX).filter(|&b| self.contains(b))
     }
 
     // With lifetime allocation explicitly disabled, the reference selector
     // defers cross-routine numeric conflicts to the two-layout check.
     pub(super) fn routine_only(input: &MirProgram, routine: &MirRoutine) -> Self {
-        let mut reserved = excluding([false; 256], &source_zero_page(input, routine));
-        for byte in persistent::slots(input) { reserved[usize::from(byte)] = true; }
-        Self { reserved, missing: None }
+        let mut pool = Self { reserved: [0; 4], missing: None, scratch: None };
+        for byte in source_zero_page(input, routine).into_iter().chain(persistent::slots(input)) {
+            pool.reserve(byte);
+        }
+        pool
     }
 
     pub(super) fn for_routine(&self, routine: &MirRoutine, allowed: &BTreeSet<u8>) -> [bool; 256] {
-        let mut used = self.reserved;
+        let mut used = std::array::from_fn(|b| self.contains(b as u8));
         // Only the explicit fixed-local sharing proof may lend a declared byte.
         for &byte in allowed { used[usize::from(byte)] = false; }
         let mut local = BTreeSet::new();
@@ -39,6 +63,16 @@ impl Pool {
         // when a sharing proof released a byte that this routine may name.
         reserve_routine_bytes(routine, &mut local, !allowed.is_empty());
         excluding(used, &local)
+    }
+}
+
+#[test]
+fn standalone_program_pool_all_byte_positions() {
+    for b in 0..=u8::MAX {
+        let mut pool = Pool { reserved: [0; 4], missing: None, scratch: None };
+        pool.reserve(b);
+        pool.reserve(b);
+        assert!(pool.slots().eq([b]));
     }
 }
 
@@ -52,8 +86,8 @@ fn standalone_program_pool_keeps_known_bytes_after_an_opaque_block() {
     let input = crate::mir6502::lower_program(&n).unwrap();
     let pool = Pool::collect(&input, &crate::mir6502::trace::Trace::disabled());
     assert!(pool.missing.is_some());
-    assert!(pool.reserved[0xe0] && pool.reserved[0xef]);
-    assert!(!pool.reserved[0xe1]);
+    assert!(pool.contains(0xe0) && pool.contains(0xef));
+    assert!(!pool.contains(0xe1));
     assert!(physical::numeric_observations(&input, None).is_err());
 }
 

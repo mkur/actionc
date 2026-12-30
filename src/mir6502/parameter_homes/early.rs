@@ -24,7 +24,7 @@ pub(in crate::mir6502) fn dependencies(
     let trace = observer();
     let shares = fixed_sharing::Candidates::default();
     let inventory =
-        |p, m| inventory::Requests::collect_from(input, p, m, cfg, &shares, origin, &trace);
+        |p, m| inventory::Requests::collect_from(input, p, m, cfg, &shares, origin, &trace, None);
     let initial = inventory(resolved, None);
     let finished = inventory(late, None);
     let mapped = inventory(late, Some(map));
@@ -178,6 +178,7 @@ pub(in crate::mir6502) fn predict(
         &Default::default(),
         origin,
         &trace,
+        cp.input.pool.as_deref(),
     ))
 }
 
@@ -202,6 +203,7 @@ pub(in crate::mir6502) fn explain(
         &Default::default(),
         origin,
         &trace,
+        cp.input.pool.as_deref(),
     );
     let differing: Vec<_> = predicted
         .routines
@@ -218,10 +220,10 @@ pub(in crate::mir6502) fn explain(
                 if !differing.contains(&r.id.0) {
                     return None;
                 }
-                let score = price::estimate(input, old, r);
+                let score = price::estimate(input, old, r, None);
                 Some((
                     r.id.0,
-                    inventory::benefit(input, old, r),
+                    inventory::benefit(input, old, r, None),
                     score.bytes,
                     score.cycles,
                     score.unknown,

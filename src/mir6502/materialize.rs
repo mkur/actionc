@@ -1594,7 +1594,7 @@ fn materialize_core(
     trace.run("core-materialization", |trace| {
         trace.core_entry();
         trace.snapshot("attempt-input", &program);
-        expand_routines(program, config, object_origin, report, trace, prepared_helpers, checkpoint, trial, None)
+        expand_routines(program, config, object_origin, report, trace, prepared_helpers, checkpoint, trial, None, None)
     })
 }
 
@@ -1606,7 +1606,7 @@ pub(super) fn expand_region(
     trace.count("regional_expansions", program.routines.len());
     let mut input = None;
     let expanded = expand_routines(program, config, origin, false, &trace::Trace::disabled(),
-        None, Some(&mut input), &mut prefix::Trial::default(), None)?;
+        None, Some(&mut input), &mut prefix::Trial::default(), None, None)?;
     Ok((expanded, input))
 }
 
@@ -1616,7 +1616,7 @@ pub(super) fn expand_leaf(
     assert_eq!(program.routines.len(), 1);
     trace.count("regional_expansions", 1);
     expand_routines(program, config, origin, false, &trace::Trace::disabled(),
-        Some(Vec::new()), None, &mut prefix::Trial::default(), None)
+        Some(Vec::new()), None, &mut prefix::Trial::default(), None, None)
 }
 
 pub(super) fn rebind_procedures(
@@ -1625,7 +1625,7 @@ pub(super) fn rebind_procedures(
     super::verify_program(&program, MirPhase::PreMaterialization)?;
     owner.count("procedure_binding_replays", 1);
     let output=expand_routines(program, &input.config, origin, false, &trace::Trace::disabled(),
-        Some(input.helpers.clone()), None, &mut prefix::Trial::default(), Some(owner))?;
+        Some(input.helpers.clone()), None, &mut prefix::Trial::default(), Some(owner), input.pool.as_ref())?;
     super::verify::verify_before_helper_resolution(&output, MirPhase::PostMaterialization, origin)?;
     Ok(output)
 }
@@ -1636,7 +1636,7 @@ pub(super) fn revise_procedures(
     let mut checkpoint = None;
     owner.count("procedure_tail_replays", 1);
     let expanded = expand_routines(program, config, origin, false, &trace::Trace::disabled(),
-        None, Some(&mut checkpoint), &mut prefix::Trial::default(), Some(owner))?;
+        None, Some(&mut checkpoint), &mut prefix::Trial::default(), Some(owner), None)?;
     super::verify::verify_before_helper_resolution(&expanded, MirPhase::PostMaterialization, origin)?;
     Ok((expanded, checkpoint))
 }
@@ -1645,6 +1645,7 @@ fn expand_routines(
     mut program: MirProgram, config: &Mir6502Config, object_origin: u16, report: bool,
     trace: &trace::Trace, prepared_helpers: Option<Vec<MirRuntimeHelper>>,
     checkpoint: Option<&mut Option<super::preparation::CoreInput>>, trial: &mut prefix::Trial, regional: Option<&trace::Trace>,
+    retained_pool: Option<&std::sync::Arc<super::parameter_homes::Pool>>,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
         // Legalization can introduce mandatory helpers before optional rewrites.
         // Discover them even when helper-selection/peephole passes are disabled.
@@ -1690,16 +1691,27 @@ fn expand_routines(
         refine_terminal_indirect_jump_effects(&mut program);
         abi::elide_reviewed_asm_param_homes(&mut program, &mut peephole_stats);
         }
+        let owner = regional.unwrap_or(trace);
+        let pool = retained_pool.cloned().or_else(|| {
+            owner.initial_zp.then(|| std::sync::Arc::new(super::parameter_homes::Pool::shared(&program, owner)))
+        });
         if config.enable_peepholes && let Some(checkpoint) = checkpoint
             && (config.enable_parameter_home_selection || super::parameter_homes::unused::may_elide(&program))
         {
             *checkpoint = Some(super::preparation::CoreInput {
-                program: program.clone(), config: config.clone(), helpers: helpers.clone(),
+                program: program.clone(), config: config.clone(), helpers: helpers.clone(), pool: pool.clone(),
             });
         }
         reserve_pointer_scratch_slots(&mut program);
-        allocate_zero_page_slots(&mut program);
-        let source_zero_page = source_zero_page_slots(&program);
+        let ordinary;
+        let source_zero_page = match pool.as_ref().and_then(|pool| pool.scratch.as_deref()) {
+            Some(slots) => slots,
+            None => {
+                ordinary = source_zero_page_slots(&program);
+                &ordinary
+            }
+        };
+        allocate_zero_page_slots(&mut program, source_zero_page);
         {
             let (routines, machine_blocks) = (&mut program.routines, &mut program.machine_blocks);
             for routine in routines {
@@ -1714,7 +1726,7 @@ fn expand_routines(
         // prefix hit still runs the rest of the per-routine lowering.
         trace.work("form_selection_passes");
         procedure::lower(&mut program, config, &layout, boolean_inputs.as_ref(),
-            &source_zero_page, trial, &mut peephole_stats, trace, regional, &mut helpers,
+            source_zero_page, trial, &mut peephole_stats, trace, regional, &mut helpers,
             &mut home_fates)?;
         for routine in &mut program.routines {
             coalesce_leaf_word_param_with_result_home(routine, &mut peephole_stats);
@@ -1729,7 +1741,7 @@ fn expand_routines(
         let started = binding.map(|_| std::time::Instant::now());
         callee_scope::run(
             &mut program, config, object_origin, &mut peephole_stats, &mut home_fates, trace,
-            regional.unwrap_or(trace).rewrite_mode(),
+            owner.rewrite_mode(), source_zero_page,
         )?;
         if let (Some(t), Some(started)) = (binding, started) {
             t.event("binding-duration", || {
@@ -1787,13 +1799,14 @@ fn finish_core_callee_tail(
     peephole_stats: &mut MirPeepholeStats,
     home_fates: &mut BTreeMap<RoutineId, HomeFateTracker>,
     mut scope: Option<&mut callee_scope::Scope>,
+    source_zero_page: &[MirFixedZpSlot],
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<bool, Vec<MirDiagnostic>> {
     // Home selection may introduce virtual zero-page lanes after the initial
     // reservation pass. Assign those lanes before building known-callee
     // memory summaries so a callee's private scratch writes have exact
     // physical identities for cross-call preservation proofs.
-    allocate_zero_page_slots(program);
+    allocate_zero_page_slots(program, source_zero_page);
     // Keep an explicit conservative bundle for early consumers. Publishing
     // it would incorrectly constrain the first real post-remap analysis.
     let known_callees = match scope.as_deref_mut() {
@@ -1856,7 +1869,7 @@ fn finish_core_callee_tail(
             tracker.apply_zero_page_remap(&remap);
         }
     }
-    allocate_zero_page_slots(program);
+    allocate_zero_page_slots(program, source_zero_page);
     // Make local clobbers visible to the first whole-program solve. Both
     // the early publication policy and conservative retry keep the late pass.
     let early = if config.delay_callee_analysis() && scope.is_some() {

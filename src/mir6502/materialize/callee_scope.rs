@@ -237,9 +237,10 @@ pub(super) fn run(
     homes: &mut BTreeMap<RoutineId, HomeFateTracker>,
     trace: &Trace,
     mode: Mode,
+    source_zero_page: &[MirFixedZpSlot],
 ) -> Result<(), Vec<MirDiagnostic>> {
     run_with(program, stats, homes, trace, mode, |p, s, h, facts, t| {
-        super::finish_core_callee_tail(p, config, origin, s, h, facts, t)
+        super::finish_core_callee_tail(p, config, origin, s, h, facts, source_zero_page, t)
     })
 }
 

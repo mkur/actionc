@@ -38,7 +38,7 @@ fn standalone_program_pool_reserves_late_legacy_uses_before_sharing() {
     ).unwrap();
     for _ in 0..2 {
         let proposal = inventory::joint_candidate(
-            &input, &selected, None, &config, &config, &Default::default(), 0x3000, &Trace::disabled(),
+            &input, &selected, None, &config, &config, &Default::default(), 0x3000, &Trace::disabled(), None,
         ).unwrap();
         let bytes = |name| proposal.routines.iter().find(|r| r.name == name).unwrap()
             .frame.resident_bytes().into_iter().map(|(_, slot)| slot.0).collect::<Vec<_>>();

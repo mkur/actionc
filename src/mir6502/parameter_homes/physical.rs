@@ -71,8 +71,8 @@ pub(super) fn observed_zero_page(p: &MirProgram, trace: &Trace) -> (BTreeSet<u8>
     (pool_overlap(&ranges), missing)
 }
 
-#[derive(Debug, serde::Serialize)]
-pub(super) struct UnresolvedObservation {
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub(in crate::mir6502) struct UnresolvedObservation {
     routine: String,
     routine_id: u32,
     block: String,

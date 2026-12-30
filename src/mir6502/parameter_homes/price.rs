@@ -23,7 +23,7 @@ fn access(lane: Option<MirParamLane>, via: MirReg, indexed_y: bool) -> Option<(i
     }
 }
 
-pub(super) fn estimate(input: &MirProgram, actual: &MirRoutine, candidate: &MirRoutine) -> Saving {
+pub(super) fn estimate(input: &MirProgram, actual: &MirRoutine, candidate: &MirRoutine, scratch: Option<&[MirFixedZpSlot]>) -> Saving {
     let mut result = Saving::default();
     for op in actual.blocks.iter().flat_map(|b| &b.ops) {
         let facts = crate::mir6502::analysis::effects::classify_op(op);
@@ -65,6 +65,7 @@ pub(super) fn estimate(input: &MirProgram, actual: &MirRoutine, candidate: &MirR
         input,
         &actual.frame,
         &candidate.frame,
+        scratch,
     )
     .len();
     result
