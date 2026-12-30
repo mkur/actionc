@@ -21,9 +21,10 @@ pub(super) fn prepare(
             Family::Comparison => materialize::comparison_loops::plan(input, origin, checks),
             Family::Call => materialize::call_predicates::plan(input, origin, trace, checks)?,
             Family::Address => materialize::address_values::plan(input, origin, trace, checks)?,
+            Family::Copy => materialize::copy_values::plan(input, config),
             Family::Scalar => materialize::scalar_captures::plan(input, config, origin),
             Family::Captured => materialize::captured_comparisons::plan(input, trace)?,
-            _ => continue,
+            Family::Inline => continue,
         };
         trace.count("planned_structural_routines", changed);
         trace.event(

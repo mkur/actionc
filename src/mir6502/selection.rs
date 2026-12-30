@@ -302,6 +302,11 @@ impl Driver {
         if trace.transaction.is_some() {
             super::emit::plan::freeze(&selected, origin, trace)?;
         }
+        if trace.ordered() {
+            trace.retain_groups(&selected, false);
+            materialize::stats::publish(&selected.choice.as_ref().unwrap().report);
+            return Ok(selected);
+        }
         if let Some(census) = census {
             self.seed.replace(selected.prefix.clone());
             let input = selected.choice.as_ref().unwrap().source.clone();
@@ -315,7 +320,7 @@ impl Driver {
         // baseline. Each still owns exactly one slot and its normal checks.
         let mut competing_copy: Option<(PreparedProgram, String, Vec<Witness>)> = None;
         for (index, &family) in families.iter().enumerate() {
-            if !family.enabled(config) || (trace.ordered() && matches!(family, Family::Motion | Family::Comparison | Family::Call | Family::Address | Family::Scalar | Family::Captured)) {
+            if !family.enabled(config) {
                 continue;
             }
             trace.discovered(Edit::Core(family));
