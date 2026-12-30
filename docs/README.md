@@ -339,7 +339,7 @@ crowding the active reference set.
     cover TN and full Mr. Robot, including XEX sizes and VM cycles.
   - [Where standalone compilation spends its time](benchmarks/6502-standalone-time-audit/README.md)
     separates zero-page selection, procedure expansion, optimization trials,
-    verification and emission under the current standalone default. It also
+    verification and emission before comparison batching. It also
     measures allocation requests by stage on TN and full Mr. Robot.
   - [Batching captured byte comparisons](MIR6502_CAPTURED_COMPARISON_BATCHING_IMPLEMENTATION_PLAN.md)
     lets several routine edits share one whole-program pass. The
@@ -349,6 +349,9 @@ crowding the active reference set.
     checks the surviving layout once across several late edits. The
     [release results](benchmarks/6502-late-pointer-validation/README.md)
     cover replay counts, standalone timings and the cost of retrying in order.
+  - [Updated standalone time audit](benchmarks/6502-standalone-time-reaudit/README.md)
+    measures repeated MIR inputs and how often a rewrite asks for a
+    definition already present in the same basic block.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

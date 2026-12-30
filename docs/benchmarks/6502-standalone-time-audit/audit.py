@@ -225,13 +225,14 @@ def timed_case(case):
     return rows
 
 
-def trace():
+def trace(extra_fields=()):
     fields = ("zp_decisions zp_verified_images zp_fallbacks byte_encodings plan_layout_solves "
               "late_materialization_entries late_cleanup_entries final_image_entries "
               "procedure_planned_routines procedure_body_changes procedure_tail_replays "
               "procedure_binding_replays procedure_binding_invalidations procedure_lowering_hits "
               "procedure_local_compilations procedure_repeat_expansions regional_relinks "
               "late_cleanup_preservation_replays callee_analysis_visits").split()
+    fields.extend(extra_fields)
     rows = []
     for case in CASES:
         with TemporaryDirectory(dir=WORK) as tmp:
@@ -302,7 +303,7 @@ def profile(case, names):
     return rows
 
 
-def report():
+def report(late_entry="mod.finish_materialization"):
     names = symbols(BASE / "actionc")
     profiles, summary, stages, scopes, cross = [], [], [], [], []
     with (WORK / "samples.csv").open(newline="") as stream:
@@ -317,7 +318,7 @@ def report():
                 ("procedure_binding_replays", "materialize.rebind_procedures"),
                 ("late_cleanup_preservation_replays", "all_replays"),
                 ("regional_relinks", "emit/plan/linked/regional.revise"),
-                ("late_materialization_entries", "mod.finish_materialization"),
+                ("late_materialization_entries", late_entry),
                 ("late_cleanup_entries", "mod.finish_emission_preparation"),
                 ("final_image_entries", "mod.finalize_image")]:
             if int(work[case][field]) != calls[scope]:

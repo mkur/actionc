@@ -86,7 +86,7 @@ def patch(path, transform):
     path.write_text(result)
 
 
-def build():
+def build(prepare=None):
     WORK.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=WORK) as tmp:
         root = Path(tmp) / "source"
@@ -97,6 +97,8 @@ def build():
             patch(src / "lib.rs", lambda s: "pub mod meter;\n" + s)
             for name in HOOKS:
                 patch(src / (name + ".rs"), lambda code: instrument(name, code))
+            if prepare is not None:
+                prepare(src)
             sp.run(["cargo", "build", "--release", "--locked", "--bin", "actionc", "--lib",
                     "--target-dir", PROBE.parent], cwd=root, env=ENV, check=True)
         finally:
