@@ -32,6 +32,15 @@ fn rebase(bytes: &[u8], relocations: &[CodegenRelocation], origin: u16) -> Vec<u
 
 #[test]
 fn rebased_indexed_arrays_execute_at_the_new_address() {
+    check_rebased_indexed_arrays(crate::runtime::Runtime::ActionCart);
+}
+
+#[test]
+fn rebased_indexed_arrays_execute_at_the_new_address_standalone() {
+    check_rebased_indexed_arrays(crate::runtime::Runtime::Standalone);
+}
+
+fn check_rebased_indexed_arrays(runtime: crate::runtime::Runtime) {
     for (ty, width) in [("BYTE", 1usize), ("CARD", 2)] {
         for index_ty in ["BYTE", "CARD"] {
             for fixed in [false, true] {
@@ -48,13 +57,15 @@ fn rebased_indexed_arrays_execute_at_the_new_address() {
                 let raw = crate::nir::lower_program(&semir);
                 for nir in [raw.clone(), crate::nir::optimize_program(&raw).unwrap()] {
                     for config in [Mir6502Config::default(), Mir6502Config::optimized()] {
-                        let original =
-                            super::super::generate_output_with_config(&nir, 0x3000, &config)
-                                .unwrap();
+                        let compile = |origin| {
+                            super::super::generate_output_with_config_and_runtime(
+                                &nir, origin, &config, runtime,
+                            )
+                            .unwrap()
+                        };
+                        let original = compile(0x3000);
                         for origin in [0x3000u16, 0x41C7, 0x52FF] {
-                            let direct =
-                                super::super::generate_output_with_config(&nir, origin, &config)
-                                    .unwrap();
+                            let direct = compile(origin);
                             let bytes = rebase(&original.bytes, &original.relocations, origin);
                             assert_eq!(
                                 bytes, direct.bytes,
