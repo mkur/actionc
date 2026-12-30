@@ -496,6 +496,16 @@ Do not move a read across it or rely on undocumented preservation.
 Where a proof does need a missing fact, decline that dependent edit.
 Keep independent candidates eligible.
 
+On the [standalone initial zero-page path](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502),
+two or more eligible routines with a complete schedule share one
+[comparison trial](benchmarks/6502-captured-comparison-batching/README.md).
+Price all participants against the entering program. Accept the group
+only when every routine passes its own code and storage limits, total
+bytes stay level or decrease and the occupied zero-page set stays
+within the original set. A failed trial restores the entering plan
+and retries individual edits in schedule order. The request keeps the
+cost of the failed trial.
+
 Check per-routine non-growth, combined bytes and the occupied zero-page
 subset under the selected bindings. Then verify that the comparison and
 placement wins survive together. The measured directory workload took

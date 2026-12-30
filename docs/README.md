@@ -341,8 +341,10 @@ crowding the active reference set.
     separates zero-page selection, procedure expansion, optimization trials,
     verification and emission under the current standalone default. It also
     measures allocation requests by stage on TN and full Mr. Robot.
-    The [captured comparison batching plan](MIR6502_CAPTURED_COMPARISON_BATCHING_IMPLEMENTATION_PLAN.md)
-    tests whether several routine edits can share one whole-program pass.
+  - [Batching captured byte comparisons](MIR6502_CAPTURED_COMPARISON_BATCHING_IMPLEMENTATION_PLAN.md)
+    lets several routine edits share one whole-program pass. The
+    [release results](benchmarks/6502-captured-comparison-batching/README.md)
+    include the cost of retrying edits individually when the group fails.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

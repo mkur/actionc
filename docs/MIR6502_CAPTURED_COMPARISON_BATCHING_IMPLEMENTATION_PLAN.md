@@ -4,6 +4,12 @@
 · [Procedure design](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#tn--comparison-selection-through-a-call-boundary)
 · [Time audit](benchmarks/6502-standalone-time-audit/README.md)
 
+**Completed.** The [release comparison](benchmarks/6502-captured-comparison-batching/README.md)
+qualified batching on the initial zero-page path. Paired savings were
+140 ms on TN and 151 ms on full Mr. Robot. The mixed case needed one
+additional pass and took 1.2 ms longer. Other configurations retain
+their existing selectors.
+
 **Goal.** Keep the existing legality checks for each routine. Try all
 eligible captured byte comparisons in one call to
 [`Driver::patch`](../src/mir6502/selection/region.rs#L47). If the group
@@ -27,7 +33,7 @@ the reference builds only.
 ## 1. Isolate the existing selector
 
 Extract the ordered per-routine loop in
-[captured comparisons](../src/mir6502/materialize/captured_comparisons.rs#L95)
+[captured comparisons](../src/mir6502/materialize/captured_comparisons.rs#L304)
 as the control and fallback. Keep discovery, the baseline and final
 reporting shared. Use the actual input after inlining and scalar edits.
 Preserve the original read, call ordering and dead-state checks. Leave

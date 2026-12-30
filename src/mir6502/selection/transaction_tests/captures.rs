@@ -170,3 +170,40 @@ fn standalone_capture_batch_keeps_a_profitable_sibling_through_placement() {
     };
     assert!(run(true) == run(false));
 }
+
+#[test]
+fn standalone_capture_batch_ignores_trace_detail() {
+    let input = source(TWO);
+    let run = |t| {
+        mir::generate_request(
+            &input,
+            0x3000,
+            &Mir6502Config::optimized(),
+            Runtime::Standalone,
+            &trial_trace(t, true),
+        )
+    };
+    let expected = run(Trace::disabled()).unwrap();
+    let mut previous = None;
+    for limit in [0, 8 << 20] {
+        let session = Mir6502Trace::new(TraceOptions {
+            max_bytes: limit,
+            ..Default::default()
+        });
+        let actual = run(session.context());
+        session.finish(&actual);
+        assert!(actual.unwrap() == expected);
+        let manifest = session.manifest();
+        assert_eq!(
+            manifest["status"],
+            if limit == 0 { "truncated" } else { "complete" }
+        );
+        let work = &manifest["work"];
+        assert_eq!(work["capture_batch_wins"], 1, "{work}");
+        assert_eq!(work["zp_verified_images"], 1);
+        assert_eq!(work["byte_encodings"], 1);
+        if let Some(first) = previous.replace(work.clone()) {
+            assert_eq!(first, *work);
+        }
+    }
+}

@@ -229,7 +229,9 @@ impl ProcedureTrials<'_> {
                 trace.count("procedure_capture_reanalyses", 1);
             }
         }
-        let enabled = option_env!("ACTIONC_CAPTURE_BATCH") == Some("1");
+        // Only the qualified standalone preset carries initial_zp. Keep
+        // the ordered policy available as a private release control.
+        let enabled = matches!(option_env!("ACTIONC_CAPTURE_BATCH"), None | Some("1"));
         #[cfg(test)]
         let enabled = tx.capture_batch.get().unwrap_or(enabled);
         if enabled && trace.initial_zp && order.len() >= 2 && order.len() == participants.len() {
