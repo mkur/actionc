@@ -117,6 +117,7 @@ struct Registered {
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Transaction {
+    pub(in crate::mir6502) procedures: std::cell::RefCell<Option<super::materialize::procedure::Store>>,
     pub(in crate::mir6502) schedule: std::cell::RefCell<super::procedure::Plan>,
     pub(in crate::mir6502) work: std::cell::RefCell<super::work::Work>,
     pub(in crate::mir6502) prefix: std::cell::RefCell<Option<crate::mir6502::emit::plan::Prefix>>,

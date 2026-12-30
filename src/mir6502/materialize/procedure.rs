@@ -107,3 +107,120 @@ pub(super) fn compile(
     )?;
     Ok((tracker, helpers))
 }
+
+// A complete input key includes all data read by compile outside the
+// routine. A fresh driver recomputes prologues and allocation before lookup.
+// No location, branch decision or interprocedural proof survives this point.
+type Private = super::super::analysis::boolean_returns::PrivateInputs;
+type Routine = super::super::ir::MirRoutine;
+struct Version {
+    input: Routine,
+    output: Routine,
+    fates: HomeFateTracker,
+    helpers: Vec<MirRuntimeHelper>,
+}
+pub(in crate::mir6502) struct Store {
+    config: Mir6502Config,
+    layout: MaterializeLayout,
+    private: Option<Private>,
+    zp: Vec<MirFixedZpSlot>,
+    versions: BTreeMap<RoutineId, Vec<Version>>,
+}
+
+pub(super) fn lower(
+    program: &mut MirProgram,
+    config: &Mir6502Config,
+    layout: &MaterializeLayout,
+    private: Option<&Private>,
+    zp: &[MirFixedZpSlot],
+    trial: &mut prefix::Trial,
+    stats: &mut MirPeepholeStats,
+    trace: &trace::Trace,
+    regional: Option<&trace::Trace>,
+    helpers: &mut Vec<MirRuntimeHelper>,
+    fates: &mut BTreeMap<RoutineId, HomeFateTracker>,
+) -> Result<(), Vec<MirDiagnostic>> {
+    let owner = regional.unwrap_or(trace);
+    let declined = |reason| {
+        owner.count(reason, 1);
+        vec![MirDiagnostic::routine("<procedure>", reason)]
+    };
+    let mut store = owner
+        .transaction
+        .as_ref()
+        .filter(|_| owner.policy.procedures())
+        .map(|tx| tx.procedures.borrow_mut());
+    if let Some(slot) = &mut store {
+        if regional.is_some() {
+            let Some(s) = slot.as_ref() else {
+                return Err(declined("procedure_missing_store"));
+            };
+            if &s.config != config
+                || &s.layout != layout
+                || s.private.as_ref() != private
+                || s.zp != zp
+            {
+                return Err(declined("procedure_changed_lowering_context"));
+            }
+            // Reserve before lowering. Count repeated visits even though only
+            // the first miss for a routine adds to distinct coverage.
+            for r in &program.routines {
+                if !s
+                    .versions
+                    .get(&r.id)
+                    .is_some_and(|versions| versions.iter().any(|v| v.input == *r))
+                    && !owner
+                        .transaction
+                        .as_ref()
+                        .unwrap()
+                        .work
+                        .borrow_mut()
+                        .expand(r.id, program, owner)
+                {
+                    return Err(declined("procedure_split_expansion"));
+                }
+            }
+        } else {
+            **slot = Some(Store {
+                config: config.clone(),
+                layout: layout.clone(),
+                private: private.cloned(),
+                zp: zp.to_vec(),
+                versions: BTreeMap::new(),
+            });
+        }
+    }
+    for r in &mut program.routines {
+        let versions = store
+            .as_mut()
+            .and_then(|s| s.as_mut())
+            .map(|s| s.versions.entry(r.id).or_default());
+        if let Some(v) = versions
+            .as_ref()
+            .and_then(|versions| versions.iter().find(|v| v.input == *r))
+        {
+            owner.count("procedure_lowering_hits", 1);
+            r.clone_from(&v.output);
+            helpers.extend_from_slice(&v.helpers);
+            fates.insert(r.id, v.fates.clone());
+            continue;
+        }
+        let input = versions.as_ref().map(|_| r.clone());
+        if regional.is_some() {
+            owner.count("regional_expansions", 1);
+            owner.event("procedure-expand", || serde_json::json!({"routine":r.id.0}));
+        }
+        let (tracker, requested) = compile(r, config, layout, private, zp, trial, stats, trace)?;
+        if let (Some(input), Some(versions)) = (input, versions) {
+            versions.push(Version {
+                input,
+                output: r.clone(),
+                fates: tracker.clone(),
+                helpers: requested.clone(),
+            });
+        }
+        helpers.extend(requested);
+        fates.insert(r.id, tracker);
+    }
+    Ok(())
+}

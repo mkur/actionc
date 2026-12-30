@@ -79,96 +79,125 @@ impl Driver {
         }
         let old_graph = graph::Calls::collect(previous);
         let new_graph = graph::Calls::collect(&source);
-        let mut visit: Vec<_> = ids.iter().copied().collect();
-        while let Some(id) = visit.pop() {
-            for calls in [&old_graph, &new_graph] {
-                if calls.open.contains(&id) {
-                    return None;
-                }
-                for &callee in calls.callees.get(&id)? {
-                    if ids.insert(callee) {
-                        visit.push(callee);
+        let (output, checkpoint) = if trace.policy.procedures() {
+            if ids.is_empty() {
+                return None;
+            }
+            verify::verify_program(&source, MirPhase::PreMaterialization).ok()?;
+            trace.regional_copy(&source);
+            let (mut output, checkpoint) =
+                materialize::revise_procedures(source.clone(), settings, origin, trace).ok()?;
+            runtime::resolve_helpers(&mut output, runtime).ok()?;
+            if output.runtime_helpers != winner.runtime_helpers {
+                trace.count("procedure_changed_helpers", 1);
+                return None;
+            }
+            if option_env!("ACTIONC_VERIFY_PROCEDURES") == Some("1") {
+                let (mut fresh, _) = materialize::expand_region(
+                    source.clone(),
+                    settings,
+                    origin,
+                    &Trace::disabled(),
+                )
+                .unwrap();
+                runtime::resolve_helpers(&mut fresh, runtime).unwrap();
+                assert_eq!(output, fresh);
+                trace.count("fixed_procedure_expansions_checked", 1);
+            }
+            (output, checkpoint)
+        } else {
+            let mut visit: Vec<_> = ids.iter().copied().collect();
+            while let Some(id) = visit.pop() {
+                for calls in [&old_graph, &new_graph] {
+                    if calls.open.contains(&id) {
+                        return None;
+                    }
+                    for &callee in calls.callees.get(&id)? {
+                        if ids.insert(callee) {
+                            visit.push(callee);
+                        }
                     }
                 }
             }
-        }
-        // Count both expansions. Rebuilding the whole program in pieces
-        // would consume an additional complete evaluation.
-        if ids.is_empty() || 2 * ids.len() >= previous.routines.len() {
-            return None;
-        }
-        let expand = |input: &MirProgram| {
-            let tx = trace.transaction.as_ref()?;
-            for &id in &ids {
-                if !tx.work.borrow_mut().expand(id, input, trace) {
-                    return None;
-                }
-            }
-            let part = MirProgram {
-                routines: input
-                    .routines
-                    .iter()
-                    .filter(|r| ids.contains(&r.id))
-                    .cloned()
-                    .collect(),
-                globals: input.globals.clone(),
-                statics: input.statics.clone(),
-                machine_blocks: input.machine_blocks.clone(),
-                runtime_helpers: input.runtime_helpers.clone(),
-            };
-            trace.regional_copy(&part);
-            let (mut output, checkpoint) =
-                materialize::expand_region(part, settings, origin, trace).ok()?;
-            runtime::resolve_helpers(&mut output, runtime).ok()?;
-            if output.routines.len() != ids.len()
-                || output.routines.iter().any(|r| !ids.contains(&r.id))
-                || !output
-                    .runtime_helpers
-                    .iter()
-                    .all(|h| winner.runtime_helpers.contains(h))
-                || output.machine_blocks != input.machine_blocks
-            {
+            // Count both expansions. Rebuilding the whole program in pieces
+            // would consume an additional complete evaluation.
+            if ids.is_empty() || 2 * ids.len() >= previous.routines.len() {
                 return None;
             }
-            Some((output, checkpoint))
-        };
-        let (old, old_input) = expand(previous)?;
-        if !old.routines.iter().all(|r| winner.routines.contains(r)) {
-            return None;
-        }
-        let (new, new_input) = expand(&source)?;
-        if new.runtime_helpers != old.runtime_helpers {
-            return None;
-        }
-        trace.count("regional_expanded_pairs", 1);
-        trace.regional_copy(&winner.program);
-        let mut output = winner.program.clone();
-        let install = |whole: &mut MirProgram, part: MirProgram| -> Option<()> {
-            for r in part.routines {
-                let current = whole.routines.iter_mut().find(|other| other.id == r.id)?;
-                *current = r;
-            }
-            Some(())
-        };
-        install(&mut output, new)?;
-        let checkpoint = match (winner.checkpoint(), old_input, new_input) {
-            (Some(full), Some(a), Some(b))
-                if a.helpers == b.helpers
-                    && a.config == b.config
-                    && a.config == full.input.config
-                    && a.program
+            let expand = |input: &MirProgram| {
+                let tx = trace.transaction.as_ref()?;
+                for &id in &ids {
+                    if !tx.work.borrow_mut().expand(id, input, trace) {
+                        return None;
+                    }
+                }
+                let part = MirProgram {
+                    routines: input
                         .routines
                         .iter()
-                        .all(|r| full.input.program.routines.contains(r)) =>
-            {
-                trace.regional_copy(&full.input.program);
-                let mut next = full.input.clone();
-                install(&mut next.program, b.program)?;
-                verify::verify_program(&next.program, MirPhase::PreMaterialization).ok()?;
-                Some(next)
+                        .filter(|r| ids.contains(&r.id))
+                        .cloned()
+                        .collect(),
+                    globals: input.globals.clone(),
+                    statics: input.statics.clone(),
+                    machine_blocks: input.machine_blocks.clone(),
+                    runtime_helpers: input.runtime_helpers.clone(),
+                };
+                trace.regional_copy(&part);
+                let (mut output, checkpoint) =
+                    materialize::expand_region(part, settings, origin, trace).ok()?;
+                runtime::resolve_helpers(&mut output, runtime).ok()?;
+                if output.routines.len() != ids.len()
+                    || output.routines.iter().any(|r| !ids.contains(&r.id))
+                    || !output
+                        .runtime_helpers
+                        .iter()
+                        .all(|h| winner.runtime_helpers.contains(h))
+                    || output.machine_blocks != input.machine_blocks
+                {
+                    return None;
+                }
+                Some((output, checkpoint))
+            };
+            let (old, old_input) = expand(previous)?;
+            if !old.routines.iter().all(|r| winner.routines.contains(r)) {
+                return None;
             }
-            (None, _, _) => None,
-            _ => return None,
+            let (new, new_input) = expand(&source)?;
+            if new.runtime_helpers != old.runtime_helpers {
+                return None;
+            }
+            trace.count("regional_expanded_pairs", 1);
+            trace.regional_copy(&winner.program);
+            let mut output = winner.program.clone();
+            let install = |whole: &mut MirProgram, part: MirProgram| -> Option<()> {
+                for r in part.routines {
+                    let current = whole.routines.iter_mut().find(|other| other.id == r.id)?;
+                    *current = r;
+                }
+                Some(())
+            };
+            install(&mut output, new)?;
+            let checkpoint = match (winner.checkpoint(), old_input, new_input) {
+                (Some(full), Some(a), Some(b))
+                    if a.helpers == b.helpers
+                        && a.config == b.config
+                        && a.config == full.input.config
+                        && a.program
+                            .routines
+                            .iter()
+                            .all(|r| full.input.program.routines.contains(r)) =>
+                {
+                    trace.regional_copy(&full.input.program);
+                    let mut next = full.input.clone();
+                    install(&mut next.program, b.program)?;
+                    verify::verify_program(&next.program, MirPhase::PreMaterialization).ok()?;
+                    Some(next)
+                }
+                (None, _, _) => None,
+                _ => return None,
+            };
+            (output, checkpoint)
         };
         verify::verify_program_at_origin(&output, MirPhase::PostMaterialization, origin).ok()?;
         if self

@@ -19,7 +19,7 @@ use super::ir::MirZpSlot;
 
 mod abi;
 pub(super) mod prefix;
-mod procedure;
+pub(super) mod procedure;
 mod boolean_returns;
 pub(super) use abi::routine_references_param_storage;
 #[cfg(test)]
@@ -1594,7 +1594,7 @@ fn materialize_core(
     trace.run("core-materialization", |trace| {
         trace.core_entry();
         trace.snapshot("attempt-input", &program);
-        expand_routines(program, config, object_origin, report, trace, prepared_helpers, checkpoint, trial)
+        expand_routines(program, config, object_origin, report, trace, prepared_helpers, checkpoint, trial, None)
     })
 }
 
@@ -1606,7 +1606,7 @@ pub(super) fn expand_region(
     trace.count("regional_expansions", program.routines.len());
     let mut input = None;
     let expanded = expand_routines(program, config, origin, false, &trace::Trace::disabled(),
-        None, Some(&mut input), &mut prefix::Trial::default())?;
+        None, Some(&mut input), &mut prefix::Trial::default(), None)?;
     Ok((expanded, input))
 }
 
@@ -1616,13 +1616,24 @@ pub(super) fn expand_leaf(
     assert_eq!(program.routines.len(), 1);
     trace.count("regional_expansions", 1);
     expand_routines(program, config, origin, false, &trace::Trace::disabled(),
-        Some(Vec::new()), None, &mut prefix::Trial::default())
+        Some(Vec::new()), None, &mut prefix::Trial::default(), None)
+}
+
+pub(super) fn revise_procedures(
+    program: MirProgram, config: &Mir6502Config, origin: u16, owner: &trace::Trace,
+) -> Result<(MirProgram, Option<super::preparation::CoreInput>), Vec<MirDiagnostic>> {
+    let mut checkpoint = None;
+    owner.count("procedure_tail_replays", 1);
+    let expanded = expand_routines(program, config, origin, false, &trace::Trace::disabled(),
+        None, Some(&mut checkpoint), &mut prefix::Trial::default(), Some(owner))?;
+    super::verify::verify_before_helper_resolution(&expanded, MirPhase::PostMaterialization, origin)?;
+    Ok((expanded, checkpoint))
 }
 
 fn expand_routines(
     mut program: MirProgram, config: &Mir6502Config, object_origin: u16, report: bool,
     trace: &trace::Trace, prepared_helpers: Option<Vec<MirRuntimeHelper>>,
-    checkpoint: Option<&mut Option<super::preparation::CoreInput>>, trial: &mut prefix::Trial,
+    checkpoint: Option<&mut Option<super::preparation::CoreInput>>, trial: &mut prefix::Trial, regional: Option<&trace::Trace>,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
         // Legalization can introduce mandatory helpers before optional rewrites.
         // Discover them even when helper-selection/peephole passes are disabled.
@@ -1689,14 +1700,9 @@ fn expand_routines(
         // This form selection belongs to the enclosing core build. Even a
         // prefix hit still runs the rest of the per-routine lowering.
         trace.work("form_selection_passes");
-        for routine in &mut program.routines {
-            let (fates, requested) = procedure::compile(
-                routine, config, &layout, boolean_inputs.as_ref(), &source_zero_page,
-                trial, &mut peephole_stats, trace,
-            )?;
-            helpers.extend(requested);
-            home_fates.insert(routine.id, fates);
-        }
+        procedure::lower(&mut program, config, &layout, boolean_inputs.as_ref(),
+            &source_zero_page, trial, &mut peephole_stats, trace, regional, &mut helpers,
+            &mut home_fates)?;
         for routine in &mut program.routines {
             coalesce_leaf_word_param_with_result_home(routine, &mut peephole_stats);
         }

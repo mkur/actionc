@@ -92,34 +92,79 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         }
         let participants = candidates.difference(&competing).copied().collect::<BTreeSet<_>>();
         let baseline = fallback(original.clone(), false)?;
-        let mut proposed = if participants.is_empty() {
-            None
+        let (proposed,accepted) = if trace.policy.procedures() {
+            use crate::mir6502::selection::{Family,transaction::Edit};
+            let tx = trace.transaction.as_ref().unwrap();
+            let order = tx.schedule.borrow().order().filter(|id|participants.contains(id)).collect::<Vec<_>>();
+            let mut accepted = BTreeSet::new();
+            let mut best = None;
+            let mut source = original.clone();
+            let old = baseline.measure(origin,trace);
+            let mut limit = old.clone();
+            let zp = occupied_zero_page(&baseline);
+            let owner = trace.for_edit(Edit::Core(Family::Captured));
+            for id in order {
+                let Some(i) = source.routines.iter().position(|r|r.id==id) else { continue };
+                // The logical analysis above used the current revision, including
+                // any earlier inline or scalar changes. Never install a stale edit.
+                if tx.schedule.borrow().captures.get(&id) != Some(&original.routines[i]) {
+                    trace.count("procedure_capture_reanalyses",1);
+                }
+                let mut trial = source.clone();
+                trial.routines[i] = selected.routines[i].clone();
+                let entering = best.as_ref().unwrap_or(&baseline);
+                let candidate = driver.patch(entering, Family::Captured, trial.clone(), &off,
+                    origin, runtime, trace);
+                let new = candidate.as_ref().and_then(|p|p.measure(origin,trace));
+                let wins = old.as_ref().zip(limit.as_ref()).zip(new.as_ref()).is_some_and(|((base,prior),n)|
+                    n.bytes <= prior.bytes && n.does_not_grow(base,id)
+                    && accepted.iter().all(|&r| n.does_not_grow(base,r))
+                    && occupied_zero_page(candidate.as_ref().unwrap()).is_subset(&zp));
+                trace.event("procedure-capture",||serde_json::json!({
+                    "routine":id.0,"accepted":wins,
+                    "before":old.as_ref().and_then(|c|c.routine(id)),
+                    "after":new.as_ref().and_then(|c|c.routine(id))
+                }));
+                if wins {
+                    best = candidate;
+                    accepted.insert(id);
+                    source = trial;
+                    limit = new;
+                }
+                owner.retain_measurement(best.as_ref().unwrap_or(&baseline));
+            }
+            (best,accepted)
         } else {
-            fallback(selected.clone(), false).ok()
-        };
-        let measure = |p: &crate::mir6502::preparation::PreparedProgram| p.measure(origin, trace);
-        let old = proposed.as_ref().and_then(|_| measure(&baseline));
-        let mut new = proposed.as_ref().and_then(measure);
-        let mut accepted = old.as_ref().zip(new.as_ref()).map_or_else(BTreeSet::new, |(old, new)| {
-            participants.iter().copied().filter(|&id| new.does_not_grow(old, id)).collect()
-        });
-        if !accepted.is_empty() && accepted != participants {
-            crate::mir6502::late_rewrite::restore_rejected(
-                &original, &mut selected, &participants, &accepted,
-            );
-            proposed = fallback(selected.clone(), false).ok();
-            // Restoring a routine can change branch distances and allocation elsewhere.
-            new = proposed.as_ref().and_then(measure);
-        }
-        let final_ok = old.as_ref().zip(new.as_ref()).zip(proposed.as_ref())
-            .is_some_and(|((old, new), program)| {
-                new.bytes <= old.bytes
-                    && accepted.iter().all(|&id| new.does_not_grow(old, id))
-                    && occupied_zero_page(program).is_subset(&occupied_zero_page(&baseline))
+            let mut proposed = if participants.is_empty() {
+                None
+            } else {
+                fallback(selected.clone(), false).ok()
+            };
+            let measure = |p: &crate::mir6502::preparation::PreparedProgram| p.measure(origin, trace);
+            let old = proposed.as_ref().and_then(|_| measure(&baseline));
+            let mut new = proposed.as_ref().and_then(measure);
+            let mut accepted = old.as_ref().zip(new.as_ref()).map_or_else(BTreeSet::new, |(old, new)| {
+                participants.iter().copied().filter(|&id| new.does_not_grow(old, id)).collect()
             });
-        if !final_ok {
-            accepted.clear();
-        }
+            if !accepted.is_empty() && accepted != participants {
+                crate::mir6502::late_rewrite::restore_rejected(
+                    &original, &mut selected, &participants, &accepted,
+                );
+                proposed = fallback(selected.clone(), false).ok();
+                // Restoring a routine can change branch distances and allocation elsewhere.
+                new = proposed.as_ref().and_then(measure);
+            }
+            let final_ok = old.as_ref().zip(new.as_ref()).zip(proposed.as_ref())
+                .is_some_and(|((old, new), program)| {
+                    new.bytes <= old.bytes
+                        && accepted.iter().all(|&id| new.does_not_grow(old, id))
+                        && occupied_zero_page(program).is_subset(&occupied_zero_page(&baseline))
+                });
+            if !final_ok {
+                accepted.clear();
+            }
+            (proposed,accepted)
+        };
         trace.decision("captured_comparisons", candidates.iter().copied(), |id| {
             accepted.contains(&id)
         });

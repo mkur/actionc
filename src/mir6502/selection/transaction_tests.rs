@@ -457,3 +457,26 @@ fn standalone_ranked_core_uses_only_the_chosen_group() {
         assert_eq!(got,mir::generate_request(&n, 0x3000,&cfg,Runtime::Standalone,&quiet).unwrap());
     }
 }
+
+#[test]
+fn standalone_procedure_capture_reuses_unchanged_callee() {
+    let n = source("BYTE index=$E0,result=$0680
+       PROC Observe() result=9 RETURN
+       PROC Keep(BYTE POINTER p) IF index<=p^ THEN Observe() ELSE result=29 FI RETURN
+       PROC Main() Keep($4567) RETURN");
+    let input = mir::lower_program(&n).unwrap();
+    let cfg = Mir6502Config::optimized();
+    let run = |t:&Trace| Driver::new(true).bounded(&[Family::Captured],None,
+        input.clone(), &cfg,0x3000,Runtime::Standalone,t).unwrap();
+    let session = Mir6502Trace::default();
+    let mut t = budget(session.context());
+    t.policy = planning::Policy::Strict;
+    let selected = run(&t);
+    let work = &session.manifest()["work"];
+    assert_eq!(work["materializations"],1,"{work}");
+    assert_eq!(work["plan_layout_solves"],1);
+    assert_eq!(work["procedure_lowering_hits"],2,"{work}");
+    assert_eq!(work["regional_expansions"],1);
+    assert_eq!(work["regional_core_measurements"],1,"{work}");
+    assert_eq!(selected,run(&Trace::disabled()));
+}
