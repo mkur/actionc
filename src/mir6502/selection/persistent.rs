@@ -43,7 +43,9 @@ impl Default for Reuse {
                 study.as_str()
             }
             Some(mode) => mode,
-            None => "off",
+            // Only independent standalone procedure policies can consume
+            // this setting. All other experiments still require opt-in.
+            None => "facts",
         };
         match setting {
             "shadow" => Self::all(Strategy::Shadow),
@@ -71,5 +73,35 @@ impl Trace {
             .as_ref()
             .filter(|_| self.policy.procedures())
             .map_or(Reuse::OFF, |tx| tx.persistence)
+    }
+}
+
+#[test]
+fn standalone_persistent_defaults_retain_only_frozen_rewrite_facts() {
+    use super::planning::Policy;
+    let mut trace = Trace::disabled();
+    trace.policy = Policy::Strict;
+    assert_eq!(trace.persistence(), Reuse::OFF);
+    trace.transaction = Some(Default::default());
+    for policy in [
+        Policy::Established,
+        Policy::Observe,
+        Policy::Local,
+        Policy::Goal,
+    ] {
+        trace.policy = policy;
+        assert_eq!(trace.persistence(), Reuse::OFF);
+    }
+    if option_env!("ACTIONC_MIR6502_PERSISTENCE").is_none() {
+        for policy in [Policy::Strict, Policy::Estimated] {
+            trace.policy = policy;
+            assert_eq!(
+                trace.persistence(),
+                Reuse {
+                    facts: Strategy::Reuse,
+                    ..Reuse::OFF
+                }
+            );
+        }
     }
 }

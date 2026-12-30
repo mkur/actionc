@@ -126,6 +126,19 @@ mod tests {
                 .unwrap();
             let cfg = Mir6502Config::optimized();
             let check = |h: &Preservation, map| h.check(map, None, &cfg, 0x3000, &t);
+            // The first physical check succeeds, but a later obligation
+            // fails. Neither this proposal nor a sibling gets its summaries.
+            let mut failed = parent.clone();
+            let input = failed.selected().unwrap().clone();
+            failed
+                .select(Family::CheckedRanges, input, |mut p| {
+                    p.routines.pop();
+                    Ok(p)
+                })
+                .unwrap();
+            assert!(matches!(check(&failed, &good), Err(Family::CheckedRanges)));
+            assert!(failed.bundles.is_empty());
+
             let mut child = parent.clone();
             let cold = check(&child, &good).unwrap();
             assert_eq!(cold.bundles.len(), 1);

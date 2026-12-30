@@ -92,6 +92,7 @@ fn compare(
         trace.policy = policy;
         let mut tx = super::super::transaction::Transaction::default();
         tx.revisions.mode = if requests.fresh {
+            tx.persistence = super::super::persistent::Reuse::OFF;
             super::super::revisions::Mode::Fresh
         } else {
             super::super::revisions::Mode::Incremental
