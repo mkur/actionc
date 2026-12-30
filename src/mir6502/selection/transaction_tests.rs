@@ -213,3 +213,23 @@ fn standalone_observe_keeps_selection_without_a_journal() {
         }
     }
 }
+
+#[test]
+fn standalone_reservation_survives_earlier_and_later_requests() {
+    let n = source("BYTE x,y BYTE FUNC Add(BYTE v) RETURN(v+1) PROC Main() y=Add(x) RETURN");
+    for homes in [true,false] {
+        let session = Mir6502Trace::default();
+        let mut t = budget(session.context());
+        t.policy = planning::Policy::Reserve;
+        let config = Mir6502Config { enable_parameter_home_selection: homes, ..Mir6502Config::optimized() };
+        let output = mir::generate_request(&n, 0x3000, &config, Runtime::Standalone, &t).unwrap();
+        assert!(!output.bytes.is_empty());
+        let w = &session.manifest()["work"];
+        assert!(w["core_entry_inline"].is_null());
+        assert_eq!(w["byte_encodings"],1);
+        assert!(w["plan_layout_solves"].as_u64().unwrap() <= 2);
+        if !homes { assert_eq!(w["materializations"],1); }
+        assert!(!t.may_try(Edit::Rotation));
+        assert!(!t.may_try(Edit::Core(Family::Captured)));
+    }
+}

@@ -164,7 +164,7 @@ impl Transaction {
             generation,
             priority: index,
         } = pending;
-        if !self.available() || generation != self.generation.get() {
+        if !self.available() || generation != self.generation.get() || !trace.can_compete(request.edit) {
             trace.count("budget_denials", 1);
             request.report(trace, index, "declined");
             return false;
@@ -299,6 +299,14 @@ impl Trace {
         require(tx.admit(proposal, self), "unreserved measurement")
     }
 
+    fn can_compete(&self, edit: Edit) -> bool {
+        use super::planning::Policy;
+        match self.policy {
+            Policy::Reserve => edit == Edit::Placement,
+            _ => true,
+        }
+    }
+
     /// Discovery only records that a selector has work. Eligibility and a
     /// deterministic rank within that selector are decided before submission.
     pub(in crate::mir6502) fn discovered(&self, edit: Edit) {
@@ -314,7 +322,8 @@ impl Trace {
         let Some(tx) = &self.transaction else {
             return true;
         };
-        if tx.available() {
+        let pilot = matches!(edit, Edit::Late(preservation::Family::ArgumentXForwarding));
+        if tx.available() && (self.can_compete(edit) || pilot) {
             return true;
         }
         self.count("budget_denials", 1);
