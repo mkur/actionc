@@ -34,11 +34,14 @@ def runtime(out, case):
 def check_work(work, bounded):
     forms = work.get('plan_form_passes', 0)
     if (forms < 1 or forms != work.get('plan_layout_solves')
-            or work.get('sizing_walks') or work.get('layout_solves')):
+            or work.get('sizing_walks') or work.get('inner_emission_probes')
+            or work.get('layout_solves')):
         raise ValueError('planned measurement missing or inconsistent')
-    if bounded and not (1 <= work['materializations'] <= 2 and
-                        1 <= work['byte_encodings'] <= forms <= 2):
-        raise ValueError('exceeded work limit')
+    if bounded:
+        admissions = work.get('budget_admissions', 0)
+        if not (0 <= admissions <= 1 and 1 <= work['materializations'] <= 1 + admissions
+                and 1 <= work['byte_encodings'] <= forms <= 1 + admissions):
+            raise ValueError('work exceeds reserved comparisons')
 
 
 def compare_pair(left, right, mode):
@@ -65,7 +68,8 @@ def report(work, labels, final, mode):
             out = base / goal / case
             m = manifest(out)
             counts = m['work']
-            check_work(counts, label not in ('B', 'Observe'))
+            policy = m.get('selection_policy', label)
+            check_work(counts, policy not in ('B', 'Established', 'Observe'))
             item = summarize(out)
             status, cycles, behavior, abi = runtime(out, case)
             item['policy'] = dict(xex=item['hashes']['xex'], occupied_end=item['occupied_end'],
@@ -80,7 +84,7 @@ def report(work, labels, final, mode):
                         if (r['case'], r['goal']) == (case, goal))
             output.append(dict(case=case, goal=goal, build=label,
                                xex=item['size'], end=hex(item['occupied_end']),
-                               sha256=item['hashes']['xex'], vm=status,
+                               sha256=item['hashes']['xex'], vm=status, behavior=behavior, abi=abi,
                                cycles=' '.join(f'{k}={v}' for k, v in cycles.items()),
                                median=median(float(r['wall_s']) for r in samples) if samples else '',
                                rss_kib=max((int(r['rss_kib']) for r in samples), default=''),
@@ -99,6 +103,8 @@ def report(work, labels, final, mode):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    if not __debug__:
+        parser.error('run with assertions enabled')
     parser.add_argument('work', type=Path)
     parser.add_argument('labels', nargs=2)
     parser.add_argument('--final', action='store_true')

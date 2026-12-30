@@ -1,0 +1,1124 @@
+{
+  "B-Priority": {
+    "O2/robot-standalone": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 30528,
+              "before_end": 30469,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O2/tn-standalone": {
+      "errors": [],
+      "first": {
+        "index": 0,
+        "left": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [
+                15,
+                51,
+                52
+              ],
+              "outcome": "partial",
+              "rejected_routines": [
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [],
+              "outcome": "rejected",
+              "rejected_routines": [
+                15,
+                51,
+                52,
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O2/robot-full": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 39822,
+              "before_end": 39763,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O3/robot-standalone": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 30528,
+              "before_end": 30469,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O3/tn-standalone": {
+      "errors": [],
+      "first": {
+        "index": 0,
+        "left": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [
+                15,
+                51,
+                52
+              ],
+              "outcome": "partial",
+              "rejected_routines": [
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [],
+              "outcome": "rejected",
+              "rejected_routines": [
+                15,
+                51,
+                52,
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O3/robot-full": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 39822,
+              "before_end": 39763,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "Os/robot-standalone": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 30528,
+              "before_end": 30469,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "Os/tn-standalone": {
+      "errors": [],
+      "first": {
+        "index": 0,
+        "left": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [
+                15,
+                51,
+                52
+              ],
+              "outcome": "partial",
+              "rejected_routines": [
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [],
+              "outcome": "rejected",
+              "rejected_routines": [
+                15,
+                51,
+                52,
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "Os/robot-full": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 39822,
+              "before_end": 39763,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    }
+  },
+  "B-Goal": {
+    "O2/robot-standalone": {
+      "errors": [
+        "missing or failed policy evidence",
+        "behavior",
+        "abi"
+      ],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 30528,
+              "before_end": 30469,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O2/tn-standalone": {
+      "errors": [],
+      "first": {
+        "index": 0,
+        "left": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [
+                15,
+                51,
+                52
+              ],
+              "outcome": "partial",
+              "rejected_routines": [
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [],
+              "outcome": "rejected",
+              "rejected_routines": [
+                15,
+                51,
+                52,
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O2/robot-full": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 39822,
+              "before_end": 39763,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O3/robot-standalone": {
+      "errors": [
+        "missing or failed policy evidence",
+        "behavior",
+        "abi"
+      ],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 30528,
+              "before_end": 30469,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O3/tn-standalone": {
+      "errors": [],
+      "first": {
+        "index": 0,
+        "left": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [
+                15,
+                51,
+                52
+              ],
+              "outcome": "partial",
+              "rejected_routines": [
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [],
+              "outcome": "rejected",
+              "rejected_routines": [
+                15,
+                51,
+                52,
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O3/robot-full": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 39822,
+              "before_end": 39763,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "Os/robot-standalone": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 30528,
+              "before_end": 30469,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "Os/tn-standalone": {
+      "errors": [],
+      "first": {
+        "index": 0,
+        "left": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [
+                15,
+                51,
+                52
+              ],
+              "outcome": "partial",
+              "rejected_routines": [
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 1,
+            "data": {
+              "accepted_routines": [],
+              "outcome": "rejected",
+              "rejected_routines": [
+                15,
+                51,
+                52,
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "Os/robot-full": {
+      "errors": [],
+      "first": {
+        "index": 2,
+        "left": [
+          {
+            "kind": "inline-layout",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "after_end": 39822,
+              "before_end": 39763,
+              "branch_timing": "untaken-2-taken-3",
+              "callee": 29,
+              "caller": 30,
+              "caller_after": 248,
+              "caller_before": 188,
+              "image_delta": 59
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "inline-selection",
+            "selector": null,
+            "occurrence": 1,
+            "data": {
+              "callee": 29,
+              "caller": 30,
+              "estimated_cycles_saved": null,
+              "growth_bytes": null,
+              "outcome": "declined-materialization-uncertain"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    }
+  },
+  "Priority-Goal": {
+    "O2/robot-standalone": {
+      "errors": [
+        "missing or failed policy evidence",
+        "behavior",
+        "abi"
+      ],
+      "first": {
+        "index": 176,
+        "left": [
+          {
+            "kind": "stage",
+            "selector": "cross-call-spills",
+            "occurrence": 1,
+            "data": {
+              "outcome": "skipped",
+              "reason": "unproved-recolored-reference",
+              "stage": "cross-call-spills"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "record_bases",
+            "occurrence": 2,
+            "data": {
+              "accepted_routines": [
+                16,
+                17,
+                22,
+                54,
+                58
+              ],
+              "outcome": "accepted",
+              "rejected_routines": [],
+              "stage": "record_bases"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O2/tn-standalone": {
+      "errors": [],
+      "first": {
+        "index": 193,
+        "left": [
+          {
+            "kind": "stage",
+            "selector": "cross-call-spills",
+            "occurrence": 1,
+            "data": {
+              "outcome": "skipped",
+              "reason": "unproved-recolored-reference",
+              "stage": "cross-call-spills"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 2,
+            "data": {
+              "accepted_routines": [
+                15,
+                51,
+                52
+              ],
+              "outcome": "partial",
+              "rejected_routines": [
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O2/robot-full": {
+      "errors": [],
+      "first": {
+        "index": 168,
+        "left": [
+          {
+            "kind": "stage",
+            "selector": "cross-call-spills",
+            "occurrence": 1,
+            "data": {
+              "outcome": "skipped",
+              "reason": "unproved-recolored-reference",
+              "stage": "cross-call-spills"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "record_bases",
+            "occurrence": 2,
+            "data": {
+              "accepted_routines": [
+                16,
+                17,
+                22,
+                42,
+                49,
+                56,
+                60
+              ],
+              "outcome": "accepted",
+              "rejected_routines": [],
+              "stage": "record_bases"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O3/robot-standalone": {
+      "errors": [
+        "missing or failed policy evidence",
+        "behavior",
+        "abi"
+      ],
+      "first": {
+        "index": 176,
+        "left": [
+          {
+            "kind": "stage",
+            "selector": "cross-call-spills",
+            "occurrence": 1,
+            "data": {
+              "outcome": "skipped",
+              "reason": "unproved-recolored-reference",
+              "stage": "cross-call-spills"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "record_bases",
+            "occurrence": 2,
+            "data": {
+              "accepted_routines": [
+                16,
+                17,
+                22,
+                54,
+                58
+              ],
+              "outcome": "accepted",
+              "rejected_routines": [],
+              "stage": "record_bases"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O3/tn-standalone": {
+      "errors": [],
+      "first": {
+        "index": 193,
+        "left": [
+          {
+            "kind": "stage",
+            "selector": "cross-call-spills",
+            "occurrence": 1,
+            "data": {
+              "outcome": "skipped",
+              "reason": "unproved-recolored-reference",
+              "stage": "cross-call-spills"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 2,
+            "data": {
+              "accepted_routines": [
+                15,
+                51,
+                52
+              ],
+              "outcome": "partial",
+              "rejected_routines": [
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "O3/robot-full": {
+      "errors": [],
+      "first": {
+        "index": 168,
+        "left": [
+          {
+            "kind": "stage",
+            "selector": "cross-call-spills",
+            "occurrence": 1,
+            "data": {
+              "outcome": "skipped",
+              "reason": "unproved-recolored-reference",
+              "stage": "cross-call-spills"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "record_bases",
+            "occurrence": 2,
+            "data": {
+              "accepted_routines": [
+                16,
+                17,
+                22,
+                42,
+                49,
+                56,
+                60
+              ],
+              "outcome": "accepted",
+              "rejected_routines": [],
+              "stage": "record_bases"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "Os/robot-standalone": {
+      "errors": [],
+      "first": null,
+      "artifacts": []
+    },
+    "Os/tn-standalone": {
+      "errors": [],
+      "first": {
+        "index": 193,
+        "left": [
+          {
+            "kind": "stage",
+            "selector": "cross-call-spills",
+            "occurrence": 1,
+            "data": {
+              "outcome": "skipped",
+              "reason": "unproved-recolored-reference",
+              "stage": "cross-call-spills"
+            }
+          }
+        ],
+        "right": [
+          {
+            "kind": "selection",
+            "selector": "captured_comparisons",
+            "occurrence": 2,
+            "data": {
+              "accepted_routines": [
+                15,
+                51,
+                52
+              ],
+              "outcome": "partial",
+              "rejected_routines": [
+                57
+              ],
+              "stage": "captured_comparisons"
+            }
+          }
+        ]
+      },
+      "artifacts": [
+        "xex",
+        "listing",
+        "output"
+      ]
+    },
+    "Os/robot-full": {
+      "errors": [],
+      "first": null,
+      "artifacts": []
+    }
+  }
+}
