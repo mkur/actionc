@@ -497,6 +497,11 @@ fn standalone_procedure_inline_replays_only_the_staged_revision() {
     let ok=materialize::inlining::replay::validate;
     assert!(ok(&selected,0x3000,&t));
     assert!(!ok(&selected,0x3001,&t));
+    let safe = materialize::inlining::replay::validate_with;
+    assert!(safe(&selected, 0x3000, &t, false));
+    assert!(!safe(&selected, 0x3001, &t, false));
+    t.transaction.as_ref().unwrap().inline.borrow_mut()[0].invalidate_abi();
+    assert!(!safe(&selected, 0x3000, &t, false));
     assert_eq!(session.manifest()["work"]["plan_layout_solves"],1);
 }
 

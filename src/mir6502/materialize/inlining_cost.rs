@@ -706,6 +706,33 @@ pub(super) fn saving(
     balanced: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<Timing> {
+    match inspect(before, after, old_caller, new_caller, leaf, origins, sites,
+                  direct, Some(balanced), trace)? {
+        Evidence::Priced(cost) => Some(cost),
+        Evidence::Corresponding => None,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Evidence {
+    Corresponding,
+    Priced(Timing),
+}
+
+// None still requires a complete walk. Only the comparison of cycle
+// ranges may be omitted. Exits, helper kernels and call order are shared.
+pub(super) fn inspect(
+    before: &Image,
+    after: &Image,
+    old_caller: &MirRoutine,
+    new_caller: &MirRoutine,
+    leaf: RoutineId,
+    origins: &BTreeMap<MirBlockId, MirBlockId>,
+    sites: &BTreeMap<MirBlockId, usize>,
+    direct: bool,
+    pricing: Option<bool>,
+    trace: &crate::mir6502::trace::Trace,
+) -> Option<Evidence> {
     let blocked = |reason: &str, block: Option<MirBlockId>, exit: Option<&Exit>| {
         trace.event("inline-timing-blocked", || serde_json::json!({
             "caller":old_caller.id.0, "callee":leaf.0, "reason":reason,
@@ -794,6 +821,11 @@ pub(super) fn saving(
                 return None;
             }
         }
+        if old.is_empty() {
+            blocked("empty-region", Some(*id), None);
+            return None;
+        }
+        let Some(balanced) = pricing else { continue };
         // A singleton range needs no correlation. Equal variable ranges
         // alone say nothing about which outcome the same input will take.
         let unchanged = count == 0 && old == new && old.values().any(|b| b.min != b.max)
@@ -830,11 +862,14 @@ pub(super) fn saving(
             local_site = Some(local_site.map_or(saved, |n: i64| n.min(saved)));
         }
     }
+    let Some(balanced) = pricing else {
+        return (!sites.is_empty()).then_some(Evidence::Corresponding);
+    };
     // A positive saving on every site and no local loss suffice, even in
     // loops. Report a lower bound, without adding mutually exclusive wins.
     let minimum = local_site?;
     if !missed && minimum > 0 {
-        return Some(Timing::Faster(u32::try_from(minimum).ok()?));
+        return Some(Evidence::Priced(Timing::Faster(u32::try_from(minimum).ok()?)));
     }
     let entry = old_caller.blocks.first()?.id;
     let timing = graph.timing(entry, balanced, old_caller.id, leaf, trace);
@@ -843,7 +878,7 @@ pub(super) fn saving(
             "caller":old_caller.id.0, "callee":leaf.0, "entry":entry.0,
         }));
     }
-    Some(timing.unwrap_or(if missed { Timing::Uncertain } else { Timing::NoWorse }))
+    Some(Evidence::Priced(timing.unwrap_or(if missed { Timing::Uncertain } else { Timing::NoWorse })))
 }
 
 #[cfg(test)]
@@ -961,6 +996,19 @@ mod tests {
         assert_eq!(walk(7, true), None);
         assert_eq!(walk(7, false), None);
         assert_eq!(walk(6, false), Some(Timing::NoWorse));
+        let validate = |candidate: Image| inspect(
+            &image(6), &candidate, &caller, &caller, leaf,
+            &BTreeMap::from([(a,a), (b,b)]), &BTreeMap::from([(a,1), (b,1)]),
+            false, None, &crate::mir6502::trace::Trace::disabled(),
+        );
+        assert_eq!(validate(image(6)), Some(Evidence::Corresponding));
+        assert_eq!(validate(image(7)), None);
+        let mut missing = image(6);
+        missing.blocks.remove(1);
+        assert_eq!(validate(missing), None);
+        let mut helper = image(6);
+        helper.nested_arithmetic.clear();
+        assert_eq!(validate(helper), None);
     }
 
     #[test]
