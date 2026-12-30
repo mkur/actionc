@@ -280,18 +280,21 @@ impl Trace {
                 edit,
                 // Row address and SArgs change storage or helper inventory.
                 // CheckedRanges needs an external range projection at replay.
-                Edit::Core(Family::Captured) | Edit::Cleanup | Edit::Late(
-                    preservation::Family::RecordBases
-                        | preservation::Family::RegisterCopies
-                        | preservation::Family::PointerRetention
-                        | preservation::Family::PointerLoadSharing
-                        | preservation::Family::WordLoadSharing
-                        | preservation::Family::ArgumentStaging
-                        | preservation::Family::PointerBytePlusOne
-                        | preservation::Family::PointerPromotion
-                        | preservation::Family::ConstantSelection
-                        | preservation::Family::ArgumentXForwarding
-                )
+                Edit::Core(Family::Motion)
+                    | Edit::Core(Family::Captured)
+                    | Edit::Cleanup
+                    | Edit::Late(
+                        preservation::Family::RecordBases
+                            | preservation::Family::RegisterCopies
+                            | preservation::Family::PointerRetention
+                            | preservation::Family::PointerLoadSharing
+                            | preservation::Family::WordLoadSharing
+                            | preservation::Family::ArgumentStaging
+                            | preservation::Family::PointerBytePlusOne
+                            | preservation::Family::PointerPromotion
+                            | preservation::Family::ConstantSelection
+                            | preservation::Family::ArgumentXForwarding
+                    )
             )
     }
 
