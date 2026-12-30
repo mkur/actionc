@@ -54,6 +54,8 @@ pub(super) fn select<T, C>(
     if candidates.is_empty() && !constants && !inline {
         return build(source, &off, false).map(|(output, _)| output);
     }
+    use super::selection::transaction::{Edit, Proposal};
+    trace.discovered(Edit::Product);
     let report = off.peephole_report;
     let buffered = super::selection::BOUNDED && stats::reporting_enabled(config);
     if !buffered { off.peephole_report = MirPeepholeReportMode::Off; }
@@ -87,7 +89,9 @@ pub(super) fn select<T, C>(
             build(source.clone(), config, false).map(|(output, _)| output)
         }
     };
-    let selected = if !remains {
+    let selected = if !remains || !trace.permit(|| Proposal::routines(
+        Edit::Product, old, candidates.iter().copied().collect(),
+    )) {
         None
     } else {
         trace.count("widened_byte_product_trials", 1);
@@ -117,7 +121,7 @@ pub(super) fn select<T, C>(
     let winner = selected.as_ref().unwrap_or(&baseline);
     let mut policy = if selected.is_some() { on } else { off };
     let mut shared = None;
-    if constants {
+    if constants && trace.may_try(Edit::Product) {
         let stage = "constant-byte-products";
         let trial = || -> Result<_, &'static str> {
             let group = factors::group(program(winner), MirRuntimeHelper::MulByte)?;
@@ -131,6 +135,10 @@ pub(super) fn select<T, C>(
                     "shift": group.shift, "calls": group.sites.len(), "widened": selected.is_some()
                 })
             });
+            if !trace.permit(|| Proposal::routines(Edit::Product, program(winner),
+                program(winner).routines.iter().map(|r| r.id).collect())) {
+                return Err("comparison unavailable");
+            }
             trace.count("constant_byte_product_trials", 1);
             trace.count("constant_byte_product_resumes", 1);
             let candidate = trace.work_scope("constant-byte-products", || {
@@ -164,7 +172,7 @@ pub(super) fn select<T, C>(
     }
 
     let control = shared.as_ref().unwrap_or(winner);
-    if inline {
+    if inline && trace.may_try(Edit::Product) {
         let trial =
             || -> Result<_, &'static str> {
                 let checkpoint = checkpoint.as_ref().ok_or("no continuation")?;
@@ -173,6 +181,9 @@ pub(super) fn select<T, C>(
                 prove(control, plan.check)?;
                 let before = size(control).ok_or("missing control cost")?;
                 let changed = inline_products::apply(input, &plan.sites).ok_or("changed sites")?;
+                if !trace.permit(|| Proposal::new(Edit::Product, input, &changed)) {
+                    return Err("comparison unavailable");
+                }
                 trace.count("inline_byte_product_trials", 1);
                 trace.count("inline_byte_product_resumes", 1);
                 let candidate = trace.work_scope("inline-byte-products", || {
