@@ -378,9 +378,9 @@ pub(super) fn finish_late(
             nir, selected, &resume.range_source, config, runtime, trace, history,
         )
     })?;
-    let proof = super::outline::Proof::retain(config, &program, preservation, &resume.range_source);
-    let mut candidate = super::finalize_image(
-        nir, program, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { super::FinalImage::SharingInput } else { super::FinalImage::Prepared },
+    let proof = super::outline::Proof::retain(config, program.program(), preservation, &resume.range_source);
+    let mut candidate = super::finalize_owned_image(
+        nir, program, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { super::FinalImage::SharingInput } else { super::FinalImage::Prepared },
     )?;
     candidate.outline_proof = proof;
     Ok(candidate)
@@ -645,6 +645,47 @@ mod planned {
             if sites == 0 { assert_eq!(allowed, 1); }
             if sites == 1 { assert_eq!(n("materializations"), 2); }
         }
+    }
+
+    #[test]
+    fn standalone_final_image_carries_only_the_winning_verification() {
+        use mir::pre_emission::VERIFICATIONS;
+        use mir::{FinalImage, LateProgram, MirPhase};
+        let nir = super::tests::nir("PROC Main() RETURN");
+        let runtime = Runtime::Standalone;
+        let trace = Trace::disabled();
+        let (program, _) = mir::prepare_program_for_emission(
+            &nir,
+            0x3000,
+            &Mir6502Config::optimized(),
+            runtime,
+            &trace,
+        )
+        .unwrap();
+        let owner = LateProgram::new(program, 0x3000);
+        owner.view().verify().unwrap();
+        let mut invalid = owner.program().clone();
+        let before = VERIFICATIONS.get();
+        let image =
+            mir::finalize_owned_image(&nir, owner, runtime, &trace, FinalImage::Prepared).unwrap();
+        assert_eq!(VERIFICATIONS.get(), before);
+        let fresh = mir::finalize_output(&nir, image.program.clone(), 0x3000, runtime, &trace).unwrap();
+        assert_eq!(VERIFICATIONS.get(), before + 1);
+        assert_eq!(image.output, fresh.output);
+        assert_eq!(image.memory, fresh.memory);
+
+        invalid.routines.push(invalid.routines[0].clone());
+        let errors =
+            mir::verify_program_at_origin(&invalid, MirPhase::PreEmission, 0x3000).unwrap_err();
+        let raw = mir::finalize_output(&nir, invalid.clone(), 0x3000, runtime, &trace)
+            .err()
+            .unwrap();
+        assert_eq!(raw, errors);
+        let prepared =
+            mir::finalize_image(&nir, invalid, 0x3000, runtime, &trace, FinalImage::Prepared)
+                .err()
+                .unwrap();
+        assert_eq!(prepared, mir::phase_diagnostics("pre-emission", errors));
     }
 
     #[test]

@@ -525,8 +525,8 @@ fn prepare_program_for_emission(
     trace: &trace::Trace,
 ) -> Result<(MirProgram, Option<preparation::Resume>), Vec<MirDiagnostic>> {
     let prepared = prepare_emission_input(nir, lower_program(nir)?, origin, config, runtime, trace)?;
-    PreEmission::new(&prepared.0, origin).verify_prepared()?;
-    Ok((prepared.0, prepared.1))
+    prepared.0.view().verify_prepared()?;
+    Ok((prepared.0.into_program(), prepared.1))
 }
 
 // Keep the verified core and everything needed by its late continuation
@@ -564,15 +564,15 @@ fn prepare_emission_input(
     config: &Mir6502Config,
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
-) -> Result<(MirProgram, Option<preparation::Resume>, Option<std::sync::Arc<outline::Proof>>), Vec<MirDiagnostic>> {
+) -> Result<(LateProgram, Option<preparation::Resume>, Option<std::sync::Arc<outline::Proof>>), Vec<MirDiagnostic>> {
     let EmissionCore { program, staging, mut preservation, core, range_source } =
         prepare_emission_core(mir, origin, config, runtime, trace)?;
     let mir = finish_materialization(program, config, origin, runtime, trace, &mut preservation, &staging)?;
     let mir = finish_emission_preparation(nir, mir, &range_source, config, runtime, trace, &mut preservation)?;
     if core.is_some() {
-        trace.retain_late(&mir, &preservation);
+        trace.retain_late(mir.program(), &preservation);
     }
-    let proof = outline::Proof::retain(config, &mir, preservation, &range_source);
+    let proof = outline::Proof::retain(config, mir.program(), preservation, &range_source);
     Ok((mir, core.map(|core| preparation::Resume { core, range_source }), proof))
 }
 
@@ -580,7 +580,7 @@ fn finish_emission_preparation(
     nir: &NirProgram, input: LateProgram, range_source: &Option<MirProgram>,
     config: &Mir6502Config, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, preservation: &mut late_cleanup::preservation::Preservation,
-) -> Result<MirProgram, Vec<MirDiagnostic>> {
+) -> Result<LateProgram, Vec<MirDiagnostic>> {
     #[cfg(test)]
     trace.early(|run| run.entries[usize::from(run.binding)][1] += 1);
     trace.count("late_cleanup_entries", 1);
@@ -603,7 +603,7 @@ fn finish_emission_preparation(
         selected
     };
     preservation.settle_pointer(selected.program(), config, origin, trace)?;
-    Ok(selected.into_program())
+    Ok(selected)
 }
 
 fn generate_output_impl(
@@ -758,7 +758,7 @@ fn select_lowered_image(
                 return selection::early::replay::placed(nir, resume, config, origin, runtime, trace);
             }
             let (mir, resume, proof) = prepare_emission_input(nir, mir, origin, config, runtime, trace)?;
-            let mut baseline = finalize_image(nir, mir, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { FinalImage::SharingInput } else { FinalImage::Prepared })?;
+            let mut baseline = finalize_owned_image(nir, mir, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { FinalImage::SharingInput } else { FinalImage::Prepared })?;
             baseline.outline_proof = proof;
             #[cfg(test)]
             if trace.fixed_placement(false) {
@@ -813,33 +813,43 @@ fn finalize_image(
     nir: &NirProgram, mir: MirProgram, origin: u16, runtime: crate::runtime::Runtime,
     trace: &trace::Trace, image: FinalImage,
 ) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
+    finalize_owned_image(nir, LateProgram::new(mir, origin), runtime, trace, image)
+}
+
+fn finalize_owned_image(
+    nir: &NirProgram, owner: LateProgram, runtime: crate::runtime::Runtime,
+    trace: &trace::Trace, image: FinalImage,
+) -> Result<preparation::Executable, Vec<MirDiagnostic>> {
+    let origin = owner.origin();
+    let mir = owner.program();
     #[cfg(test)]
     trace.early(|run| run.entries[usize::from(run.binding)][2] += 1);
     trace.count("final_image_entries", 1);
     let defer = trace.planned && matches!(image, FinalImage::Prepared | FinalImage::SharingInput);
-    let input = PreEmission::new(&mir, origin);
+    let input = owner.view();
     // Keep preparation diagnostics before the artifact snapshot.
     if matches!(image, FinalImage::Prepared | FinalImage::SharingInput) {
         input.verify_prepared()?;
     }
     let mut emitter = crate::codegen::tracked_emitter::TrackedEmitter::with_origin(origin);
-    let trace_snapshot = trace.snapshot("pre-emission", &mir);
+    let trace_snapshot = trace.snapshot("pre-emission", mir);
     let final_emission = trace.child("final-emission", "final-artifact")
         .with_artifact_snapshot(trace_snapshot);
     let mut summary = match image {
         FinalImage::Outlined(selection) => {
             let mut sources = selection.proof.references().expect("checked outline history");
-            sources.push(&mir);
+            sources.push(mir);
             emit::emit_sharing(&input, &mut emitter, &sources, &final_emission, Some(&selection.plan), None)?
         }
-        FinalImage::SharingInput => emit::emit_sharing(&input, &mut emitter, &[&mir], &final_emission, None, None)?,
+        FinalImage::SharingInput => emit::emit_sharing(&input, &mut emitter, &[mir], &final_emission, None, None)?,
         FinalImage::Branches { plan, outline, mut references } => {
-            references.push(&mir);
+            references.push(mir);
             emit::emit_sharing(&input, &mut emitter, &references, &final_emission,
                 outline.map(|s| &s.plan), Some(plan))?
         }
-        _ => emit::emit_input(&input, &mut emitter, true, &[&mir], &final_emission)?,
+        _ => emit::emit_input(&input, &mut emitter, true, &[mir], &final_emission)?,
     };
+    let mir = owner.into_program();
     let (emission, pending) = if trace.planned {
         let relocations = emitter.checked_relocations().map_err(emit::patch_errors)?;
         (crate::codegen::FinalizedEmission { bytes: Vec::new(), relocations },

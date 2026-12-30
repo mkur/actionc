@@ -137,6 +137,7 @@ impl Fixed {
             &trace,
         )
         .map_err(|_| "preparation")?;
+        let program = program.into_program();
         mir::PreEmission::new(&program, origin)
             .verify_prepared()
             .map_err(|_| "verification")?;

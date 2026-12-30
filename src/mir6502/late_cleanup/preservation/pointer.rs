@@ -88,8 +88,8 @@ impl Preservation {
         &mut self,
         input: LateProgram,
         trace: &Trace,
-        run: impl Fn(LateProgram, &mut Self) -> Result<MirProgram, Vec<MirDiagnostic>>,
-    ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+        run: impl Fn(LateProgram, &mut Self) -> Result<LateProgram, Vec<MirDiagnostic>>,
+    ) -> Result<LateProgram, Vec<MirDiagnostic>> {
         let origin = input.origin();
         let Some(identity) = trace
             .try_pointer()
