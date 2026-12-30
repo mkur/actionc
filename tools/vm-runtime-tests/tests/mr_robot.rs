@@ -856,6 +856,42 @@ fn standalone_selected_practice_frames() {
 }
 
 #[test]
+#[ignore = "requires a captured standalone full image"]
+fn standalone_selected_ladder_paths() {
+    let image = selection::image("robot-full");
+    // Enter through the actual tick so that the compiler owns the argument
+    // convention. Substitute the tile only after the room lookup.
+    for (tag, phase, stick, fire, tile, expected) in [
+        (WALKING, 0, 0, 0, 22, WALKING),
+        (WALKING, 0, 0, 1, 22, JUMPING),
+        (WALKING, 0, 1, 0, 22, 4), // TryClimb
+        (JUMPING, 8, 0, 0, 22, JUMPING),
+        (JUMPING, 8, 0, 0, 17, WALKING),
+        (JUMPING, 25, 0, 0, 17, JUMPING),
+    ] {
+        let mut game = Game::from_image(&image);
+        game.start_practice();
+        game.until("MACHINE.Sample");
+        game.input(7, stick, fire, 0);
+        game.until("PLAY.PlayTick");
+        game.set_motion(tag, phase);
+        game.write(game.addr("PLAY_held"), 0);
+        let name = if tag == WALKING { "PLAY.Walk" } else { "PLAY.Jump" };
+        game.until(name);
+        game.write(game.addr("PLAY_floor"), tile);
+        game.write(game.addr("PLAY_tick"), if stick == 1 { 4 } else { 1 });
+        let resume = game.return_pc();
+        let sp = game.vm.cpu().registers().sp;
+        let start = game.vm.cpu().cycles();
+        game.until_pc(resume);
+        let cycles = game.vm.cpu().cycles() - start;
+        println!("{name} phase={phase} stick={stick} fire={fire} tile={tile} cycles={cycles} state={:?}", game.motion());
+        assert_eq!(sp.wrapping_add(2), game.vm.cpu().registers().sp);
+        assert_eq!(game.motion().0, expected);
+    }
+}
+
+#[test]
 #[ignore = "requires the original packed levels, graphics and a captured standalone full image"]
 fn standalone_selected_full_frame() {
     let image = selection::image("robot-full");

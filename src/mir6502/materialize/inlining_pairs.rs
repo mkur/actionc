@@ -331,6 +331,57 @@ mod tests {
     }
 
     #[test]
+    fn standalone_inline_relocated_bypass_loses_timing_only() {
+        let mut caller = routine();
+        let leaf = RoutineId(9);
+        let entry = caller.blocks[0].id;
+        let site = MirBlockId(11);
+        let bypass = MirBlockId(12);
+        for id in [site, bypass] {
+            let mut block = caller.blocks[0].clone();
+            block.id = id;
+            caller.blocks.push(block);
+        }
+        caller.blocks[0].terminator = MirTerminator::Branch {
+            cond: MirCond::FlagTest(MirFlagTest::ZClear),
+            then_edge: MirEdge::plain(bypass),
+            else_edge: MirEdge::plain(site),
+        };
+        // The call arm saves JSR + RTS. On the other arm an absolute
+        // load followed by a variable-cost diamond moves with the frame.
+        let build = |inline: bool, address: u16| {
+            let mut code = vec![0xd0, if inline { 3 } else { 4 }];
+            if inline {
+                code.extend([0xa9, 1, 0x60]);
+            } else {
+                code.extend([0x20, 13, 0x30, 0x60]);
+            }
+            let split = code.len();
+            let [lo, hi] = address.to_le_bytes();
+            code.extend([0xad, lo, hi, 0xd0, 1, 0xea, 0x60]);
+            let end = code.len();
+            code.extend([0xa9, 1, 0x60]);
+            let mut img = image(&caller, &code, 0x3000);
+            img.blocks = vec![
+                (caller.id, entry, 0..2),
+                (caller.id, site, 2..split),
+                (caller.id, bypass, split..end),
+                (leaf, MirBlockId(0), end..code.len()),
+            ];
+            img.entries.insert(end, leaf);
+            img
+        };
+        let before = build(false, 0x4050);
+        let price = |address| saving(
+            &before, &build(true, address), &caller, &caller, leaf,
+            &BTreeMap::from([(entry, entry), (site, site), (bypass, bypass)]),
+            &BTreeMap::from([(site, 1)]), false, true, &Trace::disabled(),
+        );
+        assert_eq!(price(0x4050), Some(Timing::Faster(12)));
+        assert_eq!(price(0x4040), Some(Timing::Uncertain));
+    }
+
+    #[test]
     fn word_updates_and_signed_or_short_circuit_diamonds_ignore_relocation() {
         let mut old = routine();
         let mut extra = old.blocks[0].clone();
