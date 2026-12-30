@@ -277,6 +277,11 @@ impl Driver {
             trace.count("procedure_declared_bytes", plan.reserved.len());
             trace.transaction.as_ref().unwrap().schedule.replace(plan);
         }
+        let mut program = program;
+        let mut census = census;
+        if trace.ordered() && let Some(leaves) = census.take() {
+            materialize::inlining::plan::apply(&mut program, leaves, config, origin, trace)?;
+        }
         let mut ordinary = config.clone();
         for &family in families {
             if family.enabled(config) {

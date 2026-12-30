@@ -7,6 +7,8 @@ pub(super) mod direct;
 mod observation;
 #[path = "inlining_estimate.rs"]
 mod estimate;
+#[path = "inlining_plan.rs"]
+pub(in crate::mir6502) mod plan;
 use std::collections::BTreeMap;
 
 use super::inlining_cost::{Image, saving};

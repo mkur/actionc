@@ -602,3 +602,24 @@ fn standalone_callee_failed_candidate_keeps_winner_for_next_sibling() {
 mod captures;
 
 mod pointer;
+
+#[test]
+fn standalone_plan_calls_before_placement() {
+    let n = source("BYTE input=$600,output=$601
+        INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
+        PROC Main() output=Map(input) output=Map(output) RETURN");
+    let mut p = mir::lower_program(&n).unwrap();
+    let leaf = p.routines[0].clone();
+    let trace = budget(Trace::disabled());
+    let tx = trace.transaction.as_ref().unwrap();
+    tx.schedule.replace(procedure::Plan::collect(&p, true));
+    let census = mir::analysis::leaf_routines::analyze(&p);
+    materialize::inlining::plan::apply(
+        &mut p, census, &Mir6502Config::optimized(), 0x3000, &trace,
+    ).unwrap();
+    assert_eq!(p.routines[0], leaf);
+    assert_eq!(tx.schedule.borrow().graph, graph::Calls::collect(&p));
+    assert!(tx.schedule.borrow().graph.users.get(&leaf.id).is_none_or(|u| u.is_empty()));
+    assert!(tx.inline.borrow().is_empty() && tx.plans.borrow().is_empty());
+    mir::verify_program(&p, mir::MirPhase::PreMaterialization).unwrap();
+}

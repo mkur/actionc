@@ -513,7 +513,7 @@ fn classify_leaf(routine: &MirRoutine) -> Result<LeafRoutine, &'static str> {
     })
 }
 
-fn call_matches(op: &MirOp, leaf: &LeafRoutine) -> bool {
+pub(in crate::mir6502) fn call_matches(op: &MirOp, leaf: &LeafRoutine) -> bool {
     let MirOp::Call {
         args,
         result,

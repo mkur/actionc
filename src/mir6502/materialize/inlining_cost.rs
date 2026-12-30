@@ -10,7 +10,7 @@ mod balance;
 #[path = "inlining_pairs.rs"]
 mod pairs;
 
-const MIN_CYCLES_PER_SITE: u32 = 4;
+pub(super) const MIN_CYCLES_PER_SITE: u32 = 4;
 
 pub(super) struct Image {
     pub bytes: Vec<u8>,

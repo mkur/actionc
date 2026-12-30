@@ -234,6 +234,10 @@ impl Trace {
 
     // Private standalone policies always share initial allocation with
     // the control. A clean fallback never inherits experimental decisions.
+    pub(super) fn ordered(&self) -> bool {
+        self.initial_zp && option_env!("ACTIONC_MIR6502_SELECTION") == Some("order")
+    }
+
     pub(super) fn independent_placement(&self) -> bool {
         self.initial_zp && match option_env!("ACTIONC_MIR6502_SELECTION") {
             Some("timing") => true,
