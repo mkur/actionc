@@ -448,6 +448,8 @@ pub(in crate::mir6502) fn select(
     if !worth_trying(&batch) {
         return build(source, config);
     }
+    use crate::mir6502::selection::transaction::{Edit, Proposal};
+    trace.discovered(Edit::Aggregate);
     let quiet = Mir6502Config {
         peephole_report: MirPeepholeReportMode::Off,
         ..config.clone()
@@ -463,6 +465,9 @@ pub(in crate::mir6502) fn select(
     let (control, control_report) = trace.count_materializations("aggregate_control_core_runs", || speculative(source.clone()))?;
     let attempt = |trial: &MirProgram, batch: &Batch| -> Result<(LinkedImage, String), &'static str> {
         verify_program(trial, MirPhase::PreMaterialization).map_err(|_| "invalid-candidate")?;
+        if !trace.permit(|| Proposal::new(Edit::Aggregate, &source, trial)) {
+            return Err("comparison-unavailable");
+        }
         trace.count("direct_aggregate_trials", 1);
         let (candidate, report) = trace.count_materializations("aggregate_proposal_core_runs", || speculative(trial.clone()))
             .map_err(|_| "trial-failed")?;
@@ -496,7 +501,7 @@ pub(in crate::mir6502) fn select(
         | "observed-cell"
         | "unknown-observer"
         | "unexpected-cell"),
-    ) = choice
+    ) = choice && trace.transaction.is_none()
     {
         trace.work("direct_aggregate_layout_fallbacks");
         trace.event(
