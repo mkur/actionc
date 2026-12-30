@@ -102,7 +102,11 @@ mod tests {
         expectations: &[MemoryExpectation<'_>],
     ) {
         let fixture = runtime_fixture(fixture);
-        let compiled = compile_file(&fixture, &CompileOptions::for_mode(mode))
+        let mut options = CompileOptions::for_mode(mode);
+        if profile == ExecutionProfile::CartridgeObject {
+            options = options.with_runtime(Runtime::ActionCart);
+        }
+        let compiled = compile_file(&fixture, &options)
             .unwrap_or_else(|error| panic!("compile {label} with {mode:?}: {error}"));
         let mut vm = vm_for_profile(profile);
         let load = vm

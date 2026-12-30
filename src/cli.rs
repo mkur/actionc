@@ -99,7 +99,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     let mut codegen_source = CodegenSource::Ast;
     let mut backend = Backend::Classic;
     let mut backend_explicit = false;
-    let mut runtime = Runtime::ActionCart;
+    let mut runtime = Runtime::default();
     let mut runtime_explicit = false;
     let mut initial_error_handler_exits = None;
     let mut integer_card_output = false;
@@ -757,7 +757,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
         return;
     }
 
-    if runtime == Runtime::Standalone {
+    if target == TargetId::Atari6502 && runtime == Runtime::Standalone {
         let diagnostics = standalone_resident_diagnostics(&semir);
         if !diagnostics.is_empty() {
             print_diagnostics_with_source(
@@ -1741,13 +1741,13 @@ fn print_help_for(flavor: CliFlavor) {
 
 fn print_compile_help() {
     eprintln!(
-        "usage: actionc [--mode compatibility|optimized|mir6502] [--target <name>] [--runtime cart|standalone|bare|amiga] [--origin <addr>] [-o <file.xex>] [--listing <file.asm>] <file.act>\n       actionc --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nCompile Action! to Atari load format, a bare 68000 image or an Amiga executable.\nThe default target is atari-6502, mode compatibility, runtime cart.\n--target motorola-68000 selects modern semantics, MIR68K and runtime bare.\nNative defaults: origin 0x10000, output <source-stem>.native.json plus payloads.\n--runtime amiga writes one relocatable <source-stem>.amiga Shell executable;\nAmiga load addresses are assigned by the OS, so --origin is invalid.\nNative --listing writes physical MIR68K inspection text. --no-opt disables NIR\noptimization; --no-codegen-opt independently selects conservative materialization.\nRepeated --module-path options add module search directories. Advanced users may select --profile and --backend directly instead\nof --mode. For Atari, no -o writes <source-stem>.xex in the current directory.\nAtari --listing writes re-originable, source-annotated MADS assembly. Change only\nACTIONC_ORIGIN in the generated listing to move its main segment."
+        "usage: actionc [--mode compatibility|optimized|mir6502] [--target <name>] [--runtime cart|standalone|bare|amiga] [--origin <addr>] [-o <file.xex>] [--listing <file.asm>] <file.act>\n       actionc --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nCompile Action! to Atari load format, a bare 68000 image or an Amiga executable.\nThe default target is atari-6502, mode compatibility, runtime standalone.\n--target motorola-68000 selects modern semantics, MIR68K and runtime bare.\nNative defaults: origin 0x10000, output <source-stem>.native.json plus payloads.\n--runtime amiga writes one relocatable <source-stem>.amiga Shell executable;\nAmiga load addresses are assigned by the OS, so --origin is invalid.\nNative --listing writes physical MIR68K inspection text. --no-opt disables NIR\noptimization; --no-codegen-opt independently selects conservative materialization.\nRepeated --module-path options add module search directories. Advanced users may select --profile and --backend directly instead\nof --mode. For Atari, no -o writes <source-stem>.xex in the current directory.\nAtari --listing writes re-originable, source-annotated MADS assembly. Change only\nACTIONC_ORIGIN in the generated listing to move its main segment."
     );
 }
 
 fn print_help() {
     eprintln!(
-        "usage: actionc-emit [--emit-tokens] [--emit-semir|--emit-nir|--emit-optimized-nir|--emit-nir-stats|--emit-mir6502|--emit-materialized-mir6502|--emit-code|--emit-listing|--emit-source-listing|--emit-load|--emit-map|--emit-link-plan|--emit-proofs|--emit-proof-attempts] [--diagnostic-byte-ranges] [--target <name>] [--runtime cart|standalone|bare|amiga] [--origin <addr>] [--profile legacy|modern] [--backend classic|mir6502|mir68k] <file.act>\n       actionc-emit --trace-mir6502 <fresh-directory> [--trace-routine <name-or-rID>] [--trace-max-bytes <bytes>] [--trace-core-layout] --profile modern --backend mir6502 <file.act>\n       actionc-emit --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nTargets: atari-6502, wdc-65816-native, wdc-65816-small, motorola-68000. Motorola 68000\nsupports --emit-code (address-labelled segment hex), --emit-listing (physical\nMIR68K), --emit-map and shared frontend inspection. The 65816 targets support\nSemIR/NIR inspection only. Atari listings are re-originable MADS assembly. Change only ACTIONC_ORIGIN to move the main segment."
+        "usage: actionc-emit [--emit-tokens] [--emit-semir|--emit-nir|--emit-optimized-nir|--emit-nir-stats|--emit-mir6502|--emit-materialized-mir6502|--emit-code|--emit-listing|--emit-source-listing|--emit-load|--emit-map|--emit-link-plan|--emit-proofs|--emit-proof-attempts] [--diagnostic-byte-ranges] [--target <name>] [--runtime cart|standalone|bare|amiga] [--origin <addr>] [--profile legacy|modern] [--backend classic|mir6502|mir68k] <file.act>\n       actionc-emit --trace-mir6502 <fresh-directory> [--trace-routine <name-or-rID>] [--trace-max-bytes <bytes>] [--trace-core-layout] --profile modern --backend mir6502 <file.act>\n       actionc-emit --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nAtari defaults to --runtime standalone.\nTargets: atari-6502, wdc-65816-native, wdc-65816-small, motorola-68000. Motorola 68000\nsupports --emit-code (address-labelled segment hex), --emit-listing (physical\nMIR68K), --emit-map and shared frontend inspection. The 65816 targets support\nSemIR/NIR inspection only. Atari listings are re-originable MADS assembly. Change only ACTIONC_ORIGIN to move the main segment."
     );
 }
 

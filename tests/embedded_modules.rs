@@ -745,7 +745,8 @@ RETURN
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        let compiled = compile_file(&source, &CompileOptions::for_mode(mode))
+        let options = CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart);
+        let compiled = compile_file(&source, &options)
             .unwrap_or_else(|error| panic!("compile legacy cartridge I/O in {mode:?}: {error}"));
         let bytes = compiled.object_bytes();
         assert!(
@@ -986,7 +987,8 @@ fn implicit_sys_public_routines_share_the_compatibility_symbol_ids() {
 fn mir6502_machine_blocks_resolve_resident_routines_through_sys_bindings() {
     let temp = TestDir::new();
     let source = temp.source("machine-sys.act", "PROC Main() [$20Break] RETURN\n");
-    let compiled = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502))
+    let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::ActionCart);
+    let compiled = compile_file(&source, &options)
         .expect("compile machine reference to the implicit SYS interface");
 
     assert!(

@@ -242,7 +242,8 @@ fn division_fault_uses_the_unmodified_cartridge_error_handler() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        let compiled = compile_file(&source.0, &CompileOptions::for_mode(mode)).unwrap();
+        let options = CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart);
+        let compiled = compile_file(&source.0, &options).unwrap();
         let mut vm = CompilerVm::default();
         vm.prepare_execution_profile(ExecutionProfile::OriginalCompiler)
             .unwrap();

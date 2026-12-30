@@ -171,11 +171,28 @@ fn baseline_object(path: &Path, mode: CompileMode) -> Vec<u8> {
 }
 
 #[test]
+fn compiler_options_default_to_standalone() {
+    let source = hello_world();
+    for options in [
+        CompileOptions::default(),
+        CompileOptions::for_mode(CompileMode::Compatibility),
+        CompileOptions::for_mode(CompileMode::Optimized),
+        CompileOptions::for_mode(CompileMode::Mir6502),
+    ] {
+        assert_eq!(options.runtime(), Runtime::Standalone);
+        let implicit = compile_file(&source, &options).unwrap();
+        let explicit = compile_file(&source, &options.with_runtime(Runtime::Standalone)).unwrap();
+        assert_eq!(implicit.runtime(), Runtime::Standalone);
+        assert_eq!(implicit, explicit);
+    }
+}
+
+#[test]
 fn compatibility_api_matches_the_existing_classic_pipeline() {
     let source = hello_world();
     let compiled = compile_file(
         &source,
-        &CompileOptions::for_mode(CompileMode::Compatibility),
+        &CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(Runtime::ActionCart),
     )
     .expect("compile through reusable API");
 
@@ -283,7 +300,7 @@ fn compiled_program_formats_a_mads_compatible_source_listing() {
 
     let listing = compiled.source_listing();
     assert!(listing.contains("; ===== PROC Main"));
-    assert!(listing.contains("JSR.A $A46C"));
+    assert!(listing.contains("JSR.A proc_resident_PrintE"));
     assert!(listing.contains("| PrintE(\"Hello, world!\")"));
     assert!(listing.contains("ORG $02E2\n        DTA A(proc_Main)"));
 }
@@ -492,7 +509,8 @@ fn all_public_modes_match_the_existing_pipelines() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        let compiled = compile_file(&source, &CompileOptions::for_mode(mode))
+        let options = CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart);
+        let compiled = compile_file(&source, &options)
             .unwrap_or_else(|error| panic!("compile {mode:?} through reusable API: {error}"));
 
         assert_eq!(compiled.object_bytes(), baseline_object(&source, mode));
@@ -541,8 +559,11 @@ fn standalone_sys_warning_is_structured_and_backend_independent() {
         assert_eq!(compiled.warnings(), expected, "{mode:?}");
     }
 
-    let cart = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized))
-        .expect("compile cart SYS program");
+    let cart = compile_file(
+        &source,
+        &CompileOptions::for_mode(CompileMode::Optimized).with_runtime(Runtime::ActionCart),
+    )
+    .expect("compile cart SYS program");
     assert!(cart.warnings().is_empty());
 
     let helper_only = write_source(
@@ -591,7 +612,11 @@ fn standalone_arithmetic_fault_records_the_error_runtime_dependency() {
             }],
             "{mode:?}"
         );
-        let cart = compile_file(&source, &CompileOptions::for_mode(mode)).unwrap();
+        let cart = compile_file(
+            &source,
+            &CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart),
+        )
+        .unwrap();
         assert!(cart.warnings().is_empty(), "{mode:?}");
     }
 }

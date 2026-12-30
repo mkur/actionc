@@ -246,7 +246,7 @@ mod tests {
             let output = compile_file(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("fixtures/listing/mads_sargs_override.act"),
-                &CompileOptions::for_mode(mode),
+                &CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart),
             )
             .unwrap()
             .output;

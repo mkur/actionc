@@ -292,7 +292,7 @@ fn parse_args(
     let runtime = runtime.unwrap_or_else(|| {
         cartridge
             .as_ref()
-            .map_or(Runtime::ActionCart, CartridgeChoice::runtime)
+            .map_or_else(Runtime::default, CartridgeChoice::runtime)
     });
     let cartridge = match cartridge {
         Some(CartridgeChoice::File(_)) if runtime == Runtime::Standalone => {
@@ -773,9 +773,9 @@ fn print_help() {
          \x20                  [--no-run] [--out-atr <file.atr>] [--keep]\n\
          \x20                  <file.act>\n\
          \x20     actionc-run --version\n\n\
-         The default, --runtime cart, and --cart compile for the Action!\n\
-         cartridge runtime. --runtime standalone and --no-cart compile for the\n\
-         standalone runtime and mount no cartridge."
+         The default is --runtime standalone, also selected by --no-cart.\n\
+         Use --runtime cart for the bundled Action! cartridge or --cart <path>\n\
+         to supply a cartridge and select its runtime."
     );
     eprintln!("{}", crate::cli::optimization::HELP);
 }
@@ -981,7 +981,8 @@ mod tests {
     #[test]
     fn prepared_atr_runs_the_bootstrap_before_the_compiler_object() {
         let source = hello_world();
-        let options = CompileOptions::for_mode(CompileMode::Compatibility);
+        let options =
+            CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(Runtime::ActionCart);
         let compiled = compile_file(&source, &options).expect("compile expected object");
 
         let atr = prepare_atr(&source, &options, &CartridgeChoice::Bundled)
@@ -1051,9 +1052,12 @@ mod tests {
             &CartridgeChoice::Bundled,
         )
         .expect_err("a cartridge launch cannot use standalone compilation options");
-        let no_cart_error =
-            prepare_atr(&source, &CompileOptions::default(), &CartridgeChoice::None)
-                .expect_err("a no-cartridge launch cannot use cart compilation options");
+        let no_cart_error = prepare_atr(
+            &source,
+            &CompileOptions::default().with_runtime(Runtime::ActionCart),
+            &CartridgeChoice::None,
+        )
+        .expect_err("a no-cartridge launch cannot use cart compilation options");
 
         assert!(cart_error.to_string().contains("requires runtime cart"));
         assert!(
@@ -1064,15 +1068,15 @@ mod tests {
     }
 
     #[test]
-    fn parser_defaults_to_launching_with_auto_discovery_and_the_bundled_cart() {
+    fn parser_defaults_to_standalone_with_auto_discovery() {
         let options = parse_args([OsString::from("program.act")])
             .expect("parse default run")
             .expect("not help");
 
         assert!(!options.no_run);
         assert_eq!(options.emulator, EmulatorSelection::Auto);
-        assert_eq!(options.cartridge, CartridgeChoice::Bundled);
-        assert_eq!(options.compile.runtime(), Runtime::ActionCart);
+        assert_eq!(options.cartridge, CartridgeChoice::None);
+        assert_eq!(options.compile.runtime(), Runtime::Standalone);
         assert_eq!(options.output_atr, None);
     }
 

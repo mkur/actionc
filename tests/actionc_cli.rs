@@ -341,7 +341,8 @@ fn compiles_object_and_listing_in_one_invocation() {
     assert!(fs::metadata(&object).expect("object metadata").len() > 0);
     let listing_text = fs::read_to_string(&listing).expect("read listing");
     assert!(listing_text.contains("PROC Main"));
-    assert!(listing_text.contains("JSR.A $A46C"));
+    assert!(listing_text.contains("; Runtime: standalone"));
+    assert!(listing_text.contains("JSR.A proc_resident_PrintE"));
     assert!(listing_text.contains("ORG $02E2"));
 
     let emitted = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
@@ -682,12 +683,12 @@ fn invalid_profile_backend_combination_remains_a_configuration_error() {
 }
 
 #[test]
-fn explicit_cart_runtime_matches_the_default_in_every_mode() {
+fn explicit_standalone_runtime_matches_the_default_in_every_mode() {
     let temp = TestDir::new();
     for mode in ["compatibility", "optimized", "mir6502"] {
         let implicit = temp.path().join(format!("{mode}-implicit.com"));
-        let explicit = temp.path().join(format!("{mode}-cart.com"));
-        for (output, runtime) in [(&implicit, None), (&explicit, Some("cart"))] {
+        let explicit = temp.path().join(format!("{mode}-standalone.com"));
+        for (output, runtime) in [(&implicit, None), (&explicit, Some("standalone"))] {
             let mut command = Command::new(env!("CARGO_BIN_EXE_actionc"));
             command.arg("--mode").arg(mode);
             if let Some(runtime) = runtime {
@@ -707,8 +708,8 @@ fn explicit_cart_runtime_matches_the_default_in_every_mode() {
         }
         assert_eq!(
             fs::read(&implicit).expect("read implicit-runtime object"),
-            fs::read(&explicit).expect("read explicit-cart object"),
-            "explicit cart changed {mode} output"
+            fs::read(&explicit).expect("read explicit-standalone object"),
+            "explicit standalone changed {mode} output"
         );
     }
 }
@@ -1642,6 +1643,7 @@ fn advanced_classic_codegen_sources_survive_the_api_migration() {
             .arg("modern")
             .arg("--backend")
             .arg("classic")
+            .args(["--runtime", "cart"])
             .arg("--codegen-source")
             .arg(codegen_source)
             .arg("--output")
@@ -1660,6 +1662,7 @@ fn advanced_classic_codegen_sources_survive_the_api_migration() {
             .arg("modern")
             .arg("--backend")
             .arg("classic")
+            .args(["--runtime", "cart"])
             .arg("--codegen-source")
             .arg(codegen_source)
             .arg("--emit-load")

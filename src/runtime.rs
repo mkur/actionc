@@ -2,13 +2,12 @@ use std::fmt;
 
 /// Selects where compiler/runtime support implementations come from.
 ///
-/// This is deliberately independent of the code-generation backend.  The
-/// cartridge remains the compatibility default until standalone coverage is
-/// complete enough for a separate default-change decision.
+/// Atari programs link standalone support by default, independently of
+/// the code-generation backend. Select ActionCart to use the cartridge ABI.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Runtime {
-    #[default]
     ActionCart,
+    #[default]
     Standalone,
 }
 

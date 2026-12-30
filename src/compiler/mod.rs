@@ -120,7 +120,7 @@ impl Default for CompileRequest {
             profile_explicit: false,
             backend: Backend::Classic,
             backend_explicit: false,
-            runtime: Runtime::ActionCart,
+            runtime: Runtime::default(),
             runtime_explicit: false,
             initial_error_handler_exits: None,
             integer_card_output: false,
@@ -166,14 +166,7 @@ impl CompileOptions {
     pub fn for_mode(mode: CompileMode) -> Self {
         Self {
             mode: Some(mode),
-            origin: None,
-            project_root: None,
-            module_paths: Vec::new(),
-            runtime: Runtime::ActionCart,
-            initial_error_handler_exits: None,
-            integer_card_output: false,
-            optimization_goal: None,
-            target: TargetId::Atari6502,
+            ..Self::default()
         }
     }
 
@@ -540,7 +533,7 @@ fn compile_request_from_options(options: &CompileOptions) -> CompileRequest {
         initial_error_handler_exits: options.initial_error_handler_exits,
         integer_card_output: options.integer_card_output,
         optimization_goal: options.optimization_goal,
-        runtime_explicit: options.runtime != Runtime::ActionCart,
+        runtime_explicit: options.runtime != Runtime::default(),
         target: options.target,
         target_explicit: options.target != TargetId::Atari6502,
         ..CompileRequest::default()
