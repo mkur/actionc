@@ -329,9 +329,26 @@ fn propose_filtered(
     selected: Option<&MirProgram>,
     shares: &fixed_sharing::Candidates,
 ) -> Option<MirProgram> {
+    let mut proposal = None;
+    requests(input,selected,shares,|index, bindings, reserved, handoff| {
+        let result=proposal.get_or_insert_with(||input.clone());
+        let r=&mut result.routines[index];
+        for slot in reserved { r.frame.reserve_named_lane(slot); }
+        r.frame.parameter_homes=Some(bindings);
+        r.frame.parameter_handoff=Some(handoff);
+        fixed_sharing::record(r, shares.get(&r.id).unwrap_or(&BTreeSet::new()));
+    });
+    proposal
+}
+
+pub(super) fn requests(
+    input: &MirProgram,
+    selected: Option<&MirProgram>,
+    shares: &fixed_sharing::Candidates,
+    mut request: impl FnMut(usize,Vec<MirParamBinding>,Vec<MirFixedZpSlot>,MirParamHandoff),
+) {
     let empty = BTreeSet::new();
     let addresses = ObjectAddressControl::new(input);
-    let mut proposal = None;
     'routines: for (index, routine) in input.routines.iter().enumerate() {
         // Already-elided homes have no storage saving to justify a new capture.
         if let Some(selected) = selected {
@@ -427,16 +444,8 @@ fn propose_filtered(
         if reserved.iter().any(|s| owned.contains(&s.0)) {
             continue;
         }
-        let result = proposal.get_or_insert_with(|| input.clone());
-        let r = &mut result.routines[index];
-        for slot in reserved {
-            r.frame.reserve_named_lane(slot);
-        }
-        r.frame.parameter_homes = Some(bindings);
-        r.frame.parameter_handoff = Some(facts.contract());
-        fixed_sharing::record(r, allowed);
+        request(index, bindings, reserved, facts.contract());
     }
-    proposal
 }
 
 fn direct_register_forward(

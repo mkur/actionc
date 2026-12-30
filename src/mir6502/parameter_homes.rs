@@ -19,6 +19,7 @@ mod locals;
 mod calls;
 mod cross_call;
 mod consolidation;
+mod inventory;
 pub(super) mod spills;
 mod handoff;
 #[cfg(test)]
@@ -79,6 +80,9 @@ pub(super) fn select_output(
     let shares = if config.enable_fixed_local_parameter_sharing && config.enable_parameter_home_selection {
         fixed_sharing::candidates(input, &initial.executable.program, &initial.executable.memory, trace)
     } else { Default::default() };
+    if trace.policy == super::selection::planning::Policy::Observe {
+        let _ = inventory::Requests::collect(&initial,config,&shares,origin,trace);
+    }
     let selected = if trace.transaction.is_some() {
         use super::selection::transaction::{Edit, Proposal};
         if trace.may_try(Edit::Placement)
@@ -207,15 +211,29 @@ fn propose_with_layout(
     input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
     mixed: bool, origin: u16, shares: &fixed_sharing::Candidates, trace: &super::trace::Trace,
 ) -> Option<MirProgram> {
+    let mut proposal = input.clone();
+    let mut changed = false;
+    leaf_requests(input,selected,memory,mixed,origin,shares,trace,|index, bindings| {
+        let routine=&mut proposal.routines[index];
+        install_bindings(routine, bindings);
+        fixed_sharing::record(routine, shares.get(&routine.id).unwrap_or(&BTreeSet::new()));
+        changed=true;
+    });
+    changed.then_some(proposal)
+}
+
+fn leaf_requests(
+    input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
+    mixed: bool, origin: u16, shares: &fixed_sharing::Candidates, trace: &super::trace::Trace,
+    mut request: impl FnMut(usize,Vec<MirParamBinding>),
+) {
     let addresses = ObjectAddressControl::for_home_placement(input);
     let buffers = std::cell::LazyCell::new(|| physical::buffer_zero_page(input));
     let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers, trace));
     let empty = BTreeSet::new();
-    let mut proposal = input.clone();
-    let mut changed = false;
     let layout = std::cell::LazyCell::new(|| super::materialize::MaterializeLayout::new(input, origin));
     let unproven = indirect_subtraction::unproven(selected, memory);
-    for routine in &mut proposal.routines {
+    for (index,routine) in input.routines.iter().enumerate() {
         let Some(actual) = selected.routines.iter().find(|r| r.id == routine.id) else {
             continue;
         };
@@ -237,12 +255,9 @@ fn propose_with_layout(
                 .then(|| register_bindings(routine)).flatten()
                 .or_else(|| zero_page::bindings(input, routine, actual, &addresses, &forbidden, allowed))
         {
-            install_bindings(routine, bindings);
-            fixed_sharing::record(routine, allowed);
-            changed = true;
+            request(index, bindings);
         }
     }
-    changed.then_some(proposal)
 }
 
 fn install_bindings(routine: &mut MirRoutine, bindings: Vec<MirParamBinding>) {

@@ -233,3 +233,23 @@ fn standalone_reservation_survives_earlier_and_later_requests() {
         assert!(!t.may_try(Edit::Core(Family::Captured)));
     }
 }
+
+#[test]
+fn standalone_home_inventory_observes_without_installing() {
+    let n=source("CARD FUNC Scan(BYTE POINTER p) WHILE p^ DO p==+1 OD RETURN(p)
+                   CARD FUNC Hold(CARD keep) Scan(1536) RETURN(keep+1)
+                   PROC Main() Hold(1) RETURN");
+    let cfg=Mir6502Config { enable_small_leaf_inlining:false,..Mir6502Config::optimized() };
+    let run=|policy| {
+        let session=Mir6502Trace::default();
+        let mut t=session.context();
+        t.planned=true;
+        t.policy=policy;
+        let output=mir::generate_request(&n, 0x41c7, &cfg, Runtime::Standalone, &t).unwrap();
+        (output,session.manifest()["work"].clone())
+    };
+    let (observed,work)=run(planning::Policy::Observe);
+    assert_eq!(observed,run(planning::Policy::Established).0);
+    assert!(work["planning_frame_requests"].as_u64().unwrap()>0);
+    assert!(work["planning_cross_requests"].as_u64().unwrap()>0);
+}
