@@ -9,6 +9,7 @@ use crate::runtime::Runtime;
 type Result = std::result::Result<preparation::PreparedProgram, Vec<MirDiagnostic>>;
 
 pub(super) mod transaction;
+use transaction::{Edit, Proposal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Family {
@@ -280,9 +281,13 @@ impl Driver {
             if !family.enabled(config) {
                 continue;
             }
+            trace.discovered(Edit::Core(family));
+            if !trace.may_try(Edit::Core(family)) {
+                continue;
+            }
             self.seed.replace(selected.prefix.clone());
             self.attempts.set(0);
-            let may_compete = family == Family::Copy
+            let may_compete = trace.transaction.is_none() && family == Family::Copy
                 && families.get(index + 1) == Some(&Family::Scalar)
                 && Family::Scalar.enabled(config);
             let prior = self.witnesses.borrow().len();
@@ -388,6 +393,7 @@ impl Driver {
         if !self.is_bounded() {
             return self.after(family, program, config, origin, runtime, report, trace);
         }
+        self.authorize(family, &program, trace)?;
         assert!(
             self.refinements.borrow_mut().insert(slot),
             "duplicate refinement {slot:?}"
@@ -408,6 +414,19 @@ impl Driver {
         )
     }
 
+    fn authorize(&self, family: Family, program: &MirProgram, trace: &Trace)
+        -> std::result::Result<(), Vec<MirDiagnostic>>
+    {
+        if trace.permit(|| {
+            let previous = &self.winner.as_ref().unwrap().choice.as_ref().unwrap().source;
+            Proposal::new(Edit::Core(family), previous, program)
+        }) {
+            Ok(())
+        } else {
+            Err(vec![MirDiagnostic::routine("<selection>", "complete comparison unavailable")])
+        }
+    }
+
     pub fn after(
         &self,
         family: Family,
@@ -426,6 +445,7 @@ impl Driver {
             }
             if family == Family::Inline {
                 verify::verify_program(&program, MirPhase::PreMaterialization)?;
+                self.authorize(family, &program, trace)?;
                 return self.fixed(
                     program,
                     config,
@@ -448,6 +468,7 @@ impl Driver {
             };
             self.attempts.set(attempt + 1);
             verify::verify_program(&program, MirPhase::PreMaterialization)?;
+            self.authorize(family, &program, trace)?;
             return self.fixed(program, config, origin, runtime, &trace.for_core(reason));
         }
         // Each nested selector owns its speculative replacements. Its first

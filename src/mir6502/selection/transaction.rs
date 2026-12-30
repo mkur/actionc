@@ -222,3 +222,37 @@ mod tests {
         }
     }
 }
+
+impl Trace {
+    /// Discovery only records that a selector has work. Eligibility and a
+    /// deterministic rank within that selector are decided before submission.
+    pub(in crate::mir6502) fn discovered(&self, edit: Edit) {
+        if self.transaction.is_some() {
+            self.event(
+                "proposal-discovery",
+                || serde_json::json!({"edit": format!("{edit:?}")}),
+            );
+        }
+    }
+
+    pub(in crate::mir6502) fn may_try(&self, edit: Edit) -> bool {
+        let Some(tx) = &self.transaction else {
+            return true;
+        };
+        if tx.available() {
+            return true;
+        }
+        self.count("budget_denials", 1);
+        self.event("proposal", || {
+            serde_json::json!({"edit":format!("{edit:?}"),
+            "outcome":"declined-before-expansion"})
+        });
+        false
+    }
+
+    pub(in crate::mir6502) fn permit(&self, make: impl FnOnce() -> Proposal) -> bool {
+        self.transaction
+            .as_ref()
+            .is_none_or(|tx| tx.admit(make(), self))
+    }
+}
