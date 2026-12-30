@@ -79,7 +79,18 @@ pub(super) fn select_output(
     let shares = if config.enable_fixed_local_parameter_sharing && config.enable_parameter_home_selection {
         fixed_sharing::candidates(input, &initial.executable.program, &initial.executable.memory, trace)
     } else { Default::default() };
-    let selected = if shares.is_empty() {
+    let selected = if trace.transaction.is_some() {
+        use super::selection::transaction::{Edit, Proposal};
+        if trace.may_try(Edit::Placement)
+            && let Some((proposal, stage)) = consolidation::inventory(
+                &initial, config, &resume.core.checkpoint.input.config, &shares, origin, trace)
+            && trace.permit(|| Proposal::new(Edit::Placement, &initial.input, &proposal))
+        {
+            try_proposal(nir, initial, resume, proposal, stage, config, origin, runtime, trace)
+        } else {
+            initial
+        }
+    } else if shares.is_empty() {
         select_placements(nir, initial, resume, config, origin, runtime, trace, None)
     } else {
         let alternative = SelectedPlacement {
