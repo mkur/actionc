@@ -331,12 +331,12 @@ crowding the active reference set.
   - [Zero-page allocation in six 6502 compilers](MIR6502_ZERO_PAGE_ALLOCATION_AUDIT.md)
     compares workspace reservations, calls, overflow and placement costs
     with the checks for moving parameters in actionc.
-  - [Proposed standalone zero-page allocation](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#proposed-decision-for-standalone-mir6502)
-    describes one program-wide pool, lifetime sharing across calls and
-    the conditions for choosing storage before late optimization.
-    The [implementation plan](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
-    starts with scratch and spills and qualifies the change on TN and
-    full Mr. Robot.
+  - [Standalone zero-page allocation](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
+    uses a shared pool and bottom-up placement before late optimization
+    for the standard standalone `-O2` preset. The
+    [implementation plan](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
+    and [release measurements](benchmarks/6502-zero-page-allocation/README.md)
+    cover TN and full Mr. Robot, including XEX sizes and VM cycles.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

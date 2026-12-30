@@ -1,7 +1,7 @@
 # One zero-page allocation for MIR6502
 
 30 December 2026 · Implementation plan · Modern Atari 6502 · Standalone only
-· [Design decision](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#proposed-decision-for-standalone-mir6502)
+· [Design decision](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
 · [Compiler audit](MIR6502_ZERO_PAGE_ALLOCATION_AUDIT.md)
 
 **Goal.** Reserve program-owned bytes once, allocate callees before
@@ -10,10 +10,14 @@ must use only the current request's MIR and its own final layout.
 
 The [first pass](../src/mir6502/parameter_homes/zero_page.rs) and
 [bottom-up traversal](../src/mir6502/parameter_homes/cross_call/chains.rs)
-already exist for parameter and local placement. Start with slice 1.
-Commit each slice separately. Keep the new policy private to standalone
-`-O2` until qualification. Keep default B, Strict and ordinary Estimated
-available as controls. Leave NIR, the ABI, runtime and public CLI unchanged.
+were the starting point for the eight slices below.
+
+**Completed.** The [qualified policy](benchmarks/6502-zero-page-allocation/README.md)
+is the default for standard standalone modern `-O2` requests with parameters,
+locals or calls. Custom pass settings, other goals and programs without
+such opportunities retain the established path. B, Strict and ordinary
+Estimated remain available as controls. NIR, the ABI, runtime and public
+CLI are unchanged.
 
 ## Milestone 1. Share reservations
 

@@ -1,6 +1,6 @@
 # Private zero-page homes in MIR6502
 
-## Proposed decision for standalone MIR6502
+## Decision for standalone MIR6502
 
 30 December 2026 · [Implementation plan](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md) · [Compiler audit](MIR6502_ZERO_PAGE_ALLOCATION_AUDIT.md) · [Current implementation](#current-implementation)
 
@@ -10,12 +10,19 @@ the object's first home. There is no previous inline address to preserve.
 The compiler must still honor every address the program can legitimately
 observe in the chosen layout.
 
-The [joint allocator](../src/mir6502/parameter_homes/inventory.rs) already
-collects program reservations and places parameters and locals bottom up.
-[Scratch](../src/mir6502/materialize/zp.rs) and
-[spills](../src/mir6502/parameter_homes/spills.rs) still collect their own
-reservations. Sharing one pool across all four consumers and finishing
-only the chosen layout are proposed changes.
+The [default selector](../src/mir6502/parameter_homes/initial.rs) uses
+this rule for the standard standalone modern `-O2` preset when the input
+has parameters, locals or calls. These can require named homes or
+cross-call spills. Custom pass configurations, other goals and inputs
+with none of those opportunities keep the established search. The
+private build controls `plan`, `strict` and `estimated` remain available.
+
+One immutable 256-bit mask per retained input supplies the
+[joint allocator](../src/mir6502/parameter_homes/inventory.rs),
+[scratch](../src/mir6502/materialize/zp.rs), local spills and
+[cross-call spills](../src/mir6502/parameter_homes/spills.rs). Independent
+trials that change the retained input collect their own masks. The selected
+input keeps its mask when procedure lowering installs the chosen homes.
 
 ### 1. Who owns each byte
 
@@ -85,21 +92,25 @@ found two useful controls. TN needed old inline locations for numeric
 buffers. Full Mr. Robot needed a relocated base to check indexed
 wraparound. A reservation mask alone resolves neither case.
 
-### What can retire
+### One late continuation
 
-For qualified initial allocations, retire these mechanisms.
+The initial path binds the selected core before late optimization. It
+does not finish an ordinary competitor, run a post-optimization placement
+trial or check hypothetical inline addresses. Resolve both retained and
+final instructions in the chosen image. Consult the complete storage
+inventory because a byte may still be allocated after its last access
+disappears. For actual moves, keep the old and new layout checks.
 
-- Separate reservation scans for parameters, locals, scratch and spills.
-- Finishing an ordinary image solely to compare packaged sizes.
-- Rebinding the finished program and replaying late passes.
-- Checking hypothetical inline addresses of private cells.
+On a failed binding, missing address or invalid final placement, discard
+the transaction and run checked Estimated once from the original verified
+NIR. The request keeps work counters and reports the checked result.
+The separate comparison tests still measure the ordinary competitor.
 
-Keep the checks for actual moves of observable storage.
-
-Before switching the default, compare standalone VM behavior, XEX
-size, cycles and whole-request compile time on TN and full Mr. Robot.
-Count every fallback and include its cost. Confirm that the successful
-path runs late optimization once.
+The [release measurements](benchmarks/6502-zero-page-allocation/README.md)
+show one late completion and no fallback for TN and full Mr. Robot.
+Their median compile times fell by 24.6% and 59.1% against the previous
+default. Their images grew by 11 and 30 bytes. See the same report for
+the VM cycle tradeoffs and the smaller gains relative to Estimated.
 
 ## Current implementation
 
@@ -206,7 +217,9 @@ For a native call, use typed MIR to compose the pool bytes used by argument
 setup, the callee and its descendants. A live value needs a home that
 survives the call. A value that dies before the call can release its byte
 after its last argument use. Entry requirements and result delivery still apply.
-When a proposed callee home takes a byte already used by scratch, apply the
+The initial allocator protects all assigned scratch lanes within a
+routine. A caller excludes them only for a value live across that call.
+The reference selector can instead displace scratch. In that case, apply the
 core allocator's first-free rule to find the replacement. Include those bytes
 in the callee's footprint before placing live values in its callers.
 Discovery and verification after expansion use the same byte conflicts and
@@ -310,9 +323,9 @@ earlier fixed reservation still fails verification.
 
 Discovery and final verification apply the same interference rule. After
 expansion and spill remapping, rebuild the proof from the final instructions,
-bindings and call contracts. Recheck explicit observations of the old inline
-addresses and the proposed ZP byte against both layouts. Keep the existing
-whole-image cost check and rollback. [Placement and replay](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#loop-carried-compiler-spills)
+bindings and call contracts. Check initial spills against the chosen layout.
+When relocating existing spills, check both the old inline addresses and
+the proposed ZP byte in both layouts and keep the whole-image cost check. [Placement and replay](MIR6502_UNEXPOSED_OBJECT_STORAGE_DESIGN.md#loop-carried-compiler-spills)
 
 The [spill placement implementation plan](archive/implementation-plans/mir6502/MIR6502_LIFETIME_AWARE_SPILL_PLACEMENT_IMPLEMENTATION_PLAN.md) covers cross-routine reuse first, followed by sharing within a frame and TN qualification.
 
@@ -369,7 +382,8 @@ Pool availability admits a home without a separate trial against its inline
 version. When eligible objects compete for the same bytes, prefer placements that
 save more at executed uses, including repeated accesses in loops. Count
 argument capture, spills, reloads and any call protection in that comparison.
-Use the existing whole-image cost check on the resulting layout. Qualify the
+Use estimates for initial placement and the whole-image cost check for
+the reference relocation selector. Qualify the
 policy with final home maps, packaged image bytes and VM cycles on the same
 workload for each runtime. For an inline fallback, report the live call,
 reservation or competing home that exhausted the usable slots. Measure

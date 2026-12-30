@@ -232,13 +232,9 @@ impl Trace {
         Self { edit: Some(edit), ..self.clone() }
     }
 
-    pub(super) fn output_request(&self, runtime: crate::runtime::Runtime, config: &super::Mir6502Config) -> Self {
+    pub(super) fn output_request(&self, runtime: crate::runtime::Runtime, initial_zp: bool) -> Self {
         let mut context = self.for_runtime(runtime);
-        if option_env!("ACTIONC_MIR6502_SELECTION") == Some("pool")
-            && runtime == crate::runtime::Runtime::Standalone && config.enable_peepholes
-            && config.enable_parameter_home_selection
-            && config.optimization_goal == crate::compiler::OptimizationGoal::Balanced
-        {
+        if context.planned && initial_zp {
             context.initial_zp = true;
             context.policy = super::selection::planning::Policy::Estimated;
         }

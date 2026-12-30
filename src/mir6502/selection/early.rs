@@ -388,3 +388,18 @@ fn standalone_initial_zp_full_requests() {
         eprintln!("{name} initial XEX {}", crate::codegen::format_load_file(&out).len());
     });
 }
+
+#[test]
+fn standalone_initial_zp_only_for_the_qualified_preset() {
+    use mir::parameter_homes::initial::eligible;
+    let (n, custom) = example();
+    let mut cfg = Mir6502Config::optimized();
+    assert!(eligible(&n, &cfg));
+    assert!(!eligible(&n, &custom));
+    let no_homes = super::transaction_tests::source("BYTE x=$E4 PROC Main() x==+1 RETURN");
+    assert!(!eligible(&no_homes, &cfg));
+    for goal in [crate::compiler::OptimizationGoal::Size, crate::compiler::OptimizationGoal::Speed] {
+        cfg.optimization_goal = goal;
+        assert!(!eligible(&n, &cfg));
+    }
+}

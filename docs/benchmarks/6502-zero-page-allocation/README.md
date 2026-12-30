@@ -44,8 +44,11 @@ measured cycles. The hashes differ because the private addresses changed.
 **Scope.** The broad experimental switch also changed a custom configuration
 that disables inlining and suppressed loop rotation for a program with
 no parameter, local or call. These failed two standalone integration
-checks. Retain the established selector for custom pass configurations
-and for inputs with no placement opportunity. Keep the existing tests.
+checks. The final default uses the standard standalone modern `-O2`
+preset with parameters, locals or calls. Other configurations retain the
+established selector. Both failed checks then passed without changing
+their expectations. The default release build reproduced both measured
+Pool XEX files, listings, diagnostics and recorded work counts.
 
 ## Method
 
@@ -119,4 +122,12 @@ the published CSVs untouched.
 ```sh
 cargo test --locked --lib standalone_initial_zp_applications -- --ignored --nocapture
 python3 docs/benchmarks/6502-zero-page-allocation/study.py build timed audit vm
+```
+
+To verify adoption, keep these captures and use the checkout with the
+new default. Leave `ACTIONC_MIR6502_SELECTION` unset.
+
+```sh
+cargo build --locked --release --lib --bin actionc --bin actionc-emit
+python3 docs/benchmarks/6502-zero-page-allocation/study.py verify
 ```

@@ -21,6 +21,8 @@ ENV = {k: v for k, v in os.environ.items() if not k.startswith("ACTIONC_")}
 
 
 def release(policy):
+    if policy == "default":
+        return Path("target/release").resolve()
     return WORK / policy / "target/release"
 
 
@@ -214,6 +216,26 @@ def vm():
         raise ValueError("VM qualification failed")
 
 
+def verify_default():
+    """Compare the unconfigured build with the already measured Pool compiler."""
+    for case in CASES:
+        def artifact(policy):
+            directory = folder(policy, case)
+            image, listing = directory / "check.xex", directory / "check.asm"
+            result = sp.run([release(policy) / "actionc", *args(case), "--listing", listing,
+                             "-o", image], check=True, env=ENV, capture_output=True)
+            return image.read_bytes(), listing.read_bytes(), result.stderr
+        run(case, "default", warm=True)
+        reference = folder("pool", case)
+        actual = artifact("default")
+        if actual != artifact("pool") or actual[0] != (reference / "xex").read_bytes():
+            raise ValueError(f"{case} changed output, listing or diagnostics")
+        counts = work(case, "default")
+        if counts != work(case, "pool") or counts["zp_verified_images"] != 1 or counts["zp_fallbacks"]:
+            raise ValueError(f"{case} changed work")
+        print(case, len(actual[0]), sha256(actual[0]).hexdigest(), flush=True)
+
+
 if __name__ == "__main__":
     for phase in sys.argv[1:] or ["build", "timed", "audit", "vm"]:
-        {"build": builds, "timed": timed, "audit": audit, "vm": vm, "report": report}[phase]()
+        {"build": builds, "timed": timed, "audit": audit, "vm": vm, "report": report, "verify": verify_default}[phase]()
