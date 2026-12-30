@@ -14,6 +14,7 @@ pub(super) mod graph;
 mod region;
 mod inventory;
 mod work;
+mod interface;
 mod deferred;
 use transaction::{Edit, Proposal};
 

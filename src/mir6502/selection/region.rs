@@ -166,6 +166,7 @@ impl Driver {
         trace.count("regional_verified_pairs", 1);
         let old = Summaries::analyze_for_rewriting(winner);
         let new = Summaries::analyze_for_rewriting(&output);
+        if trace.counting() { super::interface::publish(&output, origin, &new, trace); }
         old.contracts_preserved_by(&output, &new).ok()?;
         if !old.entry_inputs_preserved_by(&output, &new) {
             return None;
