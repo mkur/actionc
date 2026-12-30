@@ -160,6 +160,12 @@ against the current program. It gives no global optimality guarantee.
 
 ### Scalar leaf inlining
 
+This section describes the implemented policy. The [proposed standalone
+`-O2` revision](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#profitability-policies)
+would apply balanced timing thresholds to estimates before allocation.
+It retains eligibility, safety checks and growth limits. Final execution
+costs would inform benchmark qualification without reopening placement.
+
 Keep [eligibility and caller checks](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining),
 including typed `Auto` and `Prefer` facts. `INLINE` remains a preference
 under all goals. Requested sites retain priority and their eligibility

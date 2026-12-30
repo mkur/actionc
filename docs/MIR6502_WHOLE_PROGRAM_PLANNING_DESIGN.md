@@ -4,6 +4,12 @@
 · [Implementation plan](MIR6502_WHOLE_PROGRAM_PLANNING_IMPLEMENTATION_PLAN.md)
 · [Qualification and default decision](benchmarks/6502-whole-program-planning/README.md)
 
+The [revised procedure design](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#order-of-decisions)
+updates the decision order for standard standalone `-O2`. It settles
+call choices before allocating homes and reserves a second build for
+checked recovery. The comparison policy below describes the earlier
+experiment.
+
 **Plan calls and storage together, decide independent rewrites in the
 affected routines, and normally build one program.** Reserve a second
 complete build for a decision that genuinely needs two linked results.

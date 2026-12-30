@@ -73,6 +73,12 @@ the assignments, run late optimization once and verify the resulting
 instructions, lifetimes and physical addresses. A late rewrite that
 needs an occupied byte must preserve its owner or be declined.
 
+The [proposed procedure order](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#order-of-decisions)
+gives the allocator the graph after inlining and freezes homes before
+instruction selection. A removed call changes which values need storage
+across calls. Its estimated cycle saving imposes no placement constraint.
+Keep checks for affected callers, lifetimes, scratch and physical addresses.
+
 This changes the [current size rule](../src/mir6502/preparation.rs#L206-L209).
 An estimate can choose a larger XEX. Compare final sizes against the
 existing compiler during qualification instead of requiring a second
@@ -105,6 +111,11 @@ On a failed binding, missing address or invalid final placement, discard
 the transaction and run checked Estimated once from the original verified
 NIR. The request keeps work counters and reports the checked result.
 The separate comparison tests still measure the ordinary competitor.
+
+Today [binding](../src/mir6502/preparation/leaf.rs#L204-L208) can also fail
+when replay cannot confirm a previous inline timing estimate. Under the
+[revised recovery rule](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#work-limits-and-recovery)
+that uncertainty alone cannot trigger the checked retry.
 
 The [release measurements](benchmarks/6502-zero-page-allocation/README.md)
 show one late completion and no fallback for TN and full Mr. Robot.
