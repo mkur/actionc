@@ -68,6 +68,10 @@ alongside placement. The [focused checks](benchmarks/6502-whole-program-planning
 also expose lost scalar, inline and loop wins. These results leave the
 work limits and the public compiler interface unchanged.
 
+The [procedure compilation proposal](MIR6502_PROCEDURE_COMPILATION_DESIGN.md)
+plans calls and mandatory reservations early, prices optional homes
+from symbolic instructions and tracks which facts each caller uses.
+
 ## What the two-build experiment taught us
 
 The [standalone qualification](benchmarks/6502-selection-and-layout/README.md#standalone-qualification)
