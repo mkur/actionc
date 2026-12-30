@@ -16,6 +16,18 @@ for evidence, priority and the conditions for reopening release triage.
   multiple origins. Keep further jump sharing deferred until a program
   needs the space.
 
+## MIR6502 SArgs specialization
+
+Further work is deferred. The [current selector](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
+chooses between generic, loop, unrolled and direct capture across the
+linked program. Standalone builds with initial zero-page placement reuse
+one layout solve and encode only the winner.
+
+When revisiting this, use standalone `-O2` traces to identify why programs
+retain the generic helper. Measure linked bytes, execution cycles and
+compile time before expanding eligibility. The [TN assembly audit](#mir6502-tn-assembly-audit-for-sargs-specialization)
+tracks sample-specific annotation work separately.
+
 ## MIR6502 TN assembly audit for SArgs specialization
 
 Deferred. At `dcd3fe2c`, standalone TN at `-O2` still uses generic `SArgs`
