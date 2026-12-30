@@ -55,6 +55,11 @@ same policies with fresh analysis. The
 records coverage. The remaining code quality and timing gates for
 changing the compiler default still apply.
 
+The [persistent analysis and rebinding proposal](MIR6502_PERSISTENT_PROCEDURE_ANALYSIS_AND_REBINDING_DESIGN.md)
+extends this boundary to historical rewrite inputs and source homes.
+It separates the evidence needed to retain a lowered routine from the
+evidence needed to rebind an operand in a selected block.
+
 ## What the experiment exposed
 
 In the [earlier placement-first experiment](benchmarks/6502-whole-program-planning/README.md),

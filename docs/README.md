@@ -313,6 +313,12 @@ crowding the active reference set.
     and [standalone measurements](benchmarks/6502-incremental-rewrite-validation/README.md)
     separate the effects of pointer proofs, immutable history sharing
     and register-copy validation.
+  - [Persistent procedure analysis and incremental rebinding](MIR6502_PERSISTENT_PROCEDURE_ANALYSIS_AND_REBINDING_DESIGN.md)
+    proposes retaining callee facts for frozen MIR and reusing lowering
+    and instruction forms when storage moves. Each stage must justify
+    reuse against the new binding.
+    The [implementation plan](MIR6502_PERSISTENT_PROCEDURE_ANALYSIS_AND_REBINDING_IMPLEMENTATION_PLAN.md)
+    separates the measurements and qualification of each change.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
