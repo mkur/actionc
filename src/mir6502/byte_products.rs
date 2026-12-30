@@ -979,3 +979,30 @@ pub(super) mod tests {
         }
     }
 }
+
+/// Resolve a source opportunity against the actual helper boundary. An
+/// arbitrary multiply or an unrelated captured literal cannot occupy a slot.
+pub(super) fn estimate(
+    source: Option<&MirProgram>, image: &MirProgram, sites: &[RoutineId],
+    config: &Mir6502Config, trace: &Trace,
+) -> Option<(Vec<RoutineId>, i64)> {
+    let calls: Vec<_> = image.routines.iter().filter(|r| sites.contains(&r.id))
+        .flat_map(|r| r.blocks.iter().flat_map(|b| &b.ops)
+            .filter(|op| matches!(op, MirOp::RuntimeHelper { helper: MirRuntimeHelper::Mul, .. }))
+            .map(move |_| r.id)).collect();
+    if !calls.is_empty() {
+        // At most one redundant high-byte immediate per widened input.
+        // Do not assume the previous implementation disappears.
+        let bytes = 2 * calls.len() as i64;
+        return Some((calls, bytes));
+    }
+    let input = source?;
+    if config.enable_constant_byte_products &&
+        let Ok(group) = factors::group(image, MirRuntimeHelper::MulByte) {
+        return Some((group.sites.iter().map(|s| s.0).collect(), group.sites.len() as i64 * 2));
+    }
+    if config.enable_inline_byte_products && let Ok(plan) = inline::propose(input,image,trace) {
+        return Some((plan.sites.iter().map(|s| s.owner).collect(), plan.sites.len() as i64 * 3));
+    }
+    None
+}

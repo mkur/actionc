@@ -62,16 +62,16 @@ pub(super) fn select_output(
     trace: &super::trace::Trace,
 ) -> (Executable, Option<Arc<MirProgram>>) {
     if !config.enable_peepholes {
-        trace.linked_offers(&baseline, config);
+        trace.linked_offers(&baseline, None, config);
         return (baseline, None);
     }
     let Some(resume) = resume else {
-        trace.linked_offers(&baseline, config);
+        trace.linked_offers(&baseline, None, config);
         trace.skipped("parameter-homes", "no-current-checkpoint");
         return (baseline, None);
     };
     if !super::analysis::storage_ownership::local_aliases_bounded(&resume.core.checkpoint.input.program) {
-        trace.linked_offers(&baseline, config);
+        trace.linked_offers(&baseline, None, config);
         trace.skipped("parameter-homes", "local-alias-extent-unresolved");
         return (baseline, None);
     }
@@ -100,7 +100,7 @@ pub(super) fn select_output(
                 .find(|a| a.id == b.id).map(|a| inventory::benefit(&initial.input, a, b))).sum();
             trace.offer(Edit::Placement, changed.iter().map(|r| r.id), Some(gain), None);
         }
-        trace.linked_offers(&initial.executable, config);
+        trace.linked_offers(&initial.executable, Some(input), config);
         if let Some(image) = trace.compare_group(nir, resume, config, origin, runtime) {
             return (image, None);
         }

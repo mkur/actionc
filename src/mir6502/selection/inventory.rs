@@ -68,7 +68,12 @@ impl Trace {
             });
     }
 
-    pub(in crate::mir6502) fn linked_offers(&self, reference: &Executable, config: &Mir6502Config) {
+    pub(in crate::mir6502) fn linked_offers(
+        &self,
+        reference: &Executable,
+        input: Option<&super::MirProgram>,
+        config: &Mir6502Config,
+    ) {
         if !self.collecting() {
             return;
         }
@@ -106,7 +111,19 @@ impl Trace {
         let inventory = &self.transaction.as_ref().unwrap().inventory;
         inventory.closed.set(true);
         let mut requests = inventory.requests.borrow_mut();
-        requests.retain(|p| {
+        requests.retain_mut(|p| {
+            if p.edit == Edit::Product {
+                let Some((mut sites, bytes)) =
+                    crate::mir6502::byte_products::estimate(input, program, &p.sites, config, self)
+                else {
+                    self.skipped("byte-products", "no-matching-linked-site");
+                    return false;
+                };
+                sites.sort_unstable();
+                sites.dedup();
+                p.sites = sites;
+                p.bytes = Some(bytes);
+            }
             p.sites
                 .iter()
                 .all(|id| program.routines.iter().any(|r| r.id == *id))
