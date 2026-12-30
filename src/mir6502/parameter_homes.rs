@@ -22,6 +22,8 @@ mod calls;
 mod cross_call;
 mod consolidation;
 mod inventory;
+#[cfg(test)]
+pub(super) mod early;
 pub(super) mod spills;
 mod handoff;
 #[cfg(test)]

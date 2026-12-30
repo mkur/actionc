@@ -4,6 +4,7 @@ use super::*;
 use crate::mir6502::{Mir6502Config, selection::graph::Calls, trace::Trace};
 use std::collections::BTreeMap;
 
+#[cfg_attr(test, derive(PartialEq))]
 pub(super) struct Frame {
     pub bindings: Vec<MirParamBinding>,
     pub handoff: Option<MirParamHandoff>,
@@ -24,16 +25,35 @@ impl Requests {
         origin: u16,
         trace: &Trace,
     ) -> Self {
-        let input = &selected.input;
         let actual = &selected.executable;
+        Self::collect_from(
+            &selected.input,
+            &actual.program,
+            Some(&actual.memory),
+            config,
+            shares,
+            origin,
+            trace,
+        )
+    }
+
+    pub(super) fn collect_from(
+        input: &MirProgram,
+        program: &MirProgram,
+        memory: Option<&MirPhysicalMemory>,
+        config: &Mir6502Config,
+        shares: &fixed_sharing::Candidates,
+        origin: u16,
+        trace: &Trace,
+    ) -> Self {
         let calls = Calls::collect(input);
         let mut frames = BTreeMap::new();
         let mut cross = BTreeSet::new();
         if config.enable_parameter_home_selection {
             leaf_requests(
                 input,
-                &actual.program,
-                Some(&actual.memory),
+                program,
+                memory,
                 config.enable_zp_home_lifetimes,
                 origin,
                 shares,
@@ -52,7 +72,7 @@ impl Requests {
             if config.enable_parameter_argument_handoff {
                 handoff::requests(
                     input,
-                    Some(&actual.program),
+                    Some(program),
                     shares,
                     |i, bindings, reserved, contract| {
                         frames.entry(input.routines[i].id).or_insert(Frame {
@@ -71,7 +91,7 @@ impl Requests {
                         r,
                         true,
                         config.enable_zp_home_lifetimes,
-                        Some(&actual.program),
+                        Some(program),
                         config.acyclic_call_homes_enabled() && config.enable_zp_home_lifetimes,
                     );
                     if allowed.is_ok() {

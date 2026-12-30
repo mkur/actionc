@@ -290,3 +290,36 @@ fn standalone_early_placement_requires_a_current_checkpoint() {
             .is_none()
     );
 }
+
+#[test]
+#[ignore = "uses the two standalone captures"]
+fn standalone_early_placement_dependencies() {
+    super::fixed::workload::applications(|name, nir, config, origin| {
+        let (control, output) = capture(nir, config, origin);
+        let facts = |study: &Study| {
+            let trial = study.winner().unwrap();
+            mir::parameter_homes::early::dependencies(
+                &trial.ordinary,
+                trial.choice.checkpoint.resolved(),
+                config,
+                origin,
+            )
+        };
+        let observed = facts(&control);
+        let journal = mir::trace::Mir6502Trace::new(mir::trace::TraceOptions {
+            max_bytes: 0,
+            ..Default::default()
+        });
+        let (again, out, _) =
+            execute(nir, config, origin, Study::default(), journal.context()).unwrap();
+        let before = journal.manifest();
+        assert_eq!(facts(&again), observed);
+        assert!(
+            out == output
+                && again.winner().unwrap().choice.proposal
+                    == control.winner().unwrap().choice.proposal
+        );
+        assert_eq!(journal.manifest(), before);
+        eprintln!("dependencies {name} {observed}");
+    });
+}

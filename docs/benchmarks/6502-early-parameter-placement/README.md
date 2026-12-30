@@ -147,3 +147,32 @@ For the two VM checks link the release library as in the
 `standalone_selected_full_frame` with `--ignored --exact --nocapture`,
 `ACTIONC_TN_HOME_CYCLES=1` and `ACTIONC_SELECTION_IMAGE` pointing to the
 corresponding `Forecast/O2` case directory.
+
+## Inputs to discovery
+
+The [dependency comparison](../../../src/mir6502/parameter_homes/early.rs)
+uses the selected core without a map, the finished ordinary program without
+a map and the same finished program with its real map. It runs after
+selection with its own observer. A truncated journal and a disabled
+journal gave identical decisions, counts of observed differences and
+outputs. Reading these facts left the original journal unchanged.
+
+| Fact | Available at selection | What may still change |
+|---|---|---|
+| Identity and exposure | Checkpoint input, ABI, typed slots, aliases, helper set, source reservations and address control | A selected input must still match its checkpoint exactly. |
+| Captures and handoffs | Canonical stores and terminal consumption on the retained input | Late cleanup can erase an entry store which rebinding must restore. A proved handoff ends its lifetime at consumption. |
+| Calls and scratch | Resolved helper invocations, actual entry writes, spill accesses, live lanes and callee summaries | Rewrites change call sites and conflicts. Score accesses and displaced scratch on the actual program being queried. An unknown peak gives no tie break. |
+| Machine and numeric observations | Fixed addresses, decoded operands and known buffers | Symbolic operands, code locations and old inline addresses can require a physical map. Unknown indirect subtraction destinations are excluded. |
+| Fixed-local sharing | Source identities and fixed lanes | Sharing checks both expansions and residual ranges. Defer when this option is enabled. |
+| Cost and safety | Relative price estimates and preliminary placement | Entering homes, relocation, residence, total layout and strict savings still require evidence. |
+
+Late rewrites changed 13 routines on TN and 24 on the game. Neither
+application changed its entry parameter stores, helper calls, spill
+inventory or zero-page allocation lists. Neither needed a restored
+write, spill-only placement or unresolved indirect subtraction exclusion.
+Fixed sharing was disabled. The whole-program pressure estimate was
+unknown in both cases. TN had 500 numeric ranges before supplying the
+ordinary map and 514 afterwards. The game had 460 in all three views.
+These are counts including duplicates. Neither transition changed any
+leaf request, handoff request or cross-call admission. Final assignment
+and ranking are separate checks.

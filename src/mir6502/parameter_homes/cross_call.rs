@@ -61,7 +61,7 @@ pub(super) fn propose_with_scope(
 // cleanup. A missing store in the selected image does not free its destination
 // for a caller whose value is live across that expansion. Keep this footprint
 // local to planning. ABI self-copies and register-only lanes have no store.
-fn resumed_captures(selected: &MirProgram) -> BTreeMap<RoutineId, BTreeSet<u8>> {
+pub(super) fn resumed_captures(selected: &MirProgram) -> BTreeMap<RoutineId, BTreeSet<u8>> {
     let mut writes = BTreeMap::<_, BTreeSet<_>>::new();
     for r in &selected.routines {
         if r.abi != MirRoutineAbi::Action || r.frame.parameter_homes.is_none()

@@ -124,7 +124,7 @@ lowering, plan, executable, map, proof or acceptance flag to the builder.
 3. Replay [inline path checks](../src/mir6502/materialize/inlining_replay.rs)
    and run the existing late optimization, cleanup, preservation and
    finalization sequence on the bound program with fresh history.
-   Verify [installation](../src/mir6502/parameter_homes/inventory.rs#L239)
+   Verify [installation](../src/mir6502/parameter_homes/inventory.rs#L259)
    and physical residence. Preserve the pairing of the placed input and
    executable through products, outlining, branch sharing and rotation.
    Do not submit placement again.
@@ -199,7 +199,7 @@ many saved bytes each case represents.
 | Can moving storage change an observation? | Known absolute accesses, mandatory reservations and explicit machine effects | Observations of the old inline addresses and the new homes in their respective layouts |
 | Will the assignment win? | Estimated access savings and pressure | Compatible routine inventory and proof of a strict packaged saving |
 
-Use the [joint inventory](../src/mir6502/parameter_homes/inventory.rs#L188)
+Use the [joint inventory](../src/mir6502/parameter_homes/inventory.rs#L208)
 and [cross-call analysis](../src/mir6502/parameter_homes/cross_call.rs#L95)
 to identify precisely which queries consume the finished program or
 map. For example, a store removed by late cleanup can reappear when
