@@ -442,7 +442,9 @@ existing checks. A moved access can alias another object even when no
 instruction changes width. Resolve historical accesses on the entering
 map and replacement accesses on the new map. Replay earlier witnesses
 and run [private-store cleanup](MIR6502_LATE_CLEANUP_DESIGN.md) after the
-last consumer. The checked writer must agree with the selected forms.
+last consumer. The [incremental validation proposal](MIR6502_INCREMENTAL_REWRITE_VALIDATION_DESIGN.md)
+defines when a prior replay can establish the same obligation on a
+later layout. The checked writer must agree with the selected forms.
 
 ### Carry register values across blocks
 

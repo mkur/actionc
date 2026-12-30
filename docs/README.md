@@ -307,6 +307,12 @@ crowding the active reference set.
     and [standalone measurements](benchmarks/6502-incremental-callee-analysis/README.md)
     for shared winners, changed callers, Fixed replay and the decision
     to enable reuse in Strict and Estimated.
+  - [Incremental validation of late rewrites](MIR6502_INCREMENTAL_REWRITE_VALIDATION_DESIGN.md)
+    proposes reusing successful proofs across layout changes, starting
+    with fixed pointer pairs and register copies.
+    The [implementation plan](MIR6502_INCREMENTAL_REWRITE_VALIDATION_IMPLEMENTATION_PLAN.md)
+    separates proof reuse from history sharing and measures each change
+    against fresh validation.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
