@@ -4,6 +4,10 @@
 · [Time audit](benchmarks/6502-standalone-time-reaudit/README.md)
 · [Query counts](benchmarks/6502-standalone-time-reaudit/queries.csv)
 
+**Completed.** [Standalone qualification](benchmarks/6502-local-reaching-definitions/README.md)
+confirmed 4 solves on TN and 47 on full Mr. Robot. Local lookup is
+enabled by default. The paired median savings were 189.6 and 87.7 ms.
+
 **Goal.** Answer a rewrite's question about one temporary byte by
 finding its last definition before the use in the same reachable block.
 Build the existing whole-routine solution on the first unresolved query.
@@ -21,7 +25,7 @@ any difference before attributing a speedup to the change.
 ## 1. Put the four queries behind the snapshot
 
 Route [unique definition and reachability](../src/mir6502/rewrite/context.rs#L246)
-and [availability and dead-after checks](../src/mir6502/rewrite/context.rs#L428)
+and [availability and dead-after checks](../src/mir6502/rewrite/context.rs#L426)
 through [PreHomeAnalysisSnapshot](../src/mir6502/analysis/prehome.rs).
 Both reachability callers should use the same helper. Initially delegate
 to the existing lazy solver. Keep its full-state API and independent
@@ -33,8 +37,8 @@ use need not dominate it. Keep the existing snapshot lifetime and avoid
 forcing the routine-wide use-def index or other unrelated analyses.
 
 **Check** the [snapshot tests](../src/mir6502/analysis/prehome_tests.rs),
-[solver tests](../src/mir6502/analysis/reaching_defs.rs#L327) and
-[rewrite proofs](../src/mir6502/rewrite/context.rs#L1118). Reproduce
+[solver tests](../src/mir6502/analysis/reaching_defs.rs#L367) and
+[rewrite proofs](../src/mir6502/rewrite/context.rs#L1114). Reproduce
 the audited query and solve counts with the control build.
 
 ## 2. Compare local answers with the solver
@@ -48,7 +52,7 @@ and check reachability.
    terminator, start at the last operation. An entry query observes the
    incoming state before parameter definitions, so use the solver.
 2. Take the nearest write to the requested byte using the same
-   [logical temporary effects](../src/mir6502/analysis/reaching_defs.rs#L102)
+   [logical temporary effects](../src/mir6502/analysis/reaching_defs.rs#L136)
    as the solver. A full write defines both lanes. A byte write kills
    only its lane. If no operation matches, check the block parameters
    using their declared widths.

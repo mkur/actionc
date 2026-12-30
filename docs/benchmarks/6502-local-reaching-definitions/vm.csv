@@ -1,0 +1,5 @@
+case,policy,passed,panels,swap,copy,play,draw
+tn-standalone,solver,True,639458,874/874,35791/234339,,
+tn-standalone,local,True,639458,874/874,35791/234339,,
+robot-full,solver,True,,,,3669,9206
+robot-full,local,True,,,,3669,9206

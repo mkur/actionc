@@ -78,7 +78,7 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
         site: MirSite,
         lane: MirTempLane,
     ) -> Result<BTreeSet<MirDefSite>, MirReachingDefinitionError> {
-        let local_first = matches!(option_env!("ACTIONC_LOCAL_REACHING"), Some("local"));
+        let local_first = matches!(option_env!("ACTIONC_LOCAL_REACHING"), None | Some("local"));
         #[cfg(test)]
         let local_first = study::query(local_first);
         if local_first
