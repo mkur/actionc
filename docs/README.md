@@ -319,6 +319,10 @@ crowding the active reference set.
     and [standalone measurements](benchmarks/6502-persistent-procedure-analysis/README.md)
     explain which facts survive and why source-home borrowing, local
     lowering reuse and operand rebinding remain experimental.
+  - [Standalone compiler costs](benchmarks/6502-standalone-cost/README.md)
+    compares linked NIR, basic emission, local optimizations and Estimated
+    on TN and the full Mr. Robot game. It measures the work repeated
+    after parameter placement and checks how the larger images run.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

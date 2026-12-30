@@ -1,0 +1,9 @@
+case,stage,samples,linked_nir,placement_resume,placement_rebind,placement_other,core,late,cleanup,other_materialization,other_backend,other
+tn-standalone,frontend,3098,2498,0,0,0,0,0,0,0,0,600
+tn-standalone,basic,3410,631,0,0,0,2474,0,0,36,109,160
+tn-standalone,local,3470,597,0,0,0,2596,0,0,33,98,146
+tn-standalone,estimated,3478,79,1181,477,170,497,312,228,489,23,22
+robot-full,frontend,3411,3166,0,0,0,0,0,0,0,0,245
+robot-full,basic,3758,1781,0,0,0,1630,0,0,87,123,137
+robot-full,local,3438,1573,0,0,0,1565,0,0,75,105,120
+robot-full,estimated,4447,425,989,438,167,447,574,267,1080,36,24
