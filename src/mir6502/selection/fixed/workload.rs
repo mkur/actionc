@@ -459,3 +459,65 @@ impl ReplayInputs {
         );
     }
 }
+
+fn ordered_replay(input: &NirProgram, cfg: &Mir6502Config, origin: u16) {
+    use mir::late_cleanup::preservation::validation::Mode;
+    let run = |mut t: Trace, requests: ReplayInputs| {
+        let fresh = requests.fresh;
+        t.initial_zp = true;
+        t.ordered = true;
+        t.planned = true;
+        t.policy = planning::Policy::Estimated;
+        let mut tx = super::super::transaction::Transaction::default();
+        let validation = std::sync::Arc::get_mut(&mut tx.validation).unwrap();
+        validation.mode = if fresh { Mode::Fresh } else { Mode::Reuse };
+        validation.fixed.lock().unwrap().replace(Default::default());
+        tx.replay.replace(Some(requests));
+        t.transaction = Some(std::rc::Rc::new(tx));
+        // No recovery here. A failed qualification must be visible.
+        let out = mir::run_request(input, origin, cfg, Runtime::Standalone, &t).unwrap();
+        let tx = t.transaction.as_ref().unwrap();
+        assert!(tx.inline.borrow().is_empty() && tx.procedures.borrow().is_none());
+        let validation = tx.validation.fixed.lock().unwrap().take().unwrap();
+        let replay = tx.replay.take().unwrap();
+        (out, validation, replay)
+    };
+    let (control, observations, requests) = run(Trace::disabled(), ReplayInputs::default());
+    assert_eq!(requests.queue.iter().filter(|i| matches!(i.step, Step::Assign(..))).count(), 1);
+    assert!(!requests.queue.iter().any(|i| matches!(i.step, Step::Expand(..))));
+    for limit in [0, 512 << 20] {
+        let session = Mir6502Trace::new(mir::trace::TraceOptions {
+            max_bytes: limit, routines: vec!["r0".into()], ..Default::default()
+        });
+        let (expected, observed, recorded) = run(session.context(), ReplayInputs::default());
+        observations.compare(&observed);
+        assert!(requests.queue == recorded.queue);
+        assert!(control == expected);
+        let work = &session.manifest()["work"];
+        for key in ["form_selection_passes", "plan_layout_solves", "byte_encodings", "zp_verified_images"] {
+            assert_eq!(work[key], 1, "{key}");
+        }
+    }
+    let (actual, observed, unused) = run(Trace::disabled(), requests.fresh());
+    assert!(unused.queue.is_empty());
+    observations.compare(&observed);
+    assert!(control == actual, "changed code, maps, relocations or listing");
+}
+
+#[test]
+fn standalone_ordered_fixed_inputs() {
+    let input = super::super::transaction_tests::source(
+        "BYTE input=$600,output=$601 INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
+         PROC Main() output=Map(input) output=Map(output) RETURN",
+    );
+    ordered_replay(&input, &Mir6502Config::optimized(), 0x41c7);
+}
+
+#[test]
+#[ignore = "uses both standalone applications and original packed graphics"]
+fn standalone_ordered_fixed_workloads() {
+    applications(|name, input, cfg, origin| {
+        eprintln!("checking {name}");
+        ordered_replay(input, cfg, origin);
+    });
+}

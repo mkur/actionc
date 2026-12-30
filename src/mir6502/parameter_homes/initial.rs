@@ -147,8 +147,28 @@ pub(in crate::mir6502) fn choose(
         let placed = chosen.is_some();
         #[cfg(test)]
         trace.inject_failure("symbolic")?;
+        let program = prefix.program;
+        #[cfg(test)]
+        let program = {
+            let input = chosen.as_deref().unwrap_or(&checkpoint.input.program);
+            if trace.fixed_assignment(input, &checkpoint.input, origin) {
+                let mut fixed = checkpoint.input.clone();
+                fixed.program = input.clone();
+                // Recreate the inventory and lower the same assigned program
+                // without the production prefix, transaction or form cache.
+                let mut fresh_trace = Trace::disabled();
+                fresh_trace.initial_zp = true;
+                let fresh = preparation::resume_resolved(
+                    None, fixed, origin, runtime, &fresh_trace, false,
+                )?;
+                assert!(fresh == program, "changed instruction selection with identical homes");
+                fresh
+            } else {
+                program
+            }
+        };
         let mut image = preparation::finish_resume(
-            nir, &resume, prefix.program, config, origin, runtime, trace,
+            nir, &resume, program, config, origin, runtime, trace,
         )?;
         if let Some(input) = &chosen {
             mir::outline::Proof::placement(&mut image, Arc::clone(input), false);
