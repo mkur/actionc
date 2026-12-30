@@ -10,7 +10,7 @@ use crate::mir6502::{
 };
 
 // Limit the change in search policy to the qualified optimization preset.
-// Runtime facts describe the input and do not change the pass switches.
+// Runtime facts and diagnostic verbosity do not change the pass switches.
 // With no named objects or calls there is no joint placement to replace.
 // In particular, keep the ordinary budget available for loop rotation.
 pub(in crate::mir6502) fn eligible(nir: &crate::nir::NirProgram, config: &Mir6502Config) -> bool {
@@ -18,6 +18,7 @@ pub(in crate::mir6502) fn eligible(nir: &crate::nir::NirProgram, config: &Mir650
         initial_error_handler_exits: config.initial_error_handler_exits,
         default_error_vector: config.default_error_vector,
         integer_card_output: config.integer_card_output,
+        peephole_report: config.peephole_report,
         ..Mir6502Config::optimized()
     };
     *config == standard

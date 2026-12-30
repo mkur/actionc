@@ -344,14 +344,22 @@ fn shared_measurements_count_real_emissions_and_preserve_selection() {
             if let Some(decision) = events.iter().find(|e| {
                 e.attempt == attempt && e.kind == "selection" && e.data["outcome"] == "accepted"
             }) {
-                // The selected input arrives measured. Price the proposal
-                // once and rebuild both physical views from their own references.
-                let count = events
-                    .iter()
-                    .filter(|e| start < e.id && e.id < decision.id && e.kind == "work"
-                        && matches!(e.data["site"].as_str(), Some("layout_solves" | "plan_layout_solves")))
-                    .count();
-                assert_eq!(count, 1);
+                // The selected input arrives measured. Pricing the proposal
+                // can reuse a linked plan without solving the layout again.
+                let count = |site: &str| {
+                    events
+                        .iter()
+                        .filter(|e| {
+                            start < e.id && e.id < decision.id
+                                && e.kind == "work" && e.data["site"] == site
+                        })
+                        .count()
+                };
+                assert_eq!(count("layout_solves") + count("selector_plan_measurements"), 1);
+                assert_eq!(
+                    count("layout_solves") + count("plan_layout_solves") + count("plan_reuses"),
+                    1
+                );
                 compared += 1;
             }
         }

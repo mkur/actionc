@@ -419,6 +419,8 @@ fn standalone_initial_zp_only_for_the_qualified_preset() {
     let (n, custom) = example();
     let mut cfg = Mir6502Config::optimized();
     assert!(eligible(&n, &cfg));
+    cfg.peephole_report = mir::MirPeepholeReportMode::PerRoutine;
+    assert!(eligible(&n, &cfg));
     assert!(!eligible(&n, &custom));
     let no_homes = super::transaction_tests::source("BYTE x=$E4 PROC Main() x==+1 RETURN");
     assert!(!eligible(&no_homes, &cfg));
