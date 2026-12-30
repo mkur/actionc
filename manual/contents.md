@@ -28,15 +28,16 @@ listing alongside the executable, or compile and launch in a configured
 emulator.
 
 ```sh
-actionc --mode optimized --listing arcade.asm arcade.act
-actionc-run --mode optimized arcade.act
+actionc --listing arcade.asm arcade.act
+actionc-run arcade.act
 ```
 
 The default standalone runtime includes the library routines the program
 needs. Use `--runtime cart` for a machine with the Action! cartridge.
-Both choices support modern source. `--mode mir6502` selects the
-experimental Atari backend. See the [command reference](../USAGE.md) for
-other targets and options.
+Both choices support modern source. The default mode is `mir6502`.
+Use `--mode optimized` for modern source on the classic backend, or
+`--mode compatibility` for legacy source. See the
+[command reference](../USAGE.md) for other targets and options.
 
 ## 3. Your first programs
 

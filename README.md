@@ -6,12 +6,8 @@
 
 `actionc` is a Rust cross-compiler for the Atari 8-bit Action! language. It
 compiles Action! source code on a modern computer into Atari load-format
-executables, with a compatibility-oriented path for original programs and an
-optimized path for maintained code.
-
-The project is under active development. The compatibility and optimized modes
-are the primary ways to build runnable programs; the newer MIR6502 mode is
-available for experimentation and compiler validation.
+executables. By default it uses the modern language profile, the MIR6502
+backend and the standalone runtime.
 
 Development builds for Linux, Windows, and macOS are published through the
 moving [nightly prerelease](https://github.com/mkur/actionc/releases/tag/nightly).
@@ -24,9 +20,9 @@ The user-facing compiler offers three build modes:
 
 | Mode | Purpose | Status |
 |---|---|---|
-| `compatibility` | Compile original Action! sources conservatively | Default |
-| `optimized` | Produce smaller code from maintained or modernized sources | Recommended for maintained code |
-| `mir6502` | Exercise the new SemIR → NIR → MIR6502 pipeline | Experimental |
+| `mir6502` | Compile modern Action! through SemIR → NIR → MIR6502 | Default |
+| `optimized` | Compile modern Action! with the classic backend | Explicit selection |
+| `compatibility` | Compile original Action! sources conservatively | Explicit selection |
 
 `actionc` is not a byte-for-byte clone of the original cartridge compiler.
 Compatibility work focuses on source behavior, public ABI conventions, storage
@@ -121,8 +117,8 @@ custom-ATR and compiler-development workflows.
   and `ATARI.*` modules;
 - native six-byte Atari packed-decimal `REAL` arithmetic and first-party math,
   conversion, and I/O libraries in the modern profile;
-- compatibility, optimized, and experimental MIR6502 build modes;
-- classic AST-based code generation and the experimental MIR6502 pipeline;
+- MIR6502, optimized, and compatibility build modes;
+- classic AST-based code generation and the MIR6502 pipeline;
 - source annotations that select a default profile or backend;
 - inspection of tokens, SemIR, NIR, MIR6502, maps, proofs, and raw generated
   output through `actionc-emit`.
@@ -183,7 +179,15 @@ describe Atari output.
 
 ## Choosing a mode
 
-The default `compatibility` mode is intended for old Action! source code:
+An unannotated Atari program builds in `mir6502` mode. To request that mode
+explicitly, even when the source selects a different backend, run
+
+```sh
+actionc PROGRAM.ACT --mode mir6502 --output build/PROGRAM-MIR.XEX
+```
+
+For old Action! source code that relies on legacy idioms, use
+`compatibility` mode.
 
 ```sh
 actionc PROGRAM.ACT \
@@ -191,20 +195,12 @@ actionc PROGRAM.ACT \
   --output build/PROGRAM.XEX
 ```
 
-For maintained source where smaller output is preferred, use `optimized` mode:
+To use the classic backend with modern source, select `optimized` mode.
 
 ```sh
 actionc PROGRAM.ACT \
   --mode optimized \
   --output build/PROGRAM.XEX
-```
-
-Use `mir6502` mode for the experimental compiler pipeline:
-
-```sh
-actionc PROGRAM.ACT \
-  --mode mir6502 \
-  --output build/PROGRAM-MIR.XEX
 ```
 
 With modern Atari MIR6502, choose a program-wide optimization goal with

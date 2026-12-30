@@ -80,8 +80,8 @@ actionc-run [--mode compatibility|optimized|mir6502]
 ```
 
 - `--mode` selects the same public compiler modes as `actionc`. Without it,
-  source annotations remain active and the compiler otherwise uses its
-  compatibility defaults.
+  source annotations remain active and the compiler otherwise uses modern
+  MIR6502 with balanced optimization (`-O2`).
 - `--runtime` selects the same runtime provider as `actionc` and
   `actionc-emit`. The default is `standalone`. With `cart`, the runner uses the
   bundled cartridge unless `--cart` supplies a replacement.

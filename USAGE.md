@@ -44,11 +44,11 @@ for bare images. The modes below apply to Atari output.
 Modes provide user-facing presets for the compiler's lower-level profile and
 backend settings:
 
-- `--mode compatibility` conservatively compiles original Action! source. This
-  is the default.
-- `--mode optimized` enables the optimized path for maintained and modernized
-  source.
-- `--mode mir6502` selects the experimental MIR6502 compiler pipeline.
+- `--mode mir6502` is the Atari default. It selects the modern profile and
+  MIR6502 backend with balanced optimization (`-O2`).
+- `--mode optimized` selects the modern profile and classic backend.
+- `--mode compatibility` selects the legacy profile and classic backend
+  for original Action! source.
 
 `--mode=<mode>` is also accepted. A mode cannot be combined with explicit
 `--profile` or `--backend` options.
@@ -101,12 +101,10 @@ cargo run --quiet --bin actionc-emit -- \
   --emit-optimized-nir samples/hello-world.act
 ```
 
-Try the experimental MIR6502 backend:
+Inspect the default MIR6502 listing with
 
 ```sh
 cargo run --quiet --bin actionc-emit -- \
-  --profile modern \
-  --backend mir6502 \
   --emit-source-listing samples/hello-world.act
 ```
 
@@ -201,44 +199,33 @@ ACTIONC_MADS=mads tools/check-mads-listings.sh
 Profiles are the lower-level compatibility and optimization policy used by a
 mode. Advanced users may select one directly instead of using `--mode`:
 
-- `--profile legacy` is the default. It is the most compatible profile and
-  allows most old Action! idioms.
+- `--profile modern` is the Atari default. It enables modern layout and
+  optimization and requires explicit source forms for some ambiguous old idioms.
+- `--profile legacy` allows most old Action! idioms. It selects the classic
+  backend when no backend is specified.
 - `--profile compat` is accepted as an alias for `legacy`.
-- `--profile modern` enables the modern layout and optimization policy, and it
-  requires explicit source forms for some ambiguous old idioms.
 
 Both profiles accept `actionc` syntax extensions such as explicit casts,
 address values, function pointers, and machine-block label-byte syntax. See
 [docs/CODEGEN_PROFILES.md](docs/CODEGEN_PROFILES.md) and
 [docs/SYNTAX_EXTENSIONS.md](docs/SYNTAX_EXTENSIONS.md) for details.
 
-For day-to-day optimized binaries, prefer:
-
-```sh
---profile modern --backend classic
-```
-
 ## Backends
 
 Backends are the lower-level code-generator selection used by a mode. Advanced
 users may select one directly instead of using `--mode`:
 
-- `--backend classic` is the default. It is the mature AST-based backend and the
-  supported path for runnable Atari load files today.
+- `--backend mir6502` is the Atari default and requires the modern profile.
+- `--backend classic` selects the classic code generator. With the default
+  modern profile this is equivalent to `--mode optimized`.
 - `--backend legacy` and `--backend default` are accepted as aliases for
   `classic`.
-- `--backend mir6502` selects the experimental MIR6502 backend. It requires
-  `--profile modern`.
-
-The legacy profile is the most compatible. The modern profile with the classic
-backend usually produces the smallest binaries. MIR6502 is the future direction
-for `actionc`, but it is experimental today.
 
 Source files can provide default compiler settings with leading comments:
 
 ```action
 ;@actionc profile modern
-;@actionc backend mir6502
+;@actionc backend classic
 ```
 
 These settings are used only when the corresponding command-line option is not
@@ -355,11 +342,11 @@ the detailed lookup and inclusion contract.
 
 ## Native REAL
 
-The modern profile provides a native six-byte Atari packed-decimal `REAL`
-type. Select it through the recommended optimized mode:
+The default modern profile provides a native six-byte Atari packed-decimal
+`REAL` type. Try it with
 
 ```sh
-actionc --mode optimized --runtime standalone samples/real-basics.act
+actionc samples/real-basics.act
 ```
 
 REAL supports arithmetic, comparisons, explicit conversion back to Action
@@ -437,12 +424,12 @@ tools/compile-run-atr.sh \
 
 Helper options:
 
-- `--profile <legacy|modern>` selects the `actionc` profile. The default is
-  `legacy`; `compat` is accepted as a legacy alias.
+- `--profile <legacy|modern>` overrides the source profile. The compiler
+  defaults to `modern` and accepts `compat` as a legacy alias.
 - `--profile=<legacy|modern>` is also accepted.
-- `--backend <classic|mir6502>` selects the `actionc` backend. The default is
-  `classic`; `legacy` and `default` are accepted as classic aliases, and `mir`
-  and `6502` are accepted as MIR6502 aliases.
+- `--backend <classic|mir6502>` overrides the source backend. The default is
+  `mir6502`. The helper accepts `legacy` and `default` as classic aliases,
+  and `mir` and `6502` as MIR6502 aliases.
 - `--backend=<classic|mir6502>` is also accepted.
 - `--origin <addr>` passes an explicit origin to `actionc`.
 - `--name <stem>` chooses the Atari output filename stem. The default is the

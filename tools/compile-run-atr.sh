@@ -5,8 +5,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
 source "$script_dir/lib/atari800-launch.sh"
 
-profile="legacy"
-backend="${ACTIONC_BACKEND:-classic}"
+profile=""
+backend="${ACTIONC_BACKEND:-}"
 codegen_source="${ACTIONC_CODEGEN_SOURCE:-ast}"
 origin_args=()
 out_dir=""
@@ -36,8 +36,8 @@ For the normal portable source compile-and-run workflow, use actionc-run.
 This helper remains for custom ATR, object-packing, and development options.
 
 Options:
-  --profile <legacy|modern>  actionc profile, default: $profile
-  --backend <classic|mir6502> actionc backend, default: $backend
+  --profile <legacy|modern>  override the source profile (default: modern)
+  --backend <classic|mir6502> override the source backend (default: mir6502)
   --origin <addr>            pass an explicit origin to actionc
   --name <stem>              Atari output filename stem, default: source basename
   --out-dir <dir>            directory for generated artifacts
@@ -161,7 +161,9 @@ abs_path() {
 keep=0
 source_path=""
 source_atr=""
-backend="$(normalize_backend "$backend")"
+if [[ -n "$backend" ]]; then
+  backend="$(normalize_backend "$backend")"
+fi
 codegen_source="$(normalize_codegen_source "$codegen_source")"
 
 while [[ $# -gt 0 ]]; do
@@ -312,10 +314,6 @@ if [[ -n "$pack_object_path" && -n "$object_path" ]]; then
   echo "--object is for generated compile output and cannot be combined with --pack-object" >&2
   exit 2
 fi
-if [[ "$backend" == "mir6502" && "$profile" != "modern" ]]; then
-  echo "--backend mir6502 requires --profile modern" >&2
-  exit 2
-fi
 if [[ -n "$pack_object_path" ]]; then
   if [[ $# -ne 0 ]]; then
     usage >&2
@@ -390,10 +388,16 @@ fi
 if [[ -n "$pack_object_path" ]]; then
   echo "==> pack-object: $object_path -> $atari_object"
 else
-  echo "==> actionc: $source_path -> $object_path (profile=$profile, backend=$backend, codegen=$codegen_source)"
+  echo "==> actionc: $source_path -> $object_path (profile=${profile:-auto}, backend=${backend:-auto}, codegen=$codegen_source)"
   (
     cd "$repo_root"
-    actionc_args=(--profile "$profile" --backend "$backend" --codegen-source "$codegen_source")
+    actionc_args=(--codegen-source "$codegen_source")
+    if [[ -n "$profile" ]]; then
+      actionc_args+=(--profile "$profile")
+    fi
+    if [[ -n "$backend" ]]; then
+      actionc_args+=(--backend "$backend")
+    fi
     if [[ -n "$cart_rom" ]]; then
       actionc_args+=(--runtime cart)
     fi

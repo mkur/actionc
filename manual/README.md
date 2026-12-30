@@ -3,8 +3,8 @@
 **Modern Action! for Atari 8-bit computers · Preview edition**
 
 Start with the [first modern Action! program](guide.md) and
-[build instructions](contents.md#part-i-getting-started). Use
-`actionc --mode optimized` for the examples. The
+[build instructions](contents.md#part-i-getting-started). The examples use
+the default MIR6502 mode and standalone runtime. The
 [core language reference](contents.md#part-ii-the-core-language) covers
 Chapters 4–12, from declarations and expressions to records and source files.
 The [advanced types and modules preview](outline.md) introduces variants

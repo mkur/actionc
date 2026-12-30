@@ -115,9 +115,9 @@ this technique to change a calculation.
 ## A note on INLINE
 
 `INLINE` before a routine header requests expansion at a call site.
-Callers use the same syntax. The optimized classic compiler retains an
-ordinary call. The experimental MIR6502 backend can expand suitable
-routines. A program must give the same answer either way.
+Callers use the same syntax. The default MIR6502 backend can expand
+suitable routines. The optimized classic compiler retains an ordinary
+call. A program must give the same answer either way.
 
 > **Try it.** Replace the final `PrintBE(first)` with `PrintBE(NextRound())`.
 > The third line becomes 3. Reading a binding never repeats its initializer.
