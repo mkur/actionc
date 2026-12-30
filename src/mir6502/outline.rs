@@ -962,6 +962,12 @@ fn try_plan(
         trace.skipped("address-outlining", "unverified-boundary");
         return (control, None);
     }
+    use super::selection::transaction::{Edit, Proposal};
+    trace.discovered(Edit::Outline);
+    if !trace.permit(|| Proposal::routines(Edit::Outline, &control.program,
+        control.program.routines.iter().map(|r| r.id).collect())) {
+        return (control, None);
+    }
     trace.count("outline_trials", 1);
     let attempt = trace.child("address-outlining", "grouped-finalization");
     let selection = Selected {
