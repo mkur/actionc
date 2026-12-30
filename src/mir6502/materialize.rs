@@ -1725,10 +1725,15 @@ fn expand_routines(
         for helper in helpers {
             ensure_helper_decl(&mut program, helper);
         }
+        let binding = regional.filter(|owner| resuming && owner.counting());
+        let started = binding.map(|_| std::time::Instant::now());
         callee_scope::run(
             &mut program, config, object_origin, &mut peephole_stats, &mut home_fates, trace,
             regional.unwrap_or(trace).rewrite_mode(),
         )?;
+        if let (Some(t),Some(started)) = (binding, started) {
+            t.count("binding_tail_us", started.elapsed().as_micros() as usize);
+        }
         record_final_home_allocations(&program, &mut peephole_stats);
         for routine in &program.routines {
             if let Some(tracker) = home_fates.get(&routine.id) {

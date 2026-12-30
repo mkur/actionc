@@ -108,6 +108,10 @@ impl Trial {
         elapsed(trace, "prefix_context_ns", start);
     }
 
+    pub(super) fn has_seed(&self) -> bool {
+        self.source.is_some()
+    }
+
     pub(super) fn lower(
         &mut self,
         routine: &mut MirRoutine,

@@ -5,6 +5,7 @@ use crate::mir6502::ir::{
 use crate::nir::{LocalId, ParamId, SymbolId};
 
 mod ordinary;
+pub(super) mod reads;
 mod movement;
 use ordinary::OrdinaryStorageBounds;
 
@@ -15,6 +16,7 @@ pub(in crate::mir6502) struct MaterializeLayout {
     statics: Vec<(SymbolId, u16, u16)>,
     routine_storage: Vec<(RoutineId, MaterializeRoutineStorage)>,
     ordinary_bounds: OrdinaryStorageBounds,
+    capture: Option<reads::Capture>,
     census: Option<(crate::mir6502::trace::Trace, &'static str)>,
 }
 
@@ -50,7 +52,7 @@ impl MaterializeLayout {
     }
 
     pub(super) fn detached(&self) -> Self {
-        Self { census: None, ..self.clone() }
+        Self { census: None, capture: None, ..self.clone() }
     }
 
 
@@ -159,6 +161,7 @@ impl MaterializeLayout {
         mem: &MirMem,
         bytes: u16,
     ) -> bool {
+        self.check_owner(routine);
         let proven = self
             .ordinary_bounds
             .range_is_outside_zero_page(self.origin, routine, mem, bytes);
@@ -259,6 +262,7 @@ impl MaterializeLayout {
         }
         Self {
             ordinary_bounds: OrdinaryStorageBounds::new(program),
+            capture: None,
             census: None,
             origin,
             globals: program
@@ -301,6 +305,7 @@ impl MaterializeLayout {
                 .and_then(|storage| storage.spill_address(*id, *offset)),
             MirMem::ZeroPage(_) | MirMem::FixedZeroPage(_) => None,
         };
+        self.observe_address(mem, address);
         if let Some((trace, epoch)) = &self.census {
             trace.layout_observation(
                 epoch,
@@ -546,6 +551,7 @@ impl MaterializeLayout {
     }
 
     fn routine_storage(&self, routine_id: RoutineId) -> Option<&MaterializeRoutineStorage> {
+        self.check_owner(routine_id);
         self.routine_storage
             .iter()
             .find_map(|(id, storage)| (*id == routine_id).then_some(storage))

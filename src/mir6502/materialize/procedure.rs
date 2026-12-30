@@ -114,6 +114,7 @@ pub(super) fn compile(
 type Private = super::super::analysis::boolean_returns::PrivateInputs;
 type Routine = super::super::ir::MirRoutine;
 struct Version {
+    reads: Option<layout::reads::Reads>,
     input: Routine,
     output: Routine,
     fates: HomeFateTracker,
@@ -207,7 +208,48 @@ pub(super) fn lower(
             });
         }
     }
+    use crate::mir6502::selection::persistent::Strategy;
+    let mode = owner.persistence().lower;
+    // A cached prefix could conceal an address query. Observe only
+    // complete local lowerings on the original layout.
+    let mut recording =
+        (mode != Strategy::Off && regional.is_none() && !trial.has_seed()).then(|| layout.clone());
     for r in &mut program.routines {
+        let prior = store
+            .as_ref()
+            .and_then(|s| s.as_ref())
+            .filter(|_| dirty.contains(&r.id) && mode != Strategy::Off)
+            .and_then(|s| {
+                let v = s.versions.get(&r.id)?.iter().find(|v| v.input == *r)?;
+                owner.count("binding_same_input", 1);
+                let covered = v
+                    .reads
+                    .as_ref()
+                    .is_some_and(|log| log.valid(&s.layout, layout, r.id));
+                if covered {
+                    owner.count("binding_covered", 1);
+                }
+                Some((v, covered))
+            });
+        if let Some((v, true)) = prior
+            && mode == Strategy::Reuse
+        {
+            owner.count("binding_lowering_hits", 1);
+            r.clone_from(&v.output);
+            helpers.extend_from_slice(&v.helpers);
+            fates.insert(r.id, v.fates.clone());
+            continue;
+        }
+        let shadow = prior
+            .filter(|_| mode == Strategy::Shadow)
+            .map(|(v, covered)| {
+                (
+                    v.output.clone(),
+                    v.fates.clone(),
+                    v.helpers.clone(),
+                    covered,
+                )
+            });
         let versions = store
             .as_mut()
             .and_then(|s| s.as_mut())
@@ -228,9 +270,28 @@ pub(super) fn lower(
             owner.count("regional_expansions", 1);
             owner.event("procedure-expand", || serde_json::json!({"routine":r.id.0}));
         }
-        let (tracker, requested) = compile(r, config, layout, private, zp, trial, stats, trace)?;
+        if let Some(active) = &mut recording {
+            active.record_frame(r.id);
+        }
+        let active = recording.as_ref().unwrap_or(layout);
+        let started = (dirty.contains(&r.id) && owner.counting()).then(std::time::Instant::now);
+        let (tracker, requested) = compile(r, config, active, private, zp, trial, stats, trace)?;
+        if let Some(started) = started {
+            owner.count(
+                "binding_lowering_us",
+                started.elapsed().as_micros() as usize,
+            );
+        }
+        if let Some((body, old_fates, old_helpers, covered)) = shadow {
+            let same = body == *r && old_fates == tracker && old_helpers == requested;
+            if same {
+                owner.count("binding_identical_lowering", 1);
+            }
+            assert!(!covered || same, "stale lowering for {:?}", r.id);
+        }
         if let (Some(input), Some(versions)) = (input, versions) {
             versions.push(Version {
+                reads: active.finish_frame(),
                 input,
                 output: r.clone(),
                 fates: tracker.clone(),
