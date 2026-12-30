@@ -273,13 +273,32 @@ fn workloads(
         planning::Policy,
     ) -> crate::codegen::CodegenOutput,
 ) {
+    let root = std::env::var_os("ACTIONC_PROCEDURE_CAPTURES")
+        .expect("path to the standalone measurements");
+    applications(|name, input, config, origin| {
+        for (policy, label) in [
+            (planning::Policy::Strict, "Strict"),
+            (planning::Policy::Estimated, "Forecast"),
+        ] {
+            let image = compare(input, config, origin, policy);
+            let dir = Path::new(&root).join(label).join("O2").join(name);
+            let bytes = std::fs::read(dir.join("xex")).unwrap();
+            assert!(
+                bytes == crate::codegen::format_load_file(&image),
+                "different XEX for {name}"
+            );
+        }
+    });
+}
+
+pub(in crate::mir6502) fn applications(
+    mut visit: impl FnMut(&str, &NirProgram, &Mir6502Config, u16),
+) {
     use crate::{
         compiler::linked,
         includes::{ModuleLoadOptions, load_compilation},
         linker, semantic,
     };
-    let root = std::env::var_os("ACTIONC_PROCEDURE_CAPTURES")
-        .expect("path to the standalone measurements");
     for (name, file, origin, dirs) in [
         ("tn-standalone", "samples/tn/modern/TN.ACT", 0x2c00, &[][..]),
         (
@@ -316,18 +335,7 @@ fn workloads(
             integer_card_output: false,
             ..Mir6502Config::optimized()
         };
-        for (policy, label) in [
-            (planning::Policy::Strict, "Strict"),
-            (planning::Policy::Estimated, "Forecast"),
-        ] {
-            let image = compare(&input, &config, origin, policy);
-            let dir = Path::new(&root).join(label).join("O2").join(name);
-            let bytes = std::fs::read(dir.join("xex")).unwrap();
-            assert!(
-                bytes == crate::codegen::format_load_file(&image),
-                "different XEX for {name}"
-            );
-        }
+        visit(name, &input, &config, origin);
     }
 }
 

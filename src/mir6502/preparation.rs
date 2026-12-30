@@ -21,6 +21,11 @@ pub(super) struct Checkpoint {
     output: MirProgram,
 }
 
+#[cfg(test)]
+impl Checkpoint {
+    pub(super) fn resolved(&self) -> &MirProgram { &self.output }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct PreparedProgram {
     pub guarded: bool,
@@ -157,6 +162,8 @@ impl LinkedLayout {
 
 #[derive(Clone)]
 pub(super) struct Executable {
+    #[cfg(test)]
+    pub placement_id: Option<usize>,
     pub outline_proof: Option<Arc<super::outline::Proof>>,
     pub layout: Option<Arc<LinkedLayout>>,
     pub program: MirProgram,

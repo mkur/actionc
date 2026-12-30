@@ -560,6 +560,8 @@ fn generate_request(
     }
     let selected = selected.executable;
     #[cfg(test)]
+    trace.early(|run| run.finish(&selected));
+    #[cfg(test)]
     if let Some(tx) = &trace.transaction && let Some(run) = &mut *tx.validation.fixed.lock().unwrap() {
         run.selected(&selected.program);
     }
@@ -587,6 +589,8 @@ fn linked_image(
     let (selected, placed) = select_lowered_image(nir, origin, config, runtime, trace, input)?;
     // Sharing and rotation inspect patched instruction paths. Discarded
     // placement and product trials have never needed those bytes.
+    #[cfg(test)]
+    let placement_id = selected.placement_id;
     let selected = selected.encode(trace, "final-artifact")?;
     // Price loop rotations at the final helper and branch addresses.
     let (selected, outline) = outline::select(selected, nir, config, runtime, trace);
@@ -610,6 +614,8 @@ fn linked_image(
     } else {
         selected
     };
+    #[cfg(test)]
+    let selected = preparation::Executable { placement_id, ..selected };
     Ok(LinkedImage { executable: selected, placed, register_reuse })
 }
 
@@ -740,6 +746,8 @@ fn finalize_image(
         span.is_some()
     });
     let selected = preparation::Executable {
+        #[cfg(test)]
+        placement_id: None,
         layout, output, pending, costs, memory, program: mir, trace_snapshot, outline_proof: None,
     };
     if defer { Ok(selected) } else { selected.encode(trace, "final-artifact") }

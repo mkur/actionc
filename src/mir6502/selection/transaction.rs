@@ -139,6 +139,8 @@ pub(in crate::mir6502) struct Transaction {
     solves: Cell<usize>,
     encodings: Cell<usize>,
     #[cfg(test)]
+    pub(in crate::mir6502) early: std::cell::RefCell<Option<super::early::Study>>,
+    #[cfg(test)]
     pub(super) replay: std::cell::RefCell<Option<super::fixed::workload::ReplayInputs>>,
     #[cfg(test)]
     pub(super) fault: Cell<Option<&'static str>>,

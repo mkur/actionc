@@ -68,6 +68,8 @@ pub(super) fn select_output(
         return (baseline, None);
     }
     let Some(resume) = resume else {
+        #[cfg(test)]
+        trace.early(|run| run.guarded = true);
         trace.linked_offers(&baseline, None, config);
         trace.skipped("parameter-homes", "no-current-checkpoint");
         return (baseline, None);
@@ -126,8 +128,24 @@ pub(super) fn select_output(
         if let Some((proposal, stage)) = placement {
             if trace.policy.procedures() {
                 let child = trace.child(stage,"procedure-binding");
-                let trial = super::preparation::place_procedures(nir,resume,&proposal,config,origin,runtime,&child);
-                select_trial_result(initial,Arc::new(proposal),trial,stage,&child)
+                let input = Arc::new(proposal);
+                #[cfg(test)]
+                let pending = trace.early(|run| {
+                    run.stage(&initial, resume, &input, config, origin, runtime, stage)
+                        .map(|id| (id, Arc::clone(&input)))
+                }).flatten();
+                let trial = super::preparation::place_procedures(nir,resume,&input,config,origin,runtime,&child);
+                let result = select_trial_result(initial,input,trial,stage,&child);
+                #[cfg(test)]
+                let result = if let Some((id, input)) = pending {
+                    let mut result = result;
+                    if Arc::ptr_eq(&input, &result.input) {
+                        result.executable.placement_id = Some(id);
+                        trace.early(|run| run.accept(id, &result.executable));
+                    }
+                    result
+                } else { result };
+                result
             } else if trace.policy.regional() && stage == "parameter-homes" && trace.may_try(Edit::Placement)
                 && let Some(candidate) = super::preparation::place_leaf(
                     nir, resume, &proposal, config, origin, runtime, trace)
@@ -308,7 +326,7 @@ fn leaf_requests(
     }
 }
 
-fn install_bindings(routine: &mut MirRoutine, bindings: Vec<MirParamBinding>) {
+pub(super) fn install_bindings(routine: &mut MirRoutine, bindings: Vec<MirParamBinding>) {
     let absent: BTreeSet<_> = bindings
         .iter()
         .filter_map(|b| (b.home == MirParamHome::Absent).then_some(b.param))
