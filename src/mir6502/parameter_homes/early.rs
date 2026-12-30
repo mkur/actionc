@@ -151,35 +151,9 @@ pub(in crate::mir6502) fn predict(
     cfg: &Mir6502Config,
     origin: u16,
 ) -> Result<Option<MirProgram>, &'static str> {
-    let input = &cp.input.program;
-    let core = &cp.input.config;
     let trace = observer();
     let _scope = super::super::analysis::known_callees::census::observe(&trace);
-    if !cfg.enable_peepholes
-        || !cfg.enable_parameter_home_selection
-        || !cfg.enable_cross_call_home_selection
-        || !core.acyclic_call_homes_enabled()
-        || !core.enable_zp_home_lifetimes
-    {
-        return Ok(None);
-    }
-    if !super::super::analysis::storage_ownership::local_aliases_bounded(input)
-        || cfg.enable_fixed_local_parameter_sharing
-        || abi_only::propose(input, origin).is_some()
-    {
-        return Err("unsupported joint inventory");
-    }
-    Ok(inventory::joint_candidate(
-        input,
-        cp.resolved(),
-        None,
-        cfg,
-        core,
-        &Default::default(),
-        origin,
-        &trace,
-        cp.input.pool.as_deref(),
-    ))
+    initial::discover(cp, cfg, origin, &trace)
 }
 
 pub(in crate::mir6502) fn explain(

@@ -22,7 +22,6 @@ pub(super) struct Checkpoint {
     output: MirProgram,
 }
 
-#[cfg(test)]
 impl Checkpoint {
     pub(super) fn resolved(&self) -> &MirProgram { &self.output }
 }

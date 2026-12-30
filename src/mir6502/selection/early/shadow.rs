@@ -117,3 +117,58 @@ fn standalone_early_placement_shadow_applications() {
         );
     });
 }
+
+// Run a fresh prefix with the real shared pool. The independent ordinary
+// continuation is only run after the early decision has been returned.
+fn initial(nir: &crate::nir::NirProgram, cfg: &Mir6502Config, origin: u16, mut trace: Trace)
+    -> (Arc<Checkpoint>, Option<MirProgram>, Trace)
+{
+    trace.initial_zp = true;
+    trace.planned = true;
+    trace.policy = Policy::Estimated;
+    trace.transaction = Some(Default::default());
+    let prefix = mir::prepare_emission_core(
+        mir::lower_program(nir).unwrap(), origin, cfg, Runtime::Standalone, &trace,
+    ).unwrap();
+    let cp = prefix.core.unwrap().checkpoint;
+    let proposal = mir::parameter_homes::initial::discover(&cp, cfg, origin, &trace).unwrap();
+    (cp, proposal, trace)
+}
+
+#[test]
+fn standalone_initial_zp_decision_uses_only_a_current_core() {
+    let (n, cfg) = example();
+    let (cp, proposal, trace) = initial(&n, &cfg, 0x41c7, Trace::disabled());
+    assert!(proposal.is_some());
+    let journal = mir::trace::Mir6502Trace::default();
+    let (_, traced, _) = initial(&n, &cfg, 0x41c7, journal.context());
+    assert!(proposal == traced);
+    let mut stale = (*cp).clone();
+    stale.input.pool = None;
+    assert!(mir::parameter_homes::initial::discover(&stale, &cfg, 0x41c7, &trace).is_err());
+    assert!(mir::parameter_homes::initial::discover(&cp, &cfg, 0x3000, &trace).is_err());
+    let empty = super::super::transaction_tests::source("PROC Main() RETURN");
+    assert!(initial(&empty, &cfg, 0x3000, Trace::disabled()).1.is_none());
+}
+
+#[test]
+#[ignore = "uses both standalone applications"]
+fn standalone_initial_zp_applications() {
+    super::super::fixed::workload::applications(|name, nir, cfg, origin| {
+        let (cp, proposed, _) = initial(nir, cfg, origin, Trace::disabled());
+        let proposed = proposed.unwrap();
+        let (control, _) = capture(nir, cfg, origin);
+        let trial = control.winner().unwrap();
+        let expected = &trial.choice.proposal;
+        let differences = mir::parameter_homes::early::explain(
+            &cp, cfg, origin, &trial.ordinary, &proposed, expected, trial.winner.as_ref().unwrap(),
+        );
+        eprintln!("initial {name} {differences}");
+        for r in &proposed.routines {
+            let old = expected.routines.iter().find(|other| other.id == r.id).unwrap();
+            if r.frame != old.frame {
+                eprintln!("{} {:?} -> {:?}", r.name, old.frame.resident_bytes(), r.frame.resident_bytes());
+            }
+        }
+    });
+}
