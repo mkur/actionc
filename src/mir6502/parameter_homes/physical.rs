@@ -804,3 +804,45 @@ mod tests {
         }
     }
 }
+
+/// Post-request diagnosis only. A map-dependent range or binding is not
+/// evidence available to the predictor, even if the addresses happen to agree.
+#[cfg(test)]
+pub(super) fn obligations(selected: &SelectedPlacement, proposed: &MirProgram, bound: &Executable) -> serde_json::Value {
+    let old = &selected.executable;
+    let sources = [&*selected.input, &old.program];
+    let ranges = |map| sources.iter().map(|p| buffer_ranges(p, map).len()).sum::<usize>();
+    let full = sources.iter().map(|p| named_ranges(p, &old.memory).map(|v| v.len()))
+        .collect::<Result<Vec<_>, _>>().ok();
+    let moved = old.memory.source_storage().unwrap().iter().filter(|s| {
+        let SourceObject::Routine { owner, ref base, .. } = s.object else { return false; };
+        let before = old.program.routines.iter().find(|r| r.id == owner).unwrap();
+        // The proposal precedes helper expansion. Compare both actual
+        // routine inventories, as required by the placement size rule.
+        let after = bound.program.routines.iter().find(|r| r.id == owner).unwrap();
+        match *base {
+            MirStorageBase::Param(id) => before.frame.parameter_home(id) != after.frame.parameter_home(id),
+            MirStorageBase::Local(id) => before.frame.local_home(id) != after.frame.local_home(id),
+            _ => false,
+        }
+    }).count();
+    let mut missing = old.clone();
+    missing.memory.protect_source_storage(None);
+    let absent = verify_relocation(&missing, bound, &selected.input, proposed)
+        .err().map(|d| d[0].message.clone());
+    let origin = old.output.origin;
+    let known = non_buffer_ranges(&selected.input, None, false, Some(&Trace::disabled()));
+    let high = known.as_ref().ok().map(|ranges| ranges.iter().filter(|&&(base, size)|
+        size > 0 && u32::from(base) + u32::from(size) > u32::from(origin)).count());
+    let within = sources.iter().filter_map(|p| named_ranges(p, &old.memory).ok())
+        .flatten().filter(|&(base, size)| old.memory.program_image.as_ref().is_some_and(|image|
+            (0..size).any(|i| image.contains(&base.wrapping_add(i))))).count();
+    serde_json::json!({
+        "without_inventory":absent, "known_above_origin":high, "within_ordinary":within,
+        "bound_records":records(&bound.program,&bound.memory).ok().map(|v|v.len()),
+        "moved_records": moved, "named_ranges": full,
+        "buffers_without_map":ranges(None), "buffers_with_map":ranges(Some(&old.memory)),
+        "old_records":records(proposed,&old.memory).ok().map(|v|v.len()),
+        "removed":removed_inline_parameters(&selected.input,proposed,&old.memory).ok().map(|v|v.len())
+    })
+}

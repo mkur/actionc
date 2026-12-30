@@ -143,3 +143,94 @@ fn standalone_early_placement_missing_observer_is_unknown() {
     p.machine_blocks.clear();
     assert!(physical::numeric_observations(&p, None).is_err());
 }
+
+// Only the current checkpoint is available here. Never infer a final map
+// from provisional addresses. Any observation still needs both validations.
+pub(in crate::mir6502) fn predict(
+    cp: &super::super::preparation::Checkpoint,
+    cfg: &Mir6502Config,
+    origin: u16,
+) -> Result<Option<MirProgram>, &'static str> {
+    let input = &cp.input.program;
+    let core = &cp.input.config;
+    let trace = observer();
+    let _scope = super::super::analysis::known_callees::census::observe(&trace);
+    if !cfg.enable_peepholes
+        || !cfg.enable_parameter_home_selection
+        || !cfg.enable_cross_call_home_selection
+        || !core.acyclic_call_homes_enabled()
+        || !core.enable_zp_home_lifetimes
+    {
+        return Ok(None);
+    }
+    if !super::super::analysis::storage_ownership::local_aliases_bounded(input)
+        || cfg.enable_fixed_local_parameter_sharing
+        || abi_only::propose(input, origin).is_some()
+    {
+        return Err("unsupported joint inventory");
+    }
+    Ok(inventory::joint_candidate(
+        input,
+        cp.resolved(),
+        None,
+        cfg,
+        core,
+        &Default::default(),
+        origin,
+        &trace,
+    ))
+}
+
+pub(in crate::mir6502) fn explain(
+    cp: &super::super::preparation::Checkpoint,
+    cfg: &Mir6502Config,
+    origin: u16,
+    ordinary: &SelectedPlacement,
+    predicted: &MirProgram,
+    expected: &MirProgram,
+    bound: &Executable,
+) -> serde_json::Value {
+    let input = &cp.input.program;
+    let program = &ordinary.executable.program;
+    let trace = observer();
+    let unmapped = inventory::joint_candidate(
+        input,
+        program,
+        None,
+        cfg,
+        &cp.input.config,
+        &Default::default(),
+        origin,
+        &trace,
+    );
+    let differing: Vec<_> = predicted
+        .routines
+        .iter()
+        .zip(&expected.routines)
+        .filter_map(|(a, b)| (a != b).then_some(a.id.0))
+        .collect();
+    let scores = |source: &MirProgram, candidate: &MirProgram| {
+        candidate
+            .routines
+            .iter()
+            .filter_map(|r| {
+                let old = source.routines.iter().find(|x| x.id == r.id)?;
+                if !differing.contains(&r.id.0) {
+                    return None;
+                }
+                let score = price::estimate(input, old, r);
+                Some((
+                    r.id.0,
+                    inventory::benefit(input, old, r),
+                    score.bytes,
+                    score.cycles,
+                    score.unknown,
+                ))
+            })
+            .collect::<Vec<_>>()
+    };
+    serde_json::json!({"old":physical::obligations(ordinary,expected,bound),"different":differing,"late_without_map_matches":unmapped.as_ref()==Some(expected),
+        "core_predicted":scores(cp.resolved(),predicted),"core_winner":scores(cp.resolved(),expected),
+        "late_predicted":scores(program,predicted),"late_winner":scores(program,expected),
+        "entering":physical::check_entering_homes(ordinary,predicted).is_ok()})
+}

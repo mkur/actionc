@@ -8,21 +8,20 @@
 
 ## Decision
 
-**The [fixed replay study](benchmarks/6502-early-parameter-placement/README.md#timing-decision)
-justifies investigating discovery at the selected core.** Skipping ordinary
-completion with a known assignment saved 254–268 ms on TN and 569–579 ms
-on the full game. Independent discovery, safety and cost proofs remain
-prerequisites for a compiler change.
+**Keep ordinary Estimated placement.** The
+[fixed replay study](benchmarks/6502-early-parameter-placement/README.md#timing-decision)
+measured 254–268 ms of avoided work on TN and 569–579 ms on full Mr. Robot.
+The [independent predictions](benchmarks/6502-early-parameter-placement/README.md#decision-after-discovery)
+matched both joint assignments. TN still needs old storage locations for
+numeric observations. The game still needs ownership and bounds for an
+indexed machine write. Both requests failed the existing relocation
+check when the ordinary storage inventory was removed.
 
-To measure the cost of finishing only the winning placement, first
-replay the exact assignment that Estimated chose in an independent
-compilation. Apply it after the core choices and before the first late
-rewrite. Keep the work needed to rebind procedures, validate calls and
-finish the winning image. This tests the value of changing the order
-before we invest in predicting assignments.
+The experiment stops at the second milestone. Reconsider early placement
+when a useful class can prove those exclusions without ordinary completion.
+The remaining cost and recovery requirements below still apply.
 
-Start with the single accepted `cross-call-homes` proposal on TN and
-full Mr. Robot at `-O2`. Keep the established search (B) as the default.
+Keep the established search (B) as the default.
 Estimated supplies the experimental control. Strict, the public CLI,
 the ABI and the runtime remain unchanged. The decision belongs to
 MIR6502. It uses verified NIR and typed MIR facts. Emission still owns
@@ -124,7 +123,7 @@ lowering, plan, executable, map, proof or acceptance flag to the builder.
 3. Replay [inline path checks](../src/mir6502/materialize/inlining_replay.rs)
    and run the existing late optimization, cleanup, preservation and
    finalization sequence on the bound program with fresh history.
-   Verify [installation](../src/mir6502/parameter_homes/inventory.rs#L259)
+   Verify [installation](../src/mir6502/parameter_homes/inventory.rs#L269)
    and physical residence. Preserve the pairing of the placed input and
    executable through products, outlining, branch sharing and rotation.
    Do not submit placement again.

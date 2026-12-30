@@ -10,6 +10,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 mod audit;
 pub(in crate::mir6502) mod replay;
+mod shadow;
 
 impl Trace {
     pub(in crate::mir6502) fn fixed_placement(&self, early: bool) -> bool {
@@ -89,6 +90,7 @@ pub(in crate::mir6502) struct Study {
     // Ordinary / placed, each with materialization, cleanup and finalization.
     pub entries: [[usize; 3]; 2],
     pub binding: bool,
+    shadow: Option<shadow::Observation>,
     prefix: usize,
     core_plan: Option<bool>,
     pub ordinary_plan: Option<bool>,
@@ -115,6 +117,7 @@ impl Study {
         trace: &Trace,
         program: &MirProgram,
         origin: u16,
+        config: &Mir6502Config,
         core: Option<&preparation::SelectedCore>,
     ) {
         if let Some(tx) = &trace.transaction
@@ -124,6 +127,14 @@ impl Study {
         }
         self.core_plan = core
             .map(|c| c.checkpoint.resolved() == program && current_plan(trace, program, origin));
+        if let Some(obs) = &mut self.shadow {
+            assert!(self.replay.is_none() && self.trials.is_empty());
+            obs.observe(
+                core.filter(|_| self.core_plan == Some(true) && trace.may_try(Edit::Placement)),
+                config,
+                origin,
+            );
+        }
     }
     pub fn stage(
         &mut self,

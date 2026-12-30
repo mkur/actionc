@@ -517,7 +517,7 @@ fn prepare_emission_core(
     let (program, staging) = select_materialized_core(
         mir, config, origin, runtime, trace, &mut preservation, Some(&mut core))?;
     #[cfg(test)]
-    trace.early(|run| run.boundary(trace, &program, origin, core.as_ref()));
+    trace.early(|run| run.boundary(trace, &program, origin, config, core.as_ref()));
     Ok(EmissionCore { program, staging, preservation, core, range_source })
 }
 

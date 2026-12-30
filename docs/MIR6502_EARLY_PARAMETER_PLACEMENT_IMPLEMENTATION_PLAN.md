@@ -7,11 +7,14 @@
 
 ## Implementation status
 
-**Milestone 1 passed.** The [fixed replay study](benchmarks/6502-early-parameter-placement/README.md#timing-decision)
+**Slices 1–8 complete. Stop at the milestone 2 decision.**
+The [fixed replay study](benchmarks/6502-early-parameter-placement/README.md#timing-decision)
 found 254–268 ms of paired saving on TN and 569–579 ms on full Mr. Robot.
-Proceed to observational discovery. Commit each numbered slice after its
-focused checks. Record the result at each milestone before starting
-the next. Stop if the evidence fails to justify further work.
+[Shadow discovery](benchmarks/6502-early-parameter-placement/README.md#discovery-before-late-rewriting)
+reproduced both winners at a median cost of 29 ms and 38 ms respectively.
+[Both relocation checks](benchmarks/6502-early-parameter-placement/README.md#decision-after-discovery)
+still required the ordinary layout. No measured assignment class qualified
+for slices 9–13. Keep the two-image comparison in Estimated.
 
 | Milestone | Slices | Decision |
 |---|---|---|

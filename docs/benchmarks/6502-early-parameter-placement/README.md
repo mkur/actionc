@@ -176,3 +176,117 @@ ordinary map and 514 afterwards. The game had 460 in all three views.
 These are counts including duplicates. Neither transition changed any
 leaf request, handoff request or cross-call admission. Final assignment
 and ranking are separate checks.
+
+## Discovery before late rewriting
+
+The [shadow test](../../../src/mir6502/selection/early/shadow.rs) runs
+the joint allocator on the current resolved core, with the original
+checkpoint input and **no map**. It has a separate observer, no placement
+history, no access to the winning trial and no way to modify the live
+transaction. The normal selector receives none of its results.
+The test seals one complete proposed input and compares it with the
+surviving input after ordinary Estimated finishes. This includes every
+binding, displaced local, reserved lane, handoff and removed store.
+A score estimate never authorizes placement.
+
+The standalone release test repeats each observation on six fresh requests
+after a warmup. The discovery interval includes eligibility, inventory and
+assignment. The paired replay saving already excludes both discovery and
+two-layout validation. To estimate time available for proofs and recovery,
+subtract the median discovery cost from the paired saving on exact matches.
+On misses charge discovery with no credit. The repeated invocations test
+stability for each input. They are two distinct programs in total.
+
+| Program | Exact winners | Median discovery | Remaining time in batch 1 | Remaining time in batch 2 |
+|---|---:|---:|---:|---:|
+| TN | 6 / 6 | 29.2 ms | 225.1 ms | 238.5 ms |
+| Full game | 6 / 6 | 38.3 ms | 530.4 ms | 540.6 ms |
+
+The [raw observations](shadow.csv) contain zero different assignments,
+lost predictions, missed wins, missing prediction inputs or empty cases.
+There is no miss cost on these controls. Running the same assignment
+rules on the late program without its map also produced the same
+proposal in each case. No admission or ranking change altered a winning
+binding. The small standalone controls also checked a program without
+an opportunity and unchanged work with and without a journal.
+
+### What still requires the ordinary layout
+
+The independent checker applies the following tests to typed storage.
+Every reference to the old program includes the retained input and
+its finished expansion. Each pair uses its own real map.
+
+* [Entering homes](../../../src/mir6502/parameter_homes/physical.rs#L176)
+  resolves the previous location of each protected object and checks
+  numeric observations and other declarations for overlap.
+* [Relocation](../../../src/mir6502/parameter_homes/physical.rs#L196)
+  rechecks shared fixed lanes and indirect subtraction destinations.
+  It combines numeric buffer observations from both pairs, checks
+  disappearing ABI slots and matches previous records by owner, storage
+  identity and byte offset. Changed bindings require address control on
+  all four programs and a check of each location.
+* [Numeric buffers](../../../src/mir6502/analysis/known_callees/native_writes/observations.rs#L37)
+  include writes which can alias the image containing a reloaded
+  pointer. Image extent and symbolic machine operands depend on final
+  layout. An absent address supplies no exclusion.
+* The ordinary routine inventory and packaged length are independently
+  needed by the exact size comparison. A matched input or a favorable
+  local ranking proves neither.
+
+The diagnostic removes the previous source-storage inventory from a
+copy of the ordinary map and reruns the real relocation check against
+the bound candidate. It also counts ranges reaching the possible old
+inline region at or above the load origin. These counts diagnose proof
+obligations. They never select a binding or authorize a move.
+
+| Observation at the ordinary placement boundary | TN | Full game |
+|---|---:|---:|
+| Storage records changing binding after expansion | 81 | 104 |
+| Records needing old-location checks | 38 | 76 |
+| Retained / expanded named ranges | 477 / 512 | 157 / 432 |
+| Buffer ranges from the two old sources | 5 | 0 |
+| Known retained ranges reaching the load origin or higher | 9 | 115 |
+| Named ranges touching the actual ordinary image | 28 | 0 |
+| Removed inline slots through ABI-only conversion | 0 | 0 |
+
+Counts of ranges include repeats. The diagnostic compares frames on
+**both expanded programs** because the input proposal can omit generated
+helper routines. It never uses the bound image to resolve an ordinary
+address.
+
+### Decision after discovery
+
+**Stop at milestone 2.** Both predictions matched, and both controls
+still need the ordinary layout under the existing safety rules. The
+remaining time estimates how much additional proof and recovery work
+the experiment could afford. Production selection remains unchanged.
+
+* TN failed relocation without the previous storage inventory. Moving
+  bindings requires checking old inline addresses against buffer ranges.
+  Named observations also reach into the actual image. No single exclusion
+  of the load region can cover them.
+* Full Mr. Robot failed on the indexed machine operand in routine `r2`,
+  block `m0`, global `SymbolId(16)`. The
+  [redirect check](../../../src/mir6502/parameter_homes/physical.rs#L590)
+  uses ownership of the complete indexed range and the ordinary image
+  extent. The zero actual overlaps are known only after resolving the
+  layout. An unknown old extent cannot exclude 115 ranges from the
+  potential inline region by origin alone.
+
+These are two concrete dependencies of the current validator. The
+experiment does not rule out a more precise proof. Reopen placement
+when a layout-independent storage and address-range proof can handle a
+useful class, or when an inexpensive way to establish the required old
+locations and image extent exists. Any such proof must still be checked
+against fresh complete pairs. No provisional map, winner cache, extra
+layout solve or relaxed comparison is enabled. Estimated still finishes
+both images when it makes a placement trial.
+
+To repeat discovery alone use the captures above and run
+
+```sh
+cargo test --locked --release --lib -- standalone_early_placement_shadow --include-ignored --test-threads=1 --nocapture
+```
+
+The `comparison` records report physical obligations. The `discovery`
+records list the outcome and elapsed microseconds in request order.

@@ -222,26 +222,17 @@ pub(super) fn joint(
     {
         return consolidation::inventory(reference, config, core, shares, origin, trace);
     }
-    let requests = Requests::collect(reference, config, shares, origin, trace);
     let actual = &reference.executable;
-    let proposal = cross_call::assign(
+    let proposal = joint_candidate(
         &reference.input,
         &actual.program,
         Some(&actual.memory),
+        config,
         core,
+        shares,
         origin,
         trace,
-        Some(&requests),
-    )
-    .or_else(|| {
-        (!spills::discover_at(
-            &actual.program,
-            config.enable_multiple_leaf_call_homes,
-            origin,
-        )
-        .is_empty())
-        .then(|| (*reference.input).clone())
-    });
+    );
     let (proposal, stage) = match proposal {
         Some(p) => (p, "cross-call-homes"),
         None => (
@@ -251,6 +242,25 @@ pub(super) fn joint(
     };
     physical::check_entering_homes(reference, &proposal).ok()?;
     Some((proposal, stage))
+}
+
+// A candidate carries no authority to install homes. The ordinary path
+// checks entering addresses on the finished map before submitting it.
+pub(super) fn joint_candidate(
+    input: &MirProgram,
+    program: &MirProgram,
+    memory: Option<&MirPhysicalMemory>,
+    config: &Mir6502Config,
+    core: &Mir6502Config,
+    shares: &fixed_sharing::Candidates,
+    origin: u16,
+    trace: &Trace,
+) -> Option<MirProgram> {
+    let requests = Requests::collect_from(input, program, memory, config, shares, origin, trace);
+    cross_call::assign(input, program, memory, core, origin, trace, Some(&requests)).or_else(|| {
+        (!spills::discover_at(program, config.enable_multiple_leaf_call_homes, origin).is_empty())
+            .then(|| input.clone())
+    })
 }
 
 /// The final verifier checks every selected lifetime at the actual entry.
