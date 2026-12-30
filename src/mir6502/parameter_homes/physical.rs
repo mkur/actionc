@@ -59,7 +59,7 @@ fn buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>) -> Vec<(u16
 }
 
 fn pool_overlap(ranges: &[(u16, u16)]) -> BTreeSet<u8> {
-    zero_page::pool_bytes().filter(|&byte| ranges.iter().any(|&(start, bytes)|
+    (0..=u8::MAX).filter(|&byte| ranges.iter().any(|&(start, bytes)|
         u16::from(byte).wrapping_sub(start) < bytes)).collect()
 }
 
@@ -161,6 +161,41 @@ pub(in crate::mir6502) fn verify(
     observations.extend(named_ranges(p, memory)?);
     for object in objects {
         check_selected(p, object, memory, &observations)?;
+    }
+    Ok(())
+}
+
+// Only this image assigns addresses. Retained operations may have gone away
+// during cleanup, so resolve both views in the same complete inventory.
+pub(super) fn verify_initial(
+    retained: &MirProgram, output: &MirProgram, memory: &MirPhysicalMemory,
+) -> Result<(), Vec<MirDiagnostic>> {
+    let sources = [(retained, memory), (output, memory)];
+    let ranges = named_observations(&sources)?;
+    let inventory = memory.source_storage().ok_or_else(|| error("missing chosen storage inventory"))?;
+    let addresses = sources.map(|(p, _)| ObjectAddressControl::for_home_placement(p));
+    for r in &output.routines {
+        for (mem, slot) in r.frame.resident_bytes() {
+            if !addresses.iter().all(|a| a.compiler_controls_address(r.id, &mem)) {
+                return Err(error("retained source exposure"));
+            }
+            if memory.address(r.id, &mem) != Some(u16::from(slot.0)) {
+                return Err(error("unresolved resident byte"));
+            }
+        }
+        for byte in zero_page::scratch_bytes(r) {
+            if ranges.iter().any(|&(start, n)| u16::from(byte).wrapping_sub(start) < n) {
+                return Err(error("scratch overlaps an explicit access"));
+            }
+        }
+    }
+    for object in inventory {
+        if matches!(object.binding,
+            Some(SourceBinding::Parameter(MirParamHome::ZeroPage(_) | MirParamHome::Lanes(_)))
+            | Some(SourceBinding::Local(MirLocalHome::ZeroPage(_) | MirLocalHome::PersistentZeroPage(_))))
+        {
+            check_selected(output, object, memory, &ranges)?;
+        }
     }
     Ok(())
 }
@@ -778,6 +813,53 @@ mod tests {
             memory.protect_source_storage(Some(vec![record.clone()]));
             assert_eq!(check(&record, &memory, &observations).is_ok(), address == 0x4000);
         }
+    }
+
+    #[test]
+    fn standalone_initial_zp_resolves_retained_index_width_wrap_and_aliases() {
+        let n = crate::mir6502::selection::transaction_tests::source(
+            "BYTE ARRAY data(16) PROC Main() data(0)=1 RETURN",
+        );
+        let mut output = crate::mir6502::lower_program(&n).unwrap();
+        let id = output.globals[0].id;
+        let slot = MirZpSlot(0);
+        output.routines[0].frame.virtual_zero_page.push(slot);
+        output.routines[0].frame.zero_page_allocations.push(MirZpAllocation {
+            slot, start: MirFixedZpSlot(0xe4), size: 1,
+        });
+        let mut retained = output.clone();
+        let check_at = |address: Option<u16>, width| {
+            let mut input = retained.clone();
+            input.routines[0].blocks[0].ops.push(MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::AbsoluteIndexedY { base: MirMem::Global { id, offset: 0 } },
+                width,
+            });
+            let mut memory = MirPhysicalMemory::default();
+            memory.protect_source_storage(Some(address.into_iter().map(|address| SourceStorage {
+                object: SourceObject::Global(id), binding: None, offset: 0, address, bytes: 16,
+            }).collect()));
+            verify_initial(&input, &output, &memory)
+        };
+        assert!(check_at(None, MirWidth::Byte).unwrap_err()[0].message.contains("indexed layout"));
+        check_at(Some(0x4000), MirWidth::Word).unwrap();
+        check_at(Some(0xffe4), MirWidth::Byte).unwrap();
+        assert!(check_at(Some(0xffe4), MirWidth::Word).is_err());
+        assert!(check_at(Some(0xe4), MirWidth::Byte).is_err());
+        retained.globals[0].backing = MirGlobalBacking::Absolute(0xe4);
+        let mut memory = MirPhysicalMemory::default();
+        let fixed = SourceStorage {
+            object: SourceObject::Global(id), binding: None, offset: 0, address: 0xe4, bytes: 2,
+        };
+        let resident = SourceStorage {
+            object: SourceObject::Routine { owner: RoutineId(0), slot: MirStorageId(0),
+                base: MirStorageBase::Local(crate::nir::LocalId(0)) },
+            binding: Some(SourceBinding::Local(MirLocalHome::ZeroPage(MirFixedZpSlot(0xe5)))),
+            address: 0xe5, bytes: 1, offset: 0,
+        };
+        memory.protect_source_storage(Some(vec![fixed, resident]));
+        assert!(verify_buffer_addresses(&memory, None, &[(0xe4, 2)]).is_err());
+        assert!(verify_initial(&retained, &output, &memory).is_err());
     }
 
     #[test]

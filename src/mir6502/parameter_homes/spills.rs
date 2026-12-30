@@ -199,6 +199,15 @@ pub(in crate::mir6502) fn verify_at(
         (&old.program, &old.memory),
         (&new.program, &new.memory),
     ])?;
+    verify_current(homes, new, origin, &observations, Some((old, fallback)))
+}
+
+// Initial private spills never had an inline address. Relocations must
+// additionally protect both previous inventories, even after recoloring.
+pub(super) fn verify_current(
+    homes: &[Placement], new: &Executable, origin: u16, observations: &[(u16, u16)],
+    previous: Option<(&Executable, &Executable)>,
+) -> Result<(), Vec<MirDiagnostic>> {
     let mut calls = ResidenceCalls::at_origin(&new.program, MirCalleeEntryStage::ActualEntry, origin);
     let contexts = Contexts::new(&new.program, &mut calls);
     let ownership = StorageOwnership::new(&new.program);
@@ -225,53 +234,55 @@ pub(in crate::mir6502) fn verify_at(
         {
             return Err(bad("changed allocation"));
         }
-        let old_addr = old
-            .memory
-            .address(
-                p.owner,
-                &MirMem::Spill {
-                    id: p.spill,
-                    offset: 0,
-                },
-            )
-            .ok_or_else(|| bad("missing original address"))?;
         let address = u16::from(p.fixed.0);
-        // Core coloring may differ from the accepted executable. Protect every
-        // old inline spill of this caller instead of guessing an ID correspondence.
-        let previous = fallback
-            .program
-            .routines
-            .iter()
-            .find(|r| r.id == p.owner)
-            .ok_or_else(|| bad("missing previous caller"))?;
-        for spill in &previous.frame.spills {
-            let byte = fallback
+        if !contexts.source_allows(&new.memory, p.fixed.0)
+            || observations.iter().any(|&(start, bytes)| address.wrapping_sub(start) < bytes)
+        {
+            return Err(bad("explicit observation overlaps proposed home"));
+        }
+        if let Some((old, fallback)) = previous {
+            let old_addr = old
                 .memory
                 .address(
                     p.owner,
                     &MirMem::Spill {
-                        id: *spill,
+                        id: p.spill,
                         offset: 0,
                     },
                 )
-                .ok_or_else(|| bad("missing previous spill address"))?;
-            if !fallback.memory.source_storage_disjoint(byte)
-                || observations
-                    .iter()
-                    .any(|&(start, bytes)| byte.wrapping_sub(start) < bytes)
-            {
-                return Err(bad("explicit observation overlaps previous inline storage"));
+                .ok_or_else(|| bad("missing original address"))?;
+            // Core coloring may differ from the accepted executable. Protect every
+            // old inline spill of this caller instead of guessing an ID correspondence.
+            let previous = fallback
+                .program
+                .routines
+                .iter()
+                .find(|r| r.id == p.owner)
+                .ok_or_else(|| bad("missing previous caller"))?;
+            for spill in &previous.frame.spills {
+                let byte = fallback
+                    .memory
+                    .address(
+                        p.owner,
+                        &MirMem::Spill {
+                            id: *spill,
+                            offset: 0,
+                        },
+                    )
+                    .ok_or_else(|| bad("missing previous spill address"))?;
+                if !fallback.memory.source_storage_disjoint(byte)
+                    || observations
+                        .iter()
+                        .any(|&(start, bytes)| byte.wrapping_sub(start) < bytes)
+                {
+                    return Err(bad("explicit observation overlaps previous inline storage"));
+                }
             }
-        }
-        if !old.memory.source_storage_disjoint(old_addr)
-            || !contexts.source_allows(&new.memory, p.fixed.0)
-            || observations.iter().any(|&(start, bytes)| {
-                [old_addr, address]
-                    .iter()
-                    .any(|a| a.wrapping_sub(start) < bytes)
-            })
-        {
-            return Err(bad("explicit observation overlaps old or proposed home"));
+            if !old.memory.source_storage_disjoint(old_addr)
+                || observations.iter().any(|&(start, bytes)| old_addr.wrapping_sub(start) < bytes)
+            {
+                return Err(bad("explicit observation overlaps old home"));
+            }
         }
         let key = Byte::Home(MirHomeByte::VirtualZeroPage { slot: p.slot, offset: 0 });
         let frame = contexts.frames.get(&r.id).ok_or_else(|| bad("missing final frame"))?;

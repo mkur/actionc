@@ -44,3 +44,20 @@ pub(in crate::mir6502) fn discover(
         cp.input.pool.as_deref(),
     ))
 }
+
+// The final image verifier has already checked ordinary residence and
+// pointer writes. Check the original accesses and the frozen choices too.
+pub(in crate::mir6502) fn validate(
+    source: &MirProgram, chosen: &MirProgram, image: &Executable, homes: &[spills::Placement],
+    origin: u16, trace: &Trace,
+) -> Result<(), Vec<MirDiagnostic>> {
+    inventory::check_installation(chosen, &image.program, trace)?;
+    physical::verify_initial(source, &image.program, &image.memory)?;
+    if !homes.is_empty() {
+        let observations = physical::resolve_sources(&[
+            (source, &image.memory), (&image.program, &image.memory),
+        ])?;
+        spills::verify_current(homes, image, origin, &observations, None)?;
+    }
+    Ok(())
+}
