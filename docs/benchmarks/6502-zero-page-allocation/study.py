@@ -17,7 +17,10 @@ HERE = Path(__file__).resolve().parent
 WORK = Path("build/zp/bench").resolve()
 POLICIES = ("plan", "estimated", "pool")
 CASES = ("tn-standalone", "robot-full")
-ENV = {k: v for k, v in os.environ.items() if not k.startswith("ACTIONC_")}
+# Shared by the standalone timing, allocation and trace drivers. Some macOS
+# launchers disable the nano allocator, which skews the system baseline.
+ENV = {k: v for k, v in os.environ.items()
+       if not k.startswith("ACTIONC_") and k != "MallocNanoZone"}
 
 
 def release(policy):
