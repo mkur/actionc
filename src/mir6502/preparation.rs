@@ -181,6 +181,9 @@ impl Executable {
     }
 }
 
+mod leaf;
+pub(super) use leaf::place_leaf;
+
 pub(super) fn resume_output(
     nir: &crate::nir::NirProgram,
     resume: &Resume,
@@ -290,6 +293,30 @@ fn resume_image(
     if trace.policy.regional() && trace.transaction.is_some() {
         super::emit::plan::freeze(&program, origin, trace)?;
     }
+    let candidate = finish_resume(nir, resume, program, config, origin, runtime, trace)?;
+    if let Some(before) = spill_baseline.filter(|_| !spill_homes.is_empty()) {
+        // Re-emitting the unmodified core provides authoritative addresses for
+        // the original spill identities, before downstream cleanup can retire them.
+        let measured;
+        let old = if trace.transaction.is_some() {
+            spill_fallback.unwrap()
+        } else {
+            measured = trace.work_scope("spill-reference", || {
+                super::finalize_output(nir, before, origin, runtime, trace)
+            })?;
+            &measured
+        };
+        trace.work("spill_proof_replays");
+        super::parameter_homes::spills::verify_at(&spill_homes, old, &candidate,
+            spill_source.as_ref().unwrap(), spill_fallback.unwrap(), origin)?;
+    }
+    Ok(candidate)
+}
+
+fn finish_resume(
+    nir: &crate::nir::NirProgram, resume: &Resume, program: MirProgram, config: &Mir6502Config,
+    origin: u16, runtime: crate::runtime::Runtime, trace: &super::trace::Trace,
+) -> Result<Executable, Vec<super::MirDiagnostic>> {
     let mut preservation = super::late_cleanup::preservation::Preservation::new(
         config.enable_peepholes && (config.enable_late_private_store_cleanup || config.enable_sargs_specialization || super::branch_sharing::enabled(config)),
     );
@@ -317,22 +344,6 @@ fn resume_image(
         nir, program, origin, runtime, trace, if proof.as_ref().is_some_and(|p| p.collect_operations) { super::FinalImage::SharingInput } else { super::FinalImage::Prepared },
     )?;
     candidate.outline_proof = proof;
-    if let Some(before) = spill_baseline.filter(|_| !spill_homes.is_empty()) {
-        // Re-emitting the unmodified core provides authoritative addresses for
-        // the original spill identities, before downstream cleanup can retire them.
-        let measured;
-        let old = if trace.transaction.is_some() {
-            spill_fallback.unwrap()
-        } else {
-            measured = trace.work_scope("spill-reference", || {
-                super::finalize_output(nir, before, origin, runtime, trace)
-            })?;
-            &measured
-        };
-        trace.work("spill_proof_replays");
-        super::parameter_homes::spills::verify_at(&spill_homes, old, &candidate,
-            spill_source.as_ref().unwrap(), spill_fallback.unwrap(), origin)?;
-    }
     Ok(candidate)
 }
 

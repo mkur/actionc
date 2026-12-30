@@ -1,0 +1,104 @@
+//! Single private register parameter. Reproduce the old leaf first and
+//! require every caller's published observations to survive the replacement.
+use super::*;
+use crate::mir6502::{
+    analysis::known_callees::MirKnownCalleeSummaries as Summaries, materialize,
+    pre_emission::PreEmission, trace::Trace, verify,
+};
+
+pub(in crate::mir6502) fn place_leaf(
+    nir: &crate::nir::NirProgram,
+    resume: &Resume,
+    candidate: &MirProgram,
+    config: &Mir6502Config,
+    origin: u16,
+    runtime: crate::runtime::Runtime,
+    trace: &Trace,
+) -> Option<Executable> {
+    let tx = trace.transaction.as_ref()?;
+    let checkpoint = &resume.core.checkpoint;
+    let input = &checkpoint.input.program;
+    if input.routines.len() <= 2
+        || input.routines.len() != candidate.routines.len()
+        || !input.machine_blocks.is_empty()
+        || input.globals != candidate.globals
+        || input.statics != candidate.statics
+        || input.runtime_helpers != candidate.runtime_helpers
+        || !candidate.machine_blocks.is_empty()
+        || !tx.available()
+    {
+        return None;
+    }
+    let mut changed = input
+        .routines
+        .iter()
+        .zip(&candidate.routines)
+        .filter(|(a, b)| a != b);
+    let (a, b) = changed.next()?;
+    if changed.next().is_some()
+        || a.id != b.id
+        || a.frame.params.iter().any(|slot| slot.storage_size != 1)
+        || b.frame
+            .parameter_homes
+            .as_ref()?
+            .iter()
+            .filter(|binding| matches!(binding.home, MirParamHome::Registers(_)))
+            .count()
+            != 1
+        || b.frame.parameter_homes.as_ref()?.iter().any(|binding| {
+            !matches!(
+                binding.home,
+                MirParamHome::Absent | MirParamHome::Registers(_)
+            )
+        })
+        || a.frame.parameter_homes.is_some()
+        || a.blocks != b.blocks
+        || b.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+            matches!(
+                op,
+                MirOp::Call { .. } | MirOp::MachineBlock { .. } | MirOp::RuntimeHelper { .. }
+            )
+        })
+    {
+        return None;
+    }
+    verify::verify_program(candidate, MirPhase::PreMaterialization).ok()?;
+    let expand = |r: &MirRoutine| {
+        let single = MirProgram {
+            routines: vec![r.clone()],
+            ..input.clone()
+        };
+        let mut part =
+            materialize::expand_leaf(single, &checkpoint.input.config, origin, trace).ok()?;
+        if part.routines.len() != 1 || part.runtime_helpers != input.runtime_helpers {
+            return None;
+        }
+        part.routines.pop()
+    };
+    let mut core = checkpoint.output.clone();
+    let leaf = core.routines.iter_mut().find(|r| r.id == a.id)?;
+    if *leaf != expand(a)? {
+        return None;
+    }
+    *leaf = expand(b)?;
+    verify::verify_program_at_origin(&core, MirPhase::PostMaterialization, origin).ok()?;
+    trace.count("regional_leaf_verified", 1);
+    let old = Summaries::analyze_for_rewriting(&checkpoint.output);
+    let new = Summaries::analyze_for_rewriting(&core);
+    old.contracts_preserved_by(&core, &new).ok()?;
+    if !old.entry_inputs_preserved_by(&core, &new) {
+        return None;
+    }
+
+    trace.count("regional_leaf_contracts", 1);
+    let plan = tx
+        .plans
+        .borrow()
+        .first()?
+        .revise(&PreEmission::new(&core, origin), trace)?;
+    // Isolate speculative late decisions until the owner has checked both maps.
+    let reference = tx.plans.replace(vec![plan]);
+    let trial = finish_resume(nir, resume, core, config, origin, runtime, trace);
+    tx.plans.replace(reference);
+    trial.ok()
+}

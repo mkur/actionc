@@ -91,9 +91,18 @@ pub(super) fn select_output(
         if trace.may_try(Edit::Placement)
             && let Some((proposal, stage)) = collect(
                 &initial, config, &resume.core.checkpoint.input.config, &shares, origin, trace)
-            && trace.permit(|| Proposal::new(Edit::Placement, &initial.input, &proposal))
         {
-            try_proposal(nir, initial, resume, proposal, stage, config, origin, runtime, trace)
+            if trace.policy.regional() && stage == "parameter-homes"
+                && let Some(candidate) = super::preparation::place_leaf(
+                    nir, resume, &proposal, config, origin, runtime, trace)
+            {
+                trace.count("regional_placements", 1);
+                select_trial_result(initial, Arc::new(proposal), Ok(candidate), stage, trace)
+            } else if trace.permit(|| Proposal::new(Edit::Placement, &initial.input, &proposal)) {
+                try_proposal(nir, initial, resume, proposal, stage, config, origin, runtime, trace)
+            } else {
+                initial
+            }
         } else {
             initial
         }

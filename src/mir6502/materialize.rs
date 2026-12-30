@@ -1609,6 +1609,15 @@ pub(super) fn expand_region(
     Ok((expanded, input))
 }
 
+pub(super) fn expand_leaf(
+    program: MirProgram, config: &Mir6502Config, origin: u16, trace: &trace::Trace,
+) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    assert_eq!(program.routines.len(), 1);
+    trace.count("regional_expansions", 1);
+    expand_routines(program, config, origin, false, &trace::Trace::disabled(),
+        Some(Vec::new()), None, &mut prefix::Trial::default())
+}
+
 fn expand_routines(
     mut program: MirProgram, config: &Mir6502Config, object_origin: u16, report: bool,
     trace: &trace::Trace, prepared_helpers: Option<Vec<MirRuntimeHelper>>,

@@ -353,3 +353,34 @@ fn standalone_regional_inline_uses_the_retained_callee_and_one_layout() {
         &Trace::disabled()).unwrap().0;
     assert_eq!(selected, full);
 }
+
+#[test]
+fn standalone_regional_leaf_and_forwarding_share_one_build() {
+    let n = source("BYTE input=$0680,observed=$0690
+        PROC Other() BYTE temp temp=1 temp=2 observed=temp RETURN
+        BYTE FUNC Keep(BYTE first,v,last) RETURN(v)
+        PROC Forward(BYTE tag) observed=Keep(0,tag,0) RETURN
+        PROC Main() Other() Forward(input) RETURN");
+    let cfg = Mir6502Config {
+        enable_small_leaf_inlining: false,
+        enable_parameter_home_selection: true,
+        enable_cross_call_home_selection: false,
+        ..Mir6502Config::optimized()
+    };
+    for origin in [0x3000, 0x41c7] {
+        let session = Mir6502Trace::default();
+        let mut t = budget(session.context());
+        t.policy = planning::Policy::Local;
+        let got = mir::generate_request(&n, origin, &cfg, Runtime::Standalone, &t).unwrap();
+        let work = &session.manifest()["work"];
+        assert_eq!(work["regional_placements"], 1, "{work}");
+        assert!(work["regional_acceptances"].as_u64().unwrap() >= 1);
+        assert_eq!(work["materializations"], 1);
+        assert_eq!(work["plan_form_passes"], 1);
+        assert_eq!(work["plan_layout_solves"], 1);
+        assert_eq!(work["byte_encodings"], 1);
+        assert!(session.events().iter().any(|e| e.kind == "parameter-home-result" && e.data["accepted"] == true));
+        let expected = mir::generate_request(&n, origin, &cfg, Runtime::Standalone, &Trace::disabled()).unwrap();
+        assert_eq!(got, expected);
+    }
+}
