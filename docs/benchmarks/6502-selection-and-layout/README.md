@@ -299,3 +299,110 @@ Use `compare.py WORK measurement R B --final`, `work.py WORK B --final`,
 `compare.py WORK time R B --rounds 3 --final` and, separately,
 `allocations.py WORK R B`. Timing repeats noisy or slower pairs in
 reverse order, verifying each sample against that build's own saved XEX.
+
+## Standalone qualification
+
+**Use planned measurement with the established search. Keep the two-build
+policy experimental.** The writer preserved every ordered decision and
+artifact while removing the sizing walks. The search limit met its work
+targets in all nine cases. It lost enough optimization to break a game.
+
+R is the reference A policy with [M's instrumentation](M.json).
+[B](B.json) changes measurement. [C](C.json) also changes selection.
+The release builds use the locked dependencies on an Apple M4 Pro.
+[All timed invocations](paired.csv) were untraced, warmed up, alternated
+over three measured rounds and repeated in reverse order when required.
+Each sample reproduced that build's own checked binary. A reproduced C
+binary can still fail runtime qualification. [The paired ranges](durations.csv)
+include RSS and every median. The table uses R and B from their direct
+pair and C from its pair with B. XEX and exclusive occupied end are
+identical for R and B.
+
+| Program | Goal | Seconds R / B / C | Allocation requests (millions) R / B / C | XEX B / C | End B / C |
+|---|---|---:|---:|---:|---:|
+| Practice | -O2 | 4.932 / 4.790 / 0.706 | 67.16 / 63.81 / 11.92 | 15738 / 17568 | $701A / $7740 |
+| TN | -O2 | 1.608 / 1.577 / 0.466 | 22.64 / 21.75 / 8.00 | 9182 / 9917 | $5AB2 / $5D91 |
+| Full | -O2 | 5.514 / 5.342 / 0.838 | 77.61 / 73.73 / 14.23 | 25170 / 27186 | $93AE / $9B8E |
+| Practice | -O3 | 4.845 / 4.781 / 0.708 | 67.16 / 63.81 / 11.92 | 15738 / 17568 | $701A / $7740 |
+| TN | -O3 | 1.574 / 1.537 / 0.468 | 22.64 / 21.75 / 8.00 | 9182 / 9917 | $5AB2 / $5D91 |
+| Full | -O3 | 5.456 / 5.291 / 0.839 | 77.61 / 73.73 / 14.23 | 25170 / 27186 | $93AE / $9B8E |
+| Practice | -Os | 4.782 / 4.644 / 0.713 | 68.16 / 64.83 / 12.00 | 15577 / 17509 | $6F79 / $7705 |
+| TN | -Os | 1.671 / 1.650 / 0.481 | 24.56 / 23.63 / 8.13 | 8846 / 9917 | $5962 / $5D91 |
+| Full | -Os | 5.615 / 5.458 / 0.849 | 78.95 / 75.05 / 14.33 | 24999 / 27127 | $9303 / $9B53 |
+
+[Detailed measurements](qualification.csv) include allocation volume and
+peak live bytes, exact XEX hashes, VM cycle counts and work counters.
+[Work by caller](by-caller.csv) attributes core entries, solves, reuses,
+encodings and proof replays to the enclosing selector. [Changed records](changes.csv)
+count differences by event and selector, including omitted decisions.
+A denial counter includes skipped families and does not price missed wins.
+
+B lowers requests by about 4–5%. It holds slightly more live heap, roughly
+0.17–0.33 MB extra at peak across the O2 controls. Keeping resolved forms
+alongside placement and proof history costs memory. This trade buys exact
+agreement and eliminates hundreds of emitter walks. It leaves 10 core
+materializations for each game and three for TN. At O2 it still misses
+the 3.0 s and 0.8 s targets.
+
+C uses two materializations, two complete form selections and solves, one
+encoding and zero sizing probes in every row. The timing targets are met
+on the private binaries. The first inline group occupies the comparison
+for both games. TN admits captured comparisons. Decisions first diverge
+on the following inline expansion for Mr. Robot and on register-copy
+selection for TN. Diagnostics match R and B across all goals.
+
+### Review of changed outputs
+
+* Full Mr. Robot grows by 2,016 bytes at O2 and O3 and 2,128 at Os.
+  All three layouts overlap the [work font at $9800](../../../samples/mr-robot/machine.act).
+  The full image fails to reach the first sample in the VM. There is no
+  valid C frame timing. R and B each take 3,652 play and 9,192 draw
+  cycles in the first running frame at O2 and O3, 3,679 and 9,196 at Os.
+  The O2 control saves 257 bytes at leaf placement and another 693
+  at cross-call placement. Those decisions are unavailable after the
+  early competition.
+* Practice grows by 1,830 bytes at O2 and O3 and 1,932 at Os. All exceed
+  16,200 bytes. Both 64-frame oracles still agree on state and pixels.
+  Empty and four-actor drawing rise to 131,423 and 576,240 cycles at every
+  goal, exceeding 130,000 and 540,000. Logic and peak frame time rise
+  within their limits. The VM test records both workloads before reporting
+  a limit failure.
+* TN grows by 735 bytes at O2 and O3 and 1,071 at Os. Directory, panel,
+  menu and copy oracles pass. A 64-file initialization rises to 892,431
+  cycles from 638,758 at O2 and O3 or 702,616 at Os. Both copies regress.
+  Swapping panels takes 890 cycles, 16 more at O2 and O3 and eight fewer
+  at Os. Losing the later layout and helper choices is too expensive.
+
+The standalone loop control also loses rotation when cleanup spends the
+slot first. In a separate controlled trial, rejection after encoding
+preserves the original image, memory, costs and selected snapshot. A
+rotation that wins on that exact reference cannot request a third solve.
+Register copying can similarly preempt a guarded product rebuild. Both
+rebuild and checkpoint resume work when that slot is free. Further work
+should preserve independent local gains and compare placement priorities
+before relaxing any proof or spending a second build.
+
+### Reproduction
+
+Use the setup above with labels R, B and C, the recorded revisions and
+`--final` on capture and work audits. Leave selection unset for R and set
+`ACTIONC_MIR6502_SELECTION` to `plan` or `budget` when building B or C.
+Run `compare.py WORK time FIRST SECOND --rounds 3 --final` for R/B, B/C
+and R/C. Run `allocations.py WORK R B C` separately. For each cell, link
+[the game](../../../tools/vm-runtime-tests/tests/mr_robot.rs) and
+[TN](../../../tools/vm-runtime-tests/tests/tn_dispatch.rs) tests against
+that build's own library. Set `ACTIONC_SELECTION_IMAGE` to the absolute
+case directory, e.g. `WORK/B/O2/robot-full`, and `ACTIONC_TN_HOME_CYCLES=1`.
+Run the corresponding ignored test by exact name and save stdout and
+stderr in `vm.log` in that directory.
+
+| Case | Test |
+|---|---|
+| robot-full | standalone_selected_full_frame |
+| robot-standalone | standalone_selected_practice_frames |
+| tn-standalone | standalone_selected_directory_panels_and_copy |
+
+Each test checks the compiled XEX against the captured bytes before running
+the VM. Preserve failed logs. Run `qualify.py WORK` to produce the tables,
+per-cell policy evidence and first differences. A policy comparison with
+C must fail while these runtime regressions remain.

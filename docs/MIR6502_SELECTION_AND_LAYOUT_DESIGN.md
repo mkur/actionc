@@ -1,6 +1,6 @@
 # MIR6502 selection and layout before emission
 
-29 December 2026 · In progress · Modern Atari 6502 · Standalone scope
+30 December 2026 · Standalone qualification · Modern Atari 6502 · Standalone scope
 · [Implementation plan](MIR6502_SELECTION_AND_LAYOUT_IMPLEMENTATION_PLAN.md)
 
 **Choose a program before writing its bytes.** Build one complete program
@@ -15,9 +15,43 @@ and [bounded selection](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md)
 as the reference. Defer further cross-trial caching until the new workload
 is measurable.
 
-The [first standalone experiment](benchmarks/6502-selection-and-layout/README.md#first-planned-measurement)
-uses this mechanism only to measure covered X-forwarding proposals.
-The shared search budget and final encoding from plans remain future work.
+## Qualification status
+
+The [standalone comparisons](benchmarks/6502-selection-and-layout/README.md#standalone-qualification)
+qualify form-based measurement with the established search. The shared
+budget remains experimental. It meets the work limits but drops important
+placement and cleanup wins. Full Mr. Robot fails in the VM with that policy.
+
+The general recorder keeps selected addressing forms, symbolic fixups and
+block-local ranges. Widths drive branch relaxation. Machine blocks are
+selected at their final PC and a change in deferred storage invalidates
+dependent selections. All fixups must check before publication. Inline
+path costs read selected forms. Outlining, sharing and rotation still
+inspect actual patched bytes. The emitter retains the last word on
+relocations, byte counts and output metadata.
+
+The experimental owner is created per standalone output request. Its
+reservation state survives tracing being absent or truncated. Core entry,
+solve and encoding check that state independently. Reuse requires an
+identical verified program and origin. A new ordered layout, outline or
+transfer plan spends a comparison. Physical observations are reconstructed
+for the caller's own history. Final range events are attached to the
+winning snapshot even when its plan was built for a cost query.
+
+Local pricing currently covers X forwarding within up to four trailing
+single-block routines of at most 64 operations each. At least one earlier
+routine must remain unchanged. Frames, helper inventory and control flow
+must match. Machine blocks, deferred data and uncertain extent prevent
+this shortcut. A price never substitutes for the selector's exit,
+physical-memory or per-routine proof. Pre-home edits and inline groups
+requiring new allocation remain global requests. A pending scalar capture
+can veto copy forwarding that would destroy its named-read evidence.
+
+The next policy decision is how to retain independent improvements before
+the first global comparison. An inline or captured-comparison win can
+exclude all home changes. A residence conflict keeps one eligible proposal,
+and a recolored spill without evidence for its prior address must stay in
+memory. No subsequent selector can reopen the allowance after a loss.
 
 ## What multiplies the work
 

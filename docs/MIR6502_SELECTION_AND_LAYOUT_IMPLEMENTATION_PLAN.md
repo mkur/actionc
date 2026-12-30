@@ -1,14 +1,14 @@
 # MIR6502 selection and layout implementation plan
 
-29 December 2026 · In progress · Standalone
+30 December 2026 · Qualification results · Standalone
 · [Design](MIR6502_SELECTION_AND_LAYOUT_DESIGN.md)
 · [Measured baseline](benchmarks/6502-compiler-performance/README.md)
 
-Milestones 1 and 2 are complete. The [work audit](benchmarks/6502-selection-and-layout/README.md#where-the-work-went)
-covers both development controls. The [first planned measurement](benchmarks/6502-selection-and-layout/README.md#first-planned-measurement)
-removes a trial emission from standalone X forwarding in a private build.
-The current compiler defaults and search policy are unchanged. Continue
-with [slice 7a](#7-cover-the-remaining-forms-and-measurement-clients).
+[Standalone qualification](benchmarks/6502-selection-and-layout/README.md#standalone-qualification)
+covers milestones 3–5. The form mechanism passed all nine controls. The
+private two-build policy passed the work checks and failed the generated
+code gates. Retain the established search. Broader local proof coverage
+and prioritization are still needed before the policy can ship.
 
 **First remove an emission from a real decision without changing the
 winner. Then give the entire compilation one allowance for a competing
