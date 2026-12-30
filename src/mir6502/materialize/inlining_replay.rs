@@ -13,7 +13,7 @@ pub(in crate::mir6502) struct Proof {
     pub(super) direct: bool,
     pub(super) goal: OptimizationGoal,
     pub(super) charge: usize,
-    pub(super) timing: Timing,
+    pub(super) change: Change,
 }
 
 pub(in crate::mir6502) fn validate(p: &MirProgram, origin: u16, t: &Trace) -> bool {
@@ -39,9 +39,21 @@ pub(in crate::mir6502) fn validate(p: &MirProgram, origin: u16, t: &Trace) -> bo
     proofs.iter().all(|proof| {
         t.count("procedure_inline_replays", 1);
         let id = proof.caller.id;
-        // A change to either frame needs its own displacement proof.
-        if !p.routines.contains(&proof.callee)
-            || !p.routines.contains(&proof.replacement)
+        // The original call keeps its original, independently legal bindings.
+        // Price every path through the new caller under its actual assignment.
+        let Some(replacement) = p.routines.iter().find(|r| r.id == id) else {
+            return false;
+        };
+        if !p
+            .routines
+            .iter()
+            .any(|r| r.id == proof.callee.id && r.abi == proof.callee.abi)
+            || replacement.abi != proof.replacement.abi
+            || replacement.blocks.iter().map(|b| b.id).ne(proof
+                .replacement
+                .blocks
+                .iter()
+                .map(|b| b.id))
             || after
                 .routine_bytes(id)
                 .saturating_sub(proof.before.routine_bytes(id))
@@ -53,7 +65,7 @@ pub(in crate::mir6502) fn validate(p: &MirProgram, origin: u16, t: &Trace) -> bo
             &proof.before,
             &after,
             &proof.caller,
-            &proof.replacement,
+            replacement,
             proof.callee.id,
             &proof.origins,
             &proof.sites,
@@ -61,6 +73,17 @@ pub(in crate::mir6502) fn validate(p: &MirProgram, origin: u16, t: &Trace) -> bo
             proof.goal == OptimizationGoal::Balanced,
             t,
         );
-        timing == Some(proof.timing)
+        // Never subsidize a path with the unrelated storage saving.
+        let valid = timing.is_some_and(|cost| {
+            proof
+                .change
+                .decide(proof.goal, cost, matches!(cost, Timing::Faster(_)), true)
+                .is_ok()
+        });
+        t.event(
+            "procedure-inline-replay",
+            || serde_json::json!({"caller":id.0,"accepted":valid,"timing":format!("{timing:?}")}),
+        );
+        valid
     })
 }

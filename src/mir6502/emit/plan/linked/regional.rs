@@ -80,6 +80,8 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
             .transaction
             .as_ref()
             .is_some_and(|tx| tx.timed.borrow().contains(&b.id))
+            && !(trace.policy.procedures()
+                && trace.edit == Some(crate::mir6502::selection::transaction::Edit::Placement))
         {
             return decline("regional_open_timing");
         }
@@ -120,7 +122,8 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
             for r in &mir.routines {
                 if a.routines.get(&r.id) != b.routines.get(&r.id) && changed.insert(r.id) {
                     if trace.transaction.as_ref()?.timed.borrow().contains(&r.id)
-                        && trace.edit != Some(crate::mir6502::selection::transaction::Edit::Placement)
+                        && trace.edit
+                            != Some(crate::mir6502::selection::transaction::Edit::Placement)
                     {
                         return decline("regional_open_moved_timing");
                     }
@@ -182,7 +185,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                         return decline("regional_open_selection_budget");
                     }
                     let body = select(&mut ctx, r, b, trace);
-                    if body.machine && (!trace.policy.procedures() || a.blocks.get(i)!=Some(b)) {
+                    if body.machine && (!trace.policy.procedures() || a.blocks.get(i) != Some(b)) {
                         return decline("regional_open_machine");
                     }
                     Arc::new(body)

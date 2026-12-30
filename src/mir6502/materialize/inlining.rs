@@ -939,7 +939,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                     replacement: trial.routines.iter().find(|r| r.id == caller_id).unwrap().clone(),
                     callee: baseline.routines.iter().find(|r|r.id == callee_id).unwrap().clone(),
                     origins: expansion.origins, sites: expansion.sites_by_block,
-                    direct: plan.is_some(), goal, charge: charged, timing: decision.1.unwrap(),
+                    direct: plan.is_some(), goal, charge: charged, change,
                 });
                 let mut schedule = tx.schedule.borrow_mut();
                 let (users, helpers) = schedule.copied(&current.routines[caller_index], &leaf.routine);
