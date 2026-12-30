@@ -164,6 +164,7 @@ type Witness = Box<dyn Fn(&MirProgram, &MirProgram) -> bool>;
 pub(super) struct Driver {
     witnesses: std::cell::RefCell<Vec<Witness>>,
     winner: Option<Box<PreparedProgram>>,
+    pending_scalar: Option<Mir6502Config>,
     attempts: Cell<usize>,
     refinements: std::cell::RefCell<std::collections::BTreeSet<Refinement>>,
     reuse: bool,
@@ -290,9 +291,11 @@ impl Driver {
             }
             self.seed.replace(selected.prefix.clone());
             self.attempts.set(0);
-            let may_compete = trace.transaction.is_none() && family == Family::Copy
+            let conflict = family == Family::Copy
                 && families.get(index + 1) == Some(&Family::Scalar)
                 && Family::Scalar.enabled(config);
+            self.pending_scalar = (trace.transaction.is_some() && conflict).then(|| config.clone());
+            let may_compete = trace.transaction.is_none() && conflict;
             let prior = self.witnesses.borrow().len();
             let choice = selected.choice.as_ref().unwrap();
             let input = choice.source.clone();
@@ -420,8 +423,21 @@ impl Driver {
     fn authorize(&self, family: Family, program: &MirProgram, trace: &Trace)
         -> std::result::Result<(), Vec<MirDiagnostic>>
     {
+        let Some(_) = &trace.transaction else { return Ok(()) };
+        let previous = &self.winner.as_ref().unwrap().choice.as_ref().unwrap().source;
+        // A later scalar pass cannot reclaim a named-read proof once an
+        // indirect copy destroys it. Keep the common reference intact.
+        if self.pending_scalar.as_ref().is_some_and(|cfg|
+            materialize::scalar_captures::loses_store_elision(previous, program, cfg))
+        {
+            trace.count("local_conflicts", 1);
+            trace.skipped("copy_values", "pending-scalar-needs-named-reads");
+            return Err(vec![MirDiagnostic::routine("<selection>", "conflicting scalar capture")]);
+        }
+        // Allocation, actual callee entry and helper inventory are still
+        // unknown at this boundary. Only the exact winner can be reused.
+        trace.count("local_unknown", 1);
         if trace.permit(|| {
-            let previous = &self.winner.as_ref().unwrap().choice.as_ref().unwrap().source;
             Proposal::new(Edit::Core(family), previous, program)
         }) {
             Ok(())
