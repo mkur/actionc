@@ -134,6 +134,7 @@ pub(in crate::mir6502) struct Transaction {
     pub(in crate::mir6502) reservations: std::cell::RefCell<crate::mir6502::parameter_homes::pressure::Reservations>,
     pub(in crate::mir6502) inline: std::cell::RefCell<Vec<super::materialize::inlining::replay::Proof>>,
     pub(in crate::mir6502) procedures: std::cell::RefCell<Option<super::materialize::procedure::Store>>,
+    pub(in crate::mir6502) assignment: std::cell::OnceCell<crate::mir6502::parameter_homes::initial::ordered::Assignment>,
     pub(in crate::mir6502) structural: StructuralChecks,
     pub(in crate::mir6502) schedule: std::cell::RefCell<super::procedure::Plan>,
     pub(in crate::mir6502) work: std::cell::RefCell<super::work::Work>,

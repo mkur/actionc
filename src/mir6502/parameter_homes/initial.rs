@@ -99,7 +99,9 @@ impl Frozen {
         let chosen = self.chosen.as_deref().unwrap_or(source);
         let homes = &self.spills;
         if trace.ordered() {
-            trace.transaction.as_ref().unwrap().structural.validate(&image.program)?;
+            let tx = trace.transaction.as_ref().unwrap();
+            tx.structural.validate(&image.program)?;
+            tx.assignment.get().unwrap().check(&image.program, trace)?;
         }
         inventory::check_installation(chosen, &image.program, trace)?;
         physical::verify_initial(source, &image.program, &image.memory)?;
@@ -138,6 +140,23 @@ pub(in crate::mir6502) fn choose(
     trace.count("zp_decisions", 1);
     #[cfg(test)]
     trace.inject_failure("unresolved-address")?;
+    if trace.ordered() {
+        let tx = trace.transaction.as_ref().unwrap();
+        let assignment = tx.assignment.get().ok_or_else(|| reject("missing early assignment"))?;
+        let chosen = assignment.input.clone();
+        let placed = chosen.is_some();
+        #[cfg(test)]
+        trace.inject_failure("symbolic")?;
+        let mut image = preparation::finish_resume(
+            nir, &resume, prefix.program, config, origin, runtime, trace,
+        )?;
+        if let Some(input) = &chosen {
+            mir::outline::Proof::placement(&mut image, Arc::clone(input), false);
+        }
+        frozen.set(Frozen { checkpoint, chosen, spills: vec![] })
+            .map_err(|_| reject("duplicate allocation"))?;
+        return Ok(((image, placed), None));
+    }
     let decision = discover(&checkpoint, config, origin, trace).map_err(reject)?;
     let Some(proposal) = decision else {
         trace.count("zp_unchanged", 1);

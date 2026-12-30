@@ -1713,6 +1713,20 @@ fn expand_routines(
             }
         };
         allocate_zero_page_slots(&mut program, source_zero_page);
+        if owner.ordered() && !resuming {
+            let tx = owner.transaction.as_ref().unwrap();
+            let reject = |reason| vec![MirDiagnostic::routine("<zero-page>", reason)];
+            let pool = pool.as_deref().ok_or_else(|| reject("missing source inventory"))?;
+            #[cfg(test)]
+            owner.inject_failure("reserved")?;
+            let assignment = super::parameter_homes::initial::ordered::assign(
+                &mut program, config, object_origin, pool, owner,
+            )?;
+            tx.assignment.set(assignment).map_err(|_| reject("duplicate allocation"))?;
+            owner.count("ordered_assignments", 1);
+            #[cfg(test)]
+            owner.inject_failure("allocated")?;
+        }
         {
             let (routines, machine_blocks) = (&mut program.routines, &mut program.machine_blocks);
             for routine in routines {

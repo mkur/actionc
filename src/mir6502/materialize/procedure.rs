@@ -149,7 +149,7 @@ pub(super) fn lower(
     let mut store = owner
         .transaction
         .as_ref()
-        .filter(|_| owner.policy.procedures())
+        .filter(|_| owner.policy.procedures() && !owner.ordered())
         .map(|tx| tx.procedures.borrow_mut());
     let mut dirty = BTreeSet::new();
     if let Some(slot) = &mut store {
