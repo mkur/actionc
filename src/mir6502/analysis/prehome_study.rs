@@ -4,6 +4,7 @@ use std::cell::Cell;
 
 thread_local! {
     pub(super) static QUERIES: Cell<usize> = const { Cell::new(0) };
+    pub(super) static HITS: Cell<usize> = const { Cell::new(0) };
     pub(super) static SOLVES: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -12,6 +13,7 @@ thread_local! {
 fn standalone_reaching_workloads() {
     mir6502::selection::fixed::workload::applications(|name, input, config, origin| {
         QUERIES.set(0);
+        HITS.set(0);
         SOLVES.set(0);
         let output = mir6502::generate_output_with_config_and_runtime(
             input,
@@ -21,6 +23,11 @@ fn standalone_reaching_workloads() {
         )
         .unwrap();
         let size = crate::codegen::format_load_file(&output).len();
-        println!("{name},{size},{},{}", QUERIES.get(), SOLVES.get());
+        let (queries, hits) = (QUERIES.get(), HITS.get());
+        println!(
+            "{name},{size},{queries},{hits},{},{}",
+            queries - hits,
+            SOLVES.get()
+        );
     });
 }

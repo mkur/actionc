@@ -371,3 +371,115 @@ fn parameter_availability_sees_the_call_clobber_without_other_facts() {
     assert!(s.dominance.get().is_none() && s.use_def.get().is_none());
     assert!(s.reaching_definitions.get().is_none() && s.machine_liveness.get().is_none());
 }
+
+fn op(block: u32, op_index: usize) -> MirSite {
+    MirSite::Op {
+        block: MirBlockId(block),
+        op_index,
+    }
+}
+
+fn check_local(
+    s: &PreHomeAnalysisSnapshot<'_>,
+    site: MirSite,
+    lane: MirTempLane,
+    expected: Option<MirSite>,
+) {
+    let local = super::super::reaching_defs::local_definition(s.source, s.cfg(), site, lane);
+    assert_eq!(local, expected.map(|site| MirDefSite { site, lane }));
+    let reference = s
+        .reaching_definitions()
+        .definitions_reaching_site(site, lane);
+    if let Some(def) = local {
+        assert_eq!(reference, Ok(BTreeSet::from([def])));
+    }
+    assert_eq!(s.definitions_reaching_site(site, lane), reference);
+}
+
+#[test]
+fn local_lookup_stops_before_a_read_modify_write_and_tracks_each_lane() {
+    let word = MirOp::LoadImm {
+        dst: MirDef::VTemp(LANE.temp),
+        width: MirWidth::Word,
+        value: 0x1234,
+    };
+    let update = MirOp::Move {
+        dst: MirDef::VTemp(LANE.temp),
+        src: MirValue::Def(MirDef::VTemp(LANE.temp)),
+        width: MirWidth::Byte,
+    };
+    let r = routine(vec![block(
+        0,
+        vec![word, update, define(9)],
+        MirTerminator::Return,
+    )]);
+    let s = PreHomeAnalysisSnapshot::new(&r, MirRoutineGeneration::initial()).unwrap();
+    let end = MirSite::Terminator {
+        block: MirBlockId(0),
+    };
+    check_local(&s, op(0, 0), LANE, None);
+    assert!(
+        s.definitions_reaching_site(op(0, 0), LANE)
+            .unwrap()
+            .is_empty()
+    );
+    check_local(&s, op(0, 1), LANE, Some(op(0, 0)));
+    check_local(&s, op(0, 2), LANE, Some(op(0, 1)));
+    check_local(&s, end, LANE, Some(op(0, 2)));
+    check_local(&s, end, MirTempLane { byte: 1, ..LANE }, Some(op(0, 0)));
+    check_local(&s, end, MirTempLane { byte: 2, ..LANE }, None);
+}
+
+#[test]
+fn local_parameters_are_defined_after_entry_with_their_declared_width() {
+    let entry = MirSite::BlockEntry {
+        block: MirBlockId(0),
+    };
+    for width in [MirWidth::Byte, MirWidth::Word] {
+        let mut first = block(0, vec![read()], MirTerminator::Return);
+        first.params.push(MirBlockParam {
+            dest: LANE.temp,
+            width,
+        });
+        let r = routine(vec![first]);
+        let s = PreHomeAnalysisSnapshot::new(&r, MirRoutineGeneration::initial()).unwrap();
+        check_local(&s, entry, LANE, None);
+        check_local(&s, op(0, 0), LANE, Some(entry));
+        check_local(
+            &s,
+            op(0, 0),
+            MirTempLane { byte: 1, ..LANE },
+            (width == MirWidth::Word).then_some(entry),
+        );
+    }
+}
+
+#[test]
+fn joins_backedges_and_invalid_sites_need_the_solver() {
+    let mut r = diamond();
+    r.blocks[1].ops.push(define(2));
+    r.blocks[4].ops.insert(0, define(3));
+    let s = PreHomeAnalysisSnapshot::new(&r, MirRoutineGeneration::initial()).unwrap();
+    for site in [op(3, 0), op(4, 1), op(0, 1), op(99, 0)] {
+        check_local(&s, site, LANE, None);
+    }
+    assert_eq!(
+        s.definitions_reaching_site(op(3, 0), LANE).unwrap().len(),
+        2
+    );
+
+    let jump = MirTerminator::Jump(MirEdge::plain(MirBlockId(1)));
+    let r = routine(vec![
+        block(0, vec![], jump.clone()),
+        block(1, vec![read(), define(7)], jump),
+    ]);
+    let s = PreHomeAnalysisSnapshot::new(&r, MirRoutineGeneration::initial()).unwrap();
+    check_local(&s, op(1, 0), LANE, None);
+    assert_eq!(
+        s.definitions_reaching_site(op(1, 0), LANE).unwrap(),
+        BTreeSet::from([MirDefSite {
+            site: op(1, 1),
+            lane: LANE
+        }])
+    );
+}

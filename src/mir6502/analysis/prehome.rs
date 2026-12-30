@@ -80,8 +80,22 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
     ) -> Result<BTreeSet<MirDefSite>, MirReachingDefinitionError> {
         #[cfg(test)]
         study::QUERIES.update(|n| n + 1);
-        self.reaching_definitions()
-            .definitions_reaching_site(site, lane)
+        let result = self
+            .reaching_definitions()
+            .definitions_reaching_site(site, lane);
+        #[cfg(test)]
+        if let Some(def) =
+            super::reaching_defs::local_definition(self.source, self.cfg(), site, lane)
+        {
+            study::HITS.update(|n| n + 1);
+            assert_eq!(
+                result,
+                Ok(BTreeSet::from([def])),
+                "at {site:?} in {}",
+                self.source.name
+            );
+        }
+        result
     }
 
     pub(in crate::mir6502) fn definition_reaches_use(
