@@ -1,7 +1,8 @@
 # Whole-program planning for MIR6502
 
-30 December 2026 · Proposal · Modern Atari 6502 · Standalone only
+30 December 2026 · Experimental · Modern Atari 6502 · Standalone only
 · [Implementation plan](MIR6502_WHOLE_PROGRAM_PLANNING_IMPLEMENTATION_PLAN.md)
+· [Qualification and default decision](benchmarks/6502-whole-program-planning/README.md)
 
 **Plan calls and storage together, decide independent rewrites in the
 affected routines, and normally build one program.** Reserve a second
@@ -13,7 +14,59 @@ This changes the selection policy proposed in
 Keep its instruction forms, layout solver, checked writer and request-wide
 work limits. Replace the rule that gives the first eligible request the
 only comparison. The qualified standalone search remains the default
-and the control for this proposal.
+and the control for this experiment.
+
+## Implementation and default decision
+
+**Keep B, the established search with planned measurement.** Placement
+priority passed the nine standalone workload checks. At `-O2` it missed
+the TN host target and increased both size and directory time. Goal
+ranking missed two practice gates at both `-O2` and `-O3`. Both policies
+needed two builds on every substantial input. A private leaf parameter
+and an independent forwarding win demonstrate the one-build case at
+two origins. General one-build selection remains an objective.
+
+The [request policy](../src/mir6502/selection/planning.rs) is private.
+Leave `ACTIONC_MIR6502_SELECTION` unset for B. Build-time values
+`observe`, `reserve`, `joint`, `local`, `priority` and `goal` select the
+experiments. The earlier `budget` policy still supplies control C.
+The [build records](benchmarks/6502-whole-program-planning/builds.csv)
+identify the exact revisions for intermediate stages.
+
+The following limits apply to the implementation of this design.
+
+* The [call graph](../src/mir6502/selection/graph.rs) identifies direct
+  users and callee components. A local pre-home change must reproduce
+  the old expansion on the closed set of routines, including callees
+  from both versions. Open calls, changed helper sets and escaping
+  storage changes can prevent a decision. The compiler still recomputes
+  whole-program contracts and copies MIR during these checks.
+* [Joint assignment](../src/mir6502/parameter_homes/inventory.rs) uses
+  access widths, capture and displaced scratch estimates to choose
+  between competing bindings. Some configurations, including fixed
+  sharing and ABI-only candidates, use the existing inventory. Only
+  verified bindings and a strict packaged saving can win placement.
+* [Regional selection](../src/mir6502/emit/plan/linked/regional.rs)
+  reselects changed routines and affected deferred-data users. It
+  relaxes changed transfers, rebinds addresses across the image and
+  rebuilds physical observations. It returns an exact layout or declines
+  the edit. There is no general interval cost model. Row address and
+  SArgs can change storage or helper requirements. Checked ranges need
+  an external range projection. These three families remain outside
+  local pricing.
+* [Deferred groups](../src/mir6502/selection/deferred.rs) require their
+  own entering evidence. An earlier untracked change or missing
+  checkpoint can leave a family ineligible. A linked offer can still
+  fail its patched-byte check. The [ranking rule](../src/mir6502/selection/inventory.rs)
+  keeps producer order for incomparable estimates. The measured
+  candidates lacked comparable execution-path cycle estimates. This
+  limits what the speed and balanced experiments can establish.
+
+The first missing evidence in the game is a closed inline group for
+caller 30 and callee 29. TN needs to preserve the captured comparisons
+alongside placement. The [focused checks](benchmarks/6502-whole-program-planning/README.md#focused-checks-outside-the-workload-matrix)
+also expose lost scalar, inline and loop wins. These results leave the
+work limits and the public compiler interface unchanged.
 
 ## What the two-build experiment taught us
 
@@ -311,7 +364,7 @@ competes. Recheck both rewrites under the proposed bindings. If either
 proof fails, keep the reference. The inline group stays deferred even
 after a loss. Record why it missed the comparison.
 
-| Work per standalone request | Normal | Maximum on the proposed path |
+| Work per standalone request | Target | Maximum on the experimental path |
 |---|---:|---:|
 | Complete core materializations | 1 | 2 |
 | Complete instruction form selections and layout solves | 1 each | 2 each |

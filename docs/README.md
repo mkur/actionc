@@ -287,11 +287,14 @@ crowding the active reference set.
   - [Standalone qualification](benchmarks/6502-selection-and-layout/README.md#standalone-qualification)
     with compile times, work counts, image sizes and VM results.
 - [Whole-program planning for MIR6502](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md)
-  - proposed call and storage planning, routine-local comparisons and a rule
-    for choosing which unresolved alternative gets a second build.
+  - experimental call and storage planning, routine-local comparisons and
+    two rules for choosing which alternative gets a second build.
   - [Implementation plan](MIR6502_WHOLE_PROGRAM_PLANNING_IMPLEMENTATION_PLAN.md)
     with separate experiments for scheduling, joint placement, local
     decisions and final selection under the standalone work limits.
+  - [Standalone qualification](benchmarks/6502-whole-program-planning/README.md)
+    with paired timings, allocation counts, VM results and the decision
+    to retain the established search.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.

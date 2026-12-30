@@ -38,9 +38,9 @@ transfer plan spends a comparison. Physical observations are reconstructed
 for the caller's own history. Final range events are attached to the
 winning snapshot even when its plan was built for a cost query.
 
-Local pricing currently covers X forwarding within up to four trailing
-single-block routines of at most 64 operations each. At least one earlier
-routine must remain unchanged. Frames, helper inventory and control flow
+In the original budget experiment, local pricing covers X forwarding
+within up to four trailing single-block routines of at most 64 operations
+each. At least one earlier routine must remain unchanged. Frames, helper inventory and control flow
 must match. Machine blocks, deferred data and uncertain extent prevent
 this shortcut. A price never substitutes for the selector's exit,
 physical-memory or per-routine proof. Pre-home edits and inline groups
@@ -52,10 +52,12 @@ residence conflict keeps one eligible proposal, and a recolored spill
 without evidence for its prior address must stay in memory. No subsequent
 selector can reopen the allowance after a loss.
 
-The [whole-program planning proposal](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md)
+The [whole-program planning experiment](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md)
 keeps these work limits and revises how the comparison is assigned.
-It coordinates call and storage choices before ranking the decisions
-that still need a second linked result.
+It extends local selection to interior routines and coordinates call
+and storage choices before ranking unresolved decisions. Placement
+priority now passes the workload checks. The [new qualification](benchmarks/6502-whole-program-planning/README.md)
+keeps the established search because of remaining cost and quality losses.
 
 ## What multiplies the work
 

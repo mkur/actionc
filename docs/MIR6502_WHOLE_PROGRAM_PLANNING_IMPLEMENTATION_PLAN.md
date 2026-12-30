@@ -1,8 +1,20 @@
 # MIR6502 whole-program planning implementation plan
 
-30 December 2026 · Proposed · Modern Atari 6502 · Standalone only
+30 December 2026 · Experimental implementation · Modern Atari 6502 · Standalone only
 · [Design](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md)
 · [Standalone controls](benchmarks/6502-selection-and-layout/README.md#standalone-qualification)
+· [Results](benchmarks/6502-whole-program-planning/README.md)
+
+**Decision after qualification.** Retain B. The two ranked policies
+used one encoding and two complete selections and solves for each of
+the nine workloads. Placement priority passed the workload checks,
+but TN missed its time target and generated slower directory code.
+Goal ranking exceeded practice size and draw limits twice. The
+[one-build case](../src/mir6502/selection/transaction_tests.rs) covers
+one live register parameter plus local forwarding. Broader one-build
+coverage, comparable path costs and the [remaining proof gaps](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md#implementation-and-default-decision)
+remain open. The numbered slices below describe the experiment and
+its acceptance criteria.
 
 **First measure what we recover by saving the second build for placement.**
 Use the existing allocator for that experiment. Then change how calls and
