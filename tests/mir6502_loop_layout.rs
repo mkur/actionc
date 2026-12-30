@@ -18,6 +18,15 @@ RETURN
 
 #[test]
 fn linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin() {
+    check_linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin(&[Runtime::ActionCart]);
+}
+
+#[test]
+fn linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin_standalone() {
+    check_linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin(&[Runtime::Standalone]);
+}
+
+fn check_linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin(runtimes: &[Runtime]) {
     assert!(!Mir6502Config::default().enable_loop_layout);
     assert!(Mir6502Config::optimized().enable_loop_layout);
     let ast = actionc::parser::parse(&actionc::lexer::tokenize(SOURCE).unwrap()).unwrap();
@@ -28,7 +37,7 @@ fn linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin() {
         &actionc::semantic::ir::lower_program(&ast, &model),
     ))
     .unwrap();
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for &runtime in runtimes {
         let compile = |origin, config: &Mir6502Config| {
             mir6502::generate_output_with_config_and_runtime(&nir, origin, config, runtime).unwrap()
         };

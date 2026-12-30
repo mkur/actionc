@@ -307,6 +307,20 @@ fn branch_overwrites_keep_the_other_arms_public_result() {
 
 #[test]
 fn direct_two_captures_keep_argument_order_across_distant_edges() {
+    check_direct_two_captures_keep_argument_order_across_distant_edges(&[Runtime::ActionCart], true);
+}
+
+#[test]
+fn direct_two_captures_keep_argument_order_across_distant_edges_standalone() {
+    check_direct_two_captures_keep_argument_order_across_distant_edges(&[Runtime::Standalone], true);
+}
+
+#[test]
+fn standalone_semantics_direct_two_captures_keep_argument_order_across_distant_edges() {
+    check_direct_two_captures_keep_argument_order_across_distant_edges(&[Runtime::Standalone], false);
+}
+
+fn check_direct_two_captures_keep_argument_order_across_distant_edges(runtimes: &[Runtime], check_quality: bool) {
     use actionc::compiler::OptimizationGoal::Balanced;
     // Force a successor beyond relative branch reach even after local folding.
     let body = "result==+1 ".repeat(64);
@@ -319,13 +333,15 @@ fn direct_two_captures_keep_argument_order_across_distant_edges() {
           IF Pick(ReadOnce(),ReadOnce())=3 THEN {body} FI
         RETURN"
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for origin in [0x3000, 0x30d0] {
             let run = |inline| run_bytes(&source, runtime, Balanced, inline, origin);
             let selected = run(true);
             let control = run(false);
             assert_eq!(selected.1, control.1);
-            assert!(selected.2 < control.2, "{runtime:?} at ${origin:04x}");
+            if check_quality {
+                assert!(selected.2 < control.2, "{runtime:?} at ${origin:04x}");
+            }
             assert!(selected.0 > 128);
             for (x, pair) in selected.1.into_iter().enumerate() {
                 assert_eq!(

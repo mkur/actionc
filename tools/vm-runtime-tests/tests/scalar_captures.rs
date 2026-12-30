@@ -232,14 +232,30 @@ fn argument_captures_cross_global_reads_and_keep_code_addresses_and_values() {
 
 #[test]
 fn argument_address_captures_keep_relocations_after_forwarding() {
+    check_argument_address_captures_keep_relocations_after_forwarding(&[Runtime::ActionCart], true);
+}
+
+#[test]
+fn argument_address_captures_keep_relocations_after_forwarding_standalone() {
+    check_argument_address_captures_keep_relocations_after_forwarding(&[Runtime::Standalone], true);
+}
+
+#[test]
+fn standalone_semantics_argument_address_captures_keep_relocations_after_forwarding() {
+    check_argument_address_captures_keep_relocations_after_forwarding(&[Runtime::Standalone], false);
+}
+
+fn check_argument_address_captures_keep_relocations_after_forwarding(runtimes: &[Runtime], check_quality: bool) {
     let source = "TYPE Data=[CARD value]\nData result\nBYTE ARRAY buffer(4)\nPROC Marker()\nRETURN\nData FUNC Make(CARD n)\nData item\nitem.value=n\nRETURN(item)\nPROC CodeAddress()\nresult=Make(CARD(@Marker))\nRETURN\nPROC DataAddress()\nresult=Make(CARD(buffer))\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         // Raw NIR needs capture forwarding; optimized NIR may already fold it.
         for (optimized, origin) in [(false, 0x3000), (true, 0x3200)] {
             let before = compile_options(source, runtime, optimized, false, false, false, origin);
             let after = compile_options(source, runtime, optimized, true, false, true, origin);
-            assert!(after.bytes.len() <= before.bytes.len());
-            if !optimized {
+            if check_quality {
+                assert!(after.bytes.len() <= before.bytes.len());
+            }
+            if check_quality && !optimized {
                 assert!(after.bytes.len() < before.bytes.len());
             }
             for output in [before, after] {
@@ -261,41 +277,57 @@ fn argument_address_captures_keep_relocations_after_forwarding() {
 
 #[test]
 fn argument_captures_keep_order_when_later_arguments_change_the_source() {
+    check_argument_captures_keep_order_when_later_arguments_change_the_source(&[Runtime::ActionCart], true);
+}
+
+#[test]
+fn argument_captures_keep_order_when_later_arguments_change_the_source_standalone() {
+    check_argument_captures_keep_order_when_later_arguments_change_the_source(&[Runtime::Standalone], true);
+}
+
+#[test]
+fn standalone_semantics_argument_captures_keep_order_when_later_arguments_change_the_source() {
+    check_argument_captures_keep_order_when_later_arguments_change_the_source(&[Runtime::Standalone], false);
+}
+
+fn check_argument_captures_keep_order_when_later_arguments_change_the_source(runtimes: &[Runtime], check_quality: bool) {
     let source = "TYPE Pair=[CARD first BYTE second]\nPair result\nCARD number\nCARD FUNC Change()\nnumber=999\nRETURN(7)\nPair FUNC Make(CARD n BYTE b)\nPair item\nitem.first=n\nitem.second=b\nRETURN(item)\nPROC Plain()\nresult=Make(number,42)\nRETURN\nPROC Nested()\nresult=Make(number,Change())\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for optimized in [false, true] {
             let off = compile(source, runtime, optimized, false, false);
             let on = compile(source, runtime, optimized, true, false);
-            // Holding placement fixed measures scalar forwarding itself.
-            // Copy forwarding preserves the placement checkpoint, whereas
-            // deleting scalar stores can invalidate it. Test both complete
-            // pipelines below and check the placement cost independently.
-            let fixed = |arguments| {
-                let config = Mir6502Config {
-                    enable_argument_capture_forwarding: arguments,
-                    enable_pattern_binding_forwarding: false,
-                    enable_scalar_capture_call_elision: true,
-                    enable_scalar_capture_pointer_elision: true,
-                    enable_parameter_home_selection: false,
-                    ..Mir6502Config::optimized()
+            if check_quality {
+                // Holding placement fixed measures scalar forwarding itself.
+                // Copy forwarding preserves the placement checkpoint, whereas
+                // deleting scalar stores can invalidate it. Test both complete
+                // pipelines below and check the placement cost independently.
+                let fixed = |arguments| {
+                    let config = Mir6502Config {
+                        enable_argument_capture_forwarding: arguments,
+                        enable_pattern_binding_forwarding: false,
+                        enable_scalar_capture_call_elision: true,
+                        enable_scalar_capture_pointer_elision: true,
+                        enable_parameter_home_selection: false,
+                        ..Mir6502Config::optimized()
+                    };
+                    compile_config(source, runtime, true, config, 0x3000)
+                        .bytes
+                        .len()
                 };
-                compile_config(source, runtime, true, config, 0x3000)
-                    .bytes
-                    .len()
-            };
-            let (before, after) = if optimized {
-                let before = fixed(false);
-                let after = fixed(true);
-                assert!(off.bytes.len() <= before);
-                assert!(on.bytes.len() <= after);
-                (before, after)
-            } else {
-                (off.bytes.len(), on.bytes.len())
-            };
-            assert!(
-                after < before,
-                "argument optimization must save bytes: {runtime:?} {optimized}: {before} -> {after}"
-            );
+                let (before, after) = if optimized {
+                    let before = fixed(false);
+                    let after = fixed(true);
+                    assert!(off.bytes.len() <= before);
+                    assert!(on.bytes.len() <= after);
+                    (before, after)
+                } else {
+                    (off.bytes.len(), on.bytes.len())
+                };
+                assert!(
+                    after < before,
+                    "argument optimization must save bytes: {runtime:?} {optimized}: {before} -> {after}"
+                );
+            }
             // Exercise CRLF through the actual source/include parser.
             let crlf = compile(
                 &source.replace('\n', "\r\n"),
