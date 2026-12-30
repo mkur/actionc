@@ -989,7 +989,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             }
             tx.timed.borrow_mut().extend([caller_id, callee_id]);
             trace.count("regional_inline_acceptances", 1);
-            trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&trial.program);
+            trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&trial);
         }
         // Only procedure placement can replay the original paths.
         baseline = trial.guard_checkpoint(trace.policy.regional() && !trace.policy.procedures());
@@ -998,7 +998,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
     maybe_report_peepholes(&current, &stats, config);
     if trace.policy.regional() {
         use crate::mir6502::selection::{Family, transaction::Edit};
-        trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&baseline.program);
+        trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&baseline);
     }
     trace.snapshot("inline-selected-source", &current);
     let result = if OPTIMIZE_TRIALS && (driver.is_bounded() || !super::stats::reporting_enabled(config)) {

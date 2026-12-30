@@ -11,6 +11,7 @@ type Result = std::result::Result<preparation::PreparedProgram, Vec<MirDiagnosti
 pub(super) mod transaction;
 pub(super) mod planning;
 pub(super) mod graph;
+pub(super) mod revisions;
 mod region;
 mod procedure;
 mod inventory;
@@ -140,7 +141,7 @@ impl PreparedProgram {
             *self = candidate.guard_checkpoint(true);
         } else {
             // Preserve the reference driver's exact checkpoint comparison.
-            self.program = candidate.program;
+            **self = candidate.into_program();
         }
     }
 
@@ -233,7 +234,7 @@ impl Driver {
             .witnesses
             .borrow()
             .iter()
-            .any(|check| !check(&source, &prepared.program))
+            .any(|check| !check(&source, &prepared))
         {
             trace.count("selection_stale_witness", 1);
             return Err(vec![MirDiagnostic::routine(
@@ -241,6 +242,7 @@ impl Driver {
                 "trial invalidated an earlier placement proof",
             )]);
         }
+        prepared.identify(trace, origin);
         prepared.prefix = trial.finish();
         prepared.choice = Some(Rc::new(Choice {
             source,
@@ -250,7 +252,7 @@ impl Driver {
             report,
         }));
         if trace.retrying() {
-            super::emit::plan::freeze(&prepared.program, origin, trace)?;
+            super::emit::plan::freeze(&prepared, origin, trace)?;
         }
         Ok(prepared)
     }
@@ -288,7 +290,7 @@ impl Driver {
             &trace.for_core("core_entry_baseline"),
         )?;
         if trace.transaction.is_some() {
-            super::emit::plan::freeze(&selected.program, origin, trace)?;
+            super::emit::plan::freeze(&selected, origin, trace)?;
         }
         if let Some(census) = census {
             self.seed.replace(selected.prefix.clone());
@@ -363,7 +365,7 @@ impl Driver {
                 Err(errors) => return Err(errors),
             };
             if trace.policy.regional() {
-                trace.for_edit(Edit::Core(family)).retain_measurement(&selected.program);
+                trace.for_edit(Edit::Core(family)).retain_measurement(&selected);
             }
             if may_compete
                 && self.winner.as_ref().is_some_and(|baseline| {
@@ -615,7 +617,7 @@ mod tests {
                 .all(|proof| proof(accepted, image))
         };
         assert!(valid(&winner));
-        let mut moved = winner.program.clone();
+        let mut moved = (*winner).clone();
         let frame = &mut moved
             .routines
             .iter_mut()

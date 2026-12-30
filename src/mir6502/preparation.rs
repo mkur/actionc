@@ -26,7 +26,8 @@ pub(super) struct PreparedProgram {
     pub guarded: bool,
     pub choice: Option<std::rc::Rc<super::selection::Choice>>,
     pub prefix: super::materialize::prefix::Seed,
-    pub program: MirProgram,
+    program: MirProgram,
+    revision: Option<std::rc::Rc<super::selection::revisions::Revision>>,
     checkpoint: Option<Arc<Checkpoint>>,
 }
 
@@ -49,12 +50,31 @@ impl PreparedProgram {
         });
         Self {
             program,
+            revision: None,
             checkpoint,
             prefix: None,
             choice: None,
             guarded: false,
         }
     }
+    pub fn into_program(self) -> MirProgram {
+        self.program
+    }
+
+    pub fn identify(&mut self, trace: &super::trace::Trace, origin: u16) {
+        self.revision = trace.transaction.as_ref()
+            .filter(|_| trace.policy.procedures())
+            .map(|tx| tx.revisions.issue(origin));
+    }
+
+    pub fn revision(&self, trace: &super::trace::Trace, origin: u16)
+        -> Option<&super::selection::revisions::Revision>
+    {
+        let tx = trace.transaction.as_ref()?;
+        self.revision.as_deref().filter(|r| trace.policy.procedures()
+            && tx.revisions.owns(r, origin))
+    }
+
     pub fn checkpoint(&self) -> Option<Arc<Checkpoint>> {
         self.checkpoint
             .as_ref()
@@ -79,6 +99,7 @@ impl Deref for PreparedProgram {
 }
 impl DerefMut for PreparedProgram {
     fn deref_mut(&mut self) -> &mut MirProgram {
+        self.revision = None;
         &mut self.program
     }
 }

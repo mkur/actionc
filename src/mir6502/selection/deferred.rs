@@ -127,13 +127,13 @@ impl Trace {
         let choice = reference.choice.as_ref()?.clone();
         let family = request.family;
         let edit = Edit::Core(family);
-        if !self.permit(|| Proposal::routines(edit, &reference.program, request.sites)) {
+        if !self.permit(|| Proposal::routines(edit, &*reference, request.sites)) {
             return None;
         }
         if let Some(plan) = frozen {
             tx.plans.replace(vec![plan]);
         }
-        if tx.plans.borrow().first()?.input() != (&reference.program, origin) {
+        if tx.plans.borrow().first()?.input() != (&*reference, origin) {
             return None;
         }
         deferred.active.set(Some(family));
@@ -176,14 +176,14 @@ impl Trace {
         deferred.active.set(None);
         deferred.caller.set(None);
         let candidate = candidate.ok()?;
-        if candidate.program == driver.winner.as_ref()?.program {
+        if *candidate == **driver.winner.as_deref()? {
             return None;
         }
-        t.retain_measurement(&candidate.program);
+        t.retain_measurement(&candidate);
         let image = preparation::finish_resume(
             nir,
             resume,
-            candidate.program,
+            candidate.into_program(),
             settings,
             origin,
             runtime,

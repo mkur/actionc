@@ -180,8 +180,8 @@ impl Driver {
                 return None;
             }
             trace.count("regional_expanded_pairs", 1);
-            trace.regional_copy(&winner.program);
-            let mut output = winner.program.clone();
+            trace.regional_copy(winner);
+            let mut output = (**winner).clone();
             let install = |whole: &mut MirProgram, part: MirProgram| -> Option<()> {
                 for r in part.routines {
                     let current = whole.routines.iter_mut().find(|other| other.id == r.id)?;
@@ -263,6 +263,7 @@ impl Driver {
         }
         trace.count("regional_core_measurements", 1);
         let mut prepared = PreparedProgram::new(output, checkpoint);
+        prepared.identify(trace, origin);
         prepared.choice = Some(Rc::new(Choice {
             source,
             settings: settings.clone(),

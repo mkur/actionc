@@ -271,7 +271,7 @@ fn materialize_program_with_origin_and_runtime_preserving(
             checkpoint, staging_routines: staging_routines.clone(), counters: preservation.counters.clone(),
         });
     }
-    finish_materialization(baseline.program, config, origin, runtime, trace, preservation, &staging_routines)
+    finish_materialization(baseline.into_program(), config, origin, runtime, trace, preservation, &staging_routines)
 }
 
 fn finish_materialization(
