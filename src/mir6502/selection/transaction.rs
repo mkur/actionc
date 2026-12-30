@@ -284,6 +284,7 @@ impl Trace {
                     | Edit::Core(Family::Comparison)
                     | Edit::Core(Family::Call)
                     | Edit::Core(Family::Address)
+                    | Edit::Core(Family::Copy)
                     | Edit::Core(Family::Captured)
                     | Edit::Cleanup
                     | Edit::Late(

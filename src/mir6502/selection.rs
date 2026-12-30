@@ -417,6 +417,9 @@ impl Driver {
         );
         let mut settings = config.clone();
         family.configure(&mut settings, None);
+        if trace.policy.regional() {
+            return self.regional(family, program, &settings, origin, runtime, trace);
+        }
         self.fixed(
             program,
             &settings,
