@@ -363,7 +363,7 @@ impl MirHomeDefinitions {
 /// A virtual pointer may span two separately allocated byte slots. Normalize
 /// initialization across their concrete byte aliases once placement exists,
 /// without changing the exact logical store identities used by rewrite proofs.
-fn allocated_private_aliases(
+pub(super) fn allocated_private_aliases(
     routine: &MirRoutine,
     homes: impl Iterator<Item = MirHomeByte>,
 ) -> BTreeMap<MirHomeByte, BTreeSet<MirHomeByte>> {
@@ -612,7 +612,12 @@ mod tests {
 
     fn analyze(routine: &MirRoutine) -> MirHomeDefinitions {
         let cfg = MirCfg::from_routine(routine).unwrap();
-        MirHomeDefinitions::analyze(routine, &cfg)
+        let full = MirHomeDefinitions::analyze(routine, &cfg);
+        assert_eq!(
+            super::super::private_reads::undefined_private_reads(routine, &cfg),
+            full.undefined_private_reads()
+        );
+        full
     }
 
     fn op(block: u32, op_index: usize) -> MirSite {
@@ -983,5 +988,99 @@ mod tests {
             definitions.definition_dead_after(spill(0), op(0, 0), op(1, 0)),
             Err(MirHomeDefinitionError::InvalidWindow { .. })
         ));
+    }
+
+    #[test]
+    fn private_reads_keep_repeated_sites_in_block_order_across_a_loop() {
+        use crate::mir6502::ir::{MirCond, MirTempId};
+        let edge = |id| MirEdge::plain(MirBlockId(id));
+        let r = routine(vec![
+            block(
+                9,
+                vec![load(1)],
+                MirTerminator::Branch {
+                    cond: MirCond::BoolValue(MirValue::ConstU8(1)),
+                    then_edge: edge(7),
+                    else_edge: edge(3),
+                },
+            ),
+            block(
+                7,
+                vec![store(0, 1), load(0), load(1)],
+                MirTerminator::Jump(edge(3)),
+            ),
+            block(5, vec![load(1)], MirTerminator::Return), // Unreachable.
+            block(
+                3,
+                vec![load(0), load(0)],
+                MirTerminator::Branch {
+                    cond: MirCond::BoolValue(MirValue::Def(MirDef::VTemp(MirTempId(0)))),
+                    then_edge: edge(7),
+                    else_edge: edge(8),
+                },
+            ),
+            block(8, vec![], MirTerminator::Return),
+        ]);
+        assert_eq!(
+            analyze(&r).undefined_private_reads(),
+            vec![
+                (op(3, 0), spill(0)),
+                (op(3, 1), spill(0)),
+                (
+                    MirSite::Terminator {
+                        block: MirBlockId(3)
+                    },
+                    spill(0)
+                ),
+                (op(7, 2), spill(1)),
+                (op(9, 0), spill(1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn private_reads_require_the_allocated_byte_on_every_predecessor() {
+        use crate::mir6502::ir::{MirCond, MirZpAllocation, MirZpSlot};
+        let slot = MirZpSlot(0);
+        let join = MirTerminator::Jump(MirEdge::plain(MirBlockId(3)));
+        for other in [0xe4, 0xe5] {
+            let mut r = routine(vec![
+                block(
+                    0,
+                    vec![],
+                    MirTerminator::Branch {
+                        cond: MirCond::BoolValue(MirValue::ConstU8(1)),
+                        then_edge: MirEdge::plain(MirBlockId(1)),
+                        else_edge: MirEdge::plain(MirBlockId(2)),
+                    },
+                ),
+                block(1, vec![store_fixed(0xe4)], join.clone()),
+                block(2, vec![store_fixed(other)], join.clone()),
+                block(
+                    3,
+                    vec![MirOp::Load {
+                        dst: MirDef::Reg(MirReg::A),
+                        src: MirAddr::Direct(MirMem::ZeroPage(slot)),
+                        width: MirWidth::Byte,
+                    }],
+                    MirTerminator::Return,
+                ),
+            ]);
+            r.frame.virtual_zero_page.push(slot);
+            r.frame.zero_page_allocations.push(MirZpAllocation {
+                slot,
+                start: MirFixedZpSlot(0xe4),
+                size: 1,
+            });
+            let missing = analyze(&r).undefined_private_reads();
+            if other == 0xe4 {
+                assert!(missing.is_empty());
+            } else {
+                assert_eq!(
+                    missing,
+                    [(op(3, 0), MirHomeByte::VirtualZeroPage { slot, offset: 0 })]
+                );
+            }
+        }
     }
 }
