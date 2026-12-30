@@ -15,6 +15,7 @@ pub(super) mod revisions;
 pub(super) mod persistent;
 mod region;
 mod procedure;
+mod ordered;
 mod inventory;
 mod work;
 mod interface;
@@ -282,6 +283,9 @@ impl Driver {
         if trace.ordered() && let Some(leaves) = census.take() {
             materialize::inlining::plan::apply(&mut program, leaves, config, origin, trace)?;
         }
+        if trace.ordered() {
+            ordered::prepare(&mut program, families, config, origin, trace)?;
+        }
         let mut ordinary = config.clone();
         for &family in families {
             if family.enabled(config) {
@@ -311,7 +315,7 @@ impl Driver {
         // baseline. Each still owns exactly one slot and its normal checks.
         let mut competing_copy: Option<(PreparedProgram, String, Vec<Witness>)> = None;
         for (index, &family) in families.iter().enumerate() {
-            if !family.enabled(config) {
+            if !family.enabled(config) || (trace.ordered() && family == Family::Scalar) {
                 continue;
             }
             trace.discovered(Edit::Core(family));

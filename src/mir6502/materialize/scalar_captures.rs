@@ -433,6 +433,44 @@ pub(in crate::mir6502) fn loses_store_elision(
         && !select(&mut before.clone(), config).kept.is_empty()
 }
 
+// A forwarded load can still cost a load. Require a disappearing operation
+// and private allocation. Exclude layouts that need a physical alias witness.
+pub(in crate::mir6502) fn plan(p: &mut MirProgram, cfg: &Mir6502Config, origin: u16) -> usize {
+    if origin < 0x100
+        || p.globals.iter().any(|g| !matches!(g.backing, MirGlobalBacking::Ordinary { .. }))
+        || p.routines.iter().any(|r| {
+            r.frame.locals.iter().chain(&r.frame.params).any(|s| {
+                matches!(s.base, MirStorageBase::Absolute(_) | MirStorageBase::LocalAlias { .. })
+            }) || r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+                let m = classify_op(op).memory;
+                m.direct_reads.iter().chain(&m.direct_writes).any(|x| matches!(x.base, MirMem::Absolute(_)))
+            })
+        })
+    {
+        return 0;
+    }
+    let before = p.routines.iter().enumerate()
+        .filter(|(_,r)| r.frame.locals.iter().any(|s| enabled(s,cfg)))
+        .map(|(i,r)| (i,r.clone())).collect::<Vec<_>>();
+    if before.is_empty() {
+        return 0;
+    }
+    let selection = select(p, cfg);
+    let ops = |r: &MirRoutine| r.blocks.iter().map(|b| b.ops.len()).sum::<usize>();
+    let mut changed = 0;
+    for (i, old) in before {
+        if selection.removed.contains_key(&old.id)
+            && !selection.kept.contains_key(&old.id)
+            && ops(&p.routines[i]) < ops(&old)
+        {
+            changed += 1;
+        } else {
+            p.routines[i] = old;
+        }
+    }
+    changed
+}
+
 fn select(program: &mut MirProgram, config: &Mir6502Config) -> Selection {
     let mut selection = Selection {
         forwarded: forward_loads(program, config),
@@ -804,6 +842,18 @@ mod tests {
                     .is_empty()
             );
         }
+    }
+
+    #[test]
+    fn standalone_structural_scalar_requires_a_private_shrink() {
+        let cfg = Mir6502Config::default();
+        let mut p = lower(BINDING, false);
+        assert_eq!(plan(&mut p, &cfg, 0x3000), 1, "{p:#?}");
+        crate::mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
+        let mut exposed = lower(ARGUMENTS, false);
+        let before = exposed.clone();
+        assert_eq!(plan(&mut exposed, &cfg, 0x3000), 0);
+        assert_eq!(exposed, before);
     }
 
     #[test]
