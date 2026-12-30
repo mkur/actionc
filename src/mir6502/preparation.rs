@@ -194,6 +194,8 @@ pub(super) fn resume_output(
     trace: &super::trace::Trace,
     spill_fallback: Option<&Executable>,
 ) -> Result<Executable, Vec<super::MirDiagnostic>> {
+    #[cfg(test)]
+    trace.inject_failure("reserved")?;
     trace.work("parameter_home_trials");
     let original = &resume.core.checkpoint.input;
     let input = CoreInput {
@@ -276,6 +278,8 @@ fn resume_image(
 ) -> Result<Executable, Vec<super::MirDiagnostic>> {
     let spill_source = spill_fallback.map(|_| input.program.clone());
     let mut program = resume_resolved(resume.core.prefix.clone(), input, origin, runtime, trace, report)?;
+    #[cfg(test)]
+    trace.inject_failure("allocated")?;
     // Discover against this materialization: spill IDs are not stable across
     // core replay or coloring. Retain its unmodified layout for observation checks.
     // A spill witness needs the original addresses after coloring. The

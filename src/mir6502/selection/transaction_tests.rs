@@ -384,3 +384,42 @@ fn standalone_regional_leaf_and_forwarding_share_one_build() {
         assert_eq!(got, expected);
     }
 }
+
+#[test]
+fn standalone_ranked_placement_failure_restores_every_artifact() {
+    let n=source("CARD FUNC Scan(BYTE POINTER p) WHILE p^ DO p==+1 OD RETURN(p)
+                   CARD FUNC Hold(CARD keep) Scan(1536) RETURN(keep+1)
+                   PROC Main() Hold(1) RETURN");
+    let cfg = Mir6502Config { enable_small_leaf_inlining:false,..Mir6502Config::optimized() };
+    let rt = Runtime::Standalone;
+    let origin = 0x41c7;
+    let ranked = |context| {
+        let mut t = budget(context);
+        t.policy = planning::Policy::Priority;
+        t
+    };
+    let t = ranked(Trace::disabled());
+    let (program, _) = mir::prepare_program_for_emission(&n, origin, &cfg, rt, &t).unwrap();
+    let reference = mir::finalize_output(&n, program, origin, rt, &t).unwrap().output;
+    for point in ["reserved","allocated","replayed","relocated"] {
+        for max_bytes in [None, Some(0), Some(32 << 20)] {
+            let session = Mir6502Trace::new(TraceOptions {
+                max_bytes: max_bytes.unwrap_or_default(),
+                ..Default::default()
+            });
+            let t = ranked(max_bytes.map_or_else(Trace::disabled, |_| session.context()));
+            let tx = t.transaction.as_ref().unwrap();
+            tx.fault.set(Some(point));
+            let got = mir::generate_request(&n, origin, &cfg, rt, &t).unwrap();
+            assert!(tx.fault.get().is_none(), "{point}");
+            assert_eq!(got, reference, "{point}");
+            assert!(!tx.available());
+            if max_bytes.is_some() {
+                let w = &session.manifest()["work"];
+                assert_eq!(w["budget_admissions"], 1);
+                assert_eq!(w["byte_encodings"], 1);
+                assert_eq!(w["plan_layout_solves"], if matches!(point,"replayed"|"relocated") {2} else {1});
+            }
+        }
+    }
+}

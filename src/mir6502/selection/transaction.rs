@@ -128,6 +128,8 @@ pub(in crate::mir6502) struct Transaction {
     cores: Cell<usize>,
     solves: Cell<usize>,
     encodings: Cell<usize>,
+    #[cfg(test)]
+    pub(super) fault: Cell<Option<&'static str>>,
 }
 
 type Permission = Result<(), Vec<MirDiagnostic>>;
@@ -276,6 +278,15 @@ mod tests {
 }
 
 impl Trace {
+    #[cfg(test)]
+    pub(in crate::mir6502) fn inject_failure(&self, point: &'static str) -> Permission {
+        if let Some(tx) = &self.transaction && tx.fault.get() == Some(point) {
+            tx.fault.set(None);
+            return require(false, point);
+        }
+        Ok(())
+    }
+
     fn local_edit(&self, edit: Edit) -> bool {
         self.policy.regional()
             && matches!(

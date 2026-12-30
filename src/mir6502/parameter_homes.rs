@@ -466,8 +466,12 @@ fn select_trial_result(
         if child.policy.joint() {
             inventory::check_installation(&input, &candidate.program, child)?;
         }
+        #[cfg(test)]
+        child.inject_failure("replayed")?;
         child.work("placement_relocation_replays");
         physical::verify_relocation(baseline, &candidate, &selected.input, &input)?;
+        #[cfg(test)]
+        child.inject_failure("relocated")?;
         Ok(candidate)
     });
     let accepted = trial.as_ref().is_ok_and(|p| p.improves(baseline));
