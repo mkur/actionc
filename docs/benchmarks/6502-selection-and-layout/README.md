@@ -407,3 +407,15 @@ Each test checks the compiled XEX against the captured bytes before running
 the VM. Preserve failed logs. Run `qualify.py WORK` to produce the tables,
 per-cell policy evidence and first differences. A policy comparison with
 C must fail while these runtime regressions remain.
+
+### Default build check
+
+After enabling standalone plans, [D](D.json) at `e4c393c0` was built
+with both experimental selection variables unset. All nine cases match
+R on the compiled record, diagnostics, XEX, listing and ordered decisions.
+The measurement rows, work counters and caller records reproduce B
+exactly. The default-build checks also passed 13 focused library tests,
+seven integration tests and ten VM tests, including the practice frame
+limits and standalone TN panel and file-copy checks. The indexed-array
+relocation test executes at $3000, $41C7 and $52FF. MADS was unavailable.
+The separate ignored TNDBG workload was outside this matrix.
