@@ -105,10 +105,11 @@ Changing the origin moves generated code and data with it. Fixed
 addresses stay fixed. The load address and the starting procedure can
 have different addresses. Inspect both in the [generated listing](../../USAGE.md).
 
-> **Try it.** Save Listing 12–1 as `message.act`. Compile it with
-> `actionc --mode optimized --listing message.asm message.act`. Add
-> `ORG $4000` above the module header and compare the two listings.
-> The displayed last index is still 2.
+> **Try it.** Save Listing 12–1 as `message.act`. Use the
+> [first build command](../guide.md#run-it-on-your-atari) with `message.act`
+> in place of `hello.act` and add `--listing message.asm`. Then put
+> `ORG $4000` above the module header and compile again. Which addresses
+> changed? The displayed last index is still 2.
 
 ## Splitting a working program
 

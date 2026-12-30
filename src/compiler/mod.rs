@@ -104,6 +104,7 @@ pub(crate) struct CompileRequest {
     pub(crate) runtime_explicit: bool,
     pub(crate) initial_error_handler_exits: Option<bool>,
     pub(crate) integer_card_output: bool,
+    pub(crate) wait_for_key: bool,
     pub(crate) optimization_goal: Option<OptimizationGoal>,
     pub(crate) codegen_source: CodegenSource,
     pub(crate) origin: Option<u16>,
@@ -124,6 +125,7 @@ impl Default for CompileRequest {
             runtime_explicit: false,
             initial_error_handler_exits: None,
             integer_card_output: false,
+            wait_for_key: false,
             optimization_goal: None,
             codegen_source: CodegenSource::Ast,
             origin: None,
@@ -144,6 +146,7 @@ struct ResolvedCompileRequest {
     runtime: Runtime,
     initial_error_handler_exits: bool,
     integer_card_output: bool,
+    wait_for_key: bool,
     codegen_source: CodegenSource,
     origin: Option<u16>,
     target: TargetId,
@@ -159,6 +162,7 @@ pub struct CompileOptions {
     runtime: Runtime,
     initial_error_handler_exits: Option<bool>,
     integer_card_output: bool,
+    wait_for_key: bool,
     target: TargetId,
 }
 
@@ -172,6 +176,7 @@ impl CompileOptions {
             runtime: Runtime::ActionCart,
             initial_error_handler_exits: None,
             integer_card_output: false,
+            wait_for_key: false,
             optimization_goal: None,
             target: TargetId::Atari6502,
         }
@@ -188,6 +193,12 @@ impl CompileOptions {
     /// Use a compiler-owned integer formatter for Atari MIR6502 CARD output.
     pub fn with_integer_card_output(mut self, enabled: bool) -> Self {
         self.integer_card_output = enabled;
+        self
+    }
+
+    /// Pause after the Atari program returns, consuming one new keyboard event.
+    pub fn with_wait_for_key(mut self, enabled: bool) -> Self {
+        self.wait_for_key = enabled;
         self
     }
 
@@ -351,7 +362,7 @@ pub(crate) fn compile_file_with_request_and_link_policy(
     })?;
     let program = &loaded.root_module().program;
 
-    let request = resolve_request(&loaded.source, loaded.root_source(), request)?;
+    let mut request = resolve_request(&loaded.source, loaded.root_source(), request)?;
     let semantic_options = if request.profile == CodegenProfile::Modern {
         SemanticOptions::modern()
     } else {
@@ -426,6 +437,17 @@ pub(crate) fn compile_file_with_request_and_link_policy(
         ));
     }
 
+    let launcher = if request.wait_for_key {
+        let origin = request
+            .origin
+            .unwrap_or_else(|| program_default_origin_from_semir(&semir, CODE_ORIGIN));
+        let launcher = crate::codegen::WaitForKey::new(origin);
+        let start = launcher.program_origin().map_err(CompileError::configuration)?;
+        request.origin = Some(start);
+        Some(launcher)
+    } else {
+        None
+    };
     let mut output = match request.backend {
         Backend::Classic => compile_classic(
             program,
@@ -449,6 +471,11 @@ pub(crate) fn compile_file_with_request_and_link_policy(
             &loaded.source_map,
         )?,
     };
+    if let Some(launcher) = launcher {
+        launcher
+            .prepend(&mut output)
+            .map_err(CompileError::configuration)?;
+    }
     artifacts::record_declaration_names(&mut output, &semir);
     let warnings = compile_warnings(&semir, &output);
     let object = format_load_file(&output);
@@ -539,6 +566,7 @@ fn compile_request_from_options(options: &CompileOptions) -> CompileRequest {
         runtime: options.runtime,
         initial_error_handler_exits: options.initial_error_handler_exits,
         integer_card_output: options.integer_card_output,
+        wait_for_key: options.wait_for_key,
         optimization_goal: options.optimization_goal,
         runtime_explicit: options.runtime != Runtime::ActionCart,
         target: options.target,
@@ -606,7 +634,7 @@ fn compile_classic(
             generate_profile_with_origin_and_semir_facts(
                 &materialized,
                 semir,
-                request.origin.unwrap_or(CODE_ORIGIN),
+                request.origin,
                 request.profile,
             )
         }
@@ -730,6 +758,11 @@ fn resolve_request(
     if !request.target_explicit {
         target = settings.target.unwrap_or(target);
     }
+    if request.wait_for_key && target != TargetId::Atari6502 {
+        return Err(CompileError::configuration(
+            "--wait-for-key requires the atari-6502 target",
+        ));
+    }
     if !request.backend_explicit {
         match settings.backend {
             Some(settings::BackendSetting::Atari(selected)) => backend = selected,
@@ -762,6 +795,7 @@ fn resolve_request(
         optimization_goal: resolve_goal(request.optimization_goal, profile, backend, target)
             .map_err(CompileError::configuration)?,
         integer_card_output: request.integer_card_output,
+        wait_for_key: request.wait_for_key,
         default_error_vector,
         initial_error_handler_exits,
         profile,
@@ -808,6 +842,27 @@ mod relocation_tests {
             }
         }
         bytes
+    }
+
+    #[test]
+    fn wait_for_key_relocates_the_entry_call_and_the_program_together() {
+        for mode in [
+            CompileMode::Compatibility,
+            CompileMode::Optimized,
+            CompileMode::Mir6502,
+        ] {
+            let options = CompileOptions::for_mode(mode).with_wait_for_key(true);
+            let first = compile_file(fixture(), &options).unwrap().output;
+            let moved = compile_file(fixture(), &options.with_origin(0x41c7))
+                .unwrap()
+                .output;
+            assert_eq!(apply_origin(&first, moved.origin), moved.bytes, "{mode:?}");
+            assert_eq!(first.map.origin, first.origin);
+            assert_eq!(first.map.run_address, first.origin);
+            assert_eq!(first.map.routine_addresses, first.routine_addresses);
+            assert_eq!(first.map.routine_ranges[0].start, first.origin);
+            assert_eq!(first.map.routine_ranges[0].end, first.origin + 17);
+        }
     }
 
     #[test]
@@ -863,6 +918,7 @@ mod relocation_tests {
                 runtime_explicit: false,
                 initial_error_handler_exits: None,
                 integer_card_output: false,
+                wait_for_key: false,
                 optimization_goal: None,
                 codegen_source: CodegenSource::SemIr,
                 origin: Some(origin),

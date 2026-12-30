@@ -9,7 +9,7 @@ cargo install --path . --bin actionc
 Compile an Action! source file with:
 
 ```sh
-actionc [--mode <mode>] [--runtime cart|standalone] [options] \
+actionc [--mode <mode>] [--runtime cart|standalone] [--wait-for-key] [options] \
   [-o <file.xex>] [--listing <file.lst>] <file.act>
 ```
 
@@ -292,6 +292,24 @@ pointer `SET` inference, then the `$3000` compiler default. The `SET` behavior
 is retained for compatibility with existing Action! sources; new programs
 should use `ORG` when they need a fixed load address.
 
+## Keeping Atari output on screen
+
+```sh
+actionc --runtime standalone --wait-for-key samples/hello-world.act
+```
+
+With `--wait-for-key`, the Atari waits for a new key after the entry
+procedure returns. Read the output and press SPACE to return to the loader.
+The pause prints nothing. Omit the option for programs that handle their own
+exit. Both `actionc` and `actionc-run` support it in all Atari 6502 modes
+with either runtime.
+
+The option places a 17-byte launcher at the load origin. It calls the
+program using two extra bytes of hardware stack. On normal return it clears
+the Atari OS key code (`CH` at `$02FC`), waits for a new code, clears it and
+returns. This requires the OS keyboard handler to be active. A program that
+exits directly to DOS bypasses the pause.
+
 ## Other Options
 
 - `--origin <addr>` overrides the source code origin. Addresses may be decimal,
@@ -377,7 +395,7 @@ MyDOS ATR without an intermediate `.xex` file and launches Atari800 or Altirra:
 
 ```sh
 cargo install --path . --bin actionc-run
-actionc-run samples/hello-world.act
+actionc-run --wait-for-key samples/hello-world.act
 ```
 
 Use `--mode compatibility|optimized|mir6502` to select a compiler mode,

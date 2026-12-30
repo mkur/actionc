@@ -1,8 +1,9 @@
 //! Check the printed modern Action! programs against their actual Atari output.
 use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
 use actionc_vm::{
-    CompilerVm, DEFAULT_CART_BASE, ExecutionProfile, ImageKind, OS_ROM_BASE, RunRequest,
-    StopReason, VmRunner,
+    CH_KEY_CODE, CIO_COMMAND_OPEN, CIOV, CompilerVm, DEFAULT_CART_BASE, ExecutionProfile,
+    IOCB_AUX1_BASE, IOCB_BUFFER_BASE, IOCB_COMMAND_BASE, IOCB_LENGTH_BASE, ImageKind, OS_ROM_BASE,
+    RunRequest, StopReason, VmRunner,
 };
 use std::path::{Component, Path, PathBuf};
 
@@ -41,16 +42,35 @@ fn atascii_lines(text: &str) -> Vec<u8> {
         .collect()
 }
 
-fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &str) {
-    // Stop in the entry procedure so a return to the host cannot add output.
-    let (main, tail) = program.rsplit_once("\nRETURN").expect("entry RETURN");
-    // The VM's Q: device supplies full lines in place of the screen editor.
-    let wrapper = if input.is_empty() {
-        ""
+// Simulate the loader's JSR so a premature return is an observable test failure.
+const CALL: u16 = 0x0605;
+const RESUME: u16 = CALL + 3;
+
+fn start_program(vm: &mut CompilerVm, entry: u16, input: &[u8]) {
+    let ram = vm.bus_mut().ram_mut();
+    let [lo, hi] = entry.to_le_bytes();
+    ram.map(CALL, &[0x20, lo, hi, 0xEA]).unwrap(); // JSR entry, NOP
+    ram.write(CH_KEY_CODE, 0x0C); // RETURN left over from the loader
+    if input.is_empty() {
+        vm.set_pc(CALL);
     } else {
-        "\nRETURN\nPROC RunWithInput()\n  Open(0,\"Q:\",4,0)\n  Main()"
-    };
-    let project = Project::write(&format!("{main}{wrapper}\n  DO OD\nRETURN{tail}\n"));
+        // Open the VM's scripted Q: device on channel zero before calling the
+        // unmodified program. LDX #0 / JSR CIOV falls through to the call.
+        const DEVICE: u16 = 0x0610;
+        let [lo, hi] = CIOV.to_le_bytes();
+        ram.map(CALL - 5, &[0xA2, 0, 0x20, lo, hi]).unwrap();
+        ram.map(DEVICE, b"Q:\x9b").unwrap();
+        ram.write(IOCB_COMMAND_BASE, CIO_COMMAND_OPEN);
+        ram.write_word(IOCB_BUFFER_BASE, DEVICE);
+        ram.write_word(IOCB_LENGTH_BASE, 3);
+        ram.write(IOCB_AUX1_BASE, 4);
+        vm.bus_mut().queue_scripted_cio_input_bytes(input);
+        vm.set_pc(CALL - 5);
+    }
+}
+
+fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &str) {
+    let project = Project::write(program);
     let source = project.0.join("main.act");
     let input = atascii_lines(input);
     let expected = atascii_lines(output);
@@ -59,7 +79,9 @@ fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &
             let case = format!("{label} {mode:?} {runtime:?}");
             let compiled = compile_file(
                 &source,
-                &CompileOptions::for_mode(mode).with_runtime(runtime),
+                &CompileOptions::for_mode(mode)
+                    .with_runtime(runtime)
+                    .with_wait_for_key(true),
             )
             .unwrap_or_else(|e| panic!("{case}: {e}"));
             let mut vm = CompilerVm::default();
@@ -82,12 +104,15 @@ fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &
             } else {
                 ExecutionProfile::StandaloneObject
             };
-            vm.load_atari_object_for_execution(profile, compiled.object_bytes())
+            let load = vm
+                .load_atari_object_for_execution(profile, compiled.object_bytes())
                 .unwrap();
-            vm.bus_mut().queue_scripted_cio_input_bytes(&input);
+            let sp = vm.cpu().registers().sp;
+            start_program(&mut vm, load.run_address.unwrap(), &input);
             let max_steps = 100_000;
             let run = VmRunner::new(vm).run(RunRequest {
                 max_steps,
+                stop_after_pc: Some(RESUME),
                 ..Default::default()
             });
             assert_eq!(
@@ -96,6 +121,23 @@ fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &
                 "{case}"
             );
             assert_eq!(run.vm.bus().cio_channel0_output(), expected, "{case}");
+            assert_eq!(run.vm.bus().ram().read(CH_KEY_CODE), 0xFF, "{case}");
+
+            let mut vm = run.vm;
+            vm.bus_mut().queue_key_code(0x21); // SPACE
+            let resumed = VmRunner::new(vm).run(RunRequest {
+                max_steps: 64,
+                stop_after_pc: Some(RESUME),
+                ..Default::default()
+            });
+            assert_eq!(
+                resumed.stop_reason(),
+                StopReason::PcReached { pc: RESUME },
+                "{case}"
+            );
+            assert_eq!(resumed.vm.cpu().registers().sp, sp, "{case}");
+            assert_eq!(resumed.vm.bus().ram().read(CH_KEY_CODE), 0xFF, "{case}");
+            assert_eq!(resumed.vm.bus().cio_channel0_output(), expected, "{case}");
         }
     }
 }

@@ -1,7 +1,6 @@
 # 26. Machine code and inline assembly
 
-Write 6502 instructions as bytes or in assembly language. In either
-form you can refer to an Action! variable by name.
+You can write 6502 instructions as bytes or use assembly language, as in `inc ticks`.
 
 ### **Listing 26–1.** Add one three ways
 
@@ -49,20 +48,20 @@ Here `lda #40` loads the immediate value 40 and `lda ticks` reads memory.
 `ASM OPAQUE` blocks optimization across the code. The assembler still
 checks the instructions.
 
-Both blocks run in place. Execution continues at the next print call.
-An `RTS` here would return from the surrounding routine.
+Both blocks run in place. An `RTS` here would return from `Main`.
 
 ## Comparing the three instructions
 
 Save Listing 26–1 as `ticks.act`. Ask for a [listing](../../USAGE.md#mads-compatible-listings).
 
 ```sh
-actionc --mode optimized --runtime standalone --listing ticks.asm ticks.act
+actionc --mode optimized --runtime standalone --wait-for-key \
+  --listing ticks.asm ticks.act
 ```
 
-Search `ticks.asm` for `INC.A global_TIMER_ticks`. In this build all three
-forms produced the same bytes, `EE 00 30`. The last two bytes give
-the address of `ticks`, `$3000`. Writing the instruction by hand saved no space.
+Find `INC.A global_TIMER_ticks` in `ticks.asm`. All three forms give
+`EE 11 30`. The last two bytes locate `ticks` at `$3011`, just after the
+17 bytes for `--wait-for-key`. Omit that option and `ticks` moves to `$3000`.
 
 > **Try it.** Replace `inc ticks` with `dec ticks`. The last line
 > becomes 41. Which of the three bytes in the listing changed?

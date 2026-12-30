@@ -4,7 +4,7 @@
 
 Start with [the greeting on the cover](guide.md), then
 [read a name from the keyboard](contents.md#3-reading-a-name-from-the-keyboard). Use
-`actionc --mode optimized` for the examples. The
+`actionc --mode optimized --runtime standalone --wait-for-key` for the examples. The
 [core language reference](contents.md#part-ii-the-core-language) covers
 Chapters 4–12, from [using the system library](chapters/04-structure.md#calling-the-system-library)
 to records and source files.
@@ -120,8 +120,8 @@ the UTC build date. Set `SOURCE_DATE_EPOCH` to a Unix timestamp to fix it.
   compiles this root file. See [Chapter 18](chapters/18-modules.md).
 - For a conversation, follow the prompt’s `output` fence with an `input`
   fence and another `output` fence, separated by blank lines. Each input
-  line includes a press of RETURN. The VM calls `Main()` with the typed
-  lines queued on channel zero. See [Listing 3–1](contents.md#3-reading-a-name-from-the-keyboard).
+  line includes a press of RETURN. The VM queues the typed lines on channel
+  zero before it starts the program. See [Listing 3–1](contents.md#3-reading-a-name-from-the-keyboard).
 - Give a numbered listing a level-three heading such as
   `### **Listing 6–1.** Two ways to add one` immediately before the fence.
   Number listings and figures separately within each chapter. Give diagrams
@@ -137,8 +137,10 @@ the UTC build date. Set `SOURCE_DATE_EPOCH` to a Unix timestamp to fix it.
 
 The [listing test](../tools/vm-runtime-tests/tests/manual_core.rs) runs
 the reader’s guide, Parts I–III and Chapter 26 in the Atari VM.
-It checks output on both modern backends with cartridge and standalone
-services. The second test covers the [larger integer sample](../samples/long-integers/README.md)
+It compiles the printed programs with `--wait-for-key` on both modern
+backends with cartridge and standalone services. It checks the output,
+sends SPACE and verifies that the program returns to the loader without
+leaving a key pending. The second test covers the [larger integer sample](../samples/long-integers/README.md)
 used in Chapter 6.
 
 ```sh

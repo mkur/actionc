@@ -24,11 +24,15 @@ Otherwise, open a terminal in the directory containing `hello.act`
 and compile it.
 
 ```sh
-actionc --mode optimized --runtime standalone hello.act
+actionc --mode optimized --runtime standalone --wait-for-key hello.act
 ```
 
-Load `hello.xex` on your Atari or in an emulator. The Atari should
-print `Hello, world!` and move the cursor to the next line.
+Load `hello.xex` on your Atari or in an emulator. The Atari prints
+`Hello, world!` and waits. Press SPACE to return to DOS.
+
+DOS may clear the screen as soon as a program finishes. Use
+`--wait-for-key` with the examples in this book so you have time
+to read the answer. The pause adds no text to the screen.
 
 ## Change the greeting
 

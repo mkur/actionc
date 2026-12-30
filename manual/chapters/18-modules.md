@@ -43,7 +43,7 @@ SCORE 950
 Run this command in the directory containing `main.act`.
 
 ```sh
-actionc --mode optimized --runtime standalone ./main.act
+actionc --mode optimized --runtime standalone --wait-for-key ./main.act
 ```
 
 Keep the `./` on the filename. It gives the compiler a directory
@@ -149,7 +149,8 @@ From inside `maze` or `racer`, compile the caller from Listing 18–1
 with an extra search directory.
 
 ```sh
-actionc --mode optimized --runtime standalone --module-path ../shared ./main.act
+actionc --mode optimized --runtime standalone --wait-for-key \
+  --module-path ../shared ./main.act
 ```
 
 Give `--module-path` the directory **above** `game`. The compiler

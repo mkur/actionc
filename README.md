@@ -45,10 +45,13 @@ Compile the minimal [Hello World](samples/hello-world.act) sample and generate
 a source-annotated 6502 listing at the same time:
 
 ```sh
-actionc samples/hello-world.act \
+actionc --wait-for-key samples/hello-world.act \
   --output build/hello-world.xex \
   --listing build/hello-world.asm
 ```
+
+When the greeting appears, press SPACE to return to DOS. Omit
+`--wait-for-key` to return immediately.
 
 `actionc` creates missing output directories. If `--output` is omitted, it
 writes `<source-stem>.xex` in the current directory.
@@ -84,7 +87,7 @@ It compiles the source, creates a bootable MyDOS ATR in memory, and starts
 Atari800 or Altirra with the bundled Action! cartridge:
 
 ```sh
-actionc-run samples/hello-world.act
+actionc-run --wait-for-key samples/hello-world.act
 ```
 
 On Windows, automatic discovery prefers Altirra and falls back to Atari800. On

@@ -129,6 +129,9 @@ fn help_describes_the_existing_listing_options_as_mads_assembly() {
             .unwrap_or_else(|error| panic!("run {binary} --help: {error}"));
         assert!(output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
+        if binary == env!("CARGO_BIN_EXE_actionc") {
+            assert!(stderr.contains("[--wait-for-key]"));
+        }
         assert!(
             stderr.contains("re-originable"),
             "unexpected help:\n{stderr}"
@@ -546,6 +549,68 @@ fn malformed_origin_and_call_statements_fail_before_emission() {
                 assert!(!dest.exists());
             }
         }
+    }
+}
+
+#[test]
+fn wait_for_key_is_the_xex_and_listing_entry_at_the_requested_origin() {
+    let temp = TestDir::new();
+    let result = Command::new(env!("CARGO_BIN_EXE_actionc"))
+        .current_dir(temp.path())
+        .args([
+            "--mode",
+            "optimized",
+            "--runtime",
+            "standalone",
+            "--wait-for-key",
+        ])
+        .args([
+            "--origin",
+            "$4100",
+            "--listing",
+            "hello.asm",
+            "-o",
+            "hello.xex",
+        ])
+        .arg(hello_world())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let bytes = fs::read(temp.path().join("hello.xex")).unwrap();
+    assert_eq!(load_file_origin(&bytes), 0x4100);
+    assert_eq!(&bytes[bytes.len() - 2..], &0x4100u16.to_le_bytes());
+    let listing = fs::read_to_string(temp.path().join("hello.asm")).unwrap();
+    assert!(listing.contains("ACTIONC_ORIGIN = $4100"));
+    assert!(listing.contains("JSR.A proc_Main"));
+    assert!(listing.contains("CMP.A $02FC"));
+    assert!(listing.contains("DTA A(proc_actionc_wait_for_key)"));
+}
+
+#[test]
+fn wait_for_key_rejects_non_atari_targets_and_overflow_before_writing() {
+    let temp = TestDir::new();
+    for (flag, message) in [
+        ("--target=motorola-68000", "atari-6502"),
+        ("--origin=0xFFFF", "16-bit address space"),
+        ("--origin=0x02FC", "keyboard register"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_actionc"))
+            .current_dir(temp.path())
+            .args(["--wait-for-key", flag, "-o", "out.xex"])
+            .arg(hello_world())
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains("--wait-for-key") && stderr.contains(message),
+            "{stderr}"
+        );
+        assert!(!temp.path().join("out.xex").exists());
     }
 }
 

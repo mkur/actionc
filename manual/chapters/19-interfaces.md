@@ -176,8 +176,10 @@ Save the listing as `clear.act`. Build it twice, keeping the files
 under different names.
 
 ```sh
-actionc --mode optimized --runtime cart --output cart.xex clear.act
-actionc --mode optimized --runtime standalone --output solo.xex clear.act
+actionc --mode optimized --runtime cart --wait-for-key \
+  -o cart.xex clear.act
+actionc --mode optimized --runtime standalone --wait-for-key \
+  -o solo.xex clear.act
 ```
 
 The cartridge build calls services in the resident Action! cartridge.

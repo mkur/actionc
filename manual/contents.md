@@ -22,15 +22,15 @@ cargo install --path . --bin actionc
 cargo install --path . --bin actionc-run
 ```
 
-In the directory containing `hello.act`, use the first command below
-to build an executable and a listing of its 6502 instructions. Use the
-second to compile and run the program in a configured emulator.
+In the directory containing `hello.act`, use the first command to build
+`hello.xex`. The second builds and runs it in a configured emulator.
 
 ```sh
-actionc --mode optimized --runtime standalone --listing hello.asm hello.act
-actionc-run --mode optimized --runtime standalone hello.act
+actionc --mode optimized --runtime standalone --wait-for-key hello.act
+actionc-run --mode optimized --runtime standalone --wait-for-key hello.act
 ```
 
+Add `--listing hello.asm` to the first command to see the 6502 instructions.
 The standalone runtime includes the library routines your program needs.
 Use `--runtime cart` for a machine with the Action! cartridge. Both
 choices support modern source. See the [command reference](../USAGE.md)
@@ -39,7 +39,8 @@ for other targets and options.
 ## 3. Reading a name from the keyboard
 
 Replace the contents of `hello.act` with this version. Compile and run
-it again. When the Atari asks for your name, type it and press RETURN.
+it again. Type your name and press RETURN. Read the greeting, then
+press SPACE to finish.
 
 ### **Listing 3–1.** A personal greeting
 

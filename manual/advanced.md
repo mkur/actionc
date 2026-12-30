@@ -40,7 +40,7 @@ Give the score printer its own file. Let two games
 Keep the high score and decide [what to reset](chapters/19-interfaces.md#once-per-session-or-once-per-game)
 when a new player takes a turn.
 
-> **Building the examples.** Keep using `--mode optimized`. In the
-> last two chapters, each `; File` comment starts a new file.
+> **Building the examples.** Keep `--mode optimized` and `--wait-for-key`.
+> In the last two chapters, each `; File` comment starts a new file.
 > Save the files in the directories shown and compile `./main.act`.
 > Each numbered listing is a separate program.
