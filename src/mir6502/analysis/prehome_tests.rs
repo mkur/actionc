@@ -483,3 +483,77 @@ fn joins_backedges_and_invalid_sites_need_the_solver() {
         }])
     );
 }
+
+#[test]
+fn local_proofs_match_the_exact_site_and_keep_the_solver_cold_after_edits() {
+    study::MODE.set(Some(study::Mode::Local));
+    let read_low = MirOp::Move {
+        dst: MirDef::Reg(MirReg::A),
+        src: MirValue::Def(MirDef::VTempByte {
+            id: LANE.temp,
+            byte: 0,
+        }),
+        width: MirWidth::Byte,
+    };
+    let mut r = routine(vec![block(
+        0,
+        vec![define(1), define(2), read_low],
+        MirTerminator::Return,
+    )]);
+    let generation = MirRoutineGeneration::initial();
+    for (generation, index) in [(generation, 1), (generation.next(), 0)] {
+        let s = PreHomeAnalysisSnapshot::new(&r, generation).unwrap();
+        assert_cold(&s);
+        let context = PreHomeRewriteContext::new(&s);
+        let usage = MirTempUseDefIndex::from_routine(&r).uses_of_temp(LANE.temp)[0];
+        let def = MirDefSite {
+            site: op(0, index),
+            lane: LANE,
+        };
+        let point = context.point(usage.site);
+        assert_eq!(
+            context.unique_reaching_definition(usage, LANE),
+            MirProof::Proven(def)
+        );
+        assert_eq!(
+            context.definition_reaches_use(def, usage),
+            MirProof::Proven(())
+        );
+        assert_eq!(context.value_available_at(def, point), MirProof::Proven(()));
+        let other_site = MirDefSite {
+            site: op(0, 1 - index),
+            ..def
+        };
+        let other_byte = MirDefSite {
+            lane: MirTempLane { byte: 1, ..LANE },
+            ..def
+        };
+        assert!(!s.definition_reaches_use(other_site, usage).unwrap());
+        assert!(!s.definition_reaches_use(other_byte, usage).unwrap());
+        assert!(s.use_def.get().is_none());
+        assert_eq!(
+            context.temp_definition_dead_after(def, point),
+            MirProof::Proven(())
+        );
+        assert!(s.reaching_definitions.get().is_none());
+        drop(s);
+        r.blocks[0].ops.remove(0);
+    }
+}
+
+#[test]
+fn two_nonlocal_queries_share_one_solve_and_distinguish_membership_from_availability() {
+    study::MODE.set(Some(study::Mode::Local));
+    let mut r = diamond();
+    r.blocks[1].ops.push(define(2));
+    let s = PreHomeAnalysisSnapshot::new(&r, MirRoutineGeneration::initial()).unwrap();
+    let usage = MirTempUseDefIndex::from_routine(&r).uses_of_temp(LANE.temp)[0];
+    let def = MirDefSite {
+        site: op(1, 0),
+        lane: LANE,
+    };
+    let before = study::SOLVES.get();
+    assert!(s.definition_reaches_use(def, usage).unwrap());
+    assert!(!s.value_available_at(def, usage.site).unwrap());
+    assert_eq!(study::SOLVES.get(), before + 1);
+}

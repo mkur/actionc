@@ -78,24 +78,30 @@ impl<'a> PreHomeAnalysisSnapshot<'a> {
         site: MirSite,
         lane: MirTempLane,
     ) -> Result<BTreeSet<MirDefSite>, MirReachingDefinitionError> {
+        let local_first = matches!(option_env!("ACTIONC_LOCAL_REACHING"), Some("local"));
         #[cfg(test)]
-        study::QUERIES.update(|n| n + 1);
-        let result = self
-            .reaching_definitions()
-            .definitions_reaching_site(site, lane);
-        #[cfg(test)]
-        if let Some(def) =
-            super::reaching_defs::local_definition(self.source, self.cfg(), site, lane)
+        let local_first = study::query(local_first);
+        if local_first
+            && let Some(def) =
+                super::reaching_defs::local_definition(self.source, self.cfg(), site, lane)
         {
-            study::HITS.update(|n| n + 1);
-            assert_eq!(
-                result,
-                Ok(BTreeSet::from([def])),
-                "at {site:?} in {}",
-                self.source.name
-            );
+            #[cfg(test)]
+            if study::compare_hit() {
+                let reference = self
+                    .reaching_definitions()
+                    .definitions_reaching_site(site, lane);
+                assert_eq!(
+                    reference,
+                    Ok(BTreeSet::from([def])),
+                    "at {site:?} in {}",
+                    self.source.name
+                );
+                return reference;
+            }
+            return Ok(BTreeSet::from([def]));
         }
-        result
+        self.reaching_definitions()
+            .definitions_reaching_site(site, lane)
     }
 
     pub(in crate::mir6502) fn definition_reaches_use(
