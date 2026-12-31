@@ -203,14 +203,41 @@ pub(super) struct CaptureSummary {
 /// Structural facts also checked before a deferred helper binding is resolved.
 pub(super) fn canonical_sargs_capture(routine: &MirRoutine, op: &MirOp) -> bool {
     let MirOp::SArgsCapture { first_param, byte_count, effects, .. } = op else { return false };
+    canonical_sargs_frame(routine, *first_param, *byte_count)
+        && *effects == super::materialize::helper_effects(&MirRuntimeHelper::SArgs)
+}
+
+fn canonical_sargs_frame(routine: &MirRoutine, first: crate::nir::ParamId, bytes: u16) -> bool {
     matches!(routine.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry)
-        && routine.frame.params.first().is_some_and(|p| p.base == MirStorageBase::Param(*first_param))
-        && (crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES + 1..=256).contains(byte_count)
-        && routine.frame.abi_parameter_bytes() == Some(*byte_count)
+        && routine.frame.params.first().is_some_and(|p| p.base == MirStorageBase::Param(first))
+        && (crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES + 1..=256).contains(&bytes)
+        && routine.frame.abi_parameter_bytes() == Some(bytes)
         && routine.frame.params.iter().all(|p| matches!(p.base, MirStorageBase::Param(_))
             && p.offset == 0 && p.abi_byte_width() == Some(p.storage_size))
         && routine.frame.sargs_layout_valid()
-        && *effects == super::materialize::helper_effects(&MirRuntimeHelper::SArgs)
+}
+
+fn copy_scratch() -> Vec<u8> {
+    (0x82..=0x85).chain(0xa0..=0xa2).collect()
+}
+
+/// Before the entry exists, only a compiler-owned pending copy can guide
+/// placement. This cannot certify any effects for a caller of the routine.
+pub(super) fn planned_sargs_capture(program: &MirProgram, routine: &MirRoutine) -> Option<CaptureSummary> {
+    use super::materialize::{EntryCapture, entry_capture};
+    let EntryCapture::SArgs { first_param, byte_count } = entry_capture(routine) else { return None };
+    if routine.frame.parameter_homes.is_some() || !super::abi::direct_parameter_frame_matches(routine)
+        || !canonical_sargs_frame(routine, first_param, byte_count) {
+        return None;
+    }
+    let mut declarations = program.runtime_helpers.iter().filter(|d| d.helper == MirRuntimeHelper::SArgs);
+    if let Some(decl) = declarations.next()
+        && (decl != &super::materialize::deferred_helper_decl(MirRuntimeHelper::SArgs)
+            || declarations.next().is_some())
+    {
+        return None;
+    }
+    capture_bytes(routine, byte_count, copy_scratch())
 }
 
 pub(super) fn sargs_capture(
@@ -226,10 +253,15 @@ pub(super) fn sargs_capture(
         let helper = selected_helper(program, MirRuntimeHelper::SArgs)?;
         // Only a compiler-owned default can carry the copy-only contract.
         if !matches!(helper.target, MirRuntimeHelperTarget::Routine(_)) { return None; }
-        (0x82..=0x85).chain(0xa0..=0xa2).collect()
+        copy_scratch()
     };
+    if !canonical_sargs_capture(routine, op) { return None; }
+    capture_bytes(routine, *byte_count, scratch)
+}
+
+fn capture_bytes(routine: &MirRoutine, byte_count: u16, scratch: Vec<u8>) -> Option<CaptureSummary> {
     // All incoming bytes must fit in the ABI's $A0-based window.
-    if *byte_count > 96 || !canonical_sargs_capture(routine, op) { return None; }
+    if byte_count > 96 { return None; }
     let mut definitions = Vec::new();
     for slot in &routine.frame.params {
         let MirStorageBase::Param(id) = slot.base else {
@@ -246,7 +278,7 @@ pub(super) fn sargs_capture(
         }
     }
     Some(CaptureSummary {
-        inputs: (0..*byte_count)
+        inputs: (0..byte_count)
             .map(|offset| super::abi::action_arg_home(offset, MirWidth::Byte))
             .collect(),
         definitions,

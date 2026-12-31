@@ -107,3 +107,82 @@ fn standalone_callee_first_range_capture() {
         }
     });
 }
+
+fn frame(bytes: usize) -> MirProgram {
+    let names = (0..bytes)
+        .map(|i| format!("p{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let args = (0..bytes)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    let input = mir::selection::transaction_tests::source(&format!(
+        "BYTE output=$680 PROC Wide(BYTE {names}) output=p0 RETURN PROC Main() Wide({args}) RETURN"
+    ));
+    mir::lower_program(&input).unwrap()
+}
+
+#[test]
+fn standalone_callee_first_capture_plan() {
+    use mir::materialize::{EntryCapture, entry_capture};
+    use mir::runtime_contracts::planned_sargs_capture as plan;
+
+    let direct = frame(4);
+    assert!(matches!(
+        entry_capture(&direct.routines[0]),
+        EntryCapture::Direct
+    ));
+    assert!(plan(&direct, &direct.routines[0]).is_none());
+    for bytes in [5, 16, 17] {
+        let p = frame(bytes);
+        let r = &p.routines[0];
+        let capture = plan(&p, r).unwrap();
+        assert_eq!(capture.inputs.len(), bytes);
+        assert_eq!(capture.definitions.len(), bytes);
+        assert_eq!(
+            capture.inputs[..5],
+            [
+                MirArgHome::Reg(MirReg::A),
+                MirArgHome::Reg(MirReg::X),
+                MirArgHome::Reg(MirReg::Y),
+                MirArgHome::FixedZeroPage(MirFixedZpSlot(0xa3)),
+                MirArgHome::FixedZeroPage(MirFixedZpSlot(0xa4))
+            ]
+        );
+        assert_eq!(
+            capture.scratch,
+            [0x82, 0x83, 0x84, 0x85, 0xa0, 0xa1, 0xa2]
+                .map(|b| MirMem::FixedZeroPage(MirFixedZpSlot(b)))
+        );
+        for (i, slot) in r.frame.params.iter().enumerate() {
+            let MirStorageBase::Param(id) = slot.base else {
+                panic!()
+            };
+            assert_eq!(capture.definitions[i], MirMem::Param { id, offset: 0 });
+        }
+    }
+
+    let mut p = frame(5);
+    let r = p.routines[0].clone();
+    let expected = plan(&p, &r).unwrap();
+    let decl = mir::materialize::deferred_helper_decl(MirRuntimeHelper::SArgs);
+    p.runtime_helpers.push(decl.clone());
+    assert_eq!(plan(&p, &r), Some(expected));
+    for target in [
+        MirRuntimeHelperTarget::Routine(r.id),
+        MirRuntimeHelperTarget::KnownAbsolute(0x8000),
+    ] {
+        p.runtime_helpers[0].target = target;
+        assert!(plan(&p, &r).is_none());
+    }
+    p.runtime_helpers[0] = decl;
+    p.runtime_helpers[0].effects.opaque = true;
+    assert!(plan(&p, &r).is_none());
+    p.runtime_helpers.clear();
+    p.routines[0].frame.params[1].storage_size = 2;
+    assert!(plan(&p, &p.routines[0]).is_none());
+    p.routines[0].frame = r.frame;
+    p.routines[0].frame.direct_parameter_abi = None;
+    assert!(plan(&p, &p.routines[0]).is_none());
+}

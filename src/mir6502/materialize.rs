@@ -22,7 +22,7 @@ pub(super) mod prefix;
 pub(super) mod procedure;
 mod bottom_up;
 mod boolean_returns;
-pub(super) use abi::routine_references_param_storage;
+pub(super) use abi::{EntryCapture, entry_capture, routine_references_param_storage};
 #[cfg(test)]
 mod address_consumer_tests;
 pub(super) mod address_values;
