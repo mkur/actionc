@@ -418,23 +418,26 @@ fn collect_fixed_zero_page_slot(slot: MirFixedZpSlot, slots: &mut Vec<MirFixedZp
 
 pub(super) fn allocate_zero_page_slots(program: &mut MirProgram, source_zero_page: &[MirFixedZpSlot]) {
     for routine in &mut program.routines {
-        let mut available = free_scratch_bytes(&routine.frame, source_zero_page, &[]);
-        for slot in &routine.frame.virtual_zero_page {
-            if routine
-                .frame
-                .zero_page_allocations
-                .iter()
-                .any(|allocation| allocation.slot == *slot)
-            {
-                continue;
-            }
-            let Some(start) = available.next() else { break };
-            routine.frame.zero_page_allocations.push(MirZpAllocation {
-                slot: *slot,
-                start: MirFixedZpSlot(start),
-                size: 1,
-            });
+        assign_scratch(&mut routine.frame, source_zero_page);
+    }
+}
+
+pub(super) fn assign_scratch(frame: &mut MirFrame, source_zero_page: &[MirFixedZpSlot]) {
+    let mut available = free_scratch_bytes(frame, source_zero_page, &[]);
+    for slot in &frame.virtual_zero_page {
+        if frame
+            .zero_page_allocations
+            .iter()
+            .any(|allocation| allocation.slot == *slot)
+        {
+            continue;
         }
+        let Some(start) = available.next() else { break };
+        frame.zero_page_allocations.push(MirZpAllocation {
+            slot: *slot,
+            start: MirFixedZpSlot(start),
+            size: 1,
+        });
     }
 }
 

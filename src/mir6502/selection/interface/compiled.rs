@@ -1,0 +1,147 @@
+//! Facts for one acyclic walk. The driver owns the body at its stable index
+//! and visits it once. Nothing here outlives that walk or authorizes a late edit.
+use super::*;
+use crate::mir6502::analysis::known_callees::{MirCalleeEntryFact, MirCalleeEntryStage};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Mask([u64; 4]);
+impl Mask {
+    fn insert(&mut self, byte: u8) {
+        self.0[usize::from(byte / 64)] |= 1u64 << (byte % 64);
+    }
+    fn from_bytes(bytes: impl Iterator<Item = u8>) -> Self {
+        let mut result = Self::default();
+        for b in bytes {
+            result.insert(b);
+        }
+        result
+    }
+}
+
+// Coverage belongs to each query. A saved scratch byte may still be read
+// during the invocation even when its incoming value survives every return.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Footprint {
+    inputs: Option<Mask>,
+    during: Option<Mask>,
+    changed: Option<Mask>,
+    stack: Option<i8>,
+}
+
+pub(in crate::mir6502) struct Published {
+    pub(in crate::mir6502) exits: Summaries,
+    pub(in crate::mir6502) entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
+    footprints: BTreeMap<RoutineId, Footprint>,
+}
+
+impl Published {
+    pub(in crate::mir6502) fn new(p: &MirProgram, origin: u16) -> Self {
+        Self {
+            exits: Summaries::scheduled(p, origin),
+            entries: Default::default(),
+            footprints: Default::default(),
+        }
+    }
+    pub(in crate::mir6502) fn publish(&mut self, p: &MirProgram, index: usize, trace: &Trace) {
+        let r = &p.routines[index];
+        if r.blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .any(|op| matches!(op, MirOp::Call { .. }))
+        {
+            return;
+        }
+        self.exits.publish_scheduled(p, r);
+        let entry =
+            MirCalleeEntryFact::analyze(p, r.id, MirCalleeEntryStage::ActualEntry).map(Arc::new);
+        let inputs = entry.as_ref().map(|e| Mask::from_bytes(e.observed_zp()));
+        let fixed = self.exits.fixed_storage();
+        let exit = self.exits.get(r.id).unwrap();
+        let changed = matches!(exit.writes(), MirKnownMemoryWrites::Exact(_)).then(|| {
+            Mask::from_bytes((0..=255).filter(|&b| {
+                !exit
+                    .writes()
+                    .preserves_private_fixed_byte(MirFixedZpSlot(b), fixed)
+            }))
+        });
+        let mut during = changed.filter(|_| {
+            matches!(exit.reads(), MirKnownMemoryReads::Exact(_))
+                && !r.effects.opaque
+                && !r.frame.contains_source_asm
+                && r.blocks.iter().all(|b| {
+                    !matches!(
+                        b.terminator,
+                        MirTerminator::Unreachable | MirTerminator::Exit
+                    )
+                })
+        });
+        if let Some(mask) = &mut during {
+            for b in 0..=255 {
+                if exit.reads().may_read_caller_private_byte(b, fixed) {
+                    mask.insert(b as u8);
+                }
+            }
+            for slot in &r.frame.fixed_zero_page {
+                mask.insert(slot.0);
+            }
+            for a in &r.frame.zero_page_allocations {
+                for n in 0..a.size {
+                    mask.insert(a.start.0.wrapping_add(n as u8));
+                }
+            }
+        }
+        let stack = if !r.effects.opaque
+            && !r.frame.contains_source_asm
+            && !r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+                matches!(
+                    op,
+                    MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::MachineBlock { .. }
+                )
+            }) {
+            r.effects.stack_depth_delta
+        } else {
+            None
+        };
+        let f = Footprint {
+            inputs,
+            during,
+            changed,
+            stack,
+        };
+        trace.count("callee_first_publications", 1);
+        trace.event("compiled-interface", || {
+            serde_json::json!({"routine":r.id.0,"inputs":inputs.map(|m|m.0),
+            "during":during.map(|m|m.0),"changed":changed.map(|m|m.0),"stack":stack})
+        });
+        assert!(self.footprints.insert(r.id, f).is_none());
+        self.entries.insert(r.id, entry);
+    }
+}
+
+#[test]
+fn standalone_callee_first_separate_footprints() {
+    use crate::mir6502 as mir;
+    let input = mir::selection::transaction_tests::source(
+        "BYTE x=$68 PROC PutByte() x=3 RETURN PROC Main() PutByte() RETURN",
+    );
+    let mut p = mir::materialize_program_with_origin_and_runtime(
+        mir::lower_program(&input).unwrap(),
+        &Default::default(),
+        0x3000,
+        crate::runtime::Runtime::Standalone,
+    )
+    .unwrap();
+    let mut facts = Published::new(&p, 0x3000);
+    let id = p.routines[0].id;
+    p.routines[0]
+        .frame
+        .fixed_zero_page
+        .push(MirFixedZpSlot(0xe4));
+    facts.publish(&p, 0, &Trace::disabled());
+    let f = &facts.footprints[&id];
+    assert_eq!(f.changed, Some(Mask::from_bytes([0x68].into_iter())));
+    assert_eq!(f.during, Some(Mask::from_bytes([0x68, 0xe4].into_iter())));
+    let fresh = Summaries::analyze_for_source_homes(&p, 0x3000);
+    assert_eq!(facts.exits.get(id), fresh.get(id));
+}

@@ -369,6 +369,34 @@ impl MirKnownCalleeSummaries {
     }
 
     #[track_caller]
+    // A scheduled request starts without any optimistic entry or exit.
+    // The global declarations are immutable across all frame assignments.
+    pub(in crate::mir6502) fn scheduled(program: &MirProgram, origin: u16) -> Self {
+        Self {
+            native_pointer_writes: true,
+            fixed_storage: Arc::new(MirFixedStorage::at_origin(program, origin)),
+            direct_call_targets: program.routines.iter().flat_map(|r| &r.blocks)
+                .flat_map(|b| &b.ops).filter_map(|op| match op {
+                    MirOp::Call { target: MirCallTarget::Routine(id), .. } => Some(*id),
+                    _ => None,
+                }).collect(),
+            ..Default::default()
+        }
+    }
+
+    pub(in crate::mir6502) fn publish_scheduled(&mut self, p: &MirProgram, r: &MirRoutine) {
+        if scalar_entry_ignores_flags(r) {
+            self.scalar_entries_ignoring_flags.insert(r.id);
+        }
+        let exit = summarize_machine_routine(r, p, true).unwrap_or_else(|| {
+            let capture = self.source_home_origin().and_then(|_| literal_capture_view(p, r));
+            let mut s = summarize_mir_routine(capture.as_ref().unwrap_or(r), self, Some(p), p);
+            s.zn = None;
+            s
+        });
+        assert!(self.routines.insert(r.id, exit).is_none());
+    }
+
     pub(in crate::mir6502) fn analyze_for_source_homes(program: &MirProgram, origin: u16) -> Self {
         Self::analyze_exit_facts(program, false, Some(program), Some(origin))
     }

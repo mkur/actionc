@@ -18,7 +18,7 @@ mod procedure;
 mod ordered;
 mod inventory;
 mod work;
-mod interface;
+pub(super) mod interface;
 mod dependencies;
 mod deferred;
 use transaction::{Edit, Proposal};

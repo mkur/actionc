@@ -22,6 +22,7 @@ fn schedule(program: &MirProgram) -> Vec<usize> {
 pub(super) fn lower(
     program: &mut MirProgram,
     config: &Mir6502Config,
+    origin: u16,
     layout: &mut MaterializeLayout,
     private: Option<&PrivateInputs>,
     zp: &[MirFixedZpSlot],
@@ -31,6 +32,9 @@ pub(super) fn lower(
     helpers: &mut Vec<MirRuntimeHelper>,
     fates: &mut BTreeMap<RoutineId, HomeFateTracker>,
 ) -> Result<(), Vec<MirDiagnostic>> {
+    let mut compiled =
+        super::super::selection::interface::compiled::Published::new(program, origin);
+    let initial_helpers = program.runtime_helpers.len();
     let mut prologues = vec![vec![]; program.routines.len()];
     let mut requests = vec![vec![]; program.routines.len()];
     for index in schedule(program) {
@@ -40,9 +44,17 @@ pub(super) fn lower(
         prepend_action_abi_param_prologue(r, &mut program.machine_blocks, &mut prologues[index]);
         let (tracker, requested) =
             procedure::compile(r, config, layout, private, zp, trial, stats, trace)?;
+        coalesce_leaf_word_param_with_result_home(r, stats);
+        elide_write_only_param_homes(r, stats);
+        zp::assign_scratch(&mut r.frame, zp);
         requests[index] = requested;
         fates.insert(r.id, tracker);
+        for &helper in prologues[index].iter().chain(&requests[index]) {
+            ensure_helper_decl(program, helper);
+        }
+        compiled.publish(program, index, trace);
     }
+    program.runtime_helpers.truncate(initial_helpers);
     helpers.extend(prologues.into_iter().flatten());
     helpers.extend(requests.into_iter().flatten());
     Ok(())

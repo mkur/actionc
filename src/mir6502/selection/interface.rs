@@ -1,5 +1,6 @@
 //! Caller-visible facts. Body identity stays with the owner, never in the
 //! equality used by a reader of the ABI or a single preservation guarantee.
+pub(in crate::mir6502) mod compiled;
 use super::{MirProgram, Trace};
 use crate::mir6502::{
     analysis::{

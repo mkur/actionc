@@ -1742,7 +1742,7 @@ fn expand_routines(
         // prefix hit still runs the rest of the per-routine lowering.
         trace.work("form_selection_passes");
         if owner.callee_first() && !resuming {
-            bottom_up::lower(&mut program, config, &mut layout, boolean_inputs.as_ref(),
+            bottom_up::lower(&mut program, config, object_origin, &mut layout, boolean_inputs.as_ref(),
                 source_zero_page, trial, &mut peephole_stats, owner, &mut helpers,
                 &mut home_fates)?;
         } else {
@@ -1750,11 +1750,13 @@ fn expand_routines(
                 source_zero_page, trial, &mut peephole_stats, trace, regional, &mut helpers,
                 &mut home_fates)?;
         }
-        for routine in &mut program.routines {
-            coalesce_leaf_word_param_with_result_home(routine, &mut peephole_stats);
-        }
-        for routine in &mut program.routines {
-            elide_write_only_param_homes(routine, &mut peephole_stats);
+        if !owner.callee_first() || resuming {
+            for routine in &mut program.routines {
+                coalesce_leaf_word_param_with_result_home(routine, &mut peephole_stats);
+            }
+            for routine in &mut program.routines {
+                elide_write_only_param_homes(routine, &mut peephole_stats);
+            }
         }
         for helper in helpers {
             ensure_helper_decl(&mut program, helper);
