@@ -1,0 +1,51 @@
+MODULE Callbacks
+USE STACKS AS S
+BYTE calls=$600,empty=$601,first=$602,second=$603
+CARD a=$604,b=$606,c=$608
+PROC Done=$07F0()
+
+BYTE FUNC Next<CONST BYTE Channel>()
+  OWN BYTE count=[0]
+  count==+1
+RETURN(count)
+
+CARD FUNC Score(BYTE key)
+  calls==+1
+RETURN($1000+key)
+
+CARD FUNC Double(BYTE key)
+  calls==+1
+RETURN(CARD(key)*2)
+
+PROC Main()
+  S.Option<BYTE> key
+  S.Stack<CARD,8> stack
+  S.Option<CARD> FUNC POINTER pop(S.Stack<CARD,8> POINTER p)=[@S.Pop::<CARD,8>]
+  BYTE FUNC POINTER counter()
+  calls=0 empty=0
+  counter=@Next::<1>
+  first=Next::<1>()
+  second=counter()
+  key=S.Option<BYTE>.SOME(27)
+  CASE S.Map::<BYTE,CARD>(key,@Score) OF
+    WHEN S.Option<CARD>.SOME(n) THEN a=n
+    WHEN S.Option<CARD>.NONE THEN a=0
+  ESAC
+  CASE S.Map(key,@Double) OF
+    WHEN S.Option<CARD>.SOME(n) THEN b=n
+    WHEN S.Option<CARD>.NONE THEN b=0
+  ESAC
+  key=S.Option<BYTE>.NONE
+  CASE S.Map::<BYTE,CARD>(key,@Double) OF
+    WHEN S.Option<CARD>.SOME(n) THEN empty=2
+    WHEN S.Option<CARD>.NONE THEN empty=1
+  ESAC
+  S.Clear(@stack)
+  S.Push(@stack,$4444)
+  CASE pop(@stack) OF
+    WHEN S.Option<CARD>.SOME(n) THEN c=n
+    WHEN S.Option<CARD>.NONE THEN c=0
+  ESAC
+  Done()
+RETURN
+ENDMODULE

@@ -634,3 +634,25 @@ impl Analyzer {
         value
     }
 }
+
+impl GenericTypeFacts {
+    // Replace a parameter used as a callback result, keeping ordinary
+    // scalar spellings (and their established signature IDs) unchanged.
+    pub(super) fn callable_kind(
+        &self,
+        symbols: &SymbolTable,
+        scope: ScopeId,
+        kind: &RoutineKind,
+        result: Option<&ValueType>,
+    ) -> RoutineKind {
+        if let RoutineKind::Func { return_type } = kind
+            && let TypeBase::Named(name) = &return_type.base
+            && let Some(id) = name.simple_name().and_then(|n| symbols.lookup(scope, n))
+            && self.bindings.contains_key(&id)
+            && let Some(return_type) = result.and_then(ValueType::routine_result_type)
+        {
+            return RoutineKind::Func { return_type };
+        }
+        kind.clone()
+    }
+}

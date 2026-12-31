@@ -3402,7 +3402,12 @@ impl Analyzer {
     }
 
     fn contextual_scalar_cast_type(&self, scope: ScopeId, expr: &Expr) -> Option<ScalarType> {
-        self.builtin_scalar_type(scope, &enums::expression_name(expr)?)
+        let name = enums::expression_name(expr)?;
+        if let Some(id) = name.simple_name().and_then(|n| self.lookup_symbol(scope, n))
+            && let Some(bound) = self.generics.bindings.get(&id) {
+            return bound.as_scalar();
+        }
+        self.builtin_scalar_type(scope, &name)
     }
 
     fn classify_symbol_subject(&mut self, symbol_id: SymbolId, span: Span) -> subject::SemSubject {
@@ -5178,6 +5183,9 @@ impl Analyzer {
                     }
                     let destination_width =
                         self.value_storage_width(destination_type).unwrap_or(0);
+                    if self.resolve_routine_initializer(scope, destination_type, element) {
+                        continue;
+                    }
                     if let Some(signature) = destination_type.as_callable_pointer().filter(|s| s.has_aggregate_boundary()) {
                         let valid = match &element.kind {
                             InitializerElementKind::Literal { value: crate::ast::InitializerLiteral::Nil, negative: false } => true,
@@ -5541,7 +5549,7 @@ impl Analyzer {
                 }
             };
             return ValueType::callable_pointer(CallableType::new(
-                callable.kind.clone(),
+                self.generics.callable_kind(&self.symbols, scope, &callable.kind, return_type.as_ref()),
                 params,
                 return_type,
             ));
@@ -5654,8 +5662,9 @@ impl Analyzer {
                 Some(self.value_type_from_type_ref(scope, return_type))
             }
         };
+        let kind = self.generics.callable_kind(&self.symbols, scope, &routine.kind, return_type.as_ref());
         SemanticCallableSignature {
-            kind: routine.kind.clone(),
+            kind,
             params,
             variadic: None,
             return_type,

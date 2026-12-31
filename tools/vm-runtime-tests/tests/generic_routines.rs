@@ -88,3 +88,25 @@ fn inferred_control() {
         assert_eq!(&generic[..0x43], &control[..0x43]);
     }
 }
+
+#[atari_test::case]
+fn callbacks() {
+    for goal in GOALS {
+        let ram = support::execute(
+            Path::new("../../fixtures/runtime/generics/callbacks.act"),
+            goal,
+        );
+        assert_eq!(&ram[..10], &[2, 1, 1, 2, 27, 16, 54, 0, 0x44, 0x44]);
+    }
+}
+
+#[atari_test::case]
+fn checked_wrapper() {
+    for goal in GOALS {
+        let ram = support::execute(
+            Path::new("../../fixtures/nir/generic_checked.act"),
+            goal,
+        );
+        assert_eq!(&ram[..4], &[2, 7, 42, 1]);
+    }
+}

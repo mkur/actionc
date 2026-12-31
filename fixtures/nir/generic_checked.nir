@@ -1,0 +1,81 @@
+nir program
+global Read: type RecordType { name: "Read", fields: [RecordFieldType { id: Some(FieldId(2)), name: "__variant_tag", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 0 }, RecordFieldType { id: Some(FieldId(0)), name: "__variant_1_0", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 1 }, RecordFieldType { id: Some(FieldId(1)), name: "__variant_2_0", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 1 }], size: 2 } fields=3
+global calls: Byte absolute $0600
+global ok: Byte absolute $0601
+global fail: Byte absolute $0602
+global progress: Byte absolute $0603
+
+routine r0 Done signature=s2726028260 convention=target-public activation=classic-static entry=$07F0 params=[-] locals=[-]
+bb0:
+  fallthrough
+
+routine r1 Get signature=s1754127643 convention=target-public activation=classic-static entry=relocatable params=[x] locals=[__actionc_value_0, __actionc_value_1]
+  param p0 x: Scalar Byte duration=routine-static size=1 align=1
+  local __actionc_value_0: Read duration=routine-static size=2 align=1 purpose=aggregate-capture
+  local __actionc_value_1: Read duration=routine-static size=2 align=1 purpose=aggregate-capture
+bb1:
+  %t0:Byte = load calls
+  %t1:Byte = %t0 Add 1
+  store calls = %t1
+  %t2:Byte = load x
+  %t3:condition = cmp %t2 Eq 0 operand_ty=Byte
+  branch %t3 ? bb3 : bb2
+bb3:
+  store __actionc_value_0.+1 = 41
+  store __actionc_value_0.+0 = 2
+  return value(__actionc_value_0)
+bb2:
+  %t4:Byte = load x
+  store __actionc_value_1.+1 = %t4
+  store __actionc_value_1.+0 = 1
+  return value(__actionc_value_1)
+
+routine r2 Main signature=s2726028260 convention=target-public activation=classic-static entry=program+relocatable params=[-] locals=[-]
+bb4:
+  store progress = 0
+  store calls = 0
+  %t0:Byte = call Checked__instance_0(7) signature=s2631868676 convention=target-public
+  store ok = %t0
+  %t1:Byte = call Checked__instance_0(0) signature=s2631868676 convention=target-public
+  store fail = %t1
+  call Done() signature=s2726028260 convention=target-public
+  return
+
+routine r3 Checked__instance_0 signature=s2631868676 convention=target-public activation=classic-static entry=relocatable params=[x] locals=[Checked::block0::e, __actionc_value_2, __actionc_value_3, Checked::block1::value]
+  param p0 x: Scalar Byte duration=routine-static size=1 align=1
+  local Checked::block0::e: Byte duration=routine-static size=1 align=1
+  local __actionc_value_2: Read duration=routine-static size=2 align=1 purpose=aggregate-capture
+  local __actionc_value_3: Byte duration=routine-static size=1 align=1 purpose=argument-capture
+  local Checked::block1::value: Byte duration=routine-static size=1 align=1
+bb5:
+  %t0:Byte = load x
+  store __actionc_value_3 = %t0
+  %t1:Byte = load __actionc_value_3
+  aggregate __actionc_value_2 = call Get(%t1) signature=s1754127643 convention=target-public effects=reads:unknown writes:unknown opaque
+  %t2:Byte = load __actionc_value_2.+0
+  %t3:condition = cmp %t2 Eq 1 operand_ty=Byte
+  branch %t3 ? bb7 : bb8
+bb7:
+  goto bb6
+bb8:
+  %t4:condition = cmp %t2 Eq 2 operand_ty=Byte
+  branch %t4 ? bb9 : bb10
+bb9:
+  %t5:Byte = load __actionc_value_2.+1
+  store Checked::block0::e = %t5
+  %t6:Byte = load Checked::block0::e
+  %t7:Byte = %t6 Add 1
+  %t8:Byte = cast Byte -> Byte %t7
+  return %t8
+bb10:
+  call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
+  exit
+bb6:
+  %t9:Byte = load __actionc_value_2.+1
+  store Checked::block1::value = %t9
+  %t10:Byte = load progress
+  %t11:Byte = %t10 Add 1
+  store progress = %t11
+  %t12:Byte = load Checked::block1::value
+  %t13:Byte = cast Byte -> Byte %t12
+  return %t13

@@ -2088,6 +2088,15 @@ impl<'a> Parser<'a> {
                 break;
             }
 
+            // A complete explicit address ends in '>', which by itself
+            // would require a right operand for a comparison.
+            if let Some(end) = generics::routine_head_end(&self.tokens, self.pos) {
+                while self.pos < end { tokens.push(self.bump()); }
+                if paren_depth == 0 && bracket_depth == 0 && self.token_can_start_statement() {
+                    break;
+                }
+                continue;
+            }
             if self.collect_generic_head(&mut tokens) { continue; }
 
             let token = self.bump().clone();

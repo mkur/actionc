@@ -1,0 +1,19 @@
+TYPE Read=VARIANT [OK [BYTE n] FAILED [BYTE e]]
+BYTE calls=$600,ok=$601,fail=$602,progress=$603
+PROC Done=$07F0()
+Read FUNC Get(BYTE x)
+  calls==+1
+  IF x=0 THEN RETURN(Read.FAILED(41)) FI
+RETURN(Read.OK(x))
+
+T FUNC Checked<T>(BYTE x)
+  ON BYTE(e) RETURN(T(e+1))
+  LET value=Get(x)?
+  progress==+1
+RETURN(T(value))
+PROC Main()
+  progress=0 calls=0
+  ok=Checked::<BYTE>(7)
+  fail=Checked::<BYTE>(0)
+  Done()
+RETURN

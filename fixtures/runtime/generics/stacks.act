@@ -18,4 +18,12 @@ PUBLIC Option<T> FUNC Pop<T,CONST BYTE N>(Stack<T,N> POINTER s)
   s^.count==-1
 RETURN(Option<T>.SOME(s^.items(s^.count)))
 
+PUBLIC Option<U> FUNC Map<T,U>(Option<T> input U FUNC POINTER apply(T item))
+  Option<U> result
+  CASE input OF
+    WHEN Option<T>.SOME(x) THEN result=Option<U>.SOME(apply(x))
+    WHEN Option<T>.NONE THEN result=Option<U>.NONE
+  ESAC
+RETURN(result)
+
 ENDMODULE

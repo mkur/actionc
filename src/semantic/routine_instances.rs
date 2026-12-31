@@ -291,3 +291,60 @@ impl GenericTypeFacts {
         self.checking.map_or(0, |i| self.routines[i].depth)
     }
 }
+
+impl Analyzer {
+    pub(super) fn resolve_routine_initializer(
+        &mut self,
+        scope: ScopeId,
+        destination: &ValueType,
+        element: &InitializerElement,
+    ) -> bool {
+        let InitializerElementKind::SubobjectAddress {
+            target,
+            selector,
+            addend,
+        } = &element.kind
+        else {
+            if let InitializerElementKind::Address { target, .. } = &element.kind
+                && let SemanticNameResolution::Symbol(id) =
+                    resolve_semantic_name(&self.symbols, &self.modules, scope, target)
+                && self.generics.templates.contains_key(&id)
+            {
+                self.diagnostics.push(Diagnostic::new(
+                    element.span,
+                    "generic routine address requires explicit specialization",
+                ));
+                return true;
+            }
+            return false;
+        };
+        let ExprKind::RoutineInstance {
+            definition,
+            arguments,
+        } = &target.kind
+        else {
+            return false;
+        };
+        if let Some(id) = self.select_explicit(scope, definition, arguments, target.span) {
+            let signature = self.callable_subject(id, target.span).ty;
+            if selector.is_some()
+                || *addend != 0
+                || destination.as_callable_pointer() != Some(&signature)
+            {
+                self.diagnostics.push(Diagnostic::new(
+                    element.span,
+                    "specialized routine address requires the exact callback signature",
+                ));
+            } else {
+                self.static_subobject_addresses.insert(
+                    ExpressionSite::new(scope, element.span),
+                    static_addresses::StaticSubobjectAddress {
+                        target: id,
+                        addend: 0,
+                    },
+                );
+            }
+        }
+        true
+    }
+}

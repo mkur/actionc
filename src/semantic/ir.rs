@@ -5262,6 +5262,17 @@ impl<'a> IrBuilder<'a> {
                     Item::Routine(routine) => {
                         let routine_symbol =
                             self.model.symbols.lookup_exact(top_scope, &routine.name);
+                        if !routine.parameters.is_empty() {
+                            for instance in &self.model.generics.routines {
+                                if Some(instance.definition) == routine_symbol {
+                                    let scope = self.model.routine_scopes.iter()
+                                        .find(|r| r.symbol == Some(instance.symbol))
+                                        .expect("checked routine instance").scope;
+                                    self.collect_numeric_define_statements(scope, &routine.body, &mut defines);
+                                }
+                            }
+                            continue;
+                        }
                         let routine_scope = self
                             .model
                             .routine_scopes
@@ -5496,7 +5507,8 @@ impl<'a> IrBuilder<'a> {
                 if param.storage == VarStorage::Array { ValueType::pointer_to(value) } else { value }
             }).collect();
             return ValueType::callable_pointer(CallableType::new(
-                callable.kind.clone(), params, result,
+                self.model.generics.callable_kind(&self.model.symbols, scope, &callable.kind, result.as_ref()),
+                params, result,
             ));
         }
         let mut value = ValueType::from(ty);

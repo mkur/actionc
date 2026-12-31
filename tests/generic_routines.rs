@@ -202,7 +202,8 @@ fn inference() {
     ] {
         reject(&format!("{prefix}{call} RETURN"), msg);
     }
-    analyze("PROC Test<T>(T POINTER p T POINTER q) RETURN CARD c PROC Main() Test(NULL,@c) RETURN").unwrap();
+    analyze("PROC Test<T>(T POINTER p T POINTER q) RETURN CARD c PROC Main() Test(NULL,@c) RETURN")
+        .unwrap();
     let prefix = "TYPE Buf<T,CONST BYTE N>=[T ARRAY data(N)] Buf<CARD,4> a Buf<CARD,3> b ";
     reject(
         &format!(
@@ -224,4 +225,21 @@ fn inference() {
         .replace("S.Clear(@keys)", "S.Clear(@keys) S.Clear::<BYTE,16>(@keys)")
         .replace("$4000", "1");
     assert_eq!(modules(&game, &stacks).unwrap().generics.checked_bodies, 5);
+}
+
+#[atari_test::case]
+fn concrete_address() {
+    let prefix = "T FUNC F<T>(T a) RETURN(a) PROC Main() BYTE FUNC POINTER cb(BYTE n)";
+    for tail in ["cb=@F", "cb=@F::<CARD>", "=[@F]", "=[@F::<CARD>]"] {
+        assert!(
+            analyze(&format!("{prefix} {tail} RETURN")).is_err(),
+            "{tail}"
+        );
+    }
+    let model = analyze(&format!("{prefix} =[@F::<BYTE>] cb=@F::<BYTE> RETURN")).unwrap();
+    assert_eq!(model.generics.checked_bodies, 1);
+    let stacks = include_str!("../fixtures/runtime/generics/stacks.act");
+    let source = include_str!("../fixtures/runtime/generics/callbacks.act");
+    let model = modules(source, stacks).unwrap();
+    assert_eq!(model.generics.checked_bodies, 5);
 }
