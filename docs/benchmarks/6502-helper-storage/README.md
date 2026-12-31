@@ -3,6 +3,7 @@
 31 December 2026 · [Design](../../MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#runtime-helper-storage)
 · [Implementation plan](../../MIR6502_HELPER_STORAGE_IMPLEMENTATION_PLAN.md)
 · [Previous release gap](../6502-branch-storage/RELEASE_GAP.md)
+· [Lander and Printf `-Os` fallback audit](LAYOUT.md)
 
 **Keep helper-aware placement in the private callee-first selector.**
 Every arithmetic case that lost a live word now keeps it in zero page.
