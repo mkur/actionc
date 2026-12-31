@@ -1,6 +1,7 @@
 # Implementation plan for MIR6502 storage before zero-page allocation
 
-31 December 2026 · Slices 1–5 complete · Modern Atari 6502 · Standalone `-O2`
+31 December 2026 · Slices 1–9 complete · Modern Atari 6502 · Standalone `-O2`
+· [Combined results](#combined-results)
 · [Design](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
 · [Callee-first implementation](MIR6502_CALLEE_FIRST_COMPILATION_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
 · [Baseline measurements](benchmarks/6502-callee-first/README.md#standalone-qualification)
@@ -127,7 +128,7 @@ build, including overlap, empty input, write order and returned pointers.
 
 Pin the slice 4 compiler as the capture-only build. Run the three
 applications with unchanged structural decisions. Check every changed
-frame against [fresh lowering at identical bindings](../src/mir6502/parameter_homes/initial.rs#L220-L241).
+frame against [fresh lowering at identical bindings](../src/mir6502/parameter_homes/initial.rs#L229-L250).
 Include practice via [the three application inputs](../src/mir6502/selection/fixed/workload.rs#L294-L326).
 Inspect `Range` with the generic helper in both listings. Count the
 pointer copies, absolute accesses and long branches. Record the
@@ -153,8 +154,8 @@ callee-first control. All three agree with fresh lowering at the
 installed bindings, with one scheduled visit per retained routine
 and no recovery in the measured builds.
 
-The experiment stops here. Slices 6–9 remain open. The release selector
-and helper specialization policy are unchanged.
+This measurement isolates placement before the branch change. The
+release selector and helper specialization policy are unchanged.
 
 ## Milestone 3. Account for branch conditions
 
@@ -182,12 +183,12 @@ Require unchanged MIR and images relative to the entering build.
 
 ### 7. Refine scheduled normal-return writes
 
-At [scheduled publication](../src/mir6502/analysis/known_callees.rs#L387-L398),
-pass the decision only into the [normal-return write scan](../src/mir6502/analysis/known_callees.rs#L1063-L1163).
+At [scheduled publication](../src/mir6502/analysis/known_callees.rs#L387-L410),
+pass the decision only into the [normal-return write scan](../src/mir6502/analysis/known_callees.rs#L1084-L1194).
 For an eligible pair, use the writes of the equivalent flags form.
 Keep operand effects, physical stores, scratch, helper effects and
 child calls. Continue to the next blocker. Retain the [generic unknown
-rule](../src/mir6502/analysis/known_callees.rs#L1206-L1220) for other
+rule](../src/mir6502/analysis/known_callees.rs#L1237-L1251) for other
 definitions. Leave entry, read, register, flag and stack analyses alone.
 Feed the result into the exit summary read by [caller placement](../src/mir6502/parameter_homes/calls.rs#L54-L64).
 
@@ -208,7 +209,7 @@ in argument setup. Verify that each conflict prevents sharing. Force
 a result store after planning and check the affected live byte using
 the actual lowered body.
 
-Exercise [late edit rejection](../src/mir6502/parameter_homes/initial.rs#L129-L166)
+Exercise [late edit rejection](../src/mir6502/parameter_homes/initial.rs#L138-L175)
 and [clean recovery](../src/mir6502/mod.rs#L633-L648) separately.
 An optional incompatible rewrite must leave the accepted body intact.
 A mandatory mismatch discards candidate state and allows the existing
@@ -261,6 +262,33 @@ State which change recovered each useful placement, what it cost, and
 which losses remain. Keep the selector private. A default change and
 the [specialization backlog](BACKLOG.md#mir6502-sargs-specialization)
 are separate decisions.
+
+## Combined results
+
+The [standalone qualification](benchmarks/6502-branch-storage/README.md)
+compares both changes with the previous three builds. On the original
+scheduled inputs, 82 of 83 queries reached eligible first blockers.
+The [write scan](../src/mir6502/analysis/known_callees.rs#L1159-L1170)
+continues past those comparisons. Five queries still have unknown writes.
+
+The branch change alone saved 20 bytes in TN and 57 in each game.
+The full change saved 69, 57 and 107 bytes respectively in TN, full
+Mr. Robot and practice. `TakeItem` returned to 217 bytes and 36,608
+cycles over 64 practice ticks with four enemies. All three applications
+passed [fresh lowering](../src/mir6502/selection/fixed/workload.rs#L472-L519)
+and the [comparison of installed homes](../src/mir6502/parameter_homes/initial/study.rs#L600-L644).
+
+The [caller tests](../src/mir6502/parameter_homes/initial/study/branches.rs)
+cover real conflicts, rejection of an optional edit and clean recovery.
+The final placement check also tests the extent of the encoded image.
+Moving the last inline object can otherwise hide an overflow at a high
+origin. All measured scheduled builds used one lowering per routine and
+zero recoveries. The default build reproduced all release images.
+
+Keep the selector private. The linked images still exceed release by
+131, 94 and 79 bytes. Caller preservation across unresolved `SArgs` and
+the [TN assembly audit](BACKLOG.md#mir6502-tn-assembly-audit-for-sargs-specialization)
+remain separate follow-ups.
 
 ## Focused test selection
 

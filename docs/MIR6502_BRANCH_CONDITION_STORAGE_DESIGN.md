@@ -1,6 +1,6 @@
 # MIR6502 storage requirements before zero-page allocation
 
-31 December 2026 · Private SArgs implementation and branch proposal · Modern Atari 6502 · Standalone `-O2`
+31 December 2026 · Private implementation · Modern Atari 6502 · Standalone `-O2`
 · [Implementation plan](MIR6502_BRANCH_CONDITION_STORAGE_IMPLEMENTATION_PLAN.md)
 · [Procedure compilation](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#what-a-procedure-publishes)
 · [Callee-first measurements](benchmarks/6502-callee-first/README.md#standalone-qualification)
@@ -14,11 +14,11 @@ can use these facts at two points.
 | Place a routine's own parameters | Its ABI specifies which bytes a generic `SArgs` entry will copy. | Find one contiguous destination for the whole frame. |
 | Place a caller's variables | A branch can consume a comparison through the 6502 status flags. | Exclude the Boolean store when the result can stay in flags. |
 
-The private `callee-first` path implements [`SArgs` capture](#sargs-capture).
-The [standalone measurements](benchmarks/6502-sargs-placement/README.md)
-isolate this change. [Branch conditions](#branch-conditions) remain a
-proposal. Capture planning preserves the zero-page (ZP) pool,
-allocation order, ABI and NIR.
+The private `callee-first` path implements both decisions. The
+[standalone qualification](benchmarks/6502-branch-storage/README.md)
+separates [capture placement](benchmarks/6502-sargs-placement/README.md)
+from branch conditions. Both preserve the zero-page (ZP) pool, allocation
+order, ABI and NIR. The release selector remains the default.
 
 ## SArgs capture
 
@@ -118,8 +118,8 @@ tiles and calls [`Covered`](../samples/mr-robot/play.act#L238-L250). Some
 of the loop's locals must survive that call. When `Covered` publishes
 its effects, block 2 still contains a comparison of A with zero. Its
 destination is a temporary. The allocator cannot yet tell which byte
-the callee might overwrite, so it leaves the caller's locals in ordinary
-memory.
+the callee might overwrite. The original callee-first build therefore
+left the caller's locals in ordinary memory.
 
 Compare the [full-game listings](benchmarks/6502-callee-first/README.md#reproduction)
 for release and `callee-first`. `Covered` occupies 200 bytes in both
@@ -131,8 +131,11 @@ builds. [`TakeItem` grows from 217 to 246 bytes](benchmarks/6502-callee-first/ra
 | Two loads and two stores copy the pointer `line` into `$AC–$AD` for indirect addressing | 10 |
 | Total | 29 |
 
-The call to `ROOM.Change` also has incomplete write information. Resolving the
-comparison in `Covered` alone may leave the caller's placement unchanged.
+The call to `ROOM.Change` also depended on a comparison in `ROOM.Mark`.
+The [scheduled write scan](../src/mir6502/analysis/known_callees.rs#L1159-L1170)
+now handles both paths. This restores all five of `TakeItem`'s locals
+to ZP. The [measured procedure](benchmarks/6502-branch-storage/ranges.csv)
+returns to 217 bytes.
 
 Across TN, full Mr. Robot and practice, the [first blocking operations](benchmarks/6502-callee-first/blockers.csv)
 account for 83 queries about writes on normal return. In 53 queries A
@@ -146,9 +149,9 @@ one clears. Count recovered placements and emitted bytes separately.
 The [local lowering pass](../src/mir6502/materialize/temps.rs#L970-L991)
 reserves a possible spill for the result. The [branch handler](../src/mir6502/materialize/temps.rs#L1225-L1250)
 deliberately leaves a comparison temporary for later selection.
-[Write analysis](../src/mir6502/analysis/known_callees.rs#L1206-L1220)
+[Write analysis](../src/mir6502/analysis/known_callees.rs#L1237-L1251)
 therefore sees an unresolved definition. Only after another round of
-[structural optimization](../src/mir6502/materialize.rs#L1857-L1873)
+[structural optimization](../src/mir6502/materialize.rs#L1858-L1874)
 does the compiler normally convert the pair to a flags producer and a
 branch. A reserved spill slot by itself tells us nothing about whether
 the emitted routine stores a byte there.
@@ -166,7 +169,7 @@ selector. The selector still owns the rewrite.
 
 ### When a result can stay in flags
 
-Start with the two direct forms observed above. Share the decision in
+The [storage check](../src/mir6502/materialize/branch_storage.rs) uses
 the [existing comparison selector](../src/mir6502/materialize/temps.rs#L1365-L1505).
 It returns the flag test and any required operand adjustment. Use that
 decision for early allocation only when all of the following hold.
@@ -202,7 +205,7 @@ comparison and its temporary in the block. Count zero stores for that
 pair. A store elsewhere in `Covered` still counts even if it uses the
 byte reserved for that temporary.
 
-During [scheduled publication](../src/mir6502/analysis/known_callees.rs#L387-L398),
+During [scheduled publication](../src/mir6502/analysis/known_callees.rs#L387-L410),
 apply the decision only to the normal-return write summary. For a
 qualifying pair, examine the writes of the equivalent
 `MirCondDest::Flags` form. Preserve all operand effects and keep the
@@ -233,11 +236,12 @@ temporary destination, [the emitter stores the Boolean in a spill](../src/mir650
 Include that write in the check.
 
 Recheck installed homes from the lowered instructions and physical
-layout without the early decision. Reject an [optional late edit](../src/mir6502/parameter_homes/initial.rs#L129-L169)
+layout without the early decision. Reject an [optional late edit](../src/mir6502/parameter_homes/initial.rs#L138-L178)
 that breaks a binding. If mandatory lowering breaks one, discard the
 candidate through the [existing recovery path](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#work-limits-and-recovery).
-No retry for a better placement. Treat a recovery in the qualification
-workloads as a failure of the proposed rule.
+Check that the [encoded image fits](../src/mir6502/parameter_homes/initial.rs#L100-L111)
+even when the last inline storage relocation disappears. Never retry
+for a better placement. Require zero recovery in the qualification workloads.
 
 ## Evidence for adopting each change
 
@@ -268,7 +272,7 @@ workloads as a failure of the proposed rule.
 - **Check the caller.** Use a reduced live value across a direct call.
   Show that a safe ZP placement survives and that a real clobber in the
   callee, argument setup or a late rewrite invalidates it. Preserve
-  [independent lowering with identical bindings](../src/mir6502/parameter_homes/initial.rs#L220-L241),
+  [independent lowering with identical bindings](../src/mir6502/parameter_homes/initial.rs#L229-L250),
   including `PLAY.Contact` and `ARTWORK.Player`.
 - Inspect both calls in `TakeItem` and its [four-enemy practice cost](benchmarks/6502-callee-first/README.md#execution).
   Count newly answered queries, subsequent blockers and final placements.

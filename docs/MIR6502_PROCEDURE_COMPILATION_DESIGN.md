@@ -24,8 +24,10 @@ The compiler still sees the entire program.
 The [callee-first qualification](benchmarks/6502-callee-first/README.md#standalone-qualification)
 keeps the scheduled path private. The allocator now uses the typed
 ABI to [place complete SArgs frames](benchmarks/6502-sargs-placement/README.md)
-before their entry copies exist. The [branch condition proposal](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#branch-conditions)
-would also identify comparisons whose branches can consume flags directly.
+before their entry copies exist. The [branch condition check](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#branch-conditions)
+identifies comparisons whose branches can consume flags directly.
+The [combined qualification](benchmarks/6502-branch-storage/README.md)
+measures the effect on caller placement and execution.
 Final verification checks the installed bindings independently of the
 published facts.
 
