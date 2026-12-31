@@ -16,6 +16,8 @@ enum AggregateValidation {
     /// Only CASE over a type without inline variant payloads may validate by
     /// matching valid outer tags and faulting on its final unmatched path.
     CaseDispatch,
+    /// A checked result validates each active payload in its unguarded arm.
+    CheckedDispatch,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -50,6 +50,17 @@ or ABI assumption is introduced. MIR6502 reaches PrintBE in 23 cycles with
 45-byte cartridge / 281-byte standalone images, versus 34 cycles and 80/363
 bytes before propagation; printing is excluded.
 
+## Checked results
+
+Postfix `?` has one unguarded arm for each resolved constructor. Its
+dispatch validates the outer tag even when the success or error field
+contains another variant. Each arm validates its active field recursively
+before the first binding, forwarding store or handler statement. The
+unmatched arm faults. An invalid inner tag never reaches a user handler.
+This narrower rule leaves ordinary guarded and wildcard matches unchanged.
+The raw and optimized [nested check](../fixtures/nir/typed_checked_payload.act)
+fixtures record this change in control flow.
+
 ## Ordering and safety
 
 - Selector preparation and any required aggregate snapshot still happen once,

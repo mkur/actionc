@@ -62,20 +62,24 @@ impl IrBuilder<'_> {
         let variant = &self.model.variants.types[&shape.ok.owner];
         let ty = ValueType::aggregate(variant.identity.clone());
         let tag = variant.tag_field;
-        let nested = [shape.value, Some(shape.error)]
-            .into_iter()
-            .flatten()
-            .any(|id| self.aggregate_requires_validation(&self.model.fields[id.0].ty));
-        let validation = if nested {
-            AggregateValidation::BeforeUse
-        } else {
-            AggregateValidation::CaseDispatch
-        };
         let AggregateValue {
             place,
             mut preparation,
-        } = self.capture_aggregate_value_with_validation(scope, &ty, expr, validation);
+        } = self.capture_aggregate_value_with_validation(
+            scope,
+            &ty,
+            expr,
+            AggregateValidation::CheckedDispatch,
+        );
+        // Each checked arm identifies exactly one constructor. Its own
+        // payload must be valid before a binding, return or handler runs.
+        let success = shape.value.map(|id| self.canonical_field_place(&place, id));
+        let validate_success = success
+            .as_ref()
+            .map(|value| self.validate_aggregate_value(scope, value))
+            .unwrap_or_default();
         let error = self.canonical_field_place(&place, shape.error);
+        let mut validate_failure = self.validate_aggregate_value(scope, &error);
         let failure = match facts.destination {
             crate::semantic::propagation::Destination::Forward(destination) => {
                 self.forward_error(scope, destination, error, span)
@@ -87,6 +91,7 @@ impl IrBuilder<'_> {
                 steps
             }
         };
+        validate_failure.extend(failure);
         let arm = |tag: u8, body| SemCaseArm {
             labels: Some(vec![crate::semantic::CaseRange {
                 low: tag.into(),
@@ -101,8 +106,8 @@ impl IrBuilder<'_> {
         preparation.push(SemStmt::Case {
             selector: Self::value_expr(&self.canonical_field_place(&place, tag)),
             arms: vec![
-                arm(shape.ok.tag, vec![]),
-                arm(shape.failed.tag, failure),
+                arm(shape.ok.tag, validate_success),
+                arm(shape.failed.tag, validate_failure),
                 SemCaseArm {
                     labels: None,
                     guard: None,
@@ -116,10 +121,7 @@ impl IrBuilder<'_> {
             ],
             span,
         });
-        (
-            preparation,
-            shape.value.map(|id| self.canonical_field_place(&place, id)),
-        )
+        (preparation, success)
     }
 
     pub(in crate::semantic::ir) fn checked_binding(
