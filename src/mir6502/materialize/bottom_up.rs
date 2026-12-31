@@ -23,7 +23,7 @@ pub(super) fn lower(
     fates: &mut BTreeMap<RoutineId, HomeFateTracker>,
 ) -> Result<(), Vec<MirDiagnostic>> {
     let mut compiled =
-        super::super::selection::interface::compiled::Published::new(program, origin);
+        super::super::selection::interface::compiled::Published::new(program, origin, config.enable_peepholes);
     let initial_helpers = program.runtime_helpers.len();
     let mut prologues = vec![vec![]; program.routines.len()];
     let mut requests = vec![vec![]; program.routines.len()];

@@ -31,15 +31,17 @@ struct Footprint {
 
 pub(in crate::mir6502) struct Published {
     origin: u16,
+    fuse_branches: bool,
     pub(in crate::mir6502) exits: Summaries,
     pub(in crate::mir6502) entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     footprints: BTreeMap<RoutineId, Footprint>,
 }
 
 impl Published {
-    pub(in crate::mir6502) fn new(p: &MirProgram, origin: u16) -> Self {
+    pub(in crate::mir6502) fn new(p: &MirProgram, origin: u16, fuse_branches: bool) -> Self {
         Self {
             origin,
+            fuse_branches,
             exits: Summaries::scheduled(p, origin),
             entries: Default::default(),
             footprints: Default::default(),
@@ -64,6 +66,13 @@ impl Published {
         if children.iter().any(|id| !self.footprints.contains_key(id)) {
             trace.count("callee_first_open_dependencies", 1);
             return;
+        }
+        if trace.enabled() {
+            for site in crate::mir6502::materialize::branch_storage::eligible(r, self.fuse_branches) {
+                trace.event("scheduled-branch-flags", || {
+                    serde_json::json!({"routine": r.id.0, "name": r.name, "site": format!("{site:?}")})
+                });
+            }
         }
         self.exits.publish_scheduled(p, r);
         let entry = MirAcyclicEntryAnalysis::scheduled(p, r, self.origin, &self.entries);
@@ -154,7 +163,7 @@ fn standalone_callee_first_separate_footprints() {
         crate::runtime::Runtime::Standalone,
     )
     .unwrap();
-    let mut facts = Published::new(&p, 0x3000);
+    let mut facts = Published::new(&p, 0x3000, true);
     let id = p.routines[0].id;
     p.routines[0]
         .frame

@@ -25588,3 +25588,71 @@ mod callee_entry_flags_measurements;
 
 #[path = "argument_x_bitwise_measurements.rs"]
 mod argument_x_bitwise_measurements;
+
+#[test]
+fn standalone_callee_first_branch_storage() {
+    use branch_storage::eligible;
+    use crate::mir6502::{lower_program, selection::transaction_tests::source};
+
+    let mut r = lower_program(&source("PROC Main() RETURN")).unwrap().routines.remove(0);
+    r.frame.spills = vec![MirSpillId(0)];
+    for (op, k, test) in [
+        (MirCompareOp::Eq, 1, MirFlagTest::ZSet),
+        (MirCompareOp::Ne, 0, MirFlagTest::ZClear),
+        (MirCompareOp::Lt, 2, MirFlagTest::CClear),
+        (MirCompareOp::Ge, 255, MirFlagTest::CSet),
+        (MirCompareOp::Le, 254, MirFlagTest::CClear),
+        (MirCompareOp::Gt, 254, MirFlagTest::CSet),
+    ] {
+        r.blocks = byte_constant_compare_blocks(op, k);
+        assert!(eligible(&r, false).is_empty());
+        assert_eq!(eligible(&r, true).len(), 1);
+        let b = &r.blocks[0];
+        let (flag, rewrite) = temps::compare_temp_branch_plan(&b.ops[0], MirTempId(0)).unwrap();
+        assert_eq!(flag, test);
+        if matches!(op, MirCompareOp::Le | MirCompareOp::Gt) {
+            assert!(matches!(rewrite, Some((_, MirValue::ConstU8(255)))));
+            r.blocks = byte_constant_compare_blocks(op, 255);
+            assert!(eligible(&r, true).is_empty());
+        }
+    }
+
+    r.blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 0);
+    if let MirOp::Compare { right, .. } = &mut r.blocks[0].ops[0] {
+        *right = MirValue::PointerCell(MirMem::Absolute(0x680));
+    }
+    assert_eq!(eligible(&r, true).len(), 1);
+    let load = |src| MirOp::Load {
+        src: MirAddr::Direct(src), dst: MirDef::Reg(MirReg::X), width: MirWidth::Byte,
+    };
+    for case in 0..8 {
+        let mut bad = r.clone();
+        let other = bad.blocks[0].ops[0].clone();
+        match case {
+            0 => bad.blocks[1].ops.push(other),
+            1 => bad.blocks[2].ops.push(MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x690)),
+                src: MirValue::Def(MirDef::VTempByte { id: MirTempId(0), byte: 1 }),
+                width: MirWidth::Byte,
+            }),
+            2 => bad.blocks[1].ops.push(load(MirMem::Spill { id: MirSpillId(0), offset: 0 })),
+            3 => bad.blocks[0].ops.push(load(MirMem::Absolute(0x690))),
+            4 => if let MirOp::Compare { signed, .. } = &mut bad.blocks[0].ops[0] {
+                *signed = true;
+            },
+            5 => if let MirOp::Compare { width, .. } = &mut bad.blocks[0].ops[0] {
+                *width = MirWidth::Word;
+            },
+            6 => {
+                let ptr = |addr| MirAddressConsumer::IndirectIndexedY(
+                    MirPointerPair::Fixed { lo: MirFixedZpSlot(addr) });
+                bad.blocks[0].ops[0] = MirOp::CompareIndirectBytes {
+                    dst: MirCondDest::Temp(MirTempId(0)), op: MirCompareOp::Eq,
+                    left: ptr(0xe0), right: ptr(0xe2), offset: 0, signed: false,
+                };
+            }
+            _ => bad.frame.spills.clear(),
+        }
+        assert!(eligible(&bad, true).is_empty(), "case {case}");
+    }
+}
