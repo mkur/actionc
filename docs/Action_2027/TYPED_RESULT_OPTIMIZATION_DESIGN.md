@@ -1,5 +1,7 @@
 # Faster checked results on Atari MIR6502
 
+[Implementation plan](TYPED_RESULT_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
+
 **Proposed design.** Baseline `4ae12ac0`. The [language feature](TYPED_ERROR_PROPAGATION_DESIGN.md)
 and [CIO adapters](../../embedded/modules/atari/cio.act) are already available.
 This proposal changes how the compiler optimizes their use. It keeps the
