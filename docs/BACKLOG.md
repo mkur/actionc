@@ -18,18 +18,17 @@ for evidence, priority and the conditions for reopening release triage.
 
 ## MIR6502 zero-page allocation for embedded display lists
 
-Deferred. [Music](../samples/toolkit/modern/MUSIC.DEM#L39) embeds the
-`DL15` ANTIC display list in a raw machine block. The 6502 decoder cannot
-account for its memory operands, so the callee-first allocator keeps
-optional homes and spills inline across the program. This
-[adds 158 bytes](benchmarks/6502-helper-storage/LAYOUT.md#remaining-standalone-fallbacks)
-to both standalone `-Os` and `-O2` images.
+Resolved for [Music](../samples/toolkit/modern/MUSIC.DEM#L39). Declaring
+the ANTIC display list as [`DATA`](SYNTAX_EXTENSIONS.md#labeled-data-blocks)
+saves 322 bytes over the [raw machine block](benchmarks/6502-helper-storage/LAYOUT.md#remaining-standalone-fallbacks)
+in both standalone callee-first builds. The `-Os` image is 3,594 bytes
+and the `-O2` image is 3,597 bytes. Both retain one materialization and
+zero retries. The [VM test](../tools/vm-runtime-tests/tests/music.rs)
+checks the screen pointers and all 176 display-list bytes.
 
-- Investigate how to identify blocks used exclusively as data. Keep
-  conservative reservations when a block could execute as machine code.
-- Aim to recover the 158 bytes while retaining one materialization and
-  zero retries. Check both presets in the standalone VM, including
-  `Graphics15` setup and all 176 display-list bytes.
+Deferred for legacy programs. Investigate how to identify raw blocks used
+exclusively as data. Keep conservative reservations whenever the block
+could execute as machine code.
 
 ## MIR6502 SArgs specialization
 

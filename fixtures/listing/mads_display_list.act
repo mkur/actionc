@@ -1,0 +1,12 @@
+; Legacy display lists can look like relative branches to the disassembler.
+; Both bytes of the jump target must still relocate when the origin moves.
+BYTE ARRAY screen=$8010, text=$9E80
+
+PROC DL15=*()
+  [112 112 112 78 screen^ 14 14 78 $9000 14
+   66 text^ 2 2 2 65 <DL15 >DL15]
+
+PROC Main()
+  CARD DLptr=$230
+  DLptr=@DL15
+RETURN
