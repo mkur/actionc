@@ -712,3 +712,11 @@ fn standalone_callee_first_division_homes() {
         keep_across_helper(s);
     }
 }
+
+#[test]
+fn standalone_callee_first_wide_helper_homes() {
+    for s in ["wide=m*n", "wide=m LSH b", "wide=m RSH b", "big=u/t", "big=u MOD t",
+        "wide=m/n", "wide=m MOD n"] {
+        keep_across_helper(s);
+    }
+}

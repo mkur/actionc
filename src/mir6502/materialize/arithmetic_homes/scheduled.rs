@@ -105,27 +105,41 @@ fn relevant(op: &MirOp) -> bool {
 }
 
 impl Plan {
-    pub fn supported(&self) -> bool {
-        self.sites.values().flatten().all(|c| {
-            matches!(
-                c.helper,
-                MirRuntimeHelper::Mul
-                    | MirRuntimeHelper::MulByte
-                    | MirRuntimeHelper::MulByteShiftAdd { .. }
-                    | MirRuntimeHelper::Lsh
-                    | MirRuntimeHelper::Rsh
-                    | MirRuntimeHelper::Div
-                    | MirRuntimeHelper::UDiv
-                    | MirRuntimeHelper::Mod
-                    | MirRuntimeHelper::UMod
-                    | MirRuntimeHelper::DivMod
-                    | MirRuntimeHelper::UDivMod
-                    | MirRuntimeHelper::DivU8
-                    | MirRuntimeHelper::ModU8
-                    | MirRuntimeHelper::DivU16U8
-                    | MirRuntimeHelper::ModU16U8
-            )
-        })
+    // Explicit wide calls must already own all four word stores and both
+    // captures. Check the original sequence before it is split into bytes.
+    fn wide_site(ops: &[MirOp], at: usize) -> bool {
+        let MirOp::RuntimeHelper {
+            helper,
+            result: Some(result),
+            ..
+        } = &ops[at]
+        else {
+            return false;
+        };
+        if !helper.is_wide() || helper_abi_for(*helper).result.as_ref() != Some(result) || at < 4 {
+            return false;
+        }
+        let word = |op: Option<&MirOp>, read: bool| match op {
+            Some(MirOp::Store {
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(slot)),
+                width: MirWidth::Word,
+                ..
+            }) if !read => Some(slot.0),
+            Some(MirOp::Load {
+                src: MirAddr::Direct(MirMem::FixedZeroPage(slot)),
+                width: MirWidth::Word,
+                ..
+            }) if read => Some(slot.0),
+            _ => None,
+        };
+        [0x82, 0x84, 0xc0, 0xc2]
+            .into_iter()
+            .enumerate()
+            .all(|(offset, byte)| word(ops.get(at - 4 + offset), false) == Some(byte))
+            && [0xc4, 0xc6]
+                .into_iter()
+                .enumerate()
+                .all(|(offset, byte)| word(ops.get(at + 1 + offset), true) == Some(byte))
     }
 
     // A rewritten producer or a different prefix of link requests invalidates
@@ -240,6 +254,9 @@ impl Plan {
                     continue;
                 }
                 if let MirOp::RuntimeHelper { .. } = op {
+                    if !Self::wide_site(&b.ops, i) {
+                        return None;
+                    }
                     plan.order.push(site);
                     plan.sites.insert(site, Some(Call::read(p, op, false)?));
                     continue;
@@ -387,6 +404,38 @@ impl Plan {
 mod tests {
     use super::*;
     use crate::mir6502 as mir;
+
+    #[test]
+    fn standalone_callee_first_wide_helper_contract() {
+        let p = mir::lower_program(&mir::selection::transaction_tests::source(
+            "LONGCARD w,v,y PROC Probe(CARD x) w=v*y RETURN",
+        ))
+        .unwrap();
+        let cfg = Mir6502Config::optimized();
+        let mut r = p.routines[0].clone();
+        let plan = Plan::collect(&p, &r, &cfg).unwrap();
+        let call = plan.call(plan.order[0]).unwrap();
+        assert_eq!(
+            call.setup,
+            [0x82, 0x83, 0x84, 0x85, 0xc0, 0xc1, 0xc2, 0xc3].into()
+        );
+        assert_eq!(call.results, [0xc4, 0xc5, 0xc6, 0xc7].into());
+        let i = r.blocks[0]
+            .ops
+            .iter()
+            .position(|op| matches!(op, MirOp::RuntimeHelper { .. }))
+            .unwrap();
+        for index in [i - 4, i - 1, i + 1, i + 2] {
+            let removed = r.blocks[0].ops.remove(index);
+            assert!(Plan::collect(&p, &r, &cfg).is_none());
+            r.blocks[0].ops.insert(index, removed);
+        }
+        let MirOp::RuntimeHelper { result, .. } = &mut r.blocks[0].ops[i] else {
+            unreachable!()
+        };
+        *result = None;
+        assert!(Plan::collect(&p, &r, &cfg).is_none());
+    }
 
     #[test]
     fn standalone_callee_first_planned_helpers() {

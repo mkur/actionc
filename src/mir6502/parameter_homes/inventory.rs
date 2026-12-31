@@ -107,7 +107,6 @@ impl Requests {
                     }
                     if trace.callee_first()
                         && let Some(plan) = crate::mir6502::materialize::arithmetic_homes::scheduled::Plan::collect(input, r, config)
-                        && plan.supported()
                     {
                         arithmetic.insert(r.id, plan);
                     }
