@@ -704,3 +704,11 @@ fn standalone_callee_first_multiply_and_shift_homes() {
         keep_across_helper(s);
     }
 }
+
+#[test]
+fn standalone_callee_first_division_homes() {
+    for s in ["s=x/y", "s=x MOD y", "out=w/v", "out=w MOD v", "out=a/b", "out=a MOD b",
+        "out=w/b", "out=w MOD b"] {
+        keep_across_helper(s);
+    }
+}

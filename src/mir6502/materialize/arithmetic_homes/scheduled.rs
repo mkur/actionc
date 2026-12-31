@@ -114,6 +114,16 @@ impl Plan {
                     | MirRuntimeHelper::MulByteShiftAdd { .. }
                     | MirRuntimeHelper::Lsh
                     | MirRuntimeHelper::Rsh
+                    | MirRuntimeHelper::Div
+                    | MirRuntimeHelper::UDiv
+                    | MirRuntimeHelper::Mod
+                    | MirRuntimeHelper::UMod
+                    | MirRuntimeHelper::DivMod
+                    | MirRuntimeHelper::UDivMod
+                    | MirRuntimeHelper::DivU8
+                    | MirRuntimeHelper::ModU8
+                    | MirRuntimeHelper::DivU16U8
+                    | MirRuntimeHelper::ModU16U8
             )
         })
     }
