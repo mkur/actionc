@@ -328,3 +328,36 @@ fn private_arithmetic_signatures_reject_malformed_homes_widths_and_effects() {
         );
     }
 }
+
+#[test]
+fn standalone_scheduled_helper_selection() {
+    for signed in [true, false] {
+        for reverse in [true, false] {
+            let program = pair_program(signed, reverse);
+            let r = &program.routines[0];
+            let widths = collect_routine_temp_widths(r);
+            let uses = crate::mir6502::analysis::use_def::MirTempUseDefIndex::from_routine(r);
+            let ops = &r.blocks[0].ops;
+            let (kind, quotient, remainder) = runtime::select_divmod(ops, 2, &uses, &widths, &[]).unwrap();
+            assert_eq!(kind, if signed { MirRuntimeHelper::DivMod } else { MirRuntimeHelper::UDivMod });
+            assert_eq!(quotient, MirDef::VTemp(MirTempId(2)));
+            assert_eq!(remainder, MirDef::VTemp(MirTempId(3)));
+            assert!(runtime::select_divmod(ops, 3, &uses, &widths, &[]).is_none());
+        }
+    }
+    let cfg = Mir6502Config { select_widening_byte_multiply: true, ..Mir6502Config::optimized() };
+    let mut op = pair_program(false, false).routines[0].blocks[0].ops[2].clone();
+    let widths = BTreeMap::from([(MirTempId(0), MirWidth::Word), (MirTempId(1), MirWidth::Byte)]);
+    let choose = |op: &MirOp, linked: &[MirRuntimeHelper]| runtime::select_binary(op, &cfg, &widths, linked).unwrap();
+    assert_eq!(choose(&op, &[]).helper, MirRuntimeHelper::DivU16U8);
+    assert_eq!(choose(&op, &[MirRuntimeHelper::UDiv]).helper, MirRuntimeHelper::UDiv);
+    if let MirOp::Binary { op, .. } = &mut op { *op = MirBinaryOp::Mul; }
+    assert_eq!(choose(&op, &[]).helper, MirRuntimeHelper::Mul);
+    if let MirOp::Binary { left, .. } = &mut op { *left = MirValue::ConstU8(3); }
+    assert_eq!(choose(&op, &[]).helper, MirRuntimeHelper::MulByte);
+    let factor = Mir6502Config { byte_product_shift: Some(0), ..cfg };
+    assert_eq!(runtime::select_binary(&op, &factor, &widths, &[]).unwrap().helper,
+        MirRuntimeHelper::MulByteShiftAdd { shift: 0 });
+    if let MirOp::Binary { carry_in, .. } = &mut op { *carry_in = Some(MirCarryIn::Set); }
+    assert_eq!(runtime::select_binary(&op, &factor, &widths, &[]).unwrap().helper, MirRuntimeHelper::MulByte);
+}
