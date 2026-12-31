@@ -1,0 +1,82 @@
+; Atari OS Central Input/Output. Return failures to the caller for local handling.
+MODULE ATARI.CIO
+
+PUBLIC TYPE Result=VARIANT [
+  OK
+  FAILED [BYTE status]
+]
+
+PUBLIC TYPE ReadResult=VARIANT [
+  DATA [CARD count]
+  END_OF_FILE [CARD count]
+  FAILED [BYTE status]
+]
+
+PUBLIC CONST BYTE READ_ONLY=4, WRITE_ONLY=8
+CONST BYTE OPEN_FILE=3, GET_BYTES=7, CLOSE_FILE=12
+CONST BYTE ALREADY_OPEN=129, INVALID_CHANNEL=134, EOF_STATUS=136
+
+; The OS keeps eight 16-byte I/O control blocks, one per channel.
+TYPE ControlBlock=[
+  BYTE handler,device,command,status
+  CARD buffer,putByte,length
+  BYTE mode,aux
+  BYTE ARRAY reserved(4)
+]
+VOLATILE ControlBlock ARRAY iocb(8)=$0340
+
+PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
+  BYTE ARRAY name(256)
+  BYTE i
+  IF channel>7 THEN RETURN(Result.FAILED(INVALID_CHANNEL)) FI
+  LET ControlBlock POINTER block=@iocb(channel)
+  IF block^.handler#$FF THEN RETURN(Result.FAILED(ALREADY_OPEN)) FI
+
+  ; CIO expects an ATASCII EOL after the file name. Leave path unchanged.
+  i=0
+  WHILE i<path(0) DO
+    name(i)=path(i+1)
+    i==+1
+  OD
+  name(i)=$9B
+  block^.buffer=CARD(@name(0))
+  block^.length=0
+  block^.mode=mode
+  block^.aux=aux
+  LET status=Execute(channel,OPEN_FILE)
+  IF status>=128 THEN RETURN(Result.FAILED(status)) FI
+RETURN(Result.OK)
+
+; Supply size writable bytes. EOF may accompany a partial final block.
+PUBLIC ReadResult FUNC ReadBlock(BYTE channel BYTE POINTER buffer CARD size)
+  IF channel>7 THEN RETURN(ReadResult.FAILED(INVALID_CHANNEL)) FI
+  ; A zero-length GET would ask CIO for a single character in A.
+  IF size=0 THEN RETURN(ReadResult.DATA(0)) FI
+  LET ControlBlock POINTER block=@iocb(channel)
+  block^.buffer=CARD(buffer)
+  block^.length=size
+  LET status=Execute(channel,GET_BYTES)
+  LET count=block^.length
+  IF status=EOF_STATUS THEN RETURN(ReadResult.END_OF_FILE(count)) FI
+  IF status>=128 THEN RETURN(ReadResult.FAILED(status)) FI
+RETURN(ReadResult.DATA(count))
+
+PUBLIC Result FUNC Close(BYTE channel)
+  IF channel>7 THEN RETURN(Result.FAILED(INVALID_CHANNEL)) FI
+  LET status=Execute(channel,CLOSE_FILE)
+  IF status>=128 THEN RETURN(Result.FAILED(status)) FI
+RETURN(Result.OK)
+
+; CIOV takes the IOCB offset in X and returns the status in Y.
+BYTE FUNC Execute(BYTE channel,command)
+  BYTE offset,status
+  iocb(channel).command=command
+  offset=channel*SIZEOF(ControlBlock)
+  ASM
+    ldx offset
+    jsr $E456
+    sty status
+  ENDASM
+RETURN(status)
+
+ENDMODULE
