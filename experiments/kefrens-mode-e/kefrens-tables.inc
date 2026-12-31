@@ -63,14 +63,19 @@ PROC BuildStrokes()
   OD
 RETURN
 
-; Limit the rise near the centre of each wave, where a parabola is
-; steepest. Reflect the quarter wave to get the rest of the cycle.
+; Approximate a sine wave with a parabola. For the first quarter,
+; distance = round(radius*i*(128-i)/4096). The numerator increases by
+; 127*radius, 125*radius, 123*radius, ... so we can generate the curve
+; by adding delta and reducing it by 2*radius at each step.
+; Limit the rise near the centre line, then reflect the quarter wave.
 PROC BuildWave(BYTE ARRAY dst, BYTE stride,radius)
   CONST BYTE MAX_STEP=7
   BYTE ARRAY arc(256)
   BYTE i,angle,distance,height,limit,remainder
   CARD fraction,delta
 
+  ; Keep whole pixels in distance and 12 fractional bits in fraction.
+  ; Start half a pixel ahead to round to the nearest pixel.
   distance=0
   fraction=2048
   delta=((CARD(radius) LSH 8) RSH 1)-radius
