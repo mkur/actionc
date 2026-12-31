@@ -55,6 +55,7 @@ pub(crate) fn semantic_options(profile: CodegenProfile, backend: Backend, target
         SemanticOptions::default()
     }.with_target(target);
     options.typed_error_propagation &= backend == Backend::Mir6502;
+    options.generic_parameters &= backend == Backend::Mir6502;
     options
 }
 

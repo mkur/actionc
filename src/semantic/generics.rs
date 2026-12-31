@@ -96,16 +96,46 @@ pub struct GenericTypeFacts {
     pub(super) bindings: HashMap<SymbolId, ValueType>,
     by_key: HashMap<InstanceKey, usize>,
     by_owner: HashMap<SymbolId, usize>,
+    constants: HashMap<ExpressionSite, ConstValue>,
     active: Vec<usize>,
 }
 
 impl GenericTypeFacts {
-    pub(super) fn instance(
+    pub(super) fn resolved_instance(
         &self,
+        symbols: &SymbolTable,
+        scope: ScopeId,
         definition: SymbolId,
-        arguments: &[BoundArgument],
+        arguments: &[GenericArgument],
+        resolve: impl Fn(&TypeRef) -> ValueType,
     ) -> Option<SymbolId> {
-        let key = InstanceKey::new(definition, arguments)?;
+        let template = self.definitions.get(&definition)?;
+        if template.declaration.parameters.len() != arguments.len() {
+            return None;
+        }
+        let args = template
+            .declaration
+            .parameters
+            .iter()
+            .zip(arguments)
+            .map(|(formal, arg)| {
+                if formal.constant.is_some() {
+                    let mut at = scope;
+                    loop {
+                        if let Some(value) = self.constants.get(&ExpressionSite::new(at, arg.span))
+                        {
+                            return Some(BoundArgument::Constant(*value));
+                        }
+                        at = symbols.scopes[at.0].parent?;
+                    }
+                }
+                let GenericArgumentKind::Type(ty) = &arg.kind else {
+                    return None;
+                };
+                Some(BoundArgument::Type(resolve(ty)))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let key = InstanceKey::new(definition, &args)?;
         self.by_key.get(&key).map(|i| self.instances[*i].owner)
     }
 
@@ -180,6 +210,15 @@ impl Analyzer {
             ));
             return;
         }
+        if !self.options.generic_parameters
+            && let Some(p) = declaration.parameters.iter().find(|p| p.constant.is_some())
+        {
+            self.diagnostics.push(Diagnostic::new(
+                p.span,
+                "constant parameters require modern Atari MIR6502",
+            ));
+            return;
+        }
         if !self.options.algebraic_types.generic_types {
             self.diagnostics.push(Diagnostic::new(
                 declaration.span,
@@ -231,6 +270,7 @@ impl Analyzer {
             .declaration
             .parameters
             .iter()
+            .filter(|n| n.constant.is_none())
             .map(|n| normalize_name(&n.name))
             .collect();
         let fields: Vec<_> = match &template.declaration.definition {
@@ -278,8 +318,23 @@ impl Analyzer {
                         "template application requires a generic TYPE definition",
                     )),
                 }
-                for argument in arguments {
-                    self.validate_template_type(scope, parameters, &argument.ty, argument.span);
+                for (i, argument) in arguments.iter().enumerate() {
+                    let is_const = self
+                        .generics
+                        .definitions
+                        .get(&id)
+                        .and_then(|d| d.declaration.parameters.get(i))
+                        .is_some_and(|p| p.constant.is_some());
+                    match (&argument.kind, is_const) {
+                        (GenericArgumentKind::Type(ty), false) => {
+                            self.validate_template_type(scope, parameters, ty, argument.span)
+                        }
+                        (GenericArgumentKind::Constant(_), true) => {}
+                        _ => self.diagnostics.push(Diagnostic::new(
+                            argument.span,
+                            "wrong generic argument kind",
+                        )),
+                    }
                 }
             }
             TypeBase::Callable(callable) => {
@@ -305,14 +360,121 @@ impl Analyzer {
         else {
             return ValueType::error();
         };
-        let arguments: Vec<_> = arguments
-            .iter()
-            .map(|arg| BoundArgument::Type(self.value_type_from_type_ref(scope, &arg.ty)))
-            .collect();
         self.generics
-            .instance(definition, &arguments)
+            .resolved_instance(&self.symbols, scope, definition, arguments, |ty| {
+                self.value_type_from_type_ref(scope, ty)
+            })
             .map(|id| ValueType::aggregate(self.symbols.symbols[id.0].aggregate_identity(id)))
             .unwrap_or_else(ValueType::error)
+    }
+
+    pub(super) fn bind_arguments(
+        &mut self,
+        scope: ScopeId,
+        params: &[GenericParameter],
+        args: &[GenericArgument],
+    ) -> Option<Vec<BoundArgument>> {
+        debug_assert_eq!(params.len(), args.len());
+        let mut values = Vec::with_capacity(args.len());
+        for (param, arg) in params.iter().zip(args) {
+            let span = arg.span;
+            if let Some(fund) = param.constant {
+                let GenericArgumentKind::Constant(expr) = &arg.kind else {
+                    self.diagnostics.push(Diagnostic::new(
+                        span,
+                        "expected a constant integer argument",
+                    ));
+                    return None;
+                };
+                let expression = self.lower_expr(scope, expr);
+                let value = match self.evaluate_const_expr(&expression) {
+                    Ok(v) if expression.ty.as_enum().is_none() => exact_const_value(v),
+                    Ok(_) => {
+                        self.diagnostics
+                            .push(Diagnostic::new(span, "expected an integer constant"));
+                        return None;
+                    }
+                    Err(e) => {
+                        self.diagnostics.push(Diagnostic::new(span, e));
+                        return None;
+                    }
+                };
+                let max = if fund == FundType::Byte { 255 } else { 65535 };
+                if !(0..=max).contains(&value) {
+                    self.diagnostics.push(Diagnostic::new(
+                        span,
+                        format!(
+                            "constant argument for `{}` is outside 0..={max}",
+                            param.name
+                        ),
+                    ));
+                    return None;
+                }
+                let c = ConstValue {
+                    ty: ScalarType::from_fund(fund),
+                    bits: value as u64,
+                };
+                self.generics
+                    .constants
+                    .insert(ExpressionSite::new(scope, span), c);
+                values.push(BoundArgument::Constant(c));
+            } else {
+                let GenericArgumentKind::Type(ty) = &arg.kind else {
+                    self.diagnostics
+                        .push(Diagnostic::new(span, "expected a type argument"));
+                    return None;
+                };
+                self.validate_type_ref(scope, ty, span);
+                let value = self.value_type_from_type_ref(scope, ty);
+                if value.is_error()
+                    || (!value.pointer && !self.ensure_named_record_layout(&value, span))
+                {
+                    return None;
+                }
+                if self.value_storage_width(&value).is_none()
+                    || matches!(&ty.base, TypeBase::Named(name) if is_string_type_name(name))
+                {
+                    self.diagnostics.push(Diagnostic::new(span,"generic type arguments must be complete value types, not ARRAY/STRING storage or routines"));
+                    return None;
+                }
+                values.push(BoundArgument::Type(value));
+            }
+        }
+        Some(values)
+    }
+
+    pub(super) fn install_bindings(
+        &mut self,
+        scope: ScopeId,
+        parameters: &[GenericParameter],
+        values: &[BoundArgument],
+    ) {
+        for (parameter, value) in parameters.iter().zip(values) {
+            let (class, ty) = match value {
+                BoundArgument::Type(ty) => (SymbolClass::Type, ty.clone()),
+                BoundArgument::Constant(c) => (SymbolClass::Const, c.value_type()),
+            };
+            match self.symbols.declare(
+                scope,
+                parameter.name.clone(),
+                class,
+                Some(ty),
+                parameter.span,
+            ) {
+                Ok(id) => match value {
+                    BoundArgument::Type(ty) => {
+                        self.generics.bindings.insert(id, ty.clone());
+                    }
+                    BoundArgument::Constant(c) => {
+                        self.constants.insert(id, *c);
+                    }
+                },
+                Err(_) => self.diagnostics.push(Diagnostic::new(
+                    parameter.span,
+                    "generic parameter conflicts with its instance identity",
+                )),
+            }
+        }
     }
 
     pub(super) fn instantiate_generic(
@@ -351,24 +513,10 @@ impl Analyzer {
             ));
             return ValueType::error();
         }
-        let mut types = Vec::new();
-        for argument in arguments {
-            self.validate_type_ref(scope, &argument.ty, argument.span);
-            let ty = self.value_type_from_type_ref(scope, &argument.ty);
-            if ty.is_error() {
-                return ty;
-            }
-            if !ty.pointer && !self.ensure_named_record_layout(&ty, span) {
-                return ValueType::error();
-            }
-            if self.value_storage_width(&ty).is_none()
-                || matches!(&argument.ty.base, TypeBase::Named(name) if is_string_type_name(name))
-            {
-                self.diagnostics.push(Diagnostic::new(span, "generic type arguments must be complete value types, not ARRAY/STRING storage or routines"));
-                return ValueType::error();
-            }
-            types.push(BoundArgument::Type(ty));
-        }
+        let Some(types) = self.bind_arguments(scope, &template.declaration.parameters, arguments)
+        else {
+            return ValueType::error();
+        };
         let Some(key) = InstanceKey::new(definition_id, &types) else {
             return ValueType::error();
         };
@@ -435,28 +583,7 @@ impl Analyzer {
             .expect("fresh generic instance scope");
         let value = ValueType::aggregate(self.symbols.symbols[owner.0].aggregate_identity(owner));
         self.symbols.symbols[owner.0].ty = Some(value.clone());
-        for (parameter, ty) in template.declaration.parameters.iter().zip(&types) {
-            let BoundArgument::Type(ty) = ty else {
-                unreachable!()
-            };
-            match self.symbols.declare(
-                instance_scope,
-                parameter.name.clone(),
-                SymbolClass::Type,
-                Some(ty.clone()),
-                span,
-            ) {
-                Ok(id) => {
-                    self.generics.bindings.insert(id, ty.clone());
-                }
-                Err(_) => {
-                    self.diagnostics.push(Diagnostic::new(
-                        span,
-                        "generic parameter conflicts with its instance identity",
-                    ));
-                }
-            }
-        }
+        self.install_bindings(instance_scope, &template.declaration.parameters, &types);
         // Publish the placeholder before resolving any field, including pointer
         // pointees. Regular recursive and mutually recursive instances share it.
         self.generics.by_key.insert(key, index);

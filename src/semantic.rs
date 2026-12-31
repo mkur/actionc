@@ -462,6 +462,8 @@ pub struct StmtFlowFacts {
 pub struct SemanticOptions {
     /// Modern Atari MIR6502 typed result checks and local error handlers.
     pub typed_error_propagation: bool,
+    /// Constant parameters and specialized source routines.
+    pub generic_parameters: bool,
     /// Modern integer/enum IF values, independent of CASE statement support.
     pub if_expressions: bool,
     /// Modern integer/enum CASE values; variant selectors remain staged.
@@ -490,6 +492,7 @@ impl SemanticOptions {
     pub const fn modern() -> Self {
         Self {
             typed_error_propagation: true,
+            generic_parameters: true,
             if_expressions: true,
             case_expressions: true,
             let_bindings: true,
@@ -516,6 +519,7 @@ impl SemanticOptions {
 
     pub const fn with_target(mut self, target: TargetId) -> Self {
         self.target = target;
+        self.generic_parameters &= matches!(target, TargetId::Atari6502);
         self.typed_error_propagation &= matches!(target, TargetId::Atari6502);
         self
     }

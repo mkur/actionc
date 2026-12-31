@@ -21,6 +21,7 @@ pub(super) fn application_end(tokens: &[Token], start: usize) -> Option<usize> {
                 }
             }
             TokenKind::Ident(_)
+            | TokenKind::Number(_)
             | TokenKind::Dot
             | TokenKind::Comma
             | TokenKind::LParen
@@ -100,9 +101,32 @@ impl Parser<'_> {
         }
         let mut names = Vec::new();
         loop {
-            let span = self.peek().span;
+            let start = self.peek().span.start;
+            let constant = if self.is_contextual_at(self.pos, "CONST")
+                && !matches!(
+                    self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                    Some(TokenKind::Gt | TokenKind::Ge | TokenKind::Comma)
+                ) {
+                self.bump();
+                match self.parse_fund_type() {
+                    Some(t @ (FundType::Byte | FundType::Card)) => Some(t),
+                    _ => {
+                        self.diagnostics.push(Diagnostic::new(
+                            self.peek().span,
+                            "generic CONST requires BYTE or CARD",
+                        ));
+                        None
+                    }
+                }
+            } else {
+                None
+            };
             if let Some(name) = self.expect_ident() {
-                names.push(GenericParameter { name, span });
+                names.push(GenericParameter {
+                    name,
+                    constant,
+                    span: Span::new(start, self.previous_end()),
+                });
             }
             if !self.eat(TokenKind::Comma) {
                 break;
@@ -140,12 +164,19 @@ impl Parser<'_> {
         // Syntax nesting is independently bounded before semantic instantiation.
         loop {
             let start = self.peek().span.start;
-            if let Some(mut argument) = self.parse_type_ref() {
+            if matches!(self.peek().kind, TokenKind::Number(_)) {
+                let token = self.bump();
+                let expr = self.build_value_expr(vec![token.clone()], token.span);
+                arguments.push(GenericArgument {
+                    kind: GenericArgumentKind::Constant(Box::new(expr)),
+                    span: token.span,
+                });
+            } else if let Some(mut argument) = self.parse_type_ref() {
                 if matches!(argument.base, TypeBase::Callable(_)) && self.check(TokenKind::LParen) {
                     self.parse_callable_prototype(&mut argument);
                 }
                 arguments.push(GenericArgument {
-                    ty: argument,
+                    kind: GenericArgumentKind::Type(argument),
                     span: Span::new(start, self.previous_end()),
                 });
             }

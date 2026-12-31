@@ -290,13 +290,21 @@ pub struct TypeDecl {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericParameter {
+    pub constant: Option<FundType>,
     pub name: String,
     pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GenericArgumentKind {
+    /// A simple name can also denote a constant. The formal decides.
+    Type(TypeRef),
+    Constant(Box<Expr>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericArgument {
-    pub ty: TypeRef,
+    pub kind: GenericArgumentKind,
     pub span: Span,
 }
 

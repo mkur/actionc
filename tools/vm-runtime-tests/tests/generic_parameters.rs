@@ -25,3 +25,8 @@ fn check_stacks(name: &str) {
 fn concrete_stack_control() {
     check_stacks("concrete.act");
 }
+
+#[atari_test::case]
+fn mixed_capacity_stacks() {
+    check_stacks("capacity.act");
+}

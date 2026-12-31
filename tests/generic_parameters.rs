@@ -14,3 +14,96 @@ fn concrete_stack_control_compiles() {
         .unwrap();
     }
 }
+
+use actionc::{
+    lexer::tokenize,
+    parser::parse,
+    semantic::{SemanticModel, SemanticOptions, analyze_with_options},
+};
+
+fn analyze(source: &str) -> Result<SemanticModel, String> {
+    let ast = parse(&tokenize(source).unwrap()).map_err(|e| format!("{e:?}"))?;
+    analyze_with_options(&ast, SemanticOptions::modern()).map_err(|e| format!("{e:?}"))
+}
+
+#[atari_test::case]
+fn integral_capacities_and_checked_layout() {
+    let prefix =
+        "TYPE Buf<CONST BYTE N,T>=[T ARRAY data(N)] TYPE Many<CONST CARD N>=[BYTE ARRAY data(N)] ";
+    let model = analyze(&format!(
+        "{prefix} Buf<1,BYTE> x Buf<255,CARD> y Many<256> z PROC Main() RETURN"
+    ))
+    .unwrap();
+    let sizes: Vec<_> = model
+        .generics
+        .instances
+        .iter()
+        .map(|i| model.layout.record_for_owner(i.owner).unwrap().size)
+        .collect();
+    assert_eq!(sizes, [1, 510, 256]);
+    for (app, expected) in [
+        ("Buf<0,BYTE>", "positive"),
+        ("Buf<256,BYTE>", "0..=255"),
+        ("Buf<257,CARD>", "0..=255"),
+        ("Many<65536>", "0..=65535"),
+        ("Buf<BYTE,1>", "constant integer"),
+        ("Buf<1,1>", "type argument"),
+    ] {
+        let error = analyze(&format!("{prefix} {app} val PROC Main() RETURN")).unwrap_err();
+        assert!(error.contains(expected), "{app}: {error}");
+    }
+    assert!(
+        analyze("TYPE Huge<CONST CARD N>=[CARD ARRAY cells(N,N)] Huge<400> val PROC Main() RETURN")
+            .is_err()
+    );
+}
+
+#[atari_test::case]
+fn constant_parameter_modes() {
+    let path = Path::new("fixtures/runtime/generics/capacity.act");
+    for mode in [
+        CompileMode::Compatibility,
+        CompileMode::Optimized,
+        CompileMode::Mir6502,
+    ] {
+        let result = compile_file(
+            path,
+            &CompileOptions::for_mode(mode).with_runtime(Runtime::Standalone),
+        );
+        assert_eq!(
+            result.is_ok(),
+            mode == CompileMode::Mir6502,
+            "{mode:?} {:?}",
+            result.err()
+        );
+    }
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+        .args([
+            "--profile",
+            "modern",
+            "--backend",
+            "mir6502",
+            "--runtime",
+            "standalone",
+            "--emit-nir",
+        ])
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ast = parse(
+        &tokenize("TYPE Buf<CONST BYTE N>=[BYTE ARRAY items(N)] Buf<1> x PROC Main() RETURN")
+            .unwrap(),
+    )
+    .unwrap();
+    for target in [
+        actionc::target::TargetId::Motorola68000,
+        actionc::target::TargetId::Wdc65816Native,
+    ] {
+        assert!(analyze_with_options(&ast, SemanticOptions::modern().with_target(target)).is_err());
+    }
+}

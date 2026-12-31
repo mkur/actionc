@@ -5454,8 +5454,7 @@ impl<'a> IrBuilder<'a> {
     fn resolved_type_ref(&self, scope: ScopeId, ty: &TypeRef) -> ValueType {
         if let TypeBase::Applied { definition, arguments } = &ty.base {
             let Some(definition) = self.qualified_symbol_ref(scope, definition, Span::new(0, 0)) else { return ValueType::error(); };
-            let arguments: Vec<_> = arguments.iter().map(|arg| super::BoundArgument::Type(self.resolved_type_ref(scope, &arg.ty))).collect();
-            let Some(owner) = self.model.generics.instance(definition.id, &arguments) else { return ValueType::error(); };
+            let Some(owner) = self.model.generics.resolved_instance(&self.model.symbols, scope, definition.id, arguments, |arg| self.resolved_type_ref(scope, arg)) else { return ValueType::error(); };
             let mut value = ValueType::aggregate(self.model.symbols.symbols[owner.0].aggregate_identity(owner));
             value.pointer = ty.pointer;
             return value;
