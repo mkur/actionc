@@ -16,6 +16,21 @@ for evidence, priority and the conditions for reopening release triage.
   multiple origins. Keep further jump sharing deferred until a program
   needs the space.
 
+## MIR6502 optimizer test audit
+
+Deferred. Start with the [optimization goal CLI test](../tests/actionc_run_cli.rs).
+In CI run #278, `-Os` and `-O2` both produced the same 82-byte program.
+The test assumed each goal would produce a strictly larger image.
+
+- Review CLI, compiler and VM tests for assumptions about binary sizes,
+  inlining, zero-page placement and optimizer trace events.
+- Identify the regression each assertion should catch. For goal selection,
+  verify that each tool honors the requested goal even when outputs tie.
+  For runtime behavior, check results and observable side effects.
+- Keep strict size, cycle and placement checks where they guard a specific
+  optimization. Document the baseline and pin the relevant configuration
+  when a test depends on a particular optimizer strategy.
+
 ## MIR6502 zero-page allocation for embedded display lists
 
 Resolved for [Music](../samples/toolkit/modern/MUSIC.DEM#L39). Declaring
