@@ -348,40 +348,47 @@ fn mixed_zp_homes_preserve_exposed_arguments_and_retained_locals() {
 
 #[test]
 fn loop_carried_spills_survive_leaf_calls_and_repeated_invocations() {
+    check_loop_carried_spills_survive_leaf_calls_and_repeated_invocations(Runtime::ActionCart, 0x3000);
+}
+
+#[test]
+fn standalone_loop_carried_spills_survive_leaf_calls_and_repeated_invocations() {
+    check_loop_carried_spills_survive_leaf_calls_and_repeated_invocations(Runtime::Standalone, 0x41c7);
+}
+
+fn check_loop_carried_spills_survive_leaf_calls_and_repeated_invocations(runtime: Runtime, origin: u16) {
     let lf = include_str!("../../../fixtures/runtime/cross_call_spills.act").replace("\r\n", "\n");
-    for (runtime, origin) in [(Runtime::ActionCart, 0x3000), (Runtime::Standalone, 0x41c7)] {
-        let mut expected_image = None;
-        for source in [lf.clone(), lf.replace('\n', "\r\n")] {
-            let file = support::Source::new(&source);
-            let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
-            let model = actionc::semantic::analyze_with_options(&loaded.program,
-                actionc::semantic::SemanticOptions::modern()).unwrap();
-            let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
-                &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
-            let output = mir6502::generate_output_with_config_and_runtime(&nir, origin,
-                &Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() }, runtime).unwrap();
-            let image = actionc::codegen::format_load_file(&output);
-            if let Some(previous) = &expected_image { assert_eq!(previous, &image); } else { expected_image = Some(image.clone()); }
-            let entry = |name| output.routine_addresses.iter().find(|r| r.name == name).unwrap().address;
-            let (mut vm, profile) = support::vm_for(runtime);
-            vm.load_atari_object_for_execution(profile, &image).unwrap();
-            let mut observe = Observe { advance: entry("TouchByte"), arguments: vec![] };
-            for start in [0u8, 1, 2, 3, 0x7f, 0x80, 0xff, 0] {
-                vm.bus_mut().ram_mut().write(0x900, start);
-                let mut gap = start;
-                let mut total = 0u8;
-                let mut arguments = Vec::new();
-                while gap != 0 {
-                    arguments.push(gap);
-                    total = total.wrapping_add(gap).wrapping_add(gap ^ 0x5a) ^ gap;
-                    if gap & 1 != 0 { total = total.wrapping_add(gap); }
-                    gap >>= 1;
-                }
-                observe.arguments.clear();
-                vm = machine::call(vm, &mut observe, entry("Hold"), &[]);
-                assert_eq!(machine::bytes(&vm, 0x901, 1), [total], "{runtime:?} start={start}");
-                assert_eq!(observe.arguments.iter().map(|x| *x as u8).collect::<Vec<_>>(), arguments);
+    let mut expected_image = None;
+    for source in [lf.clone(), lf.replace('\n', "\r\n")] {
+        let file = support::Source::new(&source);
+        let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
+        let model = actionc::semantic::analyze_with_options(&loaded.program,
+            actionc::semantic::SemanticOptions::modern()).unwrap();
+        let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
+            &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
+        let output = mir6502::generate_output_with_config_and_runtime(&nir, origin,
+            &Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() }, runtime).unwrap();
+        let image = actionc::codegen::format_load_file(&output);
+        if let Some(previous) = &expected_image { assert_eq!(previous, &image); } else { expected_image = Some(image.clone()); }
+        let entry = |name| output.routine_addresses.iter().find(|r| r.name == name).unwrap().address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        let mut observe = Observe { advance: entry("TouchByte"), arguments: vec![] };
+        for start in [0u8, 1, 2, 3, 0x7f, 0x80, 0xff, 0] {
+            vm.bus_mut().ram_mut().write(0x900, start);
+            let mut gap = start;
+            let mut total = 0u8;
+            let mut arguments = Vec::new();
+            while gap != 0 {
+                arguments.push(gap);
+                total = total.wrapping_add(gap).wrapping_add(gap ^ 0x5a) ^ gap;
+                if gap & 1 != 0 { total = total.wrapping_add(gap); }
+                gap >>= 1;
             }
+            observe.arguments.clear();
+            vm = machine::call(vm, &mut observe, entry("Hold"), &[]);
+            assert_eq!(machine::bytes(&vm, 0x901, 1), [total], "{runtime:?} start={start}");
+            assert_eq!(observe.arguments.iter().map(|x| *x as u8).collect::<Vec<_>>(), arguments);
         }
     }
 }
@@ -1497,6 +1504,15 @@ fn ordinary_program_entry_local_uses_a_home_through_its_loop() {
 
 #[test]
 fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
+    check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(Runtime::ActionCart);
+}
+
+#[test]
+fn standalone_block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
+    check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(Runtime::Standalone);
+}
+
+fn check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(runtime: Runtime) {
     use actionc::compiler::{CompileMode, CompileOptions, compile_file};
     #[allow(dead_code)]
     #[path = "support/tn_symbols.rs"]
@@ -1504,32 +1520,30 @@ fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
 
     let lf = include_str!("../../../fixtures/runtime/block_local_spill_calls.act")
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let options = CompileOptions::for_mode(CompileMode::Mir6502)
-            .with_runtime(runtime)
-            .with_origin(0x3000);
-        let mut expected_image = None;
-        for source in [lf.clone(), lf.replace('\n', "\r\n")] {
-            let file = support::Source::new(&source);
-            let compiled = compile_file(&file.0, &options).unwrap();
-            let image = compiled.object_bytes();
-            assert_eq!(expected_image.get_or_insert_with(|| image.to_vec()), image);
-            let listing = compiled.source_listing();
-            let (mut vm, profile) = support::vm_for(runtime);
-            vm.load_atari_object_for_execution(profile, image).unwrap();
-            for name in ["Dead", "Live"] {
-                let entry = symbols::routine_address(&listing, name);
-                for (a, b) in [(0u16, 0u16), (0x1289, 0x80f7), (0xfffe, 0xffff)] {
-                    let ram = vm.bus_mut().ram_mut();
-                    ram.map(0x900, &a.to_le_bytes()).unwrap();
-                    ram.map(0x902, &b.to_le_bytes()).unwrap();
-                    ram.map(0x904, &[0xcc; 4]).unwrap();
-                    vm = machine::call(vm, &mut NoHooks, entry, &[]);
-                    let first = (a >> 3).wrapping_add(b);
-                    let last = (b >> 3).wrapping_add(if name == "Dead" { a } else { 5 });
-                    assert_eq!(machine::bytes(&vm, 0x904, 2), first.to_le_bytes(), "{name}");
-                    assert_eq!(machine::bytes(&vm, 0x906, 2), last.to_le_bytes(), "{name}");
-                }
+    let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(runtime)
+        .with_origin(0x3000);
+    let mut expected_image = None;
+    for source in [lf.clone(), lf.replace('\n', "\r\n")] {
+        let file = support::Source::new(&source);
+        let compiled = compile_file(&file.0, &options).unwrap();
+        let image = compiled.object_bytes();
+        assert_eq!(expected_image.get_or_insert_with(|| image.to_vec()), image);
+        let listing = compiled.source_listing();
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, image).unwrap();
+        for name in ["Dead", "Live"] {
+            let entry = symbols::routine_address(&listing, name);
+            for (a, b) in [(0u16, 0u16), (0x1289, 0x80f7), (0xfffe, 0xffff)] {
+                let ram = vm.bus_mut().ram_mut();
+                ram.map(0x900, &a.to_le_bytes()).unwrap();
+                ram.map(0x902, &b.to_le_bytes()).unwrap();
+                ram.map(0x904, &[0xcc; 4]).unwrap();
+                vm = machine::call(vm, &mut NoHooks, entry, &[]);
+                let first = (a >> 3).wrapping_add(b);
+                let last = (b >> 3).wrapping_add(if name == "Dead" { a } else { 5 });
+                assert_eq!(machine::bytes(&vm, 0x904, 2), first.to_le_bytes(), "{name}");
+                assert_eq!(machine::bytes(&vm, 0x906, 2), last.to_le_bytes(), "{name}");
             }
         }
     }

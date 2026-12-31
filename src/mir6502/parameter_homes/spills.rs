@@ -38,6 +38,41 @@ pub(in crate::mir6502) fn discover_at(program: &MirProgram, multiple: bool, orig
     discover_with_pool(program, multiple, origin, None)
 }
 
+// Physical IDs and helper contracts become final in the shared core tail.
+// Reject routines without an edge-live byte before constructing call contexts.
+// Implicit call inputs add fixed lanes only, never logical spill uses.
+pub(super) fn scheduled(
+    program: &MirProgram, multiple: bool, origin: u16, pool: &Pool,
+) -> Vec<Placement> {
+    let candidate = program.routines.iter().any(|r| {
+        if r.abi != MirRoutineAbi::Action || r.frame.spills.is_empty() {
+            return false;
+        }
+        let count = r.blocks.iter().flat_map(|b| &b.ops)
+            .filter(|op| matches!(op, MirOp::Call { .. })).count();
+        if count == 0 || (!multiple && count > 1) {
+            return false;
+        }
+        let Ok(cfg) = MirCfg::from_routine(r) else { return false };
+        let live = MirHomeLiveness::analyze(r, &cfg);
+        r.blocks.iter().any(|b| live.live_out(b.id).is_some_and(|set|
+            set.iter().any(|h| matches!(h, MirHomeByte::Spill { offset: 0, .. }))))
+    });
+    if !candidate {
+        return Vec::new();
+    }
+    // The ordered route freezes the named lanes and promises a distinct
+    // scratch lane to each physical spill. Never displace a named home.
+    let mut occupied = BTreeSet::new();
+    for r in &program.routines {
+        for slot in &r.frame.named_zp_reservations {
+            occupied.insert((r.id, slot.0));
+        }
+    }
+    discover_with_pool(program, multiple, origin, Some(pool)).into_iter()
+        .filter(|h| occupied.insert((h.owner, h.fixed.0))).collect()
+}
+
 pub(in crate::mir6502) fn discover_with_pool(
     program: &MirProgram, multiple: bool, origin: u16, pool: Option<&Pool>,
 ) -> Vec<Placement> {

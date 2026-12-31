@@ -409,3 +409,23 @@ fn standalone_callee_first_wide_setup_and_unknown_destination() {
     );
     assert!(!bytes("WideCall").is_empty());
 }
+
+#[test]
+fn standalone_callee_first_spill_placement() {
+    for (source, expected) in [
+        (include_str!("../../../../fixtures/runtime/cross_call_spills.act"), 1),
+        (include_str!("../../../../fixtures/runtime/block_local_spill_calls.act"), 0),
+    ] {
+        let n = mir::selection::transaction_tests::source(source);
+        let mut t = ordered(Trace::disabled(), Some(Capture::default()));
+        t.callee_first = true;
+        let config = Mir6502Config {
+            enable_small_leaf_inlining: false,
+            ..Mir6502Config::optimized()
+        };
+        mir::run_request(&n, 0x41c7, &config, crate::runtime::Runtime::Standalone, &t).unwrap();
+        let tx = t.transaction.as_ref().unwrap();
+        let p = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+        assert_eq!(p.routines.iter().map(|r| r.frame.spill_zp_slots.len()).sum::<usize>(), expected);
+    }
+}

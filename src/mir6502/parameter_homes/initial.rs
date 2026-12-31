@@ -154,7 +154,19 @@ pub(in crate::mir6502) fn choose(
         let placed = chosen.is_some();
         #[cfg(test)]
         trace.inject_failure("symbolic")?;
-        let program = prefix.program;
+        let mut program = prefix.program;
+        let spills = if trace.callee_first() {
+            let pool = checkpoint.input.pool.as_deref().ok_or_else(|| reject("missing spill pool"))?;
+            let homes = spills::scheduled(&program, config.enable_multiple_leaf_call_homes, origin, pool);
+            trace.count("zp_cross_call_spills", homes.len());
+            if !homes.is_empty() {
+                spills::install(&mut program, &homes, trace);
+                mir::verify::verify_program_at_origin(&program, MirPhase::PostMaterialization, origin)?;
+            }
+            homes
+        } else {
+            vec![]
+        };
         #[cfg(test)]
         if let Some(study) = &tx.homes {
             assert!(study.lowered.set(program.clone()).is_ok());
@@ -169,9 +181,16 @@ pub(in crate::mir6502) fn choose(
                 // without the production prefix, transaction or form cache.
                 let mut fresh_trace = Trace::disabled();
                 fresh_trace.initial_zp = true;
-                let fresh = preparation::resume_resolved(
+                let mut fresh = preparation::resume_resolved(
                     None, fixed, origin, runtime, &fresh_trace, false,
                 )?;
+                if trace.callee_first() {
+                    let fresh_spills = spills::scheduled(
+                        &fresh, config.enable_multiple_leaf_call_homes, origin,
+                        checkpoint.input.pool.as_deref().unwrap(),
+                    );
+                    spills::install(&mut fresh, &fresh_spills, &fresh_trace);
+                }
                 assert!(fresh == program, "changed instruction selection with identical homes");
                 fresh
             } else {
@@ -184,7 +203,7 @@ pub(in crate::mir6502) fn choose(
         if let Some(input) = &chosen {
             mir::outline::Proof::placement(&mut image, Arc::clone(input), false);
         }
-        frozen.set(Frozen { checkpoint, chosen, spills: vec![] })
+        frozen.set(Frozen { checkpoint, chosen, spills })
             .map_err(|_| reject("duplicate allocation"))?;
         return Ok(((image, placed), None));
     }
