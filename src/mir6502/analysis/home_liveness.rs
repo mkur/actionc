@@ -245,24 +245,31 @@ impl MirHomeLiveness {
         let live_out = self
             .live_out(site.block())
             .ok_or(MirHomeLivenessError::UnknownBlock(site.block()))?;
-        let live_after = match site {
+        match site {
             MirSite::BlockEntry { .. } => {
                 return Ok(self
                     .live_in(site.block())
                     .is_some_and(|live| live.contains(home)));
             }
-            MirSite::Terminator { .. } => live_out.clone(),
+            MirSite::Terminator { .. } => {}
             MirSite::Op { op_index, block } => {
                 self.validate_op_index(block, op_index, transfers.ops.len())?;
-                let mut live = live_out.clone();
-                live = transfers.terminator.apply(&live);
-                for transfer in transfers.ops[op_index + 1..].iter().rev() {
-                    live = transfer.apply(&live);
+                // For one byte the first read or definite definition decides
+                // the answer. A read-modify-write consumes the old value.
+                for transfer in transfers.ops[op_index + 1..]
+                    .iter()
+                    .chain(std::iter::once(&transfers.terminator))
+                {
+                    if transfer.reads.contains(&home) {
+                        return Ok(true);
+                    }
+                    if transfer.writes.contains(&home) {
+                        return Ok(false);
+                    }
                 }
-                live
             }
-        };
-        Ok(live_after.contains(home))
+        }
+        Ok(live_out.contains(home))
     }
 
     fn block_transfers(
@@ -618,6 +625,45 @@ mod tests {
     fn analyze(routine: &MirRoutine) -> MirHomeLiveness {
         let cfg = MirCfg::from_routine(routine).unwrap();
         MirHomeLiveness::analyze(routine, &cfg)
+    }
+
+    #[test]
+    fn single_byte_queries_match_the_full_backward_walk() {
+        let id = MirBlockId(0);
+        let routine = routine(vec![block(
+            0,
+            vec![load(3), store(0, 1), store(1, 2), load(1)],
+            MirTerminator::Jump(MirEdge {
+                target: id,
+                args: vec![],
+            }),
+        )]);
+        let cfg = MirCfg::from_routine(&routine).unwrap();
+        let transfer = |reads: &[u32], writes: &[u32]| MirHomeTransfer {
+            reads: reads.iter().copied().map(spill).collect(),
+            writes: writes.iter().copied().map(spill).collect(),
+        };
+        // Include a read-modify-write, a kill before the next read, a
+        // terminator use and a value carried through the loop backedge.
+        let block = MirHomeBlockTransfers {
+            ops: vec![
+                transfer(&[3], &[]),
+                transfer(&[0], &[0]),
+                transfer(&[], &[1]),
+                transfer(&[1], &[]),
+            ],
+            terminator: transfer(&[2], &[]),
+        };
+        let live = MirHomeLiveness::analyze_transfers(&routine, &cfg, [(id, block)].into());
+        live.visit_sites(|site, _, after| {
+            for byte in (0..5).map(spill) {
+                assert_eq!(
+                    live.live_after(byte, site),
+                    Ok(after.contains(byte)),
+                    "{byte:?} {site:?}"
+                );
+            }
+        });
     }
 
     #[test]
