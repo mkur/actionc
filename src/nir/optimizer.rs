@@ -432,7 +432,7 @@ fn pure_expression(op: &NirOp) -> Option<PureExpression> {
     }
 }
 
-fn remove_unreachable_blocks(routine: &mut NirRoutine) {
+pub(super) fn remove_unreachable_blocks(routine: &mut NirRoutine) {
     let cfg = NirCfg::from_routine(routine);
     let reachable = cfg.reachable().clone();
     routine.blocks.retain(|block| reachable.contains(&block.id));

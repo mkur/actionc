@@ -35,21 +35,21 @@ impl NirUnsignedRange {
     pub fn bits(self) -> u8 {
         self.bits
     }
-    fn top(bits: u8) -> Self {
+    pub(in crate::nir) fn top(bits: u8) -> Self {
         Self {
             min: 0,
             max: (1u32 << bits) - 1,
             bits,
         }
     }
-    fn singleton(value: u32, bits: u8) -> Self {
+    pub(in crate::nir) fn singleton(value: u32, bits: u8) -> Self {
         Self {
             min: value,
             max: value,
             bits,
         }
     }
-    fn hull(self, other: Self) -> Self {
+    pub(in crate::nir) fn hull(self, other: Self) -> Self {
         debug_assert_eq!(self.bits, other.bits);
         Self {
             min: self.min.min(other.min),
@@ -57,7 +57,7 @@ impl NirUnsignedRange {
             ..self
         }
     }
-    fn intersect(self, min: u32, max: u32) -> Option<Self> {
+    pub(in crate::nir) fn intersect(self, min: u32, max: u32) -> Option<Self> {
         let (min, max) = (self.min.max(min), self.max.min(max));
         (min <= max).then_some(Self { min, max, ..self })
     }
