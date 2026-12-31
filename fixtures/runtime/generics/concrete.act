@@ -1,0 +1,33 @@
+TYPE KeyStack=[BYTE count BYTE ARRAY items(16)]
+TYPE WordStack=[BYTE count CARD ARRAY items(8)]
+KeyStack keys=$611
+WordStack words=$631
+TYPE Option<T>=VARIANT [NONE SOME [T value]]
+
+PROC ClearKey(KeyStack POINTER s)
+  s^.count=0
+RETURN
+BYTE FUNC PushKey(KeyStack POINTER s BYTE item)
+  IF s^.count>=16 THEN RETURN(0) FI
+  s^.items(s^.count)=item
+  s^.count==+1
+RETURN(1)
+Option<BYTE> FUNC PopKey(KeyStack POINTER s)
+  IF s^.count=0 THEN RETURN(Option<BYTE>.NONE) FI
+  s^.count==-1
+RETURN(Option<BYTE>.SOME(s^.items(s^.count)))
+
+PROC ClearWord(WordStack POINTER s)
+  s^.count=0
+RETURN
+BYTE FUNC PushWord(WordStack POINTER s CARD item)
+  IF s^.count>=8 THEN RETURN(0) FI
+  s^.items(s^.count)=item
+  s^.count==+1
+RETURN(1)
+Option<CARD> FUNC PopWord(WordStack POINTER s)
+  IF s^.count=0 THEN RETURN(Option<CARD>.NONE) FI
+  s^.count==-1
+RETURN(Option<CARD>.SOME(s^.items(s^.count)))
+
+INCLUDE "exercise.act"
