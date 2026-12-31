@@ -1,9 +1,11 @@
 //! Check the full Action! effect on both runtimes. The VM advances VCOUNT
 //! on reads. It counts CPU cycles but does not insert ANTIC DMA or WSYNC waits.
-use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, Runtime, compile_file};
 use actionc_vm::{AddressRange, BusAccess, CompilerVm};
 use std::path::Path;
 
+#[path = "support/indexed_reads.rs"]
+mod indexed_reads;
 #[allow(dead_code)]
 #[path = "support/fixed_point.rs"]
 mod support;
@@ -247,7 +249,10 @@ fn run_cycle(
             "{runtime:?} timeout on frame {frame}"
         );
         if vm.cpu().registers().pc == setup {
-            let last_blank = check_setup(&mut vm, frame, raster, 3);
+            // The mirrored loop starts painting immediately. The other
+            // loops issue their third wait inside Raster.
+            let lead_waits = if mode == 0x4f { 3 } else { 2 };
+            let last_blank = check_setup(&mut vm, frame, raster, lead_waits);
             if frame == 0 {
                 check_list(&vm, mode, priority);
             }
@@ -266,4 +271,138 @@ fn run_cycle(
         assert_eq!(vm.bus().ram().read(a), v, "shadow ${a:04X}");
     }
     assert_eq!(vm.bus().ram().read(0x2fc), 0xff);
+}
+
+fn position(frame: i32, pair: usize) -> usize {
+    let row = pair as i32;
+    let phase = 13 * row - frame;
+    // Evaluate the clipped parabola directly. The slower wave already
+    // stays inside the limit and retains its original shape.
+    let t = 64 - ((phase & 127) - 64).abs();
+    let limit = (7 * t + 6) / 13;
+    let fast = (wave(phase, 23) as i32 - 23).clamp(-limit, limit);
+    (23 + fast) as usize + wave(3 * (row + frame), 45)
+}
+
+fn check_mode_e_frame(vm: &mut CompilerVm, frame: i32, last_blank: u64) {
+    let colors = [
+        (COLBAK, 0),
+        (0xd016, (((frame + 40) as u8) & 240) | 4),
+        (0xd017, ((frame as u8) & 240) | 8),
+        (0xd018, 14),
+    ];
+    let palette: Vec<_> = vm
+        .bus()
+        .events()
+        .iter()
+        .filter(|e| e.access == BusAccess::Write && (COLPM0..=COLBAK).contains(&e.address))
+        .map(|e| (e.address, e.value))
+        .collect();
+    assert_eq!(palette, colors);
+    for base in LINES {
+        assert!((0..WIDTH).all(|n| vm.bus().ram().read(base + n as u16) == 0));
+    }
+    // Draw independently in pixel space, then compare the four packed
+    // writes to the buffer that ANTIC is not currently displaying.
+    let mut pixels = [0u8; WIDTH * 4];
+    let mut line = 0;
+    let mut writes = Vec::new();
+    let mut previous = None;
+    vm.bus_mut().clear_events();
+    let start = vm.cpu().cycles();
+    let sp = vm.cpu().registers().sp;
+    let mut page_cycles = 0;
+    while vm.cpu().registers().sp != sp.wrapping_add(2) {
+        let mark = vm.bus().events().len();
+        page_cycles += indexed_reads::page_penalty(vm);
+        let step = vm.step_cpu().unwrap();
+        if step.opcode & 0x1f == 0x10
+            && (step.pc.wrapping_add(2) ^ step.registers_after.pc) & 0xff00 != 0
+        {
+            page_cycles += 1;
+        }
+        let now = vm.cpu().cycles() + page_cycles;
+        assert!(now - start < 20_000);
+        for event in vm.bus().events()[mark..]
+            .iter()
+            .filter(|e| e.access == BusAccess::Write)
+        {
+            assert!(line < PAIRS * 2);
+            if event.address != WSYNC {
+                writes.push(event.address);
+                continue;
+            }
+            let Some(last) = previous.replace(now) else {
+                assert!(now - last_blank <= 100 && writes.is_empty());
+                assert_eq!(event.value, position(frame, 0) as u8);
+                continue;
+            };
+            assert!(
+                now - last <= 60,
+                "frame {frame}, line {line} took {} cycles",
+                now - last
+            );
+            let pair = line / 2;
+            let x = position(frame, pair) + 6;
+            let base = LINES[line % 2];
+            let value = if line % 2 == 0 {
+                const INK: [u8; 13] = [3, 3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1];
+                if pair > 0 {
+                    let step = x.abs_diff(position(frame, pair - 1) + 6);
+                    assert!(
+                        step + 2 <= INK.len(),
+                        "frame {frame}, pair {pair}, step {step}"
+                    );
+                }
+                pixels[x..x + INK.len()].copy_from_slice(&INK);
+                x / 4
+            } else if pair + 1 < PAIRS {
+                position(frame, pair + 1)
+            } else {
+                0
+            };
+            assert_eq!(event.value, value as u8, "frame {frame} line {line}");
+            let column = base + (x / 4) as u16;
+            assert_eq!(writes, [column, column + 1, column + 2, column + 3]);
+            writes.clear();
+            for (i, p) in pixels.chunks_exact(4).enumerate() {
+                let byte = p.iter().fold(0u8, |b, c| (b << 2) | *c);
+                assert_eq!(
+                    vm.bus().ram().read(base + i as u16),
+                    byte,
+                    "frame {frame}, line {line}, byte {i}"
+                );
+            }
+            line += 1;
+        }
+    }
+    assert_eq!(line, PAIRS * 2);
+    // Include the return and the caller's first blank line.
+    let last = previous.unwrap();
+    loop {
+        let mark = vm.bus().events().len();
+        vm.step_cpu().unwrap();
+        assert!(vm.cpu().cycles() + page_cycles - last <= 60);
+        if vm.bus().events()[mark..]
+            .iter()
+            .any(|e| e.access == BusAccess::Write && e.address == WSYNC)
+        {
+            break;
+        }
+    }
+}
+
+#[test]
+fn mode_e_matches_every_pixel_and_scanline_deadline() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../experiments/kefrens-mode-e")
+        .join("kefrens-mode-e.act");
+    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
+            let options = CompileOptions::for_mode(CompileMode::Mir6502)
+                .with_runtime(runtime)
+                .with_optimization_goal(goal);
+            run_cycle(&source, runtime, &options, 0x4e, 0, check_mode_e_frame);
+        }
+    }
 }
