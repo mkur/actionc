@@ -16,9 +16,18 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
 }
 
 #[test]
-fn late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence() {
+fn late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence_standalone() {
+    check_late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence(&[Runtime::Standalone]);
+}
+
+#[test]
+fn late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence_cartridge() {
+    check_late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence(&[Runtime::ActionCart]);
+}
+
+fn check_late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence(runtimes: &[Runtime]) {
     let input = nir(include_str!("../fixtures/runtime/argument_staging.act"));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for origin in [0x3000, 0x41c7] {
             let off = Mir6502Config {
                 enable_late_private_store_cleanup: false,
@@ -68,10 +77,11 @@ fn late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence() {
                     assert_eq!(new_work[key], *count, "{key}");
                 }
             }
-            assert_eq!(
-                new_work["emission_invocations"].as_u64().unwrap(),
-                old_work["emission_invocations"].as_u64().unwrap() + cost_emissions
-            );
+            let attempts = |work: &serde_json::Value| {
+                ["emission_invocations", "cleanup_plan_measurements"].iter()
+                    .map(|&name| work[name].as_u64().unwrap_or(0)).sum::<u64>()
+            };
+            assert_eq!(attempts(&new_work), attempts(&old_work) + cost_emissions);
         }
     }
 }
@@ -247,11 +257,20 @@ fn tn_producer_extension_saves_beyond_store_only_cleanup() {
 }
 
 #[test]
-fn late_producers_remove_independent_pointer_capture_loads() {
+fn late_producers_remove_independent_pointer_capture_loads_standalone() {
+    check_late_producers_remove_independent_pointer_capture_loads(&[Runtime::Standalone]);
+}
+
+#[test]
+fn late_producers_remove_independent_pointer_capture_loads_cartridge() {
+    check_late_producers_remove_independent_pointer_capture_loads(&[Runtime::ActionCart]);
+}
+
+fn check_late_producers_remove_independent_pointer_capture_loads(runtimes: &[Runtime]) {
     let input = nir(include_str!(
         "../fixtures/runtime/late_producer_cleanup.act"
     ));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for origin in [0x3000, 0x41c7] {
             let off = Mir6502Config {
                 enable_late_dead_register_cleanup: false,

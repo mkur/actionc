@@ -1,0 +1,84 @@
+{
+  "artifacts": [],
+  "bytes": [
+    34,
+    34
+  ],
+  "changed": {},
+  "decisions": 18,
+  "errors": [],
+  "first": null,
+  "first_plan_item": null,
+  "hashes": {
+    "diagnostics": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "listing": "ea35079759ff9287bb67341d15aa01c4b81c0edc7ff6fc0d0ec8836cdb4360b6",
+    "output": "0d0bbebb5868a19114b5285298c3486fd2534f5c66571137c4e06b113fed9ee9",
+    "trace.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "xex": "ff31d94f85b413db602e8d7023f53655c3c3e6265474f6c3cd22c87573bb4f9e"
+  },
+  "input": "af3fb3b0576cfcb51e2438dcd26fe45d83440cc91b395238c7b154c8c2e2c643",
+  "occupied_end": 12310,
+  "policy": [],
+  "work": {
+    "byte_encodings": [
+      4,
+      3
+    ],
+    "code_regions_visited": [
+      36,
+      27
+    ],
+    "emission_invocations": [
+      4,
+      3
+    ],
+    "inner_emission_probes": [
+      8,
+      6
+    ],
+    "layout_iterations": [
+      8,
+      6
+    ],
+    "layout_solves": [
+      4,
+      3
+    ],
+    "plan_coverage_checks": [
+      null,
+      1
+    ],
+    "plan_form_passes": [
+      null,
+      1
+    ],
+    "plan_layout_iterations": [
+      null,
+      2
+    ],
+    "plan_layout_solves": [
+      null,
+      1
+    ],
+    "plan_region_visits": [
+      null,
+      6
+    ],
+    "plan_relaxation_iterations": [
+      null,
+      2
+    ],
+    "relaxation_iterations": [
+      8,
+      6
+    ],
+    "selector_plan_measurements": [
+      null,
+      1
+    ],
+    "sizing_walks": [
+      8,
+      6
+    ]
+  }
+}

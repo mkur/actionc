@@ -83,6 +83,10 @@ fn movable(block: &MirBlock) -> bool {
         }
 }
 
+pub(super) fn candidates(program: &MirProgram) -> Vec<RoutineId> {
+    program.routines.iter().filter(|r| !discover(r).is_empty()).map(|r| r.id).collect()
+}
+
 fn discover(r: &MirRoutine) -> Vec<Plan> {
     let blocks = &r.blocks;
     if !blocks.windows(2).any(|w| {
@@ -309,6 +313,11 @@ pub(super) fn select(
             trace.skipped("loop-layout", "stale-order");
             return control;
         }
+    }
+    use super::selection::transaction::{Edit, Proposal};
+    trace.discovered(Edit::Rotation);
+    if !trace.permit(|| Proposal::new(Edit::Rotation, &control.program, &program)) {
+        return control;
     }
     trace.count("loop_layout_trials", 1);
     let attempt = trace.child("loop-layout", "grouped-finalization");

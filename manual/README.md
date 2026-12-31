@@ -1,0 +1,149 @@
+# Modern Action!
+
+**Programmer’s Manual for Atari 8-bit computers · Preview edition**
+
+Start with [the greeting on the cover](guide.md), then
+[read a name from the keyboard](contents.md#3-reading-a-name-from-the-keyboard). Use
+`actionc --wait-for-key` with the default MIR6502 mode and standalone runtime.
+
+The [core language reference](contents.md#part-ii-the-core-language) covers
+Chapters 4–12, from [using the system library](chapters/04-structure.md#calling-the-system-library)
+to records and source files.
+Follow the [guessing game](chapters/07-control.md#nesting-a-test-inside-a-loop)
+from a single loop to [a program with three routines](chapters/08-routines.md#dividing-a-game-into-routines).
+[Part III](advanced.md) covers advanced types and modules in Chapters 13–19.
+Try [moving a ball by half a pixel](chapters/13-numbers.md#keeping-a-fraction-of-a-pixel)
+or [sharing a score printer between games](chapters/18-modules.md#finding-a-module-on-disk).
+[Chapter 26](chapters/26-machine-code.md) introduces 6502 machine code.
+[Appendix A](reference.md#a-keywords-and-identifiers) lists keywords,
+built-in names and symbols with links to their use in the book.
+[Appendix F](action-36.md) maps the original cartridge manual’s Part IV
+to this book and explains how the language has changed. See the
+remaining chapters in the [Atari programming outline](outline.md) and
+[library and practical programming outline](reference.md).
+
+## Build the preview
+
+Use Python 3.9 or later with a virtual environment. From the repository root
+on macOS or Linux, run these commands.
+
+```sh
+python3 -m venv build/manual-tools/venv
+source build/manual-tools/venv/bin/activate
+python -m pip install --only-binary=:all: -r manual/requirements.txt
+python manual/build.py all
+```
+
+On Windows, use `py -3 -m venv build/manual-tools/venv` and activate the
+environment with `.\build\manual-tools\venv\Scripts\Activate.ps1` in
+PowerShell. The last two commands are the same.
+
+The [pinned packages](requirements.txt) include Pandoc and Typst. After
+installation, the build runs offline. It needs no compiler build, emulator,
+font installation or separate typesetting installation.
+
+| Command | Result |
+| --- | --- |
+| `python manual/build.py check` | Validate book links and render both editions in memory |
+| `python manual/build.py html` | Write `build/manual/actionc-manual.html` |
+| `python manual/build.py pdf` | Write `build/manual/actionc-manual.pdf` |
+| `python manual/build.py all` | Validate and write both files |
+| `python -B -m unittest discover -s manual` | Test links, fonts, embedded assets, line endings and the Chapter 6 arithmetic |
+
+Open the single HTML file directly in a browser. Use Find to search the
+entire book, including the code. The A4 PDF has bookmarks and a clickable
+contents list. The [manual workflow](../.github/workflows/manual.yml) builds
+both files as a downloadable preview artifact on changes to the manual.
+
+## Design and type
+
+The design draws on FujiNet’s [Atari 8-bit Programmer’s Guide](https://github.com/FujiNetWIFI/fujinet-manuals/releases/download/fujinet-manuals-v1.0/fujinet-programmers-guide-atari.pdf).
+The [cover illustration](images/hello-world.svg) shows the
+[Hello World sample](../samples/hello-world.act) and its output.
+On macOS the PDF uses **Futura** for headings and **Rockwell** for body text
+from `/System/Library/Fonts/Supplemental/`. Each missing family falls back
+independently to the corresponding font below. Other platforms, including
+the Linux preview workflow, use both fallback families.
+
+The HTML reader prefers Futura and Rockwell on the reader’s own device.
+It embeds the fallback fonts and their license notices for offline use.
+
+| Use | Typeface and source | Included styles | License |
+| --- | --- | --- | --- |
+| Cover, headings and labels | [Jost*](https://github.com/indestructible-type/Jost/tree/master/fonts/otf) | Book and Black | [SIL OFL 1.1](fonts/jost/OFL.txt) |
+| Body | [Arvo](https://github.com/google/fonts/tree/main/ofl/arvo) | Regular, Bold and Italic | [SIL OFL 1.1](fonts/arvo/OFL.txt) |
+
+Code uses Typst’s built-in DejaVu Sans Mono in print and a local
+monospace font in the browser.
+
+## Add a chapter
+
+1. Write a UTF-8 GitHub Flavored Markdown file in [chapters](chapters/).
+   Use a unique filename such as `20-memory.md`. Start with a
+   level-one heading. Use level two for sections and level three for
+   subsections.
+2. Add the file to the ordered `sources` list in [book.yaml](book.yaml).
+   Link to the chapter from the relevant part in [contents.md](contents.md),
+   [advanced.md](advanced.md), [outline.md](outline.md) or [reference.md](reference.md).
+   Label partial chapters as previews.
+   Add the chapter number to the [listing test](../tools/vm-runtime-tests/tests/manual_core.rs)
+   when it contains runnable programs.
+3. Link to other files with ordinary relative Markdown links. A link to a
+   book source jumps to its first heading. Use a fragment such as
+   [Moving bits](chapters/06-expressions.md#moving-bits) for a section. Keep images
+   under [images](images/) and link relative to the source file.
+4. Build both editions. Check narrow screens, table widths, line wrapping,
+   print page breaks and the destination of each new link.
+
+The publisher checks that local files exist and that fragments in book
+sources name a heading. Other repository links open GitHub at the build’s
+Git revision. In a source archive without Git metadata they use `main`.
+Remote URLs and fragments outside the book are unchecked. The cover uses
+the UTC build date. Set `SOURCE_DATE_EPOCH` to a Unix timestamp to fix it.
+
+## Writing and layout
+
+- Teach modern Action! from the start. Introduce a feature where the reader
+  first needs it. Include a short example, explain the result and give the
+  reader a change to try. Note mode, runtime or target limits where they apply.
+- From Chapter 4, give each program a named module. Import `SYS` with
+  `USE SYS` in each file that calls the system library and qualify calls
+  such as `SYS.PrintE`. Keep traditional syntax when explaining older code.
+- Use two spaces per indentation level. In a `CASE`, indent `WHEN` and
+  `ELSE` one level and their multiline bodies one more. Align `ESAC`
+  with the start of the line containing `CASE`.
+- Follow each complete `action` fence with a blank line and an `output` fence
+  containing the exact printed lines. Leave the entry procedure’s final
+  `RETURN` on its own line. Use `text` for fragments and `sh` for commands.
+- For a program in several files, keep them together in one `action` fence.
+  Start each file with a comment such as `; File game/score.act`.
+  Put `; File main.act` last. The VM test creates the directories and
+  compiles this root file. See [Chapter 18](chapters/18-modules.md).
+- For a conversation, follow the prompt’s `output` fence with an `input`
+  fence and another `output` fence, separated by blank lines. Each input
+  line includes a press of RETURN. The VM queues the typed lines on channel
+  zero before it starts the program. See [Listing 3–1](contents.md#3-reading-a-name-from-the-keyboard).
+- Give a numbered listing a level-three heading such as
+  `### **Listing 6–1.** Two ways to add one` immediately before the fence.
+  Number listings and figures separately within each chapter. Give diagrams
+  descriptive alt text and a caption starting with `**Figure 6–1.**`.
+  [Chapter 6](chapters/06-expressions.md) shows both conventions.
+- Use tables for lookup and block quotes for brief cautions. Keep color
+  optional for understanding the text. Use headings and links for navigation.
+- Change shared book metadata in [book.yaml](book.yaml). The
+  [print template](templates/print.typ) and [HTML template](templates/reader.html)
+  with its [stylesheet](templates/reader.css) control presentation.
+  Review the section labels in the template’s `new-page` list when headings
+  change. Inspect both the Mac and portable layouts as chapters grow.
+
+The [listing test](../tools/vm-runtime-tests/tests/manual_core.rs) runs
+the reader’s guide, Parts I–III and Chapter 26 in the Atari VM.
+It compiles the printed programs with `--wait-for-key` on both modern
+backends with cartridge and standalone services. It checks the output,
+sends SPACE and verifies that the program returns to the loader without
+leaving a key pending. The second test covers the [larger integer sample](../samples/long-integers/README.md)
+used in Chapter 6.
+
+```sh
+cargo test --locked --manifest-path tools/vm-runtime-tests/Cargo.toml --test manual_core --test long_integers_sample
+```

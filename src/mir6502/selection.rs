@@ -8,7 +8,22 @@ use crate::runtime::Runtime;
 
 type Result = std::result::Result<preparation::PreparedProgram, Vec<MirDiagnostic>>;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) mod transaction;
+pub(super) mod planning;
+pub(super) mod graph;
+pub(super) mod revisions;
+pub(super) mod persistent;
+mod region;
+mod procedure;
+mod ordered;
+mod inventory;
+mod work;
+pub(super) mod interface;
+mod dependencies;
+mod deferred;
+use transaction::{Edit, Proposal};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Family {
     Inline,
     Motion,
@@ -113,7 +128,7 @@ use std::{
 /// Only fixed evaluations carry these fields. Nested trials remain unchanged.
 #[derive(Debug)]
 pub(super) struct Choice {
-    source: MirProgram,
+    pub(super) source: MirProgram,
     settings: Mir6502Config,
     origin: u16,
     cost: OnceCell<Cost>,
@@ -128,7 +143,7 @@ impl PreparedProgram {
             *self = candidate.guard_checkpoint(true);
         } else {
             // Preserve the reference driver's exact checkpoint comparison.
-            self.program = candidate.program;
+            **self = candidate.into_program();
         }
     }
 
@@ -137,7 +152,7 @@ impl PreparedProgram {
             return Cost::measure_traced(self, origin, trace);
         };
         if let Some(cost) = choice.cost.get() {
-            trace.count("winner_cost_reuses", 1);
+            trace.work("winner_cost_reuses");
             return Some(cost.clone());
         }
         let cost = Cost::measure_traced(self, origin, trace)?;
@@ -160,8 +175,8 @@ type Witness = Box<dyn Fn(&MirProgram, &MirProgram) -> bool>;
 #[derive(Default)]
 pub(super) struct Driver {
     witnesses: std::cell::RefCell<Vec<Witness>>,
-    placements: std::cell::RefCell<Vec<(super::RoutineId, super::RoutineId)>>,
     winner: Option<Box<PreparedProgram>>,
+    pending_scalar: Option<Mir6502Config>,
     attempts: Cell<usize>,
     refinements: std::cell::RefCell<std::collections::BTreeSet<Refinement>>,
     reuse: bool,
@@ -194,12 +209,6 @@ impl Driver {
         }
     }
 
-    pub fn retain_order(&self, moves: &[(super::RoutineId, super::RoutineId)]) {
-        if self.is_bounded() {
-            self.placements.borrow_mut().extend_from_slice(moves);
-        }
-    }
-
     fn fixed(
         &self,
         source: MirProgram,
@@ -223,27 +232,11 @@ impl Driver {
             )
         });
         let mut prepared = result?;
-        let moves = self.placements.borrow();
-        if !moves.is_empty() {
-            if moves.iter().any(|&(helper, anchor)| {
-                [helper, anchor]
-                    .iter()
-                    .any(|id| !prepared.routines.iter().any(|r| r.id == *id))
-            }) {
-                return Err(vec![MirDiagnostic::routine(
-                    "<selection>",
-                    "missing retained helper or anchor",
-                )]);
-            }
-            materialize::inlining::apply_helper_placements(&mut prepared, &moves);
-            verify::verify_program_at_origin(&prepared, MirPhase::PreEmission, origin)?;
-            prepared = prepared.guard_checkpoint(true);
-        }
         if self
             .witnesses
             .borrow()
             .iter()
-            .any(|check| !check(&source, &prepared.program))
+            .any(|check| !check(&source, &prepared))
         {
             trace.count("selection_stale_witness", 1);
             return Err(vec![MirDiagnostic::routine(
@@ -251,6 +244,7 @@ impl Driver {
                 "trial invalidated an earlier placement proof",
             )]);
         }
+        prepared.identify(trace, origin);
         prepared.prefix = trial.finish();
         prepared.choice = Some(Rc::new(Choice {
             source,
@@ -259,6 +253,9 @@ impl Driver {
             cost: OnceCell::new(),
             report,
         }));
+        if trace.retrying() {
+            super::emit::plan::freeze(&prepared, origin, trace)?;
+        }
         Ok(prepared)
     }
 
@@ -272,11 +269,29 @@ impl Driver {
         runtime: Runtime,
         trace: &Trace,
     ) -> Result {
+        if trace.policy.procedures() {
+            verify::verify_program(&program, MirPhase::PreMaterialization)?;
+            let plan = procedure::Plan::collect(&program,
+                families.contains(&Family::Captured) && Family::Captured.enabled(config));
+            trace.count("procedure_planned_routines", plan.order().count());
+            trace.count("procedure_planned_captures", plan.captures.len());
+            trace.count("procedure_declared_bytes", plan.reserved.len());
+            trace.transaction.as_ref().unwrap().schedule.replace(plan);
+        }
+        let mut program = program;
+        let mut census = census;
+        if trace.ordered() && let Some(leaves) = census.take() {
+            materialize::inlining::plan::apply(&mut program, leaves, config, origin, trace)?;
+        }
         let mut ordinary = config.clone();
         for &family in families {
             if family.enabled(config) {
                 family.configure(&mut ordinary, None);
             }
+        }
+        if trace.ordered() {
+            ordered::prepare(&mut program, families, config, &mut ordinary, origin, trace)?;
+            trace.transaction.as_ref().unwrap().schedule.borrow_mut().refresh(&program);
         }
         let mut selected = self.fixed(
             program,
@@ -285,6 +300,14 @@ impl Driver {
             runtime,
             &trace.for_core("core_entry_baseline"),
         )?;
+        if trace.transaction.is_some() {
+            super::emit::plan::freeze(&selected, origin, trace)?;
+        }
+        if trace.ordered() {
+            trace.retain_groups(&selected, false);
+            materialize::stats::publish(&selected.choice.as_ref().unwrap().report);
+            return Ok(selected);
+        }
         if let Some(census) = census {
             self.seed.replace(selected.prefix.clone());
             let input = selected.choice.as_ref().unwrap().source.clone();
@@ -292,23 +315,26 @@ impl Driver {
             selected = materialize::inlining::materialize_traced(
                 &self, input, census, &ordinary, origin, runtime, trace,
             )?;
-            if !self.placements.borrow().is_empty() {
-                selected = selected.guard_checkpoint(true);
-            }
         }
-        // An indirect copy expansion can erase the named-read proof needed by
-        // scalar captures. In that case the two batches compete at the same
-        // baseline. Each still owns exactly one slot and its normal checks.
+        // A copy can freeze the scalar's owner or invalidate its named-read
+        // proof. Compare incompatible batches from the same baseline. Each
+        // still owns exactly one slot and its normal checks.
         let mut competing_copy: Option<(PreparedProgram, String, Vec<Witness>)> = None;
         for (index, &family) in families.iter().enumerate() {
             if !family.enabled(config) {
                 continue;
             }
+            trace.discovered(Edit::Core(family));
+            if !trace.may_try(Edit::Core(family)) {
+                continue;
+            }
             self.seed.replace(selected.prefix.clone());
             self.attempts.set(0);
-            let may_compete = family == Family::Copy
+            let conflict = family == Family::Copy
                 && families.get(index + 1) == Some(&Family::Scalar)
                 && Family::Scalar.enabled(config);
+            self.pending_scalar = (trace.transaction.is_some() && conflict).then(|| config.clone());
+            let may_compete = trace.transaction.is_none() && conflict;
             let prior = self.witnesses.borrow().len();
             let choice = selected.choice.as_ref().unwrap();
             let input = choice.source.clone();
@@ -354,12 +380,15 @@ impl Driver {
                 Err(_) if self.attempts.get() > 0 => *self.winner.take().unwrap(),
                 Err(errors) => return Err(errors),
             };
+            if trace.policy.regional() {
+                trace.for_edit(Edit::Core(family)).retain_measurement(&selected);
+            }
             if may_compete
                 && self.winner.as_ref().is_some_and(|baseline| {
                     let before = baseline.choice.as_ref().unwrap();
                     let after = selected.choice.as_ref().unwrap();
                     !Rc::ptr_eq(before, after)
-                        && materialize::scalar_captures::loses_store_elision(
+                        && materialize::scalar_captures::competes_with_copy(
                             &before.source,
                             &after.source,
                             config,
@@ -391,6 +420,7 @@ impl Driver {
             }
             materialize::stats::publish(&report);
         }
+        trace.retain_groups(&selected, !self.witnesses.borrow().is_empty());
         materialize::stats::publish(&selected.choice.as_ref().unwrap().report);
         Ok(selected)
     }
@@ -412,6 +442,7 @@ impl Driver {
         if !self.is_bounded() {
             return self.after(family, program, config, origin, runtime, report, trace);
         }
+        self.authorize(family, &program, trace)?;
         assert!(
             self.refinements.borrow_mut().insert(slot),
             "duplicate refinement {slot:?}"
@@ -423,6 +454,9 @@ impl Driver {
         );
         let mut settings = config.clone();
         family.configure(&mut settings, None);
+        if trace.policy.regional() && !trace.retrying() {
+            return self.regional(family, program, &settings, origin, runtime, trace);
+        }
         self.fixed(
             program,
             &settings,
@@ -430,6 +464,38 @@ impl Driver {
             runtime,
             &trace.for_core("core_entry_family"),
         )
+    }
+
+    fn authorize(&self, family: Family, program: &MirProgram, trace: &Trace)
+        -> std::result::Result<(), Vec<MirDiagnostic>>
+    {
+        if let Some(c) = self.winner.as_ref().and_then(|w| w.choice.as_ref()) {
+            trace.observe_change(Edit::Core(family), &c.source, program);
+        }
+        let Some(_) = &trace.transaction else { return Ok(()) };
+        let previous = &self.winner.as_ref().unwrap().choice.as_ref().unwrap().source;
+        // A later scalar pass cannot reclaim a named-read proof once an
+        // indirect copy destroys it. Keep the common reference intact.
+        if self.pending_scalar.as_ref().is_some_and(|cfg|
+            materialize::scalar_captures::loses_store_elision(previous, program, cfg))
+        {
+            trace.count("local_conflicts", 1);
+            trace.skipped("copy_values", "pending-scalar-needs-named-reads");
+            return Err(vec![MirDiagnostic::routine("<selection>", "conflicting scalar capture")]);
+        }
+        if trace.policy.regional() {
+            return Ok(());
+        }
+        // Allocation, actual callee entry and helper inventory are still
+        // unknown at this boundary. Only the exact winner can be reused.
+        trace.count("local_unknown", 1);
+        if trace.permit(|| {
+            Proposal::new(Edit::Core(family), previous, program)
+        }) {
+            Ok(())
+        } else {
+            Err(vec![MirDiagnostic::routine("<selection>", "complete comparison unavailable")])
+        }
     }
 
     pub fn after(
@@ -445,11 +511,12 @@ impl Driver {
         if let Some(winner) = &self.winner {
             let choice = winner.choice.as_ref().unwrap();
             if choice.settings == *config && choice.source == program {
-                trace.count("selection_winner_reuses", 1);
+                trace.work("selection_winner_reuses");
                 return Ok((**winner).clone());
             }
             if family == Family::Inline {
                 verify::verify_program(&program, MirPhase::PreMaterialization)?;
+                self.authorize(family, &program, trace)?;
                 return self.fixed(
                     program,
                     config,
@@ -465,13 +532,17 @@ impl Driver {
                     "core_entry_family"
                 }
                 1 => {
-                    trace.count("selection_restorations", 1);
+                    trace.work("selection_restorations");
                     "core_entry_restore"
                 }
                 _ => unreachable!("a batch can only restore one subset"),
             };
             self.attempts.set(attempt + 1);
             verify::verify_program(&program, MirPhase::PreMaterialization)?;
+            self.authorize(family, &program, trace)?;
+            if trace.policy.regional() && !trace.retrying() {
+                return self.regional(family, program, config, origin, runtime, trace);
+            }
             return self.fixed(program, config, origin, runtime, &trace.for_core(reason));
         }
         // Each nested selector owns its speculative replacements. Its first
@@ -562,7 +633,7 @@ mod tests {
                 .all(|proof| proof(accepted, image))
         };
         assert!(valid(&winner));
-        let mut moved = winner.program.clone();
+        let mut moved = (*winner).clone();
         let frame = &mut moved
             .routines
             .iter_mut()
@@ -724,3 +795,12 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+pub(super) mod transaction_tests;
+
+#[cfg(test)]
+pub(super) mod fixed;
+
+#[cfg(test)]
+pub(super) mod early;

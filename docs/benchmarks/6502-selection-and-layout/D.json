@@ -1,0 +1,40 @@
+{
+  "MallocNanoZone": null,
+  "commands": {
+    "robot-full": [
+      "--mode",
+      "mir6502",
+      "--runtime",
+      "standalone",
+      "--origin",
+      "0x3000",
+      "-O2",
+      "--module-path",
+      "build/mr-robot/original",
+      "--module-path",
+      "samples/mr-robot/atari",
+      "--module-path",
+      "build/mr-robot/graphics",
+      "samples/mr-robot/main.act"
+    ],
+    "tn-standalone": [
+      "--mode",
+      "mir6502",
+      "--runtime",
+      "standalone",
+      "--origin",
+      "0x2C00",
+      "-O2",
+      "samples/tn/modern/TN.ACT"
+    ]
+  },
+  "hashes": {
+    "actionc": "337d3ca3308b3a9c0b45a02a9bb5bb62eb91df7d9280d6b03b0e461bbafad64e",
+    "actionc-emit": "346ff2ea0afd6c989c46114f14ebff80d9af743a17f73cc3f5c0a58f85964574",
+    "changes.patch": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "host": "Apple M4 Pro",
+  "platform": "macOS-15.8.5-arm64-arm-64bit",
+  "revision": "e4c393c042c93354203dd1b7a83feecad4034c72",
+  "rust": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: aarch64-apple-darwin\nrelease: 1.99.0\nLLVM version: 23.1.1"
+}

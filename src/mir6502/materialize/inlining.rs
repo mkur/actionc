@@ -1,8 +1,14 @@
 //! Program transactions for costed scalar leaf expansion, before ABI lowering.
+#[path = "inlining_replay.rs"]
+pub(in crate::mir6502) mod replay;
 #[path = "inlining_direct.rs"]
 pub(super) mod direct;
 #[path = "inlining_observation.rs"]
 mod observation;
+#[path = "inlining_estimate.rs"]
+mod estimate;
+#[path = "inlining_plan.rs"]
+pub(in crate::mir6502) mod plan;
 use std::collections::BTreeMap;
 
 use super::inlining_cost::{Image, saving};
@@ -49,6 +55,27 @@ fn growth_budget(goal: OptimizationGoal, requested: bool) -> GrowthBudget {
             program: MAX_BYTES_PER_PROGRAM,
         }
     }
+}
+
+// A growing copy with two still-unbound frames can displace parameter
+// storage on either side of the timing comparison. For Estimated, keep the
+// call until there is evidence that the copied forms pay for that risk.
+fn estimate_limit(goal: OptimizationGoal, homes: bool, caller_lanes: usize, callee_lanes: usize) -> i64 {
+    if goal == OptimizationGoal::Size || (homes && caller_lanes > 0 && callee_lanes > 0) {
+        0
+    } else {
+        growth_budget(goal,false).site as i64
+    }
+}
+
+#[test]
+fn standalone_estimated_calls_charge_unsettled_frame_pairs() {
+    for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
+        assert_eq!(estimate_limit(goal,true,2,1),0);
+        assert!(estimate_limit(goal,false,2,1)>0);
+        assert!(estimate_limit(goal,true,0,1)>0);
+    }
+    assert_eq!(estimate_limit(OptimizationGoal::Size,false,0,0),0);
 }
 
 fn remaining_growth(
@@ -614,7 +641,6 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         stats.record_dynamic(*id, format!("leaf-inline-blocked-{reason}"));
     }
     let mut current = program;
-    let mut helper_placements = Vec::new();
     let mut groups = current
         .routines
         .iter()
@@ -638,9 +664,18 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         .collect::<Vec<_>>();
     // Cheap ranking only: actual target costs below decide acceptance.
     groups.sort_by_key(|(caller, callee, count)| {
+        let leaf = &census.leaves[callee];
+        // The original body remains in the output, including after its
+        // final use. Charge duplicated operations, helpers and live temps.
+        let transport = count * (12 + 4 * leaf.params.len());
+        let pressure = if trace.policy.regional() {
+            let forms: usize = leaf.routine.blocks.iter().flat_map(|b| &b.ops)
+                .map(|op| if matches!(op, MirOp::RuntimeHelper { .. }) { 6 } else { 1 }).sum();
+            count * (forms + leaf.routine.temps.len())
+        } else { 0 };
         (
             !census.leaves[callee].routine.inline.requested(),
-            std::cmp::Reverse(count * (12 + 4 * census.leaves[callee].params.len())),
+            std::cmp::Reverse(transport as i64 - pressure as i64),
             *caller,
             *callee,
         )
@@ -660,10 +695,13 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         })
     })?;
     let mut baseline_image = Image::build_traced(&baseline, origin, trace);
-    let initial_bytes = baseline_image.as_ref().map_or(0, |i| i.bytes.len());
+    let initial_bytes = baseline_image.as_ref().map_or(0, |i| i.len());
     let mut caller_growth = BTreeMap::<(RoutineId, bool), usize>::new();
     let mut program_growth = [0; 2];
     for (caller_id, callee_id, count) in groups {
+        use crate::mir6502::selection::{Family, transaction::Edit};
+        if trace.retry_caller().is_some_and(|id| id != caller_id) { continue; }
+        trace.discovered(Edit::Core(Family::Inline));
         let requested = census.leaves[&callee_id].routine.inline.requested();
         let policy = usize::from(requested);
         stats.record_many(caller_id, "leaf-inline-candidate", count);
@@ -699,11 +737,37 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             continue;
         }
         let leaf = &census.leaves[&callee_id];
+        if trace.policy.procedures() && !requested {
+            let prediction = trace.transaction.as_ref().unwrap()
+                .schedule.borrow().growth.get(&callee_id).copied();
+            let limit = estimate_limit(config.optimization_goal, config.enable_parameter_home_selection,
+                current.routines[caller_index].frame.params.len(),leaf.routine.frame.params.len());
+            let skip = trace.policy == crate::mir6502::selection::planning::Policy::Estimated
+                && prediction.is_some_and(|p|p>limit);
+            trace.event("procedure-call-prediction",||serde_json::json!({
+                "caller":caller_id.0,"callee":callee_id.0,"sites":count,
+                "growth_per_site":prediction,"limit":limit,"skipped":skip
+            }));
+            if skip {
+                trace.count("procedure_call_predictions_declined",1);
+                report_decision(&mut stats,&current,caller_id,callee_id,"declined-estimate",None,None);
+                continue;
+            }
+        }
         let mut plan = (config.enable_peepholes && config.enable_boolean_returns)
             .then(|| direct::plan(&current.routines[caller_index], leaf)).flatten();
         if let Some(plan) = &mut plan {
             observation::prove(&current, caller_id, &census, origin, plan, trace);
         }
+        trace.event("inline-planning-estimate", || {
+            let prediction = estimate::estimate(&current.routines[caller_index], leaf, count, plan.as_ref());
+            serde_json::json!({
+                "caller": caller_id.0, "callee": callee_id.0,
+                "growth": prediction.map(|p| p.growth),
+                "reserve": prediction.map(|p| p.reserve),
+                "cycles": prediction.map(|p| p.cycles)
+            })
+        });
         if !requested && let Some(image) = &baseline_image {
             let allowance = remaining_growth(
                 growth_budget(config.optimization_goal, false),
@@ -724,7 +788,7 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 growth > limit + GROWTH_MARGIN_PER_SITE * count
             }) {
                 // Preserve the original search window. This group consumes
-                // one trial slot but no growth or helper-placement budget.
+                // one trial slot but no growth budget.
                 trials[policy] += 1;
                 trace.count("inline_early_declines", 1);
                 stats.record_many(caller_id, "leaf-inline-estimated-over-budget", count);
@@ -734,6 +798,14 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 );
                 continue;
             }
+        }
+        // Expansion changes the caller CFG and can change helper selection.
+        // Each group needs its own path and growth evidence.
+        if !trace.may_try(Edit::Core(Family::Inline)) {
+            stats.record_many(caller_id, "leaf-inline-blocked-budget", count);
+            report_decision(&mut stats, &current, caller_id, callee_id,
+                "declined-request-budget", None, None);
+            continue;
         }
         let mut candidate = current.clone();
         let mut expansion = expand_planned(&mut candidate.routines[caller_index], leaf, plan.as_ref())?;
@@ -768,19 +840,26 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         trials[policy] += 1;
         stats.record(caller_id, "leaf-inline-trials");
         trace.count("inline_trials", 1);
-        let trial = trace.count_materializations("inline_candidate_materializations", || {
+        let trial = if trace.policy.regional() && !trace.retrying() {
+            driver.patch(&baseline, Family::Inline, candidate.clone(), config, origin, runtime, trace)
+                .ok_or_else(|| vec![MirDiagnostic::routine("<inline>", "open regional dependency")])
+        } else { trace.count_materializations("inline_candidate_materializations", || {
             trace.run("candidate-materialization", |trace| {
                 driver.after(crate::mir6502::selection::Family::Inline,
                     candidate.clone(), config, origin, runtime, false, trace,
                 )
             })
-        });
-        let Some((mut trial, mut image)) = trial
+        }) };
+        if trial.is_err() && trace.policy.regional() {
+            if trace.collecting() {
+                let body: usize = leaf.routine.blocks.iter().map(|b| b.ops.len()).sum();
+                let gain = (12 + 4 * leaf.params.len()) as i64 - body as i64;
+                trace.defer_group(Family::Inline, &baseline, vec![caller_id,callee_id],
+                    Some((caller_id,leaf.clone())), Some(count as i64 * gain));
+            }
+        }
+        let Some((trial, image)) = trial
             .ok()
-            .map(|mut program| {
-                apply_helper_placements(&mut program, &helper_placements);
-                program
-            })
             .and_then(|p| Image::build_traced(&p, origin, trace).map(|image| (p, image)))
         else {
             stats.record_many(caller_id, "leaf-inline-blocked-unknown", count);
@@ -811,14 +890,15 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         // All bodies and storage remain in the emitted image: no speculative
         // credit for deleting the original callee, even after its last call.
         let goal = config.optimization_goal;
-        let price = |image: &Image| {
+        let (change, charged, within) = {
             let change = Change::between(
-                (before.bytes.len(), before.occupied_end),
-                (image.bytes.len(), image.occupied_end),
+                (before.len(), before.occupied_end),
+                (image.len(), image.occupied_end),
             );
             let caller = image.routine_bytes(caller_id).saturating_sub(before.routine_bytes(caller_id));
             trace.event("inline-layout", || serde_json::json!({
                 "caller":caller_id.0, "callee":callee_id.0,
+                "branch_timing":"untaken-2-taken-3",
                 "caller_before":before.routine_bytes(caller_id), "caller_after":image.routine_bytes(caller_id),
                 "image_delta": change.bytes, "before_end":before.occupied_end, "after_end":image.occupied_end,
             }));
@@ -827,11 +907,10 @@ fn select<const OPTIMIZE_TRIALS: bool>(
                 growth_budget(goal, requested), expansion.sites, charge,
                 caller_growth.get(&(caller_id, requested)).copied().unwrap_or(0),
                 program_growth[policy], program_growth.iter().sum(),
-                image.bytes.len().saturating_sub(initial_bytes),
+                image.len().saturating_sub(initial_bytes),
             );
             (change, charge, within)
         };
-        let (change, mut charged, within) = price(&image);
         if !within {
             change.report(trace, goal, "inline", None, charged, Err("declined-growth-budget"));
             stats.record_many(caller_id, "leaf-inline-blocked-budget", count);
@@ -863,9 +942,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             .iter()
             .find(|r| r.id == caller_id)
             .unwrap();
-        let evaluate = |trial: &MirProgram, image: &Image, change: Change, charge| {
+        let decision = {
             let timing = saving(
-                before, image, old_caller,
+                before, &image, old_caller,
                 trial.routines.iter().find(|r| r.id == caller_id).unwrap(),
                 callee_id, &expansion.origins, &expansion.sites_by_block,
                 plan.is_some(), goal == OptimizationGoal::Balanced, trace,
@@ -873,75 +952,9 @@ fn select<const OPTIMIZE_TRIALS: bool>(
             let result = timing.ok_or("declined-cost-uncertain").and_then(|cost| {
                 change.decide(goal, cost, matches!(cost, Timing::Faster(_)), true)
             });
-            change.report(trace, goal, "inline", timing, charge, result);
+            change.report(trace, goal, "inline", timing, charged, result);
             (result, timing)
         };
-        let mut decision = evaluate(&trial, &image, change, charged);
-        if requested && decision.0.is_err() {
-            // Moving a retained kernel changes branch page penalties even if
-            // its instructions are identical. Try bounded placements at existing
-            // routine boundaries after this caller. All references remain IDs;
-            // final emission and the same cost proof decide each alternative.
-            let helpers: std::collections::BTreeSet<_> = census.leaves[&callee_id]
-                .routine
-                .blocks
-                .iter()
-                .flat_map(|b| &b.ops)
-                .filter_map(|op| match op {
-                    MirOp::RuntimeHelper { helper, .. } => Some(*helper),
-                    _ => None,
-                })
-                .collect();
-            let helper_ids: Vec<_> = trial
-                .runtime_helpers
-                .iter()
-                .filter_map(|decl| match decl.target {
-                    MirRuntimeHelperTarget::Routine(id)
-                        if helpers.contains(&decl.helper) && decl.helper.is_wide() =>
-                    {
-                        Some(id)
-                    }
-                    _ => None,
-                })
-                .collect();
-            let anchors = helper_placement_anchors(&trial, caller_id);
-            'placements: for helper in helper_ids {
-                for &anchor in &anchors {
-                    if trials[policy] >= MAX_TRIALS {
-                        break 'placements;
-                    }
-                    if helper == anchor {
-                        continue;
-                    }
-                    let mut alternative = trial.clone();
-                    apply_helper_placements(&mut alternative, &[(helper, anchor)]);
-                    if alternative == trial {
-                        continue;
-                    }
-                    trials[policy] += 1;
-                    stats.record(caller_id, "leaf-inline-layout-trials");
-                    trace.count("inline_layout_trials", 1);
-                    let Some(alternative_image) = Image::build_traced(&alternative, origin, trace) else {
-                        continue;
-                    };
-                    let (delta, charge, within) = price(&alternative_image);
-                    if !within {
-                        delta.report(trace, goal, "inline", None, charge, Err("declined-growth-budget"));
-                        continue;
-                    }
-                    let alternative_decision = evaluate(&alternative, &alternative_image, delta, charge);
-                    if alternative_decision.0.is_ok() {
-                        trial = alternative;
-                        image = alternative_image;
-                        charged = charge;
-                        decision = alternative_decision;
-                        helper_placements.push((helper, anchor));
-                        stats.record(caller_id, "leaf-inline-helper-placement");
-                        break 'placements;
-                    }
-                }
-            }
-        }
         let cycles = match decision.1 {
             Some(Timing::Faster(n)) => Some(n),
             Some(Timing::NoWorse) => Some(0),
@@ -970,61 +983,53 @@ fn select<const OPTIMIZE_TRIALS: bool>(
         program_growth[policy] += charged;
         current = candidate;
         driver.inline_winner(&trial);
-        baseline = trial;
+        if trace.policy.regional() && let Some(tx) = &trace.transaction {
+            if trace.policy.procedures() {
+                tx.inline.borrow_mut().push(replay::Proof {
+                    before: baseline_image.take().unwrap(), caller: old_caller.clone(),
+                    replacement: trial.routines.iter().find(|r| r.id == caller_id).unwrap().clone(),
+                    callee: baseline.routines.iter().find(|r|r.id == callee_id).unwrap().clone(),
+                    origins: expansion.origins, sites: expansion.sites_by_block,
+                    direct: plan.is_some(), goal, charge: charged, change,
+                });
+                let mut schedule = tx.schedule.borrow_mut();
+                let (users, helpers) = schedule.copied(&current.routines[caller_index], &leaf.routine);
+                debug_assert_eq!(schedule.graph, crate::mir6502::selection::graph::Calls::collect(&current));
+                trace.event("procedure-inline", || serde_json::json!({
+                    "caller":caller_id.0, "callee":callee_id.0, "direct_users":users,
+                    "helper_sites":helpers, "retired_bytes":0
+                }));
+            }
+            tx.timed.borrow_mut().extend([caller_id, callee_id]);
+            trace.count("regional_inline_acceptances", 1);
+            trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&trial);
+        }
+        // Only procedure placement can replay the original paths.
+        baseline = trial.guard_checkpoint(trace.policy.regional() && !trace.policy.procedures());
         baseline_image = Some(image);
     }
     maybe_report_peepholes(&current, &stats, config);
+    if trace.policy.regional() {
+        use crate::mir6502::selection::{Family, transaction::Edit};
+        trace.for_edit(Edit::Core(Family::Inline)).retain_measurement(&baseline);
+    }
     trace.snapshot("inline-selected-source", &current);
-    driver.retain_order(&helper_placements);
     let result = if OPTIMIZE_TRIALS && (driver.is_bounded() || !super::stats::reporting_enabled(config)) {
-        // The winning trial already owns its helper order and any checkpoint
-        // invalidation. Rejected trials never advance this pair.
+        // Rejected trials never advance the winning source and image.
         trace.count("inline_winner_reuses", 1);
         baseline
     } else {
         let replay = trace.child("inline-final-rematerialization", "selected-input-replay");
-        let mut result = trace.count_materializations("inline_replay_materializations", || {
+        trace.count_materializations("inline_replay_materializations", || {
             driver.after(crate::mir6502::selection::Family::Inline,
                 current, config, origin, runtime, true, &replay,
             )
-        })?;
-        apply_helper_placements(&mut result, &helper_placements);
-        result
+        })?
     };
-    trace.event("helper-placement", || serde_json::json!({ "placements": helper_placements.iter().map(|(h,a)| (h.0,a.0)).collect::<Vec<_>>() }));
     crate::mir6502::verify_program_at_origin(&result, MirPhase::PreEmission, origin)?;
     Ok(result)
 
     })
-}
-
-fn helper_placement_anchors(program: &MirProgram, caller: RoutineId) -> Vec<RoutineId> {
-    // Opaque machine routines can fall through or branch with literal offsets
-    // into their neighbors. A routine ID boundary alone does not make their
-    // layout movable. Keep placement trials in the wholly structured prefix,
-    // before any machine block; never split or enter the opaque runtime tail.
-    program.routines.iter()
-        .take_while(|r| !r.blocks.iter().flat_map(|b| &b.ops)
-            .any(|op| matches!(op, MirOp::MachineBlock { .. })))
-        .skip_while(|r| r.id != caller)
-        .skip(1)
-        .map(|r| r.id)
-        .collect()
-}
-
-pub(in crate::mir6502) fn apply_helper_placements(program: &mut MirProgram, placements: &[(RoutineId, RoutineId)]) {
-    for &(helper, anchor) in placements {
-        let Some(index) = program.routines.iter().position(|r| r.id == helper) else {
-            continue;
-        };
-        let routine = program.routines.remove(index);
-        let index = program
-            .routines
-            .iter()
-            .position(|r| r.id == anchor)
-            .expect("retained layout anchor");
-        program.routines.insert(index, routine);
-    }
 }
 
 #[cfg(test)]
@@ -1046,17 +1051,6 @@ mod tests {
     }
 
     const SOURCE: &str = "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN";
-
-    #[test]
-    fn helper_placement_cannot_split_raw_branch_or_fallthrough_routines() {
-        let program = lower("PROC Caller() RETURN PROC Next() RETURN \
-            PROC RawBranch=*() [$D0 $02] PROC RawTail=*() [$EA $EA $60] \
-            PROC Later() RETURN PROC Main() RETURN");
-        let id = |name| program.routines.iter().find(|r| r.name == name).unwrap().id;
-        assert_eq!(helper_placement_anchors(&program, id("Caller")), [id("Next")]);
-        assert!(helper_placement_anchors(&program, id("RawBranch")).is_empty());
-        assert!(helper_placement_anchors(&program, id("Later")).is_empty());
-    }
 
     #[test]
     fn costed_pipeline_accepts_small_leaf_and_keeps_original_body() {

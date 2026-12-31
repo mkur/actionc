@@ -1,0 +1,79 @@
+case,goal,order,edit,estimated_bytes_saved,estimated_cycles_saved,patched_bytes,sites
+robot-standalone,O2,0,Product,2,,False,62
+robot-standalone,O2,1,Core(Inline),40,,False,29 30
+robot-standalone,O2,2,Core(Inline),10,,False,29 34
+robot-standalone,O2,3,Core(Inline),10,,False,29 37
+robot-standalone,O2,4,Core(Motion),,,False,33
+robot-standalone,O2,5,Core(Scalar),,,False,40
+robot-standalone,O2,6,Core(Captured),,,False,2 64
+robot-standalone,O2,7,Placement,410,,False,2 4 7 8 9 12 17 21 22 23 25 26 27 33 34 41 42 44 47 48 53 55 57 60 63 64 65 69 72 73 74 80
+robot-standalone,O2,8,Sharing,,,True,2 6 7 8 9 12 13 14 15 16 17 18 21 22 23 24 25 26 27 28 29 30 33 34 36 37 38 40 41 44 47 48 50 51 53 54 56 57 58 59 60 62 63 64 67 69 71 72 73 74 75 76 77 78 80 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98
+robot-standalone,O2,9,Rotation,0,,True,63 72
+tn-standalone,O2,0,Core(Captured),,,False,15 51 52
+tn-standalone,O2,1,Cleanup,,,False,38 39 40 41 74 75 93
+tn-standalone,O2,2,Placement,225,,False,3 4 5 6 14 15 36 37 38 39 42 43 44 45 46 47 48 49 51 52 57 58 60 61 64 71 74 75 78 83 85
+tn-standalone,O2,3,Sharing,,,True,2 3 4 5 6 7 15 35 36 38 39 42 43 44 45 46 47 48 51 52 53 56 57 58 59 60 63 64 69 70 71 72 73 74 75 78 80 81 82 83 84 85 86 87 88 89 90 91 93 94 95 96
+tn-standalone,O2,4,Rotation,0,,True,48 57 75 78
+robot-full,O2,0,Product,12,,False,43 44 47 64
+robot-full,O2,1,Core(Inline),40,,False,29 30
+robot-full,O2,2,Core(Inline),10,,False,29 34
+robot-full,O2,3,Core(Inline),10,,False,29 37
+robot-full,O2,4,Core(Motion),,,False,33
+robot-full,O2,5,Core(Scalar),,,False,40
+robot-full,O2,6,Core(Captured),,,False,2 66
+robot-full,O2,7,Placement,400,,False,2 4 7 8 9 12 17 21 22 23 25 26 27 33 34 44 45 46 47 48 49 52 55 57 59 62 65 66 67 71 74 75 76 82
+robot-full,O2,8,Sharing,,,True,2 6 7 8 9 12 13 14 15 16 17 18 21 22 23 24 25 26 27 28 29 30 33 34 36 37 38 40 42 43 44 45 47 48 49 50 51 53 54 55 56 58 59 60 61 62 64 65 66 69 71 73 74 75 76 77 78 79 80 82 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100
+robot-full,O2,9,Rotation,0,,True,65 74
+robot-standalone,O3,0,Product,2,,False,62
+robot-standalone,O3,1,Core(Inline),40,,False,29 30
+robot-standalone,O3,2,Core(Inline),10,,False,29 34
+robot-standalone,O3,3,Core(Inline),10,,False,29 37
+robot-standalone,O3,4,Core(Motion),,,False,33
+robot-standalone,O3,5,Core(Scalar),,,False,40
+robot-standalone,O3,6,Core(Captured),,,False,2 64
+robot-standalone,O3,7,Placement,410,,False,2 4 7 8 9 12 17 21 22 23 25 26 27 33 34 41 42 44 47 48 53 55 57 60 63 64 65 69 72 73 74 80
+robot-standalone,O3,8,Sharing,,,True,2 6 7 8 9 12 13 14 15 16 17 18 21 22 23 24 25 26 27 28 29 30 33 34 36 37 38 40 41 44 47 48 50 51 53 54 56 57 58 59 60 62 63 64 67 69 71 72 73 74 75 76 77 78 80 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98
+robot-standalone,O3,9,Rotation,0,,True,63 72
+tn-standalone,O3,0,Core(Captured),,,False,15 51 52
+tn-standalone,O3,1,Cleanup,,,False,38 39 40 41 74 75 93
+tn-standalone,O3,2,Placement,225,,False,3 4 5 6 14 15 36 37 38 39 42 43 44 45 46 47 48 49 51 52 57 58 60 61 64 71 74 75 78 83 85
+tn-standalone,O3,3,Sharing,,,True,2 3 4 5 6 7 15 35 36 38 39 42 43 44 45 46 47 48 51 52 53 56 57 58 59 60 63 64 69 70 71 72 73 74 75 78 80 81 82 83 84 85 86 87 88 89 90 91 93 94 95 96
+tn-standalone,O3,4,Rotation,0,,True,48 57 75 78
+robot-full,O3,0,Product,12,,False,43 44 47 64
+robot-full,O3,1,Core(Inline),40,,False,29 30
+robot-full,O3,2,Core(Inline),10,,False,29 34
+robot-full,O3,3,Core(Inline),10,,False,29 37
+robot-full,O3,4,Core(Motion),,,False,33
+robot-full,O3,5,Core(Scalar),,,False,40
+robot-full,O3,6,Core(Captured),,,False,2 66
+robot-full,O3,7,Placement,400,,False,2 4 7 8 9 12 17 21 22 23 25 26 27 33 34 44 45 46 47 48 49 52 55 57 59 62 65 66 67 71 74 75 76 82
+robot-full,O3,8,Sharing,,,True,2 6 7 8 9 12 13 14 15 16 17 18 21 22 23 24 25 26 27 28 29 30 33 34 36 37 38 40 42 43 44 45 47 48 49 50 51 53 54 55 56 58 59 60 61 62 64 65 66 69 71 73 74 75 76 77 78 79 80 82 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100
+robot-full,O3,9,Rotation,0,,True,65 74
+robot-standalone,Os,0,Product,2,,False,62
+robot-standalone,Os,1,Core(Inline),40,,False,29 30
+robot-standalone,Os,2,Core(Inline),10,,False,29 34
+robot-standalone,Os,3,Core(Inline),10,,False,29 37
+robot-standalone,Os,4,Core(Motion),,,False,33
+robot-standalone,Os,5,Core(Scalar),,,False,40
+robot-standalone,Os,6,Core(Captured),,,False,2 64
+robot-standalone,Os,7,Placement,410,,False,2 4 7 8 9 12 17 21 22 23 25 26 27 33 34 41 42 44 47 48 53 55 57 60 63 64 65 69 72 73 74 80
+robot-standalone,Os,8,Outline,96,,True,3 4 7 8 16 23 27 28 33 41 54 55 56 57 58 59 73 74 75
+robot-standalone,Os,9,Sharing,,,True,2 6 7 8 9 12 13 14 15 16 17 18 21 22 23 24 25 26 27 28 29 30 33 34 36 37 38 40 41 44 47 48 50 51 53 54 56 57 58 59 60 62 63 64 67 69 71 72 73 74 75 76 77 78 80 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98
+robot-standalone,Os,10,Rotation,0,,True,63 72
+tn-standalone,Os,0,Core(Captured),,,False,15 51 52
+tn-standalone,Os,1,Cleanup,,,False,38 39 40 41 74 75 93
+tn-standalone,Os,2,Placement,225,,False,3 4 5 6 14 15 36 37 38 39 42 43 44 45 46 47 48 49 51 52 57 58 60 61 64 71 74 75 78 83 85
+tn-standalone,Os,3,Outline,105,,True,58 59 60 63 65 67 68 71 72 74 75 81 90 93
+tn-standalone,Os,4,Sharing,,,True,2 3 4 5 6 7 15 35 36 38 39 42 43 44 45 46 47 48 51 52 53 56 57 58 59 60 63 64 69 70 71 72 73 74 75 78 80 81 82 83 84 85 86 87 88 89 90 91 93 94 95 96
+tn-standalone,Os,5,Rotation,0,,True,48 57 75 78
+robot-full,Os,0,Product,12,,False,43 44 47 64
+robot-full,Os,1,Core(Inline),40,,False,29 30
+robot-full,Os,2,Core(Inline),10,,False,29 34
+robot-full,Os,3,Core(Inline),10,,False,29 37
+robot-full,Os,4,Core(Motion),,,False,33
+robot-full,Os,5,Core(Scalar),,,False,40
+robot-full,Os,6,Core(Captured),,,False,2 66
+robot-full,Os,7,Placement,400,,False,2 4 7 8 9 12 17 21 22 23 25 26 27 33 34 44 45 46 47 48 49 52 55 57 59 62 65 66 67 71 74 75 76 82
+robot-full,Os,8,Outline,120,,True,3 4 7 8 16 23 27 28 33 42 46 47 49 53 54 56 57 58 59 60 61 64 75 76 77
+robot-full,Os,9,Sharing,,,True,2 6 7 8 9 12 13 14 15 16 17 18 21 22 23 24 25 26 27 28 29 30 33 34 36 37 38 40 42 43 44 45 47 48 49 50 51 53 54 55 56 58 59 60 61 62 64 65 66 69 71 73 74 75 76 77 78 79 80 82 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100
+robot-full,Os,10,Rotation,0,,True,65 74

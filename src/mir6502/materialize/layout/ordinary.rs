@@ -105,6 +105,13 @@ impl OrdinaryStorageBounds {
         self.bytes_upper_bound = self.bytes_upper_bound.saturating_sub(count);
     }
 
+    pub(super) fn matches_for(&self,other:&Self,origin:u16,id:RoutineId)->bool {
+        let fits=|b:&Self| b.bytes_upper_bound <= 0x10000usize-usize::from(origin);
+        let visible=|entry:&&(Option<RoutineId>,MirMem,u16)|entry.0.is_none_or(|owner|owner==id);
+        fits(self)==fits(other) &&
+            self.roots.iter().filter(visible).eq(other.roots.iter().filter(visible))
+    }
+
     pub(super) fn range_is_outside_zero_page(
         &self,
         origin: u16,

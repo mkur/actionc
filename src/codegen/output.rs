@@ -325,6 +325,102 @@ pub fn format_hex(bytes: &[u8]) -> String {
         .join(" ")
 }
 
+/// Reserve the launcher before layout. Uninitialized arrays can occupy the
+/// addresses immediately following the last byte of the emitted program.
+pub(crate) struct WaitForKey(Emitter);
+
+impl WaitForKey {
+    const CH: u16 = 0x02FC;
+    const OVERFLOW: &'static str = "--wait-for-key and program exceed the 16-bit address space";
+
+    pub(crate) fn new(origin: u16) -> Self {
+        const NO_KEY: u8 = 0xFF;
+        let span = Span::new(0, 0);
+        let mut code = Emitter::with_origin(origin);
+        code.emit_jsr_label("entry", span);
+        code.emit_lda_imm(NO_KEY);
+        code.emit_sta_abs(Self::CH); // Discard input left by the program.
+        code.bind_label("poll", span).expect("unique poll label");
+        code.emit_cmp_abs(Self::CH);
+        code.emit_branch_label(opcode::BEQ_REL, "poll", span);
+        code.emit_sta_abs(Self::CH); // Consume the keystroke before returning to DOS.
+        code.emit_rts();
+        Self(code)
+    }
+
+    pub(crate) fn program_origin(&self) -> Result<u16, &'static str> {
+        self.0
+            .origin
+            .checked_add(self.0.position() as u16)
+            .ok_or(Self::OVERFLOW)
+    }
+
+    pub(crate) fn prepend(self, output: &mut CodegenOutput) -> Result<(), &'static str> {
+        let mut code = self.0;
+        let origin = code.origin;
+        let size = code.position() as u16;
+        let end = usize::from(output.origin) + output.bytes.len();
+        if end > 0x10000
+            || output
+                .skipped_ranges
+                .iter()
+                .any(|r| usize::from(r.start) + usize::from(r.len) > 0x10000)
+        {
+            return Err(Self::OVERFLOW);
+        }
+        let segment = usize::from(origin)..end;
+        if [RUNAD, RUNAD + 1, Self::CH]
+            .iter()
+            .any(|&addr| segment.contains(&usize::from(addr)))
+        {
+            return Err(
+                "--wait-for-key load segment overlaps the Atari run vector or keyboard register",
+            );
+        }
+        let entry = output
+            .run_address
+            .checked_sub(origin)
+            .ok_or(Self::OVERFLOW)?;
+        code.bind_label_at_position("entry", usize::from(entry), Span::new(0, 0))
+            .expect("unique entry label");
+        let prefix = code.finish_with_relocations().map_err(|_| Self::OVERFLOW)?;
+
+        // The backends already used the final absolute addresses. Only offsets
+        // relative to the beginning of the load segment need adjustment.
+        for relocation in &mut output.relocations {
+            relocation.value_offset = relocation
+                .value_offset
+                .checked_add(size)
+                .ok_or(Self::OVERFLOW)?;
+            relocation.target_offset = relocation
+                .target_offset
+                .checked_add(size)
+                .ok_or(Self::OVERFLOW)?;
+        }
+        output.relocations.splice(..0, prefix.relocations);
+        output.bytes.splice(..0, prefix.bytes);
+        let routine = RoutineAddress {
+            name: "__actionc::wait_for_key".into(),
+            address: origin,
+        };
+        output.map.routine_ranges.insert(
+            0,
+            RoutineRange {
+                name: routine.name.clone(),
+                start: origin,
+                end: output.origin,
+            },
+        );
+        output.routine_addresses.insert(0, routine.clone());
+        output.map.routine_addresses.insert(0, routine);
+        output.origin = origin;
+        output.run_address = origin;
+        output.map.origin = origin;
+        output.map.run_address = origin;
+        Ok(())
+    }
+}
+
 /// One segment (marker, start and end) followed by the RUNAD segment.
 pub(crate) fn load_file_len(payload_len: usize) -> usize {
     6 + payload_len + 6

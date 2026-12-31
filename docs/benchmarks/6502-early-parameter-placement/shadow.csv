@@ -1,0 +1,13 @@
+name,round,outcome,discovery_us
+tn-standalone,1,identical winner,29404
+tn-standalone,2,identical winner,28986
+tn-standalone,3,identical winner,28750
+tn-standalone,4,identical winner,29385
+tn-standalone,5,identical winner,28747
+tn-standalone,6,identical winner,31416
+robot-full,1,identical winner,38444
+robot-full,2,identical winner,37804
+robot-full,3,identical winner,38326
+robot-full,4,identical winner,38303
+robot-full,5,identical winner,37919
+robot-full,6,identical winner,38757

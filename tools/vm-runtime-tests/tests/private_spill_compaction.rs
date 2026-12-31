@@ -56,6 +56,8 @@ fn private_compaction_preserves_all_bytes_public_writes_and_return_state() {
                         &nir,
                         origin,
                         &Mir6502Config {
+                            // Keep spill placement fixed across the pruning toggle.
+                            enable_placement_consolidation: runtime != Runtime::Standalone,
                             enable_late_spill_pruning: enabled,
                             ..Mir6502Config::optimized()
                         },

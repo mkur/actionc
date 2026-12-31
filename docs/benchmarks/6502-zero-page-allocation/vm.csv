@@ -1,0 +1,7 @@
+case,policy,passed,panels,swap,copy,play,draw
+tn-standalone,plan,True,638758,874/874,35789/234365,,
+tn-standalone,estimated,True,639458,874/874,35791/234339,,
+tn-standalone,pool,True,639458,874/874,35791/234339,,
+robot-full,plan,True,,,,3652,9192
+robot-full,estimated,True,,,,3669,9206
+robot-full,pool,True,,,,3669,9206

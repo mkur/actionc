@@ -51,7 +51,9 @@ fn optimized_configs() -> [Mir6502Config; 3] {
 fn scalar_store_saves_bytes_under_every_goal_and_respects_cleanup_gates() {
     let contains = |code: &[u8]| code.windows(4).any(|s| s == [0x29, 0x7f, 0x91, 0xac]);
     for rt in [Runtime::ActionCart, Runtime::Standalone] {
-        for cfg in optimized_configs() {
+        for mut cfg in optimized_configs() {
+            // Keep placement fixed when the cleanup gate changes.
+            cfg.enable_placement_consolidation = false;
             let code = selected(SCALAR, rt, &cfg);
             assert!(contains(&code), "{rt:?} {:?}", cfg.optimization_goal);
             for address in ["$D000", "$7FFF", "$00AA"] {

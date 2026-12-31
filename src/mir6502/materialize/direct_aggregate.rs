@@ -424,6 +424,10 @@ pub(in crate::mir6502) fn select(
     {
         return build(source, config);
     }
+    if trace.ordered() {
+        trace.count("planned_ordinary_aggregates", 1);
+        return build(source, config);
+    }
     verify_program(&source, MirPhase::PreMaterialization)?;
     let Some((mut trial, mut batch)) = candidates(&source, config) else {
         return build(source, config);
@@ -448,6 +452,10 @@ pub(in crate::mir6502) fn select(
     if !worth_trying(&batch) {
         return build(source, config);
     }
+    use crate::mir6502::selection::transaction::{Edit, Proposal};
+    trace.discovered(Edit::Aggregate);
+    trace.offer(Edit::Aggregate, batch.changes.keys().copied(),
+        Some(batch.changes.values().map(|c| (c.fills + c.stores + c.transfers) as i64 * 2).sum()), None);
     let quiet = Mir6502Config {
         peephole_report: MirPeepholeReportMode::Off,
         ..config.clone()
@@ -463,6 +471,9 @@ pub(in crate::mir6502) fn select(
     let (control, control_report) = trace.count_materializations("aggregate_control_core_runs", || speculative(source.clone()))?;
     let attempt = |trial: &MirProgram, batch: &Batch| -> Result<(LinkedImage, String), &'static str> {
         verify_program(trial, MirPhase::PreMaterialization).map_err(|_| "invalid-candidate")?;
+        if !trace.permit(|| Proposal::new(Edit::Aggregate, &source, trial)) {
+            return Err("comparison-unavailable");
+        }
         trace.count("direct_aggregate_trials", 1);
         let (candidate, report) = trace.count_materializations("aggregate_proposal_core_runs", || speculative(trial.clone()))
             .map_err(|_| "trial-failed")?;
@@ -496,9 +507,9 @@ pub(in crate::mir6502) fn select(
         | "observed-cell"
         | "unknown-observer"
         | "unexpected-cell"),
-    ) = choice
+    ) = choice && trace.transaction.is_none()
     {
-        trace.count("direct_aggregate_layout_fallbacks", 1);
+        trace.work("direct_aggregate_layout_fallbacks");
         trace.event(
             "aggregate-layout-fallback",
             || serde_json::json!({"reason":reason}),
@@ -696,6 +707,28 @@ mod tests {
         let image = mir6502::generate_output_with_trace(n, 0x3000, cfg, rt, &mut session).unwrap();
         (image, session.events())
     }
+    #[test]
+    fn standalone_aggregate_has_one_competing_build_including_inner_search() {
+        let n = input(SOURCE, true);
+        let config = Mir6502Config {
+            enable_peepholes: true, enable_tiny_constant_fills: true,
+            enable_copy_value_forwarding: true,
+            ..Default::default()
+        };
+        let session = mir6502::trace::Mir6502Trace::default();
+        let mut trace = session.context();
+        trace.transaction = Some(Default::default());
+        trace.planned = true;
+        mir6502::generate_request(&n, 0x3000, &config, crate::runtime::Runtime::Standalone, &trace).unwrap();
+        let w = &session.manifest()["work"];
+        assert_eq!(w["budget_admissions"], 1);
+        assert_eq!(w["materializations"], 2);
+        assert!(w["plan_layout_solves"].as_u64().unwrap() <= 2);
+        assert!(w["byte_encodings"].as_u64().unwrap() <= 2);
+        assert!(w["direct_aggregate_layout_fallbacks"].is_null());
+        assert!(w["direct_aggregate_trials"] == 1 || w["direct_aggregate_declined"] == 1);
+    }
+
     #[test]
     fn one_linked_trial_for_two_assignments() {
         use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
@@ -1088,6 +1121,24 @@ mod tests {
     }
 
     #[test]
+    fn initial_placement_keeps_one_image_for_a_constant_pair() {
+        let mut session = mir6502::trace::Mir6502Trace::default();
+        mir6502::generate_output_with_trace(
+            &input(SOURCE, true),
+            0x3000,
+            &Mir6502Config::optimized(),
+            crate::runtime::Runtime::Standalone,
+            &mut session,
+        )
+        .unwrap();
+        let work = &session.manifest()["work"];
+        assert_eq!(work["zp_verified_images"], 1);
+        assert_eq!(work["materializations"], 1);
+        assert_eq!(work["direct_aggregate_declined"], 1);
+        assert!(work["direct_aggregate_trials"].is_null());
+    }
+
+    #[test]
     fn placed_constant_pair_has_two_stores_and_no_inline_capture() {
         use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
         let n = input(SOURCE, true);
@@ -1097,13 +1148,14 @@ mod tests {
                     optimization_goal: goal,
                     ..Mir6502Config::optimized()
                 };
-                let mut session = mir6502::trace::Mir6502Trace::new(mir6502::trace::TraceOptions {
+                let session = mir6502::trace::Mir6502Trace::new(mir6502::trace::TraceOptions {
                     max_bytes: 1,
                     ..Default::default()
                 });
-                let out =
-                    mir6502::generate_output_with_trace(&n, 0x3000, &cfg, runtime, &mut session)
-                        .unwrap();
+                // Exercise the linked comparison for every goal. Initial ZP
+                // placement does not admit a second aggregate image.
+                let trace = session.context().output_request(runtime, false);
+                let out = mir6502::generate_request(&n, 0x3000, &cfg, runtime, &trace).unwrap();
                 let work = &session.manifest()["work"];
                 assert_eq!(work["direct_aggregate_trials"], 1);
                 assert_eq!(

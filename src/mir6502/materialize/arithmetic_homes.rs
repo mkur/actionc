@@ -3,6 +3,8 @@
 use super::*;
 use crate::mir6502::ir::MirRoutine;
 
+pub(in crate::mir6502) mod scheduled;
+
 pub(in crate::mir6502) struct ArithmeticHomes {
     pub routine: MirRoutine,
     pub setup_writes: BTreeSet<u8>,
@@ -101,7 +103,7 @@ pub(in crate::mir6502) fn plan(
         None => retained.clone(),
     };
     runtime::expose_zero_extended_binary_inputs(&mut routine, config);
-    runtime::fuse_adjacent_divmod(&mut routine, config, layout, &mut linked);
+    runtime::fuse_adjacent_divmod(&mut routine, config, layout, &mut linked, None);
     let widths = collect_routine_temp_widths(&routine);
     for block in &mut routine.blocks {
         let mut ops = Vec::with_capacity(block.ops.len());
@@ -110,7 +112,7 @@ pub(in crate::mir6502) fn plan(
                 carry_in: None, carry_out: MirCarryOut::Ignore, .. }
                 if !value_contains_pointer_cell(left) && !value_contains_pointer_cell(right))
                 && native_word_shift(&op).is_none()
-                && runtime::expand_binary_helper(&op, config, layout, &widths, &linked, &mut ops)
+                && runtime::expand_binary_helper(&op, config, layout, &widths, &linked, &mut ops, None)
                     .is_some()
             {
                 continue;

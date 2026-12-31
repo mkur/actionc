@@ -2,7 +2,7 @@
 use actionc::{
     codegen,
     compiler::Runtime,
-    mir6502::{self, Mir6502Config},
+    mir6502::Mir6502Config,
 };
 use actionc_vm::{CompilerVm, VmRunHooks};
 fn root() -> std::path::PathBuf {
@@ -14,6 +14,9 @@ mod machine;
 #[allow(dead_code)]
 #[path = "support/fixed_point.rs"]
 mod support;
+#[path = "support/pass_images.rs"]
+mod pass_images;
+use pass_images::compile_config;
 struct NoHooks;
 impl VmRunHooks for NoHooks {
     type Error = String;
@@ -41,64 +44,13 @@ fn compile_options(
     across_calls: bool,
     origin: u16,
 ) -> codegen::CodegenOutput {
-    compile_pointer_options(
-        source,
-        runtime,
-        optimized,
-        arguments,
-        bindings,
-        across_calls,
-        true,
-        origin,
-    )
-}
-fn compile_pointer_options(
-    source: &str,
-    runtime: Runtime,
-    optimized: bool,
-    arguments: bool,
-    bindings: bool,
-    across_calls: bool,
-    pointers: bool,
-    origin: u16,
-) -> codegen::CodegenOutput {
-    let mut config = if optimized {
-        Mir6502Config::optimized()
-    } else {
-        Mir6502Config::default()
-    };
+    let mut config = pass_images::preset(optimized);
     config.enable_argument_capture_forwarding = arguments;
     config.enable_pattern_binding_forwarding = bindings;
     config.enable_scalar_capture_call_elision = across_calls;
-    config.enable_scalar_capture_pointer_elision = pointers;
-    compile_config(source, runtime, optimized, config, origin)
+    compile_config(source, runtime, optimized, &config, origin)
 }
 
-fn compile_config(
-    source: &str,
-    runtime: Runtime,
-    optimized: bool,
-    config: Mir6502Config,
-    origin: u16,
-) -> codegen::CodegenOutput {
-    let file = support::Source::new(source);
-    let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
-    let model = actionc::semantic::analyze_with_options(
-        &loaded.program,
-        actionc::semantic::SemanticOptions::modern(),
-    )
-    .unwrap();
-    let raw = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(
-        &loaded.program,
-        &model,
-    ));
-    let nir = if optimized {
-        actionc::nir::optimize_program(&raw).unwrap()
-    } else {
-        raw
-    };
-    mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, runtime).unwrap()
-}
 fn storage(output: &codegen::CodegenOutput, name: &str) -> u16 {
     output
         .map
@@ -232,14 +184,30 @@ fn argument_captures_cross_global_reads_and_keep_code_addresses_and_values() {
 
 #[test]
 fn argument_address_captures_keep_relocations_after_forwarding() {
+    check_argument_address_captures_keep_relocations_after_forwarding(&[Runtime::ActionCart], true);
+}
+
+#[test]
+fn argument_address_captures_keep_relocations_after_forwarding_standalone() {
+    check_argument_address_captures_keep_relocations_after_forwarding(&[Runtime::Standalone], true);
+}
+
+#[test]
+fn standalone_semantics_argument_address_captures_keep_relocations_after_forwarding() {
+    check_argument_address_captures_keep_relocations_after_forwarding(&[Runtime::Standalone], false);
+}
+
+fn check_argument_address_captures_keep_relocations_after_forwarding(runtimes: &[Runtime], check_quality: bool) {
     let source = "TYPE Data=[CARD value]\nData result\nBYTE ARRAY buffer(4)\nPROC Marker()\nRETURN\nData FUNC Make(CARD n)\nData item\nitem.value=n\nRETURN(item)\nPROC CodeAddress()\nresult=Make(CARD(@Marker))\nRETURN\nPROC DataAddress()\nresult=Make(CARD(buffer))\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         // Raw NIR needs capture forwarding; optimized NIR may already fold it.
         for (optimized, origin) in [(false, 0x3000), (true, 0x3200)] {
             let before = compile_options(source, runtime, optimized, false, false, false, origin);
             let after = compile_options(source, runtime, optimized, true, false, true, origin);
-            assert!(after.bytes.len() <= before.bytes.len());
-            if !optimized {
+            if check_quality {
+                assert!(after.bytes.len() <= before.bytes.len());
+            }
+            if check_quality && !optimized {
                 assert!(after.bytes.len() < before.bytes.len());
             }
             for output in [before, after] {
@@ -261,41 +229,57 @@ fn argument_address_captures_keep_relocations_after_forwarding() {
 
 #[test]
 fn argument_captures_keep_order_when_later_arguments_change_the_source() {
+    check_argument_captures_keep_order_when_later_arguments_change_the_source(&[Runtime::ActionCart], true);
+}
+
+#[test]
+fn argument_captures_keep_order_when_later_arguments_change_the_source_standalone() {
+    check_argument_captures_keep_order_when_later_arguments_change_the_source(&[Runtime::Standalone], true);
+}
+
+#[test]
+fn standalone_semantics_argument_captures_keep_order_when_later_arguments_change_the_source() {
+    check_argument_captures_keep_order_when_later_arguments_change_the_source(&[Runtime::Standalone], false);
+}
+
+fn check_argument_captures_keep_order_when_later_arguments_change_the_source(runtimes: &[Runtime], check_quality: bool) {
     let source = "TYPE Pair=[CARD first BYTE second]\nPair result\nCARD number\nCARD FUNC Change()\nnumber=999\nRETURN(7)\nPair FUNC Make(CARD n BYTE b)\nPair item\nitem.first=n\nitem.second=b\nRETURN(item)\nPROC Plain()\nresult=Make(number,42)\nRETURN\nPROC Nested()\nresult=Make(number,Change())\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for optimized in [false, true] {
             let off = compile(source, runtime, optimized, false, false);
             let on = compile(source, runtime, optimized, true, false);
-            // Holding placement fixed measures scalar forwarding itself.
-            // Copy forwarding preserves the placement checkpoint, whereas
-            // deleting scalar stores can invalidate it. Test both complete
-            // pipelines below and check the placement cost independently.
-            let fixed = |arguments| {
-                let config = Mir6502Config {
-                    enable_argument_capture_forwarding: arguments,
-                    enable_pattern_binding_forwarding: false,
-                    enable_scalar_capture_call_elision: true,
-                    enable_scalar_capture_pointer_elision: true,
-                    enable_parameter_home_selection: false,
-                    ..Mir6502Config::optimized()
+            if check_quality {
+                // Holding placement fixed measures scalar forwarding itself.
+                // Copy forwarding preserves the placement checkpoint, whereas
+                // deleting scalar stores can invalidate it. Test both complete
+                // pipelines below and check the placement cost independently.
+                let fixed = |arguments| {
+                    let config = Mir6502Config {
+                        enable_argument_capture_forwarding: arguments,
+                        enable_pattern_binding_forwarding: false,
+                        enable_scalar_capture_call_elision: true,
+                        enable_scalar_capture_pointer_elision: true,
+                        enable_parameter_home_selection: false,
+                        ..Mir6502Config::optimized()
+                    };
+                    compile_config(source, runtime, true, &config, 0x3000)
+                        .bytes
+                        .len()
                 };
-                compile_config(source, runtime, true, config, 0x3000)
-                    .bytes
-                    .len()
-            };
-            let (before, after) = if optimized {
-                let before = fixed(false);
-                let after = fixed(true);
-                assert!(off.bytes.len() <= before);
-                assert!(on.bytes.len() <= after);
-                (before, after)
-            } else {
-                (off.bytes.len(), on.bytes.len())
-            };
-            assert!(
-                after < before,
-                "argument optimization must save bytes: {runtime:?} {optimized}: {before} -> {after}"
-            );
+                let (before, after) = if optimized {
+                    let before = fixed(false);
+                    let after = fixed(true);
+                    assert!(off.bytes.len() <= before);
+                    assert!(on.bytes.len() <= after);
+                    (before, after)
+                } else {
+                    (off.bytes.len(), on.bytes.len())
+                };
+                assert!(
+                    after < before,
+                    "argument optimization must save bytes: {runtime:?} {optimized}: {before} -> {after}"
+                );
+            }
             // Exercise CRLF through the actual source/include parser.
             let crlf = compile(
                 &source.replace('\n', "\r\n"),
@@ -453,32 +437,16 @@ fn bounded_pointer_calls_preserve_reads_writes_results_and_neighboring_bytes() {
     let source = "TYPE Data=[BYTE n BYTE b]\nData result\nBYTE first,second\nPROC Put(BYTE ARRAY p)\np(0)=first\np(1)=second\nRETURN\nData FUNC Make(BYTE ARRAY p)\nData item\nitem.n=p(0)\nitem.b=p(1)\nRETURN(item)\nPROC Run()\nBYTE ARRAY local(4)\nlocal(2)=165\nlocal(3)=90\nPut(local)\nresult=Make(local)\nRETURN\nPROC Main()\nRETURN\n";
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for (optimized, origin) in [(false, 0x3000), (true, 0x32F0)] {
-            let before = compile_pointer_options(
-                source, runtime, optimized, true, true, true, false, origin,
-            );
-            let after =
-                compile_pointer_options(source, runtime, optimized, true, true, true, true, origin);
+            let images = pass_images::compare(source, runtime, optimized, origin, |config| {
+                config.enable_scalar_capture_pointer_elision = false;
+            });
             assert!(
-                after.bytes.len() < before.bytes.len(),
+                images.after.bytes.len() < images.before.bytes.len(),
                 "{runtime:?}, optimized={optimized}: {} -> {}",
-                before.bytes.len(),
-                after.bytes.len()
+                images.before.bytes.len(),
+                images.after.bytes.len()
             );
-            let crlf = compile_pointer_options(
-                &source.replace('\n', "\r\n"),
-                runtime,
-                optimized,
-                true,
-                true,
-                true,
-                true,
-                origin,
-            );
-            assert_eq!(
-                codegen::format_load_file(&after),
-                codegen::format_load_file(&crlf)
-            );
-            for output in [before, after] {
+            for output in images.outputs() {
                 let mut vm = load(&output, runtime);
                 for (first, second) in [(0, 255), (128, 127), (255, 0), (17, 29), (0, 0)] {
                     vm.bus_mut()
@@ -515,16 +483,14 @@ fn bounded_scalar_results_preserve_numeric_capture_bytes() {
     let source = "TYPE Data=[CARD n BYTE b]\nData result\nCARD number\nBYTE ARRAY buffer(2)\nBYTE FUNC Peek()\nBYTE POINTER p\np=buffer\nRETURN(p^)\nData FUNC Make(CARD n)\nData item\nitem.n=n\nitem.b=Peek()\nRETURN(item)\nPROC Run()\nresult=Make(number)\nRETURN\nPROC Main()\nRETURN\n";
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for (optimized, origin) in [(false, 0x3000), (true, 0x32F0)] {
-            let before = compile_pointer_options(
-                source, runtime, optimized, true, true, true, false, origin,
-            );
-            let after =
-                compile_pointer_options(source, runtime, optimized, true, true, true, true, origin);
-            assert!(after.bytes.len() <= before.bytes.len());
+            let images = pass_images::compare(source, runtime, optimized, origin, |config| {
+                config.enable_scalar_capture_pointer_elision = false;
+            });
+            assert!(images.after.bytes.len() <= images.before.bytes.len());
             if optimized {
-                assert!(after.bytes.len() < before.bytes.len());
+                assert!(images.after.bytes.len() < images.before.bytes.len());
             }
-            for output in [before, after] {
+            for output in images.outputs() {
                 let mut vm = load(&output, runtime);
                 for (number, byte) in [
                     (0u16, 255),

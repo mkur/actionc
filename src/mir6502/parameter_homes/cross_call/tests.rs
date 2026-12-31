@@ -23,6 +23,39 @@ fn programs(source: &str) -> (MirProgram, MirProgram) {
 }
 
 #[test]
+fn standalone_program_pool_reserves_late_legacy_uses_before_sharing() {
+    let source = "BYTE a0=$A0,a1=$A1,a2=$A2,a3=$A3
+        CARD FUNC First(CARD x) x==+1 RETURN(x)
+        CARD FUNC Second(CARD x) x==+2 RETURN(x)
+        CARD FUNC Hold(CARD keep) First(1) Second(2) RETURN(keep+1)
+        CARD FUNC Gone(CARD x) x==+1 Second(x) RETURN(7)
+        PROC Legacy() CARD saved=$E3 [$A5 $E0 $85 $E2] RETURN
+        PROC Main() Legacy() Hold(1) Gone(2) RETURN";
+    let mut input = mir::lower_program(&nir(source)).unwrap();
+    let config = mir::Mir6502Config::optimized();
+    let selected = mir::materialize_program_with_origin_and_runtime(
+        input.clone(), &Default::default(), 0x3000, crate::runtime::Runtime::Standalone,
+    ).unwrap();
+    for _ in 0..2 {
+        let pool = Pool::shared(&input, &Trace::disabled());
+        let propose = |shared| inventory::joint_candidate(
+            &input, &selected, None, &config, &config, &Default::default(), 0x3000, &Trace::disabled(), shared,
+        ).unwrap();
+        let proposal = propose(Some(&pool));
+        assert_eq!(proposal, propose(None));
+        let bytes = |name| proposal.routines.iter().find(|r| r.name == name).unwrap()
+            .frame.resident_bytes().into_iter().map(|(_, slot)| slot.0).collect::<Vec<_>>();
+        // E1 is free, but cannot hold a word. Both siblings can use E5/E6.
+        assert_eq!(bytes("First"), [0xe5, 0xe6]);
+        assert_eq!(bytes("Second"), bytes("First"));
+        assert_eq!(bytes("Hold"), [0xe7, 0xe8]);
+        // The last use of x supplies the argument. Its lifetime ends at the call.
+        assert_eq!(bytes("Gone"), bytes("Second"));
+        input.routines.reverse();
+    }
+}
+
+#[test]
 fn live_caller_byte_avoids_the_outgoing_fourth_argument_lane() {
     let source = "BYTE a0=$A0,a1=$A1,a2=$A2
 ;@actionc reviewed-6502 1111111111111111
@@ -632,5 +665,35 @@ fn repeated_indexed_store_checks_the_same_reload_in_planning_and_verification() 
         }]);
         let result = mir::materialize_program(input, &Default::default());
         assert_eq!(result.is_ok(), blocker.is_none(), "{base} {args} {:?}", result.err());
+    }
+}
+
+#[test]
+fn standalone_program_pool_diamond_protects_the_second_lane_across_a_second_call() {
+    let source = "BYTE a0=$A0,a1=$A1,a2=$A2,a3=$A3
+        PROC Bottom() RETURN
+        PROC Left() Bottom() RETURN
+        PROC Right() Bottom() RETURN
+        CARD FUNC Hold(CARD keep) Left() Right() RETURN(keep+1)
+        PROC Legacy() BYTE ARRAY pinned(5)=$E0 RETURN
+        PROC Main() Legacy() Hold(1) RETURN";
+    let input = mir::lower_program(&nir(source)).unwrap();
+    let mut selected = mir::materialize_program_with_origin_and_runtime(
+        input.clone(), &Default::default(), 0x3000, crate::runtime::Runtime::Standalone,
+    ).unwrap();
+    let trace = Trace::disabled();
+    let pool = Pool::shared(&input, &trace);
+    let config = mir::Mir6502Config::optimized();
+    for (name, byte, expected) in [("Bottom", 0xe6, 0xe7), ("Right", 0xe8, 0xe9), ("Hold", 0xea, 0xeb)] {
+        let frame = &mut selected.routines.iter_mut().find(|r| r.name == name).unwrap().frame;
+        let slot = MirZpSlot(0);
+        frame.virtual_zero_page.push(slot);
+        frame.zero_page_allocations.push(MirZpAllocation { slot, start: MirFixedZpSlot(byte), size: 1 });
+        let chosen = inventory::joint_candidate(
+            &input, &selected, None, &config, &config, &Default::default(), 0x3000, &trace, Some(&pool),
+        ).unwrap();
+        let hold = chosen.routines.iter().find(|r| r.name == "Hold").unwrap();
+        let slots: Vec<_> = hold.frame.resident_bytes().iter().map(|(_, s)| s.0).collect();
+        assert_eq!(slots, [expected, expected + 1]);
     }
 }

@@ -1983,7 +1983,8 @@ fn a_live_byte_can_use_zero_page_across_reviewed_atari_io() {
             ("", "number=InputC()", false, false),
             (install.as_str(), "number=InputCD(3)", false, true),
             ("", "Print($0080)", true, false),
-            ("", "Print($3000)", true, false),
+            // Only a move has a prior inline address in the printed range.
+            ("", "Print($3000)", true, runtime == Runtime::Standalone),
             ("vec=replacement", "PutE()", true, false),
         ] {
             let src = format!(
@@ -1997,29 +1998,29 @@ fn a_live_byte_can_use_zero_page_across_reviewed_atari_io() {
                 initial_error_handler_exits: initial_exits,
                 ..Mir6502Config::optimized()
             };
-            let output = generate_output_with_config_and_runtime(
-                &checked_nir(&src),
-                0x3000,
-                &config,
-                runtime,
-            )
-            .unwrap();
-            let keep = output
-                .map
-                .storage_symbols
-                .iter()
-                .find(|s| {
+            let nir = checked_nir(&src);
+            let output = generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
+                .unwrap();
+            let keep_address = |out: &crate::codegen::CodegenOutput| {
+                out.map.storage_symbols.iter().find(|s| {
                     s.name == "keep"
                         && s.scope == crate::codegen::CodegenSymbolScope::Routine("Across".into())
-                })
-                .unwrap();
+                }).unwrap().address
+            };
+            let keep = keep_address(&output);
             assert_eq!(
-                keep.address < 256,
+                keep < 256,
                 safe,
-                "{runtime:?} {setup} {call} {initial_exits}: {keep:?}"
+                "{runtime:?} {setup} {call} {initial_exits}: ${keep:04X}"
             );
             if !setup.is_empty() && safe {
-                assert!(![0xe0, 0xe1].contains(&keep.address));
+                assert!(![0xe0, 0xe1].contains(&keep));
+            }
+            if call == "Print($3000)" && runtime == Runtime::Standalone {
+                let trace = crate::mir6502::trace::Trace::disabled().output_request(runtime, false);
+                let moved = crate::mir6502::generate_request(&nir, 0x3000, &config, runtime, &trace)
+                    .unwrap();
+                assert!(keep_address(&moved) >= 256);
             }
         }
     }

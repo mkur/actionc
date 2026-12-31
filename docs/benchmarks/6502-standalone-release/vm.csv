@@ -1,0 +1,65 @@
+case,goal,metric,main,default,scheduled,delta,state
+tn-standalone,O2,InitPanels,639458,639458,639458,0,10
+tn-standalone,O2,SwapWin 1,874,874,874,0,
+tn-standalone,O2,SwapWin 2,874,874,874,0,
+tn-standalone,O2,Copy 1,35791,35791,35791,0,
+tn-standalone,O2,Copy 2,234339,234339,234339,0,
+tn-standalone,O2,density 4 [53],4142,4142,4142,0,
+tn-standalone,O2,density 0 [37],4690,4690,4690,0,
+tn-standalone,O2,density 2 [44],3757,3757,3757,0,
+tn-standalone,O2,density 3 [9B],3953,3953,3953,0,
+tn-standalone,O2,density 1 [1B],3677,3677,3677,0,
+tn-standalone,O2,"density 0 [3F, 2A, 9B]",6393,6393,6393,0,
+tn-standalone,O2,"density 4 [1E, 3F, 44]",8157,8157,8157,0,
+tn-standalone,O2,delcancel 1 [44],2885,2885,2885,0,
+tn-standalone,O2,"delcancel 1 [3F, 9B]",3434,3434,3434,0,
+tn-standalone,O2,"density 0 [2B, 2A, 9B]",5343,5343,5343,0,
+tn-standalone,O2,"density 4 [1F, 2B, 9B]",6440,6440,6440,0,
+tn-standalone,O2,"density 1 [1F, 1E, 1B]",7230,7230,7230,0,
+tn-standalone,O2,PopUp total,60101,60101,60101,0,
+tn-standalone,Os,InitPanels,702616,702616,702616,0,10
+tn-standalone,Os,SwapWin 1,898,898,898,0,
+tn-standalone,Os,SwapWin 2,898,898,898,0,
+tn-standalone,Os,Copy 1,38810,38810,38810,0,
+tn-standalone,Os,Copy 2,261454,261454,261454,0,
+tn-standalone,Os,density 4 [53],4271,4271,4271,0,
+tn-standalone,Os,density 0 [37],4819,4819,4819,0,
+tn-standalone,Os,density 2 [44],3844,3844,3844,0,
+tn-standalone,Os,density 3 [9B],4029,4029,4029,0,
+tn-standalone,Os,density 1 [1B],3753,3753,3753,0,
+tn-standalone,Os,"density 0 [3F, 2A, 9B]",6539,6539,6539,0,
+tn-standalone,Os,"density 4 [1E, 3F, 44]",8356,8356,8356,0,
+tn-standalone,Os,delcancel 1 [44],3014,3014,3014,0,
+tn-standalone,Os,"delcancel 1 [3F, 9B]",3524,3524,3524,0,
+tn-standalone,Os,"density 0 [2B, 2A, 9B]",5475,5475,5475,0,
+tn-standalone,Os,"density 4 [1F, 2B, 9B]",6572,6572,6572,0,
+tn-standalone,Os,"density 1 [1F, 1E, 1B]",7418,7418,7418,0,
+tn-standalone,Os,PopUp total,61614,61614,61614,0,
+robot-full,O2,play,3669,3669,3659,-10,"[4, 109, 10, 4]"
+robot-full,O2,draw,9206,9206,9206,0,
+robot-full,O2,PLAY.Walk phase=0 stick=0 fire=0 tile=22,250,250,250,0,"(1, 0)"
+robot-full,O2,PLAY.Walk phase=0 stick=0 fire=1 tile=22,256,256,256,0,"(2, 31)"
+robot-full,O2,PLAY.Walk phase=0 stick=1 fire=0 tile=22,427,427,427,0,"(4, 0)"
+robot-full,O2,PLAY.Jump phase=8 stick=0 fire=0 tile=22,147,147,147,0,"(2, 7)"
+robot-full,O2,PLAY.Jump phase=8 stick=0 fire=0 tile=17,132,132,132,0,"(1, 8)"
+robot-full,O2,PLAY.Jump phase=25 stick=0 fire=0 tile=17,79,79,79,0,"(2, 24)"
+robot-full,Os,play,3679,3679,3669,-10,"[4, 109, 10, 4]"
+robot-full,Os,draw,9196,9196,9196,0,
+robot-full,Os,PLAY.Walk phase=0 stick=0 fire=0 tile=22,252,252,252,0,"(1, 0)"
+robot-full,Os,PLAY.Walk phase=0 stick=0 fire=1 tile=22,258,258,258,0,"(2, 31)"
+robot-full,Os,PLAY.Walk phase=0 stick=1 fire=0 tile=22,432,432,432,0,"(4, 0)"
+robot-full,Os,PLAY.Jump phase=8 stick=0 fire=0 tile=22,128,128,150,22,"(2, 7)"
+robot-full,Os,PLAY.Jump phase=8 stick=0 fire=0 tile=17,110,110,135,25,"(1, 8)"
+robot-full,Os,PLAY.Jump phase=25 stick=0 fire=0 tile=17,74,74,79,5,"(2, 24)"
+robot-standalone,O2,actors=false play,175922,175922,175474,-448,
+robot-standalone,O2,actors=false draw,119266,119266,119266,0,
+robot-standalone,O2,actors=false peak,6493,6493,6486,-7,
+robot-standalone,O2,actors=true play,220937,220937,220393,-544,
+robot-standalone,O2,actors=true draw,482875,482875,481697,-1178,
+robot-standalone,O2,actors=true peak,12203,12203,12172,-31,
+robot-standalone,Os,actors=false play,176546,176546,176290,-256,
+robot-standalone,Os,actors=false draw,119266,119266,119266,0,
+robot-standalone,Os,actors=false peak,6499,6499,6495,-4,
+robot-standalone,Os,actors=true play,221625,221625,221273,-352,
+robot-standalone,Os,actors=true draw,480721,480721,480721,0,
+robot-standalone,Os,actors=true peak,12178,12178,12168,-10,

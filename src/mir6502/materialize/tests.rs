@@ -24266,6 +24266,8 @@ fn call_arg_expr_stages_pointer_byte_offset_chain_in_canonical_action_homes() {
     let program = empty_test_program();
     let layout = MaterializeLayout::new(&program, 0x3000);
     let ops = pointer_byte_offset_mixed_call_ops(false);
+    let (call, before) = ops.split_last().unwrap();
+    assert!(!direct_action_call_setup(before, call));
     let mut helpers = Vec::new();
     let mut out = Vec::new();
 
@@ -25588,3 +25590,175 @@ mod callee_entry_flags_measurements;
 
 #[path = "argument_x_bitwise_measurements.rs"]
 mod argument_x_bitwise_measurements;
+
+#[test]
+fn standalone_callee_first_branch_storage() {
+    let eligible = |r: &MirRoutine, enabled| branch_storage::plan(r, enabled).flags;
+    use crate::mir6502::{lower_program, selection::transaction_tests::source};
+
+    let mut r = lower_program(&source("PROC Main() RETURN")).unwrap().routines.remove(0);
+    r.frame.spills = vec![MirSpillId(0)];
+    for (op, k, test) in [
+        (MirCompareOp::Eq, 1, MirFlagTest::ZSet),
+        (MirCompareOp::Ne, 0, MirFlagTest::ZClear),
+        (MirCompareOp::Lt, 2, MirFlagTest::CClear),
+        (MirCompareOp::Ge, 255, MirFlagTest::CSet),
+        (MirCompareOp::Le, 254, MirFlagTest::CClear),
+        (MirCompareOp::Gt, 254, MirFlagTest::CSet),
+    ] {
+        r.blocks = byte_constant_compare_blocks(op, k);
+        assert!(eligible(&r, false).is_empty());
+        assert_eq!(eligible(&r, true).len(), 1);
+        let b = &r.blocks[0];
+        let (flag, rewrite) = temps::compare_temp_branch_plan(&b.ops[0], MirTempId(0)).unwrap();
+        assert_eq!(flag, test);
+        if matches!(op, MirCompareOp::Le | MirCompareOp::Gt) {
+            assert!(matches!(rewrite, Some((_, MirValue::ConstU8(255)))));
+            r.blocks = byte_constant_compare_blocks(op, 255);
+            assert!(eligible(&r, true).is_empty());
+        }
+    }
+
+    r.blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 0);
+    if let MirOp::Compare { right, .. } = &mut r.blocks[0].ops[0] {
+        *right = MirValue::PointerCell(MirMem::Absolute(0x680));
+    }
+    assert_eq!(eligible(&r, true).len(), 1);
+    let load = |src| MirOp::Load {
+        src: MirAddr::Direct(src), dst: MirDef::Reg(MirReg::X), width: MirWidth::Byte,
+    };
+    for case in 0..8 {
+        let mut bad = r.clone();
+        let other = bad.blocks[0].ops[0].clone();
+        match case {
+            0 => bad.blocks[1].ops.push(other),
+            1 => bad.blocks[2].ops.push(MirOp::Store {
+                dst: MirAddr::Direct(MirMem::Absolute(0x690)),
+                src: MirValue::Def(MirDef::VTempByte { id: MirTempId(0), byte: 1 }),
+                width: MirWidth::Byte,
+            }),
+            2 => bad.blocks[1].ops.push(load(MirMem::Spill { id: MirSpillId(0), offset: 0 })),
+            3 => bad.blocks[0].ops.push(load(MirMem::Absolute(0x690))),
+            4 => if let MirOp::Compare { signed, .. } = &mut bad.blocks[0].ops[0] {
+                *signed = true;
+            },
+            5 => if let MirOp::Compare { width, .. } = &mut bad.blocks[0].ops[0] {
+                *width = MirWidth::Word;
+            },
+            6 => {
+                let ptr = |addr| MirAddressConsumer::IndirectIndexedY(
+                    MirPointerPair::Fixed { lo: MirFixedZpSlot(addr) });
+                bad.blocks[0].ops[0] = MirOp::CompareIndirectBytes {
+                    dst: MirCondDest::Temp(MirTempId(0)), op: MirCompareOp::Eq,
+                    left: ptr(0xe0), right: ptr(0xe2), offset: 0, signed: false,
+                };
+            }
+            _ => bad.frame.spills.clear(),
+        }
+        assert!(eligible(&bad, true).is_empty(), "case {case}");
+    }
+}
+
+#[test]
+fn standalone_callee_first_branch_spill_budget() {
+    use crate::mir6502::{lower_program, selection::transaction_tests::source};
+    let mut r = lower_program(&source("PROC Main() RETURN"))
+        .unwrap()
+        .routines
+        .remove(0);
+    r.blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 1);
+    r.frame.spills = vec![MirSpillId(0)];
+    let spill = MirMem::Spill {
+        id: MirSpillId(0),
+        offset: 0,
+    };
+    let check = |r: &MirRoutine, enabled, flags, count| {
+        let plan = branch_storage::plan(r, enabled);
+        assert_eq!(plan.flags.len(), flags);
+        assert_eq!(plan.remaining_spills, count);
+        let mut selected = r.clone();
+        branch_storage::select_reference(&mut selected, enabled);
+        spills::prune_unused_spills(&mut selected);
+        assert_eq!(selected.frame.spills.len(), count);
+        let reserved = |source: &[MirFixedZpSlot]| {
+            zp::spill_reservations(&r.frame, source, plan.remaining_spills).collect::<Vec<_>>()
+        };
+        let pool: Vec<_> = (0xe0..=0xef).map(MirFixedZpSlot).collect();
+        assert!(reserved(&pool).is_empty());
+        assert_eq!(reserved(&pool[..15]), vec![0xef; count]);
+    };
+    check(&r, false, 0, 1);
+    check(&r, true, 1, 0);
+
+    // The logical comparison can stay in flags even if a different store
+    // still needs the spill. Taking its address also retains the slot.
+    r.blocks[1].ops.push(MirOp::Store {
+        dst: MirAddr::Direct(spill.clone()),
+        src: MirValue::ConstU8(7),
+        width: MirWidth::Byte,
+    });
+    check(&r, true, 1, 1);
+    r.blocks[1].ops[0] = MirOp::Move {
+        dst: MirDef::Reg(MirReg::X),
+        src: MirValue::StorageAddrByte {
+            mem: spill,
+            byte: 0,
+        },
+        width: MirWidth::Byte,
+    };
+    check(&r, true, 0, 1);
+    r.blocks[1].ops.clear();
+    r.frame.spills.push(MirSpillId(0));
+    assert_eq!(branch_storage::plan(&r, true).remaining_spills, 2);
+}
+
+#[test]
+fn standalone_callee_first_branch_exit_writes() {
+    use crate::mir6502::{
+        analysis::known_callees::MirKnownMemoryWrites,
+        lower_program,
+        selection::{interface::compiled::Published, transaction_tests::source},
+    };
+    let n = source(
+        "BYTE output=$680 PROC Leaf() output=1 RETURN
+         PROC Left() Leaf() RETURN PROC Right() Leaf() RETURN
+         PROC Main() Left() Right() RETURN",
+    );
+    let mut p = lower_program(&n).unwrap();
+    let leaf = &mut p.routines[0];
+    leaf.blocks = byte_constant_compare_blocks(MirCompareOp::Gt, 254);
+    leaf.frame.spills = vec![MirSpillId(0)];
+    let byte = MirMem::FixedZeroPage(MirFixedZpSlot(0xe4));
+    leaf.blocks[1].ops.push(MirOp::Store {
+        dst: MirAddr::Direct(byte.clone()),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    });
+    // If the caller is visited before its child, it cannot publish the
+    // smaller budget even for an otherwise eligible comparison.
+    let mut open = p.clone();
+    let call = open.routines[1].blocks.iter().flat_map(|b| &b.ops)
+        .find(|op| matches!(op, MirOp::Call { .. })).unwrap().clone();
+    open.routines[1].blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 1);
+    open.routines[1].blocks[1].ops.push(call);
+    open.routines[1].frame.spills = vec![MirSpillId(0)];
+    assert_eq!(branch_storage::plan(&open.routines[1], true).remaining_spills, 0);
+    let mut early = Published::new(&open, 0x3000, true);
+    assert_eq!(early.publish(&open, 1, &trace::Trace::disabled()), 1);
+    assert!(early.exits.get(open.routines[1].id).is_none());
+
+    let check = |p: &MirProgram, enabled, expected| {
+        let mut compiled = Published::new(p, 0x3000, enabled);
+        for (i, r) in p.routines.iter().enumerate() {
+            let count = compiled.publish(p, i, &trace::Trace::disabled());
+            assert_eq!(count, usize::from(i == 0 && !enabled));
+            assert_eq!(compiled.exits.get(r.id).unwrap().writes(), &expected, "{}", r.name);
+        }
+        compiled.check(p);
+    };
+    check(&p, false, MirKnownMemoryWrites::Unknown);
+    check(&p, true, MirKnownMemoryWrites::Exact(vec![byte]));
+    let effects = p.routines[0].effects.clone();
+    p.routines[0].blocks[2].ops.push(MirOp::Barrier { effects });
+    check(&p, true, MirKnownMemoryWrites::Unknown);
+}

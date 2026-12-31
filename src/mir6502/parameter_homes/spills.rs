@@ -35,6 +35,52 @@ fn discover(program: &MirProgram, multiple: bool) -> Vec<Placement> {
 }
 
 pub(in crate::mir6502) fn discover_at(program: &MirProgram, multiple: bool, origin: u16) -> Vec<Placement> {
+    discover_with_pool(program, multiple, origin, None)
+}
+
+// Physical IDs and helper contracts become final in the shared core tail.
+// Reject routines without an edge-live byte before constructing call contexts.
+// Implicit call inputs add fixed lanes only, never logical spill uses.
+pub(super) fn scheduled(
+    program: &MirProgram, multiple: bool, origin: u16, pool: &Pool,
+) -> Vec<Placement> {
+    if pool.missing.is_some() {
+        return Vec::new();
+    }
+    let candidate = program.routines.iter().any(|r| {
+        if r.abi != MirRoutineAbi::Action || r.frame.spills.is_empty() {
+            return false;
+        }
+        let count = r.blocks.iter().flat_map(|b| &b.ops)
+            .filter(|op| matches!(op, MirOp::Call { .. })).count();
+        if count == 0 || (!multiple && count > 1) {
+            return false;
+        }
+        let Ok(cfg) = MirCfg::from_routine(r) else { return false };
+        let live = MirHomeLiveness::analyze(r, &cfg);
+        r.blocks.iter().any(|b| live.live_out(b.id).is_some_and(|set|
+            set.iter().any(|h| matches!(h, MirHomeByte::Spill { offset: 0, .. }))))
+    });
+    if !candidate {
+        return Vec::new();
+    }
+    // The ordered route freezes the named lanes and promises a distinct
+    // scratch lane to each physical spill. Never displace a named home.
+    let mut occupied = BTreeSet::new();
+    for r in &program.routines {
+        for slot in &r.frame.named_zp_reservations {
+            occupied.insert((r.id, slot.0));
+        }
+    }
+    discover_with_pool(program, multiple, origin, Some(pool)).into_iter()
+        .filter(|h| occupied.insert((h.owner, h.fixed.0))).collect()
+}
+
+pub(in crate::mir6502) fn discover_with_pool(
+    program: &MirProgram, multiple: bool, origin: u16, pool: Option<&Pool>,
+) -> Vec<Placement> {
+    // Expanded code may introduce additional operands. The provider exception
+    // for named homes does not authorize spills in those bytes.
     // A known missing inventory must not invalidate unrelated source-home
     // candidates in the shared batch. Decodable symbolic operands may wait for layout.
     let Ok(observations) = physical::numeric_observations(program, None) else {
@@ -42,6 +88,9 @@ pub(in crate::mir6502) fn discover_at(program: &MirProgram, multiple: bool, orig
     };
     let mut calls = ResidenceCalls::at_origin(program, MirCalleeEntryStage::ActualEntry, origin);
     let mut contexts = Contexts::new(program, &mut calls);
+    if let Some(pool) = pool {
+        contexts.reserved.extend(pool.slots());
+    }
     contexts.reserved.extend((0xe0..=0xef).filter(|&byte| observations.iter().any(|&(start, bytes)|
         u16::from(byte).wrapping_sub(start) < bytes)));
     let ownership = StorageOwnership::new(program);
@@ -57,7 +106,13 @@ pub(in crate::mir6502) fn discover_at(program: &MirProgram, multiple: bool, orig
             continue;
         };
         if !contexts.frames.contains_key(&r.id) { continue; }
-        let mut used = super::source_zero_page(program, r);
+        let mut used = if pool.is_some() {
+            let mut local = BTreeSet::new();
+            super::reserve_routine_bytes(r, &mut local, false);
+            local
+        } else {
+            super::source_zero_page(program, r)
+        };
         used.extend(r.frame.fixed_zero_page.iter().filter(|s| !r.frame.named_zp_reservations.contains(s)).map(|s| s.0));
         for a in &r.frame.zero_page_allocations {
             used.extend((0..a.size).map(|i| a.start.0.wrapping_add(i)));
@@ -127,6 +182,13 @@ pub(in crate::mir6502) fn place_at(
     trace: &super::super::trace::Trace,
 ) -> Vec<Placement> {
     let placements = discover_at(program, multiple, origin);
+    install(program, &placements, trace);
+    placements
+}
+
+pub(in crate::mir6502) fn install(
+    program: &mut MirProgram, placements: &[Placement], trace: &super::super::trace::Trace,
+) {
     for r in &mut program.routines {
         let homes: Vec<_> = placements.iter().filter(|p| p.owner == r.id).collect();
         if homes.is_empty() {
@@ -155,7 +217,6 @@ pub(in crate::mir6502) fn place_at(
         }
         remapping::prune_unused_spills_traced(r, trace);
     }
-    placements
 }
 
 /// Recheck against the final candidate, including late scratch selection and
@@ -176,9 +237,19 @@ pub(in crate::mir6502) fn verify_at(
         (&old.program, &old.memory),
         (&new.program, &new.memory),
     ])?;
-    let mut calls = ResidenceCalls::at_origin(&new.program, MirCalleeEntryStage::ActualEntry, origin);
-    let contexts = Contexts::new(&new.program, &mut calls);
-    let ownership = StorageOwnership::new(&new.program);
+    verify_current(homes, &new.program, &new.memory, origin, &observations, Some((old, fallback)))
+}
+
+// Initial private spills never had an inline address. Relocations must
+// additionally protect both previous inventories, even after recoloring.
+pub(super) fn verify_current(
+    homes: &[Placement], program: &MirProgram, memory: &MirPhysicalMemory,
+    origin: u16, observations: &[(u16, u16)],
+    previous: Option<(&Executable, &Executable)>,
+) -> Result<(), Vec<MirDiagnostic>> {
+    let mut calls = ResidenceCalls::at_origin(program, MirCalleeEntryStage::ActualEntry, origin);
+    let contexts = Contexts::new(program, &mut calls);
+    let ownership = StorageOwnership::new(program);
     let mut hazards = BTreeMap::new();
     for p in homes {
         let bad = |reason| {
@@ -188,8 +259,7 @@ pub(in crate::mir6502) fn verify_at(
                 message: format!("cross-call spill residence: {reason}"),
             }]
         };
-        let r = new
-            .program
+        let r = program
             .routines
             .iter()
             .find(|r| r.id == p.owner)
@@ -202,53 +272,55 @@ pub(in crate::mir6502) fn verify_at(
         {
             return Err(bad("changed allocation"));
         }
-        let old_addr = old
-            .memory
-            .address(
-                p.owner,
-                &MirMem::Spill {
-                    id: p.spill,
-                    offset: 0,
-                },
-            )
-            .ok_or_else(|| bad("missing original address"))?;
         let address = u16::from(p.fixed.0);
-        // Core coloring may differ from the accepted executable. Protect every
-        // old inline spill of this caller instead of guessing an ID correspondence.
-        let previous = fallback
-            .program
-            .routines
-            .iter()
-            .find(|r| r.id == p.owner)
-            .ok_or_else(|| bad("missing previous caller"))?;
-        for spill in &previous.frame.spills {
-            let byte = fallback
+        if !contexts.source_allows(memory, p.fixed.0)
+            || observations.iter().any(|&(start, bytes)| address.wrapping_sub(start) < bytes)
+        {
+            return Err(bad("explicit observation overlaps proposed home"));
+        }
+        if let Some((old, fallback)) = previous {
+            let old_addr = old
                 .memory
                 .address(
                     p.owner,
                     &MirMem::Spill {
-                        id: *spill,
+                        id: p.spill,
                         offset: 0,
                     },
                 )
-                .ok_or_else(|| bad("missing previous spill address"))?;
-            if !fallback.memory.source_storage_disjoint(byte)
-                || observations
-                    .iter()
-                    .any(|&(start, bytes)| byte.wrapping_sub(start) < bytes)
-            {
-                return Err(bad("explicit observation overlaps previous inline storage"));
+                .ok_or_else(|| bad("missing original address"))?;
+            // Core coloring may differ from the accepted executable. Protect every
+            // old inline spill of this caller instead of guessing an ID correspondence.
+            let previous = fallback
+                .program
+                .routines
+                .iter()
+                .find(|r| r.id == p.owner)
+                .ok_or_else(|| bad("missing previous caller"))?;
+            for spill in &previous.frame.spills {
+                let byte = fallback
+                    .memory
+                    .address(
+                        p.owner,
+                        &MirMem::Spill {
+                            id: *spill,
+                            offset: 0,
+                        },
+                    )
+                    .ok_or_else(|| bad("missing previous spill address"))?;
+                if !fallback.memory.source_storage_disjoint(byte)
+                    || observations
+                        .iter()
+                        .any(|&(start, bytes)| byte.wrapping_sub(start) < bytes)
+                {
+                    return Err(bad("explicit observation overlaps previous inline storage"));
+                }
             }
-        }
-        if !old.memory.source_storage_disjoint(old_addr)
-            || !contexts.source_allows(&new.memory, p.fixed.0)
-            || observations.iter().any(|&(start, bytes)| {
-                [old_addr, address]
-                    .iter()
-                    .any(|a| a.wrapping_sub(start) < bytes)
-            })
-        {
-            return Err(bad("explicit observation overlaps old or proposed home"));
+            if !old.memory.source_storage_disjoint(old_addr)
+                || observations.iter().any(|&(start, bytes)| old_addr.wrapping_sub(start) < bytes)
+            {
+                return Err(bad("explicit observation overlaps old home"));
+            }
         }
         let key = Byte::Home(MirHomeByte::VirtualZeroPage { slot: p.slot, offset: 0 });
         let frame = contexts.frames.get(&r.id).ok_or_else(|| bad("missing final frame"))?;
@@ -258,7 +330,7 @@ pub(in crate::mir6502) fn verify_at(
             return Err(bad("final spill is live on entry, exposed, or wider than one byte"));
         }
         let range = frame.get(key).ok_or_else(|| bad("missing final spill lifetime"))?;
-        let hazards = hazards.entry(r.id).or_insert_with(|| Hazards::new(r, &mut calls, Some(&new.memory)));
+        let hazards = hazards.entry(r.id).or_insert_with(|| Hazards::new(r, &mut calls, Some(memory)));
         if !contexts.fits(r.id, key, p.fixed.0) || !hazards.allows(range, p.fixed.0) {
             return Err(bad("live byte overlaps another occupant or physical access"));
         }

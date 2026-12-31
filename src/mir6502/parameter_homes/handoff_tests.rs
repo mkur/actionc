@@ -276,9 +276,40 @@ fn wrapper_definition_witness_rejects_a_missing_producer() {
     ));
 }
 
+fn available_lanes() -> String {
+    include_str!("../../../fixtures/runtime/parameter_argument_handoff_available.act")
+        .replace("\r\n", "\n")
+}
+
+#[test]
+fn reviewed_copy_observes_the_forwarded_numeric_destination() {
+    use crate::mir6502::analysis::known_callees::native_numeric_observations;
+
+    let text = include_str!("../../../fixtures/runtime/parameter_argument_handoff.act")
+        .replace("\r\n", "\n");
+    for destination in [0x7000, 0x00a2] {
+        let program = source(&text.replace(
+            "CopyCounted($7000",
+            &format!("CopyCounted(${destination:04X}"),
+        ));
+        // ReverseCopy interprets a zero count as 256 bytes.
+        let ranges = native_numeric_observations(&program);
+        assert!(ranges.contains(&(destination, 256)), "{ranges:?}");
+    }
+}
+
+#[test]
+fn explicit_machine_operands_reserve_the_handoff_lanes() {
+    let program = controls();
+    // ReverseCopy uses $A0-$A4 explicitly. Even wrappers elsewhere in
+    // this program cannot take those bytes as private parameter homes.
+    assert!(handoff::analyze(&program, routine(&program, "ForwardWords")).is_ok());
+    assert!(handoff::propose(&program, &program).is_none());
+}
+
 #[test]
 fn direct_selection_retains_registers_and_declines_fixed_slot_cycles() {
-    let program = controls();
+    let program = source(&available_lanes());
     let proposal = handoff::propose(&program, &program).unwrap();
     let forward = routine(&proposal, "ForwardWords");
     let lanes: Vec<_> = forward
@@ -308,29 +339,20 @@ fn direct_selection_retains_registers_and_declines_fixed_slot_cycles() {
             .is_some()
     );
     assert!(verify_storage(&proposal, forward, MirCalleeEntryStage::PlannedCapture).is_empty());
-    let extra = source(
-        &include_str!("../../../fixtures/runtime/parameter_argument_handoff_direct.act")
-            .replace("\r\n", "\n"),
-    );
-    let proposed = handoff::propose(&extra, &extra).unwrap();
-    assert_eq!(routine(&extra, "Swapped"), routine(&proposed, "Swapped"));
+    assert_eq!(routine(&program, "Swapped"), routine(&proposal, "Swapped"));
     for name in ["Repeated", "Computed"] {
         assert!(
-            routine(&proposed, name).frame.parameter_handoff.is_some(),
+            routine(&proposal, name).frame.parameter_handoff.is_some(),
             "{name}"
         );
     }
-    let owned = source(&format!(
-        "BYTE owned=$A0\n{}",
-        include_str!("../../../fixtures/runtime/parameter_argument_handoff_direct.act")
-            .replace("\r\n", "\n")
-    ));
+    let owned = source(&format!("BYTE owned=$A0\n{}", available_lanes()));
     assert!(handoff::propose(&owned, &owned).is_none());
 }
 
 #[test]
 fn resident_pointer_selection_requires_a_parameter_definition() {
-    let mut program = controls();
+    let mut program = source(&available_lanes());
     let index = program
         .routines
         .iter()

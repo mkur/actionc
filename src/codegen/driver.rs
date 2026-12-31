@@ -81,14 +81,12 @@ pub fn generate_profile_at_origin(
 pub(crate) fn generate_profile_with_origin_and_semir_facts(
     program: &Program,
     semir: &crate::semantic::ir::SemProgram,
-    origin: u16,
+    origin: Option<u16>,
     profile: CodegenProfile,
 ) -> Result<CodegenOutput, Vec<Diagnostic>> {
-    let origin = if origin == CODE_ORIGIN {
-        program_code_origin(program).unwrap_or(origin)
-    } else {
-        origin
-    };
+    let origin = origin
+        .or_else(|| program_code_origin(program))
+        .unwrap_or(CODE_ORIGIN);
     let projection = super::semir::semir_to_cart_projection(semir)?;
     let codegen_program = if projection.record_copies.is_empty() {
         program

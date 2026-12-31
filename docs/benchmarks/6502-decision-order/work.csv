@@ -1,0 +1,7 @@
+case,build,materializations,form_selection_passes,zp_program_scans,zp_decisions,zp_verified_images,zp_fallbacks,ordered_assignments,ordered_bound_routines,ordered_unused_spill_lanes,selection_batches,procedure_tail_replays,procedure_binding_replays,procedure_binding_invalidations,regional_core_measurements,regional_expansions,planned_inline_groups,planned_inline_sites,planned_structural_routines,planned_ordinary_aggregates,planned_ordinary_products,regional_relinks,late_materialization_entries,late_cleanup_entries,final_image_entries,late_cleanup_preservation_replays,callee_analysis_visits,pointer_group_retries,plan_form_passes,plan_layout_solves,byte_encodings,proposed_routines,lost,new,unbounded_writes,extra_register,fallback_reasons
+tn-standalone,base,1,1,2,1,1,0,0,0,0,0,1,1,53,1,56,0,0,0,0,0,9,1,1,1,15,5871,0,1,1,1,31,0,0,1,0,
+tn-standalone,order,1,1,1,1,1,0,1,23,893,0,0,0,0,0,0,0,0,3,1,1,7,1,1,1,9,5136,0,1,1,1,23,18,10,48,17,
+robot-full,base,1,1,5,1,1,0,0,0,0,2,4,1,70,2,75,0,0,0,0,0,8,1,1,1,9,5146,0,1,1,1,34,0,0,3,0,
+robot-full,order,1,1,1,1,1,0,1,29,1372,0,0,0,0,0,0,3,0,3,1,1,6,1,1,1,13,4446,0,1,1,1,29,10,5,27,6,
+robot-standalone,base,1,1,5,1,1,0,0,0,0,2,4,1,66,2,71,0,0,0,0,0,8,1,1,1,10,5214,0,1,1,1,32,0,0,3,0,
+robot-standalone,order,1,1,1,1,1,0,1,27,1375,0,0,0,0,0,0,3,0,3,1,1,6,1,1,1,14,4544,0,1,1,1,27,10,5,27,6,

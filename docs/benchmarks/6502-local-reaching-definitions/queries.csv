@@ -1,0 +1,7 @@
+case,policy,xex,queries,hits,misses,solves
+tn-standalone,solver,9193,6934,,,535
+robot-full,solver,25200,7059,,,565
+tn-standalone,compare,9193,6934,6930,4,535
+robot-full,compare,25200,7059,6983,76,565
+tn-standalone,local,9193,6934,6930,4,4
+robot-full,local,25200,7059,6983,76,47

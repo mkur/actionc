@@ -242,7 +242,8 @@ fn division_fault_uses_the_unmodified_cartridge_error_handler() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        let compiled = compile_file(&source.0, &CompileOptions::for_mode(mode)).unwrap();
+        let options = CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart);
+        let compiled = compile_file(&source.0, &options).unwrap();
         let mut vm = CompilerVm::default();
         vm.prepare_execution_profile(ExecutionProfile::OriginalCompiler)
             .unwrap();
@@ -580,6 +581,8 @@ fn modern_divmod_all_input_types_profiles_and_link_modes() {
 
 #[test]
 fn a_second_byte_load_preserves_word_results_across_consumers() {
+    use actionc::compiler::OptimizationGoal::{Balanced, Size};
+
     let source = Source::new(
         "BYTE a=$6E0,b=$6E2,positive=$6FE,done=$6FF CARD p=$600,q=$602,r=$604,s=$606,t=$608 \
          PROC Save(CARD n) t=n RETURN \
@@ -587,12 +590,21 @@ fn a_second_byte_load_preserves_word_results_across_consumers() {
          Save(CARD(a)*b) IF CARD(a)*b>255 THEN positive=1 ELSE positive=0 FI \
          IF CARD(CARD(a)*b)>CARD(255) THEN done=1 ELSE done=0 FI RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let compiled = compile_file(
-            &source.0,
-            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
-        ).unwrap();
-        assert!(compiled.source_listing().contains("Runtime binding: MultB"));
+    // The standalone scheduler uses the ordinary integer product here.
+    // Exercise the same consumers with the widened byte product under -Os.
+    for (runtime, goal, helper) in [
+        (Runtime::ActionCart, Balanced, "MultB"),
+        (Runtime::Standalone, Balanced, "MultI"),
+        (Runtime::Standalone, Size, "MultB"),
+    ] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(runtime)
+            .with_optimization_goal(goal);
+        let compiled = compile_file(&source.0, &options).unwrap();
+        assert!(
+            compiled.source_listing().contains(&format!("Runtime binding: {helper} ->")),
+            "{runtime:?}/{goal:?}: expected {helper}"
+        );
         for (a, b) in [(0, 255), (1, 255), (2, 128), (37, 11), (255, 255)] {
             let bytes = run(compiled.object_bytes(), runtime, a, b);
             assert_eq!(
@@ -627,6 +639,32 @@ fn shared_shift_add_returns_both_lanes_for_different_counts_in_either_order() {
                 [a * 40, b * 24, a * 24, b * 40]
             );
         }
+    }
+}
+
+#[test]
+fn standalone_size_widened_products_preserve_both_lanes_and_the_live_parameter() {
+    let source = Source::new(
+        "BYTE a=$6E0,b=$6E2,done=$6FF CARD p=$600,q=$602,answer=$604
+         CARD FUNC Hold(CARD keep)
+           p=CARD(a)*CARD(b)
+           q=CARD(a+1)*40
+         RETURN(keep+1)
+         PROC Main() answer=Hold($12FF) done=$A5 RETURN",
+    );
+    let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(Runtime::Standalone)
+        .with_optimization_goal(actionc::compiler::OptimizationGoal::Size);
+    let compiled = compile_file(&source.0, &options).unwrap();
+    let listing = compiled.source_listing();
+    assert!(listing.contains("Runtime binding: MultB"));
+    assert!(!listing.contains("Runtime binding: MultI"));
+    for (a, b) in [(0, 0), (1, 255), (127, 128), (254, 255), (255, 255)] {
+        let bytes = run(compiled.object_bytes(), Runtime::Standalone, a, b);
+        assert_eq!(bytes[255], 0xA5);
+        assert_eq!(word(&bytes, 0), a * b);
+        assert_eq!(word(&bytes, 2), ((a + 1) & 255) * 40);
+        assert_eq!(word(&bytes, 4), 0x1300);
     }
 }
 

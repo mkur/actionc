@@ -1,0 +1,13 @@
+case,pair,first,initial_ms,byblock_ms
+lander,1,initial,1723.923,534.264
+lander,2,byblock,1722.225,532.716
+lander,3,initial,1723.132,530.851
+lander,4,byblock,1738.787,530.649
+lander,5,initial,1723.282,536.589
+lander,6,byblock,1731.553,532.517
+printf,1,initial,367.284,133.835
+printf,2,byblock,366.856,131.295
+printf,3,initial,366.572,130.776
+printf,4,byblock,370.399,130.379
+printf,5,initial,376.741,131.375
+printf,6,byblock,366.43,131.934

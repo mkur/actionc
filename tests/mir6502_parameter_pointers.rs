@@ -307,6 +307,8 @@ fn pinned_tn_sharing_checks_each_pointer_lane_in_both_runtimes() {
     let n = nir(&source.source);
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         let config = Mir6502Config {
+            // Fixed-local sharing uses the linked placement trials.
+            enable_placement_consolidation: runtime != Runtime::Standalone,
             initial_error_handler_exits: true,
             ..Mir6502Config::optimized()
         };

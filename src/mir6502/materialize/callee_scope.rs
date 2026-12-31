@@ -4,13 +4,16 @@ use crate::mir6502::analysis::known_callees::MirCalleeContractChange;
 use crate::mir6502::ir::{MirRoutine, MirStorageSlot};
 use crate::mir6502::trace::Trace;
 
+use crate::mir6502::selection::revisions::Mode;
+
 pub(super) struct Scope {
+    mode: Mode,
     published: Option<(MirProgram, MirKnownCalleeSummaries)>,
 }
 
 impl Scope {
-    fn new() -> Self {
-        Self { published: None }
+    fn new(mode: Mode) -> Self {
+        Self { mode, published: None }
     }
 
     pub(super) fn refresh(
@@ -21,6 +24,8 @@ impl Scope {
     ) -> Option<MirKnownCalleeSummaries> {
         if let Some((source, facts)) = &self.published {
             if source == program {
+                #[cfg(test)]
+                crate::mir6502::analysis::known_callees::oracle::cached(program, facts);
                 return Some(facts.clone());
             }
             if !same_domain(source, program) {
@@ -36,8 +41,18 @@ impl Scope {
             }
         }
         trace.count("core_callee_summary_builds", 1);
-        let next = MirKnownCalleeSummaries::analyze_for_rewriting(program);
+        let next = {
+            let _phase = crate::mir6502::analysis::known_callees::census::phase(boundary);
+            match (&self.published, self.mode) {
+                (Some((before,old)), Mode::Incremental) => old.rewrite_after(before, program),
+                (Some((before,old)), Mode::Shadow) => old.shadow_rewrite(before, program),
+                _ => MirKnownCalleeSummaries::analyze_for_rewriting(program),
+            }
+        };
         if let Some((_, previous)) = &self.published {
+            #[cfg(test)]
+            crate::mir6502::analysis::known_callees::oracle::comparison(
+                &self.published.as_ref().unwrap().0,previous,program,&next);
             trace.count("core_callee_contract_checks", 1);
             if let Err(change) = previous.contracts_preserved_by(program, &next) {
                 trace.event("core-callee-contract-context", || serde_json::json!({
@@ -221,9 +236,11 @@ pub(super) fn run(
     stats: &mut MirPeepholeStats,
     homes: &mut BTreeMap<RoutineId, HomeFateTracker>,
     trace: &Trace,
+    mode: Mode,
+    source_zero_page: &[MirFixedZpSlot],
 ) -> Result<(), Vec<MirDiagnostic>> {
-    run_with(program, stats, homes, trace, |p, s, h, facts, t| {
-        super::finish_core_callee_tail(p, config, origin, s, h, facts, t)
+    run_with(program, stats, homes, trace, mode, |p, s, h, facts, t| {
+        super::finish_core_callee_tail(p, config, origin, s, h, facts, source_zero_page, t)
     })
 }
 
@@ -232,6 +249,7 @@ fn run_with(
     stats: &mut MirPeepholeStats,
     homes: &mut BTreeMap<RoutineId, HomeFateTracker>,
     trace: &Trace,
+    mode: Mode,
     mut apply: impl FnMut(
         &mut MirProgram,
         &mut MirPeepholeStats,
@@ -246,7 +264,7 @@ fn run_with(
     let checked = trace.child("core-callee-scope", "checked");
     checked.snapshot("attempt-input", program);
     stats.trace = checked.clone();
-    let mut scope = Scope::new();
+    let mut scope = Scope::new(mode);
     let outcome = apply(program, stats, homes, Some(&mut scope), &checked);
     if matches!(outcome, Ok(true)) {
         stats.trace = old_stats.trace;
@@ -262,7 +280,7 @@ fn run_with(
         || serde_json::json!({"diagnostics": outcome.err().map(|d| format!("{d:?}"))}),
     );
     checked.finish_attempt("core-callee-scope", None, "rejected");
-    trace.count("core_callee_scope_fallbacks", 1);
+    trace.work("core_callee_scope_fallbacks");
     *program = baseline;
     *stats = old_stats;
     *homes = old_homes;

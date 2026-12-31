@@ -1,0 +1,5 @@
+policy,case,materializations,form_selection_passes,plan_form_passes,plan_layout_solves,byte_encodings,procedure_planned_routines,procedure_unique_expansions,regional_expansions,procedure_lowering_hits,procedure_unique_blocks,regional_blocks,procedure_tail_replays,procedure_binding_replays,regional_relinks,output_sha256
+Strict,tn-standalone,1,1,1,1,1,97,53,56,332,398,589,3,1,18,abdac4fd0f6f5d67caddbf4d675a7e26b9b3427a19967f7a7138632d9e369d42
+Estimated,tn-standalone,1,1,1,1,1,97,53,56,332,398,589,3,1,18,abdac4fd0f6f5d67caddbf4d675a7e26b9b3427a19967f7a7138632d9e369d42
+Strict,robot-full,1,1,1,1,1,101,71,77,731,896,2109,7,1,12,5ab861ad01ae9af5085b5f19ba58dd9e3cec28466e7eade548300f62416eadf5
+Estimated,robot-full,1,1,1,1,1,101,71,75,531,890,1689,5,1,15,6e1c6e34126f63de4f2fd14975d5ce28f35813140a8656eacb1b11f92bb23c31

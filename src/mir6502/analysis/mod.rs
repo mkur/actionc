@@ -29,6 +29,7 @@ pub(super) mod machine_values;
 pub(super) mod param_availability;
 pub(super) mod posthome;
 pub(super) mod prehome;
+pub(super) mod private_reads;
 pub(super) mod reaching_defs;
 pub(super) mod record_bases;
 pub(super) mod sites;

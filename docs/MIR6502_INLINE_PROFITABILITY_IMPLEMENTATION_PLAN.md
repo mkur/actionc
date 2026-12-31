@@ -5,8 +5,12 @@ Implementation plan · 29 December 2026 · Modern Atari 6502 · Both runtimes
 · [Inline contract](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining)
 · [Goals](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#scalar-leaf-inlining)
 
+[Standalone qualification](benchmarks/6502-inline-profitability/README.md)
+covers the three standalone cases at all three goals. The cartridge checks
+in the original plan remain outside this qualification.
+
 **Price the work that changes for the same execution.** Leave branch
-page alignment to [future procedure ordering](BACKLOG.md#mir6502-page-aware-procedure-ordering).
+page alignment to [future procedure ordering](BACKLOG.md#mir6502-post-release-work).
 Keep charging actual instructions, branch direction and long transfers.
 An inline site may pay for a later expense only on paths that executed
 the saving. A bypass must stand on its own.

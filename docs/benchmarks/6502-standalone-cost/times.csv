@@ -1,0 +1,9 @@
+case,stage,wall_s,cpu_s,rss_kib
+tn-standalone,frontend,0.061948,0.060579,56464.0
+tn-standalone,basic,0.241972,0.240422,70064.0
+tn-standalone,local,0.262537,0.260882,70360.0
+tn-standalone,estimated,1.386868,1.383875,118240.0
+robot-full,frontend,0.29376,0.291903,141832.0
+robot-full,basic,0.564677,0.562532,154072.0
+robot-full,local,0.585807,0.583571,151472.0
+robot-full,estimated,2.637198,2.633993,186496.0

@@ -1,0 +1,10 @@
+case,build,zp_program_scans,zp_decisions,zp_verified_images,form_selection_passes,materializations,plan_layout_solves,byte_encodings,procedure_binding_trials,procedure_binding_replays,procedure_tail_replays,regional_core_measurements,regional_expansions,selection_batches,zp_fallbacks,routines_lowered,callee_first_visits,callee_first_publications,callee_analysis_visits,regional_relinks,zp_cross_call_spills,ordered_unused_spill_lanes,scheduled_sargs_entries,scheduled_direct_elisions
+tn-standalone,base,2,1,1,1,1,1,1,1,1,1,1,56,0,0,97,0,0,5871,9,0,0,0,0
+tn-standalone,control,1,1,1,1,1,1,1,0,0,0,0,0,0,0,97,97,97,6677,7,0,847,1,15
+tn-standalone,candidate,1,1,1,1,1,1,1,0,0,0,0,0,0,0,97,97,97,6677,7,0,846,1,15
+robot-full,base,5,1,1,1,1,1,1,1,1,4,2,75,2,0,101,0,0,5146,8,0,0,0,0
+robot-full,control,1,1,1,1,1,1,1,0,0,0,0,0,0,0,101,101,101,4778,5,0,1334,0,7
+robot-full,candidate,1,1,1,1,1,1,1,0,0,0,0,0,0,0,101,101,101,4778,5,0,1334,0,7
+robot-standalone,base,5,1,1,1,1,1,1,1,1,4,2,71,2,0,99,0,0,5214,8,0,0,0,0
+robot-standalone,control,1,1,1,1,1,1,1,0,0,0,0,0,0,0,99,99,99,4864,5,0,1331,1,7
+robot-standalone,candidate,1,1,1,1,1,1,1,0,0,0,0,0,0,0,99,99,99,4864,5,0,1331,1,7

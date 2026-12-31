@@ -2,12 +2,11 @@
 ;Version 2
 ;
 ; Modernization notes for actionc modern/MIR6502:
-; - Store the display-list routine label with explicit address syntax:
-;   DLptr=@DL15 instead of the old bare DL15-as-CARD idiom.
+; - Declare the ANTIC display list as DATA. Both the jump at the end
+;   of the list and the OS display-list pointer use @DL15.
+; - Share the screen and text buffer addresses with ANTIC through constants.
 ; - Include PMG.ACT so PMG's Zero(@GraphP0,5) pointer argument is
 ;   explicit.
-; - Keep fixed-array pointer values in the original `screen^`/`text^` form.
-;   Use explicit <label >label bytes only for the DL15 routine address.
 ; - Hoist hbase/vbase out of PutFinger. A local DEFINE before local arrays is
 ;   an original compiler convenience, but modern lowering treats executable
 ;   DEFINE statements as metadata, so these constants are global here.
@@ -34,10 +33,11 @@
 DEFINE hbase="46",
        vbase="38"
 
-BYTE ARRAY screen=$8010,text=$9E80
+CONST CARD SCREEN_BASE=$8010, TEXT_BASE=$9E80
+BYTE ARRAY screen=SCREEN_BASE, text=TEXT_BASE
 
-PROC DL15=*()
- [112 112 112 78 screen^  14 14 14 14 14
+DATA DL15 = [
+  112 112 112 78 SCREEN_BASE  14 14 14 14 14
   14 14 14 14 14 14 14 14 14 14 14 14
   14 14 14 14 14 14 14 14 14 14 14 14
   14 14 14 14 14 14 14 14 14 14 14 14
@@ -51,7 +51,7 @@ PROC DL15=*()
   14 14 14 14 14 14 14 14 14 14 14 14
   14 14 14 14 14 14 14 14 14 14 14 14
   14 14 14 14 14 14 14 14 14 14 14 14
-  66 text^ 2  2  2  65 <DL15 >DL15]
+  66 TEXT_BASE 2  2  2  65 @DL15]
 
 PROC Graphics15()
 
@@ -65,8 +65,7 @@ PROC Graphics15()
   Zero(screen,$1FF0)
   grindex=15
   tindex=0
-  ; Modern: routine label used as data address is written explicitly.
-  Dlptr=@DL15
+  DLptr=@DL15
   Scrptr=screen
   Txtptr=text
   tlines=4

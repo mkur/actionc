@@ -27,6 +27,8 @@ fn paged_array_residence_is_independent_of_index_bounds_and_address_reuse() {
         "x==+11\n  IF top<limit THEN horizon(x)=top FI",
     );
     let config = Mir6502Config {
+        // Keep placement fixed across the pointer retention comparison.
+        enable_placement_consolidation: false,
         default_error_vector: true,
         ..Mir6502Config::optimized()
     };
@@ -1172,16 +1174,23 @@ fn forwarded_numeric_destination_protects_the_original_inline_home() {
 
 #[test]
 fn block_local_spill_placement_follows_the_value_at_the_call() {
-    use actionc::compiler::{CompileMode, CompileOptions, compile_file};
+    use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures/runtime/block_local_spill_calls.act");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    // The initial allocator reserves Wipe's explicit $E0,X range for
+    // the whole program. The resumed allocator can use it between calls.
+    for (runtime, goal, dead_in_zp) in [
+        (Runtime::ActionCart, OptimizationGoal::Balanced, true),
+        (Runtime::Standalone, OptimizationGoal::Balanced, false),
+        (Runtime::Standalone, OptimizationGoal::Size, true),
+    ] {
         let options = CompileOptions::for_mode(CompileMode::Mir6502)
             .with_runtime(runtime)
+            .with_optimization_goal(goal)
             .with_origin(0x3000);
         let listing = compile_file(&path, &options).unwrap().source_listing();
-        for (name, in_zp) in [("Dead", true), ("Live", false)] {
+        for (name, in_zp) in [("Dead", dead_in_zp), ("Live", false)] {
             let label = format!("proc_{name}:");
             let body: Vec<_> = listing.lines().skip_while(|line| *line != label)
                 .take_while(|line| !line.starts_with("; ===== END PROC")).collect();
@@ -1193,7 +1202,7 @@ fn block_local_spill_placement_follows_the_value_at_the_call() {
                 line.starts_with("ROR.Z ")
             } else {
                 line.starts_with("ROR.A spill_")
-            }), "{runtime:?} {name} {shifts:?}");
+            }), "{runtime:?} {goal:?} {name} {shifts:?}");
             let inline_label = format!("spill_{name}_");
             assert_eq!(listing.lines().any(|line| line.starts_with(&inline_label)), !in_zp);
         }
@@ -1244,7 +1253,11 @@ fn allocator_init_requires_proven_heap_and_list_destinations() {
             let output = mir6502::generate_output_with_config_and_runtime(
                 &program,
                 0x3000,
-                &Mir6502Config::optimized(),
+                // The proof uses the resolved heap and list addresses.
+                &Mir6502Config {
+                    enable_placement_consolidation: false,
+                    ..Mir6502Config::optimized()
+                },
                 runtime,
             ).unwrap();
             let home = output.map.storage_symbols.iter().find(|slot| {

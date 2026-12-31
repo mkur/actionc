@@ -213,7 +213,7 @@ fn bounded_inline_trials_do_not_multiply_family_batches() {
         let fixed = Driver::new(true).bounded(&Family::ORDER, Some(analyze(&p)), p,
             &Mir6502Config::optimized(), 0x3000, Runtime::Standalone, &trace).unwrap();
         let reference = inline_trial::<true>(source, &Trace::disabled());
-        assert_eq!(fixed.program, reference.program, "{source}");
+        assert_eq!(*fixed, *reference, "{source}");
         let work = counts.borrow();
         let n = |k| work.get(k).copied().unwrap_or(0);
         assert_eq!(n("core_entry_baseline"), 1);
@@ -237,7 +237,7 @@ fn bounded_reports_use_only_the_winner_without_reopening_selection() {
             &Family::ORDER, Some(analyze(&p)), p, &config, 0x3000, Runtime::Standalone, &trace,
         ).unwrap());
         let n = counts.borrow()["materializations"];
-        (output.program, text, n)
+        (output.into_program(), text, n)
     };
     stats::without_env_report(|| {
         let (quiet, none, calls) = run(MirPeepholeReportMode::Off);

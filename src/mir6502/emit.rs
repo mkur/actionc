@@ -1,3 +1,4 @@
+pub(super) mod plan;
 mod sargs;
 use std::collections::{HashMap, HashSet};
 
@@ -49,6 +50,7 @@ pub(super) fn routine_costs(mir: &MirProgram, summary: &MirEmissionSummary) -> s
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct MirEmissionSummary {
+    replay: Option<Vec<(RoutineId, MirBlockId, Option<usize>, usize, usize, bool)>>,
     pub occupied_end: Option<u32>,
     pub outline_sites: super::outline::Sites,
     pub sharing: Option<super::outline::Operations>,
@@ -155,6 +157,16 @@ pub(super) fn emit_input(
     emit_with_layout(input, emitter, view, trace, None, None).map(|(summary, _)| summary)
 }
 
+pub(super) fn cleanup_plan(
+    input: &PreEmission<'_>, references: &[&MirProgram], trace: &Trace,
+) -> Result<(MirEmissionSummary, usize), Vec<MirDiagnostic>> {
+    trace.work("cleanup_plan_measurements");
+    trace.authorize_measurement(input)?;
+    let (mut forms, summary, _) = plan::link(input, View::Physical(references, false), trace, None, None)?;
+    forms.checked_relocations().map_err(patch_errors)?;
+    Ok((summary, crate::codegen::load_file_len(forms.position())))
+}
+
 enum View<'a> {
     Plain,
     Physical(&'a [&'a MirProgram], bool),
@@ -216,9 +228,17 @@ pub(super) fn measure_selector(
     input: &PreEmission<'_>,
     trace: &Trace,
 ) -> Option<SelectorMeasurement> {
-    let mut emitter = TrackedEmitter::with_origin(input.origin());
-    let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace, None, None).ok()?;
-    let bytes = emitter.finish_with_relocations().ok()?.bytes.len();
+    let (summary, layout, bytes) = if trace.planned {
+        trace.work("selector_plan_measurements");
+        trace.authorize_measurement(input).ok()?;
+        let (mut forms, summary, layout) = plan::link(input, View::Selector, trace, None, None).ok()?;
+        forms.checked_relocations().ok()?;
+        (summary, layout, forms.position())
+    } else {
+        let mut emitter = TrackedEmitter::with_origin(input.origin());
+        let (summary, layout) = emit_with_layout(input, &mut emitter, View::Selector, trace, None, None).ok()?;
+        (summary, layout, emitter.finish_with_relocations().ok()?.bytes.len())
+    };
     Some(SelectorMeasurement {
         layout,
         machine_ranges: summary.physical_memory,
@@ -338,6 +358,27 @@ pub(super) fn emit_sharing(
         .map(|(summary, _)| summary)
 }
 
+pub(super) fn patch_errors(errors: Vec<crate::diagnostic::Diagnostic>) -> Vec<MirDiagnostic> {
+    errors.into_iter().map(|d| MirDiagnostic {
+        routine: None, block: None, message: d.message,
+    }).collect()
+}
+
+pub(super) fn encode_checked(
+    stream: TrackedEmitter, mir: &MirProgram, request: &Trace,
+) -> Result<crate::codegen::FinalizedEmission, Vec<MirDiagnostic>> {
+    if let Some(tx) = &request.transaction {
+        tx.encode()?;
+    }
+    let trace = request.child("emission", "encode-resolved-forms");
+    trace.count("emission_invocations", 1);
+    record_walk(&trace, mir, "byte_encodings");
+    let result = stream.finish_with_relocations().map_err(patch_errors);
+    trace.event("attempt-end", || serde_json::json!({"scope":"emission",
+        "status": if result.is_ok() {"completed"} else {"failed"}}));
+    result
+}
+
 fn emit_with_layout(
     input: &PreEmission<'_>,
     emitter: &mut TrackedEmitter,
@@ -346,6 +387,11 @@ fn emit_with_layout(
     outline: Option<&std::sync::Arc<super::outline::Plan>>,
     branches: Option<&std::sync::Arc<super::branch_sharing::Plan>>,
 ) -> Result<(MirEmissionSummary, MirObjectLayout), Vec<MirDiagnostic>> {
+    if trace.planned {
+        let (forms, summary, layout) = plan::link(input, view, trace, outline, branches)?;
+        *emitter = forms;
+        return Ok((summary, layout));
+    }
     let mir = input.program();
     let origin = input.origin();
     let invocation = trace.child("emission", "layout-and-emission");
@@ -354,6 +400,7 @@ fn emit_with_layout(
 
     let result = (|| {
         input.verify()?;
+        trace.work("layout_solves");
         let mut layout_diagnostics = Vec::new();
         let inline_probe = MirObjectLayout::new(mir, origin, Some(origin), &mut layout_diagnostics);
         let mut deferred_base = inline_probe.storage_end;
@@ -362,6 +409,7 @@ fn emit_with_layout(
         let mut branch_plan = MirBranchRelaxationPlan::default();
         let mut converged = false;
         for _ in 0..16 {
+            trace.work("layout_iterations");
             let mut iteration_diagnostics = Vec::new();
             let mut candidate =
                 MirObjectLayout::new(mir, origin, Some(deferred_base), &mut iteration_diagnostics);
@@ -388,6 +436,7 @@ fn emit_with_layout(
             deferred_base = next_deferred_base;
         }
         if !converged {
+            trace.work("layout_iteration_limit");
             layout_diagnostics.push(MirDiagnostic {
                 routine: None,
                 block: None,
@@ -412,6 +461,7 @@ fn emit_with_layout(
         }
         ctx.record_machine_blocks = !matches!(view, View::Plain);
         ctx.diagnostics.append(&mut layout_diagnostics);
+        record_walk(trace, mir, "byte_encodings");
         emit_storage(&mut ctx, emitter);
         for routine in &mir.routines {
             emit_routine(&mut ctx, routine, emitter);
@@ -453,6 +503,7 @@ fn emitted_size_for_layout_traced(
         .count();
 
     for _ in 0..=branch_count.saturating_mul(2) {
+        trace.work("relaxation_iterations");
         let (emitted_size, measurements, mut probe_diagnostics) = emission_probe_for_layout_traced(
             mir,
             origin,
@@ -483,6 +534,7 @@ fn emitted_size_for_layout_traced(
         block: None,
         message: "MIR forward-branch relaxation did not converge".to_string(),
     });
+    trace.work("relaxation_limit_fallbacks");
     let (emitted_size, _, mut probe_diagnostics) =
         emission_probe_for_layout_traced(mir, origin, layout, branch_plan.clone(), trace);
     diagnostics.append(&mut probe_diagnostics);
@@ -499,6 +551,18 @@ fn emission_probe_for_layout(
     emission_probe_for_layout_traced(mir, origin, layout, branch_plan, &crate::mir6502::trace::Trace::disabled())
 }
 
+/// Both loops visit every routine and every basic block, even when
+/// diagnostics accumulate. Count code regions at block granularity.
+fn record_walk(trace: &Trace, mir: &MirProgram, site: &'static str) {
+    if !trace.counting() {
+        return;
+    }
+    let regions = mir.routines.iter().map(|r| r.blocks.len()).sum::<usize>();
+    trace.count(site, 1);
+    trace.count("code_regions_visited", regions);
+    trace.event("work", || serde_json::json!({"site":site,"regions":regions}));
+}
+
 fn emission_probe_for_layout_traced(
     mir: &MirProgram,
     origin: u16,
@@ -507,6 +571,7 @@ fn emission_probe_for_layout_traced(
     trace: &crate::mir6502::trace::Trace,
 ) -> (u16, MirEmissionMeasurements, Vec<MirDiagnostic>) {
     trace.count("inner_emission_probes", 1);
+    record_walk(trace, mir, "sizing_walks");
     let mut ctx = MirEmitContext::with_layout(mir, origin, layout, branch_plan);
     let mut emitter = TrackedEmitter::with_origin(origin);
     emit_storage(&mut ctx, &mut emitter);
@@ -616,6 +681,17 @@ fn find_self_enabling_branch_relaxation_traced(
     plan: &MirBranchRelaxationPlan,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<(RoutineId, MirBlockId, MirBlockId)> {
+    self_enabling_target(mir, measurements, plan, |trial| {
+        emission_probe_for_layout_traced(mir, origin, layout.clone(), trial, trace).1
+    })
+}
+
+fn self_enabling_target(
+    mir: &MirProgram,
+    measurements: &MirEmissionMeasurements,
+    plan: &MirBranchRelaxationPlan,
+    mut probe: impl FnMut(MirBranchRelaxationPlan) -> MirEmissionMeasurements,
+) -> Option<(RoutineId, MirBlockId, MirBlockId)> {
     const MAX_SELF_RELAXATION_SAVING: isize = 3;
 
     for routine in &mir.routines {
@@ -657,13 +733,7 @@ fn find_self_enabling_branch_relaxation_traced(
 
                 let mut trial_plan = plan.clone();
                 trial_plan.direct_targets.insert(key);
-                let (_, trial_measurements, _) = emission_probe_for_layout_traced(
-                    mir,
-                    origin,
-                    layout.clone(),
-                    trial_plan,
-                    trace,
-                );
+                let trial_measurements = probe(trial_plan);
                 let Some(&trial_branch_position) = trial_measurements
                     .branch_positions
                     .get(&(routine.id, block.id))
@@ -719,6 +789,8 @@ struct MirEmitContext<'a> {
     diagnostics: Vec<MirDiagnostic>,
     summary: MirEmissionSummary,
     mir: &'a MirProgram,
+    bodies: std::vec::IntoIter<plan::Body>,
+    operation_ranges: Option<Vec<(usize, usize, bool)>>,
     indirect_call_counter: u32,
     branch_plan: MirBranchRelaxationPlan,
     measurements: MirEmissionMeasurements,
@@ -729,6 +801,23 @@ struct MirEmitContext<'a> {
 }
 
 impl<'a> MirEmitContext<'a> {
+    // A scaled address is established inside its routine. The next routine
+    // in the image has its own entry state, even when both use Y indexing.
+    fn begin_routine(&mut self) {
+        self.scaled_y_offset = None;
+    }
+
+    fn op_range(&mut self, r: RoutineId, b: MirBlockId, op: Option<usize>, start: usize, end: usize, tail: bool) {
+        if let Some(v) = &mut self.operation_ranges {
+            debug_assert_eq!(op, Some(v.len()));
+            v.push((start, end, tail));
+        } else if let Some(ranges) = &mut self.summary.replay {
+            ranges.push((r, b, op, start, end, tail));
+        } else {
+            self.trace.emitted_range(r, b, op, start, end, tail);
+        }
+    }
+
     fn with_layout(
         mir: &'a MirProgram,
         origin: u16,
@@ -746,6 +835,8 @@ impl<'a> MirEmitContext<'a> {
             diagnostics: Vec::new(),
             summary,
             mir,
+            bodies: Default::default(),
+            operation_ranges: None,
             indirect_call_counter: 0,
             branch_plan,
             measurements: MirEmissionMeasurements::default(),
@@ -2307,6 +2398,7 @@ fn trace_final_layout(ctx: &MirEmitContext<'_>) {
     let trace = &ctx.trace;
     trace.event("final-layout", || {
         serde_json::json!({"snapshot":trace.final_snapshot(),"origin":ctx.origin,
+        "occupied_end":ctx.summary.occupied_end,
         "authority":"final emission; artifact completion is recorded separately",
         "storage_symbols":ctx.summary.storage_symbols.iter().map(|s|serde_json::json!({"name":s.name,"scope":format!("{:?}",s.scope),"kind":format!("{:?}",s.kind),"address":s.address,"bytes":s.size})).collect::<Vec<_>>()})
     });
@@ -2398,7 +2490,18 @@ fn trace_final_layout(ctx: &MirEmitContext<'_>) {
     }
 }
 
+fn select_prologue(mir: &MirProgram, routine: &MirRoutine, emitter: &mut TrackedEmitter) {
+    if routine.abi == super::MirRoutineAbi::ProgramEntry {
+        // The loop's back edge targets the block label below this entry prologue.
+        for (slot, value) in super::parameter_homes::persistent::initializers(mir) {
+            emitter.emit_lda_imm(value);
+            emitter.emit_sta_zero_page(crate::codegen::ZeroPage::new(slot));
+        }
+    }
+}
+
 fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mut TrackedEmitter) {
+    ctx.begin_routine();
     let range_start = current_address(ctx, emitter);
     let routine_label = ctx.layout.routine_label(routine.id);
     bind_label(ctx, emitter, routine.id, None, routine_label);
@@ -2417,13 +2520,7 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
     ctx.summary
         .routine_signatures
         .push(mir_routine_signature(routine));
-    if routine.abi == super::MirRoutineAbi::ProgramEntry {
-        // The loop's back edge targets the block label below this entry prologue.
-        for (slot, value) in super::parameter_homes::persistent::initializers(ctx.mir) {
-            emitter.emit_lda_imm(value);
-            emitter.emit_sta_zero_page(crate::codegen::ZeroPage::new(slot));
-        }
-    }
+    select_prologue(ctx.mir, routine, emitter);
     for (index, block) in routine.blocks.iter().enumerate() {
         let block_start = emitter.position();
         ctx.measurements
@@ -2437,129 +2534,11 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             ctx.layout.block_label(routine.id, block.id),
         );
         let tail_call = is_tail_call(routine, block);
-        let mut redirected = None;
-        let mut consumed = 0;
-        for (op_index, op) in block.ops.iter().enumerate() {
-            if op_index < consumed {
-                continue;
-            }
-            let start = emitter.position();
-            if let Some(plan) = &ctx.layout.outline {
-                use super::outline::Transfer;
-                let key = (routine.id, block.id, op_index);
-                match plan.transfer(routine, block, op_index) {
-                    Err(reason) => {
-                        unsupported(ctx, routine.id, block.id, reason);
-                        return;
-                    }
-                    Ok(Some(Transfer::Anchor(label))) => {
-                        bind_label(ctx, emitter, routine.id, Some(block.id), label);
-                        ctx.scaled_y_offset = None;
-                    }
-                    Ok(Some(Transfer::Redirect { label, count, tail })) => {
-                        if tail {
-                            emitter.emit_jmp_label(label, SYNTHETIC_SPAN);
-                            redirected = Some(start);
-                        } else {
-                            emitter.emit_jsr_label(label, SYNTHETIC_SPAN);
-                        }
-                        ctx.scaled_y_offset = None;
-                        let end = emitter.position();
-                        if let Some(sites) = &mut ctx.summary.sharing {
-                            sites.insert(key, start..end);
-                        }
-                        consumed = op_index + count;
-                        for i in op_index..consumed {
-                            let from = if i == op_index { start } else { end };
-                            ctx.trace.emitted_range(routine.id, block.id, Some(i), from, end, false);
-                        }
-                        continue;
-                    }
-                    Ok(None) => {}
-                }
-            }
-            if tail_call
-                && op_index + 1 == block.ops.len()
-                && emit_tail_call(ctx, routine.id, block.id, op, emitter)
-            {
-                ctx.trace.emitted_range(
-                    routine.id,
-                    block.id,
-                    Some(op_index),
-                    start,
-                    emitter.position(),
-                    true,
-                );
-                continue;
-            }
-            if let Some(plan) = &ctx.layout.outline {
-                ctx.outlined_call = match plan.binding(&(routine.id, block.id, op_index), &block.ops) {
-                    Ok(body) => body.map(|b| b.label.clone()),
-                    Err(reason) => {
-                        unsupported(ctx, routine.id, block.id, reason);
-                        return;
-                    }
-                };
-            }
-            // The complete four-op window belongs to one site. Keep one
-            // trace event per original operation, including empty ranges.
-            if (physical || ctx.outlined_call.is_some())
-                && matches!(op, MirOp::Load { .. })
-                && let Some(recipe) = super::outline::Recipe::at(&block.ops, op_index)
-                && recipe.kind == super::outline::Pattern::Copy
-            {
-                consumed = op_index + recipe.kind.operations();
-                let label = ctx.outlined_call.take();
-                for index in op_index..consumed {
-                    let before = emitter.position();
-                    if let Some(target) = &label {
-                        if index == op_index {
-                            emitter.emit_jsr_label(target, SYNTHETIC_SPAN);
-                            ctx.scaled_y_offset = None;
-                        }
-                    } else {
-                        emit_op(ctx, routine.id, block.id, &block.ops[index], emitter);
-                    }
-                    ctx.trace.emitted_range(
-                        routine.id, block.id, Some(index), before, emitter.position(), false,
-                    );
-                }
-                if physical {
-                    ctx.summary.outline_sites.insert(
-                        (routine.id, block.id, op_index),
-                        super::outline::Extent::copy(start..emitter.position()),
-                    );
-                }
-                continue;
-            }
-            emit_op(ctx, routine.id, block.id, op, emitter);
-            if collect && emitter.position() > start && super::outline::scalar(op)
-                && let Some(sites) = &mut ctx.summary.sharing
-            {
-                sites.insert((routine.id, block.id, op_index), start..emitter.position());
-            }
-            if record_calls && let MirOp::Call {target: MirCallTarget::Routine(target), ..} = op {
-                ctx.summary.calls.direct.insert(
-                    (routine.id, block.id, op_index), (*target, start..emitter.position()),
-                );
-            }
-            if physical && matches!(op, MirOp::MaterializeIndexedAddress {
-                consumer: MirAddressConsumer::ScaledIndirectIndexedY(_), scale: 2, ..
-            }) {
-                ctx.summary.outline_sites.insert(
-                    (routine.id, block.id, op_index),
-                    super::outline::Extent::indexed(start..emitter.position(), ctx.outlined_call.is_some()),
-                );
-            }
-            ctx.trace.emitted_range(
-                routine.id,
-                block.id,
-                Some(op_index),
-                start,
-                emitter.position(),
-                false,
-            );
-        }
+        let redirected = if let Some(selected) = ctx.bodies.next() {
+            selected.link(ctx, routine, block, emitter, tail_call, collect, record_calls)
+        } else {
+            select_body(ctx, routine, block, emitter, tail_call, collect, record_calls)
+        };
         let start = emitter.position();
         let next_block = routine.blocks.get(index + 1).map(|block| block.id);
         if !tail_call && redirected.is_none() {
@@ -2572,7 +2551,7 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
                 emitter,
             );
         }
-        ctx.trace.emitted_range(
+        ctx.op_range(
             routine.id,
             block.id,
             None,
@@ -2587,17 +2566,154 @@ fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mu
             .block_ranges
             .push((routine.id, block.id, block_start..emitter.position()));
     }
+    record_routine_end(ctx, routine, range_start, current_address(ctx, emitter));
+}
+
+// The ordinary writer and the form recorder share every opcode choice,
+// including multi-operation recipes and indirect-call trampolines.
+fn select_body(
+    ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, block: &MirBlock,
+    emitter: &mut TrackedEmitter, tail_call: bool, collect: bool, record_calls: bool,
+) -> Option<usize> {
+    let physical = ctx.summary.storage_layout.is_some();
+    let mut redirected = None;
+    let mut consumed = 0;
+    for (op_index, op) in block.ops.iter().enumerate() {
+        if op_index < consumed {
+            continue;
+        }
+        let start = emitter.position();
+        if let Some(plan) = &ctx.layout.outline {
+            use super::outline::Transfer;
+            let key = (routine.id, block.id, op_index);
+            match plan.transfer(routine, block, op_index) {
+                Err(reason) => {
+                    unsupported(ctx, routine.id, block.id, reason);
+                    return None;
+                }
+                Ok(Some(Transfer::Anchor(label))) => {
+                    bind_label(ctx, emitter, routine.id, Some(block.id), label);
+                    ctx.scaled_y_offset = None;
+                }
+                Ok(Some(Transfer::Redirect { label, count, tail })) => {
+                    if tail {
+                        emitter.emit_jmp_label(label, SYNTHETIC_SPAN);
+                        redirected = Some(start);
+                    } else {
+                        emitter.emit_jsr_label(label, SYNTHETIC_SPAN);
+                    }
+                    ctx.scaled_y_offset = None;
+                    let end = emitter.position();
+                    if let Some(sites) = &mut ctx.summary.sharing {
+                        sites.insert(key, start..end);
+                    }
+                    consumed = op_index + count;
+                    for i in op_index..consumed {
+                        let from = if i == op_index { start } else { end };
+                        ctx.op_range(routine.id, block.id, Some(i), from, end, false);
+                    }
+                    continue;
+                }
+                Ok(None) => {}
+            }
+        }
+        if tail_call
+            && op_index + 1 == block.ops.len()
+            && emit_tail_call(ctx, routine.id, block.id, op, emitter)
+        {
+            ctx.op_range(
+                routine.id,
+                block.id,
+                Some(op_index),
+                start,
+                emitter.position(),
+                true,
+            );
+            continue;
+        }
+        if let Some(plan) = &ctx.layout.outline {
+            ctx.outlined_call = match plan.binding(&(routine.id, block.id, op_index), &block.ops) {
+                Ok(body) => body.map(|b| b.label.clone()),
+                Err(reason) => {
+                    unsupported(ctx, routine.id, block.id, reason);
+                    return None;
+                }
+            };
+        }
+        // The complete four-op window belongs to one site. Keep one
+        // trace event per original operation, including empty ranges.
+        if (physical || ctx.outlined_call.is_some())
+            && matches!(op, MirOp::Load { .. })
+            && let Some(recipe) = super::outline::Recipe::at(&block.ops, op_index)
+            && recipe.kind == super::outline::Pattern::Copy
+        {
+            consumed = op_index + recipe.kind.operations();
+            let label = ctx.outlined_call.take();
+            for index in op_index..consumed {
+                let before = emitter.position();
+                if let Some(target) = &label {
+                    if index == op_index {
+                        emitter.emit_jsr_label(target, SYNTHETIC_SPAN);
+                        ctx.scaled_y_offset = None;
+                    }
+                } else {
+                    emit_op(ctx, routine.id, block.id, &block.ops[index], emitter);
+                }
+                ctx.op_range(
+                    routine.id, block.id, Some(index), before, emitter.position(), false,
+                );
+            }
+            if physical {
+                ctx.summary.outline_sites.insert(
+                    (routine.id, block.id, op_index),
+                    super::outline::Extent::copy(start..emitter.position()),
+                );
+            }
+            continue;
+        }
+        emit_op(ctx, routine.id, block.id, op, emitter);
+        if collect && emitter.position() > start && super::outline::scalar(op)
+            && let Some(sites) = &mut ctx.summary.sharing
+        {
+            sites.insert((routine.id, block.id, op_index), start..emitter.position());
+        }
+        if record_calls && let MirOp::Call {target: MirCallTarget::Routine(target), ..} = op {
+            ctx.summary.calls.direct.insert(
+                (routine.id, block.id, op_index), (*target, start..emitter.position()),
+            );
+        }
+        if physical && matches!(op, MirOp::MaterializeIndexedAddress {
+            consumer: MirAddressConsumer::ScaledIndirectIndexedY(_), scale: 2, ..
+        }) {
+            ctx.summary.outline_sites.insert(
+                (routine.id, block.id, op_index),
+                super::outline::Extent::indexed(start..emitter.position(), ctx.outlined_call.is_some()),
+            );
+        }
+        ctx.op_range(
+            routine.id,
+            block.id,
+            Some(op_index),
+            start,
+            emitter.position(),
+            false,
+        );
+    }
+    redirected
+}
+
+fn record_routine_end(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, range_start: u16, end: u16) {
     ctx.summary.routine_ranges.push(RoutineRange {
         name: routine.name.clone(),
         start: range_start,
-        end: current_address(ctx, emitter),
+        end,
     });
     ctx.summary.source_ranges.push(CodegenSourceRange {
         kind: CodegenSourceRangeKind::Routine,
         name: Some(routine.name.clone()),
         source_span: SYNTHETIC_SPAN,
         start: range_start,
-        end: current_address(ctx, emitter),
+        end,
     });
     if let Some(summary) = effect_summary(&routine.effects) {
         ctx.summary.routine_effects.push(CodegenRoutineEffect {

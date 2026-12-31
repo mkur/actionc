@@ -1,0 +1,15 @@
+case,scope,calls,ms,requests
+tn-standalone,original_scope,3426,496.439,5314499
+tn-standalone,verify,8,58.332,608154
+tn-standalone,all,6753,302.648,3932052
+tn-standalone,machine_values,5216,66.69,667809
+tn-standalone,reaching_defs,132,72.296,1471499
+tn-standalone,home_definitions,1387,39.687,596879
+tn-standalone,exit_facts,10,65.385,587711
+robot-full,original_scope,7481,845.306,9376079
+robot-full,verify,15,120.383,1340063
+robot-full,all,9097,482.451,5835705
+robot-full,reaching_defs,170,27.258,603837
+robot-full,machine_values,6206,100.419,815452
+robot-full,home_definitions,2698,158.093,2450277
+robot-full,exit_facts,8,75.076,626076

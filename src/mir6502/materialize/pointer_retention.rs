@@ -733,7 +733,7 @@ fn select_traced(
     let Some(map) = memory_traced(&original, baseline, trace) else {
         return Ok(input);
     };
-    let source = RewriteInput::new(baseline);
+    let source = RewriteInput::late(&input, trace);
     let Some((proposed, mut stats, affected)) = apply_with_bounded_calls_traced(
         baseline,
         &source,
@@ -755,7 +755,7 @@ fn select_traced(
     }
     let trial = input.proposal(proposed);
     let proposed = trial.program();
-    let proposal = RewriteInput::new(proposed);
+    let proposal = source.trial(&trial);
     let old_callees = source.summaries();
     let new_callees = proposal.summaries();
     let carries = affected.iter().any(|id| stats.count_for(*id, "rotated-counter-x") != 0
@@ -817,13 +817,21 @@ fn select_traced(
 #[path = "pointer_retention_tests.rs"]
 mod tests;
 
-pub(in crate::mir6502) fn replay_selected(
+#[cfg(test)]
+fn replay_selected(
     before: &MirProgram, selected: &MirProgram, map: &MirPhysicalMemory,
     config: &Mir6502Config, promote: bool, counters: &CounterHomes, trace: &crate::mir6502::trace::Trace,
 ) -> bool {
-    apply_with_bounded_calls_traced(before, &RewriteInput::new(selected), map,
+    replay_input(before, &RewriteInput::new(selected), map, config, promote, counters, trace)
+}
+
+pub(in crate::mir6502) fn replay_input(
+    before: &MirProgram, source: &RewriteInput<'_>, map: &MirPhysicalMemory,
+    config: &Mir6502Config, promote: bool, counters: &CounterHomes, trace: &crate::mir6502::trace::Trace,
+) -> bool {
+    apply_with_bounded_calls_traced(before, source, map,
         config.enable_pointer_loop_retention, promote,
         config.enable_pointer_call_retention && config.enable_bounded_call_pointer_retention,
         config.enable_peepholes && config.enable_native_indexed_copy,
-        counters, trace).is_some_and(|(p, _, _)| p == *selected)
+        counters, trace).is_some_and(|(p, _, _)| p == *source.program())
 }

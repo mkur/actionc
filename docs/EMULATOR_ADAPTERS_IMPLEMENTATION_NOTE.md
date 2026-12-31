@@ -128,9 +128,8 @@ pub(crate) struct RunAssets {
 - MyDOS is embedded through `atrcopy_rs::MYDOS_ATR`.
 - The repository AltirraOS image may be embedded and materialized when an
   adapter needs an explicit OS ROM.
-- Cartridge support is present from the first runnable slice. The bundled
-  Action! cartridge is the default; `--cart` can replace it, while `--runtime
-  standalone` and its `--no-cart` convenience form disable it.
+- The default standalone run mounts no cartridge. `--runtime cart` selects
+  the bundled Action! cartridge. `--cart` selects a supplied cartridge image.
 - Emulator processes receive filesystem paths because both Atari800 and
   Altirra load media from files.
 

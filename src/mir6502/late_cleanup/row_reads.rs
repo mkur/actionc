@@ -201,6 +201,20 @@ impl<'a> RowReads<'a> {
 }
 
 impl RowReads<'_> {
+    /// Removing a descriptor call also removes its two stack writes.
+    /// Check the same resolved assembly and buffer spans as the ZP proof.
+    pub(in crate::mir6502) fn capture_stack_disjoint(&self, bodies: &BTreeSet<RoutineId>) -> bool {
+        !self.reads.unresolved_buffer_read
+            && self.reads.sites.iter().all(|read| {
+                read.site().is_some()
+                    || bodies.contains(&read.owner)
+                    || read.address.is_some_and(|base| {
+                        base.checked_add(read.bytes.saturating_sub(1))
+                            .is_some_and(|end| end < 0x100 || base >= 0x200)
+                    })
+            })
+    }
+
     /// Each reader must be covered by a call contract or reached on every
     /// path by an independent definition. Also check live caller temps.
     pub(in crate::mir6502) fn prove_lanes(&self, lanes: &[u16]) -> Result<(), &'static str> {
@@ -215,6 +229,16 @@ impl RowReads<'_> {
         &self,
         lanes: &[u16],
     ) -> Result<BTreeSet<RoutineId>, &'static str> {
+        self.checked_bodies_with(lanes, |_, _| Err("opaque-machine"))
+    }
+
+    // A caller can establish a narrower machine boundary. Its routines
+    // still contribute physical reads and ABI uses to arithmetic_lane.
+    pub(in crate::mir6502) fn checked_bodies_with(
+        &self,
+        lanes: &[u16],
+        mut machine: impl FnMut(&MirRoutine, MirMachineBlockId) -> Result<(), &'static str>,
+    ) -> Result<BTreeSet<RoutineId>, &'static str> {
         let program = self.program;
         let bodies = runtime_contracts::observations::arithmetic_bodies(program).ok_or("unbound-provider")?;
         for r in &program.routines {
@@ -223,7 +247,7 @@ impl RowReads<'_> {
             }
             for op in r.blocks.iter().flat_map(|b| &b.ops) {
                 match op {
-                    MirOp::MachineBlock { .. } => return Err("opaque-machine"),
+                    MirOp::MachineBlock { id, .. } => machine(r, *id)?,
                     MirOp::RuntimeHelper { .. } => {
                         runtime_contracts::helper_invocation(program, op).ok_or("unbound-helper")?;
                     }

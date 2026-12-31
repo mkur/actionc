@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="196" viewBox="0 0 968 196">
+  <title>Row and column numbers in the table of pins</title>
+  <desc>The row starts are elements 0, 4 and 8. Column 2 adds two to the row start. Row 1, column 2 contains 9.</desc>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="29" fill="#1d1b19" text-anchor="middle">
+    <text x="159" y="29">row</text>
+    <text x="321" y="29">0</text><text x="421" y="29">1</text>
+    <text x="521" y="29">2</text><text x="621" y="29">3</text>
+    <text x="821" y="29">first element</text>
+    <path d="M271 43h400v150H271z" fill="#eae5d8" stroke="#1d1b19" stroke-width="2"/>
+    <path d="M471 93h100v50H471z" fill="#073a84"/>
+    <path d="M371 43v150 M471 43v150 M571 43v150 M271 93h400 M271 143h400" stroke="#1d1b19" stroke-width="2"/>
+    <g transform="translate(0 78)">
+      <text x="159">0</text><text x="321">3</text><text x="421">5</text><text x="521">2</text><text x="621">7</text><text x="821">0</text>
+    </g>
+    <g transform="translate(0 128)">
+      <text x="159">1</text><text x="321">8</text><text x="421">6</text><text x="521" fill="white">9</text><text x="621">4</text><text x="821">4</text>
+    </g>
+    <g transform="translate(0 178)">
+      <text x="159">2</text><text x="321">5</text><text x="421">8</text><text x="521">6</text><text x="621">1</text><text x="821">8</text>
+    </g>
+  </g>
+</svg>

@@ -6,8 +6,8 @@ use crate::mir6502::analysis::effects::{MirFlagSet, classify_op};
 use crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries;
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{
-    MirAddr, MirBlockId, MirCond, MirDef, MirFixedZpSlot, MirMem, MirMemoryEffect, MirOp, MirReg,
-    MirRoutine, MirTerminator, MirValue, MirWidth,
+    MirAddr, MirBlock, MirBlockId, MirCond, MirDef, MirFixedZpSlot, MirMem, MirMemoryEffect, MirOp,
+    MirReg, MirRoutine, MirTerminator, MirValue, MirWidth,
 };
 
 /// A value known to occupy a physical 6502 register.
@@ -155,6 +155,9 @@ struct MirMachineValueState {
     a: Option<MirMachineValue>,
     x: Option<MirMachineValue>,
     y: Option<MirMachineValue>,
+    /// Must-equality independent of the byte's identity. In particular an
+    /// incoming parameter in X or Y need not have an allocated memory home.
+    a_equals_index: Option<MirReg>,
     /// The byte value whose most recent load/result established both Z and N.
     ///
     /// This is deliberately an exact provenance fact, not a general model of
@@ -176,6 +179,7 @@ impl MirMachineValueState {
             y: None,
             zn: None,
             zn_register: None,
+            a_equals_index: None,
             fixed_zero_page: BTreeMap::new(),
         }
     }
@@ -196,6 +200,9 @@ impl MirMachineValueState {
         }
         if self.y != other.y {
             self.y = None;
+        }
+        if self.a_equals_index != other.a_equals_index {
+            self.a_equals_index = None;
         }
         if self.zn != other.zn {
             self.zn = None;
@@ -235,6 +242,7 @@ pub(in crate::mir6502) struct MirMachineValueBlock {
     zn_in: Option<MirMachineValue>,
     zn_out: Option<MirMachineValue>,
     zn_register_in: Option<MirReg>,
+    a_equals_index_in: Option<MirReg>,
     zn_register_out: Option<MirReg>,
     pub reachable: bool,
     fixed_zero_page_in: BTreeMap<MirFixedZpSlot, MirMachineValue>,
@@ -323,6 +331,7 @@ impl MirMachineValueAvailability {
                     zn_in: input.zn,
                     zn_out: output.zn,
                     zn_register_in: input.zn_register,
+                    a_equals_index_in: input.a_equals_index,
                     zn_register_out: output.zn_register,
                     reachable: input.reachable,
                     fixed_zero_page_in: input.fixed_zero_page,
@@ -351,6 +360,31 @@ impl MirMachineValueAvailability {
         self.block_indices
             .get(&block)
             .and_then(|index| self.blocks.get(*index))
+    }
+
+    /// Return preserves A and N/Z. Its solved outputs are exactly the values
+    /// immediately before the terminator, even when either value is unknown.
+    pub(super) fn reachable_return_values(
+        &self,
+        block: &MirBlock,
+    ) -> Option<(Option<MirMachineValue>, Option<MirMachineValue>)> {
+        if !matches!(block.terminator, MirTerminator::Return) {
+            return None;
+        }
+        let facts = self.block_by_id(block.id).filter(|facts| facts.reachable)?;
+        debug_assert!(terminator_preserves_accumulator(&block.terminator));
+        debug_assert!(terminator_preserves_flags(&block.terminator));
+        #[cfg(test)]
+        {
+            let site = MirSite::Terminator { block: block.id };
+            assert_eq!(facts.accumulator_out, self.accumulator_at(site).unwrap());
+            assert_eq!(facts.zn_out, self.zn_value_at(site).unwrap());
+        }
+        Some((facts.accumulator_out.clone(), facts.zn_out.clone()))
+    }
+
+    pub(in crate::mir6502) fn accumulator_equals_index_at(&self, site: MirSite, index: MirReg) -> bool {
+        self.state_at(site).is_ok_and(|s| s.reachable && s.a_equals_index == Some(index))
     }
 
     pub(in crate::mir6502) fn accumulator_at(
@@ -413,6 +447,7 @@ impl MirMachineValueAvailability {
             y: facts.y_in.clone(),
             zn: facts.zn_in.clone(),
             zn_register: facts.zn_register_in,
+            a_equals_index: facts.a_equals_index_in,
             fixed_zero_page: facts.fixed_zero_page_in.clone(),
         };
         for op in &ops[..limit] {
@@ -466,6 +501,7 @@ impl DataflowProblem<MirCfg> for MachineValueProblem<'_> {
         }
         if !terminator_preserves_accumulator(&block.terminator) {
             output.a = None;
+            output.a_equals_index = None;
         }
         if !terminator_preserves_flags(&block.terminator) {
             output.zn = None;
@@ -486,6 +522,25 @@ fn apply_op(
     }
 
     let before = state.clone();
+    // Only the native register transfer establishes this relation. A byte
+    // CMP immediate can change N/Z/C but leaves both bytes intact. Even a
+    // call with a known memory summary must prove the relation afresh.
+    state.a_equals_index = match op {
+        MirOp::Move {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirValue::Def(MirDef::Reg(reg @ (MirReg::X | MirReg::Y))),
+            width: MirWidth::Byte,
+        } => Some(*reg),
+        MirOp::Compare {
+            dst: crate::mir6502::ir::MirCondDest::Flags,
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(_),
+            width: MirWidth::Byte,
+            signed: false,
+            ..
+        } => before.a_equals_index,
+        _ => None,
+    };
     update_fixed_zero_page_values(state, op, &before, known_callees, memory_map);
 
     let effects = classify_op(op);

@@ -171,11 +171,28 @@ fn baseline_object(path: &Path, mode: CompileMode) -> Vec<u8> {
 }
 
 #[test]
+fn compiler_options_default_to_standalone() {
+    let source = hello_world();
+    for options in [
+        CompileOptions::default(),
+        CompileOptions::for_mode(CompileMode::Compatibility),
+        CompileOptions::for_mode(CompileMode::Optimized),
+        CompileOptions::for_mode(CompileMode::Mir6502),
+    ] {
+        assert_eq!(options.runtime(), Runtime::Standalone);
+        let implicit = compile_file(&source, &options).unwrap();
+        let explicit = compile_file(&source, &options.with_runtime(Runtime::Standalone)).unwrap();
+        assert_eq!(implicit.runtime(), Runtime::Standalone);
+        assert_eq!(implicit, explicit);
+    }
+}
+
+#[test]
 fn compatibility_api_matches_the_existing_classic_pipeline() {
     let source = hello_world();
     let compiled = compile_file(
         &source,
-        &CompileOptions::for_mode(CompileMode::Compatibility),
+        &CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(Runtime::ActionCart),
     )
     .expect("compile through reusable API");
 
@@ -283,7 +300,7 @@ fn compiled_program_formats_a_mads_compatible_source_listing() {
 
     let listing = compiled.source_listing();
     assert!(listing.contains("; ===== PROC Main"));
-    assert!(listing.contains("JSR.A $A46C"));
+    assert!(listing.contains("JSR.A proc_resident_PrintE"));
     assert!(listing.contains("| PrintE(\"Hello, world!\")"));
     assert!(listing.contains("ORG $02E2\n        DTA A(proc_Main)"));
 }
@@ -492,7 +509,8 @@ fn all_public_modes_match_the_existing_pipelines() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        let compiled = compile_file(&source, &CompileOptions::for_mode(mode))
+        let options = CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart);
+        let compiled = compile_file(&source, &options)
             .unwrap_or_else(|error| panic!("compile {mode:?} through reusable API: {error}"));
 
         assert_eq!(compiled.object_bytes(), baseline_object(&source, mode));
@@ -541,8 +559,11 @@ fn standalone_sys_warning_is_structured_and_backend_independent() {
         assert_eq!(compiled.warnings(), expected, "{mode:?}");
     }
 
-    let cart = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized))
-        .expect("compile cart SYS program");
+    let cart = compile_file(
+        &source,
+        &CompileOptions::for_mode(CompileMode::Optimized).with_runtime(Runtime::ActionCart),
+    )
+    .expect("compile cart SYS program");
     assert!(cart.warnings().is_empty());
 
     let helper_only = write_source(
@@ -591,8 +612,45 @@ fn standalone_arithmetic_fault_records_the_error_runtime_dependency() {
             }],
             "{mode:?}"
         );
-        let cart = compile_file(&source, &CompileOptions::for_mode(mode)).unwrap();
+        let cart = compile_file(
+            &source,
+            &CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart),
+        )
+        .unwrap();
         assert!(cart.warnings().is_empty(), "{mode:?}");
+    }
+}
+
+#[test]
+fn wait_for_key_calls_the_original_entry_at_the_reserved_origin() {
+    let temp = TestDir::new();
+    let source = write_source(
+        &temp,
+        "wait.act",
+        "ORG $4000\nBYTE ARRAY data(32)\nPROC Start()\n  data(0)=1\nRETURN\n",
+    );
+    for mode in [
+        CompileMode::Compatibility,
+        CompileMode::Optimized,
+        CompileMode::Mir6502,
+    ] {
+        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            let options = CompileOptions::for_mode(mode).with_runtime(runtime);
+            let normal = compile_file(&source, &options.clone().with_origin(0x4011)).unwrap();
+            let waiting = compile_file(&source, &options.with_wait_for_key(true)).unwrap();
+            assert_eq!(waiting.origin(), 0x4000);
+            assert_eq!(waiting.run_address(), 0x4000);
+            let bytes = waiting.object_bytes();
+            assert_eq!(bytes.len(), normal.object_bytes().len() + 17);
+            assert_eq!(bytes[6], 0x20); // JSR
+            assert_eq!(&bytes[7..9], &normal.run_address().to_le_bytes());
+            assert_eq!(
+                &bytes[6 + 17..bytes.len() - 6],
+                &normal.object_bytes()[6..normal.object_bytes().len() - 6],
+                "{mode:?} {runtime:?}"
+            );
+            assert_eq!(&bytes[bytes.len() - 2..], &0x4000u16.to_le_bytes());
+        }
     }
 }
 
@@ -736,23 +794,13 @@ fn source_annotations_fill_defaults_but_do_not_override_an_explicit_mode() {
     let source = write_source(
         &temp,
         "annotated.act",
-        ";@actionc profile modern\n;@actionc backend mir6502\nPROC Main()\nRETURN\n",
+        ";@actionc backend classic\nPROC Main() PrintE(\"classic\") RETURN\n",
     );
-
-    let implicit = compile_file(&source, &CompileOptions::default()).expect("compile annotations");
-    let explicit_mir = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502))
-        .expect("compile explicit MIR6502");
-    assert_eq!(implicit.object_bytes(), explicit_mir.object_bytes());
-
-    let explicit_compatibility = compile_file(
-        &source,
-        &CompileOptions::for_mode(CompileMode::Compatibility),
-    )
-    .expect("compile explicit compatibility");
-    assert_eq!(
-        explicit_compatibility.object_bytes(),
-        baseline_object(&source, CompileMode::Compatibility)
-    );
+    let implicit = compile_file(&source, &CompileOptions::default()).unwrap();
+    let classic = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized)).unwrap();
+    let mir = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502)).unwrap();
+    assert_eq!(implicit, classic);
+    assert_ne!(implicit.object_bytes(), mir.object_bytes());
 }
 
 #[test]

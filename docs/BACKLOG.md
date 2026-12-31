@@ -16,6 +16,71 @@ for evidence, priority and the conditions for reopening release triage.
   multiple origins. Keep further jump sharing deferred until a program
   needs the space.
 
+## MIR6502 zero-page allocation for embedded display lists
+
+Resolved for [Music](../samples/toolkit/modern/MUSIC.DEM#L39). Declaring
+the ANTIC display list as [`DATA`](SYNTAX_EXTENSIONS.md#labeled-data-blocks)
+saves 322 bytes over the [raw machine block](benchmarks/6502-helper-storage/LAYOUT.md#remaining-standalone-fallbacks)
+in both standalone callee-first builds. The `-Os` image is 3,594 bytes
+and the `-O2` image is 3,597 bytes. Both retain one materialization and
+zero retries. The [VM test](../tools/vm-runtime-tests/tests/music.rs)
+checks the screen pointers and all 176 display-list bytes.
+
+Deferred for legacy programs. Investigate how to identify raw blocks used
+exclusively as data. Keep conservative reservations whenever the block
+could execute as machine code.
+
+## MIR6502 SArgs specialization
+
+Further work is deferred. The [current selector](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#specializing-sargs-capture)
+chooses between generic, loop, unrolled and direct capture across the
+linked program. Standalone builds with initial zero-page placement reuse
+one layout solve and encode only the winner.
+
+When revisiting this, use standalone `-O2` traces to identify why programs
+retain the generic helper. Measure linked bytes, execution cycles and
+compile time before expanding eligibility. The [TN assembly audit](#mir6502-tn-assembly-audit-for-sargs-specialization)
+tracks sample-specific annotation work separately.
+
+## MIR6502 TN assembly audit for SArgs specialization
+
+Deferred. At `dcd3fe2c`, standalone TN at `-O2` still uses generic `SArgs`
+for [Range](../samples/tn/modern/LIB.ACT#L779). The `sargs-machine` trace
+accepts five routines including `MovePage`, then reports
+`unknown-machine-reads` for [Getchar](../samples/tn/modern/LIB.ACT#L259).
+Its `abi-inputs-only` annotation leaves physical reads unspecified.
+
+- Audit `Getchar`, including the indirect `K:` GET handler, and the remaining
+  assembly routines against the [SArgs annotation contract](ACTIONC_ANNOTATIONS.md#assembly-routines-and-sargs-capture).
+  Add read annotations only where the implementation supports them.
+- Recheck `sargs-link` and the selected form for `Range`. Compare standalone
+  image size and VM behavior, and record any remaining blockers.
+
+## NIR optimizer scheduling and verification
+
+Deferred until after the [MIR6502 placement and selection work](benchmarks/6502-standalone-cost/README.md#what-repeats).
+
+On the standalone `-O2` inputs at `f754d871`, a separate instrumented
+release build on Apple M4 Pro measured the following medians over six runs.
+
+| Input | NIR optimization | Passes that left NIR unchanged | Frontend NIR verifier calls |
+|---|---:|---:|---:|
+| TN | 42 ms | 15 ms | 14 |
+| Full Mr. Robot | 255 ms | 146 ms | 55 |
+
+Nine aggregate captures in Mr. Robot trigger [whole-program storage
+cleanup](../src/nir.rs#L94) before and after scalar promotion. Two of
+four rounds only confirmed convergence across 101 routines. They took
+97 ms of the 146 ms spent in unchanged passes. Some of that work is
+necessary to prove convergence.
+
+- Track changed routines and revisit only passes whose inputs changed.
+  Include dependencies on shared storage and call effects.
+- Investigate reusing analysis and verification results when their inputs
+  are provably unchanged. Preserve all NIR verifier guarantees.
+- Compare optimized NIR and generated output against the current schedule.
+  Remeasure both programs, including verifier calls and time to linked NIR.
+
 ## MIR6502 redundant parameter stores at routine entry
 
 Resolved for TN. The [release listings](benchmarks/6502-release-quality/procedures.csv)

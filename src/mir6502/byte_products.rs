@@ -1,7 +1,7 @@
 //! A generated multiplier is shared by the whole image. A single cartridge
 //! site rarely pays for it, and standalone can keep MultI for other callers.
-//! Compare complete images. When placement owns a current checkpoint, the
-//! trial changes only product selection at that input and reruns the core tail.
+//! Ordinary selection compares complete images. With a current placement
+//! checkpoint the trial changes product selection and reruns the core tail.
 pub(super) mod factors;
 mod inline;
 pub(super) mod scales;
@@ -39,6 +39,20 @@ pub(super) fn select<T, C>(
     if !config.enable_peepholes || !config.select_runtime_helpers {
         return build(source, &off, false).map(|(output, _)| output);
     }
+    if trace.scheduled_size(config.optimization_goal) {
+        // Decide before planning storage so the plan and the one lowering
+        // agree on the helper inputs. No candidates need to be retained.
+        let selected = if config.enable_widened_byte_products
+            && super::materialize::prefer_widened_products(&source)
+        {
+            trace.count("planned_widened_products", 1);
+            config
+        } else {
+            trace.count("planned_ordinary_products", 1);
+            &off
+        };
+        return build(source, selected, false).map(|(output, _)| output);
+    }
     let candidates: std::collections::BTreeSet<_> = source
         .routines
         .iter()
@@ -54,6 +68,13 @@ pub(super) fn select<T, C>(
     if candidates.is_empty() && !constants && !inline {
         return build(source, &off, false).map(|(output, _)| output);
     }
+    if trace.ordered() {
+        trace.count("planned_ordinary_products", 1);
+        return build(source, &off, false).map(|(output, _)| output);
+    }
+    use super::selection::transaction::{Edit, Proposal};
+    trace.discovered(Edit::Product);
+    trace.offer(Edit::Product, candidates.iter().copied(), None, None);
     let report = off.peephole_report;
     let buffered = super::selection::BOUNDED && stats::reporting_enabled(config);
     if !buffered { off.peephole_report = MirPeepholeReportMode::Off; }
@@ -83,10 +104,13 @@ pub(super) fn select<T, C>(
         } else {
             // A guarded rewrite can make the earlier proofs inseparable from
             // their original materialization. Reconstruct from source only here.
+            trace.work("product_checkpoint_fallbacks");
             build(source.clone(), config, false).map(|(output, _)| output)
         }
     };
-    let selected = if !remains {
+    let selected = if !remains || !trace.permit(|| Proposal::routines(
+        Edit::Product, old, candidates.iter().copied().collect(),
+    )) {
         None
     } else {
         trace.count("widened_byte_product_trials", 1);
@@ -98,7 +122,9 @@ pub(super) fn select<T, C>(
             },
             1,
         );
-        let (result, report) = stats::capture(buffered, || alternative(&on));
+        let (result, report) = stats::capture(buffered, || {
+            trace.work_scope("widened-byte-products", || alternative(&on))
+        });
         let candidate = result.ok().filter(|candidate| {
             let new = program(candidate);
             calls(new, MirRuntimeHelper::MulByte) > calls(old, MirRuntimeHelper::MulByte)
@@ -114,7 +140,7 @@ pub(super) fn select<T, C>(
     let winner = selected.as_ref().unwrap_or(&baseline);
     let mut policy = if selected.is_some() { on } else { off };
     let mut shared = None;
-    if constants {
+    if constants && trace.may_try(Edit::Product) {
         let stage = "constant-byte-products";
         let trial = || -> Result<_, &'static str> {
             let group = factors::group(program(winner), MirRuntimeHelper::MulByte)?;
@@ -128,10 +154,15 @@ pub(super) fn select<T, C>(
                     "shift": group.shift, "calls": group.sites.len(), "widened": selected.is_some()
                 })
             });
+            if !trace.permit(|| Proposal::routines(Edit::Product, program(winner),
+                program(winner).routines.iter().map(|r| r.id).collect())) {
+                return Err("comparison unavailable");
+            }
             trace.count("constant_byte_product_trials", 1);
             trace.count("constant_byte_product_resumes", 1);
-            let candidate =
-                resume(checkpoint, winner, &special, None).map_err(|_| "replay failed")?;
+            let candidate = trace.work_scope("constant-byte-products", || {
+                resume(checkpoint, winner, &special, None)
+            }).map_err(|_| "replay failed")?;
             let helper = MirRuntimeHelper::MulByteShiftAdd { shift: group.shift };
             if factors::group(program(&candidate), helper)? != group {
                 return Err("changed factor sequence");
@@ -160,7 +191,7 @@ pub(super) fn select<T, C>(
     }
 
     let control = shared.as_ref().unwrap_or(winner);
-    if inline {
+    if inline && trace.may_try(Edit::Product) {
         let trial =
             || -> Result<_, &'static str> {
                 let checkpoint = checkpoint.as_ref().ok_or("no continuation")?;
@@ -169,10 +200,14 @@ pub(super) fn select<T, C>(
                 prove(control, plan.check)?;
                 let before = size(control).ok_or("missing control cost")?;
                 let changed = inline_products::apply(input, &plan.sites).ok_or("changed sites")?;
+                if !trace.permit(|| Proposal::new(Edit::Product, input, &changed)) {
+                    return Err("comparison unavailable");
+                }
                 trace.count("inline_byte_product_trials", 1);
                 trace.count("inline_byte_product_resumes", 1);
-                let candidate = resume(checkpoint, control, &policy, Some(&changed))
-                    .map_err(|_| "replay failed")?;
+                let candidate = trace.work_scope("inline-byte-products", || {
+                    resume(checkpoint, control, &policy, Some(&changed))
+                }).map_err(|_| "replay failed")?;
                 if !plan.replayed(program(control), program(&candidate)) {
                     return Err("changed calls or tables");
                 }
@@ -961,4 +996,31 @@ pub(super) mod tests {
             assert!(!wins(true, Some(&new), n, true));
         }
     }
+}
+
+/// Resolve a source opportunity against the actual helper boundary. An
+/// arbitrary multiply or an unrelated captured literal cannot occupy a slot.
+pub(super) fn estimate(
+    source: Option<&MirProgram>, image: &MirProgram, sites: &[RoutineId],
+    config: &Mir6502Config, trace: &Trace,
+) -> Option<(Vec<RoutineId>, i64)> {
+    let calls: Vec<_> = image.routines.iter().filter(|r| sites.contains(&r.id))
+        .flat_map(|r| r.blocks.iter().flat_map(|b| &b.ops)
+            .filter(|op| matches!(op, MirOp::RuntimeHelper { helper: MirRuntimeHelper::Mul, .. }))
+            .map(move |_| r.id)).collect();
+    if !calls.is_empty() {
+        // At most one redundant high-byte immediate per widened input.
+        // Do not assume the previous implementation disappears.
+        let bytes = 2 * calls.len() as i64;
+        return Some((calls, bytes));
+    }
+    let input = source?;
+    if config.enable_constant_byte_products &&
+        let Ok(group) = factors::group(image, MirRuntimeHelper::MulByte) {
+        return Some((group.sites.iter().map(|s| s.0).collect(), group.sites.len() as i64 * 2));
+    }
+    if config.enable_inline_byte_products && let Ok(plan) = inline::propose(input,image,trace) {
+        return Some((plan.sites.iter().map(|s| s.owner).collect(), plan.sites.len() as i64 * 3));
+    }
+    None
 }

@@ -5,10 +5,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::codegen::{AddressingMode, decode_6502_opcode, tracked_emitter::TrackedEmitter};
 use crate::mir6502::{emit, goal::Timing, ir::*};
 
-const MIN_CYCLES_PER_SITE: u32 = 4;
+#[path = "inlining_balance.rs"]
+mod balance;
+#[path = "inlining_pairs.rs"]
+mod pairs;
+
+pub(super) const MIN_CYCLES_PER_SITE: u32 = 4;
 
 pub(super) struct Image {
     pub bytes: Vec<u8>,
+    forms: Option<crate::codegen::tracked_emitter::FormReader>,
     pub occupied_end: Option<u32>,
     pub blocks: Vec<(RoutineId, MirBlockId, std::ops::Range<usize>)>,
     entries: BTreeMap<usize, RoutineId>,
@@ -18,6 +24,21 @@ pub(super) struct Image {
 }
 
 impl Image {
+    pub fn len(&self) -> usize {
+        self.forms.as_ref().map_or_else(||self.bytes.len(), |f| f.len())
+    }
+
+    fn byte(&self, pc: usize) -> Option<u8> {
+        match &self.forms {
+            Some(forms) => forms.byte(pc),
+            None => self.bytes.get(pc).copied(),
+        }
+    }
+
+    fn window(&self, range:std::ops::Range<usize>) -> Option<Vec<u8>> {
+        range.map(|pc|self.byte(pc)).collect()
+    }
+
 #[allow(dead_code)]
     pub fn build(program: &MirProgram, origin: u16) -> Option<Self> {
     Self::build_traced(program, origin, &crate::mir6502::trace::Trace::disabled())
@@ -32,7 +53,12 @@ impl Image {
         let trace = &invocation;
         let mut emitter = TrackedEmitter::with_origin(origin);
         let summary = emit::emit_program_traced(program, origin, &mut emitter, trace).ok()?;
-        let bytes = emitter.finish_with_relocations().ok()?.bytes;
+        let (bytes, forms) = if trace.planned {
+            trace.work("inline_plan_readers");
+            (Vec::new(), Some(emitter.reader().ok()?))
+        } else {
+            (emitter.finish_with_relocations().ok()?.bytes, None)
+        };
         let mut entries = BTreeMap::new();
         for routine in &program.routines {
             let first = routine.blocks.first()?;
@@ -92,7 +118,7 @@ impl Image {
         }
         Some(Self {
             nested_arithmetic,
-            bytes,
+            bytes, forms,
             occupied_end: summary.occupied_end,
             blocks: summary.block_ranges,
             entries,
@@ -109,7 +135,7 @@ impl Image {
     }
 
     fn target(&self, pc: usize) -> Option<usize> {
-        let address = u16::from_le_bytes([*self.bytes.get(pc + 1)?, *self.bytes.get(pc + 2)?]);
+        let address = u16::from_le_bytes([self.byte(pc + 1)?, self.byte(pc + 2)?]);
         usize::from(address).checked_sub(usize::from(self.origin))
     }
 
@@ -160,7 +186,7 @@ impl Image {
             }
             let mut pc = range.start;
             while pc < range.end {
-                let (name, mode, size) = decode_6502_opcode(*self.bytes.get(pc)?)?;
+                let (name, mode, size) = decode_6502_opcode(self.byte(pc)?)?;
                 if pc + size > range.end {
                     return None;
                 }
@@ -293,7 +319,21 @@ struct Walk<'a> {
     fuel: usize,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn region(image: &'a Image, caller: RoutineId, starts: &BTreeMap<MirBlockId, usize>,
+              leaf: Option<(RoutineId, Paths)>) -> Self {
+        Self {
+            image,
+            boundaries: starts.iter().map(|(b, p)| (*p, *b)).collect(),
+            allowed: image.blocks.iter().filter(|(r, _, _)| *r == caller)
+                .map(|(_, _, range)| range.clone()).collect(),
+            leaf,
+            visiting: BTreeSet::new(),
+            memo: BTreeMap::new(),
+            fuel: 16384,
+        }
+    }
+
     fn next(&mut self, pc: usize) -> Option<Paths> {
         if let Some(block) = self.boundaries.get(&pc) {
             return Some(terminal(Some(*block)));
@@ -312,7 +352,7 @@ impl Walk<'_> {
         {
             return None;
         }
-        let opcode = *self.image.bytes.get(pc)?;
+        let opcode = self.image.byte(pc)?;
         let (name, mode, len) = decode_6502_opcode(opcode)?;
         let mut result = Paths::new();
         let fixed = |n| Bounds { min: n, max: n };
@@ -370,14 +410,12 @@ impl Walk<'_> {
             }
             _ if mode == AddressingMode::Relative => {
                 let next = pc + len;
-                let delta = *self.image.bytes.get(pc + 1)? as i8;
+                let delta = self.image.byte(pc + 1)? as i8;
                 let target = next.checked_add_signed(isize::from(delta))?;
-                let crossed = ((next + usize::from(self.image.origin)) >> 8)
-                    != ((target + usize::from(self.image.origin)) >> 8);
                 let paths = self.next(next)?;
                 merge(&mut result, paths, fixed(2), &[])?;
                 let paths = self.next(target)?;
-                merge(&mut result, paths, fixed(3 + u32::from(crossed)), &[])?;
+                merge(&mut result, paths, fixed(3), &[])?;
             }
             _ => {
                 let cost = instruction_cycles(name, mode)?;
@@ -438,129 +476,27 @@ pub(super) fn instruction_cycles(name: &str, mode: AddressingMode) -> Option<u32
     })
 }
 
-/// Longest path of *timing differences*, with X tracked across emitted
-/// LDX/DEX loops. Unknown branches explore both successors; TAX explores every
-/// byte value. Unrecognized control or a cycle without a proven counter is
-/// unknown. No data-dependent helper body is assigned a fixed/free cost.
-fn relative_layout_penalty(
-    code: &[u8],
-    old_base: usize,
-    new_base: usize,
-    error: Option<usize>,
-) -> Option<u32> {
-    type State = (usize, Option<u8>, Option<bool>);
-    let mut instructions = BTreeMap::new();
-    let mut pc = 0;
-    while pc < code.len() {
-        let decoded = decode_6502_opcode(code[pc])?;
-        instructions.insert(pc, decoded);
-        pc += decoded.2;
-    }
-    let mut graph = BTreeMap::<State, Vec<(State, i32)>>::new();
-    let mut pending = vec![(0, None, None)];
-    while let Some(state @ (pc, x, zero)) = pending.pop() {
-        if graph.contains_key(&state) {
-            continue;
-        }
-        if graph.len() >= 65536 {
+/// Equivalent wide helpers cancel as opaque events. Validate their identity,
+/// ABI, complete kernel and fault destination, including transitive invocations.
+/// Branch alignment is deliberately outside the inliner's timing model.
+fn check_helpers(before: &Image, after: &Image, calls: &[RoutineId]) -> Option<()> {
+    for id in calls {
+        if before.helpers.get(id) != after.helpers.get(id) {
             return None;
         }
-        let &(name, mode, len) = instructions.get(&pc)?;
-        let next = pc + len;
-        let mut edges = Vec::new();
-        match (name, mode) {
-            ("RTS", _) => {}
-            // Error is nonreturning even if the installed handler returns.
-            ("JSR", AddressingMode::Absolute) if error == Some(pc + 1) => {}
-            ("LDX", AddressingMode::Immediate) => {
-                edges.push(((next, Some(code[pc + 1]), Some(code[pc + 1] == 0)), 0))
-            }
-            ("DEX", AddressingMode::Implied) => {
-                edges.push(((next, Some(x?.wrapping_sub(1)), Some(x? == 1)), 0))
-            }
-            ("TAX", AddressingMode::Implied) => {
-                edges.extend((0..=255).map(|x| ((next, Some(x), Some(x == 0)), 0)))
-            }
-            (_, AddressingMode::Relative) => {
-                let target = next.checked_add_signed(isize::from(code[pc + 1] as i8))?;
-                let crossing = |base| i32::from(((base + next) >> 8) != ((base + target) >> 8));
-                let delta = crossing(new_base) - crossing(old_base);
-                let taken = match name {
-                    "BNE" => zero.map(|z| !z),
-                    "BEQ" => zero,
-                    _ => None,
-                };
-                if taken != Some(true) {
-                    edges.push(((next, x, zero), 0));
-                }
-                if taken != Some(false) {
-                    edges.push(((target, x, zero), delta));
-                }
-            }
-            ("JMP" | "JSR" | "BRK" | "RTI" | "INX" | "PLX" | "TSX" | "LDX", _) => return None,
-            _ => edges.push(((next, x, None), 0)),
-        }
-        pending.extend(edges.iter().map(|(next, _)| *next));
-        graph.insert(state, edges);
-    }
-    // Reverse topological evaluation avoids recursion through up to 256 loop
-    // rounds. A remaining cycle rejects the estimate instead of truncating it.
-    let mut predecessors = BTreeMap::<State, Vec<(State, i32)>>::new();
-    let mut remaining = BTreeMap::new();
-    let mut best = BTreeMap::<State, i32>::new();
-    let mut ready = Vec::new();
-    for (&state, edges) in &graph {
-        remaining.insert(state, edges.len());
-        if edges.is_empty() {
-            best.insert(state, 0);
-            ready.push(state);
-        }
-        for &(next, weight) in edges {
-            predecessors.entry(next).or_default().push((state, weight));
-        }
-    }
-    while let Some(state) = ready.pop() {
-        for &(parent, weight) in predecessors.get(&state).into_iter().flatten() {
-            let value = best[&state].checked_add(weight)?;
-            best.entry(parent)
-                .and_modify(|old| *old = (*old).max(value))
-                .or_insert(value);
-            let count = remaining.get_mut(&parent)?;
-            *count -= 1;
-            if *count == 0 {
-                ready.push(parent);
-            }
-        }
-    }
-    if remaining.values().any(|n| *n != 0) {
-        return None;
-    }
-    Some((*best.get(&(0, None, None))?).max(0) as u32)
-}
-
-/// Pair only the exact compiler-owned wide kernel, ABI and fault target.
-/// Data-dependent work cancels; relocation overhead is bounded separately over
-/// its emitted control graph, including counted loops and page crossings.
-fn helper_relocation_penalty(before: &Image, after: &Image, calls: &[RoutineId]) -> Option<u32> {
-    let mut penalty = 0u32;
-    for id in calls {
         let Some(decl) = before.helpers.get(id).filter(|d| d.helper.is_wide()) else {
-            // An unchanged opaque callee may itself reach data-dependent wide
-            // helpers. Without a bounded invocation count, cancel it only when
-            // none of those retained kernels can become slower after moving.
-            if before.nested_arithmetic.get(id) != after.nested_arithmetic.get(id) {
+            let nested = before.nested_arithmetic.get(id)?;
+            if after.nested_arithmetic.get(id) != Some(nested) {
                 return None;
             }
-            for helper in before.nested_arithmetic.get(id).into_iter().flatten() {
-                if helper_relocation_penalty(before, after, &[*helper])? != 0 {
+            for helper in nested {
+                if !before.helpers.get(helper)?.helper.is_wide() {
                     return None;
                 }
+                check_helpers(before, after, &[*helper])?;
             }
             continue;
         };
-        if after.helpers.get(id) != Some(decl) {
-            return None;
-        }
         let (expected, error) = match decl.helper {
             MirRuntimeHelper::Mul32 => (crate::integer6502::wide::multiply(), None),
             MirRuntimeHelper::Lsh32 | MirRuntimeHelper::Rsh32 => (
@@ -584,8 +520,8 @@ fn helper_relocation_penalty(before: &Image, after: &Image, calls: &[RoutineId])
         if old_range.len() != expected.len() + 1 || new_range.len() != old_range.len() {
             return None;
         }
-        let old = before.bytes.get(old_range.clone())?;
-        let new = after.bytes.get(new_range.clone())?;
+        let old = before.window(old_range.clone())?;
+        let new = after.window(new_range.clone())?;
         for (offset, expected) in expected.iter().chain(std::iter::once(&0x60)).enumerate() {
             if error.is_some_and(|e| (e..e + 2).contains(&offset)) {
                 continue;
@@ -597,27 +533,21 @@ fn helper_relocation_penalty(before: &Image, after: &Image, calls: &[RoutineId])
         if let Some(operand) = error {
             let target = |image: &Image, start: usize| {
                 let address = u16::from_le_bytes([
-                    image.bytes[start + operand],
-                    image.bytes[start + operand + 1],
+                    image.byte(start + operand)?,
+                    image.byte(start + operand + 1)?,
                 ]);
                 let routine = usize::from(address)
                     .checked_sub(usize::from(image.origin))
                     .and_then(|p| image.entries.get(&p))
                     .copied();
-                (routine, routine.is_none().then_some(address))
+                Some((routine, routine.is_none().then_some(address)))
             };
-            if target(before, old_range.start) != target(after, new_range.start) {
+            if target(before, old_range.start)? != target(after, new_range.start)? {
                 return None;
             }
         }
-        penalty = penalty.checked_add(relative_layout_penalty(
-            old,
-            usize::from(before.origin) + old_range.start,
-            usize::from(after.origin) + new_range.start,
-            error,
-        )?)?;
     }
-    Some(penalty)
+    Some(())
 }
 
 /// Match exactly one missing, single-instruction return against exactly
@@ -632,7 +562,7 @@ fn align_return(image: &Image, caller: &MirRoutine, reference: &Paths, folded: &
         || !caller.blocks.iter().any(|b| b.id == id && b.params.is_empty() && b.ops.is_empty()
             && matches!(b.terminator, MirTerminator::Return | MirTerminator::Exit))
         || !image.blocks.iter().any(|(r,b,range)| *r == caller.id && *b == id
-            && image.bytes.get(range.clone()) == Some(&[0x60]))
+            && range.len()==1 && image.byte(range.start)==Some(0x60))
     {
         return;
     }
@@ -755,14 +685,14 @@ fn equivalent_private_block(old: &MirRoutine, new: &MirRoutine, id: MirBlockId) 
     }
     let old_block = old.blocks.iter().find(|b| b.id == id);
     let new_block = new.blocks.iter().find(|b| b.id == id);
-    old_block == new_block
+    old_block.is_some() && old_block == new_block
         || normalized(old, id)
             .zip(normalized(new, id))
             .is_some_and(|(a, b)| a == b)
 }
 
-/// Prove every expanded region's worst path beats the old region's best
-/// path, grouped by exit and intervening opaque calls. Cycles and unsupported
+/// Bound signed savings by exit and ordered opaque calls. Allow a local
+/// miss only with a complete path proof. Cycles and unsupported
 /// code inside a region are unknown (never guessed or assigned zero cost).
 pub(super) fn saving(
     before: &Image,
@@ -776,6 +706,33 @@ pub(super) fn saving(
     balanced: bool,
     trace: &crate::mir6502::trace::Trace,
 ) -> Option<Timing> {
+    match inspect(before, after, old_caller, new_caller, leaf, origins, sites,
+                  direct, Some(balanced), trace)? {
+        Evidence::Priced(cost) => Some(cost),
+        Evidence::Corresponding => None,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Evidence {
+    Corresponding,
+    Priced(Timing),
+}
+
+// None still requires a complete walk. Only the comparison of cycle
+// ranges may be omitted. Exits, helper kernels and call order are shared.
+pub(super) fn inspect(
+    before: &Image,
+    after: &Image,
+    old_caller: &MirRoutine,
+    new_caller: &MirRoutine,
+    leaf: RoutineId,
+    origins: &BTreeMap<MirBlockId, MirBlockId>,
+    sites: &BTreeMap<MirBlockId, usize>,
+    direct: bool,
+    pricing: Option<bool>,
+    trace: &crate::mir6502::trace::Trace,
+) -> Option<Evidence> {
     let blocked = |reason: &str, block: Option<MirBlockId>, exit: Option<&Exit>| {
         trace.event("inline-timing-blocked", || serde_json::json!({
             "caller":old_caller.id.0, "callee":leaf.0, "reason":reason,
@@ -834,38 +791,17 @@ pub(super) fn saving(
         blocked("region-correspondence",Some(*id),None);
         return None;
     }
-    let mut total = 0u32;
-    let mut uncertain = false;
+    let mut graph = balance::Graph::default();
+    let mut local_site = None;
+    let mut missed = false;
+    let mut pairing = pairs::Pairing::new(old_caller, new_caller, trace);
     for (id, start) in &old_starts {
-        let paths =
-            |image: &Image, starts: &BTreeMap<MirBlockId, usize>, entry: usize, original: bool| {
-                let allowed = image
-                    .blocks
-                    .iter()
-                    // Materialization can introduce compare/continuation
-                    // blocks. Walk them until the next original boundary;
-                    // their generated IDs need no guessed source identity.
-                    .filter(|(r, _, _)| *r == old_caller.id)
-                    .map(|(_, _, range)| range.clone())
-                    .collect();
-                let mut walker = Walk {
-                    image,
-                    boundaries: starts.iter().map(|(b, p)| (*p, *b)).collect(),
-                    allowed,
-                    leaf: original.then_some((leaf, leaf_paths.clone())),
-                    visiting: BTreeSet::new(),
-                    memo: BTreeMap::new(),
-                    fuel: 16384,
-                };
-                walker.at(entry)
-            };
-        let old = paths(before, &old_starts, *start, true)
-            .or_else(|| { blocked("old-walk",Some(*id),None); None })?;
-        let new = paths(after, &new_starts, new_starts[id], false)
-            .or_else(|| { blocked("new-walk",Some(*id),None); None })?;
-        let mut old = old;
-        let mut new = new;
-        if direct && old.keys().ne(new.keys()) {
+        let mut left = Walk::region(before, old_caller.id, &old_starts, Some((leaf, leaf_paths.clone())));
+        let mut right = Walk::region(after, new_caller.id, &new_starts, None);
+        let mut old = left.at(*start).or_else(|| { blocked("old-walk", Some(*id), None); None })?;
+        let mut new = right.at(new_starts[id]).or_else(|| { blocked("new-walk", Some(*id), None); None })?;
+        let folded = direct && old.keys().ne(new.keys());
+        if folded {
             // emit_jump_or_return can put the RTS on an earlier exit instead
             // of transferring to the original pure return. Compare both
             // paths at RTS and keep the original destination identity.
@@ -879,59 +815,70 @@ pub(super) fn saving(
             return None;
         }
         let count = sites.get(id).copied().unwrap_or(0) as u32;
-        // Identical unaffected MIR regions can retain identical path estimates.
-        if count == 0
-            && old == new
-            && equivalent_private_block(old_caller, new_caller, *id)
-            && old_caller
-                .blocks
-                .iter()
-                .filter(|b| !origins.contains_key(&b.id))
-                .eq(new_caller
-                    .blocks
-                    .iter()
-                    .filter(|b| !origins.contains_key(&b.id)))
-            && old
-                .keys()
-                .all(|exit| helper_relocation_penalty(before, after, &exit.calls) == Some(0))
-        {
-            continue;
+        for exit in old.keys() {
+            if check_helpers(before, after, &exit.calls).is_none() {
+                blocked("helper-mismatch", Some(*id), Some(exit));
+                return None;
+            }
         }
+        if old.is_empty() {
+            blocked("empty-region", Some(*id), None);
+            return None;
+        }
+        let Some(balanced) = pricing else { continue };
+        // A singleton range needs no correlation. Equal variable ranges
+        // alone say nothing about which outcome the same input will take.
+        let unchanged = count == 0 && old == new && old.values().any(|b| b.min != b.max)
+            && pairing.unchanged(*id, &left, &right).is_some();
+        let paired = if count > 0 && !folded {
+            pairing.masked_prefix(*id, &left, &right)
+        } else {
+            None
+        };
         let required = if balanced { count * MIN_CYCLES_PER_SITE } else { 0 };
         let mut worst = None;
         for (exit, bounds) in &old {
-            let Some(penalty) = helper_relocation_penalty(before, after, &exit.calls) else {
-                blocked("relocation", Some(*id), Some(exit));
-                return None;
+            let independent = i64::from(bounds.min) - i64::from(new[exit].max);
+            let (proof, saved) = if unchanged {
+                ("unchanged", 0)
+            } else if let Some(&saving) = paired.as_ref().and_then(|p| p.get(exit)) {
+                ("masked-prefix", saving)
+            } else {
+                ("independent", independent)
             };
-            let saved = i64::from(bounds.min) - i64::from(new[exit].max) - i64::from(penalty);
-            if count > 0 || saved < i64::from(required) {
-                trace.event("inline-path-cost", || serde_json::json!({
-                    "caller":old_caller.id.0, "callee":leaf.0, "block":id.0,
-                    "exit":exit.block.map(|b|b.0), "sites":count, "old_min":bounds.min,
-                    "new_max":new[exit].max,"penalty":penalty,"required":required,"saved":saved
-                }));
-            }
+            trace.event("inline-path-cost", || serde_json::json!({
+                "caller":old_caller.id.0, "callee":leaf.0, "block":id.0,
+                "exit":exit.block.map(|b|b.0), "calls":exit.calls.iter().map(|r|r.0).collect::<Vec<_>>(),
+                "sites":count, "old_min":bounds.min, "old_max":bounds.max,
+                "new_min":new[exit].min, "new_max":new[exit].max,"penalty":0,
+                "required":required,"independent":independent,"proof":proof,"saved":saved
+            }));
+            graph.record(*id, exit.block, saved, count);
             worst = Some(worst.map_or(saved, |n:i64| n.min(saved)));
         }
         let saved = worst.or_else(|| { blocked("empty-region",Some(*id),None); None })?;
-        if balanced && saved < i64::from(required) {
-            // Preserve the old early rejection. No equivalence conclusion can
-            // be drawn from a walk stopped at the first missed threshold.
-            return Some(Timing::Uncertain);
+        missed |= saved < i64::from(required);
+        if count > 0 {
+            local_site = Some(local_site.map_or(saved, |n: i64| n.min(saved)));
         }
-        // A lower bound below zero is inconclusive. Keep checking later
-        // regions for unmatched exits, helpers and relocation hazards.
-        uncertain |= saved < 0;
-        total = total.checked_add(u32::try_from(saved.max(0)).ok()?)?;
     }
-    Some(if uncertain {
-        Timing::Uncertain
-    } else if total == 0 {
-        Timing::NoWorse
-    } else {
-        Timing::Faster(total)
-    })
+    let Some(balanced) = pricing else {
+        return (!sites.is_empty()).then_some(Evidence::Corresponding);
+    };
+    // A positive saving on every site and no local loss suffice, even in
+    // loops. Report a lower bound, without adding mutually exclusive wins.
+    let minimum = local_site?;
+    if !missed && minimum > 0 {
+        return Some(Evidence::Priced(Timing::Faster(u32::try_from(minimum).ok()?)));
+    }
+    let entry = old_caller.blocks.first()?.id;
+    let timing = graph.timing(entry, balanced, old_caller.id, leaf, trace);
+    if timing.is_none() {
+        trace.event("inline-balance-unavailable", || serde_json::json!({
+            "caller":old_caller.id.0, "callee":leaf.0, "entry":entry.0,
+        }));
+    }
+    Some(Evidence::Priced(timing.unwrap_or(if missed { Timing::Uncertain } else { Timing::NoWorse })))
 }
 
 #[cfg(test)]
@@ -945,6 +892,7 @@ mod tests {
         leaf: Option<(RoutineId, Paths)>,
     ) -> Option<Paths> {
         let image = Image {
+            forms: None,
             bytes: bytes.to_vec(),
             occupied_end: None,
             blocks: vec![],
@@ -966,7 +914,7 @@ mod tests {
     }
 
     #[test]
-    fn path_costs_include_taken_branch_pages_and_returns() {
+    fn branch_direction_and_relaxation_count_but_page_alignment_does_not() {
         let bytes = [0xd0, 1, 0xea, 0x60]; // BNE +1; NOP; RTS
         let plain = costs(&bytes, 0x2000, BTreeMap::new(), None).unwrap();
         assert_eq!(
@@ -977,12 +925,21 @@ mod tests {
             Bounds { min: 9, max: 10 }
         );
         let crossing = costs(&bytes, 0x20fd, BTreeMap::new(), None).unwrap();
+        assert_eq!(crossing, plain);
+        // Inverted short branch around a JMP. The taken path still costs
+        // three, while the other route now pays for an extra transfer.
+        let relaxed = costs(
+            &[0xf0, 3, 0x4c, 5, 0x20, 0x60],
+            0x2000,
+            BTreeMap::new(),
+            None,
+        );
         assert_eq!(
-            crossing[&Exit {
+            relaxed.unwrap()[&Exit {
                 block: None,
                 calls: vec![]
             }],
-            Bounds { min: 10, max: 10 }
+            Bounds { min: 9, max: 11 }
         );
     }
 
@@ -1023,11 +980,12 @@ mod tests {
         let (a, b) = (MirBlockId(0), MirBlockId(1));
         let leaf = RoutineId(10);
         let image = |target| Image {
+            forms: None,
             bytes: vec![0x60, 0x20, target, 0x30, 0x60, 0x60, 0x60, 0x60],
             blocks: vec![(caller.id, a, 0..1), (caller.id, b, 1..5), (leaf, a, 5..6)],
             entries: BTreeMap::from([(5, leaf), (6, RoutineId(11)), (7, RoutineId(12))]),
             helpers: BTreeMap::new(),
-            nested_arithmetic: BTreeMap::new(),
+            nested_arithmetic: BTreeMap::from([(RoutineId(11), BTreeSet::new())]),
             origin: 0x3000,
             occupied_end: Some(0x3010),
         };
@@ -1035,9 +993,22 @@ mod tests {
             &image(6), &image(target), &caller, &caller, leaf,
             &BTreeMap::from([(a,a), (b,b)]), &BTreeMap::from([(a,1), (b,1)]), false, balanced, &crate::mir6502::trace::Trace::disabled(),
         );
-        assert_eq!(walk(7, true), Some(Timing::Uncertain));
+        assert_eq!(walk(7, true), None);
         assert_eq!(walk(7, false), None);
         assert_eq!(walk(6, false), Some(Timing::NoWorse));
+        let validate = |candidate: Image| inspect(
+            &image(6), &candidate, &caller, &caller, leaf,
+            &BTreeMap::from([(a,a), (b,b)]), &BTreeMap::from([(a,1), (b,1)]),
+            false, None, &crate::mir6502::trace::Trace::disabled(),
+        );
+        assert_eq!(validate(image(6)), Some(Evidence::Corresponding));
+        assert_eq!(validate(image(7)), None);
+        let mut missing = image(6);
+        missing.blocks.remove(1);
+        assert_eq!(validate(missing), None);
+        let mut helper = image(6);
+        helper.nested_arithmetic.clear();
+        assert_eq!(validate(helper), None);
     }
 
     #[test]
@@ -1091,26 +1062,69 @@ mod tests {
     }
 
     #[test]
-    fn relocated_helper_loops_use_the_emitted_counter_and_taken_page_penalty() {
-        let body = [0xa2, 8, 0xca, 0xd0, 0xfd, 0x60]; // LDX #8; DEX; BNE; RTS
+    fn retained_kernels_require_identical_code_abi_and_error_targets_at_any_origin() {
+        let id = RoutineId(7);
+        let kernel = |helper, mut bytes: Vec<u8>, origin| {
+            let mut decl = super::super::runtime::deferred_helper_decl(helper);
+            decl.target = MirRuntimeHelperTarget::Routine(id);
+            bytes.push(0x60);
+            Image {
+                forms: None,
+                blocks: vec![(id, MirBlockId(0), 0..bytes.len())],
+                entries: BTreeMap::from([(0, id)]),
+                helpers: BTreeMap::from([(id, decl)]),
+                nested_arithmetic: BTreeMap::from([(RoutineId(8), BTreeSet::from([id]))]),
+                bytes,
+                occupied_end: None,
+                origin,
+            }
+        };
+        let multiply = |origin| {
+            kernel(
+                MirRuntimeHelper::Mul32,
+                crate::integer6502::wide::multiply(),
+                origin,
+            )
+        };
+        let old = multiply(0x2000);
+        let mut moved = multiply(0x20ed);
+        for (a, b) in [(&old, &moved), (&moved, &old)] {
+            assert_eq!(check_helpers(a, b, &[id, RoutineId(8)]), Some(()));
+        }
+        moved.bytes[1] ^= 1;
+        assert_eq!(check_helpers(&old, &moved, &[RoutineId(8)]), None);
+        let mut missing = multiply(0x2000);
+        missing.helpers.remove(&id);
+        assert_eq!(check_helpers(&old, &missing, &[id]), None);
+        let div = crate::integer6502::wide::division(true, false);
+        let make_div = |target: u16| {
+            let mut bytes = div.bytes.clone();
+            bytes[div.error_operand..div.error_operand + 2].copy_from_slice(&target.to_le_bytes());
+            kernel(MirRuntimeHelper::Div32, bytes, 0x3000)
+        };
         assert_eq!(
-            relative_layout_penalty(&body, 0x20fe, 0x20fd, None),
-            Some(7)
+            check_helpers(&make_div(0xf000), &make_div(0xf000), &[id]),
+            Some(())
         );
         assert_eq!(
-            relative_layout_penalty(&body, 0x20fd, 0x20fe, None),
-            Some(0)
-        );
-        assert_eq!(
-            relative_layout_penalty(&[0xd0, 0xfe, 0x60], 0x2000, 0x2100, None),
+            check_helpers(&make_div(0xf000), &make_div(0xf001), &[id]),
             None
         );
-        let mut multiply = crate::integer6502::wide::multiply();
-        multiply.push(0x60);
-        assert_eq!(
-            relative_layout_penalty(&multiply, 0x2000, 0x2100, None),
-            Some(0)
-        );
+    }
+
+    #[test]
+    fn terminal_tail_transfer_keeps_its_ordered_call_and_return_cost() {
+        let id = RoutineId(2);
+        let exits = costs(&[0x4c, 0x10, 0x30], 0x3000, BTreeMap::from([(16, id)]), None).unwrap();
+        let exit = Exit { block: None, calls: vec![id] };
+        assert_eq!(exits, BTreeMap::from([(exit, Bounds { min: 9, max: 9 })]));
+    }
+
+    #[test]
+    fn reordered_calls_have_different_exit_keys() {
+        let calls = |a,b| costs(&[0x20,a,0x21,0x20,b,0x21,0x60],0x2000,
+            BTreeMap::from([(256,RoutineId(1)),(257,RoutineId(2))]),None).unwrap();
+        assert_ne!(calls(0,1),calls(1,0));
     }
 
     #[test]

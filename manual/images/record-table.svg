@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="144" viewBox="0 0 968 144">
+  <title>Four packed records in an Atari score table</title>
+  <desc>Offsets start at zero. Each record holds the player number and two score bytes. In record 2 the score occupies offsets 7 and 8.</desc>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="29" fill="#1d1b19" text-anchor="middle">
+    <text x="116" y="27">board(0)</text>
+    <text x="361" y="27">board(1)</text>
+    <text x="606" y="27">board(2)</text>
+    <text x="851" y="27">board(3)</text>
+    <path d="M1 43h230v53H1z M246 43h230v53H246z M491 43h230v53H491z M736 43h230v53H736z" fill="#eae5d8" stroke="#1d1b19" stroke-width="2"/>
+    <path d="M568 44h152v51H568z" fill="#073a84"/>
+    <path d="M78 43v53 M154 43v53 M323 43v53 M399 43v53 M568 43v53 M813 43v53 M889 43v53" stroke="#1d1b19" stroke-width="2"/>
+    <path d="M644 44v51" stroke="white" stroke-width="2"/>
+    <text x="39" y="80">07</text><text x="116" y="80">84</text><text x="192" y="80">03</text>
+    <text x="284" y="80">03</text><text x="361" y="80">FA</text><text x="437" y="80">00</text>
+    <text x="529" y="80">05</text><text x="606" y="80" fill="white">84</text><text x="682" y="80" fill="white">03</text>
+    <text x="774" y="80">02</text><text x="851" y="80">58</text><text x="927" y="80">02</text>
+    <g font-size="26">
+      <text x="39" y="132">0</text><text x="116" y="132">1</text><text x="192" y="132">2</text>
+      <text x="284" y="132">3</text><text x="361" y="132">4</text><text x="437" y="132">5</text>
+      <text x="529" y="132">6</text><text x="606" y="132">7</text><text x="682" y="132">8</text>
+      <text x="774" y="132">9</text><text x="851" y="132">10</text><text x="927" y="132">11</text>
+    </g>
+  </g>
+</svg>

@@ -16,7 +16,7 @@ pub(super) fn improve(
 ) {
     let mut prepared = crate::mir6502::preparation::PreparedProgram::new(emitted.clone(), None);
     let result = improve_traced(&crate::mir6502::selection::Driver::default(), selected, &mut prepared, candidates, protected, config, origin, runtime, stats, &crate::mir6502::trace::Trace::disabled());
-    *emitted = prepared.program;
+    *emitted = prepared.into_program();
     result
 }
 

@@ -1,0 +1,11 @@
+MODULE
+BYTE left=$0685,right=$0686,source=$0694
+PROC Observe(BYTE first,second)
+  left=first right=second
+RETURN
+PROC Forward(BYTE tag)
+  Observe(0,tag)
+RETURN
+PROC Main()
+  Forward(source)
+RETURN

@@ -61,7 +61,7 @@ pub(super) fn propose_with_scope(
 // cleanup. A missing store in the selected image does not free its destination
 // for a caller whose value is live across that expansion. Keep this footprint
 // local to planning. ABI self-copies and register-only lanes have no store.
-fn resumed_captures(selected: &MirProgram) -> BTreeMap<RoutineId, BTreeSet<u8>> {
+pub(super) fn resumed_captures(selected: &MirProgram) -> BTreeMap<RoutineId, BTreeSet<u8>> {
     let mut writes = BTreeMap::<_, BTreeSet<_>>::new();
     for r in &selected.routines {
         if r.abi != MirRoutineAbi::Action || r.frame.parameter_homes.is_none()
@@ -89,19 +89,51 @@ pub(super) fn propose_configured(
     memory: Option<&super::super::analysis::record_bases::MirPhysicalMemory>,
     config: &crate::mir6502::Mir6502Config, origin: u16, trace: &super::super::trace::Trace,
 ) -> Option<MirProgram> {
+    assign(input,selected,memory,config,origin,trace,None)
+}
+
+pub(super) fn assign(
+    input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
+    config: &crate::mir6502::Mir6502Config, origin: u16, trace: &super::super::trace::Trace,
+    joint: Option<&inventory::Requests>,
+) -> Option<MirProgram> {
+    walk(input, selected, memory, config, origin, trace, joint, None)
+        .expect("an allocation without a lowering callback cannot fail")
+}
+
+pub(in crate::mir6502) struct Schedule<'a> {
+    pub program: &'a mut MirProgram,
+    #[cfg(test)]
+    pub provisional: Vec<(usize, MirFrame)>,
+    pub published: &'a mut crate::mir6502::selection::interface::compiled::Published,
+    pub compile: &'a mut dyn FnMut(&mut MirProgram,usize,Option<&crate::mir6502::materialize::arithmetic_homes::scheduled::Plan>) -> Result<(),Vec<MirDiagnostic>>,
+}
+
+pub(super) fn walk(
+    input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
+    config: &crate::mir6502::Mir6502Config, origin: u16, trace: &super::super::trace::Trace,
+    joint: Option<&inventory::Requests>, mut schedule: Option<&mut Schedule<'_>>,
+) -> Result<Option<MirProgram>,Vec<MirDiagnostic>> {
     let multiple = config.enable_multiple_leaf_call_homes;
     let lifetimes = config.enable_zp_home_lifetimes;
     let acyclic = config.acyclic_call_homes_enabled();
     let addresses = ObjectAddressControl::for_home_placement(input);
-    let buffers = std::cell::LazyCell::new(|| physical::buffer_zero_page(input));
-    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers, trace));
-    let empty = BTreeSet::new();
+    let separate_pool;
+    let pool = match joint {
+        Some(requests) => &requests.pool,
+        None => {
+            separate_pool = zero_page::Pool::collect(input, trace);
+            &separate_pool
+        }
+    };
     // Bindings and source exposure belong to the retained input. Only call
     // enumeration and site-based analyses use the expanded planning routine.
     let mut views = BTreeMap::new();
+    let arithmetic = |id| joint.and_then(|requests| requests.arithmetic.get(&id));
     if lifetimes && config.select_runtime_helpers {
         let layout = std::cell::LazyCell::new(|| super::super::materialize::MaterializeLayout::new(input, origin));
         for actual in &selected.routines {
+            if arithmetic(actual.id).is_some() { continue; }
             let Some(retained) = input.routines.iter().find(|r| r.id == actual.id) else { continue };
             if let Some(plan) = super::super::materialize::arithmetic_homes::plan(retained, actual, selected, config, &layout) {
                 views.insert(retained.id, plan);
@@ -115,7 +147,9 @@ pub(super) fn propose_configured(
         .enumerate()
         .filter_map(|(index, retained)| {
             let routine = views.get(&retained.id).map_or(retained, |plan| &plan.routine);
-            if let Err(rejection) = admission::check_for_layout(&addresses, routine, true, lifetimes, lifetimes.then_some(selected), acyclic && lifetimes) {
+            let capture = schedule.as_ref().and(joint).and_then(|requests| requests.captures.get(&routine.id));
+            if let Err(rejection) = admission::check_for_layout(&addresses, routine, true, lifetimes,
+                lifetimes.then_some(selected), acyclic && lifetimes, capture, arithmetic(routine.id)) {
                 if trace.enabled() && routine.blocks.iter().flat_map(|b| &b.ops)
                     .any(|op| matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. }))
                 {
@@ -136,7 +170,10 @@ pub(super) fn propose_configured(
                 }
                 return None;
             }
-            if unproven.contains(&routine.id) {
+            if unproven.contains(&routine.id)
+                || (schedule.is_some()
+                    && super::super::materialize::may_fuse_absolute_word_sub(input, routine))
+            {
                 trace.event("cross-call-ineligible", || serde_json::json!({
                     "routine": routine.name, "reason": "unproven indirect subtraction destination",
                 }));
@@ -146,51 +183,71 @@ pub(super) fn propose_configured(
                 .blocks
                 .iter()
                 .flat_map(|b| b.ops.iter().enumerate().filter_map(|(op_index, op)| {
-                    matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. }).then_some((MirSite::Op { block: b.id, op_index }, op))
+                    let site = MirSite::Op { block: b.id, op_index };
+                    (matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. })
+                        || arithmetic(routine.id).and_then(|p| p.call(site)).is_some())
+                        .then(|| (site, op, &b.ops[..op_index]))
                 }))
                 .collect();
             let default_leaf = acyclic && lifetimes && calls.is_empty();
             if !default_leaf && (calls.is_empty() || (!multiple && calls.len() != 1)) { return None; }
-            let observed_zp = if physical::needs_observation_proof(input, retained) {
-                match &*observations {
-                    Ok(bytes) if lifetimes => bytes,
-                    Ok(_) => &empty,
-                    Err(observation) => {
-                        trace.event("cross-call-ineligible", || serde_json::json!({
-                            "routine": routine.name, "reason": "unresolved explicit observation",
-                            "observation": observation,
-                        }));
-                        return None;
-                    }
-                }
-            } else { &*buffers };
-            Some((index, routine, calls, observed_zp))
+            if let Some(observation) = &pool.missing
+                && physical::needs_observation_proof(input, retained)
+            {
+                trace.event("cross-call-ineligible", || serde_json::json!({
+                    "routine": routine.name, "reason": "unresolved explicit observation",
+                    "observation": observation,
+                }));
+                return None;
+            }
+            Some((index, routine, calls))
         })
         .collect();
-    if candidates.is_empty() {
+    if candidates.is_empty() && schedule.is_none() {
         let mut proposal = None;
-        if acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
-        return proposal;
+        // A dedicated home would change the program-wide reservations after
+    // scratch was assigned. Keep existing persistent storage on this path.
+    if pool.scratch.is_none() && acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
+        return Ok(proposal);
     }
     let chains = acyclic.then(|| chains::CallChains::new(input, selected));
-    let order = chains.as_ref().map(|c| c.order.clone())
-        .unwrap_or_else(|| candidates.iter().map(|(_, r, _, _)| r.id).collect());
-    let mut candidates: BTreeMap<_, _> = candidates.into_iter().map(|c| (c.1.id, c)).collect();
+    let order = if schedule.is_some() {
+        joint.unwrap().calls.components.iter().flatten().copied().collect()
+    } else { chains.as_ref().map(|c| c.order.clone())
+        .unwrap_or_else(|| candidates.iter().map(|(_, r, _)| r.id).collect()) };
+    let candidates: BTreeMap<_, _> = candidates.into_iter().map(|c| (c.1.id, c)).collect();
     let mut planned = resumed_captures(selected);
-    let mut facts = if acyclic { ResidenceCalls::at_origin(selected, MirCalleeEntryStage::ActualEntry, origin) }
-        else { ResidenceCalls::new(selected, MirCalleeEntryStage::ActualEntry) };
-    let fixed = facts.fixed_storage();
+    if pool.scratch.is_some() {
+        // Seed even ineligible vertices before propagating their descendants.
+        // Calls that disappear during lowering can reappear when we bind homes.
+        for r in &selected.routines {
+            planned.entry(r.id).or_default().extend(zero_page::scratch_bytes(r));
+        }
+    }
+    // Test-only replay can change the callee answers while retaining the
+    // exact caller operations, requests, call sites and liveness.
+    #[cfg(test)]
+    let effects = trace.transaction.as_ref().and_then(|tx| tx.homes.as_ref())
+        .and_then(|capture| capture.lowered.get()).unwrap_or(selected);
+    #[cfg(not(test))]
+    let effects = selected;
+    let mut batch = schedule.is_none().then(|| if acyclic {
+        ResidenceCalls::at_origin(effects, MirCalleeEntryStage::ActualEntry, origin)
+    } else {
+        ResidenceCalls::new(selected, MirCalleeEntryStage::ActualEntry)
+    });
     let mut proposal = None;
-    'caller: for id in order {
+    let scheduled = schedule.is_some();
+    let choose = |id, short: bool, facts: &mut ResidenceCalls<'_>, planned: &mut BTreeMap<RoutineId,BTreeSet<u8>>| -> Option<(usize,MirRoutine)> {
+        let fixed = facts.fixed_storage();
         // Propagate through inline/otherwise ineligible middle routines too.
         if let Some(chains) = &chains {
             let inherited = chains.inherited(id, &planned);
             planned.entry(id).or_default().extend(inherited);
         }
-        let Some((index, routine, calls, observed_zp)) = candidates.remove(&id) else { continue; };
+        let &(index, routine, ref calls) = candidates.get(&id)?;
         let logical = if lifetimes {
-            let Some(logical) = logical::LogicalHomes::new(routine) else { continue; };
-            Some(logical)
+            Some(logical::LogicalHomes::new(routine)?)
         } else { None };
         let mut call_writes = Vec::new();
         let mut fixed_inputs = BTreeSet::new();
@@ -230,7 +287,23 @@ pub(super) fn propose_configured(
                 .and_then(|writes| pool_writes(call, writes)
                     .map_err(|reason| CallFailure { reason, blocker: None }))
         };
-        for (call_index, (site, call)) in calls.iter().enumerate() {
+        for (call_index, (site, call, before)) in calls.iter().enumerate() {
+            if let Some(helper) = arithmetic(id).and_then(|p| p.call(*site)) {
+                fixed_inputs.extend(&helper.setup);
+                call_writes.push((*site, *call, Ok(helper.writes.clone()), helper.results.clone()));
+                continue;
+            }
+            // Wide calls always write the fixed tail. Reserve A0..A2 as
+            // staging too unless the scheduled caller loads A/X/Y directly.
+            if trace.ordered() && let MirOp::Call { args, .. } = call {
+                let bytes = args.iter().map(|a| crate::mir6502::abi::action_arg_width_bytes(a.width)).sum::<u16>();
+                if bytes > 3 {
+                    let direct = scheduled
+                        && super::super::materialize::direct_action_call_setup(before, call);
+                    let start = if direct { 3 } else { 0 };
+                    fixed_inputs.extend((start..bytes).filter_map(|i| u8::try_from(0xa0 + i).ok()));
+                }
+            }
             if lifetimes {
                 match facts.inputs_at(routine, *site, call) {
                     Ok(inputs) => fixed_inputs.extend(inputs),
@@ -240,13 +313,13 @@ pub(super) fn propose_configured(
                             "entry": facts.entry_description(call),
                             "call_count": calls.len(), "call_index": call_index,
                         }));
-                        continue 'caller;
+                        return None;
                     }
                 }
             }
             // Candidate objects are checked individually below by the existing
             // ownership-aware binding selectors. Explicit ranges remain here.
-            let writes = conflicts(&mut facts, routine, *site, call);
+            let writes = conflicts(facts, routine, *site, call);
             if acyclic && trace.enabled() {
                 match &writes {
                     Err(failure) => {
@@ -273,7 +346,7 @@ pub(super) fn propose_configured(
                     "routine": routine.name, "reason": failure.reason,
                     "call_count": calls.len(), "call_index": call_index,
                 }));
-                continue 'caller;
+                return None;
             }
             let results: BTreeSet<_> = if matches!(call, MirOp::RuntimeHelper { .. }) {
                 // Admission checked this retained operation against the selected
@@ -291,12 +364,11 @@ pub(super) fn propose_configured(
             call_writes.push((*site, *call, writes, results));
         }
         let retained = &input.routines[index];
-        let Some(actual) = selected.routines.iter().find(|r| r.id == id) else { continue };
-        let expanded = std::cell::LazyCell::new(|| expanded::ExpandedConflicts::new(actual, &mut facts, conflicts));
+        let actual = selected.routines.iter().find(|r| r.id == id)?;
+        let expanded = std::cell::LazyCell::new(|| expanded::ExpandedConflicts::new(actual, facts, arithmetic(id), conflicts));
         let forbidden = |mem: &MirMem, width: u16| {
             if !addresses.compiler_controls_address(routine.id, mem) { return None; }
-            let mut forbidden = observed_zp.clone();
-            forbidden.extend(&fixed_inputs);
+            let mut forbidden = fixed_inputs.clone();
             if let Some(plan) = views.get(&id) {
                 forbidden.extend(&plan.setup_writes);
             }
@@ -364,20 +436,29 @@ pub(super) fn propose_configured(
             Some(forbidden)
         };
         let mut candidate = retained.clone();
-        let mut changed = acyclic && lifetimes && zero_page::allocate(input, &mut candidate,
-            actual, &addresses, &forbidden, trace);
+        let reference;
+        let pool = if !lifetimes && physical::needs_observation_proof(input, retained) {
+            reference = zero_page::Pool::routine_only(input, retained);
+            &reference
+        } else { pool };
+        let forwarded = short && direct::forward(&mut candidate);
+        let mut changed = (acyclic && lifetimes && zero_page::allocate(pool, &mut candidate,
+            actual, &addresses, &forbidden, trace)) || forwarded;
         if !(acyclic && lifetimes) && candidate.frame.parameter_homes.is_none()
-            && let Some(bindings) = zero_page::bindings_avoiding(input, &candidate, actual, &forbidden, &addresses, &BTreeSet::new())
+            && let Some(bindings) = zero_page::bindings_avoiding(pool, &candidate, actual, &forbidden, &addresses, &BTreeSet::new())
         {
             install_bindings(&mut candidate, bindings);
             changed = true;
         }
-        if !(acyclic && lifetimes) && candidate.frame.local_homes.is_none() && let Some(bindings) = zero_page::local_bindings(input, &candidate, &forbidden, &addresses) {
+        if !(acyclic && lifetimes) && candidate.frame.local_homes.is_none() && let Some(bindings) = zero_page::local_bindings(pool, &candidate, &forbidden, &addresses) {
             candidate.frame.local_homes = Some(bindings);
             for (_, slot) in candidate.frame.resident_bytes() {
                 candidate.frame.reserve_named_lane(slot);
             }
             changed = true;
+        }
+        if let Some(requests)=joint {
+            changed = requests.choose(input, retained, actual, &mut candidate, changed, trace);
         }
         if changed {
             trace.event("cross-call-candidate", || serde_json::json!({
@@ -385,20 +466,104 @@ pub(super) fn propose_configured(
                 "local_bindings": format!("{:?}", candidate.frame.local_homes),
                 "call_count": calls.len(),
             }));
-            if acyclic && let Some(bytes) = planned.get_mut(&id) {
+            if acyclic && !scheduled && let Some(bytes) = planned.get_mut(&id) {
                 facts.plan_writer_homes(actual, &candidate);
                 bytes.extend(candidate.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
-                let displaced = super::super::materialize::displaced_scratch_bytes(input, &actual.frame, &candidate.frame);
+                let displaced = super::super::materialize::displaced_scratch_bytes(input, &actual.frame, &candidate.frame, pool.scratch.as_deref());
                 bytes.extend(&displaced);
                 trace.event("cross-call-planned-subtree", || serde_json::json!({
                     "routine": routine.name, "routine_id": id.0, "resident_bytes": bytes, "replacement_scratch": displaced,
                 }));
             }
+            return Some((index,candidate));
+        }
+        None
+    };
+    let indices = scheduled.then(|| input.routines.iter().enumerate()
+        .map(|(i,r)|(r.id,i)).collect::<BTreeMap<_,_>>());
+    for id in order {
+        if let Some(s) = &mut schedule && candidates.contains_key(&id) {
+            for &callee in &joint.unwrap().calls.callees[&id] {
+                s.published.require(s.program, callee, trace);
+            }
+        }
+        let direct = indices.as_ref().is_some_and(|indices|
+            direct::eligible(&addresses, &input.routines[indices[&id]]));
+        let choice = match &schedule {
+            None => choose(id,false,batch.as_mut().unwrap(),&mut planned),
+            Some(s) => {
+                let mut facts = ResidenceCalls::compiled(s.program, s.published, origin);
+                choose(id, direct, &mut facts, &mut planned)
+            }
+        };
+        if let Some((index,candidate))=choice {
+            if let Some(s)=&mut schedule {
+                s.program.routines[index].frame.clone_from(&candidate.frame);
+            }
             proposal.get_or_insert_with(|| input.clone()).routines[index] = candidate;
         }
+        if let Some(s)=&mut schedule {
+            let index=indices.as_ref().unwrap()[&id];
+            trace.count("callee_first_bindings",1);
+            let frame = &s.program.routines[index].frame;
+            let installed = frame.parameter_homes.is_some() || frame.local_homes.is_some();
+            let plan = arithmetic(id);
+            (s.compile)(s.program,index,plan)?;
+            if direct && installed && let Some(candidate) = &mut proposal {
+                let expected = &mut candidate.routines[index].frame;
+                #[cfg(test)]
+                s.provisional.push((index, expected.clone()));
+                direct::elide(&mut s.program.routines[index], Some(expected), trace);
+            }
+            let matches = plan.is_some_and(|p| p.matches(s.program, &s.program.routines[index], false));
+            if matches {
+                arithmetic(id).unwrap().count(trace);
+                s.published.exits.pending.entry(id).or_default().arithmetic = true;
+            } else if installed && plan.is_some() {
+                return Err(vec![MirDiagnostic::routine(&s.program.routines[index].name,
+                    "lowered arithmetic differs from storage plan")]);
+            }
+            if let Some(expected) = joint.and_then(|requests| requests.captures.get(&id))
+                && initial::matches_pending(s.program, &s.program.routines[index], expected)
+            {
+                trace.count("scheduled_sargs_entries", 1);
+                s.published.exits.pending.entry(id).or_default().capture = true;
+            }
+            if !matches && trace.counting() {
+                let unresolved = s.program.routines[index].blocks.iter().flat_map(|b| &b.ops)
+                    .filter(|op| matches!(op, MirOp::RuntimeHelper { .. })).count();
+                trace.count("scheduled_unmatched_calls", unresolved);
+            }
+            let r = &s.program.routines[index];
+            let remaining_spills = s.published.queue(r, index, trace);
+            let bytes = planned.entry(id).or_default();
+            // The scheduled body has real scratch locations and a finalized
+            // capture. Add those to inherited bytes, never subtract from a
+            // subtree where a descendant might need the same lane.
+            bytes.extend(r.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
+            bytes.extend(zero_page::scratch_bytes(r));
+            // Only branch-exclusive slots can leave this body's spill budget.
+            // Descendants and assigned scratch above keep their own reservations.
+            let scratch = super::super::materialize::spill_reservations(
+                &r.frame, pool.scratch.as_deref().unwrap_or_default(), remaining_spills,
+            );
+            bytes.extend(scratch);
+            if installed {
+                trace.event("cross-call-planned-subtree", || serde_json::json!({
+                    "routine": r.name, "routine_id": id.0, "resident_bytes": bytes,
+                    "provisional_spills": r.frame.spills.len(), "remaining_spills": remaining_spills,
+                    "replacement_scratch": zero_page::scratch_bytes(r).collect::<Vec<_>>(),
+                }));
+            }
+        }
     }
-    if acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
-    proposal
+    if let Some(s) = schedule {
+        s.published.finish(s.program, trace);
+    }
+    // A dedicated home would change the program-wide reservations after
+    // scratch was assigned. Keep existing persistent storage on this path.
+    if pool.scratch.is_none() && acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
+    Ok(proposal)
 }
 
 fn call_name(program: &MirProgram, call: &MirOp) -> Option<String> {

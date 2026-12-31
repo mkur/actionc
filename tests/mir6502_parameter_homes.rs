@@ -118,9 +118,18 @@ fn reviewed_asm_parameter_with_a_data_relocation_keeps_its_home() {
 }
 
 #[test]
-fn register_parameters_save_final_bytes_without_upstream_search() {
+fn register_parameters_save_final_bytes_without_upstream_search_standalone() {
+    check_register_parameters_save_final_bytes_without_upstream_search(&[Runtime::Standalone]);
+}
+
+#[test]
+fn register_parameters_save_final_bytes_without_upstream_search_cartridge() {
+    check_register_parameters_save_final_bytes_without_upstream_search(&[Runtime::ActionCart]);
+}
+
+fn check_register_parameters_save_final_bytes_without_upstream_search(runtimes: &[Runtime]) {
     let n = nir(include_str!("../fixtures/runtime/parameter_registers.act"));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for origin in [0x3000, 0x41c7] {
             let mut config = Mir6502Config {
                 enable_parameter_home_selection: false,

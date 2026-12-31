@@ -9,7 +9,7 @@ cargo install --path . --bin actionc
 Compile an Action! source file with:
 
 ```sh
-actionc [--mode <mode>] [--runtime cart|standalone] [options] \
+actionc [--mode <mode>] [--runtime cart|standalone] [--wait-for-key] [options] \
   [-o <file.xex>] [--listing <file.lst>] <file.act>
 ```
 
@@ -44,11 +44,11 @@ for bare images. The modes below apply to Atari output.
 Modes provide user-facing presets for the compiler's lower-level profile and
 backend settings:
 
-- `--mode compatibility` conservatively compiles original Action! source. This
-  is the default.
-- `--mode optimized` enables the optimized path for maintained and modernized
-  source.
-- `--mode mir6502` selects the experimental MIR6502 compiler pipeline.
+- `--mode mir6502` is the Atari default. It selects the modern profile and
+  MIR6502 backend with balanced optimization (`-O2`).
+- `--mode optimized` selects the modern profile and classic backend.
+- `--mode compatibility` selects the legacy profile and classic backend
+  for original Action! source.
 
 `--mode=<mode>` is also accepted. A mode cannot be combined with explicit
 `--profile` or `--backend` options.
@@ -101,12 +101,10 @@ cargo run --quiet --bin actionc-emit -- \
   --emit-optimized-nir samples/hello-world.act
 ```
 
-Try the experimental MIR6502 backend:
+Inspect the default MIR6502 listing with
 
 ```sh
 cargo run --quiet --bin actionc-emit -- \
-  --profile modern \
-  --backend mir6502 \
   --emit-source-listing samples/hello-world.act
 ```
 
@@ -201,44 +199,33 @@ ACTIONC_MADS=mads tools/check-mads-listings.sh
 Profiles are the lower-level compatibility and optimization policy used by a
 mode. Advanced users may select one directly instead of using `--mode`:
 
-- `--profile legacy` is the default. It is the most compatible profile and
-  allows most old Action! idioms.
+- `--profile modern` is the Atari default. It enables modern layout and
+  optimization and requires explicit source forms for some ambiguous old idioms.
+- `--profile legacy` allows most old Action! idioms. It selects the classic
+  backend when no backend is specified.
 - `--profile compat` is accepted as an alias for `legacy`.
-- `--profile modern` enables the modern layout and optimization policy, and it
-  requires explicit source forms for some ambiguous old idioms.
 
 Both profiles accept `actionc` syntax extensions such as explicit casts,
 address values, function pointers, and machine-block label-byte syntax. See
 [docs/CODEGEN_PROFILES.md](docs/CODEGEN_PROFILES.md) and
 [docs/SYNTAX_EXTENSIONS.md](docs/SYNTAX_EXTENSIONS.md) for details.
 
-For day-to-day optimized binaries, prefer:
-
-```sh
---profile modern --backend classic
-```
-
 ## Backends
 
 Backends are the lower-level code-generator selection used by a mode. Advanced
 users may select one directly instead of using `--mode`:
 
-- `--backend classic` is the default. It is the mature AST-based backend and the
-  supported path for runnable Atari load files today.
+- `--backend mir6502` is the Atari default and requires the modern profile.
+- `--backend classic` selects the classic code generator. With the default
+  modern profile this is equivalent to `--mode optimized`.
 - `--backend legacy` and `--backend default` are accepted as aliases for
   `classic`.
-- `--backend mir6502` selects the experimental MIR6502 backend. It requires
-  `--profile modern`.
-
-The legacy profile is the most compatible. The modern profile with the classic
-backend usually produces the smallest binaries. MIR6502 is the future direction
-for `actionc`, but it is experimental today.
 
 Source files can provide default compiler settings with leading comments:
 
 ```action
 ;@actionc profile modern
-;@actionc backend mir6502
+;@actionc backend classic
 ```
 
 These settings are used only when the corresponding command-line option is not
@@ -249,11 +236,10 @@ and `--backend` flags override their corresponding annotation.
 
 Runtime selection is independent of profile and backend:
 
-- `--runtime cart` is the default and resolves helpers and library calls to the
-  Action! cartridge ABI.
-- `--runtime standalone` selectively links implemented GPL runtime routines
-  into the generated program and never silently falls back to a cartridge
-  address.
+- `--runtime standalone` is the Atari default. It links the GPL runtime
+  routines the program needs and never falls back to a cartridge address.
+- `--runtime cart` resolves helpers and library calls to the Action!
+  cartridge ABI.
 
 Both classic and MIR6502 support standalone output. The experimental surface
 includes compiler-required argument-copy and integer-arithmetic helpers plus
@@ -291,6 +277,24 @@ Origin precedence is: explicit `--origin`, source `ORG`, legacy Action! code
 pointer `SET` inference, then the `$3000` compiler default. The `SET` behavior
 is retained for compatibility with existing Action! sources; new programs
 should use `ORG` when they need a fixed load address.
+
+## Keeping Atari output on screen
+
+```sh
+actionc --wait-for-key samples/hello-world.act
+```
+
+With `--wait-for-key`, the Atari waits for a new key after the entry
+procedure returns. Read the output and press SPACE to return to the loader.
+The pause prints nothing. Omit the option for programs that handle their own
+exit. Both `actionc` and `actionc-run` support it in all Atari 6502 modes
+with either runtime.
+
+The option places a 17-byte launcher at the load origin. It calls the
+program using two extra bytes of hardware stack. On normal return it clears
+the Atari OS key code (`CH` at `$02FC`), waits for a new code, clears it and
+returns. This requires the OS keyboard handler to be active. A program that
+exits directly to DOS bypasses the pause.
 
 ## Other Options
 
@@ -356,11 +360,11 @@ the detailed lookup and inclusion contract.
 
 ## Native REAL
 
-The modern profile provides a native six-byte Atari packed-decimal `REAL`
-type. Select it through the recommended optimized mode:
+The default modern profile provides a native six-byte Atari packed-decimal
+`REAL` type. Try it with
 
 ```sh
-actionc --mode optimized --runtime standalone samples/real-basics.act
+actionc samples/real-basics.act
 ```
 
 REAL supports arithmetic, comparisons, explicit conversion back to Action
@@ -377,15 +381,15 @@ MyDOS ATR without an intermediate `.xex` file and launches Atari800 or Altirra:
 
 ```sh
 cargo install --path . --bin actionc-run
-actionc-run samples/hello-world.act
+actionc-run --wait-for-key samples/hello-world.act
 ```
 
 Use `--mode compatibility|optimized|mir6502` to select a compiler mode,
 `--emulator auto|atari800|altirra` to select an adapter, and
-`--emulator-path <path>` to override discovery. The bundled Action! cartridge
-is used by default; replace it with `--cart <path>` or disable it with
-`--no-cart`. `--no-cart` also selects standalone compilation, while the
-default and `--cart <path>` select cart compilation.
+`--emulator-path <path>` to override discovery. By default the runner compiles
+and launches standalone without a cartridge. `--no-cart` and
+`--runtime standalone` make this explicit. Use `--runtime cart` for the
+bundled Action! cartridge or `--cart <path>` to supply your own.
 
 To create an ATR without launching an emulator:
 
@@ -438,12 +442,12 @@ tools/compile-run-atr.sh \
 
 Helper options:
 
-- `--profile <legacy|modern>` selects the `actionc` profile. The default is
-  `legacy`; `compat` is accepted as a legacy alias.
+- `--profile <legacy|modern>` overrides the source profile. The compiler
+  defaults to `modern` and accepts `compat` as a legacy alias.
 - `--profile=<legacy|modern>` is also accepted.
-- `--backend <classic|mir6502>` selects the `actionc` backend. The default is
-  `classic`; `legacy` and `default` are accepted as classic aliases, and `mir`
-  and `6502` are accepted as MIR6502 aliases.
+- `--backend <classic|mir6502>` overrides the source backend. The default is
+  `mir6502`. The helper accepts `legacy` and `default` as classic aliases,
+  and `mir` and `6502` as MIR6502 aliases.
 - `--backend=<classic|mir6502>` is also accepted.
 - `--origin <addr>` passes an explicit origin to `actionc`.
 - `--name <stem>` chooses the Atari output filename stem. The default is the
@@ -457,8 +461,9 @@ Helper options:
 - `--run-mode disk|host` selects how `atari800` is launched.
 - `--atari800 <path>` selects the emulator executable. The default is
   `$ATARI800` or `atari800`.
-- `--cart <rom>` attaches an Atari cartridge ROM when launching the emulator.
-- `--no-cart` launches with no cartridge, ignoring both the cartridge
+- `--cart <rom>` selects cartridge compilation and attaches the supplied ROM
+  when launching the emulator.
+- `--no-cart` selects the standalone default, ignoring both the cartridge
   environment variables and any cartridge saved in Atari800's user
   configuration.
 - `--os <rom>` selects the Atari XL/XE OS ROM passed to `atari800`.
@@ -480,7 +485,8 @@ Helper environment variables:
 - `ACTIONC_BACKEND` overrides the default helper backend.
 - `ACTIONC_CODEGEN_SOURCE` overrides the default helper codegen source for
   compiler-development runs.
-- `ACTIONC_ATARI800_CART` selects the cartridge ROM passed as `atari800 -cart`.
+- `ACTIONC_ATARI800_CART` selects cartridge compilation and supplies the ROM
+  passed as `atari800 -cart`.
 - `ACTION_VM_CART` is the fallback cartridge ROM setting shared with VM tools.
 - `ACTIONC_ATARI800_OS` selects the OS ROM passed as `atari800 -xlxe_rom`.
 - `ACTION_VM_OS` is the fallback OS ROM setting shared with VM tools.

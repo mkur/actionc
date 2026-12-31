@@ -5,23 +5,136 @@ mod contenders;
 mod direct;
 pub(super) use contenders::allocate;
 
-pub(super) fn bindings(program: &MirProgram, routine: &MirRoutine, selected: &MirRoutine, addresses: &ObjectAddressControl<'_>,
-    forbidden: &BTreeSet<u8>, allowed: &BTreeSet<u8>) -> Option<Vec<MirParamBinding>> {
+/// One immutable starting pool for the whole placement proposal. Each routine
+/// gets a copy so unrelated callees can reuse the same physical bytes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::mir6502) struct Pool {
+    reserved: [u64; 4],
+    // Local scratch excludes the FPP workspace only in its direct callers.
+    pub(in crate::mir6502) scratch: Option<Vec<MirFixedZpSlot>>,
+    pub(super) fpp_callers: BTreeSet<RoutineId>,
+    pub(super) missing: Option<physical::UnresolvedObservation>,
+}
+
+impl Pool {
+    pub(super) fn collect(input: &MirProgram, trace: &crate::mir6502::trace::Trace) -> Self {
+        Self::scan(input, trace, false)
+    }
+
+    pub(in crate::mir6502) fn shared(input: &MirProgram, trace: &crate::mir6502::trace::Trace) -> Self {
+        Self::scan(input, trace, true)
+    }
+
+    fn scan(input: &MirProgram, trace: &crate::mir6502::trace::Trace, shared: bool) -> Self {
+        trace.count("zp_program_scans", 1);
+        let mut pool = Self::default();
+        let callers = (shared && trace.callee_first()).then_some(&mut pool.fpp_callers);
+        let (observed, missing) = physical::observed_zero_page(input, trace, callers);
+        pool.missing = missing;
+        for byte in input.declared_zero_page().into_iter().chain(observed).chain(persistent::slots(input)) {
+            pool.reserve(byte);
+        }
+        // Unknown machine operands may observe any optional scratch byte.
+        // Close the spill window before coloring the first scheduled routine.
+        if shared && trace.callee_first() && pool.missing.is_some() {
+            for byte in 0xe0..=0xef {
+                pool.reserve(byte);
+            }
+        }
+        // The local allocator also excludes each routine's fixed call effects.
+        // Keep the full reservation for named homes and cross-call spills.
+        if shared {
+            pool.scratch = Some(pool.slots().map(MirFixedZpSlot).collect());
+        }
+        if !pool.fpp_callers.is_empty() {
+            for byte in MirAtariFppService::workspace() {
+                pool.reserve(byte);
+            }
+        }
+        pool
+    }
+
+    fn reserve(&mut self, byte: u8) {
+        self.reserved[usize::from(byte / 64)] |= 1u64 << (byte % 64);
+    }
+
+    pub(in crate::mir6502) fn contains(&self, byte: u8) -> bool {
+        self.reserved[usize::from(byte / 64)] & (1u64 << (byte % 64)) != 0
+    }
+
+    pub(in crate::mir6502) fn slots(&self) -> impl Iterator<Item = u8> + '_ {
+        (0..=u8::MAX).filter(|&b| self.contains(b))
+    }
+
+    // With lifetime allocation explicitly disabled, the reference selector
+    // defers cross-routine numeric conflicts to the two-layout check.
+    pub(super) fn routine_only(input: &MirProgram, routine: &MirRoutine) -> Self {
+        let mut pool = Self::default();
+        for byte in source_zero_page(input, routine).into_iter().chain(persistent::slots(input)) {
+            pool.reserve(byte);
+        }
+        pool
+    }
+
+    pub(super) fn for_routine(&self, routine: &MirRoutine, selected: &MirRoutine, allowed: &BTreeSet<u8>) -> [bool; 256] {
+        let mut used = std::array::from_fn(|b| self.contains(b as u8));
+        // Only the explicit fixed-local sharing proof may lend a declared byte.
+        for &byte in allowed { used[usize::from(byte)] = false; }
+        if self.scratch.is_some() {
+            for byte in scratch_bytes(selected) {
+                used[usize::from(byte)] = true;
+            }
+        }
+        let mut local = BTreeSet::new();
+        // The global scan already includes direct operands. Recheck them only
+        // when a sharing proof released a byte that this routine may name.
+        reserve_routine_bytes(routine, &mut local, !allowed.is_empty());
+        excluding(used, &local)
+    }
+}
+
+#[test]
+fn standalone_program_pool_all_byte_positions() {
+    for b in 0..=u8::MAX {
+        let mut pool = Pool::default();
+        pool.reserve(b);
+        pool.reserve(b);
+        assert!(pool.slots().eq([b]));
+    }
+}
+
+#[test]
+fn standalone_program_pool_keeps_known_bytes_after_an_opaque_block() {
+    let n = crate::mir6502::selection::transaction_tests::source(
+        "PROC Opaque() [$02] RETURN
+         PROC Legacy() [$A5 $E0 $85 $EF] RETURN
+         PROC Main() Opaque() Legacy() RETURN",
+    );
+    let input = crate::mir6502::lower_program(&n).unwrap();
+    let pool = Pool::collect(&input, &crate::mir6502::trace::Trace::disabled());
+    assert!(pool.missing.is_some());
+    assert!(pool.contains(0xe0) && pool.contains(0xef));
+    assert!(!pool.contains(0xe1));
+    assert!(physical::numeric_observations(&input, None).is_err());
+}
+
+pub(super) fn bindings(pool: &Pool, routine: &MirRoutine, selected: &MirRoutine, addresses: &ObjectAddressControl<'_>,
+    allowed: &BTreeSet<u8>) -> Option<Vec<MirParamBinding>> {
     // A single read-only byte already has the optimal legacy forwarding path.
     if routine.frame.params.len() == 1 && routine.frame.params[0].storage_size == 1 {
         return None;
     }
-    bindings_avoiding(program, routine, selected, &|_, _| Some(forbidden.clone()), addresses, allowed)
+    bindings_avoiding(pool, routine, selected, &|_, _| Some(BTreeSet::new()), addresses, allowed)
 }
 
 pub(super) fn bindings_avoiding(
-    program: &MirProgram,
+    pool: &Pool,
     routine: &MirRoutine,
     selected: &MirRoutine,
     forbidden: &impl Fn(&MirMem, u16) -> Option<BTreeSet<u8>>,
     addresses: &ObjectAddressControl<'_>, allowed: &BTreeSet<u8>,
 ) -> Option<Vec<MirParamBinding>> {
-    let mut used = used_bytes(program, routine, allowed);
+    let mut used = used_bytes(pool, routine, selected, allowed);
     let total = routine.frame.abi_parameter_bytes()?;
     if total > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES {
         return sargs_bindings(routine, selected, used, forbidden, addresses);
@@ -90,13 +203,16 @@ fn excluding(mut used: [bool; 256], forbidden: &BTreeSet<u8>) -> [bool; 256] {
     used
 }
 
-fn used_bytes(program: &MirProgram, routine: &MirRoutine, allowed: &BTreeSet<u8>) -> [bool; 256] {
-    let mut used = [false; 256];
-    for byte in source_zero_page_except(program, routine, allowed)
-    {
-        used[byte as usize] = true;
-    }
-    for byte in persistent::slots(program) { used[usize::from(byte)] = true; }
+// Include every lane of mandatory scratch and already colored local spills.
+// This is routine-local. Sibling calls can still reuse the same bytes.
+pub(super) fn scratch_bytes(r: &MirRoutine) -> impl Iterator<Item = u8> + '_ {
+    r.frame.zero_page_allocations.iter().flat_map(|a| {
+        (0..a.size).map(move |lane| a.start.0.wrapping_add(lane))
+    })
+}
+
+fn used_bytes(pool: &Pool, routine: &MirRoutine, selected: &MirRoutine, allowed: &BTreeSet<u8>) -> [bool; 256] {
+    let mut used = pool.for_routine(routine, selected, allowed);
     for slot in &routine.frame.fixed_zero_page {
         // Result homes are subject to the explicit last-use handoff check.
         if !matches!(slot.0, 0xa0 | 0xa1) {
@@ -165,13 +281,13 @@ fn pick(
 }
 
 pub(super) fn local_bindings(
-    program: &MirProgram,
+    pool: &Pool,
     routine: &MirRoutine,
     forbidden: &impl Fn(&MirMem, u16) -> Option<BTreeSet<u8>>,
     addresses: &ObjectAddressControl<'_>,
 ) -> Option<Vec<MirLocalBinding>> {
     let entry = super::locals::entry_dependencies(routine)?;
-    let mut used = used_bytes(program, routine, &BTreeSet::new());
+    let mut used = used_bytes(pool, routine, routine, &BTreeSet::new());
     let total: u16 = routine.frame.params.iter().map(|s| s.storage_size).sum();
     let bindings: Vec<_> = routine
         .frame

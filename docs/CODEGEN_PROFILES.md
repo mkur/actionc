@@ -1,25 +1,23 @@
 # Codegen Profiles
 
-`actionc` has two profiles:
+Atari programs default to the modern profile and the MIR6502 backend.
+An explicit mode selects both settings. Individual profile and backend
+options override their corresponding source annotations.
 
-- `legacy`, also accepted as `compat`, is the default profile.
-- `modern` is an opt-in profile for source and code generation choices that do
-  not need to preserve the original compiler's byte shape.
+| Mode | Profile | Backend |
+|---|---|---|
+| `mir6502` (default) | `modern` | `mir6502` |
+| `optimized` | `modern` | `classic` |
+| `compatibility` | `legacy` | `classic` |
 
-Profiles are separate from backends. The default backend is `classic`, the
-original AST code generator. `mir6502` is the newer MIR6502 backend; it is the
-future direction for `actionc`, but it is experimental today. The old backend
-spelling `legacy` is still accepted as an alias for `classic`.
+With no backend selection, `--profile legacy` selects classic. Pairing
+`--profile legacy` with `--backend mir6502` is an error. The compiler
+accepts `compat` as a profile alias for `legacy` and `legacy` as a backend
+alias for `classic`.
 
-Supported combinations:
-
-- `--profile legacy --backend classic`: default compatibility path.
-- `--profile modern --backend classic`: optimized mature-output path.
-- `--profile modern --backend mir6502`: experimental MIR6502 path.
-
-`--profile legacy --backend mir6502` is intentionally rejected. The legacy
-profile is about compatibility-oriented classic code generation, while MIR6502
-is an experimental modern backend path.
+In the Rust API, `CompileOptions::default()` honors source annotations
+and falls back to `CompileMode::Mir6502`. To override both settings, use
+`CompileOptions::for_mode(CompileMode::Mir6502)`.
 
 Both classic profiles and MIR6502 support signed `LONGINT` and unsigned
 `LONGCARD` computation, storage, calls and SYS I/O with either runtime. INT and
@@ -58,10 +56,9 @@ bytes and branch timing. Compare final images at the intended origin.
 Use `CompileOptions::with_optimization_goal` and `OptimizationGoal` from
 `actionc::compiler` for the same choices in the library.
 
-`actionc` and `actionc-run` accept these flags with `--mode mir6502`.
-For `actionc-emit`, use `--profile modern --backend mir6502` with
-materialized MIR or final code inspection. Source-selected MIR6502
-works too. Conflicting goals, unsupported backends and earlier IR
+These flags work with the default mode in `actionc` and `actionc-run`.
+In `actionc-emit`, use them with materialized MIR or final code inspection.
+Conflicting goals, unsupported backends and earlier IR
 dumps report configuration errors even for explicit `-O2`.
 
 ## Legacy Profile
@@ -108,9 +105,8 @@ for the evidence and boundaries.
 
 The modern profile keeps Action! source semantics, but it may move away from
 the original compiler's physical layout, temporary placement, and instruction
-sequence when the observable behavior is preserved. For generated programs,
-`--profile modern --backend classic` is the recommended optimized path and will
-generally produce the smallest binaries.
+sequence when the observable behavior is preserved. To compare output sizes,
+try `-Os` on MIR6502 and `--mode optimized` for the classic backend.
 
 Modern is also the profile used by maintained modernized sources under
 `samples/`, such as Toolkit and TN ports.

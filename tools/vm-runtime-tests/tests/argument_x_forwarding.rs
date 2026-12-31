@@ -125,20 +125,30 @@ impl VmRunHooks for Observe {
     }
 }
 #[test]
-fn argument_x_forwarding_matches_runtime_oracles_with_lf_and_crlf() {
-    check_forwarding(false);
+fn argument_x_forwarding_matches_runtime_oracles_with_lf_and_crlf_standalone() {
+    check_forwarding(false, &[Runtime::Standalone]);
 }
 
 #[test]
-fn parameter_homes_compose_with_argument_x_forwarding() {
-    check_forwarding(true);
+fn argument_x_forwarding_matches_runtime_oracles_with_lf_and_crlf_cartridge() {
+    check_forwarding(false, &[Runtime::ActionCart]);
 }
 
-fn check_forwarding(parameter_homes: bool) {
+#[test]
+fn parameter_homes_compose_with_argument_x_forwarding_standalone() {
+    check_forwarding(true, &[Runtime::Standalone]);
+}
+
+#[test]
+fn parameter_homes_compose_with_argument_x_forwarding_cartridge() {
+    check_forwarding(true, &[Runtime::ActionCart]);
+}
+
+fn check_forwarding(parameter_homes: bool, runtimes: &[Runtime]) {
     let lf =
         include_str!("../../../fixtures/runtime/argument_x_forwarding.act").replace("\r\n", "\n");
     for opt in [false, true] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for &rt in runtimes {
             for origin in [0x3000, 0x41C7] {
                 let mut baseline = std::collections::BTreeMap::new();
                 for enabled in [false, true] {
@@ -332,10 +342,25 @@ fn check_forwarding(parameter_homes: bool) {
 }
 
 #[test]
-fn argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases() {
+fn argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases_standalone() {
+    check_argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases(&[
+        Runtime::Standalone,
+    ]);
+}
+
+#[test]
+fn argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases_cartridge() {
+    check_argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases(&[
+        Runtime::ActionCart,
+    ]);
+}
+
+fn check_argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases(
+    runtimes: &[Runtime],
+) {
     let text =
         include_str!("../../../fixtures/runtime/argument_x_forwarding.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for origin in [0x3000, 0x41C7] {
             let mut baseline: std::collections::BTreeMap<
                 usize,
@@ -447,10 +472,25 @@ fn argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases()
 }
 
 #[test]
-fn argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors() {
+fn argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors_standalone() {
+    check_argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors(&[
+        Runtime::Standalone,
+    ]);
+}
+
+#[test]
+fn argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors_cartridge() {
+    check_argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors(&[
+        Runtime::ActionCart,
+    ]);
+}
+
+fn check_argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors(
+    runtimes: &[Runtime],
+) {
     let text =
         include_str!("../../../fixtures/runtime/argument_x_forwarding.act").replace("\r\n", "\n");
-    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+    for &rt in runtimes {
         for bits in 0..8 {
             let predecessors = [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0];
             let mut sizes = Vec::new();
@@ -485,6 +525,69 @@ fn argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors(
                 assert_eq!(machine::bytes(&vm, 0x680, 5), vec![0, 0, 255, 0, 255]);
             }
             assert!(sizes[1] < sizes[0]);
+        }
+    }
+}
+
+#[test]
+fn argument_x_forwarding_plan_control_standalone() {
+    let source = include_str!("../../../docs/benchmarks/6502-selection-and-layout/forward.act")
+        .replace("\r\n", "\n");
+    for origin in [0x3000, 0x41c7] {
+        let mut baseline = None;
+        for enabled in [false, true] {
+            let out = compile(&source, true, Runtime::Standalone, origin, enabled);
+            let image = actionc::codegen::format_load_file(&out);
+            if enabled {
+                assert_eq!(baseline, Some(image.len() + 2));
+            } else {
+                baseline = Some(image.len());
+            }
+            let entry = |name| {
+                out.routine_addresses
+                    .iter()
+                    .find(|r| r.name == name)
+                    .unwrap()
+                    .address
+            };
+            let tag = out
+                .map
+                .storage_symbols
+                .iter()
+                .find(|s| s.name == "tag")
+                .unwrap()
+                .address;
+            let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+            vm.load_atari_object_for_execution(profile, &image).unwrap();
+            vm.bus_mut().add_watchpoint(tag);
+            vm.bus_mut().add_watchpoint(0x0694);
+            for input in 0..=u8::MAX {
+                vm.bus_mut().ram_mut().write(0x0694, input);
+                vm.bus_mut().ram_mut().write(tag, !input);
+                vm.bus_mut().clear_events();
+                let mut observer = Observe {
+                    byte_entry: entry("Observe"),
+                    ..Observe::default()
+                };
+                vm = machine::call(vm, &mut observer, entry("Main"), &[]);
+                assert_eq!(observer.byte_args, [[0, input]]);
+                assert_eq!(machine::bytes(&vm, 0x0685, 2), [0, input]);
+                let accesses: Vec<_> = vm
+                    .bus()
+                    .events()
+                    .iter()
+                    .filter(|e| e.address == tag || e.address == 0x0694)
+                    .map(|e| (e.access, e.address, e.value))
+                    .collect();
+                let mut expected = vec![
+                    (BusAccess::Read, 0x0694, input),
+                    (BusAccess::Write, tag, input),
+                ];
+                if !enabled {
+                    expected.push((BusAccess::Read, tag, input));
+                }
+                assert_eq!(accesses, expected);
+            }
         }
     }
 }

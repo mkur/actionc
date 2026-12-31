@@ -13,6 +13,7 @@ impl<'a> ExpandedConflicts<'a> {
     pub fn new(
         routine: &'a MirRoutine,
         facts: &mut ResidenceCalls<'_>,
+        arithmetic: Option<&crate::mir6502::materialize::arithmetic_homes::scheduled::Plan>,
         conflicts: impl Fn(&mut ResidenceCalls<'_>, &MirRoutine, MirSite, &MirOp)
             -> Result<BTreeSet<u8>, CallFailure>,
     ) -> Result<Self, &'static str> {
@@ -25,6 +26,8 @@ impl<'a> ExpandedConflicts<'a> {
                     block: block.id,
                     op_index,
                 };
+                // Scheduled sites were checked on this same retained CFG.
+                if arithmetic.is_some_and(|p| p.covers(site)) { continue; }
                 let mut bytes = BTreeSet::new();
                 if matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. }) {
                     entry.extend(facts.inputs_at(routine, site, op)?);
@@ -50,7 +53,7 @@ impl<'a> ExpandedConflicts<'a> {
                 }
                 let effects = classify_op(op);
                 if effects.memory.opaque
-                    || (effects.memory.indirect_writes && !indirect_subtraction::writes_home_pointee(op))
+                    || (effects.memory.indirect_writes && !indirect_subtraction::writes_home_pointee(routine, op))
                 {
                     return Err("unsupported expanded memory effects");
                 }

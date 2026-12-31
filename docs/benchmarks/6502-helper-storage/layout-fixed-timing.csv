@@ -1,0 +1,13 @@
+case,pair,first,initial_ms,fixed_ms
+lander,1,initial,1705.47,532.597
+lander,2,fixed,1702.555,523.863
+lander,3,initial,1707.311,533.635
+lander,4,fixed,1694.281,530.816
+lander,5,initial,1702.517,523.584
+lander,6,fixed,1704.898,550.37
+printf,1,initial,365.399,129.503
+printf,2,fixed,363.363,129.037
+printf,3,initial,360.521,129.741
+printf,4,fixed,363.702,129.595
+printf,5,initial,368.464,131.493
+printf,6,fixed,362.177,128.146

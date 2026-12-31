@@ -52,27 +52,41 @@ pub(super) fn elide_reviewed_asm_param_homes(
     }
 }
 
+pub(in crate::mir6502) enum EntryCapture {
+    Skip,
+    Direct,
+    SArgs { first_param: ParamId, byte_count: u16 },
+}
+
+pub(in crate::mir6502) fn entry_capture(routine: &MirRoutine) -> EntryCapture {
+    let Some(first) = routine.frame.params.first() else { return EntryCapture::Skip };
+    if routine_contains_machine_block(routine) && !routine_references_param_storage(routine) {
+        return EntryCapture::Skip;
+    }
+    let byte_count = routine.frame.params.iter().map(parameter_byte_width).sum::<u16>();
+    if byte_count > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES && byte_count <= 256
+        && let MirStorageBase::Param(first_param) = first.base
+    {
+        return EntryCapture::SArgs { first_param, byte_count };
+    }
+    EntryCapture::Direct
+}
+
 pub(super) fn prepend_action_abi_param_prologue(
     routine: &mut crate::mir6502::ir::MirRoutine,
     _machine_blocks: &mut Vec<MirMachineBlock>,
     helpers: &mut Vec<MirRuntimeHelper>,
 ) {
-    if routine.frame.params.is_empty() {
-        return;
-    }
-    if routine_contains_machine_block(routine) && !routine_references_param_storage(routine) {
-        return;
-    }
-    let arg_bytes = routine
-        .frame
-        .params
-        .iter()
-        .map(parameter_byte_width)
-        .sum::<u16>();
-    let prologue = if arg_bytes <= crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES {
-        action_abi_direct_param_prologue(routine)
-    } else {
-        action_abi_sargs_param_prologue(routine, arg_bytes, helpers)
+    let prologue = match entry_capture(routine) {
+        EntryCapture::Skip => return,
+        EntryCapture::Direct => action_abi_direct_param_prologue(routine),
+        EntryCapture::SArgs { first_param, byte_count } => {
+            helpers.push(MirRuntimeHelper::SArgs);
+            vec![MirOp::SArgsCapture {
+                generated: None, first_param, byte_count,
+                effects: helper_effects(&MirRuntimeHelper::SArgs),
+            }]
+        }
     };
     if prologue.is_empty() {
         return;
@@ -483,6 +497,15 @@ fn store_register_to_fixed_zp(reg: MirReg, slot: u8) -> MirOp {
     }
 }
 
+// The caller matched the first operation as a complete incoming load.
+// Even a later assignment needs storage when the only home is a register.
+pub(in crate::mir6502) fn unused_after_entry_load(r: &MirRoutine, id: ParamId) -> bool {
+    !routine_data_relocations_reference_param(r, id)
+        && r.blocks.iter().flat_map(|b| &b.ops).skip(1)
+            .all(|op| !op_effects_reference_param(op, id))
+        && r.blocks.iter().all(|b| !terminator_effects_reference_param(&b.terminator, id))
+}
+
 pub(super) fn absent_parameter_stores(routine: &MirRoutine, id: ParamId) -> bool {
     routine_param_removable_store_count(routine, id).is_some()
         && routine.blocks.iter().flat_map(|b| &b.ops).all(|op| {
@@ -774,25 +797,6 @@ fn value_references_param_storage(value: &MirValue) -> bool {
 
 fn mem_references_param_storage(mem: &MirMem) -> bool {
     matches!(mem, MirMem::Param { .. })
-}
-
-fn action_abi_sargs_param_prologue(
-    routine: &crate::mir6502::ir::MirRoutine,
-    arg_bytes: u16,
-    helpers: &mut Vec<MirRuntimeHelper>,
-) -> Vec<MirOp> {
-    let Some(MirStorageBase::Param(first_param)) = routine.frame.params.first().map(|p| &p.base)
-    else { return action_abi_direct_param_prologue(routine); };
-    if u8::try_from(arg_bytes.saturating_sub(1)).is_err() {
-        return action_abi_direct_param_prologue(routine);
-    }
-    helpers.push(MirRuntimeHelper::SArgs);
-    vec![MirOp::SArgsCapture {
-        generated: None,
-        first_param: *first_param,
-        byte_count: arg_bytes,
-        effects: helper_effects(&MirRuntimeHelper::SArgs),
-    }]
 }
 
 fn parameter_byte_width(param: &crate::mir6502::ir::MirStorageSlot) -> u16 {
