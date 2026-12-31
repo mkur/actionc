@@ -1,4 +1,5 @@
 use super::*;
+mod helper;
 
 fn defined(r: &NirRoutine) -> bool {
     !r.entry.external
@@ -11,7 +12,13 @@ fn defined(r: &NirRoutine) -> bool {
                 && !b.ops.iter().any(|op| {
                     matches!(
                         op,
-                        NirOp::ForeignCode { .. }
+                        NirOp::AddrOf {
+                            place: NirPlace {
+                                kind: NirPlaceKind::Param { .. },
+                                ..
+                            },
+                            ..
+                        } | NirOp::ForeignCode { .. }
                             | NirOp::Unsupported { .. }
                             | NirOp::Call {
                                 callee: NirCallee::Indirect { .. },
@@ -150,19 +157,14 @@ pub(super) fn expand(
     if *condition != temp(*dest, ty) || !then_edge.args.is_empty() || !else_edge.args.is_empty() {
         return None;
     }
-    if r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
-        matches!(
-            op,
-            NirOp::Call { .. }
-                | NirOp::AddrOf {
-                    place: NirPlace {
-                        kind: NirPlaceKind::Param { .. },
-                        ..
-                    },
-                    ..
-                }
-        )
-    }) {
+    if prefix.iter().any(|op| matches!(op, NirOp::Call { .. })) {
+        return helper::expand(p, caller, c, r, args, next);
+    }
+    if r.blocks
+        .iter()
+        .flat_map(|b| &b.ops)
+        .any(|op| matches!(op, NirOp::Call { .. }))
+    {
         return None;
     }
     let mut bindings = Bindings::default();

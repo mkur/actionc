@@ -124,3 +124,75 @@ fn later_observer_or_overlap_with_the_tag_blocks_elision() {
     *index = NirValue::ConstU16(0);
     assert!(specialize(&p).is_none());
 }
+
+const HELPER: &str = "TYPE Err=VARIANT [BAD [BYTE e] EMPTY]
+TYPE Result=VARIANT [OK [BYTE v] FAILED [Err err]]
+TYPE Queue=[BYTE marker BYTE POINTER endPos,at]
+Queue input
+BYTE output
+BYTE FUNC Recover(Queue POINTER q)
+  output==+1
+RETURN(0)
+BYTE FUNC Pull(Queue POINTER q BYTE POINTER into)
+  BYTE POINTER src
+  src=q^.at
+  IF src=q^.endPos THEN
+    IF Recover(q)=0 THEN RETURN(0) FI
+    src=q^.at
+  FI
+  into^=src^
+  q^.at=src+1
+RETURN(7)
+Result FUNC Get(Queue POINTER q)
+  BYTE v
+  IF Pull(q,@v)=0 THEN RETURN(Result.FAILED(Err.EMPTY)) FI
+RETURN(Result.OK(v))
+BYTE FUNC Take()
+  ON Err(e) RETURN(17)
+RETURN(Get(@input)?)
+PROC Main()
+  output=Take()
+RETURN
+";
+
+#[test]
+fn expose_one_helper_without_replaying_the_data_read() {
+    let p = program(HELPER);
+    let rewritten = specialize(&p).unwrap();
+    let r = &rewritten.routines[3];
+    assert!(r.blocks.iter().any(|b| matches!(
+        &b.ops[..],
+        [
+            NirOp::Load {
+                place: NirPlace {
+                    kind: NirPlaceKind::Deref { .. },
+                    ..
+                },
+                ..
+            },
+            NirOp::PointerOffset { .. },
+            NirOp::Store { .. }
+        ]
+    )));
+    assert!(specialize(&rewritten).is_none());
+    crate::mir6502::lower_program(&rewritten).unwrap();
+}
+
+#[test]
+fn require_private_output_and_stable_guard() {
+    for source in [
+        HELPER
+            .replace("BYTE output", "BYTE output BYTE POINTER saved")
+            .replace("into^=src^", "saved=into into^=src^"),
+        HELPER
+            .replace("BYTE output", "BYTE output VOLATILE BYTE port=$610")
+            .replace("src=q^.at\n  IF", "output=port src=q^.at\n  IF"),
+        HELPER.replace("into^=src^", "into^=0 into^=src^"),
+        HELPER.replace("Queue input", "Queue input=$600"),
+        HELPER
+            .replace("Queue input", "Queue POINTER input")
+            .replace("@input", "input"),
+    ] {
+        assert!(specialize(&program(&source)).is_none());
+    }
+}
