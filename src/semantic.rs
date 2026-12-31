@@ -1728,7 +1728,7 @@ impl Analyzer {
         }
         self.analyze_binding_statements(routine_scope, &routine.body, context);
         self.handler_flow = None;
-        self.validate_routine_return_paths(routine);
+        self.validate_routine_return_paths(routine_scope, routine);
         self.active_module = previous_module;
         self.active_routine = previous_routine;
         self.active_routine_symbol = previous_routine_symbol;
@@ -2146,7 +2146,7 @@ impl Analyzer {
         }
     }
 
-    fn validate_routine_return_paths(&mut self, routine: &Routine) {
+    fn validate_routine_return_paths(&mut self, scope: ScopeId, routine: &Routine) {
         if routine.is_external || !matches!(routine.kind, RoutineKind::Func { .. }) {
             return;
         }
@@ -2157,7 +2157,7 @@ impl Analyzer {
         {
             return;
         }
-        let flow = routine_control_flow_with_variants(routine, &self.variants);
+        let flow = routine_control_flow_with_variants(routine, &self.variants, &self.symbols, scope);
         if flow.may_fall_through {
             self.diagnostics.push(Diagnostic::new(
                 routine.span,
@@ -4028,7 +4028,7 @@ impl Analyzer {
             return;
         };
 
-        if self.generics.routines.iter().any(|r| r.symbol == symbol_id)
+        if self.generics.concrete.contains(&symbol_id)
             && args.len() != signature.params.len() {
             self.diagnostics.push(Diagnostic::new(span,
                 format!("generic call requires all {} arguments, got {}", signature.params.len(), args.len())));
@@ -6699,9 +6699,14 @@ pub(super) fn routine_control_flow_facts(routine: &Routine) -> RoutineControlFlo
     routine_control_flow_with_cases(routine, &|_| false)
 }
 
-pub(super) fn routine_control_flow_with_variants(routine: &Routine, variants: &VariantFacts) -> RoutineControlFlowFacts {
-    routine_control_flow_with_cases(routine, &|span| variants.matches.keys()
-        .any(|site| site.start == span.start && site.end == span.end))
+pub(super) fn routine_control_flow_with_variants(
+    routine: &Routine, variants: &VariantFacts, symbols: &SymbolTable, scope: ScopeId,
+) -> RoutineControlFlowFacts {
+    routine_control_flow_with_cases(routine, &|span| variants.matches.keys().any(|site| {
+        site.start == span.start && site.end == span.end
+            && std::iter::successors(Some(site.scope), |id| symbols.scopes[id.0].parent)
+                .any(|owner| owner == scope)
+    }))
 }
 
 fn routine_control_flow_with_cases(routine: &Routine, exhaustive: &dyn Fn(Span) -> bool) -> RoutineControlFlowFacts {

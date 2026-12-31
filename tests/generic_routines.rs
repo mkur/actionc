@@ -81,3 +81,50 @@ fn concrete_callees() {
     );
     analyze("PROC F<T>(T a) RETURN PROC Main() F :: < BYTE > (1) RETURN").unwrap();
 }
+
+#[atari_test::case]
+fn dependent_requests() {
+    let recursive = "PROC F<CONST BYTE N>() F::<N>() RETURN PROC Main() F::<1>() RETURN";
+    assert_eq!(analyze(recursive).unwrap().generics.checked_bodies, 1);
+    reject(
+        &recursive.replace("F::<N>", "F::<(N+1)>"),
+        "changes generic arguments",
+    );
+    reject(
+        &recursive
+            .replace("F::<N>", "F::<2>")
+            .replace("F::<1>()", "F::<1>() F::<2>()"),
+        "changes generic arguments",
+    );
+    let e = analyze(
+        "PROC F<CONST BYTE N>() IF 0 THEN N=1 FI RETURN PROC Main() F::<1>() F::<1>() RETURN",
+    )
+    .unwrap_err();
+    assert_eq!(e.matches("requested by").count(), 1, "{e}");
+    reject(
+        "PROC F<CONST BYTE N>() BYTE POINTER p p=@N RETURN PROC Main() F::<0>() RETURN",
+        "requested by",
+    );
+}
+
+#[atari_test::case]
+fn finite_routine_expansion() {
+    let mut source = String::from("PROC Leaf<CONST CARD N>() RETURN PROC Main() ");
+    for i in 0..1024 {
+        source.push_str(&format!("Leaf::<{i}>() "));
+    }
+    let facts = analyze(&(source.clone() + "RETURN")).unwrap().generics;
+    assert_eq!(facts.checked_bodies, 1024);
+    reject(&(source + "Leaf::<1024>() RETURN"), "budget exceeded");
+    let mut chain = String::from("PROC F0<T>() RETURN ");
+    for i in 1..=64 {
+        chain.push_str(&format!("PROC F{i}<T>() F{}::<T>() RETURN ", i - 1));
+        let program = format!("{chain} PROC Main() F{i}::<BYTE>() RETURN");
+        if i == 63 {
+            assert_eq!(analyze(&program).unwrap().generics.checked_bodies, 64);
+        }
+        if i == 64 {
+            reject(&program, "depth exceeds 64");
+        }
+    }
+}

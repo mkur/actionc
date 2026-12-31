@@ -11,3 +11,11 @@ fn explicit_scalar_instances() {
         assert_eq!(&ram[..4], &[0xfe, 0x67, 0x45, 9]);
     }
 }
+
+#[atari_test::case]
+fn private_state() {
+    for goal in GOALS {
+        let ram = support::execute(Path::new("../../fixtures/runtime/generics/state.act"), goal);
+        assert_eq!(&ram[..4], &[1, 1, 2, 0]);
+    }
+}

@@ -79,12 +79,23 @@ impl Analyzer {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+enum InstanceState {
+    Pending,
+    Checked,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoutineInstance {
     pub definition: SymbolId,
     pub symbol: SymbolId,
     pub arguments: Vec<BoundArgument>,
     pub(super) scope: ScopeId,
     request: Span,
+    state: InstanceState,
+    parent: Option<usize>,
+    depth: usize,
+    callers: Vec<usize>,
 }
 
 impl Analyzer {
@@ -128,16 +139,40 @@ impl Analyzer {
         bound: Vec<BoundArgument>,
         span: Span,
     ) -> Option<SymbolId> {
-        if self.generics.checking.is_some() {
-            self.diagnostics.push(Diagnostic::new(
-                span,
-                "nested routine specialization is not supported",
-            ));
-            return None;
-        }
         let key = generics::InstanceKey::new(id, &bound)?;
-        if let Some(&index) = self.generics.routine_keys.get(&key) {
-            return Some(self.generics.routines[index].symbol);
+        let cached = self.generics.routine_keys.get(&key).copied();
+        let parent = self.generics.checking;
+        if let Some(current) = parent {
+            let mut work = vec![current];
+            let mut seen = HashSet::new();
+            while let Some(i) = work.pop() {
+                if !seen.insert(i) {
+                    continue;
+                }
+                let caller = &self.generics.routines[i];
+                if caller.definition == id && cached != Some(i) {
+                    self.diagnostics.push(Diagnostic::new(
+                        span,
+                        "recursive routine specialization changes generic arguments",
+                    ));
+                    return None;
+                }
+                work.extend_from_slice(&caller.callers);
+            }
+        }
+        if let Some(index) = cached {
+            let instance = &mut self.generics.routines[index];
+            if let Some(caller) = parent
+                && !instance.callers.contains(&caller)
+            {
+                instance.callers.push(caller);
+            }
+            return Some(instance.symbol);
+        }
+        if self.generics.routine_depth() >= generics::MAX_GENERIC_DEPTH {
+            self.diagnostics
+                .push(Diagnostic::new(span, "generic expansion depth exceeds 64"));
+            return None;
         }
         let index = self.generics.routines.len();
         if index >= generics::MAX_GENERIC_INSTANCES {
@@ -185,9 +220,39 @@ impl Analyzer {
             scope,
             arguments: bound,
             request: span,
+            state: InstanceState::Pending,
+            parent,
+            depth: self.generics.routine_depth() + 1,
+            callers: parent.into_iter().collect(),
         });
+        self.generics.concrete.insert(symbol);
+        let before = self.diagnostics.len();
+        self.generics.checking = Some(index);
         self.resolve_signature_for(scope, &template.routine, symbol);
+        self.generics.checking = parent;
+        if self.diagnostics.len() != before {
+            self.instance_error(index, before);
+        }
         Some(symbol)
+    }
+
+    fn instance_error(&mut self, index: usize, before: usize) {
+        self.generics.routines[index].state = InstanceState::Failed;
+        let mut chain = std::iter::successors(Some(index), |&i| self.generics.routines[i].parent)
+            .take(5)
+            .map(|i| {
+                let r = &self.generics.routines[i];
+                format!(
+                    "{} at {}",
+                    self.symbols.symbols[r.symbol.0].qualified_name, r.request.start
+                )
+            })
+            .collect::<Vec<_>>();
+        chain.reverse();
+        self.diagnostics.truncate(before + 1);
+        self.diagnostics[before]
+            .message
+            .push_str(&format!(" (requested by {})", chain.join(" -> ")));
     }
 
     // Drain in request order. No nested analysis can overwrite a caller's
@@ -196,6 +261,11 @@ impl Analyzer {
         let mut i = 0;
         while i < self.generics.routines.len() {
             let instance = &self.generics.routines[i];
+            if instance.state != InstanceState::Pending {
+                i += 1;
+                continue;
+            }
+            let before = self.diagnostics.len();
             let template = self.generics.templates[&instance.definition].clone();
             self.generics.checking = Some(i);
             self.check_routine_body(
@@ -205,7 +275,19 @@ impl Analyzer {
                 Some(instance.symbol),
             );
             self.generics.checking = None;
+            if self.diagnostics.len() == before {
+                self.generics.routines[i].state = InstanceState::Checked;
+                self.generics.checked_bodies += 1;
+            } else {
+                self.instance_error(i, before);
+            }
             i += 1;
         }
+    }
+}
+
+impl GenericTypeFacts {
+    pub(super) fn routine_depth(&self) -> usize {
+        self.checking.map_or(0, |i| self.routines[i].depth)
     }
 }

@@ -3413,7 +3413,7 @@ impl<'a> IrBuilder<'a> {
             annotations: routine.annotations.clone(),
             effects: SemEffects::default(),
             control_flow: {
-                let facts = routine_control_flow_with_variants(routine, &self.model.variants);
+                let facts = routine_control_flow_with_variants(routine, &self.model.variants, &self.model.symbols, routine_scope);
                 SemControlFlow {
                     always_returns: facts.always_returns,
                     may_fall_through: facts.may_fall_through,

@@ -1,0 +1,20 @@
+BYTE a=$600,b=$601,c=$602,result=$603
+PROC Done=$07F0()
+BYTE FUNC Next<CONST BYTE Channel>()
+  OWN BYTE count=[0]
+  count==+1
+RETURN(count)
+
+BYTE FUNC Forward<CONST BYTE N>()
+RETURN(Next::<N>())
+
+BYTE FUNC Mask<CONST BYTE N>(BYTE x)
+RETURN(x & N)
+
+PROC Main()
+  a=Next::<1>()
+  b=Forward::<2>()
+  c=Next::<(0+1)>()
+  result=Mask::<0>($FF)
+  Done()
+RETURN

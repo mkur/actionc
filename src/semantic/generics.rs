@@ -95,6 +95,8 @@ pub struct GenericTypeFacts {
     pub(super) routine_keys: HashMap<InstanceKey, usize>,
     pub(super) selected: HashMap<ExpressionSite, SymbolId>,
     pub(super) checking: Option<usize>,
+    pub(super) concrete: HashSet<SymbolId>,
+    pub checked_bodies: usize,
     pub(super) templates: HashMap<SymbolId, routine_instances::RoutineTemplate>,
     pub instances: Vec<GenericTypeInstance>,
     pub(super) definitions: HashMap<SymbolId, GenericDefinition>,
@@ -565,7 +567,7 @@ impl Analyzer {
             ));
             return ValueType::error();
         }
-        if self.generics.active.len() >= MAX_GENERIC_DEPTH
+        if self.generics.active.len() + self.generics.routine_depth() >= MAX_GENERIC_DEPTH
             || self.generics.instances.len() >= MAX_GENERIC_INSTANCES
         {
             self.diagnostics.push(Diagnostic::new(
