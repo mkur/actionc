@@ -28,30 +28,34 @@ RETURN";
 
 fn specialize(p: &NirProgram) -> Option<NirProgram> {
     let input = crate::backend::verify_program(p).unwrap();
-    select(input, |site, decision| {
-        eprintln!(
-            "{:?} {:?} {:?} {:?}",
-            site.caller,
-            site.callee,
-            site.block,
-            decision.as_ref().err()
-        );
-        decision.is_ok()
-    })
-    .unwrap()
+    select(input, |_, decision| decision.is_ok()).unwrap()
 }
 
 #[test]
 fn forward_into_checked_or_explicit_dispatch() {
-    for source in [DIRECT.to_string(),DIRECT.replace("FAILED [BYTE e] OK [BYTE v]","OK [BYTE v] FAILED [BYTE e]"),
-        DIRECT.replace("ON BYTE(e) RETURN(e)\nRETURN(Next(n)?+2)","CASE Next(n) OF WHEN R.OK(v) THEN RETURN(v+2) WHEN R.FAILED(e) THEN RETURN(e) ESAC\nRETURN(0)") ]{
-        let p=program(&source);
-        let rewritten=specialize(&p).unwrap();
+    let explicit=DIRECT.replace("ON BYTE(e) RETURN(e)\nRETURN(Next(n)?+2)",
+        "CASE Next(n) OF WHEN R.OK(v) THEN RETURN(v+2) WHEN R.FAILED(e) THEN RETURN(e) ESAC\nRETURN(0)");
+    let reversed = DIRECT.replace("FAILED [BYTE e] OK [BYTE v]", "OK [BYTE v] FAILED [BYTE e]");
+    for source in [DIRECT, &explicit, &reversed] {
+        let p = program(source);
+        let rewritten = specialize(&p).unwrap();
         assert!(specialize(&rewritten).is_none());
-        let r=&rewritten.routines[1];
-        assert_eq!(r.blocks.iter().flat_map(|b|&b.ops).filter(|op|matches!(op,NirOp::Call{aggregate_result:Some(_),..})).count(),1);
-        assert!(r.blocks.iter().any(|b|b.params.len()==1));
-        assert!(r.blocks.iter().any(|b|matches!(&b.ops[..],[NirOp::Binary{..}]) && matches!(&b.terminator,NirTerminator::Goto(e) if e.args.len()==1)));
+        let r = &rewritten.routines[1];
+        let calls = r.blocks.iter().flat_map(|b| &b.ops).filter(|op| {
+            matches!(
+                op,
+                NirOp::Call {
+                    aggregate_result: Some(_),
+                    ..
+                }
+            )
+        });
+        assert_eq!(calls.count(), 1);
+        assert!(r.blocks.iter().any(|b| b.params.len() == 1));
+        assert!(r.blocks.iter().any(|b| {
+            matches!(&b.ops[..], [NirOp::Binary { .. }])
+                && matches!(&b.terminator,NirTerminator::Goto(e) if e.args.len()==1)
+        }));
     }
 }
 
@@ -163,6 +167,7 @@ fn expose_one_helper_without_replaying_the_data_read() {
     assert!(r.blocks.iter().any(|b| matches!(
         &b.ops[..],
         [
+            NirOp::Load { .. },
             NirOp::Load {
                 place: NirPlace {
                     kind: NirPlaceKind::Deref { .. },
@@ -188,6 +193,7 @@ fn require_private_output_and_stable_guard() {
             .replace("BYTE output", "BYTE output VOLATILE BYTE port=$610")
             .replace("src=q^.at\n  IF", "output=port src=q^.at\n  IF"),
         HELPER.replace("into^=src^", "into^=0 into^=src^"),
+        HELPER.replace("Recover(q)=0 THEN RETURN(0)", "Recover(q)=0 THEN RETURN(7)"),
         HELPER.replace("Queue input", "Queue input=$600"),
         HELPER
             .replace("Queue input", "Queue POINTER input")

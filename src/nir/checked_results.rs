@@ -20,6 +20,8 @@ pub(crate) struct Site {
 }
 
 pub(crate) struct Expansion {
+    pub helper: Option<RoutineId>,
+    pub result_bytes: u32,
     pub guard: Vec<NirOp>,
     pub hit: Vec<NirOp>,
     pub value: Option<NirValue>,
@@ -56,6 +58,14 @@ fn temp(id: TempId, ty: &NirType) -> NirValue {
     NirValue::Temp { id, ty: ty.clone() }
 }
 
+fn data_addresses(r: &NirRoutine) -> BTreeSet<NirStorageId> {
+    let mut exposed = BTreeSet::new();
+    for init in r.locals.iter().filter_map(|l| l.init.as_ref()) {
+        analysis::storage::storage_init_relocation_targets(init, &mut exposed);
+    }
+    exposed
+}
+
 fn private_local(r: &NirRoutine, place: &NirPlace, purpose: NirLocalPurpose) -> Option<LocalId> {
     let NirPlaceKind::Local { id, .. } = place.kind else {
         return None;
@@ -64,6 +74,7 @@ fn private_local(r: &NirRoutine, place: &NirPlace, purpose: NirLocalPurpose) -> 
     (local.purpose == purpose
         && local.backing == NirLocalBacking::Ordinary
         && local.init.is_none()
+        && !data_addresses(r).contains(&NirStorageId::Local(id))
         && local.ty.kind == place.ty.as_ref()?.kind
         && Some(local.layout.size) == local.ty.width
         && !r
@@ -169,6 +180,8 @@ fn consumer<'a>(r: &'a NirRoutine, index: usize, facts: &Facts) -> Option<Consum
         || !continuation.params.is_empty()
         || first.id == b.id
         || success == index
+        // A prior expansion leaves its scalar load feeding a typed join.
+        || (continuation.ops.len()==1 && matches!(&continuation.terminator,NirTerminator::Goto(edge) if !edge.args.is_empty()))
         || !facts.dom.dominates(first.id, continuation.id)
         || !facts.dom.dominates(b.id, first.id)
         || facts.cfg.predecessors(first.id).len() != 1
@@ -189,7 +202,12 @@ fn consumer<'a>(r: &'a NirRoutine, index: usize, facts: &Facts) -> Option<Consum
     }
     let mut projection = None;
     for block in &r.blocks {
-        if terminator_references(&block.terminator).contains(&storage) {
+        if block
+            .ops
+            .iter()
+            .any(|op| matches!(op, NirOp::ForeignCode { .. }))
+            || terminator_references(&block.terminator).contains(&storage)
+        {
             return None;
         }
         for (i, op) in block.ops.iter().enumerate() {
@@ -235,6 +253,48 @@ fn consumer<'a>(r: &'a NirRoutine, index: usize, facts: &Facts) -> Option<Consum
         success,
         field: projection,
     })
+}
+
+fn private_argument(r: &NirRoutine, c: &Consumer, facts: &Facts) -> Option<LocalId> {
+    let b = &r.blocks[c.index];
+    let [
+        ..,
+        NirOp::AddrOf {
+            dest,
+            place:
+                NirPlace {
+                    kind: NirPlaceKind::Global { .. },
+                    ..
+                },
+            pointee_volatile: false,
+            ..
+        },
+        NirOp::Store {
+            place,
+            src: NirValue::Temp { id, .. },
+            ..
+        },
+    ] = &b.ops[..c.call]
+    else {
+        return None;
+    };
+    let local = private_local(r, place, NirLocalPurpose::ArgumentCapture)?;
+    if dest != id
+        || facts.uses.use_count(*dest) != 2
+        || !matches!(&b.ops[c.call],NirOp::Call{args,..} if matches!(args.as_slice(),[NirValue::Temp{id,..}] if id==dest))
+    {
+        return None;
+    }
+    let storage = NirStorageId::Local(local);
+    r.blocks
+        .iter()
+        .all(|block| {
+            !terminator_references(&block.terminator).contains(&storage)
+                && block.ops.iter().enumerate().all(|(i, op)| {
+                    (b.id == block.id && i + 1 == c.call) || !op_references(op).contains(&storage)
+                })
+        })
+        .then_some(local)
 }
 
 fn edge(target: BlockId, value: Option<NirValue>) -> NirEdge {
@@ -320,7 +380,11 @@ pub(crate) fn select(
         .max()
         .unwrap_or(0)
         + 1;
+    let mut remaining = 64;
     for (ri, r) in p.routines.iter().enumerate() {
+        if remaining == 0 {
+            break;
+        }
         let mut facts = None;
         let mut taken = BTreeSet::new();
         let mut next_temp = r.temps.iter().map(|t| t.id.0).max().unwrap_or(0) + 1;
@@ -335,12 +399,16 @@ pub(crate) fn select(
             else {
                 continue;
             };
+            if remaining == 0 {
+                break;
+            }
+            remaining -= 1;
             let site = Site {
                 caller: r.id,
                 callee: *id,
                 block: b.id,
             };
-            let Some(c) = consumer(r, index, facts.get_or_insert_with(|| Facts::new(r))) else {
+            let Some(mut c) = consumer(r, index, facts.get_or_insert_with(|| Facts::new(r))) else {
                 choose(site, Err("consumer"));
                 continue;
             };
@@ -356,6 +424,16 @@ pub(crate) fn select(
             if choose(site, Ok(&expansion)) {
                 next_temp = fresh;
                 let output = selected.get_or_insert_with(|| p.clone());
+                // The direct call already takes the SSA address. Discard its
+                // write-only private copy and form that address on a miss.
+                if expansion.helper.is_some()
+                    && let Some(local) = private_argument(r, &c, facts.as_ref().unwrap())
+                {
+                    let routine = &mut output.routines[ri];
+                    routine.blocks[c.index].ops.remove(c.call - 1);
+                    routine.locals.retain(|l| l.id != local);
+                    c.call -= 2;
+                }
                 apply(
                     &mut output.routines[ri],
                     &c,

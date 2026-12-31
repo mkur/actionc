@@ -5,6 +5,9 @@ fn defined(r: &NirRoutine) -> bool {
     !r.entry.external
         && !r.entry.program
         && r.entry.placement == NirRoutinePlacement::Relocatable
+        && !data_addresses(r)
+            .iter()
+            .any(|id| matches!(id, NirStorageId::Param(_)))
         && r.blocks.len() <= 16
         && r.blocks.iter().map(|b| b.ops.len()).sum::<usize>() <= 64
         && r.blocks.iter().all(|b| {
@@ -186,6 +189,8 @@ pub(super) fn expand(
         let mut hit = vec![];
         if let Some(value) = constructor(r, block, c, args, bindings.clone(), next, &mut hit) {
             return Some(Expansion {
+                helper: None,
+                result_bytes: c.capture.width?.get(),
                 guard,
                 hit,
                 value,

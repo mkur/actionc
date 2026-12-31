@@ -815,7 +815,13 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             diagnostic_byte_ranges,
         );
         let (_, nir) = prepare(None);
-        let mir = match mir6502::lower_program(&nir) {
+        let mir_config = crate::compiler::mir6502_config(
+            profile,
+            settings.error_vector(initial_error_handler_exits),
+            integer_card_output,
+            goal,
+        );
+        let mir = match mir6502::lower_configured(&nir, &mir_config, runtime) {
             Ok(mir) => mir,
             Err(diagnostics) => {
                 print_mir6502_diagnostics(diagnostics);
@@ -829,12 +835,6 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             phase_trace::exit(trace_artifact.as_ref(), 1);
         }
         if emit_materialized_mir6502 {
-            let mir_config = crate::compiler::mir6502_config(
-                profile,
-                settings.error_vector(initial_error_handler_exits),
-                integer_card_output,
-                goal,
-            );
             let materialized_origin = if origin_explicit {
                 origin
             } else {

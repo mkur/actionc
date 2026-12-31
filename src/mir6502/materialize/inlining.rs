@@ -35,13 +35,13 @@ const MAX_COMBINED_BYTES: usize = 1280;
 const GROWTH_MARGIN_PER_SITE: usize = 2;
 
 #[derive(Clone, Copy)]
-struct GrowthBudget {
-    site: usize,
-    caller: usize,
-    program: usize,
+pub(in crate::mir6502) struct GrowthBudget {
+    pub(in crate::mir6502) site: usize,
+    pub(in crate::mir6502) caller: usize,
+    pub(in crate::mir6502) program: usize,
 }
 
-fn growth_budget(goal: OptimizationGoal, requested: bool) -> GrowthBudget {
+pub(in crate::mir6502) fn growth_budget(goal: OptimizationGoal, requested: bool) -> GrowthBudget {
     if requested || goal == OptimizationGoal::Speed {
         GrowthBudget {
             site: 192,

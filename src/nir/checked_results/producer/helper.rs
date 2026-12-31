@@ -60,6 +60,41 @@ fn isolated(r: &NirRoutine, id: NirStorageId, allowed: impl Fn(BlockId, &NirOp) 
     })
 }
 
+// Cold calls stay opaque and retain their bodies. Check direct edges
+// only for possible re-entry into either of the two static frames.
+fn reenters(p: &NirProgram, wrapper: &NirRoutine, helper: &NirRoutine) -> bool {
+    let mut work = vec![helper, wrapper];
+    let mut seen = BTreeSet::new();
+    while let Some(r) = work.pop() {
+        if !seen.insert(r.id) {
+            continue;
+        }
+        if seen.len() > 64 {
+            return true;
+        }
+        for op in r.blocks.iter().flat_map(|b| &b.ops) {
+            let NirOp::Call { callee, .. } = op else {
+                continue;
+            };
+            match callee {
+                NirCallee::Indirect { .. } => return true,
+                NirCallee::User { id, .. } => {
+                    if *id == wrapper.id || (*id == helper.id && r.id != wrapper.id) {
+                        return true;
+                    }
+                    if !seen.contains(id)
+                        && let Some(target) = p.routines.iter().find(|r| r.id == *id)
+                    {
+                        work.push(target);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
 pub(super) fn expand(
     p: &NirProgram,
     caller: &NirRoutine,
@@ -121,6 +156,7 @@ pub(super) fn expand(
         || address != arg1
         || NirUseDef::from_routine(r).use_count(*address) != 1
         || *left != temp(status.dest, &status.ty)
+        || right.as_integer_const().is_none()
         || !typed(right, operand_ty)
         || !matches!(op, NirCompareOp::Eq | NirCompareOp::Ne)
     {
@@ -177,11 +213,23 @@ pub(super) fn expand(
     // A hit returns a literal status. Resolve the wrapper's own comparison,
     // without assuming a status convention or constructor order.
     let arm = |edge: &NirEdge| helper.blocks.iter().find(|b| b.id == edge.target);
-    let (on_true, body) = if matches!(arm(yes)?.terminator, NirTerminator::Return(_)) {
-        (true, arm(yes)?)
-    } else {
-        (false, arm(no)?)
-    };
+    let (on_true, body) = [(true, arm(yes)?), (false, arm(no)?)]
+        .into_iter()
+        .find(|(_, b)| {
+            matches!(b.terminator, NirTerminator::Return(_))
+                && b.ops.iter().any(|op| {
+                    matches!(
+                        op,
+                        NirOp::Store {
+                            place: NirPlace {
+                                kind: NirPlaceKind::Deref { .. },
+                                ..
+                            },
+                            ..
+                        }
+                    )
+                })
+        })?;
     let NirTerminator::Return(Some(code)) = &body.terminator else {
         return None;
     };
@@ -191,6 +239,27 @@ pub(super) fn expand(
     let matched = (code == right) == (*op == NirCompareOp::Eq);
     let edge = if matched { then_edge } else { else_edge };
     let success = r.blocks.iter().find(|b| b.id == edge.target)?;
+    // The local is routine-static. A later call returning the same class
+    // of status without writing it would observe the skipped store.
+    if then_edge.target == else_edge.target
+        || NirCfg::from_routine(r).predecessors(success.id).len() != 1
+    {
+        return None;
+    }
+    for block in &helper.blocks {
+        if block.id == body.id {
+            continue;
+        }
+        if let NirTerminator::Return(value) = &block.terminator {
+            let other = value.as_ref()?;
+            if !typed(other, operand_ty)
+                || other.as_integer_const().is_none()
+                || (other == right) == (code == right)
+            {
+                return None;
+            }
+        }
+    }
     if !isolated(r, NirStorageId::Local(output), |block, op| {
         (block == entry.id && matches!(op,NirOp::AddrOf{dest,..} if dest==address))
             || (block == success.id && matches!(op, NirOp::Load { .. }))
@@ -198,6 +267,22 @@ pub(super) fn expand(
         return None;
     }
     let mut hit = vec![];
+    // Reload ordinary fields on the hit instead of keeping a word live
+    // across the branch. Only the guard's pure loads can be rematerialized.
+    for saved in state.scratch.values_mut() {
+        if let NirValue::Temp { id, ty } = saved
+            && let Some(NirOp::Load { place, .. }) = guard
+                .iter()
+                .find(|op| matches!(op,NirOp::Load{dest,..} if dest==id))
+        {
+            *id = fresh(next);
+            hit.push(NirOp::Load {
+                dest: *id,
+                ty: ty.clone(),
+                place: place.clone(),
+            });
+        }
+    }
     for op in &body.ops {
         state.translate(helper, object, op, false, next, &mut hit)?;
     }
@@ -223,6 +308,9 @@ pub(super) fn expand(
             return None;
         }
     }
+    if reenters(p, r, helper) {
+        return None;
+    }
     let value = state.written?;
     if !typed(&value, local.ty.as_ref()?) {
         return None;
@@ -233,6 +321,8 @@ pub(super) fn expand(
     };
     let value = constructor(r, success, c, args, bindings, next, &mut hit)?;
     Some(Expansion {
+        helper: Some(helper.id),
+        result_bytes: c.capture.width?.get(),
         guard,
         hit,
         value,

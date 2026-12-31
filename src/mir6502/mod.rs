@@ -3,6 +3,7 @@ mod analysis;
 mod branch_sharing;
 mod byte_products;
 mod call_plan;
+mod checked_results;
 mod classify;
 mod diagnostics;
 mod emit;
@@ -97,6 +98,14 @@ pub fn lower_program(nir: &NirProgram) -> Result<MirProgram, Vec<MirDiagnostic>>
         }]),
         Err(BackendLoweringError::Backend(diagnostics)) => Err(diagnostics),
     }
+}
+
+/// Inspect the same logical input selected for configured emission.
+pub(crate) fn lower_configured(
+    nir: &NirProgram, config: &Mir6502Config, runtime: crate::runtime::Runtime,
+) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    let selected = checked_results::select(nir, config, runtime, &trace::Trace::disabled())?;
+    lower_program(selected.as_ref().unwrap_or(nir))
 }
 
 pub fn lower_verified(input: VerifiedNir<'_>) -> Result<MirProgram, Vec<MirDiagnostic>> {
@@ -624,6 +633,8 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
+    let selected = checked_results::select(nir, config, runtime, trace)?;
+    let nir = selected.as_ref().unwrap_or(nir);
     let selection = option_env!("ACTIONC_MIR6502_SELECTION");
     let initial_zp = matches!(selection, None | Some("pool" | "timing" | "order" | "callee-first"))
         && runtime == crate::runtime::Runtime::Standalone

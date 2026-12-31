@@ -1,7 +1,6 @@
 mod aggregate_forwarding;
 mod analysis;
-#[cfg(test)]
-mod checked_results;
+pub(crate) mod checked_results;
 mod classifier;
 mod facts;
 mod home_elision;
