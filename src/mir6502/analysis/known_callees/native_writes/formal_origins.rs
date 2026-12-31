@@ -189,9 +189,14 @@ impl FormalOrigins<'_> {
             }
             if matches!(op, MirOp::SArgsCapture { .. }) {
                 let mut next = Origins::new();
-                if let Some(capture) =
-                    crate::mir6502::runtime_contracts::sargs_capture(self.program, self.routine, op)
-                {
+                // Only scheduled preservation can use the matched entry before
+                // helper resolution. Numeric observations require the actual copy.
+                let pending = if self.purpose == TracePurpose::Preservation {
+                    self.known.pending.get(&self.routine.id).copied().unwrap_or_default()
+                } else {
+                    Default::default()
+                };
+                if let Some(capture) = pending.capture(self.program, self.routine, op) {
                     for (input, dst) in capture.inputs.iter().zip(capture.definitions) {
                         if let Some(lanes) =
                             crate::mir6502::abi::physical_lanes(input, MirWidth::Byte)
