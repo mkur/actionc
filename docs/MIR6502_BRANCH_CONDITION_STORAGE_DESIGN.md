@@ -229,6 +229,15 @@ execution, register and flag clobbers, stack behavior and the
 independent. In particular, excluding a result store grants no
 permission to reuse scratch or ignore a pointer write.
 
+The same scan can reduce the upper bound on **future** spill storage.
+Count an eligible result's slot once only when the installed frame
+contains it exactly once and no physical access needs it. A separate
+store can keep the slot even when the comparison itself uses flags.
+Pass only the remaining count to the first-free scratch reservation.
+Keep the full count for open dependencies, machine summaries and
+synthetic capture views. Never remove an assigned scratch byte, a
+resident home or a reservation inherited from another routine.
+
 Publish through the existing exit summary used by
 [`ResidenceCalls::compiled`](../src/mir6502/parameter_homes/calls.rs#L54-L64).
 Changing only the diagnostic ZP mask would leave placement unchanged.

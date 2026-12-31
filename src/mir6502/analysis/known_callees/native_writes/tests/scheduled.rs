@@ -116,7 +116,7 @@ fn standalone_callee_first_pointer_loop() {
         signed: false,
     });
     r.frame.spills.push(MirSpillId(200));
-    let sites = branch_storage::eligible(r, true);
+    let sites = branch_storage::plan(r, true).flags;
     assert_eq!(sites.len(), 1);
     let r = &p.routines[0];
     let known = publish(&p, true, true);

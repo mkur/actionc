@@ -47,7 +47,8 @@ impl Published {
             footprints: Default::default(),
         }
     }
-    pub(in crate::mir6502) fn publish(&mut self, p: &MirProgram, index: usize, trace: &Trace) {
+    /// Return the upper bound on this body's remaining spill slots.
+    pub(in crate::mir6502) fn publish(&mut self, p: &MirProgram, index: usize, trace: &Trace) -> usize {
         let r = &p.routines[index];
         // A missing child includes self recursion and unfinished SCCs.
         // Leave the entire chain opaque to residence queries.
@@ -65,10 +66,10 @@ impl Published {
             .collect::<BTreeSet<_>>();
         if children.iter().any(|id| !self.footprints.contains_key(id)) {
             trace.count("callee_first_open_dependencies", 1);
-            return;
+            return r.frame.spills.len();
         }
         let pending = self.exits.pending.get(&r.id).copied().unwrap_or_default();
-        self.exits.publish_scheduled(p, r, self.fuse_branches, trace);
+        let remaining_spills = self.exits.publish_scheduled(p, r, self.fuse_branches, trace);
         let entry = MirAcyclicEntryAnalysis::scheduled(p, r, self.origin, pending, &self.entries);
         let inputs = entry.as_ref().map(|e| Mask::from_bytes(e.observed_zp()));
         let fixed = self.exits.fixed_storage();
@@ -141,6 +142,7 @@ impl Published {
         });
         assert!(self.footprints.insert(r.id, f).is_none());
         self.entries.insert(r.id, entry);
+        remaining_spills
     }
 }
 

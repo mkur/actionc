@@ -27,54 +27,79 @@ fn candidate(block: &MirBlock) -> Option<MirTempId> {
 }
 
 /// Sites are valid only until the first edit to this routine.
-pub(in crate::mir6502) fn eligible(r: &MirRoutine, enabled: bool) -> BTreeSet<MirSite> {
-    if !enabled {
-        return BTreeSet::new();
+pub(in crate::mir6502) struct Plan {
+    pub flags: BTreeSet<MirSite>,
+    pub remaining_spills: usize,
+}
+
+pub(in crate::mir6502) fn plan(r: &MirRoutine, enabled: bool) -> Plan {
+    let mut plan = Plan {
+        flags: BTreeSet::new(),
+        remaining_spills: r.frame.spills.len(),
+    };
+    if !enabled || r.frame.spills.is_empty() {
+        return plan;
     }
     let index = std::cell::LazyCell::new(|| {
-        // A logical branch use projects onto the same spill as a load would.
-        // Look only at explicit physical reads (including address operands).
+        // Logical results also project onto spills. Only physical accesses
+        // (including address operands) can have a separate claim on the slot.
         let mut reads = BTreeSet::new();
+        let mut writes = BTreeSet::new();
+        let mut slots = BTreeSet::new();
+        for &id in &r.frame.spills {
+            if !slots.insert(id) {
+                writes.insert(id); // Ambiguous frame entry. Keep both reservations.
+            }
+        }
         let uses = MirTempUseDefIndex::observing_homes(r, |homes| {
             for home in &homes.reads {
                 if let MirHomeByte::Spill { id, .. } = home {
                     reads.insert(*id);
                 }
             }
+            for home in &homes.writes {
+                if let MirHomeByte::Spill { id, .. } = home {
+                    writes.insert(*id);
+                }
+            }
         });
-        (uses, reads)
+        (uses, slots, reads, writes)
     });
-    r.blocks
-        .iter()
-        .filter_map(|b| {
-            let temp = candidate(b)?;
-            let spill = MirSpillId(temp.0.checked_mul(2)?);
-            if !r.frame.spills.contains(&spill) {
-                return None;
-            }
-            let site = MirSite::Op {
-                block: b.id,
-                op_index: b.ops.len() - 1,
-            };
-            let (uses, reads) = &*index;
-            if reads.contains(&spill)
-                || !uses.definitions_of_temp(temp).map(|d| d.site).eq([site])
-                || !uses
-                    .uses_of_temp(temp)
-                    .iter()
-                    .map(|u| u.site)
-                    .eq([MirSite::Terminator { block: b.id }])
-            {
-                return None;
-            }
-            Some(site)
-        })
-        .collect()
+    for b in &r.blocks {
+        let Some(temp) = candidate(b) else { continue };
+        let Some(id) = temp.0.checked_mul(2) else {
+            continue;
+        };
+        let spill = MirSpillId(id);
+        let site = MirSite::Op {
+            block: b.id,
+            op_index: b.ops.len() - 1,
+        };
+        let (uses, slots, reads, writes) = &*index;
+        if !slots.contains(&spill)
+            || reads.contains(&spill)
+            || !uses.definitions_of_temp(temp).map(|d| d.site).eq([site])
+            || !uses
+                .uses_of_temp(temp)
+                .iter()
+                .map(|u| u.site)
+                .eq([MirSite::Terminator { block: b.id }])
+        {
+            continue;
+        }
+        plan.flags.insert(site);
+        // The unique definition and checked temp-to-spill mapping make this
+        // a distinct slot. Another store can still need it after fusion.
+        if !writes.contains(&spill) {
+            plan.remaining_spills -= 1;
+        }
+    }
+    plan
 }
 
 #[cfg(test)]
 pub(in crate::mir6502) fn select_reference(r: &mut MirRoutine, enabled: bool) {
-    let sites = eligible(r, enabled);
+    let sites = plan(r, enabled).flags;
     let cfg = Mir6502Config::optimized();
     for b in &mut r.blocks {
         if let Some(op_index) = b.ops.len().checked_sub(1)

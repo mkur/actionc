@@ -389,26 +389,33 @@ impl MirKnownCalleeSummaries {
 
     pub(in crate::mir6502) fn publish_scheduled(
         &mut self, p: &MirProgram, r: &MirRoutine, fuse_branches: bool, trace: &crate::mir6502::trace::Trace,
-    ) {
+    ) -> usize {
         if scalar_entry_ignores_flags(r) {
             self.scalar_entries_ignoring_flags.insert(r.id);
         }
+        let mut remaining_spills = r.frame.spills.len();
         let exit = summarize_machine_routine(r, p, true).unwrap_or_else(|| {
             let capture = self.source_home_origin().and_then(|_| literal_capture_view(p, r));
             let body = capture.as_ref().unwrap_or(r);
-            let flags = crate::mir6502::materialize::branch_storage::eligible(body, fuse_branches);
+            let plan = crate::mir6502::materialize::branch_storage::plan(body, fuse_branches);
+            // A synthetic entry view can summarize writes, but cannot release
+            // slots in the installed frame.
+            if capture.is_none() {
+                remaining_spills = plan.remaining_spills;
+            }
             if trace.enabled() {
-                for site in &flags {
+                for site in &plan.flags {
                     trace.event("scheduled-branch-flags", || {
                         serde_json::json!({"routine": r.id.0, "name": r.name, "site": format!("{site:?}")})
                     });
                 }
             }
-            let mut s = summarize_with_branch_sites(body, self, Some(p), p, &flags);
+            let mut s = summarize_with_branch_sites(body, self, Some(p), p, &plan.flags);
             s.zn = None;
             s
         });
         assert!(self.routines.insert(r.id, exit).is_none());
+        remaining_spills
     }
 
     pub(in crate::mir6502) fn analyze_for_source_homes(program: &MirProgram, origin: u16) -> Self {

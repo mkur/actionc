@@ -25591,7 +25591,7 @@ mod argument_x_bitwise_measurements;
 
 #[test]
 fn standalone_callee_first_branch_storage() {
-    use branch_storage::eligible;
+    let eligible = |r: &MirRoutine, enabled| branch_storage::plan(r, enabled).flags;
     use crate::mir6502::{lower_program, selection::transaction_tests::source};
 
     let mut r = lower_program(&source("PROC Main() RETURN")).unwrap().routines.remove(0);
@@ -25658,6 +25658,50 @@ fn standalone_callee_first_branch_storage() {
 }
 
 #[test]
+fn standalone_callee_first_branch_spill_budget() {
+    use crate::mir6502::{lower_program, selection::transaction_tests::source};
+    let mut r = lower_program(&source("PROC Main() RETURN")).unwrap().routines.remove(0);
+    r.blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 1);
+    r.frame.spills = vec![MirSpillId(0)];
+    let spill = MirMem::Spill { id: MirSpillId(0), offset: 0 };
+    let check = |r: &MirRoutine, enabled, flags, count| {
+        let plan = branch_storage::plan(r, enabled);
+        assert_eq!(plan.flags.len(), flags);
+        assert_eq!(plan.remaining_spills, count);
+        let mut selected = r.clone();
+        branch_storage::select_reference(&mut selected, enabled);
+        spills::prune_unused_spills(&mut selected);
+        assert_eq!(selected.frame.spills.len(), count);
+        let reserved = |source: &[MirFixedZpSlot]| {
+            zp::spill_reservations(&r.frame, source, plan.remaining_spills).collect::<Vec<_>>()
+        };
+        let pool: Vec<_> = (0xe0..=0xef).map(MirFixedZpSlot).collect();
+        assert!(reserved(&pool).is_empty());
+        assert_eq!(reserved(&pool[..15]), vec![0xef; count]);
+    };
+    check(&r, false, 0, 1);
+    check(&r, true, 1, 0);
+
+    // The logical comparison can stay in flags even if a different store
+    // still needs the spill. Taking its address also retains the slot.
+    r.blocks[1].ops.push(MirOp::Store {
+        dst: MirAddr::Direct(spill.clone()),
+        src: MirValue::ConstU8(7),
+        width: MirWidth::Byte,
+    });
+    check(&r, true, 1, 1);
+    r.blocks[1].ops[0] = MirOp::Move {
+        dst: MirDef::Reg(MirReg::X),
+        src: MirValue::StorageAddrByte { mem: spill, byte: 0 },
+        width: MirWidth::Byte,
+    };
+    check(&r, true, 0, 1);
+    r.blocks[1].ops.clear();
+    r.frame.spills.push(MirSpillId(0));
+    assert_eq!(branch_storage::plan(&r, true).remaining_spills, 2);
+}
+
+#[test]
 fn standalone_callee_first_branch_exit_writes() {
     use crate::mir6502::{
         analysis::known_callees::MirKnownMemoryWrites,
@@ -25682,7 +25726,8 @@ fn standalone_callee_first_branch_exit_writes() {
     let check = |p: &MirProgram, enabled, expected| {
         let mut compiled = Published::new(p, 0x3000, enabled);
         for (i, r) in p.routines.iter().enumerate() {
-            compiled.publish(p, i, &trace::Trace::disabled());
+            let count = compiled.publish(p, i, &trace::Trace::disabled());
+            assert_eq!(count, usize::from(i == 0 && !enabled));
             assert_eq!(compiled.exits.get(r.id).unwrap().writes(), &expected, "{}", r.name);
         }
         compiled.check(p);

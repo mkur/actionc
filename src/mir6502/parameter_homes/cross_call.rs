@@ -523,7 +523,7 @@ pub(super) fn walk(
                     .filter(|op| matches!(op, MirOp::RuntimeHelper { .. })).count();
                 trace.count("scheduled_unmatched_calls", unresolved);
             }
-            s.published.publish(s.program,index,trace);
+            let remaining_spills = s.published.publish(s.program,index,trace);
             let r = &s.program.routines[index];
             let bytes = planned.entry(id).or_default();
             // The scheduled body has real scratch locations and a finalized
@@ -531,16 +531,16 @@ pub(super) fn walk(
             // subtree where a descendant might need the same lane.
             bytes.extend(r.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
             bytes.extend(zero_page::scratch_bytes(r));
-            // The common tail can still color block-local spills into the
-            // first free E0..EF slots. Bound that demand by the remaining
-            // spill inventory until we have the shared ownership analysis.
+            // Only branch-exclusive slots can leave this body's spill budget.
+            // Descendants and assigned scratch above keep their own reservations.
             let scratch = super::super::materialize::spill_reservations(
-                &r.frame, pool.scratch.as_deref().unwrap_or_default(),
+                &r.frame, pool.scratch.as_deref().unwrap_or_default(), remaining_spills,
             );
             bytes.extend(scratch);
             if installed {
                 trace.event("cross-call-planned-subtree", || serde_json::json!({
                     "routine": r.name, "routine_id": id.0, "resident_bytes": bytes,
+                    "provisional_spills": r.frame.spills.len(), "remaining_spills": remaining_spills,
                     "replacement_scratch": zero_page::scratch_bytes(r).collect::<Vec<_>>(),
                 }));
             }
