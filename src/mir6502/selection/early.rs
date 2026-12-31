@@ -427,18 +427,22 @@ fn standalone_initial_zp_full_requests() {
 
 #[test]
 fn standalone_initial_zp_only_for_the_qualified_preset() {
+    use crate::compiler::OptimizationGoal;
     use mir::parameter_homes::initial::eligible;
     let (n, custom) = example();
-    let mut cfg = Mir6502Config::optimized();
-    assert!(eligible(&n, &cfg));
-    cfg.peephole_report = mir::MirPeepholeReportMode::PerRoutine;
-    assert!(eligible(&n, &cfg));
-    assert!(!eligible(&n, &custom));
     let no_homes = super::transaction_tests::source("BYTE x=$E4 PROC Main() x==+1 RETURN");
-    assert!(!eligible(&no_homes, &cfg));
-    for goal in [crate::compiler::OptimizationGoal::Size, crate::compiler::OptimizationGoal::Speed] {
-        cfg.optimization_goal = goal;
-        assert!(!eligible(&n, &cfg));
+    for scheduled in [false, true] {
+        let mut cfg = Mir6502Config::optimized();
+        assert!(eligible(&n, &cfg, scheduled));
+        cfg.peephole_report = mir::MirPeepholeReportMode::PerRoutine;
+        assert!(eligible(&n, &cfg, scheduled));
+        assert!(!eligible(&n, &custom, scheduled));
+        assert!(!eligible(&no_homes, &cfg, scheduled));
+        cfg.optimization_goal = OptimizationGoal::Size;
+        assert_eq!(eligible(&n, &cfg, scheduled), scheduled);
+        assert!(!eligible(&no_homes, &cfg, scheduled));
+        cfg.optimization_goal = OptimizationGoal::Speed;
+        assert!(!eligible(&n, &cfg, scheduled));
     }
 }
 

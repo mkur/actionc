@@ -680,6 +680,7 @@ fn standalone_callee_first_compare_placements() {
 mod wide;
 
 mod branches;
+mod size;
 
 fn keep_across_helper(statement: &str) {
     let n = mir::selection::transaction_tests::source(&format!(

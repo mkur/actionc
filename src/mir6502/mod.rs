@@ -624,9 +624,10 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
-    let initial_zp = matches!(option_env!("ACTIONC_MIR6502_SELECTION"), None | Some("pool" | "timing" | "order" | "callee-first"))
+    let selection = option_env!("ACTIONC_MIR6502_SELECTION");
+    let initial_zp = matches!(selection, None | Some("pool" | "timing" | "order" | "callee-first"))
         && runtime == crate::runtime::Runtime::Standalone
-        && parameter_homes::initial::eligible(nir, config);
+        && parameter_homes::initial::eligible(nir, config, selection == Some("callee-first"));
     generate_request(nir, origin, config, runtime, &trace.output_request(runtime, initial_zp))
 }
 
@@ -641,8 +642,13 @@ fn generate_request(
         // Only accounting is shared. Recreate the transaction, form store,
         // rewrite proofs and MIR from the caller's unchanged verified NIR.
         let mut clean = trace.child("zp-fallback", "checked-request");
-        clean.initial_zp = false;
-        clean.transaction = Some(Default::default());
+        if trace.scheduled_size(config.optimization_goal) {
+            // A failed size request gets the full ordinary -Os search.
+            clean = clean.established();
+        } else {
+            clean.initial_zp = false;
+            clean.transaction = Some(Default::default());
+        }
         return run_request(nir, origin, config, runtime, &clean);
     }
     result
@@ -703,16 +709,20 @@ fn linked_image(
     #[cfg(test)]
     let placement_id = selected.placement_id;
     let selected = selected.encode(trace, "final-artifact")?;
+    // These three grouped edits only relink an already lowered program.
+    // Keep the original transaction for the final storage checks below.
+    let size = trace.scheduled_size(config.optimization_goal).then(|| trace.established());
+    let linked = size.as_ref().unwrap_or(trace);
     // Price loop rotations at the final helper and branch addresses.
-    let (selected, outline) = outline::select(selected, nir, config, runtime, trace);
+    let (selected, outline) = outline::select(selected, nir, config, runtime, linked);
     let (selected, branches) = branch_sharing::select(
-        selected, outline.as_ref(), nir, config, runtime, trace,
+        selected, outline.as_ref(), nir, config, runtime, linked,
     );
     let register_reuse = config.enable_register_value_reuse
         .then(|| trace.register_reuse_selection(&selected.program)).flatten();
     let selected = if config.enable_peepholes && config.enable_loop_layout {
         loop_layout::select(
-            selected, config.optimization_goal, trace, outline.as_ref().map(|s| s.plan.as_ref()),
+            selected, config.optimization_goal, linked, outline.as_ref().map(|s| s.plan.as_ref()),
             branches.as_ref().map(|s| s.plan.as_ref()), |program, trial| {
                 let image = match (&branches, &outline) {
                     (Some(group), _) => group.final_image(outline.as_ref()),

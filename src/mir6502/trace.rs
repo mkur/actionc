@@ -254,6 +254,23 @@ impl Trace {
         self.ordered() && self.callee_first
     }
 
+    pub(super) fn scheduled_size(&self, goal: crate::compiler::OptimizationGoal) -> bool {
+        self.callee_first() && goal == crate::compiler::OptimizationGoal::Size
+    }
+
+    // Keep the request's journal and planned emitter, but leave the one-core
+    // transaction and its cached layouts with the scheduled lowering.
+    pub(super) fn established(&self) -> Self {
+        Self {
+            initial_zp: false,
+            ordered: false,
+            callee_first: false,
+            policy: super::selection::planning::Policy::Established,
+            transaction: None,
+            ..self.clone()
+        }
+    }
+
     pub(super) fn independent_placement(&self) -> bool {
         self.ordered() || (self.initial_zp && option_env!("ACTIONC_MIR6502_SELECTION") == Some("timing"))
     }
