@@ -497,6 +497,15 @@ fn store_register_to_fixed_zp(reg: MirReg, slot: u8) -> MirOp {
     }
 }
 
+// The caller matched the first operation as a complete incoming load.
+// Even a later assignment needs storage when the only home is a register.
+pub(in crate::mir6502) fn unused_after_entry_load(r: &MirRoutine, id: ParamId) -> bool {
+    !routine_data_relocations_reference_param(r, id)
+        && r.blocks.iter().flat_map(|b| &b.ops).skip(1)
+            .all(|op| !op_effects_reference_param(op, id))
+        && r.blocks.iter().all(|b| !terminator_effects_reference_param(&b.terminator, id))
+}
+
 pub(super) fn absent_parameter_stores(routine: &MirRoutine, id: ParamId) -> bool {
     routine_param_removable_store_count(routine, id).is_some()
         && routine.blocks.iter().flat_map(|b| &b.ops).all(|op| {

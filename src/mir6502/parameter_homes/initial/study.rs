@@ -761,3 +761,35 @@ fn standalone_callee_first_arithmetic_descendants() {
     assert!(!valid(&stale));
     assert!(valid(image));
 }
+
+#[test]
+fn standalone_callee_first_forward_direct_arguments() {
+    let n = mir::selection::transaction_tests::source(
+        "BYTE src=$680,out=$681 CARD ptr=$682,dst=$684
+         PROC Put(BYTE a,b) out=a+b RETURN
+         PROC Save(CARD q) dst=q RETURN
+         PROC Small(BYTE x) Put(x,7) RETURN
+         PROC Wide(CARD x) Save(x) RETURN
+         PROC Keep(BYTE x) Put(x,7) out=x RETURN
+         PROC Second(BYTE x) Put(1,x) RETURN
+         PROC Main() Small(src) Wide(ptr) Keep(src) Second(src) RETURN",
+    );
+    let mut trace = ordered(Trace::disabled(), Some(Capture::default()));
+    trace.callee_first = true;
+    mir::run_request(
+        &n, 0x3000, &Mir6502Config::optimized(), crate::runtime::Runtime::Standalone, &trace,
+    ).unwrap();
+    let tx = trace.transaction.as_ref().unwrap();
+    let p = tx.homes.as_ref().unwrap().lowered.get().unwrap();
+    let routine = |name| p.routines.iter().find(|r| r.name == name).unwrap();
+    for (name, regs) in [("Small", vec![MirReg::A]), ("Wide", vec![MirReg::A, MirReg::X])] {
+        let r = routine(name);
+        assert_eq!(r.frame.parameter_homes.as_ref().unwrap()[0].home, MirParamHome::Registers(regs));
+        assert!(r.frame.resident_bytes().is_empty());
+        assert!(!r.blocks[0].ops.iter().take_while(|op| !matches!(op, MirOp::Call { .. }))
+            .any(|op| matches!(op, MirOp::Store { .. } | MirOp::Load { .. })));
+    }
+    assert_eq!(routine("Keep").frame.resident_bytes().len(), 1);
+    assert!(!matches!(routine("Second").frame.parameter_homes.as_deref(),
+        Some([MirParamBinding { home: MirParamHome::Registers(_), .. }])));
+}

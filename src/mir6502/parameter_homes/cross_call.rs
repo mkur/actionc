@@ -232,7 +232,7 @@ pub(super) fn walk(
     });
     let mut proposal = None;
     let scheduled = schedule.is_some();
-    let mut choose = |id, facts: &mut ResidenceCalls<'_>, planned: &mut BTreeMap<RoutineId,BTreeSet<u8>>| -> Option<(usize,MirRoutine)> {
+    let mut choose = |id, short: bool, facts: &mut ResidenceCalls<'_>, planned: &mut BTreeMap<RoutineId,BTreeSet<u8>>| -> Option<(usize,MirRoutine)> {
         let fixed = facts.fixed_storage();
         // Propagate through inline/otherwise ineligible middle routines too.
         if let Some(chains) = &chains {
@@ -433,8 +433,9 @@ pub(super) fn walk(
             reference = zero_page::Pool::routine_only(input, retained);
             &reference
         } else { pool };
-        let mut changed = acyclic && lifetimes && zero_page::allocate(pool, &mut candidate,
-            actual, &addresses, &forbidden, trace);
+        let forwarded = short && direct::forward(&mut candidate);
+        let mut changed = (acyclic && lifetimes && zero_page::allocate(pool, &mut candidate,
+            actual, &addresses, &forbidden, trace)) || forwarded;
         if !(acyclic && lifetimes) && candidate.frame.parameter_homes.is_none()
             && let Some(bindings) = zero_page::bindings_avoiding(pool, &candidate, actual, &forbidden, &addresses, &BTreeSet::new())
         {
@@ -476,10 +477,10 @@ pub(super) fn walk(
         let direct = indices.as_ref().is_some_and(|indices|
             direct::eligible(&addresses, &input.routines[indices[&id]]));
         let choice = match &schedule {
-            None => choose(id,batch.as_mut().unwrap(),&mut planned),
+            None => choose(id,false,batch.as_mut().unwrap(),&mut planned),
             Some(s) => {
                 let mut facts = ResidenceCalls::compiled(s.program, s.published, origin);
-                choose(id, &mut facts, &mut planned)
+                choose(id, direct, &mut facts, &mut planned)
             }
         };
         if let Some((index,candidate))=choice {

@@ -24,6 +24,65 @@ pub(super) fn eligible(addresses: &ObjectAddressControl<'_>, r: &MirRoutine) -> 
         && f.params.iter().all(|p| eligible_parameter(addresses, r, p))
 }
 
+/// Keep a complete forwarded argument in its incoming registers. Choosing a
+/// memory home here would turn the outgoing argument into a physical reload
+/// before the ordinary parameter availability analysis can remove it.
+pub(super) fn forward(r: &mut MirRoutine) -> bool {
+    let [slot] = r.frame.params.as_slice() else {
+        return false;
+    };
+    let Some(entry) = r.blocks.first() else {
+        return false;
+    };
+    let [
+        MirOp::Load {
+            src: MirAddr::Direct(MirMem::Param { id, offset: 0 }),
+            dst: MirDef::VTemp(temp),
+            width,
+        },
+        MirOp::Call {
+            target: MirCallTarget::Routine(_),
+            args,
+            ..
+        },
+        ..,
+    ] = entry.ops.as_slice()
+    else {
+        return false;
+    };
+    let Some((arg, rest)) = args.split_first() else {
+        return false;
+    };
+    if slot.base != MirStorageBase::Param(*id)
+        || slot.scalar_width != Some(*width)
+        || arg.width != *width
+        || arg.home != abi::action_arg_home(0, *width)
+        || arg.value != MirValue::Def(MirDef::VTemp(*temp))
+        || !matches!(rest, [] | [MirCallArg {
+            value: MirValue::ConstU8(_), width: MirWidth::Byte, home: MirArgHome::Reg(MirReg::X)
+        }] if rest.is_empty() || *width == MirWidth::Byte)
+        || !crate::mir6502::materialize::unused_after_entry_load(r, *id)
+    {
+        return false;
+    }
+    // A loop back to the first block would not recreate the ABI inputs.
+    if !crate::mir6502::analysis::cfg::MirCfg::from_routine(r)
+        .is_ok_and(|cfg| cfg.predecessors(entry.id).is_empty())
+    {
+        return false;
+    }
+    let regs = match arg.home {
+        MirArgHome::Reg(reg) => vec![reg],
+        MirArgHome::RegisterPair { lo, hi } => vec![lo, hi],
+        _ => return false,
+    };
+    r.frame.parameter_homes = Some(vec![MirParamBinding {
+        param: *id,
+        home: MirParamHome::Registers(regs),
+    }]);
+    true
+}
+
 // A staged argument or a pointer pair can already name the physical
 // lanes. A scan for Param(id) alone would miss those reads.
 fn referenced(r: &MirRoutine, start: MirFixedZpSlot, width: u16) -> bool {

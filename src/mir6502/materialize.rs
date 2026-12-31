@@ -4178,6 +4178,8 @@ fn run_analyzed_return_slot_call_arg_forwards(
     Ok(())
 }
 
+pub(super) use abi::unused_after_entry_load;
+
 pub(super) fn absent_parameter_stores(routine: &super::ir::MirRoutine, id: crate::nir::ParamId) -> bool {
     abi::absent_parameter_stores(routine, id)
 }
