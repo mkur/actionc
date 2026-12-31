@@ -16,7 +16,8 @@ PUBLIC TYPE Result=VARIANT [
 TYPE Run=VARIANT [
   LITERAL [CARD count]
   REPEAT [CARD count BYTE value]
-  FAILED [Result reason]
+  INVALID_LENGTH
+  READ_FAILED [CIO.ReadError reason]
 ]
 
 CONST BYTE CHANNEL=2, COLUMNS=40, ROWS=192
@@ -40,14 +41,7 @@ TYPE PicHeader=[
 ]
 PicHeader header
 
-TYPE Reader=[
-  CARD next,used
-  BYTE atEnd
-  Result error
-]
-Reader input
-
-; A separate uninitialized array keeps 2 KB of zeros out of the XEX.
+CIO.Reader input
 BYTE ARRAY buffer(2048)
 
 PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
@@ -74,14 +68,19 @@ PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
   ESAC
 RETURN(Result.OK)
 
-Result FUNC ReadPicture()
-  input.next=0
-  input.used=0
-  input.atEnd=0
-  input.error=Result.TRUNCATED
+Result FUNC ReadFailure(CIO.ReadError reason)
+  Result outcome
+  CASE reason OF
+    WHEN CIO.ReadError.END_OF_FILE THEN outcome=Result.TRUNCATED
+    WHEN CIO.ReadError.FAILED(status) THEN outcome=Result.IO_ERROR(status)
+  ESAC
+RETURN(outcome)
 
-  IF ReadBytes(BYTE POINTER(@header),SIZEOF(PicHeader))=0 THEN
-    RETURN(input.error)
+Result FUNC ReadPicture()
+  CIO.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
+
+  IF CIO.ReadBytes(@input,BYTE POINTER(@header),SIZEOF(PicHeader))=0 THEN
+    RETURN(ReadFailure(input.error))
   FI
 
   IF header.signature(0)#$FF OR header.signature(1)#$80 OR
@@ -97,7 +96,9 @@ Result FUNC ReadPicture()
   FI
 
   LET extra=header.lastHeaderByte-(SIZEOF(PicHeader)-1)
-  IF SkipComments(extra)=0 THEN RETURN(input.error) FI
+  IF CIO.SkipBytes(@input,extra)=0 THEN
+    RETURN(ReadFailure(input.error))
+  FI
 RETURN(Decode())
 
 Result FUNC Decode()
@@ -112,7 +113,7 @@ Result FUNC Decode()
     CASE ReadRun(SIZEOF(Bitmap)-written) OF
       WHEN LITERAL(count) THEN
         IF CopyPixels(written,count)=0 THEN
-          RETURN(input.error)
+          RETURN(ReadFailure(input.error))
         FI
         written==+count
 
@@ -120,8 +121,11 @@ Result FUNC Decode()
         FillPixels(written,count,value)
         written==+count
 
-      WHEN FAILED(reason) THEN
-        RETURN(reason)
+      WHEN INVALID_LENGTH THEN
+        RETURN(Result.INVALID_RUN)
+
+      WHEN READ_FAILED(reason) THEN
+        RETURN(ReadFailure(reason))
     ESAC
   OD
 RETURN(Result.OK)
@@ -134,23 +138,27 @@ Run FUNC ReadRun(CARD remaining)
   USE ALL FROM Run
 
   IF header.compression=RAW THEN RETURN(LITERAL(remaining)) FI
-  IF ReadByte(@control)=0 THEN RETURN(FAILED(input.error)) FI
+  IF CIO.ReadByte(@input,@control)=0 THEN
+    RETURN(READ_FAILED(input.error))
+  FI
 
   ; A zero in the low seven bits introduces a big-endian length.
   count=control&$7F
   IF count=0 THEN
-    IF ReadBytes(@length(0),2)=0 THEN
-      RETURN(FAILED(input.error))
+    IF CIO.ReadBytes(@input,@length(0),2)=0 THEN
+      RETURN(READ_FAILED(input.error))
     FI
     count=(CARD(length(0)) LSH 8)%length(1)
   FI
 
   IF count=0 OR count>remaining THEN
-    RETURN(FAILED(Result.INVALID_RUN))
+    RETURN(INVALID_LENGTH)
   FI
 
   IF control&$80 THEN RETURN(LITERAL(count)) FI
-  IF ReadByte(@value)=0 THEN RETURN(FAILED(input.error)) FI
+  IF CIO.ReadByte(@input,@value)=0 THEN
+    RETURN(READ_FAILED(input.error))
+  FI
 RETURN(REPEAT(count,value))
 
 BYTE FUNC CopyPixels(CARD offset,count)
@@ -158,11 +166,11 @@ BYTE FUNC CopyPixels(CARD offset,count)
   BYTE value
 
   IF header.compression#VERTICAL THEN
-    RETURN(ReadBytes(@picture^.linear(offset),count))
+    RETURN(CIO.ReadBytes(@input,@picture^.linear(offset),count))
   FI
 
   FOR i=1 TO count DO
-    IF ReadByte(@value)=0 THEN RETURN(0) FI
+    IF CIO.ReadByte(@input,@value)=0 THEN RETURN(0) FI
     DrawVertical(value)
   OD
 RETURN(1)
@@ -199,62 +207,5 @@ PROC SetPalette()
   OS.COLOR3=header.colors(3)
   OS.COLOR4=header.colors(4)
 RETURN
-
-; The last block can contain data even when CIO reports EOF.
-BYTE FUNC Refill()
-  USE ALL FROM CIO.ReadResult
-
-  IF input.atEnd THEN RETURN(0) FI
-  input.next=0
-
-  CASE CIO.ReadBlock(CHANNEL,@buffer(0),SIZEOF(buffer)) OF
-    WHEN DATA(n) THEN
-      input.used=n
-
-    WHEN END_OF_FILE(n) THEN
-      input.used=n
-      input.atEnd=1
-
-    WHEN FAILED(status) THEN
-      input.error=Result.IO_ERROR(status)
-      RETURN(0)
-  ESAC
-RETURN(input.used>0)
-
-BYTE FUNC ReadByte(BYTE POINTER dest)
-  IF input.next=input.used THEN
-    IF Refill()=0 THEN RETURN(0) FI
-  FI
-
-  dest^=buffer(input.next)
-  input.next==+1
-RETURN(1)
-
-BYTE FUNC ReadBytes(BYTE POINTER dest CARD count)
-  CARD take
-
-  WHILE count>0 DO
-    IF input.next=input.used THEN
-      IF Refill()=0 THEN RETURN(0) FI
-    FI
-
-    take=input.used-input.next
-    IF take>count THEN take=count FI
-
-    SYS.MoveBlock(dest,@buffer(input.next),take)
-    input.next==+take
-    dest==+take
-    count==-take
-  OD
-RETURN(1)
-
-BYTE FUNC SkipComments(CARD count)
-  WHILE count>input.used-input.next DO
-    count==-(input.used-input.next)
-    IF Refill()=0 THEN RETURN(0) FI
-  OD
-
-  input.next==+count
-RETURN(1)
 
 ENDMODULE

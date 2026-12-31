@@ -1,5 +1,6 @@
 ; Atari OS Central Input/Output. Return failures to the caller for local handling.
 MODULE ATARI.CIO
+USE SYS
 
 PUBLIC TYPE Result=VARIANT [
   OK
@@ -12,8 +13,23 @@ PUBLIC TYPE ReadResult=VARIANT [
   FAILED [BYTE status]
 ]
 
+; An exact read can run out of bytes or fail at the device.
+PUBLIC TYPE ReadError=VARIANT [
+  END_OF_FILE
+  FAILED [BYTE status]
+]
+
+PUBLIC TYPE Reader=[
+  BYTE channel
+  BYTE POINTER buffer,next,limit
+  CARD capacity
+  BYTE atEnd
+  ReadError error
+  BYTE single
+]
+
 PUBLIC CONST BYTE READ_ONLY=4, WRITE_ONLY=8
-CONST BYTE OPEN_FILE=3, GET_BYTES=7, CLOSE_FILE=12
+CONST BYTE OPEN_FILE=3, GET_BYTES=7, PUT_BYTES=11, CLOSE_FILE=12
 CONST BYTE ALREADY_OPEN=129, INVALID_CHANNEL=134, EOF_STATUS=136
 
 ; The OS keeps eight 16-byte I/O control blocks, one per channel.
@@ -47,25 +63,132 @@ PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
   IF status>=128 THEN RETURN(Result.FAILED(status)) FI
 RETURN(Result.OK)
 
-; Supply size writable bytes. EOF may accompany a partial final block.
-PUBLIC ReadResult FUNC ReadBlock(BYTE channel BYTE POINTER buffer CARD size)
+; Binary transfers use a byte count. A zero IOCB length would ask CIO to
+; transfer one character through A, so handle empty requests here.
+PUBLIC ReadResult FUNC BGet(BYTE channel BYTE POINTER buffer CARD size)
   IF channel>7 THEN RETURN(ReadResult.FAILED(INVALID_CHANNEL)) FI
-  ; A zero-length GET would ask CIO for a single character in A.
   IF size=0 THEN RETURN(ReadResult.DATA(0)) FI
-  LET ControlBlock POINTER block=@iocb(channel)
-  block^.buffer=CARD(buffer)
-  block^.length=size
-  LET status=Execute(channel,GET_BYTES)
-  LET count=block^.length
+
+  LET status=Transfer(channel,GET_BYTES,buffer,size)
+  ; EOF may accompany a partial final block.
+  LET count=iocb(channel).length
   IF status=EOF_STATUS THEN RETURN(ReadResult.END_OF_FILE(count)) FI
   IF status>=128 THEN RETURN(ReadResult.FAILED(status)) FI
 RETURN(ReadResult.DATA(count))
+
+PUBLIC Result FUNC BPut(BYTE channel BYTE POINTER buffer CARD size)
+  IF channel>7 THEN RETURN(Result.FAILED(INVALID_CHANNEL)) FI
+  IF size=0 THEN RETURN(Result.OK) FI
+
+  LET status=Transfer(channel,PUT_BYTES,buffer,size)
+  IF status>=128 THEN RETURN(Result.FAILED(status)) FI
+RETURN(Result.OK)
+
+BYTE FUNC Transfer(BYTE channel,command BYTE POINTER buffer CARD size)
+  LET ControlBlock POINTER block=@iocb(channel)
+  block^.buffer=CARD(buffer)
+  block^.length=size
+RETURN(Execute(channel,command))
+
+; Keep the original ReadBlock spelling for existing callers.
+PUBLIC ReadResult FUNC ReadBlock(BYTE channel BYTE POINTER buffer CARD size)
+RETURN(BGet(channel,buffer,size))
 
 PUBLIC Result FUNC Close(BYTE channel)
   IF channel>7 THEN RETURN(Result.FAILED(INVALID_CHANNEL)) FI
   LET status=Execute(channel,CLOSE_FILE)
   IF status>=128 THEN RETURN(Result.FAILED(status)) FI
 RETURN(Result.OK)
+
+; Attach to an open channel. Keep the buffer alive until the last read.
+; A capacity of zero selects single-byte reads with no external buffer.
+PUBLIC PROC InitReader(Reader POINTER input BYTE channel BYTE POINTER buffer CARD capacity)
+  IF capacity=0 THEN
+    buffer=@input^.single
+    capacity=1
+  FI
+
+  input^.channel=channel
+  input^.buffer=buffer
+  input^.capacity=capacity
+  input^.next=buffer
+  input^.limit=buffer
+  input^.atEnd=0
+  input^.error=ReadError.END_OF_FILE
+RETURN
+
+; EOF can accompany a final block. Consume its bytes before reporting EOF.
+CARD FUNC Refill(Reader POINTER input)
+  CARD count
+  USE ALL FROM ReadResult
+  IF input^.atEnd THEN RETURN(0) FI
+
+  LET start=input^.buffer
+  CASE BGet(input^.channel,start,input^.capacity) OF
+    WHEN DATA(n) THEN
+      count=n
+
+    WHEN END_OF_FILE(n) THEN
+      count=n
+      input^.atEnd=1
+
+    WHEN FAILED(status) THEN
+      input^.error=ReadError.FAILED(status)
+      input^.atEnd=1
+      RETURN(0)
+  ESAC
+
+  input^.next=start
+  input^.limit=start+count
+RETURN(count)
+
+; ReadByte, ReadBytes and SkipBytes return 1 on success. On 0 inspect
+; the reader's error. A failed operation may have consumed a prefix.
+PUBLIC BYTE FUNC ReadByte(Reader POINTER input BYTE POINTER dest)
+  BYTE POINTER src
+  src=input^.next
+  IF src=input^.limit THEN
+    IF Refill(input)=0 THEN RETURN(0) FI
+    src=input^.next
+  FI
+
+  dest^=src^
+  input^.next=src+1
+RETURN(1)
+
+PUBLIC BYTE FUNC ReadBytes(Reader POINTER input BYTE POINTER dest CARD count)
+  CARD take
+  BYTE POINTER src
+
+  WHILE count>0 DO
+    src=input^.next
+    take=input^.limit-src
+    IF take=0 THEN
+      take=Refill(input)
+      IF take=0 THEN RETURN(0) FI
+      src=input^.next
+    FI
+
+    IF take>count THEN take=count FI
+    SYS.MoveBlock(dest,src,take)
+    input^.next=src+take
+    dest==+take
+    count==-take
+  OD
+RETURN(1)
+
+PUBLIC BYTE FUNC SkipBytes(Reader POINTER input CARD count)
+  CARD available
+  available=input^.limit-input^.next
+  WHILE count>available DO
+    count==-available
+    input^.next=input^.limit
+    available=Refill(input)
+    IF available=0 THEN RETURN(0) FI
+  OD
+
+  input^.next==+count
+RETURN(1)
 
 ; CIOV takes the IOCB offset in X and returns the status in Y.
 BYTE FUNC Execute(BYTE channel,command)

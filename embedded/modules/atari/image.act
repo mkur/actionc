@@ -33,7 +33,8 @@ PicHeader header
 TYPE RleRun=[CARD remaining BYTE literal,value]
 RleRun run
 CARD bytesLeftInPicture
-Result readError
+CIO.Reader input
+BYTE ARRAY buffer(2048)
 
 ; MyDOS can keep channel 1 open while running an autorun file.
 CONST BYTE CHANNEL=2
@@ -41,7 +42,7 @@ CONST BYTE CHANNEL=2
 ; Supply a writable 7,680-byte screen and leave channel 2 free.
 PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
   CASE CIO.Open(CHANNEL,path,CIO.READ_ONLY,0) OF
-    WHEN CIO.Result.OK THEN ResetInput()
+    WHEN CIO.Result.OK THEN CIO.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
     WHEN CIO.Result.FAILED(status) THEN RETURN(Result.IO_ERROR(status))
   ESAC
 
@@ -58,9 +59,17 @@ PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
   ESAC
 RETURN(Result.OK)
 
+Result FUNC ReadFailure()
+  Result outcome
+  CASE input.error OF
+    WHEN CIO.ReadError.END_OF_FILE THEN outcome=Result.TRUNCATED
+    WHEN CIO.ReadError.FAILED(status) THEN outcome=Result.IO_ERROR(status)
+  ESAC
+RETURN(outcome)
+
 Result FUNC ReadPicture(BYTE POINTER screen)
-  IF ReadBytes(BYTE POINTER(@header),SIZEOF(PicHeader))=0 THEN
-    RETURN(readError)
+  IF CIO.ReadBytes(@input,BYTE POINTER(@header),SIZEOF(PicHeader))=0 THEN
+    RETURN(ReadFailure())
   FI
   IF ValidHeader()=0 THEN RETURN(Result.INVALID_HEADER) FI
   IF header.mode#ANTIC_E OR header.compression>HORIZONTAL OR
@@ -68,13 +77,14 @@ Result FUNC ReadPicture(BYTE POINTER screen)
      header.top#0 OR header.bottom#HEIGHT THEN
     RETURN(Result.UNSUPPORTED_FORMAT)
   FI
-  IF SkipComments()=0 THEN RETURN(readError) FI
+  LET extra=header.lastHeaderByte-(SIZEOF(PicHeader)-1)
+  IF CIO.SkipBytes(@input,extra)=0 THEN RETURN(ReadFailure()) FI
 
   run.remaining=0
   bytesLeftInPicture=SCREEN_SIZE
   CASE header.compression OF
     WHEN RAW THEN
-      IF ReadBytes(screen,SCREEN_SIZE)=0 THEN RETURN(readError) FI
+      IF CIO.ReadBytes(@input,screen,SCREEN_SIZE)=0 THEN RETURN(ReadFailure()) FI
     WHEN HORIZONTAL THEN RETURN(DecodeBytes(screen,SCREEN_SIZE))
     WHEN VERTICAL THEN RETURN(DecodeColumns(screen))
   ESAC
@@ -124,19 +134,19 @@ Result FUNC DecodeBytes(BYTE POINTER dest CARD count)
   CARD take
   WHILE count>0 DO
     IF run.remaining=0 THEN
-      IF ReadRunHeader()=0 THEN RETURN(readError) FI
+      IF ReadRunHeader()=0 THEN RETURN(ReadFailure()) FI
       IF run.remaining=0 OR run.remaining>bytesLeftInPicture THEN
         RETURN(Result.INVALID_RUN)
       FI
       IF run.literal=0 THEN
-        IF ReadBytes(@run.value,1)=0 THEN RETURN(readError) FI
+        IF CIO.ReadByte(@input,@run.value)=0 THEN RETURN(ReadFailure()) FI
       FI
     FI
 
     take=run.remaining
     IF take>count THEN take=count FI
     IF run.literal THEN
-      IF ReadBytes(dest,take)=0 THEN RETURN(readError) FI
+      IF CIO.ReadBytes(@input,dest,take)=0 THEN RETURN(ReadFailure()) FI
     ELSE
       SYS.SetBlock(dest,take,run.value)
     FI
@@ -151,68 +161,13 @@ RETURN(Result.OK)
 BYTE FUNC ReadRunHeader()
   BYTE control
   BYTE ARRAY extended(2)
-  IF ReadBytes(@control,1)=0 THEN RETURN(0) FI
+  IF CIO.ReadByte(@input,@control)=0 THEN RETURN(0) FI
   run.literal=control&$80
   run.remaining=control&$7F
   IF run.remaining=0 THEN
-    IF ReadBytes(@extended(0),2)=0 THEN RETURN(0) FI
+    IF CIO.ReadBytes(@input,@extended(0),2)=0 THEN RETURN(0) FI
     run.remaining=(CARD(extended(0)) LSH 8)%extended(1)
   FI
-RETURN(1)
-
-; Buffered file input. A literal run can cross several 2 KB reads.
-CONST CARD BUFFER_SIZE=2048
-BYTE ARRAY buffer(BUFFER_SIZE)
-CARD cursor,bufferLength
-BYTE atEnd
-
-PROC ResetInput()
-  cursor=0
-  bufferLength=0
-  atEnd=0
-  ; Any request past EOF means the picture is incomplete.
-  readError=Result.TRUNCATED
-RETURN
-
-BYTE FUNC Refill()
-  USE ALL FROM CIO.ReadResult
-  IF atEnd THEN RETURN(0) FI
-  cursor=0
-  CASE CIO.ReadBlock(CHANNEL,@buffer(0),BUFFER_SIZE) OF
-    WHEN DATA(count) THEN bufferLength=count
-    WHEN END_OF_FILE(count) THEN
-      bufferLength=count
-      atEnd=1
-    WHEN FAILED(status) THEN
-      readError=Result.IO_ERROR(status)
-      RETURN(0)
-  ESAC
-RETURN(bufferLength>0)
-
-BYTE FUNC ReadBytes(BYTE POINTER dest CARD count)
-  CARD take
-  WHILE count>0 DO
-    IF cursor=bufferLength THEN
-      IF Refill()=0 THEN RETURN(0) FI
-    FI
-    take=bufferLength-cursor
-    IF take>count THEN take=count FI
-    IF take=1 THEN dest^=buffer(cursor)
-    ELSE SYS.MoveBlock(dest,@buffer(cursor),take) FI
-    cursor==+take
-    dest==+take
-    count==-take
-  OD
-RETURN(1)
-
-BYTE FUNC SkipComments()
-  CARD extra
-  extra=header.lastHeaderByte-(SIZEOF(PicHeader)-1)
-  WHILE extra>bufferLength-cursor DO
-    extra==-(bufferLength-cursor)
-    IF Refill()=0 THEN RETURN(0) FI
-  OD
-  cursor==+extra
 RETURN(1)
 
 ENDMODULE

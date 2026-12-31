@@ -6,7 +6,9 @@ use actionc_vm::{
 };
 use std::path::Path;
 
-const SCREEN: u16 = 0x6000;
+// Leave space for the program's uninitialized arrays after the XEX.
+// The bitmap and its guard bytes still fit below the cartridge at $A000.
+const SCREEN: u16 = 0x8000;
 const SIZE: usize = 40 * 192;
 const COLORS: [u8; 5] = [0x44, 0x2a, 0x1e, 0, 0x82];
 const ISLAND: &[u8] = include_bytes!("../../../samples/graphics/koala/ISLAND.PIC");

@@ -44,7 +44,7 @@ palette colors. `IO_ERROR(status)` carries the Atari CIO status. The other
 results are `INVALID_HEADER`, `UNSUPPORTED_FORMAT`, `TRUNCATED` and
 `INVALID_RUN`. A failed read can leave part of the picture in the destination.
 
-## Read a binary file
+## Read and write binary blocks
 
 Both loaders use [`ATARI.CIO`](../../../embedded/modules/atari/cio.act) for
 disk access. To use it independently, add `USE ATARI.CIO` and choose a free
@@ -55,14 +55,52 @@ directly to `CIO.Open` in a `CASE`.
 | Call | Result |
 | --- | --- |
 | `CIO.Open(channel,fileName,CIO.READ_ONLY,0)` | `OK` or `FAILED(status)` |
-| `CIO.ReadBlock(channel,@buffer(0),size)` | `DATA(count)`, `END_OF_FILE(count)` or `FAILED(status)` |
+| `CIO.Open(channel,fileName,CIO.WRITE_ONLY,0)` | `OK` or `FAILED(status)` |
+| `CIO.BGet(channel,@buffer(0),size)` | `DATA(count)`, `END_OF_FILE(count)` or `FAILED(status)` |
+| `CIO.BPut(channel,@buffer(0),size)` | `OK` or `FAILED(status)` |
 | `CIO.Close(channel)` | `OK` or `FAILED(status)` |
 
-Match open and close with `CIO.Result` and reads with `CIO.ReadResult`.
-Process the bytes returned with `END_OF_FILE` before stopping. For example,
-the 3,590-byte island picture yields `DATA(2048)` then `END_OF_FILE(1542)`.
-A zero-size request returns `DATA(0)` without consuming a byte. Close the
-channel after a successful open, even when decoding fails.
+`BGet` and `BPut` transfer raw bytes, including zero and the ATASCII
+end-of-line byte. Each nonempty block takes one CIO call. A zero-size
+request returns `DATA(0)` or `OK` without touching the device.
+`CIO.ReadBlock` remains available as another name for `CIO.BGet`.
+
+Match `BGet` with `CIO.ReadResult` and the other calls with `CIO.Result`.
+When copying a file, pass the actual count to `BPut`, including the count
+in `END_OF_FILE`. For example, the 3,590-byte island picture yields
+`DATA(2048)` then `END_OF_FILE(1542)`. Write those last 1,542 bytes before
+closing the file. Check the result of `Close` on each opened channel.
+
+## Read through a buffer
+
+Both loaders use `CIO.Reader` to read small fields and large runs from the
+same file. Give each open channel its own reader and storage.
+
+```action
+CIO.Reader input
+BYTE ARRAY buffer(2048)
+```
+
+After opening channel 2, call
+`CIO.InitReader(@input,2,@buffer(0),SIZEOF(buffer))`. The first request
+fills the buffer. Keep it available until you finish reading. A capacity
+of zero uses one byte inside the reader instead.
+
+| Call | Operation |
+| --- | --- |
+| `CIO.ReadByte(@input,@value)` | Read one byte. |
+| `CIO.ReadBytes(@input,@bytes(0),n)` | Copy exactly `n` bytes, refilling as needed. |
+| `CIO.SkipBytes(@input,n)` | Advance by `n` bytes without copying them. |
+
+Each call returns `1` on success. On `0`, match `input.error` against
+`CIO.ReadError.END_OF_FILE` or `CIO.ReadError.FAILED(status)`. A short
+read can leave a prefix in the destination. The reader delivers every
+byte of the final block before reporting EOF.
+
+Use the reader for all reads on that channel. Calling `CIO.BGet` or
+`CIO.ReadBlock` directly would bypass any bytes still in the buffer.
+Call `CIO.Close` when finished and initialize the reader again after
+reopening the file.
 
 ## Follow a run through KOALA
 
@@ -81,7 +119,10 @@ The high bit of `82` tells `ReadRun` to leave the next two bytes for
 `LITERAL(7680)` run.
 
 `Decode` tells `ReadRun` how much room is left. If only two bytes remain,
-`03 55` gives `FAILED(Result.INVALID_RUN)` before anything is drawn.
+`03 55` gives `INVALID_LENGTH` before anything is drawn. If the file ends
+after `03`, the result is `READ_FAILED(CIO.ReadError.END_OF_FILE)`. The
+picture loader translates these into `INVALID_RUN` and `TRUNCATED`,
+respectively. A device failure keeps its CIO status in `IO_ERROR(status)`.
 
 The `Bitmap` union gives two views of the same screen memory. Horizontal
 runs use `linear(offset)` for block copies and fills. Vertical runs use
@@ -96,7 +137,7 @@ It opens the file, calls `ReadPicture` and closes the file. The `CASE` in
 
 | Layout | What the loader does |
 | --- | --- |
-| Raw | `ReadBytes` copies 7,680 bytes to the screen. |
+| Raw | `CIO.ReadBytes` copies 7,680 bytes to the screen. |
 | Horizontal | `DecodeBytes` fills the whole screen in one call. |
 | Vertical | `DecodeColumns` asks `DecodeBytes` for 192 bytes at a time. `WriteColumn` puts the first 96 on even rows and the next 96 on odd rows. |
 
