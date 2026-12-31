@@ -16,6 +16,7 @@ pub(in crate::mir6502) struct MaterializeLayout {
     statics: Vec<(SymbolId, u16, u16)>,
     routine_storage: Vec<(RoutineId, MaterializeRoutineStorage)>,
     ordinary_bounds: OrdinaryStorageBounds,
+    local_frame: bool,
     capture: Option<reads::Capture>,
     census: Option<(crate::mir6502::trace::Trace, &'static str)>,
 }
@@ -27,6 +28,7 @@ impl PartialEq for MaterializeLayout {
             && self.globals == other.globals
             && self.statics == other.statics
             && self.routine_storage == other.routine_storage
+            && self.local_frame == other.local_frame
             && self.ordinary_bounds == other.ordinary_bounds
     }
 }
@@ -162,7 +164,9 @@ impl MaterializeLayout {
         bytes: u16,
     ) -> bool {
         self.check_owner(routine);
-        let proven = self
+        let moved_to_zp = self.local_frame && matches!(mem, MirMem::Param { .. } | MirMem::Local { .. })
+            && self.mem_address(routine, mem).is_some();
+        let proven = !moved_to_zp && self
             .ordinary_bounds
             .range_is_outside_zero_page(self.origin, routine, mem, bytes);
         self.observe_predicate(
@@ -219,49 +223,12 @@ impl MaterializeLayout {
         let mut cursor = static_base;
         let mut routine_storage = Vec::new();
         for routine in &program.routines {
-            let mut storage = MaterializeRoutineStorage::default();
-            for param in &routine.frame.params {
-                if let MirStorageBase::Param(id) = param.base
-                    && routine.frame.parameter_homes.is_some()
-                    && !routine.frame.inline_parameter(id)
-                {
-                    if let Some(crate::mir6502::ir::MirParamHome::ZeroPage(start)) = routine.frame.parameter_home(id) {
-                        storage.params.push((id, u16::from(start.0), param.storage_size, param.scalar_width));
-                    } else if let Some(lanes) = routine.frame.parameter_lanes(id) {
-                        for (offset, lane) in lanes.into_iter().enumerate() {
-                            if let crate::mir6502::ir::MirParamLane::ZeroPage(slot) = lane {
-                                storage.param_lanes.insert((id, offset as u16), u16::from(slot.0));
-                            }
-                        }
-                    }
-                    continue;
-                }
-                if matches!(param.base, MirStorageBase::ParamAbiOnly(_)) {
-                    continue;
-                }
-                place_materialize_slot(&mut storage, param, &mut cursor);
-            }
-            for local in &routine.frame.locals {
-                if let MirStorageBase::Local(id) = local.base
-                    && routine.frame.local_homes.is_some() && !routine.frame.inline_local(id)
-                {
-                    if let Some(start) = routine.frame.local_home(id).and_then(crate::mir6502::ir::MirLocalHome::slot) {
-                        storage.locals.push((id, u16::from(start.0), local.storage_size, local.scalar_width));
-                    }
-                    continue;
-                }
-                place_materialize_slot(&mut storage, local, &mut cursor);
-            }
-            for spill in &routine.frame.spills {
-                let address = cursor;
-                let size = 1;
-                cursor = cursor.saturating_add(size);
-                storage.spills.push((*spill, address, size));
-            }
+            let storage = Self::frame(routine, &mut cursor);
             routine_storage.push((routine.id, storage));
         }
         Self {
             ordinary_bounds: OrdinaryStorageBounds::new(program),
+            local_frame: false,
             capture: None,
             census: None,
             origin,
@@ -280,6 +247,59 @@ impl MaterializeLayout {
             statics,
             routine_storage,
         }
+    }
+
+    // A scheduled visit knows this frame's types, descriptors and ZP
+    // bindings. Ordinary offsets can move until callers have been bound.
+    // Use the ordinary part only for shape queries. Never expose its cursor.
+    pub(super) fn select_frame(&mut self, r: &crate::mir6502::ir::MirRoutine) {
+        self.local_frame = true;
+        self.routine_storage.clear();
+        let mut cursor = 0x100;
+        self.routine_storage.push((r.id, Self::frame(r, &mut cursor)));
+    }
+
+    fn frame(routine: &crate::mir6502::ir::MirRoutine, cursor: &mut u16) -> MaterializeRoutineStorage {
+        let mut storage = MaterializeRoutineStorage::default();
+        for param in &routine.frame.params {
+            if let MirStorageBase::Param(id) = param.base
+                && routine.frame.parameter_homes.is_some()
+                && !routine.frame.inline_parameter(id)
+            {
+                if let Some(crate::mir6502::ir::MirParamHome::ZeroPage(start)) = routine.frame.parameter_home(id) {
+                    storage.params.push((id, u16::from(start.0), param.storage_size, param.scalar_width));
+                } else if let Some(lanes) = routine.frame.parameter_lanes(id) {
+                    for (offset, lane) in lanes.into_iter().enumerate() {
+                        if let crate::mir6502::ir::MirParamLane::ZeroPage(slot) = lane {
+                            storage.param_lanes.insert((id, offset as u16), u16::from(slot.0));
+                        }
+                    }
+                }
+                continue;
+            }
+            if matches!(param.base, MirStorageBase::ParamAbiOnly(_)) {
+                continue;
+            }
+            place_materialize_slot(&mut storage, param, cursor);
+        }
+        for local in &routine.frame.locals {
+            if let MirStorageBase::Local(id) = local.base
+                && routine.frame.local_homes.is_some() && !routine.frame.inline_local(id)
+            {
+                if let Some(start) = routine.frame.local_home(id).and_then(crate::mir6502::ir::MirLocalHome::slot) {
+                    storage.locals.push((id, u16::from(start.0), local.storage_size, local.scalar_width));
+                }
+                continue;
+            }
+            place_materialize_slot(&mut storage, local, cursor);
+        }
+        for spill in &routine.frame.spills {
+            let address = *cursor;
+            let size = 1;
+            *cursor = cursor.saturating_add(size);
+            storage.spills.push((*spill, address, size));
+        }
+        storage
     }
 
     #[track_caller]
@@ -305,6 +325,9 @@ impl MaterializeLayout {
                 .and_then(|storage| storage.spill_address(*id, *offset)),
             MirMem::ZeroPage(_) | MirMem::FixedZeroPage(_) => None,
         };
+        let address = if self.local_frame && matches!(mem, MirMem::Param { .. } | MirMem::Local { .. } | MirMem::Spill { .. }) {
+            address.filter(|&a| a < 0x100)
+        } else { address };
         self.observe_address(mem, address);
         if let Some((trace, epoch)) = &self.census {
             trace.layout_observation(

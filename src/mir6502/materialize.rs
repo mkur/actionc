@@ -1728,13 +1728,13 @@ fn expand_routines(
             #[cfg(test)]
             owner.inject_failure("allocated")?;
         }
-        {
+        if !owner.callee_first() || resuming {
             let (routines, machine_blocks) = (&mut program.routines, &mut program.machine_blocks);
             for routine in routines {
                 prepend_action_abi_param_prologue(routine, machine_blocks, &mut helpers);
             }
         }
-        let layout = MaterializeLayout::new(&program, object_origin).with_census(trace, "initial-core");
+        let mut layout = MaterializeLayout::new(&program, object_origin).with_census(trace, "initial-core");
         let boolean_inputs = (config.enable_peepholes && config.enable_boolean_returns)
             .then(|| super::analysis::boolean_returns::private_inputs(&program));
         trial.begin(config, &layout, boolean_inputs.as_ref(), trace);
@@ -1742,7 +1742,7 @@ fn expand_routines(
         // prefix hit still runs the rest of the per-routine lowering.
         trace.work("form_selection_passes");
         if owner.callee_first() && !resuming {
-            bottom_up::lower(&mut program, config, &layout, boolean_inputs.as_ref(),
+            bottom_up::lower(&mut program, config, &mut layout, boolean_inputs.as_ref(),
                 source_zero_page, trial, &mut peephole_stats, owner, &mut helpers,
                 &mut home_fates)?;
         } else {

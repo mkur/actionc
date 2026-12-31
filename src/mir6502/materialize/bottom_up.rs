@@ -22,7 +22,7 @@ fn schedule(program: &MirProgram) -> Vec<usize> {
 pub(super) fn lower(
     program: &mut MirProgram,
     config: &Mir6502Config,
-    layout: &MaterializeLayout,
+    layout: &mut MaterializeLayout,
     private: Option<&PrivateInputs>,
     zp: &[MirFixedZpSlot],
     trial: &mut prefix::Trial,
@@ -31,15 +31,19 @@ pub(super) fn lower(
     helpers: &mut Vec<MirRuntimeHelper>,
     fates: &mut BTreeMap<RoutineId, HomeFateTracker>,
 ) -> Result<(), Vec<MirDiagnostic>> {
+    let mut prologues = vec![vec![]; program.routines.len()];
     let mut requests = vec![vec![]; program.routines.len()];
     for index in schedule(program) {
         let r = &mut program.routines[index];
         trace.count("callee_first_visits", 1);
+        layout.select_frame(r);
+        prepend_action_abi_param_prologue(r, &mut program.machine_blocks, &mut prologues[index]);
         let (tracker, requested) =
             procedure::compile(r, config, layout, private, zp, trial, stats, trace)?;
         requests[index] = requested;
         fates.insert(r.id, tracker);
     }
+    helpers.extend(prologues.into_iter().flatten());
     helpers.extend(requests.into_iter().flatten());
     Ok(())
 }
@@ -72,4 +76,29 @@ fn standalone_callee_first_diamond_and_isolated() {
     }
     p.routines.reverse();
     assert_eq!(order, ids(&p));
+}
+
+#[test]
+fn standalone_callee_first_movable_frames() {
+    use crate::mir6502::{lower_program, selection::transaction_tests::source};
+    let n = source("BYTE x=$660 PROC Leaf(BYTE a) x=a RETURN PROC Main() Leaf(7) RETURN");
+    let mut p = lower_program(&n).unwrap();
+    p.routines.reverse();
+    let id = p.routines[1].id;
+    let mem = MirMem::Param {
+        id: crate::nir::ParamId(0),
+        offset: 0,
+    };
+    for origin in [0x3000, 0x41c7] {
+        let mut layout = MaterializeLayout::new(&p, origin);
+        let old = layout.mem_address(id, &mem).unwrap();
+        layout.select_frame(&p.routines[1]);
+        assert_eq!(layout.mem_address(id, &mem), None);
+        p.routines[0].frame.spills.push(MirSpillId(1));
+        let mut moved = MaterializeLayout::new(&p, origin);
+        assert_eq!(moved.mem_address(id, &mem), Some(old + 1));
+        moved.select_frame(&p.routines[1]);
+        assert!(layout.matches_for(&moved, id));
+        p.routines[0].frame.spills.clear();
+    }
 }
