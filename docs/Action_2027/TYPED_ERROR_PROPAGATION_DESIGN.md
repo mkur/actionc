@@ -1,7 +1,8 @@
 # Typed error propagation with `?` and `ON`
 
-**Design proposal for modern Action!** The compiler does not yet accept
-these constructs.
+**Design proposal for modern Action!** The first implementation targets
+Atari MIR6502. The compiler does not yet accept these constructs. See the
+[implementation plan](TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md).
 
 - `?` checks one result. On `OK(value)` it yields the value. On
   `FAILED(error)` it returns early from the current routine.
@@ -321,7 +322,8 @@ that prefix and the reader position as they are.
 
 ## Implementation
 
-- **Parser.** Gate both forms on modern language support. Recognize
+- **Frontend.** Accept both forms for modern Atari MIR6502. Diagnose
+  their use with other backends at the source. Recognize
   `ON` contextually in the routine header. Existing uses such as
   `on=1` and `On(x)` remain ordinary statements. Parse the entire
   handler statement, including its `RETURN`, before parsing the normal
@@ -338,8 +340,9 @@ that prefix and the reader position as they are.
   check. Multiple failure sites can pass their captured values to a
   common block. No source names, handler lookup or new executable
   operation should reach the backend.
-- **Code generation.** Use the same semantics in the classic path.
-  MIR6502 owns result placement, register use and branch selection.
+- **Code generation.** MIR6502 owns result placement, register use and
+  branch selection. Programs built with the classic backend can continue
+  to use explicit `CASE` and `RETURN`.
   Respect the [variant storage contract](../VARIANT_STORAGE_CONTRACT.md),
   including active fields, aliasing and writing the destination tag last.
   This needs no dynamic handler stack, unwinding or heap allocation.
@@ -392,12 +395,12 @@ syntax in library examples.
    handler precedence and scope across routine boundaries.
 2. Trace two effectful checks in one expression. Fail each in turn.
    Check call order, skipped branches, volatile reads, invalid nested
-   tags and an unchanged assignment destination. Compare both classic
-   execution and verified NIR with the explicit match.
+   tags and an unchanged assignment destination. Compare verified NIR and
+   MIR6502 execution with the explicit match.
 3. Exercise the [CIO tests](../../tools/vm-runtime-tests/tests/cio.rs)
    and [Koala tests](../../tools/vm-runtime-tests/tests/koala.rs) with
-   the proposed forms in optimized and MIR6502 modes, cartridge and
-   standalone. Cover EOF with data, a split extended length, truncated
+   the proposed forms on standalone MIR6502 at `-O2` and `-Os`.
+   Cover EOF with data, a split extended length, truncated
    input, a bad run, a device error and closing the channel exactly once.
    Check that a close error cannot replace an earlier decode failure.
 4. Compare XEX bytes, temporary storage and cycles against the equivalent

@@ -474,6 +474,7 @@ crowding the active reference set.
   snapshots, generic records/variants, nested patterns, guards and fixed arenas.
 - [Typed error propagation](Action_2027/TYPED_ERROR_PROPAGATION_DESIGN.md) -
   proposed postfix `?` and routine-scoped `ON` handlers, with CIO and Koala examples.
+  - [MIR6502 implementation plan](Action_2027/TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md)
 - [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - active fields,
   unspecified inactive bytes, checked transfers and overlap faults.
 - [Untagged unions](tutorials/UNIONS.md) - overlapping typed storage, snapshots,
