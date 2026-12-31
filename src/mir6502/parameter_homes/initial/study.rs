@@ -8,6 +8,7 @@ use std::cell::OnceCell;
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Capture {
+    pub(super) replace: Option<(MirRoutine, MirRoutine)>,
     pub(super) input: OnceCell<(MirProgram, Mir6502Config, Pool)>,
     pub(in crate::mir6502) lowered: OnceCell<MirProgram>,
     pub(super) final_program: OnceCell<MirProgram>,
@@ -86,7 +87,12 @@ fn compare_sites(input: &MirProgram, lowered: &MirProgram, origin: u16) {
     }
 }
 
-fn study(nir: &crate::nir::NirProgram, cfg: &Mir6502Config, origin: u16) {
+fn study(
+    pair: Option<(&str, &str, &str)>,
+    nir: &crate::nir::NirProgram,
+    cfg: &Mir6502Config,
+    origin: u16,
+) {
     let run = |t: &Trace| {
         mir::run_request(nir, origin, cfg, crate::runtime::Runtime::Standalone, t).unwrap()
     };
@@ -135,6 +141,69 @@ fn study(nir: &crate::nir::NirProgram, cfg: &Mir6502Config, origin: u16) {
         if !expanded {
             assert!(proposal == assigned);
         }
+        if expanded && let Some((label, name, callee)) = pair {
+            let new = proposal.routines.iter().find(|r| r.name == name).unwrap();
+            let old = assigned.routines.iter().find(|r| r.id == new.id).unwrap();
+            assert!(old.frame.resident_bytes().is_empty());
+            assert_eq!(new.frame.resident_bytes().len(), 1);
+            let experiment = ordered(
+                Trace::disabled(),
+                Some(Capture {
+                    replace: Some((old.clone(), new.clone())),
+                    ..Default::default()
+                }),
+            );
+            let changed = run(&experiment);
+            let tx = experiment.transaction.as_ref().unwrap();
+            let actual = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+            let installed = actual.routines.iter().find(|r| r.id == new.id).unwrap();
+            assert_eq!(installed.frame.resident_bytes(), new.frame.resident_bytes());
+            if label == "byte" {
+                assert_eq!(installed.frame.resident_bytes()[0].1.0, 0xa2);
+                check_conflicts(actual, installed.id, callee, origin);
+            }
+            let chosen = tx.assignment.get().unwrap().input.as_ref().unwrap();
+            for (r, other) in assigned.routines.iter().zip(&chosen.routines) {
+                if r.id != new.id {
+                    assert!(r == other);
+                }
+            }
+            eprintln!(
+                "installed {label} {:?} {} -> {}",
+                installed.frame.resident_bytes(),
+                control.bytes.len(),
+                changed.bytes.len()
+            );
+            if let Some(dir) = std::env::var_os("ACTIONC_CALLEE_STUDY") {
+                let dir = std::path::Path::new(&dir);
+                std::fs::create_dir_all(dir).unwrap();
+                for (kind, out) in [("before", &control), ("after", &changed)] {
+                    let addr = |n| {
+                        out.routine_addresses
+                            .iter()
+                            .find(|r| r.name == n)
+                            .unwrap()
+                            .address
+                    };
+                    let file = dir.join(format!("{label}-{kind}"));
+                    std::fs::write(
+                        file.with_extension("xex"),
+                        crate::codegen::format_load_file(out),
+                    )
+                    .unwrap();
+                    std::fs::write(
+                        file.with_extension("entry"),
+                        format!(
+                            "{} {} {}",
+                            addr(name),
+                            addr(callee),
+                            if label == "tn" { addr("Init") } else { 0 }
+                        ),
+                    )
+                    .unwrap();
+                }
+            }
+        }
         for event in session.events() {
             if matches!(
                 event.kind,
@@ -172,6 +241,69 @@ fn study(nir: &crate::nir::NirProgram, cfg: &Mir6502Config, origin: u16) {
 fn standalone_compiled_callee_study() {
     mir::selection::fixed::workload::applications(|name, nir, cfg, origin| {
         eprintln!("case {name}");
-        study(nir, cfg, origin);
+        study(
+            (name == "tn-standalone").then_some(("tn", "Inv", "Relpos")),
+            nir,
+            cfg,
+            origin,
+        );
     });
+}
+
+#[test]
+fn standalone_compiled_callee_byte() {
+    let n = mir::selection::transaction_tests::source(
+        "BYTE dx=$5A,dy=$5B,xx=$FF,yy=$FE
+        PROC Shift(BYTE x,y) xx=x+dx yy=y+dy RETURN
+        PROC Keep(BYTE saved) Shift(saved,1) Shift(3,saved) RETURN
+        PROC Main() Keep(5) RETURN",
+    );
+    study(
+        Some(("byte", "Keep", "Shift")),
+        &n,
+        &Mir6502Config::optimized(),
+        0x41c7,
+    );
+}
+
+// Keep the logical uses intact. A physical write cannot end their lifetime.
+fn check_conflicts(actual: &MirProgram, caller: RoutineId, callee: &str, origin: u16) {
+    let check = |program: &MirProgram| {
+        let r = program.routines.iter().find(|r| r.id == caller).unwrap();
+        let mut calls =
+            ResidenceCalls::at_origin(program, MirCalleeEntryStage::ActualEntry, origin);
+        lifetimes::verify(r, Some(&mut calls))
+    };
+    assert!(check(actual).is_empty());
+    for staging in [false, true] {
+        let mut p = actual.clone();
+        let r = p
+            .routines
+            .iter_mut()
+            .find(|r| {
+                if staging {
+                    r.id == caller
+                } else {
+                    r.name == callee
+                }
+            })
+            .unwrap();
+        let ops = &mut r.blocks[0].ops;
+        let pos = if staging {
+            ops.iter()
+                .position(|o| matches!(o, MirOp::Call { .. }))
+                .unwrap()
+        } else {
+            0
+        };
+        ops.insert(
+            pos,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xa2))),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+        );
+        assert!(!check(&p).is_empty(), "missed clobber, staging={staging}");
+    }
 }

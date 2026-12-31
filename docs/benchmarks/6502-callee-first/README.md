@@ -33,3 +33,28 @@ The first two rows count the same trace events as the
 can expose another blocker. For example, TN's `Strcpy` still has an
 unresolved forwarded destination. No alternative proposal contributes
 to the control image. Each one needs independent verification.
+
+## Installing one caller frame
+
+The study reruns the same decisions and replaces only the caller's frame.
+It verifies the other bindings, the final home and independent residence
+checks. A synthetic store inserted in either the callee or the caller's
+setup must break the reduced example's lifetime proof.
+
+| Routine | Recovered byte | XEX before → after | VM cycles before → after |
+|---|---|---:|---:|
+| Reduced `Keep` at `$41C7` | `saved` in `$A2` | 50 → 49 | 98 → 99 |
+| TN `Inv` at `$2C00` | `cnt` in `$E4` | 9,590 → 9,587 | 757 → 755 |
+
+The TN control equals the private `order` XEX built from `d7c09108`.
+The reduced case costs a cycle despite being smaller. The original
+workload improves on both measures. The [VM test](../../../tools/vm-runtime-tests/tests/callee_first.rs)
+calls TN's initializer before timing one invocation. Both measurements
+include the same call stub. It checks call arguments, stack, cursor and
+the entire 960-byte screen for TN.
+
+```sh
+export ACTIONC_CALLEE_STUDY="$PWD/build/callee/cases"
+cargo test --lib standalone_compiled_callee_ -- --include-ignored --nocapture
+cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --test callee_first standalone_single_caller_placement -- --ignored --nocapture
+```

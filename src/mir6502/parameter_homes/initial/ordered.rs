@@ -103,6 +103,18 @@ pub(in crate::mir6502) fn assign(
         );
         if let Some(candidate) = cross_call::assign(p, p, None, cfg, origin, trace, Some(&requests))
         {
+            #[cfg(test)]
+            let candidate = {
+                let mut candidate = candidate;
+                if let Some((old, new)) = trace.transaction.as_ref()
+                    .and_then(|tx| tx.homes.as_ref()).and_then(|study| study.replace.as_ref())
+                {
+                    let caller = candidate.routines.iter_mut().find(|r| r.id == old.id).unwrap();
+                    assert!(caller == old && new.id == old.id);
+                    caller.frame = new.frame.clone();
+                }
+                candidate
+            };
             for r in &candidate.routines {
                 if r.frame.parameter_homes.is_none() && r.frame.local_homes.is_none() {
                     continue;
