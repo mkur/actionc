@@ -197,12 +197,16 @@ fn study(
             if label == "byte" {
                 assert_eq!(installed.frame.resident_bytes()[0].1.0, 0xa2);
                 check_conflicts(actual, installed.id, callee, origin);
-                let mut automatic = ordered(Trace::disabled(), None);
+                // Compare the caller directly. Scheduled lowering can remove
+                // the callee's two redundant entry stores and move the caller.
+                let mut automatic = ordered(Trace::disabled(), Some(Capture::default()));
                 automatic.callee_first = true;
-                assert!(
-                    changed == run(&automatic),
-                    "automatic allocation missed the isolated caller binding"
-                );
+                run(&automatic);
+                let tx = automatic.transaction.as_ref().unwrap();
+                let program = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+                let caller = program.routines.iter().find(|r| r.id == installed.id).unwrap();
+                assert_eq!(caller, installed);
+                check_conflicts(program, caller.id, callee, origin);
             }
             let chosen = tx.assignment.get().unwrap().input.as_ref().unwrap();
             for (r, other) in assigned.routines.iter().zip(&chosen.routines) {
