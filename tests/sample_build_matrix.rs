@@ -399,7 +399,7 @@ fn sample_catalog() -> Vec<SampleSpec> {
                     experimental(Standalone).avoiding(0x5000, 0x5AFF),
                 ],
                 mir6502_only_reason: Some(
-                    "The Action! raster loop needs MIR6502 indexed addressing to meet WSYNC deadlines.",
+                    "The inline raster loop and frame setup are timed for MIR6502 on PAL and NTSC.",
                 ),
             },
         },

@@ -63,18 +63,21 @@ demo declares `ORG $8000`, keeping the program above its three fixed screen
 buffers. Compile with `--runtime standalone`; an explicit `--origin` remains
 available when deliberately overriding the source placement.
 
-[Kefrens bars](demoscene/kefrens-bars.act) runs entirely in Action!,
-including the raster loop. ANTIC fetches the same 40-byte GTIA mode 9
-row for all 192 scanlines. Every two lines, the CPU paints an eight-pixel
-highlight and shadow at a new position.
-Each stroke leaves part of the previous one visible. Two waves moving in
-opposite directions control the positions, while a third table supplies
-the scrolling color bands.
+[Kefrens bars](demoscene/kefrens-bars.act) draws a ribbon that folds up
+from the bottom of the screen and opens out again. The bright ridges,
+pinstripes and moving reflection take inspiration from the Amstrad CPC
+intro [Wunderbar by Arkos and Benediction](https://demozoo.org/productions/170884/).
+
+Action! combines two travelling waves and cycles the colors of a GTIA
+mode 10 stroke. The inline 6502 loop paints eight pixels every two
+scanlines. ANTIC reads one 40-byte row while the CPU updates the other.
+Each stroke leaves earlier strokes visible on either side. To draw the
+reflection, the loop restores the four bytes each stroke covered, working
+backwards from the fold.
 
 Use MIR6502 for the scanline timing. The default origin leaves room for
-the display list, row and wave tables at `$5000–$5AFF`. The loop reserves
-`$E0–$E6` for three pointers and the horizontal position. Press any key to
-restore the previous display.
+the display list, both rows, wave tables and saved bytes at `$5000–$5AFF`.
+The wave pointers use `$E0–$E3`. Press any key to restore the previous display.
 
 ```sh
 cargo run --release --bin actionc -- --mode mir6502 --runtime standalone \
@@ -83,8 +86,9 @@ atari800 -xl -nobasic -run kefrens.xex
 ```
 
 The [VM test](../tools/vm-runtime-tests/tests/kefrens.rs) checks the display
-list, stroke order, CPU cycles between WSYNC writes and exit after a full
-256-frame cycle on cartridge and standalone.
+list, palette and all 192 scanlines against a reference image for each of
+256 frames. It also checks the setup and WSYNC cycle budgets and display
+restoration on cartridge and standalone.
 
 `real-basics.act` is the complete introductory program from the
 [native REAL tutorial](../docs/tutorials/REAL.md).
