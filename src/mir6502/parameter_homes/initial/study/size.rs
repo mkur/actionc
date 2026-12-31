@@ -146,3 +146,28 @@ fn standalone_callee_first_size_accounts_for_shared_multipliers() {
         assert_eq!(uses(Mul), want_word, "{other}");
     }
 }
+
+#[test]
+fn standalone_callee_first_literal_capture_keeps_other_frames_eligible() {
+    let n = mir::selection::transaction_tests::source(
+        "BYTE saved=$E0,src=$680,out=$681
+         PROC Save=*(BYTE a) [$85 $E0] RETURN
+         PROC Copy(BYTE value) out=src-value RETURN
+         PROC Main() Save(src) Copy(saved) RETURN",
+    );
+    let trace = scheduled(Trace::disabled());
+    mir::run_request(
+        &n,
+        0x3000,
+        &Mir6502Config::optimized(),
+        Runtime::Standalone,
+        &trace,
+    )
+    .unwrap();
+    let tx = trace.transaction.as_ref().unwrap();
+    let image = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+    let copy = &image.routines[1];
+    let homes = copy.frame.resident_bytes();
+    assert_eq!(homes.len(), 1);
+    assert_ne!(homes[0].1, MirFixedZpSlot(0xe0));
+}

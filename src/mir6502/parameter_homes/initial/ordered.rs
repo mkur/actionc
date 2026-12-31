@@ -126,7 +126,9 @@ pub(in crate::mir6502) fn assign_with(
         && cfg.enable_zp_home_lifetimes
         && !cfg.enable_fixed_local_parameter_sharing
         && mir::analysis::storage_ownership::local_aliases_bounded(p)
-        && abi_only::propose(p, origin).is_none()
+        // Scheduled lowering keeps observable entry frames intact. A
+        // possible ABI-only removal must not suppress other routines.
+        && (schedule.is_some() || abi_only::propose(p, origin).is_none())
     {
         // Both views have the original CFG. Physical writes created later
         // are checked by residence verification against actual callee effects.
