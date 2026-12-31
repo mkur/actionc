@@ -2,9 +2,9 @@
 
 [Implementation plan](TYPED_RESULT_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
 
-**Proposed design.** Baseline `4ae12ac0`. The [language feature](TYPED_ERROR_PROPAGATION_DESIGN.md)
+**Implemented for optimized standalone MIR6502.** See the [measurements and limits](TYPED_RESULT_OPTIMIZATION_RESULTS.md). Baseline `4ae12ac0`. The [language feature](TYPED_ERROR_PROPAGATION_DESIGN.md)
 and [CIO adapters](../../embedded/modules/atari/cio.act) are already available.
-This proposal changes how the compiler optimizes their use. It keeps the
+This design changes how the compiler optimizes their use. It keeps the
 language, public calling convention and shipped Koala reader unchanged.
 
 **Decision.** Combine bounded inlining with elimination of a private
@@ -257,6 +257,39 @@ field name or benchmark.
   affected storage and use-def facts, simplify, then verify the resulting
   NIR before ABI expansion. Fail verification loudly. A second optimization
   must not keep expanding the residual call on the same slow edge.
+
+## Implemented scope
+
+[Logical NIR](../../src/nir/checked_results.rs) screens up to 64 direct
+aggregate sites in program order. It requires a private capture, an
+immediate byte tag comparison, an exclusive first arm and either no
+projection or a single integer projection. A known constructor must
+account for every byte of an image of at most eight bytes. The other
+arm retains all original validation, handler and fault paths. Each
+[producer](../../src/nir/checked_results/producer.rs) and optional helper
+is bounded to 16 blocks and 64 operations. A separate direct-call
+reachability check conservatively stops after 64 routines.
+
+The [helper proof](../../src/nir/checked_results/producer/helper.rs)
+requires a direct ordinary record object and a private scalar output.
+A guard can reread a field of that object. The indirect data read
+executes only on the hit. Every helper exit that could expose the
+routine-static output must reach its unique store. A constant global
+address used exclusively by the original call and its write-only
+preparation slot can be formed on the miss, dropping the private slot.
+Other argument evaluation stays before the guard.
+
+[Target selection](../../src/mir6502/checked_results.rs) uses the
+automatic scalar inlining limits with a separate ledger for these
+logical expansions. Each call exposed consumes one site allowance,
+so a two-call expansion has a 64-byte estimate limit at `-O2`. The
+caller and program limits remain 128 and 256 bytes. Estimates give
+no size credit for a removed body. The selector counts the bypassed
+call pairs and result transfer against join costs, and separately
+reports the cost of repeating the guard. Growth limits apply to these
+estimates. Exact final sizes still depend on layout and placement.
+The `-Os` selector declines all current expansions. The one-dispatch
+change applies independently of target selection.
 
 ## Evidence required before enabling
 

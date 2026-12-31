@@ -83,8 +83,12 @@ fn simulate(
     vm.bus_mut().add_watchpoint(0x02c4);
     let mut injected = 0;
     let mut seen = 0;
+    let mut visits = label.map(|_| vec![0u32; 65536]);
     // Vertical runs in KOALA still visit each row individually.
     for _ in 0..3_000_000 {
+        if let Some(counts) = visits.as_mut() {
+            counts[usize::from(vm.cpu().registers().pc)] += 1;
+        }
         vm.step_cpu().unwrap();
         let calls = vm.bus().cio_observations();
         if injected < failures.len() && calls.len() != seen {
@@ -108,7 +112,8 @@ fn simulate(
             break;
         }
     }
-    if let Some(label) = label {
+    if let (Some(label), Some(counts)) = (label, visits) {
+        typed_koala::report_calls(program, &counts);
         eprintln!(
             "{label}: {} bytes, {} cycles",
             program.object_bytes().len(),

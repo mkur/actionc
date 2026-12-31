@@ -1,5 +1,9 @@
 # Typed error propagation on Atari MIR6502
 
+These are the **original measurements at `4ae12ac0`**. The
+[follow-up results](TYPED_RESULT_OPTIMIZATION_RESULTS.md) cover single
+dispatch and bounded call specialization on standalone MIR6502.
+
 The compiler and [CIO adapters](../../embedded/modules/atari/cio.act)
 support [checked results](../tutorials/VARIANTS.md#returning-early-with-a-checked-result).
 Keep the shipped [Koala decoder](../../samples/graphics/koala/koala.act)

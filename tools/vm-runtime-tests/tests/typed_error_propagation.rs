@@ -234,3 +234,39 @@ fn mir6502_standalone_volatile_operands_are_read_once_on_their_paths() {
         }
     }
 }
+
+#[test]
+fn mir6502_standalone_scalar_join_preserves_pending_index_and_handler() {
+    let source = support::Source::new(
+        "TYPE Result=VARIANT [FAILED [BYTE e] OK [BYTE v]]
+         BYTE mode=$600,out=$601,calls=$602,errors=$603
+         BYTE ARRAY items=$604
+         PROC Done=$07F0()
+         BYTE FUNC Index()
+           calls==+1
+         RETURN(1)
+         Result FUNC Next(BYTE n)
+           IF n=0 THEN RETURN(Result.FAILED(37)) FI
+         RETURN(Result.OK(n+1))
+         BYTE FUNC Report(BYTE e)
+           errors==+1
+         RETURN(e)
+         BYTE FUNC Take(BYTE n)
+           ON BYTE(e) RETURN(Report(e))
+           items(Index())=Next(n)?+2
+         RETURN(99)
+         PROC Main()
+           calls=0 errors=0 items(0)=11 items(1)=12 items(2)=13
+           out=Take(mode)
+           Done()
+         RETURN",
+    );
+    for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
+        let object = image(&source.0, goal);
+        let (hit, sp) = run_with_stack(&object, 4, 6);
+        assert_eq!(hit, [99, 1, 0, 11, 7, 13]);
+        let (miss, other) = run_with_stack(&object, 0, 6);
+        assert_eq!(miss, [37, 1, 1, 11, 12, 13]);
+        assert_eq!(sp, other);
+    }
+}

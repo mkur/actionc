@@ -1,5 +1,7 @@
 # Implementing faster checked results on Atari MIR6502
 
+All five slices are complete. See the [standalone results and remaining limits](TYPED_RESULT_OPTIMIZATION_RESULTS.md).
+
 The [design](TYPED_RESULT_OPTIMIZATION_DESIGN.md) starts at `4ae12ac0`.
 Use the [matched standalone measurements](TYPED_ERROR_PROPAGATION_RESULTS.md)
 as the baseline. Keep the public ABI, source syntax, CIO adapters and

@@ -110,6 +110,27 @@ fn typed_source(original: &str, stage: Stage, checked: bool) -> String {
     s
 }
 
+// Use entry addresses from this build. A retained function can have
+// zero visits when every read takes the inlined edge.
+pub(super) fn report_calls(program: &CompiledProgram, visits: &[u32]) {
+    for line in program.source_listing().lines() {
+        let Some(header) = line.strip_prefix("; ===== PROC ") else {
+            continue;
+        };
+        let Some((name, range)) = header.split_once(" $") else {
+            continue;
+        };
+        if matches!(
+            name,
+            "ATARI.CIO.NextByte" | "ATARI.CIO.ReadByte" | "ATARI.CIO.Refill" | "KOALA.ReadRun"
+        ) {
+            let start = range.split_once("..").unwrap().0;
+            let pc = usize::from_str_radix(start, 16).unwrap();
+            eprint!("{name}={} ", visits[pc]);
+        }
+    }
+}
+
 struct Project(std::path::PathBuf);
 impl Project {
     fn new() -> Self {
@@ -187,11 +208,17 @@ fn mir6502_standalone_typed_qualification() {
 
 // The high length byte occupies the final byte of the first 2 KiB refill.
 fn split_length() -> Vec<u8> {
+    split_packet(2046)
+}
+
+// The repeat packet is control, length high, length low, value. Place
+// any of those bytes at the beginning of the second 2 KiB buffer.
+fn split_packet(start: u16) -> Vec<u8> {
     let mut file = picture(2, &[]);
-    file.resize(2046, 0);
-    file[4..6].copy_from_slice(&2045u16.to_le_bytes());
+    file.resize(usize::from(start), 0);
+    file[4..6].copy_from_slice(&(start - 1).to_le_bytes());
     file.extend([0, 30, 0, 0x55]);
-    file[18..20].copy_from_slice(&2049u16.to_le_bytes());
+    file[18..20].copy_from_slice(&(start + 3).to_le_bytes());
     file
 }
 
@@ -206,8 +233,20 @@ fn mir6502_standalone_typed_readers_and_cleanup() {
         picture(1, &literal),
         picture(2, &literal),
         split_length(),
+        split_packet(2048), // control after refill
+        split_packet(2045), // repeat value after refill
     ];
     let errors = [
+        (
+            Some(split_packet(2048)[..2048].to_vec()),
+            vec![],
+            "Incomplete Koala picture",
+        ),
+        (
+            Some(split_packet(2045)[..2048].to_vec()),
+            vec![],
+            "Incomplete Koala picture",
+        ),
         (
             Some(picture(2, &[0, 0, 0, 7])),
             vec![],
@@ -268,7 +307,11 @@ fn mir6502_standalone_typed_readers_and_cleanup() {
             .map(|file| observe(&reference, Some(file), &[]))
             .collect::<Vec<_>>();
         assert!(expected.iter().all(|p| p.message.is_empty()));
-        assert!(expected[3].bitmap.iter().all(|b| *b == 0x55));
+        assert!(
+            expected[3..]
+                .iter()
+                .all(|p| p.bitmap.iter().all(|b| *b == 0x55))
+        );
         let failures = errors
             .iter()
             .map(|(file, inject, reason)| {
