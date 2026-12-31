@@ -107,7 +107,8 @@ impl MaterializeLayout {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_persistent_frame_guard_checks_consumed_bytes_and_absence() {
     use crate::mir6502::{MirSpillId, lower_program, selection::transaction_tests::source};
     let mut p = lower_program(&source("PROC Main() RETURN")).unwrap();

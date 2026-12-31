@@ -67,7 +67,7 @@ fn assert_symbols_resolve(listing: &str) {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn literal_machine_data_and_interior_symbols_have_reassemblable_listings() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/listing/mads_machine_data.act");
@@ -83,7 +83,7 @@ fn literal_machine_data_and_interior_symbols_have_reassemblable_listings() {
         (CompileMode::Optimized, "modern", "classic"),
         (CompileMode::Mir6502, "modern", "mir6502"),
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut previous = None;
                 for newline in ["\n", "\r\n"] {

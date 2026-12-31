@@ -86,7 +86,7 @@ fn variant_definition_errors_are_reported_before_lowering() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn constructors_snapshots_and_flat_matches_lower_end_to_end() {
     let source = r#"
 TYPE Event=VARIANT [NONE KEY [BYTE code] MOVE [INT x,y]]
@@ -130,10 +130,7 @@ RETURN
         } else {
             nir.clone()
         };
-        for runtime in [
-            actionc::runtime::Runtime::ActionCart,
-            actionc::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(actionc::runtime::Runtime) {
             actionc::mir6502::generate_output_with_config_and_runtime(
                 &nir,
                 0x3000,

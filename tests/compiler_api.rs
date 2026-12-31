@@ -44,7 +44,7 @@ fn hello_world() -> PathBuf {
         .join("hello-world.act")
 }
 
-#[test]
+#[atari_test::case]
 fn executable_compilation_requires_a_root_entry_proc_in_all_modes_and_runtimes() {
     let temp = TestDir::new();
     write_source(
@@ -65,7 +65,7 @@ fn executable_compilation_requires_a_root_entry_proc_in_all_modes_and_runtimes()
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let error = compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime))
                     .expect_err("a library cannot supply an executable entry");
                 assert!(
@@ -80,14 +80,14 @@ fn executable_compilation_requires_a_root_entry_proc_in_all_modes_and_runtimes()
     }
 }
 
-#[test]
+#[atari_test::case]
 fn constant_zero_divisors_are_semantic_errors_in_every_mode_and_runtime() {
     let temp = TestDir::new();
     for expression in ["1/0", "1 MOD 0", "(1/0)+1", "(1 MOD 0)+1", "1/BYTE(256)"] {
         for body in [format!("q={expression}"), format!("FOR q=0 TO 1 STEP {expression} DO OD")] {
             let path = write_source(&temp, "zero.act", &format!("CARD q PROC Main() {body} RETURN"));
             for mode in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     let error = compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime))
                         .expect_err("constant zero must be diagnosed without a host panic");
                     assert!(error.diagnostics().iter().any(|diagnostic| {
@@ -100,7 +100,7 @@ fn constant_zero_divisors_are_semantic_errors_in_every_mode_and_runtime() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn converted_zero_is_diagnosed_in_compounds_constants_and_returns() {
     let temp = TestDir::new();
     for source in [
@@ -113,7 +113,7 @@ fn converted_zero_is_diagnosed_in_compounds_constants_and_returns() {
     ] {
         let path = write_source(&temp,"converted-zero.act",source);
         for mode in [CompileMode::Compatibility,CompileMode::Optimized,CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart,Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let error=compile_file(&path,&CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap_err();
                 assert!(error.diagnostics().iter().any(|d|d.phase==CompilerPhase::Semantic && d.message.contains("by zero")),"{source}/{mode:?}/{runtime:?}: {error}");
             }
@@ -121,14 +121,14 @@ fn converted_zero_is_diagnosed_in_compounds_constants_and_returns() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn legacy_math_overrides_cannot_change_modern_operator_semantics() {
     let temp=TestDir::new();
     for (slot,operator) in [("$4EA","/"),("$4EC","MOD")] {
         for ty in ["INT","CARD"] {
             let path=write_source(&temp,"override.act",&format!("SET {slot}=$A090 {ty} a=$6E0,b=$6E2,q=$600 PROC Main() q=a {operator} b RETURN"));
             for mode in [CompileMode::Compatibility,CompileMode::Optimized,CompileMode::Mir6502] {
-                for runtime in [Runtime::ActionCart,Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     let error=compile_file(&path,&CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap_err();
                     assert!(error.diagnostics().iter().any(|d|d.message.contains("override")),"{slot}/{ty}/{mode:?}/{runtime:?}: {error}");
                 }
@@ -170,7 +170,7 @@ fn cartridge_baseline_object(path: &Path, mode: CompileMode) -> Vec<u8> {
     format_load_file(&output)
 }
 
-#[test]
+#[atari_test::case]
 fn compiler_options_default_to_standalone() {
     let source = hello_world();
     for options in [
@@ -205,7 +205,7 @@ fn compatibility_api_matches_the_existing_classic_pipeline() {
     assert_eq!(compiled.run_address(), baseline.run_address);
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_record_arrays_are_modern_only_in_both_backends_and_runtimes() {
     let temp = TestDir::new();
     let source = write_source(
@@ -219,7 +219,7 @@ fn embedded_record_arrays_are_modern_only_in_both_backends_and_runtimes() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let result = compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -239,7 +239,7 @@ fn embedded_record_arrays_are_modern_only_in_both_backends_and_runtimes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn comparison_values_have_a_semantic_profile_gate() {
     let temp = TestDir::new();
     let source = write_source(
@@ -247,7 +247,7 @@ fn comparison_values_have_a_semantic_profile_gate() {
         "comparison-value.act",
         "INT x=$0600 BYTE y=$0602,result=$0603 PROC Main() result=(x<y) RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let error = compile_file(
             &source,
             &CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(runtime),
@@ -305,7 +305,7 @@ fn compiled_program_formats_a_mads_compatible_source_listing() {
     assert!(listing.contains("ORG $02E2\n        DTA A(proc_Main)"));
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_listing_uses_real_routine_and_machine_source_locations() {
     let temp = TestDir::new();
     let source = concat!(
@@ -324,7 +324,7 @@ fn mir6502_listing_uses_real_routine_and_machine_source_locations() {
     );
     for newline in ["\n", "\r\n"] {
         let path = write_source(&temp, "mir-locations.act", &source.replace('\n', newline));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 &path,
                 &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
@@ -347,7 +347,7 @@ fn mir6502_listing_uses_real_routine_and_machine_source_locations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn linked_runtime_listing_does_not_borrow_application_source_lines() {
     let temp = TestDir::new();
     let source = concat!(
@@ -395,7 +395,7 @@ fn linked_runtime_listing_does_not_borrow_application_source_lines() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_listing_renders_arithmetic_helpers_as_code() {
     let temp = TestDir::new();
     for (types, names) in [
@@ -415,7 +415,7 @@ fn classic_listing_renders_arithmetic_helpers_as_code() {
             if types.starts_with("LONG") && mode == CompileMode::Compatibility {
                 continue;
             }
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let compiled =
                     compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime))
                         .unwrap();
@@ -444,7 +444,7 @@ fn classic_listing_renders_arithmetic_helpers_as_code() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_listing_keeps_tail_calls_and_bare_returns_on_their_source_lines() {
     let temp = TestDir::new();
     let source = concat!(
@@ -472,7 +472,7 @@ fn classic_listing_keeps_tail_calls_and_bare_returns_on_their_source_lines() {
         let source = source.replace('\n', newline);
         let path = write_source(&temp, "tail-listing.act", &source);
         for mode in [CompileMode::Compatibility, CompileMode::Optimized] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let compiled = compile_file(
                     &path,
                     &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -532,7 +532,7 @@ fn compatibility_api_honors_an_explicit_nondefault_origin() {
     assert_eq!(&compiled.object_bytes()[2..4], &0x3a00u16.to_le_bytes());
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_sys_warning_is_structured_and_backend_independent() {
     let temp = TestDir::new();
     let source = write_source(
@@ -562,12 +562,14 @@ fn standalone_sys_warning_is_structured_and_backend_independent() {
         assert_eq!(compiled.warnings(), expected, "{mode:?}");
     }
 
-    let cart = compile_file(
-        &source,
-        &CompileOptions::for_mode(CompileMode::Optimized).with_runtime(Runtime::ActionCart),
-    )
-    .expect("compile cart SYS program");
-    assert!(cart.warnings().is_empty());
+    if !atari_test::standalone_only!() {
+        let cart = compile_file(
+            &source,
+            &CompileOptions::for_mode(CompileMode::Optimized).with_runtime(Runtime::ActionCart),
+        )
+        .expect("compile cart SYS program");
+        assert!(cart.warnings().is_empty());
+    }
 
     let helper_only = write_source(
         &temp,
@@ -589,7 +591,7 @@ fn standalone_sys_warning_is_structured_and_backend_independent() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_arithmetic_fault_records_the_error_runtime_dependency() {
     let temp = TestDir::new();
     let source = write_source(
@@ -615,16 +617,18 @@ fn standalone_arithmetic_fault_records_the_error_runtime_dependency() {
             }],
             "{mode:?}"
         );
-        let cart = compile_file(
-            &source,
-            &CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart),
-        )
-        .unwrap();
-        assert!(cart.warnings().is_empty(), "{mode:?}");
+        if !atari_test::standalone_only!() {
+            let cart = compile_file(
+                &source,
+                &CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart),
+            )
+            .unwrap();
+            assert!(cart.warnings().is_empty(), "{mode:?}");
+        }
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wait_for_key_calls_the_original_entry_at_the_reserved_origin() {
     let temp = TestDir::new();
     let source = write_source(
@@ -637,7 +641,7 @@ fn wait_for_key_calls_the_original_entry_at_the_reserved_origin() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let options = CompileOptions::for_mode(mode).with_runtime(runtime);
             let normal = compile_file(&source, &options.clone().with_origin(0x4011)).unwrap();
             let waiting = compile_file(&source, &options.with_wait_for_key(true)).unwrap();
@@ -657,7 +661,7 @@ fn wait_for_key_calls_the_original_entry_at_the_reserved_origin() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn origin_precedence_is_consistent_in_all_modes() {
     let temp = TestDir::new();
     let source = write_source(
@@ -669,7 +673,7 @@ fn origin_precedence_is_consistent_in_all_modes() {
          PROC Main()\nvalue=1\nRETURN\n",
     );
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [
             CompileMode::Compatibility,
             CompileMode::Optimized,
@@ -831,7 +835,7 @@ fn nir_preflight_failure_is_returned_as_a_source_diagnostic() {
     ));
 }
 
-#[test]
+#[atari_test::case]
 fn native_real_core_arithmetic_compiles_with_both_backends_and_runtimes() {
     let temp = TestDir::new();
     let source = write_source(
@@ -841,7 +845,7 @@ fn native_real_core_arithmetic_compiles_with_both_backends_and_runtimes() {
     );
 
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -1053,7 +1057,7 @@ fn every_native_real_fpp_call_restores_binary_decimal_mode() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn loop_conditions_accept_all_original_binary_operators_in_all_pipelines() {
     let temp = TestDir::new();
     let mut source = String::from(
@@ -1090,7 +1094,7 @@ fn loop_conditions_accept_all_original_binary_operators_in_all_pipelines() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -1102,7 +1106,7 @@ fn loop_conditions_accept_all_original_binary_operators_in_all_pipelines() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_runtime_linking_preserves_the_last_application_proc_as_runad() {
     let temp = TestDir::new();
     let source = write_source(
@@ -1188,7 +1192,7 @@ fn include_diagnostics_keep_the_included_path() {
     ));
 }
 
-#[test]
+#[atari_test::case]
 fn repeated_and_concurrent_compilations_are_independent() {
     let source = hello_world();
     let compile = |mode| {
@@ -1241,7 +1245,7 @@ fn invalid_source_returns_diagnostics_without_creating_outputs() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn case_layout_preserves_executable_bytes() {
     let temp = TestDir::new();
     let expanded = "BYTE key,out
@@ -1264,7 +1268,7 @@ RETURN";
     let joined = write_source(&temp, "joined.act", &compact);
     let split = write_source(&temp, "wrapped.act", &wrapped);
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let options = CompileOptions::for_mode(mode)
                 .with_runtime(runtime)
                 .with_origin(0x4000);
@@ -1292,7 +1296,7 @@ RETURN";
     );
 }
 
-#[test]
+#[atari_test::case]
 fn typed_error_propagation_requires_the_resolved_mir6502_backend() {
     let dir = TestDir::new();
     let path = write_source(

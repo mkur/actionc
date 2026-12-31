@@ -2,7 +2,7 @@ use actionc::compiler::Runtime;
 use actionc::mir6502::{self, Mir6502Config};
 use std::path::Path;
 
-#[test]
+#[atari_test::case]
 fn captured_byte_comparisons_reduce_neutral_images_and_routines() {
     assert!(!Mir6502Config::default().enable_captured_byte_comparisons);
     assert!(Mir6502Config::optimized().enable_captured_byte_comparisons);
@@ -19,7 +19,7 @@ fn captured_byte_comparisons_reduce_neutral_images_and_routines() {
     actionc::nir::verify_program(&raw).unwrap();
     let optimized = actionc::nir::optimize_program(&raw).unwrap();
     for nir in [&raw, &optimized] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut config = Mir6502Config::optimized();
                 config.enable_captured_byte_comparisons = false;
@@ -54,7 +54,7 @@ fn captured_byte_comparisons_reduce_neutral_images_and_routines() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn unsigned_boundary_uses_one_high_compare_for_an_ordinary_word() {
     let source = "CARD input=$620,x BYTE result=$600 PROC Main() \
                   x=input IF x<=$1FFF THEN result=1 ELSE result=0 FI RETURN";
@@ -64,7 +64,7 @@ fn unsigned_boundary_uses_one_high_compare_for_an_ordinary_word() {
             .unwrap();
     let raw = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(&ast, &model));
     actionc::nir::verify_program(&raw).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let program = mir6502::materialize_program_with_origin_and_runtime(
             mir6502::lower_program(&raw).unwrap(),
             &Mir6502Config::optimized(),
@@ -79,7 +79,7 @@ fn unsigned_boundary_uses_one_high_compare_for_an_ordinary_word() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn compound_returns_need_both_switches_and_a_private_byte_operand() {
     fn build(expr: &str, peepholes: bool, enabled: bool, runtime: Runtime) -> Vec<u8> {
         let source = format!(
@@ -106,7 +106,7 @@ fn compound_returns_need_both_switches_and_a_private_byte_operand() {
     }
     assert!(!Mir6502Config::default().enable_boolean_returns);
     assert!(Mir6502Config::optimized().enable_boolean_returns);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let expr = "x<7 OR (x>=34 AND x<=44) OR x=255";
         for master in [false, true] {
             let before = build(expr, master, false, runtime);
@@ -127,7 +127,7 @@ fn compound_returns_need_both_switches_and_a_private_byte_operand() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_values_reduce_adjacent_assignments_without_inlining() {
     use actionc::compiler::OptimizationGoal::{Balanced, Size, Speed};
     let text = "BYTE tile,first,second
@@ -143,7 +143,7 @@ fn shared_values_reduce_adjacent_assignments_without_inlining() {
             .unwrap();
     let sem = actionc::semantic::ir::lower_program(&ast, &model);
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for goal in [Size, Balanced, Speed] {
             let build = |enabled| {
                 let config = Mir6502Config {

@@ -2,7 +2,7 @@ use actionc::{
     compiler::Runtime,
     mir6502::{self, Mir6502Config},
 };
-#[test]
+#[atari_test::case]
 fn argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins_standalone() {
     check_argument_x_forwarding_baseline_verifies_modes_runtimes_and_origins(&[
         Runtime::Standalone,

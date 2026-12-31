@@ -22,7 +22,7 @@ fn programs(source: &str) -> (MirProgram, MirProgram) {
     (input, expanded)
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_program_pool_reserves_late_legacy_uses_before_sharing() {
     let source = "BYTE a0=$A0,a1=$A1,a2=$A2,a3=$A3
         CARD FUNC First(CARD x) x==+1 RETURN(x)
@@ -668,7 +668,7 @@ fn repeated_indexed_store_checks_the_same_reload_in_planning_and_verification() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_program_pool_diamond_protects_the_second_lane_across_a_second_call() {
     let source = "BYTE a0=$A0,a1=$A1,a2=$A2,a3=$A3
         PROC Bottom() RETURN

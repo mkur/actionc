@@ -2,7 +2,7 @@ use actionc::{
     compiler::Runtime,
     mir6502::{self, Mir6502Config},
 };
-#[test]
+#[atari_test::case]
 fn argument_x_bitwise_baseline_matches_modes_runtimes_and_origins() {
     assert!(!Mir6502Config::default().enable_argument_x_bitwise_forwarding);
     assert!(Mir6502Config::optimized().enable_argument_x_bitwise_forwarding);
@@ -20,7 +20,7 @@ fn argument_x_bitwise_baseline_matches_modes_runtimes_and_origins() {
     ));
     let opt = actionc::nir::optimize_program(&raw).unwrap();
     for (optimized, nir) in [(false, &raw), (true, &opt)] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for rt in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let config = Mir6502Config {
                     enable_argument_x_bitwise_forwarding: false,

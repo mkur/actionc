@@ -191,14 +191,14 @@ fn one_measured_proposal_replays_silently_and_rollback_keeps_the_input() {
     assert_eq!(unchanged.program(), &saved);
 }
 
-#[test]
+#[atari_test::case]
 fn feature_gate_and_resumed_placement_are_independent_of_pointer_controls() {
     use crate::mir6502::{
         analysis::constant_selection::tests::input, generate_request, trace::Mir6502Trace,
     };
     use crate::runtime::Runtime;
     let nir = input();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (loops, calls) in [(true, true), (false, true), (false, false)] {
             let compile = |enable| {
                 let session = Mir6502Trace::new(Default::default());

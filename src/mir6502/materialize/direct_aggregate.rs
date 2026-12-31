@@ -707,7 +707,7 @@ mod tests {
         let image = mir6502::generate_output_with_trace(n, 0x3000, cfg, rt, &mut session).unwrap();
         (image, session.events())
     }
-    #[test]
+    #[atari_test::case]
     fn standalone_aggregate_has_one_competing_build_including_inner_search() {
         let n = input(SOURCE, true);
         let config = Mir6502Config {
@@ -729,11 +729,14 @@ mod tests {
         assert!(w["direct_aggregate_trials"] == 1 || w["direct_aggregate_declined"] == 1);
     }
 
-    #[test]
+    #[atari_test::case]
     fn one_linked_trial_for_two_assignments() {
         use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
         let n = input(SOURCE, true);
         for runtime in [ActionCart, Standalone] {
+            if atari_test::standalone_only!() && runtime != Standalone {
+                continue;
+            }
             let mut cfg = Mir6502Config::optimized();
             // Price forwarding alone at a fixed placement. The placement
             // case below permits the selector to decline an extra ZP byte.
@@ -783,7 +786,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn ordinary_variant_assignments_need_no_linked_trial_or_capture() {
         use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
         let n = input(
@@ -798,6 +801,9 @@ mod tests {
             true,
         );
         for runtime in [ActionCart, Standalone] {
+            if atari_test::standalone_only!() && runtime != Standalone {
+                continue;
+            }
             for optimization_goal in [Balanced, Speed, Size] {
                 for enable_peepholes in [false, true] {
                     let config = Mir6502Config {
@@ -879,7 +885,7 @@ mod tests {
         assert_eq!(out, baseline.output);
     }
 
-    #[test]
+    #[atari_test::case]
     fn private_writes_disappear_with_fixed_homes() {
         use crate::{compiler::OptimizationGoal::Speed, runtime::Runtime::*};
         let n = input(SOURCE, true);
@@ -916,6 +922,9 @@ mod tests {
             );
         }
         for rt in [ActionCart, Standalone] {
+            if atari_test::standalone_only!() && rt != Standalone {
+                continue;
+            }
             let (out, events) = compile(&n, &cfg, rt);
             let e = events
                 .iter()
@@ -931,7 +940,7 @@ mod tests {
             assert_eq!(other, out);
         }
     }
-    #[test]
+    #[atari_test::case]
     fn both_layouts_protect_physical_observations() {
         let n = input(SOURCE, true);
         let cfg = Mir6502Config {
@@ -1120,7 +1129,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn initial_placement_keeps_one_image_for_a_constant_pair() {
         let mut session = mir6502::trace::Mir6502Trace::default();
         mir6502::generate_output_with_trace(
@@ -1146,11 +1155,14 @@ mod tests {
         assert!(work["direct_aggregate_trials"].is_null());
     }
 
-    #[test]
+    #[atari_test::case]
     fn placed_constant_pair_has_two_stores_and_no_inline_capture() {
         use crate::{compiler::OptimizationGoal::*, runtime::Runtime::*};
         let n = input(SOURCE, true);
         for runtime in [ActionCart, Standalone] {
+            if atari_test::standalone_only!() && runtime != Standalone {
+                continue;
+            }
             for goal in [Balanced, Speed, Size] {
                 let cfg = Mir6502Config {
                     optimization_goal: goal,

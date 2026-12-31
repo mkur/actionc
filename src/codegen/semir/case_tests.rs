@@ -8,7 +8,7 @@ fn options() -> SemanticOptions {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn case_dispatch_captures_once_and_executes_all_byte_inputs_in_both_backends_and_runtimes() {
     let source = r#"
 BYTE input=$0600,result=$0601,calls=$0602
@@ -49,7 +49,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn case_nested_blocks_and_exit_preserve_loop_target_and_local_scope() {
     let source = r#"
 BYTE input=$0600,result=$0601,iteration=$0602
@@ -87,7 +87,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn case_word_selectors_returns_and_missing_default_execute() {
     for (ty, first, first_bits) in [("INT", "-1", 65535u16), ("CARD", "$FFFF", 65535)] {
         let source = format!(
@@ -162,7 +162,7 @@ fn case_linking_retains_calls_that_only_appear_in_arms() {
     assert!(!names.contains(&"Unused"));
 }
 
-#[test]
+#[atari_test::case]
 fn case_char_ranges_preserve_unsigned_byte_ordering() {
     let source = "CHAR input=$0600 BYTE result=$0601\nPROC Main()\nCASE input OF\nWHEN 0 TO 127 THEN\nresult=1\nWHEN 128 TO 254 THEN\nresult=2\nWHEN 255 THEN\nresult=3\nESAC\nRETURN";
     for (mode, output) in outputs_with_options(source, options()) {

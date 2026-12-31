@@ -34,13 +34,10 @@ fn bind(program: &mut MirProgram, lanes: Vec<MirParamLane>) -> (RoutineId, crate
 }
 const SOURCE: &str = "CARD input=$600,observed=$602\nCARD FUNC Echo(CARD value) RETURN(value)\nPROC Main() observed=Echo(input) RETURN\n";
 
-#[test]
+#[atari_test::case]
 fn mixed_lanes_execute_and_publish_only_the_real_memory_fragment() {
     for origin in [0x3000u16, 0x41c7] {
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             for text in [SOURCE.to_string(), SOURCE.replace('\n', "\r\n")] {
                 let mut program = source(&text);
                 let (owner, id) = bind(
@@ -175,7 +172,7 @@ fn mixed_register_clobber_cannot_fall_back_to_a_fictitious_address() {
 
 const MIXED_FRAMES: &str = include_str!("../../../fixtures/runtime/mixed_parameter_frames.act");
 
-#[test]
+#[atari_test::case]
 fn leaf_trial_preserves_an_elided_argument_when_its_sibling_moves_to_zp() {
     use crate::mir6502::{self as mir, Mir6502Config, trace::Mir6502Trace};
     use crate::codegen::CodegenSymbolScope;
@@ -191,6 +188,9 @@ fn leaf_trial_preserves_an_elided_argument_when_its_sibling_moves_to_zp() {
         (Runtime::Standalone, text.clone()),
         (Runtime::ActionCart, text.replace('\n', "\r\n")),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let mut trace = Mir6502Trace::default();
         let output = mir::generate_output_with_trace(&nir(&text), 0x3000, &config, runtime, &mut trace)
             .unwrap();
@@ -209,7 +209,7 @@ fn leaf_trial_preserves_an_elided_argument_when_its_sibling_moves_to_zp() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cross_call_trial_replays_the_mixed_frame_and_places_a_live_caller_home() {
     use crate::mir6502::{self as mir, Mir6502Config, trace::Mir6502Trace};
     use crate::runtime::Runtime;

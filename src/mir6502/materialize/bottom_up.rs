@@ -93,7 +93,8 @@ pub(super) fn lower(
     Ok(())
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_callee_first_diamond_and_isolated() {
     use crate::mir6502::{lower_program, selection::transaction_tests::source};
     let n = source(
@@ -124,7 +125,8 @@ fn standalone_callee_first_diamond_and_isolated() {
     assert_eq!(order, ids(&p));
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_callee_first_movable_frames() {
     use crate::mir6502::{lower_program, selection::transaction_tests::source};
     let n = source("BYTE x=$660 PROC Leaf(BYTE a) x=a RETURN PROC Main() Leaf(7) RETURN");

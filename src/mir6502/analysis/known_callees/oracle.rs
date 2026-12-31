@@ -109,7 +109,7 @@ pub(in crate::mir6502) fn comparison(
     });
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_oracle_identifies_stale_effect_and_missing_entry() {
     let n =
         crate::mir6502::selection::transaction_tests::source("BYTE x=$600 PROC Main() x=7 RETURN");

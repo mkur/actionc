@@ -661,7 +661,8 @@ pub(super) fn find_zp_range(used: &[bool; 256], start: u8, end: u8, size: u8) ->
         .find(|candidate| (0..size).all(|offset| !used[candidate.wrapping_add(offset) as usize]))
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_program_pool_follows_the_retained_core() {
     use crate::mir6502::{self as mir, ir::MirZpSlot, trace::Trace};
     let n = mir::selection::transaction_tests::source(

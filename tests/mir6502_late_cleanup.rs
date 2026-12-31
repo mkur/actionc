@@ -15,7 +15,7 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence_standalone() {
     check_late_cleanup_shrinks_argument_staging_and_preserves_trace_equivalence(&[Runtime::Standalone]);
 }
@@ -256,7 +256,7 @@ fn tn_producer_extension_saves_beyond_store_only_cleanup() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn late_producers_remove_independent_pointer_capture_loads_standalone() {
     check_late_producers_remove_independent_pointer_capture_loads(&[Runtime::Standalone]);
 }

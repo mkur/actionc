@@ -119,7 +119,7 @@ fn audit(name: &str, nir: &crate::nir::NirProgram, cfg: &Mir6502Config, origin: 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_fresh_and_journals() {
     let (n, c) = example();
     audit("example", &n, &c, 0x41c7);

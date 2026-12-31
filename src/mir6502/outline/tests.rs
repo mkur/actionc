@@ -73,11 +73,11 @@ fn typed_group_requires_stack_space_and_valid_relocations() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn one_group_reuses_the_selected_baseline() {
     use crate::mir6502::trace::Mir6502Trace;
     let n = nir(SOURCE);
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let mut cfg = Mir6502Config::optimized();
         cfg.optimization_goal = OptimizationGoal::Size;
         let run = |cfg: &Mir6502Config| {
@@ -187,7 +187,7 @@ fn failed_replay_keeps_the_control_and_its_trace() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn shortening_an_if_arm_relaxes_the_branch_over_the_group() {
     let src = SOURCE.replace(
         "other=table(k) table(k)=out+1",
@@ -310,7 +310,7 @@ fn size() -> Mir6502Config {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn retained_call_requires_original_key_block_target_opcode_and_unique_fixup() {
     let n = nir(SOURCE);
     let cfg = size();
@@ -384,7 +384,7 @@ fn retained_call_requires_original_key_block_target_opcode_and_unique_fixup() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn rotation_with_a_missing_original_call_keeps_the_outlined_image() {
     use crate::mir6502::{FinalImage, finalize_image, loop_layout};
     let n = nir(&format!(
@@ -494,7 +494,7 @@ fn observable_commands_require_verified_empty_entry_and_dominating_call() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn entry_references_reject_interior_targets_stale_bytes_and_missing_halves() {
     let source = SOURCE.replace("PROC Read()", "PROC Read=*()").replace(
         "PROC Main()",
@@ -549,7 +549,7 @@ const ARGUMENTS: &str = "CARD POINTER table
     PROC Read=*() Consume(table(k),table(k+1)) k==+1 RETURN
     PROC Main() table=$70F1 Read() RETURN";
 
-#[test]
+#[atari_test::case]
 fn two_setups_share_one_later_call_even_inside_a_skippable_loop() {
     let repeated = ARGUMENTS
         .replace("Read=*() Consume", "Read=*() WHILE k#0 DO Consume")
@@ -775,7 +775,7 @@ fn indexed_sites_keep_full_extents_and_stable_tie_order() {
     assert!(discover(&image(&singles), &nir(&singles), &Trace::disabled()).is_none());
 }
 
-#[test]
+#[atari_test::case]
 fn separate_bodies_require_their_own_bindings_and_balanced_returns() {
     let n = nir(TWO_TABLES);
     let cfg = size();
@@ -872,7 +872,7 @@ fn separate_bodies_require_their_own_bindings_and_balanced_returns() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn discovery_prices_only_proved_sites_and_commits_one_trial() {
     let n = nir(TWO_TABLES);
     let cfg = size();
@@ -956,7 +956,7 @@ const MIXED: &str = "CARD POINTER table
     PROC Read=*() Consume(table(k),p(1)) k==+1 RETURN
     PROC Main() table=$70F1 p=$75FF Read() other=table(k) v=p(2) k=p(3) RETURN";
 
-#[test]
+#[atari_test::case]
 fn copies_can_win_alone_or_share_a_later_call_with_an_indexed_group() {
     for source in [COPIES, MIXED] {
         let n = nir(source);
@@ -1305,7 +1305,7 @@ fn shared_call_ends_in_the_original_callee_without_an_extra_return() {
 
 const ALL_FORMS: &str = include_str!("../../../tests/fixtures/outline_mixed.act");
 
-#[test]
+#[atari_test::case]
 fn one_plan_binds_all_forms_and_rolls_back_a_failed_final_group() {
     let (control, after, plan) = shared(ALL_FORMS);
     assert_eq!(plan.bodies.len(), 2);

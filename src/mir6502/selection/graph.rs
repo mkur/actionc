@@ -121,7 +121,8 @@ impl Calls {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_call_dependencies_follow_both_arms_and_cycles() {
     let ids = |xs: &[u32]| xs.iter().copied().map(RoutineId).collect::<BTreeSet<_>>();
     let mut g = Calls::default();

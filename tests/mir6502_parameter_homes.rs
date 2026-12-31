@@ -17,7 +17,7 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn reviewed_asm_parameters_use_the_abi_without_reserving_inline_bytes() {
     use actionc::codegen::CodegenSymbolScope;
     let source = format!(
@@ -28,7 +28,7 @@ fn reviewed_asm_parameters_use_the_abi_without_reserving_inline_bytes() {
     let no_entry_fact = source
         .replace(";@actionc abi-inputs-only", "")
         .replace(";@actionc entry-reads abi", "");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut image_sizes = Vec::new();
         for (src, expected_bytes) in [(&source, 0), (&stale, 3), (&no_entry_fact, 3)] {
             let output = mir6502::generate_output_with_config_and_runtime(
@@ -117,7 +117,7 @@ fn reviewed_asm_parameter_with_a_data_relocation_keeps_its_home() {
     assert_eq!(leaf.frame.params[0].base, MirStorageBase::Param(id));
 }
 
-#[test]
+#[atari_test::case]
 fn register_parameters_save_final_bytes_without_upstream_search_standalone() {
     check_register_parameters_save_final_bytes_without_upstream_search(&[Runtime::Standalone]);
 }
@@ -214,10 +214,10 @@ fn unsupported_register_lifetimes_keep_complete_fallback() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mutable_word_uses_a_reserved_pair_without_inline_storage() {
     let n = nir(include_str!("../fixtures/runtime/parameter_scalars.act"));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut config = Mir6502Config {
                 enable_parameter_home_selection: false,

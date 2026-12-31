@@ -21,7 +21,7 @@ fn linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin() {
     check_linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin(&[Runtime::ActionCart]);
 }
 
-#[test]
+#[atari_test::case]
 fn linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin_standalone() {
     check_linked_layout_preserves_entry_test_and_reprices_at_the_actual_origin(&[Runtime::Standalone]);
 }

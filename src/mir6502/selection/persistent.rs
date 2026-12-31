@@ -76,7 +76,8 @@ impl Trace {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_persistent_defaults_retain_only_frozen_rewrite_facts() {
     use super::planning::Policy;
     let mut trace = Trace::disabled();

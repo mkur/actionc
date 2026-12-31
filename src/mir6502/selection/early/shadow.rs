@@ -42,7 +42,7 @@ fn study() -> Study {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_shadow_is_independent() {
     let (n, cfg) = example();
     for journal in [false, true] {
@@ -135,7 +135,7 @@ fn initial(nir: &crate::nir::NirProgram, cfg: &Mir6502Config, origin: u16, mut t
     (cp, proposal, trace)
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_initial_zp_decision_uses_only_a_current_core() {
     let (n, cfg) = example();
     let (cp, proposal, trace) = initial(&n, &cfg, 0x41c7, Trace::disabled());

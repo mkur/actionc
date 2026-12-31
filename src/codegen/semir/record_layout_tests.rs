@@ -34,7 +34,7 @@ fn generate(program: &SemProgram, runtime: Runtime) -> CodegenOutput {
     .unwrap_or_else(|errors| panic!("{runtime:?}: {errors:#?}"))
 }
 
-#[test]
+#[atari_test::case]
 fn classic_layouts_keep_homonymous_routine_types_separate() {
     let semir = lower(
         "PROC First() TYPE Pair=[BYTE value] Pair ARRAY rows(3) rows(2).value=7 RETURN \
@@ -46,7 +46,7 @@ fn classic_layouts_keep_homonymous_routine_types_separate() {
     assert_eq!(projection.record_layouts.by_name.len(), 2);
     assert_eq!(projection.record_layouts.layouts[0].size, 1);
     assert_eq!(projection.record_layouts.layouts[1].size, 2);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         generate(&semir, runtime);
     }
 }
@@ -83,7 +83,7 @@ fn canonical_classic_layout_keeps_inline_extents_offsets_and_nested_record_ids()
     assert_eq!(envelope.fields["TAIL"].offset, 407);
 }
 
-#[test]
+#[atari_test::case]
 fn canonical_classic_layout_controls_allocation_without_recomputing_ast_bounds() {
     let semir = lower(
         "TYPE Buffer=[BYTE lead INT ARRAY x(100),y(100) BYTE tail] \
@@ -110,7 +110,7 @@ fn canonical_classic_layout_controls_allocation_without_recomputing_ast_bounds()
             }
         }
     }
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let expected = generate(&semir, runtime);
         let actual = generate(&stale_syntax, runtime);
         assert_eq!(actual.bytes, expected.bytes, "{runtime:?}");
@@ -173,18 +173,18 @@ fn canonical_classic_layout_rejects_inconsistent_field_shapes() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn canonical_classic_layout_retains_pointer_field_shape() {
     let semir = lower(
         "TYPE Cell=[BYTE value] TYPE Link=[Cell POINTER next] \
         Link item PROC Main() item.next.value=1 RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         generate(&semir, runtime);
     }
 }
 
-#[test]
+#[atari_test::case]
 fn canonical_classic_layout_preserves_module_owned_names_and_bounds() {
     use crate::includes::{ModuleLoadOptions, load_compilation_from_provider};
     use crate::source::{InMemorySourceProvider, SourceOrigin};
@@ -228,7 +228,7 @@ fn canonical_classic_layout_preserves_module_owned_names_and_bounds() {
         .collect::<Vec<_>>();
     sizes.sort();
     assert_eq!(sizes, [5, 201]);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         generate(&semir, runtime);
     }
 }

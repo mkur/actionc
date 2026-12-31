@@ -89,7 +89,8 @@ pub(super) fn bind(
     Some(Arc::new(revised))
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_persistent_operands_follow_only_typed_word_references() {
     let origin = 0x3000;
     let mir =

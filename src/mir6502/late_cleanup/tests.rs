@@ -547,7 +547,7 @@ pub(super) fn linked_image(source: &str, rt: crate::runtime::Runtime, config: &M
     x
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_cleanup_owner_checks_only_cold_inputs_and_new_proposals() {
     use crate::mir6502::pre_emission::VERIFICATIONS;
     use crate::runtime::Runtime::Standalone;
@@ -583,7 +583,7 @@ fn standalone_cleanup_owner_checks_only_cold_inputs_and_new_proposals() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_cleanup_owner_recomputes_physical_maps_for_each_reference_set() {
     use crate::mir6502::pre_emission::VERIFICATIONS;
     let input = LateProgram::new(program(vec![imm(1)]), 0x3000);

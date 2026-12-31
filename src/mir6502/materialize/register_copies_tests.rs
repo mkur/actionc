@@ -496,7 +496,7 @@ pub(in crate::mir6502) fn validation_alias()
     (p, selected, map, alias)
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_records_register_reads_through_the_last_round() {
     let (p, selected, map, alias) = validation_alias();
     let t = crate::mir6502::trace::Trace::disabled();

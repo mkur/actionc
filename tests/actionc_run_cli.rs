@@ -78,13 +78,16 @@ fn help_documents_the_canonical_runtime_selector_and_no_cart_convenience() {
     assert!(help.contains("[--cart <path>|--no-cart]"));
 }
 
-#[test]
+#[atari_test::case]
 fn wait_for_key_is_in_the_saved_program_for_both_runtimes() {
     let temp = TestDir::new();
     for (name, runtime, file) in [
         ("cart", Runtime::ActionCart, "PROGRAM.AR1"),
         ("standalone", Runtime::Standalone, "PROGRAM.AR0"),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let path = temp.path().join(format!("{name}.atr"));
         let result = Command::new(env!("CARGO_BIN_EXE_actionc-run"))
             .args(["--no-run", "--wait-for-key", "--runtime", name, "--out-atr"])
@@ -170,7 +173,7 @@ fn no_run_writes_an_atr_with_the_bootstrap_and_compiler_object() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn no_cart_writes_the_compiler_object_directly_as_ar0() {
     let temp = TestDir::new();
     let output_atr = temp.path().join("no-cart.atr");
@@ -217,7 +220,7 @@ fn no_cart_writes_the_compiler_object_directly_as_ar0() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn no_cart_warns_when_the_program_uses_sys_runtime_code() {
     let temp = TestDir::new();
     let output_atr = temp.path().join("sys-warning.atr");
@@ -238,7 +241,7 @@ fn no_cart_warns_when_the_program_uses_sys_runtime_code() {
     assert!(output_atr.is_file());
 }
 
-#[test]
+#[atari_test::case]
 fn default_and_explicit_standalone_write_the_same_program_directly_as_ar0() {
     let temp = TestDir::new();
     let default_atr = temp.path().join("default.atr");
@@ -308,7 +311,7 @@ fn runtime_standalone_rejects_an_explicit_cartridge() {
 }
 
 #[cfg(unix)]
-#[test]
+#[atari_test::case]
 fn no_cart_launches_atari800_with_standalone_program_and_no_cart_argument() {
     let temp = TestDir::new();
     let record = temp.path().join("atari800-no-cart-args.txt");
@@ -363,7 +366,7 @@ fn no_cart_launches_atari800_with_standalone_program_and_no_cart_argument() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn no_run_replaces_an_existing_atr() {
     let temp = TestDir::new();
     let output_atr = temp.path().join("existing.atr");
@@ -577,7 +580,7 @@ fn keep_retains_and_reports_the_complete_run_directory() {
     fs::remove_dir_all(&run_directory).expect("remove validated kept test directory");
 }
 
-#[test]
+#[atari_test::case]
 fn unannotated_atari_programs_default_to_modern_mir6502_across_tools() {
     let temp = TestDir::new();
     let source = temp.path().join("modern.act");
@@ -630,7 +633,7 @@ fn unannotated_atari_programs_default_to_modern_mir6502_across_tools() {
     assert_eq!(run(emit, &flags), optimized.object_bytes());
 }
 
-#[test]
+#[atari_test::case]
 fn optimization_goal_reaches_compiler_runner_and_inspection() {
     use actionc::compiler::OptimizationGoal::{Balanced, Size, Speed};
     let temp = TestDir::new();
@@ -652,6 +655,9 @@ fn optimization_goal_reaches_compiler_runner_and_inspection() {
             program.replace('\n', "\r\n"),
         ),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         fs::write(&src, text).unwrap();
         let options = CompileOptions::default().with_runtime(runtime);
         let mut images = Vec::new();

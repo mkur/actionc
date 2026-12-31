@@ -78,12 +78,12 @@ fn kalscope_exposes_the_expected_codegen_baseline() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn kalscope_places_cio_homes_with_the_selected_formatter() {
     use actionc::codegen::CodegenSymbolScope;
     use actionc::runtime::Runtime;
     let nir = optimized_kalscope();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for integer_card_output in [false, true] {
             let config = mir6502::Mir6502Config {
                 // Exercise cross-call placement after leaf homes are known.

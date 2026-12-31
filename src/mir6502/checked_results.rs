@@ -160,7 +160,7 @@ mod tests {
         let model = analyze_with_options(&ast, SemanticOptions::modern()).unwrap();
         nir::optimize_program(&nir::lower_program(&ir::lower_program(&ast, &model))).unwrap()
     }
-    #[test]
+    #[atari_test::case]
     fn standalone_selects_once_for_speed_but_needs_extent_evidence_for_size() {
         let p = program();
         let rt = Runtime::Standalone;

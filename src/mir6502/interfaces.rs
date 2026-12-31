@@ -700,12 +700,12 @@ fn diagnostic(message: impl Into<String>) -> Vec<MirDiagnostic> {
 mod tests {
     use super::*;
 
-    #[test]
+    #[atari_test::case]
     fn every_public_sys_binding_has_a_mir6502_contract() {
         use super::super::runtime_contracts::library::library_routine;
 
         let signatures = sys_interface_signatures().unwrap();
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let bindings = parse_bindings(runtime).unwrap();
             assert_eq!(signatures.keys().collect::<Vec<_>>(), bindings.keys().collect::<Vec<_>>());
             let mut roots = BTreeMap::<RuntimeUnit, BTreeSet<String>>::new();

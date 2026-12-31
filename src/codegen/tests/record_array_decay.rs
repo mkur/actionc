@@ -1,7 +1,7 @@
 use super::*;
 use crate::compiler::{CompileMode, CompileOptions, compile_file};
 
-#[test]
+#[atari_test::case]
 fn indirect_word_equality_preserves_accumulator_across_address_preparation() {
     let conditions = [
         "item.value=$0101",
@@ -30,7 +30,7 @@ fn indirect_word_equality_preserves_accumulator_across_address_preparation() {
     let model = analyze(&ast).unwrap();
     let semir = crate::semantic::ir::lower_program(&ast, &model);
     for profile in [CodegenProfile::Compat, CodegenProfile::Modern] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = match runtime {
                 Runtime::ActionCart => generate_semir_profile_at_origin(&semir, 0x3000, profile),
                 Runtime::Standalone => {
@@ -80,7 +80,7 @@ fn indirect_word_equality_preserves_accumulator_across_address_preparation() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn computed_record_field_comparisons_capture_operands_once() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/classic_record_field_comparisons.act");
@@ -97,7 +97,7 @@ fn computed_record_field_comparisons_capture_operands_once() {
         let model = analyze(&ast).unwrap();
         let semir = crate::semantic::ir::lower_program(&ast, &model);
         for profile in [CodegenProfile::Compat, CodegenProfile::Modern] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let output = match runtime {
                     Runtime::ActionCart => {
                         generate_semir_profile_at_origin(&semir, 0x3000, profile)
@@ -168,7 +168,7 @@ fn computed_record_field_comparisons_capture_operands_once() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn record_array_pointer_decay_preserves_backing_across_storage_kinds() {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/record_array_pointer_decay.act");
@@ -177,7 +177,7 @@ fn record_array_pointer_decay_preserves_backing_across_storage_kinds() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

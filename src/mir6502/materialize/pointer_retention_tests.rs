@@ -2290,7 +2290,7 @@ fn mask_table(selected: &MirProgram) -> crate::nir::SymbolId {
         .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_pointer_rechecks_a_moved_mask_table() {
     use crate::mir6502::{self as mir, late_cleanup::preservation::{Family, Preservation}};
     use crate::runtime::Runtime;
@@ -2599,7 +2599,7 @@ mod direct_tests;
 #[path = "pointer_retention/zp_read_tests.rs"]
 mod zp_read_tests;
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_rotated_counter_loses_ownership() {
     use crate::mir6502::{
         self as mir,

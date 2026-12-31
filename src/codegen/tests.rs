@@ -103,7 +103,7 @@ fn pointer_overlap_distinguishes_fixed_absolute_aliases_from_relocations() {
     ));
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_word_runtime_operand_matches_signed_arithmetic_for_all_byte_indexes() {
     use crate::compiler::{CompileMode, CompileOptions, compile_file};
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -253,7 +253,7 @@ fn check_classic_indexed_table_arithmetic(routine: &str, negation: bool) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_indexed_table_builders_match_reference_without_staging_workarounds() {
     use crate::compiler::{CompileMode, CompileOptions, compile_file};
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -728,7 +728,7 @@ fn cartridge_runtime_target_uses_initialized_helper_vector_contents() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_slots_runtime_target_uses_helper_vector_addresses() {
     let helpers = RuntimeHelperTargets::default_for_target(RuntimeTarget::StandaloneSlots);
 

@@ -47,10 +47,10 @@ fn optimized_configs() -> [Mir6502Config; 3] {
     })
 }
 
-#[test]
+#[atari_test::case]
 fn scalar_store_saves_bytes_under_every_goal_and_respects_cleanup_gates() {
     let contains = |code: &[u8]| code.windows(4).any(|s| s == [0x29, 0x7f, 0x91, 0xac]);
-    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+    for rt in atari_test::runtimes!(Runtime) {
         for mut cfg in optimized_configs() {
             // Keep placement fixed when the cleanup gate changes.
             cfg.enable_placement_consolidation = false;
@@ -74,10 +74,10 @@ fn scalar_store_saves_bytes_under_every_goal_and_respects_cleanup_gates() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn keep_independent_loads_and_byte_steps_only_if_x_can_change() {
     let config = Mir6502Config::optimized();
-    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+    for rt in atari_test::runtimes!(Runtime) {
         let copy = "BYTE i=$600, j=$601, n=$602
             BYTE ARRAY data(256)=$50FF
             CARD stamp=$604
@@ -124,7 +124,7 @@ fn keep_independent_loads_and_byte_steps_only_if_x_can_change() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn ordered_pointer_input_survives_incrementing_global_destination() {
     let source = "VOLATILE CARD screen=$58
         BYTE POINTER p=$E0
@@ -141,7 +141,7 @@ fn ordered_pointer_input_survives_incrementing_global_destination() {
                 IF i=4 THEN p==+5 FI
             OD
         RETURN";
-    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+    for rt in atari_test::runtimes!(Runtime) {
         for cfg in optimized_configs() {
             let code = selected(source, rt, &cfg);
             assert_eq!(code.windows(2).filter(|s| *s == [0xa5, 0x58]).count(), 1);

@@ -524,7 +524,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
 mod tests {
     use super::*;
     use crate::mir6502::analysis::comparison_loops::tests::{facts, program};
-    #[test]
+    #[atari_test::case]
     fn standalone_structural_loop_rechecks_scratch() {
         let checks = Default::default();
         let mut p = program();

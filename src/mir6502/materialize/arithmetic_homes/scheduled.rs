@@ -497,7 +497,7 @@ mod tests {
     use super::*;
     use crate::mir6502 as mir;
 
-    #[test]
+    #[atari_test::case]
     fn standalone_callee_first_wide_helper_contract() {
         let p = mir::lower_program(&mir::selection::transaction_tests::source(
             "LONGCARD w,v,y PROC Probe(CARD x) w=v*y RETURN",
@@ -529,7 +529,7 @@ mod tests {
         assert!(Plan::collect(&p, &r, &cfg).is_none());
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_callee_first_helpers_follow_block_ids_across_layout() {
         let p = mir::lower_program(&mir::selection::transaction_tests::source(
             "CARD w,v BYTE gate PROC Probe(CARD x)
@@ -576,7 +576,7 @@ mod tests {
         assert!(!plan.matches(&image, &r, true));
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_callee_first_planned_helpers() {
         let p = mir::lower_program(&mir::selection::transaction_tests::source(
             "CARD w,v,y PROC Probe(CARD x) w=x*v v=x RSH 6 y=x/8 RETURN",

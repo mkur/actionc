@@ -200,7 +200,8 @@ fn choose(requests: &[Offer], goal: OptimizationGoal, priority: bool) -> Option<
     pick(requests, goal, priority).map(|p| p.edit)
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_ranking_preserves_incomparable_paths_and_stable_ties() {
     use OptimizationGoal::*;
     let offer = |edit, bytes, cycles| Offer {

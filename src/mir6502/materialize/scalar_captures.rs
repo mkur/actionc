@@ -856,7 +856,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_structural_scalar_requires_a_private_shrink() {
         let cfg = Mir6502Config::default();
         let mut p = lower(BINDING, false);
@@ -881,7 +881,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn guarded_copy_and_pattern_binding_compete_without_a_retry() {
         use crate::mir6502::{materialize_program_with_origin_and_runtime_traced, trace::Mir6502Trace};
         use crate::runtime::Runtime;
@@ -904,15 +904,12 @@ mod tests {
         ));
     }
 
-    #[test]
+    #[atari_test::case]
     fn scalar_captures_final_cost_never_grows() {
         for source in [ARGUMENTS, BINDING] {
             for optimized in [false, true] {
                 let program = lower(source, optimized);
-                for runtime in [
-                    crate::runtime::Runtime::ActionCart,
-                    crate::runtime::Runtime::Standalone,
-                ] {
+                for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
                     let mut off = Mir6502Config::default();
                     off.enable_argument_capture_forwarding = false;
                     off.enable_pattern_binding_forwarding = false;

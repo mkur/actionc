@@ -186,7 +186,7 @@ mod tests {
         trace::{Mir6502Trace, TraceOptions},
     };
 
-    #[test]
+    #[atari_test::case]
     fn standalone_callee_work_survives_disabled_and_truncated_journals() {
         let n = source(
             "BYTE index=$E0,result=$0680

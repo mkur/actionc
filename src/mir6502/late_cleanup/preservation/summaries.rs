@@ -114,7 +114,7 @@ mod tests {
         t
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_persistent_replay_preserves_alias_failure_and_branch_isolation() {
         for mode in [Strategy::Shadow, Strategy::Reuse] {
             let t = request(mode);
@@ -161,7 +161,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     #[should_panic(expected = "stale PointerRetention callee facts")]
     fn standalone_persistent_shadow_detects_wrong_side() {
         let t = request(Strategy::Shadow);

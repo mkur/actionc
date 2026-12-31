@@ -21,7 +21,7 @@ fn budget(mut trace: Trace) -> Trace {
     trace
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_rotation_is_priced_only_if_the_slot_survives() {
     let nir = source(
         "BYTE ARRAY flags(8192)=$8000
@@ -96,7 +96,7 @@ fn standalone_rotation_is_priced_only_if_the_slot_survives() {
     assert_eq!(c, d);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_policy_does_not_depend_on_journal_or_reporting() {
     let nir = source("BYTE x,y BYTE FUNC Add(BYTE v) RETURN(v+1) PROC Main() y=Add(x) RETURN");
     for enabled in [false, true] {
@@ -137,7 +137,7 @@ fn standalone_policy_does_not_depend_on_journal_or_reporting() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_product_rebuild_and_resume_own_the_same_allowance() {
     let n = mir::byte_products::tests::nir("c=CARD(a)*40");
     for checkpoint in [false, true] {
@@ -166,7 +166,7 @@ fn standalone_product_rebuild_and_resume_own_the_same_allowance() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_failed_request_has_no_selected_output() {
     let session = Mir6502Trace::default();
     let trace = budget(session.context());
@@ -192,7 +192,7 @@ fn standalone_failed_request_has_no_selected_output() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_observe_keeps_selection_without_a_journal() {
     use super::planning::Policy;
     let nir = source("BYTE x,y BYTE FUNC Add(BYTE v) RETURN(v+1) PROC Main() y=Add(x) RETURN");
@@ -214,7 +214,7 @@ fn standalone_observe_keeps_selection_without_a_journal() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_reservation_survives_earlier_and_later_requests() {
     let n = source("BYTE x,y BYTE FUNC Add(BYTE v) RETURN(v+1) PROC Main() y=Add(x) RETURN");
     for homes in [true,false] {
@@ -234,7 +234,7 @@ fn standalone_reservation_survives_earlier_and_later_requests() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_home_inventory_observes_without_installing() {
     let n=source("CARD FUNC Scan(BYTE POINTER p) WHILE p^ DO p==+1 OD RETURN(p)
                    CARD FUNC Hold(CARD keep) Scan(1536) RETURN(keep+1)
@@ -254,7 +254,7 @@ fn standalone_home_inventory_observes_without_installing() {
     assert!(work["planning_cross_requests"].as_u64().unwrap()>0);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_joint_placement_prices_only_the_fresh_assignment() {
     let n=source("CARD FUNC Scan(BYTE POINTER p) WHILE p^ DO p==+1 OD RETURN(p)
                    CARD FUNC Hold(CARD keep) Scan(1536) RETURN(keep+1)
@@ -275,7 +275,7 @@ fn standalone_joint_placement_prices_only_the_fresh_assignment() {
     assert_eq!(work["byte_encodings"],1);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_regional_forwarding_preserves_the_comparison() {
     let n = source("BYTE left=$0685,right=$0686,source=$0694
         PROC Observe(BYTE first,second) left=first right=second RETURN
@@ -304,7 +304,7 @@ fn standalone_regional_forwarding_preserves_the_comparison() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_regional_capture_reproduces_the_complete_winner() {
     let n = source("MODULE BYTE index=$E0,result=$0680
        PROC Keep(BYTE POINTER p) IF index<=p^ THEN result=17 ELSE result=29 FI RETURN
@@ -327,7 +327,7 @@ fn standalone_regional_capture_reproduces_the_complete_winner() {
     assert_eq!(selected, select(&Trace::disabled()));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_regional_inline_uses_the_retained_callee_and_one_layout() {
     let n = source("BYTE input=$600,output=$601
         INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
@@ -354,7 +354,7 @@ fn standalone_regional_inline_uses_the_retained_callee_and_one_layout() {
     assert_eq!(selected, full);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_regional_leaf_and_forwarding_share_one_build() {
     let n = source("BYTE input=$0680,observed=$0690
         PROC Other() BYTE temp temp=1 temp=2 observed=temp RETURN
@@ -385,7 +385,7 @@ fn standalone_regional_leaf_and_forwarding_share_one_build() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_ranked_placement_failure_restores_every_artifact() {
     let n=source("CARD FUNC Scan(BYTE POINTER p) WHILE p^ DO p==+1 OD RETURN(p)
                    CARD FUNC Hold(CARD keep) Scan(1536) RETURN(keep+1)
@@ -424,7 +424,7 @@ fn standalone_ranked_placement_failure_restores_every_artifact() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_ranked_core_uses_only_the_chosen_group() {
     for (code, group) in [
         ("BYTE index=$E0,result=$0680
@@ -458,7 +458,7 @@ fn standalone_ranked_core_uses_only_the_chosen_group() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_procedure_capture_reuses_unchanged_callee() {
     let n = source("BYTE index=$E0,result=$0680
        PROC Observe() result=9 RETURN
@@ -481,7 +481,7 @@ fn standalone_procedure_capture_reuses_unchanged_callee() {
     assert_eq!(selected,run(&Trace::disabled()));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_procedure_inline_replays_only_the_staged_revision() {
     let n=source("BYTE input=$600,output=$601
         INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
@@ -505,7 +505,7 @@ fn standalone_procedure_inline_replays_only_the_staged_revision() {
     assert_eq!(session.manifest()["work"]["plan_layout_solves"],1);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_procedure_register_assignment_matches_fresh() {
     let n=source("BYTE input=$0680,observed=$0690
         PROC Other() BYTE temp temp=1 temp=2 observed=temp RETURN
@@ -528,7 +528,7 @@ fn standalone_procedure_register_assignment_matches_fresh() {
     assert_eq!(got,run(&Trace::disabled()));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_procedure_failure_restores_earlier_edits_and_budget() {
     let n=source("BYTE input=$0680,observed=$0690
         PROC Other() BYTE temp temp=1 temp=2 observed=temp RETURN
@@ -562,7 +562,7 @@ fn standalone_procedure_failure_restores_earlier_edits_and_budget() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_failed_candidate_keeps_winner_for_next_sibling() {
     let n=source("BYTE index=$E0,result=$0680
        PROC Observe() result=9 RETURN
@@ -603,7 +603,7 @@ mod captures;
 
 mod pointer;
 
-#[test]
+#[atari_test::case]
 fn standalone_plan_calls_before_placement() {
     let n = source("BYTE input=$600,output=$601
         INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
@@ -624,7 +624,7 @@ fn standalone_plan_calls_before_placement() {
     mir::verify_program(&p, mir::MirPhase::PreMaterialization).unwrap();
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_ordered_declined_group_leaves_next_caller_edit_available() {
     let n = source(&format!(
         "BYTE input=$600,output=$601

@@ -21,11 +21,11 @@ fn available_lanes() -> String {
         .replace("\r\n", "\n")
 }
 
-#[test]
+#[atari_test::case]
 fn wrapper_controls_have_stable_artifacts_and_real_callers() {
     let lf =
         include_str!("../fixtures/runtime/parameter_argument_handoff.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut expected: Option<actionc::codegen::CodegenOutput> = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -134,11 +134,11 @@ fn gated_no_candidate_adds_no_compiler_work() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_handoff_saves_bytes_and_preserves_fallback_shapes() {
     let source = available_lanes();
     let n = nir(&source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             for inline in [false, true] {
                 let mut config = Mir6502Config {
@@ -320,10 +320,10 @@ fn optimized_default_and_parent_gates_apply_to_productive_wrappers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn ordinary_action_capture_saves_final_bytes_and_cross_newline_artifacts() {
     let lf = include_str!("../fixtures/runtime/callee_entry_capture.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             for inline in [false, true] {
                 let mut expected: Option<actionc::codegen::CodegenOutput> = None;
@@ -383,10 +383,10 @@ fn ordinary_action_capture_saves_final_bytes_and_cross_newline_artifacts() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn numeric_pointer_read_reserves_its_lane_before_handoff() {
     let source = available_lanes();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (address, eligible) in [("$7500", true), ("$00A2", false)] {
             let n = nir(&source.replace("$7500", address));
             let mut trace = Mir6502Trace::default();

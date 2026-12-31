@@ -238,7 +238,7 @@ impl Fixed {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_fixed_choices_are_independent() {
     use planning::Policy::*;
     let n = super::transaction_tests::source(PROGRAM);
@@ -258,7 +258,7 @@ fn standalone_fixed_choices_are_independent() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_fixed_rejects_stale_request() {
     use planning::Policy::Established;
     let n = super::transaction_tests::source(PROGRAM);
@@ -281,7 +281,7 @@ fn compare_procedures(n: &NirProgram, spec: &Fixed) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_fixed_capture_and_requested_inline() {
     use super::transaction_tests::source;
     let capture = source(
@@ -307,7 +307,7 @@ fn standalone_fixed_capture_and_requested_inline() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_fixed_rebind_register_without_reusing_the_control_image() {
     let n = super::transaction_tests::source(
         "BYTE input=$0680,observed=$0690

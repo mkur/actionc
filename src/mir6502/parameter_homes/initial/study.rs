@@ -296,7 +296,7 @@ fn standalone_compiled_callee_study() {
     });
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_compiled_callee_byte() {
     let n = mir::selection::transaction_tests::source(
         "BYTE dx=$5A,dy=$5B,xx=$FF,yy=$FE
@@ -354,7 +354,7 @@ fn check_conflicts(actual: &MirProgram, caller: RoutineId, callee: &str, origin:
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_nested_siblings() {
     // All four ABI prefix bytes are fixed. The first free pair is E0/E1.
     let n = mir::selection::transaction_tests::source(
@@ -395,7 +395,7 @@ fn standalone_callee_first_nested_siblings() {
     assert_eq!(slots("Caller"), [0xe3, 0xe1]);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_wide_setup_and_unknown_destination() {
     let n = mir::selection::transaction_tests::source(
         "BYTE src=$680,out=$681 BYTE POINTER ptr=$690
@@ -450,7 +450,7 @@ fn standalone_callee_first_wide_setup_and_unknown_destination() {
     assert!(!bytes("WideCall").is_empty());
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_spill_placement() {
     for (source, expected) in [
         (
@@ -521,7 +521,7 @@ fn standalone_callee_first_spill_placement() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_late_edit_checks_the_consumed_byte() {
     let n = mir::selection::transaction_tests::source(
         "BYTE dx=$5A,dy=$5B,xx=$FF,yy=$FE
@@ -703,14 +703,14 @@ fn keep_across_helper(statement: &str) {
     assert!(assignment.arithmetic.contains_key(&r.id), "{statement}");
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_multiply_and_shift_homes() {
     for s in ["out=a*b", "out=w*v", "out=w LSH b", "out=w RSH b", "out=w RSH 5", "out=w RSH 2", "out=w/8"] {
         keep_across_helper(s);
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_division_homes() {
     for s in ["s=x/y", "s=x MOD y", "out=w/v", "out=w MOD v", "out=a/b", "out=a MOD b",
         "out=w/b", "out=w MOD b"] {
@@ -718,7 +718,7 @@ fn standalone_callee_first_division_homes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_wide_helper_homes() {
     for s in ["wide=m*n", "wide=m LSH b", "wide=m RSH b", "big=u/t", "big=u MOD t",
         "wide=m/n", "wide=m MOD n"] {
@@ -726,7 +726,7 @@ fn standalone_callee_first_wide_helper_homes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_arithmetic_descendants() {
     let n = mir::selection::transaction_tests::source(
         "CARD w=$700,v=$702,out=$704,answer=$706
@@ -767,7 +767,7 @@ fn standalone_callee_first_arithmetic_descendants() {
     assert!(valid(image));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_forward_direct_arguments() {
     let n = mir::selection::transaction_tests::source(
         "BYTE src=$680,out=$681 CARD ptr=$682,dst=$684
@@ -799,7 +799,7 @@ fn standalone_callee_first_forward_direct_arguments() {
         Some([MirParamBinding { home: MirParamHome::Registers(_), .. }])));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_reuses_elided_lane_across_call() {
     let n = mir::selection::transaction_tests::source(
         "BYTE a0=$a0,a1=$a1,a2=$a2,a3=$a3,src=$680,out=$681

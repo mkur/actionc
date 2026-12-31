@@ -10,7 +10,7 @@ fn check(source: &str, expected: &[u8]) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_indirect_captures_callee_before_argument_effects() {
     check(
         r#"
@@ -38,7 +38,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_indirect_field_targets_and_proc_parameters() {
     check(
         r#"
@@ -62,7 +62,7 @@ RETURN
     );
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_indirect_variants_forward_results_and_preserve_live_values() {
     check(
         r#"

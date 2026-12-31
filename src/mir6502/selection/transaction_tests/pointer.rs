@@ -79,7 +79,7 @@ fn winners(session: &Mir6502Trace) -> Vec<String> {
     result
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_late_pointer_retry_restores_entering_selection() {
     let config = Mir6502Config::optimized();
     let control = Mir6502Trace::default();
@@ -129,7 +129,7 @@ fn replays(session: &Mir6502Trace) -> usize {
         .count()
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_late_pointer_checks_the_surviving_layout() {
     for (enabled, reject) in [(true, false), (true, true), (false, false)] {
         let config = Mir6502Config {
@@ -171,7 +171,7 @@ fn standalone_late_pointer_checks_the_surviving_layout() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_late_pointer_settles_before_an_active_selector() {
     let source = GROUP.replace(
         "PROC Main()",
@@ -206,7 +206,7 @@ fn standalone_late_pointer_settles_before_an_active_selector() {
     assert_eq!(replays(&session), 4);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_late_pointer_no_change_creates_no_pending_check() {
     let config = Mir6502Config {
         enable_pointer_byte_plus_one_fusion: false,
@@ -229,7 +229,7 @@ fn standalone_late_pointer_no_change_creates_no_pending_check() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_late_pointer_trace_detail_does_not_change_work() {
     let config = Mir6502Config::optimized();
     let session = Mir6502Trace::default();
@@ -260,7 +260,7 @@ fn standalone_late_pointer_trace_detail_does_not_change_work() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_late_pointer_default_requires_initial_placement() {
     if option_env!("ACTIONC_LATE_POINTER").is_some()
         || option_env!("ACTIONC_MIR6502_SELECTION").is_some()
@@ -285,7 +285,7 @@ fn standalone_late_pointer_default_requires_initial_placement() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_ordered_pointer_arguments_reserve_register_staging() {
     let session = Mir6502Trace::default();
     let mut trace = session.context().output_request(Runtime::Standalone, true);

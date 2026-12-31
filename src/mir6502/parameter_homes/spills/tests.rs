@@ -365,7 +365,7 @@ fn one_frame_shares_only_disjoint_spill_local_and_parameter_lanes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_program_pool_constrains_loop_spills_and_keeps_helper_scratch() {
     use crate::mir6502::{self as mir, trace::Trace};
     let trace = Trace::disabled();

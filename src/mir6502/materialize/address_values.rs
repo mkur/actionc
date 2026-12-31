@@ -942,14 +942,11 @@ mod tests {
         .unwrap();
         crate::mir6502::lower_program(&nir).unwrap()
     }
-    #[test]
+    #[atari_test::case]
     fn production_stride_twenty_values_and_locals_select_the_smaller_address_sequence() {
         let source = include_str!("../../../surveys/tn/reproducers/escaping-record-address.act")
             .replace("\r\n", "\n");
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             // Isolate indexed address selection. Removing the last word
             // multiply can also change the best linked helper for Address.
             let config = Mir6502Config {
@@ -1387,7 +1384,7 @@ mod tests {
         });
         assert_eq!(run(&mut r), 0);
     }
-    #[test]
+    #[atari_test::case]
     fn address_value_cost_includes_final_code_and_homes_for_two_layouts() {
         for (stride, offset) in [(2u16, 38u16), (20, 256), (255, 254), (256, 255)] {
             let pad = if stride == 2 {
@@ -1398,10 +1395,7 @@ mod tests {
             let source = format!(
                 "TYPE E=[CARD value {pad}] TYPE T=[BYTE ARRAY prefix({offset}) E ARRAY rows(2)] CARD result=$6000 CARD FUNC Address(T POINTER p CARD index) RETURN(@p.rows(index)) PROC Main() result=Address($5000,257) RETURN"
             );
-            for runtime in [
-                crate::runtime::Runtime::ActionCart,
-                crate::runtime::Runtime::Standalone,
-            ] {
+            for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
                 let input = lower(&source);
                 let config = Mir6502Config::optimized();
                 let mut off = config.clone();
@@ -1425,7 +1419,7 @@ mod tests {
             }
         }
     }
-    #[test]
+    #[atari_test::case]
     fn standalone_structural_address_preserves_scratch() {
         let mut p = lower("TYPE E=[CARD value] TYPE T=[BYTE ARRAY prefix(38) E ARRAY rows(2)]
             CARD result=$6000 CARD FUNC Address(T POINTER p CARD index) RETURN(@p.rows(index))
@@ -1460,14 +1454,11 @@ mod tests {
 mod execution_tests {
     use super::tests::lower;
     use super::*;
-    #[test]
+    #[atari_test::case]
     fn retained_record_fields_execute_both_profiles_with_full_word_wrap() {
         let source = "TYPE E=[CARD value BYTE ARRAY pad(18)] TYPE T=[BYTE ARRAY prefix(38) E ARRAY rows(2)] T POINTER base=$6000 CARD indexValue=$6002,input=$6004,observed=$6006,pointerValue=$6008 PROC Main() E POINTER item item=@base.rows(indexValue) observed=item.value pointerValue=CARD(item) item.value=input RETURN";
         for config in [Mir6502Config::default(), Mir6502Config::optimized()] {
-            for runtime in [
-                crate::runtime::Runtime::ActionCart,
-                crate::runtime::Runtime::Standalone,
-            ] {
+            for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
                 let mut selected = lower(source);
                 for r in &mut selected.routines {
                     MirPreHomeRewriteDriver::default().run_fixed_point_by_key(r,
@@ -1540,7 +1531,7 @@ mod execution_tests {
             }
         }
     }
-    #[test]
+    #[atari_test::case]
     fn indexed_address_store_trials_preserve_complete_values_and_return_lanes() {
         for ty in ["BYTE", "CARD"] {
             for (stride, offset) in [
@@ -1572,10 +1563,7 @@ mod execution_tests {
                         format!("BYTE ARRAY prefix({offset})")
                     }
                 );
-                for runtime in [
-                    crate::runtime::Runtime::ActionCart,
-                    crate::runtime::Runtime::Standalone,
-                ] {
+                for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
                     let mut selected = lower(&source);
                     for r in &mut selected.routines {
                         MirPreHomeRewriteDriver::default().run_fixed_point_by_key(r,crate::mir6502::rewrite::address_values::discover_indexed_address_values,crate::mir6502::rewrite::address_values::address_value_rank).unwrap();

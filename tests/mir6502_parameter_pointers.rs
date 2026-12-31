@@ -98,12 +98,12 @@ fn pointer_bindings_preserve_upstream_selections_and_search_counts() {
         .unwrap()
     );
 }
-#[test]
+#[atari_test::case]
 fn actual_tn_uses_resident_pointer_pairs_and_saves_final_bytes() {
     let loaded =
         actionc::includes::load_program_with_expanded_source("samples/tn/modern/TN.ACT").unwrap();
     let n = nir(&loaded.source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let (old, off) = output(&n, false, runtime, origin);
             let (new, trace) = output(&n, true, runtime, origin);
@@ -195,7 +195,7 @@ fn pointer_scratch_pairs_are_available_only_with_proved_lifetimes() {
         .collect();
     assert_eq!(homes, vec![(0xaa, 2), (0xae, 2)]);
 }
-#[test]
+#[atari_test::case]
 fn ordinary_pointee_write_uses_the_existing_object_storage_contract() {
     let n = nir("PROC Subject(BYTE POINTER p BYTE value) p^=value RETURN PROC Main() DO OD RETURN");
     let old = output(&n, false, Runtime::Standalone, 0x3000).0;
@@ -208,7 +208,7 @@ fn ordinary_pointee_write_uses_the_existing_object_storage_contract() {
     assert_eq!(new, prior);
 }
 
-#[test]
+#[atari_test::case]
 fn helper_and_machine_leaves_retain_exact_fallback() {
     for source in [
         "CARD FUNC Subject(CARD value,factor) RETURN(value*factor)",
@@ -249,10 +249,10 @@ fn data_dependent_pointer_adjustments_keep_the_existing_fused_strategy() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_local_sharing_costs_a_proved_ordinary_parameter_lane() {
     let n = nir(include_str!("../fixtures/runtime/fixed_local_sharing.act"));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let config = Mir6502Config {
             enable_small_leaf_inlining: false,
             ..config(true)
@@ -300,12 +300,12 @@ fn fixed_local_sharing_costs_a_proved_ordinary_parameter_lane() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pinned_tn_sharing_checks_each_pointer_lane_in_both_runtimes() {
     let source =
         actionc::includes::load_program_with_expanded_source("samples/tn/modern/TN.ACT").unwrap();
     let n = nir(&source.source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let config = Mir6502Config {
             // Fixed-local sharing uses the linked placement trials.
             enable_placement_consolidation: runtime != Runtime::Standalone,

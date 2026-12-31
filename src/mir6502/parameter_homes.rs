@@ -1099,7 +1099,7 @@ mod tests {
         check_later_trials_keep_the_exact_selected_input_and_executable(crate::runtime::Runtime::ActionCart);
     }
 
-    #[test]
+    #[atari_test::case]
     fn later_trials_keep_the_exact_selected_input_and_executable_standalone() {
         check_later_trials_keep_the_exact_selected_input_and_executable(crate::runtime::Runtime::Standalone);
     }
@@ -1237,7 +1237,7 @@ mod tests {
         check_invalid_and_growing_trials_restore_the_complete_fallback(crate::runtime::Runtime::ActionCart);
     }
 
-    #[test]
+    #[atari_test::case]
     fn invalid_and_growing_trials_restore_the_complete_fallback_standalone() {
         check_invalid_and_growing_trials_restore_the_complete_fallback(crate::runtime::Runtime::Standalone);
     }
@@ -1299,7 +1299,7 @@ mod tests {
 }
 
 #[cfg(test)]
-#[test]
+#[atari_test::case]
 fn standalone_local_forwarding_survives_rejected_placement() {
     use crate::mir6502::{self as mir, selection::transaction::{Edit, Proposal}};
     use crate::runtime::Runtime::Standalone;

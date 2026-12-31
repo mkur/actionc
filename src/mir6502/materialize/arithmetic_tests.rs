@@ -61,14 +61,11 @@ fn pair_program(signed: bool, reverse: bool) -> MirProgram {
     program
 }
 
-#[test]
+#[atari_test::case]
 fn captured_divmod_pairs_materialize_emit_and_execute_both_result_homes() {
     for signed in [false, true] {
         for reverse in [false, true] {
-            for runtime in [
-                crate::runtime::Runtime::ActionCart,
-                crate::runtime::Runtime::Standalone,
-            ] {
+            for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
                 let retained = pair_program(signed, reverse);
                 let program = crate::mir6502::materialize_program_with_origin_and_runtime(
                     retained.clone(),
@@ -330,7 +327,7 @@ fn private_arithmetic_signatures_reject_malformed_homes_widths_and_effects() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_scheduled_helper_selection() {
     for signed in [true, false] {
         for reverse in [true, false] {
@@ -363,7 +360,7 @@ fn standalone_scheduled_helper_selection() {
     assert_eq!(runtime::select_binary(&op, &factor, &widths, &[]).unwrap().helper, MirRuntimeHelper::MulByte);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_fused_result_lanes() {
     use crate::mir6502::analysis::sites::MirSite;
     use arithmetic_homes::scheduled::Plan;

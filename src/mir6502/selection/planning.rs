@@ -170,7 +170,8 @@ pub(in crate::mir6502) fn study(
     cfg
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_study_axes_change_only_the_requested_setting() {
     let mut cfg = super::Mir6502Config::optimized();
     assert_eq!(cfg, study(&cfg, ""));

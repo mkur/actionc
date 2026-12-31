@@ -92,7 +92,7 @@ fn inline_trial_costs_and_returned_program_follow_the_winner() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn inline_estimate_distinguishes_dynamic_loads_from_simplifiable_calls() {
     use crate::mir6502::trace::Mir6502Trace;
     for (expr, sites) in [
@@ -180,7 +180,7 @@ fn inline_early_decline_still_allows_later_profitable_groups() {
     assert_eq!(calls_to(&winner, RoutineId(1)), 0);
 }
 
-#[test]
+#[atari_test::case]
 fn speed_expands_an_automatic_group_after_the_estimate_and_replays_the_winner() {
     use crate::mir6502::trace::Mir6502Trace;
     let run = |optimized, goal| {
@@ -202,7 +202,7 @@ fn speed_expands_an_automatic_group_after_the_estimate_and_replays_the_winner() 
     assert_eq!(winner, run(false, OptimizationGoal::Speed).0);
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_inline_trials_do_not_multiply_family_batches() {
     use crate::mir6502::selection::{Driver, Family};
     use crate::mir6502::trace::Trace;
@@ -224,7 +224,7 @@ fn bounded_inline_trials_do_not_multiply_family_batches() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_reports_use_only_the_winner_without_reopening_selection() {
     use crate::mir6502::{selection::{Driver, Family}, trace::Trace, MirPeepholeReportMode};
     use crate::mir6502::materialize::stats;

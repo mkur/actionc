@@ -18,13 +18,13 @@ fn input(source: &str, optimized: bool) -> actionc::nir::NirProgram {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn late_reuse_is_costed_traced_and_independent_of_source_newlines() {
     assert!(!Mir6502Config::default().enable_late_register_reuse);
     assert!(Mir6502Config::optimized().enable_late_register_reuse);
     let lf = include_str!("../fixtures/runtime/late_register_reuse.act").replace("\r\n", "\n");
     for optimized in [false, true] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41c7] {
                 let nir = input(&lf, optimized);
                 let config = Mir6502Config {

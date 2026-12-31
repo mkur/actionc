@@ -151,7 +151,8 @@ pub(super) fn candidate_facts(
     Summaries::analyze_for_rewriting(output)
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_callee_reuse_requires_a_procedure_policy_and_transaction() {
     use super::planning::Policy;
     let mut trace = Trace::disabled();
@@ -171,7 +172,8 @@ fn standalone_callee_reuse_requires_a_procedure_policy_and_transaction() {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_sibling_proposals_share_only_the_entering_analysis() {
     use super::{planning::Policy, transaction::Transaction, transaction_tests::source};
     let n = source("BYTE x=$600 PROC Main() x=7 RETURN");
@@ -231,7 +233,8 @@ fn standalone_sibling_proposals_share_only_the_entering_analysis() {
     run(Mode::Identical, false);
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_revision_is_immutable_and_request_local() {
     use super::{PreparedProgram, Trace, planning::Policy, transaction_tests::source};
     let n = source("PROC Main() RETURN");

@@ -11,7 +11,7 @@ impl Drop for TestDir {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn composed_layout_queries_match_literals_without_folding_runtime_calls() {
     let temp = TestDir(std::env::temp_dir().join(format!(
         "actionc-layout-query-composition-{}",
@@ -49,7 +49,7 @@ fn composed_layout_queries_match_literals_without_folding_runtime_calls() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let options = CompileOptions::for_mode(mode).with_runtime(runtime);
             let actual = compile_file(&queries, &options)
                 .unwrap_or_else(|error| panic!("{mode:?}/{runtime:?}: {error}"));

@@ -68,7 +68,8 @@ fn estimate_limit(goal: OptimizationGoal, homes: bool, caller_lanes: usize, call
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_estimated_calls_charge_unsettled_frame_pairs() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
         assert_eq!(estimate_limit(goal,true,2,1),0);

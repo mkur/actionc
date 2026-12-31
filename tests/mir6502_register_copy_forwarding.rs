@@ -22,14 +22,14 @@ fn fixture_nir(optimized: bool) -> actionc::nir::NirProgram {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn register_copy_feature_is_independent_and_costed_on_neutral_sources() {
     assert!(!actionc::mir6502::Mir6502Config::default().enable_register_copy_forwarding);
     assert!(actionc::mir6502::Mir6502Config::optimized().enable_register_copy_forwarding);
     for handoff in [false, true] {
         for optimized_nir in [false, true] {
             let nir = fixture_nir(optimized_nir);
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for origin in [0x3000, 0x41C7] {
                     let mut config = actionc::mir6502::Mir6502Config::optimized();
                     config.enable_register_copy_forwarding = false;

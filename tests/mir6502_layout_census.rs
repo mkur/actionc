@@ -17,12 +17,12 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn census_preserves_artifacts_work_and_real_lf_crlf_parsing() {
     let source = include_str!("../fixtures/runtime/core_layout_census.act").replace("\r\n", "\n");
     let mut observed_applied = false;
     let mut observed_predicate = false;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let input = nir(&source);
             let config = Mir6502Config {

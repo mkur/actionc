@@ -180,7 +180,7 @@ pub(in crate::mir6502) fn materialize_costed_traced(
 mod tests {
     use super::*;
     use crate::mir6502::analysis::loop_motion::tests::{captured, program};
-    #[test]
+    #[atari_test::case]
     fn standalone_structural_motion_preserves_loop_barriers() {
         let mut p = captured();
         assert_eq!(plan(&mut p), 1);
@@ -195,13 +195,10 @@ mod tests {
         assert_eq!(before, barrier);
     }
 
-    #[test]
+    #[atari_test::case]
     fn costed_motion_keeps_the_final_code_and_home_budget() {
         let input = captured();
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let mut off = Mir6502Config::optimized();
             off.enable_captured_bound_motion = false;
             let on = Mir6502Config::optimized();

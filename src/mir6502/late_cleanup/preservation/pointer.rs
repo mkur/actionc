@@ -187,7 +187,7 @@ mod tests {
         late_cleanup::preservation::standalone::baseline, selection::transaction::Transaction,
     };
 
-    #[test]
+    #[atari_test::case]
     fn standalone_validation_pointer_trial_requires_a_current_choice() {
         let mut trace = Trace::disabled();
         trace.planned = true;

@@ -476,7 +476,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_structural_copy_keeps_stores_and_bounds() {
         let cfg = Mir6502Config::optimized();
         let mut p = lower(RECORD, false);
@@ -766,12 +766,9 @@ mod tests {
         assert_eq!(select(&mut program).get(&id), Some(&1));
     }
 
-    #[test]
+    #[atari_test::case]
     fn copy_values_save_emitted_bytes_without_growing_homes() {
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             for optimized in [false, true] {
                 let input = lower(CHOICE, optimized);
                 let on = Mir6502Config::default();
@@ -808,7 +805,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn staged_variant_field_assignment_reaches_copy_forwarding() {
         use crate::mir6502::{generate_output_with_trace, trace::Mir6502Trace};
         use crate::runtime::Runtime;
@@ -821,7 +818,7 @@ mod tests {
              PROC Main() Activate() RETURN",
             true,
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut session = Mir6502Trace::new(Default::default());
             generate_output_with_trace(
                 &input,

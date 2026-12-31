@@ -374,7 +374,8 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     })
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_interior_measurement_agrees_with_independent_link() {
     use crate::mir6502::selection::planning::Policy;
     let src = "BYTE left=$0685,right=$0686,source=$0694
@@ -422,7 +423,8 @@ fn standalone_interior_measurement_agrees_with_independent_link() {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_local_failure_preserves_prior_version_and_sibling_blocks() {
     use crate::mir6502::selection::planning::Policy;
     let src = "BYTE src=$0681,dst=$0682

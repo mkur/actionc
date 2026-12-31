@@ -35,7 +35,7 @@ impl Drop for Work {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn modern_public_profiles_compile_imported_dimensions_and_includes_in_both_line_endings() {
     let work = Work::new();
     for crlf in [false, true] {
@@ -46,7 +46,7 @@ fn modern_public_profiles_compile_imported_dimensions_and_includes_in_both_line_
         );
         work.write("arrays.inc","CARD ARRAY grid(Limits.Rows,Limits.Columns)\nTYPE Tile=[BYTE tag CARD ARRAY pixels(2,3)]\nTile image\n",crlf);
         let path=work.write("main.act","MODULE App\nUSE Limits\nINCLUDE \"arrays.inc\"\nPROC Main()\n  BYTE row,column\n  row=2 column=128\n  grid(row,column)=42\n  image.pixels(1,2)=grid(row,column)\nRETURN\nENDMODULE\n",crlf);
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
             }

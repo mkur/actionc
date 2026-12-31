@@ -256,7 +256,7 @@ fn example() -> (crate::nir::NirProgram, Mir6502Config) {
     )
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_exports_only_surviving_choice() {
     let (n, cfg) = example();
     let (mut run, _) = capture(&n, &cfg, 0x41c7);
@@ -278,7 +278,7 @@ fn standalone_early_placement_exports_only_surviving_choice() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_requires_a_current_checkpoint() {
     let (n, config) = example();
     let (run, _) = capture(&n, &config, 0x41c7);
@@ -335,17 +335,17 @@ fn standalone_early_placement_dependencies() {
     });
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_initial_zp_one_continuation_and_clean_recovery() {
     check_recovery(false, false);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_ordered_one_continuation_and_clean_recovery() {
     check_recovery(true, false);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_one_continuation_and_clean_recovery() {
     check_recovery(true, true);
 }
@@ -425,7 +425,7 @@ fn standalone_initial_zp_full_requests() {
     });
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_initial_zp_only_for_the_qualified_preset() {
     use crate::compiler::OptimizationGoal;
     use mir::parameter_homes::initial::eligible;
@@ -446,7 +446,7 @@ fn standalone_initial_zp_only_for_the_qualified_preset() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_helper_recovery() {
     let n = super::transaction_tests::source(
         "CARD w=$700,v=$702,out=$704,answer=$706

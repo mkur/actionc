@@ -24,7 +24,7 @@ impl Drop for Source {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_q4_12_imports_and_all_functions_compile_in_all_modes_and_runtimes() {
     for (import, alias) in [("USE MATH.Q4_12", "Q4_12"), ("USE MATH.Q4_12 AS Q", "Q")] {
         let source = Source::new(&format!(
@@ -40,7 +40,7 @@ fn fixed_q4_12_imports_and_all_functions_compile_in_all_modes_and_runtimes() {
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 compile_file(
                     &source.0,
                     &CompileOptions::for_mode(mode).with_runtime(runtime),

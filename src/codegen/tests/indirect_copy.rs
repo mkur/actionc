@@ -87,7 +87,7 @@ fn scalar_slot_copy_stages_indirect_source_before_overwriting_its_pointer() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn record_field_arithmetic_preserves_materialized_word_pointer() {
     use crate::compiler::{CompileMode, CompileOptions, compile_file};
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -97,7 +97,7 @@ fn record_field_arithmetic_preserves_materialized_word_pointer() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

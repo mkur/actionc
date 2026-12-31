@@ -224,7 +224,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_bound_owner_keeps_phase_and_home_contexts_separate() {
         use crate::mir6502::{
             selection::{persistent::Strategy, planning::Policy},

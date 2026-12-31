@@ -238,7 +238,8 @@ pub(in crate::mir6502) fn assign_with(
     })
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_ordered_inventory_excludes_fixed_split_and_late_spills() {
     let nir = mir::selection::transaction_tests::source(
         "BYTE cell=$E1 CARD FUNC Add(CARD x) RETURN(x+1) PROC Main() cell=Add(3) RETURN",

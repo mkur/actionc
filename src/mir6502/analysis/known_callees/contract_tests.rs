@@ -211,7 +211,7 @@ fn indexed_writer_resolves_each_base_in_its_own_caller() {
     check(&p, true);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_reads_replace_equivalent_edges_and_record_absence() {
     let a = RoutineId(7);
     let b = RoutineId(5);
@@ -243,7 +243,7 @@ fn check_change(before: &MirProgram, after: &MirProgram) -> census::Work {
     work
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_diamond_propagates_changed_answers_once() {
     let mut p = program(vec![
         routine(7, vec![], MirTerminator::Return),
@@ -268,7 +268,7 @@ fn standalone_callee_diamond_propagates_changed_answers_once() {
     assert_eq!(check_change(&p,&next).dependency,3);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_redirect_replaces_the_read_even_for_equal_exits() {
     let p = program(vec![routine(0,vec![],MirTerminator::Return),
         routine(1,vec![],MirTerminator::Return),routine(2,vec![call(0)],MirTerminator::Return)],vec![]);
@@ -282,7 +282,7 @@ fn standalone_callee_redirect_replaces_the_read_even_for_equal_exits() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_rebuilds_on_cycles_missing_inputs_and_policy_changes() {
     let p = program(vec![routine(0, vec![call(1)], MirTerminator::Return),
         routine(1,vec![],MirTerminator::Return)], vec![]);
@@ -321,7 +321,7 @@ fn standalone_callee_rebuilds_on_cycles_missing_inputs_and_policy_changes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_open_edges_never_supply_a_positive_proof() {
     let mut indirect = call(0);
     if let MirOp::Call { target, .. } = &mut indirect {
@@ -338,7 +338,7 @@ fn standalone_callee_open_edges_never_supply_a_positive_proof() {
     assert!(!facts.get(RoutineId(1)).unwrap().preserves.x);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_one_changed_return_keeps_memory_but_breaks_the_old_register_proof() {
     use crate::mir6502::ir::{MirCond, MirEdge, MirFlagTest};
     let mut leaf = routine(0, vec![], MirTerminator::Branch {

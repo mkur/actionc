@@ -5,7 +5,7 @@ use actionc::{
 };
 use std::{collections::BTreeMap, path::PathBuf};
 
-#[test]
+#[atari_test::case]
 fn home_value_invalidation_source_controls_have_stable_images_and_real_word_snapshots_standalone() {
     check_home_value_invalidation_source_controls_have_stable_images_and_real_word_snapshots(&[Runtime::Standalone]);
 }

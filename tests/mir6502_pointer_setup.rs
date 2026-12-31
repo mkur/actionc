@@ -17,12 +17,12 @@ fn nir(text: &str) -> actionc::nir::NirProgram {
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn pointer_candidates_keep_exact_outcomes_and_trace_off_on_outputs_with_lf_crlf() {
     let lf = include_str!("../fixtures/runtime/pointer_setup_bounds.act").replace("\r\n", "\n");
     let mut applied = 0;
     let mut rejected = 0;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut reference = None;
             for text in [lf.clone(), lf.replace('\n', "\r\n")] {

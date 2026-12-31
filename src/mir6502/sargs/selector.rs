@@ -304,14 +304,14 @@ PROC Receive(BYTE a CARD b BYTE c,d) out=a+d RETURN
 PROC Second(BYTE a CARD b BYTE c,d,e) out=a+e RETURN
 PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
 
-    #[test]
+    #[atari_test::case]
     fn sargs_bound_group_uses_only_the_selected_direct_owners() {
         let t = Trace::disabled();
         let config = Mir6502Config {
             enable_unrolled_sargs: false,
             ..Mir6502Config::optimized()
         };
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             let input = LateProgram::new(program(TWO, runtime), 0x3000);
             let map = input
                 .view()
@@ -358,7 +358,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
     }
 
     fn test_case(source: &str, count: usize) {
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             test_runtime(source, count, runtime);
         }
     }
@@ -401,13 +401,13 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         assert!(!replay(input.program(), p, &map, &config));
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_one_and_two_entries_retire_only_the_generic_body() {
         test_case(SOURCE, 1);
         test_case(TWO, 2);
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_four_loops_save_one_byte_and_five_keep_the_helper() {
         for count in [4, 5] {
             let mut source = String::from("BYTE out=$900\n");
@@ -422,7 +422,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_untracked_history_and_missing_proof_preserve_the_input() {
         let t = Trace::disabled();
         for tracked in [false, true] {
@@ -449,7 +449,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_an_interior_assembly_reference_pins_the_helper() {
         let t = Trace::disabled();
         let mut p = program(SOURCE, Runtime::Standalone);
@@ -480,7 +480,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         assert!(matches!(group(&p, &t), Err("pinned-or-unbound")));
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_a_staged_byte_read_blocks_only_direct_stores() {
         for observation in [false, true] {
             let source = if observation {
@@ -533,7 +533,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_failed_preservation_keeps_the_measured_generic_image() {
         use crate::mir6502::{
             late_cleanup::preservation::Family,
@@ -564,7 +564,7 @@ PROC Main() Receive(1,2,3,4) Second(1,2,3,4,5) RETURN";
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_joint_selection_and_fallback_measure_one_plan_and_recheck_observers() {
         use crate::mir6502::trace::{Mir6502Trace, TraceOptions};
         let source = "BYTE out=$900
@@ -572,7 +572,7 @@ PROC Receive(BYTE a,b,c,d,e) out=a+e RETURN
 BYTE FUNC Value() RETURN (out)
 PROC Reader() out=Value()+1 RETURN
 PROC Main() Receive(1,2,3,4,5) Reader() RETURN";
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             for blocked in [false, true] {
                 let p = if blocked {
                     let with_read = source

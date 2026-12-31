@@ -114,7 +114,7 @@ fn run(n: &crate::nir::NirProgram, control: bool) -> (MirProgram, Trace) {
     (image.clone(), trace)
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_branch_caller() {
     let n = control_input();
     let (control, _) = run(&n, true);
@@ -158,7 +158,7 @@ fn standalone_callee_first_branch_caller() {
     assert!(valid(before));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_branch_conflicts() {
     for (body, call, writer) in [
         (
@@ -189,7 +189,7 @@ fn standalone_callee_first_branch_conflicts() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_branch_recovery() {
     let input = control_input();
     let cfg = Mir6502Config::optimized();

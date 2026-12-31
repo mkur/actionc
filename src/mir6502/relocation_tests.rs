@@ -35,7 +35,7 @@ fn rebased_indexed_arrays_execute_at_the_new_address() {
     check_rebased_indexed_arrays(crate::runtime::Runtime::ActionCart);
 }
 
-#[test]
+#[atari_test::case]
 fn rebased_indexed_arrays_execute_at_the_new_address_standalone() {
     check_rebased_indexed_arrays(crate::runtime::Runtime::Standalone);
 }

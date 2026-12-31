@@ -51,7 +51,8 @@ impl Reservations {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_mandatory_reservations_exclude_split_pairs_and_fixed_lanes() {
     let mut r = Reservations::default();
     let id = RoutineId(0);
@@ -111,7 +112,8 @@ pub(super) fn with_assignment(p: &MirProgram, replace: Option<&MirRoutine>) -> O
     peak(&calls, &demand)
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_peak_demand_counts_nested_and_sequential_calls() {
     let n = crate::mir6502::selection::transaction_tests::source(
         "BYTE x=$0600

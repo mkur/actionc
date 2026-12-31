@@ -140,7 +140,8 @@ pub(super) fn exit_facts_preserved(
             .all(|&r| !a.preserves_register(r) || b.preserves_register(r))
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_callee_late_evidence_ends_at_restoration() {
     use super::{
         selection::{

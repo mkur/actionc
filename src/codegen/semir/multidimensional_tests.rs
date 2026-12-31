@@ -11,7 +11,7 @@ fn outputs(source: &str) -> Vec<(String, crate::codegen::CodegenOutput)> {
     )
 }
 
-#[test]
+#[atari_test::case]
 fn multidimensional_execution_rectangles_rank_three_and_widened_byte_coordinates() {
     let source = "BYTE row,column,depth CARD ARRAY grid(3,129) BYTE ARRAY volume(2,3,5) CARD observed=$0600,neighbor=$0602 CARD POINTER flat BYTE POINTER bytes BYTE voxel=$0606,otherVoxel=$0607 \
         PROC Main() row=2 column=128 grid(row,column)=$1234 grid(row,column)==+1 \
@@ -23,7 +23,7 @@ fn multidimensional_execution_rectangles_rank_three_and_widened_byte_coordinates
     }
 }
 
-#[test]
+#[atari_test::case]
 fn multidimensional_execution_inline_fields_capture_coordinates_and_compound_rhs() {
     let source = "TYPE Tile=[BYTE tag CARD ARRAY pixels(2,129)] Tile first=$5001,second=$5801 Tile POINTER p \
         BYTE calls=$0600 CARD observed=$0602,guard=$0604 \
@@ -41,7 +41,7 @@ fn multidimensional_execution_inline_fields_capture_coordinates_and_compound_rhs
     }
 }
 
-#[test]
+#[atari_test::case]
 fn multidimensional_execution_partials_zero_fill_and_static_addresses() {
     let source = "CARD ARRAY grid(2,3)=[1 2 3 4] CARD POINTER p=[@grid(1,2)] \
         CARD observed=$0600,tail=$0602,localTail=$0604 \
@@ -52,7 +52,7 @@ fn multidimensional_execution_partials_zero_fill_and_static_addresses() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn multidimensional_execution_descriptor_rebinding_preserves_declared_shape() {
     let source = "CARD ARRAY grid(2,3)=[1 2 3 4 5 6],other(3,2)=[10 20 30 40 50 60] \
         CARD observed=$0600,updated=$0602 CARD POINTER p \
@@ -64,7 +64,7 @@ fn multidimensional_execution_descriptor_rebinding_preserves_declared_shape() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn multidimensional_execution_mutable_byte_wide_and_record_arrays() {
     let source = "TYPE Item=[BYTE tag CARD number] Item ARRAY items(2,3),replacement(3,2) \
         BYTE ARRAY bytes(2,3)=[7],newBytes(3,2)=[9] LONGINT ARRAY wide(2,3)=[-7],newWide(3,2)=[-9] \
@@ -85,7 +85,7 @@ fn multidimensional_execution_mutable_byte_wide_and_record_arrays() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn multidimensional_execution_incremental_word_indexes_match_flat_reads() {
     // A direct flat read makes the word counter eligible for the conservative
     // 6502 promotion tier. Shaped reads then exercise the new ADDRESS recurrence.

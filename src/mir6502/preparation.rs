@@ -519,13 +519,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn checkpoint_resume_reproduces_final_output_without_an_upstream_search() {
         let n = nir("CARD FUNC Echo(CARD x) x==+1 RETURN(x)");
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let config = Mir6502Config {
                 enable_parameter_home_selection: true,
                 enable_placement_consolidation: runtime == crate::runtime::Runtime::ActionCart,
@@ -624,7 +621,7 @@ mod planned {
     use crate::mir6502::{self as mir, Mir6502Config, trace::Trace};
     use crate::runtime::Runtime;
 
-    #[test]
+    #[atari_test::case]
     fn standalone_budget_bounds_actual_entries_across_nested_requests() {
         for sites in [0, 1, 3, 32] {
             let code = if sites == 0 { "PROC Main() RETURN".into() } else {
@@ -653,7 +650,7 @@ mod planned {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_final_image_carries_only_the_winning_verification() {
         use mir::pre_emission::VERIFICATIONS;
         use mir::{FinalImage, LateProgram, MirPhase};
@@ -694,7 +691,7 @@ mod planned {
         assert_eq!(prepared, mir::phase_diagnostics("pre-emission", errors));
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_preparation_matches_checked_ordinary_artifact() {
         let source = include_str!("../../docs/benchmarks/6502-selection-and-layout/forward.act").replace("\r\n","\n");
         let ast=crate::parser::parse(&crate::lexer::tokenize(&source).unwrap()).unwrap();

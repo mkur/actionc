@@ -93,7 +93,8 @@ impl Pool {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_program_pool_all_byte_positions() {
     for b in 0..=u8::MAX {
         let mut pool = Pool::default();
@@ -103,7 +104,8 @@ fn standalone_program_pool_all_byte_positions() {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_program_pool_keeps_known_bytes_after_an_opaque_block() {
     let n = crate::mir6502::selection::transaction_tests::source(
         "PROC Opaque() [$02] RETURN

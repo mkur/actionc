@@ -354,7 +354,7 @@ fn listing_variants_share_one_mads_compatible_assembly_syntax() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn storage_rows_and_runtime_names_are_consistent_across_modes() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/listing/mads_storage_runtime.act");
@@ -363,7 +363,7 @@ fn storage_rows_and_runtime_names_are_consistent_across_modes() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 &fixture,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -471,7 +471,7 @@ fn storage_rows_and_runtime_names_are_consistent_across_modes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn user_names_follow_declarations_in_every_mode_and_runtime() {
     for (fixture, scope) in [("mads_user_names", ""), ("mads_module_names", "DrawDemo_")] {
         let path =
@@ -481,7 +481,7 @@ fn user_names_follow_declarations_in_every_mode_and_runtime() {
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let compiled =
                     compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime))
                         .unwrap_or_else(|error| panic!("{fixture}/{mode:?}/{runtime:?}: {error}"));
@@ -535,12 +535,12 @@ fn user_names_follow_declarations_in_every_mode_and_runtime() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn lexical_names_keep_spelling_and_distinct_scopes() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/listing/mads_lexical_names.act");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled =
                 compile_file(&path, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
             let listing = compiled.source_listing();

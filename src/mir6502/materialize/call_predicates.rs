@@ -296,7 +296,7 @@ pub(super) fn carry_predicate_into_abi(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
+    #[atari_test::case]
     fn standalone_structural_predicate_preserves_physical_sources() {
         let mut p = crate::mir6502::analysis::call_predicates::tests::program();
         let checks = Default::default();
@@ -306,13 +306,10 @@ mod tests {
         assert_eq!(plan(&mut p, 0x3000, &trace, &checks).unwrap(), 0);
     }
 
-    #[test]
+    #[atari_test::case]
     fn call_predicate_abi_selection_removes_all_argument_spills() {
         let p = crate::mir6502::analysis::call_predicates::tests::program();
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let mut on = Mir6502Config::optimized();
             on.enable_small_leaf_inlining = false;
             use crate::mir6502::selection::{Driver, Family};
@@ -352,7 +349,7 @@ mod tests {
             );
         }
     }
-    #[test]
+    #[atari_test::case]
     fn call_predicate_selection_removes_word_spills_with_bounded_final_cost() {
         let p = crate::mir6502::analysis::call_predicates::tests::program();
         let mut on = Mir6502Config::optimized();
@@ -360,10 +357,7 @@ mod tests {
         on.enable_call_predicate_abi = false;
         let mut off = on.clone();
         off.enable_call_predicate_arguments = false;
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let baseline = crate::mir6502::materialize_program_with_origin_and_runtime(
                 p.clone(),
                 &off,

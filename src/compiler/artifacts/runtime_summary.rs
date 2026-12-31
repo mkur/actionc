@@ -142,14 +142,14 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn summary_includes_transitive_helpers_and_resident_storage_in_every_mode() {
         for mode in [
             CompileMode::Compatibility,
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let mut previous = None;
                 for origin in [0x3000, 0x41C7] {
                     let output = compile(mode, runtime, origin);

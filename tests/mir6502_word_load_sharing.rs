@@ -4,7 +4,7 @@ use actionc::{
     mir6502::{self, Mir6502Config},
 };
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_defaults_and_master_peephole_gate() {
     assert!(!Mir6502Config::default().enable_word_load_sharing);
     assert!(Mir6502Config::optimized().enable_word_load_sharing);
@@ -20,7 +20,7 @@ fn word_load_sharing_defaults_and_master_peephole_gate() {
         &actionc::semantic::ir::lower_program(&loaded.program, &model),
     ))
     .unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let config = Mir6502Config {
             enable_peepholes: false,
             ..Mir6502Config::optimized()
@@ -103,7 +103,7 @@ fn word_load_sharing_mads_listings_relocate_with_lf_and_crlf() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinations() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     // Keep source homes fixed so both direct-word copy sites reach this pass.
@@ -135,7 +135,7 @@ fn word_load_sharing_disabled_matches_baseline_and_enabled_shares_both_destinati
         .unwrap();
         let semir = actionc::semantic::ir::lower_program(&loaded.program, &model);
         let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&semir)).unwrap();
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in origins.iter().copied() {
                 let p = mir6502::materialize_program_with_origin_and_runtime(
                     mir6502::lower_program(&nir).unwrap(),

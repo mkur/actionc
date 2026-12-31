@@ -2,14 +2,14 @@ use super::*;
 use crate::mir6502::analysis::known_callees::{MirAcyclicEntryAnalysis, MirCalleeEntryStage, MirKnownCalleeSummaries, MirKnownMemoryWrites};
 use crate::mir6502::parameter_homes::ResidenceCalls;
 
-#[test]
+#[atari_test::case]
 fn sargs_entry_composes_all_lanes_and_normal_writes_without_erasing_full_effects() {
     let source = "BYTE out0=$900 CARD out1=$901 BYTE out2=$903,out3=$904
 PROC Capture(BYTE a CARD word BYTE c,d) out0=a out1=word out2=c out3=d RETURN
 PROC Middle() Capture(1,$2345,6,7) RETURN
 CARD FUNC Hold(CARD keep) Middle() RETURN(keep)
 PROC Main() RETURN";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = super::tests::program(source, runtime);
         let capture = p.routines.iter().find(|r| r.name == "Capture").unwrap();
         let middle = p.routines.iter().find(|r| r.name == "Middle").unwrap();

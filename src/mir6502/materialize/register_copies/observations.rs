@@ -104,7 +104,7 @@ impl Physical for Audit<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
+    #[atari_test::case]
     fn standalone_validation_detects_missing_negative_address_and_classification() {
         let mut map = MirPhysicalMemory::default();
         let id = RoutineId(0);

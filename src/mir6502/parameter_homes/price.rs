@@ -71,7 +71,8 @@ pub(super) fn estimate(input: &MirProgram, actual: &MirRoutine, candidate: &MirR
     result
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_price_separates_bytes_cycles_and_unavailable_transfers() {
     use MirReg::*;
     let reg = |r| Some(MirParamLane::Reg(r));
@@ -106,7 +107,8 @@ pub(super) fn prefer(a: Saving, b: Saving, pressure: Option<(usize, usize)>) -> 
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_estimated_order_declines_incomparable_forms() {
     let a = Saving {
         bytes: 2,

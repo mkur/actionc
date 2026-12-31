@@ -442,7 +442,7 @@ mod tests {
     use super::*;
     use crate::runtime::Runtime;
 
-    #[test]
+    #[atari_test::case]
     fn provider_entries_distinguish_covered_calls_from_other_entrances() {
         let mut p = super::super::tests::program(
             "PROC Capture(BYTE a,b,c,d,e) RETURN PROC Main() Capture(1,2,3,4,5) RETURN",
@@ -494,11 +494,11 @@ mod tests {
         assert_eq!(results.len(), 2);
         assert_ne!(results[0], results[1]);
     }
-    #[test]
+    #[atari_test::case]
     fn provider_projection_scopes_scratch_to_the_reviewed_consumer() {
         let source = "
     PROC Main() MoveBlock($A0,$702,5) RETURN";
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let p = super::super::tests::program(source, runtime);
             let entries = Entries::collect(&p);
             let op = entries.calls[0].op;
@@ -537,9 +537,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn provider_capture_without_a_declaration_has_no_read_bound() {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut p = super::super::tests::program(
                 "PROC Many(BYTE a,b,c,d,e) RETURN PROC Main() Many(1,2,3,4,5) RETURN",
                 runtime,
@@ -552,9 +552,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn provider_capture_requires_all_sites_and_preserves_every_abi_lane() {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for n in [5, 8, 12, 13, 14, 96] {
                 let args = (0..n)
                     .map(|i| format!("arg{i}"))
@@ -583,10 +583,10 @@ mod tests {
             }
         }
     }
-    #[test]
+    #[atari_test::case]
     fn provider_cio_work_requires_every_entrance_to_the_shared_descriptor() {
         let source = "PROC Main() Graphics(8) Plot(2,3) DrawTo(3,4) SetColor(2,3,4) RETURN";
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let p = super::super::tests::program(source, runtime);
             let mut entries = Entries::collect(&p);
             assert_eq!(entries.calls.len(), 4);
@@ -640,9 +640,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn provider_sound_requires_a_supported_voice_at_every_call() {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for voice in ["3", "4", "unknown"] {
                 let p = super::super::tests::program(
                     &format!(

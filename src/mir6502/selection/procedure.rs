@@ -134,7 +134,8 @@ impl Plan {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_planner_needs_only_verified_input() {
     let n = super::transaction_tests::source(
         "BYTE index=$E0,result=$0680
@@ -154,7 +155,8 @@ fn standalone_planner_needs_only_verified_input() {
     assert!(Plan::collect(&input, false).captures.is_empty());
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_copy_edges_keep_the_body_after_the_last_direct_call() {
     let n = super::transaction_tests::source(
         "BYTE x=$0600

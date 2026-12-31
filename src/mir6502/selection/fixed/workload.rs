@@ -348,7 +348,7 @@ pub(in crate::mir6502) fn application_inputs(
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_sargs_relinks_both_entries_and_preserves_later_helpers() {
     use mir::late_cleanup::preservation::Family as Late;
 
@@ -393,7 +393,7 @@ fn standalone_sargs_relinks_both_entries_and_preserves_later_helpers() {
     assert_eq!(selected, fresh);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_fixed_recompute_trials_without_a_journal() {
     let n = super::super::transaction_tests::source(
         "BYTE input=$0680,observed=$0690
@@ -518,7 +518,7 @@ fn ordered_replay(input: &NirProgram, cfg: &Mir6502Config, origin: u16, callee_f
     assert!(control == actual, "changed code, maps, relocations or listing");
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_ordered_fixed_inputs() {
     let input = super::super::transaction_tests::source(
         "BYTE input=$600,output=$601 INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
@@ -536,7 +536,7 @@ fn standalone_ordered_fixed_workloads() {
     });
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_fixed_inputs() {
     let input = super::super::transaction_tests::source(
         "BYTE output=$680 PROC Save(BYTE a) output=a+1 RETURN
@@ -556,7 +556,7 @@ fn standalone_callee_first_fixed_workloads() {
     });
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_fixed_helper_inputs() {
     let input = super::super::transaction_tests::source(
         "CARD w=$700,v=$702,out=$704,answer=$706

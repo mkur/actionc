@@ -119,7 +119,8 @@ pub(super) fn estimate(
     })
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_inline_reserves_growth_per_group() {
     let n = crate::mir6502::selection::transaction_tests::source(
         "BYTE input=$600,output=$601

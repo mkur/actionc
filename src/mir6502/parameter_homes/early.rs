@@ -100,7 +100,7 @@ pub(in crate::mir6502) fn dependencies(
     })
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_removed_capture_remains_a_write() {
     let n = crate::mir6502::selection::transaction_tests::source(
         "BYTE out=$600 PROC Take(BYTE x) out=x RETURN PROC Main() Take(2) RETURN",
@@ -133,7 +133,7 @@ fn standalone_early_placement_removed_capture_remains_a_write() {
     assert!(cross_call::resumed_captures(&p).is_empty());
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_missing_observer_is_unknown() {
     let n = crate::mir6502::selection::transaction_tests::source(
         "PROC Probe=*()\nASM\n lda $0680\n rts\nENDASM\nPROC Main() Probe() RETURN",

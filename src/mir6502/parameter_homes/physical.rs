@@ -725,7 +725,7 @@ fn numeric_base(p: &MirProgram, mem: &MirMem) -> Option<u16> {
 mod tests {
     use super::*;
 
-    #[test]
+    #[atari_test::case]
     fn provider_named_homes_keep_buffers_and_independent_machine_observations() {
         use crate::mir6502::{Mir6502Config, lower_program, materialize_program_with_origin_and_runtime};
         use crate::runtime::Runtime;
@@ -744,7 +744,7 @@ mod tests {
             let model = crate::semantic::analyze(&ast).unwrap();
             let nir = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
             let nir = crate::nir::optimize_program(&nir).unwrap();
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let p = materialize_program_with_origin_and_runtime(
                     lower_program(&nir).unwrap(), &Mir6502Config::optimized(), 0x3000, runtime,
                 ).unwrap();
@@ -760,7 +760,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn selected_sargs_only_exposes_argument_inputs_in_both_runtimes() {
         use crate::mir6502::{Mir6502Config, lower_program, materialize_program_with_origin_and_runtime};
         use crate::runtime::Runtime;
@@ -769,7 +769,7 @@ mod tests {
         let ast = crate::parser::parse(&crate::lexer::tokenize(source).unwrap()).unwrap();
         let model = crate::semantic::analyze(&ast).unwrap();
         let nir = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut p = materialize_program_with_origin_and_runtime(
                 lower_program(&nir).unwrap(), &Mir6502Config::default(), 0x3000, runtime,
             ).unwrap();
@@ -854,7 +854,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_initial_zp_resolves_indexed_inline_local_arrays() {
         let n = crate::mir6502::selection::transaction_tests::source(
             "BYTE k=$600 PROC Main() BYTE ARRAY data(16) data(k)=k RETURN",
@@ -894,7 +894,7 @@ mod tests {
         assert!(!indirect_subtraction::writes_home_pointee(r, &r.blocks[0].ops[1]));
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_initial_zp_resolves_retained_index_width_wrap_and_aliases() {
         let n = crate::mir6502::selection::transaction_tests::source(
             "BYTE ARRAY data(16) PROC Main() data(0)=1 RETURN",

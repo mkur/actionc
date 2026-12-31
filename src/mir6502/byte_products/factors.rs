@@ -284,7 +284,7 @@ mod tests {
     use super::*;
     use crate::mir6502::{materialize, runtime};
 
-    #[test]
+    #[atari_test::case]
     fn binding_literal_and_immediate_must_agree() {
         let helper = MirRuntimeHelper::MulByteShiftAdd { shift: 3 };
         let factor = MirMulFactor {
@@ -306,10 +306,7 @@ mod tests {
             Some(factor)
         ));
 
-        for provider in [
-            crate::runtime::Runtime::Standalone,
-            crate::runtime::Runtime::ActionCart,
-        ] {
+        for provider in atari_test::runtimes!(crate::runtime::Runtime).into_iter().rev() {
             let mut program = MirProgram {
                 routines: vec![],
                 globals: vec![],

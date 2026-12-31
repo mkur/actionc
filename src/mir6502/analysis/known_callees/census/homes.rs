@@ -41,7 +41,7 @@ pub(in crate::mir6502) fn record(p: &MirProgram, origin: u16, stage: Stage) {
     });
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_persistent_census_separates_origins_stages_and_backing() {
     use crate::mir6502::{lower_program, selection::transaction_tests::source};
     let mut p = lower_program(&source("BYTE x=$0600 PROC Main() x=1 RETURN")).unwrap();

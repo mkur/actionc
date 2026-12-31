@@ -7,7 +7,7 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
     nir_mode(source, true)
 }
 
-#[test]
+#[atari_test::case]
 fn paged_array_residence_is_independent_of_index_bounds_and_address_reuse() {
     use actionc::codegen::CodegenSymbolScope;
 
@@ -41,7 +41,7 @@ fn paged_array_residence_is_independent_of_index_bounds_and_address_reuse() {
         ("different index in the callee", changed_index, false),
     ] {
         let program = nir(&source);
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output =
                 mir6502::generate_output_with_config_and_runtime(&program, 0x2c00, &config, runtime)
                     .unwrap();
@@ -238,10 +238,13 @@ fn zp_home_lifetimes_default_and_parent_gates_match_explicit_selection() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn loop_carried_spills_join_the_existing_placement_trial() {
     let lf = include_str!("../fixtures/runtime/cross_call_spills.act").replace("\r\n", "\n");
     for (runtime, origin) in [(Runtime::ActionCart, 0x3000), (Runtime::Standalone, 0x41c7)] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let mut image = None;
         for source in [lf.clone(), lf.replace('\n', "\r\n")] {
             let n = nir(&source);
@@ -394,10 +397,13 @@ fn object_storage_missing_numeric_inventory_keeps_independent_callers() {
     assert_eq!(trace.manifest()["work"]["cross_call_home_trials"], 1);
 }
 
-#[test]
+#[atari_test::case]
 fn ordinary_call_baseline_has_inline_homes_and_stable_artifacts() {
     let lf = include_str!("../fixtures/runtime/cross_call_homes.act").replace("\r\n", "\n");
     for (runtime, origin) in [(Runtime::ActionCart, 0x3000), (Runtime::Standalone, 0x41c7)] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let mut expected: Option<actionc::codegen::CodegenOutput> = None;
         for source in [lf.clone(), lf.replace('\n', "\r\n")] {
             let n = nir(&source);
@@ -452,10 +458,13 @@ fn ordinary_call_baseline_has_inline_homes_and_stable_artifacts() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn parameter_residence_saves_final_bytes_in_one_bounded_trial() {
     let n = nir(&include_str!("../fixtures/runtime/cross_call_homes.act").replace("\r\n", "\n"));
     for (runtime, origin) in [(Runtime::ActionCart, 0x3000), (Runtime::Standalone, 0x41c7)] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let mut config = Mir6502Config {
             enable_small_leaf_inlining: false,
             enable_cross_call_home_selection: false,
@@ -520,7 +529,7 @@ fn parameter_residence_saves_final_bytes_in_one_bounded_trial() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn contracted_arithmetic_keeps_caller_parameters_in_zero_page() {
     let n = nir("CARD w=$700,v=$702,out=$704 BYTE a=$710,b=$711
         CARD FUNC Product(CARD keep) out=a*b RETURN(keep+1)
@@ -528,7 +537,7 @@ fn contracted_arithmetic_keeps_caller_parameters_in_zero_page() {
         CARD FUNC Shift(CARD keep) out=w RSH b RETURN(keep+1)
         CARD FUNC Caller(CARD x,y) RETURN(Product(x)+x+y)");
     let config = Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config, runtime).unwrap();
         for routine in ["Product", "Quotient", "Shift", "Caller"] {
             let home = output.map.storage_symbols.iter().find(|s|
@@ -1172,7 +1181,7 @@ fn forwarded_numeric_destination_protects_the_original_inline_home() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn block_local_spill_placement_follows_the_value_at_the_call() {
     use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
 
@@ -1185,6 +1194,9 @@ fn block_local_spill_placement_follows_the_value_at_the_call() {
         (Runtime::Standalone, OptimizationGoal::Balanced, false),
         (Runtime::Standalone, OptimizationGoal::Size, true),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let options = CompileOptions::for_mode(CompileMode::Mir6502)
             .with_runtime(runtime)
             .with_optimization_goal(goal)
@@ -1209,13 +1221,13 @@ fn block_local_spill_placement_follows_the_value_at_the_call() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn allocator_keeps_alloc_and_free_homes_with_printf_linked() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures/runtime/allocate_word_load_sharing.act");
     let loaded = actionc::includes::load_program_with_expanded_source(&path).unwrap();
     let program = nir(&loaded.source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for default_error_vector in [false, true] {
             let config = Mir6502Config { default_error_vector, ..Mir6502Config::optimized() };
             let output = mir6502::generate_output_with_config_and_runtime(&program, 0x3000, &config, runtime).unwrap();
@@ -1233,7 +1245,7 @@ fn allocator_keeps_alloc_and_free_homes_with_printf_linked() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn allocator_init_requires_proven_heap_and_list_destinations() {
     use actionc::codegen::CodegenSymbolScope;
 
@@ -1249,7 +1261,7 @@ fn allocator_init_requires_proven_heap_and_list_destinations() {
         let program = nir(&format!(
             "{allocate}\nBYTE done=$0600\n{other_routine}\nPROC Main()\n  {setup}\n  MemHi=$7800\n  AllocInit(0)\n  done=$A5\n  DO OD\nRETURN\n{tail}\n"
         ));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = mir6502::generate_output_with_config_and_runtime(
                 &program,
                 0x3000,

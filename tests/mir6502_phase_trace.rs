@@ -15,7 +15,7 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
     .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_sargs_checks_the_current_assembly_review_and_its_reads() {
     let leaf = ";@actionc reviewed-6502 7862b9362f71c385
 ;@actionc reads-only none
@@ -95,7 +95,7 @@ ENDASM";
     run(leaf, "target=@Scale", "generic", "alternate-entry");
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_default_schedules_only_eligible_balanced_requests() {
     use actionc::compiler::OptimizationGoal;
 
@@ -137,7 +137,7 @@ fn standalone_default_schedules_only_eligible_balanced_requests() {
     check(&input, &config, "Established");
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_work_is_independent_of_trace_detail() {
     let input = nir(
         "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN",
@@ -206,13 +206,13 @@ fn standalone_work_is_independent_of_trace_detail() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn traced_generation_preserves_artifacts_and_captures_the_actual_final_mir() {
     let source =
         include_str!("../fixtures/runtime/checked_pointer_ranges.act").replace("\r\n", "\n");
     for source in [source.clone(), source.replace('\n', "\r\n")] {
         let input = nir(&source);
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut trace = Mir6502Trace::default();
             let mut final_mirs = Vec::new();
             for enabled in [false, true] {
@@ -342,13 +342,16 @@ fn linked_trial_config(runtime: Runtime) -> Mir6502Config {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_measurements_count_real_emissions_and_preserve_selection() {
     let source = include_str!("../fixtures/runtime/word_load_sharing.act").replace("\r\n", "\n");
     for (runtime, text) in [
         (Runtime::ActionCart, source.clone()),
         (Runtime::Standalone, source.replace('\n', "\r\n")),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let input = nir(&text);
         let config = linked_trial_config(runtime);
         let plain =
@@ -732,7 +735,7 @@ mod cli {
     fn manifest(path: &Path) -> Value {
         serde_json::from_slice(&fs::read(path.join("manifest.json")).unwrap()).unwrap()
     }
-    #[test]
+    #[atari_test::case]
     fn size_goal_publishes_the_same_outlined_artifact_with_filtered_and_truncated_traces() {
         use actionc::compiler::{OptimizationGoal, Runtime};
         use actionc::mir6502::{self, Mir6502Config};
@@ -748,7 +751,7 @@ mod cli {
             optimization_goal: OptimizationGoal::Size,
             ..Mir6502Config::optimized()
         };
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let expected = mir6502::generate_output_with_config_and_runtime(
                 &super::nir(source), 0x3000, &config, runtime,
             ).unwrap();
@@ -951,7 +954,7 @@ fn selected_artifact_ranges_and_homes_follow_acceptance_and_rollback() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn loop_layout_uses_one_finalization_and_selects_its_own_snapshot() {
     let input = nir("BYTE ARRAY flags(8192)=$8000
          CARD first=$0600, stride=$0602, k=$E4
@@ -959,7 +962,7 @@ fn loop_layout_uses_one_finalization_and_selects_its_own_snapshot() {
            k=first
            WHILE k<=8191 DO flags(k)=0 k==+stride OD
          RETURN");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |enabled, peepholes| {
             let config = Mir6502Config {
                 enable_loop_layout: enabled,
@@ -1027,11 +1030,11 @@ fn loop_layout_uses_one_finalization_and_selects_its_own_snapshot() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn register_reuse_reports_replayed_and_selected_sites_separately() {
     let source = include_str!("../fixtures/runtime/register_value_reuse.act").replace("\r\n", "\n");
     let input = nir(&source);
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let config = Mir6502Config {
             enable_register_value_reuse: true,
             enable_late_spill_pruning: true,
@@ -1076,7 +1079,7 @@ fn register_reuse_reports_replayed_and_selected_sites_separately() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn no_indexed_candidates_add_no_compiler_work() {
     let input = nir("BYTE n=$0600\nPROC Main() n==+1 RETURN");
     let run = |on| {
@@ -1104,7 +1107,7 @@ fn no_indexed_candidates_add_no_compiler_work() {
     assert_eq!(run(false), run(true));
 }
 
-#[test]
+#[atari_test::case]
 fn mixed_outline_trace_keeps_each_operation_and_assigns_the_call_only_once() {
     let source = include_str!("fixtures/outline_mixed.act");
     check_mixed_outline_trace(source);
@@ -1129,7 +1132,7 @@ fn check_mixed_outline_trace(source: &str) {
         optimization_goal: actionc::compiler::OptimizationGoal::Size,
         ..Mir6502Config::optimized()
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let expected =
             mir6502::generate_output_with_config_and_runtime(&n, 0x2c00, &cfg, runtime).unwrap();
         let copy = expected
@@ -1208,7 +1211,7 @@ fn check_mixed_outline_trace(source: &str) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_sharing_prices_explicit_jumps_and_eight_six_byte_copies() {
     let repeated = (0..8)
         .map(|n| format!("toByte=fromByte out={n} "))
@@ -1281,7 +1284,7 @@ fn bounded_sharing_prices_explicit_jumps_and_eight_six_byte_copies() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn scalar_windows_stop_after_sixteen_whole_operations() {
     let cfg = Mir6502Config {
         optimization_goal: actionc::compiler::OptimizationGoal::Size,
@@ -1328,14 +1331,14 @@ fn scalar_windows_stop_after_sixteen_whole_operations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn leaf_loop_selection_precedes_publication_in_each_checked_attempt() {
     let source = include_str!("../fixtures/runtime/leaf_loop_callers.act").replace("\r\n", "\n");
     let config = Mir6502Config {
         enable_small_leaf_inlining: false,
         ..Mir6502Config::optimized()
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut trace = Mir6502Trace::default();
         let mut image = None;
         for text in [source.clone(), source.replace('\n', "\r\n")] {
@@ -1391,7 +1394,7 @@ fn leaf_loop_selection_precedes_publication_in_each_checked_attempt() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
     let source = "TYPE Color=ENUM [Red=3 Blue=9]
         BYTE raw=$0600,result=$0601
@@ -1401,7 +1404,7 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
         PROC Main()
           IF Pick(raw)=Color.Red THEN result=5 FI
         RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let config = linked_trial_config(runtime);
         let mut reference = None;
         for text in [source.to_owned(), source.replace('\n', "\r\n")] {
@@ -1467,13 +1470,13 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_exit_trials_obey_existing_switches_and_linked_budgets() {
     use actionc::compiler::OptimizationGoal::{Balanced, Size, Speed};
     let input = nir("BYTE raw=$600,result=$601
         INLINE BYTE FUNC Pick(BYTE x) RETURN(x=3 OR x=9)
         PROC Main() IF Pick(raw)>0 THEN result=5 FI RETURN");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (inlining, peepholes, boolean, goal) in [
             (false, true, true, Balanced),
             (true, false, true, Balanced),
@@ -1527,7 +1530,7 @@ fn direct_exit_trials_obey_existing_switches_and_linked_budgets() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn disabling_peepholes_preserves_the_original_zero_test_before_emission() {
     // In this diagnostic configuration the backend leaves simple BoolValue
     // tests abstract. Check the same boundary as the branch fusion unit test.
@@ -1535,7 +1538,7 @@ fn disabling_peepholes_preserves_the_original_zero_test_before_emission() {
         "BYTE raw,result INLINE BYTE FUNC Pick(BYTE x) RETURN(x=3 OR x=9)
         PROC Main() IF Pick(raw)#0 THEN result=5 FI RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let run = |inline| {
             let config = Mir6502Config {
                 enable_peepholes: false,

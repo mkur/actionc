@@ -670,7 +670,8 @@ pub(in crate::mir6502) fn price_suffix(
     Some(delta)
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_symbolic_entry_includes_machine_context_and_owner() {
     let origin = 0x3000;
     let mir = super::tests::program(

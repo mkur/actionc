@@ -1013,12 +1013,12 @@ fn amiga_sample_builds_produce_relocatable_executables() {
     assert_eq!(count, 4);
 }
 
-#[test]
+#[atari_test::case]
 fn release_sample_builds_produce_valid_load_files() {
     run_build_matrix(BuildTier::Release);
 }
 
-#[test]
+#[atari_test::case]
 fn advertised_mir6502_sample_builds_produce_valid_load_files() {
     run_build_matrix(BuildTier::Experimental);
 }
@@ -1032,6 +1032,9 @@ fn run_build_matrix(tier: BuildTier) {
             continue;
         };
         for build in builds.iter().filter(|build| build.tier == tier) {
+            if atari_test::standalone_only!() && build.runtime != Runtime::Standalone {
+                continue;
+            }
             let description = build_description(spec.path, build);
             let mut options = CompileOptions::for_mode(build.mode).with_runtime(build.runtime);
             if let Some(origin) = build.origin {

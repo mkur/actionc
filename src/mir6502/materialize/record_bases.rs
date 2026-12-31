@@ -252,13 +252,10 @@ mod tests {
         })
         .unwrap()
     }
-    #[test]
+    #[atari_test::case]
     fn read_reuse_preserves_homes_and_unknown_field_write_fallbacks() {
         for raw in [false, true] {
-            for runtime in [
-                crate::runtime::Runtime::ActionCart,
-                crate::runtime::Runtime::Standalone,
-            ] {
+            for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
                 let input = fixture(raw);
                 let mut off = isolated_config();
                 off.enable_record_base_reuse = false;
@@ -305,12 +302,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn proven_data_writes_reuse_bases_and_keep_unbounded_parameters_generic() {
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let input = fixture(false);
             let mut reads = isolated_config();
             reads.enable_record_base_reuse = true;
@@ -346,13 +340,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn parameter_origins_require_complete_assignments_within_the_routine() {
         for raw in [false, true] {
-            for runtime in [
-                crate::runtime::Runtime::ActionCart,
-                crate::runtime::Runtime::Standalone,
-            ] {
+            for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
                 let input = fixture(raw);
                 let mut writes = isolated_config();
                 writes.enable_record_base_reuse = true;

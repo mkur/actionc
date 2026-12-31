@@ -1,7 +1,7 @@
 use super::array_execution_tests::{execute, outputs_with_options};
 use crate::semantic::SemanticOptions;
 
-#[test]
+#[atari_test::case]
 fn enum_values_casts_comparisons_and_case_execute_for_all_bytes() {
     let source = r#"
 TYPE Code=ENUM [LOW=0 MID=128 HIGH=255]
@@ -60,7 +60,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn enum_wide_and_signed_conversions_keep_all_representation_values_defined() {
     let source = r#"
 TYPE Code=ENUM [ZERO=0 HIGH=255]
@@ -142,7 +142,7 @@ fn enum_constant_materialization_preserves_defining_scope_under_shadowing() {
     assert_eq!(identities.len(), 2);
 }
 
-#[test]
+#[atari_test::case]
 fn enum_routines_and_indirect_results_execute_with_byte_abi() {
     let source = r#"
 TYPE E=ENUM [ZERO=0 TOP=255]
@@ -198,7 +198,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn enum_arrays_records_and_pointers_execute_without_neighbor_writes() {
     let source = r#"
 TYPE E=ENUM [OFF=0 ON=17]
@@ -253,7 +253,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn enum_modules_execute_after_selective_linking_and_keep_type_metadata() {
     use crate::includes::{ModuleLoadOptions, load_compilation_from_provider};
     use crate::source::{InMemorySourceProvider, SourceOrigin};
@@ -289,7 +289,7 @@ fn enum_modules_execute_after_selective_linking_and_keep_type_metadata() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn enum_array_pointer_cells_can_rebind_and_advance_without_enum_arithmetic() {
     let source = r#"
 TYPE E=ENUM [OFF=0 ON=17]

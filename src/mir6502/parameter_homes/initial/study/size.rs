@@ -7,7 +7,7 @@ fn scheduled(trace: Trace) -> Trace {
     trace
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_size_relinks_once_per_group_and_checks_the_winner() {
     // Repeated indexed accesses, two long branches to a common exit and a
     // loop with a movable test each admit one linked group.
@@ -59,7 +59,7 @@ fn standalone_callee_first_size_relinks_once_per_group_and_checks_the_winner() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_size_plans_widened_byte_products_before_lowering() {
     use MirRuntimeHelper::{Mul, MulByte};
     use OptimizationGoal::{Balanced, Size};
@@ -113,7 +113,7 @@ fn standalone_callee_first_size_plans_widened_byte_products_before_lowering() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_size_accounts_for_shared_multipliers() {
     use MirRuntimeHelper::{Mul, MulByte};
 
@@ -147,7 +147,7 @@ fn standalone_callee_first_size_accounts_for_shared_multipliers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_literal_capture_keeps_other_frames_eligible() {
     let n = mir::selection::transaction_tests::source(
         "BYTE saved=$E0,src=$680,out=$681
@@ -172,7 +172,7 @@ fn standalone_callee_first_literal_capture_keeps_other_frames_eligible() {
     assert_ne!(homes[0].1, MirFixedZpSlot(0xe0));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_kalscope_preserves_locals_across_split_table_writes() {
     use crate::codegen::CodegenSymbolScope;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -226,7 +226,7 @@ fn standalone_callee_first_kalscope_preserves_locals_across_split_table_writes()
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_fpp_workspace_preserves_independent_observers() {
     let n = mir::selection::transaction_tests::source(
         "BYTE pinned=$E1 PROC Work() RETURN PROC Main() Work() pinned=3 RETURN",
@@ -308,7 +308,7 @@ fn linked_sample(file: &str) -> crate::nir::NirProgram {
     n
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_keeps_opaque_programs_inline_without_retrying() {
     let n = mir::selection::transaction_tests::source(
         "BYTE result=$600
@@ -350,7 +350,7 @@ fn standalone_callee_first_keeps_opaque_programs_inline_without_retrying() {
     assert_eq!(work["callee_first_visits"], n.routines.len());
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_keeps_unproven_subtraction_inline_before_layout() {
     let n = linked_sample("fixtures/runtime/allocate_word_load_sharing.act");
     let config = Mir6502Config {
@@ -376,7 +376,7 @@ fn standalone_callee_first_keeps_unproven_subtraction_inline_before_layout() {
     assert_eq!(work["zp_verified_images"], 1);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_nongraphics_keeps_spills_and_wide_call_homes_in_zero_page() {
     use crate::codegen::{CodegenSymbolKind, CodegenSymbolScope};
     let n = linked_sample("samples/benchmarks/suite-nongraphics.act");

@@ -4,7 +4,7 @@ use actionc::{
 };
 use std::path::Path;
 
-#[test]
+#[atari_test::case]
 fn argument_staging_neutral_fixture_verifies_and_emits_in_both_runtimes() {
     assert!(!Mir6502Config::default().enable_argument_staging_reduction);
     assert!(Mir6502Config::optimized().enable_argument_staging_reduction);
@@ -22,7 +22,7 @@ fn argument_staging_neutral_fixture_verifies_and_emits_in_both_runtimes() {
     actionc::nir::verify_program(&raw).unwrap();
     let optimized = actionc::nir::optimize_program(&raw).unwrap();
     for nir in [&raw, &optimized] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 // Compare both staging configurations under the same placement policy.
                 let on = Mir6502Config {

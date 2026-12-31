@@ -261,7 +261,7 @@ mod tests {
         r
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_direct_capture_ownership() {
         for text in [
             "PROC F(BYTE a,b,c) RETURN PROC Main() F(1,2,3) RETURN",
@@ -275,7 +275,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_direct_capture_whole_cell_and_order() {
         for text in [
             "PROC F(BYTE a) a=9 RETURN PROC Main() F(1) RETURN",
@@ -289,7 +289,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_direct_capture_mixed_pair() {
         let mut r = captured("BYTE z PROC F(BYTE a,b) z=b RETURN PROC Main() F(1,2) RETURN");
         let body = r.blocks[0].ops[2..].to_vec();
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(r.blocks[0].ops[1..], body);
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_direct_capture_logical_and_physical_reads() {
         let mut r = captured("CARD z PROC F(CARD a) z=a RETURN PROC Main() F(1) RETURN");
         assert!(redundant(&r).is_empty());
@@ -326,7 +326,7 @@ mod tests {
             );
         }
     }
-    #[test]
+    #[atari_test::case]
     fn standalone_direct_capture_terminal_and_opaque_uses() {
         let mut r = captured("PROC F(BYTE a) RETURN PROC Main() F(1) RETURN");
         let id = r.frame.parameter_homes.as_ref().unwrap()[0].param;
@@ -355,7 +355,7 @@ mod tests {
         assert!(redundant(&r).is_empty());
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_direct_capture_preserves_shared_and_preexisting_bytes() {
         let mut r =
             captured("CARD z=$680 PROC F(CARD a) BYTE b z=@b RETURN PROC Main() F(1) RETURN");

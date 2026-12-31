@@ -44,7 +44,7 @@ fn decisions(session: &Mir6502Trace) -> Vec<serde_json::Value> {
         .collect()
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_capture_batch_shares_one_pass() {
     for origin in [0x3000, 0x41c7] {
         let session = Mir6502Trace::default();
@@ -79,7 +79,7 @@ fn standalone_capture_batch_shares_one_pass() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_capture_batch_counts_routines_and_keeps_dual_indirect() {
     let pair = "BYTE FUNC Pair(BYTE POINTER p,q) IF p^>q^ THEN RETURN(17) ELSE RETURN(29) FI";
     let two_sites = "BYTE FUNC Two(BYTE POINTER p,q) IF p^>q^ THEN RETURN(17) FI
@@ -114,7 +114,7 @@ fn standalone_capture_batch_counts_routines_and_keeps_dual_indirect() {
 
 const MIXED: &str = include_str!("../../../../fixtures/runtime/captured_comparison_batch.act");
 
-#[test]
+#[atari_test::case]
 fn standalone_capture_batch_restores_the_entering_plan() {
     let control = Mir6502Trace::default();
     let expected = select(TWO, &trial_trace(control.context(), false), 0x3000);
@@ -144,7 +144,7 @@ fn standalone_capture_batch_restores_the_entering_plan() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_capture_batch_keeps_a_profitable_sibling_through_placement() {
     let input = source(MIXED);
     let run = |batch| {
@@ -175,7 +175,7 @@ fn standalone_capture_batch_keeps_a_profitable_sibling_through_placement() {
     assert!(run(true) == run(false));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_capture_batch_ignores_trace_detail() {
     let input = source(TWO);
     let run = |t| {

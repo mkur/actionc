@@ -20,7 +20,7 @@ fn program(source: &str, runtime: crate::runtime::Runtime) -> MirProgram {
         &crate::mir6502::Mir6502Config { enable_small_leaf_inlining: false, ..crate::mir6502::Mir6502Config::optimized() }, 0x3000, runtime).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn memory_reviews_separate_result_widths_and_guard_store_footprints() {
     use super::library::{library_invocation_at, reviewed_memory_routine};
     use crate::callee6502::sys_memory::MemoryRoutine::{Peek, PeekC, Poke, PokeC};
@@ -33,7 +33,7 @@ fn memory_reviews_separate_result_widths_and_guard_store_footprints() {
           PokeC($00A0,$6FDF) PokeC($00A1,$7342) PokeC($3005,$1234)
         RETURN";
     let slot = |byte| MirMem::FixedZeroPage(MirFixedZpSlot(byte));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let mut reviews = Vec::new();
         for routine in &p.routines {
@@ -64,10 +64,10 @@ fn memory_reviews_separate_result_widths_and_guard_store_footprints() {
     assert_eq!(PokeC.numeric_observations(0xa1, Some(0x42)), [(0xa1, 1), (0x42a2, 1)]);
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_memory_argument_admits_a_live_home_while_a_numeric_cursor_stays_conservative() {
     let config = crate::mir6502::Mir6502Config::optimized();
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         for (destination, resident) in [("$0610", true), ("destination", false)] {
             let source = format!(
                 "BYTE FUNC Across(BYTE keep CARD destination)
@@ -84,7 +84,7 @@ fn fixed_memory_argument_admits_a_live_home_while_a_numeric_cursor_stays_conserv
     }
 }
 
-#[test]
+#[atari_test::case]
 fn string_slice_reviews_cover_both_entries_and_guard_their_buffer_writes() {
     use super::library::{library_invocation_at, reviewed_string_routine};
     use crate::callee6502::sys_strings::StringRoutine::{SAssign, SCopyS};
@@ -101,7 +101,7 @@ fn string_slice_reviews_cover_both_entries_and_guard_their_buffer_writes() {
     let slot = |byte| MirMem::FixedZeroPage(MirFixedZpSlot(byte));
     let fixed_copy_writes: Vec<_> = (0xa0..=0xa5).map(slot).collect();
     let fixed_assign_writes: Vec<_> = [0xa0, 0xa1, 0xa2, 0xa4, 0xa5, 0xa6].into_iter().map(slot).collect();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let mut reviews = Vec::new();
         for routine in &p.routines {
@@ -124,10 +124,10 @@ fn string_slice_reviews_cover_both_entries_and_guard_their_buffer_writes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_string_writes_admit_a_live_home_and_unknown_bounds_stay_conservative() {
     let config = crate::mir6502::Mir6502Config::optimized();
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         for routine in ["SCopyS", "SAssign"] {
             for (last, resident) in [("4", true), ("bound", false)] {
                 let source = format!(
@@ -147,7 +147,7 @@ fn bounded_string_writes_admit_a_live_home_and_unknown_bounds_stay_conservative(
     }
 }
 
-#[test]
+#[atari_test::case]
 fn decimal_reviews_keep_the_public_width_and_guard_formatter_destinations() {
     use super::library::{library_invocation_at, reviewed_decimal_routine};
     use crate::callee6502::sys_decimal::DecimalRoutine::*;
@@ -163,7 +163,7 @@ fn decimal_reviews_keep_the_public_width_and_guard_formatter_destinations() {
           StrI(parsedInt,$3000)
         RETURN";
     let slot = |byte| MirMem::FixedZeroPage(MirFixedZpSlot(byte));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let mut reviews = Vec::new();
         for routine in &p.routines {
@@ -216,11 +216,11 @@ fn decimal_reviews_keep_the_public_width_and_guard_formatter_destinations() {
         [(0xa0, 0xa5), (0x0100, 0x01ff), (0xffff, 0xffff), (0, 254)]);
 }
 
-#[test]
+#[atari_test::case]
 fn numeric_parse_keeps_a_live_home_and_the_linked_aliases_share_one_entry() {
     use crate::runtime::Runtime;
     let config = crate::mir6502::Mir6502Config::optimized();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for parser in ["ValB", "ValC", "ValI"] {
             for (argument, resident) in [("$0610", true), ("$D4FF", false), ("cursor", false)] {
                 let source = format!(
@@ -249,11 +249,11 @@ fn numeric_parse_keeps_a_live_home_and_the_linked_aliases_share_one_entry() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn numeric_formatting_keeps_a_live_home_only_for_an_ordinary_destination() {
     use crate::runtime::Runtime;
     let config = crate::mir6502::Mir6502Config::optimized();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for formatter in ["StrB", "StrC"] {
             for (destination, resident) in [("$0610", true), ("$0580", false), ("cursor", false)] {
                 let source = format!(
@@ -276,13 +276,13 @@ fn numeric_formatting_keeps_a_live_home_only_for_an_ordinary_destination() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_formatting_composes_the_selected_helpers_and_bounds_the_destination() {
     use super::library::{library_invocation_at, reviewed_native_decimal};
     use crate::mir6502::analysis::sites::MirSite;
     use crate::runtime::Runtime;
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (name, bytes) in [("StrLC", 11), ("StrLI", 12)] {
             let source = format!("MODULE APP USE SYS
                 PROC Main() SYS.{name}(42,$0610) SYS.{name}(42,$00A4) RETURN ENDMODULE");
@@ -312,11 +312,11 @@ fn wide_formatting_composes_the_selected_helpers_and_bounds_the_destination() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_formatting_keeps_a_live_caller_home_for_a_proven_destination() {
     use crate::runtime::Runtime;
     let config = crate::mir6502::Mir6502Config::optimized();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for name in ["StrLC", "StrLI"] {
             for (destination, resident) in [("$0610", true), ("text", true), ("cursor", false)] {
                 let source = format!("MODULE APP USE SYS
@@ -337,13 +337,13 @@ fn wide_formatting_keeps_a_live_caller_home_for_a_proven_destination() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_parsing_defines_four_result_bytes_with_bounded_reads_and_current_faults() {
     use super::library::{library_invocation_at, native_decimal_buffers, reviewed_native_decimal};
     use crate::mir6502::analysis::sites::MirSite;
     use crate::runtime::Runtime;
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for name in ["ValLC", "ValLI"] {
             let source = format!("MODULE APP USE SYS LONGCARD result=$0600
                 PROC Main() result=SYS.{name}($0610) result=SYS.{name}($D4FF) RETURN ENDMODULE");
@@ -373,7 +373,7 @@ fn wide_parsing_defines_four_result_bytes_with_bounded_reads_and_current_faults(
     }
 }
 
-#[test]
+#[atari_test::case]
 fn real_io_contracts_observe_the_caller_buffer_with_open_return_effects() {
     use super::library::{library_invocation_at, native_decimal_buffers, native_decimal_observations};
     use crate::callee6502::sys_review::SysReview;
@@ -385,7 +385,7 @@ fn real_io_contracts_observe_the_caller_buffer_with_open_return_effects() {
           SYS.PrintR(@number) SYS.PrintRDE(3,@number)
           SYS.InputR(@input) SYS.InputRD(3,@input)
         RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let main = p.routines.iter().find(|r| r.abi == MirRoutineAbi::ProgramEntry).unwrap();
         let mut buffers = Vec::new();
@@ -414,7 +414,7 @@ fn real_io_contracts_observe_the_caller_buffer_with_open_return_effects() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn valr_reviews_both_buffers_with_the_selected_afp_entry() {
     use super::library::{library_invocation_at, native_decimal_buffers, reviewed_native_decimal};
     use crate::mir6502::analysis::sites::MirSite;
@@ -426,7 +426,7 @@ fn valr_reviews_both_buffers_with_the_selected_afp_entry() {
           SYS.ValR(text,@number) SYS.ValR($D4FF,@number)
           SYS.ValR(text,$00D4) SYS.ValR(cursor,@number) SYS.ValR(text,cursor)
         RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let main = p.routines.iter().find(|routine| routine.abi == MirRoutineAbi::ProgramEntry).unwrap();
         let calls: Vec<_> = main.blocks.iter().flat_map(|block| block.ops.iter().enumerate()
@@ -463,7 +463,7 @@ fn valr_reviews_both_buffers_with_the_selected_afp_entry() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn strr_requires_current_fasc_and_a_normalized_source_with_proven_buffers() {
     use super::library::{library_invocation_at, native_decimal_buffers, native_decimal_observations, reviewed_native_decimal};
     use crate::mir6502::analysis::sites::MirSite;
@@ -479,7 +479,7 @@ fn strr_requires_current_fasc_and_a_normalized_source_with_proven_buffers() {
           number=1.25 SYS.StrR(@number,$2FF0)
           number=1.25 SYS.StrR(@number,$00D4)
         RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let main = p.routines.iter().find(|r| r.abi == MirRoutineAbi::ProgramEntry).unwrap();
         let calls: Vec<_> = main.blocks.iter().flat_map(|block| block.ops.iter().enumerate()
@@ -531,7 +531,7 @@ fn strr_requires_current_fasc_and_a_normalized_source_with_proven_buffers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn valr_keeps_a_live_byte_in_zero_page_for_proven_buffers() {
     use crate::runtime::Runtime;
     let config = crate::mir6502::Mir6502Config::optimized();
@@ -540,7 +540,7 @@ fn valr_keeps_a_live_byte_in_zero_page_for_proven_buffers() {
         BYTE FUNC Across(BYTE keep)
           SYS.ValR(text,@number) keep==+1 RETURN(keep)
         PROC Main() out=Across(13) RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = crate::mir6502::generate_output_with_config_and_runtime(
             &checked_nir(source), 0x3000, &config, runtime,
         ).unwrap();
@@ -552,10 +552,10 @@ fn valr_keeps_a_live_byte_in_zero_page_for_proven_buffers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn the_second_peek_read_protects_an_observed_zero_page_byte() {
     let config = crate::mir6502::Mir6502Config::optimized();
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let home = |address| {
             let source = format!(
                 "BYTE observed=$620
@@ -575,10 +575,10 @@ fn the_second_peek_read_protects_an_observed_zero_page_byte() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sound_voice_proof_is_rechecked_after_argument_setup() {
     let config = crate::mir6502::Mir6502Config::optimized();
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         for (voice, resident) in [("1", true), ("voice", false), ("4", false)] {
             let source = format!(
                 "BYTE FUNC Across(BYTE keep,voice)
@@ -595,7 +595,7 @@ fn sound_voice_proof_is_rechecked_after_argument_setup() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn reviewed_hardware_calls_define_results_and_check_guarded_operands() {
     use crate::callee6502::{sys_hardware::HardwareRoutine::*, sys_review::SysReview::Hardware};
     use crate::mir6502::analysis::sites::MirSite;
@@ -607,7 +607,7 @@ fn reviewed_hardware_calls_define_results_and_check_guarded_operands() {
         Sound(4,3,4,5) observed(1)=PTrig(200)
     RETURN";
     let slot = |value| MirMem::FixedZeroPage(MirFixedZpSlot(value));
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program(source, runtime);
         let mut witnessed = Vec::new();
         for routine in &p.routines {
@@ -641,12 +641,12 @@ fn reviewed_hardware_calls_define_results_and_check_guarded_operands() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_character_reviews_match_both_providers_and_keep_dispatch_open() {
     use crate::callee6502::sys_cio::{CioCommand::Fixed, CioRoutine};
     let source = "BYTE character=$600 PROC Main()
                   PutD(0,'X) character=GetD(0) RETURN";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program(source, runtime);
         let calls = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
             .filter_map(|call| Some((call, reviewed_cio_transfer(&p, call)?))).collect::<Vec<_>>();
@@ -665,12 +665,12 @@ fn cio_character_reviews_match_both_providers_and_keep_dispatch_open() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_character_output_reviews_capture_the_channel_and_source_byte() {
     use crate::callee6502::sys_cio::{CioBuffer, CioCharacter, CioCommand, CioDevice};
     use crate::runtime::Runtime;
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (source, device, character) in [
             ("Put('Q)", CioDevice::Current, CioCharacter::Argument(0)),
             ("PutE()", CioDevice::Current, CioCharacter::Fixed(0x9b)),
@@ -694,12 +694,12 @@ fn cio_character_output_reviews_capture_the_channel_and_source_byte() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_string_output_reviews_distinguish_byte_and_record_dispatch() {
     use crate::callee6502::sys_cio::{CioBuffer, CioCommand, CioDevice};
     use crate::runtime::Runtime;
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (source, device, argument, command, end_on_zero, helper) in [
             ("Print($0610)", CioDevice::Current, 0, 0x0b, None, "::Output"),
             ("PrintD(2,$0610)", CioDevice::Argument(0), 1, 0x0b, None, "::Output"),
@@ -723,12 +723,12 @@ fn cio_string_output_reviews_distinguish_byte_and_record_dispatch() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_open_and_close_bind_the_selected_filename_and_command_paths() {
     use crate::callee6502::sys_cio::{CioBuffer, CioCommand::Fixed, FilenameBuffer};
     use crate::runtime::Runtime;
     let source = "PROC Main() Open(1,\"D:TEST\",4,0) Close(1) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let calls = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
             .filter_map(|call| Some((call, reviewed_cio_transfer(&p, call)?))).collect::<Vec<_>>();
@@ -759,12 +759,14 @@ fn cio_open_and_close_bind_the_selected_filename_and_command_paths() {
             assert!(super::library::cio_entry_workspace(&changed, close).is_none());
         }
     }
-    let shadow = program("PROC Close(BYTE channel) RETURN PROC Main() Close(7) RETURN", Runtime::ActionCart);
-    assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
-        .all(|op| super::library::cio_entry_workspace(&shadow, op).is_none()));
+    if !atari_test::standalone_only!() {
+        let shadow = program("PROC Close(BYTE channel) RETURN PROC Main() Close(7) RETURN", Runtime::ActionCart);
+        assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
+            .all(|op| super::library::cio_entry_workspace(&shadow, op).is_none()));
+    }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_home_entries_account_for_numeric_buffers_and_both_result_lanes() {
     use super::library::{cio_entry_workspace, cio_buffer_observations};
     use crate::mir6502::analysis::sites::MirSite;
@@ -773,7 +775,7 @@ fn cio_home_entries_account_for_numeric_buffers_and_both_result_lanes() {
         SYS.InputMD(3,$00E8,2) SYS.Note(3,$0630,$0640)
         SYS.XIO(3,0,37,1,2,$0700) answer=SYS.InputC()
         SYS.PrintH(27) SYS.PrintF(\"%S\",$0840) RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let main = p.routines.iter().find(|r| r.abi == MirRoutineAbi::ProgramEntry).unwrap();
         let values = buffers::argument_values(&p, main).unwrap();
@@ -825,10 +827,10 @@ fn cio_home_entries_account_for_numeric_buffers_and_both_result_lanes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn forwarded_cio_buffer_addresses_protect_the_caller_home() {
     use crate::mir6502::analysis::known_callees::native_numeric_observations;
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         for (address, expected) in [("$00E7", (0xe7, 2)), ("$00A3", (0, u16::MAX)), ("$D4FF", (0, u16::MAX))] {
             let source = format!("MODULE APP USE SYS
                 PROC ReadInto(STRING buffer) SYS.InputMD(7,buffer,1) RETURN
@@ -847,12 +849,12 @@ fn forwarded_cio_buffer_addresses_protect_the_caller_home() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_record_input_reviews_bind_all_entry_wrappers_and_keep_dispatch_open() {
     use crate::callee6502::sys_cio::{CioBuffer, CioCommand, CioDevice, InputDestination, InputMaximum};
     use crate::runtime::Runtime;
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (source, device, argument, maximum) in [
             ("InputD(1,$0610)", CioDevice::Argument(0), 1, InputMaximum::DestinationHeader),
             ("InputMD(1,$0610,7)", CioDevice::Argument(0), 1, InputMaximum::Argument(2)),
@@ -877,14 +879,14 @@ fn cio_record_input_reviews_bind_all_entry_wrappers_and_keep_dispatch_open() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_seek_reviews_distinguish_note_writeback_from_point_setup() {
     use crate::callee6502::sys_cio::{CioBuffer, CioCommand, CioDevice, CioPosition};
     use crate::runtime::Runtime;
 
     let source = "CARD sector=$610 BYTE offset=$612
                   PROC Main() Note(1,@sector,@offset) Point(1,sector,offset) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let calls = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
             .filter_map(|call| Some((call, reviewed_cio_transfer(&p, call)?))).collect::<Vec<_>>();
@@ -908,7 +910,7 @@ fn cio_seek_reviews_distinguish_note_writeback_from_point_setup() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_numeric_input_reviews_keep_the_public_result_and_parser_dependency() {
     use crate::callee6502::sys_cio::{CioBuffer, CioCommand, CioDevice, InputDestination, InputMaximum};
     use crate::runtime::Runtime;
@@ -921,7 +923,7 @@ fn cio_numeric_input_reviews_keep_the_public_result_and_parser_dependency() {
         ("InputC()", CioDevice::Current, &[0xa0, 0xa1]),
         ("InputI()", CioDevice::Current, &[0xa0, 0xa1]),
     ];
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for &(source, device, result) in cases {
             let text = format!("CARD number=$600 PROC Main() number={source} RETURN");
             let p = program(&text, runtime);
@@ -950,13 +952,13 @@ fn cio_numeric_input_reviews_keep_the_public_result_and_parser_dependency() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_integer_print_reviews_bind_all_entries_and_keep_the_device_open() {
     use crate::ast::FundType;
     use crate::callee6502::sys_cio::{CioBuffer, CioCommand, CioDevice};
     use crate::runtime::Runtime;
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (family, integer) in [("B", FundType::Byte), ("C", FundType::Card), ("I", FundType::Int)] {
             for (suffix, explicit, end) in [("", false, false), ("E", false, true), ("D", true, false), ("DE", true, true)] {
                 let device = if explicit { CioDevice::Argument(0) } else { CioDevice::Current };
@@ -992,13 +994,13 @@ fn cio_integer_print_reviews_bind_all_entries_and_keep_the_device_open() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn xio_reviews_the_public_command_lane_and_counted_string_without_a_device_proof() {
     use crate::callee6502::sys_cio::{CioBuffer, CioCommand};
     use crate::runtime::Runtime;
     let source = "MODULE CLIENT USE SYS
                   PROC Main() SYS.XIO(4,9,123,0,42,\"D:\") RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let p = program(source, runtime);
         let (call, transfer) = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
             .find_map(|call| Some((call, reviewed_cio_transfer(&p, call)?))).unwrap();
@@ -1011,17 +1013,19 @@ fn xio_reviews_the_public_command_lane_and_counted_string_without_a_device_proof
         args.pop();
         assert!(reviewed_cio_transfer(&p, &invalid).is_none());
     }
-    let shadow = program("PROC XIO() RETURN PROC Main() XIO() RETURN", Runtime::ActionCart);
-    assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
-        .all(|call| reviewed_cio_transfer(&shadow, call).is_none()));
+    if !atari_test::standalone_only!() {
+        let shadow = program("PROC XIO() RETURN PROC Main() XIO() RETURN", Runtime::ActionCart);
+        assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
+            .all(|call| reviewed_cio_transfer(&shadow, call).is_none()));
+    }
 }
 
-#[test]
+#[atari_test::case]
 fn plot_has_a_character_return_contract_and_locate_keeps_its_open_boundary() {
     use crate::callee6502::sys_cio::{CioBuffer, CioCharacter, CioCommand, CioDevice};
     let source = "BYTE colorResult=$0600 PROC Main()
                   Plot(10,20) colorResult=Locate(10,20) RETURN";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program(source, runtime);
         let calls = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
             .filter(|call| graphics_cio_boundary(&p, call).is_some()).collect::<Vec<_>>();
@@ -1059,7 +1063,7 @@ fn plot_has_a_character_return_contract_and_locate_keeps_its_open_boundary() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn source_home_analysis_composes_plot_through_native_wrappers() {
     use crate::codegen::CodegenSymbolScope;
     use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
@@ -1072,7 +1076,7 @@ fn source_home_analysis_composes_plot_through_native_wrappers() {
          PROC Main() result=Hold(309) RETURN",
     );
     let origin = 0x3000;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for default_error_vector in [false, true] {
             let config = Mir6502Config {
                 default_error_vector,
@@ -1113,7 +1117,7 @@ fn source_home_analysis_composes_plot_through_native_wrappers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_checks_the_vector_through_nested_cio_calls() {
     use crate::codegen::CodegenSymbolScope;
     use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
@@ -1139,7 +1143,7 @@ fn standalone_callee_first_checks_the_vector_through_nested_cio_calls() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn nested_sys_contracts_preserve_only_disjoint_homes() {
     use crate::codegen::CodegenSymbolScope;
     use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
@@ -1168,7 +1172,7 @@ fn nested_sys_contracts_preserve_only_disjoint_homes() {
             enable_small_leaf_inlining: false,
             ..Mir6502Config::optimized()
         };
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
                 .unwrap();
             let keep = output.map.storage_symbols.iter().find(|symbol| {
@@ -1183,7 +1187,7 @@ fn nested_sys_contracts_preserve_only_disjoint_homes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn nested_record_destination_retains_its_ram_guard() {
     use crate::codegen::CodegenSymbolScope;
     use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
@@ -1202,7 +1206,7 @@ fn nested_record_destination_retains_its_ram_guard() {
              CARD FUNC Hold(CARD keep) Forward({address}) RETURN(keep+1)
              PROC Main() result=Hold(23) RETURN"
         ));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
                 .unwrap();
             let keep = output.map.storage_symbols.iter().find(|s| {
@@ -1213,10 +1217,10 @@ fn nested_record_destination_retains_its_ram_guard() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn draw_and_fill_share_grio_without_sharing_command_identity() {
     let source = "PROC Main() DrawTo(12,22) Fill(14,24) RETURN";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program(source, runtime);
         let calls = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
             .filter(|call| graphics_cio_boundary(&p, call).is_some()).collect::<Vec<_>>();
@@ -1234,11 +1238,11 @@ fn draw_and_fill_share_grio_without_sharing_command_identity() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn graphics_reports_the_mode_change_boundary_without_preservation() {
     use super::library::{cio_entry_workspace, graphics::graphics_normal_return};
     let source = "MODULE CLIENT USE SYS PROC Main() SYS.Graphics($18) RETURN ENDMODULE";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program(source, runtime);
         let calls = p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
             .filter(|call| graphics_cio_boundary(&p, call).is_some()).collect::<Vec<_>>();
@@ -1266,16 +1270,18 @@ fn graphics_reports_the_mode_change_boundary_without_preservation() {
         }
     }
 
-    let shadow = program("PROC Graphics(BYTE mode) RETURN PROC Main() Graphics(8) RETURN",
-        crate::runtime::Runtime::ActionCart);
-    assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
-        .all(|op| graphics_cio_boundary(&shadow, op).is_none() && cio_entry_workspace(&shadow, op).is_none()));
+    if !atari_test::standalone_only!() {
+        let shadow = program("PROC Graphics(BYTE mode) RETURN PROC Main() Graphics(8) RETURN",
+            crate::runtime::Runtime::ActionCart);
+        assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops)
+            .all(|op| graphics_cio_boundary(&shadow, op).is_none() && cio_entry_workspace(&shadow, op).is_none()));
+    }
 }
 
-#[test]
+#[atari_test::case]
 fn graphics_checks_zero_page_residence_at_the_mode_change() {
     let nir = checked_nir(include_str!("../../../fixtures/runtime/resident_graphics_modes.act"));
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         for default_error_vector in [false, true] {
             let config = crate::mir6502::Mir6502Config {
                 default_error_vector,
@@ -1293,7 +1299,7 @@ fn graphics_checks_zero_page_residence_at_the_mode_change() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn graphics_return_footprints_cover_the_reviewed_coordinates_and_io() {
     use super::library::graphics::{DisplayAllocation, graphics_normal_return, graphics_return_writes};
     use crate::mir6502::analysis::known_callees::MirKnownMemoryWrites;
@@ -1302,7 +1308,7 @@ fn graphics_return_footprints_cover_the_reviewed_coordinates_and_io() {
           pixel=SYS.Locate(12,20) SYS.DrawTo(12,20) SYS.Fill(14,24)
           SYS.Graphics(0) SYS.Graphics(17) SYS.Graphics(24) SYS.Graphics(mode)
         RETURN ENDMODULE";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let config = crate::mir6502::Mir6502Config {
             default_error_vector: true,
             ..crate::mir6502::Mir6502Config::optimized()
@@ -1352,14 +1358,14 @@ fn graphics_return_footprints_cover_the_reviewed_coordinates_and_io() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_admits_a_local_defined_after_the_call_and_protects_a_live_word() {
     for source in [
         include_str!("../../../fixtures/runtime/resident_close_homes.act"),
         include_str!("../../../fixtures/runtime/resident_cio_homes.act"),
     ] {
         let nir = checked_nir(source);
-        for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let output = crate::mir6502::generate_output_with_config_and_runtime(
                 &nir, 0x3000, &crate::mir6502::Mir6502Config::optimized(), runtime,
             ).unwrap();
@@ -1373,9 +1379,9 @@ fn cio_admits_a_local_defined_after_the_call_and_protects_a_live_word() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn setcolor_can_preserve_a_caller_home_when_the_register_is_known() {
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         for register in ["2", "register"] {
             let source = format!(
                 "BYTE FUNC Across(BYTE keep,register)
@@ -1394,14 +1400,14 @@ fn setcolor_can_preserve_a_caller_home_when_the_register_is_known() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn graphics_leaf_reviews_cover_fallthrough_and_guard_color_writes() {
     let source = "MODULE CLIENT USE SYS
 PROC Color(BYTE register) SYS.SetColor(register,10,12) RETURN
 PROC Main() SYS.Position($1234,$56) SYS.SetColor(2,10,12) SYS.SetColor(133,10,12) RETURN ENDMODULE";
     use crate::callee6502::sys_graphics::GraphicsRoutine;
     use crate::mir6502::analysis::sites::MirSite;
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program(source, runtime);
         let mut writes = Vec::new();
         let mut linked = None;
@@ -1438,13 +1444,13 @@ PROC Main() SYS.Position($1234,$56) SYS.SetColor(2,10,12) SYS.SetColor(133,10,12
     }
 }
 
-#[test]
+#[atari_test::case]
 fn library_reader_contract_keeps_interface_identity_and_selected_body_evidence() {
     let source = "MODULE CLIENT USE SYS
 BYTE ARRAY left=\"A\",right=\"B\" INT comparison BYTE byteValue CARD cardValue
 INT FUNC Compare() RETURN(SYS.SCompare(left,right))
 PROC Main() comparison=Compare() byteValue=SYS.Peek($600) cardValue=SYS.PeekC($600) RETURN ENDMODULE";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program(source, runtime);
         let r = p.routines.iter().find(|r| r.name.starts_with("M_CLIENT_COMPARE_")).unwrap();
         let call = r.blocks.iter().flat_map(|b| &b.ops).find(|op| matches!(op, MirOp::Call { abi, .. } if abi.library.is_some())).unwrap();
@@ -1484,11 +1490,13 @@ PROC Main() comparison=Compare() byteValue=SYS.Peek($600) cardValue=SYS.PeekC($6
             assert!(!entry.is_current(&changed, MirCalleeEntryStage::ActualEntry));
         }
     }
-    let shadow = program("INT FUNC SCompare(INT a,b) RETURN(a+b) PROC Main() SCompare(1,2) RETURN", crate::runtime::Runtime::ActionCart);
-    assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops).all(|op| !matches!(op, MirOp::Call { abi, .. } if abi.library.is_some())));
+    if !atari_test::standalone_only!() {
+        let shadow = program("INT FUNC SCompare(INT a,b) RETURN(a+b) PROC Main() SCompare(1,2) RETURN", crate::runtime::Runtime::ActionCart);
+        assert!(shadow.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops).all(|op| !matches!(op, MirOp::Call { abi, .. } if abi.library.is_some())));
+    }
 }
 
-#[test]
+#[atari_test::case]
 fn buffer_writes_keep_numeric_ranges_private_permissions_and_unknown_full_effects() {
     use crate::mir6502::analysis::{sites::MirSite, storage_ownership::ObjectAddressControl};
     let source = "MODULE CLIENT USE SYS
@@ -1498,7 +1506,7 @@ PROC Dynamic() SYS.SCopy(ptr,source) RETURN
 PROC Forward(STRING dst) SYS.SCopy(dst,source) RETURN
 BYTE FUNC Exposed(BYTE keep) SYS.SCopy(@keep,source) RETURN(keep)
 PROC Main() RETURN ENDMODULE";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program(source, runtime);
         let r = p.routines.iter().find(|r| r.name.starts_with("M_CLIENT_COPIES_")).unwrap();
         let values = buffers::argument_values(&p, r).unwrap();
@@ -1530,7 +1538,7 @@ PROC Main() RETURN ENDMODULE";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn memory_library_contracts_cover_counts_later_lanes_and_fallthrough() {
     use crate::mir6502::analysis::sites::MirSite;
     let source = "MODULE CLIENT USE SYS
@@ -1539,7 +1547,7 @@ SYS.Zero($FFFE,0) SYS.Zero($FFFE,3)
 SYS.SetBlock($700,0,7) SYS.SetBlock($700,2,7)
 SYS.MoveBlock($800,$900,257)
 RETURN PROC Main() RETURN ENDMODULE";
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program(source, runtime);
         let r = p.routines.iter().find(|r| r.name.starts_with("M_CLIENT_CALLS_")).unwrap();
         let values = buffers::argument_values(&p, r).unwrap();
@@ -1585,9 +1593,9 @@ RETURN PROC Main() RETURN ENDMODULE";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn prelude_identity_and_numeric_scratch_collision_remain_explicit() {
-    for runtime in [crate::runtime::Runtime::ActionCart, crate::runtime::Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
         let p = program("BYTE ARRAY text=\"abc\" PROC Main() SCopy($A0,text) RETURN", runtime);
         let r = p.routines.iter().find(|r| r.name == "Main").unwrap();
         let values = buffers::argument_values(&p, r).unwrap();
@@ -1598,13 +1606,13 @@ fn prelude_identity_and_numeric_scratch_collision_remain_explicit() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sys_error_continuations_follow_the_selected_vector_and_panic_guard() {
     use crate::mir6502::{
         Mir6502Config, lower_program, materialize_program_with_origin_and_runtime,
     };
     use crate::runtime::Runtime;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let vector = if runtime == Runtime::ActionCart {
             0x04cb
         } else {
@@ -1682,11 +1690,11 @@ fn sys_error_continuations_follow_the_selected_vector_and_panic_guard() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn returning_error_handler_footprint_governs_private_homes() {
     use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
     use crate::runtime::Runtime;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (pointer, opcode) = match runtime {
             Runtime::ActionCart => ("$04CC", "jump=$4C"),
             Runtime::Standalone => ("$000A", ""),
@@ -1779,13 +1787,13 @@ fn returning_error_handler_footprint_governs_private_homes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_preserves_application_zp_outside_wrapper_and_handler_writes() {
     use crate::callee6502::sys_cio::CioBuffer;
     use crate::mir6502::analysis::{known_callees::MirCalleeEntryStage, sites::MirSite};
     use crate::mir6502::parameter_homes::ResidenceCalls;
     use crate::runtime::Runtime;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (addr, opcode) = match runtime {
             Runtime::ActionCart => ("$04CC", "jump=$4C"),
             Runtime::Standalone => ("$000A", ""),
@@ -1864,12 +1872,12 @@ fn cio_preserves_application_zp_outside_wrapper_and_handler_writes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_card_output_accounts_for_formatter_workspace_and_returning_handler() {
     use crate::mir6502::analysis::{known_callees::MirCalleeEntryStage, sites::MirSite};
     use crate::mir6502::parameter_homes::ResidenceCalls;
     use crate::runtime::Runtime;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (addr, opcode) = match runtime {
             Runtime::ActionCart => ("$04CC", "jump=$4C"),
             Runtime::Standalone => ("$000A", ""),
@@ -1943,7 +1951,7 @@ fn cio_card_output_accounts_for_formatter_workspace_and_returning_handler() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn integer_card_output_allows_a_live_zero_page_home() {
     use crate::codegen::CodegenSymbolScope;
     use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
@@ -1954,7 +1962,7 @@ fn integer_card_output_allows_a_live_zero_page_home() {
          BYTE FUNC Across(BYTE keep) PrintCE(9999) keep==+1 RETURN(keep)
          PROC Main() result=Across(23) RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for integer_card_output in [false, true] {
             let config = Mir6502Config {
                 integer_card_output,
@@ -1976,11 +1984,11 @@ fn integer_card_output_allows_a_live_zero_page_home() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn a_live_byte_can_use_zero_page_across_reviewed_atari_io() {
     use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
     use crate::runtime::Runtime;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let (vec, opcode) = match runtime {
             Runtime::ActionCart => ("$04CC", "jump=$4C"),
             Runtime::Standalone => ("$000A", ""),
@@ -2053,7 +2061,7 @@ fn a_live_byte_can_use_zero_page_across_reviewed_atari_io() {
 }
 
 
-#[test]
+#[atari_test::case]
 fn formatted_return_footprints_check_the_literal_and_error_continuation() {
     use crate::mir6502::analysis::known_callees::MirCalleeEntryStage;
     use crate::mir6502::analysis::sites::MirSite;
@@ -2067,7 +2075,7 @@ fn formatted_return_footprints_check_the_literal_and_error_continuation() {
           SYS.PrintF(\"%S\",$0700) SYS.PrintF(\"%U%S\",word,\"TXT\")
           SYS.PrintF(\"%S\",word) SYS.PrintF(\"%H%H\",word) SYS.PrintF(\"ends %\",word)
         RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for default_error_vector in [false, true] {
             let config = crate::mir6502::Mir6502Config {
                 default_error_vector,
@@ -2092,7 +2100,7 @@ fn formatted_return_footprints_check_the_literal_and_error_continuation() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn file_return_footprints_require_safe_buffers_and_error_continuation() {
     use crate::mir6502::analysis::sites::MirSite;
     use crate::mir6502::analysis::known_callees::MirCalleeEntryStage;
@@ -2108,7 +2116,7 @@ fn file_return_footprints_require_safe_buffers_and_error_continuation() {
           SYS.Note(1,$0A00,$0A02) SYS.Point(1,3,0)
           SYS.Note(1,$00E0,$0A02) SYS.XIO(1,0,$FF,0,0,\"payload\")
         RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for default_error_vector in [false, true] {
             let config = crate::mir6502::Mir6502Config {
                 default_error_vector,
@@ -2136,7 +2144,7 @@ fn file_return_footprints_require_safe_buffers_and_error_continuation() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn narrow_integer_output_bounds_the_sign_digits_and_eol() {
     use crate::mir6502::analysis::known_callees::{MirCalleeEntryStage, MirKnownMemoryWrites};
     use crate::mir6502::analysis::sites::MirSite;
@@ -2148,7 +2156,7 @@ fn narrow_integer_output_bounds_the_sign_digits_and_eol() {
         SYS.PrintI(-42) SYS.PrintIE(-42) SYS.PrintID(1,-42) SYS.PrintIDE(1,-42)
         SYS.PrintCD(1,42) SYS.PrintCDE(1,42)
         RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for default_error_vector in [false, true] {
             let config = crate::mir6502::Mir6502Config {
                 default_error_vector,
@@ -2185,7 +2193,7 @@ fn narrow_integer_output_bounds_the_sign_digits_and_eol() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn native_numeric_io_composes_the_current_converter_and_cio_calls() {
     use super::library::native_io_return_writes;
     use crate::callee6502::sys_review::SysReview;
@@ -2211,7 +2219,7 @@ fn native_numeric_io_composes_the_current_converter_and_cio_calls() {
           result=SYS.InputLI() result=SYS.InputLID(1)
           SYS.PrintR(@number) SYS.InputRD(1,$00E0)
         RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for default_error_vector in [true, false] {
             let config = crate::mir6502::Mir6502Config {
                 default_error_vector,
@@ -2259,7 +2267,7 @@ fn native_numeric_io_composes_the_current_converter_and_cio_calls() {
 }
 
 
-#[test]
+#[atari_test::case]
 fn native_wide_output_preserves_a_live_zero_page_home() {
     use crate::mir6502::{self, Mir6502Config};
     use crate::runtime::Runtime;
@@ -2274,7 +2282,7 @@ fn native_wide_output_preserves_a_live_zero_page_home() {
         default_error_vector: true,
         ..Mir6502Config::optimized()
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(
             &program, 0x3000, &config, runtime,
         ).unwrap();

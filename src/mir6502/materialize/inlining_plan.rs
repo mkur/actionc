@@ -170,7 +170,8 @@ pub(in crate::mir6502) fn apply(
     Ok(())
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_ordered_inline_budget_is_atomic_and_cumulative() {
     let mut budget = Budget::default();
     let cost = estimate::Estimate {

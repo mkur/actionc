@@ -64,7 +64,7 @@ ENDMODULE
     )
 }
 
-#[test]
+#[atari_test::case]
 fn sio_constants_are_typed_public_and_load_without_parent_implementations() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -146,7 +146,7 @@ ENDMODULE
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -254,11 +254,11 @@ fn sio_transport_requires_modern_atari_execution() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn sio_sample_compiles_in_all_advertised_modes() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/sio/read-sector.act");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -268,18 +268,18 @@ fn sio_sample_compiles_in_all_advertised_modes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn unused_wide_sys_interfaces_do_not_require_mir6502() {
     let temp = TestDir::new();
     let source = temp.source("sys-narrow.act", "MODULE TEST USE SYS PROC Main() SYS.PrintCE(42) RETURN ENDMODULE");
     for mode in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             compile_file(&source, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
         }
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_supports_used_wide_sys_abis_even_with_narrow_arguments() {
     let temp = TestDir::new();
     for call in ["SYS.PrintLC(1)", "SYS.StrLI(1,text)", "value=SYS.ValLC(text)"] {
@@ -287,7 +287,7 @@ fn classic_supports_used_wide_sys_abis_even_with_narrow_arguments() {
             "MODULE TEST USE SYS STRING text(12) CARD value PROC Main() {call} RETURN ENDMODULE"
         ));
         for mode in [CompileMode::Compatibility, CompileMode::Optimized] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 compile_file(&source, &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
             }
         }
@@ -411,7 +411,7 @@ fn embedded_atari_registers_compile_with_exact_volatile_accesses_in_all_modes() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn unlimited_bobs_sample_compiles_at_its_fixed_memory_layout_in_all_modes() {
     let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/demoscene");
     let file_name = "unlimited-bobs.act";
@@ -513,7 +513,7 @@ ENDMODULE
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_keeps_the_last_root_proc_as_the_run_address() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/modules/native-real-library.act");
@@ -539,7 +539,7 @@ fn classic_standalone_keeps_the_last_root_proc_as_the_run_address() {
     assert_eq!(compiled.run_address(), entry);
 }
 
-#[test]
+#[atari_test::case]
 fn sys_misc_routines_compile_standalone_with_both_backends() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -575,7 +575,7 @@ ENDMODULE
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sys_graphics_routines_link_cross_unit_standalone_dependencies() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -617,7 +617,7 @@ ENDMODULE
     }
 }
 
-#[test]
+#[atari_test::case]
 fn sys_io_routines_compile_with_both_runtimes_and_backends() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -696,7 +696,7 @@ ENDMODULE
 "#,
     );
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             let options = CompileOptions::for_mode(mode).with_runtime(runtime);
             compile_file(&source, &options)
@@ -820,12 +820,12 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn implicit_sys_compatibility_aliases_compile_in_all_backend_runtime_pairs() {
     let temp = TestDir::new();
     for (name, named) in [("legacy.act", false), ("named.act", true)] {
         let source = temp.source(name, implicit_sys_source(named));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let options = CompileOptions::for_mode(mode).with_runtime(runtime);
                 let compiled = compile_file(&source, &options).unwrap_or_else(|error| {
@@ -852,7 +852,7 @@ fn implicit_sys_compatibility_aliases_compile_in_all_backend_runtime_pairs() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn layout_queries_fold_and_unqualified_aliases_remain_shadowable() {
     let temp = TestDir::new();
     let source = temp.source(
@@ -881,7 +881,7 @@ ENDMODULE
 "#,
     );
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             compile_file(
                 &source,
@@ -1284,7 +1284,7 @@ ENDMODULE
     }
 }
 
-#[test]
+#[atari_test::case]
 fn copied_compiler_compiles_standalone_plasma_without_adjacent_support_files() {
     let temp = TestDir::new();
     let compiler_source = Path::new(env!("CARGO_BIN_EXE_actionc"));
@@ -1383,11 +1383,11 @@ fn fujinet_status_overlay_and_channel_have_the_documented_atari_layout() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fujinet_example_compiles_in_both_atari_backends_and_runtimes() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/fujinet/http-fetch.act");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             compile_file(
                 &source,
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -1397,7 +1397,7 @@ fn fujinet_example_compiles_in_both_atari_backends_and_runtimes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn check_break_is_qualified_and_linked_only_on_use() {
     let dir = TestDir::new();
     let local = dir.source("legacy-check.act", "PROC CheckBreak() RETURN PROC Main() CheckBreak() RETURN");
@@ -1406,7 +1406,7 @@ fn check_break_is_qualified_and_linked_only_on_use() {
     let unused = dir.source("empty.act", "MODULE App USE SYS PROC Main() RETURN ENDMODULE");
     let used = dir.source("used.act", "MODULE App USE SYS PROC Main() SYS.CheckBreak() RETURN ENDMODULE");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             let opts = CompileOptions::for_mode(mode).with_runtime(runtime);
             assert!(compile_file(&invalid, &opts).is_err());
             for (file, wanted) in [(&unused, false), (&used, true)] {

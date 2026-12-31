@@ -365,7 +365,7 @@ fn literal_machine_ranges_match_execution_intervals() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn encode_once_matches_all_artifacts() {
     for mir in [
         fixture(false),
@@ -635,7 +635,7 @@ fn forwarding_fixture_accepts_both_host_line_endings() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn linked_form_stream_matches_ordinary_physical_output() {
     let source = include_str!("../../../../fixtures/runtime/argument_x_forwarding.act")
         .replace("\r\n", "\n");
@@ -681,7 +681,7 @@ fn linked_form_stream_matches_ordinary_physical_output() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn linked_selector_keeps_evidence_on_exact_owner_only() {
     let source = include_str!("../../../../fixtures/runtime/argument_x_forwarding.act")
         .replace("\r\n", "\n");
@@ -711,7 +711,7 @@ fn linked_selector_keeps_evidence_on_exact_owner_only() {
     assert!(!counts.contains_key("byte_encodings"));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_suffix_exact_cost_and_fixups_match_fresh_emission() {
     let before = fixture(false);
     let after = fixture(true);
@@ -757,7 +757,7 @@ fn regional_input(mir: &MirProgram, origin: u16) -> (Trace, mir6502::trace::Mir6
     (trace, journal)
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_regional_forwarding_prices_saving_tie_and_growth() {
     for case in 0..3 {
         let mut mir = fixture(false);
@@ -802,7 +802,7 @@ fn compare_regional_relocation(before: &MirProgram, after: &MirProgram, origin: 
     assert_eq!(journal.manifest()["work"]["plan_layout_solves"], 1);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_regional_scaled_y_state_ends_at_the_routine_boundary() {
     let before = fixture(false);
     let mut after = before.clone();
@@ -826,7 +826,7 @@ fn standalone_regional_scaled_y_state_ends_at_the_routine_boundary() {
     compare_regional_relocation(&after, &before, 0x3000);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_regional_relocation_moves_deferred_data_and_machine_bytes() {
     let before = with_deferred(fixture(false));
     let after = with_deferred(fixture(true));
@@ -854,7 +854,7 @@ fn standalone_regional_relocation_moves_deferred_data_and_machine_bytes() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_regional_relocation_relaxes_changed_conditional_transfers() {
     let make = |padding| {
         let mut mir = fixture(false);

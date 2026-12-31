@@ -67,7 +67,7 @@ fn load_file_origin(bytes: &[u8]) -> u16 {
     u16::from_le_bytes([bytes[2], bytes[3]])
 }
 
-#[test]
+#[atari_test::case]
 fn library_without_entry_is_rejected_without_creating_or_overwriting_output() {
     let temp = TestDir::new();
     let source = temp.path().join("library.act");
@@ -158,7 +158,7 @@ fn help_describes_the_existing_listing_options_as_mads_assembly() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn lexical_blocks_compile_across_backends_and_runtimes() {
     let temp = TestDir::new();
     for (fixture_name, fixture) in [
@@ -176,6 +176,9 @@ fn lexical_blocks_compile_across_backends_and_runtimes() {
             ("mir6502", "cart"),
             ("mir6502", "standalone"),
         ] {
+            if atari_test::standalone_only!() && runtime != "standalone" {
+                continue;
+            }
             let object = temp
                 .path()
                 .join(format!("lexical-{fixture_name}-{mode}-{runtime}.com"));
@@ -320,7 +323,7 @@ fn named_module_semantic_diagnostics_point_into_used_sources() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn compiles_object_and_listing_in_one_invocation() {
     let temp = TestDir::new();
     let object = temp.path().join("nested/hello.com");
@@ -553,7 +556,7 @@ fn malformed_origin_and_call_statements_fail_before_emission() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wait_for_key_is_the_xex_and_listing_entry_at_the_requested_origin() {
     let temp = TestDir::new();
     let result = Command::new(env!("CARGO_BIN_EXE_actionc"))
@@ -748,7 +751,7 @@ fn invalid_profile_backend_combination_remains_a_configuration_error() {
     assert!(!object.exists());
 }
 
-#[test]
+#[atari_test::case]
 fn explicit_standalone_runtime_matches_the_default_in_every_mode() {
     let temp = TestDir::new();
     for mode in ["compatibility", "optimized", "mir6502"] {
@@ -780,7 +783,7 @@ fn explicit_standalone_runtime_matches_the_default_in_every_mode() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_is_supported_without_switching_backend() {
     let temp = TestDir::new();
     for mode in ["compatibility", "optimized"] {
@@ -800,7 +803,7 @@ fn classic_standalone_is_supported_without_switching_backend() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_appends_runtime_after_source_controlled_layout() {
     let temp = TestDir::new();
     let source = temp.path().join("classic-fixed-layout.act");
@@ -846,7 +849,7 @@ fn classic_standalone_appends_runtime_after_source_controlled_layout() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_links_sargs_for_five_byte_frames() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sargs.act");
@@ -884,7 +887,7 @@ fn classic_standalone_links_sargs_for_five_byte_frames() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_source_listings_omit_library_source_annotations() {
     for backend in ["classic", "mir6502"] {
         let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
@@ -958,7 +961,7 @@ fn standalone_source_listings_omit_library_source_annotations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_sys_binding_is_selective() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sys_memory.act");
@@ -987,7 +990,7 @@ fn classic_standalone_sys_binding_is_selective() {
     assert!(!map.contains("M_ACTION_RUNTIME_RESIDENT_MOVEBLOCK_"));
 }
 
-#[test]
+#[atari_test::case]
 fn actionc_warns_when_standalone_output_uses_sys_runtime_code() {
     let temp = TestDir::new();
     let object = temp.path().join("sys-warning.com");
@@ -1035,7 +1038,7 @@ fn actionc_warns_when_standalone_output_uses_sys_runtime_code() {
     ));
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_without_helpers_adds_no_runtime_routines() {
     let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
         .args([
@@ -1061,7 +1064,7 @@ fn mir6502_standalone_without_helpers_adds_no_runtime_routines() {
     assert!(!map.contains("runtime-binding"));
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_links_only_the_selected_capture_and_break_dependencies() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sargs.act");
     for returning in [false, true] {
@@ -1085,7 +1088,7 @@ fn mir6502_standalone_links_only_the_selected_capture_and_break_dependencies() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_sys_break_links_only_the_exception_group() {
     let temp = TestDir::new();
     let source = temp.path().join("sys-break.act");
@@ -1192,7 +1195,7 @@ fn mir6502_sys_memory_binding_is_runtime_selected_and_selective() {
     assert!(!mir.contains("ACTION.RUNTIME.SYSBLK"));
 }
 
-#[test]
+#[atari_test::case]
 fn sys_string_bindings_work_in_every_backend_and_runtime_pair() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/runtime/standalone_sys_strings.act");
@@ -1200,6 +1203,9 @@ fn sys_string_bindings_work_in_every_backend_and_runtime_pair() {
 
     for backend in ["classic", "mir6502"] {
         for runtime in ["cart", "standalone"] {
+            if atari_test::standalone_only!() && runtime != "standalone" {
+                continue;
+            }
             let object = temp.path().join(format!("strings-{backend}-{runtime}.com"));
             let output = Command::new(env!("CARGO_BIN_EXE_actionc"))
                 .args([
@@ -1323,7 +1329,7 @@ fn mir6502_sys_routine_addresses_follow_the_selected_runtime() {
     assert!(String::from_utf8_lossy(&standalone.stdout).contains("ACTION.RUNTIME.RESIDENT::Zero"));
 }
 
-#[test]
+#[atari_test::case]
 fn unused_sys_use_adds_no_runtime_code() {
     let temp = TestDir::new();
     let source = temp.path().join("unused-sys.act");
@@ -1354,13 +1360,16 @@ fn unused_sys_use_adds_no_runtime_code() {
     assert!(!map.contains("ACTION.RUNTIME.SYSBLK"));
 }
 
-#[test]
+#[atari_test::case]
 fn printh_is_bound_in_both_runtimes_and_backends() {
     let temp = TestDir::new();
     let source = temp.path().join("resident-print.act");
     fs::write(&source, "PROC Main() PrintH($1234) RETURN\n").expect("write resident-call source");
 
     for runtime in ["cart", "standalone"] {
+        if atari_test::standalone_only!() && runtime != "standalone" {
+            continue;
+        }
         for backend in ["classic", "mir6502"] {
             let output_kind = if runtime == "cart" {
                 "--emit-listing"
@@ -1399,7 +1408,7 @@ fn printh_is_bound_in_both_runtimes_and_backends() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn referenced_external_without_selected_binding_fails_closed() {
     let temp = TestDir::new();
     let source = temp.path().join("missing-binding.act");
@@ -1438,7 +1447,7 @@ fn modern_cartridge_sargs_explicit_rom_target_suppresses_the_owned_default() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_sargs_local_override_suppresses_the_embedded_default() {
     let temp = TestDir::new();
     let source = temp.path().join("local-sargs.act");
@@ -1472,7 +1481,7 @@ fn standalone_sargs_local_override_suppresses_the_embedded_default() {
     assert!(!map.contains("$A0F5"));
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_honors_a_local_sargs_override() {
     let temp = TestDir::new();
     let source = temp.path().join("classic-local-sargs.act");
@@ -1506,7 +1515,7 @@ fn classic_standalone_honors_a_local_sargs_override() {
     assert!(!map.contains("M_ACTION_RUNTIME_SYSLIB_SARGS_"));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_rejects_absolute_sargs_override() {
     let temp = TestDir::new();
     let source = temp.path().join("absolute-sargs.act");
@@ -1527,7 +1536,7 @@ fn standalone_rejects_absolute_sargs_override() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn classic_standalone_rejects_an_absolute_sargs_override() {
     let temp = TestDir::new();
     let source = temp.path().join("classic-absolute-sargs.act");
@@ -1548,7 +1557,7 @@ fn classic_standalone_rejects_an_absolute_sargs_override() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_arithmetic_selects_deterministic_minimal_dependency_closures() {
     let cases: [(&str, &str, &[&str], &[&str]); 5] = [
         (
@@ -1632,7 +1641,7 @@ fn standalone_arithmetic_selects_deterministic_minimal_dependency_closures() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn link_plan_reports_deterministic_module_bytes_and_reasons_for_both_backends() {
     let temp = TestDir::new();
     let source = temp.path().join("link-plan.act");
@@ -1848,7 +1857,7 @@ fn failed_compilation_does_not_create_outputs() {
     assert!(!listing.exists());
 }
 
-#[test]
+#[atari_test::case]
 fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
     let dir = TestDir::new();
@@ -1863,6 +1872,9 @@ fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
         (Runtime::ActionCart, "cart", "\n"),
         (Runtime::Standalone, "standalone", "\r\n"),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
         let store = |p: &Path, text: &str| fs::write(p, text.replace('\n', newline)).unwrap();
         let emit = |extra: &[&str]| {
@@ -1922,7 +1934,7 @@ fn root_default_error_vector_is_used_by_the_compiler_and_emitter() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_stock_launch_preserves_a_home_across_plot() {
     use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
     let dir = TestDir::new();
@@ -1935,7 +1947,7 @@ fn mir6502_stock_launch_preserves_a_home_across_plot() {
          PROC Main() result=Across(23) RETURN",
     )
     .unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let stock = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
         let returning = stock.clone().with_initial_error_handler_exits(false);
         for (options, expected) in [(stock, true), (returning, false)] {
@@ -1949,11 +1961,14 @@ fn mir6502_stock_launch_preserves_a_home_across_plot() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn integer_card_output_links_only_the_requested_entries() {
     let dir = TestDir::new();
     let source = dir.path().join("card_output.act");
     for runtime in ["cart", "standalone"] {
+        if atari_test::standalone_only!() && runtime != "standalone" {
+            continue;
+        }
         for (body, enabled, owns_print, owns_line) in [
             ("RETURN", true, false, false),
             ("PrintCE(65535) RETURN", false, false, false),
@@ -1987,7 +2002,7 @@ fn integer_card_output_links_only_the_requested_entries() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn kalscope_reports_card_output_clobbers_with_its_default_error_vector_standalone() {
     check_kalscope_card_output_clobbers("standalone");
 }

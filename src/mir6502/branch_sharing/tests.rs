@@ -388,10 +388,10 @@ fn size() -> Mir6502Config {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn one_linked_trial_without_outlining_and_atomic_rollback() {
     let n = sample();
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let config = size();
         let base = select_image(&n, 0x30f7, &config, runtime, &Trace::disabled()).unwrap();
         assert!(base.layout.as_ref().unwrap().sharing.is_none());
@@ -433,14 +433,14 @@ fn one_linked_trial_without_outlining_and_atomic_rollback() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn size_only_and_independent_of_trace_budget() {
     use crate::mir6502::{
         generate_output_with_config_and_runtime, generate_output_with_trace,
         trace::{Mir6502Trace, TraceOptions},
     };
     let n = sample();
-    for rt in [Runtime::Standalone, Runtime::ActionCart] {
+    for rt in atari_test::runtimes!(Runtime).into_iter().rev() {
         let cfg = size();
         let winner = generate_output_with_config_and_runtime(&n, 0x3000, &cfg, rt).unwrap();
         for options in [
@@ -488,7 +488,7 @@ fn size_only_and_independent_of_trace_budget() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn independent_loop_rotation_preserves_the_group_or_rolls_back_to_it() {
     use crate::mir6502::{finalize_image, loop_layout};
     let n = nir(&format!(
@@ -724,7 +724,7 @@ fn earlier_carry_cuts_can_move_either_end_across_the_page() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn same_page_selection_and_replay_use_the_linked_post_fetch_pc() {
     let image = counted_image();
     let plan = Inventory::inspect(&image, None, Scan::SamePage)
@@ -813,7 +813,7 @@ fn mixed() -> crate::nir::NirProgram {
     ))
 }
 
-#[test]
+#[atari_test::case]
 fn mixed_group_is_verified_or_discarded_in_one_trial() {
     let n = mixed();
     let cfg = size();
@@ -843,7 +843,7 @@ fn mixed_group_is_verified_or_discarded_in_one_trial() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn balanced_and_speed_only_shorten_carries_in_mixed_groups() {
     let n = mixed();
     let rt = Runtime::Standalone;
@@ -863,14 +863,14 @@ fn balanced_and_speed_only_shorten_carries_in_mixed_groups() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn carry_and_mixed_trials_are_independent_of_trace_budget() {
     use crate::mir6502::{
         generate_output_with_config_and_runtime, generate_output_with_trace,
         trace::{Mir6502Trace, TraceOptions},
     };
     for (n, shared) in [(counted(), 0), (mixed(), 3)] {
-        for rt in [Runtime::Standalone, Runtime::ActionCart] {
+        for rt in atari_test::runtimes!(Runtime).into_iter().rev() {
             let cfg = size();
             let winner = generate_output_with_config_and_runtime(&n, 0x3000, &cfg, rt).unwrap();
             for options in [

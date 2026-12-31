@@ -82,7 +82,7 @@ impl Preservation {
     }
 }
 
-#[test]
+#[atari_test::case]
 #[should_panic(expected = "different validation at check 0")]
 fn standalone_validation_detects_wrong_success_even_when_the_winner_is_unchanged() {
     let t = super::standalone::request(Trace::disabled());

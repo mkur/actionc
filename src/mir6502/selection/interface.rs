@@ -97,7 +97,8 @@ pub(super) fn publish(p: &MirProgram, origin: u16, exits: &Summaries, trace: &Tr
     }).collect()
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_interfaces_separate_entry_registers_and_memory() {
     use crate::mir6502 as mir;
     let n = super::transaction_tests::source(

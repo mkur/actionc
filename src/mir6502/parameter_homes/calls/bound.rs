@@ -53,7 +53,8 @@ impl<'a> BoundHomes<'a> {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_persistent_homes_require_same_borrow_origin_and_entry() {
     use crate::mir6502::{
         lower_program,

@@ -314,7 +314,7 @@ mod tests {
         assert_ne!(*output.input, resume.core.checkpoint.input.program);
     }
 
-    #[test]
+    #[atari_test::case]
     fn provider_replay_rejects_a_lost_block_binding_in_either_image() {
         let config = config();
         let runtime = Runtime::Standalone;

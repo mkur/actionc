@@ -387,7 +387,7 @@ mod tests {
         crate::mir6502::lower_program(&nir).unwrap()
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_capture_batch_rejects_growth_hidden_by_another_routine() {
         // Price real layouts. Moving one store to Second while removing
         // several from First shrinks the image but makes Second larger.
@@ -489,7 +489,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_structural_compares_preserve_dual_indirect() {
         let source = "MODULE\nBYTE index=$E0,result=$0680\n\
             PROC Keep(BYTE POINTER p)\n\
@@ -504,7 +504,7 @@ mod tests {
         crate::mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
     }
 
-    #[test]
+    #[atari_test::case]
     fn captured_compare_cost_gate_keeps_existing_dual_indirect_selection() {
         let source = "MODULE\nBYTE index=$E0,result=$0680\n\
             PROC Keep(BYTE POINTER p)\n\
@@ -521,10 +521,7 @@ mod tests {
                 .sum::<usize>(),
             2
         );
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut off = Mir6502Config::optimized();
                 off.enable_captured_byte_comparisons = false;

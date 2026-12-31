@@ -111,7 +111,7 @@ fn check_run(slots: &[u8], width: usize) {
     assert!(slots.windows(2).all(|pair| pair[0] + 1 == pair[1]));
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_mixed_capture() {
     let input = mir::selection::transaction_tests::source(
         "BYTE POINTER destination=$680,source=$682
@@ -178,7 +178,7 @@ fn frame(bytes: usize) -> MirProgram {
     mir::lower_program(&wide_source(bytes, "", "output=p0")).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_wide_boundaries() {
     for (count, prefix, body, fits) in [
         (5, "", "output=p0", true),
@@ -198,7 +198,7 @@ fn standalone_callee_first_wide_boundaries() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_wide_conflicts() {
     let cfg = Mir6502Config::optimized();
     let input = wide_source(
@@ -220,7 +220,7 @@ fn standalone_callee_first_wide_conflicts() {
     check_run(&locals, 1);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_capture_plan() {
     use mir::materialize::{EntryCapture, entry_capture};
     use mir::runtime_contracts::planned_sargs_capture as plan;
@@ -284,7 +284,7 @@ fn standalone_callee_first_capture_plan() {
     assert!(plan(&p, &p.routines[0]).is_none());
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_published_capture() {
     let n = mir::selection::transaction_tests::source(
         "BYTE input=$712,out=$713,answer=$714

@@ -8,7 +8,7 @@ fn execute(
     execute_with_limit(output, 1_000_000, initialize)
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_record_copies_preserve_full_extents_and_guards() {
     for (element, width) in [
         ("BYTE", 1usize),
@@ -52,7 +52,7 @@ fn embedded_record_copies_preserve_full_extents_and_guards() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_record_copies_handle_self_and_overlap_in_both_directions() {
     for count in [127usize, 128, 129, 255, 256, 257] {
         let size = 2 + count * 2;
@@ -78,7 +78,7 @@ fn embedded_record_copies_handle_self_and_overlap_in_both_directions() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_record_copies_compose_local_nested_pointer_and_indexed_places() {
     let source = "TYPE Buffer=[BYTE lead BYTE ARRAY bytes(257) CARD ARRAY words(129) BYTE tail] \
         TYPE Holder=[BYTE lead Buffer ARRAY items(2) BYTE tail] \
@@ -106,7 +106,7 @@ fn embedded_record_copies_compose_local_nested_pointer_and_indexed_places() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_record_copy_destination_survives_copying_calls_in_source_indexes() {
     let source = "TYPE Buffer=[BYTE ARRAY values(257)] \
         Buffer source=$7001,destination=$7801,extraSource=$7401,extraDestination=$7601 \
@@ -128,7 +128,7 @@ fn embedded_record_copy_destination_survives_copying_calls_in_source_indexes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn embedded_small_record_copies_handle_large_parent_offsets_and_strides() {
     let source = "TYPE Cell=[BYTE tag CARD value] TYPE Holder=[Cell ARRAY values(257)] \
         Holder source=$7001 Holder POINTER p Cell destination=$7801 CARD index=$0600 \

@@ -442,7 +442,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn subtract_needs_dead_index_scratch_and_a_disjoint_final_layout() {
         use crate::mir6502::analysis::record_bases::{SourceObject, SourceStorage};
         use crate::mir6502::ir::*;

@@ -49,7 +49,7 @@ fn check_calls(p: &MirProgram, known: &MirKnownCalleeSummaries) {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_pointer_capture() {
     let p = pending_program("IF a THEN dst^=b FI");
     let r = &p.routines[0];
@@ -89,7 +89,7 @@ fn standalone_callee_first_pointer_capture() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_pointer_loop() {
     use crate::mir6502::{
         ir::{MirCompareOp, MirCond, MirSpillId, MirTempId},

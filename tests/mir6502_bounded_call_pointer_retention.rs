@@ -4,7 +4,7 @@ use actionc::{
 };
 use std::path::Path;
 
-#[test]
+#[atari_test::case]
 fn bounded_call_pointer_retention_saves_ten_bytes_with_unchanged_unknown_calls() {
     assert!(!Mir6502Config::default().enable_bounded_call_pointer_retention);
     assert!(Mir6502Config::optimized().enable_bounded_call_pointer_retention);
@@ -27,7 +27,7 @@ fn bounded_call_pointer_retention_saves_ten_bytes_with_unchanged_unknown_calls()
         } else {
             raw.clone()
         };
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 // The linked placement trial can resolve the staged buffer arguments.
                 // Keep it available for all three variants of ReadAcrossCopy.

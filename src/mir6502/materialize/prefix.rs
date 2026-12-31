@@ -370,7 +370,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn unchanged_routine_cannot_reuse_changed_boolean_input_facts() {
         use mir6502::{
             analysis::boolean_returns::{private_inputs, tests::bindings},

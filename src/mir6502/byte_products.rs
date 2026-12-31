@@ -285,7 +285,7 @@ pub(super) mod tests {
         .unwrap()
     }
 
-    #[test]
+    #[atari_test::case]
     fn shift_add_uses_one_checked_body_for_both_operand_orders() {
         let config = Mir6502Config {
             byte_product_shift: Some(3),
@@ -314,6 +314,9 @@ pub(super) mod tests {
         };
         let helper = MirRuntimeHelper::MulByteShiftAdd { shift: 3 };
         for runtime in [Standalone, ActionCart] {
+            if atari_test::standalone_only!() && runtime != Standalone {
+                continue;
+            }
             let (mut p, memory) = build(
                 "BYTE a,b CARD c,d PROC Main() c=CARD(a)*40 d=24*CARD(b)+1 RETURN",
                 runtime,
@@ -371,7 +374,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn one_group_replays_the_generic_winner_without_another_home_search() {
         for (body, runtime, widened) in [
             ("c=a*40 d=24*b", Standalone, false),
@@ -382,6 +385,9 @@ pub(super) mod tests {
                 true,
             ),
         ] {
+            if atari_test::standalone_only!() && runtime != Standalone {
+                continue;
+            }
             let config = constants();
             let n = nir(body);
             let generic = Mir6502Config {
@@ -463,7 +469,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn ineligible_groups_keep_the_generic_program_without_replay() {
         for (body, runtime) in [
             ("c=CARD(a)*40", ActionCart),
@@ -473,6 +479,9 @@ pub(super) mod tests {
             ("c=CARD(a)*40 d=w*40", Standalone),
             ("c=a*40 d=w*40", Standalone),
         ] {
+            if atari_test::standalone_only!() && runtime != Standalone {
+                continue;
+            }
             let config = constants();
             let input = nir(body);
             let mut trace = Mir6502Trace::default();
@@ -495,7 +504,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn incomplete_reordered_or_uncosted_replays_cannot_replace_the_winner() {
         let n = nir("c=a*40 d=b*24");
         let source = mir6502::lower_program(&n).unwrap();
@@ -615,9 +624,12 @@ pub(super) mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn captured_peer_uses_the_same_grouped_trial_as_a_redundant_cast() {
         for runtime in [Standalone, ActionCart] {
+            if atari_test::standalone_only!() && runtime != Standalone {
+                continue;
+            }
             let config = Mir6502Config::optimized();
             let build = |rhs: &str| {
                 let mut trace = Mir6502Trace::default();
@@ -634,7 +646,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn one_core_replay_preserves_accepted_placement_and_reported_output() {
         let n = lower(
             "BYTE a CARD result
@@ -686,7 +698,7 @@ pub(super) mod tests {
         assert_eq!(after, reported);
     }
 
-    #[test]
+    #[atari_test::case]
     fn replay_rediscovers_cross_call_spills_and_can_keep_either_image() {
         let fixture =
             include_str!("../../fixtures/runtime/cross_call_spills.act").replace("\r\n", "\n");
@@ -702,6 +714,9 @@ pub(super) mod tests {
             ..on.clone()
         };
         for runtime in [Standalone, ActionCart] {
+            if atari_test::standalone_only!() && runtime != Standalone {
+                continue;
+            }
             let control =
                 mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &off, runtime)
                     .unwrap();
@@ -731,7 +746,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn without_a_checkpoint_rebuild_from_the_original_source() {
         let n = nir("c=CARD(a)*40");
         let config = Mir6502Config {
@@ -757,7 +772,7 @@ pub(super) mod tests {
         assert_eq!(output, reference);
     }
 
-    #[test]
+    #[atari_test::case]
     fn disabled_and_strength_reduced_products_do_not_start_a_trial() {
         for (body, enabled) in [
             ("c=CARD(a)*8", true),
@@ -789,7 +804,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn inline_compares_once_against_the_current_winner() {
         for (body, runtime) in [
             ("c=a*7", Standalone),
@@ -798,6 +813,9 @@ pub(super) mod tests {
             ("b=CARD(a)*20+1", ActionCart),
             ("b=CARD(a)*20+1 d=w*a", ActionCart),
         ] {
+            if atari_test::standalone_only!() && runtime != Standalone {
+                continue;
+            }
             let config = inline();
             let input = nir(body);
             let mut reference = Mir6502Trace::default();
@@ -870,7 +888,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn inline_skips_live_workspace_and_unprofitable_groups() {
         for src in [
             "BYTE a,b=$82 CARD c,d PROC Main() c=a*7 d=b RETURN",
@@ -909,7 +927,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn inline_profitability_accounts_for_direct_word_results() {
         let n = nir("c=a*7 d=b*255");
         for direct in [false, true] {
@@ -944,7 +962,7 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn inline_requires_continuation_replacement_and_two_physical_proofs() {
         let n = nir("c=a*7");
         let source = mir6502::lower_program(&n).unwrap();

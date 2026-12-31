@@ -2,7 +2,7 @@ use actionc::{
     compiler::Runtime,
     mir6502::{self, Mir6502Config},
 };
-#[test]
+#[atari_test::case]
 fn callee_entry_flags_baseline_matches_modes_and_origins_standalone() {
     check_callee_entry_flags_baseline_matches_modes_and_origins(&[Runtime::Standalone]);
 }

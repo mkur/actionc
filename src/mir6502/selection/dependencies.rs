@@ -91,7 +91,8 @@ impl Dependencies {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_dependency_revisions_stop_at_stable_interfaces() {
     use super::{interface::publish, transaction_tests::source};
     use crate::mir6502::{

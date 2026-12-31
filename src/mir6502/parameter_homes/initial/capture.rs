@@ -102,7 +102,8 @@ impl ordered::Assignment {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_callee_first_check_resolved_capture() {
     let source = mir::selection::transaction_tests::source(
         "BYTE output=$680 PROC Wide(BYTE a CARD b BYTE c,d) output=a+c+d RETURN

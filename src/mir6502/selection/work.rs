@@ -100,7 +100,7 @@ mod tests {
         lower_program,
         trace::{Mir6502Trace, TraceOptions},
     };
-    #[test]
+    #[atari_test::case]
     fn standalone_work_distinguishes_repeats_and_split_passes() {
         let n = super::super::transaction_tests::source(
             "BYTE a=$0680 PROC One() a=1 RETURN PROC Main() One() RETURN",

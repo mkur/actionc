@@ -330,7 +330,7 @@ mod tests {
                 .is_some()
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_inline_relocated_bypass_loses_timing_only() {
         let mut caller = routine();
         let leaf = RoutineId(9);

@@ -123,7 +123,7 @@ fn scalar_guard_cfg_verifies_and_lowers_on_native_targets() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guard_only_module_calls_retain_link_dependencies_and_binding_scopes() {
     use actionc::includes::{ModuleLoadOptions, load_compilation_from_provider};
     use actionc::source::{InMemorySourceProvider, SourceOrigin};
@@ -139,10 +139,7 @@ fn guard_only_module_calls_retain_link_dependencies_and_binding_scopes() {
     let raw = nir::lower_program(&semir);
     nir::verify_program(&raw).unwrap();
     let optimized = nir::optimize_program(&raw).unwrap();
-    for runtime in [
-        actionc::runtime::Runtime::ActionCart,
-        actionc::runtime::Runtime::Standalone,
-    ] {
+    for runtime in atari_test::runtimes!(actionc::runtime::Runtime) {
         actionc::mir6502::generate_output_with_config_and_runtime(
             &optimized,
             0x3000,

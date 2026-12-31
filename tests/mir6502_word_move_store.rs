@@ -5,7 +5,7 @@ use actionc::{
 };
 use std::collections::BTreeMap;
 
-#[test]
+#[atari_test::case]
 fn word_move_store_keeps_typed_casts_and_eliminates_private_result_homes() {
     let lf = include_str!("../fixtures/runtime/word_move_store.act").replace("\r\n", "\n");
     let mut images = BTreeMap::new();
@@ -32,7 +32,7 @@ fn word_move_store_keeps_typed_casts_and_eliminates_private_result_homes() {
             } else {
                 raw.clone()
             };
-            for rt in [Runtime::ActionCart, Runtime::Standalone] {
+            for rt in atari_test::runtimes!(Runtime) {
                 for origin in [0x3000, 0x41C7] {
                     let config = Mir6502Config {
                         enable_small_leaf_inlining: false,

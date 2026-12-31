@@ -2199,7 +2199,7 @@ mod tests {
         inventory
     }
 
-    #[test]
+    #[atari_test::case]
     fn every_standalone_sys_entry_point_has_an_audited_minimal_routine_closure() {
         let actual = standalone_sys_closure_inventory();
         let expected = include_str!("../../fixtures/runtime/standalone_sys_link_closures.txt")
@@ -2567,7 +2567,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn standalone_linking_rejects_a_logical_helper_contract_mismatch() {
         let runtime = syslib_mir().expect("compile embedded SYSLIB");
         let mut declaration = runtime

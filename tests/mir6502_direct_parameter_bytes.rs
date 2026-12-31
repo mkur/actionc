@@ -48,14 +48,14 @@ fn body<'a>(mir: &'a str, name: &str) -> &'a str {
         .unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn captured_indexes_have_both_consumer_orders_and_a_later_call() {
     let source = FIXTURE.replace("\r\n", "\n");
     let config = Mir6502Config {
         enable_direct_parameter_byte_consumption: false,
         ..Mir6502Config::optimized()
     };
-    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+    for rt in atari_test::runtimes!(Runtime) {
         let (control, mir, _) = compile(&source, rt, &config);
         let (other, crlf, _) = compile(&source.replace('\n', "\r\n"), rt, &config);
         assert_eq!(control.bytes, other.bytes);
@@ -89,12 +89,12 @@ fn captured_indexes_have_both_consumer_orders_and_a_later_call() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn the_complete_candidate_is_measured_once_and_replayed_with_its_final_layout() {
     assert!(!Mir6502Config::default().enable_direct_parameter_byte_consumption);
     assert!(Mir6502Config::optimized().enable_direct_parameter_byte_consumption);
     let source = FIXTURE.replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let control = Mir6502Config {
             // Both sides must replay the same placement trials.
             enable_placement_consolidation: false,

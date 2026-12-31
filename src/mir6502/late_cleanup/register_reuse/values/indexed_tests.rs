@@ -286,7 +286,7 @@ fn compound_low_input_is_explicit_and_needs_the_same_proof() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn physical_only_candidate_measures_once_and_respects_lost_disjointness() {
     use crate::mir6502::late_cleanup::{select, tests::clean};
     use crate::mir6502::trace::Mir6502Trace;
@@ -343,7 +343,7 @@ fn physical_only_candidate_measures_once_and_respects_lost_disjointness() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_reuse_and_store_deletion_preserve_an_independent_fused_compare() {
     use crate::mir6502::late_cleanup::{
         select,

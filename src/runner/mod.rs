@@ -1018,7 +1018,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn prepared_atr_without_a_cartridge_runs_the_program_directly_as_ar0() {
         let source = standalone_minimal();
         let options =
@@ -1074,7 +1074,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn parser_defaults_to_standalone_with_auto_discovery() {
         let options = parse_args([OsString::from("program.act")])
             .expect("parse default run")
@@ -1142,7 +1142,7 @@ mod tests {
         assert!(options.keep);
     }
 
-    #[test]
+    #[atari_test::case]
     fn parser_selects_the_standalone_runtime_for_no_cart() {
         let options = parse_args([
             OsString::from("--mode=optimized"),

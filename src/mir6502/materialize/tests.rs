@@ -25591,7 +25591,7 @@ mod callee_entry_flags_measurements;
 #[path = "argument_x_bitwise_measurements.rs"]
 mod argument_x_bitwise_measurements;
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_branch_storage() {
     let eligible = |r: &MirRoutine, enabled| branch_storage::plan(r, enabled).flags;
     use crate::mir6502::{lower_program, selection::transaction_tests::source};
@@ -25659,7 +25659,7 @@ fn standalone_callee_first_branch_storage() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_branch_spill_budget() {
     use crate::mir6502::{lower_program, selection::transaction_tests::source};
     let mut r = lower_program(&source("PROC Main() RETURN"))
@@ -25712,7 +25712,7 @@ fn standalone_callee_first_branch_spill_budget() {
     assert_eq!(branch_storage::plan(&r, true).remaining_spills, 2);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_callee_first_branch_exit_writes() {
     use crate::mir6502::{
         analysis::known_callees::MirKnownMemoryWrites,

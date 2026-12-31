@@ -309,12 +309,9 @@ mod tests {
 
     }
 
-    #[test]
+    #[atari_test::case]
     fn sargs_summary_covers_all_lanes_and_rejects_invalid_or_stale_capture() {
-        for runtime in [
-            crate::runtime::Runtime::ActionCart,
-            crate::runtime::Runtime::Standalone,
-        ] {
+        for runtime in atari_test::runtimes!(crate::runtime::Runtime) {
             let p = program(
                 "BYTE out PROC Capture(BYTE a CARD w BYTE POINTER p) out=a RETURN PROC Main() RETURN",
                 runtime,
@@ -378,17 +375,19 @@ mod tests {
                 assert!(sargs_capture(&bad, r, op).is_none());
             }
         }
-        let p = program(
-            "CARD out PROC Small(CARD a,b) out=a RETURN PROC Main() RETURN",
-            crate::runtime::Runtime::ActionCart,
-        );
-        assert!(
-            !p.routines
-                .iter()
-                .flat_map(|r| &r.blocks)
-                .flat_map(|b| &b.ops)
-                .any(|op| matches!(op, MirOp::SArgsCapture { .. }))
-        );
+        if !atari_test::standalone_only!() {
+            let p = program(
+                "CARD out PROC Small(CARD a,b) out=a RETURN PROC Main() RETURN",
+                crate::runtime::Runtime::ActionCart,
+            );
+            assert!(
+                !p.routines
+                    .iter()
+                    .flat_map(|r| &r.blocks)
+                    .flat_map(|b| &b.ops)
+                    .any(|op| matches!(op, MirOp::SArgsCapture { .. }))
+            );
+        }
     }
 }
 

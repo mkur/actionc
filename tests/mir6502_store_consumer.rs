@@ -6,7 +6,7 @@ use actionc::mir6502;
 use actionc::nir;
 use actionc::semantic::{analyze, ir};
 
-#[test]
+#[atari_test::case]
 fn unsigned_byte_results_go_straight_to_the_word_destination() {
     let source = "BYTE input=$6E0 CARD difference,sum \
                   PROC Main() difference=100-input sum=13+input RETURN";
@@ -15,10 +15,7 @@ fn unsigned_byte_results_go_straight_to_the_word_destination() {
         actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
             .unwrap();
     let nir = nir::optimize_program(&nir::lower_program(&ir::lower_program(&ast, &model))).unwrap();
-    for runtime in [
-        actionc::compiler::Runtime::ActionCart,
-        actionc::compiler::Runtime::Standalone,
-    ] {
+    for runtime in atari_test::runtimes!(actionc::compiler::Runtime) {
         let program = mir6502::materialize_program_with_origin_and_runtime(
             mir6502::lower_program(&nir).unwrap(),
             &mir6502::Mir6502Config::optimized(),

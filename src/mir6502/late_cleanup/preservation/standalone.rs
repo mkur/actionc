@@ -16,7 +16,7 @@ pub(super) fn request(mut trace: Trace) -> Trace {
     trace
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_counts_failed_attempts_without_a_journal() {
     for budget in [None, Some(0), Some(65536)] {
         let session = Mir6502Trace::new(TraceOptions {
@@ -68,7 +68,7 @@ fn history(trace: &Trace) -> Preservation {
     h
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_scopes_admitted_decisions_to_the_exact_branch() {
     let t = request(Trace::disabled());
     let mut h = history(&t);
@@ -98,7 +98,7 @@ fn standalone_validation_scopes_admitted_decisions_to_the_exact_branch() {
     assert!(h.decisions.last().unwrap().identity.is_none());
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_records_are_private_until_the_branch_wins() {
     let t = request(Trace::disabled());
     let owner = &t.transaction.as_ref().unwrap().validation;
@@ -197,7 +197,7 @@ fn pointer_history(t: &Trace) -> Preservation {
     h
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_pointer_shadow_survives_movement_and_rejects_foreign_evidence() {
     use records::Probe;
     let t = validation_request(validation::Mode::Shadow);
@@ -219,7 +219,7 @@ fn standalone_validation_pointer_shadow_survives_movement_and_rejects_foreign_ev
     assert_eq!(h.probe(&h.decisions[0], &switched), Probe::Incomplete);
 }
 
-#[test]
+#[atari_test::case]
 #[should_panic(expected = "stale PointerBytePlusOne proof")]
 fn standalone_validation_shadow_detects_corrupt_retained_subset() {
     let t = validation_request(validation::Mode::Shadow);
@@ -233,7 +233,7 @@ fn standalone_validation_shadow_detects_corrupt_retained_subset() {
         .unwrap();
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_hit_skips_only_the_pointer_application() {
     let t = validation_request(validation::Mode::Reuse);
     let mut h = pointer_history(&t);
@@ -255,7 +255,7 @@ fn standalone_validation_hit_skips_only_the_pointer_application() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_shares_only_a_continuous_history() {
     let run = |shared| {
         let session = Mir6502Trace::default();
@@ -294,7 +294,7 @@ fn standalone_validation_shares_only_a_continuous_history() {
     assert!(owned > shared);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_register_map_change_refreshes_only_on_success() {
     use records::{Context, Probe};
     for mode in [validation::Mode::Shadow, validation::Mode::Reuse] {
@@ -339,7 +339,7 @@ fn standalone_validation_register_map_change_refreshes_only_on_success() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_reads_allow_irrelevant_changes_but_reject_other_routine_aliases() {
     use records::{Context, Probe};
     for mode in [validation::Mode::Shadow, validation::Mode::Reuse] {
@@ -386,7 +386,7 @@ fn standalone_validation_reads_allow_irrelevant_changes_but_reject_other_routine
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_x_forwarding_rechecks_entry_flags() {
     use crate::{mir6502 as mir, runtime::Runtime};
     let n = source(
@@ -433,7 +433,7 @@ fn standalone_validation_x_forwarding_rechecks_entry_flags() {
     check(&cfg).unwrap();
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_qualified_defaults_are_scoped_to_procedure_policies() {
     let mut t = request(Trace::disabled());
     t.policy = Policy::Established;
@@ -476,7 +476,7 @@ fn standalone_validation_qualified_defaults_are_scoped_to_procedure_policies() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_validation_losing_late_branch_cannot_warm_a_sibling() {
     use crate::mir6502::pre_emission::LateProgram;
     let counts = std::rc::Rc::default();

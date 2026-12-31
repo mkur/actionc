@@ -104,7 +104,7 @@ fn checked_words_reach_complete_materialized_abi_carriers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn repeated_calls_and_changed_caller_generations_are_not_guessed() {
     let text = fixture().replace(
         "  CopyBytes(dst+dst^+1,src+1,src^)\n",

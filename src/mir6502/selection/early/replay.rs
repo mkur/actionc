@@ -128,13 +128,13 @@ pub(super) fn compare(nir: &crate::nir::NirProgram, config: &Mir6502Config, orig
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_both_match_estimated() {
     let (n, cfg) = example();
     compare(&n, &cfg, 0x41c7);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_stale_choice_and_tie() {
     let (n, cfg) = example();
     let (run, _) = capture(&n, &cfg, 0x41c7);
@@ -160,7 +160,7 @@ fn standalone_early_placement_stale_choice_and_tie() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_requires_reservations_and_both_maps() {
     let (n, cfg) = example();
     let (run, _) = capture(&n, &cfg, 0x41c7);
@@ -197,7 +197,7 @@ fn standalone_early_placement_requires_reservations_and_both_maps() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_never_retries_failed_binding() {
     let (n, cfg) = example();
     let (control, _) = capture(&n, &cfg, 0x41c7);
@@ -228,7 +228,7 @@ fn standalone_early_placement_never_retries_failed_binding() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_early_placement_refuses_stale_forms_and_busy_budget() {
     let (n, cfg) = example();
     let (control, _) = capture(&n, &cfg, 0x41c7);

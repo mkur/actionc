@@ -259,7 +259,8 @@ impl Published {
     }
 }
 
-#[test]
+#[cfg(test)]
+#[atari_test::case]
 fn standalone_callee_first_separate_footprints() {
     use crate::mir6502 as mir;
     let input = mir::selection::transaction_tests::source(
