@@ -5,6 +5,32 @@ This isolated harness runs generated Action! objects through the reusable
 revision and is deliberately absent from the root `actionc` manifest, so normal
 compiler builds do not resolve or compile the VM.
 
+## Local standalone tests
+
+From the repository root, select a compiler target, a VM target, or library
+tests. Use `--case` for a test name prefix and `--list` to preview a selection.
+
+```sh
+python3 tools/test-standalone.py --test mir6502_branching_tail_calls
+python3 tools/test-standalone.py --vm --test kefrens --case mode_e
+python3 tools/test-standalone.py --lib --list
+```
+
+Run `python3 tools/test-standalone.py --all` **only on explicit request**.
+It runs the registered standalone tests in both crates and reports failure if
+either crate fails. Routine local checks stay focused. Normal Cargo and CI
+runs keep their original runtime coverage.
+
+Register a standalone test with `#[atari_test::case]` in place of `#[test]`.
+For a shared test, iterate over `atari_test::runtimes!(Runtime)` or use
+`atari_test::standalone_only!()` to skip cartridge rows in a custom matrix.
+Check helpers as well as the test body. Keep tests requiring both providers
+under `#[test]`. The runner enables the test dependency's `standalone` feature
+and filters on the resulting `standalone_suite_` test name prefix. Ignored
+tests stay ignored.
+
+## VM coverage
+
 The Atari library targets `sio` and `fujinet_net` execute the embedded transport
 and network helpers against a controlled SIOV service. NET coverage includes
 stateful Open/Close, independent channels, translation reset, bounded reads,

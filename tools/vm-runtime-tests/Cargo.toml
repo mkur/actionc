@@ -17,3 +17,6 @@ tn-c-reference = []
 name = "tn_c_reference"
 path = "tests/tn_c_reference.rs"
 required-features = ["tn-c-reference"]
+
+[dev-dependencies]
+atari-test = { path = "../../crates/atari-test" }

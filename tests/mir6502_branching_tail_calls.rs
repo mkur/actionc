@@ -38,10 +38,10 @@ fn compile(
     (out, event.data["mir"].as_str().unwrap().to_string(), trace)
 }
 
-#[test]
+#[atari_test::case]
 fn optimized_dispatch_has_five_direct_tails_with_two_return_shapes() {
     let lf = include_str!("../fixtures/runtime/branching_tail_calls.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let cfg = Mir6502Config {
             enable_branching_tail_call_forwarding: false,
             ..Mir6502Config::optimized()
@@ -70,7 +70,7 @@ fn optimized_dispatch_has_five_direct_tails_with_two_return_shapes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_default_saves_28_bytes_within_the_selected_placement() {
     let source = include_str!("../fixtures/runtime/branching_tail_calls.act").replace("\r\n", "\n");
     let (out, _, trace) = compile(&source, Runtime::Standalone, &Mir6502Config::optimized());
@@ -90,13 +90,13 @@ fn standalone_default_saves_28_bytes_within_the_selected_placement() {
     assert_eq!(edit.data["instruction_bytes_before"], out.bytes.len() + 28);
 }
 
-#[test]
+#[atari_test::case]
 fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
     assert!(!Mir6502Config::default().enable_branching_tail_call_forwarding);
     let source = include_str!("../fixtures/runtime/branching_tail_calls.act").replace("\r\n", "\n");
     let cfg = Mir6502Config::optimized();
     assert!(cfg.enable_branching_tail_call_forwarding);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         // Keep both sides on the same placement path when toggling forwarding.
         let cfg = Mir6502Config {
             enable_placement_consolidation: runtime != Runtime::Standalone,
@@ -179,6 +179,12 @@ fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
         );
         assert_eq!(on.bytes, other.bytes);
     }
+}
+
+#[test]
+fn cartridge_forwarding_respects_entry_proofs_and_cleanup_gates() {
+    let source = include_str!("../fixtures/runtime/branching_tail_calls.act").replace("\r\n", "\n");
+    let cfg = Mir6502Config::optimized();
     for (precise, loads) in [(true, 10), (false, 5)] {
         let (_, _, trace) = compile(
             &source,

@@ -127,6 +127,13 @@ suite by default as the repository grows.
   boundaries. Do not repeat passing suites unless further changes or unresolved
   failures justify it. Report which checks ran and their scope.
 
+### On-demand standalone tests
+
+Run the full local Atari standalone suite (`python3 tools/test-standalone.py --all`)
+only when the user explicitly requests it. Keep routine validation focused on the
+affected tests. See [the runner instructions](tools/vm-runtime-tests/README.md#local-standalone-tests)
+for individual targets. Leave normal CI coverage intact.
+
 ### Backend test scope
 
 - Changes confined to one backend should run that backend's affected unit,

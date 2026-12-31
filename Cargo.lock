@@ -6,11 +6,16 @@ version = 4
 name = "actionc"
 version = "0.1.0"
 dependencies = [
+ "atari-test",
  "atrcopy-rs",
  "mimalloc",
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "atari-test"
+version = "0.1.0"
 
 [[package]]
 name = "atrcopy-rs"

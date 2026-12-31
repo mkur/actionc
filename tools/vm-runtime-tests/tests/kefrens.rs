@@ -199,11 +199,11 @@ fn check_frame(vm: &mut CompilerVm, frame: i32, _last_blank: u64) {
     assert_eq!(scan, PAIRS * 2);
 }
 
-#[test]
+#[atari_test::case]
 fn kefrens_draws_a_complete_cycle_then_restores_the_display() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/demoscene/kefrens-bars.act");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let options = CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime);
         run_cycle(&source, runtime, &options, 0x4f, 0x80, check_frame);
     }
@@ -420,7 +420,7 @@ fn check_pixel_mode<const MODE: u8>(name: &str) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../experiments/kefrens-mode-e")
         .join(name);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
             let options = CompileOptions::for_mode(CompileMode::Mir6502)
                 .with_runtime(runtime)
@@ -437,12 +437,12 @@ fn check_pixel_mode<const MODE: u8>(name: &str) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mode_e_matches_every_pixel_and_scanline_deadline() {
     check_pixel_mode::<0x4e>("kefrens-mode-e.act");
 }
 
-#[test]
+#[atari_test::case]
 fn mode_d_paints_only_during_repeated_lines() {
     check_pixel_mode::<0x4d>("kefrens-mode-d.act");
 }

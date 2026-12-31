@@ -22,7 +22,12 @@ version = "0.1.0"
 dependencies = [
  "actionc",
  "actionc-vm",
+ "atari-test",
 ]
+
+[[package]]
+name = "atari-test"
+version = "0.1.0"
 
 [[package]]
 name = "atrcopy-rs"
