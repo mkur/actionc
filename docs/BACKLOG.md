@@ -3,6 +3,23 @@
 This file tracks deferred compiler work, including cross-cutting issues and
 backend follow-ups linked to their design and measurement documents.
 
+## Selective linking for modules with inline assembly
+
+The [shared linker](../src/linker.rs) retains an entire module when a
+reachable routine contains inline assembly. In [ATARI.CIO](../embedded/modules/atari/cio.act),
+the three instructions in `Execute` keep unused routines and their storage
+in both Koala viewers. Of the 419 bytes added to each MIR6502 standalone
+XEX, 200 came from `BPut`, 132 from the `ReadBlock` wrapper and 87 from
+the active read path through `BGet`.
+
+- Narrow `conservative-layout` retention when the linker can prove all
+  assembly references and layout dependencies. Keep the whole module
+  when those dependencies are unknown.
+- Check `--emit-link-plan` and the listings on optimized classic and MIR6502.
+  The [Koala viewers](../samples/graphics/koala/README.md) should keep
+  `BGet` and omit `BPut` and `ReadBlock`. Verify that assembly references
+  still retain their targets and that both viewers decode the same pictures.
+
 ## MIR6502 post-release work
 
 Follow the [release assessment](benchmarks/6502-release-quality/README.md#post-release-priorities)
