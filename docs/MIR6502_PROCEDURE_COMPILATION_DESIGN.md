@@ -22,11 +22,12 @@ The compiler still sees the entire program.
 ## Current boundary and default
 
 The [callee-first qualification](benchmarks/6502-callee-first/README.md#standalone-qualification)
-keeps the scheduled path private. It recovers many placements and
-still leaves some branch comparisons with temporary destinations at
-publication. A conditional result may authorize a narrower write set
-only when its physical representation is known. Final verification
-checks the installed bindings independently of the published facts.
+keeps the scheduled path private. The allocator sees wide parameter
+frames before their entry copies exist and some comparisons before
+their branches select flags. The [storage proposal](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
+addresses both decisions without moving instruction selection earlier.
+Final verification checks the installed bindings independently of the
+published facts.
 
 The [release decision in `aaf5f407`](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
 stands. The existing standalone allocator remains the default. Keep the
