@@ -83,8 +83,8 @@ pub(super) fn redundant(r: &MirRoutine) -> Vec<ParamId> {
                 .iter()
                 .filter(|op| {
                     matches!(op, MirOp::Store {
-            dst: MirAddr::Direct(MirMem::Param { id, .. }), ..
-        } if *id == b.param)
+                        dst: MirAddr::Direct(MirMem::Param { id, .. }), ..
+                    } if *id == b.param)
                 })
                 .count();
             (stores == usize::from(width)
@@ -93,6 +93,26 @@ pub(super) fn redundant(r: &MirRoutine) -> Vec<ParamId> {
             .then_some(b.param)
         })
         .collect()
+}
+
+pub(super) fn elide(r: &mut MirRoutine, trace: &crate::mir6502::trace::Trace) {
+    let ids = redundant(r);
+    if ids.is_empty() {
+        return;
+    }
+    let mut bindings = r.frame.parameter_homes.take().unwrap();
+    for b in &mut bindings {
+        if ids.contains(&b.param) {
+            trace.event("direct-capture-elided", || {
+                serde_json::json!({
+                    "routine": r.name, "param": b.param.0, "home": format!("{:?}", b.home),
+                })
+            });
+            b.home = MirParamHome::Absent;
+        }
+    }
+    trace.count("scheduled_direct_elisions", ids.len());
+    install_bindings(r, bindings);
 }
 
 #[cfg(test)]
@@ -155,6 +175,24 @@ mod tests {
             r.blocks[0].ops.remove(0);
             assert!(redundant(&r).is_empty());
         }
+    }
+
+    #[test]
+    fn standalone_direct_capture_mixed_pair() {
+        let mut r = captured("BYTE z PROC F(BYTE a,b) z=b RETURN PROC Main() F(1,2) RETURN");
+        let body = r.blocks[0].ops[2..].to_vec();
+        let signature = r.frame.direct_parameter_abi.clone();
+        elide(&mut r, &crate::mir6502::trace::Trace::disabled());
+        let bindings = r.frame.parameter_homes.as_ref().unwrap();
+        assert_eq!(bindings[0].home, MirParamHome::Absent);
+        assert_eq!(
+            bindings[1].home,
+            MirParamHome::ZeroPage(MirFixedZpSlot(0xe1))
+        );
+        assert_eq!(r.frame.direct_parameter_abi, signature);
+        assert_eq!(r.frame.abi_parameter_bytes(), Some(2));
+        assert_eq!(r.blocks[0].ops[..1], abi::direct_param_capture(&r));
+        assert_eq!(r.blocks[0].ops[1..], body);
     }
 
     #[test]

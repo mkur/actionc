@@ -243,7 +243,8 @@ pub(in crate::mir6502) fn choose(
         }
         #[cfg(test)]
         let program = {
-            let input = chosen.as_deref().unwrap_or(&checkpoint.input.program);
+            let input = assignment.provisional.as_ref().or(chosen.as_deref())
+                .unwrap_or(&checkpoint.input.program);
             if trace.fixed_assignment(input, &checkpoint.input, origin) {
                 let mut fixed = checkpoint.input.clone();
                 fixed.program = input.clone();
@@ -255,6 +256,12 @@ pub(in crate::mir6502) fn choose(
                     None, fixed, origin, runtime, &fresh_trace, false,
                 )?;
                 if trace.callee_first() {
+                    let addresses = ObjectAddressControl::for_home_placement(&checkpoint.input.program);
+                    for (original, r) in checkpoint.input.program.routines.iter().zip(&mut fresh.routines) {
+                        if direct::eligible(&addresses, original) {
+                            direct::elide(r, &fresh_trace);
+                        }
+                    }
                     let fresh_spills = spills::scheduled(
                         &fresh, config.enable_multiple_leaf_call_homes, origin,
                         checkpoint.input.pool.as_deref().unwrap(),

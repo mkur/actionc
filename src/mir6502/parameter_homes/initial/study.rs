@@ -355,9 +355,9 @@ fn standalone_callee_first_nested_siblings() {
     // All four ABI prefix bytes are fixed. The first free pair is E0/E1.
     let n = mir::selection::transaction_tests::source(
         "BYTE a0=$a0,a1=$a1,a2=$a2,a3=$a3,src=$680,out=$681
-         PROC PlotPair(BYTE a,b) out=a+b RETURN
+         PROC PlotPair(BYTE a,b) out=src-a-b RETURN
          PROC Draw(BYTE saved) PlotPair(2,3) out=saved RETURN
-         PROC Update(BYTE x) out=x+1 RETURN
+         PROC Update(BYTE x) out=src-x RETURN
          PROC Caller(BYTE across) BYTE later
             Draw(5) later=src Update(9) out=across+later RETURN
          PROC Main() Caller(src) RETURN",

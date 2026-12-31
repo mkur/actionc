@@ -495,10 +495,8 @@ pub(super) fn walk(
             let installed = frame.parameter_homes.is_some() || frame.local_homes.is_some();
             let plan = arithmetic(id);
             (s.compile)(s.program,index,plan)?;
-            if direct && installed && trace.counting() {
-                let r = &s.program.routines[index];
-                let redundant = direct::redundant(r);
-                trace.count("scheduled_direct_candidates", redundant.len());
+            if direct && installed {
+                direct::elide(&mut s.program.routines[index], trace);
             }
             let matches = plan.is_some_and(|p| p.matches(s.program, &s.program.routines[index], false));
             if matches {
