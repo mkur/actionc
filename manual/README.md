@@ -136,6 +136,45 @@ the UTC build date. Set `SOURCE_DATE_EPOCH` to a Unix timestamp to fix it.
   Review the section labels in the template’s `new-page` list when headings
   change. Inspect both the Mac and portable layouts as chapters grow.
 
+## Example setting
+
+Set the examples in one small single-screen arcade game. The game is a shared
+vocabulary, not a serial story. Readers learn its parts once, so each example
+can go straight to the language feature.
+
+- Make every listing complete and independent. Reuse the game's names and ideas
+  but never code from an earlier listing. A reader who opens the book at any
+  chapter must be able to run the listing.
+- Give at most one or two sentences of setup. Leave out plot and characters.
+  The game has no name in the text.
+- Put the feature first. If the game would make an example contrived, use a
+  neutral technical example such as a register pair, a byte buffer or a lookup
+  table. Keep Chapter 26 and the porting material technical.
+- Write "Try it" changes that a programmer would plausibly make, such as
+  changing the points for a target. Don't invent game reasons for exercises.
+- When a later feature replaces an earlier technique, rework the earlier
+  example. Listing 17–1 does this for Listing 10–3.
+
+Use these names and meanings so that examples agree with each other.
+
+| Game element | Vocabulary |
+| --- | --- |
+| Scoring | `score`, `POINTS` per target, `best` or high score, `lives`, `wave` |
+| Player | `TYPE Player=[BYTE x CARD score]` and fields added as needed |
+| Game phase | `TYPE Phase=ENUM [TITLE PLAYING PAUSED GAME_OVER]` |
+| Enemies | A fixed table of slots, where an empty slot holds 0 |
+| High-score table | Entries with a score and three initials |
+| Input | `MOVE`, `FIRE`, `KEY` and `NONE` events |
+| Playfield | A rectangular map of rows and columns |
+| Motion | Positions and speeds in Q8.8 |
+| Saved data | A high-score file with two-byte scores |
+
+Name constants in uppercase, as in `POINTS`, and types and routines in
+PascalCase. Name variables and fields in lower camel case, as in `lapsDone`.
+Name modules in uppercase, as in `GAME.SCORE`.
+
+## Listing tests
+
 The [listing test](../tools/vm-runtime-tests/tests/manual_core.rs) runs
 the reader’s guide, Parts I–III and Chapter 26 in the Atari VM.
 It compiles the printed programs with `--wait-for-key` on both modern
