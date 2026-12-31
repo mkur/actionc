@@ -97,7 +97,7 @@ impl<'a> ResidenceCalls<'a> {
     }
 
     fn pending(&self, id: RoutineId) -> crate::mir6502::runtime_contracts::Pending {
-        self.published.and_then(|p| p.pending.get(&id)).copied().unwrap_or_default()
+        self.known.pending.get(&id).copied().unwrap_or_default()
     }
 
     pub fn sargs_capture(&self, routine: &MirRoutine, op: &MirOp) -> Option<crate::mir6502::runtime_contracts::CaptureSummary> {

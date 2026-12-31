@@ -318,6 +318,9 @@ impl MirKnownCalleeExitSummary {
 /// Program-wide summaries for direct MIR routine calls.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::mir6502) struct MirKnownCalleeSummaries {
+    // Populated only during one bottom-up walk. Pointer origins and
+    // normal writes must use the same validated capture as entry analysis.
+    pub(in crate::mir6502) pending: BTreeMap<RoutineId, crate::mir6502::runtime_contracts::Pending>,
     plain_rewrite: bool,
     mutable_return_flags: bool,
     native_pointer_writes: bool,
@@ -385,7 +388,7 @@ impl MirKnownCalleeSummaries {
     }
 
     pub(in crate::mir6502) fn publish_scheduled(
-        &mut self, p: &MirProgram, r: &MirRoutine, pending: crate::mir6502::runtime_contracts::Pending, fuse_branches: bool, trace: &crate::mir6502::trace::Trace,
+        &mut self, p: &MirProgram, r: &MirRoutine, fuse_branches: bool, trace: &crate::mir6502::trace::Trace,
     ) {
         if scalar_entry_ignores_flags(r) {
             self.scalar_entries_ignoring_flags.insert(r.id);
@@ -401,7 +404,7 @@ impl MirKnownCalleeSummaries {
                     });
                 }
             }
-            let mut s = summarize_with_branch_sites(body, self, Some(p), p, &flags, pending);
+            let mut s = summarize_with_branch_sites(body, self, Some(p), p, &flags);
             s.zn = None;
             s
         });
@@ -442,6 +445,7 @@ impl MirKnownCalleeSummaries {
             BTreeMap::new()
         };
         let summaries = Self {
+            pending: Default::default(),
             plain_rewrite: !mutable_return_flags && source_home_origin.is_none(),
             mutable_return_flags,
             native_pointer_writes: source_home_origin.is_some(),
@@ -678,7 +682,7 @@ fn summarize_mir_routine(
     normal: Option<&MirProgram>,
     program: &MirProgram,
 ) -> MirKnownCalleeExitSummary {
-    summarize_with_branch_sites(routine, callees, normal, program, &BTreeSet::new(), Default::default())
+    summarize_with_branch_sites(routine, callees, normal, program, &BTreeSet::new())
 }
 
 fn summarize_with_branch_sites(
@@ -687,7 +691,6 @@ fn summarize_with_branch_sites(
     normal: Option<&MirProgram>,
     program: &MirProgram,
     flags: &BTreeSet<MirSite>,
-    pending: crate::mir6502::runtime_contracts::Pending,
 ) -> MirKnownCalleeExitSummary {
     let Ok(cfg) = MirCfg::from_routine(routine) else {
         return MirKnownCalleeExitSummary::default();
@@ -730,7 +733,7 @@ fn summarize_with_branch_sites(
         }
     }
 
-    let (writes, write_blocker) = summarize_routine_writes(routine, callees, normal, program, &values, flags, pending);
+    let (writes, write_blocker) = summarize_routine_writes(routine, callees, normal, program, &values, flags);
     MirKnownCalleeExitSummary {
         reviewed: None,
         accumulator: saw_return
@@ -1089,9 +1092,9 @@ fn summarize_routine_writes(
     program: &MirProgram,
     values: &MirMachineValueAvailability,
     flags: &BTreeSet<MirSite>,
-    pending: crate::mir6502::runtime_contracts::Pending,
 ) -> (MirKnownMemoryWrites, Option<(RoutineId, MirSite, &'static str)>) {
     let mut writes = MirKnownMemoryWrites::exact();
+    let pending = callees.pending.get(&routine.id).copied().unwrap_or_default();
     let incomplete = |site, detail| {
         (MirKnownMemoryWrites::Unknown, callees.native_pointer_writes.then_some((routine.id, site, detail)))
     };

@@ -57,7 +57,7 @@ pub(in crate::mir6502) struct InvocationEntry {
 
 /// Only the callee-first walk can opt in, after matching the lowered
 /// routine. Resolved analyses always start with the empty policy.
-#[derive(Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::mir6502) struct Pending {
     pub arithmetic: bool,
     pub capture: bool,

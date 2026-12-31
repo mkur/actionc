@@ -34,7 +34,6 @@ pub(in crate::mir6502) struct Published {
     fuse_branches: bool,
     pub(in crate::mir6502) exits: Summaries,
     pub(in crate::mir6502) entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
-    pub(in crate::mir6502) pending: BTreeMap<RoutineId, crate::mir6502::runtime_contracts::Pending>,
     footprints: BTreeMap<RoutineId, Footprint>,
 }
 
@@ -45,7 +44,6 @@ impl Published {
             fuse_branches,
             exits: Summaries::scheduled(p, origin),
             entries: Default::default(),
-            pending: Default::default(),
             footprints: Default::default(),
         }
     }
@@ -69,8 +67,8 @@ impl Published {
             trace.count("callee_first_open_dependencies", 1);
             return;
         }
-        let pending = self.pending.get(&r.id).copied().unwrap_or_default();
-        self.exits.publish_scheduled(p, r, pending, self.fuse_branches, trace);
+        let pending = self.exits.pending.get(&r.id).copied().unwrap_or_default();
+        self.exits.publish_scheduled(p, r, self.fuse_branches, trace);
         let entry = MirAcyclicEntryAnalysis::scheduled(p, r, self.origin, pending, &self.entries);
         let inputs = entry.as_ref().map(|e| Mask::from_bytes(e.observed_zp()));
         let fixed = self.exits.fixed_storage();

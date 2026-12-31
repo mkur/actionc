@@ -495,7 +495,7 @@ pub(super) fn walk(
             let matches = arithmetic(id).is_some_and(|p| p.matches(s.program, &s.program.routines[index], false));
             if matches {
                 arithmetic(id).unwrap().count(trace);
-                s.published.pending.entry(id).or_default().arithmetic = true;
+                s.published.exits.pending.entry(id).or_default().arithmetic = true;
             } else if plan.is_some() {
                 return Err(vec![MirDiagnostic::routine(&s.program.routines[index].name,
                     "lowered arithmetic differs from storage plan")]);
@@ -504,7 +504,7 @@ pub(super) fn walk(
                 && initial::matches_pending(s.program, &s.program.routines[index], expected)
             {
                 trace.count("scheduled_sargs_entries", 1);
-                s.published.pending.entry(id).or_default().capture = true;
+                s.published.exits.pending.entry(id).or_default().capture = true;
             }
             if !matches && trace.counting() {
                 let unresolved = s.program.routines[index].blocks.iter().flat_map(|b| &b.ops)
