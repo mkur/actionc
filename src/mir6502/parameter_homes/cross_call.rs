@@ -97,6 +97,21 @@ pub(super) fn assign(
     config: &crate::mir6502::Mir6502Config, origin: u16, trace: &super::super::trace::Trace,
     joint: Option<&inventory::Requests>,
 ) -> Option<MirProgram> {
+    walk(input, selected, memory, config, origin, trace, joint, None)
+        .expect("an allocation without a lowering callback cannot fail")
+}
+
+pub(in crate::mir6502) struct Schedule<'a> {
+    pub program: &'a mut MirProgram,
+    pub published: &'a mut crate::mir6502::selection::interface::compiled::Published,
+    pub compile: &'a mut dyn FnMut(&mut MirProgram,usize) -> Result<(),Vec<MirDiagnostic>>,
+}
+
+pub(super) fn walk(
+    input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
+    config: &crate::mir6502::Mir6502Config, origin: u16, trace: &super::super::trace::Trace,
+    joint: Option<&inventory::Requests>, mut schedule: Option<Schedule<'_>>,
+) -> Result<Option<MirProgram>,Vec<MirDiagnostic>> {
     let multiple = config.enable_multiple_leaf_call_homes;
     let lifetimes = config.enable_zp_home_lifetimes;
     let acyclic = config.acyclic_call_homes_enabled();
@@ -176,16 +191,18 @@ pub(super) fn assign(
             Some((index, routine, calls))
         })
         .collect();
-    if candidates.is_empty() {
+    if candidates.is_empty() && schedule.is_none() {
         let mut proposal = None;
         // A dedicated home would change the program-wide reservations after
     // scratch was assigned. Keep existing persistent storage on this path.
     if pool.scratch.is_none() && acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
-        return proposal;
+        return Ok(proposal);
     }
     let chains = acyclic.then(|| chains::CallChains::new(input, selected));
-    let order = chains.as_ref().map(|c| c.order.clone())
-        .unwrap_or_else(|| candidates.iter().map(|(_, r, _)| r.id).collect());
+    let order = if schedule.is_some() {
+        joint.unwrap().calls.components.iter().flatten().copied().collect()
+    } else { chains.as_ref().map(|c| c.order.clone())
+        .unwrap_or_else(|| candidates.iter().map(|(_, r, _)| r.id).collect()) };
     let mut candidates: BTreeMap<_, _> = candidates.into_iter().map(|c| (c.1.id, c)).collect();
     let mut planned = resumed_captures(selected);
     if pool.scratch.is_some() {
@@ -202,20 +219,23 @@ pub(super) fn assign(
         .and_then(|capture| capture.lowered.get()).unwrap_or(selected);
     #[cfg(not(test))]
     let effects = selected;
-    let mut facts = if acyclic { ResidenceCalls::at_origin(effects, MirCalleeEntryStage::ActualEntry, origin) }
-        else { ResidenceCalls::new(selected, MirCalleeEntryStage::ActualEntry) };
-    let fixed = facts.fixed_storage();
+    let mut batch = schedule.is_none().then(|| if acyclic {
+        ResidenceCalls::at_origin(effects, MirCalleeEntryStage::ActualEntry, origin)
+    } else {
+        ResidenceCalls::new(selected, MirCalleeEntryStage::ActualEntry)
+    });
     let mut proposal = None;
-    'caller: for id in order {
+    let scheduled = schedule.is_some();
+    let mut choose = |id, facts: &mut ResidenceCalls<'_>, planned: &mut BTreeMap<RoutineId,BTreeSet<u8>>| -> Option<(usize,MirRoutine)> {
+        let fixed = facts.fixed_storage();
         // Propagate through inline/otherwise ineligible middle routines too.
         if let Some(chains) = &chains {
             let inherited = chains.inherited(id, &planned);
             planned.entry(id).or_default().extend(inherited);
         }
-        let Some((index, routine, calls)) = candidates.remove(&id) else { continue; };
+        let (index, routine, calls) = candidates.remove(&id)?;
         let logical = if lifetimes {
-            let Some(logical) = logical::LogicalHomes::new(routine) else { continue; };
-            Some(logical)
+            Some(logical::LogicalHomes::new(routine)?)
         } else { None };
         let mut call_writes = Vec::new();
         let mut fixed_inputs = BTreeSet::new();
@@ -274,13 +294,13 @@ pub(super) fn assign(
                             "entry": facts.entry_description(call),
                             "call_count": calls.len(), "call_index": call_index,
                         }));
-                        continue 'caller;
+                        return None;
                     }
                 }
             }
             // Candidate objects are checked individually below by the existing
             // ownership-aware binding selectors. Explicit ranges remain here.
-            let writes = conflicts(&mut facts, routine, *site, call);
+            let writes = conflicts(facts, routine, *site, call);
             if acyclic && trace.enabled() {
                 match &writes {
                     Err(failure) => {
@@ -307,7 +327,7 @@ pub(super) fn assign(
                     "routine": routine.name, "reason": failure.reason,
                     "call_count": calls.len(), "call_index": call_index,
                 }));
-                continue 'caller;
+                return None;
             }
             let results: BTreeSet<_> = if matches!(call, MirOp::RuntimeHelper { .. }) {
                 // Admission checked this retained operation against the selected
@@ -325,8 +345,8 @@ pub(super) fn assign(
             call_writes.push((*site, *call, writes, results));
         }
         let retained = &input.routines[index];
-        let Some(actual) = selected.routines.iter().find(|r| r.id == id) else { continue };
-        let expanded = std::cell::LazyCell::new(|| expanded::ExpandedConflicts::new(actual, &mut facts, conflicts));
+        let actual = selected.routines.iter().find(|r| r.id == id)?;
+        let expanded = std::cell::LazyCell::new(|| expanded::ExpandedConflicts::new(actual, facts, conflicts));
         let forbidden = |mem: &MirMem, width: u16| {
             if !addresses.compiler_controls_address(routine.id, mem) { return None; }
             let mut forbidden = fixed_inputs.clone();
@@ -427,7 +447,7 @@ pub(super) fn assign(
                 "call_count": calls.len(),
             }));
             if acyclic && let Some(bytes) = planned.get_mut(&id) {
-                facts.plan_writer_homes(actual, &candidate);
+                if !scheduled { facts.plan_writer_homes(actual, &candidate); }
                 bytes.extend(candidate.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
                 let displaced = super::super::materialize::displaced_scratch_bytes(input, &actual.frame, &candidate.frame, pool.scratch.as_deref());
                 bytes.extend(&displaced);
@@ -435,13 +455,47 @@ pub(super) fn assign(
                     "routine": routine.name, "routine_id": id.0, "resident_bytes": bytes, "replacement_scratch": displaced,
                 }));
             }
+            return Some((index,candidate));
+        }
+        None
+    };
+    let indices = scheduled.then(|| input.routines.iter().enumerate()
+        .map(|(i,r)|(r.id,i)).collect::<BTreeMap<_,_>>());
+    for id in order {
+        let choice = match &schedule {
+            None => choose(id,batch.as_mut().unwrap(),&mut planned),
+            Some(s) => {
+                let mut facts = ResidenceCalls::compiled(s.program, s.published, origin);
+                choose(id, &mut facts, &mut planned)
+            }
+        };
+        if let Some((index,candidate))=choice {
+            if let Some(s)=&mut schedule {
+                s.program.routines[index].frame.clone_from(&candidate.frame);
+            }
             proposal.get_or_insert_with(|| input.clone()).routines[index] = candidate;
+        }
+        if let Some(s)=&mut schedule {
+            let index=indices.as_ref().unwrap()[&id];
+            trace.count("callee_first_bindings",1);
+            (s.compile)(s.program,index)?;
+            s.published.publish(s.program,index,trace);
+            let r = &s.program.routines[index];
+            let bytes = planned.entry(id).or_default();
+            bytes.extend(zero_page::scratch_bytes(r));
+            // The common tail can still color block-local spills into the
+            // first free E0..EF slots. Bound that demand by the remaining
+            // spill inventory until we have the shared ownership analysis.
+            let scratch = super::super::materialize::spill_reservations(
+                &r.frame, pool.scratch.as_deref().unwrap_or_default(),
+            );
+            bytes.extend(scratch);
         }
     }
     // A dedicated home would change the program-wide reservations after
     // scratch was assigned. Keep existing persistent storage on this path.
     if pool.scratch.is_none() && acyclic && lifetimes { persistent::propose(input, selected, &addresses, &mut proposal, trace); }
-    proposal
+    Ok(proposal)
 }
 
 fn call_name(program: &MirProgram, call: &MirOp) -> Option<String> {

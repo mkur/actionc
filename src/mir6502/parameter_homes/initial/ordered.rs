@@ -1,5 +1,6 @@
 //! Allocate from typed operations and the scratch lanes already required by
-//! the selected addressing forms. No resolved instructions are available here.
+//! the selected addressing forms. Scheduled callers also see compiled callees.
+pub(in crate::mir6502) use super::cross_call::Schedule;
 use super::*;
 use std::collections::BTreeMap;
 
@@ -67,6 +68,17 @@ pub(in crate::mir6502) fn assign(
     pool: &Pool,
     trace: &Trace,
 ) -> Result<Assignment, Vec<MirDiagnostic>> {
+    assign_with(p, cfg, origin, pool, trace, None)
+}
+
+pub(in crate::mir6502) fn assign_with(
+    p: &mut MirProgram,
+    cfg: &Mir6502Config,
+    origin: u16,
+    pool: &Pool,
+    trace: &Trace,
+    schedule: Option<Schedule<'_>>,
+) -> Result<Assignment, Vec<MirDiagnostic>> {
     let bad = |reason| vec![MirDiagnostic::routine("<zero-page>", reason)];
     if pool.missing.is_some() {
         return Err(bad("unresolved program observation"));
@@ -78,7 +90,12 @@ pub(in crate::mir6502) fn assign(
     let reservations = pressure::Reservations::collect(p, source);
     #[cfg(test)]
     if let Some(study) = trace.transaction.as_ref().and_then(|tx| tx.homes.as_ref()) {
-        assert!(study.input.set((p.clone(), cfg.clone(), pool.clone())).is_ok());
+        assert!(
+            study
+                .input
+                .set((p.clone(), cfg.clone(), pool.clone()))
+                .is_ok()
+        );
     }
     let mut chosen = None;
     if cfg.enable_parameter_home_selection
@@ -101,15 +118,23 @@ pub(in crate::mir6502) fn assign(
             trace,
             Some(pool),
         );
-        if let Some(candidate) = cross_call::assign(p, p, None, cfg, origin, trace, Some(&requests))
+        if let Some(candidate) =
+            cross_call::walk(p, p, None, cfg, origin, trace, Some(&requests), schedule)?
         {
             #[cfg(test)]
             let candidate = {
                 let mut candidate = candidate;
-                if let Some((old, new)) = trace.transaction.as_ref()
-                    .and_then(|tx| tx.homes.as_ref()).and_then(|study| study.replace.as_ref())
+                if let Some((old, new)) = trace
+                    .transaction
+                    .as_ref()
+                    .and_then(|tx| tx.homes.as_ref())
+                    .and_then(|study| study.replace.as_ref())
                 {
-                    let caller = candidate.routines.iter_mut().find(|r| r.id == old.id).unwrap();
+                    let caller = candidate
+                        .routines
+                        .iter_mut()
+                        .find(|r| r.id == old.id)
+                        .unwrap();
                     assert!(caller == old && new.id == old.id);
                     caller.frame = new.frame.clone();
                 }
@@ -129,6 +154,18 @@ pub(in crate::mir6502) fn assign(
             }
             chosen = Some(Arc::new(candidate.clone()));
             *p = candidate;
+        }
+    } else if let Some(s) = schedule {
+        // No named decisions are legal. Every retained routine still needs
+        // its normal lowering, including wrappers with no storage of their own.
+        for id in mir::selection::graph::Calls::collect(p)
+            .components
+            .into_iter()
+            .flatten()
+        {
+            let index = p.routines.iter().position(|r| r.id == id).unwrap();
+            (s.compile)(s.program, index)?;
+            s.published.publish(s.program, index, trace);
         }
     }
     trace.count("procedure_scratch_bytes", reservations.scratch_bytes());

@@ -441,6 +441,12 @@ pub(super) fn assign_scratch(frame: &mut MirFrame, source_zero_page: &[MirFixedZ
     }
 }
 
+pub(in crate::mir6502) fn spill_reservations(
+    frame: &MirFrame, source: &[MirFixedZpSlot],
+) -> impl Iterator<Item = u8> + use<> {
+    free_scratch_bytes(frame, source, &[]).take(frame.spills.len())
+}
+
 fn free_scratch_bytes(
     frame: &MirFrame,
     source: &[MirFixedZpSlot],

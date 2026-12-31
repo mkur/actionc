@@ -161,6 +161,12 @@ fn study(
             if label == "byte" {
                 assert_eq!(installed.frame.resident_bytes()[0].1.0, 0xa2);
                 check_conflicts(actual, installed.id, callee, origin);
+                let mut automatic = ordered(Trace::disabled(), None);
+                automatic.callee_first = true;
+                assert!(
+                    changed == run(&automatic),
+                    "automatic allocation missed the isolated caller binding"
+                );
             }
             let chosen = tx.assignment.get().unwrap().input.as_ref().unwrap();
             for (r, other) in assigned.routines.iter().zip(&chosen.routines) {

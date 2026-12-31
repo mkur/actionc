@@ -13,6 +13,7 @@ pub(in crate::mir6502) struct ResidenceCalls<'a> {
     known: std::borrow::Cow<'a, MirKnownCalleeSummaries>,
     entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     reviewed_fingerprints: BTreeMap<RoutineId, Option<u64>>,
+    published: Option<&'a crate::mir6502::selection::interface::compiled::Published>,
     acyclic: Option<MirAcyclicEntryAnalysis<'a>>,
     error_vectors: std::collections::HashMap<crate::runtime::Runtime, Option<ErrorVector>>,
     origin: Option<u16>,
@@ -43,10 +44,24 @@ impl<'a> ResidenceCalls<'a> {
             entries: BTreeMap::new(),
             error_vectors: Default::default(),
             reviewed_fingerprints: BTreeMap::new(),
+            published: None,
             acyclic,
             origin,
             stage,
         }
+    }
+
+    pub(super) fn compiled(
+        program: &'a MirProgram,
+        published: &'a crate::mir6502::selection::interface::compiled::Published,
+        origin: u16,
+    ) -> Self {
+        // with_facts builds a DFS index only for full-program analyses.
+        let mut calls = Self::with_facts(program, MirCalleeEntryStage::ActualEntry, None,
+            std::borrow::Cow::Borrowed(&published.exits));
+        calls.origin = Some(origin);
+        calls.published = Some(published);
+        calls
     }
 
     /// Explicit opt-in for source-home discovery and validation of supplied
@@ -91,6 +106,9 @@ impl<'a> ResidenceCalls<'a> {
     }
 
     fn entry(&mut self, target: RoutineId) -> Option<Arc<MirCalleeEntryFact>> {
+        if let Some(facts) = self.published {
+            return facts.entries.get(&target)?.clone();
+        }
         if let Some(analysis) = &mut self.acyclic { return analysis.analyze(target); }
         self.entries.entry(target).or_insert_with(||
             MirCalleeEntryFact::analyze(self.program, target, self.stage).map(Arc::new)).clone()
@@ -312,12 +330,12 @@ impl<'a> ResidenceCalls<'a> {
         let machine = callee.blocks.iter().flat_map(|b| &b.ops)
             .any(|op| matches!(op, MirOp::MachineBlock { .. }));
         if !matches!(callee.abi, MirRoutineAbi::Action | MirRoutineAbi::ActionObservable)
-            || (machine && self.acyclic.is_none())
+            || (machine && self.origin.is_none())
             || callee.blocks.iter().flat_map(|b| &b.ops)
             .any(|op| matches!(op, MirOp::Barrier { .. }) || (matches!(op, MirOp::SArgsCapture { .. }) && crate::mir6502::runtime_contracts::sargs_capture(self.program, callee, op).is_none())) {
             return Err("unsupported residence callee");
         }
-        if self.acyclic.is_none() && callee.abi == MirRoutineAbi::ActionObservable
+        if self.origin.is_none() && callee.abi == MirRoutineAbi::ActionObservable
             && callee.blocks.iter().flat_map(|b| &b.ops).any(|op| matches!(op, MirOp::Call { .. })) {
             return Err("nonleaf observable residence entry");
         }
@@ -327,7 +345,7 @@ impl<'a> ResidenceCalls<'a> {
         match self.entry(*target) {
             // Even a dead caller value may overwrite a physical byte the
             // callee observes through a buffer or uses as an implicit input.
-            Some(entry) if self.acyclic.is_some() => {
+            Some(entry) if self.origin.is_some() => {
                 handoff::register_inputs_supplied(&entry, &outgoing)?;
                 return Ok(handoff::extra_observed_bytes(&entry, &outgoing).collect());
             }
@@ -456,7 +474,7 @@ impl<'a> ResidenceCalls<'a> {
                 matches!(
                     op,
                     MirOp::Barrier { .. }
-                ) || (matches!(op, MirOp::RuntimeHelper { .. }) && crate::mir6502::runtime_contracts::helper_invocation(self.program, op).is_none()) || (matches!(op, MirOp::SArgsCapture { .. }) && crate::mir6502::runtime_contracts::sargs_capture(self.program, callee, op).is_none()) || (self.acyclic.is_none() && matches!(op, MirOp::Call { .. } | MirOp::MachineBlock { .. }))
+                ) || (matches!(op, MirOp::RuntimeHelper { .. }) && crate::mir6502::runtime_contracts::helper_invocation(self.program, op).is_none()) || (matches!(op, MirOp::SArgsCapture { .. }) && crate::mir6502::runtime_contracts::sargs_capture(self.program, callee, op).is_none()) || (self.origin.is_none() && matches!(op, MirOp::Call { .. } | MirOp::MachineBlock { .. }))
             })
         {
             return Err("unsupported residence callee");
@@ -466,10 +484,21 @@ impl<'a> ResidenceCalls<'a> {
             return Err("extra-entry-fixed-byte");
         }
         let summary = self.known.get(*target).ok_or("missing residence callee summary")?;
+        // A typed temporary can still denote a reviewed buffer here.
+        // Argument staging can erase that provenance. Limit this proof to
+        // operands that survive conversion to the physical call lanes.
+        if self.published.is_some()
+            && summary.reviewed_facts().is_some_and(|f| f.buffers.iter().any(|b| b.write))
+            && let MirOp::Call { args, .. } = call
+            && args.iter().any(|a| !matches!(a.value, MirValue::ConstU8(_) | MirValue::ConstU16(_)
+                | MirValue::StaticAddr(_) | MirValue::GlobalAddr(_)))
+        {
+            return Err("buffer argument depends on unlowered staging");
+        }
         let contextual_indexed = matches!(summary.writes(), MirKnownMemoryWrites::Unknown)
             && self.known.has_indexed_cell_writes(call);
         let projected;
-        let writes = if self.acyclic.is_some() && (summary.needs_write_arguments() || contextual_indexed) {
+        let writes = if self.origin.is_some() && (summary.needs_write_arguments() || contextual_indexed) {
             let (routine, site) = site.ok_or("missing residence write call site")?;
             // Discovery also visits retained calls, where the guard and
             // argument staging may still be unexpanded. Match a unique call

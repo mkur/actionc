@@ -98,6 +98,7 @@ mod values;
 mod word_sources;
 mod word_values;
 mod zp;
+pub(super) use zp::spill_reservations;
 
 use super::rewrite::driver::{
     MirPostHomeRewriteDriver, MirPreHomeRewriteDriver, MirRewriteRunResult,
@@ -1714,7 +1715,7 @@ fn expand_routines(
             }
         };
         allocate_zero_page_slots(&mut program, source_zero_page);
-        if owner.ordered() && !resuming {
+        if owner.ordered() && !owner.callee_first() && !resuming {
             let tx = owner.transaction.as_ref().unwrap();
             let reject = |reason| vec![MirDiagnostic::routine("<zero-page>", reason)];
             let pool = pool.as_deref().ok_or_else(|| reject("missing source inventory"))?;
@@ -1742,7 +1743,8 @@ fn expand_routines(
         // prefix hit still runs the rest of the per-routine lowering.
         trace.work("form_selection_passes");
         if owner.callee_first() && !resuming {
-            bottom_up::lower(&mut program, config, object_origin, &mut layout, boolean_inputs.as_ref(),
+            let pool = pool.as_deref().ok_or_else(|| vec![MirDiagnostic::routine("<zero-page>", "missing source inventory")])?;
+            bottom_up::lower(&mut program, config, object_origin, pool, &mut layout, boolean_inputs.as_ref(),
                 source_zero_page, trial, &mut peephole_stats, owner, &mut helpers,
                 &mut home_fates)?;
         } else {

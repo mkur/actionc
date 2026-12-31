@@ -1,8 +1,14 @@
 //! The visit order follows calls. Helper declarations, procedures and machine
 //! blocks retain their program order regardless of the component traversal.
-use super::super::{analysis::boolean_returns::PrivateInputs, selection::graph::Calls};
+#[cfg(test)]
+use super::super::selection::graph::Calls;
+use super::super::{
+    analysis::boolean_returns::PrivateInputs,
+    parameter_homes::{Pool, initial::ordered},
+};
 use super::*;
 
+#[cfg(test)]
 fn schedule(program: &MirProgram) -> Vec<usize> {
     let calls = Calls::collect(program);
     let indices: BTreeMap<_, _> = program
@@ -23,6 +29,7 @@ pub(super) fn lower(
     program: &mut MirProgram,
     config: &Mir6502Config,
     origin: u16,
+    pool: &Pool,
     layout: &mut MaterializeLayout,
     private: Option<&PrivateInputs>,
     zp: &[MirFixedZpSlot],
@@ -37,7 +44,8 @@ pub(super) fn lower(
     let initial_helpers = program.runtime_helpers.len();
     let mut prologues = vec![vec![]; program.routines.len()];
     let mut requests = vec![vec![]; program.routines.len()];
-    for index in schedule(program) {
+    let mut typed = program.clone();
+    let mut visit = |program: &mut MirProgram, index: usize| {
         let r = &mut program.routines[index];
         trace.count("callee_first_visits", 1);
         layout.select_frame(r);
@@ -52,8 +60,37 @@ pub(super) fn lower(
         for &helper in prologues[index].iter().chain(&requests[index]) {
             ensure_helper_decl(program, helper);
         }
-        compiled.publish(program, index, trace);
-    }
+        Ok(())
+    };
+    #[cfg(test)]
+    trace.inject_failure("reserved")?;
+    let assignment = ordered::assign_with(
+        &mut typed,
+        config,
+        origin,
+        pool,
+        trace,
+        Some(ordered::Schedule {
+            program,
+            published: &mut compiled,
+            compile: &mut visit,
+        }),
+    )?;
+    trace
+        .transaction
+        .as_ref()
+        .unwrap()
+        .assignment
+        .set(assignment)
+        .map_err(|_| {
+            vec![MirDiagnostic::routine(
+                "<zero-page>",
+                "duplicate allocation",
+            )]
+        })?;
+    trace.count("ordered_assignments", 1);
+    #[cfg(test)]
+    trace.inject_failure("allocated")?;
     #[cfg(test)]
     compiled.check(program);
     program.runtime_helpers.truncate(initial_helpers);
