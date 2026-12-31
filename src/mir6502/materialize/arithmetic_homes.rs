@@ -3,6 +3,9 @@
 use super::*;
 use crate::mir6502::ir::MirRoutine;
 
+#[cfg(test)]
+pub(in crate::mir6502) mod scheduled;
+
 pub(in crate::mir6502) struct ArithmeticHomes {
     pub routine: MirRoutine,
     pub setup_writes: BTreeSet<u8>,

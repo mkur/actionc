@@ -603,16 +603,7 @@ pub(super) fn materialize_runtime_helper_binary(
     } else {
         materialize_helper_arg_to_reg(left_hi, MirReg::X, out);
     }
-    let effects = helper_effects(&helper);
-    let args = helper_args(&helper);
-    out.push(MirOp::RuntimeHelper {
-        factor,
-        helper,
-        args,
-        result: None,
-        additional_results: helper_additional_results(helper),
-        effects,
-    });
+    out.push(binary_call(helper, factor));
     if helper_has_byte_result(helper) && result_width == MirWidth::Word {
         // The physical result is A only. Do not depend on an undocumented X
         // value when adapting a byte remainder to a word source result.
@@ -624,6 +615,19 @@ pub(super) fn materialize_runtime_helper_binary(
     }
     if let Some(dst) = dst {
         materialize_runtime_helper_result(dst, result_width, out);
+    }
+}
+
+pub(super) fn binary_call(helper: MirRuntimeHelper, factor: Option<crate::mir6502::MirMulFactor>) -> MirOp {
+    let effects = helper_effects(&helper);
+    let args = helper_args(&helper);
+    MirOp::RuntimeHelper {
+        factor,
+        helper,
+        args,
+        result: None,
+        additional_results: helper_additional_results(helper),
+        effects,
     }
 }
 

@@ -3,6 +3,8 @@
 use super::ir::*;
 pub(super) mod signatures;
 mod invocation;
+#[cfg(test)]
+pub(super) use invocation::pending_helper;
 pub(super) mod observations;
 pub(super) mod error;
 pub(super) mod buffers;
@@ -221,6 +223,13 @@ fn copy_scratch() -> Vec<u8> {
     (0x82..=0x85).chain(0xa0..=0xa2).collect()
 }
 
+fn pending_default(program: &MirProgram, helper: MirRuntimeHelper) -> bool {
+    let mut declarations = program.runtime_helpers.iter().filter(|d| d.helper == helper);
+    declarations.next().is_none_or(|d| {
+        d == &super::materialize::deferred_helper_decl(helper) && declarations.next().is_none()
+    })
+}
+
 /// Before the entry exists, only a compiler-owned pending copy can guide
 /// placement. This cannot certify any effects for a caller of the routine.
 pub(super) fn planned_sargs_capture(program: &MirProgram, routine: &MirRoutine) -> Option<CaptureSummary> {
@@ -230,13 +239,7 @@ pub(super) fn planned_sargs_capture(program: &MirProgram, routine: &MirRoutine) 
         || !canonical_sargs_frame(routine, first_param, byte_count) {
         return None;
     }
-    let mut declarations = program.runtime_helpers.iter().filter(|d| d.helper == MirRuntimeHelper::SArgs);
-    if let Some(decl) = declarations.next()
-        && (decl != &super::materialize::deferred_helper_decl(MirRuntimeHelper::SArgs)
-            || declarations.next().is_some())
-    {
-        return None;
-    }
+    if !pending_default(program, MirRuntimeHelper::SArgs) { return None; }
     capture_bytes(routine, byte_count, copy_scratch())
 }
 

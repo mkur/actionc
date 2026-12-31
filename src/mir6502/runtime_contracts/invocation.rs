@@ -98,6 +98,21 @@ pub(in crate::mir6502) fn entry_invocation(
 }
 
 pub(in crate::mir6502) fn helper_invocation(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
+    let MirOp::RuntimeHelper { helper, .. } = op else { return None };
+    selected_helper(program, *helper)?;
+    canonical_helper(op)
+}
+
+/// Conditional on resolving to the compiler's standalone implementation.
+/// Keep this separate from all queries about bound code.
+#[cfg(test)]
+pub(in crate::mir6502) fn pending_helper(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
+    let MirOp::RuntimeHelper { helper, .. } = op else { return None };
+    if !super::pending_default(program, *helper) { return None; }
+    canonical_helper(op)
+}
+
+fn canonical_helper(op: &MirOp) -> Option<InvocationSummary> {
     let MirOp::RuntimeHelper { factor, helper, args, result, additional_results, effects } = op else { return None; };
     if !crate::mir6502::byte_products::factors::valid(*helper, *factor) { return None; }
     if !matches!(helper, MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. } | MirRuntimeHelper::Mul | MirRuntimeHelper::Lsh | MirRuntimeHelper::Rsh
@@ -106,7 +121,6 @@ pub(in crate::mir6502) fn helper_invocation(program: &MirProgram, op: &MirOp) ->
         | MirRuntimeHelper::DivMod | MirRuntimeHelper::UDivMod
         | MirRuntimeHelper::DivU8 | MirRuntimeHelper::ModU8 | MirRuntimeHelper::DivU16U8 | MirRuntimeHelper::ModU16U8
         | MirRuntimeHelper::Div32 | MirRuntimeHelper::Mod32 | MirRuntimeHelper::UDiv32 | MirRuntimeHelper::UMod32) { return None; }
-    selected_helper(program, *helper)?;
     if *args != signatures::helper_args(helper) || *effects != signatures::helper_effects(helper)
         || *additional_results != signatures::helper_additional_results(*helper)
         || result.as_ref().is_some_and(|h| signatures::primary_result(*helper).as_ref().map(|r| &r.home) != Some(h)) {
