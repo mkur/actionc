@@ -213,7 +213,7 @@ fn insertsort_mir6502_cart_matches_complete_c_state() {
     check_insertsort(CompileMode::Mir6502, Runtime::ActionCart);
 }
 
-#[test]
+#[atari_test::case]
 fn insertsort_mir6502_standalone_matches_complete_c_state() {
     check_insertsort(CompileMode::Mir6502, Runtime::Standalone);
 }
@@ -223,7 +223,7 @@ fn insertsort_classic_cart_matches_complete_c_state() {
     check_insertsort(CompileMode::Optimized, Runtime::ActionCart);
 }
 
-#[test]
+#[atari_test::case]
 fn insertsort_classic_standalone_matches_complete_c_state() {
     check_insertsort(CompileMode::Optimized, Runtime::Standalone);
 }

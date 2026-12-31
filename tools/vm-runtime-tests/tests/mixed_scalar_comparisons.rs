@@ -31,7 +31,7 @@ fn cartridge_vm() -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn mixed_scalar_comparisons_match_original_action() {
     let expected = [0x0E, 0x32, 0x32, 0x0E, 0x0E, 0x32, 0x0E, 0x32, 0xA5];
     for mode in [
@@ -39,7 +39,7 @@ fn mixed_scalar_comparisons_match_original_action() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 fixture(),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

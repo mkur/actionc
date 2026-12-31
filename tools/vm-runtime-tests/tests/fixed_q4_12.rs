@@ -4,7 +4,7 @@ use std::path::Path;
 mod support;
 use support::{Source, check, execute, lanes, put};
 
-#[test]
+#[atari_test::case]
 fn fixed_q4_12_arithmetic_rounding_and_wide_squares_match_host_oracle() {
     let boundaries: &[i16] = &[
         -32768, -32767, -8192, -6144, -4097, -4096, -2049, -2048, -1, 0, 1, 7, 8, 2047, 2048, 4095,
@@ -53,7 +53,7 @@ fn fixed_q4_12_arithmetic_rounding_and_wide_squares_match_host_oracle() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_q4_12_division_faults_cannot_store_or_resume() {
     for function in ["Div", "FromRatio"] {
         for divisor in ["b", "0"] {

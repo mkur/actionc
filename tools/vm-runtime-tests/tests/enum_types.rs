@@ -9,10 +9,10 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-#[test]
+#[atari_test::case]
 fn enum_values_returns_storage_and_case_execute_for_all_bytes() {
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 root().join("fixtures/runtime/enum_types.act"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

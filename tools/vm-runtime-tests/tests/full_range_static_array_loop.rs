@@ -36,14 +36,14 @@ fn vm_for_runtime(runtime: Runtime) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn full_range_static_array_loop_preserves_results_in_all_modes_and_runtimes() {
     for mode in [
         CompileMode::Compatibility,
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 fixture(),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

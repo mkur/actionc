@@ -2,7 +2,7 @@ use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
 use actionc_vm::{CompilerVm, DEFAULT_CART_BASE, ExecutionProfile, ImageKind, OS_ROM_BASE};
 use std::path::Path;
 
-#[test]
+#[atari_test::case]
 fn indirect_byte_and_word_bitwise_rhs_preserves_left_operand() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for mode in [
@@ -10,7 +10,7 @@ fn indirect_byte_and_word_bitwise_rhs_preserves_left_operand() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 root.join("fixtures/runtime/indirect_bitwise.act"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

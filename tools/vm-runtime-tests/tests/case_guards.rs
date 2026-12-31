@@ -2,7 +2,7 @@
 mod support;
 use support::{check, check_with_error_code, check_with_fault};
 
-#[test]
+#[atari_test::case]
 fn guarded_nested_patterns_capture_bindings_before_guard_calls_and_keep_selector_values() {
     let source = r#"
 TYPE Payload=[BYTE value]
@@ -43,7 +43,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn scalar_enum_and_wildcard_guards_preserve_calls_volatile_order_and_loop_exit() {
     let source = r#"
 TYPE Mode=ENUM [IDLE RUN]
@@ -111,7 +111,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn a_selected_guard_faults_after_prior_stores_and_never_reaches_fallback() {
     let source = r#"
 BYTE output=$600,zero=$601
@@ -150,7 +150,7 @@ RETURN
     check_with_fault(invalid, &expected, true);
 }
 
-#[test]
+#[atari_test::case]
 fn real_enum_and_pointer_bindings_remain_typed_in_short_circuit_guards() {
     let source = r#"
 TYPE Shade=ENUM [RED BLUE]

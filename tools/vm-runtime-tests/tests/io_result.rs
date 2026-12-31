@@ -11,12 +11,12 @@ mod io_modes;
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn read_distinguishes_data_eof_and_closed_channel() {
     check_read_distinguishes_data_eof_and_closed_channel(false);
 }
 
-#[test]
+#[atari_test::case]
 fn read_distinguishes_data_eof_and_closed_channel_mir6502_standalone() {
     check_read_distinguishes_data_eof_and_closed_channel(true);
 }
@@ -26,7 +26,7 @@ fn check_read_distinguishes_data_eof_and_closed_channel(mir_standalone: bool) {
     check_source(&project.join("fixtures/io-result.act"), mir_standalone);
 }
 
-#[test]
+#[atari_test::case]
 fn checked_checksum_mir6502_standalone() {
     let source = include_str!("../fixtures/io-result.act").replace("\r\n", "\n");
     for newline in ["\n", "\r\n"] {

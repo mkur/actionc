@@ -288,12 +288,12 @@ fn run(text: &str, config: &Mir6502Config, runtime: Runtime, crlf: bool, check_s
     }
 }
 
-#[test]
+#[atari_test::case]
 fn record_comparison_loops_preserve_values_read_order_and_guards() {
     let text = std::fs::read_to_string(root().join("surveys/tn/reproducers/comparison-loops.act"))
         .unwrap()
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             let variants = [
                 (false, false, false),
@@ -315,12 +315,12 @@ fn record_comparison_loops_preserve_values_read_order_and_guards() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn classic_record_comparisons_remain_an_independent_source_control() {
     let text = std::fs::read_to_string(root().join("surveys/tn/reproducers/comparison-loops.act"))
         .unwrap()
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             let source = support::Source::new(&if crlf {
                 text.replace('\n', "\r\n")
@@ -359,7 +359,7 @@ fn classic_record_comparisons_remain_an_independent_source_control() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn comparison_boundaries_preserve_wrap_overlap_zero_trips_and_exposed_captures() {
     let source = r#"
 TYPE Probe=[BYTE ARRAY prefix(6),name(255)]
@@ -396,7 +396,7 @@ RETURN(0)
 PROC Start()
 RETURN
 "#;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             for op in [">", "<", ">=", "<="] {
                 let source = source.replace("a>b", &format!("a{op}b"));
@@ -550,13 +550,13 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn comparison_pointer_ownership_conflict_keeps_valid_fallback() {
     let text = std::fs::read_to_string(root().join("surveys/tn/reproducers/comparison-loops.act"))
         .unwrap()
         .replace("\r\n", "\n");
     let text = format!("BYTE owned=$AA\n{text}");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = compile(&text, &Mir6502Config::optimized(), runtime);
         let (mut vm, profile) = support::vm_for(runtime);
         vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output))

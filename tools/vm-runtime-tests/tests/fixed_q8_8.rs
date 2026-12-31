@@ -24,7 +24,7 @@ fn numeric_expected(page: &mut [u8], a: i16, b: i16) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_q8_8_conversions_and_constants_match_host_oracle() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/runtime/fixed_q8_8.act");
@@ -44,7 +44,7 @@ fn fixed_q8_8_conversions_and_constants_match_host_oracle() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_q8_8_binary_arithmetic_matches_host_oracle() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/runtime/fixed_q8_8.act");
@@ -85,7 +85,7 @@ fn fixed_q8_8_binary_arithmetic_matches_host_oracle() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_q8_8_zero_division_faults_without_stores_or_resuming() {
     for function in ["Div", "FromRatio"] {
         for divisor in ["b", "0"] {
@@ -114,7 +114,7 @@ fn fixed_q8_8_zero_division_faults_without_stores_or_resuming() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_q8_8_composition_preserves_calls_and_guarded_stores() {
     const SOURCE: &str = include_str!("../../../fixtures/runtime/fixed_q8_8_composition.act");
     const STAGED: &str = "  leftValue=Left()\n  rightValue=Right()\n  table(0)=Q.Mul(leftValue,rightValue)\n  leftValue=Left()\n  halfValue=Q.Mul(leftValue,Q.Half)\n  rightValue=Right()\n  destination(1)=Q.Div(halfValue,rightValue)";
@@ -180,7 +180,7 @@ fn fixed_q8_8_composition_preserves_calls_and_guarded_stores() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_q8_8_sample_prints_documented_results() {
     const SAMPLE: &str = include_str!("../../../samples/fixed-point/q8_8.act");
     const README: &str = include_str!("../../../samples/fixed-point/README.md");

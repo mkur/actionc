@@ -7,7 +7,7 @@ fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-#[test]
+#[atari_test::case]
 fn dynamic_word_pointer_loop_preserves_zero_page_and_word_boundaries() {
     let fixture = repository_root().join("fixtures/runtime/dynamic_word_pointer_loop.act");
     let compiled = compile_file(

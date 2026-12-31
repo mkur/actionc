@@ -168,12 +168,12 @@ fn simulate(
     }
 }
 
-#[test]
+#[atari_test::case]
 fn viewer_decodes_raw_and_both_rle_orders() {
     check_viewer_decodes_raw_and_both_rle_orders(false);
 }
 
-#[test]
+#[atari_test::case]
 fn viewer_decodes_raw_and_both_rle_orders_mir6502_standalone() {
     check_viewer_decodes_raw_and_both_rle_orders(true);
 }
@@ -224,7 +224,7 @@ fn check_viewer_decodes_raw_and_both_rle_orders(mir_standalone: bool) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_handles_extended_headers_truncation_and_invalid_input() {
     let mut bad_signature = picture(2, &[0, 30, 0, 0x55]);
     bad_signature[0] = 0;

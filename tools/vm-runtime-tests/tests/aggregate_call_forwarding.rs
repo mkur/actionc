@@ -12,7 +12,7 @@ fn check(source: &str, bytes: &[u8]) {
     support::check_semir(&semir, &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn reused_arguments_keep_two_mutable_parameters_independent_and_full_union_tails() {
     for declaration in [
         "TYPE Value=[BYTE ARRAY bytes(3)]",
@@ -31,7 +31,7 @@ fn reused_arguments_keep_two_mutable_parameters_independent_and_full_union_tails
     }
 }
 
-#[test]
+#[atari_test::case]
 fn call_order_and_indirect_callee_evaluation_retain_snapshots() {
     check(
         "TYPE Value=[BYTE first] Value original BYTE ARRAY output=$600 \
@@ -45,7 +45,7 @@ fn call_order_and_indirect_callee_evaluation_retain_snapshots() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn variant_argument_and_return_images_remain_independent() {
     check(
         "TYPE Value=VARIANT [NONE SOME [BYTE first]] BYTE ARRAY output=$600 \

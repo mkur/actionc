@@ -79,7 +79,7 @@ fn lanes() -> impl Iterator<Item = (CompileMode, Runtime)> {
     ]
     .into_iter()
     .flat_map(|mode| {
-        [Runtime::ActionCart, Runtime::Standalone]
+        atari_test::runtimes!(Runtime)
             .into_iter()
             .map(move |r| (mode, r))
     })
@@ -308,17 +308,17 @@ fn check_dynamic(module_copy: bool) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn integer_shifts_dynamic_counts_and_argument_calls_match_floor_division() {
     check_dynamic(false);
 }
 
-#[test]
+#[atari_test::case]
 fn integer_shifts_crlf_module_body_compiles_and_executes() {
     check_dynamic(true);
 }
 
-#[test]
+#[atari_test::case]
 fn integer_shifts_constant_counts_and_nested_calls_match_floor_division() {
     let counts = counts();
     assert!(counts.len() < 64, "reserve an output slot for nested calls");

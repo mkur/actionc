@@ -322,7 +322,7 @@ fn execute(image: &[u8], runtime: Runtime, case: &str, seed: u8, flag: u8) -> u6
     vm.cpu().cycles() - start
 }
 
-#[test]
+#[atari_test::case]
 fn adt_and_handwritten_tagged_record_codegen_audit() {
     let work = WorkDir::new();
     let mut report = String::from(
@@ -359,7 +359,7 @@ fn adt_and_handwritten_tagged_record_codegen_audit() {
                 ),
             );
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     let compiled = compile_file(
                         &path,
                         &CompileOptions::for_mode(mode)

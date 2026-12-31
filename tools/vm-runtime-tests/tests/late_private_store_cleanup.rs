@@ -58,10 +58,10 @@ fn compile(
     mir6502::generate_output_with_config_and_runtime(&input, origin, config, runtime).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
     let text = include_str!("../../../fixtures/runtime/argument_staging.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut baseline = BTreeMap::new();
             let mut images = Vec::new();
@@ -142,7 +142,7 @@ fn terminal_cleanup_preserves_argument_bytes_public_writes_and_returns() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn caller_pointer_observes_source_and_abi_storage_after_a_generated_routine_returns() {
     // Give the observed pool bytes source ownership. Undeclared compiler
     // temporaries have no source-visible value after their definition dies.
@@ -156,7 +156,7 @@ fn caller_pointer_observes_source_and_abi_storage_after_a_generated_routine_retu
     };
     let text = instrument(&fixture);
     assert_eq!(text, instrument(&fixture.replace('\n', "\r\n")));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             let source = if crlf {
                 text.replace('\n', "\r\n")

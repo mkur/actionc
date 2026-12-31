@@ -57,7 +57,7 @@ fn candidates(code: &[u8]) -> BTreeMap<usize, bool> {
         .collect()
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_window_meet_checks_entry_back_edges_flags_and_calls() {
     let test = |mut prefix: Vec<u8>, next: u8, mut suffix: Vec<u8>| {
         let at = prefix.len();

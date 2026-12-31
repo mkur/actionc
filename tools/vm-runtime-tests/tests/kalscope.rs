@@ -13,7 +13,7 @@ const ROW_BYTES: u16 = 32;
 const SCREEN_BYTES: usize = 4096;
 const KEYBOARD_IOCB: u16 = 0x70;
 
-#[test]
+#[atari_test::case]
 fn kalscope_matches_the_row_tables_and_framebuffer_through_the_first_erase() {
     check_kalscope(
         &[
@@ -24,7 +24,7 @@ fn kalscope_matches_the_row_tables_and_framebuffer_through_the_first_erase() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_size_kalscope_preserves_the_display_and_joystick_across_calls() {
     check_kalscope(
         &[(Runtime::Standalone, ExecutionProfile::StandaloneObject)],
@@ -44,6 +44,9 @@ fn check_kalscope(targets: &[(Runtime, ExecutionProfile)], options: CompileOptio
     );
 
     for &(runtime, profile) in targets {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let compiled = compile_file(&source, &options.clone().with_runtime(runtime))
             .unwrap_or_else(|error| panic!("compile KALSCOPE for {runtime:?}: {error}"));
         let listing = compiled.source_listing();

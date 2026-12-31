@@ -19,10 +19,10 @@ impl VmRunHooks for NoHooks {
         Ok(())
     }
 }
-#[test]
+#[atari_test::case]
 fn constructor_payload_loads_preserve_mixed_bytes_and_words() {
     let source = "TYPE Choice=VARIANT [EMPTY FOUND [BYTE first CARD second]]\nChoice result\nChoice FUNC Make(CARD n BYTE flag)\nBYTE POINTER saved\nsaved=BYTE POINTER(n)\nIF n=0 THEN RETURN(Choice.EMPTY) FI\nRETURN(Choice.FOUND(flag,CARD(saved)))\nPROC Run(CARD n BYTE flag)\nresult=Make(n,flag)\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             let images = pass_images::compare(source, runtime, optimized, 0x3000, |config| {
                 config.enable_constructor_payload_forwarding = false;
@@ -79,7 +79,7 @@ fn load(output: &codegen::CodegenOutput, runtime: Runtime) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn constructor_storage_preserves_complete_images_at_size_boundaries() {
     for (definition, constructed, payload) in [
         (
@@ -111,7 +111,7 @@ fn constructor_storage_preserves_complete_images_at_size_boundaries() {
         let source = format!(
             "{definition}\nChoice result\nChoice FUNC Make(CARD n)\nIF n=0 THEN RETURN(Choice.EMPTY) FI\nRETURN({constructed})\nPROC Run(CARD n)\nresult=Make(n)\nRETURN\nPROC Main()\nRETURN\n"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for optimized in [false, true] {
                 let images = pass_images::compare(&source, runtime, optimized, 0x3000, |config| {
                     config.enable_constructor_store_elision = false;
@@ -158,10 +158,10 @@ fn constructor_storage_preserves_complete_images_at_size_boundaries() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn constructor_storage_keeps_effectful_payload_order_and_reentry() {
     let source = "TYPE Choice=VARIANT [EMPTY FOUND [BYTE a,b]]\nChoice result\nBYTE value,calls,depth\nPROC POINTER callback()\nBYTE FUNC Change()\ncalls==+1\nvalue=99\nIF depth=0 THEN\ndepth=1\ncallback()\ndepth=0\nFI\nRETURN(7)\nChoice FUNC Make()\nRETURN(Choice.FOUND(value,Change()))\nPROC Run()\nresult=Make()\nRETURN\nPROC Main()\ncallback=Run\nvalue=42\nRun()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             let mut expected = None;
             let images = pass_images::compare(source, runtime, optimized, 0x3000, |config| {

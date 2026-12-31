@@ -2,7 +2,7 @@
 mod support;
 use support::{check, check_with_fault, check_with_error_code};
 
-#[test]
+#[atari_test::case]
 fn variant_construction_snapshot_match_and_argument_order() {
     let source = r#"
 TYPE Event=VARIANT [NONE KEY [BYTE code] MOVE [INT x,y]]
@@ -56,7 +56,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn nested_record_array_payload_snapshots_and_full_extent_copy() {
     let source = r#"
 TYPE Inner=VARIANT [NONE VALUE [INT number]]
@@ -114,7 +114,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn invalid_tags_fault_before_any_arm_copy_or_else_and_never_return() {
     for (setup, consumer) in [
         ("", "current=current"),
@@ -144,7 +144,7 @@ fn invalid_tags_fault_before_any_arm_copy_or_else_and_never_return() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn validity_checks_active_nested_values_but_ignores_inactive_payloads() {
     let prefix = "TYPE Inner=VARIANT [NONE VALUE [CARD number]]\nTYPE Outer=VARIANT [EMPTY DATA [Inner value]]\nOuter current\nBYTE POINTER raw\nBYTE ARRAY output=$600\nPROC Main()\n";
     let mut expected = vec![0xCC; 0x500];
@@ -159,7 +159,7 @@ fn validity_checks_active_nested_values_but_ignores_inactive_payloads() {
     check(&inactive, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn real_enum_and_pointer_payloads_keep_their_resolved_types() {
     let source = r#"
 TYPE Mode=ENUM [IDLE READY=7]
@@ -192,7 +192,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn variant_copies_allow_disjoint_and_identical_objects_and_capture_destination_first() {
     let source = r#"
 TYPE Item=VARIANT [NONE VALUE [CARD number BYTE code]]
@@ -225,7 +225,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn partial_variant_overlap_faults_before_writing_in_either_direction() {
     for size in [2usize, 4, 33, 257] {
         for backwards in [false, true] {
@@ -255,7 +255,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn variant_copy_range_boundaries_allow_identity_and_adjacency_not_partial_overlap() {
     for delta in -5i32..=5 {
         let src = 0x700usize;
@@ -284,7 +284,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn checked_record_copy_validates_every_inline_variant_before_any_destination_write() {
     let source = r#"
 TYPE Inner=VARIANT [NONE VALUE [CARD number]]
@@ -308,7 +308,7 @@ RETURN
     check_with_fault(source, &expected, true);
 }
 
-#[test]
+#[atari_test::case]
 fn single_transfer_captures_destination_and_source_before_index_call_mutations() {
     let source = r#"
 TYPE Item=VARIANT [NONE VALUE [CARD number BYTE code]]
@@ -340,7 +340,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn maximum_tag_and_routine_static_lifetime_are_preserved() {
     let alternatives = (0..255)
         .map(|i| format!("C{i}"))

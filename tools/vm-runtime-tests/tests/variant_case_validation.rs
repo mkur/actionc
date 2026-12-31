@@ -12,7 +12,7 @@ fn check(source: &str, prefix: &[u8], fault: bool) {
     support::check_semir(&semir, &expected, fault);
 }
 
-#[test]
+#[atari_test::case]
 fn final_unmatched_path_catches_invalid_tags_without_exposing_payloads() {
     for tag in [0, 1, 2, 3, 255] {
         let valid = matches!(tag, 1 | 2);
@@ -31,7 +31,7 @@ fn final_unmatched_path_catches_invalid_tags_without_exposing_payloads() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn invalid_tags_skip_else_and_both_constructor_and_wildcard_guard_effects() {
     for tag in [0, 1, 2, 3, 255] {
         let source = format!(
@@ -50,7 +50,7 @@ fn invalid_tags_skip_else_and_both_constructor_and_wildcard_guard_effects() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn invalid_nested_payloads_still_fault_before_any_guard_or_user_else() {
     for (outer, inner) in [(2, 0), (2, 255), (1, 255)] {
         let source = format!(

@@ -9,7 +9,7 @@ mod support;
 #[path = "support/tn_symbols.rs"]
 mod symbols;
 
-#[test]
+#[atari_test::case]
 fn standalone_music_installs_the_antic_display_list() {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/toolkit/modern/MUSIC.DEM");

@@ -65,7 +65,7 @@ fn run_cases_in_modes(name: &str, max_steps: u64, cases: &[Case], modes: &[Compi
     let root = repository_root();
     let mut failures = Vec::new();
     for &mode in modes {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = match compile_file(
                 root.join("fixtures/runtime/oscar64")
                     .join(format!("{name}.act")),
@@ -175,7 +175,7 @@ fn write_word(bytes: &mut [u8], offset: usize, value: u16) {
     bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_rotate_byte_and_word_preserve_every_cycle_value() {
     let mut words = vec![
         0u16, 0xFFFF, 0x1234, 0x4321, 0x5555, 0xAAAA, 0x00FF, 0x0101, 0xFF00, 0x7FFF, 0x8001,
@@ -228,7 +228,7 @@ fn oscar64_rotate_byte_and_word_preserve_every_cycle_value() {
     run_cases("rolrortest", 12_000, &cases);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_rotate_long_word_preserves_every_cycle_value() {
     let mut inputs = vec![
         0u32, 0xFFFFFFFF, 0x12345678, 0x87654321, 0x55555555, 0xAAAAAAAA, 0x0000FFFF, 0x00010001,
@@ -269,9 +269,9 @@ fn oscar64_rotate_long_word_preserves_every_cycle_value() {
     run_cases_in_modes("rolrortest_wide", 100_000, &cases, ALL_MODES);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_enum_switch_statement_and_expression_preserve_default_dispatch() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let error = compile_file(
             repository_root().join("fixtures/runtime/oscar64/enumswitch.act"),
             &CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(runtime),
@@ -313,9 +313,9 @@ fn oscar64_enum_switch_statement_and_expression_preserve_default_dispatch() {
     run_cases_in_modes("enumswitch", 8_000, &cases, MODERN_MODES);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mixed_width_ternary_preserves_clamping_and_outer_narrowing() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let error = compile_file(
             repository_root().join("fixtures/runtime/oscar64/mixedwidthternary.act"),
             &CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(runtime),
@@ -374,7 +374,7 @@ fn oscar64_mixed_width_ternary_preserves_clamping_and_outer_narrowing() {
     run_cases_in_modes("mixedwidthternary", 8_000, &cases, MODERN_MODES);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_signed_division_literal_and_runtime_coefficients() {
     let mut inputs: Vec<i16> = (-1024..=1024).step_by(64).collect();
     inputs.extend([-1023, -513, -1, 1, 513, 1023]);
@@ -405,7 +405,7 @@ fn oscar64_signed_division_literal_and_runtime_coefficients() {
     run_cases("testsigned16div", 80_000, &cases);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_unsigned_divmod_original_outer_grids() {
     let mut cases = Vec::new();
     for (phase, limit, stride) in [(0u8, 256u32, 11usize), (1, 7000, 11), (1, 64000, 121)] {
@@ -442,7 +442,7 @@ fn oscar64_unsigned_divmod_original_outer_grids() {
     run_cases("divmodtest", 900_000, &cases);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_record_array_copies_follow_conditional_calls() {
     let mut cases = Vec::new();
     for (source, destination) in [(0x5000u16, 0x6000u16), (0x5001, 0x6003), (0x50FF, 0x60FD)] {
@@ -507,11 +507,11 @@ fn oscar64_record_array_copies_follow_conditional_calls() {
     run_cases("structarraycopy", 400_000, &cases);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_record_members_preserve_inline_arrays_and_neighboring_fields() {
     // This is a language extension, not six-mode execution coverage. Verify
     // Compatibility's rejection explicitly instead of silently skipping it.
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let error = compile_file(
             repository_root().join("fixtures/runtime/oscar64/structmembertest.act"),
             &CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(runtime),
@@ -585,7 +585,7 @@ fn oscar64_record_members_preserve_inline_arrays_and_neighboring_fields() {
     run_cases_in_modes("structmembertest", 400_000, &cases, MODERN_MODES);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_byte_indexes_cover_inline_fixed_and_descriptor_storage() {
     let cases = [0u16, 1, 20, 127, 128, 255, 256, 257].map(|count| {
         let mut case = Case::new(format!("count={count}"));
@@ -605,7 +605,7 @@ fn oscar64_byte_indexes_cover_inline_fixed_and_descriptor_storage() {
     run_cases("byteindextest", 100_000, &cases);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_word_indexes_survive_get_put_calls() {
     let cases = [0u16, 1, 127, 128, 255, 256].map(|index| {
         let mut case = Case::new(format!("index={index}"));
@@ -645,12 +645,12 @@ fn offset_cases(indexes: &[u16]) -> Vec<Case> {
     cases
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_offsets_compose_with_word_pointer_indexing() {
     run_cases("arrayoffsetindex", 50_000, &offset_cases(&[4]));
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mir_word_pointer_offsets_cross_index_128() {
     run_cases_in_modes(
         "arrayoffsetindex",
@@ -660,7 +660,7 @@ fn oscar64_mir_word_pointer_offsets_cross_index_128() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_classic_word_pointer_offsets_cross_index_128() {
     run_cases_in_modes(
         "arrayoffsetindex",
@@ -707,7 +707,7 @@ fn vector_cases(copy: bool, counts: &[u16]) -> Vec<Case> {
         .collect()
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_word_vector_copy_preserves_source_and_guards() {
     run_cases_in_modes(
         "copyintvec",
@@ -717,7 +717,7 @@ fn oscar64_word_vector_copy_preserves_source_and_guards() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_word_vector_increment_preserves_carry_and_guards() {
     run_cases_in_modes(
         "incvector",
@@ -727,7 +727,7 @@ fn oscar64_word_vector_increment_preserves_carry_and_guards() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_classic_word_vector_copy_crosses_index_128() {
     run_cases_in_modes(
         "copyintvec",
@@ -737,7 +737,7 @@ fn oscar64_classic_word_vector_copy_crosses_index_128() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_classic_word_vector_increment_crosses_index_128() {
     run_cases_in_modes(
         "incvector",
@@ -747,7 +747,7 @@ fn oscar64_classic_word_vector_increment_crosses_index_128() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mir_word_vector_copy_preserves_source_and_guards() {
     run_cases_in_modes(
         "copyintvec",
@@ -757,7 +757,7 @@ fn oscar64_mir_word_vector_copy_preserves_source_and_guards() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mir_word_vector_increment_preserves_carry_and_guards() {
     run_cases_in_modes(
         "incvector",
@@ -767,7 +767,7 @@ fn oscar64_mir_word_vector_increment_preserves_carry_and_guards() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_loop_bounds_exclude_sentinel_elements() {
     let mut case = Case::new("strict/inclusive ascending/descending, INT/CARD sums");
     let mut results = Vec::new();
@@ -788,7 +788,7 @@ fn oscar64_loop_bounds_exclude_sentinel_elements() {
     run_cases("loopboundtest", 300_000, &[case]);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_range_comparisons_retain_exact_counts() {
     let mut case = Case::new("six predicates, five thresholds, signed/unsigned induction");
     let mut expected = Vec::new();
@@ -813,7 +813,7 @@ fn oscar64_range_comparisons_retain_exact_counts() {
     run_cases("cmprangeshortcuttest", 100_000, &[case]);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_constant_masks_cover_every_byte_and_bit() {
     let mut case = Case::new("256 byte inputs, eight literal masks, four predicates");
     let mut expected = vec![0xA5; 8194];
@@ -830,7 +830,7 @@ fn oscar64_constant_masks_cover_every_byte_and_bit() {
     run_cases("maskcheck", 1_000_000, &[case]);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_shift_add_sub_composition_matches_word_oracle() {
     let amounts = [15u16, 16, 111, 4096, 13421, 15, 16, 4096];
     let counts: Vec<u16> = (0..16).collect();
@@ -872,7 +872,7 @@ fn oscar64_shift_add_sub_composition_matches_word_oracle() {
     run_cases("shiftbyteaddconst", 100_000, &cases);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_signed_multiply_literal_and_runtime_operands_match() {
     // A bounded representative grid, not the original 2049-value outer
     // sweep. Every coefficient -16..15 is tested for each input, with both
@@ -982,7 +982,7 @@ fn reverse_cases() -> Vec<Case> {
     cases
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_classic_reverse_and_copy_check_every_word_and_guard() {
     // Regression: nested subtraction formerly overwrote the source
     // address while classic codegen prepared s(n-i-1). Do not replace that
@@ -990,14 +990,14 @@ fn oscar64_classic_reverse_and_copy_check_every_word_and_guard() {
     run_cases_in_modes("arraytest", 250_000, &reverse_cases(), CLASSIC_MODES);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mir_reverse_and_copy_check_every_word_and_guard() {
     run_cases_in_modes("arraytest", 250_000, &reverse_cases(), MIR_MODE);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_nested_calls_preserve_arguments_and_evaluate_each_once() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let error = compile_file(
             repository_root().join("fixtures/runtime/oscar64/fastcalltest.act"),
             &CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(runtime),
@@ -1096,12 +1096,12 @@ fn host_page_after_setup(case: &Case) -> Vec<u8> {
     expected
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_signed_intervals_preserve_endpoints_and_predicate_order() {
     run_cases("testinterval", 300_000, &signed_interval_cases(false));
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_signed_intervals_materialize_values_in_modern() {
     run_cases_in_modes(
         "testinterval_values",
@@ -1185,7 +1185,7 @@ fn signed_interval_cases(values: bool) -> Vec<Case> {
     cases
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mixed_signed_comparison_original_counts_match() {
     let mut case = Case::new("original four INT/BYTE sweeps");
     case.read_only_words(0x06FC, &[1]);
@@ -1209,12 +1209,12 @@ fn oscar64_mixed_signed_comparison_original_counts_match() {
     run_cases("mixsigncmptest", 12_000_000, &[case]);
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mixed_signed_comparison_grid_checks_branches() {
     run_cases("mixsigncmptest", 200_000, &mixed_comparison_cases(false));
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mixed_signed_comparison_grid_materializes_values_in_modern() {
     run_cases_in_modes(
         "mixsigncmptest_values",

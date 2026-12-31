@@ -40,14 +40,14 @@ fn vm_for_runtime(runtime: Runtime) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn widened_static_byte_indexes_cross_pages_in_every_mode_and_runtime() {
     for mode in [
         CompileMode::Compatibility,
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 fixture(),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -82,7 +82,7 @@ fn widened_static_byte_indexes_cross_pages_in_every_mode_and_runtime() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_stores_keep_their_index_reads_before_volatile_input() {
     let source = support::Source::new(
         r#"
@@ -102,6 +102,9 @@ RETURN
         (Runtime::ActionCart, ExecutionProfile::CartridgeObject),
         (Runtime::Standalone, ExecutionProfile::StandaloneObject),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let compiled = compile_file(
             &source.0,
             &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
@@ -150,7 +153,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guarded_index_keeps_the_reload_only_on_the_swap_path() {
     use BusAccess::{Read, Write};
     let source = support::Source::new(
@@ -158,7 +161,7 @@ fn guarded_index_keeps_the_reload_only_on_the_swap_path() {
          IF i<255 THEN IF cells(i+1)<cells(i) THEN \
          value=cells(i+1) cells(i+1)=cells(i) cells(i)=value FI FI DO OD RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let compiled = compile_file(
             &source.0,
             &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
@@ -209,13 +212,13 @@ fn guarded_index_keeps_the_reload_only_on_the_swap_path() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guarded_displacement_preserves_page_crossings_and_unguarded_byte_wrap() {
     let source = support::Source::new(
         "BYTE i=$F0,a=$600,b=$601 BYTE ARRAY cells(256)=$70FC PROC Main() \
          IF i<=252 THEN a=cells(i+3) FI b=cells(i+3) DO OD RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41C7] {
             let compiled = compile_file(
                 &source.0,

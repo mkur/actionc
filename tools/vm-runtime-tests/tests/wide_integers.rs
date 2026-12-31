@@ -27,7 +27,7 @@ impl Drop for Source {
 
 fn modes_and_runtimes() -> impl Iterator<Item = (CompileMode, Runtime)> {
     [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502]
-        .into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone]
+        .into_iter().flat_map(|mode| atari_test::runtimes!(Runtime)
             .into_iter().map(move |runtime| (mode, runtime)))
 }
 
@@ -138,7 +138,7 @@ fn word(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
-#[test]
+#[atari_test::case]
 fn constant_wide_shifts_preserve_all_lanes_narrow_results_and_calls() {
     for count in (0u32..=33).chain([256, 65536, u32::MAX]) {
         let source = Source::new(&format!(
@@ -175,7 +175,7 @@ fn constant_wide_shifts_preserve_all_lanes_narrow_results_and_calls() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aligned_wide_shifts_preserve_shared_values_across_calls_and_overlapping_stores() {
     let source = Source::new(
         "LONGCARD input=$6E0,full=$600,shared=$604,overlap=$608\n\
@@ -238,7 +238,7 @@ fn aligned_wide_shifts_preserve_shared_values_across_calls_and_overlapping_store
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aligned_wide_shifts_preserve_all_volatile_reads_and_write_order() {
     use actionc_vm::{AddressRange, BusAccess};
     for count in [4, 8, 12, 16, 20, 24, 28, 32] {
@@ -302,7 +302,7 @@ fn aligned_wide_shifts_preserve_all_volatile_reads_and_write_order() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aligned_wide_comparisons_preserve_all_predicates_and_operand_orders() {
     let operators = ["=", "<>", "<", "<=", ">", ">="];
     for constant in [0u32, 0xFFFF, 0x10000, 0x1FFFF, 0x03FFFFFF, 0x04000000,
@@ -354,7 +354,7 @@ fn aligned_wide_comparisons_preserve_all_predicates_and_operand_orders() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn aligned_wide_comparison_preserves_every_volatile_input_byte() {
     use actionc_vm::{AddressRange, BusAccess};
     let source = Source::new(
@@ -378,7 +378,7 @@ fn aligned_wide_comparison_preserves_every_volatile_input_byte() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_comparison_shared_numeric_and_branch_results_remain_canonical() {
     let source = Source::new(
         "LONGCARD input=$6E0 BYTE saved=$600,selected=$601,passed=$602,adjusted=$603,calls=$604,done=$6FF\n\
@@ -423,7 +423,7 @@ fn wide_comparison_shared_numeric_and_branch_results_remain_canonical() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_comparison_branch_keeps_call_order_and_distant_targets() {
     let mut text = String::from(
         "LONGCARD input=$6E0 BYTE order=$600,result=$601,distant=$602,done=$6FF BYTE ARRAY writes(192)=$800\n\
@@ -439,7 +439,7 @@ fn wide_comparison_branch_keeps_call_order_and_distant_targets() {
     }
     text.push_str("distant=41 ELSE distant=53 FI done=$A5 DO OD RETURN");
     let source = Source::new(&text);
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let compiled = compile_file(
             &source.0,
             &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(runtime),
@@ -465,7 +465,7 @@ fn multiplication_edges() -> [u32; 22] {
      0x00010001, 0x00FF0001, 0xFF00FFFF, 0xFFFEFFFF, 0xFFFF0001, 0xFFFFFF00]
 }
 
-#[test]
+#[atari_test::case]
 fn wide_multiplication_preserves_products_across_operand_widths() {
     let source = Source::new(
         "LONGCARD a=$6E0,b=$6E4,product=$600 LONGINT sa=$6E0,sb=$6E4,signedProduct=$604\n\
@@ -584,7 +584,7 @@ fn linked_mult32_narrow_products_match_exhaustive_word_sweeps() {
     assert!(maximum[2] <= 950, "signed cycles: {}", maximum[2]);
 }
 
-#[test]
+#[atari_test::case]
 fn wide_zero_divisors_fault_before_stores_and_do_not_resume() {
     for ty in ["LONGINT", "LONGCARD"] {
         for operation in ["/", "MOD"] {
@@ -605,7 +605,7 @@ fn wide_zero_divisors_fault_before_stores_and_do_not_resume() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_storage_arithmetic_comparisons_and_casts_execute_in_both_runtimes() {
     let source = Source::new(
         "LONGCARD a=$6E0,b=$6E4,sum=$600,difference=$604,both=$608,either=$60C,different=$610\nLONGINT sa=$6E0,sb=$6E4,negative=$614,extended=$628\nCARD low=$62C\nBYTE ueq=$618,une=$619,ult=$61A,ule=$61B,ugt=$61C,uge=$61D,slt=$61E,sle=$61F,sgt=$620,sge=$621,done=$6FF\nPROC Main()\nsum=a+b difference=a-b both=a & b either=a % b different=a XOR b negative=-sa\nueq=a=b une=a<>b ult=a<b ule=a<=b ugt=a>b uge=a>=b\nslt=sa<sb sle=sa<=sb sgt=sa>sb sge=sa>=sb\nextended=LONGINT(INT(a)) low=CARD(a) done=$A5 RETURN",
@@ -668,7 +668,7 @@ fn wide_storage_arithmetic_comparisons_and_casts_execute_in_both_runtimes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_nested_direct_and_typed_indirect_calls_preserve_all_result_bytes() {
     let source = Source::new(
         "LONGCARD a=$6E0,b=$6E4,result=$600\nBYTE count=$604,done=$6FF\nLONGCARD FUNC Echo(LONGCARD value) count==+1 RETURN(value)\nLONGCARD FUNC Combine(LONGCARD left,right BYTE bias) RETURN(left+right+LONGCARD(bias))\nLONGCARD FUNC POINTER callback(LONGCARD value)\nPROC Main() count=0 callback=@Echo result=Combine(callback(a),Echo(b),7) done=$A5 RETURN",
@@ -712,7 +712,7 @@ fn wide_nested_direct_and_typed_indirect_calls_preserve_all_result_bytes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn typed_byte_callbacks_are_calls_and_preserve_the_argument_in_a() {
     let source = Source::new(
         "CARD input=$6E0 BYTE result=$600,count=$601,done=$6FF\nBYTE FUNC Echo(BYTE value) count==+1 RETURN(value)\nBYTE FUNC POINTER callback(BYTE value)\nPROC Main() count=0 callback=@Echo result=callback(BYTE(input)) done=$A5 RETURN",
@@ -735,7 +735,7 @@ fn typed_byte_callbacks_are_calls_and_preserve_the_argument_in_a() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_destination_does_not_reassociate_narrow_arithmetic() {
     let source = Source::new(
         "CARD a=$6E0,b=$6E4 LONGCARD narrow=$600,wide=$604 BYTE smaller=$608,done=$6FF\nPROC Main() narrow=a+b wide=LONGCARD(a)+b smaller=(a+b)<LONGCARD($10000) done=$A5 RETURN",
@@ -761,7 +761,7 @@ fn wide_destination_does_not_reassociate_narrow_arithmetic() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_record_arrays_and_pointer_views_preserve_guards_and_capture_addresses() {
     let source = Source::new(
         "LONGCARD a=$6E0,b=$6E4,result=$600\nBYTE guards=$604,done=$6FF\nTYPE BufferType=[BYTE before LONGCARD ARRAY data(260) BYTE after]\nBufferType buffer\nLONGCARD POINTER ptr\nPROC Main() buffer.before=$12 buffer.after=$34 ptr=@buffer.data(0) ptr(129)=a buffer.data(259)=b result=ptr(129)+buffer.data(259) guards=buffer.before XOR buffer.after done=$A5 RETURN",
@@ -784,7 +784,7 @@ fn wide_record_arrays_and_pointer_views_preserve_guards_and_capture_addresses() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_multiply_divide_remainder_and_shifts_match_host_oracles() {
     let source = Source::new(
         "LONGCARD a=$6E0,b=$6E4,product=$600,quotient=$604,remainder=$608,left=$614,right=$618\nLONGINT sa=$6E0,sb=$6E4,sq=$60C,sr=$610 BYTE done=$6FF\nPROC Main() product=a*b quotient=a/b remainder=a MOD b sq=sa/sb sr=sa MOD sb left=a LSH b right=a RSH b done=$A5 RETURN",
@@ -825,7 +825,7 @@ fn wide_multiply_divide_remainder_and_shifts_match_host_oracles() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_composition_compound_assignments_and_mixed_operands_keep_typed_widths() {
     let source = Source::new(
         "LONGCARD a=$6E0,b=$6E4,result=$600,left=$604,right=$608,wide=$60C,narrow=$610 LONGINT signed=$614,sa=$6E0 INT small=$6E4 CARD na=$6E0,nb=$6E4 BYTE done=$6FF\nPROC Main() result=(a*b)+(b*a) result==XOR a left=a LSH LONGCARD(0) right=a RSH LONGCARD(0) wide=LONGCARD(na)*nb narrow=LONGCARD(CARD(na*nb)) signed=sa*small signed==+small done=$A5 RETURN",
@@ -864,7 +864,7 @@ fn wide_composition_compound_assignments_and_mixed_operands_keep_typed_widths() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_case_labels_preserve_high_bits_and_single_evaluation() {
     let source = Source::new(
         "LONGCARD input=$6E0 BYTE unsigned=$600,signed=$601,calls=$602,done=$6FF\nLONGCARD FUNC Capture() calls==+1 RETURN(input)\nPROC Main() calls=0\nCASE Capture() OF\nWHEN $10001 THEN\nunsigned=1\nWHEN $20001 THEN\nunsigned=2\nWHEN $FFFFFFF0 TO $FFFFFFFF THEN\nunsigned=3\nELSE\nunsigned=4\nESAC\nCASE LONGINT(input) OF\nWHEN -2147483648 TO -2147483646 THEN\nsigned=1\nWHEN -1 THEN\nsigned=2\nWHEN 65537 THEN\nsigned=3\nELSE\nsigned=4\nESAC\ndone=$A5 RETURN",
@@ -910,7 +910,7 @@ fn wide_case_labels_preserve_high_bits_and_single_evaluation() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_for_loops_terminate_at_signed_and_unsigned_limits() {
     let source = Source::new(
         "LONGCARD index,start=$6E0,finish=$6E4 LONGINT signedIndex,ss=$6E0,se=$6E4 BYTE up=$600,down=$601,sup=$602,sdown=$603,done=$6FF\nPROC Main() up=0 down=0 sup=0 sdown=0\nFOR index=start TO finish DO up==+1 OD\nFOR index=finish TO start STEP -1 DO down==+1 OD\nFOR signedIndex=ss TO se DO sup==+1 OD\nFOR signedIndex=se TO ss STEP -1 DO sdown==+1 OD\ndone=$A5 RETURN",
@@ -939,7 +939,7 @@ fn wide_for_loops_terminate_at_signed_and_unsigned_limits() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_initializers_dynamic_indexes_large_steps_and_overlapping_pointer_cells() {
     let source = Source::new(
         "LONGCARD a=$6E0,result=$600,initial=[$12345678] LONGINT negative=[-70000] LONGCARD POINTER ptr=$640 TYPE Container=[BYTE before LONGCARD ARRAY data(260) BYTE after] Container buffer BYTE guards=$604,up=$605,down=$606,done=$6FF\nPROC Main() CARD offset LONGCARD i,local=[$87654321]\noffset=CARD(a) & 255 buffer.before=$12 buffer.after=$34 ptr=@buffer.data(0) ptr(offset)=a buffer.data(259)=initial result=buffer.data(offset)+buffer.data(259)+local+LONGCARD(negative) guards=buffer.before XOR buffer.after\nptr=$640 ptr(0)=a\nup=0 down=0 FOR i=0 TO $30000 STEP $10000 DO up==+1 OD FOR i=$30000 TO 0 STEP -LONGINT($10000) DO down==+1 OD done=$A5 RETURN",
@@ -972,7 +972,7 @@ fn wide_initializers_dynamic_indexes_large_steps_and_overlapping_pointer_cells()
     }
 }
 
-#[test]
+#[atari_test::case]
 fn narrow_absolute_loop_bounds_are_values_not_constant_addresses() {
     let source = Source::new(
         "CARD index,limit=$6E4 BYTE count=$600,done=$6FF\nPROC Main() count=0 FOR index=$FFFD TO limit DO count==+1 OD done=$A5 RETURN",
@@ -988,7 +988,7 @@ fn narrow_absolute_loop_bounds_are_values_not_constant_addresses() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn signed_widening_preserves_every_sign_byte_and_captured_call() {
     let source = Source::new(
         "INT input=$6E0 LONGINT result=$600,again=$604 BYTE calls=$608,done=$6FF\n\
@@ -1015,7 +1015,7 @@ fn signed_widening_preserves_every_sign_byte_and_captured_call() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn small_word_shifts_preserve_carries_overlap_and_calls() {
     for count in [3u32, 4] {
         let source = Source::new(&format!(
@@ -1046,7 +1046,7 @@ fn small_word_shifts_preserve_carries_overlap_and_calls() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn wide_carry_chains_preserve_high_only_results_negation_and_captures() {
     let source = Source::new(
         "LONGCARD a=$6E0,b=$6E4,sum=$600,difference=$604,inplace=$610\n\

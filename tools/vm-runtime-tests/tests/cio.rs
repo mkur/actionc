@@ -55,12 +55,12 @@ fn run_fixture(
     }
 }
 
-#[test]
+#[atari_test::case]
 fn binary_read_returns_the_count_even_at_eof() {
     check_binary_read_returns_the_count_even_at_eof(false);
 }
 
-#[test]
+#[atari_test::case]
 fn binary_read_returns_the_count_even_at_eof_mir6502_standalone() {
     check_binary_read_returns_the_count_even_at_eof(true);
 }
@@ -108,12 +108,12 @@ fn check_binary_read_returns_the_count_even_at_eof(mir_standalone: bool) {
     });
 }
 
-#[test]
+#[atari_test::case]
 fn burst_io_copies_binary_data_including_the_partial_last_block() {
     check_burst_io_copies_binary_data_including_the_partial_last_block(false);
 }
 
-#[test]
+#[atari_test::case]
 fn burst_io_copies_binary_data_including_the_partial_last_block_mir6502_standalone() {
     check_burst_io_copies_binary_data_including_the_partial_last_block(true);
 }
@@ -159,12 +159,12 @@ fn check_burst_io_copies_binary_data_including_the_partial_last_block(mir_standa
     );
 }
 
-#[test]
+#[atari_test::case]
 fn buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels() {
     check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(false);
 }
 
-#[test]
+#[atari_test::case]
 fn buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels_mir6502_standalone() {
     check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(true);
 }
@@ -173,7 +173,7 @@ fn check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(mir_
     check_reader(mir_standalone, "cio-reader.act");
 }
 
-#[test]
+#[atari_test::case]
 fn typed_reader_mir6502_standalone() {
     check_reader(true, "cio-typed.act");
 }
@@ -217,7 +217,7 @@ fn check_reader(mir_standalone: bool, fixture: &str) {
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn rejects_non_binary_checks_mir6502_standalone() {
     let source = support::Source::new(
         "MODULE BadChecks\nUSE ATARI.CIO\nCIO.Reader input BYTE ARRAY data(16)\nPROC Main()\n CIO.BGet(2,@data(0),16)?\n CIO.SkipBytes(@input,1)?\nRETURN\nENDMODULE",

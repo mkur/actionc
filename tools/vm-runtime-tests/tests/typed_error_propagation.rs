@@ -36,7 +36,7 @@ fn run_with_stack(image: &[u8], input: u8, len: u16) -> (Vec<u8>, u8) {
     )
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_two_reads() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
         let reference = image(Path::new("fixtures/typed-error-reference.act"), goal);
@@ -55,7 +55,7 @@ fn mir6502_standalone_two_reads() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_handlers() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
         let checked = image(Path::new("fixtures/typed-handlers.act"), goal);
@@ -65,7 +65,7 @@ fn mir6502_standalone_handlers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_order() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
         let checked = image(Path::new("fixtures/typed-order.act"), goal);
@@ -87,7 +87,7 @@ fn mir6502_standalone_order() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_branches() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
         let checked = image(Path::new("fixtures/typed-branches.act"), goal);
@@ -104,7 +104,7 @@ fn mir6502_standalone_branches() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_indirect_target_and_eager_bitwise() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
         let checked = image(Path::new("fixtures/typed-indirect.act"), goal);
@@ -121,7 +121,7 @@ mod support;
 #[path = "support/variant_values.rs"]
 mod variants;
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_aggregate_validation() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
         for (outer, inner, expected) in [
@@ -166,7 +166,7 @@ fn mir6502_standalone_aggregate_validation() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_aggregate_snapshots_and_partial_construction() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
         let checked = image(Path::new("fixtures/typed-aggregate.act"), goal);
@@ -180,7 +180,7 @@ fn mir6502_standalone_aggregate_snapshots_and_partial_construction() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_volatile_operands_are_read_once_on_their_paths() {
     let source = support::Source::new(
         "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]]
@@ -235,7 +235,7 @@ fn mir6502_standalone_volatile_operands_are_read_once_on_their_paths() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_scalar_join_preserves_pending_index_and_handler() {
     let source = support::Source::new(
         "TYPE Result=VARIANT [FAILED [BYTE e] OK [BYTE v]]
@@ -281,7 +281,7 @@ fn checked_output(source: &str, fault: Option<u8>) -> Vec<u8> {
     variants::execute(image.object_bytes(), Runtime::Standalone, fault)
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_nested_case_checks_even_ignored_active_elements() {
     for (prefix, one, two) in [("", "out=1", "out=2"), ("out=", "1", "2")] {
         for (outer, inner, expected) in [
@@ -313,7 +313,7 @@ fn mir6502_standalone_nested_case_checks_even_ignored_active_elements() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_checked_static_binding_waits_for_reentry_and_validation() {
     for (result, fault) in [("R.OK(n)", None), ("source", Some(105))] {
         let bytes = checked_output(
@@ -338,7 +338,7 @@ fn mir6502_standalone_checked_static_binding_waits_for_reentry_and_validation() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_active_error_must_be_valid_before_handler_entry() {
     for tag in [0, 3] {
         let bytes = checked_output(
@@ -362,7 +362,7 @@ fn mir6502_standalone_active_error_must_be_valid_before_handler_entry() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_guard_mutation_preserves_snapshot_and_invalidates_source() {
     let bytes = checked_output(
         "TYPE V=VARIANT [A B] TYPE R=VARIANT [NONE SOME [V inner]]
@@ -383,7 +383,7 @@ fn mir6502_standalone_guard_mutation_preserves_snapshot_and_invalidates_source()
     assert_eq!(&bytes[..2], &[41, 1]);
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_uncertain_self_copy_and_partial_overlap_fault_in_order() {
     for (dst, code) in [(0x700, 105), (0x701, 106)] {
         let bytes = checked_output(

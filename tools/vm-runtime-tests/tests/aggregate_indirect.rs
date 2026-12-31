@@ -1,7 +1,7 @@
 #[path = "support/variant_values.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn aggregate_indirect_captures_callee_before_argument_effects() {
     let source = r#"
 TYPE Pair=[BYTE x CARD y]
@@ -31,7 +31,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_indirect_field_targets_and_proc_parameters() {
     let source = r#"
 TYPE Pair=[BYTE x,y]
@@ -57,7 +57,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_indirect_variants_forward_results_and_preserve_live_values() {
     let source = r#"
 TYPE Event=VARIANT [NONE KEY [BYTE code]]

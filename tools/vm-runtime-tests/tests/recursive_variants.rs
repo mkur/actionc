@@ -2,7 +2,7 @@
 mod support;
 use support::check;
 
-#[test]
+#[atari_test::case]
 fn fixed_arena_binary_search_tree_executes_iteratively() {
     let sample = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/variant-tree.act"),
@@ -17,7 +17,7 @@ fn fixed_arena_binary_search_tree_executes_iteratively() {
     check(&source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn shared_subtrees_nil_and_non_page_aligned_pointer_pool_are_explicit() {
     let source = r#"
 CONST CARD NIL=0
@@ -69,7 +69,7 @@ RETURN
     check(&source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn mutually_recursive_payload_pointers_share_the_original_objects() {
     let source = r#"
 TYPE Left=VARIANT [END LINK [Right POINTER next]]
@@ -110,7 +110,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn byte_and_named_pointer_results_preserve_complete_addresses_across_calls() {
     let source = r#"
 TYPE Node=[BYTE value]

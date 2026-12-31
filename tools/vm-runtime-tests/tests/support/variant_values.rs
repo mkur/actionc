@@ -155,7 +155,7 @@ pub fn check_with_error_code(source: &str, expected: &[u8], fault: Option<u8>) {
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::write(&path, source).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             let compiled = compile_file(
                 &path,
@@ -209,7 +209,7 @@ pub fn check_semir_watched(
     watch: &[u16],
     observe: impl Fn(&str, &[actionc_vm::BusEvent]),
 ) {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = actionc::codegen::generate_semir_profile_at_origin_with_runtime(
             semir,
             0x3000,
@@ -237,7 +237,7 @@ pub fn check_semir_watched(
 /// optimization states without pretending that classic supports wide arithmetic.
 #[allow(dead_code)]
 pub fn check_mir_semir(semir: &actionc::semantic::ir::SemProgram, expected: &[u8]) {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         check_mir_runtime(semir, expected, false, runtime, &[], &|_, _| {});
     }
 }

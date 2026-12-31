@@ -129,7 +129,7 @@ fn execute(image: &[u8], runtime: Runtime, case: &str, input: u8, flag: u8) -> u
     panic!("{case}/{runtime:?} failed to complete");
 }
 
-#[test]
+#[atari_test::case]
 fn statement_and_expression_selection_codegen() {
     let work = WorkDir(
         std::env::temp_dir().join(format!("actionc-selection-audit-{}", std::process::id())),
@@ -186,7 +186,7 @@ fn statement_and_expression_selection_codegen() {
             let path = work.0.join(format!("{case}-{form}.act"));
             std::fs::write(&path, source).unwrap();
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     let compiled = compile_file(
                         &path,
                         &CompileOptions::for_mode(mode)

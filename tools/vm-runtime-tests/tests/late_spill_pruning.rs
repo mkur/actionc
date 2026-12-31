@@ -21,11 +21,11 @@ impl VmRunHooks for Observe {
         Ok(())
     }
 }
-#[test]
+#[atari_test::case]
 fn pruning_rejection_keeps_argument_bytes_writes_and_full_return_state() {
     let text =
         include_str!("../../../fixtures/runtime/late_spill_pruning.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x41c7] {
             let mut expected = None;
             let mut reference_image = None;

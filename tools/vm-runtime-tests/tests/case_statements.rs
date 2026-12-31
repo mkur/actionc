@@ -75,13 +75,13 @@ fn run(image: &[u8], runtime: Runtime, input: u8, word: u16, observe_error: bool
         .collect()
 }
 
-#[test]
+#[atari_test::case]
 fn case_dispatch_ranges_and_captures_execute_in_every_backend_and_runtime() {
     let words = [
         0, 1, 254, 255, 256, 257, 32766, 32767, 32768, 32769, 65534, 65535,
     ];
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 root().join("fixtures/runtime/case_statements.act"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -139,10 +139,10 @@ fn case_dispatch_ranges_and_captures_execute_in_every_backend_and_runtime() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn case_only_selected_arms_execute_calls_stores_and_faults() {
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 root().join("fixtures/runtime/case_effects.act"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

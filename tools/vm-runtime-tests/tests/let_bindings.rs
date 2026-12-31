@@ -45,10 +45,10 @@ fn execute(image: &[u8], runtime: Runtime) -> Vec<u8> {
         .collect()
 }
 
-#[test]
+#[atari_test::case]
 fn let_initializes_on_execution_and_preserves_snapshots_across_calls_and_loops() {
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 root().join("fixtures/runtime/let_bindings.act"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

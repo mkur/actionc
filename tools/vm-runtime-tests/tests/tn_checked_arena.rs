@@ -237,12 +237,12 @@ fn failures(image: &[u8], listing: &str, runtime: Runtime) -> usize {
     cases.len()
 }
 
-#[test]
+#[atari_test::case]
 fn real_arena_success_and_window_checkpoints_with_lf_and_crlf() {
     let mut calls = 0;
     let mut measurements = String::new();
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for name in ["TN.ACT", "TNDBG.ACT"] {
                 let mut image = None;
                 for crlf in [false, true] {

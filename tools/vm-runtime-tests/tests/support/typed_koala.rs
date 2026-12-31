@@ -222,7 +222,7 @@ fn split_packet(start: u16) -> Vec<u8> {
     file
 }
 
-#[test]
+#[atari_test::case]
 fn mir6502_standalone_typed_readers_and_cleanup() {
     let project = Project::new();
     let raw: Vec<u8> = (0..SIZE).map(|i| (i % 251) as u8).collect();

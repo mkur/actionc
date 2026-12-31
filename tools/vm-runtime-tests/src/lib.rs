@@ -16,7 +16,7 @@ mod tests {
 
     mod real_input;
 
-    #[test]
+    #[atari_test::case]
     fn resident_real_input_uses_the_selected_channel_and_parses_returning_records() {
         real_input::qualify("resident_real_input.act");
     }
@@ -232,10 +232,10 @@ mod tests {
         vm
     }
 
-    #[test]
+    #[atari_test::case]
     fn native_real_core_arithmetic_uses_atari_fpp_in_both_runtimes() {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let outcome =
                     run_runtime_fixture("native_real_core.act", mode, runtime, true, 10_000);
                 let result = (0..6)
@@ -262,10 +262,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn native_real_constant_promotion_and_compact_negation_run_in_both_runtimes() {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let outcome =
                     run_runtime_fixture("native_real_compaction.act", mode, runtime, true, 10_000);
                 let bytes = |address: u16| {
@@ -287,10 +287,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn native_real_assignment_is_overlap_safe() {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let outcome =
                     run_runtime_fixture("native_real_overlap.act", mode, runtime, true, 1_000);
                 let destination = (0..6)
@@ -313,10 +313,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn native_real_control_and_conversion_surface_runs_in_both_runtimes() {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let outcome =
                     run_runtime_fixture("native_real_control.act", mode, runtime, true, 100_000);
                 let bytes = |address: u16, length: u16| {
@@ -337,10 +337,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn signed_native_real_to_int_preserves_source_exponents() {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let outcome =
                     run_runtime_fixture("native_real_to_int.act", mode, runtime, true, 25_000);
                 let bytes = |address: u16, length: u16| {
@@ -369,10 +369,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn native_real_fpp_calls_restore_binary_decimal_mode() {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let mut os = std::fs::read(repository_root().join("roms/altirraos-xl.rom"))
                     .expect("read Atari OS ROM");
                 let fpi_offset = usize::from(0xD9D2u16 - OS_ROM_BASE);
@@ -399,10 +399,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn native_real_aggregate_storage_runs_in_both_runtimes() {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let outcome =
                     run_runtime_fixture("native_real_storage.act", mode, runtime, true, 100_000);
                 let bytes = |address: u16| {
@@ -432,7 +432,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn native_real_library_runs_in_both_backends_and_runtimes() {
         const RANDOM: u16 = 0xD20A;
         const SAMPLES: [u8; 2] = [0x34, 0xA0];
@@ -455,7 +455,7 @@ mod tests {
         }
 
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let mut vm = load_runtime_fixture("native_real_library.act", mode, runtime, true);
                 // ValR must copy the final character of a maximum-length counted string.
                 let mut text = [b' '; 256];
@@ -544,10 +544,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn native_real_trig_reduction_is_bounded_in_both_backends_and_runtimes() {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let outcome =
                     run_runtime_fixture("native_real_trig.act", mode, runtime, true, 250_000);
                 let bytes = |address: u16, length: u16| {
@@ -576,12 +576,12 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn vbxe_spheres_scene_matches_selected_reference_pixels() {
         let sample =
             repository_root().join("samples/vbxe/raytracer/spheres/spheres_scene_probe.act");
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let compiled = compile_file(
                     &sample,
                     &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -635,11 +635,11 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn vbxe_neon_scene_kernel_matches_selected_reference_pixels() {
         let sample = repository_root().join("samples/vbxe/raytracer/neon/neon_scene_probe.act");
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let compiled = compile_file(
                     &sample,
                     &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -688,11 +688,11 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn vbxe_fuji_scene_kernel_matches_selected_reference_pixels() {
         let sample = repository_root().join("samples/vbxe/raytracer/fuji/fuji_scene_probe.act");
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let compiled = compile_file(
                     &sample,
                     &CompileOptions::for_mode(mode).with_runtime(runtime),
@@ -781,7 +781,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn selectively_linked_sargs_executes_without_a_cartridge() {
         let max_steps = 1_000;
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
@@ -791,7 +791,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn selectively_linked_arithmetic_executes_without_a_cartridge() {
         let max_steps = 10_000;
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
@@ -807,7 +807,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn descending_for_steps_execute_in_all_public_modes() {
         let max_steps = 10_000;
         for mode in [
@@ -833,7 +833,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn ascending_for_steps_execute_in_all_public_modes() {
         let max_steps = 20_000;
         for mode in [
@@ -859,7 +859,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn byte_underflow_while_boundaries_execute_in_mir6502() {
         let max_steps = 50_000;
         let outcome =
@@ -880,7 +880,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn record_assignments_execute_in_all_public_modes() {
         let max_steps = 20_000;
         for mode in [
@@ -888,7 +888,7 @@ mod tests {
             CompileMode::Optimized,
             CompileMode::Mir6502,
         ] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let outcome =
                     run_runtime_fixture("record_assignment.act", mode, runtime, true, max_steps);
                 let context = format!("{mode:?}/{runtime:?}: {:?}", outcome.report);
@@ -918,10 +918,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_sys_zero_matches_under_both_runtimes_and_backends() {
         let max_steps = 1_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture(
                     "standalone_sys_memory.act",
@@ -942,10 +942,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_sys_block_operations_match_under_both_runtimes_and_backends() {
         let max_steps = 2_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture(
                     "standalone_sys_blocks.act",
@@ -968,10 +968,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn printh_implementations_print_hex_and_preserve_following_output() {
         let max_steps = 20_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome =
                     run_runtime_fixture("resident_printh.act", mode, runtime, true, max_steps);
@@ -990,10 +990,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_sys_strings_match_under_both_runtimes_and_backends() {
         let max_steps = 5_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture(
                     "standalone_sys_strings_runtime.act",
@@ -1026,10 +1026,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_sys_graphics_state_matches_under_both_runtimes_and_backends() {
         let max_steps = 2_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let color_addresses = [0xd01a, 0xd01b, 0xd09a, 0xd09b, 0xd115, 0xd018];
                 let outcome = run_runtime_fixture_with_setup(
@@ -1078,10 +1078,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_sys_output_matches_under_both_runtimes_and_backends() {
         let max_steps = 20_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture(
                     "standalone_sys_output_runtime.act",
@@ -1100,10 +1100,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_numeric_values_match_under_both_runtimes_and_backends() {
         let max_steps = 50_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture(
                     "resident_numeric_values.act",
@@ -1143,7 +1143,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn long_integer_conversions_preserve_full_width_and_destination_guards() {
         let mut expected = vec![0xCC; 0x100];
         for (offset, text) in [
@@ -1164,7 +1164,7 @@ mod tests {
         }
         expected[0xB0..0xB4].copy_from_slice(&1u32.to_le_bytes());
         expected[0xFF] = 0xA5;
-        for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
+        for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| atari_test::runtimes!(Runtime).into_iter().map(move |runtime| (mode, runtime))) {
             let max_steps = 1_000_000;
             let outcome = run_runtime_fixture_with_setup(
                 "long_integer_conversions.act", mode, runtime, true, max_steps,
@@ -1180,9 +1180,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_formatted_hex_output_preserves_the_caller_word() {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let max_steps = 10_000;
             let outcome = run_runtime_fixture_with_setup(
                 "resident_formatted_hex.act", CompileMode::Mir6502, runtime, true, max_steps, |_| {},
@@ -1194,10 +1194,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_native_numeric_io_preserves_the_caller_word() {
         let max_steps = 100_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let outcome = run_runtime_fixture_with_setup(
                 "resident_native_numeric_io.act", CompileMode::Mir6502, runtime, true, max_steps,
                 |vm| vm.bus_mut().queue_scripted_cio_input_bytes(b"4294967295\x9B2.5\x9B"),
@@ -1215,9 +1215,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn long_integer_output_uses_console_and_explicit_devices_without_narrowing() {
-        for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
+        for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| atari_test::runtimes!(Runtime).into_iter().map(move |runtime| (mode, runtime))) {
             let max_steps = 500_000;
             let outcome = run_runtime_fixture_with_setup(
                 "long_integer_output.act", mode, runtime, true, max_steps,
@@ -1232,10 +1232,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn long_integer_output_routes_eol_after_a_returning_cio_error() {
         use actionc_vm::CIO_COMMAND_PUTCHR;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [
                 CompileMode::Compatibility,
                 CompileMode::Optimized,
@@ -1256,10 +1256,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn real_output_routes_eol_after_a_returning_cio_error() {
         use actionc_vm::{CIO_COMMAND_PUTCHR, CIO_COMMAND_PUTREC};
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let default = match runtime {
                 // Cartridge Prt branches past the separate EOL on the nonzero CIO status.
                 Runtime::ActionCart => (b"1.25".as_slice(), 2, CIO_COMMAND_PUTREC, None),
@@ -1276,9 +1276,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn signed_integer_output_continues_after_a_failed_minus_sign() {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [
                 CompileMode::Compatibility,
                 CompileMode::Optimized,
@@ -1396,10 +1396,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn long_integer_input_returns_wide_values_from_console_and_explicit_devices() {
         let input = b"4294967295\x9B-2147483648\x9B +65536 \x9B2147483647\x9B42\x9B-42\x9B";
-        for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
+        for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| atari_test::runtimes!(Runtime).into_iter().map(move |runtime| (mode, runtime))) {
             let max_steps = 500_000;
             let outcome = run_runtime_fixture_with_setup(
                 "long_integer_input.act", mode, runtime, true, max_steps,
@@ -1419,9 +1419,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn long_integer_input_checks_eol_after_a_returning_cio_error() {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [
                 CompileMode::Compatibility,
                 CompileMode::Optimized,
@@ -1474,7 +1474,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_numeric_strings_match_under_both_runtimes_and_backends() {
         let max_steps = 100_000;
         let expected: &[(u16, &[u8], u16)] = &[
@@ -1487,7 +1487,7 @@ mod tests {
             (0x0660, b"\x02-1", 7),
             (0x0670, b"\x0532767", 7),
         ];
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture(
                     "resident_numeric_strings.act",
@@ -1520,7 +1520,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_signed_formatter_keeps_its_backward_branch_target() {
         let max_steps = 10_000;
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
@@ -1535,7 +1535,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn integer_card_output_matches_rom_at_decimal_boundaries() {
         let values = [
             0u16, 1, 9, 10, 11, 99, 100, 101, 255, 256, 999, 1000, 1001, 9999, 10000, 10001, 10010,
@@ -1547,7 +1547,7 @@ mod tests {
             expected.push(if index % 2 == 0 { b'|' } else { 0x9b });
         }
         let fixture = runtime_fixture("card_output_boundaries.act");
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for integer_formatter in [false, true] {
                 let image = compile_file(
                     &fixture,
@@ -1586,7 +1586,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_numeric_output_matches_under_both_runtimes_and_backends() {
         let max_steps = 150_000;
         let integer_output = [
@@ -1598,7 +1598,7 @@ mod tests {
             &b"-1234|-32768\x9B"[..],
         ]
         .concat();
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture_with_setup(
                     "resident_numeric_output.act",
@@ -1660,7 +1660,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_console_input_matches_under_both_runtimes_and_backends() {
         let max_steps = 200_000;
         let input = b"42\x9B255\x9B1234\x9B65535\x9B-1234\x9B-32768\x9B1.25\x9B-2.5\x9BZABC\x9BDEFG\x9BWXYZ\x9BLAST\x9B";
@@ -1676,7 +1676,7 @@ mod tests {
             (0x0686, &[0xC0, 0x02, 0x50, 0, 0, 0]),
             (0x0690, &[0, 0xa5]),
         ];
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture_with_setup(
                     "resident_console_input.act",
@@ -1727,10 +1727,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_cio_character_and_string_output_matches_both_runtimes_and_backends() {
         let max_steps = 100_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture_with_setup(
                     "resident_cio_contracts.act", mode, runtime, true, max_steps, |vm| {
@@ -1772,7 +1772,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_device_io_matches_under_both_runtimes_and_backends() {
         let max_steps = 150_000;
         let expected: &[(u16, &[u8])] = &[
@@ -1782,7 +1782,7 @@ mod tests {
             (0x0630, &[0x00, 0x00, 0x06]),
             (0x0634, &[0xa5, 0x23, 0x01, 0x56, 0x5a]),
         ];
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture_with_setup(
                     "resident_device_io.act",
@@ -1835,10 +1835,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_graphics_io_matches_under_both_runtimes_and_backends() {
         let max_steps = 100_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome =
                     run_runtime_fixture("resident_graphics_io.act", mode, runtime, true, max_steps);
@@ -1971,9 +1971,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_graphics_locate_can_reach_a_returning_error_handler() {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let vm = load_runtime_fixture("resident_graphics_io.act", mode, runtime, true);
                 let outcome = run_failed_cio(vm, mode, runtime, 6, FailedCioRequest::Command(7), CLOBBER_ZP, &[0x82]);
@@ -1982,9 +1982,9 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_numeric_input_parses_a_partial_record_after_a_returning_cio_error() {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let vm = load_runtime_fixture("resident_numeric_input_error.act", mode, runtime, true);
                 let record = FailedCioRequest::PartialRead { expected_buffer: Some(0x0551), capacity: 19, bytes: b"-7\x9b" };
@@ -1995,10 +1995,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_graphics_modes_use_the_reviewed_open_close_sequence() {
         let max_steps = 100_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let fixture = "resident_graphics_modes.act";
                 let outcome = run_runtime_fixture(fixture, mode, runtime, true, max_steps);
@@ -2031,10 +2031,10 @@ mod tests {
 
     const CLOBBER_ZP: &[u8] = &[0xe6, 0xec, 0x60]; // INC $EC / RTS
 
-    #[test]
+    #[atari_test::case]
     fn cio_break_dispatches_once_and_resumes_through_a_returning_handler() {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let mut vm = load_runtime_fixture("resident_close_homes.act", mode, runtime, true);
                 vm.bus_mut().add_host_output("OUTPUT.TXT");
                 vm.bus_mut().ram_mut().write(0x11, 0x7e);
@@ -2047,11 +2047,11 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn cio_homes_survive_success_and_a_returning_error_handler() {
         let mode = CompileMode::Mir6502;
         for (fixture, command) in [("resident_close_homes.act", 0x0c), ("resident_cio_homes.act", 0x03)] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let open_file = |vm: &mut CompilerVm| { vm.bus_mut().add_host_output("OUTPUT.TXT"); };
                 let success = run_runtime_fixture_with_setup(fixture, mode, runtime, true, 100_000, open_file);
                 assert!(success.vm.bus().cio_observations().iter().any(|c|
@@ -2117,10 +2117,10 @@ mod tests {
         outcome
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_formatted_output_matches_under_both_runtimes_and_backends() {
         let max_steps = 100_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture(
                     "resident_formatted_output.act",
@@ -2144,10 +2144,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_memory_and_string_helpers_match_under_both_runtimes_and_backends() {
         let max_steps = 50_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture_with_setup(
                     "resident_memory_strings.act",
@@ -2201,10 +2201,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_hardware_helpers_match_under_both_runtimes_and_backends() {
         let max_steps = 50_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let outcome = run_runtime_fixture_with_setup(
                     "resident_hardware_helpers.act",
@@ -2278,10 +2278,10 @@ mod tests {
         })
     }
 
-    #[test]
+    #[atari_test::case]
     fn resident_exception_entries_match_under_both_runtimes_and_backends() {
         let max_steps = 2_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
                 let error = run_exception_fixture("resident_error.act", mode, runtime, max_steps);
                 assert_eq!(
@@ -2601,24 +2601,26 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn kalscope_codegen_patterns_execute_through_the_vm_library() {
         let results = hex_bytes("11 22 33 44 af 45 af 45 82 84 1f 44 5f");
-        assert_both_cartridge_backends(
-            "KALSCOPE codegen patterns",
-            "kalscope_codegen_patterns.act",
-            40_000,
-            &[
-                MemoryExpectation {
-                    start: RESULT_START,
-                    bytes: &results,
-                },
-                MemoryExpectation {
-                    start: 0x0610,
-                    bytes: &[0xA5],
-                },
-            ],
-        );
+        if !atari_test::standalone_only!() {
+            assert_both_cartridge_backends(
+                "KALSCOPE codegen patterns",
+                "kalscope_codegen_patterns.act",
+                40_000,
+                &[
+                    MemoryExpectation {
+                        start: RESULT_START,
+                        bytes: &results,
+                    },
+                    MemoryExpectation {
+                        start: 0x0610,
+                        bytes: &[0xA5],
+                    },
+                ],
+            );
+        }
         let max_steps = 40_000;
         let standalone = run_standalone_fixture(
             "kalscope_codegen_patterns.act",
@@ -2646,23 +2648,25 @@ mod tests {
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn allocate_executes_through_the_vm_library() {
         let expected = hex_bytes(
             "a1 09 00 00 00 70 00 00 10 71 10 00 38 74 30 74 08 00 80 75 08 00 30 76 \
              30 00 00 00 10 78 20 00 00 00 30 79 00 79 00 00 00 7a 00 01 00 00",
         );
         let expectations = [MemoryExpectation { start: RESULT_START, bytes: &expected }];
-        assert_both_cartridge_backends("ALLOCATE", "allocate_runtime.act", 6_000, &expectations);
+        if !atari_test::standalone_only!() {
+            assert_both_cartridge_backends("ALLOCATE", "allocate_runtime.act", 6_000, &expectations);
+        }
         assert_runtime_case(
             "standalone ALLOCATE", "allocate_runtime.act", CompileMode::Mir6502, 6_000, &expectations,
         );
     }
 
-    #[test]
+    #[atari_test::case]
     fn allocator_init_preserves_program_end_and_zero_page_heap_layouts() {
         let max_steps = 1_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for (fixture, fixed_heap) in [
                 ("allocate_init_program_end.act", None),
                 ("allocate_init_zp_alias.act", Some(0x009E)),
@@ -2685,10 +2689,10 @@ mod tests {
         }
     }
 
-    #[test]
+    #[atari_test::case]
     fn compound_pointee_aliases_preserve_explicit_zero_page_addresses() {
         let max_steps = 6_000;
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for write_case in [false, true] {
                 let outcome = run_runtime_fixture_with_setup(
                     "indirect_word_compound_home_alias.act", CompileMode::Mir6502, runtime, true, max_steps,

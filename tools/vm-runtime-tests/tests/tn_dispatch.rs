@@ -511,7 +511,7 @@ fn load_tn(compiled: &CompiledProgram) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_tn_toggles_tags_updates_panel_counts_and_copies_files() {
     let compiled = compile_file(
         root().join("samples/tn/modern/TN.ACT"),
@@ -652,10 +652,10 @@ fn check_guarded_reads(compiled: &CompiledProgram, listing: &str) {
     assert_eq!(machine::bytes(&vm, fname, 6), b"\x05D:C.D".to_vec());
 }
 
-#[test]
+#[atari_test::case]
 fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
     for (mode, runtime) in [CompileMode::Optimized, CompileMode::Mir6502].into_iter()
-        .flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].map(|runtime| (mode, runtime))) {
+        .flat_map(|mode| atari_test::runtimes!(Runtime).map(|runtime| (mode, runtime))) {
         let compiled = compile_file(root().join("samples/tn/modern/TN.ACT"),
             &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
         let listing = compiled.source_listing();
@@ -743,7 +743,7 @@ fn opaque_keyboard_returns_a_key_and_preserves_tn_homes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
     const FILENAME: u16 = 0x0712;
     const DEVICE: u16 = 0x0740;
@@ -782,7 +782,7 @@ fn cio_wrappers_pass_the_iocb_and_dispatch_returning_errors() {
     }
 
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(root().join("samples/tn/modern/TN.ACT"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime)).unwrap();
             let listing = compiled.source_listing();

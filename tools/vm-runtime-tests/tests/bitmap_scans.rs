@@ -54,7 +54,7 @@ fn map_word(vm: &mut CompilerVm, address: u16, value: u16) {
         .unwrap();
 }
 
-#[test]
+#[atari_test::case]
 fn bitmap_traversal_variants_match_host_counts_and_preserve_guards() {
     let source = std::fs::read_to_string(root().join("surveys/tn/reproducers/bitmap-scans.act"))
         .unwrap()
@@ -63,7 +63,7 @@ fn bitmap_traversal_variants_match_host_counts_and_preserve_guards() {
         "bitmap,backend,runtime,routine,capacity,limit,pattern,cycles,bitmap_reads,jsr,pointer_writes"
     );
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let mut lf_image = None;
             for crlf in [false, true] {
                 let text = if crlf {
@@ -193,7 +193,7 @@ fn bitmap_traversal_variants_match_host_counts_and_preserve_guards() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn frozen_tail_bound_matches_the_uncached_loop_in_both_runtimes() {
     let current = std::fs::read_to_string(
         root().join("tools/vm-runtime-tests/fixtures/tn/selection-regression.act"),
@@ -210,7 +210,7 @@ fn frozen_tail_bound_matches_the_uncached_loop_in_both_runtimes() {
         );
     let driver = "Selection POINTER descriptor\nCARD extent\nBYTE ended\nPROC Main()\n  TagsExtent(descriptor,extent,ended)\nRETURN\n";
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for crlf in [false, true] {
                 for source in [&previous, &current] {
                     let text = format!("{source}\n{driver}");

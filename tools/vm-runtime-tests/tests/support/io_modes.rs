@@ -21,6 +21,8 @@ pub fn cases(mir_standalone: bool) -> Vec<(CompileMode, Runtime, CompileOptions)
             (Optimized, ActionCart),
             (Mir6502, ActionCart),
         ]
+        .into_iter()
+        .filter(|&(_, runtime)| !atari_test::standalone_only!() || runtime == Standalone)
         .map(|(mode, runtime)| {
             (
                 mode,
@@ -28,6 +30,6 @@ pub fn cases(mir_standalone: bool) -> Vec<(CompileMode, Runtime, CompileOptions)
                 CompileOptions::for_mode(mode).with_runtime(runtime),
             )
         })
-        .into()
+        .collect()
     }
 }

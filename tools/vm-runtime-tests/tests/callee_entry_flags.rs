@@ -69,7 +69,7 @@ fn compile_flags(
     )
     .unwrap()
 }
-#[test]
+#[atari_test::case]
 fn callee_entry_flags_observers_match_host_oracle_with_lf_and_crlf_standalone() {
     check_callee_entry_flags_observers_match_host_oracle_with_lf_and_crlf(&[Runtime::Standalone]);
 }
@@ -268,12 +268,12 @@ fn check_callee_entry_flags_observers_match_host_oracle_with_lf_and_crlf(runtime
     }
 }
 
-#[test]
+#[atari_test::case]
 fn callee_entry_flags_compose_with_preceding_feature_combinations() {
     let source =
         include_str!("../../../fixtures/runtime/callee_entry_flags.act").replace("\r\n", "\n");
     for bits in 0..8 {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for rt in atari_test::runtimes!(Runtime) {
             let mut old = None;
             for enabled in [false, true] {
                 let out = compile_flags(

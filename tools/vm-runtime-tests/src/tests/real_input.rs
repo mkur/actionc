@@ -19,7 +19,7 @@ pub(super) fn qualify(fixture: &str) {
     .unwrap();
     let semir = actionc::semantic::ir::lower_compilation(&loaded, &model);
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&semir)).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let classic = actionc::codegen::generate_semir_profile_at_origin_with_runtime(
             &semir,
             0x3000,

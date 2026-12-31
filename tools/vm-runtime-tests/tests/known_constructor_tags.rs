@@ -15,7 +15,7 @@ fn semir(source: &str) -> actionc::semantic::ir::SemProgram {
     actionc::semantic::ir::lower_program(&ast, &model)
 }
 
-#[test]
+#[atari_test::case]
 fn fresh_nullary_payload_and_nested_constructors_choose_the_original_arms() {
     let source = r#"
 TYPE Inner=VARIANT [OFF ON [BYTE n]]
@@ -50,7 +50,7 @@ RETURN
     support::check(source, &expected(&[1, 42, 7, 99]));
 }
 
-#[test]
+#[atari_test::case]
 fn false_mutating_guards_preserve_captured_selector_and_payload_values() {
     let source = r#"
 TYPE Value=VARIANT [NONE SOME [BYTE n]]
@@ -91,7 +91,7 @@ RETURN
     support::check(source, &oracle);
 }
 
-#[test]
+#[atari_test::case]
 fn repeated_constructor_initialization_and_loop_branches_do_not_reuse_old_payloads() {
     let source = r#"
 TYPE Value=VARIANT [NONE SOME [BYTE n]]
@@ -119,7 +119,7 @@ RETURN
     support::check(source, &oracle);
 }
 
-#[test]
+#[atari_test::case]
 fn volatile_payload_reads_and_guard_writes_execute_once_in_source_order() {
     let source = r#"
 TYPE Value=VARIANT [NONE SOME [BYTE n]]
@@ -162,7 +162,7 @@ RETURN
     });
 }
 
-#[test]
+#[atari_test::case]
 fn faults_before_and_after_construction_stop_even_when_error_returns() {
     for before in [true, false] {
         let initialize = "LET item=Value.SOME(42)";
@@ -178,7 +178,7 @@ fn faults_before_and_after_construction_stop_even_when_error_returns() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn unknown_nested_tags_fault_before_outer_publication_and_guard_effects() {
     let source = r#"
 TYPE Inner=VARIANT [OFF ON]

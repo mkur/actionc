@@ -36,7 +36,7 @@ impl Drop for Source {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn long_integers_sample_prints_documented_results_in_both_runtimes() {
     // Keep the completed demo in a loop instead of returning into a host shell.
     // All computations and the real runtime printing calls remain unchanged.
@@ -56,7 +56,7 @@ fn long_integers_sample_prints_documented_results_in_both_runtimes() {
         .map(|byte| if byte == b'\n' { 0x9B } else { byte })
         .collect();
 
-    for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| [Runtime::ActionCart, Runtime::Standalone].into_iter().map(move |runtime| (mode, runtime))) {
+    for (mode, runtime) in [CompileMode::Compatibility, CompileMode::Optimized, CompileMode::Mir6502].into_iter().flat_map(|mode| atari_test::runtimes!(Runtime).into_iter().map(move |runtime| (mode, runtime))) {
         let compiled = compile_file(
             &source.0,
             &CompileOptions::for_mode(mode).with_runtime(runtime),

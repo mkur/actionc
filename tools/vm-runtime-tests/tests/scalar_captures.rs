@@ -75,10 +75,10 @@ fn load(output: &codegen::CodegenOutput, runtime: Runtime) -> CompilerVm {
     vm
 }
 
-#[test]
+#[atari_test::case]
 fn pattern_binding_storage_is_elided_across_exact_callees() {
     let source = "TYPE Choice=VARIANT [NONE SOME [CARD value]]\nChoice input\nCARD answer\nPROC Save(CARD n)\nanswer=n\nRETURN\nPROC Relay(CARD n)\nSave(n)\nRETURN\nBYTE FUNC ReadPointer()\nBYTE POINTER p=$9000\nRETURN(p^)\nPROC Run()\nCASE input OF\nWHEN Choice.SOME(value) THEN\nRelay(value)\nWHEN Choice.NONE THEN\nanswer=ReadPointer()\nESAC\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             let before = compile_options(source, runtime, optimized, true, true, false, 0x3000);
             let after = compile_options(source, runtime, optimized, true, true, true, 0x3000);
@@ -122,10 +122,10 @@ fn pattern_binding_storage_is_elided_across_exact_callees() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_captures_cross_global_reads_and_keep_code_addresses_and_values() {
     let source = "TYPE Data=[CARD first CARD second BYTE flag]\nData result\nCARD number\nBYTE key\nPROC Marker()\nRETURN\nData FUNC Make(CARD first,second BYTE flag)\nData item\nitem.first=first\nitem.second=second\nitem.flag=flag\nRETURN(item)\nPROC Code()\nresult=Make(CARD(@Marker),number,key)\nRETURN\nPROC Values()\nresult=Make(number,number,key)\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (optimized, origin) in [(false, 0x3000), (true, 0x3200)] {
             let before = compile_options(source, runtime, optimized, false, false, false, origin);
             let after = compile_options(source, runtime, optimized, true, false, false, origin);
@@ -187,12 +187,12 @@ fn argument_address_captures_keep_relocations_after_forwarding() {
     check_argument_address_captures_keep_relocations_after_forwarding(&[Runtime::ActionCart], true);
 }
 
-#[test]
+#[atari_test::case]
 fn argument_address_captures_keep_relocations_after_forwarding_standalone() {
     check_argument_address_captures_keep_relocations_after_forwarding(&[Runtime::Standalone], true);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_semantics_argument_address_captures_keep_relocations_after_forwarding() {
     check_argument_address_captures_keep_relocations_after_forwarding(&[Runtime::Standalone], false);
 }
@@ -232,12 +232,12 @@ fn argument_captures_keep_order_when_later_arguments_change_the_source() {
     check_argument_captures_keep_order_when_later_arguments_change_the_source(&[Runtime::ActionCart], true);
 }
 
-#[test]
+#[atari_test::case]
 fn argument_captures_keep_order_when_later_arguments_change_the_source_standalone() {
     check_argument_captures_keep_order_when_later_arguments_change_the_source(&[Runtime::Standalone], true);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_semantics_argument_captures_keep_order_when_later_arguments_change_the_source() {
     check_argument_captures_keep_order_when_later_arguments_change_the_source(&[Runtime::Standalone], false);
 }
@@ -319,10 +319,10 @@ fn check_argument_captures_keep_order_when_later_arguments_change_the_source(run
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pattern_bindings_keep_payloads_and_remove_unobserved_storage() {
     let source = "TYPE Maybe=VARIANT [NONE SOME [CARD value]]\nMaybe sample\nCARD answer\nPROC Match()\nCASE sample OF\nWHEN Maybe.SOME(value) THEN\nanswer=value\nWHEN Maybe.NONE THEN\nanswer=0\nESAC\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             let off = compile(source, runtime, optimized, false, false);
             let on = compile(source, runtime, optimized, false, true);
@@ -369,10 +369,10 @@ fn pattern_bindings_keep_payloads_and_remove_unobserved_storage() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guard_calls_keep_case_snapshots_and_reinitialize_bindings() {
     let source = "TYPE Event=VARIANT [NONE KEY [CARD code]]\nEvent current\nCARD answer\nBYTE calls\nBYTE FUNC Reject(CARD old)\ncalls==+1\ncurrent=Event.NONE\nRETURN(0)\nPROC Match(CARD n)\ncurrent=Event.KEY(n)\nCASE current OF\nWHEN Event.KEY(code) IF Reject(code) THEN\nanswer=65535\nWHEN Event.KEY(code) IF code>3 THEN\nanswer=code\nELSE\nanswer=0\nESAC\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             for (arguments, bindings) in
                 [(false, false), (true, false), (false, true), (true, true)]
@@ -401,10 +401,10 @@ fn guard_calls_keep_case_snapshots_and_reinitialize_bindings() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_captures_preserve_static_frame_reentry_behavior() {
     let source = "TYPE Pair=[CARD first BYTE second]\nPair result\nCARD number\nBYTE depth,calls\nPROC POINTER again()\nBYTE FUNC NextValue()\ncalls==+1\nIF depth=0 THEN\ndepth=1\nnumber=23\nagain()\ndepth=0\nFI\nRETURN(5)\nPair FUNC Make(CARD n BYTE b)\nPair item\nitem.first=n\nitem.second=b\nRETURN(item)\nPROC Gather()\nresult=Make(number,NextValue())\nRETURN\nPROC Main()\nagain=Gather\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             let mut expected = None;
             for enabled in [false, true] {
@@ -432,10 +432,10 @@ fn argument_captures_preserve_static_frame_reentry_behavior() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_pointer_calls_preserve_reads_writes_results_and_neighboring_bytes() {
     let source = "TYPE Data=[BYTE n BYTE b]\nData result\nBYTE first,second\nPROC Put(BYTE ARRAY p)\np(0)=first\np(1)=second\nRETURN\nData FUNC Make(BYTE ARRAY p)\nData item\nitem.n=p(0)\nitem.b=p(1)\nRETURN(item)\nPROC Run()\nBYTE ARRAY local(4)\nlocal(2)=165\nlocal(3)=90\nPut(local)\nresult=Make(local)\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (optimized, origin) in [(false, 0x3000), (true, 0x32F0)] {
             let images = pass_images::compare(source, runtime, optimized, origin, |config| {
                 config.enable_scalar_capture_pointer_elision = false;
@@ -478,10 +478,10 @@ fn bounded_pointer_calls_preserve_reads_writes_results_and_neighboring_bytes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_scalar_results_preserve_numeric_capture_bytes() {
     let source = "TYPE Data=[CARD n BYTE b]\nData result\nCARD number\nBYTE ARRAY buffer(2)\nBYTE FUNC Peek()\nBYTE POINTER p\np=buffer\nRETURN(p^)\nData FUNC Make(CARD n)\nData item\nitem.n=n\nitem.b=Peek()\nRETURN(item)\nPROC Run()\nresult=Make(number)\nRETURN\nPROC Main()\nRETURN\n";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (optimized, origin) in [(false, 0x3000), (true, 0x32F0)] {
             let images = pass_images::compare(source, runtime, optimized, origin, |config| {
                 config.enable_scalar_capture_pointer_elision = false;

@@ -39,13 +39,13 @@ impl VmRunHooks for Reads {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn masked_indexes_keep_source_reads_snapshots_and_wide_address_arithmetic() {
     let text = "BYTE ARRAY masks(8)=[1 2 4 8 16 32 64 128]\nBYTE FUNC Mask(CARD value)\nRETURN(masks(BYTE(value&7)))\nBYTE FUNC Snapshot(CARD POINTER cell)\n CARD captured\n captured=cell^ cell^=$FFFF\nRETURN(masks(BYTE(captured&7)))\nBYTE FUNC Wide(BYTE POINTER bits CARD ordinal)\n BYTE POINTER p\n p=bits+(ordinal RSH 3)\nRETURN(p^&masks(BYTE(ordinal&7)))\nPROC Main()\nRETURN\n";
     let values = [
         0u16, 1, 7, 8, 255, 256, 257, 511, 512, 1088, 0x7FFF, 0x8000, 0xFF00, 0xFFFE, 0xFFFF,
     ];
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             let mut lf = None;
             for crlf in [false, true] {

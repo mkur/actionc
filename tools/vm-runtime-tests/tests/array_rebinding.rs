@@ -3,7 +3,7 @@ use actionc::compiler::{CompileOptions, compile_file};
 #[path = "support/fixed_point.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn rebinding_updates_the_base_cell_and_preserves_element_storage() {
     let source = support::Source::new(
         r#"

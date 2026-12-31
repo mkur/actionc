@@ -87,7 +87,7 @@ fn execute(image: &[u8], runtime: Runtime, copy: bool, seed: u8) -> u64 {
     vm.cpu().cycles() - start
 }
 
-#[test]
+#[atari_test::case]
 fn union_views_have_no_tag_or_clear_overhead_and_copy_costs_are_explicit() {
     eprintln!(
         "case,form,backend,runtime,xex_bytes,min_cycles,max_cycles,raw_copy_sites,opt_copy_sites,opt_capture_bytes"
@@ -148,7 +148,7 @@ fn union_views_have_no_tag_or_clear_overhead_and_copy_costs_are_explicit() {
             }
             let mut lane = 0;
             for mir in [false, true] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     let output = if mir {
                         actionc::mir6502::generate_output_with_config_and_runtime(
                             &optimized,

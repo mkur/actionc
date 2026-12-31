@@ -115,7 +115,7 @@ fn exercise(
     measurements
 }
 
-#[test]
+#[atari_test::case]
 fn direct_bytes_and_counted_copies_preserve_values_and_guards() {
     let source =
         std::fs::read_to_string(root().join("fixtures/runtime/register_copy_forwarding.act"))
@@ -145,7 +145,7 @@ fn direct_bytes_and_counted_copies_preserve_values_and_guards() {
                 } else {
                     raw.clone()
                 };
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     for origin in [0x3000, 0x41C7] {
                         let mut controls = None;
                         let mut old_private = None;

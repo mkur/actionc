@@ -125,9 +125,9 @@ PROC Main()
 RETURN
 ";
 
-#[test]
+#[atari_test::case]
 fn seven_byte_records_preserve_full_offsets_and_order() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for raw in [false, true] {
             for config in [Mir6502Config::default(), Mir6502Config::optimized()] {
                 let (image, entry) = compile(RECORDS, runtime, raw, &config);
@@ -191,7 +191,7 @@ fn seven_byte_records_preserve_full_offsets_and_order() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn single_record_reads_pay_for_their_complete_setup() {
     let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
 Item ARRAY items(4)=$50FF
@@ -221,7 +221,7 @@ RETURN
     assert!(size(&new_pc, "Masked", "Main") < size(&new_pc, "Read", "Masked"));
 }
 
-#[test]
+#[atari_test::case]
 fn record_store_keeps_destination_capture_and_rhs_order() {
     let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
 Item ARRAY items(4)=$50FF
@@ -241,7 +241,7 @@ RETURN
     let config = Mir6502Config::optimized();
     let mut before = config.clone();
     before.enable_indexed_address_values = false;
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |options: &Mir6502Config| {
             let (image, entry) = compile(source, runtime, false, options);
             let (mut vm, profile) = support::vm_for(runtime);
@@ -262,7 +262,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn assigned_zp_pointer_reads_keep_page_carry_and_alias_order() {
     let source = "BYTE result=$800
 PROC Test(BYTE POINTER src, mask, dest)
@@ -277,7 +277,7 @@ RETURN
     let config = Mir6502Config::optimized();
     let mut before = config.clone();
     before.enable_pointer_loop_retention = false;
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |options: &Mir6502Config| {
             let output = generate(source, runtime, false, options, 0x3000);
             let image = actionc::codegen::format_load_file(&output);
@@ -332,7 +332,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn row_copy_reloads_an_ordinary_base_after_a_possible_alias() {
     let source = "BYTE POINTER dest=$5000,src=$0800
 BYTE rows=$0802,limit=$0803
@@ -357,7 +357,7 @@ RETURN
     let config = Mir6502Config::optimized();
     let mut before = config.clone();
     before.enable_pointer_loop_retention = false;
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for options in [&before, &config] {
             let (image, entry) = compile(source, runtime, false, options);
             let (mut vm, profile) = support::vm_for(runtime);
@@ -399,7 +399,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn row_products_preserve_width_and_reload_a_rebound_array() {
     let source = "BYTE ARRAY view(8,40),first(8,40)=$5000,second(8,40)=$5400
 BYTE row=$800,col=$801,one=$802,two=$803
@@ -416,7 +416,7 @@ RETURN
 PROC Main()
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for raw in [false, true] {
             let (image, entry) = compile(source, runtime, raw, &Mir6502Config::optimized());
             let (mut vm, profile) = support::vm_for(runtime);
@@ -437,7 +437,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guarded_rows_use_the_current_descriptor_and_an_unsigned_column() {
     let source = "BYTE ARRAY cells(20,40)
 BYTE c
@@ -450,7 +450,7 @@ BYTE FUNC Second(INT row)
 PROC Main()
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let mut crossing = None;
         for (origin, enabled) in [(Some(0x3000), false), (Some(0x3000), true), (None, true)] {
             let origin = origin.or(crossing).unwrap();
@@ -537,7 +537,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn final_word_lane_wraps_at_the_end_of_address_space() {
     let source = "TYPE Item=[BYTE x,y,tag CARD first,last]
 Item ARRAY items(1)=$FEFE
@@ -591,7 +591,7 @@ PROC Main()
 RETURN
 ";
 
-#[test]
+#[atari_test::case]
 fn shared_index_preserves_order_for_overlapping_byte_buffers() {
     // Exercise row strides on runtime addresses. A literal followed by
     // repeated arithmetic would require a bound on the resulting pages.
@@ -599,7 +599,7 @@ fn shared_index_preserves_order_for_overlapping_byte_buffers() {
         "PROC Main()\n Copy($5100,$5500)",
         "VOLATILE CARD d=$820, s=$822\nPROC Main()\n Copy(d,s)",
     );
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for raw in [false, true] {
             for enabled in [false, true] {
                 let mut config = Mir6502Config::optimized();
@@ -685,9 +685,9 @@ PROC Main()
 RETURN
 ";
 
-#[test]
+#[atari_test::case]
 fn shared_index_copies_every_byte_offset_with_page_carry() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |enabled| {
             let mut config = Mir6502Config::optimized();
             config.enable_pointer_loop_retention = enabled;
@@ -719,7 +719,7 @@ fn shared_index_copies_every_byte_offset_with_page_carry() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_index_captures_an_inline_destination_before_the_source_read() {
     let source = "CARD address=$800
 PROC Copy(BYTE POINTER dest,src)
@@ -735,7 +735,7 @@ PROC Main()
  Copy(0,0)
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let run = |enabled| {
             let config = Mir6502Config {
                 enable_pointer_loop_retention: enabled,
@@ -777,7 +777,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn provider_capture_in_a_sibling_preserves_indexed_xor_order() {
     for with_capture in [false, true] {
         let (sibling, call) = if with_capture {
@@ -808,7 +808,7 @@ RETURN"
             enable_small_leaf_inlining: false,
             ..Mir6502Config::optimized()
         };
-        for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+        for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
             for raw in [false, true] {
                 let (image, entry) = compile(&source, runtime, raw, &config);
                 let (mut vm, profile) = support::vm_for(runtime);
@@ -843,11 +843,11 @@ RETURN"
     }
 }
 
-#[test]
+#[atari_test::case]
 fn rotated_row_counter_preserves_both_arms_and_crossing_writes() {
     let source =
         include_str!("../../../fixtures/runtime/conditional_constants.act").replace("\r\n", "\n");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for (enabled, select) in [(false, true), (true, false), (true, true)] {
             let mut config = Mir6502Config::optimized();
             config.enable_pointer_loop_retention = enabled;
@@ -899,7 +899,7 @@ fn rotated_row_counter_preserves_both_arms_and_crossing_writes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn masked_merge_keeps_read_order_row_resets_and_wrapping_table_index() {
     let source = "BYTE ARRAY masks(256)=$500B, pixels(256)=$510B
 BYTE start=$0800
@@ -920,7 +920,7 @@ PROC Main()
  Merge($54FE)
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for enabled in [false, true] {
             let mut config = Mir6502Config::optimized();
             config.enable_pointer_loop_retention = enabled;
@@ -972,10 +972,10 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
     let source = include_str!("fixtures/masked_rows.act").replace("\r\n", "\n");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for (peepholes, retention, calls) in [
             (false, false, false),
             (false, true, false),
@@ -1066,11 +1066,11 @@ fn guarded_masked_rows_preserve_each_merge_and_rejected_destinations() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn conditional_byte_constants_use_the_correct_edge_and_store_order() {
     let source =
         include_str!("../../../fixtures/runtime/conditional_constants.act").replace("\r\n", "\n");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for select in [false, true] {
             let config = Mir6502Config {
                 enable_branchless_constant_selection: select,
@@ -1136,9 +1136,9 @@ const SINGLE_ROW_COPY: &str = "PROC Copy(BYTE POINTER dest,src)
       Copy($5100,$5500)
     RETURN";
 
-#[test]
+#[atari_test::case]
 fn shared_index_keeps_full_addresses_for_forwarded_device_and_volatile_operands() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let config = Mir6502Config {
             enable_native_indexed_copy: true,
             ..Mir6502Config::optimized()
@@ -1202,9 +1202,9 @@ fn shared_index_keeps_full_addresses_for_forwarded_device_and_volatile_operands(
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_index_fetches_both_pointer_lanes_again_after_each_store() {
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let mut config = Mir6502Config::optimized();
         for enabled in [false, true] {
             config.enable_native_indexed_copy = enabled;
@@ -1238,9 +1238,9 @@ fn shared_index_fetches_both_pointer_lanes_again_after_each_store() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn shared_index_runtime_address_wraps_modulo_65536() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let config = Mir6502Config {
             enable_native_indexed_copy: true,
             ..Mir6502Config::optimized()
@@ -1257,7 +1257,7 @@ fn shared_index_runtime_address_wraps_modulo_65536() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn scaled_bytes_keep_captures_word_results_and_low_projections() {
     let source = "VOLATILE BYTE port=$5000
 BYTE input=$800,low=$810,above=$811
@@ -1279,7 +1279,7 @@ RETURN
 PROC Main()
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let (image, entry) = compile(source, runtime, false, &Mir6502Config::optimized());
         let (mut vm, profile) = support::vm_for(runtime);
         vm.load_atari_object_for_execution(profile, &image).unwrap();
@@ -1306,7 +1306,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn linked_inline_products_preserve_captured_reads_and_result_width() {
     for (runtime, statement, factor, full) in [
         (Runtime::Standalone, "wide=7*CARD(input)", 7u16, true),
@@ -1314,6 +1314,9 @@ fn linked_inline_products_preserve_captured_reads_and_result_width() {
         (Runtime::Standalone, "low=input*20+1", 20, false),
         (Runtime::ActionCart, "low=CARD(input)*20+1", 20, false),
     ] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let source = format!(
             "BYTE input=$800,low=$804 CARD wide=$802
              PROC Scale() {statement} RETURN
@@ -1340,7 +1343,7 @@ fn linked_inline_products_preserve_captured_reads_and_result_width() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn inline_subtraction_reuses_the_first_volatile_capture_only() {
     struct Port(u8, usize);
     impl VmRunHooks for Port {
@@ -1376,9 +1379,9 @@ fn inline_subtraction_reuses_the_first_volatile_capture_only() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn static_byte_copies_and_masks_preserve_access_order_and_indices() {
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for fixed in [false, true] {
             let at = |n: u16| {
                 if fixed {
@@ -1485,7 +1488,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn overlapping_copy_views_observe_a_changed_index() {
     let source = "BYTE i=$50FF
 BYTE ARRAY dst(256)=$5000,src(256)=$50FE
@@ -1497,7 +1500,7 @@ PROC Main()
  Test()
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let (image, entry) = compile(source, runtime, false, &Mir6502Config::optimized());
         let (mut vm, profile) = support::vm_for(runtime);
         vm.load_atari_object_for_execution(profile, &image).unwrap();
@@ -1512,7 +1515,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn counted_lookups_cross_pages_and_revisit_slots() {
     #[derive(Default)]
     struct PageCycles(u64);
@@ -1576,6 +1579,9 @@ RETURN
         cycles + pages.0
     };
     for (runtime, delayed) in [(Runtime::Standalone, false), (Runtime::ActionCart, true)] {
+        if atari_test::standalone_only!() && runtime != Runtime::Standalone {
+            continue;
+        }
         let aligned = measure(runtime, 0, delayed);
         let unaligned = measure(runtime, 255, delayed);
         // Except for row zero, both the row and its record number are
@@ -1584,7 +1590,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn ordered_writes_keep_captured_indices_and_force_fresh_table_reads() {
     let source = "BYTE ARRAY outExtra(256)=$5900,outOther(256)=$5A00
 BYTE ARRAY other(256)=$5700,extra(256)=$5800
@@ -1614,7 +1620,7 @@ RETURN
     let zeros = source
         .replace("port=num", "port=0")
         .replace("port=slot", "port=0");
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         for (text, captured) in [(source, true), (zeros.as_str(), false)] {
             let (image, entry) = compile(text, runtime, false, &Mir6502Config::optimized());
             let (mut vm, profile) = support::vm_for(runtime);
@@ -1692,7 +1698,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn guarded_lookups_preserve_the_counter_on_empty_and_early_exits() {
     let source = "BYTE ARRAY records(256)=$5400,slots(256)=$5500,
            keep(256)=$5200,bits(256)=$5300,flags(256)=$5100
@@ -1711,7 +1717,7 @@ PROC Main()
   Update()
 RETURN
 ";
-    for runtime in [Runtime::Standalone, Runtime::ActionCart] {
+    for runtime in atari_test::runtimes!(Runtime).into_iter().rev() {
         let (image, entry) = compile(source, runtime, false, &Mir6502Config::optimized());
         let (mut vm, profile) = support::vm_for(runtime);
         vm.load_atari_object_for_execution(profile, &image).unwrap();

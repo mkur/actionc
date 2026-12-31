@@ -86,12 +86,12 @@ impl VmRunHooks for Observe {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_staging_matches_entry_bytes_and_host_oracles_with_lf_and_crlf() {
     let text = include_str!("../../../fixtures/runtime/argument_staging.act").replace("\r\n", "\n");
     let words = [0u16, 1, 0xFF, 0x100, 0x7FFF, 0x8000, 0xFF00, 0xFFFF];
     for optimized in [false, true] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut baseline = BTreeMap::new();
                 for enabled in [false, true] {

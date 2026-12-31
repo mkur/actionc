@@ -169,11 +169,11 @@ fn check(src: &str, rt: Runtime, origin: u16, enabled: bool) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn independent_index_carries_and_outgoing_word_arguments() {
     let src =
         include_str!("../../../fixtures/runtime/direct_parameter_bytes.act").replace("\r\n", "\n");
-    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+    for rt in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             check(&src, rt, 0x3000, enabled);
             check(&src.replace('\n', "\r\n"), rt, 0x41c7, enabled);

@@ -18,12 +18,12 @@ impl VmRunHooks for Hooks {
     type Error = String;
 }
 
-#[test]
+#[atari_test::case]
 fn word_move_store_preserves_carries_borrows_overlaps_and_call_snapshots() {
     let lf = include_str!("../../../fixtures/runtime/word_move_store.act").replace("\r\n", "\n");
     let mut calls = 0;
     for opt in [false, true] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for rt in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut first = None;
                 for crlf in [false, true] {

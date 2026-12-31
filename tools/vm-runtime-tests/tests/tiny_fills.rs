@@ -24,7 +24,7 @@ impl VmRunHooks for NoHooks {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn tiny_fills_preserve_repeated_aggregate_returns_in_both_runtimes() {
     for bytes in [2, 8, 9] {
         let payload = (0..bytes)
@@ -33,7 +33,7 @@ fn tiny_fills_preserve_repeated_aggregate_returns_in_both_runtimes() {
         let source = format!(
             "TYPE Payload=[BYTE ARRAY bytes({bytes})]\nTYPE Value=VARIANT [EMPTY FULL [Payload payload] SHORT [BYTE value]]\nTYPE Guarded=[BYTE before Value item BYTE after]\nGuarded result\nBYTE mode=$800\nValue FUNC Empty()\nRETURN(Value.EMPTY)\nValue FUNC Short()\nRETURN(Value.SHORT(42))\nValue FUNC Build()\nPayload payload\nIF mode=0 THEN RETURN(Empty()) FI\nIF mode=1 THEN RETURN(Short()) FI\n{payload}RETURN(Value.FULL(payload))\nPROC Run()\nresult.item=Build()\nRETURN\nPROC Main()\nRETURN\n"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for optimized_nir in [false, true] {
                 for optimized_mir in [false, true] {
                     let mut lf_image = None;

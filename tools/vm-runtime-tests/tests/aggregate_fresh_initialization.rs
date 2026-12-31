@@ -21,7 +21,7 @@ fn each_output(semir: &SemProgram, check: impl Fn(&CodegenOutput, &str)) {
     let raw = nir::lower_program(semir);
     nir::verify_program(&raw).unwrap();
     let optimized = nir::optimize_program(&raw).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         check(
             &codegen::generate_semir_profile_at_origin_with_runtime(
                 semir,
@@ -158,7 +158,7 @@ fn check_poisoned_constructor(definition: &str, initializer: &str, expected: &[u
     });
 }
 
-#[test]
+#[atari_test::case]
 fn fresh_literal_is_ten_bytes_twelve_cycles_in_every_lane() {
     check_poisoned_constructor(
         "TYPE Value=VARIANT [NONE SOME [BYTE value]]",
@@ -169,12 +169,12 @@ fn fresh_literal_is_ten_bytes_twelve_cycles_in_every_lane() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn maybe_byte_example_reports_cost_to_printbe_without_running_printing() {
     use actionc::compiler::{CompileMode, CompileOptions, compile_file};
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/support/fresh_maybe_byte.act");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             let compiled = compile_file(
                 &source,
@@ -240,7 +240,7 @@ fn maybe_byte_example_reports_cost_to_printbe_without_running_printing() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fresh_nullary_nested_and_page_crossing_values_write_only_active_bytes() {
     let nested = "TYPE Inner=VARIANT [NONE SOME [BYTE value]] TYPE Value=VARIANT [NONE DATA [Inner inner]]";
     let wide = "TYPE Payload=[BYTE ARRAY bytes(257)] TYPE Value=VARIANT [EMPTY DATA [Payload payload] SMALL [BYTE code]]";
@@ -256,7 +256,7 @@ fn fresh_nullary_nested_and_page_crossing_values_write_only_active_bytes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fresh_initialization_stays_inside_branches_loops_and_shadowing_scopes() {
     let source = r#"
 TYPE Value=VARIANT [NONE SOME [BYTE number]]
@@ -299,7 +299,7 @@ RETURN
     support::check_semir(&lower(source), &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn fresh_payloads_snapshot_complete_union_and_record_images_before_mutation() {
     let source = r#"
 TYPE Row=[BYTE head BYTE ARRAY bytes(257)]
@@ -331,7 +331,7 @@ RETURN
     support::check_semir(&lower(source), &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn effectful_fields_remain_ordered_and_observe_the_old_replacement_destination() {
     let source = r#"
 TYPE Value=VARIANT [NONE DATA [BYTE first,second]]
@@ -367,7 +367,7 @@ RETURN
     support::check_semir(&lower(source), &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn invalid_snapshot_and_nested_payload_do_not_publish_a_value() {
     for consumer in ["LET item=source", "LET item=Outer.DATA(41,source)"] {
         let source = format!(
@@ -382,7 +382,7 @@ fn invalid_snapshot_and_nested_payload_do_not_publish_a_value() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn static_reentry_finishes_before_the_fresh_binding_is_written() {
     let semir = lower(
         r#"
@@ -450,7 +450,7 @@ RETURN
     });
 }
 
-#[test]
+#[atari_test::case]
 fn skipped_initialization_never_writes_the_binding_home() {
     let semir = lower(
         r#"
@@ -510,7 +510,7 @@ RETURN
     });
 }
 
-#[test]
+#[atari_test::case]
 fn maybe_byte_code_and_image_costs_are_reported_separately() {
     let semir = lower(include_str!("../../../tests/support/fresh_maybe_byte.act"));
     each_output(&semir, |output, lane| {
@@ -535,7 +535,7 @@ fn maybe_byte_code_and_image_costs_are_reported_separately() {
     });
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_replacement_selects_its_destination_once_before_the_rhs_changes_it() {
     let source = r#"
 TYPE Value=VARIANT [NONE DATA [BYTE a,b]]
@@ -561,7 +561,7 @@ RETURN"#;
     support::check_semir(&lower(source), &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn later_invalid_payload_keeps_the_destination_untouched_even_when_error_returns() {
     let source = r#"
 TYPE Inner=VARIANT [EMPTY SOME [BYTE value]]

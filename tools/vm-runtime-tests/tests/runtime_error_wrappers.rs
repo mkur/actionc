@@ -113,7 +113,7 @@ RETURN
     let semir = semantic::ir::lower_program(&ast, &model);
     let raw = nir::lower_program(&semir);
     let optimized = nir::optimize_program(&raw).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let classic = codegen::generate_semir_profile_at_origin_with_runtime(
             &semir,
             0x3000,
@@ -135,7 +135,7 @@ RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn symbolic_absolute_error_entry_executes_in_both_runtimes() {
     check_wrapper(
         r#"
@@ -155,7 +155,7 @@ ENDASM
     );
 }
 
-#[test]
+#[atari_test::case]
 fn repeated_error_arguments_after_opaque_assembly_preserve_the_error_abi() {
     check_wrapper(
         r#"

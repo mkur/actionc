@@ -111,13 +111,13 @@ fn expected_points(calls: &[(i32, i32, i32)]) -> Vec<(i32, i32)> {
     points
 }
 
-#[test]
+#[atari_test::case]
 fn toolkit_circle_uses_the_inherited_handler_and_draws_the_expected_pixels() {
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpora/toolkit/original/extracted");
     for demo in [1, 2] {
         let source = root.join(format!("CIRCLE.DM{demo}"));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let options = CompileOptions::for_mode(CompileMode::Mir6502)
                 .with_origin(0x3000)
                 .with_runtime(runtime);

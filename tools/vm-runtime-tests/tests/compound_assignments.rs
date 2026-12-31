@@ -6,7 +6,7 @@ use actionc_vm::{
     StopReason, VmRunner,
 };
 
-#[test]
+#[atari_test::case]
 fn compound_integer_widths_and_signedness_across_profiles_and_runtimes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for mode in [
@@ -14,7 +14,7 @@ fn compound_integer_widths_and_signedness_across_profiles_and_runtimes() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let compiled = compile_file(
                 root.join("fixtures/runtime/compound_assignments.act"),
                 &CompileOptions::for_mode(mode).with_runtime(runtime),

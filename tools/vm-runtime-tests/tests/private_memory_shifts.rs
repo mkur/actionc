@@ -20,7 +20,7 @@ impl VmRunHooks for Hooks {
     type Error = String;
 }
 
-#[test]
+#[atari_test::case]
 fn private_memory_word_shifts_preserve_carries_snapshots_and_both_result_lanes() {
     let counts = [0u8, 1, 2, 3, 4, 8, 15, 16];
     let mut text = String::new();
@@ -34,7 +34,7 @@ fn private_memory_word_shifts_preserve_carries_snapshots_and_both_result_lanes()
         0u16, 1, 2, 127, 128, 255, 256, 257, 0x7FFF, 0x8000, 0xFF00, 0xFF01, 0xFFFE, 0xFFFF,
     ];
     values.extend((0..256u16).map(|n| n.wrapping_mul(251).wrapping_add(0x713D)));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for crlf in [false, true] {
             let source = if crlf {
                 text.replace('\n', "\r\n")
@@ -135,7 +135,7 @@ fn private_memory_word_shifts_preserve_carries_snapshots_and_both_result_lanes()
     }
 }
 
-#[test]
+#[atari_test::case]
 fn widened_byte_left_shifts_keep_full_results_at_count_boundaries() {
     let counts = [0u8, 1, 2, 3, 4, 7, 8, 15, 16];
     let mut text = String::from("BYTE input=$800\nCARD result=$802\n");
@@ -154,7 +154,7 @@ fn widened_byte_left_shifts_keep_full_results_at_count_boundaries() {
     .unwrap();
     let sem = actionc::semantic::ir::lower_program(&loaded.program, &model);
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             let mut config = Mir6502Config::optimized();
             config.enable_private_memory_shifts = enabled;

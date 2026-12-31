@@ -156,7 +156,7 @@ impl VmRunHooks for Entry {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_fragments_preserve_memory_registers_flags_and_read_counts() {
     let mut executions = 0;
     for sources in [false, true] {
@@ -173,7 +173,7 @@ fn word_load_sharing_fragments_preserve_memory_registers_flags_and_read_counts()
                 lf.clone()
             };
             for optimized in [false, true] {
-                for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+                for runtime in atari_test::runtimes!(Runtime) {
                     for origin in [0x3000, 0x41C7] {
                         let (baseline, old) = compile(&text, optimized, runtime, origin, false);
                         for enabled in [false, true] {
@@ -372,15 +372,15 @@ fn word_load_sharing_fragments_preserve_memory_registers_flags_and_read_counts()
             }
         }
     }
-    assert_eq!(executions, 4704);
+    assert_eq!(executions, 2352 * atari_test::runtimes!(Runtime).len());
     eprintln!("word load sharing: {executions} emitted fragment executions");
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_neutral_program_runs_through_both_runtimes_and_nir_modes() {
     let lf = include_str!("../../../fixtures/runtime/word_load_sharing.act").replace("\r\n", "\n");
     for optimized in [false, true] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for enabled in [false, true] {
                 let (_, out) = compile(&lf, optimized, runtime, 0x3000, enabled);
                 if optimized {
@@ -452,7 +452,7 @@ fn invoke(mut vm: CompilerVm, entry: u16, first: u16, second: u16) -> (CompilerV
     (vm, cycles)
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_fallback_executes_partial_aliases_against_a_byte_oracle() {
     for origin in [0x3000u16, 0x41C7] {
         for (first, second) in [
@@ -468,7 +468,7 @@ fn word_load_sharing_fallback_executes_partial_aliases_against_a_byte_oracle() {
             let text = format!(
                 "TYPE Pair=[BYTE lo,hi]\nPair source\nBYTE ARRAY padding(16)\nPair first=${first:04X},second=${second:04X}\nPROC Probe()\n ASM OPAQUE\n NOP\n ENDASM\n first.lo=source.lo first.hi=source.hi second.lo=source.lo second.hi=source.hi padding(7)=source.lo\nRETURN\nPROC Main() Probe() DO OD RETURN\n"
             );
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 for optimized in [false, true] {
                     let (_, baseline) = compile(&text, optimized, runtime, origin, false);
                     for enabled in [false, true] {
@@ -540,11 +540,11 @@ fn word_load_sharing_fallback_executes_partial_aliases_against_a_byte_oracle() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_keeps_volatile_and_absolute_source_reads() {
     let text = include_str!("../../../fixtures/runtime/word_load_sharing_sources.act")
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             for enabled in [false, true] {
                 let (_, out) = compile(&text, optimized, runtime, 0x3000, enabled);
@@ -585,11 +585,11 @@ fn word_load_sharing_keeps_volatile_and_absolute_source_reads() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_later_indirect_reads_can_alias_completed_copies() {
     let text =
         include_str!("../../../fixtures/runtime/word_load_sharing.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for optimized in [false, true] {
             for enabled in [false, true] {
                 let (_, out) = compile(&text, optimized, runtime, 0x3000, enabled);
@@ -617,13 +617,13 @@ fn word_load_sharing_later_indirect_reads_can_alias_completed_copies() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn word_load_sharing_real_allocate_cases_preserve_results_and_measured_cycles() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures/runtime/allocate_word_load_sharing.act");
     let loaded = actionc::includes::load_program_with_expanded_source(&path).unwrap();
     let text = loaded.source.replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             let (_, out) = compile(&text, true, runtime, 0x3000, enabled);
             check_measured(&out, "allocate", runtime, enabled);

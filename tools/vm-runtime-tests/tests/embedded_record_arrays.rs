@@ -13,7 +13,7 @@ impl Drop for Sources {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn modern_embedded_arrays_preserve_initialization_addresses_and_whole_record_copies() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let template =
@@ -45,7 +45,7 @@ fn modern_embedded_arrays_preserve_initialization_addresses_and_whole_record_cop
         expected[0xF00..0xF03].copy_from_slice(&[0xA5, 0x34, 0x12]);
         expected[0xF10..0xF13].copy_from_slice(&[0xA5, 0x34, 0x12]);
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let label = format!("{mode:?}/{runtime:?}/Count={count}");
                 let compiled = compile_file(
                     &source,

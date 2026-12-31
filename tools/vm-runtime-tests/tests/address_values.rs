@@ -40,7 +40,7 @@ fn named_address(listing: &str, label: &str) -> u16 {
         .unwrap_or_else(|| panic!("missing {label}"))
 }
 
-#[test]
+#[atari_test::case]
 fn known_record_addresses_preserve_locals_fields_and_neighbors() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let text =
@@ -48,7 +48,7 @@ fn known_record_addresses_preserve_locals_fields_and_neighbors() {
             .unwrap()
             .replace("\r\n", "\n");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for crlf in [false, true] {
                 let source = Source(std::env::temp_dir().join(format!(
                     "actionc-known-address-{}-{mode:?}-{runtime:?}-{crlf}.act",
@@ -145,7 +145,7 @@ fn known_record_addresses_preserve_locals_fields_and_neighbors() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn dynamic_local_addresses_preserve_pointer_bytes_and_byte_word_fields() {
     for (stride, prefix, displacement, ty) in [
         (1u16, 38u16, 0u16, "BYTE"),
@@ -189,7 +189,7 @@ RETURN
 PROC Main() observed=Read(base,Index()) Write(base,indexValue) RETURN
 "
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for crlf in [false, true] {
                 let path = Source(std::env::temp_dir().join(format!(
                     "actionc-address-fields-{}-{stride}-{displacement}-{runtime:?}-{crlf}.act",
@@ -285,7 +285,7 @@ PROC Main() observed=Read(base,Index()) Write(base,indexValue) RETURN
     }
 }
 
-#[test]
+#[atari_test::case]
 fn pointer_mutations_calls_and_self_aliases_end_address_reuse() {
     let text = r#"
 TYPE E=[CARD value BYTE ARRAY pad(18)]
@@ -324,7 +324,7 @@ PROC Main()
   value=HighLane($5000,0) value=OwnCell(0)
 RETURN
 "#;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let path = Source(std::env::temp_dir().join(format!(
             "actionc-address-aliases-{}-{runtime:?}.act",
             std::process::id()

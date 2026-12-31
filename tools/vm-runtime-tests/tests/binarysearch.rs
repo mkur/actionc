@@ -335,7 +335,7 @@ fn binarysearch_mir6502_cart_matches_c_reference() {
     check_binarysearch(CompileMode::Mir6502, Runtime::ActionCart);
 }
 
-#[test]
+#[atari_test::case]
 fn binarysearch_mir6502_standalone_matches_c_reference() {
     check_binarysearch(CompileMode::Mir6502, Runtime::Standalone);
 }
@@ -345,7 +345,7 @@ fn binarysearch_classic_cart_matches_c_reference() {
     check_binarysearch(CompileMode::Optimized, Runtime::ActionCart);
 }
 
-#[test]
+#[atari_test::case]
 fn binarysearch_classic_standalone_matches_c_reference() {
     check_binarysearch(CompileMode::Optimized, Runtime::Standalone);
 }

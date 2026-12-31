@@ -1,7 +1,7 @@
 #[path = "support/variant_values.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_invalid_argument_faults_before_later_argument_effects() {
     let source = r#"
 TYPE Event=VARIANT [NONE KEY [BYTE code]]
@@ -23,7 +23,7 @@ RETURN
     support::check_with_fault(source, &expected, true);
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_nested_returns_and_mutable_parameter_copies() {
     let source = r#"
 TYPE Pair=[BYTE x CARD y]
@@ -47,7 +47,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_argument_capture_precedes_later_effects() {
     let source = r#"
 TYPE Pair=[BYTE x,y]
@@ -71,7 +71,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_variant_producers_ignored_results_and_case_consumers() {
     let source = r#"
 TYPE Event=VARIANT [NONE KEY [BYTE code]]
@@ -114,7 +114,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_assignment_captures_destination_before_result_call() {
     let source = r#"
 TYPE Buffer=[BYTE ARRAY data(8)]
@@ -139,7 +139,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn aggregate_direct_parameter_address_initializer_targets_the_value_copy() {
     let source = r#"
 TYPE Pair=[BYTE x,y]

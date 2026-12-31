@@ -33,14 +33,14 @@ fn compile_mode(source: &str, runtime: Runtime, raw: bool) -> actionc::codegen::
     } else { mir6502::generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime).unwrap() }
 }
 
-#[test]
+#[atari_test::case]
 fn scompare_keeps_signed_results_string_reads_and_a_live_caller_home() {
     let source = "MODULE CLIENT USE SYS
 BYTE ARRAY left(8)=$9FE,right(8)=$BFE INT outcome=$900
 INT FUNC Reader() RETURN(SYS.SCompare(left,right))
 BYTE FUNC Hold(BYTE keep) outcome=Reader() RETURN(keep)
 PROC Main() RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = compile(source, runtime);
         let hold = output.routine_addresses.iter().find(|r| r.name.starts_with("M_CLIENT_HOLD_")).unwrap().address;
         assert!(output.map.storage_symbols.iter().any(|s| match &s.scope {
@@ -70,7 +70,7 @@ PROC Main() RETURN ENDMODULE";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn scopy_preserves_private_caller_storage_and_copies_length_and_payload() {
     let source = "MODULE CLIENT USE SYS
 BYTE ARRAY source(258)=$9FE,destination(258)=$BFE
@@ -78,7 +78,7 @@ PROC Copy() SYS.SCopy(destination,source) RETURN
 PROC Same() SYS.SCopy(destination,destination) RETURN
 BYTE FUNC Hold(BYTE keep) Copy() RETURN(keep)
 PROC Main() RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = compile(source, runtime);
         let address = |stem| output.routine_addresses.iter().find(|r| r.name.starts_with(stem)).unwrap().address;
         let hold = address("M_CLIENT_HOLD_");
@@ -106,7 +106,7 @@ PROC Main() RETURN ENDMODULE";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn memory_library_handles_dynamic_counts_pages_overlap_and_live_callers() {
     let source = "MODULE CLIENT USE SYS
 BYTE POINTER dst=$700,src=$702 CARD count=$704
@@ -117,7 +117,7 @@ BYTE FUNC HoldClear(BYTE keep) Clear() RETURN(keep)
 BYTE FUNC HoldFill(BYTE keep) Fill() RETURN(keep)
 BYTE FUNC HoldCopy(BYTE keep) Copy() RETURN(keep)
 PROC Main() RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = compile(source, runtime);
         let address = |stem| output.routine_addresses.iter().find(|r| r.name.starts_with(stem)).unwrap().address;
         let (mut vm, profile) = support::vm_for(runtime);
@@ -149,7 +149,7 @@ PROC Main() RETURN ENDMODULE";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn provider_move_block_in_a_sibling_preserves_leaf_and_live_caller() {
     for linked in [false, true] {
         let (sibling, call) = if linked {
@@ -175,7 +175,7 @@ PROC Main()
  {call}
 RETURN ENDMODULE"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for raw in [false, true] {
                 let output = compile_mode(&source, runtime, raw);
                 let copy: Vec<_> = output.map.storage_symbols.iter().filter(|s| matches!(&s.scope,
@@ -215,7 +215,7 @@ RETURN ENDMODULE"
     }
 }
 
-#[test]
+#[atari_test::case]
 fn provider_explicit_zp_buffer_remains_visible() {
     let source = "MODULE CLIENT USE SYS
 BYTE ARRAY cells(2)=$A0
@@ -230,7 +230,7 @@ PROC Main()
  cells(0)=71 cells(1)=73
  Copy($9FE,$DFE)
 RETURN ENDMODULE";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = compile(source, runtime);
         let entry = output
             .routine_addresses

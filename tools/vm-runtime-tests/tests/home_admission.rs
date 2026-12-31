@@ -142,12 +142,12 @@ impl VmRunHooks for LipsumWrites {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_local_zp_lipsum_renders_all_glyphs_in_order() {
     check_lipsum(false);
 }
 
-#[test]
+#[atari_test::case]
 fn lipsum_stock_graphics_renders_all_glyphs_in_order() {
     check_lipsum(true);
 }
@@ -195,7 +195,7 @@ fn check_lipsum_text_reads(
 
 fn check_lipsum_at_origin(program: &actionc::nir::NirProgram, stock_display: bool, origin: u16) {
     const SCREEN: u16 = 0x6000;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enable_parameter_home_selection in [false, true] {
             let config = Mir6502Config {
                 enable_parameter_home_selection,
@@ -249,7 +249,7 @@ fn check_lipsum_at_origin(program: &actionc::nir::NirProgram, stock_display: boo
     }
 }
 
-#[test]
+#[atari_test::case]
 fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
     use actionc::codegen::CodegenSymbolScope;
 
@@ -266,7 +266,7 @@ fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
     .unwrap();
     let name = |part: &str| format!("M_PLASMA_{part}_");
     let startup = [("BUILDHUES", 3), ("FILLPAGE", 5), ("BUILDDLIST", 5)];
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let out = mir6502::generate_output_with_config_and_runtime(
             &program,
             0x3000,
@@ -359,7 +359,7 @@ fn plasma_keeps_startup_homes_and_updates_only_the_selected_display_list() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn reviewed_pm_move_keeps_zp_homes_and_rotates_player_and_missile_buffers() {
     use actionc::codegen::CodegenSymbolScope;
     use actionc_vm::BusAccess;
@@ -369,7 +369,7 @@ fn reviewed_pm_move_keeps_zp_homes_and_rotates_player_and_missile_buffers() {
     source.push_str("\nPROC Main() PMMove(0,0,0) RETURN\n");
     let program = nir(&source);
 
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output =
             mir6502::generate_output_with_config_and_runtime(&program, 0x3000, &config(), runtime)
                 .unwrap();
@@ -459,7 +459,7 @@ fn reviewed_pm_move_keeps_zp_homes_and_rotates_player_and_missile_buffers() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_pointer_cell_writes_preserve_live_homes_and_reject_overlap() {
     use actionc::codegen::{CodegenOutput, CodegenSymbolScope};
 
@@ -482,7 +482,7 @@ RETURN
 PROC Main() Runner(31) RETURN"#
         )
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let cfg = Mir6502Config {
             enable_parameter_argument_handoff: false,
             ..config()
@@ -561,7 +561,7 @@ PROC Main() Runner(31) RETURN"#
     }
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_write_calls_in_distinct_blocks_use_their_own_indices() {
     let source = |base: u16| {
         format!(
@@ -583,7 +583,7 @@ RETURN
 PROC Main() Runner(31) RETURN"#
         )
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let cfg = Mir6502Config {
             enable_parameter_argument_handoff: false,
             ..config()
@@ -632,7 +632,7 @@ PROC Main() Runner(31) RETURN"#
     }
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_pointer_read_protects_the_original_inline_home() {
     use actionc::codegen::CodegenOutput;
 
@@ -655,7 +655,7 @@ RETURN
 PROC Main() Runner(31) RETURN"#
         )
     };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let cfg = Mir6502Config {
             enable_parameter_argument_handoff: false,
             ..config()
@@ -709,7 +709,7 @@ PROC Main() Runner(31) RETURN"#
     }
 }
 
-#[test]
+#[atari_test::case]
 fn indexed_store_reloads_the_pointer_after_an_aliasing_write() {
     let program = nir("BYTE POINTER ptr=$0700
 BYTE seen=$0900, next=$0901, last=$0902
@@ -723,7 +723,7 @@ PROC Runner(BYTE keep)
   seen=keep next=keep+1 last=keep+2
 RETURN
 PROC Main() Runner(31) RETURN");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let cfg = Mir6502Config {
             enable_parameter_argument_handoff: false,
             ..config()
@@ -753,7 +753,7 @@ PROC Main() Runner(31) RETURN");
     }
 }
 
-#[test]
+#[atari_test::case]
 fn caller_keeps_a_live_home_across_reviewed_inline_buffer_writes() {
     let source = "BYTE ticks=$0900, seen=$0901, plusOne=$0902, plusTwo=$0903
 CARD input=$0710
@@ -784,7 +784,7 @@ PROC Runner(BYTE keep)
   plusTwo=keep+2
 RETURN
 PROC Main() Runner(31) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let build = |text: &str| {
             mir6502::generate_output_with_config_and_runtime(&nir(text), 0x3000, &config(), runtime)
                 .unwrap()
@@ -820,7 +820,7 @@ PROC Main() Runner(31) RETURN";
     }
 }
 
-#[test]
+#[atari_test::case]
 fn callers_keep_live_arguments_when_a_word_home_displaces_callee_scratch() {
     let program = nir("BYTE mode=$730 CARD base=$732,answer=$734 BYTE seenLeft=$736,seenRight=$737
         CARD ARRAY bias=[0 768 384],stride=[0 256 128]
@@ -837,7 +837,7 @@ fn callers_keep_live_arguments_when_a_word_home_displaces_callee_scratch() {
           seenLeft=left seenRight=right
         RETURN
         PROC Main() Observe(3,67,201) RETURN");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(&program, 0x3000, &config(), runtime).unwrap();
         for (routine, name) in [("Lookup", "address"), ("Lookup", "offset"), ("Observe", "left"), ("Observe", "right")] {
             assert_zp(&output, routine, name);
@@ -861,7 +861,7 @@ fn callers_keep_live_arguments_when_a_word_home_displaces_callee_scratch() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_indexed_color_store_uses_disjoint_leaf_homes_in_both_runtimes() {
     let n = nir("PROC Paint(BYTE n,hue,lum)
         BYTE ARRAY colors(4)=$02C0
@@ -870,7 +870,7 @@ fn fixed_indexed_color_store_uses_disjoint_leaf_homes_in_both_runtimes() {
         PROC Main() Paint(0,1,2) Observe() RETURN");
     // Exercise leaf selection on its own. The machine routine observes $A0 and $A1.
     let config = Mir6502Config { enable_cross_call_home_selection: false, ..config() };
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config, runtime).unwrap();
         for name in ["n", "hue", "lum"] {
             assert!(![0xa0, 0xa1].contains(&assert_zp(&output, "Paint", name)));
@@ -886,12 +886,12 @@ fn fixed_indexed_color_store_uses_disjoint_leaf_homes_in_both_runtimes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn direct_word_arithmetic_keeps_a_zp_home_alongside_an_indexed_read() {
     let n = nir("CARD delta=$730,result=$740 BYTE POINTER p=$710 BYTE seen=$720
 CARD FUNC Calc(CARD n,base) seen=p(1) n==+delta result=base-n RETURN(n)
 PROC Main() Calc(0,0) RETURN");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config(), runtime).unwrap();
         assert_zp(&output, "Calc", "n");
         assert_zp(&output, "Calc", "base");
@@ -915,12 +915,12 @@ PROC Main() Calc(0,0) RETURN");
     }
 }
 
-#[test]
+#[atari_test::case]
 fn helper_only_routine_keeps_narrow_home_across_wide_shift_in_both_runtimes() {
     let n = nir("CARD reserve=$A0,reserve2=$A2 LONGCARD input=$700,result=$900
 CARD FUNC Hold(CARD keep BYTE count) result=input RSH count RETURN(keep+1)
 PROC Main() RETURN");
-    for runtime in [Runtime::ActionCart,Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(&n,0x3000,&config(),runtime).unwrap();
         assert_zp(&output,"Hold","keep");
         let off = mir6502::generate_output_with_config_and_runtime(&n,0x3000,
@@ -944,7 +944,7 @@ PROC Main() RETURN");
     }
 }
 
-#[test]
+#[atari_test::case]
 fn global_and_static_addresses_preserve_live_homes_and_relocate_in_both_runtimes() {
     for table in ["BYTE ARRAY table=[5 9 17 33]", "BYTE ARRAY table=$800"] {
         let n=nir(&format!("CARD reserve=$A0,reserve2=$A2 BYTE guard=$E0 {table}
@@ -952,7 +952,7 @@ BYTE FUNC Fetch(BYTE POINTER p) RETURN(p(1))
 CARD FUNC Hold(CARD keep) BYTE b b=Fetch(table) RETURN(keep+b)
 CARD FUNC Literal(CARD keep) BYTE b b=Fetch(\"Hi\") RETURN(keep+b)
 PROC Main() RETURN"));
-        for runtime in [Runtime::ActionCart,Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x3000,0x5000] {
                 let output=mir6502::generate_output_with_config_and_runtime(&n,origin,&config(),runtime).unwrap();
                 let off=mir6502::generate_output_with_config_and_runtime(&n,origin,
@@ -977,12 +977,12 @@ PROC Main() RETURN"));
     }
 }
 
-#[test]
+#[atari_test::case]
 fn bounded_word_shifts_use_resident_homes_with_overlap_and_live_siblings() {
     for (direction, counts) in [("LSH", &[0u32, 1, 4][..]), ("RSH", &[0, 1, 4, 8][..])] {
         for &count in counts {
             let n=nir(&format!("CARD FUNC Shift(CARD x,keep) x=x {direction} {count} RETURN(x+keep) PROC Main() RETURN"));
-            for runtime in [Runtime::ActionCart,Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let output=mir6502::generate_output_with_config_and_runtime(&n,0x3000,&config(),runtime).unwrap();
                 let off=mir6502::generate_output_with_config_and_runtime(&n,0x3000,
                     &Mir6502Config { enable_parameter_home_selection:false,..config() },runtime).unwrap();
@@ -1006,7 +1006,7 @@ fn bounded_word_shifts_use_resident_homes_with_overlap_and_live_siblings() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn helper_backed_word_shifts_preserve_live_words_and_truncated_results() {
     for (direction, count) in [("RSH", 5u32), ("RSH", 6), ("LSH", 5), ("LSH", 6)] {
         let n = nir(&format!("CARD full=$800 BYTE ARRAY bytes=$810
@@ -1015,7 +1015,7 @@ CARD FUNC Hold(CARD x,keep)
   bytes(1)=x {direction} {count}
   RETURN(x+keep)
 PROC Main() RETURN"));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let output = mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config(), runtime).unwrap();
             assert_zp(&output, "Hold", "x");
             assert_zp(&output, "Hold", "keep");
@@ -1037,7 +1037,7 @@ PROC Main() RETURN"));
     }
 }
 
-#[test]
+#[atari_test::case]
 fn caller_keeps_a_word_in_zp_while_a_native_leaf_polls_a_volatile_byte() {
     struct Keyboard { entry: u16, polls: usize }
     impl VmRunHooks for Keyboard {
@@ -1055,7 +1055,7 @@ fn caller_keeps_a_word_in_zp_while_a_native_leaf_polls_a_volatile_byte() {
     let n = nir("PROC Poll=*() VOLATILE BYTE status=$D20F WHILE status&4 DO OD RETURN
 CARD FUNC Hold(CARD keep) Poll() RETURN(keep+1)
 PROC Main() Hold(0) RETURN");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(&n, 0x3000, &config(), runtime).unwrap();
         assert_zp(&output, "Hold", "keep");
         let entry = |name| output.routine_addresses.iter().find(|r| r.name == name).unwrap().address;
@@ -1073,7 +1073,7 @@ PROC Main() Hold(0) RETURN");
     }
 }
 
-#[test]
+#[atari_test::case]
 fn caller_keeps_a_word_in_zp_across_an_ordered_ram_store_poll() {
     use actionc_vm::BusAccess;
 
@@ -1113,7 +1113,7 @@ CARD FUNC Hold(CARD keep)
 RETURN(keep+1)
 PROC Main() Hold(0) RETURN",
     );
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let output = mir6502::generate_output_with_config_and_runtime(
             &program, 0x3000, &config(), runtime,
         ).unwrap();
@@ -1139,12 +1139,12 @@ PROC Main() Hold(0) RETURN",
     }
 }
 
-#[test]
+#[atari_test::case]
 fn mixed_parameter_frames_preserve_the_indirect_store_and_live_caller_word() {
     let program = nir(include_str!("../../../fixtures/runtime/mixed_parameter_frames.act"));
     let masks = [0xc0, 0x30, 0x0c, 0x03];
     let colors = [0, 0x55, 0xaa, 0xff];
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             let config = Mir6502Config {
                 enable_parameter_home_selection: enabled,

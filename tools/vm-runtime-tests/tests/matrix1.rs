@@ -413,7 +413,7 @@ fn matrix1_mir6502_cart_matches_c_reference() {
     check_matrix1(CompileMode::Mir6502, Runtime::ActionCart, false);
 }
 
-#[test]
+#[atari_test::case]
 fn matrix1_mir6502_standalone_matches_c_reference() {
     check_matrix1(CompileMode::Mir6502, Runtime::Standalone, false);
 }
@@ -423,7 +423,7 @@ fn matrix1_classic_cart_matches_c_reference() {
     check_matrix1(CompileMode::Optimized, Runtime::ActionCart, false);
 }
 
-#[test]
+#[atari_test::case]
 fn matrix1_classic_standalone_matches_c_reference() {
     check_matrix1(CompileMode::Optimized, Runtime::Standalone, false);
 }
@@ -433,7 +433,7 @@ fn matrix1_multidimensional_mir6502_cart_matches_c_reference() {
     check_matrix1(CompileMode::Mir6502, Runtime::ActionCart, true);
 }
 
-#[test]
+#[atari_test::case]
 fn matrix1_multidimensional_mir6502_standalone_matches_c_reference() {
     check_matrix1(CompileMode::Mir6502, Runtime::Standalone, true);
 }
@@ -443,7 +443,7 @@ fn matrix1_multidimensional_classic_cart_matches_c_reference() {
     check_matrix1(CompileMode::Optimized, Runtime::ActionCart, true);
 }
 
-#[test]
+#[atari_test::case]
 fn matrix1_multidimensional_classic_standalone_matches_c_reference() {
     check_matrix1(CompileMode::Optimized, Runtime::Standalone, true);
 }

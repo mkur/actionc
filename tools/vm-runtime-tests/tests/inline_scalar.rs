@@ -19,13 +19,13 @@ fn compile(source: &str, inline: bool, runtime: Runtime) -> Vec<u8> {
     actionc::codegen::format_load_file(&output)
 }
 
-#[test]
+#[atari_test::case]
 fn complete_long_calls_preserve_both_results_across_repeated_calls_in_both_runtimes() {
     for (ty, operator) in [("LONGCARD", "+"), ("LONGINT", "-")] {
         let source = format!(
             "{ty} a=$600,b=$604,output=$610 BYTE done=$620 INLINE {ty} FUNC Combine({ty} left,right) RETURN(left{operator}right) PROC Main() output=Combine(a,b)+Combine(b,a) done=$A5 RETURN"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for inline in [false, true] {
                 let image = compile(&source, inline, runtime);
                 for a in [0u32, 1, 65535, 65536, 0x7fff_ffff, 0x8000_0000, u32::MAX] {
@@ -68,7 +68,7 @@ fn complete_long_calls_preserve_both_results_across_repeated_calls_in_both_runti
     }
 }
 
-#[test]
+#[atari_test::case]
 fn retained_wide_helpers_preserve_results_order_and_nonreturning_faults() {
     use actionc::compiler::CompileMode;
     for (expression, kind) in [
@@ -83,7 +83,7 @@ fn retained_wide_helpers_preserve_results_order_and_nonreturning_faults() {
         let source = format!(
             "INT a=$6E0,b=$6E2 LONGINT output=$600 BYTE done=$6DF INLINE LONGINT FUNC Map(INT left,right) RETURN({expression}) PROC Main() output=Map(a,b) done=$A5 RETURN"
         );
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for inline in [false, true] {
                 let image = compile(&source, inline, runtime);
                 for a in [i16::MIN, -4097, -1, 0, 1, 4095, i16::MAX] {
@@ -179,13 +179,13 @@ fn run_config(
     (image.len(), results, vm.cpu().cycles() - start)
 }
 
-#[test]
+#[atari_test::case]
 fn size_preserves_the_public_result_without_growing_for_an_inline_request() {
     use actionc::compiler::OptimizationGoal::{Balanced, Size};
     let src = "BYTE input=$600,output=$601 INLINE BYTE FUNC Map(BYTE value)
         IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1)
         PROC Main() output=Map(input) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let a = leaf_goal_run(src, runtime, Balanced);
         let b = leaf_goal_run(src, runtime, Size);
         // Both default goals can keep the call. The linked balanced inliner
@@ -210,11 +210,11 @@ fn size_preserves_the_public_result_without_growing_for_an_inline_request() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn speed_spends_bytes_only_for_a_measured_cycle_win() {
     use actionc::compiler::OptimizationGoal::{Balanced, Speed};
     let src = "BYTE input=$600,output=$601 BYTE FUNC ShiftMix(BYTE x) RETURN((((((((((x LSH 5) XOR 1) RSH 5) XOR 2) LSH 5) XOR 3) RSH 5) XOR 4) LSH 5) XOR 5) PROC Main() output=ShiftMix(input) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let a = leaf_goal_run(src, runtime, Balanced);
         let b = leaf_goal_run(src, runtime, Speed);
         assert_eq!(a.1, b.1);
@@ -222,7 +222,7 @@ fn speed_spends_bytes_only_for_a_measured_cycle_win() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn boolean_actual_is_evaluated_once_and_the_caller_and_public_slot_agree() {
     use actionc::compiler::OptimizationGoal::Speed;
     for requested in ["", "INLINE "] {
@@ -234,7 +234,7 @@ fn boolean_actual_is_evaluated_once_and_the_caller_and_public_slot_agree() {
               output=Either(ReadOnce())
               IF count#1 THEN output=99 FI
             RETURN");
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             let (_, results, _) = leaf_goal_run(&source, runtime, Speed);
             for (x, pair) in results.into_iter().enumerate() {
                 let expected = u8::from(matches!(x, 3 | 9));
@@ -244,7 +244,7 @@ fn boolean_actual_is_evaluated_once_and_the_caller_and_public_slot_agree() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn branch_on_known_results_preserves_exact_bytes_and_argument_effects() {
     use actionc::compiler::OptimizationGoal::Balanced;
     let probes = [
@@ -281,7 +281,7 @@ fn branch_on_known_results_preserves_exact_bytes_and_argument_effects() {
                 RETURN",
                 u8::from(i == 3)
             );
-            for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            for runtime in atari_test::runtimes!(Runtime) {
                 let origin = if i == 2 { 0x30eb } else { 0x3000 };
                 let run = |inline| run_bytes(&source, runtime, Balanced, inline, origin);
                 let control = run(false);
@@ -306,10 +306,10 @@ fn branch_on_known_results_preserves_exact_bytes_and_argument_effects() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn branch_overwrites_keep_the_other_arms_public_result() {
     use actionc::compiler::OptimizationGoal::Balanced;
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for (body,test) in [
             ("IF x=3 THEN RETURN(3) FI RETURN(9)", "=3"),
             ("RETURN(x=3 OR x=9)", "=1"),
@@ -333,12 +333,12 @@ fn direct_two_captures_keep_argument_order_across_distant_edges() {
     check_direct_two_captures_keep_argument_order_across_distant_edges(&[Runtime::ActionCart], true);
 }
 
-#[test]
+#[atari_test::case]
 fn direct_two_captures_keep_argument_order_across_distant_edges_standalone() {
     check_direct_two_captures_keep_argument_order_across_distant_edges(&[Runtime::Standalone], true);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_semantics_direct_two_captures_keep_argument_order_across_distant_edges() {
     check_direct_two_captures_keep_argument_order_across_distant_edges(&[Runtime::Standalone], false);
 }

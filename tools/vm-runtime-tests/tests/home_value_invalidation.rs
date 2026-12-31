@@ -9,11 +9,11 @@ impl VmRunHooks for Hooks {
     type Error = String;
 }
 
-#[test]
+#[atari_test::case]
 fn home_value_invalidation_preserves_countdown_final_zero() {
     use actionc::compiler::{CompileMode, CompileOptions, compile_file};
     for initial in [0, 1, 3, 127, 128, 255] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for crlf in [false, true] {
                 let text = format!(
                     "BYTE counter,total\nPROC Main()\n FOR counter={initial} TO 0 STEP -1 DO\n total==+1\n OD\nRETURN\n"
@@ -66,7 +66,7 @@ fn global(out: &CodegenOutput, name: &str) -> u16 {
         .unwrap()
         .address
 }
-#[test]
+#[atari_test::case]
 fn home_value_invalidation_keeps_word_snapshots_and_partial_source_mutations_standalone() {
     check_home_value_invalidation_keeps_word_snapshots_and_partial_source_mutations(&[Runtime::Standalone]);
 }
@@ -197,7 +197,7 @@ mod symbols;
 
 /// Optional before/after image oracle, also usable with the frozen compiler's
 /// images after the linked compiler has changed.
-#[test]
+#[atari_test::case]
 fn home_value_invalidation_real_alloc_image_controls() {
     use actionc_vm::{BusAccess, RunRequest, StopReason, VmRunner};
     let Some(directory) = std::env::var_os("ACTIONC_HOME_VALUE_TN_IMAGES") else {
@@ -207,7 +207,7 @@ fn home_value_invalidation_real_alloc_image_controls() {
     let mut cycles = String::new();
     let mut total = 0;
     for name in ["TN", "TNDBG"] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for rt in atari_test::runtimes!(Runtime) {
             let stem = format!(
                 "{name}-{}",
                 if rt == Runtime::ActionCart {

@@ -15,7 +15,7 @@ fn check(source: &str, values: &[(usize, u8)]) {
     support::check_semir(&semir, &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn record_and_union_inline_array_captures_preserve_the_complete_image() {
     for declaration in [
         "TYPE Value=[BYTE ARRAY bytes(3)]",
@@ -34,7 +34,7 @@ fn record_and_union_inline_array_captures_preserve_the_complete_image() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn later_reads_keep_the_snapshot_across_mutation_calls_and_unknown_writes() {
     for change in ["original.second=99", "Mutate()", "p=@original.second p^=99"] {
         check(
@@ -49,7 +49,7 @@ fn later_reads_keep_the_snapshot_across_mutation_calls_and_unknown_writes() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn repeated_initialization_uses_this_iteration_and_preserves_untaken_paths() {
     check(
         "TYPE Value=[BYTE first,second] Value original BYTE ARRAY output=$600 \
@@ -60,7 +60,7 @@ fn repeated_initialization_uses_this_iteration_and_preserves_untaken_paths() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn variant_guard_mutation_keeps_the_original_case_image() {
     check(
         "TYPE Value=VARIANT [NONE SOME [BYTE first,second]] Value original BYTE ARRAY output=$600 \

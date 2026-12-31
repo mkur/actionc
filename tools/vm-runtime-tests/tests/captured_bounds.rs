@@ -38,7 +38,7 @@ fn captured_bounds_preserve_zero_trip_wide_lanes_snapshots_and_fallbacks() {
     check_bounds(&[Runtime::ActionCart]);
 }
 
-#[test]
+#[atari_test::case]
 fn standalone_captured_bounds() {
     check_bounds(&[Runtime::Standalone]);
 }

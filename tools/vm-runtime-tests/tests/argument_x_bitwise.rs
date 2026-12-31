@@ -72,12 +72,12 @@ fn compile_with_homes(
     )
     .unwrap()
 }
-#[test]
+#[atari_test::case]
 fn argument_x_bitwise_values_flags_and_images_with_lf_and_crlf() {
     check_bitwise(false);
 }
 
-#[test]
+#[atari_test::case]
 fn parameter_homes_compose_with_argument_x_bitwise() {
     check_bitwise(true);
 }
@@ -85,7 +85,7 @@ fn parameter_homes_compose_with_argument_x_bitwise() {
 fn check_bitwise(parameter_homes: bool) {
     let lf = include_str!("../../../fixtures/runtime/argument_x_bitwise.act").replace("\r\n", "\n");
     for opt in [false, true] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for rt in atari_test::runtimes!(Runtime) {
             for origin in [0x3000, 0x41C7] {
                 let mut baseline = std::collections::BTreeMap::new();
                 for enabled in [false, true] {
@@ -289,11 +289,11 @@ fn check_bitwise(parameter_homes: bool) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_x_bitwise_preserves_alias_reads_and_feature_composition() {
     let source =
         include_str!("../../../fixtures/runtime/argument_x_bitwise.act").replace("\r\n", "\n");
-    for rt in [Runtime::ActionCart, Runtime::Standalone] {
+    for rt in atari_test::runtimes!(Runtime) {
         for enabled in [false, true] {
             for bits in 0..8 {
                 let out = compile_flags(

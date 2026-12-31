@@ -19,10 +19,10 @@ fn lower(source: &str) -> actionc::nir::NirProgram {
     actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap()
 }
 
-#[test]
+#[atari_test::case]
 fn shared_address_retains_page_carry_both_lanes_flags_and_stack() {
     let nir = lower(SOURCE);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x3000, 0x30f7] {
             let run = |outline| {
                 let cfg = Mir6502Config {
@@ -79,7 +79,7 @@ fn shared_address_retains_page_carry_both_lanes_flags_and_stack() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn callable_table_follows_moved_command_entry() {
     let source = "CARD POINTER table
         BYTE k=$600 CARD out=$604, other=$606
@@ -97,7 +97,7 @@ fn callable_table_follows_moved_command_entry() {
         ENDASM
         PROC Main() table=$70F1 Prepare() Dispatch() RETURN";
     let nir = lower(source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x2c00, 0x2e00] {
             let run = |enabled| {
                 let cfg = Mir6502Config {
@@ -147,7 +147,7 @@ fn callable_table_follows_moved_command_entry() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_setups_reuse_the_last_free_stack_pair_only_before_a_real_call() {
     // Main transfers to Read with a JMP. A returning Consume can reuse
     // $0101/$0100. A tail transfer has no spare pair at all.
@@ -160,7 +160,7 @@ fn argument_setups_reuse_the_last_free_stack_pair_only_before_a_real_call() {
             PROC Read=*() Consume(table(k),table(k+1)) {after} RETURN
             PROC Main() table=$70FF Read() RETURN"
         ));
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             for origin in [0x2c00, 0x2e00] {
                 let run = |enabled| {
                     let cfg = Mir6502Config {
@@ -272,10 +272,10 @@ const MIXED: &str = "CARD POINTER table
     PROC Read=*() Consume(table(k),p(1)) k==+1 RETURN
     PROC Main() table=$70F1 p=$75FF Read() other=table(k) v=p(2) k=p(3) RETURN";
 
-#[test]
+#[atari_test::case]
 fn mixed_helpers_execute_in_order_and_reuse_only_the_original_call_depth() {
     let n = lower(include_str!("../../../tests/fixtures/outline_mixed.act"));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for origin in [0x2c00, 0x2e00] {
             let run = |enabled| {
                 let cfg = Mir6502Config {
@@ -416,10 +416,10 @@ fn mixed_helpers_execute_in_order_and_reuse_only_the_original_call_depth() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn copy_leaf_preserves_registers_flags_and_live_stack_for_every_high_byte() {
     let n = lower(MIXED);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let cfg = Mir6502Config {
             optimization_goal: OptimizationGoal::Size,
             ..Mir6502Config::optimized()
@@ -475,12 +475,12 @@ fn copy_leaf_preserves_registers_flags_and_live_stack_for_every_high_byte() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn arithmetic_callee_receives_original_inputs_and_returns_to_each_caller() {
     let n = lower(include_str!(
         "../../../tests/fixtures/outline_byte_call.act"
     ));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let run = |enabled| {
             let cfg = Mir6502Config {
                 optimization_goal: OptimizationGoal::Size,
@@ -556,12 +556,12 @@ fn arithmetic_callee_receives_original_inputs_and_returns_to_each_caller() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn fixed_lane_leaf_stages_all_five_arguments_at_the_original_depth() {
     let n = lower(include_str!(
         "../../../tests/fixtures/outline_fixed_lanes.act"
     ));
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let cfg = Mir6502Config {
             optimization_goal: OptimizationGoal::Size,
             ..Mir6502Config::optimized()
@@ -632,7 +632,7 @@ fn compare_word_helpers(
     expected: fn(u16, u16) -> (u16, u16),
 ) {
     let n = lower(source);
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         let run = |enabled| {
             let cfg = Mir6502Config {
                 optimization_goal: OptimizationGoal::Size,
@@ -710,7 +710,7 @@ fn compare_word_helpers(
     }
 }
 
-#[test]
+#[atari_test::case]
 fn arithmetic_helpers_preserve_carry_borrow_and_overflow() {
     compare_word_helpers(
         include_str!("../../../tests/fixtures/outline_words.act"),
@@ -719,7 +719,7 @@ fn arithmetic_helpers_preserve_carry_borrow_and_overflow() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn arithmetic_helpers_use_the_selected_word_homes() {
     compare_word_helpers(
         include_str!("../../../tests/fixtures/outline_zp_homes.act"),
@@ -728,7 +728,7 @@ fn arithmetic_helpers_use_the_selected_word_homes() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn shared_and_and_accumulator_shifts_keep_flags_and_results() {
     compare_word_helpers(
         include_str!("../../../tests/fixtures/outline_shifts.act"),
@@ -737,7 +737,7 @@ fn shared_and_and_accumulator_shifts_keep_flags_and_results() {
     );
 }
 
-#[test]
+#[atari_test::case]
 fn shared_word_shifts_propagate_carry_between_bytes() {
     compare_word_helpers(
         include_str!("../../../tests/fixtures/outline_rotate.act"),

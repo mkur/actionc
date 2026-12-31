@@ -81,7 +81,7 @@ fn images(text: &str, include_raw: bool, crlf_copy: bool) -> Vec<(String, Runtim
         "exercise the intended module provider"
     );
     let mut images = Vec::new();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for runtime in atari_test::runtimes!(Runtime) {
         for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
             let compiled = compile_file(
                 source.main(),
@@ -476,7 +476,7 @@ fn source(main: &str) -> String {
     format!("{PRELUDE}\nPROC Main()\n{main}\n  Done()\nRETURN\nENDMODULE\n")
 }
 
-#[test]
+#[atari_test::case]
 fn network_stream_sequences_preserve_channels_counts_strings_and_eof() {
     let text = source(
         r#"
@@ -557,7 +557,7 @@ fn network_stream_sequences_preserve_channels_counts_strings_and_eof() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn invalid_helper_inputs_do_not_touch_the_dcb_or_enter_sio() {
     let text = source(
         r#"
@@ -618,7 +618,7 @@ fn invalid_helper_inputs_do_not_touch_the_dcb_or_enter_sio() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn network_failures_preserve_primary_results_without_retry_or_invented_counts() {
     let text = source(
         r#"
@@ -703,7 +703,7 @@ fn network_failures_preserve_primary_results_without_retry_or_invented_counts() 
     }
 }
 
-#[test]
+#[atari_test::case]
 fn uri_string_and_span_paths_agree_and_stream_bytes_remain_binary() {
     let text = source(
         r#"

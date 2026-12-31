@@ -12,7 +12,7 @@ fn check(source: &str, bytes: &[u8]) {
     support::check_semir(&semir, &expected, false);
 }
 
-#[test]
+#[atari_test::case]
 fn branch_merges_and_nested_union_tails_keep_values_on_both_paths() {
     for flag in [0, 1] {
         for mutate in [false, true] {
@@ -33,7 +33,7 @@ fn branch_merges_and_nested_union_tails_keep_values_on_both_paths() {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn nested_variant_binders_and_mutating_guards_preserve_snapshots() {
     check(
         "TYPE Payload=[BYTE value] TYPE Event=VARIANT [NONE DATA [Payload item]] Payload value Event original BYTE ARRAY output=$600 \

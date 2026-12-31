@@ -1,7 +1,7 @@
 #[path = "support/variant_values.rs"]
 mod support;
 
-#[test]
+#[atari_test::case]
 fn local_constructor_names_preserve_payload_order_patterns_and_scope() {
     let source = r#"
 TYPE MaybeByte=VARIANT [NONE SOME [BYTE value]]
@@ -74,7 +74,7 @@ RETURN
     support::check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn opened_patterns_still_fault_before_matching_invalid_nested_tags() {
     let source = r#"
 TYPE Inner=VARIANT [NONE SOME [BYTE value]]

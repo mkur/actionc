@@ -124,7 +124,7 @@ impl VmRunHooks for Observe {
         Ok(())
     }
 }
-#[test]
+#[atari_test::case]
 fn argument_x_forwarding_matches_runtime_oracles_with_lf_and_crlf_standalone() {
     check_forwarding(false, &[Runtime::Standalone]);
 }
@@ -134,7 +134,7 @@ fn argument_x_forwarding_matches_runtime_oracles_with_lf_and_crlf_cartridge() {
     check_forwarding(false, &[Runtime::ActionCart]);
 }
 
-#[test]
+#[atari_test::case]
 fn parameter_homes_compose_with_argument_x_forwarding_standalone() {
     check_forwarding(true, &[Runtime::Standalone]);
 }
@@ -341,7 +341,7 @@ fn check_forwarding(parameter_homes: bool, runtimes: &[Runtime]) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases_standalone() {
     check_argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_aliases(&[
         Runtime::Standalone,
@@ -471,7 +471,7 @@ fn check_argument_x_forwarding_preserves_reads_of_captures_abi_and_parameter_ali
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors_standalone() {
     check_argument_x_forwarding_composes_with_preceding_argument_and_pointer_selectors(&[
         Runtime::Standalone,
@@ -529,7 +529,7 @@ fn check_argument_x_forwarding_composes_with_preceding_argument_and_pointer_sele
     }
 }
 
-#[test]
+#[atari_test::case]
 fn argument_x_forwarding_plan_control_standalone() {
     let source = include_str!("../../../docs/benchmarks/6502-selection-and-layout/forward.act")
         .replace("\r\n", "\n");

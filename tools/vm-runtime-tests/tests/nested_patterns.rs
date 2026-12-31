@@ -2,7 +2,7 @@
 mod support;
 use support::{check, check_with_fault};
 
-#[test]
+#[atari_test::case]
 fn nested_patterns_preserve_order_bindings_and_selector_snapshots() {
     let source = r#"
 TYPE Option<T>=VARIANT [NONE SOME [T value]]
@@ -48,7 +48,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn nested_patterns_keep_aggregate_and_shadowed_bindings_immutable_snapshots() {
     let source = r#"
 TYPE Payload=[BYTE value]
@@ -82,7 +82,7 @@ RETURN
     check(source, &expected);
 }
 
-#[test]
+#[atari_test::case]
 fn nested_patterns_validate_active_values_before_else_but_not_inactive_payloads() {
     for (outer_tag, tag, fault) in [(2, 0, true), (2, 3, true), (2, 1, false), (1, 255, false)] {
         let source = format!(

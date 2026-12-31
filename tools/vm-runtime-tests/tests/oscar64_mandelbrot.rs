@@ -42,7 +42,7 @@ fn lanes() -> impl Iterator<Item = (CompileMode, Runtime)> {
     ]
     .into_iter()
     .flat_map(|mode| {
-        [Runtime::ActionCart, Runtime::Standalone]
+        atari_test::runtimes!(Runtime)
             .into_iter()
             .map(move |runtime| (mode, runtime))
     })
@@ -136,7 +136,7 @@ fn put(page: &mut [u8], at: usize, value: i64) {
     page[at..at + 2].copy_from_slice(&(value.rem_euclid(65536) as u16).to_le_bytes());
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mandelbrot_coordinates_recurrence_and_repeated_calls_match_integer_oracle() {
     let mut pixels: Vec<_> = (0..160)
         .map(|x| (x, 50u8))
@@ -220,7 +220,7 @@ fn oscar64_mandelbrot_coordinates_recurrence_and_repeated_calls_match_integer_or
     }
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mandelbrot_probe_prints_documented_results() {
     const PROBE: &str = include_str!("../../../samples/graphics/mandelbrot/probe.act");
     const README: &str = include_str!("../../../samples/graphics/mandelbrot/README.md");
@@ -293,7 +293,7 @@ fn viewport_coords(px: u16, py: u8, width: i64) -> (i64, i64) {
     )
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mandelbrot_viewport_coordinates_match_wide_integer_mapping() {
     let source = Source::new(
         "MODULE VIEWPORT_TEST USE FRACTAL.MANDELBROT AS MB\n\
@@ -443,14 +443,14 @@ fn render(mode: CompileMode, runtime: Runtime, full: bool) {
     }
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mandelbrot_atari_rows_match_packed_bitmap_in_all_lanes() {
     for (mode, runtime) in lanes() {
         render(mode, runtime, false);
     }
 }
 
-#[test]
+#[atari_test::case]
 fn oscar64_mandelbrot_full_atari_image_matches_integer_oracle() {
     render(CompileMode::Mir6502, Runtime::Standalone, true);
 }

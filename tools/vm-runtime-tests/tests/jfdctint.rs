@@ -314,7 +314,7 @@ fn jfdctint_mir6502_cart_matches_c_reference() {
     check_jfdctint(CompileMode::Mir6502, Runtime::ActionCart, false);
 }
 
-#[test]
+#[atari_test::case]
 fn jfdctint_mir6502_standalone_matches_c_reference() {
     check_jfdctint(CompileMode::Mir6502, Runtime::Standalone, false);
 }
@@ -324,7 +324,7 @@ fn jfdctint_classic_cart_matches_c_reference() {
     check_jfdctint(CompileMode::Optimized, Runtime::ActionCart, false);
 }
 
-#[test]
+#[atari_test::case]
 fn jfdctint_classic_standalone_matches_c_reference() {
     check_jfdctint(CompileMode::Optimized, Runtime::Standalone, false);
 }
@@ -334,7 +334,7 @@ fn jfdctint_multidimensional_mir6502_cart_matches_c_reference() {
     check_jfdctint(CompileMode::Mir6502, Runtime::ActionCart, true);
 }
 
-#[test]
+#[atari_test::case]
 fn jfdctint_multidimensional_mir6502_standalone_matches_c_reference() {
     check_jfdctint(CompileMode::Mir6502, Runtime::Standalone, true);
 }
@@ -344,7 +344,7 @@ fn jfdctint_multidimensional_classic_cart_matches_c_reference() {
     check_jfdctint(CompileMode::Optimized, Runtime::ActionCart, true);
 }
 
-#[test]
+#[atari_test::case]
 fn jfdctint_multidimensional_classic_standalone_matches_c_reference() {
     check_jfdctint(CompileMode::Optimized, Runtime::Standalone, true);
 }

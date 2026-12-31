@@ -80,7 +80,7 @@ fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &
     let expected = atascii_lines(output);
     let mir_only = program.starts_with("; MIR6502\n");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        for runtime in atari_test::runtimes!(Runtime) {
             if mir_only && (mode != CompileMode::Mir6502 || runtime != Runtime::Standalone) {
                 continue;
             }
@@ -171,12 +171,12 @@ fn listings(markdown: &str) -> impl Iterator<Item = (&str, String, String)> {
     })
 }
 
-#[test]
+#[atari_test::case]
 fn modern_listings_print_the_documented_results() {
     check_listings(false);
 }
 
-#[test]
+#[atari_test::case]
 fn checked_listing_mir6502_standalone() {
     check_listings(true);
 }
