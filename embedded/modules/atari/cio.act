@@ -1,6 +1,7 @@
 ; Atari OS Central Input/Output. Return failures to the caller for local handling.
 MODULE ATARI.CIO
 USE SYS
+USE ATARI.CIO.DRIVER
 
 PUBLIC TYPE Result=VARIANT [
   OK
@@ -19,6 +20,16 @@ PUBLIC TYPE ReadError=VARIANT [
   FAILED [BYTE status]
 ]
 
+PUBLIC TYPE ReadStatus=VARIANT [
+  OK
+  FAILED [ReadError reason]
+]
+
+PUBLIC TYPE ReadValue<T>=VARIANT [
+  OK [T value]
+  FAILED [ReadError reason]
+]
+
 PUBLIC TYPE Reader=[
   BYTE channel
   BYTE POINTER buffer,next,limit
@@ -32,20 +43,11 @@ PUBLIC CONST BYTE READ_ONLY=4, WRITE_ONLY=8
 CONST BYTE OPEN_FILE=3, GET_BYTES=7, PUT_BYTES=11, CLOSE_FILE=12
 CONST BYTE ALREADY_OPEN=129, INVALID_CHANNEL=134, EOF_STATUS=136
 
-; The OS keeps eight 16-byte I/O control blocks, one per channel.
-TYPE ControlBlock=[
-  BYTE handler,device,command,status
-  CARD buffer,putByte,length
-  BYTE mode,aux
-  BYTE ARRAY reserved(4)
-]
-VOLATILE ControlBlock ARRAY iocb(8)=$0340
-
 PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
   BYTE ARRAY name(256)
   BYTE i
   IF channel>7 THEN RETURN(Result.FAILED(INVALID_CHANNEL)) FI
-  LET ControlBlock POINTER block=@iocb(channel)
+  LET DRIVER.ControlBlock POINTER block=@DRIVER.iocb(channel)
   IF block^.handler#$FF THEN RETURN(Result.FAILED(ALREADY_OPEN)) FI
 
   ; CIO expects an ATASCII EOL after the file name. Leave path unchanged.
@@ -59,7 +61,7 @@ PUBLIC Result FUNC Open(BYTE channel STRING path BYTE mode,aux)
   block^.length=0
   block^.mode=mode
   block^.aux=aux
-  LET status=Execute(channel,OPEN_FILE)
+  LET status=DRIVER.Execute(channel,OPEN_FILE)
   IF status>=128 THEN RETURN(Result.FAILED(status)) FI
 RETURN(Result.OK)
 
@@ -71,7 +73,7 @@ PUBLIC ReadResult FUNC BGet(BYTE channel BYTE POINTER buffer CARD size)
 
   LET status=Transfer(channel,GET_BYTES,buffer,size)
   ; EOF may accompany a partial final block.
-  LET count=iocb(channel).length
+  LET count=DRIVER.iocb(channel).length
   IF status=EOF_STATUS THEN RETURN(ReadResult.END_OF_FILE(count)) FI
   IF status>=128 THEN RETURN(ReadResult.FAILED(status)) FI
 RETURN(ReadResult.DATA(count))
@@ -85,10 +87,10 @@ PUBLIC Result FUNC BPut(BYTE channel BYTE POINTER buffer CARD size)
 RETURN(Result.OK)
 
 BYTE FUNC Transfer(BYTE channel,command BYTE POINTER buffer CARD size)
-  LET ControlBlock POINTER block=@iocb(channel)
+  LET DRIVER.ControlBlock POINTER block=@DRIVER.iocb(channel)
   block^.buffer=CARD(buffer)
   block^.length=size
-RETURN(Execute(channel,command))
+RETURN(DRIVER.Execute(channel,command))
 
 ; Keep the original ReadBlock spelling for existing callers.
 PUBLIC ReadResult FUNC ReadBlock(BYTE channel BYTE POINTER buffer CARD size)
@@ -96,7 +98,7 @@ RETURN(BGet(channel,buffer,size))
 
 PUBLIC Result FUNC Close(BYTE channel)
   IF channel>7 THEN RETURN(Result.FAILED(INVALID_CHANNEL)) FI
-  LET status=Execute(channel,CLOSE_FILE)
+  LET status=DRIVER.Execute(channel,CLOSE_FILE)
   IF status>=128 THEN RETURN(Result.FAILED(status)) FI
 RETURN(Result.OK)
 
@@ -190,16 +192,25 @@ PUBLIC BYTE FUNC SkipBytes(Reader POINTER input CARD count)
   input^.next==+count
 RETURN(1)
 
-; CIOV takes the IOCB offset in X and returns the status in Y.
-BYTE FUNC Execute(BYTE channel,command)
-  BYTE offset,status
-  iocb(channel).command=command
-  offset=channel*SIZEOF(ControlBlock)
-  ASM
-    ldx offset
-    jsr $E456
-    sty status
-  ENDASM
-RETURN(status)
+; Snapshot the reason immediately. A short exact read preserves the copied
+; prefix and leaves the reader at the point where it stopped.
+PUBLIC ReadValue<BYTE> FUNC NextByte(Reader POINTER input)
+  BYTE value
+  IF ReadByte(input,@value)=0 THEN
+    RETURN(ReadValue<BYTE>.FAILED(input^.error))
+  FI
+RETURN(ReadValue<BYTE>.OK(value))
+
+PUBLIC ReadStatus FUNC ReadExact(Reader POINTER input BYTE POINTER dest CARD count)
+  IF ReadBytes(input,dest,count)=0 THEN
+    RETURN(ReadStatus.FAILED(input^.error))
+  FI
+RETURN(ReadStatus.OK)
+
+PUBLIC ReadStatus FUNC SkipExact(Reader POINTER input CARD count)
+  IF SkipBytes(input,count)=0 THEN
+    RETURN(ReadStatus.FAILED(input^.error))
+  FI
+RETURN(ReadStatus.OK)
 
 ENDMODULE

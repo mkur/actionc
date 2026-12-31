@@ -170,7 +170,16 @@ fn buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels_mir6502_st
 }
 
 fn check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(mir_standalone: bool) {
-    run_fixture(mir_standalone, "cio-reader.act", |vm, _, mode, runtime| {
+    check_reader(mir_standalone, "cio-reader.act");
+}
+
+#[test]
+fn typed_reader_mir6502_standalone() {
+    check_reader(true, "cio-typed.act");
+}
+
+fn check_reader(mir_standalone: bool, fixture: &str) {
+    run_fixture(mir_standalone, fixture, |vm, _, mode, runtime| {
         let bus = vm.bus();
         let output = bus.decoded_cio_channel0_output();
         assert_eq!(
@@ -202,4 +211,27 @@ fn check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(mir_
         assert_eq!(requests(2), [64; 6]);
         assert_eq!(requests(3), [1; 4]);
     });
+}
+
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
+
+#[test]
+fn rejects_non_binary_checks_mir6502_standalone() {
+    let source = support::Source::new(
+        "MODULE BadChecks\nUSE ATARI.CIO\nCIO.Reader input BYTE ARRAY data(16)\nPROC Main()\n CIO.BGet(2,@data(0),16)?\n CIO.SkipBytes(@input,1)?\nRETURN\nENDMODULE",
+    );
+    let options = actionc::compiler::CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(Runtime::Standalone);
+    let error = compile_file(&source.0, &options).unwrap_err();
+    for ty in ["ReadResult", "Byte"] {
+        assert!(
+            error
+                .diagnostics()
+                .iter()
+                .any(|d| d.message.contains("? requires exactly") && d.message.contains(ty)),
+            "{error:?}"
+        );
+    }
 }
