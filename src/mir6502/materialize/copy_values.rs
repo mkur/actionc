@@ -831,11 +831,24 @@ mod tests {
                 &mut session,
             )
             .unwrap();
+            // Ordered lowering forwards the copy before assigning homes.
+            // Only the linked selector records a competing image decision.
+            let manifest = session.manifest();
+            let ordered = matches!(
+                manifest["selection_policy"].as_str(),
+                Some("CalleeFirst" | "DecisionOrder")
+            );
             assert!(session.events().iter().any(|e| {
-                e.kind == "selection"
-                    && e.data["stage"] == "copy_values"
-                    && e.data["outcome"] == "accepted"
-            }));
+                if ordered {
+                    e.kind == "structural-plan"
+                        && e.data["family"] == "Copy"
+                        && e.data["changed"] == 1
+                } else {
+                    e.kind == "selection"
+                        && e.data["stage"] == "copy_values"
+                        && e.data["outcome"] == "accepted"
+                }
+            }), "{runtime:?} {manifest}");
         }
     }
 

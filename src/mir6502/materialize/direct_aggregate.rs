@@ -1131,10 +1131,18 @@ mod tests {
             &mut session,
         )
         .unwrap();
-        let work = &session.manifest()["work"];
+        let manifest = session.manifest();
+        let work = &manifest["work"];
         assert_eq!(work["zp_verified_images"], 1);
         assert_eq!(work["materializations"], 1);
-        assert_eq!(work["direct_aggregate_declined"], 1);
+        match manifest["selection_policy"].as_str() {
+            Some("CalleeFirst" | "DecisionOrder") => {
+                assert_eq!(work["planned_ordinary_aggregates"], 1);
+                assert!(work["direct_aggregate_declined"].is_null());
+            }
+            Some("InitialZeroPage") => assert_eq!(work["direct_aggregate_declined"], 1),
+            policy => panic!("expected initial placement, got {policy:?}"),
+        }
         assert!(work["direct_aggregate_trials"].is_null());
     }
 
