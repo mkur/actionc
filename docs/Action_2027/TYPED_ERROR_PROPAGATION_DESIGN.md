@@ -282,7 +282,7 @@ is valid permits ordinary two-way dispatch. If only the `FAILED` tag
 is known, validate any uncertain inline error variant before binding,
 conversion or forwarding.
 
-The proposed [reuse of validity](TYPED_RESULT_OPTIMIZATION_DESIGN.md#reuse-validity-across-checked-operations)
+The [reuse of validity](TYPED_RESULT_OPTIMIZATION_DESIGN.md#reuse-validity-across-checked-operations)
 applies to the successful value, the private `ON` binding and an unchanged
 error copied into a new `FAILED`. Each inherits validity for its own
 type. Forwarding still constructs the destination result with its own

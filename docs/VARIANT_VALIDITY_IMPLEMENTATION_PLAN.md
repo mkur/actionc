@@ -1,8 +1,9 @@
 # Reusing variant validity
 
-**Proposed implementation.** Start from `35c13bdf`. Apply the
+**Implemented and measured.** See the [standalone results and limits](VARIANT_VALIDITY_RESULTS.md).
+The baseline is `35c13bdf`. The six slices below apply the
 [validity rule](VARIANT_STORAGE_CONTRACT.md#variant-validity) to
-[ordinary matches](VARIANT_CASE_VALIDATION.md#proposed-dispatch-for-nested-variants)
+[ordinary matches](VARIANT_CASE_VALIDATION.md#dispatch-for-nested-variants)
 and [checked results](Action_2027/TYPED_RESULT_OPTIMIZATION_DESIGN.md#reuse-validity-across-checked-operations).
 Commit each slice after its focused checks.
 
@@ -20,7 +21,7 @@ returns and one result source whose validity cannot be established.
 
 | Stage | Required checks on that path | Required dispatch |
 | --- | --- | --- |
-| Current standalone `-O2` | Two range checks and a final unmatched fault | Select the arm |
+| Baseline standalone `-O2` | Two range checks and a final unmatched fault | Select the arm |
 | After local reuse | Check the uncertain result once before publishing `a` | One comparison distinguishes the two valid alternatives |
 | After proving both returns | No runtime validity check | Keep the comparison unless the alternative is known |
 | After a possible corrupting write | Check the affected value again at its next checked use | Never route a bad tag to an ordinary arm |
@@ -52,7 +53,7 @@ any newly enabled call specialization.
 
 ## 2. Preserve identity through a fresh binding
 
-The copied-result example currently saves the address of `a` in a
+The baseline copied-result example saves the address of `a` in a
 pointer home and reloads it after the call. The [region analysis](../src/nir/analysis/aggregate_regions.rs)
 correctly declines to identify an arbitrary reloaded pointer.
 

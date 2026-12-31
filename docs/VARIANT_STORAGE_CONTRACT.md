@@ -14,10 +14,10 @@ full-width transfer still fills gaps to back every byte copied.
 **Validity is established at construction and preserved through safe
 operations. Validation is required when validity is uncertain.**
 
-This is the design for deciding which runtime checks to emit. The
-compiler already folds some exact tags and combines some checks with
-[dispatch](VARIANT_CASE_VALIDATION.md). The [implementation plan](VARIANT_VALIDITY_IMPLEMENTATION_PLAN.md)
-proposes reusing validity even when the exact alternative is unknown.
+The compiler combines checks with [dispatch](VARIANT_CASE_VALIDATION.md)
+and reuses proven byte ranges even when the exact alternative is unknown.
+The [implementation plan](VARIANT_VALIDITY_IMPLEMENTATION_PLAN.md) and
+[results](VARIANT_VALIDITY_RESULTS.md) describe the cases covered.
 The observable fault rules stay the same.
 
 A variant is valid when its tag selects a declared constructor and every

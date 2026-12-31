@@ -1,12 +1,14 @@
 # Faster checked results on Atari MIR6502
 
 [Completed specialization plan](TYPED_RESULT_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
-· [Proposed variant validity plan](../VARIANT_VALIDITY_IMPLEMENTATION_PLAN.md)
+· [Completed variant validity plan](../VARIANT_VALIDITY_IMPLEMENTATION_PLAN.md)
 
 **Bounded specialization is implemented for optimized standalone MIR6502.**
 See the [measurements and limits](TYPED_RESULT_OPTIMIZATION_RESULTS.md).
-[Validity reuse](#reuse-validity-across-checked-operations) is a proposed
-extension. Baseline `4ae12ac0`. The [language feature](TYPED_ERROR_PROPAGATION_DESIGN.md)
+[Validity reuse](#reuse-validity-across-checked-operations) is implemented.
+Its [measurements](../VARIANT_VALIDITY_RESULTS.md) use the completed
+specialization work as the baseline. The original specialization baseline
+was `4ae12ac0`. The [language feature](TYPED_ERROR_PROPAGATION_DESIGN.md)
 and [CIO adapters](../../embedded/modules/atari/cio.act) are already available.
 This design changes how the compiler optimizes their use. It keeps the
 language, public calling convention and shipped Koala reader unchanged.
@@ -158,7 +160,7 @@ failure. With a known valid constructor, go straight to its continuation.
 If validity is uncertain, treating every non-success tag as failure would
 let corrupt storage enter `ON`. Retain the checked dispatch in that case.
 
-Two examples show where the current compiler loses information.
+Two examples show where the baseline compiler lost information.
 
 - **A copied result.** At `35c13bdf`, a two-alternative function returning
   freshly constructed values followed by `LET a=Next(mode)`, `LET b=a`
@@ -168,11 +170,11 @@ Two examples show where the current compiler loses information.
   and carry it through the unchanged copy. If the callee already guarantees
   a valid result, only the choice of arm remains.
 - **A nested match.** In the [checked Run build](TYPED_RESULT_OPTIMIZATION_RESULTS.md#matched-standalone-builds)
-  of Koala, `Decode` first validates the outer tag of `Run` and then loads
+  of Koala at `35c13bdf`, `Decode` first validates the outer tag of `Run` and then loads
   it again to select an arm. The preliminary comparisons and load account
   for 10,172 of 948,152 cycles on `ISLAND.PIC` at `-O2`, including branches.
   This measures executed instructions, not a predicted net saving.
-  [Dispatch once](../VARIANT_CASE_VALIDATION.md#proposed-dispatch-for-nested-variants)
+  [Dispatch once](../VARIANT_CASE_VALIDATION.md#dispatch-for-nested-variants)
   and check an uncertain nested tag only on the `READ_FAILED` path.
 
 Prefer the local proof first. Reuse an existing check only where its

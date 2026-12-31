@@ -5,13 +5,13 @@ to decide which checks remain. Use the pattern to decide which arm runs.
 A valid value can still select any of several arms. An exhaustive list
 of arms says nothing about whether an unchecked tag is valid.
 
-## Proposed dispatch for nested variants
+## Dispatch for nested variants
 
-Start with an unguarded, exhaustive match with one arm per constructor
-and no payload tests. Use the same rule for statements and expressions.
-Capture the selector once. Dispatch on the outer tag once, then establish
-the validity of the selected payload before binding or entering the arm.
-Keep an unmatched fault edge whenever the outer tag could be invalid.
+Shared lowering recognizes an unguarded, exhaustive match with one arm
+per constructor and no payload tests. Statements and expressions use the
+same rule. Capture the selector once and dispatch on the outer tag.
+Establish the validity of the selected payload before binding or entering
+the arm. Keep an unmatched fault edge whenever the tag could be invalid.
 
 In [Koala](../samples/graphics/koala/koala.act), `Decode` matches the
 `Run` returned by `ReadRun`. Only `READ_FAILED` contains an inline
@@ -77,11 +77,13 @@ optimized computation keeps the construction stores and calls `PrintBE(42)`;
 the unreachable NONE and invalid-tag arms disappear.
 
 This proof uses stable storage IDs and byte offsets, independently of constructor
-names. Equal incoming facts survive CFG joins, and exact nonvolatile copies
-transfer facts to independent snapshots. Calls, opaque effects, volatile access
-and unresolved memory clear memory facts. A selector already captured in SSA
-keeps its value across a later guard call. Each nested tag needs its own proof;
-a known outer tag supplies no assumption about the payload's validity.
+names. Joins keep the enclosing interval of the incoming ranges when
+every path supplies a fact. Exact nonvolatile copies transfer those facts
+to independent snapshots. Calls, opaque effects, volatile access and
+unresolved memory clear earlier facts. A direct call may then establish
+new facts for the returned capture on its normal continuation. A selector
+already captured in SSA keeps its value across a later guard call. Each
+nested tag needs its own proof.
 
 The [implementation plan and measurements](NIR_KNOWN_CONSTRUCTOR_TAG_PROPAGATION_PLAN.md)
 record the bounded scope and regression matrix. No new executable NIR/MIR form
@@ -96,7 +98,7 @@ dispatch validates the outer tag even when the success or error field
 contains another variant. Each arm validates its active field recursively
 before the first binding, forwarding store or handler statement. The
 unmatched arm faults. An invalid inner tag never reaches a user handler.
-This is the existing model for the proposed simple nested `CASE` dispatch.
+Simple nested `CASE` dispatch shares this active-field check.
 Ordinary guarded and wildcard matches keep their current ordering.
 The raw and optimized [nested check](../fixtures/nir/typed_checked_payload.act)
 fixtures record this change in control flow.
@@ -107,9 +109,9 @@ fixtures record this change in control flow.
   before dispatch. Calls, arguments, address evaluation and their effects retain
   their previous order. The internal initialization policy defers only the
   final validation of this CASE selector, not checks within its preparation.
-- Scalar, pointer, plain record and union payloads qualify when they contain no
-  inline variants. The existing recursive semantic validation query determines
-  eligibility, including variants embedded in records/inline arrays.
+- SemIR identifies inline variants recursively, including those embedded
+  in records and inline arrays. Scalar and pointer payloads need no
+  recursive validation.
 - Explicit constructor tags dominate payload tests, binder initialization and
   user guards. An invalid tag therefore cannot expose a payload or run a guard.
 - Source ELSE and guarded wildcard arms are restricted to the canonical valid
@@ -117,19 +119,20 @@ fixtures record this change in control flow.
   unmatched values, not handlers for malformed storage. A false wildcard guard
   proceeds to later source arms in order. The final compiler fault remains
   distinct from user ELSE.
-- Ordinary `CASE` over an inline nested variant keeps early deep validation, including
-  when the payload is ignored with `_`. A valid outer tag alone cannot establish
-  nested validity before pattern tests, aggregate binders or guard effects.
-  Inactive alternatives are not checked and pointers are not followed.
-- `LET`, assignment, argument and return checks currently run at their
-  respective boundaries. Reusing an established fact must preserve
+- Simple exhaustive `CASE` checks nested values on the selected arm,
+  including ignored fields. More complex matches check them before
+  pattern tests, aggregate binders or guard effects. Inactive alternatives
+  are skipped and pointers are never followed.
+- `LET`, assignment, argument and return boundaries require validity.
+  Reusing an established fact must preserve
   unconstructed storage faults, overlap rules, failure before publication
   and terminal Error handling.
 
 Validation/dispatch fusion happens in shared semantic lowering, so both
-classic and MIR6502 benefit. Byte-constant propagation runs only in verified NIR. NIR consumes ordinary comparisons, branches, captures and the
-existing nonreturning fault. Existing lifetime forwarding may remove the CASE
-snapshot when its source is stable; that is an independent proof.
+classic and MIR6502 benefit. [Byte interval propagation](VARIANT_VALIDITY_RESULTS.md)
+runs on verified NIR before copy forwarding. It uses ordinary comparisons,
+branches, captures and the existing nonreturning fault. Removing the
+snapshot requires a separate proof that its source is stable.
 
 ## Acceptance criteria for validity reuse
 
@@ -162,7 +165,8 @@ Prior aggregate-forwarding CSVs remain historical.
 
 `tests/variant_case_validation.rs` checks all four target layouts, single
 dispatch/no preliminary range comparisons, final faults, constrained wildcard
-and ELSE arms, nested early validation and exactly-once call selectors.
+and ELSE arms, selected and early nested validation, and exactly-once call
+selectors.
 The matching VM test covers tags 0, 1, 2, 3 and 255, skipped guard/ELSE effects,
 unexposed payloads, active nested invalidity, inactive payloads and a returning
 Error handler across classic/raw/optimized NIR lanes and both Atari runtimes.
