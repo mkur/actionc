@@ -9,6 +9,7 @@ amiga/      MC68000 Shell console, arrays, sorting and fault examples
 sio/        Atari OS serial-device requests with typed transfer/results
 fujinet/    FujiNet network streams through Atari SIO
 benchmarks/ compiler benchmark suite and its benchmark modules
+demoscene/  Atari raster effects and animation
 graphics/   graphics demonstrations
 mr-robot/   PAL platform game with a practice room and a local disk importer
 music/      Atari music players and playback assets
@@ -61,6 +62,29 @@ bottom text row showing the current animation and displayed bob count. The
 demo declares `ORG $8000`, keeping the program above its three fixed screen
 buffers. Compile with `--runtime standalone`; an explicit `--origin` remains
 available when deliberately overriding the source placement.
+
+[Kefrens bars](demoscene/kefrens-bars.act) runs entirely in Action!,
+including the raster loop. ANTIC fetches the same 40-byte GTIA mode 9
+row for all 192 scanlines. Every two lines, the CPU paints an eight-pixel
+highlight and shadow at a new position.
+Each stroke leaves part of the previous one visible. Two waves moving in
+opposite directions control the positions, while a third table supplies
+the scrolling color bands.
+
+Use MIR6502 for the scanline timing. The default origin leaves room for
+the display list, row and wave tables at `$5000–$5AFF`. The loop reserves
+`$E0–$E6` for three pointers and the horizontal position. Press any key to
+restore the previous display.
+
+```sh
+cargo run --release --bin actionc -- --mode mir6502 --runtime standalone \
+  -o kefrens.xex samples/demoscene/kefrens-bars.act
+atari800 -xl -nobasic -run kefrens.xex
+```
+
+The [VM test](../tools/vm-runtime-tests/tests/kefrens.rs) checks the display
+list, stroke order, CPU cycles between WSYNC writes and exit after a full
+256-frame cycle on cartridge and standalone.
 
 `real-basics.act` is the complete introductory program from the
 [native REAL tutorial](../docs/tutorials/REAL.md).

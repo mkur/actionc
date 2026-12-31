@@ -391,6 +391,18 @@ fn sample_catalog() -> Vec<SampleSpec> {
                     .avoiding(0x8000, 0x9FFF),
             ],
         ),
+        SampleSpec {
+            path: "samples/demoscene/kefrens-bars.act",
+            role: SampleRole::Executable {
+                builds: vec![
+                    experimental(ActionCart).avoiding(0x5000, 0x5AFF),
+                    experimental(Standalone).avoiding(0x5000, 0x5AFF),
+                ],
+                mir6502_only_reason: Some(
+                    "The Action! raster loop needs MIR6502 indexed addressing to meet WSYNC deadlines.",
+                ),
+            },
+        },
         executable(
             "samples/demoscene/plasma.act",
             vec![release(Optimized, ActionCart), experimental(ActionCart)],
