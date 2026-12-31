@@ -589,6 +589,10 @@ impl SemGraphBuilder {
 
     fn expression(&mut self, owner: SemLinkNode, expression: &SemExpr, reason: LinkReason) {
         match &expression.kind {
+            SemExprKind::Prepared { statements: body, value } => {
+                for statement in body { self.statement(owner, statement); }
+                self.expression(owner, value, reason);
+            }
             SemExprKind::IfValue(selection) => {
                 for expr in selection.expressions() {
                     self.expression(owner, expr, reason);

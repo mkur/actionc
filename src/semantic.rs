@@ -20,6 +20,7 @@ mod algebraic;
 #[doc(hidden)]
 pub use algebraic::AlgebraicTypeCapabilities;
 mod case;
+mod propagation;
 pub use case::CaseRange;
 mod declarations;
 mod enums;
@@ -459,6 +460,8 @@ pub struct StmtFlowFacts {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SemanticOptions {
+    /// Modern Atari MIR6502 typed result checks and local error handlers.
+    pub typed_error_propagation: bool,
     /// Modern integer/enum IF values, independent of CASE statement support.
     pub if_expressions: bool,
     /// Modern integer/enum CASE values; variant selectors remain staged.
@@ -486,6 +489,7 @@ pub struct SemanticOptions {
 impl SemanticOptions {
     pub const fn modern() -> Self {
         Self {
+            typed_error_propagation: true,
             if_expressions: true,
             case_expressions: true,
             let_bindings: true,
@@ -512,6 +516,7 @@ impl SemanticOptions {
 
     pub const fn with_target(mut self, target: TargetId) -> Self {
         self.target = target;
+        self.typed_error_propagation &= matches!(target, TargetId::Atari6502);
         self
     }
 }
@@ -686,6 +691,8 @@ impl Analyzer {
 }
 
 struct Analyzer {
+    handler_flow: Option<propagation::HandlerFlow>,
+    in_layout_query: bool,
     data_initializers: HashMap<SymbolId, ir::SemDataInitializer>,
     enums: EnumFacts,
     variants: VariantFacts,
@@ -778,6 +785,8 @@ impl Analyzer {
             options,
             data_initializers: HashMap::new(),
             enums: EnumFacts::default(),
+            handler_flow: None,
+            in_layout_query: false,
             variants: VariantFacts::default(),
             aggregate_kinds: HashMap::new(),
             generics: GenericTypeFacts::default(),
@@ -1677,7 +1686,11 @@ impl Analyzer {
             Ok(None) => {}
         }
         let context = ControlContext::routine(&routine.kind);
+        if routine.body.iter().any(|stmt| matches!(stmt, Stmt::Handler { .. })) {
+            self.begin_handlers(routine_scope, &routine.locals);
+        }
         self.analyze_binding_statements(routine_scope, &routine.body, context);
+        self.handler_flow = None;
         self.validate_routine_return_paths(routine);
         self.active_module = previous_module;
         self.active_routine = previous_routine;
@@ -1686,7 +1699,13 @@ impl Analyzer {
     }
 
     fn analyze_stmt(&mut self, scope: ScopeId, stmt: &Stmt, context: ControlContext<'_>) {
+        // Loop bodies can be skipped or exited before a later assignment.
+        let loop_entry = self.handler_flow.as_ref()
+            .filter(|_| matches!(stmt, Stmt::While { .. } | Stmt::For { .. } | Stmt::DoUntil { .. }))
+            .map(|flow| flow.pending.clone());
         match stmt {
+            Stmt::Handler { .. } => self.analyze_handler(scope, stmt, context),
+            Stmt::Check { expr, .. } => { self.analyze_check(scope, expr, true); }
             Stmt::UseVariant { span, .. } => self.diagnostics.push(Diagnostic::new(*span,
                 if !self.options.algebraic_types.variants { "local USE ALL FROM requires modern variants" }
                 else if self.active_routine_symbol.is_none() { "local USE ALL FROM is only allowed inside routines" }
@@ -1712,7 +1731,20 @@ impl Analyzer {
                 target,
                 value,
                 span,
-            } => self.validate_assignment(scope, target, value, *span),
+            } => {
+                if let Some(flow) = &mut self.handler_flow {
+                    flow.writing = matches!(target.kind, ExprKind::Name(_)).then_some(target.span);
+                }
+                self.validate_assignment(scope, target, value, *span);
+                if let Some(flow) = &mut self.handler_flow {
+                    flow.writing = None;
+                    if let ExprKind::Name(name) = &target.kind
+                        && let Some(symbol) = self.symbols.resolve_action_name(scope, name)
+                    {
+                        flow.pending.remove(&symbol.id);
+                    }
+                }
+            }
             Stmt::CompoundAssign {
                 target,
                 op,
@@ -1864,11 +1896,13 @@ impl Analyzer {
                 else_body,
                 ..
             } => {
+                let mut pending = HashSet::new();
                 for branch in branches {
                     self.validate_condition(scope, &branch.condition);
-                    self.analyze_statements(scope, &branch.body, context);
+                    self.analyze_branch(scope, &branch.body, context, &mut pending);
                 }
-                self.analyze_statements(scope, else_body, context);
+                self.analyze_branch(scope, else_body, context, &mut pending);
+                if let Some(flow) = &mut self.handler_flow { flow.pending = pending; }
             }
             Stmt::While {
                 condition, body, ..
@@ -1896,6 +1930,9 @@ impl Analyzer {
                 self.analyze_statements(scope, body, context.inside_loop());
             }
             Stmt::Exit { .. } | Stmt::Unsupported { .. } | Stmt::RuntimeFault { .. } => {}
+        }
+        if let (Some(flow), Some(entry)) = (&mut self.handler_flow, loop_entry) {
+            flow.pending = entry;
         }
     }
 
@@ -2132,7 +2169,8 @@ impl Analyzer {
         }
         if expected.is_record() {
             let value = self.lower_expr_for_expected_type(scope, value_expr, Some(expected));
-            if matches!(value.kind, subject::SemExprKind::VariantConstructor { .. })
+            if matches!(value_expr.kind, ExprKind::Check { .. })
+                || matches!(value.kind, subject::SemExprKind::VariantConstructor { .. })
                 || (self.options.algebraic_types.aggregate_calls && matches!(value.kind, subject::SemExprKind::Call { .. })) {
                 if value.ty != *expected {
                     self.diagnostics.push(Diagnostic::new(value.span, "aggregate assignment requires the exact nominal type"));
@@ -2463,6 +2501,15 @@ impl Analyzer {
         }
     }
 
+    fn reject_check(&mut self, span: Span) {
+        let message = if self.options.typed_error_propagation {
+            "? requires an evaluated expression in a routine"
+        } else {
+            "typed error propagation requires modern Atari MIR6502"
+        };
+        self.diagnostics.push(Diagnostic::new(span, message));
+    }
+
     fn classify_subject(&mut self, scope: ScopeId, expr: &Expr) -> subject::SemSubject {
         self.classify_subject_in_context(scope, expr, false)
     }
@@ -2474,6 +2521,7 @@ impl Analyzer {
         condition: bool,
     ) -> subject::SemSubject {
         let subject = match &expr.kind {
+            ExprKind::Check { .. } => self.analyze_check(scope, expr, false),
             ExprKind::Selection(selection) => self.classify_selection(scope, selection, expr.span),
             ExprKind::Prepared { .. } => { self.diagnostics.push(Diagnostic::new(expr.span, "compiler-only prepared expression is not source syntax")); self.subject_error(expr.span) }
             ExprKind::Missing => self.subject_error(expr.span),
@@ -2788,7 +2836,10 @@ impl Analyzer {
                 let intrinsic = self
                     .layout_intrinsic_for_callee(scope, callee)
                     .expect("guarded layout intrinsic");
-                self.classify_layout_query(scope, intrinsic, args, expr.span)
+                let previous = std::mem::replace(&mut self.in_layout_query, true);
+                let result = self.classify_layout_query(scope, intrinsic, args, expr.span);
+                self.in_layout_query = previous;
+                result
             }
             ExprKind::Call { callee, args } if self.enum_type_for_expr(scope, callee).is_some() => {
                 let identity = self.enum_type_for_expr(scope, callee).unwrap();
@@ -3304,6 +3355,12 @@ impl Analyzer {
     }
 
     fn classify_symbol_subject(&mut self, symbol_id: SymbolId, span: Span) -> subject::SemSubject {
+        if let Some(flow) = &mut self.handler_flow
+            && let Some(reads) = &mut flow.reads
+            && flow.pending.contains(&symbol_id) && flow.writing != Some(span)
+        {
+            reads.entry(symbol_id).or_insert(span);
+        }
         if self.symbols.symbols[symbol_id.0].class == SymbolClass::Const
             && !self.ensure_named_constant(symbol_id, span)
         {
@@ -3782,6 +3839,7 @@ impl Analyzer {
 
     fn record_sem_expr(&mut self, expr: &subject::SemExpr) {
         match &expr.kind {
+            subject::SemExprKind::Check(operand) => self.record_sem_expr(operand),
             subject::SemExprKind::Selection { expressions: args } | subject::SemExprKind::VariantConstructor { args, .. } => {
                 for arg in args { self.record_sem_expr(arg); }
             }
@@ -6229,7 +6287,7 @@ fn evaluate_exact_fixed_address_expr(
         subject::SemExprKind::Load(_)
         | subject::SemExprKind::AddressOf(_)
         | subject::SemExprKind::AddressOfSymbol(_) => Err(FixedArrayAddressError::Relocatable),
-        subject::SemExprKind::Selection { .. } | subject::SemExprKind::Call { .. } | subject::SemExprKind::VariantConstructor { .. } => Err(FixedArrayAddressError::RuntimeDependent),
+        subject::SemExprKind::Check(_) | subject::SemExprKind::Selection { .. } | subject::SemExprKind::Call { .. } | subject::SemExprKind::VariantConstructor { .. } => Err(FixedArrayAddressError::RuntimeDependent),
         subject::SemExprKind::Literal(subject::SemLiteral::Real { .. })
         | subject::SemExprKind::Literal(subject::SemLiteral::String(_))
         | subject::SemExprKind::Literal(subject::SemLiteral::CString(_))
@@ -6375,6 +6433,7 @@ fn evaluate_const_expr_for_layout(expr: &subject::SemExpr, layout: TargetLayout)
         | subject::SemExprKind::AddressOf(_)
         | subject::SemExprKind::AddressOfSymbol(_)
         | subject::SemExprKind::VariantConstructor { .. }
+        | subject::SemExprKind::Check(_)
         | subject::SemExprKind::Selection { .. }
         | subject::SemExprKind::Call { .. } => {
             return Err("CONST expression depends on a runtime value".to_string());
@@ -6698,7 +6757,7 @@ fn stmt_flow_facts(stmt: &Stmt, loop_depth: usize, exhaustive: &dyn Fn(Span) -> 
             }
         }
         Stmt::Let { .. }
-        | Stmt::UseVariant { .. } | Stmt::Define(_)
+        | Stmt::Handler { .. } | Stmt::Check { .. } | Stmt::UseVariant { .. } | Stmt::Define(_)
         | Stmt::Assign { .. }
         | Stmt::CompoundAssign { .. }
         | Stmt::Call { .. }
@@ -11568,6 +11627,10 @@ mod tests {
                 assert_semir_value_expr_typed(inner);
             }
             ir::SemExprKind::Unary { expr, .. } => assert_semir_value_expr_typed(expr),
+            ir::SemExprKind::Prepared { statements, value } => {
+                assert_semir_stmt_list_types(statements);
+                assert_semir_value_expr_typed(value);
+            }
             ir::SemExprKind::IfValue(selection) => {
                 for child in selection.expressions() {
                     assert_semir_value_expr_typed(child);

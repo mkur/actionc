@@ -142,6 +142,7 @@ def license_inputs(
     repo_root: Path, allow_incomplete: bool
 ) -> tuple[list[tuple[Path, Path]], list[str]]:
     inputs = [
+        (repo_root / "licenses/MIMALLOC-LICENSE.txt", Path("MIMALLOC-LICENSE.txt")),
         (repo_root / "roms/ALTIRRAOS-LICENSE", Path("ALTIRRAOS-LICENSE")),
         (repo_root / "roms/README.md", Path("ROM-IMAGES.md")),
         (

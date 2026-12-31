@@ -38,6 +38,7 @@ struct FormalOrigins<'a> {
     routine: &'a MirRoutine,
     known: &'a MirKnownCalleeSummaries,
     purpose: TracePurpose,
+    flags: &'a BTreeSet<MirSite>,
     cfg: MirCfg,
     inputs: Origins,
 }
@@ -53,6 +54,7 @@ pub(in super::super) fn formal_origins(
     routine: &MirRoutine,
     known: &MirKnownCalleeSummaries,
     purpose: TracePurpose,
+    flags: &BTreeSet<MirSite>,
 ) -> FormalAccessOrigins {
     let Some(params) = &routine.frame.direct_parameter_abi else {
         return FormalAccessOrigins::default();
@@ -87,6 +89,7 @@ pub(in super::super) fn formal_origins(
         known,
         cfg,
         purpose,
+        flags,
         inputs,
     };
     let facts = solve_dataflow(&problem.cfg, &problem);
@@ -189,9 +192,14 @@ impl FormalOrigins<'_> {
             }
             if matches!(op, MirOp::SArgsCapture { .. }) {
                 let mut next = Origins::new();
-                if let Some(capture) =
-                    crate::mir6502::runtime_contracts::sargs_capture(self.program, self.routine, op)
-                {
+                // Only scheduled preservation can use the matched entry before
+                // helper resolution. Numeric observations require the actual copy.
+                let pending = if self.purpose == TracePurpose::Preservation {
+                    self.known.pending.get(&self.routine.id).copied().unwrap_or_default()
+                } else {
+                    Default::default()
+                };
+                if let Some(capture) = pending.capture(self.program, self.routine, op) {
                     for (input, dst) in capture.inputs.iter().zip(capture.definitions) {
                         if let Some(lanes) =
                             crate::mir6502::abi::physical_lanes(input, MirWidth::Byte)
@@ -220,7 +228,8 @@ impl FormalOrigins<'_> {
             } else if matches!(op, MirOp::Call { target, .. } if self.known.for_target(target).is_none()) {
                 writes.make_unknown();
             } else {
-                summarize_op_writes(op, self.routine, self.known, &mut writes);
+                summarize_site_writes(op, MirSite::Op { block: block.id, op_index },
+                    self.flags, self.routine, self.known, &mut writes);
             }
             let writes_into_image = self.purpose == TracePurpose::Preservation
                 && matches!(&writes, MirKnownMemoryWrites::Exact(bytes) if bytes.iter().any(|mem|

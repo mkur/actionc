@@ -19,8 +19,11 @@ use super::ir::MirZpSlot;
 
 mod abi;
 pub(super) mod prefix;
+pub(super) mod procedure;
+mod bottom_up;
 mod boolean_returns;
-pub(super) use abi::routine_references_param_storage;
+pub(super) mod branch_storage;
+pub(super) use abi::{EntryCapture, entry_capture, routine_references_param_storage};
 #[cfg(test)]
 mod address_consumer_tests;
 pub(super) mod address_values;
@@ -78,7 +81,7 @@ mod regs;
 pub(super) mod register_copies;
 pub(super) mod pointer_retention;
 mod runtime;
-pub(super) use runtime::has_widened_byte_product;
+pub(super) use runtime::{has_widened_byte_product, prefer_widened_products};
 pub(super) mod arithmetic_homes;
 mod small_loops;
 pub(super) mod spills;
@@ -96,6 +99,7 @@ mod values;
 mod word_sources;
 mod word_values;
 mod zp;
+pub(super) use zp::spill_reservations;
 
 use super::rewrite::driver::{
     MirPostHomeRewriteDriver, MirPreHomeRewriteDriver, MirRewriteRunResult,
@@ -115,6 +119,7 @@ use abi::{
     prepend_action_abi_param_prologue, width_bytes,
 };
 use block_args::lower_block_arguments;
+pub(super) use calls::direct_action_call_setup;
 use calls::{
     CallArgExprRewriteCandidate, CallArgProducerRewriteCandidate, CallResultStoreRewriteCandidate,
     LoadedArgCallResultStoreRewriteCandidate, StoredCallResultAliasCandidate,
@@ -210,7 +215,7 @@ pub(super) fn unused_spill_candidates(routine: &super::ir::MirRoutine) -> Vec<Mi
 }
 
 use lea::{lower_address_to_def, lower_lea_addrs_with_final_layout};
-use machine_value_census::fold_redundant_register_reloads;
+use machine_value_census::fold_register_reloads;
 pub(in crate::mir6502) use memory::op_may_write_mem;
 #[cfg(test)]
 use memory::{mem_is_read_after, op_definitely_writes_mem};
@@ -272,7 +277,9 @@ use ssa_lite::{
     record_ssa_lite_v2_observability,
 };
 use stats::{MirPeepholeStats, maybe_report_peepholes};
-pub(super) use store_consumers::direct_word_store_supports_source_homes;
+pub(super) use store_consumers::{
+    direct_word_store_supports_source_homes, may_fuse_absolute_word_sub,
+};
 use store_consumers::{
     materialize_value_to_mem, select_absolute_word_sub_indirect_store_consumer,
     select_abstract_byte_inc_dec_store_consumer, select_byte_mul_add_sub_word_store_consumer,
@@ -1578,7 +1585,7 @@ fn lower_prefix(
 }
 
 fn materialize_core(
-    mut program: MirProgram,
+    program: MirProgram,
     config: &Mir6502Config,
     object_origin: u16,
     report: bool,
@@ -1587,12 +1594,69 @@ fn materialize_core(
     checkpoint: Option<&mut Option<super::preparation::CoreInput>>,
     trial: &mut prefix::Trial,
 ) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    if let Some(tx) = &trace.transaction {
+        tx.core()?;
+    }
     trace.run("core-materialization", |trace| {
         trace.core_entry();
         trace.snapshot("attempt-input", &program);
+        expand_routines(program, config, object_origin, report, trace, prepared_helpers, checkpoint, trial, None, None)
+    })
+}
 
+/// The regional entry has already closed the direct call graph. It cannot
+/// re-enter the driver, allocate a full build, or publish a complete seed.
+pub(super) fn expand_region(
+    program: MirProgram, config: &Mir6502Config, origin: u16, trace: &trace::Trace,
+) -> Result<(MirProgram, Option<super::preparation::CoreInput>), Vec<MirDiagnostic>> {
+    trace.count("regional_expansions", program.routines.len());
+    let mut input = None;
+    let expanded = expand_routines(program, config, origin, false, &trace::Trace::disabled(),
+        None, Some(&mut input), &mut prefix::Trial::default(), None, None)?;
+    Ok((expanded, input))
+}
+
+pub(super) fn expand_leaf(
+    program: MirProgram, config: &Mir6502Config, origin: u16, trace: &trace::Trace,
+) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    assert_eq!(program.routines.len(), 1);
+    trace.count("regional_expansions", 1);
+    expand_routines(program, config, origin, false, &trace::Trace::disabled(),
+        Some(Vec::new()), None, &mut prefix::Trial::default(), None, None)
+}
+
+pub(super) fn rebind_procedures(
+    program: MirProgram, input: &super::preparation::CoreInput, origin: u16, owner: &trace::Trace,
+) -> Result<MirProgram, Vec<MirDiagnostic>> {
+    super::verify_program(&program, MirPhase::PreMaterialization)?;
+    owner.count("procedure_binding_replays", 1);
+    let output=expand_routines(program, &input.config, origin, false, &trace::Trace::disabled(),
+        Some(input.helpers.clone()), None, &mut prefix::Trial::default(), Some(owner), input.pool.as_ref())?;
+    super::verify::verify_before_helper_resolution(&output, MirPhase::PostMaterialization, origin)?;
+    Ok(output)
+}
+
+pub(super) fn revise_procedures(
+    program: MirProgram, config: &Mir6502Config, origin: u16, owner: &trace::Trace,
+) -> Result<(MirProgram, Option<super::preparation::CoreInput>), Vec<MirDiagnostic>> {
+    let mut checkpoint = None;
+    owner.count("procedure_tail_replays", 1);
+    let expanded = expand_routines(program, config, origin, false, &trace::Trace::disabled(),
+        None, Some(&mut checkpoint), &mut prefix::Trial::default(), Some(owner), None)?;
+    super::verify::verify_before_helper_resolution(&expanded, MirPhase::PostMaterialization, origin)?;
+    Ok((expanded, checkpoint))
+}
+
+fn expand_routines(
+    mut program: MirProgram, config: &Mir6502Config, object_origin: u16, report: bool,
+    trace: &trace::Trace, prepared_helpers: Option<Vec<MirRuntimeHelper>>,
+    checkpoint: Option<&mut Option<super::preparation::CoreInput>>, trial: &mut prefix::Trial, regional: Option<&trace::Trace>,
+    retained_pool: Option<&std::sync::Arc<super::parameter_homes::Pool>>,
+) -> Result<MirProgram, Vec<MirDiagnostic>> {
         // Legalization can introduce mandatory helpers before optional rewrites.
         // Discover them even when helper-selection/peephole passes are disabled.
+        let _analysis_path = super::analysis::known_callees::census::expansion(
+            regional.unwrap_or(trace), regional.is_some(), prepared_helpers.is_some());
         let resuming = prepared_helpers.is_some();
         let mut helpers = prepared_helpers.unwrap_or_else(|| program
             .routines
@@ -1633,136 +1697,95 @@ fn materialize_core(
         refine_terminal_indirect_jump_effects(&mut program);
         abi::elide_reviewed_asm_param_homes(&mut program, &mut peephole_stats);
         }
+        let owner = regional.unwrap_or(trace);
+        let pool = retained_pool.cloned().or_else(|| {
+            owner.initial_zp.then(|| std::sync::Arc::new(super::parameter_homes::Pool::shared(&program, owner)))
+        });
         if config.enable_peepholes && let Some(checkpoint) = checkpoint
             && (config.enable_parameter_home_selection || super::parameter_homes::unused::may_elide(&program))
         {
             *checkpoint = Some(super::preparation::CoreInput {
-                program: program.clone(), config: config.clone(), helpers: helpers.clone(),
+                program: program.clone(), config: config.clone(), helpers: helpers.clone(), pool: pool.clone(),
             });
         }
         reserve_pointer_scratch_slots(&mut program);
-        allocate_zero_page_slots(&mut program);
-        let source_zero_page = source_zero_page_slots(&program);
-        {
+        let ordinary;
+        let source_zero_page = match pool.as_ref().and_then(|pool| pool.scratch.as_deref()) {
+            Some(slots) => slots,
+            None => {
+                owner.count("zp_declaration_scans", 1);
+                ordinary = source_zero_page_slots(&program);
+                &ordinary
+            }
+        };
+        allocate_zero_page_slots(&mut program, source_zero_page);
+        if owner.ordered() && !owner.callee_first() && !resuming {
+            let tx = owner.transaction.as_ref().unwrap();
+            let reject = |reason| vec![MirDiagnostic::routine("<zero-page>", reason)];
+            let pool = pool.as_deref().ok_or_else(|| reject("missing source inventory"))?;
+            #[cfg(test)]
+            owner.inject_failure("reserved")?;
+            let assignment = super::parameter_homes::initial::ordered::assign(
+                &mut program, config, object_origin, pool, owner,
+            )?;
+            tx.assignment.set(assignment).map_err(|_| reject("duplicate allocation"))?;
+            owner.count("ordered_assignments", 1);
+            #[cfg(test)]
+            owner.inject_failure("allocated")?;
+        }
+        if !owner.callee_first() || resuming {
             let (routines, machine_blocks) = (&mut program.routines, &mut program.machine_blocks);
             for routine in routines {
                 prepend_action_abi_param_prologue(routine, machine_blocks, &mut helpers);
             }
         }
-        let layout = MaterializeLayout::new(&program, object_origin).with_census(trace, "initial-core");
+        let mut layout = MaterializeLayout::new(&program, object_origin).with_census(trace, "initial-core");
         let boolean_inputs = (config.enable_peepholes && config.enable_boolean_returns)
             .then(|| super::analysis::boolean_returns::private_inputs(&program));
         trial.begin(config, &layout, boolean_inputs.as_ref(), trace);
-        for routine in &mut program.routines {
-            trial.lower(routine, &layout, config, boolean_inputs.as_ref(), &mut peephole_stats)?;
-            let divmod_pairs =
-                runtime::fuse_adjacent_divmod(routine, config, &layout, &mut helpers);
-            peephole_stats.record_many(routine.id, "shared-divmod-selected", divmod_pairs);
-            run_prehome_selection_group(
-                routine,
-                config,
-                &layout,
-                &mut helpers,
-                &mut peephole_stats,
-            )?;
-            expand_compute_address_values(routine)?;
-            let routine_temp_widths = collect_routine_temp_widths(routine);
-            for block in &mut routine.blocks {
-                block.ops = materialize_ops_impl(
-                    routine.id,
-                    block.id,
-                    block.ops.clone(),
-                    &block.terminator,
-                    config,
-                    &layout,
-                    &mut helpers,
-                    &mut peephole_stats,
-                    false,
-                    Some(&routine_temp_widths),
-                );
-                block.ops = normalize_synthetic_byte_storage_high_ops(
-                    std::mem::take(&mut block.ops),
-                    routine.id,
-                    &layout,
-                );
-            }
-            reserve_used_fixed_zero_page_slots(routine);
-            materialize_word_compare_temp_ops(routine, &layout);
-            run_pre_home_cleanup_fixed_point(routine, &layout, &mut peephole_stats);
-            trace.routine_snapshot("before-home-assignment", routine);
-            let home_liveness = analyze_temp_liveness(routine);
-            let home_plan = record_home_demand_census(routine, &home_liveness, &mut peephole_stats);
-            home_fates.insert(routine.id, HomeFateTracker::from_plan(&home_plan));
-            apply_register_home_plan(routine, &home_plan, &mut peephole_stats);
-            for block in &mut routine.blocks {
-                let (ops, repeated_address_reuses) =
-                    materialize_temp_ops_with_routine_widths_and_address_reuse(
-                        std::mem::take(&mut block.ops),
-                        &mut routine.frame.spills,
-                        &routine_temp_widths,
-                    );
-                block.ops = ops;
-                temps::materialize_boolean_home(
-                    &mut block.terminator,
-                    &mut block.ops,
-                    &mut routine.frame.spills,
-                );
-                peephole_stats.record_many(
-                    routine.id,
-                    "ssa-lite-redundant-address",
-                    repeated_address_reuses,
-                );
-                block.ops = normalize_synthetic_byte_storage_high_ops(
-                    std::mem::take(&mut block.ops),
-                    routine.id,
-                    &layout,
-                );
-                // LEA temps retain an implicit identity with the two spill lanes
-                // selected from their temp ID. Make those writes explicit before
-                // spill coloring so definitions and uses are remapped together.
-                // Symbolic storage-address bytes remain layout-independent until
-                // emission, while descriptors retain their pointer-cell meaning.
-                block.ops =
-                    lower_lea_addrs_with_final_layout(routine.id, block.ops.clone(), &layout);
-            }
-            let temps_snapshot = trace.routine_snapshot("after-temp-materialization", routine);
-            if let Some(tracker) = home_fates.get(&routine.id) {
-                tracker.trace_assignments(routine, trace, temps_snapshot);
-            }
-            let induction_zp_remap =
-                spills::lower_hot_induction_address_spills_to_zero_page_traced(routine, &source_zero_page, trace);
-            peephole_stats.record_many(
-                routine.id,
-                "hot-induction-address-zp-pairs",
-                induction_zp_remap.len() / 2,
-            );
-            if let Some(tracker) = home_fates.get_mut(&routine.id) {
-                tracker.apply_zero_page_remap(&induction_zp_remap);
-            }
-            let induction_snapshot = trace.routine_snapshot("after-induction-zp", routine);
-            trace.remap("induction-zp", routine.id, temps_snapshot, induction_snapshot, || serde_json::json!(induction_zp_remap.iter().map(|(a,b)| serde_json::json!({"from":trace::homes::memory(routine.id,&MirMem::Spill{id:*a,offset:0}),"to":trace::homes::memory(routine.id,&MirMem::ZeroPage(*b))})).collect::<Vec<_>>()));
-            run_posthome_structural_group(routine, &layout, config, None, &mut peephole_stats)?;
-            run_posthome_cleanup_group(
-                routine,
-                &layout,
-                None,
-                None,
-                home_fates.get_mut(&routine.id),
-                &mut peephole_stats,
-            )?;
+        // This form selection belongs to the enclosing core build. Even a
+        // prefix hit still runs the rest of the per-routine lowering.
+        trace.work("form_selection_passes");
+        if owner.callee_first() && !resuming {
+            let pool = pool.as_deref().ok_or_else(|| vec![MirDiagnostic::routine("<zero-page>", "missing source inventory")])?;
+            bottom_up::lower(&mut program, config, object_origin, pool, &mut layout, boolean_inputs.as_ref(),
+                source_zero_page, trial, &mut peephole_stats, owner, &mut helpers,
+                &mut home_fates)?;
+        } else {
+            procedure::lower(&mut program, config, &layout, boolean_inputs.as_ref(),
+                source_zero_page, trial, &mut peephole_stats, trace, regional, &mut helpers,
+                &mut home_fates)?;
         }
-        for routine in &mut program.routines {
-            coalesce_leaf_word_param_with_result_home(routine, &mut peephole_stats);
-        }
-        for routine in &mut program.routines {
-            elide_write_only_param_homes(routine, &mut peephole_stats);
+        if !owner.callee_first() || resuming {
+            for routine in &mut program.routines {
+                coalesce_leaf_word_param_with_result_home(routine, &mut peephole_stats);
+            }
+            for routine in &mut program.routines {
+                elide_write_only_param_homes(routine, &mut peephole_stats);
+            }
+            // The independent test driver lowers in program order. Recheck
+            // captures before any callee analysis or residence verification.
+            #[cfg(test)]
+            for &index in &trace.replay_direct_entries {
+                let r = &mut program.routines[index];
+                zp::assign_scratch(&mut r.frame, source_zero_page);
+                super::parameter_homes::replay_direct_capture(r, None, trace);
+            }
         }
         for helper in helpers {
             ensure_helper_decl(&mut program, helper);
         }
+        let binding = regional.filter(|owner| resuming && owner.enabled());
+        let started = binding.map(|_| std::time::Instant::now());
         callee_scope::run(
             &mut program, config, object_origin, &mut peephole_stats, &mut home_fates, trace,
+            owner.rewrite_mode(), source_zero_page,
         )?;
+        if let (Some(t), Some(started)) = (binding, started) {
+            t.event("binding-duration", || {
+                serde_json::json!({"stage":"tail", "micros":started.elapsed().as_micros()})
+            });
+        }
         record_final_home_allocations(&program, &mut peephole_stats);
         for routine in &program.routines {
             if let Some(tracker) = home_fates.get(&routine.id) {
@@ -1774,7 +1797,6 @@ fn materialize_core(
             maybe_report_peepholes(&program, &peephole_stats, config);
         }
         Ok(program)
-    })
 }
 
 enum LoopRegisterPass {
@@ -1815,13 +1837,14 @@ fn finish_core_callee_tail(
     peephole_stats: &mut MirPeepholeStats,
     home_fates: &mut BTreeMap<RoutineId, HomeFateTracker>,
     mut scope: Option<&mut callee_scope::Scope>,
+    source_zero_page: &[MirFixedZpSlot],
     trace: &crate::mir6502::trace::Trace,
 ) -> Result<bool, Vec<MirDiagnostic>> {
     // Home selection may introduce virtual zero-page lanes after the initial
     // reservation pass. Assign those lanes before building known-callee
     // memory summaries so a callee's private scratch writes have exact
     // physical identities for cross-call preservation proofs.
-    allocate_zero_page_slots(program);
+    allocate_zero_page_slots(program, source_zero_page);
     // Keep an explicit conservative bundle for early consumers. Publishing
     // it would incorrectly constrain the first real post-remap analysis.
     let known_callees = match scope.as_deref_mut() {
@@ -1876,7 +1899,7 @@ fn finish_core_callee_tail(
     }
     let zp_before = trace.snapshot("before-zp-remapping", program);
     let zero_page_remaps =
-        spills::lower_block_local_byte_spills_to_zero_page_traced(program, trace);
+        spills::lower_block_local_byte_spills_to_zero_page_traced(program, source_zero_page, trace);
     let zp_after = trace.snapshot("after-zp-remapping", program);
     for (routine, remap) in zero_page_remaps {
         trace.remap("block-local-zp", routine, zp_before, zp_after, ||serde_json::json!(remap.iter().map(|(a,b)|serde_json::json!({"from":trace::homes::memory(routine,&MirMem::Spill{id:*a,offset:0}),"to":trace::homes::memory(routine,&MirMem::ZeroPage(*b))})).collect::<Vec<_>>()));
@@ -1884,7 +1907,7 @@ fn finish_core_callee_tail(
             tracker.apply_zero_page_remap(&remap);
         }
     }
-    allocate_zero_page_slots(program);
+    allocate_zero_page_slots(program, source_zero_page);
     // Make local clobbers visible to the first whole-program solve. Both
     // the early publication policy and conservative retry keep the late pass.
     let early = if config.delay_callee_analysis() && scope.is_some() {
@@ -2049,7 +2072,10 @@ fn finish_core_callee_tail(
     if stats::reporting_enabled(config) {
         register_copies::record_candidates(program, &final_layout, peephole_stats);
     }
-    fold_redundant_register_reloads(program, &final_layout, &final_known_callees, peephole_stats);
+    fold_register_reloads(
+        program, &final_layout, &final_known_callees, peephole_stats,
+        config.enable_peepholes && config.enable_register_value_reuse,
+    );
     for routine in &mut program.routines {
         if config.enable_peepholes {
             let selected = small_loops::coalesce_chained_shift_xor_stores(routine, &final_layout);
@@ -4163,6 +4189,8 @@ fn run_analyzed_return_slot_call_arg_forwards(
     Ok(())
 }
 
+pub(super) use abi::unused_after_entry_load;
+
 pub(super) fn absent_parameter_stores(routine: &super::ir::MirRoutine, id: crate::nir::ParamId) -> bool {
     abi::absent_parameter_stores(routine, id)
 }
@@ -5173,6 +5201,7 @@ fn materialize_ops_impl(
     peephole_stats: &mut MirPeepholeStats,
     legacy_test_peepholes: bool,
     routine_temp_widths: Option<&BTreeMap<MirTempId, MirWidth>>,
+    plan: Option<&arithmetic_homes::scheduled::Plan>,
 ) -> Vec<MirOp> {
     #[cfg(not(test))]
     let _ = legacy_test_peepholes;
@@ -6124,6 +6153,7 @@ fn materialize_ops_impl(
             ref binary @ MirOp::Binary { .. }
                 if let Some(helper) = runtime::expand_binary_helper(
                     binary, config, layout, &temp_widths, helpers, &mut out,
+                    plan.and_then(|p| p.selection(_block_id, binary, &temp_widths, helpers)),
                 ) =>
             {
                 if helper == MirRuntimeHelper::MulByte {
@@ -6185,6 +6215,7 @@ fn materialize_ops(
         helpers,
         peephole_stats,
         true,
+        None,
         None,
     )
 }

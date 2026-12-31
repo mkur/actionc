@@ -70,10 +70,19 @@ fn compile_flags(
     .unwrap()
 }
 #[test]
-fn callee_entry_flags_observers_match_host_oracle_with_lf_and_crlf() {
+fn callee_entry_flags_observers_match_host_oracle_with_lf_and_crlf_standalone() {
+    check_callee_entry_flags_observers_match_host_oracle_with_lf_and_crlf(&[Runtime::Standalone]);
+}
+
+#[test]
+fn callee_entry_flags_observers_match_host_oracle_with_lf_and_crlf_cartridge() {
+    check_callee_entry_flags_observers_match_host_oracle_with_lf_and_crlf(&[Runtime::ActionCart]);
+}
+
+fn check_callee_entry_flags_observers_match_host_oracle_with_lf_and_crlf(runtimes: &[Runtime]) {
     let lf = include_str!("../../../fixtures/runtime/callee_entry_flags.act").replace("\r\n", "\n");
     for opt in [false, true] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for &rt in runtimes {
             for origin in [0x3000, 0x41C7] {
                 let mut observations = std::collections::BTreeMap::new();
                 for enabled in [false, true] {

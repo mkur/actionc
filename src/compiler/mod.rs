@@ -31,10 +31,11 @@ pub use diagnostics::{
     CompileError, CompileErrorKind, CompilerDiagnostic, CompilerPhase, DiagnosticSite,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum CompileMode {
     Compatibility,
     Optimized,
+    #[default]
     Mir6502,
 }
 
@@ -45,6 +46,16 @@ pub enum OptimizationGoal {
     #[default]
     Balanced,
     Speed,
+}
+
+pub(crate) fn semantic_options(profile: CodegenProfile, backend: Backend, target: TargetId) -> SemanticOptions {
+    let mut options = if profile == CodegenProfile::Modern {
+        SemanticOptions::modern()
+    } else {
+        SemanticOptions::default()
+    }.with_target(target);
+    options.typed_error_propagation &= backend == Backend::Mir6502;
+    options
 }
 
 pub(crate) fn resolve_goal(
@@ -116,12 +127,13 @@ pub(crate) struct CompileRequest {
 
 impl Default for CompileRequest {
     fn default() -> Self {
+        let (profile, backend) = mode_profile_backend(CompileMode::default());
         Self {
-            profile: CodegenProfile::Compat,
+            profile,
             profile_explicit: false,
-            backend: Backend::Classic,
+            backend,
             backend_explicit: false,
-            runtime: Runtime::ActionCart,
+            runtime: Runtime::default(),
             runtime_explicit: false,
             initial_error_handler_exits: None,
             integer_card_output: false,
@@ -170,15 +182,7 @@ impl CompileOptions {
     pub fn for_mode(mode: CompileMode) -> Self {
         Self {
             mode: Some(mode),
-            origin: None,
-            project_root: None,
-            module_paths: Vec::new(),
-            runtime: Runtime::ActionCart,
-            initial_error_handler_exits: None,
-            integer_card_output: false,
-            wait_for_key: false,
-            optimization_goal: None,
-            target: TargetId::Atari6502,
+            ..Self::default()
         }
     }
 
@@ -213,6 +217,8 @@ impl CompileOptions {
         self
     }
 
+    /// The explicit mode, if any. With no override, source settings take
+    /// precedence over the default Atari mode.
     pub fn mode(&self) -> Option<CompileMode> {
         self.mode
     }
@@ -363,12 +369,7 @@ pub(crate) fn compile_file_with_request_and_link_policy(
     let program = &loaded.root_module().program;
 
     let mut request = resolve_request(&loaded.source, loaded.root_source(), request)?;
-    let semantic_options = if request.profile == CodegenProfile::Modern {
-        SemanticOptions::modern()
-    } else {
-        SemanticOptions::default()
-    }
-    .with_target(request.target);
+    let semantic_options = semantic_options(request.profile, request.backend, request.target);
     let model =
         analyze_compilation_with_options(&loaded, semantic_options).map_err(|diagnostics| {
             CompileError::from_source_diagnostics(
@@ -568,7 +569,7 @@ fn compile_request_from_options(options: &CompileOptions) -> CompileRequest {
         integer_card_output: options.integer_card_output,
         wait_for_key: options.wait_for_key,
         optimization_goal: options.optimization_goal,
-        runtime_explicit: options.runtime != Runtime::ActionCart,
+        runtime_explicit: options.runtime != Runtime::default(),
         target: options.target,
         target_explicit: options.target != TargetId::Atari6502,
         ..CompileRequest::default()
@@ -748,32 +749,27 @@ fn resolve_request(
     root_source: &str,
     request: &CompileRequest,
 ) -> Result<ResolvedCompileRequest, CompileError> {
-    let mut profile = request.profile;
-    let mut backend = request.backend;
-    let mut target = request.target;
     let settings = settings::SourceSettings::parse(source);
-    if !request.profile_explicit {
-        profile = settings.profile.unwrap_or(profile);
-    }
-    if !request.target_explicit {
-        target = settings.target.unwrap_or(target);
-    }
+    let target = if request.target_explicit {
+        request.target
+    } else {
+        settings.target.unwrap_or(request.target)
+    };
     if request.wait_for_key && target != TargetId::Atari6502 {
         return Err(CompileError::configuration(
             "--wait-for-key requires the atari-6502 target",
         ));
     }
-    if !request.backend_explicit {
-        match settings.backend {
-            Some(settings::BackendSetting::Atari(selected)) => backend = selected,
-            Some(settings::BackendSetting::Mir68k) => {
-                return Err(CompileError::configuration(
-                    "MIR68K requires the native compiler API or --target motorola-68000 CLI path",
-                ));
-            }
-            None => {}
-        }
+    if !request.backend_explicit && settings.backend == Some(settings::BackendSetting::Mir68k) {
+        return Err(CompileError::configuration(
+            "MIR68K requires the native compiler API or --target motorola-68000 CLI path",
+        ));
     }
+    let (profile, backend) = settings.profile_backend(
+        target,
+        request.profile_explicit.then_some(request.profile),
+        request.backend_explicit.then_some(request.backend),
+    );
 
     if profile == CodegenProfile::Compat && backend == Backend::Mir6502 {
         return Err(CompileError::configuration(

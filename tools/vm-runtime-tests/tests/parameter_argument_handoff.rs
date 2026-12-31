@@ -182,6 +182,40 @@ fn check_wrappers(handoff: bool) {
 }
 
 #[test]
+fn free_handoff_lanes_deliver_all_five_bytes_at_entry() {
+    let lf = include_str!("../../../fixtures/runtime/parameter_argument_handoff_available.act")
+        .replace("\r\n", "\n");
+    let runtime = Runtime::Standalone;
+    for source in [lf.clone(), lf.replace('\n', "\r\n")] {
+        let out = compile(&source, runtime, 0x41c7, true);
+        let image = actionc::codegen::format_load_file(&out);
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        vm.bus_mut().ram_mut().map(0x7500, &[0xff]).unwrap();
+        let first = 0x6ff7;
+        let second = 0x7500;
+        for (name, right, tag) in [
+            ("ForwardWords", second, 7),
+            ("CopyCounted", second, 0),
+            ("Computed", second, 8),
+            ("Repeated", first, 4),
+        ] {
+            // CaptureLanes leaves $A3 untouched. Observe it at the call
+            // boundary so a lost high byte cannot pass unnoticed.
+            let mut hook = Observe {
+                entry: entry(&out, "CaptureLanes"),
+                args: vec![],
+                extra: vec![],
+            };
+            vm = machine::call(vm, &mut hook, entry(&out, name), &words(first, second));
+            let mut expected = words(first, right);
+            expected.push(tag);
+            assert_eq!(hook.args, [expected], "{name}");
+        }
+    }
+}
+
+#[test]
 fn changed_positions_repeated_values_and_native_producers_are_safe() {
     let lf = include_str!("../../../fixtures/runtime/parameter_argument_handoff_direct.act")
         .replace("\r\n", "\n");

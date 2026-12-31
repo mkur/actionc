@@ -1,0 +1,5 @@
+case,policy,xex,sha256,decisions,checks,replays,pointer,allocations,zp_decisions,zp_verified_images,zp_fallbacks,late_materialization_entries,late_cleanup_entries,plan_layout_solves,byte_encodings,regional_relinks,pointer_deferred_checks,pointer_cleanup_checks,pointer_retained_checks,pointer_group_retries
+tn-standalone,solver,9193,e2b6a3049ac520a9e75a1c8b95a56c6b90a084b3e1ac11dbebc5288e5b59ec5b,d1a7565f11b2107af903371faed579f58f47cdedf2bbaf8cbade874a89dbf6b9,21,14,1,14154659,1,1,0,1,1,1,1,9,4,1,0,0
+tn-standalone,local,9193,e2b6a3049ac520a9e75a1c8b95a56c6b90a084b3e1ac11dbebc5288e5b59ec5b,d1a7565f11b2107af903371faed579f58f47cdedf2bbaf8cbade874a89dbf6b9,21,14,1,10746309,1,1,0,1,1,1,1,9,4,1,0,0
+robot-full,solver,25200,1e25e0a204185c8ffa1961f52f70fa4b3c5b2158ef00359216bbe09e7b8817ca,3ba7aff7f7bf2ba413e71b326e0175200182d7d0d9fa2f271a789f4f83ee3002,10,9,1,28441591,1,1,0,1,1,1,1,8,1,1,0,0
+robot-full,local,25200,1e25e0a204185c8ffa1961f52f70fa4b3c5b2158ef00359216bbe09e7b8817ca,3ba7aff7f7bf2ba413e71b326e0175200182d7d0d9fa2f271a789f4f83ee3002,10,9,1,26768841,1,1,0,1,1,1,1,8,1,1,0,0

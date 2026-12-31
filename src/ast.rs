@@ -495,6 +495,14 @@ pub struct LexicalBlockSyntaxId(pub u32);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stmt {
+    Handler {
+        syntax_id: LexicalBlockSyntaxId,
+        error_type: TypeRef,
+        name: String,
+        body: Box<Stmt>,
+        span: Span,
+    },
+    Check { expr: Expr, span: Span },
     /// Opens variant constructors for the remaining lexical statement list.
     UseVariant {
         syntax_id: LexicalBlockSyntaxId,
@@ -670,6 +678,7 @@ pub struct Expr {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprKind {
+    Check { expr: Box<Expr>, operator: Span },
     Selection(Box<SelectionExpr>),
     /// Compiler-only classic projection: ordered runtime preparation belonging
     /// to this expression evaluation, never a source expression form.

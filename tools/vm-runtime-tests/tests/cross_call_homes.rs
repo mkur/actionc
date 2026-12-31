@@ -248,9 +248,18 @@ fn tn_print_digit_preserves_result_when_dead_divisor_is_clobbered() {
 }
 
 #[test]
-fn live_call_homes_preserve_values_between_alternating_subtrees() {
+fn live_call_homes_preserve_values_between_alternating_subtrees_standalone() {
+    check_live_call_homes_preserve_values_between_alternating_subtrees(&[Runtime::Standalone]);
+}
+
+#[test]
+fn live_call_homes_preserve_values_between_alternating_subtrees_cartridge() {
+    check_live_call_homes_preserve_values_between_alternating_subtrees(&[Runtime::ActionCart]);
+}
+
+fn check_live_call_homes_preserve_values_between_alternating_subtrees(runtimes: &[Runtime]) {
     let lf = include_str!("../../../fixtures/runtime/live_call_homes.act").replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for enabled in [false, true] {
             let mut expected_image = None;
             for source in [lf.clone(), lf.replace('\n', "\r\n")] {
@@ -339,40 +348,47 @@ fn mixed_zp_homes_preserve_exposed_arguments_and_retained_locals() {
 
 #[test]
 fn loop_carried_spills_survive_leaf_calls_and_repeated_invocations() {
+    check_loop_carried_spills_survive_leaf_calls_and_repeated_invocations(Runtime::ActionCart, 0x3000);
+}
+
+#[test]
+fn standalone_loop_carried_spills_survive_leaf_calls_and_repeated_invocations() {
+    check_loop_carried_spills_survive_leaf_calls_and_repeated_invocations(Runtime::Standalone, 0x41c7);
+}
+
+fn check_loop_carried_spills_survive_leaf_calls_and_repeated_invocations(runtime: Runtime, origin: u16) {
     let lf = include_str!("../../../fixtures/runtime/cross_call_spills.act").replace("\r\n", "\n");
-    for (runtime, origin) in [(Runtime::ActionCart, 0x3000), (Runtime::Standalone, 0x41c7)] {
-        let mut expected_image = None;
-        for source in [lf.clone(), lf.replace('\n', "\r\n")] {
-            let file = support::Source::new(&source);
-            let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
-            let model = actionc::semantic::analyze_with_options(&loaded.program,
-                actionc::semantic::SemanticOptions::modern()).unwrap();
-            let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
-                &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
-            let output = mir6502::generate_output_with_config_and_runtime(&nir, origin,
-                &Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() }, runtime).unwrap();
-            let image = actionc::codegen::format_load_file(&output);
-            if let Some(previous) = &expected_image { assert_eq!(previous, &image); } else { expected_image = Some(image.clone()); }
-            let entry = |name| output.routine_addresses.iter().find(|r| r.name == name).unwrap().address;
-            let (mut vm, profile) = support::vm_for(runtime);
-            vm.load_atari_object_for_execution(profile, &image).unwrap();
-            let mut observe = Observe { advance: entry("TouchByte"), arguments: vec![] };
-            for start in [0u8, 1, 2, 3, 0x7f, 0x80, 0xff, 0] {
-                vm.bus_mut().ram_mut().write(0x900, start);
-                let mut gap = start;
-                let mut total = 0u8;
-                let mut arguments = Vec::new();
-                while gap != 0 {
-                    arguments.push(gap);
-                    total = total.wrapping_add(gap).wrapping_add(gap ^ 0x5a) ^ gap;
-                    if gap & 1 != 0 { total = total.wrapping_add(gap); }
-                    gap >>= 1;
-                }
-                observe.arguments.clear();
-                vm = machine::call(vm, &mut observe, entry("Hold"), &[]);
-                assert_eq!(machine::bytes(&vm, 0x901, 1), [total], "{runtime:?} start={start}");
-                assert_eq!(observe.arguments.iter().map(|x| *x as u8).collect::<Vec<_>>(), arguments);
+    let mut expected_image = None;
+    for source in [lf.clone(), lf.replace('\n', "\r\n")] {
+        let file = support::Source::new(&source);
+        let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
+        let model = actionc::semantic::analyze_with_options(&loaded.program,
+            actionc::semantic::SemanticOptions::modern()).unwrap();
+        let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
+            &actionc::semantic::ir::lower_program(&loaded.program, &model))).unwrap();
+        let output = mir6502::generate_output_with_config_and_runtime(&nir, origin,
+            &Mir6502Config { enable_small_leaf_inlining: false, ..Mir6502Config::optimized() }, runtime).unwrap();
+        let image = actionc::codegen::format_load_file(&output);
+        if let Some(previous) = &expected_image { assert_eq!(previous, &image); } else { expected_image = Some(image.clone()); }
+        let entry = |name| output.routine_addresses.iter().find(|r| r.name == name).unwrap().address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &image).unwrap();
+        let mut observe = Observe { advance: entry("TouchByte"), arguments: vec![] };
+        for start in [0u8, 1, 2, 3, 0x7f, 0x80, 0xff, 0] {
+            vm.bus_mut().ram_mut().write(0x900, start);
+            let mut gap = start;
+            let mut total = 0u8;
+            let mut arguments = Vec::new();
+            while gap != 0 {
+                arguments.push(gap);
+                total = total.wrapping_add(gap).wrapping_add(gap ^ 0x5a) ^ gap;
+                if gap & 1 != 0 { total = total.wrapping_add(gap); }
+                gap >>= 1;
             }
+            observe.arguments.clear();
+            vm = machine::call(vm, &mut observe, entry("Hold"), &[]);
+            assert_eq!(machine::bytes(&vm, 0x901, 1), [total], "{runtime:?} start={start}");
+            assert_eq!(observe.arguments.iter().map(|x| *x as u8).collect::<Vec<_>>(), arguments);
         }
     }
 }
@@ -384,6 +400,50 @@ impl VmRunHooks for Observe {
             self.arguments.push(u16::from_le_bytes([r.a, r.x]));
         }
         Ok(())
+    }
+}
+
+#[test]
+fn standalone_generic_sargs_copies_complete_frame_and_resumes_after_descriptor() {
+    for (reserved, fits) in [("", true), ("BYTE r0=$E4,r1=$E9,r2=$EE", false)] {
+        // The observable scratch read keeps the generic helper with the
+        // normal optimized settings, including inlining and specialization.
+        let source = format!(
+            "{reserved}
+             BYTE scratch=$82,seen=$906
+             BYTE out0=$900 CARD out1=$901 BYTE out2=$903,out3=$904
+             PROC Capture(BYTE a CARD word BYTE c,d)
+               out0=a out1=word out2=c out3=d RETURN
+             PROC Main() Capture(1,$2345,6,7) seen=scratch RETURN"
+        );
+        let ast = actionc::parser::parse(&actionc::lexer::tokenize(&source).unwrap()).unwrap();
+        let model = actionc::semantic::analyze_with_options(
+            &ast, actionc::semantic::SemanticOptions::modern(),
+        ).unwrap();
+        let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
+            &actionc::semantic::ir::lower_program(&ast, &model),
+        )).unwrap();
+        let output = mir6502::generate_output_with_config_and_runtime(
+            &nir, 0x3000, &Mir6502Config::optimized(), Runtime::Standalone,
+        ).unwrap();
+        let capture = output.routine_addresses.iter().find(|r| r.name == "Capture").unwrap().address;
+        let offset = usize::from(capture - output.origin);
+        let entry = &output.bytes[offset..offset + 6];
+        assert_eq!(entry[0], 0x20);
+        assert_eq!(entry[5], 4);
+        let frame = u16::from_le_bytes([entry[3], entry[4]]);
+        assert_eq!((0xe0..=0xeb).contains(&frame), fits, "{reserved} frame=${frame:04X}");
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output)).unwrap();
+        vm.bus_mut().ram_mut().write(0x8ff, 0x5a);
+        vm.bus_mut().ram_mut().write(0x905, 0xa5);
+        for args in [[0x91, 0xfe, 0x7f, 0x37, 0x82], [1, 0, 0x80, 0xff, 0]] {
+            vm = machine::call(vm, &mut NoHooks, capture, &args);
+            assert_eq!(machine::bytes(&vm, frame, 5), args);
+            assert_eq!(machine::bytes(&vm, 0x900, 5), args);
+            assert_eq!(machine::bytes(&vm, 0x8ff, 1), [0x5a]);
+            assert_eq!(machine::bytes(&vm, 0x905, 1), [0xa5]);
+        }
     }
 }
 
@@ -1188,6 +1248,60 @@ fn fpp_products_preserve_homes_outside_the_package_workspace() {
 }
 
 #[test]
+fn standalone_sargs_keeps_reviewed_copy_buffers_observable() {
+    let lf =
+        std::fs::read_to_string(root().join("fixtures/runtime/bounded_call_pointer_retention.act"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    for (fixture, src, generic) in [
+        (&lf, "$720", false),
+        (&crlf, "$720", false),
+        (&lf, "$81", true),
+        (&lf, "$1FE", true),
+        (&lf, "srcAddr", true),
+    ] {
+        let fixture = fixture.replace("\r\n", "\n");
+        let (copy, _) = fixture.split_once("PROC ReadAcrossCopy").unwrap();
+        let source = format!(
+            "{copy}
+             BYTE left=$720,right=$721 CARD srcAddr=$730
+             PROC Receive(BYTE a,b,c,d,e) left=a right=e RETURN
+             PROC Main() Receive(23,2,3,4,91) CopyBytes($740,{src},2) RETURN"
+        );
+        let runtime = Runtime::Standalone;
+        let image = arithmetic_output(&source, runtime);
+        assert_eq!(
+            image
+                .map
+                .runtime_bindings
+                .iter()
+                .any(|b| b.helper == "SArgs"),
+            generic,
+            "{src}"
+        );
+        let main = image
+            .routine_addresses
+            .iter()
+            .find(|r| r.name == "Main")
+            .unwrap()
+            .address;
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&image))
+            .unwrap();
+        vm.bus_mut()
+            .ram_mut()
+            .map(0x730, &0x720u16.to_le_bytes())
+            .unwrap();
+        vm = machine::call(vm, &mut NoHooks, main, &[]);
+        assert_eq!(machine::bytes(&vm, 0x720, 2), [23, 91]);
+        if matches!(src, "$720" | "srcAddr") {
+            assert_eq!(machine::bytes(&vm, 0x740, 2), [23, 91]);
+        }
+    }
+}
+
+#[test]
 fn sargs_capture_inlines_and_preserves_all_five_bytes_across_fpp_multiply() {
     let source = "REAL left=$700,right=$706,product=$70C
         CARD first=$720,second=$722 BYTE last=$724
@@ -1434,6 +1548,87 @@ fn ordinary_program_entry_local_uses_a_home_through_its_loop() {
 
 #[test]
 fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
+    check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(Runtime::ActionCart);
+}
+
+#[test]
+fn standalone_direct_wide_call_preserves_the_callers_saved_byte() {
+    use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
+
+    // Check captures b and c at $A0/$A1 and receives d at $A3. Keep's
+    // saved byte at $A2 must survive loading a different value into Y.
+    let source = support::Source::new(
+        "BYTE gate=$700,last=$701,observed=$702,result=$703,input=$704
+         PROC Check(BYTE a,b,c,d)
+           IF gate=0 THEN observed=d ELSE observed=b+c FI
+         RETURN
+         PROC Keep(BYTE saved) Check(1,2,gate,last) result=saved RETURN
+         PROC Main() Keep(input) RETURN",
+    );
+    for goal in [OptimizationGoal::Size, OptimizationGoal::Balanced] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(Runtime::Standalone)
+            .with_origin(0x3000)
+            .with_optimization_goal(goal);
+        let compiled = compile_file(&source.0, &options).unwrap();
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_atari_object_for_execution(profile, compiled.object_bytes()).unwrap();
+        for (gate, saved, expected) in [(0, 0x55, 0x8c), (7, 0xfe, 9), (255, 0x31, 1)] {
+            vm.bus_mut().ram_mut().map(0x700, &[gate, 0x8c, 0, 0, saved]).unwrap();
+            vm = machine::call(vm, &mut NoHooks, compiled.run_address(), &[]);
+            assert_eq!(machine::bytes(&vm, 0x702, 2), [expected, saved]);
+        }
+    }
+}
+
+#[test]
+fn standalone_local_spills_share_the_fpp_workspace_between_calls() {
+    use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
+    #[allow(dead_code)]
+    #[path = "support/tn_symbols.rs"]
+    mod symbols;
+
+    // The first addition can use $E0/$E1. The second shift's result
+    // must survive Compute loading the second REAL operand into FR1.
+    let source = support::Source::new(
+        "REAL left=$700,right=$706,product=$70C
+         CARD a=$900,b=$902,first=$904,last=$906
+         CARD FUNC Compute() product=left*right RETURN(5)
+         PROC Main()
+           first=(a RSH 3)+b
+           last=(b RSH 3)+Compute()
+         RETURN",
+    );
+    for goal in [OptimizationGoal::Size, OptimizationGoal::Balanced] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(Runtime::Standalone)
+            .with_origin(0x3000)
+            .with_optimization_goal(goal);
+        let compiled = compile_file(&source.0, &options).unwrap();
+        let entry = symbols::routine_address(&compiled.source_listing(), "Main");
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_bundled_altirra_os().unwrap();
+        vm.load_atari_object_for_execution(profile, compiled.object_bytes()).unwrap();
+        for (a, b) in [(0x1289u16, 0x80f7u16), (0xfffe, 0xffff)] {
+            let ram = vm.bus_mut().ram_mut();
+            ram.map(0x700, &[0x40, 2, 0, 0, 0, 0]).unwrap();
+            ram.map(0x706, &[0x40, 3, 0, 0, 0, 0]).unwrap();
+            ram.map(0x900, &a.to_le_bytes()).unwrap();
+            ram.map(0x902, &b.to_le_bytes()).unwrap();
+            vm = machine::call(vm, &mut NoHooks, entry, &[]);
+            assert_eq!(machine::bytes(&vm, 0x70c, 6), [0x40, 6, 0, 0, 0, 0]);
+            assert_eq!(machine::bytes(&vm, 0x904, 2), (a >> 3).wrapping_add(b).to_le_bytes());
+            assert_eq!(machine::bytes(&vm, 0x906, 2), ((b >> 3) + 5).to_le_bytes());
+        }
+    }
+}
+
+#[test]
+fn standalone_block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
+    check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(Runtime::Standalone);
+}
+
+fn check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(runtime: Runtime) {
     use actionc::compiler::{CompileMode, CompileOptions, compile_file};
     #[allow(dead_code)]
     #[path = "support/tn_symbols.rs"]
@@ -1441,32 +1636,30 @@ fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
 
     let lf = include_str!("../../../fixtures/runtime/block_local_spill_calls.act")
         .replace("\r\n", "\n");
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let options = CompileOptions::for_mode(CompileMode::Mir6502)
-            .with_runtime(runtime)
-            .with_origin(0x3000);
-        let mut expected_image = None;
-        for source in [lf.clone(), lf.replace('\n', "\r\n")] {
-            let file = support::Source::new(&source);
-            let compiled = compile_file(&file.0, &options).unwrap();
-            let image = compiled.object_bytes();
-            assert_eq!(expected_image.get_or_insert_with(|| image.to_vec()), image);
-            let listing = compiled.source_listing();
-            let (mut vm, profile) = support::vm_for(runtime);
-            vm.load_atari_object_for_execution(profile, image).unwrap();
-            for name in ["Dead", "Live"] {
-                let entry = symbols::routine_address(&listing, name);
-                for (a, b) in [(0u16, 0u16), (0x1289, 0x80f7), (0xfffe, 0xffff)] {
-                    let ram = vm.bus_mut().ram_mut();
-                    ram.map(0x900, &a.to_le_bytes()).unwrap();
-                    ram.map(0x902, &b.to_le_bytes()).unwrap();
-                    ram.map(0x904, &[0xcc; 4]).unwrap();
-                    vm = machine::call(vm, &mut NoHooks, entry, &[]);
-                    let first = (a >> 3).wrapping_add(b);
-                    let last = (b >> 3).wrapping_add(if name == "Dead" { a } else { 5 });
-                    assert_eq!(machine::bytes(&vm, 0x904, 2), first.to_le_bytes(), "{name}");
-                    assert_eq!(machine::bytes(&vm, 0x906, 2), last.to_le_bytes(), "{name}");
-                }
+    let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(runtime)
+        .with_origin(0x3000);
+    let mut expected_image = None;
+    for source in [lf.clone(), lf.replace('\n', "\r\n")] {
+        let file = support::Source::new(&source);
+        let compiled = compile_file(&file.0, &options).unwrap();
+        let image = compiled.object_bytes();
+        assert_eq!(expected_image.get_or_insert_with(|| image.to_vec()), image);
+        let listing = compiled.source_listing();
+        let (mut vm, profile) = support::vm_for(runtime);
+        vm.load_atari_object_for_execution(profile, image).unwrap();
+        for name in ["Dead", "Live"] {
+            let entry = symbols::routine_address(&listing, name);
+            for (a, b) in [(0u16, 0u16), (0x1289, 0x80f7), (0xfffe, 0xffff)] {
+                let ram = vm.bus_mut().ram_mut();
+                ram.map(0x900, &a.to_le_bytes()).unwrap();
+                ram.map(0x902, &b.to_le_bytes()).unwrap();
+                ram.map(0x904, &[0xcc; 4]).unwrap();
+                vm = machine::call(vm, &mut NoHooks, entry, &[]);
+                let first = (a >> 3).wrapping_add(b);
+                let last = (b >> 3).wrapping_add(if name == "Dead" { a } else { 5 });
+                assert_eq!(machine::bytes(&vm, 0x904, 2), first.to_le_bytes(), "{name}");
+                assert_eq!(machine::bytes(&vm, 0x906, 2), last.to_le_bytes(), "{name}");
             }
         }
     }

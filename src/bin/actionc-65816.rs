@@ -1,4 +1,7 @@
 //! Initial freestanding native driver, separate from Atari/Amiga runtime policy.
+#[path = "../cli_allocator.rs"]
+mod cli_allocator;
+
 use actionc::{
     compiler::native65816,
     includes::ModuleLoadOptions,

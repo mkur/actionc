@@ -16,6 +16,197 @@ fn nir(source: &str) -> actionc::nir::NirProgram {
 }
 
 #[test]
+fn standalone_sargs_checks_the_current_assembly_review_and_its_reads() {
+    let leaf = ";@actionc reviewed-6502 7862b9362f71c385
+;@actionc reads-only none
+;@actionc writes-only none
+PROC Scale=*()
+ASM OPAQUE
+  asl a
+  asl a
+  asl a
+  asl a
+  tax
+  rts
+ENDASM";
+    let check = |body: &str, setup: &str, config: &Mir6502Config, form: &str, reason: &str| {
+        let input = nir(&format!(
+            "BYTE result=$600 CARD target=$610
+             {body}
+             PROC Receive(BYTE a,b,c,d,e) result=a+e RETURN
+             PROC Main() Receive(1,2,3,4,5) {setup} Scale() RETURN"
+        ));
+        let mut trace = Mir6502Trace::default();
+        let image = mir6502::generate_output_with_trace(
+            &input,
+            0x3000,
+            config,
+            Runtime::Standalone,
+            &mut trace,
+        )
+        .unwrap();
+        let events = trace.events();
+        let event = |kind| &events.iter().find(|e| e.kind == kind).unwrap().data;
+        assert_eq!(event("sargs-final")["form"], form);
+        assert_eq!(
+            image
+                .map
+                .runtime_bindings
+                .iter()
+                .any(|b| b.helper == "SArgs"),
+            form == "generic"
+        );
+        assert_eq!(event("sargs-machine")["name"], "Scale");
+        assert_eq!(event("sargs-link")["outcome"], reason);
+        if *config == Mir6502Config::optimized() {
+            let work = &trace.manifest()["work"];
+            assert_eq!(work["plan_layout_solves"], 1);
+            assert_eq!(work["byte_encodings"], 1);
+        }
+    };
+    let run = |body: &str, setup: &str, form: &str, reason: &str| {
+        check(body, setup, &Mir6502Config::optimized(), form, reason)
+    };
+    run(leaf, "", "direct", "accepted");
+    let bare = &leaf[leaf.find("PROC Scale").unwrap()..];
+    run(bare, "", "generic", "opaque-machine");
+    let reads = |range| leaf.replacen("none", range, 1);
+    run(&reads("$A2"), "", "unrolled", "accepted");
+    run(&reads("$81-$82"), "", "generic", "machine-or-buffer");
+    run(&reads("$01FA"), "", "generic", "unbounded-or-stack-read");
+    run(
+        &leaf.replace("reads-only none", "abi-inputs-only"),
+        "",
+        "generic",
+        "unknown-machine-reads",
+    );
+    // The initial ZP scan already rejects stale bodies. Use the ordinary
+    // standalone path to exercise the selector's own identity check.
+    check(
+        &leaf.replace("asl a", "lsr a"),
+        "",
+        &Mir6502Config {
+            enable_small_leaf_inlining: false,
+            ..Mir6502Config::optimized()
+        },
+        "generic",
+        "stale-machine-review",
+    );
+    run(leaf, "target=@Scale", "generic", "alternate-entry");
+}
+
+#[test]
+fn standalone_default_schedules_only_eligible_balanced_requests() {
+    use actionc::compiler::OptimizationGoal;
+
+    if option_env!("ACTIONC_MIR6502_SELECTION").is_some()
+        || option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") == Some("1")
+    {
+        return;
+    }
+    let input = nir(
+        "BYTE src=$600,dst=$601
+         PROC Store(BYTE value) dst=value+1 RETURN
+         PROC Main() Store(src) RETURN",
+    );
+    let check = |program: &actionc::nir::NirProgram, config: &Mir6502Config, expected: &str| {
+        let mut trace = Mir6502Trace::default();
+        mir6502::generate_output_with_trace(program, 0x3000, config, Runtime::Standalone, &mut trace)
+            .unwrap();
+        let manifest = trace.manifest();
+        assert_eq!(manifest["selection_policy"], expected);
+        let work = &manifest["work"];
+        if expected == "CalleeFirst" {
+            assert_eq!(work["materializations"], 1);
+            assert_eq!(work["zp_verified_images"], 1);
+            assert!(work["routines_lowered"].as_u64().unwrap() > 0);
+            assert_eq!(work["callee_first_publications"], work["routines_lowered"]);
+        } else {
+            assert!(work["callee_first_publications"].is_null());
+        }
+    };
+    let mut config = Mir6502Config::optimized();
+    check(&input, &config, "CalleeFirst");
+    check(&nir("PROC Main() RETURN"), &config, "Established");
+    for goal in [OptimizationGoal::Size, OptimizationGoal::Speed] {
+        config.optimization_goal = goal;
+        check(&input, &config, "Established");
+    }
+    config.optimization_goal = OptimizationGoal::Balanced;
+    config.enable_small_leaf_inlining = false;
+    check(&input, &config, "Established");
+}
+
+#[test]
+fn standalone_work_is_independent_of_trace_detail() {
+    let input = nir(
+        "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN",
+    );
+    let config = Mir6502Config::optimized();
+    let runtime = Runtime::Standalone;
+    let ordinary =
+        mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime).unwrap();
+    let mut previous = None;
+    for (routines, max_bytes) in [
+        (vec![], 32 << 20),
+        (vec!["r0".into()], 32 << 20),
+        (vec![], 0),
+    ] {
+        let mut trace = Mir6502Trace::new(TraceOptions {
+            routines,
+            max_bytes,
+            ..TraceOptions::default()
+        });
+        let output =
+            mir6502::generate_output_with_trace(&input, 0x3000, &config, runtime, &mut trace)
+                .unwrap();
+        assert_eq!(ordinary, output);
+        let manifest = trace.manifest();
+        let work = &manifest["work"];
+        if let Some(expected) = previous.replace(work.clone()) {
+            assert_eq!(expected, *work);
+        }
+        let count = |key: &str| work[key].as_u64().unwrap_or_default();
+        assert!(count("materializations") > 0);
+        assert_eq!(count("form_selection_passes"), count("materializations"));
+        assert_eq!(
+            count("routines_lowered"),
+            count("prefix_hits") + count("prefix_executions")
+        );
+        assert_eq!(count("byte_encodings"), count("emission_invocations"));
+        if count("plan_layout_solves") != 0 {
+            assert_eq!(count("plan_form_passes"), count("plan_layout_solves"));
+            assert!(count("plan_layout_iterations") >= count("plan_layout_solves"));
+            assert_eq!(count("sizing_walks") + count("layout_solves"), 0);
+        } else {
+            assert_eq!(count("layout_solves"), count("emission_invocations"));
+            assert!(count("layout_iterations") >= count("layout_solves"));
+        }
+        assert_eq!(count("sizing_walks"), count("inner_emission_probes"));
+        assert!(count("code_regions_visited") > 0);
+        let events = trace.events();
+        if max_bytes == 0 {
+            assert_eq!(manifest["status"], "truncated");
+            assert!(events.is_empty());
+            continue;
+        }
+        assert_eq!(manifest["status"], "complete");
+        let mut regions = 0;
+        for event in events.iter().filter(|e| e.kind == "work") {
+            if let Some(n) = event.data["regions"].as_u64() {
+                regions += n;
+                assert!(events.iter().any(|e| {
+                    e.attempt == event.attempt
+                        && e.kind == "attempt-start"
+                        && e.data["stage"] == "emission"
+                }));
+            }
+        }
+        assert_eq!(regions, count("code_regions_visited"));
+    }
+}
+
+#[test]
 fn traced_generation_preserves_artifacts_and_captures_the_actual_final_mir() {
     let source =
         include_str!("../fixtures/runtime/checked_pointer_ranges.act").replace("\r\n", "\n");
@@ -142,6 +333,15 @@ fn sessions_are_isolated_and_failures_and_truncation_are_explicit() {
     assert!(full.manifest()["final_snapshot"].is_null());
 }
 
+// These tests inspect the costs and decisions of linked trials. The standard
+// standalone -O2 scheduler makes those decisions before lowering.
+fn linked_trial_config(runtime: Runtime) -> Mir6502Config {
+    Mir6502Config {
+        enable_placement_consolidation: runtime != Runtime::Standalone,
+        ..Mir6502Config::optimized()
+    }
+}
+
 #[test]
 fn shared_measurements_count_real_emissions_and_preserve_selection() {
     let source = include_str!("../fixtures/runtime/word_load_sharing.act").replace("\r\n", "\n");
@@ -150,7 +350,7 @@ fn shared_measurements_count_real_emissions_and_preserve_selection() {
         (Runtime::Standalone, source.replace('\n', "\r\n")),
     ] {
         let input = nir(&text);
-        let config = Mir6502Config::optimized();
+        let config = linked_trial_config(runtime);
         let plain =
             mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime)
                 .unwrap();
@@ -195,13 +395,22 @@ fn shared_measurements_count_real_emissions_and_preserve_selection() {
             if let Some(decision) = events.iter().find(|e| {
                 e.attempt == attempt && e.kind == "selection" && e.data["outcome"] == "accepted"
             }) {
-                // The selected input arrives measured. Emit the intact proposal
-                // once and rebuild both physical views from their own references.
-                let count = emissions
-                    .iter()
-                    .filter(|(id, _)| start < *id && *id < decision.id)
-                    .count();
-                assert_eq!(count, 1);
+                // The selected input arrives measured. Pricing the proposal
+                // can reuse a linked plan without solving the layout again.
+                let count = |site: &str| {
+                    events
+                        .iter()
+                        .filter(|e| {
+                            start < e.id && e.id < decision.id
+                                && e.kind == "work" && e.data["site"] == site
+                        })
+                        .count()
+                };
+                assert_eq!(count("layout_solves") + count("selector_plan_measurements"), 1);
+                assert_eq!(
+                    count("layout_solves") + count("plan_layout_solves") + count("plan_reuses"),
+                    1
+                );
                 compared += 1;
             }
         }
@@ -1193,7 +1402,7 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
           IF Pick(raw)=Color.Red THEN result=5 FI
         RETURN";
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let config = Mir6502Config::optimized();
+        let config = linked_trial_config(runtime);
         let mut reference = None;
         for text in [source.to_owned(), source.replace('\n', "\r\n")] {
             let input = nir(&text);
@@ -1227,18 +1436,27 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
                     .filter(move |e| e.kind == kind && e.attempt == expansion.attempt)
             };
             let costs: Vec<_> = related("inline-path-cost").collect();
-            assert_eq!(costs.len(), 2);
+            // The trace includes the two unaffected returns as well as both
+            // exits from the expanded site.
+            assert_eq!(costs.iter().filter(|e| e.data["sites"] == 1).count(), 2);
+            assert_eq!(costs.iter().filter(|e| e.data["sites"] == 0).count(), 2);
             for cost in costs {
                 let d = &cost.data;
-                assert_eq!(d["required"], 4);
-                assert!(d["saved"].as_i64().unwrap() >= 4);
+                let required = 4 * d["sites"].as_i64().unwrap();
+                assert_eq!(d["required"], required);
+                assert_eq!(d["penalty"], 0);
+                assert_eq!(d["proof"], "independent");
+                assert!(d["saved"].as_i64().unwrap() >= required);
+                assert_eq!(d["saved"], d["independent"]);
                 assert_eq!(
-                    d["old_min"].as_i64().unwrap()
-                        - d["new_max"].as_i64().unwrap()
-                        - d["penalty"].as_i64().unwrap(),
-                    d["saved"].as_i64().unwrap()
+                    d["old_min"].as_i64().unwrap() - d["new_max"].as_i64().unwrap(),
+                    d["independent"].as_i64().unwrap()
                 );
             }
+            assert_eq!(
+                related("inline-layout").next().unwrap().data["branch_timing"],
+                "untaken-2-taken-3"
+            );
             assert_eq!(related("inline-layout").count(), 1);
             assert_eq!(
                 related("inline-selection").next().unwrap().data["outcome"],
@@ -1269,7 +1487,7 @@ fn direct_exit_trials_obey_existing_switches_and_linked_budgets() {
                 enable_peepholes: peepholes,
                 enable_boolean_returns: boolean,
                 optimization_goal: goal,
-                ..Mir6502Config::optimized()
+                ..linked_trial_config(runtime)
             };
             let mut session = Mir6502Trace::default();
             let output =

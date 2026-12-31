@@ -143,7 +143,7 @@ fn write_source(temp: &TestDir, name: &str, source: &str) -> PathBuf {
     path
 }
 
-fn baseline_object(path: &Path, mode: CompileMode) -> Vec<u8> {
+fn cartridge_baseline_object(path: &Path, mode: CompileMode) -> Vec<u8> {
     let loaded = load_program_with_expanded_source(path).expect("load baseline program");
     let model = analyze(&loaded.program).expect("analyze baseline program");
     let output = match mode {
@@ -171,11 +171,28 @@ fn baseline_object(path: &Path, mode: CompileMode) -> Vec<u8> {
 }
 
 #[test]
+fn compiler_options_default_to_standalone() {
+    let source = hello_world();
+    for options in [
+        CompileOptions::default(),
+        CompileOptions::for_mode(CompileMode::Compatibility),
+        CompileOptions::for_mode(CompileMode::Optimized),
+        CompileOptions::for_mode(CompileMode::Mir6502),
+    ] {
+        assert_eq!(options.runtime(), Runtime::Standalone);
+        let implicit = compile_file(&source, &options).unwrap();
+        let explicit = compile_file(&source, &options.with_runtime(Runtime::Standalone)).unwrap();
+        assert_eq!(implicit.runtime(), Runtime::Standalone);
+        assert_eq!(implicit, explicit);
+    }
+}
+
+#[test]
 fn compatibility_api_matches_the_existing_classic_pipeline() {
     let source = hello_world();
     let compiled = compile_file(
         &source,
-        &CompileOptions::for_mode(CompileMode::Compatibility),
+        &CompileOptions::for_mode(CompileMode::Compatibility).with_runtime(Runtime::ActionCart),
     )
     .expect("compile through reusable API");
 
@@ -283,7 +300,7 @@ fn compiled_program_formats_a_mads_compatible_source_listing() {
 
     let listing = compiled.source_listing();
     assert!(listing.contains("; ===== PROC Main"));
-    assert!(listing.contains("JSR.A $A46C"));
+    assert!(listing.contains("JSR.A proc_resident_PrintE"));
     assert!(listing.contains("| PrintE(\"Hello, world!\")"));
     assert!(listing.contains("ORG $02E2\n        DTA A(proc_Main)"));
 }
@@ -492,10 +509,14 @@ fn all_public_modes_match_the_existing_pipelines() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
-        let compiled = compile_file(&source, &CompileOptions::for_mode(mode))
+        let options = CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart);
+        let compiled = compile_file(&source, &options)
             .unwrap_or_else(|error| panic!("compile {mode:?} through reusable API: {error}"));
 
-        assert_eq!(compiled.object_bytes(), baseline_object(&source, mode));
+        assert_eq!(
+            compiled.object_bytes(),
+            cartridge_baseline_object(&source, mode)
+        );
     }
 }
 
@@ -541,8 +562,11 @@ fn standalone_sys_warning_is_structured_and_backend_independent() {
         assert_eq!(compiled.warnings(), expected, "{mode:?}");
     }
 
-    let cart = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized))
-        .expect("compile cart SYS program");
+    let cart = compile_file(
+        &source,
+        &CompileOptions::for_mode(CompileMode::Optimized).with_runtime(Runtime::ActionCart),
+    )
+    .expect("compile cart SYS program");
     assert!(cart.warnings().is_empty());
 
     let helper_only = write_source(
@@ -591,7 +615,11 @@ fn standalone_arithmetic_fault_records_the_error_runtime_dependency() {
             }],
             "{mode:?}"
         );
-        let cart = compile_file(&source, &CompileOptions::for_mode(mode)).unwrap();
+        let cart = compile_file(
+            &source,
+            &CompileOptions::for_mode(mode).with_runtime(Runtime::ActionCart),
+        )
+        .unwrap();
         assert!(cart.warnings().is_empty(), "{mode:?}");
     }
 }
@@ -769,23 +797,13 @@ fn source_annotations_fill_defaults_but_do_not_override_an_explicit_mode() {
     let source = write_source(
         &temp,
         "annotated.act",
-        ";@actionc profile modern\n;@actionc backend mir6502\nPROC Main()\nRETURN\n",
+        ";@actionc backend classic\nPROC Main() PrintE(\"classic\") RETURN\n",
     );
-
-    let implicit = compile_file(&source, &CompileOptions::default()).expect("compile annotations");
-    let explicit_mir = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502))
-        .expect("compile explicit MIR6502");
-    assert_eq!(implicit.object_bytes(), explicit_mir.object_bytes());
-
-    let explicit_compatibility = compile_file(
-        &source,
-        &CompileOptions::for_mode(CompileMode::Compatibility),
-    )
-    .expect("compile explicit compatibility");
-    assert_eq!(
-        explicit_compatibility.object_bytes(),
-        baseline_object(&source, CompileMode::Compatibility)
-    );
+    let implicit = compile_file(&source, &CompileOptions::default()).unwrap();
+    let classic = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized)).unwrap();
+    let mir = compile_file(&source, &CompileOptions::for_mode(CompileMode::Mir6502)).unwrap();
+    assert_eq!(implicit, classic);
+    assert_ne!(implicit.object_bytes(), mir.object_bytes());
 }
 
 #[test]
@@ -1173,37 +1191,29 @@ fn include_diagnostics_keep_the_included_path() {
 #[test]
 fn repeated_and_concurrent_compilations_are_independent() {
     let source = hello_world();
-    let first = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized))
-        .expect("first repeated compilation");
-    let second = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized))
-        .expect("second repeated compilation");
-    assert_eq!(first.object_bytes(), second.object_bytes());
+    let compile = |mode| {
+        compile_file(&source, &CompileOptions::for_mode(mode))
+            .unwrap_or_else(|error| panic!("compile {mode:?}: {error}"))
+    };
+    let serial = [
+        CompileMode::Compatibility,
+        CompileMode::Optimized,
+        CompileMode::Mir6502,
+    ]
+    .map(|mode| {
+        let expected = compile(mode);
+        assert_eq!(compile(mode), expected, "repeated {mode:?}");
+        (mode, expected)
+    });
 
+    let start = std::sync::Barrier::new(serial.len());
     std::thread::scope(|scope| {
-        let jobs = [
-            CompileMode::Compatibility,
-            CompileMode::Optimized,
-            CompileMode::Mir6502,
-        ]
-        .map(|mode| {
-            let source = source.clone();
+        let start = &start;
+        for (mode, expected) in serial {
             scope.spawn(move || {
-                compile_file(&source, &CompileOptions::for_mode(mode))
-                    .unwrap_or_else(|error| panic!("concurrent {mode:?} compilation: {error}"))
-                    .object_bytes()
-                    .to_vec()
-            })
-        });
-
-        for (job, mode) in jobs.into_iter().zip([
-            CompileMode::Compatibility,
-            CompileMode::Optimized,
-            CompileMode::Mir6502,
-        ]) {
-            assert_eq!(
-                job.join().expect("join compilation"),
-                baseline_object(&source, mode)
-            );
+                start.wait();
+                assert_eq!(compile(mode), expected, "concurrent {mode:?}");
+            });
         }
     });
 }
@@ -1278,6 +1288,53 @@ RETURN";
         errors
             .to_string()
             .contains("CASE requires the modern profile"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn typed_error_propagation_requires_the_resolved_mir6502_backend() {
+    let dir = TestDir::new();
+    let path = write_source(
+        &dir,
+        "checked.act",
+        ";@actionc backend classic\nPROC Main()\n  ON BYTE(e) RETURN\nRETURN\n",
+    );
+    for options in [
+        CompileOptions::default(),
+        CompileOptions::for_mode(CompileMode::Optimized),
+        CompileOptions::for_mode(CompileMode::Compatibility),
+    ] {
+        let error = compile_file(&path, &options.with_runtime(Runtime::Standalone)).unwrap_err();
+        assert!(
+            error.diagnostics().iter().any(|diagnostic| {
+                diagnostic.message.contains("requires modern Atari MIR6502")
+                    && matches!(
+                        diagnostic.site,
+                        DiagnosticSite::Source {
+                            line: 3,
+                            column: 3,
+                            ..
+                        }
+                    )
+            }),
+            "{error:?}"
+        );
+    }
+    compile_file(
+        &path,
+        &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
+    )
+    .unwrap();
+    let emit = std::process::Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+        .args(["--emit-code", "--runtime", "standalone"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(!emit.status.success());
+    let errors = String::from_utf8_lossy(&emit.stderr);
+    assert!(
+        errors.contains(":3:3: typed error propagation requires modern Atari MIR6502"),
         "{errors}"
     );
 }

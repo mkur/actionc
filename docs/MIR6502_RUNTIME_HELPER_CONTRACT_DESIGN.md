@@ -419,6 +419,14 @@ generic call has a descriptor. Listing metadata identifies inline frames.
   direct entries and their callers together when a return reservation or
   private home blocks the shared proof. A failed proof leaves the staged
   forms available before the single linked trial.
+* A [reviewed assembly entry](ACTIONC_ANNOTATIONS.md#reviewing-an-assembly-entry-for-zero-page-homes)
+  can participate when its body, ABI and dependencies still match and
+  either `entry-reads abi` or `reads-only` bounds its reads. The
+  [capture check](../src/mir6502/sargs/proof.rs) retains the routine's
+  explicit operands, declared ranges and argument buffers as observations.
+  Alternate entries, unresolved read buffers and possible reads of the
+  removed stack writes prevent specialization. A possible read of an
+  incoming staging byte can still allow a staged copy.
 * Preserve X and reproduce Y = `$FF`, N set and Z clear. Loop and unrolled
   forms also preserve the final A. Decline direct stores when A is live.
   Restore live carry with `CLC` and live overflow with `CLV`. A valid
@@ -441,6 +449,16 @@ budget. Include the worst possible branch page crossing on each taken
 iteration. Each changed entry must beat the generic minimum of
 `79 + 15 × byte_count` cycles. Measure at most one proposal for each input
 and require a strictly smaller linked load file.
+
+On the standalone path with initial zero-page placement, the
+[regional linker](../src/mir6502/emit/plan/linked/regional.rs) can retire
+the private `SArgs` binding, its routine and its single machine block
+together. The helper must own no storage slots. All other bindings and
+machine blocks must match the original inventory in order. The linker
+subtracts the helper's width once, reselects changed entries and resolves
+addresses again. The selector keeps the revised link only after the size
+and preservation checks pass. Both outcomes reuse the original layout
+solve and encode only the winner.
 
 #### Evidence required before enabling specialization
 

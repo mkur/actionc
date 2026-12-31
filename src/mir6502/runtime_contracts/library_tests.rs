@@ -1114,6 +1114,32 @@ fn source_home_analysis_composes_plot_through_native_wrappers() {
 }
 
 #[test]
+fn standalone_callee_first_checks_the_vector_through_nested_cio_calls() {
+    use crate::codegen::CodegenSymbolScope;
+    use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
+    use crate::runtime::Runtime;
+
+    for (patch, resident) in [("", true), ("vector=replacement", false)] {
+        let nir = checked_nir(&format!(
+            "BYTE hits=$E0 CARD vector=$000A, result=$0680, replacement=$0682
+             PROC Handler() hits==+1 RETURN
+             PROC Send() PutD(1,65) RETURN
+             PROC Forward() Send() RETURN
+             CARD FUNC Across(CARD keep) Forward() RETURN(keep+1)
+             PROC Main() vector=@Handler {patch} result=Across($1234) RETURN"
+        ));
+        let output = generate_output_with_config_and_runtime(
+            &nir, 0x3000, &Mir6502Config::optimized(), Runtime::Standalone,
+        ).unwrap();
+        let keep = output.map.storage_symbols.iter().find(|symbol| {
+            symbol.name == "keep" && symbol.scope == CodegenSymbolScope::Routine("Across".into())
+        }).unwrap();
+        assert_eq!(keep.address < 0xff, resident, "{patch}: {keep:?}");
+        assert!(!(keep.address..=keep.address + 1).contains(&0xe0));
+    }
+}
+
+#[test]
 fn nested_sys_contracts_preserve_only_disjoint_homes() {
     use crate::codegen::CodegenSymbolScope;
     use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
@@ -1983,7 +2009,8 @@ fn a_live_byte_can_use_zero_page_across_reviewed_atari_io() {
             ("", "number=InputC()", false, false),
             (install.as_str(), "number=InputCD(3)", false, true),
             ("", "Print($0080)", true, false),
-            ("", "Print($3000)", true, false),
+            // Only a move has a prior inline address in the printed range.
+            ("", "Print($3000)", true, runtime == Runtime::Standalone),
             ("vec=replacement", "PutE()", true, false),
         ] {
             let src = format!(
@@ -1997,29 +2024,29 @@ fn a_live_byte_can_use_zero_page_across_reviewed_atari_io() {
                 initial_error_handler_exits: initial_exits,
                 ..Mir6502Config::optimized()
             };
-            let output = generate_output_with_config_and_runtime(
-                &checked_nir(&src),
-                0x3000,
-                &config,
-                runtime,
-            )
-            .unwrap();
-            let keep = output
-                .map
-                .storage_symbols
-                .iter()
-                .find(|s| {
+            let nir = checked_nir(&src);
+            let output = generate_output_with_config_and_runtime(&nir, 0x3000, &config, runtime)
+                .unwrap();
+            let keep_address = |out: &crate::codegen::CodegenOutput| {
+                out.map.storage_symbols.iter().find(|s| {
                     s.name == "keep"
                         && s.scope == crate::codegen::CodegenSymbolScope::Routine("Across".into())
-                })
-                .unwrap();
+                }).unwrap().address
+            };
+            let keep = keep_address(&output);
             assert_eq!(
-                keep.address < 256,
+                keep < 256,
                 safe,
-                "{runtime:?} {setup} {call} {initial_exits}: {keep:?}"
+                "{runtime:?} {setup} {call} {initial_exits}: ${keep:04X}"
             );
             if !setup.is_empty() && safe {
-                assert!(![0xe0, 0xe1].contains(&keep.address));
+                assert!(![0xe0, 0xe1].contains(&keep));
+            }
+            if call == "Print($3000)" && runtime == Runtime::Standalone {
+                let trace = crate::mir6502::trace::Trace::disabled().output_request(runtime, false);
+                let moved = crate::mir6502::generate_request(&nir, 0x3000, &config, runtime, &trace)
+                    .unwrap();
+                assert!(keep_address(&moved) >= 256);
             }
         }
     }
@@ -2205,7 +2232,7 @@ fn native_numeric_io_composes_the_current_converter_and_cio_calls() {
                         continue;
                     }
                     let site = MirSite::Op { block: block.id, op_index };
-                    let writes = native_io_return_writes(&program, main, site, op, Some(0x3000));
+                    let writes = native_io_return_writes(&program, main, site, op, Some(0x3000), None);
                     let name = &binding.interface.name;
                     if writes.is_some() {
                         assert!(residence.home_writes_at(main, site, op).is_ok(), "{runtime:?} {name}");
@@ -2215,7 +2242,7 @@ fn native_numeric_io_composes_the_current_converter_and_cio_calls() {
                         let converter = changed.routines.iter_mut()
                             .find(|routine| routine.name.ends_with("::SysStrR")).unwrap();
                         converter.blocks.clear();
-                        assert!(native_io_return_writes(&changed, main, site, op, Some(0x3000)).is_none());
+                        assert!(native_io_return_writes(&changed, main, site, op, Some(0x3000), None).is_none());
                     }
                     if matches!(name.as_str(), "SYS.InputR" | "SYS.InputRD")
                         && let Some(MirKnownMemoryWrites::Pointee { numeric, .. }) = &writes

@@ -637,7 +637,7 @@ pub(super) fn improve(
 ) -> MirPeepholeStats {
     let mut prepared = crate::mir6502::preparation::PreparedProgram::new(emitted.clone(), None);
     let result = improve_traced(&crate::mir6502::selection::Driver::default(), forwarded, &mut prepared, discovery, config, origin, runtime, &crate::mir6502::trace::Trace::disabled());
-    *emitted = prepared.program;
+    *emitted = prepared.into_program();
     result
 }
 
@@ -780,7 +780,7 @@ fn elide_homes(
     origin: u16,
     runtime: crate::runtime::Runtime,
 ) -> Option<(MirProgram, MirProgram, BTreeSet<(RoutineId, LocalId)>)> {
-    elide_homes_traced(&crate::mir6502::selection::Driver::default(), stores, &crate::mir6502::preparation::PreparedProgram::new(emitted.clone(), None), candidates, protected, config, origin, runtime, &crate::mir6502::trace::Trace::disabled()).map(|(p, q, ids)| (p, q.program, ids))
+    elide_homes_traced(&crate::mir6502::selection::Driver::default(), stores, &crate::mir6502::preparation::PreparedProgram::new(emitted.clone(), None), candidates, protected, config, origin, runtime, &crate::mir6502::trace::Trace::disabled()).map(|(p, q, ids)| (p, q.into_program(), ids))
 }
 
 fn elide_homes_traced(

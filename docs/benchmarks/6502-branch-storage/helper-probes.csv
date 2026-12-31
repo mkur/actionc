@@ -1,0 +1,23 @@
+statement,helper,admission,code,storage,net
+out=a*b,mulb,unqualified operation expansion,4,2,6
+out=w*v,mul,unqualified operation expansion,4,2,6
+out=w LSH b,lsh,unqualified operation expansion,4,2,6
+out=w RSH b,rsh,unqualified operation expansion,4,2,6
+out=w RSH 5,rsh,unqualified operation expansion,4,2,6
+s=x/y,div,unsupported operation effects,4,2,6
+s=x MOD y,mod,unsupported operation effects,4,2,6
+out=w/v,udiv,unsupported operation effects,4,2,6
+out=w MOD v,umod,unsupported operation effects,4,2,6
+out=a/b,div-u8,unsupported operation effects,4,2,6
+out=a MOD b,mod-u8,unsupported operation effects,4,2,6
+out=w/b,div-u16-u8,unsupported operation effects,4,2,6
+out=w MOD b,mod-u16-u8,unsupported operation effects,4,2,6
+wide=m*n,mul32,unsupported or stale helper invocation,4,2,6
+wide=m LSH b,lsh32,unsupported or stale helper invocation,4,2,6
+wide=m RSH b,rsh32,unsupported or stale helper invocation,4,2,6
+big=u/t,div-i32,unsupported or stale helper invocation,4,2,6
+big=u MOD t,mod-i32,unsupported or stale helper invocation,4,2,6
+wide=m/n,div-u32,unsupported or stale helper invocation,4,2,6
+wide=m MOD n,mod-u32,unsupported or stale helper invocation,4,2,6
+out=w RSH 2,none,accepted,0,0,0
+out=w/8,none,unsupported operation effects,0,0,0

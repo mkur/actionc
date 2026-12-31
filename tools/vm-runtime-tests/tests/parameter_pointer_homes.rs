@@ -450,6 +450,20 @@ fn assert_word_placement(
 
 #[test]
 fn optimized_homes_preserve_reverse_pointer_copy_order_and_result() {
+    check_reverse_pointer_copy(Runtime::ActionCart, true);
+}
+
+#[test]
+fn reverse_pointer_copy_placement_standalone() {
+    check_reverse_pointer_copy(Runtime::Standalone, true);
+}
+
+#[test]
+fn standalone_semantics_reverse_pointer_copy() {
+    check_reverse_pointer_copy(Runtime::Standalone, false);
+}
+
+fn check_reverse_pointer_copy(runtime: Runtime, check_placement: bool) {
     let source = "BYTE POINTER destination=$0680,source=$0682
 CARD result=$0684
 PROC CopyBytes(BYTE POINTER dst,src BYTE n)
@@ -462,26 +476,26 @@ CARD FUNC AppendBytes(BYTE POINTER dst,src)
   CopyBytes(dst+dst^+1,src+1,src^)
 RETURN(dst+dst^+1)
 PROC Main() result=AppendBytes(destination,source) RETURN";
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        for homes in [false, true] {
-            let output = compile(source, runtime, 0x3000, homes);
+    for homes in [false, true] {
+        let output = compile(source, runtime, 0x3000, homes);
+        if check_placement {
             assert_word_placement(&output, "CopyBytes", "src", homes);
-            let dst = BUFFER_START + 1;
-            // Disjoint buffers, an overlapping shift one byte to the right across $70FF, and an empty copy.
-            for (src, prefix_len, count) in [(0x7102, 1u8, 3u8), (0x70fd, 3, 3), (0x7102, 3, 0)] {
-                let mut initial = [0xa5; 16];
-                initial[1] = prefix_len;
-                let offset = usize::from(src - BUFFER_START);
-                let data = [0x31, 0x82, 0xf4];
-                initial[offset] = count;
-                initial[offset + 1..offset + 4].copy_from_slice(&data);
-                let first = dst + u16::from(prefix_len) + 1;
-                let writes: Vec<_> = (0..count)
-                    .rev()
-                    .map(|i| (first + u16::from(i), data[usize::from(i)]))
-                    .collect();
-                assert_buffer_call(&output, runtime, [dst, src], &initial, &writes, first);
-            }
+        }
+        let dst = BUFFER_START + 1;
+        // Disjoint buffers, an overlapping shift one byte to the right across $70FF, and an empty copy.
+        for (src, prefix_len, count) in [(0x7102, 1u8, 3u8), (0x70fd, 3, 3), (0x7102, 3, 0)] {
+            let mut initial = [0xa5; 16];
+            initial[1] = prefix_len;
+            let offset = usize::from(src - BUFFER_START);
+            let data = [0x31, 0x82, 0xf4];
+            initial[offset] = count;
+            initial[offset + 1..offset + 4].copy_from_slice(&data);
+            let first = dst + u16::from(prefix_len) + 1;
+            let writes: Vec<_> = (0..count)
+                .rev()
+                .map(|i| (first + u16::from(i), data[usize::from(i)]))
+                .collect();
+            assert_buffer_call(&output, runtime, [dst, src], &initial, &writes, first);
         }
     }
 }

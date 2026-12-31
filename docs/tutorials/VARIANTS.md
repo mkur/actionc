@@ -264,6 +264,75 @@ Use a record payload to contain an inline array. Typed pointers into explicitly
 managed memory are available, but validation does not make arbitrary pointers
 safe.
 
+## Returning early with a checked result
+
+Modern Atari MIR6502 accepts `?` on an ordinary variant with exactly two
+alternatives, `OK` and `FAILED`. The latter carries one error. The names
+are case insensitive. Declaration order and field names are immaterial.
+The classic backend supports explicit `CASE` for these results.
+
+The buffered reader in [ATARI.CIO](../../embedded/modules/atari/cio.act)
+can read a big-endian word one byte at a time.
+
+```action
+CIO.ReadValue<CARD> FUNC ReadLength(CIO.Reader POINTER input)
+  LET high=CIO.NextByte(input)?
+  LET low=CIO.NextByte(input)?
+RETURN(CIO.ReadValue<CARD>.OK((CARD(high) LSH 8)%low))
+```
+
+Each `?` evaluates its operand once. `OK(value)` supplies a snapshot.
+On the first failure, `ReadLength` returns its own `FAILED` immediately.
+The two result types carry different success values and exactly the same
+error type, `CIO.ReadError`. This is also why a read of byte `$88` can
+succeed even though CIO uses status `$88` for end of file.
+
+A procedure needs a handler. The following routine prints a device status
+or reports a short file. It borrows the reader from its caller.
+
+```action
+PROC PrintLength(CIO.Reader POINTER input)
+  ON CIO.ReadError(e)
+    CASE e OF
+      WHEN CIO.ReadError.END_OF_FILE THEN
+        SYS.PrintE("Short file")
+        RETURN
+      WHEN CIO.ReadError.FAILED(status) THEN
+        SYS.PrintBE(status)
+        RETURN
+    ESAC
+
+  CIO.SkipExact(input,2)?
+  SYS.PrintCE(ReadLength(input)?)
+RETURN
+```
+
+Use both routines in a module with `USE ATARI.CIO` and `USE SYS`.
+`SkipExact` and `ReadExact` return `CIO.ReadStatus` with an empty `OK`.
+Check them as statements. A value-producing check needs a value context.
+`SkipBytes` returns a flag and `BGet` has three outcomes. Neither accepts
+`?`. Use an explicit `CASE` to recover locally or inspect a partial count.
+
+Declare one `ON` per error type after declarations and initial constructor
+imports. A matching handler takes priority over forwarding. It sees an
+immutable error and the names visible at the declaration. Initialize any
+local it reads before every check that could enter it. All paths must
+return from this routine. Use `CASE` inside a handler for another
+fallible operation. Nested handlers and checks inside handlers are errors.
+
+Checks work in evaluated expressions, including a selected arm, a guard,
+an index or a call argument. A failed check skips subsequent work and the
+pending assignment. Earlier effects remain visible, including bytes copied
+by a short read. A checked value cannot be assigned to or addressed.
+Constants, static initializers and `SIZEOF` operands cannot perform checks.
+An invalid active tag still raises Atari `Error(105)`.
+
+Keep cleanup in the routine that owns the resource. The
+[Koala reader](../../samples/graphics/koala/koala.act) saves the decode
+result, closes the file, then reports any decode error before considering
+a close error. See the [complete score example](../../manual/chapters/17-generics.md#returning-early-on-a-failed-read)
+and the [MIR6502 measurements](../Action_2027/TYPED_ERROR_PROPAGATION_RESULTS.md).
+
 ## Storage and copies
 
 Independent variant objects must not partially overlap. Typed whole-value copies
@@ -290,7 +359,7 @@ cargo run --bin actionc -- --mode mir6502 --runtime standalone \
 | Compilation mode | ADT support |
 | --- | --- |
 | Modern classic (`--mode optimized`), cart or standalone | Construct, copy, LET, direct/typed-indirect value calls, generics, nested patterns and guards, including LONGINT/LONGCARD payload operations |
-| Modern MIR6502, cart or standalone | Same common subset, including LONGINT/LONGCARD payload operations |
+| Modern MIR6502, cart or standalone | Common subset plus checked results with `?` and `ON` |
 | Native 68k / 65816 | Typed SemIR/NIR, layout and ABI/frame canaries; executable variants remain blocked on native Error adapters |
 | Compatibility / original cartridge compiler | New ADT syntax is not supported; selecting the cartridge **runtime** is a separate choice |
 

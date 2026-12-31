@@ -88,16 +88,19 @@ dependency walks include these expression-local preparations. NIR sees only
 resolved storage, byte-offset tests and ordinary dispatch; no constructor name,
 pattern or source scope becomes executable. Exhaustive source matches need no
 ELSE, but invalid tags retain terminal fault paths with no edge to the result
-join. Flat matching may fuse outer validation into dispatch; inline nested
-variants remain deeply validated before tests, binders, guards or user ELSE.
+join. Flat matching may fuse outer validation into dispatch. Establish
+active nested validity before payload tests, binders, guards or user ELSE.
+The [nested dispatch](VARIANT_CASE_VALIDATION.md#dispatch-for-nested-variants)
+allows an outer tag branch to select which fields require checks.
 Comparison results are converted from NIR Bool to the source BYTE representation
 before joining, preserving the verifier's exact edge-type contract.
 
 Joining a selection does not relax ordering barriers or add alias facts.
 Captured destinations, earlier operands and argument values remain live across
 guard/result calls. Unused joins may disappear only while preserving required
-effects. Known constructor tags may remove dispatch and terminal validation
-only under the existing storage/validity proofs; unknown tags retain validation.
+effects. Proving validity can remove a redundant check even when the
+constructor remains unknown. Resolving a particular arm additionally
+requires evidence for its constructor and any pattern tests or guards.
 MIR6502 chooses edge copies and register placement from verified NIR alone.
 See the [measured statement/value comparison](Action_2027/IF_CASE_EXPRESSIONS_CODEGEN_AUDIT.md)
 for the current cost of these ordinary joins.
@@ -150,6 +153,17 @@ executable types. Existing record copies still lower to ordinary address
 computation and overlap-safe `CopyBytes`; aggregate scalar loads/stores remain
 rejected. No variant construction or pattern operations are
 introduced by this identity migration.
+
+### Checked expression boundaries
+
+SemIR owns typed result checks and handler selection. A SemIR `Prepared`
+expression contains executable preparation and one typed value. NIR lowers
+the preparation in the current block and evaluates the value only on the
+continuing path. A return or invalid-tag fault supplies no join argument.
+The ordinary typed places, copies, tag comparisons and branches preserve
+active-payload validation. There is no executable handler name, source
+operator, implicit error register or additional MIR call convention.
+See [checked results](SEMANTIC_INVARIANTS.md#checked-results-and-local-error-handlers).
 
 ### Aggregate call boundaries
 
@@ -1620,26 +1634,32 @@ verified optimizer fixed point. Target consumers decide return placement and
 inlining from the resulting CFG. See the
 [selection return measurements](Action_2027/IF_CASE_EXPRESSIONS_CODEGEN_AUDIT.md#return-forwarding-follow-up).
 
-Private aggregate captures also admit exact U8 subregion constants. A verified,
-nonvolatile executable byte store establishes a fact at an ordinary local ID
-and byte offset; overlapping writes invalidate it using their complete width.
-Loads may use that typed constant when every reachable incoming CFG path
-agrees. Entry has no byte facts, and backedges cannot bootstrap initialization. Bounds, backing, identity domain
-and address-use proofs come from the aggregate region analysis. The capture
+Private aggregate captures also admit U8 intervals at exact byte offsets.
+A literal byte store establishes a singleton. Successful comparisons can
+narrow the range of an unchanged byte. Overlapping writes invalidate
+facts using their complete width. Loads may use a typed constant when
+every reachable incoming CFG path agrees on its exact value. Entry has
+no byte facts, and backedges cannot bootstrap initialization. Bounds,
+backing, identity domain and address-use proofs come from the aggregate
+region analysis. The capture
 marker and static initializers establish no value facts. Globals, aliases and
 exposed homes are excluded. Calls (including pure calls), machine/REAL effects,
 potentially faulting arithmetic, volatile access and unknown/absolute memory
 access clear these memory facts. Already captured SSA constants remain valid.
+A [direct return proof](#reusing-variant-validity) may supply new facts
+for an eligible result capture after the call.
 Exact nonvolatile disjoint copies and exact self-copies transfer known source
 bytes from their input state, after invalidating the destination range. Partial
 overlap declines propagation but still invalidates overwritten cells. Snapshots
 keep their own facts after source mutation. The copy operation remains unless
 aggregate forwarding independently proves it redundant. Candidate closure is
 limited to 4,096 cells and 65,536 copy probes per routine; exhaustion leaves that
-routine unchanged by the byte pass. Aggregate extents are never enumerated.
+routine unchanged by the byte pass. Call results have a separate allowance
+of 4,096 imported byte facts per routine. An over-budget call remains
+a barrier with an unknown result. Aggregate extents are never enumerated.
 This is a NIR byte proof, independent of source constructors or field names.
-Programs with captures stabilize aggregate forwarding, byte and scalar storage
-propagation, dead-home cleanup and value/CFG cleanup together. The round budget
+Programs with captures stabilize byte propagation, aggregate forwarding,
+scalar storage propagation, dead-home cleanup and value/CFG cleanup together. The round budget
 is the initial operation, block and local count plus one. This dependent group
 runs before and after scalar promotion; promotion itself runs once. Programs
 without captures retain the previous scalar schedule. Each group component
@@ -1695,15 +1715,16 @@ produce no zeroing operations or scratch locals; singleton gaps use a store,
 and larger gaps retain an ordinary SIZE-indexed loop over that exact range.
 This reuses the typed aggregate/loop boundary rather than adding variant-aware
 NIR or target-specific constructor passes.
-Standalone validation of contiguous valid tags without inline nested variants
+Separate validation of contiguous valid tags without inline nested variants
 uses one existing CASE interval. For matching those values, shared SemIR folds
 validation into constructor dispatch and a final unmatched InvalidVariantTag arm.
 Source ELSE/wildcard arms receive a valid-tag interval before their bindings,
 guards or bodies, so invalid values cannot enter user code. No separate
-preliminary validation CASE is needed. Active inline nested values retain early
-recursive validation before matching; pointers are
-never followed. A semantic zero image without a source initializer is still an
-executable native activation initializer, including one-/two-byte aggregates.
+preliminary validation CASE is needed. Simple exhaustive constructor
+matches and checked results validate active inline values on the selected
+arm. Other nested matches validate them before matching. Pointers are
+never followed. A semantic zero image without a source initializer still requires native activation
+initialization, including for one- and two-byte aggregates.
 
 MIR6502 retains the reason as `MirRuntimeHelper::Fault(RuntimeFault)`. The Atari
 adapter maps InvalidVariantTag to Error(105) and InvalidVariantOverlap to
@@ -1716,14 +1737,43 @@ MIR68K preserves typed faults and provides the bare TRAP adapter described in
 [MIR68K execution](MIR68K_EXECUTION_CONTRACT.md). MIR65816 still diagnoses native
 fault calls until its target runtime adapter exists.
 
+## Reusing variant validity
+
+The [validity rule](VARIANT_STORAGE_CONTRACT.md#variant-validity)
+uses exact byte regions of private captures. SemIR owns the meaning of a valid
+constructor, the active fields and where failure must occur. It may
+discharge those obligations during construction or emit ordinary checks.
+Only verified NIR may be optimized. At that boundary, reuse a success
+condition for the same typed value or a proved exact copy while the
+relevant bytes are unchanged. Keep only facts true on every incoming
+edge, including loop entry. A successful outer comparison alone proves
+no nested condition.
+
+[Byte analysis](../src/nir/subregion_constants.rs) interprets successful
+unsigned byte comparisons before aggregate forwarding can erase a
+snapshot. A load can refine storage only while it still denotes that byte.
+Only singleton intervals substitute for loads. Exact copies transfer
+ranges and joins take their hull. Calls clear earlier storage facts.
+[Return summaries](../src/nir/subregion_constants/returns.rs) can then
+install ranges shared by all reachable normal exits on the verified
+whole-result capture. They do not imply purity or make recursive,
+external or opaque producers trustworthy.
+
+Use stable identities, concrete types, offsets, extents and structured
+effects. A capture marker, a tag-shaped store or a callable signature
+alone supplies no validity guarantee. If the required relationship
+cannot be proved from NIR, keep the check. MIR6502 consumes the resulting
+typed control flow without consulting SemIR. No runtime validity flag,
+new executable variant operation or change to the ABI is required.
+
 ## Checked aggregate transfers
 
 Checked variant-containing value assignments receive ordered ADDRESS comparisons
 and an InvalidVariantOverlap fault for partial overlap when SemIR cannot establish
-identical/disjoint extents. Source validation dominates the single transfer;
-known self-copies retain validation but omit the transfer. CASE/call captures
-retain their value-snapshot semantics. `CopyBytes` itself stays overlap-safe: this source restriction
-does not weaken the general NIR operation or mark variant pointers no-alias.
+identical/disjoint extents. Establish source validity before the single
+transfer. Known self-copies retain any required check but omit the transfer.
+CASE and call captures retain their snapshot semantics. `CopyBytes` stays
+overlap-safe. The source restriction gives NIR no general no-alias guarantee.
 See [the storage contract](VARIANT_STORAGE_CONTRACT.md).
 
 ## Untagged aggregate views

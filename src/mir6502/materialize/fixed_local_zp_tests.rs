@@ -99,12 +99,11 @@ fn fixed_local_zp_exhaustion_keeps_optional_spills_inline() {
     let mut unreserved = mir.clone();
     unreserved.routines[0].frame.fixed_locals.clear();
     let trace = crate::mir6502::trace::Trace::disabled();
-    assert!(
-        !spills::lower_block_local_byte_spills_to_zero_page_traced(&mut unreserved, &trace)
-            .is_empty()
+    let pool = crate::mir6502::parameter_homes::Pool::shared(&mir, &trace);
+    assert!(!spills::lower_block_local_byte_spills_to_zero_page(&mut unreserved).is_empty());
+    let remaps = spills::lower_block_local_byte_spills_to_zero_page_traced(
+        &mut mir, pool.scratch.as_deref().unwrap(), &trace,
     );
-
-    let remaps = spills::lower_block_local_byte_spills_to_zero_page_traced(&mut mir, &trace);
     assert!(remaps.is_empty());
     assert_eq!(mir.routines[0].frame.spills, [spill]);
     assert!(mir.routines[0].frame.virtual_zero_page.is_empty());

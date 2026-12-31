@@ -10,7 +10,12 @@ use std::sync::Arc;
 mod abi_only;
 pub(super) mod unused;
 mod admission;
+mod direct;
+#[cfg(test)]
+pub(super) use direct::elide as replay_direct_capture;
 mod lifetimes;
+mod price;
+pub(super) mod pressure;
 pub(super) mod fixed_sharing;
 mod logical;
 mod observations;
@@ -19,6 +24,10 @@ mod locals;
 mod calls;
 mod cross_call;
 mod consolidation;
+mod inventory;
+pub(super) mod initial;
+#[cfg(test)]
+pub(super) mod early;
 pub(super) mod spills;
 mod handoff;
 #[cfg(test)]
@@ -26,6 +35,7 @@ mod mixed_tests;
 #[cfg(test)]
 mod handoff_tests;
 mod zero_page;
+pub(super) use zero_page::Pool;
 mod physical;
 mod indirect_subtraction;
 pub(super) mod persistent;
@@ -47,7 +57,32 @@ pub(super) fn unobserved_stack_page(p: &MirProgram, memory: &MirPhysicalMemory) 
 #[cfg(test)]
 pub(super) use lifetimes::verify as verify_lifetimes;
 pub(super) use lifetimes::verify_with_address_control as verify_residence;
-pub(super) use calls::ResidenceCalls;
+pub(super) use calls::{BoundHomes, ResidenceCalls};
+
+#[cfg(test)]
+pub(super) fn check_replay_installation(input: &MirProgram, output: &MirProgram, trace: &super::trace::Trace)
+    -> Result<(), Vec<MirDiagnostic>> {
+    inventory::check_installation(input, output, trace)
+}
+
+// Run after the request so replay cannot see the ordinary map or its cost.
+#[cfg(test)]
+pub(super) fn verify_replay(
+    old: &SelectedPlacement, proposal: &MirProgram, candidate: &Executable,
+    config: &super::Mir6502Config, core: &super::Mir6502Config, origin: u16, trace: &super::trace::Trace,
+) -> Result<(), Vec<MirDiagnostic>> {
+    let shares = if config.enable_fixed_local_parameter_sharing && config.enable_parameter_home_selection {
+        fixed_sharing::candidates(&old.input, &old.executable.program, &old.executable.memory, trace)
+    } else { Default::default() };
+    let (predicted, stage) = inventory::joint(old, config, core, &shares, origin, trace)
+        .expect("recorded proposal no longer admitted");
+    assert_eq!(stage, "cross-call-homes");
+    assert!(predicted == *proposal, "changed joint assignment");
+    physical::check_entering_homes(old, proposal)?;
+    physical::verify_relocation(&old.executable, candidate, &old.input, proposal)?;
+    assert!(candidate.improves(&old.executable));
+    Ok(())
+}
 
 /// Keep the accepted input paired with the executable, including when a later
 /// proposal fails or the fixed-local comparison chooses the ordinary path.
@@ -61,13 +96,18 @@ pub(super) fn select_output(
     trace: &super::trace::Trace,
 ) -> (Executable, Option<Arc<MirProgram>>) {
     if !config.enable_peepholes {
+        trace.linked_offers(&baseline, None, config);
         return (baseline, None);
     }
     let Some(resume) = resume else {
+        #[cfg(test)]
+        trace.early(|run| run.guarded = true);
+        trace.linked_offers(&baseline, None, config);
         trace.skipped("parameter-homes", "no-current-checkpoint");
         return (baseline, None);
     };
     if !super::analysis::storage_ownership::local_aliases_bounded(&resume.core.checkpoint.input.program) {
+        trace.linked_offers(&baseline, None, config);
         trace.skipped("parameter-homes", "local-alias-extent-unresolved");
         return (baseline, None);
     }
@@ -79,7 +119,84 @@ pub(super) fn select_output(
     let shares = if config.enable_fixed_local_parameter_sharing && config.enable_parameter_home_selection {
         fixed_sharing::candidates(input, &initial.executable.program, &initial.executable.memory, trace)
     } else { Default::default() };
-    let selected = if shares.is_empty() {
+    if trace.policy == super::selection::planning::Policy::Observe {
+        let _ = inventory::Requests::collect(&initial,config,&shares,origin,trace);
+    }
+    let selected = if trace.transaction.is_some() {
+        use super::selection::transaction::{Edit, Proposal};
+        let collect = if trace.policy.joint() {
+            inventory::joint
+        } else { consolidation::inventory };
+        let placement = trace.may_try(Edit::Placement).then(|| collect(
+            &initial, config, &resume.core.checkpoint.input.config, &shares, origin, trace)).flatten();
+        if let Some((proposal, _)) = &placement && trace.policy.procedures() && trace.counting() {
+            trace.event("procedure-pressure", || serde_json::json!({
+                "before":pressure::estimate(&initial.input),"after":pressure::estimate(proposal)
+            }));
+            for (a,b) in initial.input.routines.iter().zip(&proposal.routines).filter(|(a,b)|a!=b) {
+                if let Some(actual) = initial.executable.program.routines.iter().find(|r| r.id==a.id) {
+                    let cost=price::estimate(&initial.input,actual,b,None);
+                    trace.event("procedure-estimate",||serde_json::json!({
+                        "routine":a.id.0,"bytes":cost.bytes,"cycles":cost.cycles,"unknown":cost.unknown,
+                        "legacy":inventory::benefit(&initial.input,actual,b,None),
+                    }));
+                }
+            }
+        }
+        if let Some((proposal, _)) = &placement && trace.collecting() {
+            let changed: Vec<_> = initial.input.routines.iter().zip(&proposal.routines)
+                .filter_map(|(a,b)| (a != b).then_some(b)).collect();
+            let gain: i64 = changed.iter().filter_map(|b| initial.executable.program.routines.iter()
+                .find(|a| a.id == b.id).map(|a| inventory::benefit(&initial.input, a, b, None))).sum();
+            trace.offer(Edit::Placement, changed.iter().map(|r| r.id), Some(gain), None);
+        }
+        trace.linked_offers(&initial.executable, Some(input), config);
+        if let Some(image) = trace.compare_group(nir, resume, config, origin, runtime) {
+            return (image, None);
+        }
+        if let Some(image) = trace.compare_late(nir, resume, &initial.executable, config, origin, runtime) {
+            return (image, Some(initial.input));
+        }
+        if let Some((proposal, stage)) = placement {
+            if trace.policy.procedures() {
+                let child = trace.child(stage,"procedure-binding");
+                let input = Arc::new(proposal);
+                #[cfg(test)]
+                let pending = trace.early(|run| {
+                    run.ordinary_plan = Some(super::selection::early::current_plan(trace, &initial.executable.program, origin));
+                    run.binding = true;
+                    run.stage(&initial, resume, &input, config, origin, runtime, stage)
+                        .map(|id| (id, Arc::clone(&input)))
+                }).flatten();
+                let trial = super::preparation::place_procedures(nir,resume,&input,config,origin,runtime,&child);
+                #[cfg(test)]
+                trace.early(|run| run.binding = false);
+                let result = select_trial_result(initial,input,trial,stage,&child);
+                #[cfg(test)]
+                let result = if let Some((id, input)) = pending {
+                    let mut result = result;
+                    if Arc::ptr_eq(&input, &result.input) {
+                        result.executable.placement_id = Some(id);
+                        trace.early(|run| run.accept(id, &result.executable));
+                    }
+                    result
+                } else { result };
+                result
+            } else if trace.policy.regional() && stage == "parameter-homes" && trace.may_try(Edit::Placement)
+                && let Some(candidate) = super::preparation::place_leaf(
+                    nir, resume, &proposal, config, origin, runtime, trace)
+            {
+                trace.count("regional_placements", 1);
+                select_trial_result(initial, Arc::new(proposal), Ok(candidate), stage, trace)
+            } else if trace.permit(|| Proposal::new(Edit::Placement, &initial.input, &proposal)) {
+                try_proposal(nir, initial, resume, proposal, stage, config, origin, runtime, trace)
+            } else {
+                initial
+            }
+        } else {
+            initial
+        }
+    } else if shares.is_empty() {
         select_placements(nir, initial, resume, config, origin, runtime, trace, None)
     } else {
         let alternative = SelectedPlacement {
@@ -196,15 +313,28 @@ fn propose_with_layout(
     input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
     mixed: bool, origin: u16, shares: &fixed_sharing::Candidates, trace: &super::trace::Trace,
 ) -> Option<MirProgram> {
-    let addresses = ObjectAddressControl::for_home_placement(input);
-    let buffers = std::cell::LazyCell::new(|| physical::buffer_zero_page(input));
-    let observations = std::cell::LazyCell::new(|| physical::observed_zero_page(input, &buffers, trace));
-    let empty = BTreeSet::new();
     let mut proposal = input.clone();
     let mut changed = false;
+    let pool = zero_page::Pool::collect(input, trace);
+    leaf_requests(input,selected,memory,mixed,origin,shares,&pool,|index, bindings| {
+        let routine=&mut proposal.routines[index];
+        install_bindings(routine, bindings);
+        fixed_sharing::record(routine, shares.get(&routine.id).unwrap_or(&BTreeSet::new()));
+        changed=true;
+    });
+    changed.then_some(proposal)
+}
+
+fn leaf_requests(
+    input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
+    mixed: bool, origin: u16, shares: &fixed_sharing::Candidates, pool: &zero_page::Pool,
+    mut request: impl FnMut(usize,Vec<MirParamBinding>),
+) {
+    let addresses = ObjectAddressControl::for_home_placement(input);
+    let empty = BTreeSet::new();
     let layout = std::cell::LazyCell::new(|| super::materialize::MaterializeLayout::new(input, origin));
     let unproven = indirect_subtraction::unproven(selected, memory);
-    for routine in &mut proposal.routines {
+    for (index,routine) in input.routines.iter().enumerate() {
         let Some(actual) = selected.routines.iter().find(|r| r.id == routine.id) else {
             continue;
         };
@@ -215,26 +345,19 @@ fn propose_with_layout(
             || super::materialize::arithmetic_homes::reduced_constants(routine, &layout)
                 .is_some_and(|view| admission::check(&addresses, &view, false, mixed, Some(selected)).is_ok());
         if !admitted { continue; }
-        let forbidden = if physical::needs_observation_proof(input, routine) {
-            let Ok(bytes) = &*observations else { continue };
-            bytes
-        } else { &*buffers };
+        if pool.missing.is_some() && physical::needs_observation_proof(input, routine) { continue; }
         let allowed = shares.get(&routine.id).unwrap_or(&empty);
-        let forbidden = forbidden.difference(allowed).copied().collect();
         if let Some(bindings) =
             routine.frame.params.iter().all(|p| eligible_parameter(&addresses, routine, p))
                 .then(|| register_bindings(routine)).flatten()
-                .or_else(|| zero_page::bindings(input, routine, actual, &addresses, &forbidden, allowed))
+                .or_else(|| zero_page::bindings(pool, routine, actual, &addresses, allowed))
         {
-            install_bindings(routine, bindings);
-            fixed_sharing::record(routine, allowed);
-            changed = true;
+            request(index, bindings);
         }
     }
-    changed.then_some(proposal)
 }
 
-fn install_bindings(routine: &mut MirRoutine, bindings: Vec<MirParamBinding>) {
+pub(super) fn install_bindings(routine: &mut MirRoutine, bindings: Vec<MirParamBinding>) {
     let absent: BTreeSet<_> = bindings
         .iter()
         .filter_map(|b| (b.home == MirParamHome::Absent).then_some(b.param))
@@ -384,6 +507,7 @@ fn try_proposal(
     runtime: crate::runtime::Runtime,
     trace: &super::trace::Trace,
 ) -> SelectedPlacement {
+    trace.observe_change(super::selection::transaction::Edit::Placement, &selected.input, &proposal);
     let child = trace.child(stage, "batch-trial");
     if stage == "parameter-argument-handoff" {
         child.count("parameter_argument_handoff_trials", 1);
@@ -414,10 +538,28 @@ fn select_trial_result(
 ) -> SelectedPlacement {
     let baseline = &selected.executable;
     let trial = trial.and_then(|candidate| {
+        if child.policy.joint() {
+            inventory::check_installation(&input, &candidate.program, child)?;
+        }
+        #[cfg(test)]
+        child.inject_failure("replayed")?;
+        child.work("placement_relocation_replays");
         physical::verify_relocation(baseline, &candidate, &selected.input, &input)?;
+        #[cfg(test)]
+        child.inject_failure("relocated")?;
         Ok(candidate)
     });
     let accepted = trial.as_ref().is_ok_and(|p| p.improves(baseline));
+    if child.policy.procedures() && child.counting() {
+        for (old,new) in selected.input.routines.iter().zip(&input.routines).filter(|(a,b)|a!=b) {
+            let Some(before) = baseline.costs.get(&old.id) else { continue };
+            let delta = trial.as_ref().ok().and_then(|p|p.costs.get(&new.id))
+                .map(|after|*before as i64 - *after as i64);
+            child.event("procedure-price-result",||serde_json::json!({
+                "routine":old.id.0, "bytes":delta, "accepted":accepted
+            }));
+        }
+    }
     child.event(match stage {
         "parameter-homes" => "parameter-home-result",
         "cross-call-homes" => "cross-call-home-result",
@@ -432,8 +574,8 @@ fn select_trial_result(
             (before != after).then(|| serde_json::json!({"routine": r.name, "before": before, "after": after}))
         }).collect::<Vec<_>>()),
         "diagnostics": trial.as_ref().err().map(|errors| format!("{errors:?}")),
-        "before_bytes": crate::codegen::format_load_file(&baseline.output).len(),
-        "after_bytes": trial.as_ref().ok().map(|p| crate::codegen::format_load_file(&p.output).len()),
+        "before_bytes": baseline.image_len(),
+        "after_bytes": trial.as_ref().ok().map(|p| p.image_len()),
         "reason": match &trial {
             Err(_) => "invalid-trial",
             Ok(p) if !p.costs.keys().eq(baseline.costs.keys()) => "incompatible-routine-inventory",
@@ -458,9 +600,14 @@ fn source_zero_page(program: &MirProgram, routine: &MirRoutine) -> BTreeSet<u8> 
 }
 
 fn source_zero_page_except(program: &MirProgram, routine: &MirRoutine, allowed: &BTreeSet<u8>) -> BTreeSet<u8> {
-    use super::analysis::effects::{classify_op, classify_terminator};
     let mut owned = program.declared_zero_page();
     owned.retain(|b| !allowed.contains(b));
+    reserve_routine_bytes(routine, &mut owned, true);
+    owned
+}
+
+fn reserve_routine_bytes(routine: &MirRoutine, owned: &mut BTreeSet<u8>, include_direct: bool) {
+    use super::analysis::effects::{classify_op, classify_terminator};
     for block in &routine.blocks {
         for op in &block.ops {
             match op {
@@ -478,6 +625,7 @@ fn source_zero_page_except(program: &MirProgram, routine: &MirRoutine, allowed: 
                 _ => {}
             }
         }
+        if !include_direct { continue; }
         for memory in block.ops.iter().map(|op| classify_op(op).memory)
             .chain(std::iter::once(classify_terminator(&block.terminator).memory)) {
             for range in memory.direct_reads.iter().chain(&memory.direct_writes) {
@@ -499,7 +647,6 @@ fn source_zero_page_except(program: &MirProgram, routine: &MirRoutine, allowed: 
             }
         }
     }
-    owned
 }
 
 #[cfg(test)]
@@ -780,7 +927,10 @@ mod tests {
             backing: MirGlobalBacking::Absolute(0xa0),
             init: None,
         });
-        assert!(zero_page::bindings(&p, &p.routines[0], &p.routines[0], &ObjectAddressControl::new(&p), &BTreeSet::new(), &BTreeSet::new()).is_none());
+        let pool = zero_page::Pool::collect(&p, &super::super::trace::Trace::disabled());
+        assert!(zero_page::bindings(
+            &pool, &p.routines[0], &p.routines[0], &ObjectAddressControl::new(&p), &BTreeSet::new(),
+        ).is_none());
     }
 
     #[test]
@@ -918,7 +1068,43 @@ mod tests {
     }
 
     #[test]
+    fn deferred_helpers_still_require_disjoint_parameter_storage() {
+        let mut p = source("PROC Echo(CARD x) RETURN");
+        bind(&mut p, MirParamHome::ZeroPage(MirFixedZpSlot(0xe2)));
+        p.routines[0].frame.fixed_zero_page.extend([
+            MirFixedZpSlot(0xe2), MirFixedZpSlot(0xe3),
+        ]);
+        p.runtime_helpers.push(super::super::materialize::deferred_helper_decl(
+            MirRuntimeHelper::Mul,
+        ));
+        let verify = |program: &MirProgram| super::super::verify::verify_before_helper_resolution(
+            program, MirPhase::PostMaterialization, 0x3000,
+        );
+        verify(&p).unwrap();
+        p.globals.push(MirGlobal {
+            id: crate::nir::SymbolId(999),
+            name: "reserved".into(),
+            kind: "byte".into(),
+            width: Some(MirWidth::Byte),
+            storage_size: 1,
+            backing: MirGlobalBacking::Absolute(0xe3),
+            init: None,
+        });
+        let errors = verify(&p).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("source-owned storage")));
+    }
+
+    #[test]
     fn later_trials_keep_the_exact_selected_input_and_executable() {
+        check_later_trials_keep_the_exact_selected_input_and_executable(crate::runtime::Runtime::ActionCart);
+    }
+
+    #[test]
+    fn later_trials_keep_the_exact_selected_input_and_executable_standalone() {
+        check_later_trials_keep_the_exact_selected_input_and_executable(crate::runtime::Runtime::Standalone);
+    }
+
+    fn check_later_trials_keep_the_exact_selected_input_and_executable(runtime: crate::runtime::Runtime) {
         let ast = crate::parser::parse(
             &crate::lexer::tokenize(
                 &include_str!("../../fixtures/runtime/parameter_registers.act")
@@ -939,7 +1125,6 @@ mod tests {
             enable_parameter_argument_handoff: true,
             ..super::super::Mir6502Config::optimized()
         };
-        let runtime = crate::runtime::Runtime::ActionCart;
         for leaf_path in 0..3 {
             let session = super::super::trace::Mir6502Trace::default();
             let trace = session.context();
@@ -1049,6 +1234,15 @@ mod tests {
 
     #[test]
     fn invalid_and_growing_trials_restore_the_complete_fallback() {
+        check_invalid_and_growing_trials_restore_the_complete_fallback(crate::runtime::Runtime::ActionCart);
+    }
+
+    #[test]
+    fn invalid_and_growing_trials_restore_the_complete_fallback_standalone() {
+        check_invalid_and_growing_trials_restore_the_complete_fallback(crate::runtime::Runtime::Standalone);
+    }
+
+    fn check_invalid_and_growing_trials_restore_the_complete_fallback(runtime: crate::runtime::Runtime) {
         let ast = crate::parser::parse(
             &crate::lexer::tokenize("CARD FUNC Echo(CARD x) RETURN(x)").unwrap(),
         )
@@ -1065,7 +1259,7 @@ mod tests {
                 &nir,
                 0x3000,
                 &config,
-                crate::runtime::Runtime::ActionCart,
+                runtime,
                 &trace,
             )
             .unwrap();
@@ -1073,7 +1267,7 @@ mod tests {
                 &nir,
                 program,
                 0x3000,
-                crate::runtime::Runtime::ActionCart,
+                runtime,
                 &trace,
             )
             .unwrap();
@@ -1096,10 +1290,56 @@ mod tests {
                 "parameter-homes",
                 &config,
                 0x3000,
-                crate::runtime::Runtime::ActionCart,
+                runtime,
                 &trace,
             );
             assert_eq!(result.executable.output, expected);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn standalone_local_forwarding_survives_rejected_placement() {
+    use crate::mir6502::{self as mir, selection::transaction::{Edit, Proposal}};
+    use crate::runtime::Runtime::Standalone;
+    let source = include_str!("../../docs/benchmarks/6502-selection-and-layout/forward.act")
+        .replace("\r\n", "\n");
+    let ast = crate::parser::parse(&crate::lexer::tokenize(&source).unwrap()).unwrap();
+    let model = crate::semantic::analyze_with_options(&ast,crate::semantic::SemanticOptions::modern()).unwrap();
+    let nir = crate::nir::optimize_program(&crate::nir::lower_program(
+        &crate::semantic::ir::lower_program(&ast,&model))).unwrap();
+    let config = mir::Mir6502Config {
+        enable_small_leaf_inlining: false,
+        enable_parameter_home_selection: true,
+        enable_late_private_store_cleanup: false,
+        enable_argument_x_forwarding: true,
+        ..mir::Mir6502Config::optimized()
+    };
+    let session = mir::trace::Mir6502Trace::default();
+    let mut trace = session.context();
+    trace.planned = true;
+    trace.transaction = Some(Default::default());
+    let (program, resume) = mir::prepare_program_for_emission(&nir,0x3000,&config,Standalone,&trace).unwrap();
+    assert_eq!(session.manifest()["work"]["local_acceptances"], 1);
+    let mut reference = mir::finalize_image(&nir, program, 0x3000, Standalone, &trace, mir::FinalImage::Prepared).unwrap();
+    let expected = reference.clone().encode(&mir::trace::Trace::disabled(),"control").unwrap();
+    let resume = resume.unwrap();
+    let input = Arc::new(resume.core.checkpoint.input.program.clone());
+    let mut proposal = (*input).clone();
+    proposal.routines[0].frame.parameter_homes = Some(vec![]);
+    assert!(trace.permit(|| Proposal::new(Edit::Placement,&input,&proposal)));
+
+    let snapshot = reference.trace_snapshot;
+    let selected = try_proposal(&nir,
+        SelectedPlacement {input: Arc::clone(&input),executable:reference},
+        &resume,proposal,"parameter-homes",&config,0x3000,Standalone,&trace);
+    assert!(Arc::ptr_eq(&input,&selected.input));
+    reference = selected.executable.encode(&trace,"final-artifact").unwrap();
+    assert_eq!(reference.output,expected.output);
+    assert_eq!(reference.memory,expected.memory);
+    assert_eq!(reference.costs,expected.costs);
+    assert_eq!(reference.trace_snapshot,snapshot);
+    assert!(!trace.may_try(Edit::Rotation));
+    assert_eq!(session.manifest()["work"]["plan_layout_solves"],1);
 }

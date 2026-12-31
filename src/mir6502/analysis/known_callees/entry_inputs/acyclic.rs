@@ -5,6 +5,7 @@ pub(in crate::mir6502) struct MirAcyclicEntryAnalysis<'a> {
     program: &'a MirProgram,
     origin: Option<u16>,
     handlers: Arc<HandlerContexts>,
+    pending: Pending,
     routines: BTreeMap<RoutineId, &'a MirRoutine>,
     entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     visiting: BTreeSet<RoutineId>,
@@ -17,6 +18,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
             program,
             origin: None,
             handlers: Default::default(),
+            pending: Pending::default(),
             routines: program.routines.iter().map(|r| (r.id, r)).collect(),
             entries: BTreeMap::new(),
             visiting: BTreeSet::new(),
@@ -31,6 +33,31 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
     pub fn with_handlers(mut self, handlers: Arc<HandlerContexts>) -> Self {
         self.handlers = handlers;
         self
+    }
+
+    /// Compose one completed routine using the same entry rules as the
+    /// independent DFS. Direct children must already have an answer, even
+    /// when that answer is unknown. Never descend into an unfinished body.
+    pub(in crate::mir6502) fn scheduled(
+        program: &'a MirProgram,
+        routine: &'a MirRoutine,
+        origin: u16,
+        pending: Pending,
+        handlers: Arc<HandlerContexts>,
+        children: &BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
+    ) -> Option<Arc<MirCalleeEntryFact>> {
+        let mut routines = BTreeMap::from([(routine.id, routine)]);
+        let mut entries = BTreeMap::new();
+        for op in routine.blocks.iter().flat_map(|b| &b.ops) {
+            if let MirOp::Call { target: MirCallTarget::Routine(id), .. } = op {
+                entries.insert(*id, children.get(id)?.clone());
+                routines.insert(*id, program.routines.iter().find(|r| r.id == *id)?);
+            }
+        }
+        Self {
+            program, origin: Some(origin), handlers, pending, routines, entries,
+            visiting: Default::default(), failures: Default::default(),
+        }.compose(routine.id)
     }
 
     pub fn analyze(&mut self, target: RoutineId) -> Option<Arc<MirCalleeEntryFact>> {
@@ -74,7 +101,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
             // The leaf contributes only its matched caller obligations. Its own
             // implementation matcher certifies that the complete body is covered.
             let fact = MirCalleeEntryFact::analyze_with_dependencies(self.program, target,
-                MirCalleeEntryStage::ActualEntry, Some(BTreeMap::new()), self.origin, &self.handlers).map(Arc::new);
+                MirCalleeEntryStage::ActualEntry, Some(BTreeMap::new()), self.origin, &self.handlers, self.pending).map(Arc::new);
             if fact.is_none() {
                 self.failures.insert(target, (target, Some(site), "uncertified machine leaf entry"));
             }
@@ -84,7 +111,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
         for (site, op) in routine.blocks.iter().flat_map(|b| b.ops.iter().enumerate()
             .map(|(op_index, op)| (MirSite::Op { block: b.id, op_index }, op))) {
             match op {
-                _ if entry_invocation(self.program, routine, op, self.origin, &self.handlers).is_some() => {},
+                _ if entry_invocation(self.program, routine, op, self.origin, &self.handlers, self.pending).is_some() => {},
                 MirOp::MachineBlock { .. } if literal_capture || reviewed(op) => {},
                 MirOp::Call { target: MirCallTarget::Routine(id), args, .. } => {
                     let callee = self.routines.get(id)?;
@@ -112,7 +139,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
             dependencies.insert(id, fact);
         }
         MirCalleeEntryFact::analyze_with_dependencies(self.program, target,
-            MirCalleeEntryStage::ActualEntry, Some(dependencies), self.origin, &self.handlers).map(Arc::new)
+            MirCalleeEntryStage::ActualEntry, Some(dependencies), self.origin, &self.handlers, self.pending).map(Arc::new)
     }
 }
 

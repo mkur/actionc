@@ -43,21 +43,25 @@ pub(super) fn verify_program(
 }
 
 pub(super) fn verify_program_at_origin(program: &MirProgram, phase: MirPhase, origin: u16) -> Result<(), Vec<MirDiagnostic>> {
-    verify_with_binding_phase(program, phase, true, origin)
+    verify_with_binding_phase(program, phase, true, origin, None)
 }
 
 /// Internal core boundary only: structural/storage checks still run here.
 /// Call-dependent residence is mandatory again immediately after resolution.
 pub(super) fn verify_before_helper_resolution(program: &MirProgram, phase: MirPhase, origin: u16) -> Result<(), Vec<MirDiagnostic>> {
-    verify_with_binding_phase(program, phase, false, origin)
+    verify_with_binding_phase(program, phase, false, origin, None)
 }
 
-fn verify_with_binding_phase(program: &MirProgram, phase: MirPhase, bindings_ready: bool, origin: u16) -> Result<(), Vec<MirDiagnostic>> {
+pub(super) fn verify_with_binding_phase(
+    program: &MirProgram, phase: MirPhase, bindings_ready: bool, origin: u16,
+    homes: Option<&super::parameter_homes::BoundHomes<'_>>,
+) -> Result<(), Vec<MirDiagnostic>> {
     let mut verifier = MirVerifier {
         program,
         diagnostics: Vec::new(),
         phase,
         bindings_ready,
+        homes,
         origin,
         global_ids: BTreeSet::new(),
         static_ids: BTreeSet::new(),
@@ -81,6 +85,7 @@ struct MirVerifier<'a> {
     diagnostics: Vec<MirDiagnostic>,
     phase: MirPhase,
     bindings_ready: bool,
+    homes: Option<&'a super::parameter_homes::BoundHomes<'a>>,
     origin: u16,
     global_ids: BTreeSet<SymbolId>,
     static_ids: BTreeSet<SymbolId>,
@@ -321,16 +326,25 @@ impl MirVerifier<'_> {
             let stage = if self.phase == MirPhase::PreMaterialization {
                 MirCalleeEntryStage::PlannedCapture
             } else { MirCalleeEntryStage::ActualEntry };
-            let needs_calls = self.phase != MirPhase::PreMaterialization && program.routines.iter().any(|r|
+            // Before helper resolution the structural and storage checks still
+            // run, but deferred bindings cannot supply residence facts yet.
+            let check_residence = self.phase != MirPhase::PreMaterialization
+                && (self.bindings_ready || !program.runtime_helpers.iter()
+                    .any(|d| matches!(d.target, MirRuntimeHelperTarget::Deferred)));
+            let needs_calls = check_residence && program.routines.iter().any(|r|
                 (r.frame.parameter_homes.is_some() || r.frame.local_homes.is_some()) && r.frame.parameter_handoff.is_none()
                 && (!r.frame.block_reviews.is_empty() || r.blocks.iter().flat_map(|b| &b.ops)
                     .any(|op| matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. }))));
-            let mut calls = needs_calls.then(|| super::parameter_homes::ResidenceCalls::at_origin(program, stage, self.origin));
+            let mut calls = needs_calls.then(|| {
+                if self.bindings_ready && let Some(homes) = self.homes {
+                    return homes.calls(program, stage, self.origin);
+                }
+                super::parameter_homes::ResidenceCalls::at_origin(program, stage, self.origin)
+            });
             let addresses = super::analysis::storage_ownership::ObjectAddressControl::for_home_placement(program);
             for routine in &program.routines {
                 self.diagnostics.extend(super::parameter_homes::verify_storage_with_address_control(program, routine, stage, &addresses));
-                if self.phase != MirPhase::PreMaterialization && (self.bindings_ready
-                    || !program.runtime_helpers.iter().any(|d| matches!(d.target, MirRuntimeHelperTarget::Deferred))) {
+                if check_residence {
                     self.diagnostics.extend(super::parameter_homes::verify_residence(routine, calls.as_mut(), Some(&addresses)));
                 }
             }
@@ -720,7 +734,20 @@ impl MirVerifier<'_> {
         let Ok(cfg) = MirCfg::from_routine(routine) else {
             return;
         };
-        for (site, home) in MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads() {
+        let missing = if matches!(option_env!("ACTIONC_PRIVATE_READS"), None | Some("private")) {
+            let reads = super::analysis::private_reads::undefined_private_reads(routine, &cfg);
+            #[cfg(test)]
+            assert_eq!(
+                reads,
+                MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads(),
+                "private reads in {} during {:?}",
+                routine.name, self.phase
+            );
+            reads
+        } else {
+            MirHomeDefinitions::analyze(routine, &cfg).undefined_private_reads()
+        };
+        for (site, home) in missing {
             let block = &routine.blocks[cfg.block_index(site.block()).expect("verified CFG site")];
             let point = match site {
                 MirSite::Op { op_index, .. } => format!("op {op_index}"),

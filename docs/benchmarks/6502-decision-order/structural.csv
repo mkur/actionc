@@ -1,0 +1,4 @@
+case,mode,build,passed,panels,swap,copy,play,draw,peak,ladder,xex,sha256
+tn-standalone,O2,structural,True,639458,874/874,35791/234339,,,,,9193,e2b6a3049ac520a9e75a1c8b95a56c6b90a084b3e1ac11dbebc5288e5b59ec5b
+robot-full,O2,structural,True,,,,3669,9206,,250/256/427/147/132/79,25203,ab0b155c3cde335e48b09b93e4a233e56b8ff62be2396b096b264e9178b15965
+robot-standalone,O2,structural,True,,,,175922/220937,119266/482875,6493/12203,,15693,b5420e722e4d82eb31dd8305e74444500e7a229223eedf1abb8a108f1aeca4ce

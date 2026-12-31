@@ -46,17 +46,7 @@ impl InvocationSummary {
 }
 
 pub(in crate::mir6502) fn invocation(program: &MirProgram, routine: &MirRoutine, op: &MirOp) -> Option<InvocationSummary> {
-    if let Some(capture) = sargs_capture(program, routine, op) {
-        return Some(InvocationSummary {
-            sys_review: None,
-            inputs: capture.inputs,
-            writes: capture.definitions.iter().cloned().chain(capture.scratch).collect(),
-            definitions: capture.definitions,
-            register_definitions: MirRegisterSet::default(),
-            buffers: Vec::new(),
-        });
-    }
-    helper_invocation(program, op).or_else(|| super::library_invocation(program, op))
+    Pending::default().invocation(program, routine, op)
 }
 
 #[derive(Default)]
@@ -65,10 +55,48 @@ pub(in crate::mir6502) struct InvocationEntry {
     pub machine: (MirMachineLiveSet, MirMachineLiveSet),
 }
 
+/// Only the callee-first walk can opt in, after matching the lowered
+/// routine. Resolved analyses always start with the empty policy.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::mir6502) struct Pending {
+    pub arithmetic: bool,
+    pub capture: bool,
+}
+
+impl Pending {
+    pub fn capture(self, program: &MirProgram, routine: &MirRoutine, op: &MirOp) -> Option<CaptureSummary> {
+        if !self.capture { return sargs_capture(program, routine, op); }
+        let MirOp::SArgsCapture { byte_count, generated: None, .. } = op else { return None };
+        if !super::pending_default(program, MirRuntimeHelper::SArgs)
+            || !canonical_sargs_capture(routine, op) || !routine.frame.sargs_layout_valid()
+        {
+            return None;
+        }
+        super::capture_bytes(routine, *byte_count, super::copy_scratch())
+    }
+
+    pub fn invocation(self, program: &MirProgram, routine: &MirRoutine, op: &MirOp) -> Option<InvocationSummary> {
+        if self.arithmetic && matches!(op, MirOp::RuntimeHelper { .. }) {
+            return pending_helper(program, op);
+        }
+        if let Some(capture) = self.capture(program, routine, op) {
+            return Some(InvocationSummary {
+                sys_review: None,
+                inputs: capture.inputs,
+                writes: capture.definitions.iter().cloned().chain(capture.scratch).collect(),
+                definitions: capture.definitions,
+                register_definitions: MirRegisterSet::default(),
+                buffers: Vec::new(),
+            });
+        }
+        helper_invocation(program, op).or_else(|| super::library_invocation(program, op))
+    }
+}
+
 /// Entry composition can also use the narrower source-home proof of a CIO call.
 pub(in crate::mir6502) fn entry_invocation(
     program: &MirProgram, routine: &MirRoutine, op: &MirOp, origin: Option<u16>,
-    handlers: &super::error::HandlerContexts,
+    handlers: &super::error::HandlerContexts, pending: Pending,
 ) -> Option<InvocationEntry> {
     let origin = origin.filter(|&o| o >= 0x100);
     if let Some(origin) = origin
@@ -76,7 +104,7 @@ pub(in crate::mir6502) fn entry_invocation(
     {
         return Some(entry);
     }
-    let invocation = if let Some(invocation) = invocation(program, routine, op) {
+    let invocation = if let Some(invocation) = pending.invocation(program, routine, op) {
         invocation
     } else {
         let origin = origin?;
@@ -86,7 +114,7 @@ pub(in crate::mir6502) fn entry_invocation(
             block.ops.iter().position(|candidate| std::ptr::eq(candidate, op))
                 .map(|op_index| crate::mir6502::analysis::sites::MirSite::Op { block: block.id, op_index })
         })?;
-        if let Some(entry) = super::library::residence::native_io_entry_at(program, routine, site, op, origin) {
+        if let Some(entry) = super::library::residence::native_io_entry_at(program, routine, site, op, origin, None) {
             return Some(entry);
         }
         super::library::library_invocation_at(program, routine, site, op, Some(origin))?
@@ -98,6 +126,20 @@ pub(in crate::mir6502) fn entry_invocation(
 }
 
 pub(in crate::mir6502) fn helper_invocation(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
+    let MirOp::RuntimeHelper { helper, .. } = op else { return None };
+    selected_helper(program, *helper)?;
+    canonical_helper(op)
+}
+
+/// Conditional on resolving to the compiler's standalone implementation.
+/// Keep this separate from all queries about bound code.
+pub(in crate::mir6502) fn pending_helper(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
+    let MirOp::RuntimeHelper { helper, .. } = op else { return None };
+    if !super::pending_default(program, *helper) { return None; }
+    canonical_helper(op)
+}
+
+fn canonical_helper(op: &MirOp) -> Option<InvocationSummary> {
     let MirOp::RuntimeHelper { factor, helper, args, result, additional_results, effects } = op else { return None; };
     if !crate::mir6502::byte_products::factors::valid(*helper, *factor) { return None; }
     if !matches!(helper, MirRuntimeHelper::MulByte | MirRuntimeHelper::MulByteShiftAdd { .. } | MirRuntimeHelper::Mul | MirRuntimeHelper::Lsh | MirRuntimeHelper::Rsh
@@ -106,7 +148,6 @@ pub(in crate::mir6502) fn helper_invocation(program: &MirProgram, op: &MirOp) ->
         | MirRuntimeHelper::DivMod | MirRuntimeHelper::UDivMod
         | MirRuntimeHelper::DivU8 | MirRuntimeHelper::ModU8 | MirRuntimeHelper::DivU16U8 | MirRuntimeHelper::ModU16U8
         | MirRuntimeHelper::Div32 | MirRuntimeHelper::Mod32 | MirRuntimeHelper::UDiv32 | MirRuntimeHelper::UMod32) { return None; }
-    selected_helper(program, *helper)?;
     if *args != signatures::helper_args(helper) || *effects != signatures::helper_effects(helper)
         || *additional_results != signatures::helper_additional_results(*helper)
         || result.as_ref().is_some_and(|h| signatures::primary_result(*helper).as_ref().map(|r| &r.home) != Some(h)) {

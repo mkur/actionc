@@ -67,14 +67,23 @@ fn global(out: &CodegenOutput, name: &str) -> u16 {
         .address
 }
 #[test]
-fn home_value_invalidation_keeps_word_snapshots_and_partial_source_mutations() {
+fn home_value_invalidation_keeps_word_snapshots_and_partial_source_mutations_standalone() {
+    check_home_value_invalidation_keeps_word_snapshots_and_partial_source_mutations(&[Runtime::Standalone]);
+}
+
+#[test]
+fn home_value_invalidation_keeps_word_snapshots_and_partial_source_mutations_cartridge() {
+    check_home_value_invalidation_keeps_word_snapshots_and_partial_source_mutations(&[Runtime::ActionCart]);
+}
+
+fn check_home_value_invalidation_keeps_word_snapshots_and_partial_source_mutations(runtimes: &[Runtime]) {
     let lf = std::fs::read_to_string(root().join("fixtures/runtime/home_value_invalidation.act"))
         .unwrap()
         .replace("\r\n", "\n");
     let mut cycles = String::new();
     let mut total = 0;
     for opt in [false, true] {
-        for rt in [Runtime::ActionCart, Runtime::Standalone] {
+        for &rt in runtimes {
             for origin in [0x3000, 0x41C7] {
                 let mut baseline = None;
                 for crlf in [false, true] {

@@ -108,6 +108,10 @@ impl Trial {
         elapsed(trace, "prefix_context_ns", start);
     }
 
+    pub(super) fn has_seed(&self) -> bool {
+        self.source.is_some()
+    }
+
     pub(super) fn lower(
         &mut self,
         routine: &mut MirRoutine,
@@ -152,7 +156,7 @@ impl Trial {
             if let Some(reason) = miss {
                 trace.count(reason, 1);
             } else if let Some(entry) = found {
-                trace.count("prefix_hits", 1);
+                trace.work("prefix_hits");
                 #[cfg(test)]
                 if self.check_hits {
                     let mut check = routine.clone();
@@ -181,7 +185,7 @@ impl Trial {
         let start = timer(trace);
         let input = (eligible && self.result.is_some()).then(|| routine.clone());
         elapsed(trace, "prefix_copy_ns", start);
-        trace.count("prefix_executions", 1);
+        trace.work("prefix_executions");
         let start = timer(trace);
         lower_prefix(routine, layout, config, private, &mut local)?;
         elapsed(trace, "prefix_execution_ns", start);

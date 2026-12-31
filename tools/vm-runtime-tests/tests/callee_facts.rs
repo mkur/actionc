@@ -484,11 +484,20 @@ fn callee_facts_directional_stores_keep_state_and_handle_aliasing() {
 }
 
 #[test]
-fn leaf_loop_callers_recover_indices_and_keep_independent_result_reuse() {
+fn leaf_loop_callers_recover_indices_and_keep_independent_result_reuse_standalone() {
+    check_leaf_loop_callers_recover_indices_and_keep_independent_result_reuse(&[Runtime::Standalone]);
+}
+
+#[test]
+fn leaf_loop_callers_recover_indices_and_keep_independent_result_reuse_cartridge() {
+    check_leaf_loop_callers_recover_indices_and_keep_independent_result_reuse(&[Runtime::ActionCart]);
+}
+
+fn check_leaf_loop_callers_recover_indices_and_keep_independent_result_reuse(runtimes: &[Runtime]) {
     let source =
         include_str!("../../../fixtures/runtime/leaf_loop_callers.act").replace("\r\n", "\n");
     let values: Vec<_> = (0u8..=255).map(|i| i.wrapping_mul(17) ^ 0xa5).collect();
-    for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+    for &runtime in runtimes {
         for zp in [false, true] {
             let config = Mir6502Config {
                 enable_small_leaf_inlining: false,

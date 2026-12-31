@@ -1,5 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(in crate::mir6502) mod census;
+#[cfg(test)]
+pub(in crate::mir6502) mod oracle;
+mod incremental;
 mod bounded_memory;
 mod fixed_storage;
 mod native_writes;
@@ -17,7 +21,9 @@ pub(in crate::mir6502) use observations::{fixed_storage_address, machine_storage
 mod entry_inputs;
 mod reviewed_inputs;
 mod reviewed_buffers;
-pub(in crate::mir6502) use reviewed_buffers::{ReviewedBuffers, numeric_buffer_observations};
+pub(in crate::mir6502) use reviewed_buffers::{
+    ReviewedBuffers, numeric_buffer_observations, visit_reviewed_buffers,
+};
 pub(in crate::mir6502) use reviewed_inputs::{abi_inputs_review_fingerprint, body_fingerprint, reviewed_contract};
 pub(in crate::mir6502) use entry_inputs::{MirAcyclicEntryAnalysis, MirCalleeEntryFact, MirCalleeEntryStage};
 pub(in crate::mir6502) use bounded_memory::BoundedMachine;
@@ -29,7 +35,7 @@ use crate::mir6502::analysis::effects::{MirHomeByte, classify_op};
 use crate::mir6502::analysis::machine_values::{MirMachineValue, MirMachineValueAvailability};
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{
-    MirAddr, MirArgHome, MirCallTarget, MirDef, MirFixedZpSlot, MirGlobalBacking, MirMachineAtom, MirMachineBlock,
+    MirAddr, MirArgHome, MirCallTarget, MirCondDest, MirDef, MirFixedZpSlot, MirGlobalBacking, MirMachineAtom, MirMachineBlock,
     MirMachineByteSelector, MirMachineItem, MirMem, MirMemoryEffect, MirMemoryRegion,
     MirMemoryRegionKind, MirOp,
     MirProgram, MirReg, MirRegisterSet, MirRoutine, MirStorageBase, MirTerminator, MirValue, MirWidth, RoutineId,
@@ -312,6 +318,11 @@ impl MirKnownCalleeExitSummary {
 /// Program-wide summaries for direct MIR routine calls.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::mir6502) struct MirKnownCalleeSummaries {
+    // Populated only during one bottom-up walk. Pointer origins and
+    // normal writes must use the same validated capture as entry analysis.
+    pub(in crate::mir6502) pending: BTreeMap<RoutineId, crate::mir6502::runtime_contracts::Pending>,
+    pub(in crate::mir6502) pending_flags: BTreeMap<RoutineId, BTreeSet<MirSite>>,
+    plain_rewrite: bool,
     mutable_return_flags: bool,
     native_pointer_writes: bool,
     fixed_storage: Arc<MirFixedStorage>,
@@ -328,6 +339,16 @@ impl MirKnownCalleeSummaries {
         &self.handlers
     }
 
+    pub(in crate::mir6502) fn resolve_source_handlers(&mut self, program: &MirProgram) -> bool {
+        let Some(origin) = self.source_home_origin() else { return false };
+        let handlers = crate::mir6502::runtime_contracts::error::HandlerContexts::analyze(
+            program, origin, self,
+        );
+        if handlers.is_empty() { return false; }
+        self.handlers = Arc::new(handlers);
+        true
+    }
+
     pub(in crate::mir6502) fn has_indexed_cell_writes(&self, call: &MirOp) -> bool {
         matches!(call, MirOp::Call { target: MirCallTarget::Routine(id), .. }
             if self.indexed_cell_writers.contains(id))
@@ -341,6 +362,7 @@ impl MirKnownCalleeSummaries {
             .then(|| self.fixed_storage.origin())
     }
 
+    #[track_caller]
     pub(in crate::mir6502) fn analyze(program: &MirProgram) -> Self {
         Self::analyze_exit_facts(program, true, None, None)
     }
@@ -348,21 +370,77 @@ impl MirKnownCalleeSummaries {
     /// Local rewrites do not yet preserve an interprocedural N/Z exit contract.
     /// Keep exact flags from immutable machine routines, but do not publish a
     /// mutable MIR routine's incidental return flags to another routine.
+    #[track_caller]
     pub(in crate::mir6502) fn analyze_for_rewriting(program: &MirProgram) -> Self {
         Self::analyze_exit_facts(program, false, None, None)
     }
 
     /// Successful-return footprints are scoped to residence validation. Generic
     /// rewriting retains all invocation observations, including terminal paths.
+    #[track_caller]
     pub(in crate::mir6502) fn analyze_for_residence(program: &MirProgram) -> Self {
         Self::analyze_exit_facts(program, false, Some(program), None)
+    }
+
+    #[track_caller]
+    // A scheduled request starts without any optimistic entry or exit.
+    // The global declarations are immutable across all frame assignments.
+    pub(in crate::mir6502) fn scheduled(program: &MirProgram, origin: u16) -> Self {
+        Self {
+            native_pointer_writes: true,
+            fixed_storage: Arc::new(MirFixedStorage::at_origin(program, origin)),
+            direct_call_targets: program.routines.iter().flat_map(|r| &r.blocks)
+                .flat_map(|b| &b.ops).filter_map(|op| match op {
+                    MirOp::Call { target: MirCallTarget::Routine(id), .. } => Some(*id),
+                    _ => None,
+                }).collect(),
+            ..Default::default()
+        }
+    }
+
+    pub(in crate::mir6502) fn publish_scheduled(
+        &mut self, p: &MirProgram, r: &MirRoutine, fuse_branches: bool, trace: &crate::mir6502::trace::Trace,
+        installed: &crate::mir6502::materialize::branch_storage::Plan,
+    ) {
+        if scalar_entry_ignores_flags(r) {
+            self.scalar_entries_ignoring_flags.insert(r.id);
+        }
+        let exit = summarize_machine_routine(r, p, true).unwrap_or_else(|| {
+            let capture = self.source_home_origin().and_then(|_| literal_capture_view(p, r));
+            let body = capture.as_ref().unwrap_or(r);
+            // The synthetic capture can shift operation indices in its entry block.
+            let projected = capture.as_ref().map(|view| {
+                crate::mir6502::materialize::branch_storage::plan(view, fuse_branches)
+            });
+            let plan = projected.as_ref().unwrap_or(installed);
+            if trace.enabled() {
+                for site in &plan.flags {
+                    trace.event("scheduled-branch-flags", || {
+                        serde_json::json!({"routine": r.id.0, "name": r.name, "site": format!("{site:?}")})
+                    });
+                }
+            }
+            let mut s = summarize_with_branch_sites(body, self, Some(p), p, &plan.flags);
+            // Report the site in the installed body, including in callers.
+            if let Some(view) = capture.as_ref()
+                && let Some((id, MirSite::Op { block, op_index }, _)) = &mut s.write_blocker
+                && *id == r.id && *block == r.blocks[0].id
+            {
+                let extra = view.blocks[0].ops.len() - r.blocks[0].ops.len();
+                *op_index = op_index.saturating_sub(extra);
+            }
+            s.zn = None;
+            s
+        });
+        assert!(self.routines.insert(r.id, exit).is_none());
     }
 
     pub(in crate::mir6502) fn analyze_for_source_homes(program: &MirProgram, origin: u16) -> Self {
         Self::analyze_exit_facts(program, false, Some(program), Some(origin))
     }
 
-    fn analyze_exit_facts(program: &MirProgram, mutable_return_flags: bool, normal: Option<&MirProgram>, source_home_origin: Option<u16>) -> Self {
+    fn initialize_exit_facts(program: &MirProgram, mutable_return_flags: bool, source_home_origin: Option<u16>)
+        -> (Self, BTreeMap<RoutineId, MirKnownCalleeExitSummary>, BTreeMap<RoutineId, MirRoutine>) {
         let direct_call_targets = program
             .routines
             .iter()
@@ -390,7 +468,10 @@ impl MirKnownCalleeSummaries {
         } else {
             BTreeMap::new()
         };
-        let mut summaries = Self {
+        let summaries = Self {
+            pending: Default::default(),
+            pending_flags: Default::default(),
+            plain_rewrite: !mutable_return_flags && source_home_origin.is_none(),
             mutable_return_flags,
             native_pointer_writes: source_home_origin.is_some(),
             indexed_cell_writers: if source_home_origin.is_some() {
@@ -421,16 +502,27 @@ impl MirKnownCalleeSummaries {
             direct_call_targets,
         };
 
-        summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views);
-        if let Some(origin) = summaries.source_home_origin() {
-            let handlers = crate::mir6502::runtime_contracts::error::HandlerContexts::analyze(
-                program, origin, &summaries,
-            );
-            if !handlers.is_empty() {
-                summaries.handlers = Arc::new(handlers);
-                summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views);
-            }
+        (summaries, machine_summaries, capture_views)
+    }
+
+    #[track_caller]
+    fn analyze_exit_facts(program: &MirProgram, mutable_return_flags: bool, normal: Option<&MirProgram>, source_home_origin: Option<u16>) -> Self {
+        let (mut summaries, machine_summaries, capture_views) =
+            Self::initialize_exit_facts(program, mutable_return_flags, source_home_origin);
+        summaries.plain_rewrite &= normal.is_none();
+        let mut work = census::Work { requests: 1, builds: 1, ..Default::default() };
+        summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views, &mut work);
+        if summaries.resolve_source_handlers(program) {
+            summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views, &mut work);
         }
+        census::record(if mutable_return_flags { "immutable" } else if source_home_origin.is_some() {
+            "source-homes"
+        } else if normal.is_some() { "residence" } else { "rewrite" }, work);
+        #[cfg(test)]
+        census::independent(|trial| {
+            let fresh=Self::analyze_exit_facts(program,mutable_return_flags,normal,source_home_origin);
+            oracle::check(trial,&summaries,&fresh);
+        });
         summaries
     }
 
@@ -440,6 +532,7 @@ impl MirKnownCalleeSummaries {
         normal: Option<&MirProgram>,
         machine_summaries: &BTreeMap<RoutineId, MirKnownCalleeExitSummary>,
         capture_views: &BTreeMap<RoutineId, MirRoutine>,
+        work: &mut census::Work,
     ) {
         // A solve has fixed bodies, machine summaries, handler contexts and
         // entry views. Build dependencies anew on the second handler solve.
@@ -473,11 +566,15 @@ impl MirKnownCalleeSummaries {
         // edges. A routine whose inputs did not change retains its last exit.
         let mut changes = Vec::new();
         for _ in 0..=program.routines.len() {
+            work.rounds += 1;
             for (index, routine) in program.routines.iter().enumerate() {
                 if !pending[index] || machine_summaries.contains_key(&routine.id) {
                     continue;
                 }
                 let view = capture_views.get(&routine.id).unwrap_or(routine);
+                #[cfg(test)]
+                if !census::diagnostic() { census::VISITS.set(census::VISITS.get()+1); }
+                work.visits += 1;
                 let mut summary = summarize_mir_routine(view, self, normal, program);
                 if !self.mutable_return_flags {
                     summary.zn = None;
@@ -518,6 +615,15 @@ impl MirKnownCalleeSummaries {
                 summary: super::entry_flags::MirKnownCalleeEntryFlags::analyze(r),
             });
         }
+        #[cfg(test)]
+        census::independent(|trial| {
+            let fresh = Self::default().with_precise_entry_flags(program, targets);
+            for &id in targets {
+                assert_eq!(self.entry_flag_fact(id), fresh.entry_flag_fact(id),
+                    "analysis {trial}, routine {id:?}: entry flags");
+            }
+            assert_eq!(self.entry_flags.len(), fresh.entry_flags.len(), "analysis {trial}: extra flags");
+        });
         self
     }
     pub(in crate::mir6502) fn entry_flag_fact(&self, id: RoutineId) -> Option<&super::entry_flags::MirCalleeEntryFlagFact> {
@@ -595,6 +701,16 @@ fn summarize_mir_routine(
     normal: Option<&MirProgram>,
     program: &MirProgram,
 ) -> MirKnownCalleeExitSummary {
+    summarize_with_branch_sites(routine, callees, normal, program, &BTreeSet::new())
+}
+
+fn summarize_with_branch_sites(
+    routine: &MirRoutine,
+    callees: &MirKnownCalleeSummaries,
+    normal: Option<&MirProgram>,
+    program: &MirProgram,
+    flags: &BTreeSet<MirSite>,
+) -> MirKnownCalleeExitSummary {
     let Ok(cfg) = MirCfg::from_routine(routine) else {
         return MirKnownCalleeExitSummary::default();
     };
@@ -614,18 +730,8 @@ fn summarize_mir_routine(
     };
     let mut saw_return = false;
     for block in &routine.blocks {
-        if !matches!(block.terminator, MirTerminator::Return)
-            || !values
-                .block_by_id(block.id)
-                .is_some_and(|facts| facts.reachable)
-        {
+        let Some((accumulator_value, zn_value)) = values.reachable_return_values(block) else {
             continue;
-        }
-        let site = MirSite::Terminator { block: block.id };
-        let (Ok(accumulator_value), Ok(zn_value)) =
-            (values.accumulator_at(site), values.zn_value_at(site))
-        else {
-            return MirKnownCalleeExitSummary::default();
         };
         let Some(preserved_at_return) = preservation.get(&block.id) else {
             return MirKnownCalleeExitSummary::default();
@@ -646,7 +752,7 @@ fn summarize_mir_routine(
         }
     }
 
-    let (writes, write_blocker) = summarize_routine_writes(routine, callees, normal, program, &values);
+    let (writes, write_blocker) = summarize_routine_writes(routine, callees, normal, program, &values, flags);
     MirKnownCalleeExitSummary {
         reviewed: None,
         accumulator: saw_return
@@ -1004,14 +1110,16 @@ fn summarize_routine_writes(
     normal: Option<&MirProgram>,
     program: &MirProgram,
     values: &MirMachineValueAvailability,
+    flags: &BTreeSet<MirSite>,
 ) -> (MirKnownMemoryWrites, Option<(RoutineId, MirSite, &'static str)>) {
     let mut writes = MirKnownMemoryWrites::exact();
+    let pending = callees.pending.get(&routine.id).copied().unwrap_or_default();
     let incomplete = |site, detail| {
         (MirKnownMemoryWrites::Unknown, callees.native_pointer_writes.then_some((routine.id, site, detail)))
     };
     let mut indexed = native_writes::IndexedWrites::default();
     let formal_origins = std::cell::LazyCell::new(|| native_writes::formal_origins(
-        program, routine, callees, native_writes::TracePurpose::Preservation));
+        program, routine, callees, native_writes::TracePurpose::Preservation, flags));
     let buffer_values = (normal.is_some() && routine.blocks.iter().flat_map(|b| &b.ops)
         .any(|op| crate::mir6502::runtime_contracts::library::may_write_buffer(op)
             || (callees.native_pointer_writes && matches!(op, MirOp::Call { target, .. }
@@ -1044,7 +1152,7 @@ fn summarize_routine_writes(
                 let Some(block_writes) = native_writes::reviewed_block_writes(program, routine, callees, site, &review)
                 else { return incomplete(site, "unresolved reviewed block writes"); };
                 writes.merge(&block_writes);
-            } else if let Some(invocation) = normal.and_then(|p| crate::mir6502::runtime_contracts::invocation(p, routine, op))
+            } else if let Some(invocation) = normal.and_then(|p| pending.invocation(p, routine, op))
                 .or_else(|| crate::mir6502::runtime_contracts::library_invocation(program, op)) {
                 if normal.is_none() && (invocation.sys_review.is_some() || invocation.buffers.iter().any(|b| b.write)) {
                     writes.make_unknown();
@@ -1074,7 +1182,8 @@ fn summarize_routine_writes(
                 };
                 writes.merge(&store);
             } else {
-                summarize_op_writes(op, routine, callees, &mut writes);
+                summarize_site_writes(op, MirSite::Op { block: block.id, op_index },
+                    flags, routine, callees, &mut writes);
             }
             if matches!(writes, MirKnownMemoryWrites::Unknown) {
                 let site = MirSite::Op { block: block.id, op_index };
@@ -1098,6 +1207,30 @@ fn summarize_routine_writes(
         && matches!(writes, MirKnownMemoryWrites::Pointee { caller_dependent: true, .. }) {
         (MirKnownMemoryWrites::Unknown, None)
     } else { (writes, None) }
+}
+
+/// The loop analysis and the exit summary must agree about which Boolean
+/// stores can disappear. Keep operand effects and the original logical MIR.
+fn summarize_site_writes(
+    op: &MirOp,
+    site: MirSite,
+    flags: &BTreeSet<MirSite>,
+    routine: &MirRoutine,
+    callees: &MirKnownCalleeSummaries,
+    writes: &mut MirKnownMemoryWrites,
+) {
+    let selected = scheduled_compare(op, site, flags);
+    summarize_op_writes(selected.as_ref().unwrap_or(op), routine, callees, writes);
+}
+
+pub(in crate::mir6502) fn scheduled_compare(
+    op: &MirOp, site: MirSite, flags: &BTreeSet<MirSite>,
+) -> Option<MirOp> {
+    if !matches!(op, MirOp::Compare { .. }) || !flags.contains(&site) { return None; }
+    let mut selected = op.clone();
+    let MirOp::Compare { dst, .. } = &mut selected else { unreachable!() };
+    *dst = MirCondDest::Flags;
+    Some(selected)
 }
 
 fn summarize_op_writes(
@@ -3228,6 +3361,29 @@ mod tests {
                 .and_then(|summary| summary.accumulator()),
             Some(&MirMachineValue::DirectMem(return_slot))
         );
+    }
+
+    #[test]
+    fn unreachable_return_contributes_no_exit_value_or_preservation() {
+        let mut r = routine(0, vec![], MirTerminator::Jump(
+            crate::mir6502::ir::MirEdge::plain(MirBlockId(0)),
+        ));
+        r.blocks.push(MirBlock {
+            id: MirBlockId(1),
+            label: "dead".into(),
+            params: vec![],
+            ops: vec![MirOp::LoadImm {
+                dst: MirDef::Reg(MirReg::A),
+                value: 42,
+                width: MirWidth::Byte,
+            }],
+            terminator: MirTerminator::Return,
+        });
+        let summaries = MirKnownCalleeSummaries::analyze(&program(vec![r], vec![]));
+        let summary = summaries.get(RoutineId(0)).unwrap();
+        assert_eq!(summary.accumulator, None);
+        assert_eq!(summary.zn, None);
+        assert_eq!(summary.preserves, MirRegisterSet::default());
     }
 
     #[test]

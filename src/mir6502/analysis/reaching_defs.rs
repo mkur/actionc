@@ -8,7 +8,7 @@ use crate::analysis::dataflow::{
 use crate::mir6502::analysis::cfg::MirCfg;
 use crate::mir6502::analysis::effects::{MirTempAccess, classify_op};
 use crate::mir6502::analysis::sites::MirSite;
-use crate::mir6502::analysis::use_def::{MirDefSite, MirTempLane, MirUseSite};
+use crate::mir6502::analysis::use_def::{MirDefSite, MirTempLane, MirTempRequirement, MirUseSite};
 use crate::mir6502::ir::{MirBlockId, MirRoutine, MirWidth};
 
 /// Forward may-fact: every definition that can reach a lane on at least one
@@ -270,13 +270,53 @@ fn apply_definitions(state: &mut MirReachingDefinitionState, definitions: &[MirD
     }
 }
 
+/// A write in this block replaces every incoming definition of its lane.
+/// Without such a write, only the full solver knows the incoming set.
+pub(super) fn local_definition(
+    routine: &MirRoutine,
+    cfg: &MirCfg,
+    site: MirSite,
+    lane: MirTempLane,
+) -> Option<MirDefSite> {
+    let block = site.block();
+    if lane.byte > 1 || !cfg.reachable().contains(&block) {
+        return None;
+    }
+    let body = &routine.blocks[cfg.block_index(block)?];
+    let stop = match site {
+        MirSite::BlockEntry { .. } => return None, // Before parameter definitions.
+        MirSite::Op { op_index, .. } if op_index < body.ops.len() => op_index,
+        MirSite::Op { .. } => return None,
+        MirSite::Terminator { .. } => body.ops.len(),
+    };
+    for (op_index, op) in body.ops[..stop].iter().enumerate().rev() {
+        if classify_op(op)
+            .logical
+            .temp_defs
+            .into_iter()
+            .any(|access| MirTempRequirement::from(access).requires(lane))
+        {
+            return Some(MirDefSite {
+                site: MirSite::Op { block, op_index },
+                lane,
+            });
+        }
+    }
+    body.params
+        .iter()
+        .any(|p| p.dest == lane.temp && (lane.byte == 0 || p.width == MirWidth::Word))
+        .then_some(MirDefSite {
+            site: MirSite::BlockEntry { block },
+            lane,
+        })
+}
+
 static EMPTY_DEFINITIONS: BTreeSet<MirDefSite> = BTreeSet::new();
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mir6502::analysis::effects::MirTempUseKind;
-    use crate::mir6502::analysis::use_def::MirTempRequirement;
     use crate::mir6502::ir::{
         MirBlock, MirCond, MirDef, MirEdge, MirEffects, MirFrame, MirOp, MirRoutineAbi,
         MirTerminator, MirValue, RoutineId,

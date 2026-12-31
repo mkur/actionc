@@ -1,5 +1,31 @@
 //! Qualify capture-preserving comparison selection after home and branch layout.
+use super::address_values::Cost;
 use super::*;
+use crate::mir6502::{
+    preparation::PreparedProgram,
+    selection::{Driver, Family, transaction::Edit},
+    trace::Trace,
+};
+use crate::runtime::Runtime;
+
+pub(in crate::mir6502) fn eligible(routine: &crate::mir6502::ir::MirRoutine) -> bool {
+    captured_byte_compare_rank(routine) > 0
+}
+
+// Keep the original read and the existing reaching-definition, exclusive
+// flow and exit-state proofs. Leave competing indirect pairs to lowering.
+pub(in crate::mir6502) fn plan(p: &mut MirProgram, trace: &Trace) -> Result<usize, Vec<MirDiagnostic>> {
+    let mut stats = MirPeepholeStats::with_trace(trace);
+    let mut count = 0;
+    for r in p.routines.iter_mut().filter(|r| eligible(r)) {
+        let mut candidate = r.clone();
+        if let CaptureChoice::Cost = run_analyzed_captured_byte_comparisons(&mut candidate, &mut stats)? {
+            *r = candidate;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
 
 fn occupied_zero_page(program: &MirProgram) -> BTreeSet<u8> {
     program
@@ -88,34 +114,47 @@ pub(in crate::mir6502) fn materialize_costed_traced(
         }
         let participants = candidates.difference(&competing).copied().collect::<BTreeSet<_>>();
         let baseline = fallback(original.clone(), false)?;
-        let mut proposed = if participants.is_empty() {
-            None
+        let (proposed,accepted) = if trace.policy.procedures() {
+            ProcedureTrials {
+                driver,
+                baseline: &baseline,
+                settings: &off,
+                origin,
+                runtime,
+                trace,
+            }
+            .select(&original, &selected, participants)
         } else {
-            fallback(selected.clone(), false).ok()
-        };
-        let measure = |p: &crate::mir6502::preparation::PreparedProgram| p.measure(origin, trace);
-        let old = proposed.as_ref().and_then(|_| measure(&baseline));
-        let mut new = proposed.as_ref().and_then(measure);
-        let mut accepted = old.as_ref().zip(new.as_ref()).map_or_else(BTreeSet::new, |(old, new)| {
-            participants.iter().copied().filter(|&id| new.does_not_grow(old, id)).collect()
-        });
-        if !accepted.is_empty() && accepted != participants {
-            crate::mir6502::late_rewrite::restore_rejected(
-                &original, &mut selected, &participants, &accepted,
-            );
-            proposed = fallback(selected.clone(), false).ok();
-            // Restoring a routine can change branch distances and allocation elsewhere.
-            new = proposed.as_ref().and_then(measure);
-        }
-        let final_ok = old.as_ref().zip(new.as_ref()).zip(proposed.as_ref())
-            .is_some_and(|((old, new), program)| {
-                new.bytes <= old.bytes
-                    && accepted.iter().all(|&id| new.does_not_grow(old, id))
-                    && occupied_zero_page(program).is_subset(&occupied_zero_page(&baseline))
+            let mut proposed = if participants.is_empty() {
+                None
+            } else {
+                fallback(selected.clone(), false).ok()
+            };
+            let measure = |p: &crate::mir6502::preparation::PreparedProgram| p.measure(origin, trace);
+            let old = proposed.as_ref().and_then(|_| measure(&baseline));
+            let mut new = proposed.as_ref().and_then(measure);
+            let mut accepted = old.as_ref().zip(new.as_ref()).map_or_else(BTreeSet::new, |(old, new)| {
+                participants.iter().copied().filter(|&id| new.does_not_grow(old, id)).collect()
             });
-        if !final_ok {
-            accepted.clear();
-        }
+            if !accepted.is_empty() && accepted != participants {
+                crate::mir6502::late_rewrite::restore_rejected(
+                    &original, &mut selected, &participants, &accepted,
+                );
+                proposed = fallback(selected.clone(), false).ok();
+                // Restoring a routine can change branch distances and allocation elsewhere.
+                new = proposed.as_ref().and_then(measure);
+            }
+            let final_ok = old.as_ref().zip(new.as_ref()).zip(proposed.as_ref())
+                .is_some_and(|((old, new), program)| {
+                    new.bytes <= old.bytes
+                        && accepted.iter().all(|&id| new.does_not_grow(old, id))
+                        && occupied_zero_page(program).is_subset(&occupied_zero_page(&baseline))
+                });
+            if !final_ok {
+                accepted.clear();
+            }
+            (proposed,accepted)
+        };
         trace.decision("captured_comparisons", candidates.iter().copied(), |id| {
             accepted.contains(&id)
         });
@@ -153,6 +192,186 @@ pub(in crate::mir6502) fn materialize_costed_traced(
     })
 }
 
+// A saving in one routine cannot pay for growth in a sibling. Cost
+// compares machine code and storage separately, even at equal totals.
+fn check_batch_cost(
+    order: &[RoutineId],
+    baseline: &MirProgram,
+    before: &Cost,
+    candidate: &MirProgram,
+    after: &Cost,
+) -> Result<(), &'static str> {
+    if after.bytes > before.bytes {
+        return Err("capture_batch_image_growth");
+    }
+    if !order.iter().all(|&id| after.does_not_grow(before, id)) {
+        return Err("capture_batch_routine_growth");
+    }
+    if !occupied_zero_page(candidate).is_subset(&occupied_zero_page(baseline)) {
+        return Err("capture_batch_zero_page");
+    }
+    Ok(())
+}
+
+struct ProcedureTrials<'a> {
+    driver: &'a Driver,
+    baseline: &'a PreparedProgram,
+    settings: &'a Mir6502Config,
+    origin: u16,
+    runtime: Runtime,
+    trace: &'a Trace,
+}
+
+impl ProcedureTrials<'_> {
+    fn select(
+        &self,
+        original: &MirProgram,
+        selected: &MirProgram,
+        participants: BTreeSet<RoutineId>,
+    ) -> (Option<PreparedProgram>, BTreeSet<RoutineId>) {
+        let trace = self.trace;
+        let tx = trace.transaction.as_ref().unwrap();
+        let order = tx
+            .schedule
+            .borrow()
+            .order()
+            .filter(|id| participants.contains(id))
+            .collect::<Vec<_>>();
+        // Discovery uses the current input after inline and scalar edits.
+        // The schedule supplies only the order, never a replacement body.
+        for r in &original.routines {
+            if participants.contains(&r.id) && tx.schedule.borrow().captures.get(&r.id) != Some(r) {
+                trace.count("procedure_capture_reanalyses", 1);
+            }
+        }
+        // Only the qualified standalone preset carries initial_zp. Keep
+        // the ordered policy available as a private release control.
+        let enabled = matches!(option_env!("ACTIONC_CAPTURE_BATCH"), None | Some("1"));
+        #[cfg(test)]
+        let enabled = tx.capture_batch.get().unwrap_or(enabled);
+        if enabled && trace.initial_zp && order.len() >= 2 && order.len() == participants.len() {
+            trace.count("capture_batch_attempts", 1);
+            let owner = trace.for_edit(Edit::Core(Family::Captured));
+            match self.batch(selected, &order) {
+                Ok(winner) => {
+                    trace.count("capture_batch_wins", 1);
+                    owner.retain_measurement(&winner);
+                    return (Some(winner), participants);
+                }
+                Err(reason) => {
+                    // A priced group may have left a second plan in the
+                    // transaction. Discard it without refunding work or
+                    // replacing the lowering cache used by the next trial.
+                    trace.count("capture_batch_fallbacks", 1);
+                    trace.count(reason, 1);
+                    owner.retain_measurement(self.baseline);
+                }
+            }
+        }
+        self.ordered(original, selected, order)
+    }
+
+    fn batch(
+        &self,
+        selected: &MirProgram,
+        order: &[RoutineId],
+    ) -> Result<PreparedProgram, &'static str> {
+        let before = self
+            .baseline
+            .measure(self.origin, self.trace)
+            .ok_or("capture_batch_cost")?;
+        let candidate = self
+            .driver
+            .patch(
+                self.baseline,
+                Family::Captured,
+                selected.clone(),
+                self.settings,
+                self.origin,
+                self.runtime,
+                self.trace,
+            )
+            .ok_or("capture_batch_patch")?;
+        let after = candidate
+            .measure(self.origin, self.trace)
+            .ok_or("capture_batch_cost")?;
+        #[cfg(test)]
+        self.trace
+            .inject_failure("capture-cost")
+            .map_err(|_| "capture_batch_cost")?;
+        check_batch_cost(order, self.baseline, &before, &candidate, &after)?;
+        for &id in order {
+            self.record(id, true, Some(&before), Some(&after));
+        }
+        Ok(candidate)
+    }
+
+    fn record(&self, id: RoutineId, wins: bool, old: Option<&Cost>, new: Option<&Cost>) {
+        self.trace.event("procedure-capture", || {
+            serde_json::json!({
+                "routine": id.0, "accepted": wins,
+                "before": old.and_then(|c| c.routine(id)),
+                "after": new.and_then(|c| c.routine(id))
+            })
+        });
+    }
+
+    fn ordered(
+        &self,
+        original: &MirProgram,
+        selected: &MirProgram,
+        order: Vec<RoutineId>,
+    ) -> (Option<PreparedProgram>, BTreeSet<RoutineId>) {
+        let trace = self.trace;
+        let mut accepted = BTreeSet::new();
+        let mut best = None;
+        let mut source = original.clone();
+        let old = self.baseline.measure(self.origin, trace);
+        let mut limit = old.clone();
+        let zp = occupied_zero_page(self.baseline);
+        let owner = trace.for_edit(Edit::Core(Family::Captured));
+        for id in order {
+            let Some(i) = source.routines.iter().position(|r| r.id == id) else {
+                continue;
+            };
+            let mut trial = source.clone();
+            trial.routines[i] = selected.routines[i].clone();
+            let entering = best.as_ref().unwrap_or(self.baseline);
+            let candidate = self.driver.patch(
+                entering,
+                Family::Captured,
+                trial.clone(),
+                self.settings,
+                self.origin,
+                self.runtime,
+                trace,
+            );
+            let new = candidate
+                .as_ref()
+                .and_then(|p| p.measure(self.origin, trace));
+            let wins = old
+                .as_ref()
+                .zip(limit.as_ref())
+                .zip(new.as_ref())
+                .is_some_and(|((base, prior), n)| {
+                    n.bytes <= prior.bytes
+                        && n.does_not_grow(base, id)
+                        && accepted.iter().all(|&r| n.does_not_grow(base, r))
+                        && occupied_zero_page(candidate.as_ref().unwrap()).is_subset(&zp)
+                });
+            self.record(id, wins, old.as_ref(), new.as_ref());
+            if wins {
+                best = candidate;
+                accepted.insert(id);
+                source = trial;
+                limit = new;
+            }
+            owner.retain_measurement(best.as_ref().unwrap_or(self.baseline));
+        }
+        (best, accepted)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +385,51 @@ mod tests {
         let raw = crate::nir::lower_program(&crate::semantic::ir::lower_program(&ast, &model));
         let nir = crate::nir::optimize_program(&raw).unwrap();
         crate::mir6502::lower_program(&nir).unwrap()
+    }
+
+    #[test]
+    fn standalone_capture_batch_rejects_growth_hidden_by_another_routine() {
+        // Price real layouts. Moving one store to Second while removing
+        // several from First shrinks the image but makes Second larger.
+        let make = |first: &str, second: &str| {
+            let input = capture_input(&format!(
+                "BYTE out=$D01A
+                     PROC First() out=1 {first} RETURN
+                     PROC Second() out=2 {second} RETURN
+                     PROC Main() First() Second() RETURN"
+            ));
+            Driver::new(false)
+                .bounded(
+                    &[],
+                    None,
+                    input,
+                    &Mir6502Config::optimized(),
+                    0x41c7,
+                    Runtime::Standalone,
+                    &Trace::disabled(),
+                )
+                .unwrap()
+        };
+        let original = make("out=3 out=4 out=5 out=6", "");
+        let changed = make("", "out=7");
+        let before = original.measure(0x41c7, &Trace::disabled()).unwrap();
+        let after = changed.measure(0x41c7, &Trace::disabled()).unwrap();
+        let ids = [original.routines[0].id, original.routines[1].id];
+        assert!(after.bytes < before.bytes);
+        assert!(after.does_not_grow(&before, ids[0]));
+        assert_eq!(
+            check_batch_cost(&ids, &original, &before, &changed, &after),
+            Err("capture_batch_routine_growth"),
+        );
+        let mut extra = (*original).clone();
+        extra.routines[0]
+            .frame
+            .fixed_zero_page
+            .push(MirFixedZpSlot(0x90));
+        assert_eq!(
+            check_batch_cost(&ids, &original, &before, &extra, &before),
+            Err("capture_batch_zero_page"),
+        );
     }
 
     #[test]
@@ -223,6 +487,21 @@ mod tests {
                 assert_eq!(captured_byte_compare_rank(after), expected);
             }
         }
+    }
+
+    #[test]
+    fn standalone_structural_compares_preserve_dual_indirect() {
+        let source = "MODULE\nBYTE index=$E0,result=$0680\n\
+            PROC Keep(BYTE POINTER p)\n\
+              IF index<=p^ THEN result=17 ELSE result=29 FI\nRETURN\n\
+            BYTE FUNC Pair(BYTE POINTER p,q)\n\
+              IF p^>q^ THEN RETURN(17) ELSE RETURN(29) FI\n\
+            PROC Main()\nKeep($7000)\nresult=Pair($7000,$7100)\nRETURN\n";
+        let mut p = capture_input(source);
+        let before = p.routines[1].clone();
+        assert_eq!(plan(&mut p, &Trace::disabled()).unwrap(), 1);
+        assert_eq!(before, p.routines[1]);
+        crate::mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
     }
 
     #[test]

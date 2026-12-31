@@ -1,5 +1,7 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mir6502Config {
+    /// Specialize private checked results before aggregate ABI expansion.
+    pub enable_checked_results: bool,
     /// Allow a single shared scaled-Y address recipe in size builds.
     pub enable_address_outlining: bool,
     /// Preference for enabled selectors that offer a size/speed tradeoff.
@@ -176,6 +178,7 @@ impl Default for Mir6502Config {
     fn default() -> Self {
         Self {
             optimization_goal: Default::default(),
+            enable_checked_results: false,
             enable_address_outlining: false,
             initial_error_handler_exits: false,
             default_error_vector: false,
@@ -264,6 +267,7 @@ impl Default for Mir6502Config {
 impl Mir6502Config {
     pub fn optimized() -> Self {
         Self {
+            enable_checked_results: true,
             enable_row_address: true,
             enable_sargs_specialization: true,
             enable_direct_sargs: true,

@@ -1,0 +1,69 @@
+; Read the register arguments and the fifth byte. Leave $A0-$A3 available
+; for wrapper storage while forcing an outgoing fixed argument.
+CARD input=$0690,after=$0688
+;@actionc reviewed-6502 e1c8cecc6260f72d
+;@actionc abi-inputs-only
+;@actionc entry-reads abi
+;@actionc reads-only $A4
+;@actionc writes-only $0680-$0683
+PROC CaptureLanes=*(CARD first,second BYTE tag)
+ASM
+  sta $0680
+  stx $0681
+  sty $0682
+  lda $A4
+  sta $0683
+  rts
+ENDASM
+
+PROC ForwardWords(CARD first,second)
+  CaptureLanes(first,second,7)
+RETURN
+
+PROC CopyCounted(BYTE POINTER destination,source)
+  CaptureLanes(destination,source,source^+1)
+RETURN
+
+PROC Swapped(CARD first,second)
+  CaptureLanes(second,first,3)
+RETURN
+
+PROC Repeated(CARD first,second)
+  CaptureLanes(first,first,4)
+RETURN
+
+PROC Computed(CARD first,second)
+  CaptureLanes(first,second,BYTE(first)+17)
+RETURN
+
+PROC Mutated(CARD first,second)
+  first==+1
+  CaptureLanes(first,second,7)
+RETURN
+
+PROC AfterCall(CARD first,second)
+  CaptureLanes(first,second,7)
+  after=first
+RETURN
+
+PROC Twice(CARD first,second)
+  CaptureLanes(first,second,7)
+  CaptureLanes(first,second,8)
+RETURN
+
+PROC Exposed(CARD first,second)
+  CaptureLanes(@first,second,7)
+RETURN
+
+PROC Main()
+  ForwardWords(input,input+1)
+  CopyCounted($7000,$7500)
+  Swapped(input,input+1)
+  Repeated(input,input+1)
+  Computed(input,input+1)
+  Mutated(input,input+1)
+  AfterCall(input,input+1)
+  Twice(input,input+1)
+  Exposed(input,input+1)
+  DO OD
+RETURN

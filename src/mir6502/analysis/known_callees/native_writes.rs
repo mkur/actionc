@@ -427,7 +427,8 @@ fn origin_with_writes(
             // Follow only the matched contract's ordered input/definition pair.
             if let (Lane::Cell(cell), MirOp::SArgsCapture { .. }) = (&lane, op) {
                 let capture =
-                    crate::mir6502::runtime_contracts::sargs_capture(program, routine, op)?;
+                    known.pending.get(&routine.id).copied().unwrap_or_default()
+                        .capture(program, routine, op)?;
                 let index = capture.definitions.iter().position(|m| m == cell)?;
                 let lanes = crate::mir6502::abi::physical_lanes(
                     capture.inputs.get(index)?,

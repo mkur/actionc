@@ -53,6 +53,17 @@ pub(in crate::mir6502) struct MirPhysicalMemory {
     retired_private: std::collections::BTreeSet<(RoutineId, MirSpillId)>,
 }
 impl MirPhysicalMemory {
+    /// Diagnostic payload estimate. Excludes allocator and tree node overhead.
+    pub(in crate::mir6502) fn proof_payload_bytes(&self) -> usize {
+        use std::mem::size_of_val;
+        size_of_val(self) + size_of_val(self.entries.as_slice()) + size_of_val(self.owned_data.as_slice())
+            + self.globals.iter().map(|(k,v)| size_of_val(k)+size_of_val(v)).sum::<usize>()
+            + self.machine_blocks.iter().map(|(k,v)| size_of_val(k)+size_of_val(v.as_slice())).sum::<usize>()
+            + self.execution_ranges.as_deref().map_or(0, size_of_val)
+            + self.source_storage.as_deref().map_or(0, size_of_val)
+            + self.retired_private.iter().map(size_of_val).sum::<usize>()
+    }
+
     /// Block order may reorder first encounters of the same memory operands.
     /// All addresses, observation flags and protected intervals must agree.
     pub(in crate::mir6502) fn same_layout(&self, other: &Self) -> bool {

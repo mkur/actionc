@@ -210,3 +210,164 @@ fn indexed_writer_resolves_each_base_in_its_own_caller() {
     writer.blocks[0].ops.push(store(0xe4));
     check(&p, true);
 }
+
+#[test]
+fn standalone_callee_reads_replace_equivalent_edges_and_record_absence() {
+    let a = RoutineId(7);
+    let b = RoutineId(5);
+    let c = RoutineId(3);
+    let mut p = program(vec![
+        routine(7, vec![], MirTerminator::Return),
+        routine(5, vec![], MirTerminator::Return),
+        routine(3, vec![MirOp::Barrier { effects: Default::default() }, call(7), call(7)], MirTerminator::Return),
+    ], vec![]);
+    let old = incremental::Reads::collect(&p).unwrap();
+    let before = MirKnownCalleeSummaries::analyze_for_rewriting(&p);
+    p.routines[2].blocks[0].ops.splice(1..,[call(5)]);
+    let new = incremental::Reads::collect(&p).unwrap();
+    assert_eq!(before.get(c), MirKnownCalleeSummaries::analyze_for_rewriting(&p).get(c));
+    assert_eq!(old.users(a).collect::<Vec<_>>(), [c]);
+    assert_eq!(new.users(a).count(), 0);
+    assert_eq!(new.users(b).collect::<Vec<_>>(), [c]);
+    assert_eq!(new.positions[&c], 2);
+    p.routines.remove(1);
+    assert!(incremental::Reads::collect(&p).is_none());
+}
+
+fn check_change(before: &MirProgram, after: &MirProgram) -> census::Work {
+    let old = MirKnownCalleeSummaries::analyze_for_rewriting(before);
+    let mut work = census::Work::default();
+    let delta = old.changed_exits(before, after, BTreeSet::new(), &mut work).unwrap();
+    assert_eq!(delta, MirKnownCalleeSummaries::analyze_for_rewriting(after));
+    assert_eq!(work.body + work.dependency, work.visits);
+    work
+}
+
+#[test]
+fn standalone_callee_diamond_propagates_changed_answers_once() {
+    let mut p = program(vec![
+        routine(7, vec![], MirTerminator::Return),
+        routine(3, vec![call(7)], MirTerminator::Return),
+        routine(2, vec![call(7)], MirTerminator::Return),
+        routine(0, vec![call(2),call(3)], MirTerminator::Return),
+        routine(4, vec![], MirTerminator::Return),
+    ], vec![]);
+    let mut next = p.clone();
+    next.routines[0].blocks[0].ops.push(load(MirReg::X,5));
+    let work = check_change(&p, &next);
+    assert_eq!((work.body,work.dependency,work.retained), (1,3,1));
+    p.routines[0].blocks[0].ops.push(load(MirReg::X,6));
+    let same = check_change(&p, &next);
+    let old = MirKnownCalleeSummaries::analyze_for_rewriting(&p);
+    let mut copied = census::Work::default();
+    let got = old.changed_exits(&p, &next, BTreeSet::from([RoutineId(4)]), &mut copied).unwrap();
+    assert_eq!(got, MirKnownCalleeSummaries::analyze_for_rewriting(&next));
+    assert_eq!((copied.visits,copied.equal), (2,2));
+    assert_eq!((same.visits,same.equal), (1,1));
+    p.routines[0].blocks[0].ops.push(MirOp::Barrier { effects: Default::default() });
+    assert_eq!(check_change(&p,&next).dependency,3);
+}
+
+#[test]
+fn standalone_callee_redirect_replaces_the_read_even_for_equal_exits() {
+    let p = program(vec![routine(0,vec![],MirTerminator::Return),
+        routine(1,vec![],MirTerminator::Return),routine(2,vec![call(0)],MirTerminator::Return)],vec![]);
+    let mut redirected = p.clone();
+    redirected.routines[2].blocks[0].ops[0]=call(1);
+    assert_eq!(check_change(&p,&redirected).equal,1);
+    for id in 0..2 {
+        let mut edit = redirected.clone();
+        edit.routines[id].blocks[0].ops.push(store(0x700));
+        assert_eq!(check_change(&redirected,&edit).dependency,id);
+    }
+}
+
+#[test]
+fn standalone_callee_rebuilds_on_cycles_missing_inputs_and_policy_changes() {
+    let p = program(vec![routine(0, vec![call(1)], MirTerminator::Return),
+        routine(1,vec![],MirTerminator::Return)], vec![]);
+    let fallback = |before: &MirProgram, after: &MirProgram, cause| {
+        let old = MirKnownCalleeSummaries::analyze_for_rewriting(before);
+        let mut work = census::Work::default();
+        assert_eq!(old.changed_exits(before,after,BTreeSet::new(), &mut work).unwrap_err(), cause);
+        assert_eq!(work.visits, 0);
+        assert_eq!(old.shadow_rewrite(before,after), MirKnownCalleeSummaries::analyze_for_rewriting(after));
+    };
+    for edge in [0,1] {
+        let mut cycle = p.clone();
+        cycle.routines[1].blocks[0].ops.push(call(edge));
+        fallback(&p, &cycle,"recursive");
+        fallback(&cycle, &p,"recursive");
+    }
+    let mut changed = p.clone();
+    changed.routines.pop();
+    fallback(&p,&changed,"coverage");
+    let mut changed = p.clone();
+    let MirOp::Call {abi,..}=call(0) else {unreachable!()};
+    changed.runtime_helpers.push(crate::mir6502::ir::MirRuntimeHelperDecl {
+        helper: crate::mir6502::ir::MirRuntimeHelper::SArgs,
+        target: crate::mir6502::ir::MirRuntimeHelperTarget::Deferred, abi,
+        additional_results: vec![], effects: Default::default(), binding: None
+    });
+    fallback(&p,&changed,"shared-inputs");
+    changed = p.clone();
+    changed.globals.push(MirGlobal { id: crate::nir::SymbolId(0), name: "cell".into(), kind: "byte".into(),
+        width: Some(MirWidth::Byte), storage_size: 1, backing: MirGlobalBacking::Absolute(0xe4), init: None });
+    fallback(&p,&changed,"shared-inputs");
+    for old in [MirKnownCalleeSummaries::analyze(&p),
+        MirKnownCalleeSummaries::analyze_for_residence(&p),
+        MirKnownCalleeSummaries::analyze_for_source_homes(&p,0x3000)] {
+        assert_eq!(old.changed_exits(&p,&p,BTreeSet::new(), &mut Default::default()).unwrap_err(),"publication");
+    }
+}
+
+#[test]
+fn standalone_callee_open_edges_never_supply_a_positive_proof() {
+    let mut indirect = call(0);
+    if let MirOp::Call { target, .. } = &mut indirect {
+        *target = MirCallTarget::Indirect {target: MirValue::ConstU16(0x7000), width: MirWidth::Word};
+    }
+    let p = program(vec![routine(0, vec![], MirTerminator::Return),
+        routine(1, vec![indirect], MirTerminator::Return),
+        routine(2, vec![MirOp::MachineBlock {id: crate::mir6502::ir::MirMachineBlockId(0),
+            effects: Default::default()}], MirTerminator::Return)], vec![]);
+    let mut changed = p.clone();
+    changed.routines[0].blocks[0].ops.push(load(MirReg::X, 9));
+    assert_eq!(check_change(&p,&changed).visits,1);
+    let facts = MirKnownCalleeSummaries::analyze_for_rewriting(&changed);
+    assert!(!facts.get(RoutineId(1)).unwrap().preserves.x);
+}
+
+#[test]
+fn standalone_callee_one_changed_return_keeps_memory_but_breaks_the_old_register_proof() {
+    use crate::mir6502::ir::{MirCond, MirEdge, MirFlagTest};
+    let mut leaf = routine(0, vec![], MirTerminator::Branch {
+        cond: MirCond::FlagTest(MirFlagTest::ZSet),
+        then_edge: MirEdge::plain(MirBlockId(1)),
+        else_edge: MirEdge::plain(MirBlockId(2)),
+    });
+    for id in [1, 2] {
+        leaf.blocks.extend(routine(id, vec![load(MirReg::A, 7)], MirTerminator::Return).blocks);
+    }
+    let before = program(vec![leaf, routine(3, vec![call(0)], MirTerminator::Return)], vec![]);
+    let old = MirKnownCalleeSummaries::analyze_for_rewriting(&before);
+    for (ops, reason) in [
+        (vec![load(MirReg::A, 7), load(MirReg::X, 9)], "register-preservation"),
+        (vec![], "accumulator"),
+    ] {
+        let mut after = before.clone();
+        after.routines[0].blocks[2].ops = ops;
+        let new = old.rewrite_after(&before, &after);
+        assert_eq!(new, MirKnownCalleeSummaries::analyze_for_rewriting(&after));
+        let a = old.get(RoutineId(0)).unwrap();
+        let b = new.get(RoutineId(0)).unwrap();
+        assert_eq!((a.reads(), a.writes()), (b.reads(), b.writes()));
+        if reason == "register-preservation" {
+            assert!(a.preserves_register(MirReg::X));
+            assert!(!b.preserves_register(MirReg::X));
+        } else {
+            assert!(b.accumulator().is_none());
+        }
+        assert_eq!(old.contracts_preserved_by(&after, &new).unwrap_err().fact, reason);
+    }
+}

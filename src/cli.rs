@@ -27,7 +27,7 @@ use crate::mir6502;
 use crate::nir;
 #[cfg(test)]
 use crate::semantic::analyze;
-use crate::semantic::{SemanticOptions, analyze_compilation_with_options, ir};
+use crate::semantic::{analyze_compilation_with_options, ir};
 use crate::source::decode_source;
 use crate::target::TargetId;
 
@@ -94,12 +94,11 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     let mut origin = u32::from(CODE_ORIGIN);
     let mut native_flags = native::Flags::default();
     let mut origin_explicit = false;
-    let mut profile = CodegenProfile::default();
+    let (mut profile, mut backend) = mode_profile_backend(CompileMode::default());
     let mut profile_explicit = false;
     let mut codegen_source = CodegenSource::Ast;
-    let mut backend = Backend::Classic;
     let mut backend_explicit = false;
-    let mut runtime = Runtime::ActionCart;
+    let mut runtime = Runtime::default();
     let mut runtime_explicit = false;
     let mut initial_error_handler_exits = None;
     let mut integer_card_output = false;
@@ -386,15 +385,17 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     } else {
         settings.backend
     };
-    if initial_error_handler_exits.is_some() && (target != TargetId::Atari6502
-        || selected_backend != Some(crate::compiler::settings::BackendSetting::Atari(Backend::Mir6502))
-            && !emit_materialized_mir6502) {
+    let (_, effective_backend) = settings.profile_backend(
+        target,
+        profile_explicit.then_some(profile),
+        backend_explicit.then_some(backend),
+    );
+    let uses_mir6502 = target == TargetId::Atari6502
+        && (effective_backend == Backend::Mir6502 || emit_materialized_mir6502);
+    if initial_error_handler_exits.is_some() && !uses_mir6502 {
         native::configuration("initial error handler options require Atari MIR6502");
     }
-    if integer_card_output && (target != TargetId::Atari6502
-        || selected_backend != Some(crate::compiler::settings::BackendSetting::Atari(Backend::Mir6502))
-            && !emit_materialized_mir6502)
-    {
+    if integer_card_output && !uses_mir6502 {
         native::configuration("--integer-card-output requires Atari MIR6502");
     }
     if wait_for_key && target != TargetId::Atari6502 {
@@ -466,7 +467,6 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             None
         }
     };
-    backend = backend_for_profile_default(profile, profile_explicit, backend, backend_explicit);
     if let Some(message) = emit_mode_error(
         emit_tokens,
         emit_code,
@@ -500,19 +500,9 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     }
 
     if trace_directory.is_some() {
-        let (mut trace_profile, mut trace_backend, mut trace_target) = (profile, backend, target);
-        apply_source_codegen_settings(
-            &root_source,
-            &mut trace_profile,
-            profile_explicit,
-            &mut trace_backend,
-            backend_explicit,
-            &mut trace_target,
-            target_explicit,
-        );
         if native_options.is_some()
-            || trace_target != TargetId::Atari6502
-            || trace_backend != Backend::Mir6502
+            || target != TargetId::Atari6502
+            || effective_backend != Backend::Mir6502
             || emit_tokens
             || emit_link_plan
             || emit_semir
@@ -670,12 +660,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     let goal = crate::compiler::resolve_goal(optimization_goal, profile, backend, target)
         .unwrap_or_else(|message| native::configuration(message));
 
-    let semantic_options = if profile == CodegenProfile::Modern {
-        SemanticOptions::modern()
-    } else {
-        SemanticOptions::default()
-    }
-    .with_target(target);
+    let semantic_options = crate::compiler::semantic_options(profile, backend, target);
     let model = match analyze_compilation_with_options(&loaded, semantic_options) {
         Ok(model) => model,
         Err(diagnostics) => {
@@ -764,7 +749,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
         return;
     }
 
-    if runtime == Runtime::Standalone {
+    if target == TargetId::Atari6502 && runtime == Runtime::Standalone {
         let diagnostics = standalone_resident_diagnostics(&semir);
         if !diagnostics.is_empty() {
             print_diagnostics_with_source(
@@ -830,7 +815,13 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             diagnostic_byte_ranges,
         );
         let (_, nir) = prepare(None);
-        let mir = match mir6502::lower_program(&nir) {
+        let mir_config = crate::compiler::mir6502_config(
+            profile,
+            settings.error_vector(initial_error_handler_exits),
+            integer_card_output,
+            goal,
+        );
+        let mir = match mir6502::lower_configured(&nir, &mir_config, runtime) {
             Ok(mir) => mir,
             Err(diagnostics) => {
                 print_mir6502_diagnostics(diagnostics);
@@ -844,12 +835,6 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
             phase_trace::exit(trace_artifact.as_ref(), 1);
         }
         if emit_materialized_mir6502 {
-            let mir_config = crate::compiler::mir6502_config(
-                profile,
-                settings.error_vector(initial_error_handler_exits),
-                integer_card_output,
-                goal,
-            );
             let materialized_origin = if origin_explicit {
                 origin
             } else {
@@ -1174,15 +1159,6 @@ fn parse_compile_mode_or_exit(value: &str) -> CompileMode {
     }
 }
 
-fn backend_for_profile_default(
-    _profile: CodegenProfile,
-    _profile_explicit: bool,
-    backend: Backend,
-    _backend_explicit: bool,
-) -> Backend {
-    backend
-}
-
 fn profile_backend_error(profile: CodegenProfile, backend: Backend) -> Option<&'static str> {
     if matches!(profile, CodegenProfile::Compat) && matches!(backend, Backend::Mir6502) {
         Some("--backend mir6502 requires --profile modern")
@@ -1353,17 +1329,14 @@ fn apply_source_codegen_settings(
     target_explicit: bool,
 ) {
     let settings = crate::compiler::settings::SourceSettings::parse(source_text);
-    if !profile_explicit {
-        *profile = settings.profile.unwrap_or(*profile);
-    }
-    if !backend_explicit {
-        if let Some(crate::compiler::settings::BackendSetting::Atari(selected)) = settings.backend {
-            *backend = selected;
-        }
-    }
     if !target_explicit {
         *target = settings.target.unwrap_or(*target);
     }
+    (*profile, *backend) = settings.profile_backend(
+        *target,
+        profile_explicit.then_some(*profile),
+        backend_explicit.then_some(*backend),
+    );
 }
 
 fn print_diagnostics_with_source(
@@ -1748,13 +1721,13 @@ fn print_help_for(flavor: CliFlavor) {
 
 fn print_compile_help() {
     eprintln!(
-        "usage: actionc [--mode compatibility|optimized|mir6502] [--target <name>] [--runtime cart|standalone|bare|amiga] [--wait-for-key] [--origin <addr>] [-o <file.xex>] [--listing <file.asm>] <file.act>\n       actionc --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nCompile Action! to Atari load format, a bare 68000 image or an Amiga executable.\nThe default target is atari-6502, mode compatibility, runtime cart.\n--wait-for-key pauses after an Atari program returns until a new key is pressed.\n--target motorola-68000 selects modern semantics, MIR68K and runtime bare.\nNative defaults: origin 0x10000, output <source-stem>.native.json plus payloads.\n--runtime amiga writes one relocatable <source-stem>.amiga Shell executable;\nAmiga load addresses are assigned by the OS, so --origin is invalid.\nNative --listing writes physical MIR68K inspection text. --no-opt disables NIR\noptimization; --no-codegen-opt independently selects conservative materialization.\nRepeated --module-path options add module search directories. Advanced users may select --profile and --backend directly instead\nof --mode. For Atari, no -o writes <source-stem>.xex in the current directory.\nAtari --listing writes re-originable, source-annotated MADS assembly. Change only\nACTIONC_ORIGIN in the generated listing to move its main segment."
+        "usage: actionc [--mode compatibility|optimized|mir6502] [--target <name>] [--runtime cart|standalone|bare|amiga] [--wait-for-key] [--origin <addr>] [-o <file.xex>] [--listing <file.asm>] <file.act>\n       actionc --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nCompile Action! to Atari load format, a bare 68000 image or an Amiga executable.\nThe default target is atari-6502, mode mir6502, runtime standalone.\n--wait-for-key pauses after an Atari program returns until a new key is pressed.\n--target motorola-68000 selects modern semantics, MIR68K and runtime bare.\nNative defaults: origin 0x10000, output <source-stem>.native.json plus payloads.\n--runtime amiga writes one relocatable <source-stem>.amiga Shell executable;\nAmiga load addresses are assigned by the OS, so --origin is invalid.\nNative --listing writes physical MIR68K inspection text. --no-opt disables NIR\noptimization; --no-codegen-opt independently selects conservative materialization.\nRepeated --module-path options add module search directories. Advanced users may select --profile and --backend directly instead\nof --mode. For Atari, no -o writes <source-stem>.xex in the current directory.\nAtari --listing writes re-originable, source-annotated MADS assembly. Change only\nACTIONC_ORIGIN in the generated listing to move its main segment."
     );
 }
 
 fn print_help() {
     eprintln!(
-        "usage: actionc-emit [--emit-tokens] [--emit-semir|--emit-nir|--emit-optimized-nir|--emit-nir-stats|--emit-mir6502|--emit-materialized-mir6502|--emit-code|--emit-listing|--emit-source-listing|--emit-load|--emit-map|--emit-link-plan|--emit-proofs|--emit-proof-attempts] [--diagnostic-byte-ranges] [--target <name>] [--runtime cart|standalone|bare|amiga] [--origin <addr>] [--profile legacy|modern] [--backend classic|mir6502|mir68k] <file.act>\n       actionc-emit --trace-mir6502 <fresh-directory> [--trace-routine <name-or-rID>] [--trace-max-bytes <bytes>] [--trace-core-layout] --profile modern --backend mir6502 <file.act>\n       actionc-emit --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nTargets: atari-6502, wdc-65816-native, wdc-65816-small, motorola-68000. Motorola 68000\nsupports --emit-code (address-labelled segment hex), --emit-listing (physical\nMIR68K), --emit-map and shared frontend inspection. The 65816 targets support\nSemIR/NIR inspection only. Atari listings are re-originable MADS assembly. Change only ACTIONC_ORIGIN to move the main segment."
+        "usage: actionc-emit [--emit-tokens] [--emit-semir|--emit-nir|--emit-optimized-nir|--emit-nir-stats|--emit-mir6502|--emit-materialized-mir6502|--emit-code|--emit-listing|--emit-source-listing|--emit-load|--emit-map|--emit-link-plan|--emit-proofs|--emit-proof-attempts] [--diagnostic-byte-ranges] [--target <name>] [--runtime cart|standalone|bare|amiga] [--origin <addr>] [--profile legacy|modern] [--backend classic|mir6502|mir68k] <file.act>\n       actionc-emit --trace-mir6502 <fresh-directory> [--trace-routine <name-or-rID>] [--trace-max-bytes <bytes>] [--trace-core-layout] --profile modern --backend mir6502 <file.act>\n       actionc-emit --version\n\nAtari MIR6502 assumes the launch error handler exits.\n--initial-error-handler-may-return allows a returning launch handler.\n--integer-card-output selects the experimental MIR6502 formatter for PrintC and PrintCE.\nAtari defaults to --profile modern --backend mir6502 --runtime standalone.\nTargets: atari-6502, wdc-65816-native, wdc-65816-small, motorola-68000. Motorola 68000\nsupports --emit-code (address-labelled segment hex), --emit-listing (physical\nMIR68K), --emit-map and shared frontend inspection. The 65816 targets support\nSemIR/NIR inspection only. Atari listings are re-originable MADS assembly. Change only ACTIONC_ORIGIN to move the main segment."
     );
 }
 
@@ -1846,18 +1819,20 @@ mod tests {
     }
 
     #[test]
-    fn explicit_modern_profile_keeps_default_classic_backend() {
+    fn atari_defaults_to_modern_mir6502_and_legacy_selects_classic() {
+        let settings = crate::compiler::settings::SourceSettings::default();
+        let select = |profile, backend| settings.profile_backend(TargetId::Atari6502, profile, backend);
+        let mir = (CodegenProfile::Modern, Backend::Mir6502);
+        assert_eq!(select(None, None), mir);
+        assert_eq!(select(Some(CodegenProfile::Modern), None), mir);
+        assert_eq!(select(None, Some(Backend::Mir6502)), mir);
         assert_eq!(
-            backend_for_profile_default(CodegenProfile::Modern, true, Backend::Classic, false),
-            Backend::Classic
+            select(None, Some(Backend::Classic)),
+            (CodegenProfile::Modern, Backend::Classic)
         );
         assert_eq!(
-            backend_for_profile_default(CodegenProfile::Modern, true, Backend::Classic, true),
-            Backend::Classic
-        );
-        assert_eq!(
-            backend_for_profile_default(CodegenProfile::Modern, false, Backend::Classic, false),
-            Backend::Classic
+            select(Some(CodegenProfile::Compat), None),
+            (CodegenProfile::Compat, Backend::Classic)
         );
         assert_eq!(parse_profile("legacy"), CodegenProfile::Compat);
         assert_eq!(parse_profile("compat"), CodegenProfile::Compat);
@@ -1900,7 +1875,7 @@ mod tests {
     }
 
     #[test]
-    fn default_classic_backend_runs_codegen_without_emit_flag() {
+    fn both_atari_backends_run_codegen_without_emit_flag() {
         assert!(should_run_codegen_backend(
             false,
             false,

@@ -1,5 +1,5 @@
 pub(super) mod products;
-pub(in crate::mir6502) use products::might_benefit as has_widened_byte_product;
+pub(in crate::mir6502) use products::{might_benefit as has_widened_byte_product, prefer_widened_products};
 
 use super::layout::MaterializeLayout;
 use crate::mir6502::Mir6502Config;
@@ -191,6 +191,94 @@ fn division_selection_cost(
         + (cycles + lanes * 7 + 6) / 8
 }
 
+pub(super) fn select_divmod(
+    ops: &[MirOp],
+    index: usize,
+    use_def: &MirTempUseDefIndex,
+    widths: &BTreeMap<MirTempId, MirWidth>,
+    helpers: &[MirRuntimeHelper],
+    planned: Option<MirRuntimeHelper>,
+) -> Option<(MirRuntimeHelper, MirDef, MirDef)> {
+    let captured = |value: &MirValue| single_captured_value(value, use_def);
+    let pair = match (ops.get(index), ops.get(index + 1)) {
+        (
+            Some(MirOp::Binary {
+                op: a,
+                dst: ad,
+                left: al,
+                right: ar,
+                width: aw,
+                carry_in: ai,
+                carry_out: ac,
+            }),
+            Some(MirOp::Binary {
+                op: b,
+                dst: bd,
+                left: bl,
+                right: br,
+                width: bw,
+                carry_in: bi,
+                carry_out: bc,
+            }),
+        ) if aw == bw
+            && al == bl
+            && ar == br
+            && captured(al)
+            && captured(ar)
+            && ad != bd
+            && captured(&MirValue::Def(ad.clone()))
+            && captured(&MirValue::Def(bd.clone()))
+            && ai.is_none()
+            && bi.is_none()
+            && *ac == crate::mir6502::ir::MirCarryOut::Ignore
+            && *bc == crate::mir6502::ir::MirCarryOut::Ignore
+            && matches!(ad, MirDef::VTemp(_))
+            && matches!(bd, MirDef::VTemp(_))
+            && matches!(
+                (a, b),
+                (MirBinaryOp::Div, MirBinaryOp::Mod)
+                    | (MirBinaryOp::Mod, MirBinaryOp::Div)
+                    | (MirBinaryOp::UDiv, MirBinaryOp::UMod)
+                    | (MirBinaryOp::UMod, MirBinaryOp::UDiv)
+            ) =>
+        {
+            Some((*a, *b, ad.clone(), bd.clone(), al.clone(), ar.clone(), *aw))
+        }
+        _ => None,
+    };
+    if let Some((a, b, ad, bd, left, right, width)) = pair {
+        let helper = if matches!(a, MirBinaryOp::Div | MirBinaryOp::Mod) {
+            MirRuntimeHelper::DivMod
+        } else {
+            MirRuntimeHelper::UDivMod
+        };
+        // A plan covers pricing only. Always recheck adjacency, captured
+        // values, definitions and carry after the prefix transformations.
+        let profitable = || {
+            let pair_selection = MirRuntimeBinarySelection {
+                helper,
+                input_widths: [width; 2],
+                result_width: width,
+            };
+            let first =
+                helper_for_typed_binary(a, width, &left, &right, widths, false, true, helpers).unwrap();
+            let second =
+                helper_for_typed_binary(b, width, &left, &right, widths, false, true, helpers).unwrap();
+            division_selection_cost(pair_selection, helpers) + 8
+                < division_selection_cost(first, helpers) + division_selection_cost(second, helpers)
+        };
+        if planned == Some(helper) || profitable() {
+            let (q, r) = if matches!(a, MirBinaryOp::Div | MirBinaryOp::UDiv) {
+                (ad, bd)
+            } else {
+                (bd, ad)
+            };
+            return Some((helper, q, r));
+        }
+    }
+    None
+}
+
 /// Fuse only adjacent operations on already captured SSA values. This first
 /// implementation intentionally does not cross loads, stores, calls or CFG
 /// edges, and never equates a pointer-cell reread with a captured value.
@@ -199,112 +287,42 @@ pub(super) fn fuse_adjacent_divmod(
     config: &crate::mir6502::Mir6502Config,
     layout: &MaterializeLayout,
     helpers: &mut Vec<MirRuntimeHelper>,
+    plan: Option<&super::arithmetic_homes::scheduled::Plan>,
 ) -> usize {
     if !config.select_runtime_helpers || !config.enable_peepholes {
         return 0;
     }
     let widths = super::temp_widths::collect_routine_temp_widths(routine);
     let use_def = MirTempUseDefIndex::from_routine(routine);
-    let captured = |value: &MirValue| single_captured_value(value, &use_def);
     let mut selected = 0;
     for block in &mut routine.blocks {
         let ops = std::mem::take(&mut block.ops);
         let mut index = 0;
         while index < ops.len() {
-            let pair = match (ops.get(index), ops.get(index + 1)) {
-                (
-                    Some(MirOp::Binary {
-                        op: a,
-                        dst: ad,
-                        left: al,
-                        right: ar,
-                        width: aw,
-                        carry_in: ai,
-                        carry_out: ac,
-                    }),
-                    Some(MirOp::Binary {
-                        op: b,
-                        dst: bd,
-                        left: bl,
-                        right: br,
-                        width: bw,
-                        carry_in: bi,
-                        carry_out: bc,
-                    }),
-                ) if aw == bw
-                    && al == bl
-                    && ar == br
-                    && captured(al)
-                    && captured(ar)
-                    && ad != bd
-                    && captured(&MirValue::Def(ad.clone()))
-                    && captured(&MirValue::Def(bd.clone()))
-                    && ai.is_none()
-                    && bi.is_none()
-                    && *ac == crate::mir6502::ir::MirCarryOut::Ignore
-                    && *bc == crate::mir6502::ir::MirCarryOut::Ignore
-                    && matches!(ad, MirDef::VTemp(_))
-                    && matches!(bd, MirDef::VTemp(_))
-                    && matches!(
-                        (a, b),
-                        (MirBinaryOp::Div, MirBinaryOp::Mod)
-                            | (MirBinaryOp::Mod, MirBinaryOp::Div)
-                            | (MirBinaryOp::UDiv, MirBinaryOp::UMod)
-                            | (MirBinaryOp::UMod, MirBinaryOp::UDiv)
-                    ) =>
-                {
-                    Some((*a, *b, ad.clone(), bd.clone(), al.clone(), ar.clone(), *aw))
-                }
-                _ => None,
-            };
-            if let Some((a, b, ad, bd, left, right, width)) = pair {
-                let helper = if matches!(a, MirBinaryOp::Div | MirBinaryOp::Mod) {
-                    MirRuntimeHelper::DivMod
-                } else {
-                    MirRuntimeHelper::UDivMod
-                };
-                let pair_selection = MirRuntimeBinarySelection {
+            let planned = plan.and_then(|p| p.fused(block.id, &ops[index..], &widths, helpers));
+            if let Some((helper, q, r)) = select_divmod(&ops, index, &use_def, &widths, helpers, planned) {
+                let MirOp::Binary { left, right, width, .. } = ops[index].clone() else { unreachable!() };
+                materialize_runtime_helper_binary(
                     helper,
-                    input_widths: [width; 2],
-                    result_width: width,
-                };
-                let first =
-                    helper_for_typed_binary(a, width, &left, &right, &widths, false, true, helpers)
-                        .unwrap();
-                let second =
-                    helper_for_typed_binary(b, width, &left, &right, &widths, false, true, helpers)
-                        .unwrap();
-                if division_selection_cost(pair_selection, helpers) + 8
-                    < division_selection_cost(first, helpers)
-                        + division_selection_cost(second, helpers)
-                {
-                    let (q, r) = if matches!(a, MirBinaryOp::Div | MirBinaryOp::UDiv) {
-                        (ad, bd)
-                    } else {
-                        (bd, ad)
-                    };
-                    materialize_runtime_helper_binary(
-                        helper,
-                        None,
-                        left,
-                        right,
-                        [width; 2],
-                        width,
-                        layout,
-                        &widths,
-                        &mut block.ops,
-                    );
-                    materialize_runtime_helper_result(q, width, &mut block.ops);
-                    block.ops.push(MirOp::Load {
-                        dst: r,
-                        src: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0x86))),
-                        width,
-                    });
-                    helpers.push(helper);
-                    selected += 1;
-                    index += 2;
-                    continue;
-                }
+                    None,
+                    left,
+                    right,
+                    [width; 2],
+                    width,
+                    layout,
+                    &widths,
+                    &mut block.ops,
+                );
+                materialize_runtime_helper_result(q, width, &mut block.ops);
+                block.ops.push(MirOp::Load {
+                    dst: r,
+                    src: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0x86))),
+                    width,
+                });
+                helpers.push(helper);
+                selected += 1;
+                index += 2;
+                continue;
             }
             block.ops.push(ops[index].clone());
             index += 1;
@@ -397,7 +415,7 @@ fn single_captured_value(value: &MirValue, index: &MirTempUseDefIndex) -> bool {
     }
 }
 
-fn value_is_known_byte(value: &MirValue, temp_widths: &BTreeMap<MirTempId, MirWidth>) -> bool {
+pub(super) fn value_is_known_byte(value: &MirValue, temp_widths: &BTreeMap<MirTempId, MirWidth>) -> bool {
     match value {
         MirValue::ConstU8(_) => true,
         MirValue::ConstU16(value) => u8::try_from(*value).is_ok(),
@@ -456,28 +474,72 @@ pub(in crate::mir6502) fn helper_implements_binary(
     }
 }
 
+/// Choose the physical signature without producing instructions or requesting a link.
+pub(super) fn select_binary(
+    binary: &MirOp,
+    config: &Mir6502Config,
+    widths: &BTreeMap<MirTempId, MirWidth>,
+    linked: &[MirRuntimeHelper],
+) -> Option<MirRuntimeBinarySelection> {
+    let MirOp::Binary {
+        op,
+        dst,
+        left,
+        right,
+        width,
+        ..
+    } = binary
+    else {
+        return None;
+    };
+    if !config.select_runtime_helpers {
+        return None;
+    }
+    let selection = match (op, width) {
+        (MirBinaryOp::Lsh | MirBinaryOp::Rsh, MirWidth::Byte)
+            if super::constant_value_u16(right).is_none() =>
+        {
+            MirRuntimeBinarySelection {
+                helper: if *op == MirBinaryOp::Lsh {
+                    MirRuntimeHelper::Lsh
+                } else {
+                    MirRuntimeHelper::Rsh
+                },
+                input_widths: [MirWidth::Byte; 2],
+                result_width: MirWidth::Byte,
+            }
+        }
+        _ => helper_for_typed_binary(
+            *op,
+            *width,
+            left,
+            right,
+            widths,
+            config.select_widening_byte_multiply,
+            config.enable_peepholes,
+            linked,
+        )?,
+    };
+    let helper = crate::mir6502::byte_products::factors::choose(selection.helper, binary, config);
+    let result_width = runtime_helper_result_width(&helper, *width, dst);
+    Some(MirRuntimeBinarySelection {
+        helper,
+        result_width,
+        ..selection
+    })
+}
+
 /// The unfused binary fallback, including argument staging and result capture.
 pub(super) fn expand_binary_helper(
     binary: &MirOp, config: &Mir6502Config, layout: &MaterializeLayout,
     widths: &BTreeMap<MirTempId, MirWidth>, linked: &[MirRuntimeHelper], out: &mut Vec<MirOp>,
+    planned: Option<MirRuntimeBinarySelection>,
 ) -> Option<MirRuntimeHelper> {
-    let MirOp::Binary { op, dst, left, right, width, .. } = binary else { return None };
-    if !config.select_runtime_helpers { return None; }
-    let selection = match (op, width) {
-        (MirBinaryOp::Lsh | MirBinaryOp::Rsh, MirWidth::Byte)
-            if super::constant_value_u16(right).is_none() => MirRuntimeBinarySelection {
-                helper: if *op == MirBinaryOp::Lsh { MirRuntimeHelper::Lsh } else { MirRuntimeHelper::Rsh },
-                input_widths: [MirWidth::Byte; 2],
-                result_width: MirWidth::Byte,
-            },
-        _ => helper_for_typed_binary(*op, *width, left, right, widths,
-            config.select_widening_byte_multiply, config.enable_peepholes, linked)?,
-    };
-    let helper = crate::mir6502::byte_products::factors::choose(selection.helper, binary, config);
-    let result_width = runtime_helper_result_width(&helper, *width, dst);
-    materialize_runtime_helper_binary(helper, Some(dst.clone()), left.clone(), right.clone(),
-        selection.input_widths, result_width, layout, widths, out);
-    Some(helper)
+    let selection = planned.or_else(|| select_binary(binary, config, widths, linked))?;
+    let MirOp::Binary { dst, left, right, .. } = binary else { unreachable!() };
+    materialize_runtime_helper_binary(selection.helper, Some(dst.clone()), left.clone(), right.clone(),
+        selection.input_widths, selection.result_width, layout, widths, out);
+    Some(selection.helper)
 }
 
 pub(super) fn materialize_runtime_helper_binary(
@@ -549,16 +611,7 @@ pub(super) fn materialize_runtime_helper_binary(
     } else {
         materialize_helper_arg_to_reg(left_hi, MirReg::X, out);
     }
-    let effects = helper_effects(&helper);
-    let args = helper_args(&helper);
-    out.push(MirOp::RuntimeHelper {
-        factor,
-        helper,
-        args,
-        result: None,
-        additional_results: helper_additional_results(helper),
-        effects,
-    });
+    out.push(binary_call(helper, factor));
     if helper_has_byte_result(helper) && result_width == MirWidth::Word {
         // The physical result is A only. Do not depend on an undocumented X
         // value when adapting a byte remainder to a word source result.
@@ -570,6 +623,19 @@ pub(super) fn materialize_runtime_helper_binary(
     }
     if let Some(dst) = dst {
         materialize_runtime_helper_result(dst, result_width, out);
+    }
+}
+
+pub(super) fn binary_call(helper: MirRuntimeHelper, factor: Option<crate::mir6502::MirMulFactor>) -> MirOp {
+    let effects = helper_effects(&helper);
+    let args = helper_args(&helper);
+    MirOp::RuntimeHelper {
+        factor,
+        helper,
+        args,
+        result: None,
+        additional_results: helper_additional_results(helper),
+        effects,
     }
 }
 

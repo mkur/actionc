@@ -58,7 +58,7 @@ impl Parser<'_> {
                     self.number_value_scopes(expr);
                 }
             }
-            ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
+            ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
                 self.number_value_scopes(expr)
             }
             ExprKind::Binary { left, right, .. } => {

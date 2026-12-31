@@ -1,0 +1,26 @@
+; Raw CIOV entry for ATARI.CIO. The caller validates the channel (0..7)
+; and fills the IOCB. Isolate the ASM so unused reader routines can be omitted.
+MODULE ATARI.CIO.DRIVER
+
+; The OS keeps eight 16-byte I/O control blocks, one per channel.
+PUBLIC TYPE ControlBlock=[
+  BYTE handler,device,command,status
+  CARD buffer,putByte,length
+  BYTE mode,aux
+  BYTE ARRAY reserved(4)
+]
+PUBLIC VOLATILE ControlBlock ARRAY iocb(8)=$0340
+
+; CIOV takes the IOCB offset in X and returns the status in Y.
+PUBLIC BYTE FUNC Execute(BYTE channel,command)
+  BYTE offset,status
+  iocb(channel).command=command
+  offset=channel*SIZEOF(ControlBlock)
+  ASM
+    ldx offset
+    jsr $E456
+    sty status
+  ENDASM
+RETURN(status)
+
+ENDMODULE

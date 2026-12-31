@@ -1611,7 +1611,7 @@ fn normalize_name(name: &str) -> String {
 
 fn stmt_span(stmt: &Stmt) -> Span {
     match stmt {
-        Stmt::UseVariant { span, .. } | Stmt::Let { span, .. } => *span,
+        Stmt::Check { span, .. } | Stmt::Handler { span, .. } | Stmt::UseVariant { span, .. } | Stmt::Let { span, .. } => *span,
         Stmt::Case { span, .. } => *span,
         Stmt::LexicalBlock { span, .. } => *span,
         Stmt::Define(define) => define
@@ -1650,6 +1650,8 @@ fn stmt_source_range_kind(stmt: &Stmt) -> CodegenSourceRangeKind {
 
 fn stmt_source_range_name(stmt: &Stmt) -> &'static str {
     match stmt {
+        Stmt::Check { .. } => "result check",
+        Stmt::Handler { .. } => "error handler",
         Stmt::UseVariant { .. } => "local variant use",
         Stmt::Let { .. } => "let binding",
         Stmt::Case { .. } => "case",

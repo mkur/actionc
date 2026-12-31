@@ -188,7 +188,8 @@ fn divmod_fusion_rejects_effects_rereads_mismatched_inputs_and_carry() {
                 routine,
                 &Mir6502Config::default(),
                 &layout,
-                &mut Vec::new()
+                &mut Vec::new(),
+                None,
             ),
             0
         );
@@ -326,5 +327,88 @@ fn private_arithmetic_signatures_reject_malformed_homes_widths_and_effects() {
                 .iter()
                 .any(|diagnostic| diagnostic.message.contains("runtime helper"))
         );
+    }
+}
+
+#[test]
+fn standalone_scheduled_helper_selection() {
+    for signed in [true, false] {
+        for reverse in [true, false] {
+            let program = pair_program(signed, reverse);
+            let r = &program.routines[0];
+            let widths = collect_routine_temp_widths(r);
+            let uses = crate::mir6502::analysis::use_def::MirTempUseDefIndex::from_routine(r);
+            let ops = &r.blocks[0].ops;
+            let (kind, quotient, remainder) = runtime::select_divmod(ops, 2, &uses, &widths, &[], None).unwrap();
+            assert_eq!(kind, if signed { MirRuntimeHelper::DivMod } else { MirRuntimeHelper::UDivMod });
+            assert_eq!(quotient, MirDef::VTemp(MirTempId(2)));
+            assert_eq!(remainder, MirDef::VTemp(MirTempId(3)));
+            assert!(runtime::select_divmod(ops, 3, &uses, &widths, &[], None).is_none());
+        }
+    }
+    let cfg = Mir6502Config { select_widening_byte_multiply: true, ..Mir6502Config::optimized() };
+    let mut op = pair_program(false, false).routines[0].blocks[0].ops[2].clone();
+    let widths = BTreeMap::from([(MirTempId(0), MirWidth::Word), (MirTempId(1), MirWidth::Byte)]);
+    let choose = |op: &MirOp, linked: &[MirRuntimeHelper]| runtime::select_binary(op, &cfg, &widths, linked).unwrap();
+    assert_eq!(choose(&op, &[]).helper, MirRuntimeHelper::DivU16U8);
+    assert_eq!(choose(&op, &[MirRuntimeHelper::UDiv]).helper, MirRuntimeHelper::UDiv);
+    if let MirOp::Binary { op, .. } = &mut op { *op = MirBinaryOp::Mul; }
+    assert_eq!(choose(&op, &[]).helper, MirRuntimeHelper::Mul);
+    if let MirOp::Binary { left, .. } = &mut op { *left = MirValue::ConstU8(3); }
+    assert_eq!(choose(&op, &[]).helper, MirRuntimeHelper::MulByte);
+    let factor = Mir6502Config { byte_product_shift: Some(0), ..cfg };
+    assert_eq!(runtime::select_binary(&op, &factor, &widths, &[]).unwrap().helper,
+        MirRuntimeHelper::MulByteShiftAdd { shift: 0 });
+    if let MirOp::Binary { carry_in, .. } = &mut op { *carry_in = Some(MirCarryIn::Set); }
+    assert_eq!(runtime::select_binary(&op, &factor, &widths, &[]).unwrap().helper, MirRuntimeHelper::MulByte);
+}
+
+#[test]
+fn standalone_callee_first_fused_result_lanes() {
+    use crate::mir6502::analysis::sites::MirSite;
+    use arithmetic_homes::scheduled::Plan;
+    let cfg = Mir6502Config::optimized();
+    for signed in [false, true] {
+        for reverse in [false, true] {
+            let input = pair_program(signed, reverse);
+            let block = input.routines[0].blocks[0].id;
+            let site = |op_index| MirSite::Op { block, op_index };
+            let plan = Plan::collect(&input, &input.routines[0], &cfg).unwrap();
+            let call = plan.call(site(2)).unwrap();
+            assert_eq!(call.results, [0x86, 0x87].into());
+            let pair = &input.routines[0].blocks[0].ops[2..4];
+            let widths = collect_routine_temp_widths(&input.routines[0]);
+            let kind = if signed { MirRuntimeHelper::DivMod } else { MirRuntimeHelper::UDivMod };
+            assert_eq!(plan.fused(block, pair, &widths, &[]), Some(kind));
+            assert_eq!(plan.fused(block, pair, &widths, &[kind]), None);
+            assert_eq!(plan.fused(block, &pair[..1], &widths, &[]), None);
+            assert!(plan.selection(block, &pair[0], &widths, &[]).is_none());
+            assert!(plan.covers(site(3)) && plan.call(site(3)).is_none());
+            let mut image = crate::mir6502::materialize_program_with_origin_and_runtime(
+                input.clone(), &cfg, 0x3000, crate::runtime::Runtime::Standalone,
+            ).unwrap();
+            assert!(plan.matches(&image, &image.routines[0], true));
+            for op in &mut image.routines[0].blocks[0].ops {
+                if let MirOp::RuntimeHelper { additional_results, .. } = op {
+                    additional_results.clear();
+                }
+            }
+            assert!(!plan.matches(&image, &image.routines[0], true));
+            for index in [4, 5] {
+                let mut split = input.clone();
+                let ops = &mut split.routines[0].blocks[0].ops;
+                ops.remove(index);
+                let live = Plan::collect(&split, &split.routines[0], &cfg).unwrap();
+                assert_eq!(live.call(site(2)).unwrap().results, call.results);
+            }
+            let mut split = input;
+            let ops = &mut split.routines[0].blocks[0].ops;
+            ops.insert(3, MirOp::Store { dst: MirAddr::Direct(MirMem::Absolute(0x610)),
+                src: MirValue::ConstU8(1), width: MirWidth::Byte });
+            let split = Plan::collect(&split, &split.routines[0], &cfg).unwrap();
+            for index in [2, 4] {
+                assert!(split.call(site(index)).unwrap().results.is_empty());
+            }
+        }
     }
 }

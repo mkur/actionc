@@ -1,0 +1,38 @@
+TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE status]]
+BYTE failAt=$0600,reads=$0601,trace=$0602,drawn=$0603,stored=$0604,progress=$0605
+BYTE ARRAY slot=$0606
+PROC Done=$07F0()
+
+BYTE FUNC Advance()
+  trace==+1
+RETURN(1)
+
+R FUNC Next()
+  reads==+1
+  trace==+2
+  IF reads=failAt THEN RETURN(R.FAILED(40+reads)) FI
+RETURN(R.OK(reads))
+
+BYTE FUNC Tail()
+  trace==+8
+RETURN(8)
+
+PROC Draw(BYTE a,b,c)
+  drawn=a+b+c
+RETURN
+
+INLINE BYTE FUNC Test()
+  ON BYTE(e) RETURN(e)
+  Draw(Advance(),Next()?,Tail())
+  slot(Advance())=Next()?+Next()?+Tail()
+  stored=42
+RETURN(99)
+
+PROC Main()
+  BYTE i
+  FOR i=1 TO 5 DO
+    reads=0 trace=0 drawn=0 stored=0 slot(1)=77
+    progress=Test()
+  OD
+  Done()
+RETURN

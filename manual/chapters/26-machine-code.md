@@ -55,8 +55,7 @@ Both blocks run in place. An `RTS` here would return from `Main`.
 Save Listing 26–1 as `ticks.act`. Ask for a [listing](../../USAGE.md#mads-compatible-listings).
 
 ```sh
-actionc --mode optimized --runtime standalone --wait-for-key \
-  --listing ticks.asm ticks.act
+actionc --wait-for-key --listing ticks.asm ticks.act
 ```
 
 Find `INC.A global_TIMER_ticks` in `ticks.asm`. All three forms give

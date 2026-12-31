@@ -248,7 +248,7 @@ impl Generator {
 
     pub(super) fn expr_scalar_type(&self, expr: &Expr) -> Option<ScalarType> {
         match &expr.kind {
-            ExprKind::Selection(_) => None,
+            ExprKind::Check { .. } | ExprKind::Selection(_) => None,
             ExprKind::Prepared { value, .. } => self.expr_scalar_type(value),
             ExprKind::CurrentLocation | ExprKind::String(_)
             | ExprKind::CString(_) => Some(ScalarType::Card),

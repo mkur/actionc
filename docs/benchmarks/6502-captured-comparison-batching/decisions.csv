@@ -1,0 +1,15 @@
+case,policy,accepted,after,before,routine
+tn-standalone,ordered,True,63,69,51
+tn-standalone,ordered,True,55,61,52
+tn-standalone,ordered,True,55,61,15
+tn-standalone,batch,True,63,69,51
+tn-standalone,batch,True,55,61,52
+tn-standalone,batch,True,55,61,15
+robot-full,ordered,True,73,79,66
+robot-full,ordered,True,56,59,2
+robot-full,batch,True,73,79,66
+robot-full,batch,True,56,59,2
+mixed,ordered,False,,71,2
+mixed,ordered,True,21,27,1
+mixed,batch,False,,71,2
+mixed,batch,True,21,27,1

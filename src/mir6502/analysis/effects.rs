@@ -1,5 +1,8 @@
 #![allow(dead_code)] // Later analysis slices consume the full typed summary.
 
+mod list;
+
+use list::EffectList;
 use std::collections::BTreeSet;
 
 use crate::mir6502::ir::{
@@ -160,20 +163,20 @@ pub(in crate::mir6502) struct MirMemoryEffects {
     /// Exact storage identities referenced for either their contents or their
     /// address. Unlike `direct_reads`, taking a storage address is represented
     /// here without pretending that memory was read.
-    pub direct_references: Vec<MirMem>,
+    pub direct_references: EffectList<MirMem>,
     /// Storage whose address is explicitly taken, independently of content
     /// reads/writes in the same operation and independently of transfer width.
-    pub address_references: Vec<MirMem>,
-    pub direct_reads: Vec<MirMemoryRange>,
-    pub direct_writes: Vec<MirMemoryRange>,
+    pub address_references: EffectList<MirMem>,
+    pub direct_reads: EffectList<MirMemoryRange>,
+    pub direct_writes: EffectList<MirMemoryRange>,
     pub structured_reads: MirMemoryEffect,
     pub structured_writes: MirMemoryEffect,
     pub indirect_reads: bool,
     pub indirect_writes: bool,
     pub opaque: bool,
     /// Point identities retained by the block-local compatibility queries.
-    pub reads: Vec<MirMem>,
-    pub definite_writes: Vec<MirMem>,
+    pub reads: EffectList<MirMem>,
+    pub definite_writes: EffectList<MirMem>,
     /// A one-byte write executed only on the carry path.
     pub conditional_write: Option<MirMem>,
     pub may_write_any: bool,
@@ -2031,13 +2034,13 @@ fn offset_mem(mem: &MirMem, delta: u16) -> MirMem {
     }
 }
 
-fn push_unique_mem(mems: &mut Vec<MirMem>, mem: &MirMem) {
+fn push_unique_mem(mems: &mut EffectList<MirMem>, mem: &MirMem) {
     if !mems.iter().any(|existing| existing == mem) {
         mems.push(mem.clone());
     }
 }
 
-fn push_unique_range(ranges: &mut Vec<MirMemoryRange>, base: &MirMem, bytes: u16) {
+fn push_unique_range(ranges: &mut EffectList<MirMemoryRange>, base: &MirMem, bytes: u16) {
     let range = MirMemoryRange {
         base: base.clone(),
         bytes,
@@ -2491,8 +2494,53 @@ mod tests {
 
         assert_eq!(operations.len(), 34);
         for (expected, operation) in operations {
-            assert_eq!(classify_op(&operation).kind, expected, "{operation:?}");
+            let base = classify_op(&operation);
+            assert_eq!(base.kind, expected, "{operation:?}");
+            assert_eq!(base, list::using_vectors(|| classify_op(&operation)));
+            assert_eq!(
+                classify_posthome_op(&operation),
+                list::using_vectors(|| classify_posthome_op(&operation))
+            );
         }
+    }
+
+    #[test]
+    fn memory_ranges_preserve_overlaps_and_distinguish_widths() {
+        let mut ranges = EffectList::default();
+        for (addr, width) in [(0x4000, 2), (0x4000, 2), (0x4001, 1), (0x4000, 1), (0x4001, 1)] {
+            push_unique_range(&mut ranges, &MirMem::Absolute(addr), width);
+        }
+        let expected = [(0x4000, 2), (0x4001, 1), (0x4000, 1)]
+            .map(|(addr, bytes)| MirMemoryRange { base: MirMem::Absolute(addr), bytes });
+        assert_eq!(ranges.as_slice(), expected);
+        assert_eq!(ranges.into_iter().collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn memory_effect_lists_preserve_first_occurrence_across_overflow() {
+        let mut refs = EffectList::default();
+        for n in [1, 1, 2, 1, 3, 2, 4, 4] {
+            push_unique_mem(&mut refs, &MirMem::Absolute(n));
+        }
+        let expected = [1, 2, 3, 4].map(MirMem::Absolute);
+        assert_eq!(refs.as_slice(), expected);
+        assert_eq!(refs.clone().into_iter().collect::<Vec<_>>(), expected);
+
+        let op = MirOp::Call {
+            additional_results: Vec::new(),
+            target: MirCallTarget::Routine(RoutineId(0)),
+            abi: call_abi(),
+            args: [1, 2, 1, 3, 4, 5, 6].map(|slot| MirCallArg {
+                home: MirArgHome::FixedZeroPage(MirFixedZpSlot(slot)),
+                width: MirWidth::Word,
+                value: MirValue::ConstU16(0),
+            }).to_vec(),
+            result: None,
+            effects: MirEffects::default(),
+        };
+        let effects = classify_posthome_op(&op);
+        assert!(effects.memory.reads.len() > 2);
+        assert_eq!(effects, list::using_vectors(|| classify_posthome_op(&op)));
     }
 
     #[test]
@@ -2876,7 +2924,7 @@ mod tests {
     fn fixed_volatile_read_has_exact_bus_and_machine_effects_even_if_dead() {
         let source = MirMem::Absolute(0xd20f);
         let effects = classify_op(&MirOp::ReadVolatileByte { source: source.clone() });
-        assert_eq!(effects.memory.direct_reads, [MirMemoryRange { base: source, bytes: 1 }]);
+        assert_eq!(effects.memory.direct_reads.as_slice(), [MirMemoryRange { base: source, bytes: 1 }]);
         assert!(effects.memory.direct_writes.is_empty());
         assert!(!effects.memory.may_write_any);
         assert!(!effects.memory.opaque);
@@ -2891,7 +2939,7 @@ mod tests {
     fn fixed_volatile_store_has_one_write_and_keeps_its_ordering_boundary() {
         let destination = MirMem::Absolute(0x4d);
         let effects = classify_op(&MirOp::WriteVolatileByte { destination: destination.clone() });
-        assert_eq!(effects.memory.direct_writes, [MirMemoryRange { base: destination, bytes: 1 }]);
+        assert_eq!(effects.memory.direct_writes.as_slice(), [MirMemoryRange { base: destination, bytes: 1 }]);
         assert!(effects.memory.direct_reads.is_empty());
         assert!(!effects.memory.may_write_any);
         assert!(!effects.memory.opaque);
@@ -2916,8 +2964,8 @@ mod tests {
         assert!(store.reads_reg(MirReg::X));
         assert!(store.memory.definitely_writes(&spill(7, 3)));
         assert_eq!(
-            store.memory.direct_writes,
-            vec![MirMemoryRange {
+            store.memory.direct_writes.as_slice(),
+            [MirMemoryRange {
                 base: spill(7, 3),
                 bytes: 2,
             }]
@@ -3231,8 +3279,8 @@ mod tests {
             target: param.clone(),
             width: MirWidth::Word,
         });
-        assert_eq!(lea.memory.direct_references, vec![param.clone()]);
-        assert_eq!(lea.memory.address_references, vec![param.clone()]);
+        assert_eq!(lea.memory.direct_references.as_slice(), [param.clone()]);
+        assert_eq!(lea.memory.address_references.as_slice(), [param.clone()]);
         assert!(lea.memory.direct_reads.is_empty());
 
         let address_byte = classify_op(&MirOp::Move {
@@ -3243,8 +3291,8 @@ mod tests {
             },
             width: MirWidth::Byte,
         });
-        assert_eq!(address_byte.memory.direct_references, vec![param.clone()]);
-        assert_eq!(address_byte.memory.address_references, vec![param.clone()]);
+        assert_eq!(address_byte.memory.direct_references.as_slice(), [param.clone()]);
+        assert_eq!(address_byte.memory.address_references.as_slice(), [param.clone()]);
         assert!(address_byte.memory.direct_reads.is_empty());
         let read = classify_op(&MirOp::Load {
             dst: MirDef::VTemp(MirTempId(0)), src: MirAddr::Direct(param.clone()), width: MirWidth::Word,
@@ -3255,7 +3303,7 @@ mod tests {
             left: MirValue::PointerCell(param.clone()), right: MirValue::StorageAddrByte { mem: param.clone(), byte: 1 },
             width: MirWidth::Byte, carry_in: None, carry_out: crate::mir6502::ir::MirCarryOut::Ignore,
         });
-        assert_eq!(combined.memory.address_references, vec![param]);
+        assert_eq!(combined.memory.address_references.as_slice(), [param]);
         assert!(!combined.memory.direct_reads.is_empty());
     }
 }

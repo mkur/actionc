@@ -53,7 +53,7 @@ pub(in crate::mir6502) fn native_numeric_observations_with_layout(
     for routine in &program.routines {
         let mut indexed = IndexedWrites::default();
         let origins = std::cell::LazyCell::new(|| formal_origins(
-            program, routine, &known, TracePurpose::NumericObservation));
+            program, routine, &known, TracePurpose::NumericObservation, &BTreeSet::new()));
         if routine
             .frame
             .callee_review

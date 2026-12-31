@@ -29,9 +29,12 @@ fn bounded_call_pointer_retention_saves_ten_bytes_with_unchanged_unknown_calls()
         };
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
             for origin in [0x3000, 0x41C7] {
-                // Isolate reload elimination when the pointer starts inline.
+                // The linked placement trial can resolve the staged buffer arguments.
+                // Keep it available for all three variants of ReadAcrossCopy.
                 let mut config = Mir6502Config {
-                    enable_acyclic_call_homes: false, ..Mir6502Config::optimized()
+                    enable_placement_consolidation: runtime != Runtime::Standalone,
+                    enable_acyclic_call_homes: false,
+                    ..Mir6502Config::optimized()
                 };
                 config.enable_bounded_call_pointer_retention = false;
                 let old = mir6502::generate_output_with_config_and_runtime(
@@ -45,8 +48,12 @@ fn bounded_call_pointer_retention_saves_ten_bytes_with_unchanged_unknown_calls()
                 .unwrap();
                 assert_eq!(old.bytes.len() - new.bytes.len(), 10);
                 if opt && origin == 0x3000 {
+                    let homes = Mir6502Config {
+                        enable_acyclic_call_homes: true,
+                        ..config.clone()
+                    };
                     let resident = mir6502::generate_output_with_config_and_runtime(
-                        &nir, origin, &Mir6502Config::optimized(), runtime,
+                        &nir, origin, &homes, runtime,
                     ).unwrap();
                     assert!(resident.bytes.len() < new.bytes.len());
                     assert!(resident.map.storage_symbols.iter().any(|s|

@@ -14,6 +14,8 @@ crowding the active reference set.
   helper.
 - [ACTIONC_RUN.md](ACTIONC_RUN.md) - cross-platform `actionc-run` usage,
   emulator discovery, and artifact lifetime.
+- [Building actionc from source](DEVELOPMENT.md) covers installation,
+  compiler inspection, tests and repository layout.
 - [Modules tutorial](tutorials/MODULES.md) - step-by-step introduction to
   project modules, imports, embedded Atari interfaces, and runtime selection.
 - [ATARI_SIO_LIBRARY_DESIGN.md](ATARI_SIO_LIBRARY_DESIGN.md) - FujiNet-focused
@@ -21,6 +23,7 @@ crowding the active reference set.
   calls and optional buffering.
 - [Native REAL tutorial](tutorials/REAL.md) - practical introduction to REAL
   arithmetic, conversions, storage, math, and I/O.
+- [C strings on native 65816](cstring.md) covers literals and the `CSTRING` library.
 - [CODEGEN_PROFILES.md](CODEGEN_PROFILES.md) - user-facing profile/backend
   naming and policy.
 - [ACTION_STORAGE_LAYOUT.md](ACTION_STORAGE_LAYOUT.md) - Action! storage layout
@@ -223,9 +226,10 @@ crowding the active reference set.
   - [Implementation plan](MIR6502_DIRECT_PREDICATE_INLINING_IMPLEMENTATION_PLAN.md)
     and [linked measurements](benchmarks/6502-direct-returns/README.md)
     for direct branches and omitted result stores.
-- [MIR6502 inline profitability plan](MIR6502_INLINE_PROFITABILITY_IMPLEMENTATION_PLAN.md)
-  - separate branch alignment from inline costs, compare matching paths
-    and account for caller code changes in Walk, TryClimb and Jump.
+- [MIR6502 inline profitability](MIR6502_INLINE_PROFITABILITY_IMPLEMENTATION_PLAN.md)
+  - [Standalone measurements and traces](benchmarks/6502-inline-profitability/README.md)
+    for branch alignment, shared tests, register transfers and path savings
+    in `Walk`, `TryClimb` and `Jump`.
 - [MIR6502 generalized code outlining and tail merging](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
   - [implemented size savings](benchmarks/6502-generalized-outlining/README.md)
     from sharing common endings and instruction sequences under `-Os` with
@@ -267,10 +271,121 @@ crowding the active reference set.
 - [MIR6502 measurement and whole-program emission](MIR6502_EMISSION_MEASUREMENT_DESIGN.md)
   - reuse measurements within a selector and verify the selected layout.
 - [MIR6502 bounded selection and reuse of unchanged routines](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md)
-  - proposed limits on nested optimization trials and the conditions for
+  - implemented limits on nested optimization trials and the conditions for
     sharing routine work across candidates and placement changes.
   - [Implementation plan](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_IMPLEMENTATION_PLAN.md)
     with independent checks for output equivalence, code quality and compile time.
+- [MIR6502 compiler performance refactor](MIR6502_COMPILER_PERFORMANCE_REFACTOR.md)
+  - M4 Pro standalone profiles and changes to reduce allocation
+    and repeated analysis while preserving optimization decisions and XEX bytes.
+  - [Implementation plan](MIR6502_COMPILER_PERFORMANCE_IMPLEMENTATION_PLAN.md)
+    with six slices and focused checks.
+  - [Standalone benchmark results](benchmarks/6502-compiler-performance/README.md)
+    with before-and-after timings, allocation counts and output comparisons.
+- [MIR6502 selection and layout before emission](MIR6502_SELECTION_AND_LAYOUT_DESIGN.md)
+  - standalone builds use planned instruction forms and branch relaxation
+    with the established search. The two-build policy remains experimental.
+  - [Implementation plan](MIR6502_SELECTION_AND_LAYOUT_IMPLEMENTATION_PLAN.md)
+    with an X forwarding pilot and separate checks for layout accuracy,
+    search limits and generated-code quality.
+  - [Standalone qualification](benchmarks/6502-selection-and-layout/README.md#standalone-qualification)
+    with compile times, work counts, image sizes and VM results.
+- [Whole-program planning for MIR6502](MIR6502_WHOLE_PROGRAM_PLANNING_DESIGN.md)
+  - experimental call and storage planning, routine-local comparisons and
+    two rules for choosing which alternative gets a second build.
+  - [Implementation plan](MIR6502_WHOLE_PROGRAM_PLANNING_IMPLEMENTATION_PLAN.md)
+    with separate experiments for scheduling, joint placement, local
+    decisions and final selection under the standalone work limits.
+  - [Standalone qualification](benchmarks/6502-whole-program-planning/README.md)
+    with paired timings, allocation counts, VM results and the decision
+    to retain the established search.
+- [Procedure compilation for MIR6502](MIR6502_PROCEDURE_COMPILATION_DESIGN.md)
+  - [Callee-first compilation](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#current-boundary-and-default)
+    is the default for eligible standalone `-O2` requests. The
+    [release comparison](benchmarks/6502-standalone-release/README.md)
+    covers compile time, memory, code size and execution cycles.
+  - [Implementation status](MIR6502_PROCEDURE_COMPILATION_IMPLEMENTATION_PLAN.md#implementation-status)
+    with remaining work on callee contracts and symbolic placement.
+  - [Standalone qualification](benchmarks/6502-procedure-compilation/README.md)
+    with one-build measurements for Strict and Estimated, code quality
+    checks and the decision to keep the established search.
+  - [Storage requirements before zero-page allocation](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
+    explains wide `SArgs` frames and branch conditions in the callee-first allocator.
+    The [implementation results](MIR6502_BRANCH_CONDITION_STORAGE_IMPLEMENTATION_PLAN.md#combined-results)
+    link [capture placement](benchmarks/6502-sargs-placement/README.md) with
+    [combined standalone measurements](benchmarks/6502-branch-storage/README.md).
+    The [release gap audit](benchmarks/6502-branch-storage/RELEASE_GAP.md)
+    accounts for the remaining code and storage bytes.
+  - [Helper storage implementation plan](MIR6502_HELPER_STORAGE_IMPLEMENTATION_PLAN.md)
+    covers early placement across arithmetic helpers and the facts that
+    callers need for arithmetic and `SArgs`.
+  - [Incremental callee analysis](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md#implementation-status)
+    and [standalone measurements](benchmarks/6502-incremental-callee-analysis/README.md)
+    for shared winners, changed callers, Fixed replay and the decision
+    to enable reuse in Strict and Estimated.
+  - [Incremental validation of late rewrites](MIR6502_INCREMENTAL_REWRITE_VALIDATION_DESIGN.md)
+    covers reuse of successful proofs across layout changes.
+    The [implementation status](MIR6502_INCREMENTAL_REWRITE_VALIDATION_IMPLEMENTATION_PLAN.md#implementation-status)
+    and [standalone measurements](benchmarks/6502-incremental-rewrite-validation/README.md)
+    separate the effects of pointer proofs, immutable history sharing
+    and register-copy validation.
+  - [Persistent procedure analysis and incremental rebinding](MIR6502_PERSISTENT_PROCEDURE_ANALYSIS_AND_REBINDING_DESIGN.md)
+    covers reuse of callee facts on frozen MIR. The
+    [implementation status](MIR6502_PERSISTENT_PROCEDURE_ANALYSIS_AND_REBINDING_IMPLEMENTATION_PLAN.md#implementation-status)
+    and [standalone measurements](benchmarks/6502-persistent-procedure-analysis/README.md)
+    explain which facts survive and why source-home borrowing, local
+    lowering reuse and operand rebinding remain experimental.
+  - [Standalone compiler costs](benchmarks/6502-standalone-cost/README.md)
+    compares linked NIR, basic emission, local optimizations and Estimated
+    on TN and the full Mr. Robot game. It measures the work repeated
+    after parameter placement and checks how the larger images run.
+  - [Early parameter placement](MIR6502_EARLY_PARAMETER_PLACEMENT_DESIGN.md)
+    measured the cost of finishing the ordinary image. The
+    [standalone results](benchmarks/6502-early-parameter-placement/README.md#decision-after-discovery)
+    explain why the [experiment](MIR6502_EARLY_PARAMETER_PLACEMENT_IMPLEMENTATION_PLAN.md)
+    stopped after predicting both assignments correctly.
+  - [Zero-page allocation in six 6502 compilers](MIR6502_ZERO_PAGE_ALLOCATION_AUDIT.md)
+    compares workspace reservations, calls, overflow and placement costs
+    with the checks for moving parameters in actionc.
+  - [Standalone zero-page allocation](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
+    uses a shared pool and bottom-up placement before late optimization
+    for the standard standalone `-O2` preset. The
+    [implementation plan](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
+    and [release measurements](benchmarks/6502-zero-page-allocation/README.md)
+    cover TN and full Mr. Robot, including XEX sizes and VM cycles.
+  - [Where standalone compilation spends its time](benchmarks/6502-standalone-time-audit/README.md)
+    separates zero-page selection, procedure expansion, optimization trials,
+    verification and emission before comparison batching. It also
+    measures allocation requests by stage on TN and full Mr. Robot.
+  - [Batching captured byte comparisons](MIR6502_CAPTURED_COMPARISON_BATCHING_IMPLEMENTATION_PLAN.md)
+    lets several routine edits share one whole-program pass. The
+    [release results](benchmarks/6502-captured-comparison-batching/README.md)
+    include the cost of retrying edits individually when the group fails.
+  - [Deferred pointer retention validation](MIR6502_LATE_POINTER_VALIDATION_IMPLEMENTATION_PLAN.md)
+    checks the surviving layout once across several late edits. The
+    [release results](benchmarks/6502-late-pointer-validation/README.md)
+    cover replay counts, standalone timings and the cost of retrying in order.
+  - [Updated standalone time audit](benchmarks/6502-standalone-time-reaudit/README.md)
+    measures repeated MIR inputs and how often a rewrite asks for a
+    definition already present in the same basic block.
+  - [Local reaching definitions implementation plan](MIR6502_LOCAL_REACHING_DEFINITIONS_IMPLEMENTATION_PLAN.md)
+    covers the backward scan in the current block and the fallback
+    to the whole-routine solver. The [release results](benchmarks/6502-local-reaching-definitions/README.md)
+    show how many solves the default lookup avoids and how much time it saves.
+  - [Pre-emission verification handoffs](MIR6502_VERIFICATION_HANDOFFS_IMPLEMENTATION_PLAN.md)
+    keep a successful check with the selected program through binding,
+    cleanup and final emission. The [release results](benchmarks/6502-verification-handoffs/README.md)
+    compare each transfer and their combined effect.
+  - [Private byte initialization](MIR6502_PRIVATE_INITIALIZATION_IMPLEMENTATION_PLAN.md)
+    checks spills and virtual zero-page reads without building store-use
+    maps in the verifier. The [release results](benchmarks/6502-private-initialization/README.md)
+    separate verifier time from the end-to-end compile time.
+  - [Standalone core trial audit](benchmarks/6502-core-tail-audit/README.md)
+    measures which routines change when a local edit triggers another
+    pass over the program, including layout and callee dependencies.
+  - [Compiler allocator measurements](benchmarks/6502-cli-allocator/README.md)
+    compare the default mimalloc executables with the system allocator
+    and isolate the effect of the macOS benchmark environment.
 - [MIR6502 loop registers and callee summaries](MIR6502_LOOP_REGISTERS_AND_CALLEE_SUMMARIES_DESIGN.md)
   - selection of X and Y loop counters in leaf routines before
     publishing register guarantees to callers.
@@ -358,7 +473,10 @@ crowding the active reference set.
 - [Variants and pattern matching](tutorials/VARIANTS.md) - constructors, immutable
   snapshots, generic records/variants, nested patterns, guards and fixed arenas.
 - [Typed error propagation](Action_2027/TYPED_ERROR_PROPAGATION_DESIGN.md) -
-  proposed postfix `?` and routine-scoped `ON` handlers, with CIO and Koala examples.
+  postfix `?` and routine-scoped `ON` handlers for modern Atari MIR6502.
+  - [MIR6502 implementation plan](Action_2027/TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md)
+  - [Standalone CIO and Koala measurements](Action_2027/TYPED_ERROR_PROPAGATION_RESULTS.md)
+  - [Faster checked results on Atari MIR6502](Action_2027/TYPED_RESULT_OPTIMIZATION_DESIGN.md) - proposed inlining and result elimination
 - [Recoverable I/O and generic routines](Action_2027/GENERIC_ROUTINES_DESIGN.md) -
   typed read results in current Action! and a proposal for generic routines
   with Atari VM measurements for a calculator and undo/redo stacks.

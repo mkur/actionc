@@ -329,9 +329,30 @@ fn propose_filtered(
     selected: Option<&MirProgram>,
     shares: &fixed_sharing::Candidates,
 ) -> Option<MirProgram> {
+    let mut proposal = None;
+    let pool = std::cell::LazyCell::new(|| {
+        zero_page::Pool::collect(input, &crate::mir6502::trace::Trace::disabled())
+    });
+    requests(input,selected,shares,|| &pool,|index, bindings, reserved, handoff| {
+        let result=proposal.get_or_insert_with(||input.clone());
+        let r=&mut result.routines[index];
+        for slot in reserved { r.frame.reserve_named_lane(slot); }
+        r.frame.parameter_homes=Some(bindings);
+        r.frame.parameter_handoff=Some(handoff);
+        fixed_sharing::record(r, shares.get(&r.id).unwrap_or(&BTreeSet::new()));
+    });
+    proposal
+}
+
+pub(super) fn requests<'a>(
+    input: &MirProgram,
+    selected: Option<&MirProgram>,
+    shares: &fixed_sharing::Candidates,
+    pool: impl Fn() -> &'a zero_page::Pool,
+    mut request: impl FnMut(usize,Vec<MirParamBinding>,Vec<MirFixedZpSlot>,MirParamHandoff),
+) {
     let empty = BTreeSet::new();
     let addresses = ObjectAddressControl::new(input);
-    let mut proposal = None;
     'routines: for (index, routine) in input.routines.iter().enumerate() {
         // Already-elided homes have no storage saving to justify a new capture.
         if let Some(selected) = selected {
@@ -356,7 +377,6 @@ fn propose_filtered(
             continue;
         };
         let allowed = shares.get(&routine.id).unwrap_or(&empty);
-        let owned = source_zero_page_except(input, routine, allowed);
         let mut offset = 0u8;
         let mut bindings = Vec::new();
         let mut reserved = Vec::new();
@@ -424,19 +444,15 @@ fn propose_filtered(
             MirParamHome::Lanes(lanes) if lanes.contains(&MirParamLane::ZeroPage(*slot)))
             })
         });
-        if reserved.iter().any(|s| owned.contains(&s.0)) {
-            continue;
+        if !reserved.is_empty() {
+            let actual = selected.and_then(|p| p.routines.iter().find(|r| r.id == routine.id)).unwrap_or(routine);
+            let owned = pool().for_routine(routine, actual, allowed);
+            if reserved.iter().any(|s| owned[usize::from(s.0)]) {
+                continue;
+            }
         }
-        let result = proposal.get_or_insert_with(|| input.clone());
-        let r = &mut result.routines[index];
-        for slot in reserved {
-            r.frame.reserve_named_lane(slot);
-        }
-        r.frame.parameter_homes = Some(bindings);
-        r.frame.parameter_handoff = Some(facts.contract());
-        fixed_sharing::record(r, allowed);
+        request(index, bindings, reserved, facts.contract());
     }
-    proposal
 }
 
 fn direct_register_forward(

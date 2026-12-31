@@ -24,7 +24,7 @@ Otherwise, open a terminal in the directory containing `hello.act`
 and compile it.
 
 ```sh
-actionc --mode optimized --runtime standalone --wait-for-key hello.act
+actionc --wait-for-key hello.act
 ```
 
 Load `hello.xex` on your Atari or in an emulator. The Atari prints
@@ -67,7 +67,6 @@ Each chapter gives the rule, a program and its output.
 [Appendix F](action-36.md) connects the original cartridge manual’s
 language chapters to this book.
 
-> **Build setting.** Use `--mode optimized` for the examples throughout
-> this book. This selects the modern language on the classic Atari backend.
-> The default command without a mode selects compatibility. The choice of
-> cartridge or standalone runtime is separate.
+> **Build setting.** The examples use the default settings for modern
+> Action! on the Atari. The MIR6502 backend builds a standalone program.
+> Use `--runtime cart` for the Action! cartridge.

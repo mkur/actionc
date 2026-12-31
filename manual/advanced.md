@@ -29,6 +29,8 @@ in a drawing program.
 [**17. Generic types**](chapters/17-generics.md)\
 Return an index only on success. Distinguish a missing score
 from a [read error](chapters/17-generics.md#combining-two-questions).
+Use [`?` and `ON`](chapters/17-generics.md#returning-early-on-a-failed-read)
+to return early when a read fails.
 
 ## Programs in several files
 
@@ -40,7 +42,7 @@ Give the score printer its own file. Let two games
 Keep the high score and decide [what to reset](chapters/19-interfaces.md#once-per-session-or-once-per-game)
 when a new player takes a turn.
 
-> **Building the examples.** Keep `--mode optimized` and `--wait-for-key`.
+> **Building the examples.** Use `actionc --wait-for-key`.
 > In the last two chapters, each `; File` comment starts a new file.
 > Save the files in the directories shown and compile `./main.act`.
 > Each numbered listing is a separate program.

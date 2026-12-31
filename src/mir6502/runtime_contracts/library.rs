@@ -74,10 +74,17 @@ pub(in crate::mir6502) fn library_invocation(program: &MirProgram, op: &MirOp) -
 pub(in crate::mir6502) fn library_invocation_at(
     program: &MirProgram, routine: &MirRoutine, site: MirSite, op: &MirOp, origin: Option<u16>,
 ) -> Option<InvocationSummary> {
+    invocation_with_homes(program, routine, site, op, origin, None)
+}
+
+pub(in crate::mir6502) fn invocation_with_homes(
+    program: &MirProgram, routine: &MirRoutine, site: MirSite, op: &MirOp, origin: Option<u16>,
+    scheduled: Option<&crate::mir6502::analysis::known_callees::MirKnownCalleeSummaries>,
+) -> Option<InvocationSummary> {
     if let Some(invocation) = library_invocation(program, op) { return Some(invocation); }
     if super::native_decimal::binding(op).is_some() {
         let values = super::buffers::argument_values(program, routine)?;
-        return super::native_decimal::invocation_at(program, routine, op, (&values, site), origin?);
+        return super::native_decimal::invocation_at(program, routine, op, (&values, site), origin?, scheduled);
     }
     if !requires_argument_proof(program, op) {
         return None;

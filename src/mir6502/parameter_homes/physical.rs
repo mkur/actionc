@@ -9,6 +9,17 @@ use crate::mir6502::analysis::{
     record_bases::{MirPhysicalMemory, SourceBinding, SourceObject, SourceStorage},
 };
 
+// Lowering may replace a computed array address with an absolute indexed
+// operand. Only an inline array keeps that ordinary storage identity.
+pub(super) fn inline_array_base(r: &MirRoutine, base: &MirMem) -> bool {
+    let MirMem::Local { id, offset } = *base else { return false };
+    r.frame.inline_local(id) && r.frame.locals.iter().any(|slot| {
+        slot.base == MirStorageBase::Local(id)
+            && slot.storage == MirStorageClass::Array
+            && offset < slot.storage_size
+    })
+}
+
 fn needs_proof(p: &MirProgram, r: &MirRoutine) -> bool {
     r.frame.local_homes.iter().flatten().any(|b| matches!(b.home, MirLocalHome::PersistentZeroPage(_)))
         || (!r.frame.resident_bytes().is_empty() && needs_observation_proof(p, r))
@@ -35,7 +46,7 @@ pub(super) fn needs_observation_proof(p: &MirProgram, r: &MirRoutine) -> bool {
         }
         for op in r.blocks.iter().flat_map(|b| &b.ops) {
             use super::super::runtime_contracts::library;
-            if indirect_subtraction::writes_home_pointee(op) || library::may_write_buffer(op)
+            if indirect_subtraction::writes_home_pointee(r, op) || library::may_write_buffer(op)
                 || library::has_cio_entry(p, op)
                 || library::reviewed_memory_routine(p, op).is_some()
                 || library::reviewed_string_routine(p, op).is_some()
@@ -59,25 +70,22 @@ fn buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>) -> Vec<(u16
 }
 
 fn pool_overlap(ranges: &[(u16, u16)]) -> BTreeSet<u8> {
-    zero_page::pool_bytes().filter(|&byte| ranges.iter().any(|&(start, bytes)|
+    (0..=u8::MAX).filter(|&byte| ranges.iter().any(|&(start, bytes)|
         u16::from(byte).wrapping_sub(start) < bytes)).collect()
 }
 
-/// Even a read-only routine can observe a physical byte written by a caller
-/// before the call. It need not assume any machine inputs to do so.
-pub(super) fn buffer_zero_page(p: &MirProgram) -> BTreeSet<u8> {
-    pool_overlap(&buffer_ranges(p, None))
+/// Reserve every known operand, even in a routine unrelated to the borrower.
+/// A missing decode still disqualifies homes that need a complete inventory.
+pub(super) fn observed_zero_page(
+    p: &MirProgram, trace: &Trace, fpp_callers: Option<&mut BTreeSet<RoutineId>>,
+) -> (BTreeSet<u8>, Option<UnresolvedObservation>) {
+    let mut ranges = buffer_ranges(p, None);
+    let missing = collect_non_buffer_ranges(p, None, false, Some(trace), &mut ranges, fpp_callers).err();
+    (pool_overlap(&ranges), missing)
 }
 
-/// Symbolic overlaps with the old inline homes still require the final layouts.
-pub(super) fn observed_zero_page(p: &MirProgram, buffers: &BTreeSet<u8>, trace: &Trace) -> Result<BTreeSet<u8>, UnresolvedObservation> {
-    let mut bytes = pool_overlap(&non_buffer_ranges(p, None, false, Some(trace))?);
-    bytes.extend(buffers);
-    Ok(bytes)
-}
-
-#[derive(Debug, serde::Serialize)]
-pub(super) struct UnresolvedObservation {
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub(in crate::mir6502) struct UnresolvedObservation {
     routine: String,
     routine_id: u32,
     block: String,
@@ -166,6 +174,49 @@ pub(in crate::mir6502) fn verify(
     observations.extend(named_ranges(p, memory)?);
     for object in objects {
         check_selected(p, object, memory, &observations)?;
+    }
+    Ok(())
+}
+
+// Only this image assigns addresses. Retained operations may have gone away
+// during cleanup, so resolve both views in the same complete inventory.
+pub(super) fn verify_initial(
+    retained: &MirProgram, output: &MirProgram, memory: &MirPhysicalMemory, scheduled: bool,
+) -> Result<(), Vec<MirDiagnostic>> {
+    let sources = [(retained, memory), (output, memory)];
+    let mut fpp_callers = BTreeSet::new();
+    let mut ranges = collect_named_observations(&sources, scheduled.then_some(&mut fpp_callers))?;
+    let inventory = memory.source_storage().ok_or_else(|| error("missing chosen storage inventory"))?;
+    let addresses = sources.map(|(p, _)| ObjectAddressControl::for_home_placement(p));
+    for r in &output.routines {
+        for (mem, slot) in r.frame.resident_bytes() {
+            if !addresses.iter().all(|a| a.compiler_controls_address(r.id, &mem)) {
+                return Err(error("retained source exposure"));
+            }
+            if memory.assembly_address(r.id, &mem) != Some(u16::from(slot.0)) {
+                return Err(error(&format!("unresolved resident byte in {:?} {mem:?}", r.id)));
+            }
+        }
+        for byte in zero_page::scratch_bytes(r) {
+            if fpp_callers.contains(&r.id) && MirAtariFppService::workspace().any(|b| b == byte) {
+                return Err(error("scratch overlaps the routine's floating-point workspace"));
+            }
+            if ranges.iter().any(|&(start, n)| u16::from(byte).wrapping_sub(start) < n) {
+                return Err(error("scratch overlaps an explicit access"));
+            }
+        }
+    }
+    // Named homes retain the entire workspace exclusion, even outside FPP callers.
+    if !fpp_callers.is_empty() {
+        ranges.push((MirAtariFppService::WORKSPACE_START, MirAtariFppService::WORKSPACE_SIZE));
+    }
+    for object in inventory {
+        if matches!(object.binding,
+            Some(SourceBinding::Parameter(MirParamHome::ZeroPage(_) | MirParamHome::Lanes(_)))
+            | Some(SourceBinding::Local(MirLocalHome::ZeroPage(_) | MirLocalHome::PersistentZeroPage(_))))
+        {
+            check_selected(output, object, memory, &ranges)?;
+        }
     }
     Ok(())
 }
@@ -363,10 +414,17 @@ fn check_selected(
 pub(in crate::mir6502) fn named_observations(
     sources: &[(&MirProgram, &MirPhysicalMemory)],
 ) -> Result<Vec<(u16, u16)>, Vec<MirDiagnostic>> {
+    collect_named_observations(sources, None)
+}
+
+fn collect_named_observations(
+    sources: &[(&MirProgram, &MirPhysicalMemory)], mut fpp_callers: Option<&mut BTreeSet<RoutineId>>,
+) -> Result<Vec<(u16, u16)>, Vec<MirDiagnostic>> {
     let mut ranges = Vec::new();
     for &(p, memory) in sources {
         ranges.extend(buffer_ranges(p, Some(memory)));
-        ranges.extend(named_ranges(p, memory)?);
+        collect_non_buffer_ranges(p, Some(memory), false, Some(&Trace::disabled()), &mut ranges,
+            fpp_callers.as_deref_mut()).map_err(UnresolvedObservation::diagnostics)?;
     }
     Ok(ranges)
 }
@@ -434,9 +492,19 @@ fn named_ranges(p: &MirProgram, memory: &MirPhysicalMemory) -> Result<Vec<(u16, 
 }
 
 fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool, homes: Option<&Trace>) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
+    let mut out = Vec::new();
+    collect_non_buffer_ranges(p, memory, site_checked, homes, &mut out, None)?;
+    Ok(out)
+}
+
+fn collect_non_buffer_ranges(
+    p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool,
+    homes: Option<&Trace>, out: &mut Vec<(u16, u16)>,
+    mut fpp_callers: Option<&mut BTreeSet<RoutineId>>,
+) -> Result<(), UnresolvedObservation> {
     use crate::mir6502::analysis::sites::MirSite;
     use crate::mir6502::runtime_contracts::{buffers, library, library_invocation};
-    let mut out = Vec::new();
+    let mut missing = None;
     use crate::mir6502::runtime_contracts::observations::{Consumer, Observations};
     let coverage = match homes {
         Some(trace) => Observations::collect(p, Consumer::NamedHomes, trace),
@@ -453,10 +521,19 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
                 || library::reviewed_native_decimal(op))
             .then(|| buffers::argument_values(p, r)).flatten();
         for b in &r.blocks {
-            for (direct, memory) in b.ops.iter().map(|op| {
+            for (direct, memory) in b.ops.iter().filter_map(|op| {
+                // A canonical FPP call has only implicit workspace operands.
+                // Separate it before merging ranges so an explicit access to
+                // the same address still excludes that byte everywhere.
+                if let Some(callers) = &mut fpp_callers
+                    && MirAtariFppService::from_canonical_call(op).is_some()
+                {
+                    callers.insert(r.id);
+                    return None;
+                }
                 let direct = !matches!(op, MirOp::MachineBlock { .. } | MirOp::Call { .. }
                     | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. } | MirOp::Barrier { .. });
-                (direct, classify_op(op).memory)
+                Some((direct, classify_op(op).memory))
             }).chain(std::iter::once((false, classify_terminator(&b.terminator).memory))) {
                 for range in memory.direct_reads.iter().chain(&memory.direct_writes) {
                     if !(site_checked && direct && matches!(range.base, MirMem::Absolute(_))) && let Some(a) = numeric_base(p, &range.base) {
@@ -542,7 +619,8 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
                     let bytes = 255 + crate::mir6502::abi::action_arg_width_bytes(*width);
                     if let Some(a) = numeric_base(p, base) {
                         out.push((a, bytes));
-                    } else if matches!(base, MirMem::Static { .. } | MirMem::Global { .. })
+                    } else if (matches!(base, MirMem::Static { .. } | MirMem::Global { .. })
+                        || inline_array_base(r, base))
                         && let Some(layout) = memory {
                         let a = layout.assembly_address(r.id, base).ok_or_else(|| UnresolvedObservation {
                             routine: r.name.clone(), routine_id: r.id.0, block: b.label.clone(),
@@ -563,13 +641,13 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
                         machine_block: id.0,
                         stage: "decode", operand: None,
                     };
-                    let machine = p
-                        .machine_blocks
-                        .iter()
-                        .find(|m| m.id == *id)
-                        .ok_or_else(unresolved)?;
-                    let inventory =
-                        machine_storage_observations(machine, r, p).ok_or_else(unresolved)?;
+                    let Some(inventory) = p.machine_blocks.iter().find(|m| m.id == *id)
+                        .and_then(|machine| machine_storage_observations(machine, r, p))
+                    else {
+                        if memory.is_some() { return Err(unresolved()); }
+                        missing.get_or_insert_with(unresolved);
+                        continue;
+                    };
                     if let Some(layout) = memory {
                         for offset in &inventory.inline_bytes {
                             let bytes = layout.machine_block_byte(r.id, *id, *offset)
@@ -623,7 +701,7 @@ fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_ch
             }
         }
     }
-    Ok(out)
+    missing.map_or(Ok(()), Err)
 }
 
 fn patched_write_may_redirect(layout: &MirPhysicalMemory, base: u16, bytes: u16, owned_global: bool) -> bool {
@@ -670,7 +748,8 @@ mod tests {
                 let p = materialize_program_with_origin_and_runtime(
                     lower_program(&nir).unwrap(), &Mir6502Config::optimized(), 0x3000, runtime,
                 ).unwrap();
-                let named = observed_zero_page(&p, &buffer_zero_page(&p), &Trace::disabled()).unwrap();
+                let (named, missing) = observed_zero_page(&p, &Trace::disabled(), None);
+                assert!(missing.is_none());
                 let found: Vec<_> = (0xa0..0xa4).filter(|x| named.contains(x)).collect();
                 assert_eq!(found, expected, "{runtime:?} {calls}");
                 if runtime == Runtime::Standalone {
@@ -776,6 +855,93 @@ mod tests {
     }
 
     #[test]
+    fn standalone_initial_zp_resolves_indexed_inline_local_arrays() {
+        let n = crate::mir6502::selection::transaction_tests::source(
+            "BYTE k=$600 PROC Main() BYTE ARRAY data(16) data(k)=k RETURN",
+        );
+        let mut p = crate::mir6502::lower_program(&n).unwrap();
+        let r = &mut p.routines[0];
+        let slot = &r.frame.locals[0];
+        let MirStorageBase::Local(id) = slot.base else { panic!() };
+        let object = SourceObject::Routine { owner: r.id, slot: slot.id, base: slot.base.clone() };
+        let base = MirMem::Local { id, offset: 0 };
+        let store = |dst| MirOp::Store {
+            dst, src: MirValue::Def(MirDef::Reg(MirReg::A)), width: MirWidth::Byte,
+        };
+        let x = store(MirAddr::AbsoluteIndexedX { base: base.clone() });
+        let y = store(MirAddr::AbsoluteIndexedY { base });
+        assert!(indirect_subtraction::writes_home_pointee(r, &x));
+        assert!(indirect_subtraction::writes_home_pointee(r, &y));
+        assert!(classify_op(&y).memory.indirect_writes);
+        r.blocks[0].ops = vec![x, y];
+        let check_at = |address| {
+            let mut memory = MirPhysicalMemory::default();
+            memory.protect_source_storage(Some(vec![SourceStorage {
+                object: object.clone(), binding: None, address, offset: 0, bytes: 16,
+            }]));
+            collect_named_observations(&[(&p, &memory)], None).unwrap()
+        };
+        assert!(!check_at(0x4000).contains(&(0, 0xe5)));
+        assert!(check_at(0xffe5).contains(&(0, 0xe5)));
+        assert!(check_at(0xe4).contains(&(0xe4, 28)));
+        let r = &mut p.routines[0];
+        r.frame.locals[0].storage = MirStorageClass::Scalar;
+        assert!(!indirect_subtraction::writes_home_pointee(r, &r.blocks[0].ops[0]));
+        r.frame.locals[0].storage = MirStorageClass::Array;
+        r.frame.local_homes = Some(vec![MirLocalBinding {
+            local: id, home: MirLocalHome::ZeroPage(MirFixedZpSlot(0xe0)),
+        }]);
+        assert!(!indirect_subtraction::writes_home_pointee(r, &r.blocks[0].ops[1]));
+    }
+
+    #[test]
+    fn standalone_initial_zp_resolves_retained_index_width_wrap_and_aliases() {
+        let n = crate::mir6502::selection::transaction_tests::source(
+            "BYTE ARRAY data(16) PROC Main() data(0)=1 RETURN",
+        );
+        let mut output = crate::mir6502::lower_program(&n).unwrap();
+        let id = output.globals[0].id;
+        let slot = MirZpSlot(0);
+        output.routines[0].frame.virtual_zero_page.push(slot);
+        output.routines[0].frame.zero_page_allocations.push(MirZpAllocation {
+            slot, start: MirFixedZpSlot(0xe4), size: 1,
+        });
+        let mut retained = output.clone();
+        let check_at = |address: Option<u16>, width| {
+            let mut input = retained.clone();
+            input.routines[0].blocks[0].ops.push(MirOp::Load {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirAddr::AbsoluteIndexedY { base: MirMem::Global { id, offset: 0 } },
+                width,
+            });
+            let mut memory = MirPhysicalMemory::default();
+            memory.protect_source_storage(Some(address.into_iter().map(|address| SourceStorage {
+                object: SourceObject::Global(id), binding: None, offset: 0, address, bytes: 16,
+            }).collect()));
+            verify_initial(&input, &output, &memory, true)
+        };
+        assert!(check_at(None, MirWidth::Byte).unwrap_err()[0].message.contains("indexed layout"));
+        check_at(Some(0x4000), MirWidth::Word).unwrap();
+        check_at(Some(0xffe4), MirWidth::Byte).unwrap();
+        assert!(check_at(Some(0xffe4), MirWidth::Word).is_err());
+        assert!(check_at(Some(0xe4), MirWidth::Byte).is_err());
+        retained.globals[0].backing = MirGlobalBacking::Absolute(0xe4);
+        let mut memory = MirPhysicalMemory::default();
+        let fixed = SourceStorage {
+            object: SourceObject::Global(id), binding: None, offset: 0, address: 0xe4, bytes: 2,
+        };
+        let resident = SourceStorage {
+            object: SourceObject::Routine { owner: RoutineId(0), slot: MirStorageId(0),
+                base: MirStorageBase::Local(crate::nir::LocalId(0)) },
+            binding: Some(SourceBinding::Local(MirLocalHome::ZeroPage(MirFixedZpSlot(0xe5)))),
+            address: 0xe5, bytes: 1, offset: 0,
+        };
+        memory.protect_source_storage(Some(vec![fixed, resident]));
+        assert!(verify_buffer_addresses(&memory, None, &[(0xe4, 2)]).is_err());
+        assert!(verify_initial(&retained, &output, &memory, true).is_err());
+    }
+
+    #[test]
     fn object_storage_physical_ranges_protect_old_and_new_lanes() {
         let old = SourceStorage {
             object: SourceObject::Routine {
@@ -803,4 +969,46 @@ mod tests {
             assert!(check(&record, &memory, &[(record.address.wrapping_sub(255), 257)]).is_err());
         }
     }
+}
+
+/// Post-request diagnosis only. A map-dependent range or binding is not
+/// evidence available to the predictor, even if the addresses happen to agree.
+#[cfg(test)]
+pub(super) fn obligations(selected: &SelectedPlacement, proposed: &MirProgram, bound: &Executable) -> serde_json::Value {
+    let old = &selected.executable;
+    let sources = [&*selected.input, &old.program];
+    let ranges = |map| sources.iter().map(|p| buffer_ranges(p, map).len()).sum::<usize>();
+    let full = sources.iter().map(|p| named_ranges(p, &old.memory).map(|v| v.len()))
+        .collect::<Result<Vec<_>, _>>().ok();
+    let moved = old.memory.source_storage().unwrap().iter().filter(|s| {
+        let SourceObject::Routine { owner, ref base, .. } = s.object else { return false; };
+        let before = old.program.routines.iter().find(|r| r.id == owner).unwrap();
+        // The proposal precedes helper expansion. Compare both actual
+        // routine inventories, as required by the placement size rule.
+        let after = bound.program.routines.iter().find(|r| r.id == owner).unwrap();
+        match *base {
+            MirStorageBase::Param(id) => before.frame.parameter_home(id) != after.frame.parameter_home(id),
+            MirStorageBase::Local(id) => before.frame.local_home(id) != after.frame.local_home(id),
+            _ => false,
+        }
+    }).count();
+    let mut missing = old.clone();
+    missing.memory.protect_source_storage(None);
+    let absent = verify_relocation(&missing, bound, &selected.input, proposed)
+        .err().map(|d| d[0].message.clone());
+    let origin = old.output.origin;
+    let known = non_buffer_ranges(&selected.input, None, false, Some(&Trace::disabled()));
+    let high = known.as_ref().ok().map(|ranges| ranges.iter().filter(|&&(base, size)|
+        size > 0 && u32::from(base) + u32::from(size) > u32::from(origin)).count());
+    let within = sources.iter().filter_map(|p| named_ranges(p, &old.memory).ok())
+        .flatten().filter(|&(base, size)| old.memory.program_image.as_ref().is_some_and(|image|
+            (0..size).any(|i| image.contains(&base.wrapping_add(i))))).count();
+    serde_json::json!({
+        "without_inventory":absent, "known_above_origin":high, "within_ordinary":within,
+        "bound_records":records(&bound.program,&bound.memory).ok().map(|v|v.len()),
+        "moved_records": moved, "named_ranges": full,
+        "buffers_without_map":ranges(None), "buffers_with_map":ranges(Some(&old.memory)),
+        "old_records":records(proposed,&old.memory).ok().map(|v|v.len()),
+        "removed":removed_inline_parameters(&selected.input,proposed,&old.memory).ok().map(|v|v.len())
+    })
 }

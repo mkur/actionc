@@ -141,40 +141,6 @@ impl VmRunHooks for Directory {
     }
 }
 
-// The pinned VM charges taken branches but omits their page-cross cycle.
-// Exclude the caller in page six from the directory timing.
-struct Timed<'a> {
-    directory: &'a mut Directory,
-    previous: u64,
-    cycles: u64,
-    initial_sp: u8,
-    peak_stack: u8,
-}
-
-impl VmRunHooks for Timed<'_> {
-    type Error = String;
-
-    fn before_step(&mut self, vm: &mut CompilerVm) -> Result<(), String> {
-        self.directory.before_step(vm)
-    }
-
-    fn after_step(&mut self, _: &CompilerVm, step: &actionc_vm::CpuStep) -> Result<(), String> {
-        let depth = self.initial_sp.wrapping_sub(step.registers_after.sp);
-        self.peak_stack = self.peak_stack.max(depth);
-        let elapsed = step.cycles - self.previous;
-        self.previous = step.cycles;
-        if !(machine::ENTRY..=machine::STOP).contains(&step.pc) {
-            self.cycles += elapsed;
-            if step.opcode & 0x1f == 0x10
-                && (step.pc.wrapping_add(2) ^ step.registers_after.pc) & 0xff00 != 0
-            {
-                self.cycles += 1;
-            }
-        }
-        Ok(())
-    }
-}
-
 pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerVm) {
     let listing = compiled.source_listing();
     let global = |s| global_address(&listing, s);
@@ -211,16 +177,11 @@ pub fn check(compiled: &CompiledProgram, load: fn(&CompiledProgram) -> CompilerV
             vm.bus_mut().ram_mut().write(address, value);
         }
         if count == 64 && std::env::var_os("ACTIONC_TN_HOME_CYCLES").is_some() {
-            let mut timed = Timed {
-                directory: &mut hooks,
-                previous: vm.cpu().cycles(),
-                initial_sp: vm.cpu().registers().sp,
-                peak_stack: 0,
-                cycles: 0,
-            };
-            vm = machine::call(vm, &mut timed, routine("InitPanels"), &[]);
-            eprintln!("TN InitPanels 64 files {} cycles", timed.cycles);
-            eprintln!("TN InitPanels peak stack {} bytes", timed.peak_stack);
+            let (after, cycles, peak_stack) =
+                machine::timed_call(vm, &mut hooks, routine("InitPanels"), &[]);
+            vm = after;
+            eprintln!("TN InitPanels 64 files {cycles} cycles");
+            eprintln!("TN InitPanels peak stack {peak_stack} bytes");
         } else {
             vm = machine::call(vm, &mut hooks, routine("InitPanels"), &[]);
         }

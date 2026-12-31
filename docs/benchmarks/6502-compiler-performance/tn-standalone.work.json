@@ -1,0 +1,174 @@
+{
+  "counts": {
+    "analyze_register_preservation": 16452,
+    "both_home_clients": 23,
+    "classify_op": 5803991,
+    "classify_posthome_op": 288205,
+    "classify_terminator": 323442,
+    "collect_home_transfers": 4038,
+    "collect_home_universe": 4033,
+    "entry_flag_transfer": 224778,
+    "evaluations": 523813,
+    "from_routine": 86293,
+    "ops_replayed": 451496,
+    "placement_resumes": 1,
+    "posthome_home_definitions": 2222,
+    "posthome_home_liveness": 277,
+    "posthome_machine_liveness": 33807,
+    "posthome_machine_values": 18590,
+    "posthome_param_availability": 865,
+    "posthome_snapshots": 18626,
+    "prehome_dominance": 6012,
+    "prehome_home_liveness": 0,
+    "prehome_machine_liveness": 14,
+    "prehome_param_availability": 29,
+    "prehome_reaching_definitions": 10212,
+    "prehome_snapshots": 7989,
+    "prehome_temp_liveness": 0,
+    "prehome_use_def": 17032,
+    "residence_calls": 27,
+    "solve_exit_facts": 102,
+    "solves": 61936,
+    "summarize_mir_routine": 16479
+  },
+  "lengths": {
+    "base": {
+      "address_references": [
+        5483658,
+        320333,
+        0,
+        0,
+        1
+      ],
+      "definite_writes": [
+        4244704,
+        1538115,
+        21172,
+        0,
+        2
+      ],
+      "direct_reads": [
+        3760447,
+        1715657,
+        309993,
+        17894,
+        5
+      ],
+      "direct_references": [
+        3672157,
+        2007091,
+        117042,
+        7701,
+        5
+      ],
+      "direct_writes": [
+        4185294,
+        1538115,
+        80582,
+        0,
+        2
+      ],
+      "reads": [
+        3760447,
+        1715657,
+        309993,
+        17894,
+        5
+      ]
+    },
+    "posthome": {
+      "address_references": [
+        274555,
+        13650,
+        0,
+        0,
+        1
+      ],
+      "definite_writes": [
+        211843,
+        75288,
+        1074,
+        0,
+        2
+      ],
+      "direct_reads": [
+        177257,
+        90790,
+        18591,
+        1567,
+        4
+      ],
+      "direct_references": [
+        176990,
+        104378,
+        5948,
+        889,
+        3
+      ],
+      "direct_writes": [
+        208867,
+        75288,
+        4050,
+        0,
+        2
+      ],
+      "reads": [
+        177257,
+        90790,
+        18591,
+        1567,
+        4
+      ]
+    },
+    "terminator": {
+      "address_references": [
+        323442,
+        0,
+        0,
+        0,
+        0
+      ],
+      "definite_writes": [
+        323442,
+        0,
+        0,
+        0,
+        0
+      ],
+      "direct_reads": [
+        323442,
+        0,
+        0,
+        0,
+        0
+      ],
+      "direct_references": [
+        323442,
+        0,
+        0,
+        0,
+        0
+      ],
+      "direct_writes": [
+        323442,
+        0,
+        0,
+        0,
+        0
+      ],
+      "reads": [
+        323442,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "sizes": [
+    568,
+    568,
+    472,
+    208
+  ]
+}

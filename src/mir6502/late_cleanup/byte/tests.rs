@@ -59,7 +59,7 @@ fn logical_edges_and_zero_tests_cover_the_unsigned_byte_domain() {
             };
             *cond = MirCond::FlagTest(new.clone());
             assert_eq!(
-                apply(&mut p, &Mir6502Config::optimized(), &Trace::disabled())
+                apply(None, &mut p, &Mir6502Config::optimized(), &Trace::disabled())
                     .unwrap()
                     .comparisons
                     .len(),
@@ -86,7 +86,7 @@ fn either_arm_can_observe_compare_flags() {
                 else_edge: MirEdge::plain(MirBlockId(2)),
             };
             assert!(
-                apply(&mut p, &Mir6502Config::optimized(), &Trace::disabled())
+                apply(None, &mut p, &Mir6502Config::optimized(), &Trace::disabled())
                     .unwrap()
                     .comparisons
                     .is_empty()
@@ -168,7 +168,7 @@ fn comparison_alone_pays_for_late_cleanup_under_every_goal() {
             ..cfg
         };
         assert_eq!(
-            apply(&mut unchanged, &disabled, &Trace::disabled()).unwrap(),
+            apply(None, &mut unchanged, &disabled, &Trace::disabled()).unwrap(),
             Edits::default()
         );
         assert_eq!(unchanged, p);
@@ -236,7 +236,7 @@ fn steps_only_for_profitable_byte_adjustments_and_rebase_fused_compare() {
                     unreachable!()
                 };
                 producer.op_index = b.ops.len() - 1;
-                let edits = apply(&mut p, &Mir6502Config::optimized(), &Trace::disabled()).unwrap();
+                let edits = apply(None, &mut p, &Mir6502Config::optimized(), &Trace::disabled()).unwrap();
                 let b = &p.routines[0].blocks[0];
                 let win = k > 0 && k <= if direct { 3 } else { 2 };
                 assert_eq!(!edits.indices.is_empty(), win);
@@ -291,7 +291,7 @@ fn share_zero_tests_independently_of_the_cost_of_adjacent_index_steps() {
                     let mut p = compare(MirFlagTest::CClear, false);
                     let b = &mut p.routines[0].blocks[0];
                     b.ops.splice(0..0, index(direct, add, k));
-                    let edits = apply(&mut p, &cfg, &Trace::disabled()).unwrap();
+                    let edits = apply(None, &mut p, &cfg, &Trace::disabled()).unwrap();
                     // Exclude the equal-cost direct loads on both sides.
                     let cycles = 2 * k + if direct { 0 } else { 2 };
                     assert_eq!(!edits.indices.is_empty(), cycles <= 6);
@@ -308,7 +308,7 @@ fn reject_carry_chains_and_live_flags() {
         let mut p = compare(flag.clone(), false);
         p.routines[0].blocks[0].ops = index(true, true, 1);
         assert!(
-            apply(&mut p, &Mir6502Config::optimized(), &Trace::disabled())
+            apply(None, &mut p, &Mir6502Config::optimized(), &Trace::disabled())
                 .unwrap()
                 .indices
                 .is_empty()
@@ -366,6 +366,7 @@ fn keep_the_last_flag_definition_before_a_nested_call_without_losing_other_routi
     p.routines.push(caller.clone());
     let counts = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeMap::new()));
     let edits = apply(
+        None,
         &mut p,
         &Mir6502Config::optimized(),
         &Trace::with_counts(counts.clone()),

@@ -1,0 +1,199 @@
+case,routine,name,entry_vs_initial,exit_vs_initial,structural,cleanup,tail,pre_remap_ms,requests
+tn-standalone,0,MovePage,,,,,,0.027,368
+tn-standalone,1,MoveToArena,,,,,,0.024,368
+tn-standalone,2,ArenaStop,,,,,,0.033,466
+tn-standalone,3,ArenaCursor,,,,,Captured,0.189,1890
+tn-standalone,4,Alloc,,,Captured,,Captured,0.15,1469
+tn-standalone,5,Free,,,,,Captured,0.088,961
+tn-standalone,6,Push,,,,,Captured,0.143,1478
+tn-standalone,7,Pull,,,Captured,,Captured,0.357,4262
+tn-standalone,8,CalcAdr,,,,,,0.026,400
+tn-standalone,9,Position,,,,,,0.025,372
+tn-standalone,10,Relpos,,,,,,0.035,413
+tn-standalone,11,Internal,,,,,,0.024,400
+tn-standalone,12,Ascii,,,,,,0.022,402
+tn-standalone,13,Getchar,,,,,,0.02,368
+tn-standalone,14,Putchar,,,,,Captured,0.042,534
+tn-standalone,15,Print,Captured,Captured,,Captured,Captured,0.098,1180
+tn-standalone,16,PrintE,,,,,,0.033,445
+tn-standalone,17,Block,,,,,,0.024,369
+tn-standalone,18,_ImageAdvance,,,,,,0.027,431
+tn-standalone,19,GetImage,,,,,,0.022,368
+tn-standalone,20,PutImage,,,,,,0.021,368
+tn-standalone,21,Error,,,,,,0.019,362
+tn-standalone,22,_Cio,,,,,,0.021,368
+tn-standalone,23,_LodChn,,,,,,0.021,369
+tn-standalone,24,_StrNam,,,,,,0.022,368
+tn-standalone,25,GetD,,,,,,0.02,368
+tn-standalone,26,PutD,,,,,,0.02,368
+tn-standalone,27,Open,,,,,,0.02,368
+tn-standalone,28,Close,,,,,,0.021,368
+tn-standalone,29,Input,,,,,,0.02,369
+tn-standalone,30,_BlockIO,,,,,,0.02,368
+tn-standalone,31,Bget,,,,,,0.023,368
+tn-standalone,32,Bput,,,,,,0.021,369
+tn-standalone,33,Xio,,,,,,0.02,368
+tn-standalone,34,SavePos,,,,,,0.049,551
+tn-standalone,35,RestorePos,,,,,Captured,0.191,2205
+tn-standalone,36,Window,,,,Captured,Captured,0.489,4714
+tn-standalone,37,CloseWindow,,,,,Captured,0.071,639
+tn-standalone,38,Range,,,Captured,Captured,Captured,0.847,10107
+tn-standalone,39,InputLine,,,,Captured,Captured,0.55,5648
+tn-standalone,40,Key,,,Captured,,Captured,0.055,751
+tn-standalone,41,Next,,,,,,0.045,628
+tn-standalone,42,Ord,,,,Captured,Captured,0.133,1394
+tn-standalone,43,Items,,,,Captured,Captured,0.094,1088
+tn-standalone,44,FindItem,,,,Captured,Captured,0.13,1434
+tn-standalone,45,DrawMenu,,,,Captured,Captured,0.103,1091
+tn-standalone,46,MoveMenuBar,,,,Captured,Captured,0.191,1985
+tn-standalone,47,PopUp,,,,Captured,Captured,0.362,2562
+tn-standalone,48,Init,,,,,Captured,0.159,1662
+tn-standalone,49,Strcpy,,,,,Captured,0.108,1203
+tn-standalone,50,Strcat,,,Captured,Captured,Captured,0.344,4066
+tn-standalone,51,Instr,Captured,Captured,,Captured,Captured,0.118,1372
+tn-standalone,52,PrintFname,Captured,Captured,,Captured,Captured,0.1,1180
+tn-standalone,53,GetAnyKey,,,,Captured,Captured,0.039,555
+tn-standalone,54,Store,,,,,,0.025,368
+tn-standalone,55,Value,,,,,,0.024,369
+tn-standalone,56,CloseAll,,,,Captured,Captured,0.051,704
+tn-standalone,57,Fnamecmp,,,,Captured,Captured,0.222,2519
+tn-standalone,58,Sort,,,,Captured,Captured,0.64,8119
+tn-standalone,59,Path,,,,Captured,Captured,0.153,1624
+tn-standalone,60,Draw,,,,Captured,Captured,0.246,2584
+tn-standalone,61,Inv,,,,,,0.065,578
+tn-standalone,62,UpdDis,,,,,,0.038,466
+tn-standalone,63,DrawWinFrame,,,,Captured,Captured,0.362,3542
+tn-standalone,64,Convert,,,,Captured,Captured,0.181,1864
+tn-standalone,65,ConvertRow,,,,,,0.045,599
+tn-standalone,66,TaggedFiles,,,,,,0.03,438
+tn-standalone,67,IsTagged,,,,,,0.039,600
+tn-standalone,68,RowMarker,,,,,,0.046,641
+tn-standalone,69,IsProtected,,,,,Captured,0.059,780
+tn-standalone,70,IsDirectory,,,,,Captured,0.053,779
+tn-standalone,71,Tag,,,,Captured,Captured,0.24,2775
+tn-standalone,72,TagAll,,,,Captured,Captured,0.181,2141
+tn-standalone,73,FindNext,,,,Captured,Captured,0.096,1140
+tn-standalone,74,FormatDirectoryRow,,,,Captured,Captured,0.703,8644
+tn-standalone,75,SetWin,,,Captured,Captured,Captured,1.148,11003
+tn-standalone,76,SwapWin,,,,,,0.05,540
+tn-standalone,77,Dir,,,,,,0.031,426
+tn-standalone,78,PrintNonzeroDigit,,,,Captured,Captured,0.113,1229
+tn-standalone,79,PrintB,,,,,Captured,0.047,523
+tn-standalone,80,GoTo,,,,,,0.053,709
+tn-standalone,81,Xloop,,,,Captured,Captured,0.276,2664
+tn-standalone,82,Delete,,,,Captured,Captured,0.16,1520
+tn-standalone,83,Format,,,,Captured,Captured,0.379,3369
+tn-standalone,84,NewDrive,,,,Captured,Captured,0.331,3092
+tn-standalone,85,Attrib,,,,Captured,Captured,0.198,2115
+tn-standalone,86,SwapScr,,,,Captured,Captured,0.201,1809
+tn-standalone,87,View,,,,Captured,Captured,0.096,982
+tn-standalone,88,MkDir,,,,Captured,Captured,0.143,1267
+tn-standalone,89,Rename,,,,Captured,Captured,0.155,1355
+tn-standalone,90,Copy,,,,Captured,Captured,1.362,14233
+tn-standalone,91,Quit,,,,Captured,Captured,0.126,1158
+tn-standalone,92,MakeJmp,,,,,,0.026,371
+tn-standalone,93,Handle,,,,Captured,Captured,3.594,44232
+tn-standalone,94,InitPanels,,,,Captured,Captured,0.183,2143
+tn-standalone,95,NavError,,,,Captured,Captured,0.126,1163
+tn-standalone,96,NavInit,,,,Captured,Captured,0.093,790
+robot-full,2,M_ROOM_MARK_9E35F7CF,Captured,Captured,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.699,6478
+robot-full,3,M_ROOM_TILEAT_AB9AB6DD,,,,,Inline Motion Scalar Captured,0.411,4844
+robot-full,4,M_ROOM_CHANGE_BEC311F8,,,,,Inline Motion Scalar Captured,0.525,6313
+robot-full,5,M_ROOM_CLEAN_73722B3B,,,,,,0.174,2003
+robot-full,6,M_ROOM_KNOWN_EE23C99F,,,,,,0.626,7873
+robot-full,7,M_ROOM_UNPACK_82C9B3A0,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,7.47,84594
+robot-full,8,M_ROOM_INDEXMARKERS_1F96CFFB,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,8.597,114292
+robot-full,9,M_ROOM_LOAD_0F8A673A,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.289,3000
+robot-full,10,M_PLAY_CLEAREVENTS_69182C99,,,,,,0.14,1684
+robot-full,11,M_PLAY_NEWGAME_EE0D1335,,,,,,0.146,1713
+robot-full,12,M_PLAY_CREDIT_03FFD2F8,,,,,Inline Motion Scalar Captured,1.493,18018
+robot-full,13,M_PLAY_AWARDBONUS_994D266F,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.219,2557
+robot-full,14,M_PLAY_IGNITE_FCE6AA39,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.316,2588
+robot-full,15,M_PLAY_FUSES_68BF501F,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.16,13965
+robot-full,16,M_PLAY_STARTENEMIES_E5990B17,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.73,22625
+robot-full,17,M_PLAY_MOVEENEMY_A9214844,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,9.299,112597
+robot-full,18,M_PLAY_RESOLVE_40607507,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,3.096,37578
+robot-full,19,M_PLAY_STARTWALKING_ECB9FA8E,,,,,,0.125,1639
+robot-full,20,M_PLAY_ENTER_5F64E447,,,,,Inline Motion Scalar Captured,0.906,9790
+robot-full,21,M_PLAY_SUPPORT_A670E74A,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.983,9841
+robot-full,22,M_PLAY_COVERED_B8958309,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.206,13872
+robot-full,23,M_PLAY_TAKEITEM_1712EBBF,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.995,20100
+robot-full,24,M_PLAY_CONTACT_84D25B19,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.398,13928
+robot-full,25,M_PLAY_HORIZONTAL_5B910BD9,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.322,3792
+robot-full,26,M_PLAY_MOVEACROSS_49FABF07,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.799,8576
+robot-full,27,M_PLAY_SELECTPAD_3610FA9C,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.315,3638
+robot-full,28,M_PLAY_TRAVEL_7791A305,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.361,14706
+robot-full,29,M_PLAY_LADDER_BAE347F9,,,,,,0.221,2829
+robot-full,30,M_PLAY_TRYCLIMB_FBC74953,Inline,Inline,Inline,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.999,24312
+robot-full,31,M_PLAY_LAUNCH_526763DE,,,,,,0.129,1656
+robot-full,32,M_PLAY_REBOUND_E779E440,,,,,,0.14,1674
+robot-full,33,M_PLAY_FLEXSPRING_A0D3D745,Motion,Motion,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.622,31282
+robot-full,34,M_PLAY_JUMP_F5A5071F,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.097,23879
+robot-full,35,M_PLAY_FALL_01DC3D58,,,,,,0.135,1718
+robot-full,36,M_PLAY_SLIDE_33A9A4B6,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.402,4064
+robot-full,37,M_PLAY_WALK_6F0C6FAC,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,3.49,40444
+robot-full,38,M_PLAY_MAGNET_D6BA1F69,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.523,5581
+robot-full,39,M_PLAY_PAUSE_AF68B77B,,,,,,0.103,1477
+robot-full,40,M_PLAY_PLAYTICK_4F74BBA8,Scalar,Scalar,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,8.258,97615
+robot-full,41,M_ARTWORK_ROWDLI_CC755506,,,,,,0.105,1475
+robot-full,42,M_ARTWORK_ROWPALETTE_5757646A,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,4.223,52468
+robot-full,43,M_ARTWORK_SETUP_2FEE3232,,,,,Inline Motion Scalar Captured,4.697,54133
+robot-full,44,M_ARTWORK_DRAWLOGO_F91BA300,,,,,Inline Motion Scalar Captured,1.069,13213
+robot-full,45,M_ARTWORK_DRAWENDING_744E623C,,,,,Inline Motion Scalar Captured,1.482,19316
+robot-full,46,M_ARTWORK_ENDINGGLYPH_489A64A0,,,,,Inline Motion Scalar Captured,0.793,10608
+robot-full,47,M_ARTWORK_TITLEROBOT_A309F791,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.775,20060
+robot-full,48,M_ARTWORK_RESET_C648CCAC,,,,,Inline Motion Scalar Captured,0.71,8024
+robot-full,49,M_ARTWORK_MASK_3F62C589,,,,,Inline Motion Scalar Captured,0.643,8026
+robot-full,50,M_ARTWORK_POSE_69C640AA,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.342,26984
+robot-full,51,M_ARTWORK_SHIELD_8BF3B6BC,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.178,23100
+robot-full,52,M_ARTWORK_CLEARSHIELD_871F5FAD,,,,,Inline Motion Scalar Captured,0.618,7764
+robot-full,53,M_ARTWORK_PLAYER_4097DBDC,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,16.087,203552
+robot-full,54,M_ARTWORK_ANIMATE_A5EC5E70,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.575,6184
+robot-full,55,M_MACHINE_FOOTPRINT_28A55ED9,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.602,5652
+robot-full,56,M_MACHINE_MISSILE_A387B21C,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.438,27901
+robot-full,57,M_MACHINE_COMPOSE_B423E858,,,,,Inline Motion Scalar Captured,9.725,148963
+robot-full,58,M_MACHINE_REFRESH_DB36ED1D,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.656,7244
+robot-full,59,M_MACHINE_DRAWROW_EAD6524A,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,4.671,54333
+robot-full,60,M_MACHINE_TRACKENEMIES_2EB95297,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,6.211,76794
+robot-full,61,M_MACHINE_DRAWENEMY_34347092,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.044,23545
+robot-full,62,M_MACHINE_WAITBLANK_E9705B4B,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.351,4140
+robot-full,63,M_MACHINE_BLANK_6860A1BA,,,,,Inline Motion Scalar Captured,0.389,3536
+robot-full,64,M_MACHINE_SETUP_E8F170AF,,,,,Inline Motion Scalar Captured,4.3,49803
+robot-full,65,M_MACHINE_NUMBER_B9409EAF,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.589,5600
+robot-full,66,M_MACHINE_LABEL_FB08D71A,Captured,Captured,,Captured,Inline Motion Scalar Captured,0.598,6438
+robot-full,67,M_MACHINE_TITLEROOM_FEB4A2BF,,,,,Inline Motion Scalar Captured,0.374,4000
+robot-full,68,M_MACHINE_DRAWWALKER_6CBAD90C,,,,,,0.199,1923
+robot-full,69,M_MACHINE_TITLEFRAME_AE375A95,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.546,6038
+robot-full,70,M_MACHINE_TITLEFONT_FA688725,,,,,,0.52,5060
+robot-full,71,M_MACHINE_TITLEMENU_4AF24C2B,,,,,,0.798,7324
+robot-full,72,M_MACHINE_TITLE_45338646,,,,,Inline Motion Scalar Captured,0.811,5552
+robot-full,73,M_MACHINE_STATUSLINE_236C0F2C,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.708,17322
+robot-full,74,M_MACHINE_PUBLISHSLOT_9C183931,,,,,Inline Motion Scalar Captured,0.392,3148
+robot-full,75,M_MACHINE_PRESENT_8A2F1A51,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.097,24142
+robot-full,76,M_MACHINE_DRAWSPRING_57977C6D,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.616,18612
+robot-full,77,M_MACHINE_PAINT_70070B8C,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,7.463,89346
+robot-full,78,M_MACHINE_SHOW_03A8AD87,,,,,Inline Motion Scalar Captured,1.339,11012
+robot-full,79,M_MACHINE_LOADERROR_830DF78E,,,,,Inline Motion Scalar Captured,1.339,13629
+robot-full,80,M_MACHINE_SAMPLE_0E441ABA,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.357,27641
+robot-full,81,M_MACHINE_SHOWGAMEOVER_EE554B47,,,,,,0.487,3752
+robot-full,82,M_MACHINE_GAMEOVERFRAME_8F424B3B,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.313,3292
+robot-full,83,M_AUDIO_PAUSE_21F336CD,,,,,,0.169,1714
+robot-full,84,M_AUDIO_STOP_AE95093D,,,,,,0.146,1696
+robot-full,85,M_AUDIO_SETUP_578418F8,,,,,,0.141,1676
+robot-full,86,M_AUDIO_FOOTSTEP_1BCF4917,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.408,4425
+robot-full,87,M_AUDIO_TRANSPORT_989FA81C,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.63,6629
+robot-full,88,M_AUDIO_MOVEMENT_BFCE092E,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,Inline Motion Scalar Captured,4.694,50904
+robot-full,89,M_AUDIO_SHIELD_C00A89DE,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.45,15318
+robot-full,90,M_AUDIO_JUMP_BBA80D55,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.662,6662
+robot-full,91,M_AUDIO_BOMBS_58272690,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.019,9924
+robot-full,92,M_AUDIO_UPDATE_16EB780A,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.389,4368
+robot-full,93,M_AUDIO_TONE_67F689C9,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.221,2592
+robot-full,94,M_AUDIO_GAMEOVER_C437D435,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.512,5530
+robot-full,95,M_MAIN_WAITFORRELEASE_C8BBA881,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.585,7316
+robot-full,96,M_MAIN_CHOOSEROOM_90EE99B6,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.808,31486
+robot-full,97,M_MAIN_ROOMBONUS_A7E3DC60,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.247,2968
+robot-full,98,M_MAIN_BLASTDEATH_99D9E146,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,0.326,3488
+robot-full,99,M_MAIN_GAMEOVER_D6ED2E46,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,1.411,15222
+robot-full,100,M_MAIN_MAIN_3EC697E5,,,,Inline Motion Scalar Captured,Inline Motion Scalar Captured,2.672,27945
+robot-full,101,ACTION.RUNTIME.RESIDENT::SetBlock,,,,,,0.108,1480
+robot-full,102,ACTION.RUNTIME.RESIDENT::MoveBlock,,,,,,0.095,1480

@@ -1,15 +1,15 @@
 # Running Programs with `actionc-run`
 
 `actionc-run` compiles an Action! source file and boots it from an embedded
-MyDOS image in Atari800 or Altirra. The image contains a small `BOOT.AR0`
-bootstrap followed by the generated object as `PROGRAM.AR1`. The bootstrap
-selects the Action! cartridge's resident-library bank and opens `E:` on IOCB 6
-before MyDOS starts the program. Action!'s default output device is set to that
-dedicated channel because MyDOS still owns IOCB 0 while it invokes the load
-file's RUNAD. With `--runtime standalone` or its `--no-cart` convenience form,
-the compiler selects the standalone runtime, the bootstrap and cartridge are
-omitted, and the generated object is stored directly as `PROGRAM.AR0`. No Bash
-or intermediate `.xex` file is required.
+MyDOS image in Atari800 or Altirra. By default the runner compiles with
+`--runtime standalone`, stores the executable directly as `PROGRAM.AR0`, and
+starts the emulator without a cartridge. No Bash or intermediate `.xex` file
+is required.
+
+With `--runtime cart`, the image contains a small `BOOT.AR0` bootstrap followed
+by the executable as `PROGRAM.AR1`. The bootstrap selects the Action! cartridge's
+resident-library bank and opens `E:` on IOCB 6 for default output. MyDOS still
+owns IOCB 0 while it invokes the load file's RUNAD.
 
 Install it with:
 
@@ -25,8 +25,8 @@ actionc-run --wait-for-key samples/hello-world.act
 
 Press SPACE after you read the greeting to return to MyDOS.
 
-The default cartridge is bundled in the executable. Atari800 runs also use the
-bundled AltirraOS XL image; Altirra uses its built-in XL AltirraOS kernel.
+Atari800 runs use the bundled AltirraOS XL image. Altirra uses its built-in
+XL AltirraOS kernel.
 
 ## Common Commands
 
@@ -61,14 +61,11 @@ actionc-run \
   samples/hello-world.act
 ```
 
-Compile and run a standalone arithmetic fixture with no Action! cartridge:
+To compile for and mount the bundled Action! cartridge, run
 
 ```sh
-actionc-run --runtime standalone fixtures/runtime/standalone_arithmetic.act
+actionc-run --runtime cart samples/hello-world.act
 ```
-
-For runner-oriented commands, `--no-cart` is a shorter spelling of the same
-standalone compilation and launch choice.
 
 ## Options
 
@@ -85,11 +82,11 @@ actionc-run [--mode compatibility|optimized|mir6502]
 ```
 
 - `--mode` selects the same public compiler modes as `actionc`. Without it,
-  source annotations remain active and the compiler otherwise uses its
-  compatibility defaults.
+  source annotations remain active and the compiler otherwise uses modern
+  MIR6502 with balanced optimization (`-O2`).
 - `--runtime` selects the same runtime provider as `actionc` and
-  `actionc-emit`. `cart` uses the bundled cartridge unless `--cart` supplies a
-  replacement. `standalone` runs without a cartridge.
+  `actionc-emit`. The default is `standalone`. With `cart`, the runner uses the
+  bundled cartridge unless `--cart` supplies a replacement.
 - `--wait-for-key` makes the Atari wait for a new key after the program
   returns. The [pause](../USAGE.md#keeping-atari-output-on-screen) is part of
   the executable, so it also works on disks saved with `--out-atr`.

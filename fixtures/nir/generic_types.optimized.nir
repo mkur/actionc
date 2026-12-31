@@ -24,17 +24,11 @@ bb1:
   store __actionc_value_1 = %t0
   store __actionc_value_3 = 7
   aggregate __actionc_value_2 = call Make(7) signature=s2601033862 convention=target-public effects=reads:unknown writes:unknown opaque
-  %t2:Byte = load __actionc_value_2.+0
-  %t3:condition = cmp %t2 Ge 1 operand_ty=Byte
-  branch %t3 ? bb5 : bb4
+  goto bb5
 bb5:
-  %t4:condition = cmp %t2 Le 2 operand_ty=Byte
-  branch %t4 ? bb3 : bb4
+  goto bb3
 bb3:
   goto bb2
-bb4:
-  call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
-  exit
 bb2:
   %t5:Option<BYTE>* = load __actionc_value_1
   copy_bytes *%t5 = __actionc_value_2 size=2

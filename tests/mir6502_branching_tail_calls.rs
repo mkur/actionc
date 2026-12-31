@@ -105,10 +105,11 @@ fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
         ] {
             assert_eq!(before[field], after[field], "{field}");
         }
-        assert_eq!(
-            after["emission_invocations"].as_u64().unwrap(),
-            before["emission_invocations"].as_u64().unwrap() + 2
-        );
+        let measurements = |work: &serde_json::Value| {
+            ["layout_solves", "plan_layout_solves"].into_iter()
+                .map(|site| work[site].as_u64().unwrap_or_default()).sum::<u64>()
+        };
+        assert_eq!(measurements(after), measurements(before) + 2);
         // BCS skips both inner arms. Its displacement shrinks by four
         // loads, independent of the two removed stores before the branch.
         let skip = |out: &actionc::codegen::CodegenOutput| {

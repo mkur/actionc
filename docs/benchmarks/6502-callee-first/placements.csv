@@ -1,0 +1,33 @@
+case,id,name,order,candidate,spills_before,spills_after
+tn-standalone,4,Alloc,,"Param { id: ParamId(0), offset: 0 }=$E2 / Param { id: ParamId(0), offset: 1 }=$E3 / Local { id: LocalId(0), offset: 0 }=$E4 / Local { id: LocalId(0), offset: 1 }=$E5 / Local { id: LocalId(1), offset: 0 }=$EA / Local { id: LocalId(1), offset: 1 }=$EB",0,0
+tn-standalone,5,Free,,"Param { id: ParamId(0), offset: 0 }=$E2 / Param { id: ParamId(0), offset: 1 }=$E3 / Local { id: LocalId(0), offset: 0 }=$E4 / Local { id: LocalId(0), offset: 1 }=$E5 / Local { id: LocalId(1), offset: 0 }=$EA / Local { id: LocalId(1), offset: 1 }=$EB",0,0
+tn-standalone,6,Push,,"Param { id: ParamId(0), offset: 0 }=$E2 / Param { id: ParamId(0), offset: 1 }=$E3 / Local { id: LocalId(0), offset: 0 }=$E4 / Local { id: LocalId(0), offset: 1 }=$E5",0,0
+tn-standalone,15,Print,,"Param { id: ParamId(0), offset: 0 }=$E3 / Param { id: ParamId(0), offset: 1 }=$E4 / Local { id: LocalId(0), offset: 0 }=$E5",0,0
+tn-standalone,37,CloseWindow,,"Local { id: LocalId(0), offset: 0 }=$EC / Local { id: LocalId(0), offset: 1 }=$ED",0,0
+tn-standalone,39,InputLine,,"Param { id: ParamId(0), offset: 0 }=$EE / Param { id: ParamId(0), offset: 1 }=$EF / Param { id: ParamId(2), offset: 0 }=$ED",0,0
+tn-standalone,42,Ord,"Param { id: ParamId(0), offset: 0 }=$E2 / Param { id: ParamId(0), offset: 1 }=$E3","Param { id: ParamId(0), offset: 0 }=$E2 / Param { id: ParamId(0), offset: 1 }=$E3 / Param { id: ParamId(1), offset: 0 }=$E4 / Param { id: ParamId(1), offset: 1 }=$E5 / Local { id: LocalId(0), offset: 0 }=$EA",0,0
+tn-standalone,43,Items,"Param { id: ParamId(0), offset: 0 }=$E2 / Param { id: ParamId(0), offset: 1 }=$E3","Param { id: ParamId(0), offset: 0 }=$E2 / Param { id: ParamId(0), offset: 1 }=$E3 / Local { id: LocalId(0), offset: 0 }=$E4",0,0
+tn-standalone,44,FindItem,,"Param { id: ParamId(0), offset: 0 }=$E4 / Param { id: ParamId(0), offset: 1 }=$E5 / Param { id: ParamId(1), offset: 0 }=$EA",0,0
+tn-standalone,46,MoveMenuBar,,"Param { id: ParamId(0), offset: 0 }=$E4 / Param { id: ParamId(0), offset: 1 }=$E5 / Param { id: ParamId(1), offset: 0 }=$EA / Local { id: LocalId(0), offset: 0 }=$EB",0,0
+tn-standalone,52,PrintFname,,"Param { id: ParamId(0), offset: 0 }=$E3 / Param { id: ParamId(0), offset: 1 }=$E4 / Local { id: LocalId(0), offset: 0 }=$E5",0,0
+tn-standalone,60,Draw,,"Param { id: ParamId(0), offset: 0 }=$E4",0,0
+tn-standalone,61,Inv,,"Param { id: ParamId(0), offset: 0 }=$E4",0,0
+tn-standalone,69,IsProtected,,"Param { id: ParamId(0), offset: 0 }=$E2",0,0
+tn-standalone,70,IsDirectory,,"Param { id: ParamId(0), offset: 0 }=$E2",0,0
+tn-standalone,71,Tag,,"Param { id: ParamId(0), offset: 0 }=$E3 / Local { id: LocalId(0), offset: 0 }=$E2",0,0
+tn-standalone,73,FindNext,,"Param { id: ParamId(0), offset: 0 }=$E2",0,0
+tn-standalone,78,PrintNonzeroDigit,"Param { id: ParamId(1), offset: 0 }=$E2","Param { id: ParamId(0), offset: 0 }=$E3 / Param { id: ParamId(1), offset: 0 }=$E2",0,0
+tn-standalone,80,GoTo,,"Param { id: ParamId(0), offset: 0 }=$E2",0,0
+tn-standalone,85,Attrib,,"Local { id: LocalId(0), offset: 0 }=$E2",0,0
+robot-full,7,M_ROOM_UNPACK_82C9B3A0,"Param { id: ParamId(0), offset: 0 }=$E0 / Local { id: LocalId(3), offset: 0 }=$E1 / Local { id: LocalId(3), offset: 1 }=$E2 / Local { id: LocalId(6), offset: 0 }=$E3","Param { id: ParamId(0), offset: 0 }=$E0 / Local { id: LocalId(0), offset: 0 }=$E1 / Local { id: LocalId(0), offset: 1 }=$E2 / Local { id: LocalId(1), offset: 0 }=$E3 / Local { id: LocalId(1), offset: 1 }=$E4 / Local { id: LocalId(2), offset: 0 }=$E5 / Local { id: LocalId(2), offset: 1 }=$E6 / Local { id: LocalId(3), offset: 0 }=$E7 / Local { id: LocalId(3), offset: 1 }=$E8 / Local { id: LocalId(4), offset: 0 }=$E9 / Local { id: LocalId(5), offset: 0 }=$EA / Local { id: LocalId(6), offset: 0 }=$EB",0,0
+robot-full,9,M_ROOM_LOAD_0F8A673A,,"Param { id: ParamId(0), offset: 0 }=$A2 / Local { id: LocalId(0), offset: 0 }=$A3",0,0
+robot-full,17,M_PLAY_MOVEENEMY_A9214844,,"Param { id: ParamId(0), offset: 0 }=$A2 / Local { id: LocalId(0), offset: 0 }=$A3 / Local { id: LocalId(1), offset: 0 }=$E2 / Local { id: LocalId(2), offset: 0 }=$E3 / Local { id: LocalId(2), offset: 1 }=$E4 / Local { id: LocalId(3), offset: 0 }=$E5 / Local { id: LocalId(3), offset: 1 }=$E6 / Local { id: LocalId(5), offset: 0 }=$E7 / Local { id: LocalId(6), offset: 0 }=$E8",0,0
+robot-full,34,M_PLAY_JUMP_F5A5071F,,"Param { id: ParamId(1), offset: 0 }=$A2",0,0
+robot-full,37,M_PLAY_WALK_6F0C6FAC,,"Param { id: ParamId(0), offset: 0 }=$A2 / Param { id: ParamId(0), offset: 1 }=$A3",0,0
+robot-full,75,M_MACHINE_PRESENT_8A2F1A51,"Local { id: LocalId(1), offset: 0 }=$E0 / Local { id: LocalId(1), offset: 1 }=$E1","Local { id: LocalId(0), offset: 0 }=$E0 / Local { id: LocalId(1), offset: 0 }=$E1 / Local { id: LocalId(1), offset: 1 }=$E2",0,0
+robot-standalone,7,M_ROOM_UNPACK_82C9B3A0,"Param { id: ParamId(0), offset: 0 }=$E0 / Local { id: LocalId(3), offset: 0 }=$E1 / Local { id: LocalId(3), offset: 1 }=$E2 / Local { id: LocalId(6), offset: 0 }=$E3","Param { id: ParamId(0), offset: 0 }=$E0 / Local { id: LocalId(0), offset: 0 }=$E1 / Local { id: LocalId(0), offset: 1 }=$E2 / Local { id: LocalId(1), offset: 0 }=$E3 / Local { id: LocalId(1), offset: 1 }=$E4 / Local { id: LocalId(2), offset: 0 }=$E5 / Local { id: LocalId(2), offset: 1 }=$E6 / Local { id: LocalId(3), offset: 0 }=$E7 / Local { id: LocalId(3), offset: 1 }=$E8 / Local { id: LocalId(4), offset: 0 }=$E9 / Local { id: LocalId(5), offset: 0 }=$EA / Local { id: LocalId(6), offset: 0 }=$EB",0,0
+robot-standalone,9,M_ROOM_LOAD_0F8A673A,,"Param { id: ParamId(0), offset: 0 }=$A2 / Local { id: LocalId(0), offset: 0 }=$A3",0,0
+robot-standalone,17,M_PLAY_MOVEENEMY_A9214844,,"Param { id: ParamId(0), offset: 0 }=$A2 / Local { id: LocalId(0), offset: 0 }=$A3 / Local { id: LocalId(1), offset: 0 }=$E2 / Local { id: LocalId(2), offset: 0 }=$E3 / Local { id: LocalId(2), offset: 1 }=$E4 / Local { id: LocalId(3), offset: 0 }=$E5 / Local { id: LocalId(3), offset: 1 }=$E6 / Local { id: LocalId(5), offset: 0 }=$E7 / Local { id: LocalId(6), offset: 0 }=$E8",0,0
+robot-standalone,34,M_PLAY_JUMP_F5A5071F,,"Param { id: ParamId(1), offset: 0 }=$A2",0,0
+robot-standalone,37,M_PLAY_WALK_6F0C6FAC,,"Param { id: ParamId(0), offset: 0 }=$A2 / Param { id: ParamId(0), offset: 1 }=$A3",0,0
+robot-standalone,73,M_MACHINE_PRESENT_8A2F1A51,"Local { id: LocalId(1), offset: 0 }=$E0 / Local { id: LocalId(1), offset: 1 }=$E1","Local { id: LocalId(0), offset: 0 }=$E0 / Local { id: LocalId(1), offset: 0 }=$E1 / Local { id: LocalId(1), offset: 1 }=$E2",0,0

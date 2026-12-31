@@ -1,7 +1,9 @@
 # Typed error propagation with `?` and `ON`
 
-**Design proposal for modern Action!** The compiler does not yet accept
-these constructs.
+**Implemented for modern Atari MIR6502.** See the
+[language reference](../tutorials/VARIANTS.md#returning-early-with-a-checked-result),
+[implementation plan](TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md)
+and [standalone measurements](TYPED_ERROR_PROPAGATION_RESULTS.md).
 
 - `?` checks one result. On `OK(value)` it yields the value. On
   `FAILED(error)` it returns early from the current routine.
@@ -21,9 +23,9 @@ FI
 ```
 
 The same conversion appears after reading the header. With typed reads,
-the two operations could share one decision about what a failed read
-means. `ReadExact`, `SkipExact` and `NextByte` are [proposed CIO
-adapters](#proposed-cio-adapters). `ValidHeader` and `SupportedFormat`
+the two operations can share one decision about what a failed read
+means. `ReadExact`, `SkipExact` and `NextByte` are [CIO adapters](#cio-adapters).
+`ValidHeader` and `SupportedFormat`
 stand for the two existing checks on the header.
 
 ```text
@@ -94,7 +96,7 @@ and EOF immediately after `03`, the result is
 
 ## Which values accept `?`
 
-For the first version, use a small convention on ordinary
+Use the following convention on ordinary
 [variants](../tutorials/VARIANTS.md). The operand's concrete type must
 have exactly two alternatives named `OK` and `FAILED`. Resolve names
 case-insensitively within that type. Declaration order, tag numbers,
@@ -196,7 +198,7 @@ RETURN
 ```
 
 A handler cannot resume the failed expression or `EXIT` its enclosing
-loop. For the first version, reject nested `ON` declarations and `?`
+loop. The compiler rejects nested `ON` declarations and `?`
 inside a handler. If reporting can itself fail, inspect that result with
 `CASE`. Ordinary coverage and guard rules apply.
 
@@ -224,7 +226,7 @@ RETURN(IOResult<CARD>.OK(sum))
 `?` checks only the outer result. `OK(END_OF_FILE)` reaches the `CASE`.
 `FAILED(status)` returns `IOResult<CARD>.FAILED(status)` without
 publishing a partial checksum. For recovery at the call site, omit `?`
-and match the [complete result](GENERIC_ROUTINES_DESIGN.md#recoverable-reads-with-todays-compiler).
+and match the [complete result](../../tools/vm-runtime-tests/fixtures/io-result.act#L47-L54).
 
 At the block level, `CIO.BGet` and `CIO.ReadBlock` return three alternatives.
 `DATA(n)` and `END_OF_FILE(n)` both carry a count of usable bytes.
@@ -259,10 +261,10 @@ continue the surrounding expression with that value. Preserve the
 
 - Evaluate the operand exactly once, only when execution reaches it.
   An unselected branch or a skipped short-circuit operand performs no read.
-- Check the tag and active payload as for a variant match. On Atari an
-  invalid tag still faults with `Error(105)`. An `ON` handler receives only a
-  valid `FAILED` payload. It cannot catch runtime faults or intercept a
-  transfer to the Atari error handler.
+- Establish [variant validity](../VARIANT_STORAGE_CONTRACT.md#variant-validity)
+  as for a match. On Atari an invalid tag still faults with `Error(105)`.
+  An `ON` handler receives only a valid `FAILED` payload. It cannot catch
+  runtime faults or intercept a transfer to the Atari error handler.
 - On failure, skip the rest of the expression and return through the
   chosen path. In `Draw(Advance(),Next()?,Tail())`, `Advance` has already
   run. A failure skips both `Tail` and `Draw`. In a guard it also skips
@@ -272,7 +274,22 @@ continue the surrounding expression with that value. Preserve the
   address evaluation. Do not perform the pending assignment or publish a
   partially constructed value. There is no rollback or automatic cleanup.
 
-## Proposed CIO adapters
+### Validity through propagation
+
+The decision to continue or return is separate from checking for corrupt
+storage. A valid result may be either `OK` or `FAILED`. Knowing that it
+is valid permits ordinary two-way dispatch. If only the `FAILED` tag
+is known, validate any uncertain inline error variant before binding,
+conversion or forwarding.
+
+The [reuse of validity](TYPED_RESULT_OPTIMIZATION_DESIGN.md#reuse-validity-across-checked-operations)
+applies to the successful value, the private `ON` binding and an unchanged
+error copied into a new `FAILED`. Each inherits validity for its own
+type. Forwarding still constructs the destination result with its own
+resolved tag. A handler that reads mutable storage again needs evidence
+for that new read. No handler can catch an invalid tag.
+
+## CIO adapters
 
 [ATARI.CIO](../../embedded/modules/atari/cio.act) currently returns a
 `BYTE` success flag from `ReadByte`, `ReadBytes` and `SkipBytes`. The
@@ -280,7 +297,7 @@ failure reason lives in the reader. `CIO.SkipBytes(@input,extra)?` would
 therefore be a type error. The compiler cannot infer which object to
 inspect from a flag.
 
-These proposed additions to `ATARI.CIO` use existing Action! syntax.
+These additions to `ATARI.CIO` use existing Action! syntax.
 They capture the reason immediately, keep the current entry points and
 reuse the caller's buffer.
 
@@ -321,7 +338,8 @@ that prefix and the reader position as they are.
 
 ## Implementation
 
-- **Parser.** Gate both forms on modern language support. Recognize
+- **Frontend.** Accept both forms for modern Atari MIR6502. Diagnose
+  their use with other backends at the source. Recognize
   `ON` contextually in the routine header. Existing uses such as
   `on=1` and `On(x)` remain ordinary statements. Parse the entire
   handler statement, including its `RETURN`, before parsing the normal
@@ -334,12 +352,14 @@ that prefix and the reader position as they are.
   types of `CASE` expressions. Preserve the callee's return boundary
   during inlining.
 - **NIR.** Lower to existing typed temporaries, validation, branches,
-  blocks and returns. Each payload read must be dominated by its tag
-  check. Multiple failure sites can pass their captured values to a
-  common block. No source names, handler lookup or new executable
-  operation should reach the backend.
-- **Code generation.** Use the same semantics in the classic path.
-  MIR6502 owns result placement, register use and branch selection.
+  blocks and returns. Each payload read must be dominated by evidence
+  for its active constructor, from a tag test or a proved construction.
+  SemIR expands each resolved handler at its failure sites.
+  Lexical storage retains a single identity across those sites. NIR
+  needs no executable handler lookup or new operation.
+- **Code generation.** MIR6502 owns result placement, register use and
+  branch selection. Programs built with the classic backend can continue
+  to use explicit `CASE` and `RETURN`.
   Respect the [variant storage contract](../VARIANT_STORAGE_CONTRACT.md),
   including active fields, aliasing and writing the destination tag last.
   This needs no dynamic handler stack, unwinding or heap allocation.
@@ -347,7 +367,9 @@ that prefix and the reader position as they are.
 
 ## What the typed reads cost on the 6502
 
-A temporary experiment at `447639b6` used the
+For the implemented feature, see the [matched comparisons](TYPED_ERROR_PROPAGATION_RESULTS.md).
+
+An earlier experiment at `447639b6` used the
 [high-level viewer](../../samples/graphics/koala/high-level.act) with the
 adapters above. Every proposed check was written out as a `CASE` statement
 with an early `RETURN`. All builds used `--runtime standalone`. The VM
@@ -392,12 +414,12 @@ syntax in library examples.
    handler precedence and scope across routine boundaries.
 2. Trace two effectful checks in one expression. Fail each in turn.
    Check call order, skipped branches, volatile reads, invalid nested
-   tags and an unchanged assignment destination. Compare both classic
-   execution and verified NIR with the explicit match.
+   tags and an unchanged assignment destination. Compare verified NIR and
+   MIR6502 execution with the explicit match.
 3. Exercise the [CIO tests](../../tools/vm-runtime-tests/tests/cio.rs)
    and [Koala tests](../../tools/vm-runtime-tests/tests/koala.rs) with
-   the proposed forms in optimized and MIR6502 modes, cartridge and
-   standalone. Cover EOF with data, a split extended length, truncated
+   the checked forms on standalone MIR6502 at `-O2` and `-Os`.
+   Cover EOF with data, a split extended length, truncated
    input, a bad run, a device error and closing the channel exactly once.
    Check that a close error cannot replace an earlier decode failure.
 4. Compare XEX bytes, temporary storage and cycles against the equivalent

@@ -1000,6 +1000,10 @@ impl SemIrAstLowerer<'_> {
 
     fn expr_inner(&mut self, expr: &SemExpr) -> Option<Expr> {
         let kind = match &expr.kind {
+            SemExprKind::Prepared { .. } => {
+                self.unsupported(expr.span, "typed error propagation requires modern Atari MIR6502");
+                return None;
+            }
             SemExprKind::IfValue(selection) => return self.if_value(selection, &expr.ty, expr.span),
             SemExprKind::CaseValue(selection) => return self.case_value(selection, &expr.ty, expr.span),
             SemExprKind::Missing => ExprKind::Missing,
@@ -1883,6 +1887,8 @@ fn stmt_uses_native_real(stmt: &SemStmt) -> bool {
 fn expr_uses_native_real(expr: &SemExpr) -> bool {
     expr.ty.is_real()
         || match &expr.kind {
+            SemExprKind::Prepared { statements, value } => statements.iter().any(stmt_uses_native_real)
+                || expr_uses_native_real(value),
             SemExprKind::IfValue(selection) => selection.expressions().any(expr_uses_native_real),
             SemExprKind::CaseValue(selection) => selection.expressions().any(expr_uses_native_real)
                 || selection.statement_lists().flatten().any(stmt_uses_native_real),
@@ -1998,6 +2004,8 @@ fn stmt_expr_node_count(stmt: &SemStmt) -> usize {
 
 fn expr_node_count(expr: &SemExpr) -> usize {
     1 + match &expr.kind {
+        SemExprKind::Prepared { statements, value } => statements.iter().map(stmt_expr_node_count).sum::<usize>()
+            + expr_node_count(value),
         SemExprKind::IfValue(selection) => selection.expressions().map(expr_node_count).sum(),
         SemExprKind::CaseValue(selection) => selection.expressions().map(expr_node_count).sum::<usize>()
             + selection.statement_lists().flatten().map(stmt_expr_node_count).sum::<usize>(),
@@ -2098,7 +2106,7 @@ fn is_var_declaration(decl: &SemDeclaration) -> bool {
 
 fn expr_text(kind: &ExprKind) -> String {
     match kind {
-        ExprKind::Selection(_) => unreachable!("source selection cannot reach classic projection"),
+        ExprKind::Check { .. } | ExprKind::Selection(_) => unreachable!("source selection cannot reach classic projection"),
         ExprKind::Prepared { value, .. } => value.text.clone(),
         ExprKind::Missing => String::new(),
         ExprKind::Raw => String::new(),

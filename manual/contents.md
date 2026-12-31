@@ -26,15 +26,17 @@ In the directory containing `hello.act`, use the first command to build
 `hello.xex`. The second builds and runs it in a configured emulator.
 
 ```sh
-actionc --mode optimized --runtime standalone --wait-for-key hello.act
-actionc-run --mode optimized --runtime standalone --wait-for-key hello.act
+actionc --wait-for-key hello.act
+actionc-run --wait-for-key hello.act
 ```
 
 Add `--listing hello.asm` to the first command to see the 6502 instructions.
-The standalone runtime includes the library routines your program needs.
-Use `--runtime cart` for a machine with the Action! cartridge. Both
-choices support modern source. See the [command reference](../USAGE.md)
-for other targets and options.
+The default standalone runtime includes the library routines the program
+needs. Use `--runtime cart` for a machine with the Action! cartridge.
+Both choices support modern source. The default mode is `mir6502`.
+Use `--mode optimized` for modern source on the classic backend, or
+`--mode compatibility` for legacy source. See the
+[command reference](../USAGE.md) for other targets and options.
 
 ## 3. Reading a name from the keyboard
 

@@ -174,6 +174,34 @@ mod tests {
     }
 
     #[test]
+    fn home_queries_follow_the_snapshot_in_either_order_after_rollback() {
+        let base = routine();
+        let generation = MirRoutineGeneration::initial();
+        let first = PostHomeAnalysisSnapshot::new(&base, generation).unwrap();
+        assert!(first.home_liveness.get().is_none());
+        assert!(first.home_definitions.get().is_none());
+        for slot in [0x90, 0x92] {
+            let mut sibling = base.clone();
+            sibling.blocks[0].ops.push(MirOp::Store {
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(slot))),
+                src: MirValue::ConstU8(1),
+                width: MirWidth::Byte,
+            });
+            let trial = PostHomeAnalysisSnapshot::new(&sibling, generation).unwrap();
+            let live = MirHomeLiveness::analyze(&sibling, trial.cfg());
+            let defs = MirHomeDefinitions::analyze(&sibling, trial.cfg());
+            assert_eq!(trial.home_liveness(), &live);
+            assert!(trial.home_definitions.get().is_none());
+            assert_eq!(trial.home_definitions(), &defs);
+            assert_ne!(first.home_definitions(), &defs);
+            assert_ne!(first.home_liveness(), &live);
+        }
+        let restored = PostHomeAnalysisSnapshot::new(&base, generation).unwrap();
+        assert_eq!(first.home_definitions(), restored.home_definitions());
+        assert_eq!(first.home_liveness(), restored.home_liveness());
+    }
+
+    #[test]
     fn posthome_builds_only_requested_facts_for_this_generation() {
         let mut r = routine();
         let generation = MirRoutineGeneration::initial();

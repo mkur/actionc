@@ -219,6 +219,20 @@ pub(super) fn residence_writes(
 pub(in crate::mir6502) fn numeric_buffer_observations(
     program: &MirProgram,
 ) -> Vec<(RoutineId, u16, u16, bool)> {
+    let mut observations = Vec::new();
+    visit_reviewed_buffers(program, |caller, base, size, write| {
+        if let Some(address) = base {
+            observations.push((caller, address, size, write));
+        }
+    });
+    observations
+}
+
+/// Keep unresolved bases available to callers that need a physical bound.
+pub(in crate::mir6502) fn visit_reviewed_buffers(
+    program: &MirProgram,
+    mut visit: impl FnMut(RoutineId, Option<u16>, u16, bool),
+) {
     use crate::mir6502::analysis::sites::MirSite;
     let mut accesses = BTreeMap::new();
     for r in &program.routines {
@@ -237,9 +251,8 @@ pub(in crate::mir6502) fn numeric_buffer_observations(
             accesses.insert(r.id, buffers);
         }
     }
-    let mut observations = Vec::new();
     if accesses.is_empty() {
-        return observations;
+        return;
     }
     for r in &program.routines {
         let mut values = None;
@@ -263,16 +276,14 @@ pub(in crate::mir6502) fn numeric_buffer_observations(
                     .get_or_insert_with(|| argument_values(program, r))
                     .as_ref();
                 for b in buffers {
-                    if let (Some(address), size @ 1..) =
-                        project(b, program, call, values.map(|v| (v, site)))
-                    {
-                        observations.push((r.id, address, size, b.write));
+                    let (base, size) = project(b, program, call, values.map(|v| (v, site)));
+                    if size != 0 {
+                        visit(r.id, base, size, b.write);
                     }
                 }
             }
         }
     }
-    observations
 }
 
 #[cfg(test)]

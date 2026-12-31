@@ -86,6 +86,8 @@ fn kalscope_places_cio_homes_with_the_selected_formatter() {
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for integer_card_output in [false, true] {
             let config = mir6502::Mir6502Config {
+                // Exercise cross-call placement after leaf homes are known.
+                enable_placement_consolidation: false,
                 // The sample's root header declares this for CLI builds.
                 default_error_vector: true,
                 integer_card_output,

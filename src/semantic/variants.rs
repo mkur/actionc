@@ -29,6 +29,7 @@ pub struct VariantType {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VariantFacts {
+    pub(super) checks: HashMap<ExpressionSite, propagation::Check>,
     pub types: HashMap<SymbolId, VariantType>,
     /// Source-only lexical imports; executable SemIR uses constructor IDs.
     pub(super) opened: HashMap<ScopeId, HashMap<String, VariantConstructorId>>,
@@ -152,9 +153,11 @@ impl Analyzer {
         span: Span,
         context: ControlContext<'_>,
     ) {
+        let mut pending = HashSet::new();
         self.analyze_variant_case_arms(scope, ty, arms.iter(), span, |analyzer, index, child| {
-            analyzer.analyze_statements(child, &arms[index].body, context);
+            analyzer.analyze_branch(child, &arms[index].body, context, &mut pending);
         });
+        if let Some(flow) = &mut self.handler_flow { flow.pending = pending; }
     }
 
     /// Statements and values share pattern scopes, guarded usefulness and coverage.

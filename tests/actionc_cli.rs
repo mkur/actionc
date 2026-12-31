@@ -344,7 +344,8 @@ fn compiles_object_and_listing_in_one_invocation() {
     assert!(fs::metadata(&object).expect("object metadata").len() > 0);
     let listing_text = fs::read_to_string(&listing).expect("read listing");
     assert!(listing_text.contains("PROC Main"));
-    assert!(listing_text.contains("JSR.A $A46C"));
+    assert!(listing_text.contains("; Runtime: standalone"));
+    assert!(listing_text.contains("JMP.A proc_resident_PrintE"));
     assert!(listing_text.contains("ORG $02E2"));
 
     let emitted = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
@@ -477,7 +478,7 @@ fn source_configuration_annotations_drive_bare_actionc() {
     let object = temp.path().join("annotated-default.com");
     fs::write(
         &source,
-        ";@actionc profile modern\n;@actionc backend mir6502\nPROC Main()\nRETURN\n",
+        ";@actionc backend classic\nPROC Main()\n  PrintE(\"classic\")\nRETURN\n",
     )
     .expect("write annotated source");
 
@@ -497,7 +498,7 @@ fn source_configuration_annotations_drive_bare_actionc() {
         .arg("--profile")
         .arg("modern")
         .arg("--backend")
-        .arg("mir6502")
+        .arg("classic")
         .arg("--emit-load")
         .arg(&source)
         .output()
@@ -730,6 +731,7 @@ fn invalid_profile_backend_combination_remains_a_configuration_error() {
     let temp = TestDir::new();
     let object = temp.path().join("invalid.com");
     let output = Command::new(env!("CARGO_BIN_EXE_actionc"))
+        .args(["--profile", "legacy"])
         .arg("--backend")
         .arg("mir6502")
         .arg("--output")
@@ -747,12 +749,12 @@ fn invalid_profile_backend_combination_remains_a_configuration_error() {
 }
 
 #[test]
-fn explicit_cart_runtime_matches_the_default_in_every_mode() {
+fn explicit_standalone_runtime_matches_the_default_in_every_mode() {
     let temp = TestDir::new();
     for mode in ["compatibility", "optimized", "mir6502"] {
         let implicit = temp.path().join(format!("{mode}-implicit.com"));
-        let explicit = temp.path().join(format!("{mode}-cart.com"));
-        for (output, runtime) in [(&implicit, None), (&explicit, Some("cart"))] {
+        let explicit = temp.path().join(format!("{mode}-standalone.com"));
+        for (output, runtime) in [(&implicit, None), (&explicit, Some("standalone"))] {
             let mut command = Command::new(env!("CARGO_BIN_EXE_actionc"));
             command.arg("--mode").arg(mode);
             if let Some(runtime) = runtime {
@@ -772,8 +774,8 @@ fn explicit_cart_runtime_matches_the_default_in_every_mode() {
         }
         assert_eq!(
             fs::read(&implicit).expect("read implicit-runtime object"),
-            fs::read(&explicit).expect("read explicit-cart object"),
-            "explicit cart changed {mode} output"
+            fs::read(&explicit).expect("read explicit-standalone object"),
+            "explicit standalone changed {mode} output"
         );
     }
 }
@@ -1707,6 +1709,7 @@ fn advanced_classic_codegen_sources_survive_the_api_migration() {
             .arg("modern")
             .arg("--backend")
             .arg("classic")
+            .args(["--runtime", "cart"])
             .arg("--codegen-source")
             .arg(codegen_source)
             .arg("--output")
@@ -1725,6 +1728,7 @@ fn advanced_classic_codegen_sources_survive_the_api_migration() {
             .arg("modern")
             .arg("--backend")
             .arg("classic")
+            .args(["--runtime", "cart"])
             .arg("--codegen-source")
             .arg(codegen_source)
             .arg("--emit-load")
@@ -1984,83 +1988,90 @@ fn integer_card_output_links_only_the_requested_entries() {
 }
 
 #[test]
-fn kalscope_reports_card_output_clobbers_with_its_default_error_vector() {
+fn kalscope_reports_card_output_clobbers_with_its_default_error_vector_standalone() {
+    check_kalscope_card_output_clobbers("standalone");
+}
+
+#[test]
+fn kalscope_reports_card_output_clobbers_with_its_default_error_vector_cartridge() {
+    check_kalscope_card_output_clobbers("cart");
+}
+
+fn check_kalscope_card_output_clobbers(runtime: &str) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/toolkit/modern/KALSCOPE.DEM");
     let dir = TestDir::new();
-    for runtime in ["cart", "standalone"] {
-        let trace = dir.path().join(runtime);
-        let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
-            .args([
-                "--runtime",
-                runtime,
-                "--emit-map",
-                "--trace-routine",
-                "GetParam",
-                "--trace-mir6502",
-            ])
-            .arg(&trace)
-            .arg(&source)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let events = fs::read_to_string(trace.join("events.jsonl")).unwrap();
-        let mut saw_home_analysis = false;
-        let mut formatters = Vec::new();
-        let sargs_pool = serde_json::json!((0xe0..=0xef).collect::<Vec<_>>());
-        for line in events.lines() {
-            let event: serde_json::Value = serde_json::from_str(line).unwrap();
-            let data = &event["data"];
-            if data["routine"] != "GetParam" {
-                continue;
-            }
-            match event["kind"].as_str() {
-                Some(
-                    "cross-call-candidate" | "cross-call-home-ineligible" | "cross-call-dependency",
-                ) => {
-                    saw_home_analysis = true;
-                    assert_ne!(
-                        data["reason"], "unresolved installed error handler",
-                        "{runtime}: {data}"
-                    );
-                    assert_ne!(
-                        data["reason"], "unknown returning launch error handler",
-                        "{runtime}: {data}"
-                    );
-                    if event["kind"] == "cross-call-dependency" {
-                        let entry = data["entry"].as_str().unwrap_or("");
-                        assert!(
-                            !entry.contains("Character(Fixed(155))")
-                                && !entry.contains("StringOutput")
-                                && !entry.contains("RecordInput")
-                                && !entry.contains("IntegerOutput"),
-                            "{runtime}: {data}"
-                        );
-                    }
-                }
-                Some("cross-call-footprint")
-                    if data["entry"]
-                        .as_str()
-                        .is_some_and(|entry| entry.contains("CToStr formatter workspace")) =>
-                {
-                    assert_eq!(data["sargs_pool_writes"], sargs_pool, "{runtime}: {data}");
-                    formatters.push(data["callee"].as_str().unwrap().to_owned());
-                }
-                _ => {}
-            }
+    let trace = dir.path().join(runtime);
+    let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+        .args([
+            "--runtime",
+            runtime,
+            "--emit-map",
+            "--trace-routine",
+            "GetParam",
+            "--trace-mir6502",
+        ])
+        .arg(&trace)
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let events = fs::read_to_string(trace.join("events.jsonl")).unwrap();
+    let mut saw_home_analysis = false;
+    let mut formatters = Vec::new();
+    let sargs_pool = serde_json::json!((0xe0..=0xef).collect::<Vec<_>>());
+    for line in events.lines() {
+        let event: serde_json::Value = serde_json::from_str(line).unwrap();
+        let data = &event["data"];
+        if data["routine"] != "GetParam" {
+            continue;
         }
-        assert!(
-            saw_home_analysis,
-            "{runtime}: missing GetParam home analysis"
-        );
-        assert_eq!(formatters.len(), 2, "{runtime}: {formatters:?}");
-        assert!(
-            formatters[0].contains("PrintC") && !formatters[0].contains("PrintCE"),
-            "{formatters:?}"
-        );
-        assert!(formatters[1].contains("PrintCE"), "{formatters:?}");
+        match event["kind"].as_str() {
+            Some(
+                "cross-call-candidate" | "cross-call-home-ineligible" | "cross-call-dependency",
+            ) => {
+                saw_home_analysis = true;
+                assert_ne!(
+                    data["reason"], "unresolved installed error handler",
+                    "{runtime}: {data}"
+                );
+                assert_ne!(
+                    data["reason"], "unknown returning launch error handler",
+                    "{runtime}: {data}"
+                );
+                if event["kind"] == "cross-call-dependency" {
+                    let entry = data["entry"].as_str().unwrap_or("");
+                    assert!(
+                        !entry.contains("Character(Fixed(155))")
+                            && !entry.contains("StringOutput")
+                            && !entry.contains("RecordInput")
+                            && !entry.contains("IntegerOutput"),
+                        "{runtime}: {data}"
+                    );
+                }
+            }
+            Some("cross-call-footprint")
+                if data["entry"]
+                    .as_str()
+                    .is_some_and(|entry| entry.contains("CToStr formatter workspace")) =>
+            {
+                assert_eq!(data["sargs_pool_writes"], sargs_pool, "{runtime}: {data}");
+                formatters.push(data["callee"].as_str().unwrap().to_owned());
+            }
+            _ => {}
+        }
     }
+    assert!(
+        saw_home_analysis,
+        "{runtime}: missing GetParam home analysis"
+    );
+    assert_eq!(formatters.len(), 2, "{runtime}: {formatters:?}");
+    assert!(
+        formatters[0].contains("PrintC") && !formatters[0].contains("PrintCE"),
+        "{formatters:?}"
+    );
+    assert!(formatters[1].contains("PrintCE"), "{formatters:?}");
 }

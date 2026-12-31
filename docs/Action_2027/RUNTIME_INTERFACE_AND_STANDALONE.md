@@ -25,8 +25,8 @@ adopting modules.
 The command-line option uses a separate argument:
 
 ```sh
-actionc --backend mir6502 --runtime standalone program.act
-actionc --backend mir6502 --runtime cart program.act
+actionc --mode mir6502 --runtime standalone program.act
+actionc --mode mir6502 --runtime cart program.act
 ```
 
 The same choices are available through the compiler API:
@@ -43,11 +43,9 @@ The two modes are:
 | `standalone` | select and emit embedded OSS routines | select and emit reachable source implementations | Atari OS as required by the chosen routines; no Action! cartridge |
 | `cart` | call resident helper entry points | call resident library entry points | Action! cartridge with the expected ABI |
 
-The initial implementation retains the existing cartridge default to avoid a
-silent compatibility change. Switching the general default to standalone is a
-deliberate later release decision after runtime coverage is sufficient.
-`--runtime cart` remains permanently available for exact comparison and small
-cartridge-backed programs.
+Atari compilation defaults to `standalone` in the CLI and in `CompileOptions`.
+This choice is independent of the language profile, backend and optimization
+goal. Use `--runtime cart` or `Runtime::ActionCart` for cartridge-backed programs.
 
 No `auto` or hybrid mode is introduced initially. Identical compiler arguments
 must not acquire different external requirements from the host environment.
@@ -355,7 +353,7 @@ the reported totals.
 
 - Add `Runtime::ActionCart` and `Runtime::Standalone` to the compiler request
   and CLI parsing, using `--runtime cart` and `--runtime standalone`.
-- Keep the existing cart default during the transition.
+- Use the same standalone default in the compiler, inspection tool and runner.
 - Carry logical helper requirements through MIR6502 instead of assigning cart
   addresses during materialization.
 - Make classic runtime choice explicit rather than deriving it from segment
@@ -435,8 +433,7 @@ Suggested commit: `runner: align cartridge and runtime selection`.
 - user-supplied runtime packages;
 - runtime version negotiation;
 - dynamic loading or overlays;
-- non-Atari standard-library providers;
-- switching the default from cart to standalone before coverage is complete.
+- non-Atari standard-library providers.
 
 These can extend the provider model without changing `SYS` symbol identity or
 allowing MIR6502 to recover bindings from source names.

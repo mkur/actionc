@@ -54,11 +54,22 @@ fn record_register_reload_candidates(program: &MirProgram, stats: &mut MirPeepho
     }
 }
 
-pub(super) fn fold_redundant_register_reloads(
+#[cfg(test)]
+fn fold_redundant_register_reloads(
+    program: &mut MirProgram,
+    layout: &MaterializeLayout,
+    known: &MirKnownCalleeSummaries,
+    stats: &mut MirPeepholeStats,
+) {
+    fold_register_reloads(program, layout, known, stats, true);
+}
+
+pub(super) fn fold_register_reloads(
     program: &mut MirProgram,
     layout: &MaterializeLayout,
     known_callees: &MirKnownCalleeSummaries,
     stats: &mut MirPeepholeStats,
+    reuse_index: bool,
 ) {
     for routine in &mut program.routines {
         let removals =
@@ -92,6 +103,23 @@ pub(super) fn fold_redundant_register_reloads(
                             op_index,
                         };
                         let point = context.point(site);
+                        if reuse_index
+                            && let MirOp::Move {
+                                dst: MirDef::Reg(MirReg::A),
+                                src: MirValue::Def(MirDef::Reg(index @ (MirReg::X | MirReg::Y))),
+                                width: MirWidth::Byte,
+                            } = op
+                            && snapshot.machine_values().accumulator_equals_index_at(site, *index)
+                        {
+                            let flags = classify_op(op).machine.possible_flag_writes();
+                            if context.flags_dead_after(flags, point).is_proven() {
+                                removals.push((block.id, op_index, MirReg::A));
+                                stats.record(routine.id, "machine-value-index-transfer-elided");
+                            } else {
+                                stats.record(routine.id, "machine-value-register-reload-flags-live");
+                            }
+                            continue;
+                        }
                         let Some((reg, loaded, kind)) = loaded_register_value(op, |source| {
                             match context.register_value_at(source, point) {
                                 MirProof::Proven(value) => Some(value),
@@ -391,6 +419,84 @@ mod tests {
             stats.count_for(RoutineId(0), "machine-value-y-reload-candidate"),
             0
         );
+    }
+
+    #[test]
+    fn index_parameter_range_chain_requires_equality_at_join_and_dead_flags() {
+        let transfer = MirOp::Move {
+            dst: MirDef::Reg(MirReg::A),
+            src: MirValue::Def(MirDef::Reg(MirReg::X)),
+            width: MirWidth::Byte,
+        };
+        let cmp = |n| MirOp::Compare {
+            dst: MirCondDest::Flags,
+            op: MirCompareOp::Lt,
+            left: MirValue::Def(MirDef::Reg(MirReg::A)),
+            right: MirValue::ConstU8(n),
+            width: MirWidth::Byte,
+            signed: false,
+        };
+        let branch = |flag, t, f| MirTerminator::Branch {
+            cond: MirCond::FlagTest(flag),
+            then_edge: MirEdge::plain(MirBlockId(t)),
+            else_edge: MirEdge::plain(MirBlockId(f)),
+        };
+        let block = |id, ops, terminator| MirBlock {
+            id: MirBlockId(id),
+            label: format!("bb{id}"),
+            params: vec![],
+            ops,
+            terminator,
+        };
+        let run = |enabled, clobber: Option<MirReg>, flags| {
+            let arm = clobber
+                .map(|reg| MirOp::LoadImm {
+                    dst: MirDef::Reg(reg),
+                    value: 3,
+                    width: MirWidth::Byte,
+                })
+                .into_iter()
+                .collect();
+            let join = MirTerminator::Jump(MirEdge::plain(MirBlockId(3)));
+            let mut p = store_reload_program(
+                branch(MirFlagTest::CClear, 1, 2),
+                vec![
+                    block(1, vec![transfer.clone(), cmp(10)], join.clone()),
+                    block(2, arm, join),
+                    block(
+                        3,
+                        if flags {
+                            vec![transfer.clone()]
+                        } else {
+                            vec![transfer.clone(), cmp(30)]
+                        },
+                        branch(MirFlagTest::ZClear, 4, 5),
+                    ),
+                    block(4, vec![], MirTerminator::Return),
+                    block(5, vec![], MirTerminator::Return),
+                ],
+            );
+            p.routines[0].blocks[0].ops = vec![transfer.clone(), cmp(20)];
+            let layout = MaterializeLayout::new(&p, 0x3000);
+            let known = MirKnownCalleeSummaries::analyze_for_rewriting(&p);
+            fold_register_reloads(
+                &mut p,
+                &layout,
+                &known,
+                &mut MirPeepholeStats::default(),
+                enabled,
+            );
+            let blocks = &p.routines[0].blocks;
+            assert_eq!(blocks[0].ops[0], transfer);
+            assert_eq!(blocks[1].ops.len(), if enabled { 1 } else { 2 });
+            blocks[3].ops[0].clone()
+        };
+        assert_eq!(run(true, None, false), cmp(30));
+        assert_eq!(run(false, None, false), transfer);
+        assert_eq!(run(true, None, true), transfer);
+        for reg in [MirReg::A, MirReg::X] {
+            assert_eq!(run(true, Some(reg), false), transfer);
+        }
     }
 
     #[test]

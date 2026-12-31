@@ -176,9 +176,9 @@ Save the listing as `clear.act`. Build it twice, keeping the files
 under different names.
 
 ```sh
-actionc --mode optimized --runtime cart --wait-for-key \
+actionc --runtime cart --wait-for-key \
   -o cart.xex clear.act
-actionc --mode optimized --runtime standalone --wait-for-key \
+actionc --runtime standalone --wait-for-key \
   -o solo.xex clear.act
 ```
 

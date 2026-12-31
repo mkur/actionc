@@ -1,0 +1,35 @@
+TYPE Point=[BYTE x,y]
+TYPE R<T>=VARIANT [OK [T data] FAILED [BYTE e]]
+TYPE Pair=VARIANT [EMPTY BOTH [BYTE a,b]]
+BYTE failAt=$0600,reads=$0601,status=$0602,saved=$0603,first=$0604,last=$0605
+Point p
+Pair current
+PROC Done=$07F0()
+
+R<BYTE> FUNC Next()
+  reads==+1
+  IF reads=failAt THEN RETURN(R<BYTE>.FAILED(41)) FI
+RETURN(R<BYTE>.OK(11+reads))
+
+BYTE FUNC Update()
+  ON BYTE(e) RETURN(e)
+  LET snapshot=R<Point>.OK(p)?
+  p.x=0
+  saved=snapshot.x
+  p=R<Point>.OK(snapshot)?
+  CASE current OF
+    WHEN Pair.BOTH(x,y) THEN current=Pair.BOTH(x+Next()?-12,Next()?)
+    WHEN Pair.EMPTY THEN RETURN(0)
+  ESAC
+RETURN(42)
+
+PROC Main()
+  reads=0 p.x=7 p.y=8
+  current=Pair.BOTH(9,10)
+  status=Update()
+  CASE current OF
+    WHEN Pair.BOTH(x,y) THEN first=x last=y
+    WHEN Pair.EMPTY THEN first=0
+  ESAC
+  Done()
+RETURN

@@ -159,6 +159,26 @@ fn occupied_zero_page(program: &MirProgram) -> BTreeSet<u8> {
         .collect()
 }
 
+// A forwarded byte avoids a staging read. Keep construction and its stores
+// intact. Discard a conflicting expansion before committing either family.
+pub(in crate::mir6502) fn plan(p: &mut MirProgram, cfg: &Mir6502Config) -> usize {
+    if !p.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops).any(|op| {
+        matches!(op, MirOp::CopyBytes {
+            source: MirAddr::Direct(MirMem::Local { .. }),
+            size: 1..=MAX_BYTES, source_volatile: false, destination_volatile: false, ..
+        })
+    }) {
+        return 0;
+    }
+    let mut candidate = p.clone();
+    let count = select(&mut candidate).len();
+    if count == 0 || super::scalar_captures::loses_store_elision(p, &candidate, cfg) {
+        return 0;
+    }
+    *p = candidate;
+    count
+}
+
 fn select(program: &mut MirProgram) -> BTreeMap<RoutineId, usize> {
     let mut counts = BTreeMap::new();
     for routine in &mut program.routines {
@@ -454,6 +474,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn standalone_structural_copy_keeps_stores_and_bounds() {
+        let cfg = Mir6502Config::optimized();
+        let mut p = lower(RECORD, false);
+        assert!(plan(&mut p, &cfg) > 0);
+        crate::mir6502::verify_program(&p, MirPhase::PreMaterialization).unwrap();
+        assert_eq!(plan(&mut p, &cfg), 0);
+        let mut observed = lower(RECORD, false);
+        for op in observed.routines.iter_mut().flat_map(|r| &mut r.blocks).flat_map(|b| &mut b.ops) {
+            if let MirOp::CopyBytes { source_volatile, .. } = op {
+                *source_volatile = true;
+            }
+        }
+        assert_eq!(plan(&mut observed, &cfg), 0);
     }
 
     #[test]
@@ -795,11 +831,24 @@ mod tests {
                 &mut session,
             )
             .unwrap();
+            // Ordered lowering forwards the copy before assigning homes.
+            // Only the linked selector records a competing image decision.
+            let manifest = session.manifest();
+            let ordered = matches!(
+                manifest["selection_policy"].as_str(),
+                Some("CalleeFirst" | "DecisionOrder")
+            );
             assert!(session.events().iter().any(|e| {
-                e.kind == "selection"
-                    && e.data["stage"] == "copy_values"
-                    && e.data["outcome"] == "accepted"
-            }));
+                if ordered {
+                    e.kind == "structural-plan"
+                        && e.data["family"] == "Copy"
+                        && e.data["changed"] == 1
+                } else {
+                    e.kind == "selection"
+                        && e.data["stage"] == "copy_values"
+                        && e.data["outcome"] == "accepted"
+                }
+            }), "{runtime:?} {manifest}");
         }
     }
 

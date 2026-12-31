@@ -137,7 +137,7 @@ Follow the selected snapshot through loop layout and rollback.
 
 Join events within one inlining attempt by caller and callee IDs. The
 group's `goal-comparison` follows its layout and timing records and
-precedes `inline-selection`. Helper placement can produce several prices.
+precedes `inline-selection`. Each group receives at most one linked price.
 
 - `inline-growth-estimate` reports the automatic allowance and predicted
   growth. A null estimate passes the group to measurement. Requested
@@ -150,14 +150,25 @@ precedes `inline-selection`. Helper placement can produce several prices.
   the first observation blocker and its MIR location.
 - `inline-layout` reports caller sizes, signed image change and exclusive
   occupied ends. The charge is the larger of positive caller growth and
-  positive image growth.
-- `inline-path-cost` compares the old minimum with the new maximum,
-  less relocation penalty, for each visited site exit and for other
-  exits that miss the bound. The balanced minimum is four cycles per
-  site in that region and zero in unaffected regions. A balanced walk
-  can stop before it even reaches the proposed site.
-  `inline-timing-blocked` records a failed correspondence or incomplete
-  walk, with the available block, exit and ordered calls.
+  positive image growth. The `branch_timing` value `untaken-2-taken-3`
+  excludes page alignment. There are no inline placement trials.
+- `inline-path-cost` compares the old minimum with the new maximum.
+  Each visited exit reports both ranges, ordered calls, the signed
+  `independent` bound, `proof` and credited `saved` cycles. An `unchanged`
+  proof cancels equivalent work. A `masked-prefix` proof compares the
+  suffixes of the same taken and untaken cases separately and credits
+  the smaller saving per exit. `inline_paired_states` counts charged
+  instruction pairs across comparisons. The legacy `penalty` is zero.
+  The balanced minimum is four cycles per executed site.
+- `inline-path-balance` follows a local miss on a complete acyclic graph.
+  Each reachable `class` (site or bypass) has a `minimum_saved` and a
+  separate minimum `balance` after site charges. The block IDs in `path`
+  witness the limiting balance. `inline_graph_edges` counts the graph
+  work submitted, capped at 4,096 per comparison. If that proof cannot
+  run, `inline-balance-unavailable` leaves the local decision in force.
+- `inline-timing-blocked` records a failed correspondence or incomplete
+  walk, with the available block, exit and ordered calls. A
+  `helper-mismatch` identifies failed kernel, ABI or target correspondence.
 - `inline-selection` gives the group decision. A proposed write omission
   affects the emitted image only if its expansion wins and survives the
   enclosing selectors. Zero credited cycles with `Uncertain` gives no
@@ -166,7 +177,8 @@ precedes `inline-selection`. Helper placement can produce several prices.
 The work counters `inline_observation_queries`, `inline_observation_points`
 and `inline_observation_callers` count distinct successor queries, visited
 program points and lazy reverse call indexes built across groups.
-See the [linked examples](benchmarks/6502-direct-returns/README.md).
+See [direct return examples](benchmarks/6502-direct-returns/README.md)
+and [standalone exit costs and limiting paths](benchmarks/6502-inline-profitability/README.md#decisions-at-the-inline-selector).
 
 ## Reading evidence
 
@@ -251,6 +263,44 @@ Aggregate sides and enclosing attempts overlap those counts. A callee
 fallback can do additional work inside a single entry. A zero event
 budget keeps the work counters, including when a detailed trace truncates.
 
+A `work` event names the counter at the point work starts. Its attempt
+identifies the immediate caller. Follow parent attempts for the surrounding
+selection. Paired `work-begin` and `work-end` events bracket synchronous
+callbacks that share a caller's trace, such as a product resume. They carry
+no additional build charge. The [standalone audit](benchmarks/6502-selection-and-layout/README.md#where-the-work-went)
+joins these records and checks them against the manifest.
+
+- `form_selection_passes` starts the all-routine loop inside its core entry.
+  Count one build for the pair. A failure before the loop still costs a core
+  entry. `routines_lowered` counts entries to the loop body including hits.
+- `selector_measurement_requests` includes `selector_measurement_hits`.
+  A miss starts an emission or a `selector_plan_measurements` attempt
+  in the [X-forwarding experiment](benchmarks/6502-selection-and-layout/README.md#first-planned-measurement).
+  An emission may fail verification before
+  `layout_solves` starts. `layout_iterations` counts deferred storage rounds
+  and `relaxation_iterations` counts branch rounds within them.
+- `plan_coverage_checks` counts admission checks. `x_plan_unsupported`
+  counts trials routed to ordinary emission before planning. Each
+  `plan_form_passes` entry charges a whole-program selection. A
+  `plan_layout_solves` entry covers the following `plan_layout_iterations`
+  and `plan_relaxation_iterations`. `plan_region_visits` includes tentative
+  positions for `plan_shortening_trials`. Deferred address checks and
+  changed block selections increment `plan_dependency_visits` and
+  `plan_reselected_blocks` respectively. The `plan-evidence` event reports
+  lengths, occupied end and fixup count. `plan-branch` gives payload offsets
+  and taken and untaken cycles. `plan-declined` records a failed solve.
+- `sizing_walks` includes every `inner_emission_probes` visit, including
+  extra branch probes. `byte_encodings` starts the output walk, even for
+  speculative results. `code_regions_visited` sums routine basic blocks
+  across both kinds of walk. The `regions` field splits that total by walk.
+  The selected `final-layout` reports the exclusive `occupied_end`.
+- Replay counters cover earlier late decisions, cleanup deletions, relocation
+  checks on placement, products and sharing, and spill evidence. Fallback
+  sites distinguish a conservative callee retry, an aggregate layout retry,
+  a missing product checkpoint, an index-only row retry and exhaustion of
+  branch relaxation. Inspect the work site and its enclosing selection before
+  charging any further build.
+
 At the [routine boundary](MIR6502_BOUNDED_SELECTION_AND_ROUTINE_REUSE_DESIGN.md#first-reusable-work),
 `prefix_requests` equals `prefix_hits` plus `prefix_executions`. Executions
 include bypasses. A `prefix_miss_*` records the first failed dependency.
@@ -262,7 +312,7 @@ and allocation overhead. For peak process memory and isolated timing
 see the [qualification](benchmarks/6502-bounded-selection/README.md).
 
 Within a late selector, cost and physical map requests for one immutable
-program at one origin can share a successful emission. A reuse adds no
+program at one origin can share a successful measurement. A reuse adds no
 emission attempt and increments neither `emission_invocations` nor
 `inner_emission_probes`. Each physical view still resolves the requested
 references and increments `source_storage_inventory_builds`. A restored

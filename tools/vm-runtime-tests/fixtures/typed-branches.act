@@ -1,0 +1,27 @@
+TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE status]]
+BYTE failAt=$0600,reads=$0601,out=$0602,progress=$0603
+PROC Done=$07F0()
+
+R FUNC Next()
+  reads==+1
+  IF reads=failAt THEN RETURN(R.FAILED(40+reads)) FI
+RETURN(R.OK(reads))
+
+BYTE FUNC Check()
+  BYTE n
+  ON BYTE(e) RETURN(e)
+  n=IF reads=0 THEN 1 ELSE Next()? FI
+  IF (reads#0) AND (Next()?#0) THEN RETURN(77) FI
+  IF reads THEN RETURN(79) FI
+  CASE R.OK(n) OF
+    WHEN R.OK(v) IF Next()?=v THEN out=v
+    ELSE RETURN(78)
+  ESAC
+  WHILE Next()?<4 DO out==+1 OD
+RETURN(BYTE(Next()?+1))
+
+PROC Main()
+  reads=0 out=0
+  progress=Check()
+  Done()
+RETURN

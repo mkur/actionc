@@ -1,0 +1,46 @@
+{
+  "O2/robot-full": {
+    "artifacts": [],
+    "bytes": [
+      25170,
+      25170
+    ],
+    "changed": {},
+    "errors": [],
+    "first": null,
+    "first_plan_item": null,
+    "policy": [],
+    "work": {
+      "plan_coverage_checks": [
+        null,
+        4
+      ],
+      "x_plan_unsupported": [
+        null,
+        4
+      ]
+    }
+  },
+  "O2/tn-standalone": {
+    "artifacts": [],
+    "bytes": [
+      9182,
+      9182
+    ],
+    "changed": {},
+    "errors": [],
+    "first": null,
+    "first_plan_item": null,
+    "policy": [],
+    "work": {
+      "plan_coverage_checks": [
+        null,
+        2
+      ],
+      "x_plan_unsupported": [
+        null,
+        2
+      ]
+    }
+  }
+}

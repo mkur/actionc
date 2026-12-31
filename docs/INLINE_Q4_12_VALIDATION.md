@@ -1,5 +1,11 @@
 # INLINE Q4.12 validation
 
+The [December standalone checks](benchmarks/6502-inline-profitability/README.md#requested-helper-controls)
+cover both Mandelbrot variants at two origins. The current selector preserves
+routine order, checks helper identity and charges relative branches by
+direction. Placement trials and their measurements below describe the
+September rollout.
+
 At the 2026-09-11 rollout, the standalone MIR6502 Mandelbrot recurrence expanded
 its two `SqrWide` calls and one `MulFloor` call. Both original Q4.12 bodies
 remained emitted. Only these

@@ -135,8 +135,13 @@ fn literal_machine_data_and_interior_symbols_have_reassemblable_listings() {
 #[test]
 #[ignore = "requires MADS on PATH or ACTIONC_MADS"]
 fn numeric_display_list_preserves_relative_bytes_and_split_address() {
+    check_relocated_display_list("fixtures/listing/mads_display_list.act");
+    check_relocated_display_list("samples/toolkit/modern/MUSIC.DEM");
+}
+
+fn check_relocated_display_list(source: &str) {
     use actionc::compiler::OptimizationGoal;
-    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/toolkit/modern/MUSIC.DEM");
+    let input = Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
     let dir =
         TestDir(std::env::temp_dir().join(format!("actionc-mads-display-{}", std::process::id())));
     std::fs::create_dir_all(&dir.0).unwrap();
@@ -173,13 +178,13 @@ fn numeric_display_list_preserves_relative_bytes_and_split_address() {
                     .unwrap();
                 assert!(
                     result.status.success(),
-                    "{name} {}",
+                    "{source} {name} {}",
                     String::from_utf8_lossy(&result.stdout)
                 );
                 assert_eq!(
                     std::fs::read(xex).unwrap(),
                     expected.object_bytes(),
-                    "{name}"
+                    "{source} {name}"
                 );
             }
         }

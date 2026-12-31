@@ -4,8 +4,9 @@
 
 Start with [the greeting on the cover](guide.md), then
 [read a name from the keyboard](contents.md#3-reading-a-name-from-the-keyboard). Use
-`actionc --mode optimized --runtime standalone --wait-for-key` for the examples. The
-[core language reference](contents.md#part-ii-the-core-language) covers
+`actionc --wait-for-key` with the default MIR6502 mode and standalone runtime.
+
+The [core language reference](contents.md#part-ii-the-core-language) covers
 Chapters 4–12, from [using the system library](chapters/04-structure.md#calling-the-system-library)
 to records and source files.
 Follow the [guessing game](chapters/07-control.md#nesting-a-test-inside-a-loop)

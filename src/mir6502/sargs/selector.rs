@@ -25,9 +25,7 @@ struct Group {
     owners: Vec<usize>,
 }
 
-fn group(p: &MirProgram, trace: &Trace) -> Decision<Group> {
-    let obs = Observations::collect(p, Consumer::CaptureOnly, trace);
-    let body = obs.capture_body.ok_or("pinned-or-unbound")?;
+fn body_machine(p: &MirProgram, body: RoutineId) -> Decision<MirMachineBlockId> {
     let helper = p
         .routines
         .iter()
@@ -39,11 +37,39 @@ fn group(p: &MirProgram, trace: &Trace) -> Decision<Group> {
     let [MirOp::MachineBlock { id: machine, .. }] = b.ops.as_slice() else {
         return Err("body-shape");
     };
+    Ok(*machine)
+}
+
+// Check the exact inventory delta of bind_plan against the frozen input.
+// The selector owns the use, cost and physical proofs, including replay.
+pub(in crate::mir6502) fn retired_body(old: &MirProgram, new: &MirProgram) -> Option<RoutineId> {
+    let binding = crate::mir6502::runtime_contracts::selected_helper(old, MirRuntimeHelper::SArgs)?;
+    let MirRuntimeHelperTarget::Routine(body) = binding.target else {
+        return None;
+    };
+    let machine = body_machine(old, body).ok()?;
+    let helpers = old
+        .runtime_helpers
+        .iter()
+        .filter(|h| h.helper != MirRuntimeHelper::SArgs);
+    let machines = old.machine_blocks.iter().filter(|m| m.id != machine);
+    (old.routines.len() == new.routines.len() + 1
+        && old.runtime_helpers.len() == new.runtime_helpers.len() + 1
+        && old.machine_blocks.len() == new.machine_blocks.len() + 1
+        && helpers.eq(&new.runtime_helpers)
+        && machines.eq(&new.machine_blocks))
+    .then_some(body)
+}
+
+fn group(p: &MirProgram, trace: &Trace) -> Decision<Group> {
+    let obs = Observations::collect(p, Consumer::CaptureOnly, trace);
+    let body = obs.capture_body.ok_or("pinned-or-unbound")?;
+    let machine = body_machine(p, body)?;
     let mut owners = vec![];
     for (index, r) in p.routines.iter().enumerate() {
         for op in r.blocks.iter().flat_map(|b| &b.ops) {
             match op {
-                MirOp::MachineBlock { id, .. } if id == machine && r.id != body => {
+                MirOp::MachineBlock { id, .. } if *id == machine && r.id != body => {
                     return Err("shared-machine");
                 }
                 MirOp::RuntimeHelper {
@@ -67,7 +93,7 @@ fn group(p: &MirProgram, trace: &Trace) -> Decision<Group> {
     }
     Ok(Group {
         body,
-        machine: *machine,
+        machine,
         owners,
     })
 }

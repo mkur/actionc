@@ -351,19 +351,18 @@ Module imports and runtime selection solve different problems:
 - `--runtime cart` resolves those calls through the resident Action! cartridge;
 - `--runtime standalone` links the required implementations into the program.
 
-The cartridge runtime is the compatibility default:
+By default, both commands build a standalone program.
 
 ```sh
 actionc program.act
 actionc-run program.act
 ```
 
-Select a standalone executable explicitly when no Action! cartridge should be
-required:
+To use the Action! cartridge, select it explicitly.
 
 ```sh
-actionc --runtime standalone program.act
-actionc-run --runtime standalone program.act
+actionc --runtime cart program.act
+actionc-run --runtime cart program.act
 ```
 
 For `actionc-run`, `--no-cart` is a convenience spelling of

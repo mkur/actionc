@@ -171,6 +171,11 @@ impl MirPreHomeRewriteDriver {
                 for plan in &plans {
                     self.trace.prehome_plan(routine, plan, "candidate");
                 }
+                if self.trace.counting() {
+                    self.trace.count("rewrite_scans", 1);
+                    self.trace.count("rewrite_proposals", plans.len());
+                    self.trace.count("rewrite_unchanged_scans", usize::from(plans.is_empty()));
+                }
                 result.candidates += plans.len();
                 drop(snapshot);
                 if plans.is_empty() {
@@ -451,6 +456,11 @@ impl MirPostHomeRewriteDriver {
                 let plans = discover(routine, &context);
                 for plan in &plans {
                     self.trace.posthome_plan(routine, plan, "candidate");
+                }
+                if self.trace.counting() {
+                    self.trace.count("rewrite_scans", 1);
+                    self.trace.count("rewrite_proposals", plans.len());
+                    self.trace.count("rewrite_unchanged_scans", usize::from(plans.is_empty()));
                 }
                 result.candidates += plans.len();
                 for site in context.take_blocked_sites() {

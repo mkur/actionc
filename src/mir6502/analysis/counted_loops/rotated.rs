@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 pub(in crate::mir6502) mod masked;
 
+#[cfg_attr(test, derive(PartialEq))]
 #[derive(Default, Clone)]
 pub(in crate::mir6502) struct CounterHomes {
     bytes: Arc<BTreeMap<(RoutineId, MirMem), MirStorageId>>,
