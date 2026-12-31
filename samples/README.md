@@ -110,6 +110,12 @@ and runtimes are covered. See the [variant tutorial](../docs/tutorials/VARIANTS.
 `generic-types.act` demonstrates generic Option/Result values, typed callbacks,
 embedded arrays, and TreeOf nodes in a fixed arena. It prints 7, 1000, and 12.
 
+[generic-routines/game.act](generic-routines/game.act) uses the
+[stack module](generic-routines/stacks.act) for sixteen keys and eight
+addresses. Run `actionc --wait-for-key samples/generic-routines/game.act`
+with the default standalone MIR6502 compiler. It prints `16384`.
+The module also provides `Map` for typed callbacks.
+
 `if-case-expressions.act` chooses integer and enum values with IF and CASE,
 including exhaustive MaybeByte matching with locally opened constructors.
 Both modern Atari backends/runtimes are covered; it prints 17, 3, 42, 0, and 1.

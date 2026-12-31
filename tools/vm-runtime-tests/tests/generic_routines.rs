@@ -25,6 +25,7 @@ fn game(path: &str) {
     use actionc_vm::{CompilerVm, ExecutionProfile, RunRequest, StopReason, VmRunner};
     for goal in GOALS {
         let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_module_path("../../samples/generic-routines")
             .with_runtime(Runtime::Standalone)
             .with_optimization_goal(goal);
         let image = compile_file(Path::new(path), &options).unwrap_or_else(|e| panic!("{e}"));
@@ -76,7 +77,7 @@ fn imported_record() {
 
 #[atari_test::case]
 fn inferred_game() {
-    game("../../fixtures/runtime/generics/game.act");
+    game("../../samples/generic-routines/game.act");
 }
 
 #[atari_test::case]
@@ -143,5 +144,19 @@ fn live_calls() {
             }
         }
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[atari_test::case]
+fn shared_globals_and_order() {
+    for goal in GOALS {
+        let ram = support::execute(
+            Path::new("../../fixtures/runtime/generics/aliases.act"),
+            goal,
+        );
+        assert_eq!(&ram[..5], &[1, 1, 2, 3, 2]);
+        assert_eq!(ram[5], ram[7]);
+        assert_eq!(ram[6], ram[7]);
+        assert!(matches!(ram[7], 0x12 | 0x21));
     }
 }

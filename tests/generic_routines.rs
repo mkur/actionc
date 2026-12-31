@@ -161,7 +161,7 @@ fn modules(main: &str, lib: &str) -> Result<SemanticModel, String> {
 
 #[atari_test::case]
 fn module_instances() {
-    let stacks = include_str!("../fixtures/runtime/generics/stacks.act").replace("\r\n", "\n");
+    let stacks = include_str!("../samples/generic-routines/stacks.act").replace("\r\n", "\n");
     let explicit = include_str!("../fixtures/runtime/generics/explicit.act").replace("\r\n", "\n");
     for sep in ["\n", "\r\n"] {
         let model = modules(&explicit.replace('\n', sep), &stacks.replace('\n', sep)).unwrap();
@@ -221,8 +221,8 @@ fn inference() {
         &with_evidence.replace("Check(a,b)", "Check(a,a)"),
         "argument 1",
     );
-    let stacks = include_str!("../fixtures/runtime/generics/stacks.act").replace("\r\n", "\n");
-    let game = include_str!("../fixtures/runtime/generics/game.act").replace("\r\n", "\n");
+    let stacks = include_str!("../samples/generic-routines/stacks.act").replace("\r\n", "\n");
+    let game = include_str!("../samples/generic-routines/game.act").replace("\r\n", "\n");
     let game = game
         .replace("S.Clear(@keys)", "S.Clear(@keys) S.Clear::<BYTE,16>(@keys)")
         .replace("$4000", "1");
@@ -240,7 +240,7 @@ fn concrete_address() {
     }
     let model = analyze(&format!("{prefix} =[@F::<BYTE>] cb=@F::<BYTE> RETURN")).unwrap();
     assert_eq!(model.generics.checked_bodies, 1);
-    let stacks = include_str!("../fixtures/runtime/generics/stacks.act");
+    let stacks = include_str!("../samples/generic-routines/stacks.act");
     let source = include_str!("../fixtures/runtime/generics/callbacks.act");
     let model = modules(source, stacks).unwrap();
     assert_eq!(model.generics.checked_bodies, 5);
@@ -313,6 +313,70 @@ fn dependent_types_and_expressions() {
         &(chain + "PROC Main() R62::<BYTE>() RETURN"),
         "budget exceeded",
     );
+}
+
+#[atari_test::case]
+fn profile_and_backend_selection() {
+    use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+    let path = std::env::temp_dir().join(format!(
+        "actionc-routine-profile-{}.act",
+        std::process::id()
+    ));
+    let source = include_str!("../fixtures/nir/generic_routines.act").replace("\r\n", "\n");
+    for (backend, override_backend, ok) in [
+        ("classic", None, false),
+        ("mir6502", None, true),
+        ("classic", Some("mir6502"), true),
+        ("mir6502", Some("classic"), false),
+    ] {
+        std::fs::write(
+            &path,
+            format!(";@actionc profile modern\n;@actionc backend {backend}\n{source}"),
+        )
+        .unwrap();
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_actionc-emit"));
+        if let Some(selected) = override_backend {
+            cmd.args(["--backend", selected]);
+        }
+        let result = cmd
+            .args(["--runtime", "standalone", "--emit-nir"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.success(), ok, "{err}");
+        if !ok {
+            assert!(
+                err.contains("generic routines require modern Atari MIR6502"),
+                "{err}"
+            );
+        }
+    }
+    std::fs::remove_file(path).unwrap();
+    let path = std::path::Path::new("fixtures/nir/generic_routines.act");
+    for mode in [
+        CompileMode::Compatibility,
+        CompileMode::Optimized,
+        CompileMode::Mir6502,
+    ] {
+        let result = compile_file(
+            path,
+            &CompileOptions::for_mode(mode).with_runtime(Runtime::Standalone),
+        );
+        assert_eq!(
+            result.is_ok(),
+            mode == CompileMode::Mir6502,
+            "{mode:?} {:?}",
+            result.err()
+        );
+    }
+    let ast = parse(&tokenize(&source).unwrap()).unwrap();
+    for target in [
+        actionc::target::TargetId::Motorola68000,
+        actionc::target::TargetId::Wdc65816Native,
+    ] {
+        assert!(analyze_with_options(&ast, SemanticOptions::modern().with_target(target)).is_err());
+    }
 }
 
 #[atari_test::case]

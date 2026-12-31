@@ -544,9 +544,10 @@ crowding the active reference set.
 - [Algebraic data types](Action_2027/ALGEBRAIC_DATA_TYPES_IMPLEMENTATION_PLAN.md)
   - sliced delivery of aggregate values/calls, variants, generics and matching.
 - [Generic routines and constant parameters](Action_2027/GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_DESIGN.md)
-  - proposed compile-time specialization of modern Action! routines and
-    fixed-capacity types, with stack and queue examples.
+  - Compile-time specialization of modern Atari MIR6502 routines and
+    fixed-capacity types, with a [stack example](../samples/generic-routines/game.act).
   - [Implementation plan](Action_2027/GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_IMPLEMENTATION_PLAN.md)
+  - [Standalone measurements](Action_2027/GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_RESULTS.md)
 - [Untagged unions](Action_2027/UNIONS_IMPLEMENTATION_PLAN.md) - accepted plan for
   overlapping typed storage views; public support remains gated during delivery.
 - [resident_library.md](resident_library.md) - resident library notes.

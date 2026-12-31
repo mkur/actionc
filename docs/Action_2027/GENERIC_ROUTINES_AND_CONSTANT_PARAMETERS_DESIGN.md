@@ -2,10 +2,11 @@
 
 [Implementation plan](GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_IMPLEMENTATION_PLAN.md)
 
-**Proposed for modern Action!** The compiler already supports
-[generic records, unions and variants](../tutorials/VARIANTS.md#generic-records-and-variants).
-The new syntax below is a design proposal. The first execution target is
-Atari MIR6502 with the standalone runtime.
+**Implemented for modern Atari MIR6502.** See the
+[standalone measurements](GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_RESULTS.md)
+and [runnable example](../../samples/generic-routines/game.act).
+[Type-only applications](../tutorials/VARIANTS.md#generic-records-and-variants)
+retain their earlier target coverage.
 
 **Decision.** Let a programmer write an operation once for a family of
 types and choose storage capacity at compile time. Specialize each requested
@@ -19,7 +20,8 @@ In the [generic types sample](../../samples/generic-types.act), every
 Choosing two capacities requires two definitions. Writing a routine to
 operate on both buffers requires another pair of definitions.
 
-Here is the proposed library in `stacks.act`.
+The [stack library](../../samples/generic-routines/stacks.act) defines
+the following operations and the `Map` callback shown later.
 
 ```action
 MODULE STACKS
@@ -112,7 +114,7 @@ routine-head  = qualified-name [ "::" arguments ]
   no defaults, partial lists or overload sets. Supply all ordinary value
   arguments to generic routines.
 
-The proposed `::` marker applies only to explicit routine specializations.
+The `::` marker applies only to explicit routine specializations.
 It lets the parser distinguish `f::<T>(x)` from the comparison tokens in
 `a<b>(c)` without consulting a symbol table or depending on whitespace.
 The same marker identifies a routine value in `@S.Pop::<CARD,8>`.
@@ -197,9 +199,9 @@ still evaluates its item argument before entering the routine.
 
 ## What a specialization owns
 
-Use one canonical instance per definition and ordered argument list within
-a compilation. Extend the [generic type facts](../../src/semantic/generics.rs)
-to distinguish a type argument from a constant argument.
+The [generic facts](../../src/semantic/generics.rs) distinguish type arguments
+from constant arguments. Each definition and ordered argument list identifies
+one concrete instance per compilation.
 
 ```text
 InstanceKey = (definition SymbolId, ordered arguments)
@@ -312,8 +314,11 @@ and can have different field offsets, call targets and result widths.
 Do not key executable facts by generated names. Keep deterministic discovery
 order for diagnostics and output and use keyed lookup for repeat requests.
 
-Instantiate on demand from concrete calls and address references, including
-those inside other instances. A template declaration alone creates no code
+[Routine specialization](../../src/semantic/routine_instances.rs) registers
+the concrete signature on the first request. A queue checks bodies in
+discovery order, including requests made by other instances. A call to a
+pending instance can use its signature. Each body has its own routine and
+lexical scopes. A template declaration alone creates no code
 or local storage. [Module inclusion](../tutorials/MODULES.md#understand-code-inclusion)
 stays unchanged. A reference in an included ordinary routine can request
 an instance even if the program never calls that routine. Specialization

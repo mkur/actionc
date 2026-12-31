@@ -70,7 +70,10 @@ was attempted.
 ## Reproduction
 
 The compiler measurements used revision `3b3f3d3c` and the
-[standalone fixtures](../../fixtures/runtime/generics). Build with
+[standalone fixtures](../../fixtures/runtime/generics). The library now
+lives beside the [published game](../../samples/generic-routines/game.act).
+Pass `--module-path samples/generic-routines` when building a fixture
+that imports `STACKS`. Build the compiler with
 `cargo build --locked --release --bin actionc`. Compile each file with
 `--mode mir6502 --runtime standalone` and each goal. Use `--listing` in
 a separate invocation for layout inspection. The VM loads the XEX and

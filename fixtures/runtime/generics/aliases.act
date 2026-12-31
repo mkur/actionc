@@ -1,0 +1,36 @@
+MODULE Aliases
+USE Counters AS A
+USE Counters AS B
+BYTE x=$600,y=$601,z=$602,total=$603
+BYTE sequence=$604,explicit=$605,inferred=$606,control=$607
+
+PROC Done=$07F0()
+PROC RecordCall()
+  total=99
+RETURN
+
+BYTE FUNC Item()
+  sequence==+1
+RETURN(sequence)
+
+T FUNC Pack<T>(T hi T lo)
+RETURN((hi LSH 4)%lo)
+
+BYTE FUNC PackByte(BYTE hi BYTE lo)
+RETURN((hi LSH 4)%lo)
+
+PROC Main()
+  A.total=0
+  x=A.Next::<1>()
+  y=B.Next::<2>()
+  z=B.Next::<1>()
+  total=B.total
+  sequence=0
+  explicit=Pack::<BYTE>(Item(),Item())
+  sequence=0
+  inferred=Pack(Item(),Item())
+  sequence=0
+  control=PackByte(Item(),Item())
+  Done()
+RETURN
+ENDMODULE

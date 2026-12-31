@@ -1,9 +1,18 @@
 # Implementing generic routines and constant parameters
 
-**Proposed implementation of the
-[language design](GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_DESIGN.md)
-for modern Atari MIR6502.** Local execution and measurements use standalone
-only. Existing generic types keep their current target coverage.
+**All twelve slices are implemented for modern Atari MIR6502.**
+See the [language design](GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_DESIGN.md),
+[tested game](../../samples/generic-routines/game.act) and
+[paired measurements](GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_RESULTS.md).
+Local qualification covers standalone at -O2 and -Os. Existing generic
+types keep their earlier target coverage.
+
+The compiler and VM targets cover all four milestones. The new
+[scalar calls](../../fixtures/nir/generic_routines.act) and
+[checked wrapper](../../fixtures/nir/generic_checked.act) have raw and
+optimized snapshots. The 56-program NIR sweep passed. The published
+example prints 16384. Full CI and cartridge execution are outside the
+local qualification scope.
 
 **First useful milestone.** Declare both `Stack<BYTE,16>` and
 `Stack<CARD,8>` from one definition. Each occupies 17 bytes. The last

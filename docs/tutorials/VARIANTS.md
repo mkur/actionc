@@ -171,7 +171,22 @@ LET annotations, payload types, layout queries, constructors and patterns.
 `Option<BYTE>` and `Option<CHAR>` are different nominal types even when their
 layouts match. Import aliases of the same definition share instances. Names
 inside a generic definition resolve in that definition's scope.
-There are no runtime type dictionaries, allocations, or generic routine inference.
+The compiler lays out each concrete type at compile time.
+
+On modern Atari MIR6502 you can also parameterize a routine and give a
+type a capacity. The [stack example](../../samples/generic-routines/game.act)
+declares `S.Stack<CARD,8> addresses`. At `S.Pop(@addresses)` the compiler
+infers `CARD` and `8`. The returned value is an `S.Option<CARD>`, so the
+`SOME` pattern binds a word. An empty stack yields `NONE` without reading
+an element. Both `Pop` and `Push` use ordinary concrete calls.
+
+Use `S.Pop::<CARD,8>(@addresses)` to specify both arguments, or
+`@S.Pop::<CARD,8>` to take the routine address. The same
+[module](../../samples/generic-routines/stacks.act) defines `Map<T,U>`.
+`S.Map::<BYTE,CARD>(key,@Score)` calls `Score` once for `SOME` and skips it
+for `NONE`. A callback changes the payload while preserving the choice.
+See the [syntax reference](../SYNTAX_EXTENSIONS.md#generic-routines-and-constant-parameters)
+for the inference and storage rules.
 
 See [generic-types.act](../../samples/generic-types.act) for executable
 Option/Result composition and a three-node `TreeOf<INT>` arena. It builds with
@@ -186,7 +201,7 @@ currently represented by the source type system.
 Regular self/mutual recursion through pointers is finite and supported. Inline
 layout cycles and recursive specialization that increases argument structure
 are diagnosed. Limits are 64 nested type applications, 64 active instantiations,
-and 1,024 distinct concrete instances per compilation. Reusing an instance does
+and separate limits of 1,024 type instances and 1,024 routine instances per compilation. Reusing an instance does
 not consume another slot.
 
 ## Nested patterns
@@ -257,9 +272,9 @@ labels if some of its values remain reachable. Enum selectors still include
 unnamed byte values. CASE does not introduce a loop: EXIT still exits the
 enclosing loop, and RETURN exits the routine.
 
-Not yet supported: generic routines or omitted/inferred type arguments,
-direct ARRAY payload declarations, volatile variants,
-absolute/alias-backed variant declarations or raw/static variant initializers.
+Always supply type arguments on constructors and patterns. Direct ARRAY
+payload declarations, volatile variants, absolute or alias-backed variant
+declarations and raw or static variant initializers remain unsupported.
 Use a record payload to contain an inline array. Typed pointers into explicitly
 managed memory are available, but validation does not make arbitrary pointers
 safe.

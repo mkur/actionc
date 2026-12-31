@@ -19,6 +19,7 @@ some ambiguous routine-address cases.
 - [BYTE Enums](#byte-enums)
 - [CASE Statements](#case-statements)
 - [Variants and Generic Types](#variants-and-generic-types)
+- [Generic routines and constant parameters](#generic-routines-and-constant-parameters)
 - [Fixed-Length Arrays Inside Records](#fixed-length-arrays-inside-records)
 - [Fixed Multidimensional Arrays](#fixed-multidimensional-arrays)
 - [Volatile Storage](#volatile-storage)
@@ -351,6 +352,39 @@ See the [variant tutorial](tutorials/VARIANTS.md) for complete examples, immutab
 binding restrictions, coverage rules, generic limits and the backend matrix.
 Compatibility rejects these extensions. Native targets have verified type/layout
 and ABI planning, but executable variants still require native Error adapters.
+
+## Generic routines and constant parameters
+
+Modern Atari MIR6502 accepts type and integer parameters on records,
+unions, variants and source-defined `PROC` and `FUNC` bodies. Existing
+type-only applications keep their target coverage. The
+[stack module](../samples/generic-routines/stacks.act) defines
+`Stack<T,CONST BYTE N>` and `Push<T,CONST BYTE N>`.
+
+* Type applications always supply all arguments. A constant argument
+  can be an integer literal, a constant name such as `Config.Depth` or
+  a parenthesized constant expression such as `(8+8)`. The evaluated
+  value must fit `CONST BYTE` (0–255) or `CONST CARD` (0–65535).
+  An inline array requires positive dimensions and a representable size.
+* At a direct call, supply the whole list with `Push::<CARD,8>(@s,1)`
+  or let `Push(@s,1)` match the declared type of `s`. Matching follows
+  nominal type arguments, pointer types and callback signatures. A bare
+  integer, `NULL`, array decay and the expected result supply no binding.
+  Conflicting evidence is an error. A computed bound is checked after
+  substitution. The compiler cannot solve it for a missing parameter.
+  Every ordinary argument is required.
+* Take addresses with `@S.Pop::<CARD,8>`. Use an exactly matching routine
+  pointer. Two callback values of the same type share the same body.
+  Each distinct specialization has its own `OWN` locals. All share the
+  defining module's globals. The [game](../samples/generic-routines/game.act)
+  requests five routines and prints `16384`.
+* Fixed-address, external and machine routines and ABI annotations cannot
+  be specialized. Changing arguments around a recursive cycle is an error.
+  The compiler limits active expansion to 64 levels and allows 1,024
+  type instances and 1,024 routine instances per compilation.
+
+See the [standalone measurements](Action_2027/GENERIC_ROUTINES_AND_CONSTANT_PARAMETERS_RESULTS.md)
+for the costs of shared and distinct specializations.
 
 ## Untagged Unions
 

@@ -111,15 +111,11 @@ Even `History<BYTE>` and `History<CHAR>` are different types despite
 taking the same number of bytes. To copy an entire record, both
 sides must use the same definition with the same arguments.
 
-Supply a complete type for each parameter. A record, a variant or a
-data pointer can be a type argument. For an array like the one above,
-put the bound in the definition and supply the element type. An
-array declaration itself cannot stand in for `T`.
-
-Generic definitions are available for records, unions and variants.
-Routines take concrete types. You could write
-`PROC Restore(History<INT> old)` for positions. A routine written
-this way accepts only that kind of history.
+Supply a complete type for each type parameter. A record, a variant or a
+data pointer can stand in for `T`. An array declaration cannot.
+Records, unions and variants all accept type parameters. You could
+write `PROC Restore(History<INT> old)` for positions. This declaration
+accepts only that kind of history.
 
 > **Try it.** Use `History<CARD>` for the colors. Change the
 > first print call to `SYS.PrintCE`. Both sizes are now 6.
@@ -273,3 +269,62 @@ of pointers joins the root to its children.
 Copying a node copies its pointers. The children are still shared.
 The [larger tree](../../samples/variant-tree.act) shows how to check for
 space and visit the nodes with an explicit stack.
+
+## Choosing a capacity
+
+Suppose you want to save sixteen keystrokes or eight screen addresses.
+On Atari MIR6502 you can give the same stack two parameters. The first
+says what to store. The second says how many items will fit.
+
+### **Listing 17–5.** Push a key and an address
+
+```action
+; MIR6502
+MODULE CAPACITY
+USE SYS
+
+TYPE Stack<T,CONST BYTE N>=[BYTE count T ARRAY items(N)]
+Stack<BYTE,16> keys
+Stack<CARD,8> addresses
+
+BYTE FUNC Push<T,CONST BYTE N>(Stack<T,N> POINTER s T item)
+  IF s^.count>=N THEN RETURN(0) FI
+  s^.items(s^.count)=item
+  s^.count==+1
+RETURN(1)
+
+PROC Main()
+  keys.count=0
+  addresses.count=0
+  IF Push(@keys,27) THEN SYS.PrintBE(keys.items(0)) FI
+  IF Push(@addresses,$4000) THEN SYS.PrintCE(addresses.items(0)) FI
+RETURN
+ENDMODULE
+```
+
+```output
+27
+16384
+```
+
+Each stack takes 17 bytes. One byte holds the count. The other
+sixteen hold the items. `N` takes no room in the record. The compiler
+knows its value when it lays out the array and generates the comparison.
+
+At `Push(@addresses,1)`, the first argument tells the compiler that
+`T` is `CARD` and `N` is 8. The 1 goes into a word. You can write
+`Push::<CARD,8>(@addresses,1)` to make that choice explicit.
+If a routine only sees an untyped number, give it a type with
+`CARD(1)` or supply the complete list after `::`.
+
+Use `CONST BYTE` for values from 0 to 255. For a 256-entry queue,
+use `CONST CARD` and a word count. A capacity used as an array
+bound must be positive. You can supply a named constant or put an
+expression in parentheses, as in `Stack<BYTE,(8+8)>`.
+
+The [complete example](../../samples/generic-routines/game.act) calls
+`S.Pop(@addresses)` and checks for an empty stack. To save that routine
+in a matching function pointer, write `@S.Pop::<CARD,8>`. A direct call
+and a pointer call to the same specialization share its `OWN` variables.
+Another capacity gets a separate copy. Ordinary module variables stay
+shared.

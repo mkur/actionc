@@ -177,7 +177,8 @@ text you supply. See [Appendix B](#b-operator-precedence) for precedence.
 | `#` in `ASM` | Use an immediate operand, as in `lda #40`. | [26](chapters/26-machine-code.md#writing-the-instruction-by-name) |
 | `<` `<=` | Less than, less than or equal to. | [6](chapters/06-expressions.md#order-of-operations) |
 | `>` `>=` | Greater than, greater than or equal to. | [6](chapters/06-expressions.md#order-of-operations) |
-| `<…>` | Enclose type parameters or arguments in a generic type. | [17](chapters/17-generics.md#supplying-a-type) |
+| `<…>` | Enclose type and constant parameters or type application arguments. | [17](chapters/17-generics.md#supplying-a-type) |
+| `::<…>` | Supply all generic routine arguments on a call or address. | [17](chapters/17-generics.md#choosing-a-capacity) |
 | `<name` `>name` | Emit the low or high address byte in a machine block. | [26](chapters/26-machine-code.md#reading-a-code-block) |
 | `@` | Take the address of an object or routine. | [10](chapters/10-pointers.md#following-an-address) |
 | `^` | Follow a pointer to its object. | [10](chapters/10-pointers.md#following-an-address) |

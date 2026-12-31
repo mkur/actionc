@@ -4,6 +4,7 @@ use std::path::Path;
 
 pub fn execute(path: &Path, goal: OptimizationGoal) -> Vec<u8> {
     let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_module_path("../../samples/generic-routines")
         .with_runtime(Runtime::Standalone)
         .with_optimization_goal(goal);
     let image = compile_file(path, &options).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

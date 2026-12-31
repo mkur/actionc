@@ -511,6 +511,19 @@ fn sample_catalog() -> Vec<SampleSpec> {
                 experimental(Standalone),
             ],
         ),
+        SampleSpec {
+            path: "samples/generic-routines/game.act",
+            role: SampleRole::Executable {
+                builds: vec![experimental(Standalone)],
+                mir6502_only_reason: Some(
+                    "Generic routines and constant parameters require modern Atari MIR6502.",
+                ),
+            },
+        },
+        dependency(
+            "samples/generic-routines/stacks.act",
+            &["samples/generic-routines/game.act"],
+        ),
         executable(
             "samples/generic-types.act",
             vec![
