@@ -117,10 +117,53 @@ impl Frozen {
                 (source, &image.memory),
                 (&image.program, &image.memory),
             ])?;
-            spills::verify_current(homes, image, origin, &observations, None)?;
+            spills::verify_current(homes, &image.program, &image.memory, origin, &observations, None)?;
         }
         Ok(())
     }
+}
+
+// A body may change while all its callers' guarantees survive. Check the
+// actual resident values and calls in the proposed program, without importing
+// the earlier summaries. A failed optional edit leaves the previous body live.
+pub(in crate::mir6502) fn preserves_bindings(
+    before: &MirProgram,
+    program: &MirProgram,
+    memory: &MirPhysicalMemory,
+    origin: u16,
+    trace: &Trace,
+) -> bool {
+    let Some(tx) = &trace.transaction else { return false };
+    let Some(assignment) = tx.assignment.get() else { return false };
+    let Some(spills) = assignment.promoted.get() else { return false };
+    if tx.structural.validate(program).is_err() || assignment.check(program, &Trace::disabled()).is_err() {
+        return false;
+    }
+    if !spills.is_empty() {
+        let Ok(observations) = physical::resolve_sources(&[(before, memory), (program, memory)]) else {
+            return false;
+        };
+        if spills::verify_current(spills, program, memory, origin, &observations, None).is_err() {
+            return false;
+        }
+    }
+    let Some(chosen) = &assignment.input else { return true };
+    if inventory::check_installation(chosen, program, &Trace::disabled()).is_err() {
+        return false;
+    }
+    let addresses = ObjectAddressControl::for_home_placement(program);
+    let mut calls = None;
+    for r in &program.routines {
+        if r.frame.parameter_homes.is_none() && r.frame.local_homes.is_none() {
+            continue;
+        }
+        let facts = calls.get_or_insert_with(||
+            ResidenceCalls::at_origin(program, MirCalleeEntryStage::ActualEntry, origin));
+        if !lifetimes::verify_with_address_control(r, Some(facts), Some(&addresses)).is_empty() {
+            return false;
+        }
+    }
+    true
 }
 
 type Selection = ((Executable, bool), Option<(Resume, Arc<MirProgram>)>);
@@ -163,6 +206,7 @@ pub(in crate::mir6502) fn choose(
                 spills::install(&mut program, &homes, trace);
                 mir::verify::verify_program_at_origin(&program, MirPhase::PostMaterialization, origin)?;
             }
+            assignment.promoted.set(homes.clone()).map_err(|_| reject("duplicate spill assignment"))?;
             homes
         } else {
             vec![]

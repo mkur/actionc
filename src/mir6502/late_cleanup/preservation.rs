@@ -128,6 +128,15 @@ impl Preservation {
                 let mut memory = summary.physical_memory;
                 memory.protect_execution_ranges(summary.source_ranges.into_iter()
                     .map(|r| (r.start, r.end)).collect());
+                if t.callee_first() {
+                    t.count("callee_first_late_checks", 1);
+                    if !crate::mir6502::parameter_homes::initial::preserves_bindings(
+                        previous, trial.program(), &memory, trial.origin(), &t,
+                    ) {
+                        t.count("callee_first_late_rejections", 1);
+                        return false;
+                    }
+                }
                 let checks = defer.map_or(pointer::Checks::All, pointer::Checks::Except);
                 match history.check_scope(&memory, None, config, trial.origin(), &t, checks) {
                     Ok(updates) => {

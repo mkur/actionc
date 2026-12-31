@@ -234,18 +234,19 @@ pub(in crate::mir6502) fn verify_at(
         (&old.program, &old.memory),
         (&new.program, &new.memory),
     ])?;
-    verify_current(homes, new, origin, &observations, Some((old, fallback)))
+    verify_current(homes, &new.program, &new.memory, origin, &observations, Some((old, fallback)))
 }
 
 // Initial private spills never had an inline address. Relocations must
 // additionally protect both previous inventories, even after recoloring.
 pub(super) fn verify_current(
-    homes: &[Placement], new: &Executable, origin: u16, observations: &[(u16, u16)],
+    homes: &[Placement], program: &MirProgram, memory: &MirPhysicalMemory,
+    origin: u16, observations: &[(u16, u16)],
     previous: Option<(&Executable, &Executable)>,
 ) -> Result<(), Vec<MirDiagnostic>> {
-    let mut calls = ResidenceCalls::at_origin(&new.program, MirCalleeEntryStage::ActualEntry, origin);
-    let contexts = Contexts::new(&new.program, &mut calls);
-    let ownership = StorageOwnership::new(&new.program);
+    let mut calls = ResidenceCalls::at_origin(program, MirCalleeEntryStage::ActualEntry, origin);
+    let contexts = Contexts::new(program, &mut calls);
+    let ownership = StorageOwnership::new(program);
     let mut hazards = BTreeMap::new();
     for p in homes {
         let bad = |reason| {
@@ -255,8 +256,7 @@ pub(super) fn verify_current(
                 message: format!("cross-call spill residence: {reason}"),
             }]
         };
-        let r = new
-            .program
+        let r = program
             .routines
             .iter()
             .find(|r| r.id == p.owner)
@@ -270,7 +270,7 @@ pub(super) fn verify_current(
             return Err(bad("changed allocation"));
         }
         let address = u16::from(p.fixed.0);
-        if !contexts.source_allows(&new.memory, p.fixed.0)
+        if !contexts.source_allows(memory, p.fixed.0)
             || observations.iter().any(|&(start, bytes)| address.wrapping_sub(start) < bytes)
         {
             return Err(bad("explicit observation overlaps proposed home"));
@@ -327,7 +327,7 @@ pub(super) fn verify_current(
             return Err(bad("final spill is live on entry, exposed, or wider than one byte"));
         }
         let range = frame.get(key).ok_or_else(|| bad("missing final spill lifetime"))?;
-        let hazards = hazards.entry(r.id).or_insert_with(|| Hazards::new(r, &mut calls, Some(&new.memory)));
+        let hazards = hazards.entry(r.id).or_insert_with(|| Hazards::new(r, &mut calls, Some(memory)));
         if !contexts.fits(r.id, key, p.fixed.0) || !hazards.allows(range, p.fixed.0) {
             return Err(bad("live byte overlaps another occupant or physical access"));
         }

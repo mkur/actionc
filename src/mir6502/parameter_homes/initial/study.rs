@@ -413,8 +413,14 @@ fn standalone_callee_first_wide_setup_and_unknown_destination() {
 #[test]
 fn standalone_callee_first_spill_placement() {
     for (source, expected) in [
-        (include_str!("../../../../fixtures/runtime/cross_call_spills.act"), 1),
-        (include_str!("../../../../fixtures/runtime/block_local_spill_calls.act"), 0),
+        (
+            include_str!("../../../../fixtures/runtime/cross_call_spills.act"),
+            1,
+        ),
+        (
+            include_str!("../../../../fixtures/runtime/block_local_spill_calls.act"),
+            0,
+        ),
     ] {
         let n = mir::selection::transaction_tests::source(source);
         let mut t = ordered(Trace::disabled(), Some(Capture::default()));
@@ -426,6 +432,66 @@ fn standalone_callee_first_spill_placement() {
         mir::run_request(&n, 0x41c7, &config, crate::runtime::Runtime::Standalone, &t).unwrap();
         let tx = t.transaction.as_ref().unwrap();
         let p = tx.homes.as_ref().unwrap().final_program.get().unwrap();
-        assert_eq!(p.routines.iter().map(|r| r.frame.spill_zp_slots.len()).sum::<usize>(), expected);
+        assert_eq!(
+            p.routines
+                .iter()
+                .map(|r| r.frame.spill_zp_slots.len())
+                .sum::<usize>(),
+            expected
+        );
     }
+}
+
+#[test]
+fn standalone_callee_first_late_edit_checks_the_consumed_byte() {
+    let n = mir::selection::transaction_tests::source(
+        "BYTE dx=$5A,dy=$5B,xx=$FF,yy=$FE
+        PROC Shift(BYTE x,y) xx=x+dx yy=y+dy RETURN
+        PROC Keep(BYTE saved) Shift(saved,1) Shift(3,saved) RETURN
+        PROC Main() Keep(5) RETURN",
+    );
+    let mut trace = ordered(Trace::disabled(), Some(Capture::default()));
+    trace.callee_first = true;
+    mir::run_request(
+        &n,
+        0x41c7,
+        &Mir6502Config::optimized(),
+        crate::runtime::Runtime::Standalone,
+        &trace,
+    )
+    .unwrap();
+    let tx = trace.transaction.as_ref().unwrap();
+    let before = tx.homes.as_ref().unwrap().lowered.get().unwrap();
+    let keep = before
+        .routines
+        .iter()
+        .position(|r| r.name == "Keep")
+        .unwrap();
+    let byte = before.routines[keep].frame.resident_bytes()[0].1;
+    let valid = |p: &MirProgram| {
+        preserves_bindings(before, p, &MirPhysicalMemory::default(), 0x41c7, &trace)
+    };
+
+    // Reuse the same IDs and frame. A stale exit summary would accept both.
+    for (slot, expected) in [(MirFixedZpSlot(0x68), true), (byte, false)] {
+        let mut trial = before.clone();
+        let callee = trial
+            .routines
+            .iter_mut()
+            .find(|r| r.name == "Shift")
+            .unwrap();
+        callee.blocks[0].ops.insert(
+            0,
+            MirOp::Store {
+                dst: MirAddr::Direct(MirMem::FixedZeroPage(slot)),
+                src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                width: MirWidth::Byte,
+            },
+        );
+        assert_eq!(valid(&trial), expected);
+    }
+    let mut moved = before.clone();
+    moved.routines[keep].frame.parameter_homes = None;
+    assert!(!valid(&moved));
+    assert!(valid(before));
 }

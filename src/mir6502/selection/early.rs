@@ -337,22 +337,32 @@ fn standalone_early_placement_dependencies() {
 
 #[test]
 fn standalone_initial_zp_one_continuation_and_clean_recovery() {
-    check_recovery(false);
+    check_recovery(false, false);
 }
 
 #[test]
 fn standalone_ordered_one_continuation_and_clean_recovery() {
-    check_recovery(true);
+    check_recovery(true, false);
 }
 
-fn check_recovery(ordered: bool) {
+#[test]
+fn standalone_callee_first_one_continuation_and_clean_recovery() {
+    check_recovery(true, true);
+}
+
+fn check_recovery(ordered: bool, callee_first: bool) {
     let (n, cfg) = example();
     let (_, reference) = capture(&n, &cfg, 0x41c7);
-    for failure in [None, Some("reserved"), Some("symbolic"), Some("late-conflict"), Some("unresolved-address")] {
+    let mut failures = vec![None, Some("reserved"), Some("symbolic"), Some("late-conflict"), Some("unresolved-address")];
+    if callee_first {
+        failures.push(Some("allocated"));
+    }
+    for failure in failures {
         let session = mir::trace::Mir6502Trace::default();
         let mut trace = session.context();
         trace.initial_zp = true;
         trace.ordered = ordered;
+        trace.callee_first = callee_first;
         let tx = std::rc::Rc::new(transaction::Transaction::default());
         tx.fault.set(failure);
         trace.transaction = Some(tx.clone());
@@ -385,6 +395,7 @@ fn check_recovery(ordered: bool) {
     let mut trace = Trace::disabled();
     trace.initial_zp = true;
     trace.ordered = ordered;
+    trace.callee_first = callee_first;
     let (run, _, _) = execute(&empty, &cfg, 0x3000, Study::default(), trace).unwrap();
     assert_eq!(run.entries, [[1; 3], [0; 3]]);
     assert!(run.trials.is_empty());
@@ -394,6 +405,7 @@ fn check_recovery(ordered: bool) {
         let mut trace = Trace::disabled();
         trace.initial_zp = initial_zp;
         trace.ordered = ordered;
+        trace.callee_first = callee_first;
         execute(&n, &cfg, u16::MAX, Study::default(), trace).err().unwrap()
     };
     assert_eq!(errors(true), errors(false));

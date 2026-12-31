@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 pub(in crate::mir6502) struct Assignment {
     pub(super) input: Option<Arc<MirProgram>>,
+    pub(super) promoted: std::cell::OnceCell<Vec<spills::Placement>>,
     // The local spill allocator uses the remaining E0..EF window. Freeze
     // that capacity after named assignment, even if an object later dies.
     spare: BTreeMap<RoutineId, u16>,
@@ -174,6 +175,7 @@ pub(in crate::mir6502) fn assign_with(
     }
     Ok(Assignment {
         input: chosen,
+        promoted: Default::default(),
         spare: Assignment::capacity(p, pool),
     })
 }

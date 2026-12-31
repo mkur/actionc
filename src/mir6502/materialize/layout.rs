@@ -49,6 +49,7 @@ impl MaterializeLayout {
     // of the current routine. Call-site analysis runs again in the driver.
     pub(super) fn matches_for(&self,other:&Self,id:RoutineId)->bool {
         self.origin==other.origin && self.globals==other.globals && self.statics==other.statics
+            && self.local_frame == other.local_frame
             && self.routine_storage(id)==other.routine_storage(id)
             && self.ordinary_bounds.matches_for(&other.ordinary_bounds,self.origin,id)
     }
