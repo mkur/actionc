@@ -66,6 +66,11 @@ fn imported_record() {
             goal,
         );
         assert_eq!(&ram[..3], &[42, 0x34, 0x42]);
+        let control = support::execute(
+            Path::new("../../fixtures/runtime/generics/record-concrete.act"),
+            goal,
+        );
+        assert_eq!(&control[..3], &ram[..3]);
     }
 }
 
@@ -103,10 +108,40 @@ fn callbacks() {
 #[atari_test::case]
 fn checked_wrapper() {
     for goal in GOALS {
-        let ram = support::execute(
-            Path::new("../../fixtures/nir/generic_checked.act"),
-            goal,
-        );
+        let ram = support::execute(Path::new("../../fixtures/nir/generic_checked.act"), goal);
         assert_eq!(&ram[..4], &[2, 7, 42, 1]);
+    }
+}
+
+#[atari_test::case]
+fn circular_queues() {
+    let root = Path::new("../../fixtures/runtime/generics");
+    for capacity in [1u16, 256] {
+        let [lo, hi] = (capacity + 6).to_le_bytes();
+        for goal in GOALS {
+            for variant in ["concrete", "generic"] {
+                let path = root.join(format!("queue-{variant}-{capacity}.act"));
+                let ram = support::execute(&path, goal);
+                assert_eq!(&ram[..6], &[1, 1, lo, hi, 0, 0], "{}", path.display());
+            }
+        }
+    }
+}
+
+#[path = "../../../tests/support/generic_scale.rs"]
+mod scale;
+#[atari_test::case]
+fn live_calls() {
+    for (n, distinct) in [(1, false), (32, false), (32, true)] {
+        let path =
+            std::env::temp_dir().join(format!("next-{}-{n}-{distinct}.act", std::process::id()));
+        std::fs::write(&path, scale::next_calls(n, distinct)).unwrap();
+        for goal in GOALS {
+            let ram = support::execute(&path, goal);
+            for (i, &byte) in ram.iter().take(n).enumerate() {
+                assert_eq!(byte, if distinct { 1 } else { i as u8 + 1 });
+            }
+        }
+        std::fs::remove_file(path).unwrap();
     }
 }

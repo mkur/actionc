@@ -1,0 +1,4 @@
+CONST CARD Capacity=1
+BYTE upper=$0808
+INCLUDE "ring-concrete.act"
+INCLUDE "fifo.act"

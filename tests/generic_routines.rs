@@ -243,3 +243,14 @@ fn concrete_address() {
     let model = modules(source, stacks).unwrap();
     assert_eq!(model.generics.checked_bodies, 5);
 }
+
+#[path = "support/generic_scale.rs"]
+mod scale;
+#[atari_test::case]
+fn body_check_counts() {
+    for (n, distinct, expected) in [(1, false, 1), (32, false, 1), (32, true, 32)] {
+        let model = analyze(&scale::next_calls(n, distinct)).unwrap();
+        assert_eq!(model.generics.routines.len(), expected);
+        assert_eq!(model.generics.checked_bodies, expected);
+    }
+}
