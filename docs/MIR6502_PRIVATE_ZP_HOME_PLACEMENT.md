@@ -17,6 +17,10 @@ cross-call spills. Custom pass configurations, other goals and inputs
 with none of those opportunities keep the established search. The
 private build controls `plan`, `strict` and `estimated` remain available.
 
+The [callee-first experiment](benchmarks/6502-callee-first/README.md#standalone-qualification)
+uses this same pool. It chooses each caller’s homes after lowering its
+direct callees. It remains a private control alongside `order`.
+
 One immutable 256-bit mask per retained input supplies the
 [joint allocator](../src/mir6502/parameter_homes/inventory.rs),
 [scratch](../src/mir6502/materialize/zp.rs), local spills and

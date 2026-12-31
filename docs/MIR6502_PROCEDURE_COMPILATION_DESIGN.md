@@ -1,6 +1,6 @@
 # Procedure compilation for MIR6502
 
-31 December 2026 · Proposed revision · Modern Atari 6502 · Standalone
+31 December 2026 · Private implementation · Modern Atari 6502 · Standalone
 · [Callee-first implementation plan](MIR6502_CALLEE_FIRST_COMPILATION_IMPLEMENTATION_PLAN.md)
 · [Previous decision-order experiment](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
 · [Current allocator](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
@@ -21,6 +21,13 @@ The compiler still sees the entire program.
 
 ## Current boundary and default
 
+The [callee-first qualification](benchmarks/6502-callee-first/README.md#standalone-qualification)
+keeps the scheduled path private. It recovers many placements and
+still leaves some branch comparisons with temporary destinations at
+publication. A conditional result may authorize a narrower write set
+only when its physical representation is known. Final verification
+checks the installed bindings independently of the published facts.
+
 The [release decision in `aaf5f407`](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
 stands. The existing standalone allocator remains the default. Keep the
 private `order` build as an experimental control. This revision retains
@@ -32,7 +39,7 @@ already chooses private homes once before late optimization for eligible
 requests. It still [prices inline groups](../src/mir6502/materialize/inlining.rs#L931-L983)
 on a materialized program before that choice. It saves the original
 call image and [rechecks the inline decision](../src/mir6502/materialize/inlining_replay.rs)
-when binding homes. The next design removes that dependency.
+when binding homes. The private route removes that dependency.
 
 One final encoding can hide repeated work. In the [standalone audit](benchmarks/6502-standalone-profile/README.md),
 four core trials in Mr. Robot spent 12.7 ms lowering procedures and

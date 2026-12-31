@@ -1,9 +1,15 @@
 # Callee-first compilation for MIR6502
 
-31 December 2026 · Proposed · Modern Atari 6502 · Standalone `-O2`
+31 December 2026 · Completed as a private experiment · Modern Atari 6502 · Standalone `-O2`
 · [Procedure design](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#compile-callees-before-callers)
 · [Previous experiment](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
-· [Measurements](benchmarks/6502-decision-order/README.md#standalone-qualification)
+· [Measurements](benchmarks/6502-callee-first/README.md#standalone-qualification)
+
+**Decision.** Keep the release default. The [standalone results](benchmarks/6502-callee-first/README.md#standalone-qualification)
+show lower compiler time than release and smaller images than `order`.
+The remaining size, runtime and pointer-placement losses rule out a
+default change. See the [outcome](#outcome-of-slice-12) for the limits
+of the implementation.
 
 **First find out which lost placements a compiled callee can recover.**
 Then compile the same bindings in callee-first order. Once the results
@@ -52,7 +58,7 @@ Record commits, selectors, toolchain, inputs, origins and flags.
 
 ### 1. Trace the first decision that differs
 
-Extend the [fixed workload harness](../src/mir6502/selection/fixed/workload.rs#L463-L523)
+Extend the [fixed workload harness](../src/mir6502/selection/fixed/workload.rs#L472-L557)
 in a study build. On `order`, capture the [typed input](../src/mir6502/parameter_homes/initial/ordered.rs)
 and the first blocking query for each rejected home. After normal
 lowering, ask the same entry or write question using the actual callee.
@@ -162,7 +168,7 @@ facts inside recursive components and publish to outside callers only
 after checking the component. Keep existing restrictions for open
 targets, callbacks, interrupts and machine blocks.
 
-Extend [fixed replay](../src/mir6502/parameter_homes/initial.rs#L144-L179)
+Extend [fixed replay](../src/mir6502/parameter_homes/initial.rs#L195-L252)
 to compare identical edits and bindings with a fresh compilation that
 cannot read candidate summaries, prefixes or cached forms. Compare
 entry and exit facts in the correct analysis domain, including unknowns.
@@ -232,7 +238,7 @@ conflict.
 ### 10. Guard late edits and check recovery
 
 Carry the selected frames and consumed guarantees into
-[final validation](../src/mir6502/parameter_homes/initial.rs#L86-L118).
+[final validation](../src/mir6502/parameter_homes/initial.rs#L86-L167).
 Before accepting a late edit, check its effects against those guarantees.
 Discard an incompatible optional edit locally. Keep final ABI, structural,
 residence, alias, [physical address](../src/mir6502/parameter_homes/physical.rs)
@@ -290,7 +296,31 @@ fixtures, exercise LF and CRLF through the actual input path.
 
 | Slices | Existing checks to extend |
 |---|---|
-| 1–3 | [Fixed inputs and workloads](../src/mir6502/selection/fixed/workload.rs#L507-L523), [call graph](../src/mir6502/selection/graph.rs#L114), [pool and diamond](../src/mir6502/parameter_homes/cross_call/tests.rs) |
-| 4–6 | [Procedure interfaces](../src/mir6502/selection/interface.rs#L100), [fixed lanes and spills](../src/mir6502/parameter_homes/initial/ordered.rs#L129), [scratch reservations](../src/mir6502/parameter_homes/pressure.rs#L55) |
+| 1–3 | [Fixed inputs and workloads](../src/mir6502/selection/fixed/workload.rs#L540-L557), [call graph](../src/mir6502/selection/graph.rs#L114), [pool and diamond](../src/mir6502/parameter_homes/cross_call/tests.rs) |
+| 4–6 | [Procedure interfaces](../src/mir6502/selection/interface.rs#L100), [fixed lanes and spills](../src/mir6502/parameter_homes/initial/ordered.rs#L184), [scratch reservations](../src/mir6502/parameter_homes/pressure.rs#L55) |
 | 7–9 | [Parameter handoff](../tools/vm-runtime-tests/tests/parameter_argument_handoff.rs), [call lifetimes](../tools/vm-runtime-tests/tests/cross_call_homes.rs), [pointer homes](../tools/vm-runtime-tests/tests/parameter_pointer_homes.rs) |
 | 10–12 | [Recovery and eligibility](../src/mir6502/selection/early.rs#L338-L431), [trace independence](../tests/mir6502_phase_trace.rs#L99), [standalone qualification](benchmarks/6502-decision-order/README.md#reproduction) |
+
+## Outcome of slice 12
+
+The private `callee-first` build implements the scheduled route for
+eligible standalone `-O2` requests. The [qualification report](benchmarks/6502-callee-first/README.md#standalone-qualification)
+includes matched controls, the named-only comparison, independent VM
+and timing runs, and the decision to keep the current release default.
+
+- The [study](../src/mir6502/parameter_homes/initial/study.rs) reproduced
+  a useful caller binding and real clobbers. [Fixed replay](../src/mir6502/selection/fixed/workload.rs#L472-L557)
+  checked the two applications against independent lowering with identical choices.
+- The [scheduled walk](../src/mir6502/materialize/bottom_up.rs) binds,
+  lowers and publishes each retained routine once. Incomplete recursive
+  dependencies remain conservative. The common tail still owns the
+  transformations that need all frames or final layout.
+- [Spill placement](../src/mir6502/parameter_homes/spills.rs) runs once
+  after shared coloring and helper resolution. It recovered a loop-carried
+  byte in the fixture and no additional bytes in the application set.
+  [Late validation](../src/mir6502/parameter_homes/initial.rs#L129-L169)
+  rechecks the proposal against live bindings. Final verification and
+  checked recovery remain independent.
+- For the next experiment, resolve the write footprint of a branch-only
+  comparison without changing the instructions seen by the shared cleanup
+  passes. Keep wide capture and indirect write checks intact.
