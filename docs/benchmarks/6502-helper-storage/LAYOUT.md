@@ -102,6 +102,47 @@ flight reference](../../../tools/vm-runtime-tests/tests/reaction.rs#L105-L107).
 Printf matched all 999 expected ATASCII bytes, including numeric bases,
 padding, precision and line endings.
 
+## Remaining standalone fallbacks
+
+After the helper fix at `833b7fc3`, three programs still restarted. At
+`87f184e7` all 32 standalone `-Os` cases complete in one materialization
+each. Total materializations fell from 39 to 32, layout solves from 113
+to 70 and routine lowerings from 1,319 to 1,108. Diagnostics were unchanged.
+Only Boing and Music changed XEX bytes.
+
+| Program | Median CLI time | Materializations | Layout solves | XEX bytes |
+|---|---:|---:|---:|---:|
+| [Allocate](../../../fixtures/runtime/allocate_word_load_sharing.act) | 64.5 → 31 ms | 3 → 1 | 10 → 1 | 1,313 → 1,313 |
+| [Boing](../../../samples/reaction/boing.act) | 1,099 → 453 ms | 4 → 1 | 26 → 3 | 6,850 → 6,753 |
+| [Music](../../../samples/toolkit/modern/MUSIC.DEM) | 146 → 77 ms | 3 → 1 | 14 → 3 | 3,758 → 3,916 |
+
+Both release builds used `ACTIONC_MIR6502_SELECTION=callee-first`.
+The [six timed pairs](remaining-fallbacks-timing.csv) followed a warm-up
+pair and alternated which build ran first on the same M4 Pro. Each CLI
+invocation used `--mode mir6502 --runtime standalone --origin 0x3000 -Os`
+and wrote an XEX without tracing or listing. Separate traces reproduced
+the timed images.
+
+* **Allocate** keeps the pointer in `AllocInit` inline because a fused
+  subtraction through it needs final addresses. `Alloc` and `Free` retain
+  their zero-page homes.
+* **Boing** keeps the local array in `MakeTools` inline and checks the
+  indexed range after relocation. Resetting the cached Y offset at routine
+  entry lets the compiler price the indexed copy in `Blit`. Checking a
+  single byte's liveness now stops at its first read or definite overwrite.
+  That removed the cost of rebuilding full live sets for each pair of
+  locals sharing a byte.
+* **Music** emits the ANTIC display list as a raw machine block. Its bytes
+  prevent a complete inventory of 6502 memory operands. The compiler
+  keeps optional homes and spills inline for the whole program. This
+  costs 158 bytes under both presets.
+
+The same three programs completed without retries under `-O2`. Allocate
+stayed at 1,313 bytes, Boing went from 7,034 to 6,759 and Music from
+3,761 to 3,919. Standalone VM checks in both presets covered allocator
+initialization, allocation and freeing, Boing’s 120-frame bitmap reference
+and Music’s `Graphics15` setup, including all 176 display-list bytes.
+
 ## Reproduce the failure
 
 Run from the repository root at `ae2604fc` with a fresh output directory.
