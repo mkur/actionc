@@ -441,3 +441,28 @@ fn standalone_initial_zp_only_for_the_qualified_preset() {
         assert!(!eligible(&n, &cfg));
     }
 }
+
+#[test]
+fn standalone_callee_first_helper_recovery() {
+    let n = super::transaction_tests::source(
+        "CARD w=$700,v=$702,out=$704,answer=$706
+         CARD FUNC Hold(CARD keep) out=w*v RETURN(keep+1)
+         PROC Main() answer=Hold(w) RETURN",
+    );
+    let cfg = Mir6502Config::optimized();
+    let origin = 0xc800;
+    let (_, reference) = capture(&n, &cfg, origin);
+    let session = mir::trace::Mir6502Trace::default();
+    let mut trace = session.context();
+    trace.initial_zp = true;
+    trace.ordered = true;
+    trace.callee_first = true;
+    let tx = std::rc::Rc::new(transaction::Transaction::default());
+    tx.fault.set(Some("stale-helper"));
+    trace.transaction = Some(tx.clone());
+    let (run, out, _) = execute(&n, &cfg, origin, Study::default(), trace).unwrap();
+    assert!(tx.fault.get().is_none());
+    assert_eq!(session.manifest()["work"]["zp_fallbacks"], 1);
+    assert!(run.trials.is_empty());
+    assert!(out == reference);
+}

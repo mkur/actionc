@@ -555,3 +555,15 @@ fn standalone_callee_first_fixed_workloads() {
         ordered_replay(input, cfg, origin, true);
     });
 }
+
+#[test]
+fn standalone_callee_first_fixed_helper_inputs() {
+    let input = super::super::transaction_tests::source(
+        "CARD w=$700,v=$702,out=$704,answer=$706
+         PROC Product() out=w*v RETURN
+         PROC Wide(BYTE a,b,c,d,e) out=a+b+c+e RETURN
+         CARD FUNC Hold(CARD keep) Wide(1,2,3,4,5) Product() RETURN(keep+1)
+         PROC Main() answer=Hold(w) RETURN",
+    );
+    ordered_replay(&input, &Mir6502Config::optimized(), 0xc800, true);
+}

@@ -45,6 +45,18 @@ impl Assignment {
         trace: &Trace,
     ) -> Result<(), Vec<MirDiagnostic>> {
         self.check_captures(image, false)?;
+        // A late edit can remove a call or select a different implementation.
+        // Require an actual provider for every surviving arithmetic site.
+        // Residence and spill checks below the edit boundary independently
+        // validate the replacement's own inputs, writes and live values.
+        for r in &image.routines {
+            if self.arithmetic.contains_key(&r.id) && r.blocks.iter().flat_map(|b| &b.ops)
+                .any(|op| matches!(op, MirOp::RuntimeHelper { .. })
+                    && mir::runtime_contracts::helper_invocation(image, op).is_none())
+            {
+                return Err(vec![MirDiagnostic::routine(&r.name, "unverified replacement helper")]);
+            }
+        }
         let mut unused = 0;
         for r in &image.routines {
             let mut available = self.spare.get(&r.id).copied().unwrap_or_default();
@@ -176,7 +188,7 @@ pub(in crate::mir6502) fn assign_with(
             // Callers can rely on a child even when that child has no homes.
             for (id, plan) in requests.arithmetic {
                 if s.published.pending.get(&id).is_some_and(|f| f.arithmetic) {
-                    arithmetic.insert(id, plan);
+                    arithmetic.insert(id, plan.finish());
                 }
             }
         }

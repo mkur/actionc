@@ -210,6 +210,13 @@ pub(in crate::mir6502) fn choose(
         trace.inject_failure("symbolic")?;
         let mut program = prefix.program;
         let spills = if trace.callee_first() {
+            #[cfg(test)]
+            if let Some(tx) = &trace.transaction && tx.fault.get() == Some("stale-helper")
+                && let Some(decl) = program.runtime_helpers.iter_mut().find(|d| d.helper == MirRuntimeHelper::Mul)
+            {
+                tx.fault.set(None);
+                decl.binding = None;
+            }
             assignment.check_captures(&program, true)?;
             for (id, plan) in &assignment.arithmetic {
                 let r = program.routines.iter().find(|r| r.id == *id)

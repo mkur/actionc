@@ -741,5 +741,23 @@ fn standalone_callee_first_arithmetic_descendants() {
         assert!(plan.arithmetic.contains_key(&r.id));
         assert!(r.frame.parameter_homes.is_none());
     }
-    assert!(image.routines[3].frame.parameter_homes.is_some());
+    let keep = &image.routines[3];
+    assert!(keep.frame.parameter_homes.is_some());
+    let slot = keep.frame.resident_bytes()[0].1;
+    let valid = |p: &MirProgram| {
+        preserves_bindings(image, p, &MirPhysicalMemory::default(), 0x3000, &t)
+    };
+    assert!(valid(image));
+    for (byte, allowed) in [(0x68, true), (slot.0, false)] {
+        let mut trial = image.clone();
+        trial.routines[0].blocks[0].ops.insert(0, MirOp::Store {
+            dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(byte))),
+            src: MirValue::ConstU8(0), width: MirWidth::Byte,
+        });
+        assert_eq!(valid(&trial), allowed);
+    }
+    let mut stale = image.clone();
+    stale.runtime_helpers.iter_mut().find(|d| d.helper == MirRuntimeHelper::Mul).unwrap().binding = None;
+    assert!(!valid(&stale));
+    assert!(valid(image));
 }

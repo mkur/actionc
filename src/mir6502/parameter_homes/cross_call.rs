@@ -494,6 +494,7 @@ pub(super) fn walk(
             (s.compile)(s.program,index,plan)?;
             let matches = arithmetic(id).is_some_and(|p| p.matches(s.program, &s.program.routines[index], false));
             if matches {
+                arithmetic(id).unwrap().count(trace);
                 s.published.pending.entry(id).or_default().arithmetic = true;
             } else if plan.is_some() {
                 return Err(vec![MirDiagnostic::routine(&s.program.routines[index].name,
@@ -502,7 +503,13 @@ pub(super) fn walk(
             if let Some(expected) = joint.and_then(|requests| requests.captures.get(&id))
                 && initial::matches_pending(s.program, &s.program.routines[index], expected)
             {
+                trace.count("scheduled_sargs_entries", 1);
                 s.published.pending.entry(id).or_default().capture = true;
+            }
+            if !matches && trace.counting() {
+                let unresolved = s.program.routines[index].blocks.iter().flat_map(|b| &b.ops)
+                    .filter(|op| matches!(op, MirOp::RuntimeHelper { .. })).count();
+                trace.count("scheduled_unmatched_calls", unresolved);
             }
             s.published.publish(s.program,index,trace);
             let r = &s.program.routines[index];

@@ -172,10 +172,9 @@ impl Plan {
     /// actual stores before cleanup can fold producers into these writes.
     pub fn staged(&self, ops: &[MirOp]) -> bool {
         for (i, op) in ops.iter().enumerate() {
-            let MirOp::RuntimeHelper { helper, .. } = op else {
+            let MirOp::RuntimeHelper { args, .. } = op else {
                 continue;
             };
-            let args = helper_args(helper);
             let Some(start) = i.checked_sub(args.len()) else {
                 return false;
             };
@@ -199,6 +198,19 @@ impl Plan {
             }
         }
         true
+    }
+
+    /// Discard operand trees as soon as the one permitted lowering finishes.
+    pub fn finish(mut self) -> Self {
+        self.choices.clear();
+        self.linked = Vec::new();
+        self.sites.retain(|_, call| call.is_some());
+        self
+    }
+
+    pub fn count(&self, trace: &trace::Trace) {
+        trace.count("scheduled_arithmetic_sites", self.sites.len());
+        trace.count("scheduled_arithmetic_calls", self.order.len());
     }
 
     pub fn covers(&self, site: MirSite) -> bool {
