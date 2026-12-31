@@ -12,7 +12,7 @@ pub(super) struct ResultShape {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Check {
     pub source: ResultShape,
-    pub destination: ResultShape,
+    pub destination: Destination,
 }
 
 impl Analyzer {
@@ -52,6 +52,17 @@ impl Analyzer {
             unreachable!()
         };
         let site = ExpressionSite::new(scope, check.span);
+        if self
+            .handler_flow
+            .as_ref()
+            .is_some_and(|flow| flow.reads.is_some())
+        {
+            self.diagnostics.push(Diagnostic::new(
+                *operator,
+                "? inside an ON handler is invalid. Use CASE",
+            ));
+            return self.subject_error(check.span);
+        }
         if !self.options.typed_error_propagation
             || (!statement && !self.variants.checked_bindings.contains(&site))
         {
@@ -70,8 +81,8 @@ impl Analyzer {
             return reject(
                 self,
                 format!(
-                    "? requires exactly OK (zero or one value) and FAILED (one error), found {:?}. Use CASE",
-                    operand.ty
+                    "? requires exactly OK (zero or one value) and FAILED (one error), found {}. Use CASE",
+                    ir::type_summary(&operand.ty)
                 ),
             );
         };
@@ -91,15 +102,37 @@ impl Analyzer {
             .and_then(|id| self.routines_by_symbol.get(&id))
             .and_then(|signature| signature.return_type.as_ref());
         let error = &self.fields[source.error.0].ty;
-        let Some(destination) = result
+        let destination = if let Some(flow) = &self.handler_flow
+            && let Some(handler) = flow.handlers.iter().find(|h| h.ty == *error)
+        {
+            for (id, read) in &handler.required {
+                if flow.pending.contains(id) && !self.variants.checks.contains_key(&site) {
+                    let name = &self.symbols.symbols[id.0].name;
+                    self.diagnostics.push(Diagnostic::new(
+                        *read,
+                        format!("handler may read uninitialized local `{name}`"),
+                    ));
+                    self.diagnostics.push(Diagnostic::new(
+                        *operator,
+                        format!("this check can fail before `{name}` is initialized"),
+                    ));
+                }
+            }
+            Destination::Handler(handler.scope)
+        } else if let Some(target) = result
             .and_then(|ty| self.result_shape(ty))
             .filter(|target| self.fields[target.error.0].ty == *error)
-        else {
+        {
+            Destination::Forward(target)
+        } else {
             return reject(
                 self,
                 format!(
-                    "cannot forward {:?} to routine result {:?}. Use ON or a local CASE",
-                    error, result
+                    "cannot forward {} to routine result {}. Use ON or a local CASE",
+                    ir::type_summary(error),
+                    result
+                        .map(ir::type_summary)
+                        .unwrap_or_else(|| "PROC".into())
                 ),
             );
         };
@@ -120,5 +153,160 @@ impl Analyzer {
             },
             span: check.span,
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Destination {
+    Forward(ResultShape),
+    Handler(ScopeId),
+}
+
+struct Handler {
+    scope: ScopeId,
+    span: Span,
+    ty: ValueType,
+    required: BTreeMap<SymbolId, Span>,
+}
+
+/// Only routines with ON need to track potentially uninitialized locals.
+/// Each handler supplies a set of reads that must be safe at every failure site.
+#[derive(Default)]
+pub(super) struct HandlerFlow {
+    handlers: Vec<Handler>,
+    pub pending: HashSet<SymbolId>,
+    pub reads: Option<BTreeMap<SymbolId, Span>>,
+    pub writing: Option<Span>,
+}
+
+impl Analyzer {
+    pub(super) fn begin_handlers(&mut self, scope: ScopeId, locals: &[Decl]) {
+        let mut flow = HandlerFlow::default();
+        for decl in locals {
+            if let Decl::Var(var) = decl {
+                for entry in &var.entries {
+                    if entry.initializer.is_none()
+                        && let Some(id) = self.symbols.lookup_exact(scope, &entry.name)
+                    {
+                        flow.pending.insert(id);
+                    }
+                }
+            }
+        }
+        self.handler_flow = Some(flow);
+    }
+
+    pub(super) fn analyze_branch(
+        &mut self,
+        scope: ScopeId,
+        body: &[Stmt],
+        context: ControlContext<'_>,
+        pending: &mut HashSet<SymbolId>,
+    ) {
+        let Some(flow) = &self.handler_flow else {
+            return self.analyze_statements(scope, body, context);
+        };
+        let entry = flow.pending.clone();
+        self.analyze_statements(scope, body, context);
+        let outgoing = std::mem::replace(&mut self.handler_flow.as_mut().unwrap().pending, entry);
+        let facts = statement_list_flow_with_cases(body, context.loop_depth, &|span| {
+            self.variants
+                .matches
+                .keys()
+                .any(|s| s.start == span.start && s.end == span.end)
+        });
+        if facts.may_continue {
+            pending.extend(outgoing);
+        }
+    }
+
+    pub(super) fn analyze_handler(
+        &mut self,
+        parent: ScopeId,
+        stmt: &Stmt,
+        context: ControlContext<'_>,
+    ) {
+        let Stmt::Handler {
+            syntax_id,
+            error_type,
+            name,
+            body,
+            span,
+        } = stmt
+        else {
+            unreachable!()
+        };
+        if !self.options.typed_error_propagation {
+            return self.reject_check(*span);
+        }
+        let Some(routine) = self.active_routine_symbol else {
+            self.diagnostics
+                .push(Diagnostic::new(*span, "ON requires a routine"));
+            return;
+        };
+        self.validate_type_ref(parent, error_type, *span);
+        let ty = self.value_type_from_type_ref(parent, error_type);
+        if ty.is_error() {
+            return;
+        }
+        let flow = self.handler_flow.as_ref().expect("routine with handler");
+        if let Some(existing) = flow.handlers.iter().find(|h| h.ty == ty) {
+            self.diagnostics.push(Diagnostic::new(
+                *span,
+                format!("duplicate ON handler for {}", ir::type_summary(&ty)),
+            ));
+            self.diagnostics
+                .push(Diagnostic::new(existing.span, "first ON handler is here"));
+            return;
+        }
+        let scope = self
+            .symbols
+            .add_scope(ScopeKind::LexicalBlock, Some(parent));
+        self.active_lexical_path.push(syntax_id.0);
+        self.lexical_blocks.push(SemanticLexicalBlock {
+            syntax_id: *syntax_id,
+            scope,
+            parent,
+            routine,
+            module: self.active_module,
+            depth: self.active_lexical_path.len(),
+            ordinal: syntax_id.0,
+            span: *span,
+        });
+        if let Some(id) = self.declare(
+            scope,
+            name.clone(),
+            SymbolClass::Var,
+            Some(ty.clone()),
+            *span,
+        ) {
+            self.symbols.symbols[id.0].is_immutable = true;
+        }
+        let flow = self.handler_flow.as_mut().unwrap();
+        flow.reads = Some(BTreeMap::new());
+        let entry = flow.pending.clone();
+        self.analyze_stmt(scope, body, context);
+        let flow = self.handler_flow.as_mut().unwrap();
+        flow.pending = entry;
+        let required = flow.reads.take().unwrap();
+        flow.handlers.push(Handler {
+            scope,
+            span: *span,
+            ty,
+            required,
+        });
+        self.active_lexical_path.pop();
+        let facts = stmt_flow_facts(body, 0, &|s| {
+            self.variants
+                .matches
+                .keys()
+                .any(|site| site.start == s.start && site.end == s.end)
+        });
+        if !facts.always_returns || facts.may_exit_loop {
+            self.diagnostics.push(Diagnostic::new(
+                *span,
+                "every ON handler path must RETURN from this routine",
+            ));
+        }
     }
 }

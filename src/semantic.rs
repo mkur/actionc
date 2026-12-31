@@ -691,6 +691,7 @@ impl Analyzer {
 }
 
 struct Analyzer {
+    handler_flow: Option<propagation::HandlerFlow>,
     data_initializers: HashMap<SymbolId, ir::SemDataInitializer>,
     enums: EnumFacts,
     variants: VariantFacts,
@@ -783,6 +784,7 @@ impl Analyzer {
             options,
             data_initializers: HashMap::new(),
             enums: EnumFacts::default(),
+            handler_flow: None,
             variants: VariantFacts::default(),
             aggregate_kinds: HashMap::new(),
             generics: GenericTypeFacts::default(),
@@ -1682,7 +1684,11 @@ impl Analyzer {
             Ok(None) => {}
         }
         let context = ControlContext::routine(&routine.kind);
+        if routine.body.iter().any(|stmt| matches!(stmt, Stmt::Handler { .. })) {
+            self.begin_handlers(routine_scope, &routine.locals);
+        }
         self.analyze_binding_statements(routine_scope, &routine.body, context);
+        self.handler_flow = None;
         self.validate_routine_return_paths(routine);
         self.active_module = previous_module;
         self.active_routine = previous_routine;
@@ -1691,8 +1697,12 @@ impl Analyzer {
     }
 
     fn analyze_stmt(&mut self, scope: ScopeId, stmt: &Stmt, context: ControlContext<'_>) {
+        // Loop bodies can be skipped or exited before a later assignment.
+        let loop_entry = self.handler_flow.as_ref()
+            .filter(|_| matches!(stmt, Stmt::While { .. } | Stmt::For { .. } | Stmt::DoUntil { .. }))
+            .map(|flow| flow.pending.clone());
         match stmt {
-            Stmt::Handler { span, .. } => self.reject_check(*span),
+            Stmt::Handler { .. } => self.analyze_handler(scope, stmt, context),
             Stmt::Check { expr, .. } => { self.analyze_check(scope, expr, true); }
             Stmt::UseVariant { span, .. } => self.diagnostics.push(Diagnostic::new(*span,
                 if !self.options.algebraic_types.variants { "local USE ALL FROM requires modern variants" }
@@ -1719,7 +1729,20 @@ impl Analyzer {
                 target,
                 value,
                 span,
-            } => self.validate_assignment(scope, target, value, *span),
+            } => {
+                if let Some(flow) = &mut self.handler_flow {
+                    flow.writing = matches!(target.kind, ExprKind::Name(_)).then_some(target.span);
+                }
+                self.validate_assignment(scope, target, value, *span);
+                if let Some(flow) = &mut self.handler_flow {
+                    flow.writing = None;
+                    if let ExprKind::Name(name) = &target.kind
+                        && let Some(symbol) = self.symbols.resolve_action_name(scope, name)
+                    {
+                        flow.pending.remove(&symbol.id);
+                    }
+                }
+            }
             Stmt::CompoundAssign {
                 target,
                 op,
@@ -1871,11 +1894,13 @@ impl Analyzer {
                 else_body,
                 ..
             } => {
+                let mut pending = HashSet::new();
                 for branch in branches {
                     self.validate_condition(scope, &branch.condition);
-                    self.analyze_statements(scope, &branch.body, context);
+                    self.analyze_branch(scope, &branch.body, context, &mut pending);
                 }
-                self.analyze_statements(scope, else_body, context);
+                self.analyze_branch(scope, else_body, context, &mut pending);
+                if let Some(flow) = &mut self.handler_flow { flow.pending = pending; }
             }
             Stmt::While {
                 condition, body, ..
@@ -1903,6 +1928,9 @@ impl Analyzer {
                 self.analyze_statements(scope, body, context.inside_loop());
             }
             Stmt::Exit { .. } | Stmt::Unsupported { .. } | Stmt::RuntimeFault { .. } => {}
+        }
+        if let (Some(flow), Some(entry)) = (&mut self.handler_flow, loop_entry) {
+            flow.pending = entry;
         }
     }
 
@@ -3321,6 +3349,12 @@ impl Analyzer {
     }
 
     fn classify_symbol_subject(&mut self, symbol_id: SymbolId, span: Span) -> subject::SemSubject {
+        if let Some(flow) = &mut self.handler_flow
+            && let Some(reads) = &mut flow.reads
+            && flow.pending.contains(&symbol_id) && flow.writing != Some(span)
+        {
+            reads.entry(symbol_id).or_insert(span);
+        }
         if self.symbols.symbols[symbol_id.0].class == SymbolClass::Const
             && !self.ensure_named_constant(symbol_id, span)
         {

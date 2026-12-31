@@ -47,3 +47,13 @@ fn mir6502_standalone_two_reads() {
         }
     }
 }
+
+#[test]
+fn mir6502_standalone_handlers() {
+    for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
+        let checked = image(Path::new("fixtures/typed-handlers.act"), goal);
+        for (fail, count, seen) in [(0, 3, 1), (1, 1, 42), (2, 2, 42), (3, 3, 41)] {
+            assert_eq!(run(&checked, fail, 3), [count, seen, 0xa5]);
+        }
+    }
+}

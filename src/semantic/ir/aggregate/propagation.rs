@@ -76,7 +76,17 @@ impl IrBuilder<'_> {
             mut preparation,
         } = self.capture_aggregate_value_with_validation(scope, &ty, expr, validation);
         let error = self.canonical_field_place(&place, shape.error);
-        let failure = self.forward_error(scope, facts.destination, error, span);
+        let failure = match facts.destination {
+            crate::semantic::propagation::Destination::Forward(destination) => {
+                self.forward_error(scope, destination, error, span)
+            }
+            crate::semantic::propagation::Destination::Handler(scope) => {
+                let (binding, body) = &self.handlers[&scope];
+                let mut steps = vec![self.snapshot_field(binding.clone(), error, span)];
+                steps.extend_from_slice(body);
+                steps
+            }
+        };
         let arm = |tag: u8, body| SemCaseArm {
             labels: Some(vec![crate::semantic::CaseRange {
                 low: tag.into(),

@@ -128,3 +128,51 @@ fn reversed_and_generic_shapes_preserve_exact_error_identity() {
         "may exit without RETURN",
     );
 }
+
+#[test]
+fn handlers_are_local_typed_and_must_return() {
+    let pre = "TYPE R=VARIANT [OK FAILED [BYTE e]] R result ";
+    verified(&format!(
+        "{pre} TYPE W=VARIANT [OK FAILED [CARD e]] W other PROC Main() ON BYTE(status) RETURN ON CARD(status) RETURN result? other? RETURN"
+    ));
+    verified(&format!(
+        "{pre} BYTE FUNC Test() ON BYTE(e) RETURN(e) result? RETURN(0) PROC Main() RETURN"
+    ));
+    verified(
+        "TYPE E=VARIANT [A B] TYPE R=VARIANT [OK FAILED [E e]] R r1 PROC Main() ON E(err) CASE err OF WHEN E.A THEN RETURN WHEN E.B THEN RETURN ESAC r1? r1? RETURN",
+    );
+    for (body, message) in [
+        ("result? RETURN", "cannot forward Byte"),
+        ("ON BYTE(e) RETURN ON BYTE(f) RETURN RETURN", "duplicate ON"),
+        ("ON BYTE(e) PrintBE(e) RETURN", "every ON"),
+        ("ON BYTE(e) result? RETURN", "inside an ON"),
+        ("ON BYTE(e)\nBEGIN\ne=1 RETURN\nEND\nRETURN", "immutable"),
+        ("ON BYTE(e) RETURN PrintBE(e) RETURN", "undefined symbol"),
+        (
+            "ON BYTE(e)\nBEGIN\nPrintBE(x) RETURN\nEND\nLET x=1 RETURN",
+            "undefined symbol",
+        ),
+    ] {
+        rejected(&format!("{pre} PROC Main() {body}"), message);
+    }
+}
+
+#[test]
+fn handlers_require_initialization_at_each_check() {
+    let pre = "TYPE R=VARIANT [OK FAILED [BYTE e]] R result BYTE FUNC F(BYTE cond) BYTE x ON BYTE(e) RETURN(x) ";
+    let tail = " RETURN(0) PROC Main() RETURN";
+    for body in [
+        "x=1 result?",
+        "IF cond THEN x=1 ELSE x=2 FI result?",
+        "IF cond THEN RETURN(2) ELSE x=1 FI result?",
+    ] {
+        verified(&format!("{pre}{body}{tail}"));
+    }
+    for body in [
+        "result? x=1 result?",
+        "IF cond THEN x=1 FI result?",
+        "WHILE cond DO x=1 OD result?",
+    ] {
+        rejected(&format!("{pre}{body}{tail}"), "uninitialized local");
+    }
+}

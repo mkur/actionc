@@ -2348,7 +2348,7 @@ fn sem_array_origin_from_layout(origin: super::SemanticArrayOrigin) -> SemArrayO
     }
 }
 
-fn type_summary(ty: &ValueType) -> String {
+pub(super) fn type_summary(ty: &ValueType) -> String {
     let base = match &ty.base {
         ValueTypeBase::Fund(fund) => format!("{fund:?}"),
         ValueTypeBase::Enum(identity) => identity.name.clone(),
@@ -2547,6 +2547,7 @@ struct IrBuilder<'a> {
     next_eval_order: u32,
     numeric_defines: HashMap<SymbolId, NumberLiteral>,
     next_private_symbol: usize,
+    handlers: HashMap<ScopeId, (SemLValue, Vec<SemStmt>)>,
     aggregate_locals: Vec<SemDeclaration>,
     // Positive backing facts from declarations already lowered. Absence is
     // unknown, never evidence that a source cannot alias private storage.
@@ -2570,6 +2571,7 @@ impl<'a> IrBuilder<'a> {
             next_eval_order: 0,
             numeric_defines: HashMap::new(),
             next_private_symbol: model.symbols.symbols.len(),
+            handlers: HashMap::new(),
             aggregate_locals: Vec::new(),
             ordinary_value_symbols: HashSet::new(),
             routine_result: None,
@@ -3398,6 +3400,7 @@ impl<'a> IrBuilder<'a> {
             span: routine.span,
             symbol,
         };
+        self.handlers.clear();
         lowered.locals.append(&mut self.aggregate_locals);
         self.routine_result = None;
         lowered
@@ -3499,7 +3502,24 @@ impl<'a> IrBuilder<'a> {
         match stmt {
             Stmt::RuntimeFault { kind, span } => vec![SemStmt::Fault { kind: *kind, span: *span }],
             Stmt::Check { expr, .. } => self.lower_check(scope, expr).0,
-            Stmt::Handler { span, .. } | Stmt::Let { span, .. } | Stmt::UseVariant { span, .. } => vec![SemStmt::Unsupported {
+            Stmt::Handler { syntax_id, name, body, span, .. } => {
+                let child = self.model.lexical_blocks.iter()
+                    .find(|b| b.parent == scope && b.syntax_id == *syntax_id).expect("checked handler").scope;
+                let symbol = self.symbol_ref(child, name, *span).expect("handler binding");
+                let ty = self.sem_type_from_symbol(&symbol);
+                let target = SemLValue {
+                    kind: SemLValueKind::Symbol(symbol.clone()), ty: ty.value.clone(),
+                    access: PlaceAccess::Assignable, is_volatile: false, storage: None, span: *span,
+                };
+                self.aggregate_locals.push(SemDeclaration {
+                    purpose: SemDeclarationPurpose::Storage, symbol, ty, storage: SemDeclarationStorage::Scalar,
+                    initializer: None, static_initializer: None, span: *span, group_span: *span,
+                });
+                let statements = self.lower_stmt(child, body);
+                self.handlers.insert(child, (target, statements));
+                Vec::new()
+            }
+            Stmt::Let { span, .. } | Stmt::UseVariant { span, .. } => vec![SemStmt::Unsupported {
                 span: *span, note: "lexical binding requires semantic statement-list lowering".into(),
             }],
             Stmt::LexicalBlock {

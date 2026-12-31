@@ -154,9 +154,11 @@ impl Analyzer {
         span: Span,
         context: ControlContext<'_>,
     ) {
+        let mut pending = HashSet::new();
         self.analyze_variant_case_arms(scope, ty, arms.iter(), span, |analyzer, index, child| {
-            analyzer.analyze_statements(child, &arms[index].body, context);
+            analyzer.analyze_branch(child, &arms[index].body, context, &mut pending);
         });
+        if let Some(flow) = &mut self.handler_flow { flow.pending = pending; }
     }
 
     /// Statements and values share pattern scopes, guarded usefulness and coverage.

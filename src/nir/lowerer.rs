@@ -1283,7 +1283,14 @@ fn collect_nested_declarations<'a>(
     statements: &'a [SemStmt],
     declarations: &mut Vec<&'a SemDeclaration>,
 ) {
-    crate::semantic::ir::visit_lexical_declarations(statements, &mut |_, declaration| declarations.push(declaration));
+    // Expanding a handler at several checks repeats its code, but all paths
+    // use the same lexical symbols and must share one storage identity.
+    let mut seen = std::collections::HashSet::new();
+    crate::semantic::ir::visit_lexical_declarations(statements, &mut |_, declaration| {
+        if seen.insert(declaration.symbol.id) {
+            declarations.push(declaration);
+        }
+    });
 }
 
 #[derive(Debug, Clone)]

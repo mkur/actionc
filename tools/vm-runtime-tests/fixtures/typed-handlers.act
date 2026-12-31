@@ -1,0 +1,33 @@
+TYPE Status=VARIANT [OK FAILED [BYTE error]]
+BYTE failAt=$0600,reads=$0601,seen=$0602,progress=$0603
+PROC Done=$07F0()
+
+Status FUNC Next()
+  reads==+1
+  IF reads=failAt THEN RETURN(Status.FAILED(40)) FI
+RETURN(Status.OK)
+
+Status FUNC Pair()
+  ON BYTE(e) RETURN(Status.FAILED(e+1))
+  Next()?
+  Next()?
+RETURN(Status.OK)
+
+PROC Catch()
+  ON BYTE(e)
+  BEGIN
+    LET code=e+1
+    seen=code
+    RETURN
+  END
+  Pair()?
+  Next()?
+  seen=1
+RETURN
+
+PROC Main()
+  reads=0 seen=0
+  Catch()
+  progress=$A5
+  Done()
+RETURN
