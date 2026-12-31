@@ -13,11 +13,8 @@ struct AggregateValue {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AggregateValidation {
     BeforeUse,
-    /// Only CASE over a type without inline variant payloads may validate by
-    /// matching valid outer tags and faulting on its final unmatched path.
+    /// Dispatch checks the outer tag. Check nested fields on the selected arm.
     CaseDispatch,
-    /// A checked result validates each active payload in its unguarded arm.
-    CheckedDispatch,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,7 +64,7 @@ impl IrBuilder<'_> {
         &mut self,
         scope: ScopeId,
         selector: &Expr,
-        arms: impl Iterator<Item = &'a CaseArm>,
+        arms: impl Iterator<Item = &'a CaseArm> + Clone,
         span: Span,
         mut body: impl FnMut(&mut Self, usize, SemCaseBindings) -> B,
         fault: B,
@@ -76,12 +73,23 @@ impl IrBuilder<'_> {
             self.model.variants.matches[&super::super::ExpressionSite::new(scope, span)].clone();
         let variant = self.model.variants.types[&facts.owner].clone();
         let ty = ValueType::aggregate(variant.identity.clone());
-        let dispatch_validates = !variant.constructors.iter().any(|constructor| {
+        let nested = variant.constructors.iter().any(|constructor| {
             constructor
                 .fields
                 .iter()
                 .any(|field| self.aggregate_requires_validation(&self.model.fields[field.0].ty))
         });
+        // With one unconditional arm per constructor, no test or user
+        // effect can run between selecting the tag and checking its fields.
+        use super::super::patterns::Pattern;
+        let mut seen = HashSet::new();
+        let check_in_arm = nested
+            && facts.arms.len() == variant.constructors.len()
+            && arms.clone().all(|arm| arm.guard.is_none())
+            && facts.arms.iter().all(|arm| matches!(&arm.pattern,
+                Pattern::Constructor(id, fields) if id.owner == facts.owner
+                    && seen.insert(*id) && fields.iter().all(|p| matches!(p, Pattern::Wild))));
+        let dispatch_validates = !nested || check_in_arm;
         let validation = if dispatch_validates {
             AggregateValidation::CaseDispatch
         } else {
@@ -106,6 +114,10 @@ impl IrBuilder<'_> {
             };
             let mut declarations = Vec::new();
             let mut initialization = Vec::new();
+            if check_in_arm && let Pattern::Constructor(id, _) = &facts.pattern {
+                let constructor = &variant.constructors[usize::from(id.tag) - 1];
+                initialization = self.validate_active_fields(scope, &captured.place, &constructor.fields);
+            }
             let mut tests = Vec::new();
             self.pattern_tests(&captured.place, &facts.pattern, true, &mut tests);
             for (id, path) in facts.bindings {
@@ -693,6 +705,20 @@ impl IrBuilder<'_> {
         preparation
     }
 
+    fn validate_active_fields(
+        &mut self,
+        scope: ScopeId,
+        place: &SemLValue,
+        fields: &[FieldId],
+    ) -> Vec<SemStmt> {
+        let mut checks = Vec::new();
+        for field in fields {
+            let field = self.canonical_field_place(place, *field);
+            checks.extend(self.validate_aggregate_value(scope, &field));
+        }
+        checks
+    }
+
     pub(super) fn validate_aggregate_value(&mut self, scope: ScopeId, place: &SemLValue) -> Vec<SemStmt> {
         if !self.aggregate_requires_validation(&place.ty) {
             return Vec::new();
@@ -727,11 +753,7 @@ impl IrBuilder<'_> {
             }
             for constructor in variant.constructors.into_iter().filter(|_| nested) {
                 assert_ne!(constructor.id.tag, 0);
-                let mut body = Vec::new();
-                for field in constructor.fields {
-                    let field = self.canonical_field_place(place, field);
-                    body.extend(self.validate_aggregate_value(scope, &field));
-                }
+                let body = self.validate_active_fields(scope, place, &constructor.fields);
                 arms.push(SemCaseArm {
                     guard: None,
                     tests: Vec::new(),

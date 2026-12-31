@@ -170,3 +170,56 @@ fn aggregate_call_selector_is_evaluated_once_and_only_its_final_check_is_deferre
         );
     }
 }
+
+#[test]
+fn exhaustive_nested_dispatch_checks_only_the_selected_payload_once() {
+    for target in TARGETS {
+        for (prefix, one, two) in [("", "out=1", "out=2"), ("out=", "1", "2")] {
+            let (semir, raw) = lower(
+                &format!(
+                    "TYPE Inner=VARIANT [OFF ON] TYPE Container=[Inner ARRAY entries(2)] \
+                     TYPE Value=VARIANT [NONE SOME [Container value]] BYTE out,calls \
+                     Value FUNC Get() calls==+1 RETURN(Value.NONE) PROC Main()\n\
+                     {prefix}CASE Get() OF\nWHEN Value.SOME(_) THEN\n{one}\n\
+                     WHEN Value.NONE THEN\n{two}\nESAC\nRETURN"
+                ),
+                target,
+            );
+            if prefix.is_empty() {
+                let dispatches = cases(&semir);
+                assert_eq!(dispatches.len(), 1);
+                let arms = dispatches[0];
+                assert_eq!(arms.len(), 3);
+                assert!(matches!(&arms[2].body[..], [SemStmt::Fault { .. }]));
+            }
+            let main = raw.routines.last().unwrap();
+            let ops = || main.blocks.iter().flat_map(|b| &b.ops);
+            assert_eq!(
+                ops()
+                    .filter(|op| matches!(
+                        op,
+                        NirOp::Call {
+                            callee: NirCallee::User { .. },
+                            ..
+                        }
+                    ))
+                    .count(),
+                1
+            );
+            // One unmatched fault for the outer dispatch, then one per
+            // active array element (or one shared by a validation loop).
+            let faults = ops()
+                .filter(|op| {
+                    matches!(
+                        op,
+                        NirOp::Call {
+                            callee: NirCallee::Fault(_),
+                            ..
+                        }
+                    )
+                })
+                .count();
+            assert!((2..=3).contains(&faults), "{faults} faults");
+        }
+    }
+}

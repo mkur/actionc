@@ -270,3 +270,45 @@ fn mir6502_standalone_scalar_join_preserves_pending_index_and_handler() {
         assert_eq!(sp, other);
     }
 }
+
+fn checked_output(source: &str, fault: Option<u8>) -> Vec<u8> {
+    let source = support::Source::new(source);
+    let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(Runtime::Standalone)
+        .with_origin(0x3000)
+        .with_initial_error_handler_exits(false);
+    let image = compile_file(&source.0, &options).unwrap();
+    variants::execute(image.object_bytes(), Runtime::Standalone, fault)
+}
+
+#[test]
+fn mir6502_standalone_nested_case_checks_even_ignored_active_elements() {
+    for (prefix, one, two) in [("", "out=1", "out=2"), ("out=", "1", "2")] {
+        for (outer, inner, expected) in [
+            (0, 1, None),
+            (3, 1, None),
+            (2, 0, None),
+            (2, 3, None),
+            (1, 0, Some(2)),
+            (2, 1, Some(1)),
+        ] {
+            let bytes = checked_output(
+                &format!(
+                    "TYPE Inner=VARIANT [OFF ON] TYPE Container=[Inner ARRAY entries(2)]
+                 TYPE Value=VARIANT [NONE SOME [Container value]]
+                 Value item BYTE out=$0600 BYTE POINTER raw
+                 PROC Main()
+                   raw=BYTE POINTER(@item) raw(0)={outer} raw(1)=2 raw(2)={inner}
+                   out=41
+                   {prefix}CASE item OF
+                   WHEN Value.SOME(_) THEN {one}
+                   WHEN Value.NONE THEN {two}
+                   ESAC
+                   DO OD RETURN"
+                ),
+                expected.is_none().then_some(105),
+            );
+            assert_eq!(bytes[0], expected.unwrap_or(41));
+        }
+    }
+}

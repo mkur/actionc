@@ -69,17 +69,14 @@ impl IrBuilder<'_> {
             scope,
             &ty,
             expr,
-            AggregateValidation::CheckedDispatch,
+            AggregateValidation::CaseDispatch,
         );
         // Each checked arm identifies exactly one constructor. Its own
         // payload must be valid before a binding, return or handler runs.
         let success = shape.value.map(|id| self.canonical_field_place(&place, id));
-        let validate_success = success
-            .as_ref()
-            .map(|value| self.validate_aggregate_value(scope, value))
-            .unwrap_or_default();
+        let validate_success = self.validate_active_fields(scope, &place, shape.value.as_slice());
         let error = self.canonical_field_place(&place, shape.error);
-        let mut validate_failure = self.validate_aggregate_value(scope, &error);
+        let mut validate_failure = self.validate_active_fields(scope, &place, &[shape.error]);
         let failure = match facts.destination {
             crate::semantic::propagation::Destination::Forward(destination) => {
                 self.forward_error(scope, destination, error, span)
