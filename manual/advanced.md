@@ -29,6 +29,8 @@ in a drawing program.
 [**17. Generic types**](chapters/17-generics.md)\
 Return an index only on success. Distinguish a missing score
 from a [read error](chapters/17-generics.md#combining-two-questions).
+Use [`?` and `ON`](chapters/17-generics.md#returning-early-on-a-failed-read)
+to return early when a read fails.
 
 ## Programs in several files
 

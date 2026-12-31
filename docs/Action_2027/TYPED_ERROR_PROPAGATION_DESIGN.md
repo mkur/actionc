@@ -1,8 +1,9 @@
 # Typed error propagation with `?` and `ON`
 
-**Design proposal for modern Action!** The first implementation targets
-Atari MIR6502. The compiler does not yet accept these constructs. See the
-[implementation plan](TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md).
+**Implemented for modern Atari MIR6502.** See the
+[language reference](../tutorials/VARIANTS.md#returning-early-with-a-checked-result),
+[implementation plan](TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md)
+and [standalone measurements](TYPED_ERROR_PROPAGATION_RESULTS.md).
 
 - `?` checks one result. On `OK(value)` it yields the value. On
   `FAILED(error)` it returns early from the current routine.
@@ -22,9 +23,9 @@ FI
 ```
 
 The same conversion appears after reading the header. With typed reads,
-the two operations could share one decision about what a failed read
-means. `ReadExact`, `SkipExact` and `NextByte` are [proposed CIO
-adapters](#proposed-cio-adapters). `ValidHeader` and `SupportedFormat`
+the two operations can share one decision about what a failed read
+means. `ReadExact`, `SkipExact` and `NextByte` are [CIO adapters](#cio-adapters).
+`ValidHeader` and `SupportedFormat`
 stand for the two existing checks on the header.
 
 ```text
@@ -95,7 +96,7 @@ and EOF immediately after `03`, the result is
 
 ## Which values accept `?`
 
-For the first version, use a small convention on ordinary
+Use the following convention on ordinary
 [variants](../tutorials/VARIANTS.md). The operand's concrete type must
 have exactly two alternatives named `OK` and `FAILED`. Resolve names
 case-insensitively within that type. Declaration order, tag numbers,
@@ -197,7 +198,7 @@ RETURN
 ```
 
 A handler cannot resume the failed expression or `EXIT` its enclosing
-loop. For the first version, reject nested `ON` declarations and `?`
+loop. The compiler rejects nested `ON` declarations and `?`
 inside a handler. If reporting can itself fail, inspect that result with
 `CASE`. Ordinary coverage and guard rules apply.
 
@@ -273,7 +274,7 @@ continue the surrounding expression with that value. Preserve the
   address evaluation. Do not perform the pending assignment or publish a
   partially constructed value. There is no rollback or automatic cleanup.
 
-## Proposed CIO adapters
+## CIO adapters
 
 [ATARI.CIO](../../embedded/modules/atari/cio.act) currently returns a
 `BYTE` success flag from `ReadByte`, `ReadBytes` and `SkipBytes`. The
@@ -281,7 +282,7 @@ failure reason lives in the reader. `CIO.SkipBytes(@input,extra)?` would
 therefore be a type error. The compiler cannot infer which object to
 inspect from a flag.
 
-These proposed additions to `ATARI.CIO` use existing Action! syntax.
+These additions to `ATARI.CIO` use existing Action! syntax.
 They capture the reason immediately, keep the current entry points and
 reuse the caller's buffer.
 
@@ -337,9 +338,9 @@ that prefix and the reader position as they are.
   during inlining.
 - **NIR.** Lower to existing typed temporaries, validation, branches,
   blocks and returns. Each payload read must be dominated by its tag
-  check. Multiple failure sites can pass their captured values to a
-  common block. No source names, handler lookup or new executable
-  operation should reach the backend.
+  check. SemIR expands each resolved handler at its failure sites.
+  Lexical storage retains a single identity across those sites. NIR
+  needs no executable handler lookup or new operation.
 - **Code generation.** MIR6502 owns result placement, register use and
   branch selection. Programs built with the classic backend can continue
   to use explicit `CASE` and `RETURN`.
@@ -350,7 +351,9 @@ that prefix and the reader position as they are.
 
 ## What the typed reads cost on the 6502
 
-A temporary experiment at `447639b6` used the
+For the implemented feature, see the [matched comparisons](TYPED_ERROR_PROPAGATION_RESULTS.md).
+
+An earlier experiment at `447639b6` used the
 [high-level viewer](../../samples/graphics/koala/high-level.act) with the
 adapters above. Every proposed check was written out as a `CASE` statement
 with an early `RETURN`. All builds used `--runtime standalone`. The VM
@@ -399,7 +402,7 @@ syntax in library examples.
    MIR6502 execution with the explicit match.
 3. Exercise the [CIO tests](../../tools/vm-runtime-tests/tests/cio.rs)
    and [Koala tests](../../tools/vm-runtime-tests/tests/koala.rs) with
-   the proposed forms on standalone MIR6502 at `-O2` and `-Os`.
+   the checked forms on standalone MIR6502 at `-O2` and `-Os`.
    Cover EOF with data, a split extended length, truncated
    input, a bad run, a device error and closing the channel exactly once.
    Check that a close error cannot replace an earlier decode failure.

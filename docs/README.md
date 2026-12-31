@@ -473,8 +473,9 @@ crowding the active reference set.
 - [Variants and pattern matching](tutorials/VARIANTS.md) - constructors, immutable
   snapshots, generic records/variants, nested patterns, guards and fixed arenas.
 - [Typed error propagation](Action_2027/TYPED_ERROR_PROPAGATION_DESIGN.md) -
-  proposed postfix `?` and routine-scoped `ON` handlers, with CIO and Koala examples.
+  postfix `?` and routine-scoped `ON` handlers for modern Atari MIR6502.
   - [MIR6502 implementation plan](Action_2027/TYPED_ERROR_PROPAGATION_IMPLEMENTATION_PLAN.md)
+  - [Standalone CIO and Koala measurements](Action_2027/TYPED_ERROR_PROPAGATION_RESULTS.md)
 - [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - active fields,
   unspecified inactive bytes, checked transfers and overlap faults.
 - [Untagged unions](tutorials/UNIONS.md) - overlapping typed storage, snapshots,

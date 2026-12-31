@@ -7,6 +7,8 @@ use actionc_vm::{
 use std::path::Path;
 #[path = "support/io_modes.rs"]
 mod io_modes;
+#[path = "support/typed_koala.rs"]
+mod typed_koala;
 
 // Leave space for the program's uninitialized arrays after the XEX.
 // The bitmap and its guard bytes still fit below the cartridge at $A000.
@@ -31,6 +33,32 @@ fn viewer(source: &str, options: &CompileOptions) -> CompiledProgram {
 }
 
 fn run(program: &CompiledProgram, file: Option<&[u8]>) -> (Vec<u8>, String) {
+    let observed = simulate(
+        program,
+        file,
+        &[],
+        (file == Some(ISLAND)).then_some("ISLAND.PIC"),
+    );
+    (observed.bitmap, observed.message)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Picture {
+    bitmap: Vec<u8>,
+    message: String,
+    requests: Vec<(u8, u16, Option<u8>, Option<u16>)>,
+}
+
+fn observe(program: &CompiledProgram, file: Option<&[u8]>, failures: &[(u8, u8)]) -> Picture {
+    simulate(program, file, failures, None)
+}
+
+fn simulate(
+    program: &CompiledProgram,
+    file: Option<&[u8]>,
+    failures: &[(u8, u8)],
+    label: Option<&str>,
+) -> Picture {
     let mut vm = CompilerVm::default();
     vm.load_bundled_altirra_os().unwrap();
     let profile = match program.runtime() {
@@ -51,20 +79,43 @@ fn run(program: &CompiledProgram, file: Option<&[u8]>) -> (Vec<u8>, String) {
     ram.write(CH_KEY_CODE, 0x0c);
     ram.write(SCREEN - 1, 0x5a);
     ram.write(SCREEN + SIZE as u16, 0xa5);
+    // Observe the palette write even if Graphics(0) later resets the colors.
+    vm.bus_mut().add_watchpoint(0x02c4);
+    let mut injected = 0;
+    let mut seen = 0;
     // Vertical runs in KOALA still visit each row individually.
     for _ in 0..3_000_000 {
         vm.step_cpu().unwrap();
+        let calls = vm.bus().cio_observations();
+        if injected < failures.len() && calls.len() != seen {
+            seen = calls.len();
+            let call = calls.back().unwrap();
+            let (command, status) = failures[injected];
+            if call.channel == Some(2) && call.command == command {
+                // CIOV has completed the real transfer or close. Override only
+                // the returned status in Y before the driver can observe it.
+                assert!(call.handled);
+                let resume = call.return_pc;
+                assert_eq!(vm.cpu().registers().pc, resume);
+                vm.bus_mut().ram_mut().map(0x0b80, &[0xa0, status]).unwrap();
+                vm.set_pc(0x0b80);
+                vm.step_cpu().unwrap();
+                vm.set_pc(resume);
+                injected += 1;
+            }
+        }
         if vm.bus().ram().read(CH_KEY_CODE) == 0xff {
             break;
         }
     }
-    if file == Some(ISLAND) {
+    if let Some(label) = label {
         eprintln!(
-            "ISLAND.PIC: {} bytes, {} cycles",
+            "{label}: {} bytes, {} cycles",
             program.object_bytes().len(),
             vm.cpu().cycles()
         );
     }
+    assert_eq!(injected, failures.len());
     let mem = vm.bus().ram();
     assert_eq!(mem.read(CH_KEY_CODE), 0xff, "did not reach WaitForKey");
     assert_eq!(mem.read(0x0350), 0x0f);
@@ -93,7 +144,23 @@ fn run(program: &CompiledProgram, file: Option<&[u8]>) -> (Vec<u8>, String) {
         }
     }
     let bitmap = (0..SIZE).map(|i| mem.read(SCREEN + i as u16)).collect();
-    (bitmap, message)
+    if !message.is_empty() {
+        assert!(
+            !vm.bus().events().iter().any(|e| e.address == 0x02c4
+                && e.access == actionc_vm::BusAccess::Write
+                && e.value == COLORS[0]),
+            "installed palette on failure"
+        );
+    }
+    let requests = calls
+        .iter()
+        .map(|o| (o.command, o.length, o.result_y, o.bytes_read))
+        .collect();
+    Picture {
+        bitmap,
+        message,
+        requests,
+    }
 }
 
 #[test]

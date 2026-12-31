@@ -11,7 +11,11 @@ struct Project(PathBuf);
 
 impl Project {
     fn write(program: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("actionc-manual-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "actionc-manual-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         std::fs::create_dir(&dir).unwrap();
         let project = Self(dir);
         if let Some(files) = program.strip_prefix("; File ") {
@@ -74,8 +78,12 @@ fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &
     let source = project.0.join("main.act");
     let input = atascii_lines(input);
     let expected = atascii_lines(output);
+    let mir_only = program.starts_with("; MIR6502\n");
     for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+            if mir_only && (mode != CompileMode::Mir6502 || runtime != Runtime::Standalone) {
+                continue;
+            }
             let case = format!("{label} {mode:?} {runtime:?}");
             let compiled = compile_file(
                 &source,
@@ -165,6 +173,16 @@ fn listings(markdown: &str) -> impl Iterator<Item = (&str, String, String)> {
 
 #[test]
 fn modern_listings_print_the_documented_results() {
+    check_listings(false);
+}
+
+#[test]
+fn checked_listing_mir6502_standalone() {
+    check_listings(true);
+}
+
+fn check_listings(mir_only: bool) {
+    let mut checked = 0;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manual = root.join("manual");
     let mut files = vec![manual.join("guide.md"), manual.join("contents.md")];
@@ -187,16 +205,26 @@ fn modern_listings_print_the_documented_results() {
         let text = std::fs::read_to_string(&file)
             .unwrap()
             .replace("\r\n", "\n");
-        let programs: Vec<_> = listings(&text).collect();
-        assert!(!programs.is_empty(), "missing listing in {name}");
-        for (index, (program, input, output)) in programs.into_iter().enumerate() {
-            check_program(
-                &root,
-                &format!("{name} listing {}", index + 1),
-                program,
-                &input,
-                &output,
-            );
+        let inputs =
+            std::iter::once(text.clone()).chain(mir_only.then(|| text.replace('\n', "\r\n")));
+        for input_text in inputs {
+            let normalized = input_text.replace("\r\n", "\n");
+            let programs: Vec<_> = listings(&normalized).collect();
+            assert!(!programs.is_empty(), "missing listing in {name}");
+            for (index, (program, input, output)) in programs.into_iter().enumerate() {
+                if program.starts_with("; MIR6502\n") != mir_only {
+                    continue;
+                }
+                check_program(
+                    &root,
+                    &format!("{name} listing {}", index + 1),
+                    program,
+                    &input,
+                    &output,
+                );
+                checked += 1;
+            }
         }
     }
+    assert!(checked > 0);
 }

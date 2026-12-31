@@ -3,12 +3,12 @@
 This plan implements the [`?` and `ON` design](TYPED_ERROR_PROPAGATION_DESIGN.md).
 The starting revision is `92b37f28`. It includes the CIO reader, both Koala
 viewers and the [explicit checksum](../../tools/vm-runtime-tests/fixtures/io-result.act).
-The syntax and typed reader adapters are still proposals.
+All eight slices are implemented. The [qualification report](TYPED_ERROR_PROPAGATION_RESULTS.md) covers the typed adapters and the unchanged viewers.
 
 **Scope.** Deliver the feature for modern Atari MIR6502. Use standalone
 execution for local validation. Runtime selection remains independent of
 language support. Keep the existing CIO entry points and both viewers
-usable without the proposed syntax.
+usable without the new syntax.
 
 **First executable milestone.** Read two bytes into a word. Use
 `LET high=Next()?` followed by `LET low=Next()?`. A failure of the first
@@ -205,7 +205,7 @@ contract and retain the [NIR boundary](../NIR_TARGET_SHAPE.md).
 
 ### 7. Add the typed CIO adapters
 
-- Add the proposed `ReadStatus`, `ReadValue<T>`, `NextByte`, `ReadExact`
+- Add `ReadStatus`, `ReadValue<T>`, `NextByte`, `ReadExact`
   and `SkipExact` to [ATARI.CIO](../../embedded/modules/atari/cio.act).
   Retain the existing flag API and the three-way `BGet` and `ReadBlock`
   results. Capture the reader's error immediately. Test the adapters

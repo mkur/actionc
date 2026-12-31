@@ -175,6 +175,93 @@ without a disk. Read `Result<Option<CARD>,BYTE>` from the inside
 out. A successful search carries an `Option<CARD>`. An error
 carries a `BYTE`. The error arm never looks for an index.
 
+## Returning early on a failed read
+
+Suppose a score occupies two bytes in a file, high byte first. If the
+first read fails, there’s no reason to try the second. Modern Action!
+on Atari MIR6502 lets you put a question mark after each read.
+
+In this example the two bytes are in memory. Change the number of bytes
+available to try a short file without using a disk.
+
+### **Listing 17–4.** Read a score
+
+```action
+; MIR6502
+MODULE SCORES
+USE SYS
+
+TYPE Read<T>=VARIANT [OK [T value] FAILED [BYTE code]]
+BYTE left
+
+Read<BYTE> FUNC Next()
+  IF left=0 THEN RETURN(Read<BYTE>.FAILED(1)) FI
+  left==-1
+  IF left THEN RETURN(Read<BYTE>.OK(1)) FI
+RETURN(Read<BYTE>.OK(44))
+
+Read<CARD> FUNC Score()
+  LET high=Next()?
+  LET low=Next()?
+RETURN(Read<CARD>.OK((CARD(high) LSH 8)%low))
+
+PROC Show(BYTE available)
+  ON BYTE(code)
+    BEGIN
+      SYS.Print("READ ERROR ")
+      SYS.PrintBE(code)
+      RETURN
+    END
+
+  left=available
+  SYS.PrintCE(Score()?)
+RETURN
+
+PROC Main()
+  Show(2)
+  Show(1)
+  SYS.PrintE("DONE")
+RETURN
+ENDMODULE
+```
+
+```output
+300
+READ ERROR 1
+DONE
+```
+
+On the first call, `Next()?` gives `high` the value 1 and `low` the
+value 44. The score is 256 + 44. On the second call, only one byte is
+available. The second `Next()?` returns a failure from `Score`.
+Both result types carry a `BYTE` error, so the compiler can pass the
+code along even though the score is a `CARD`.
+
+The question mark in `Show` delivers that code to `ON BYTE(code)`.
+The call to `PrintCE` never takes place. The handler prints the code
+and returns from `Show`. The caller goes on to print `DONE`.
+
+Use exactly two alternatives named `OK` and `FAILED`. Listing 17–3
+uses `ERROR`, so it still needs its explicit `CASE`. Give `FAILED`
+one field. Give `OK` one field for an expression or no fields for a
+statement such as `CIO.SkipExact(@input,extra)?`.
+
+Put each `ON` after the routine’s declarations and any initial
+`USE ALL FROM` lines. It controls one statement. Use `BEGIN` and
+`END` on their own lines to group several statements. A handler
+must return on every path. Its error value is a private copy. You
+can read it but cannot assign to it or take its address.
+
+A matching handler takes priority over passing the error along.
+Without one, a function needs a result with the same error type.
+A procedure always needs a handler for a checked failure. If you want
+to retry, or another operation can fail inside a handler, use `CASE`.
+
+An early return leaves earlier work in place. If you opened a file,
+keep its result in a local variable, close the file and then inspect
+the result. The [Koala reader](../../samples/graphics/koala/koala.act)
+does this in `LoadPIC` so that even a bad picture gets its file closed.
+
 ## Links between values
 
 An inline field must have a finite size. A tree node cannot contain
