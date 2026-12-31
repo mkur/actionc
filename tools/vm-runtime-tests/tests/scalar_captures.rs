@@ -2,7 +2,7 @@
 use actionc::{
     codegen,
     compiler::Runtime,
-    mir6502::{self, Mir6502Config},
+    mir6502::Mir6502Config,
 };
 use actionc_vm::{CompilerVm, VmRunHooks};
 fn root() -> std::path::PathBuf {
@@ -14,6 +14,9 @@ mod machine;
 #[allow(dead_code)]
 #[path = "support/fixed_point.rs"]
 mod support;
+#[path = "support/pass_images.rs"]
+mod pass_images;
+use pass_images::compile_config;
 struct NoHooks;
 impl VmRunHooks for NoHooks {
     type Error = String;
@@ -41,46 +44,13 @@ fn compile_options(
     across_calls: bool,
     origin: u16,
 ) -> codegen::CodegenOutput {
-    let mut config = capture_config(optimized);
+    let mut config = pass_images::preset(optimized);
     config.enable_argument_capture_forwarding = arguments;
     config.enable_pattern_binding_forwarding = bindings;
     config.enable_scalar_capture_call_elision = across_calls;
-    compile_config(source, runtime, optimized, config, origin)
+    compile_config(source, runtime, optimized, &config, origin)
 }
 
-fn capture_config(optimized: bool) -> Mir6502Config {
-    if optimized {
-        Mir6502Config::optimized()
-    } else {
-        Mir6502Config::default()
-    }
-}
-
-fn compile_config(
-    source: &str,
-    runtime: Runtime,
-    optimized: bool,
-    config: Mir6502Config,
-    origin: u16,
-) -> codegen::CodegenOutput {
-    let file = support::Source::new(source);
-    let loaded = actionc::includes::load_program_with_expanded_source(&file.0).unwrap();
-    let model = actionc::semantic::analyze_with_options(
-        &loaded.program,
-        actionc::semantic::SemanticOptions::modern(),
-    )
-    .unwrap();
-    let raw = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(
-        &loaded.program,
-        &model,
-    ));
-    let nir = if optimized {
-        actionc::nir::optimize_program(&raw).unwrap()
-    } else {
-        raw
-    };
-    mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, runtime).unwrap()
-}
 fn storage(output: &codegen::CodegenOutput, name: &str) -> u16 {
     output
         .map
@@ -292,7 +262,7 @@ fn check_argument_captures_keep_order_when_later_arguments_change_the_source(run
                         enable_parameter_home_selection: false,
                         ..Mir6502Config::optimized()
                     };
-                    compile_config(source, runtime, true, config, 0x3000)
+                    compile_config(source, runtime, true, &config, 0x3000)
                         .bytes
                         .len()
                 };
@@ -462,54 +432,21 @@ fn argument_captures_preserve_static_frame_reentry_behavior() {
     }
 }
 
-// Isolate pointer elision with the same placement trials on both sides.
-// Also execute the standalone default, which plans captures before lowering.
-fn pointer_images(
-    source: &str,
-    runtime: Runtime,
-    optimized: bool,
-    origin: u16,
-) -> (
-    codegen::CodegenOutput,
-    codegen::CodegenOutput,
-    Option<codegen::CodegenOutput>,
-) {
-    let mut config = capture_config(optimized);
-    let scheduled = (optimized && runtime == Runtime::Standalone)
-        .then(|| compile_config(source, runtime, optimized, config.clone(), origin));
-    if scheduled.is_some() {
-        config.enable_placement_consolidation = false;
-    }
-    config.enable_scalar_capture_pointer_elision = true;
-    let after = compile_config(source, runtime, optimized, config.clone(), origin);
-    config.enable_scalar_capture_pointer_elision = false;
-    let before = compile_config(source, runtime, optimized, config, origin);
-    (before, after, scheduled)
-}
-
 #[test]
 fn bounded_pointer_calls_preserve_reads_writes_results_and_neighboring_bytes() {
     let source = "TYPE Data=[BYTE n BYTE b]\nData result\nBYTE first,second\nPROC Put(BYTE ARRAY p)\np(0)=first\np(1)=second\nRETURN\nData FUNC Make(BYTE ARRAY p)\nData item\nitem.n=p(0)\nitem.b=p(1)\nRETURN(item)\nPROC Run()\nBYTE ARRAY local(4)\nlocal(2)=165\nlocal(3)=90\nPut(local)\nresult=Make(local)\nRETURN\nPROC Main()\nRETURN\n";
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for (optimized, origin) in [(false, 0x3000), (true, 0x32F0)] {
-            let (before, after, scheduled) = pointer_images(source, runtime, optimized, origin);
+            let images = pass_images::compare(source, runtime, optimized, origin, |config| {
+                config.enable_scalar_capture_pointer_elision = false;
+            });
             assert!(
-                after.bytes.len() < before.bytes.len(),
+                images.after.bytes.len() < images.before.bytes.len(),
                 "{runtime:?}, optimized={optimized}: {} -> {}",
-                before.bytes.len(),
-                after.bytes.len()
+                images.before.bytes.len(),
+                images.after.bytes.len()
             );
-            let (_, crlf, scheduled_crlf) =
-                pointer_images(&source.replace('\n', "\r\n"), runtime, optimized, origin);
-            assert_eq!(
-                codegen::format_load_file(&after),
-                codegen::format_load_file(&crlf)
-            );
-            assert_eq!(
-                scheduled.as_ref().map(codegen::format_load_file),
-                scheduled_crlf.as_ref().map(codegen::format_load_file)
-            );
-            for output in [before, after].into_iter().chain(scheduled) {
+            for output in images.outputs() {
                 let mut vm = load(&output, runtime);
                 for (first, second) in [(0, 255), (128, 127), (255, 0), (17, 29), (0, 0)] {
                     vm.bus_mut()
@@ -546,12 +483,14 @@ fn bounded_scalar_results_preserve_numeric_capture_bytes() {
     let source = "TYPE Data=[CARD n BYTE b]\nData result\nCARD number\nBYTE ARRAY buffer(2)\nBYTE FUNC Peek()\nBYTE POINTER p\np=buffer\nRETURN(p^)\nData FUNC Make(CARD n)\nData item\nitem.n=n\nitem.b=Peek()\nRETURN(item)\nPROC Run()\nresult=Make(number)\nRETURN\nPROC Main()\nRETURN\n";
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for (optimized, origin) in [(false, 0x3000), (true, 0x32F0)] {
-            let (before, after, scheduled) = pointer_images(source, runtime, optimized, origin);
-            assert!(after.bytes.len() <= before.bytes.len());
+            let images = pass_images::compare(source, runtime, optimized, origin, |config| {
+                config.enable_scalar_capture_pointer_elision = false;
+            });
+            assert!(images.after.bytes.len() <= images.before.bytes.len());
             if optimized {
-                assert!(after.bytes.len() < before.bytes.len());
+                assert!(images.after.bytes.len() < images.before.bytes.len());
             }
-            for output in [before, after].into_iter().chain(scheduled) {
+            for output in images.outputs() {
                 let mut vm = load(&output, runtime);
                 for (number, byte) in [
                     (0u16, 255),
