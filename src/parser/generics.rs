@@ -6,8 +6,18 @@ pub(super) fn application_end(tokens: &[Token], start: usize) -> Option<usize> {
         return None;
     }
     let mut depth = 0usize;
+    let mut parentheses = 0usize;
     for (index, token) in tokens.iter().enumerate().skip(start) {
         match token.kind {
+            TokenKind::LParen => {
+                parentheses += 1;
+                if parentheses > 64 {
+                    return None;
+                }
+            }
+            TokenKind::RParen if parentheses > 0 => parentheses -= 1,
+            TokenKind::Eof => return None,
+            _ if parentheses > 0 => {}
             TokenKind::Lt => {
                 depth += 1;
                 if depth > 64 {
@@ -24,8 +34,6 @@ pub(super) fn application_end(tokens: &[Token], start: usize) -> Option<usize> {
             | TokenKind::Number(_)
             | TokenKind::Dot
             | TokenKind::Comma
-            | TokenKind::LParen
-            | TokenKind::RParen
             | TokenKind::Keyword(
                 Keyword::Byte
                 | Keyword::Char
@@ -164,7 +172,14 @@ impl Parser<'_> {
         // Syntax nesting is independently bounded before semantic instantiation.
         loop {
             let start = self.peek().span.start;
-            if matches!(self.peek().kind, TokenKind::Number(_)) {
+            if self.eat(TokenKind::LParen) {
+                let expr = self.collect_expr_until(Stop::return_expr());
+                self.expect(TokenKind::RParen);
+                arguments.push(GenericArgument {
+                    kind: GenericArgumentKind::Constant(Box::new(expr)),
+                    span: Span::new(start, self.previous_end()),
+                });
+            } else if matches!(self.peek().kind, TokenKind::Number(_)) {
                 let token = self.bump();
                 let expr = self.build_value_expr(vec![token.clone()], token.span);
                 arguments.push(GenericArgument {

@@ -330,6 +330,13 @@ impl Analyzer {
                             self.validate_template_type(scope, parameters, ty, argument.span)
                         }
                         (GenericArgumentKind::Constant(_), true) => {}
+                        (
+                            GenericArgumentKind::Type(TypeRef {
+                                base: TypeBase::Named(_),
+                                pointer: false,
+                            }),
+                            true,
+                        ) => {}
                         _ => self.diagnostics.push(Diagnostic::new(
                             argument.span,
                             "wrong generic argument kind",
@@ -379,23 +386,36 @@ impl Analyzer {
         for (param, arg) in params.iter().zip(args) {
             let span = arg.span;
             if let Some(fund) = param.constant {
-                let GenericArgumentKind::Constant(expr) = &arg.kind else {
-                    self.diagnostics.push(Diagnostic::new(
-                        span,
-                        "expected a constant integer argument",
-                    ));
-                    return None;
-                };
-                let expression = self.lower_expr(scope, expr);
-                let value = match self.evaluate_const_expr(&expression) {
-                    Ok(v) if expression.ty.as_enum().is_none() => exact_const_value(v),
-                    Ok(_) => {
-                        self.diagnostics
-                            .push(Diagnostic::new(span, "expected an integer constant"));
-                        return None;
+                let value = match &arg.kind {
+                    GenericArgumentKind::Constant(expr) => {
+                        let expression = self.lower_expr(scope, expr);
+                        self.evaluate_const_expr(&expression).and_then(|v| {
+                            if expression.ty.as_enum().is_some() {
+                                Err("expected an integer constant".into())
+                            } else {
+                                Ok(v)
+                            }
+                        })
                     }
-                    Err(e) => {
-                        self.diagnostics.push(Diagnostic::new(span, e));
+                    GenericArgumentKind::Type(TypeRef {
+                        base: TypeBase::Named(name),
+                        pointer: false,
+                    }) => {
+                        let id = self.resolve_qualified_symbol(scope, name, span)?;
+                        if !self.ensure_named_constant(id, span) {
+                            return None;
+                        }
+                        self.constants
+                            .get(&id)
+                            .copied()
+                            .ok_or_else(|| format!("expected an integer constant, found `{name}`"))
+                    }
+                    _ => Err("expected a constant integer argument".into()),
+                };
+                let value = match value {
+                    Ok(c) => exact_const_value(c),
+                    Err(message) => {
+                        self.diagnostics.push(Diagnostic::new(span, message));
                         return None;
                     }
                 };

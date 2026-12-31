@@ -30,3 +30,12 @@ fn concrete_stack_control() {
 fn mixed_capacity_stacks() {
     check_stacks("capacity.act");
 }
+
+#[atari_test::case]
+fn grid_dimensions_use_checked_products() {
+    let bytes = support::execute(
+        Path::new("../../fixtures/runtime/generics/grid.act"),
+        OptimizationGoal::Balanced,
+    );
+    assert_eq!(&bytes[..4], &[0xc0, 3, 42, 99]);
+}

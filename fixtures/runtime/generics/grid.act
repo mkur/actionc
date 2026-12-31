@@ -1,0 +1,13 @@
+TYPE Grid<T,CONST BYTE W,CONST BYTE H>=[T ARRAY cells(H,W)]
+Grid<BYTE,40,24> screen=$8000
+CARD extent=$600
+BYTE last=$602,guard=$603,after=$83C0
+PROC Done=$07F0()
+PROC Main()
+  after=99
+  extent=SIZEOF(Grid<BYTE,40,24>)
+  screen.cells(23,39)=42
+  last=screen.cells(23,39)
+  guard=after
+  Done()
+RETURN
