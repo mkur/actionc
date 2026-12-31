@@ -25,11 +25,15 @@ fn mask(byte: u8) -> u16 {
 }
 
 impl Assignment {
-    fn capacity(p: &MirProgram, pool: &Pool) -> BTreeMap<RoutineId, u16> {
-        let reserved = pool.slots().fold(0, |m, b| m | mask(b));
+    fn capacity(p: &MirProgram, source: &[MirFixedZpSlot], fpp_callers: &BTreeSet<RoutineId>) -> BTreeMap<RoutineId, u16> {
+        let reserved = source.iter().fold(0, |m, slot| m | mask(slot.0));
         p.routines
             .iter()
             .map(|r| {
+                // The FPP workspace covers the whole E0..EF scratch window.
+                if fpp_callers.contains(&r.id) {
+                    return (r.id, 0);
+                }
                 let used = r
                     .frame
                     .fixed_zero_page
@@ -226,7 +230,7 @@ pub(in crate::mir6502) fn assign_with(
         captures,
         arithmetic,
         promoted: Default::default(),
-        spare: Assignment::capacity(p, pool),
+        spare: Assignment::capacity(p, source, &pool.fpp_callers),
     })
 }
 

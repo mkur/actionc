@@ -225,3 +225,116 @@ fn standalone_callee_first_kalscope_preserves_locals_across_split_table_writes()
         }
     }
 }
+
+#[test]
+fn standalone_callee_first_fpp_workspace_preserves_independent_observers() {
+    let n = mir::selection::transaction_tests::source(
+        "BYTE pinned=$E1 PROC Work() RETURN PROC Main() Work() pinned=3 RETURN",
+    );
+    let mut p = mir::lower_program(&n).unwrap();
+    let trace = scheduled(Trace::disabled());
+    p.routines[0].blocks[0]
+        .ops
+        .push(MirAtariFppService::Multiply.call());
+    let pool = Pool::shared(&p, &trace);
+    let reserved = pool.scratch.as_ref().unwrap();
+    assert!(pool.fpp_callers.contains(&p.routines[0].id));
+    assert!(reserved.contains(&MirFixedZpSlot(0xe1)));
+    assert!(!reserved.contains(&MirFixedZpSlot(0xe4)));
+    assert!(MirAtariFppService::workspace().all(|b| pool.contains(b)));
+    assert!(
+        Pool::shared(&p, &Trace::disabled())
+            .scratch
+            .unwrap()
+            .contains(&MirFixedZpSlot(0xe4))
+    );
+
+    // The final check must still see calls or operands removed by cleanup.
+    let mut output = p.clone();
+    output.routines[0].blocks[0].ops.pop();
+    let mut memory = mir::analysis::record_bases::MirPhysicalMemory::default();
+    memory.protect_source_storage(Some(vec![]));
+    let slot = MirZpSlot(0);
+    let alloc = MirZpAllocation {
+        slot,
+        start: MirFixedZpSlot(0xe4),
+        size: 1,
+    };
+    output.routines[1].frame.virtual_zero_page.push(slot);
+    output.routines[1]
+        .frame
+        .zero_page_allocations
+        .push(alloc.clone());
+    physical::verify_initial(&p, &output, &memory, true).unwrap();
+    assert!(physical::verify_initial(&p, &output, &memory, false).is_err());
+    let mut same_routine = output.clone();
+    same_routine.routines[0].frame.virtual_zero_page.push(slot);
+    same_routine.routines[0]
+        .frame
+        .zero_page_allocations
+        .push(alloc);
+    assert!(physical::verify_initial(&p, &same_routine, &memory, true).is_err());
+
+    let mut explicit = p.clone();
+    explicit.routines[0].blocks[0].ops.push(MirOp::Load {
+        dst: MirDef::Reg(MirReg::A),
+        src: MirAddr::Direct(MirMem::Absolute(0xe4)),
+        width: MirWidth::Byte,
+    });
+    let Some(MirOp::Call { effects, .. }) = p.routines[0].blocks[0].ops.last_mut() else {
+        unreachable!()
+    };
+    effects.memory_writes = MirMemoryEffect::None;
+    // The altered call still reads the workspace but no longer matches the contract.
+    for retained in [&explicit, &p] {
+        let pool = Pool::shared(retained, &trace);
+        assert!(pool.scratch.unwrap().contains(&MirFixedZpSlot(0xe4)));
+        assert!(physical::verify_initial(retained, &output, &memory, true).is_err());
+    }
+}
+
+#[test]
+fn standalone_callee_first_fpp_keeps_integer_spills_in_zero_page() {
+    use crate::{compiler::linked, includes::load_compilation, linker, semantic};
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("samples/benchmarks/suite-nongraphics.act");
+    let loaded = load_compilation(&path, &Default::default()).unwrap();
+    let model =
+        semantic::analyze_compilation_with_options(&loaded, semantic::SemanticOptions::modern())
+            .unwrap();
+    let sem = semantic::ir::lower_compilation(&loaded, &model);
+    let (sem, mut plan) =
+        linker::select_semir_with_plan(&sem, linker::SemLinkPolicy::EntryReachable).unwrap();
+    let (_, n) = linked::prepare(&sem, &mut plan, true).unwrap();
+    let config = Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
+    let session = Mir6502Trace::default();
+    let trace = scheduled(session.context());
+    let out = mir::run_request(&n, 0x2000, &config, Runtime::Standalone, &trace).unwrap();
+    let work = &session.manifest()["work"];
+    assert_eq!(work["zp_program_scans"], 1);
+    assert_eq!(work["materializations"], 1);
+    assert_eq!(work["zp_verified_images"], 1);
+    let capture = trace.transaction.as_ref().unwrap().homes.as_ref().unwrap();
+    let (_, _, pool) = capture.input.get().unwrap();
+    assert_eq!(pool.fpp_callers.len(), 3);
+    let image = capture.final_program.get().unwrap();
+    let mut placements = Vec::new();
+    for r in &image.routines {
+        let mut bytes: Vec<_> = zero_page::scratch_bytes(r).collect();
+        if !bytes.is_empty() {
+            assert!(!pool.fpp_callers.contains(&r.id));
+            bytes.sort_unstable();
+            placements.push(bytes);
+        }
+    }
+    placements.sort();
+    assert_eq!(
+        placements,
+        [vec![0xeb, 0xee], vec![0xeb, 0xee], vec![0xeb, 0xee, 0xef]]
+    );
+    assert!(crate::codegen::format_load_file(&out).len() <= 4476);
+}

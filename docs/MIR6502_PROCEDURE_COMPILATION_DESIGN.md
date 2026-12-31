@@ -209,6 +209,16 @@ interrupt constraints. An unresolved observation still excludes any
 choice requiring complete coverage. An uncompiled caller's explicit
 use already counts here.
 
+For local spills, the scheduled allocator records which routines make
+[canonical Atari floating-point calls](../src/mir6502/ir.rs#L1521-L1524).
+Each such routine reserves the entire `$D4–$FF` workspace, including
+between calls. Other routines can use otherwise free bytes in `$E0–$EF`
+under the usual spill lifetime rules. The scan records explicit accesses
+independently, even when they overlap the workspace. Named homes and
+cross-call spill placement retain the program-wide exclusion. The
+[final check](../src/mir6502/parameter_homes/physical.rs#L172-L211)
+accounts for floating-point calls in both the retained and emitted bodies.
+
 Collect each routine's mandatory scratch requirements and any constraints
 shared with callers, including fixed argument lanes. Leave private homes
 and spill locations open. The planner needs enough information to provide

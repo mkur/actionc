@@ -129,7 +129,7 @@ impl Frozen {
             }
         }
         inventory::check_installation(chosen, &image.program, trace)?;
-        physical::verify_initial(source, &image.program, &image.memory)?;
+        physical::verify_initial(source, &image.program, &image.memory, trace.callee_first())?;
         if !homes.is_empty() {
             let observations = physical::resolve_sources(&[
                 (source, &image.memory),

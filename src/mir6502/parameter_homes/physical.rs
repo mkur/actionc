@@ -65,9 +65,11 @@ fn pool_overlap(ranges: &[(u16, u16)]) -> BTreeSet<u8> {
 
 /// Reserve every known operand, even in a routine unrelated to the borrower.
 /// A missing decode still disqualifies homes that need a complete inventory.
-pub(super) fn observed_zero_page(p: &MirProgram, trace: &Trace) -> (BTreeSet<u8>, Option<UnresolvedObservation>) {
+pub(super) fn observed_zero_page(
+    p: &MirProgram, trace: &Trace, fpp_callers: Option<&mut BTreeSet<RoutineId>>,
+) -> (BTreeSet<u8>, Option<UnresolvedObservation>) {
     let mut ranges = buffer_ranges(p, None);
-    let missing = collect_non_buffer_ranges(p, None, false, Some(trace), &mut ranges).err();
+    let missing = collect_non_buffer_ranges(p, None, false, Some(trace), &mut ranges, fpp_callers).err();
     (pool_overlap(&ranges), missing)
 }
 
@@ -168,10 +170,11 @@ pub(in crate::mir6502) fn verify(
 // Only this image assigns addresses. Retained operations may have gone away
 // during cleanup, so resolve both views in the same complete inventory.
 pub(super) fn verify_initial(
-    retained: &MirProgram, output: &MirProgram, memory: &MirPhysicalMemory,
+    retained: &MirProgram, output: &MirProgram, memory: &MirPhysicalMemory, scheduled: bool,
 ) -> Result<(), Vec<MirDiagnostic>> {
     let sources = [(retained, memory), (output, memory)];
-    let ranges = named_observations(&sources)?;
+    let mut fpp_callers = BTreeSet::new();
+    let mut ranges = collect_named_observations(&sources, scheduled.then_some(&mut fpp_callers))?;
     let inventory = memory.source_storage().ok_or_else(|| error("missing chosen storage inventory"))?;
     let addresses = sources.map(|(p, _)| ObjectAddressControl::for_home_placement(p));
     for r in &output.routines {
@@ -184,10 +187,17 @@ pub(super) fn verify_initial(
             }
         }
         for byte in zero_page::scratch_bytes(r) {
+            if fpp_callers.contains(&r.id) && MirAtariFppService::workspace().any(|b| b == byte) {
+                return Err(error("scratch overlaps the routine's floating-point workspace"));
+            }
             if ranges.iter().any(|&(start, n)| u16::from(byte).wrapping_sub(start) < n) {
                 return Err(error("scratch overlaps an explicit access"));
             }
         }
+    }
+    // Named homes retain the entire workspace exclusion, even outside FPP callers.
+    if !fpp_callers.is_empty() {
+        ranges.push((MirAtariFppService::WORKSPACE_START, MirAtariFppService::WORKSPACE_SIZE));
     }
     for object in inventory {
         if matches!(object.binding,
@@ -393,10 +403,17 @@ fn check_selected(
 pub(in crate::mir6502) fn named_observations(
     sources: &[(&MirProgram, &MirPhysicalMemory)],
 ) -> Result<Vec<(u16, u16)>, Vec<MirDiagnostic>> {
+    collect_named_observations(sources, None)
+}
+
+fn collect_named_observations(
+    sources: &[(&MirProgram, &MirPhysicalMemory)], mut fpp_callers: Option<&mut BTreeSet<RoutineId>>,
+) -> Result<Vec<(u16, u16)>, Vec<MirDiagnostic>> {
     let mut ranges = Vec::new();
     for &(p, memory) in sources {
         ranges.extend(buffer_ranges(p, Some(memory)));
-        ranges.extend(named_ranges(p, memory)?);
+        collect_non_buffer_ranges(p, Some(memory), false, Some(&Trace::disabled()), &mut ranges,
+            fpp_callers.as_deref_mut()).map_err(UnresolvedObservation::diagnostics)?;
     }
     Ok(ranges)
 }
@@ -465,13 +482,14 @@ fn named_ranges(p: &MirProgram, memory: &MirPhysicalMemory) -> Result<Vec<(u16, 
 
 fn non_buffer_ranges(p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool, homes: Option<&Trace>) -> Result<Vec<(u16, u16)>, UnresolvedObservation> {
     let mut out = Vec::new();
-    collect_non_buffer_ranges(p, memory, site_checked, homes, &mut out)?;
+    collect_non_buffer_ranges(p, memory, site_checked, homes, &mut out, None)?;
     Ok(out)
 }
 
 fn collect_non_buffer_ranges(
     p: &MirProgram, memory: Option<&MirPhysicalMemory>, site_checked: bool,
     homes: Option<&Trace>, out: &mut Vec<(u16, u16)>,
+    mut fpp_callers: Option<&mut BTreeSet<RoutineId>>,
 ) -> Result<(), UnresolvedObservation> {
     use crate::mir6502::analysis::sites::MirSite;
     use crate::mir6502::runtime_contracts::{buffers, library, library_invocation};
@@ -492,10 +510,19 @@ fn collect_non_buffer_ranges(
                 || library::reviewed_native_decimal(op))
             .then(|| buffers::argument_values(p, r)).flatten();
         for b in &r.blocks {
-            for (direct, memory) in b.ops.iter().map(|op| {
+            for (direct, memory) in b.ops.iter().filter_map(|op| {
+                // A canonical FPP call has only implicit workspace operands.
+                // Separate it before merging ranges so an explicit access to
+                // the same address still excludes that byte everywhere.
+                if let Some(callers) = &mut fpp_callers
+                    && MirAtariFppService::from_canonical_call(op).is_some()
+                {
+                    callers.insert(r.id);
+                    return None;
+                }
                 let direct = !matches!(op, MirOp::MachineBlock { .. } | MirOp::Call { .. }
                     | MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. } | MirOp::Barrier { .. });
-                (direct, classify_op(op).memory)
+                Some((direct, classify_op(op).memory))
             }).chain(std::iter::once((false, classify_terminator(&b.terminator).memory))) {
                 for range in memory.direct_reads.iter().chain(&memory.direct_writes) {
                     if !(site_checked && direct && matches!(range.base, MirMem::Absolute(_))) && let Some(a) = numeric_base(p, &range.base) {
@@ -709,7 +736,7 @@ mod tests {
                 let p = materialize_program_with_origin_and_runtime(
                     lower_program(&nir).unwrap(), &Mir6502Config::optimized(), 0x3000, runtime,
                 ).unwrap();
-                let (named, missing) = observed_zero_page(&p, &Trace::disabled());
+                let (named, missing) = observed_zero_page(&p, &Trace::disabled(), None);
                 assert!(missing.is_none());
                 let found: Vec<_> = (0xa0..0xa4).filter(|x| named.contains(x)).collect();
                 assert_eq!(found, expected, "{runtime:?} {calls}");
@@ -839,7 +866,7 @@ mod tests {
             memory.protect_source_storage(Some(address.into_iter().map(|address| SourceStorage {
                 object: SourceObject::Global(id), binding: None, offset: 0, address, bytes: 16,
             }).collect()));
-            verify_initial(&input, &output, &memory)
+            verify_initial(&input, &output, &memory, true)
         };
         assert!(check_at(None, MirWidth::Byte).unwrap_err()[0].message.contains("indexed layout"));
         check_at(Some(0x4000), MirWidth::Word).unwrap();
@@ -859,7 +886,7 @@ mod tests {
         };
         memory.protect_source_storage(Some(vec![fixed, resident]));
         assert!(verify_buffer_addresses(&memory, None, &[(0xe4, 2)]).is_err());
-        assert!(verify_initial(&retained, &output, &memory).is_err());
+        assert!(verify_initial(&retained, &output, &memory, true).is_err());
     }
 
     #[test]

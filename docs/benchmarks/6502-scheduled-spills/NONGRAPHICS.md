@@ -1,14 +1,13 @@
-# Why the non-graphics suite grows by 49 bytes under `-Os`
+# Why the non-graphics suite grew by 49 bytes under `-Os`
 
 31 December 2026 · `ab3e08a6` · Standalone MIR6502 · Origin `$2000`
 · [Image hashes and compiler work](nongraphics.csv)
 
-**The scheduled allocator reserves the Atari floating-point workspace
-for the entire program.** That costs 43 bytes in three integer routines.
+**The scheduled allocator now recovers 43 of the 49 bytes.** The original
+build reserved the Atari floating-point workspace for the entire program.
 The remaining six bytes come from reserving `$A2` for two wide calls.
 In an isolated compiler copy, changing both decisions reproduced the
-default compiler's 4,470-byte XEX exactly. The scheduled build normally
-emits 4,519 bytes. All experiments stayed outside the compiler source tree.
+default compiler's 4,470-byte XEX exactly.
 
 ## Where the 43 bytes go
 
@@ -29,17 +28,17 @@ Each of the 36 instructions gains one operand byte in absolute mode.
 The listings show 18 `LDA`, 15 `STA`, two `STX` and one `ADC`.
 Each spill also needs one byte of storage. All seven qualify for
 [block-local remapping](../../../src/mir6502/materialize/spills.rs#L1662-L1738).
-The scheduled compiler reaches that pass with **zero free bytes** in
+The original scheduled compiler reached that pass with **zero free bytes** in
 each routine. The later cross-call spill pass has no role in this loss.
 
-## Why those three addresses disappear
+## Why those three addresses disappeared
 
 The [default scratch inventory](../../../src/mir6502/materialize/zp.rs#L643-L647)
-starts from declarations and persistent storage. The [scheduled pool](../../../src/mir6502/parameter_homes/zero_page.rs#L18-L34)
-also includes [numeric observations](../../../src/mir6502/parameter_homes/physical.rs#L495-L524).
-That scan combines explicit accesses with the read and write regions of
-calls. After it converts those regions to a set of bytes, it can no
-longer distinguish a caller's workspace from a fixed source address.
+starts from declarations and persistent storage. The [scheduled pool](../../../src/mir6502/parameter_homes/zero_page.rs#L18-L49)
+also includes [numeric observations](../../../src/mir6502/parameter_homes/physical.rs#L512-L552).
+The original scan combined explicit accesses with the read and write
+regions of calls. Converting those regions to a single set of bytes
+lost the distinction between a caller's workspace and a fixed address.
 
 I traced every observation covering `$EB`, `$EE` or `$EF` in the initial
 inventory. All came from 14 canonical Atari floating-point package (FPP)
@@ -110,18 +109,24 @@ for build in default scheduled; do
 done
 ```
 
-## Recommended first change
+## Implemented workspace change
 
-Keep the distinction between permanent exclusions and canonical FPP
-workspace during the existing scan. Use one consistent scratch view for
-[selection](../../../src/mir6502/materialize.rs#L1709-L1719),
-[frozen capacity](../../../src/mir6502/parameter_homes/initial/ordered.rs#L28-L42)
-and [final checking](../../../src/mir6502/parameter_homes/physical.rs#L170-L205).
-Limit reuse to eligible local spills. Preserve the full workspace in FPP
-routines and across calls that can use it. Explicit, aliased or opaque
-accesses still need their existing protections. Never subtract `$D4–$FF`
-from a merged set of reservations.
+The [shared scan](../../../src/mir6502/parameter_homes/zero_page.rs#L18-L49)
+records canonical FPP callers separately from permanent exclusions.
+Local scratch [selection](../../../src/mir6502/materialize.rs#L1709-L1719),
+[frozen capacity](../../../src/mir6502/parameter_homes/initial/ordered.rs#L28-L47)
+and [final checking](../../../src/mir6502/parameter_homes/physical.rs#L172-L211)
+preserve the workspace in those callers. Named homes and cross-call spills
+keep their existing global reservation. Wide-call setup is unchanged.
 
-Target **4,476 bytes, seven restored placements, one materialization and
-zero fallbacks**. Handle the two `$A2` cases separately by deriving the
-staging bytes from the same argument setup that lowering will emit.
+| Standalone non-graphics suite | Before | After | Saved |
+|---|---:|---:|---:|
+| `-Os` | 4,519 | 4,476 | 43 |
+| `-O2` | 4,709 | 4,662 | 47 |
+
+Both builds visited 49 routines with one program scan, one materialization
+and zero fallbacks. The `-Os` image matches the `scratch-through-verification`
+[probe hash](nongraphics.csv) and recovers all seven placements. The
+other 31 standalone `-Os` images were byte-identical to their pre-fix
+controls. The [VM regression](../../../tools/vm-runtime-tests/tests/cross_call_homes.rs)
+checks integer values around an actual FPP multiplication under both presets.

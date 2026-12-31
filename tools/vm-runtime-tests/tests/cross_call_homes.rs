@@ -1552,6 +1552,48 @@ fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
 }
 
 #[test]
+fn standalone_local_spills_share_the_fpp_workspace_between_calls() {
+    use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
+    #[allow(dead_code)]
+    #[path = "support/tn_symbols.rs"]
+    mod symbols;
+
+    // The first addition can use $E0/$E1. The second shift's result
+    // must survive Compute loading the second REAL operand into FR1.
+    let source = support::Source::new(
+        "REAL left=$700,right=$706,product=$70C
+         CARD a=$900,b=$902,first=$904,last=$906
+         CARD FUNC Compute() product=left*right RETURN(5)
+         PROC Main()
+           first=(a RSH 3)+b
+           last=(b RSH 3)+Compute()
+         RETURN",
+    );
+    for goal in [OptimizationGoal::Size, OptimizationGoal::Balanced] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(Runtime::Standalone)
+            .with_origin(0x3000)
+            .with_optimization_goal(goal);
+        let compiled = compile_file(&source.0, &options).unwrap();
+        let entry = symbols::routine_address(&compiled.source_listing(), "Main");
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_bundled_altirra_os().unwrap();
+        vm.load_atari_object_for_execution(profile, compiled.object_bytes()).unwrap();
+        for (a, b) in [(0x1289u16, 0x80f7u16), (0xfffe, 0xffff)] {
+            let ram = vm.bus_mut().ram_mut();
+            ram.map(0x700, &[0x40, 2, 0, 0, 0, 0]).unwrap();
+            ram.map(0x706, &[0x40, 3, 0, 0, 0, 0]).unwrap();
+            ram.map(0x900, &a.to_le_bytes()).unwrap();
+            ram.map(0x902, &b.to_le_bytes()).unwrap();
+            vm = machine::call(vm, &mut NoHooks, entry, &[]);
+            assert_eq!(machine::bytes(&vm, 0x70c, 6), [0x40, 6, 0, 0, 0, 0]);
+            assert_eq!(machine::bytes(&vm, 0x904, 2), (a >> 3).wrapping_add(b).to_le_bytes());
+            assert_eq!(machine::bytes(&vm, 0x906, 2), ((b >> 3) + 5).to_le_bytes());
+        }
+    }
+}
+
+#[test]
 fn standalone_block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
     check_block_local_spill_values_survive_a_callee_that_overwrites_the_pool(Runtime::Standalone);
 }

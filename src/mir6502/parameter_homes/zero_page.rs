@@ -7,28 +7,43 @@ pub(super) use contenders::allocate;
 
 /// One immutable starting pool for the whole placement proposal. Each routine
 /// gets a copy so unrelated callees can reuse the same physical bytes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::mir6502) struct Pool {
     reserved: [u64; 4],
-    // Only the initial allocation policy shares these reservations with scratch.
+    // Local scratch excludes the FPP workspace only in its direct callers.
     pub(in crate::mir6502) scratch: Option<Vec<MirFixedZpSlot>>,
+    pub(super) fpp_callers: BTreeSet<RoutineId>,
     pub(super) missing: Option<physical::UnresolvedObservation>,
 }
 
 impl Pool {
     pub(super) fn collect(input: &MirProgram, trace: &crate::mir6502::trace::Trace) -> Self {
-        trace.count("zp_program_scans", 1);
-        let (observed, missing) = physical::observed_zero_page(input, trace);
-        let mut pool = Self { reserved: [0; 4], missing, scratch: None };
-        for byte in input.declared_zero_page().into_iter().chain(observed).chain(persistent::slots(input)) {
-            pool.reserve(byte);
-        }
-        pool
+        Self::scan(input, trace, false)
     }
 
     pub(in crate::mir6502) fn shared(input: &MirProgram, trace: &crate::mir6502::trace::Trace) -> Self {
-        let mut pool = Self::collect(input, trace);
-        pool.scratch = Some(pool.slots().map(MirFixedZpSlot).collect());
+        Self::scan(input, trace, true)
+    }
+
+    fn scan(input: &MirProgram, trace: &crate::mir6502::trace::Trace, shared: bool) -> Self {
+        trace.count("zp_program_scans", 1);
+        let mut pool = Self::default();
+        let callers = (shared && trace.callee_first()).then_some(&mut pool.fpp_callers);
+        let (observed, missing) = physical::observed_zero_page(input, trace, callers);
+        pool.missing = missing;
+        for byte in input.declared_zero_page().into_iter().chain(observed).chain(persistent::slots(input)) {
+            pool.reserve(byte);
+        }
+        // The local allocator also excludes each routine's fixed call effects.
+        // Keep the full reservation for named homes and cross-call spills.
+        if shared {
+            pool.scratch = Some(pool.slots().map(MirFixedZpSlot).collect());
+        }
+        if !pool.fpp_callers.is_empty() {
+            for byte in MirAtariFppService::workspace() {
+                pool.reserve(byte);
+            }
+        }
         pool
     }
 
@@ -47,7 +62,7 @@ impl Pool {
     // With lifetime allocation explicitly disabled, the reference selector
     // defers cross-routine numeric conflicts to the two-layout check.
     pub(super) fn routine_only(input: &MirProgram, routine: &MirRoutine) -> Self {
-        let mut pool = Self { reserved: [0; 4], missing: None, scratch: None };
+        let mut pool = Self::default();
         for byte in source_zero_page(input, routine).into_iter().chain(persistent::slots(input)) {
             pool.reserve(byte);
         }
@@ -74,7 +89,7 @@ impl Pool {
 #[test]
 fn standalone_program_pool_all_byte_positions() {
     for b in 0..=u8::MAX {
-        let mut pool = Pool { reserved: [0; 4], missing: None, scratch: None };
+        let mut pool = Pool::default();
         pool.reserve(b);
         pool.reserve(b);
         assert!(pool.slots().eq([b]));
