@@ -211,7 +211,7 @@ pub(super) fn walk(
         joint.unwrap().calls.components.iter().flatten().copied().collect()
     } else { chains.as_ref().map(|c| c.order.clone())
         .unwrap_or_else(|| candidates.iter().map(|(_, r, _)| r.id).collect()) };
-    let mut candidates: BTreeMap<_, _> = candidates.into_iter().map(|c| (c.1.id, c)).collect();
+    let candidates: BTreeMap<_, _> = candidates.into_iter().map(|c| (c.1.id, c)).collect();
     let mut planned = resumed_captures(selected);
     if pool.scratch.is_some() {
         // Seed even ineligible vertices before propagating their descendants.
@@ -234,14 +234,14 @@ pub(super) fn walk(
     });
     let mut proposal = None;
     let scheduled = schedule.is_some();
-    let mut choose = |id, short: bool, facts: &mut ResidenceCalls<'_>, planned: &mut BTreeMap<RoutineId,BTreeSet<u8>>| -> Option<(usize,MirRoutine)> {
+    let choose = |id, short: bool, facts: &mut ResidenceCalls<'_>, planned: &mut BTreeMap<RoutineId,BTreeSet<u8>>| -> Option<(usize,MirRoutine)> {
         let fixed = facts.fixed_storage();
         // Propagate through inline/otherwise ineligible middle routines too.
         if let Some(chains) = &chains {
             let inherited = chains.inherited(id, &planned);
             planned.entry(id).or_default().extend(inherited);
         }
-        let (index, routine, calls) = candidates.remove(&id)?;
+        let &(index, routine, ref calls) = candidates.get(&id)?;
         let logical = if lifetimes {
             Some(logical::LogicalHomes::new(routine)?)
         } else { None };
@@ -476,6 +476,11 @@ pub(super) fn walk(
     let indices = scheduled.then(|| input.routines.iter().enumerate()
         .map(|(i,r)|(r.id,i)).collect::<BTreeMap<_,_>>());
     for id in order {
+        if let Some(s) = &mut schedule && candidates.contains_key(&id) {
+            for &callee in &joint.unwrap().calls.callees[&id] {
+                s.published.require(s.program, callee, trace);
+            }
+        }
         let direct = indices.as_ref().is_some_and(|indices|
             direct::eligible(&addresses, &input.routines[indices[&id]]));
         let choice = match &schedule {
@@ -523,8 +528,8 @@ pub(super) fn walk(
                     .filter(|op| matches!(op, MirOp::RuntimeHelper { .. })).count();
                 trace.count("scheduled_unmatched_calls", unresolved);
             }
-            let remaining_spills = s.published.publish(s.program,index,trace);
             let r = &s.program.routines[index];
+            let remaining_spills = s.published.queue(r, index, trace);
             let bytes = planned.entry(id).or_default();
             // The scheduled body has real scratch locations and a finalized
             // capture. Add those to inherited bytes, never subtract from a
@@ -545,6 +550,9 @@ pub(super) fn walk(
                 }));
             }
         }
+    }
+    if let Some(s) = schedule {
+        s.published.finish(s.program, trace);
     }
     // A dedicated home would change the program-wide reservations after
     // scratch was assigned. Keep existing persistent storage on this path.

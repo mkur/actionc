@@ -28,7 +28,8 @@ fn publish(p: &MirProgram, matched: bool, fuse: bool) -> MirKnownCalleeSummaries
     let mut known = MirKnownCalleeSummaries::scheduled(p, 0x3000);
     known.pending.entry(p.routines[0].id).or_default().capture = matched;
     for r in &p.routines {
-        known.publish_scheduled(p, r, fuse, &Trace::disabled());
+        let plan = crate::mir6502::materialize::branch_storage::plan(r, fuse);
+        known.publish_scheduled(p, r, fuse, &Trace::disabled(), &plan);
     }
     known
 }

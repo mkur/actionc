@@ -171,3 +171,57 @@ fn standalone_callee_first_literal_capture_keeps_other_frames_eligible() {
     assert_eq!(homes.len(), 1);
     assert_ne!(homes[0].1, MirFixedZpSlot(0xe0));
 }
+
+#[test]
+fn standalone_callee_first_kalscope_preserves_locals_across_split_table_writes() {
+    use crate::codegen::CodegenSymbolScope;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("samples/toolkit/modern/KALSCOPE.DEM");
+    let source = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let cfg = Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        default_error_vector: true,
+        ..Mir6502Config::optimized()
+    };
+    // A different index for the high lane breaks the proof for both pixel
+    // routines. Neither can then preserve a private word in their caller.
+    let mismatched = source.replace("yLocH(i)=high", "yLocH(low)=high");
+    assert_ne!(source, mismatched);
+    for (text, paired) in [(&source, true), (&mismatched, false)] {
+        let n = mir::selection::transaction_tests::source(text);
+        let session = Mir6502Trace::default();
+        let trace = scheduled(session.context());
+        let out = mir::run_request(&n, 0x5000, &cfg, Runtime::Standalone, &trace).unwrap();
+        let work = &session.manifest()["work"];
+        assert_eq!(work["zp_verified_images"], 1);
+        assert_eq!(work["materializations"], 1);
+        let capture = trace.transaction.as_ref().unwrap().homes.as_ref().unwrap();
+        let routines = capture.input.get().unwrap().0.routines.len();
+        assert_eq!(work["callee_first_visits"], routines);
+        assert_eq!(work["callee_first_publications"], routines);
+        let in_zp = |routine: &str, name: &str| {
+            let scope = CodegenSymbolScope::Routine(routine.into());
+            let slot = out
+                .map
+                .storage_symbols
+                .iter()
+                .find(|slot| slot.scope == scope && slot.name == name)
+                .unwrap_or_else(|| panic!("missing {routine}.{name}"));
+            u32::from(slot.address) + u32::from(slot.size) <= 256
+        };
+        assert_eq!(in_zp("Kal3", "i"), paired);
+        if paired {
+            for (routine, name) in [
+                ("InitGr8", "i"),
+                ("InitGr8", "j"),
+                ("InitGr8", "dl"),
+                ("GetParam", "resultC"),
+                ("Kal3", "init"),
+                ("Kal3", "c"),
+                ("Kal3", "s"),
+            ] {
+                assert!(in_zp(routine, name), "{routine}.{name}");
+            }
+        }
+    }
+}

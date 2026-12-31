@@ -239,11 +239,21 @@ driver performs the following work.
    A spill live across a call obeys the same exclusions as a named value.
    If optional scratch cannot fit, use an ordinary spill or a legal
    alternative within the reservation.
-3. **Finish and publish.** Complete local cleanup and spill remapping.
-   Check the selected body, derive its [caller-visible effects](#what-a-procedure-publishes)
-   and retain the body and interface together. The next caller reads
-   those facts directly. Even a routine with no private homes must
-   propagate the effects of its callees.
+3. **Reserve spills and publish effects.** Record the body's spill
+   requirement immediately so callers reserve enough space. The
+   [scheduled analysis](../src/mir6502/selection/interface/compiled.rs)
+   computes [caller-visible effects](#what-a-procedure-publishes) when
+   the first caller with storage candidates needs them. It visits
+   dependencies first, including routines with no private homes, and
+   completes any remaining summaries at the end of the walk.
+
+This timing gives independent producers of shared data a chance to
+finish lowering. For example, a drawing routine can fetch the low and
+high bytes of a screen address from [separate tables](../src/mir6502/analysis/known_callees/native_writes/split_tables.rs).
+Before loop cleanup, the producer may reload the same zero-page index
+before each store. An ordinary table store cannot change that index.
+If the producer is still unavailable or the indexes differ, the caller
+must assume the indirect write can reach its private bytes.
 
 Include calls introduced during lowering. [LLVM-MOS adds library calls
 found in machine instructions to its graph](https://github.com/llvm-mos/llvm-mos/blob/5421e27274f30e0ec55924a832133dc0df6bc1ff/llvm/lib/Target/MOS/MOSCallGraphUtils.cpp#L30-L54).

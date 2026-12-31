@@ -140,6 +140,56 @@ pub(super) fn is_program_word(
     same_index && paired_producer(program, known, low.table, high.table)
 }
 
+// Before loop cleanup the same index may be reloaded for each store.
+// Only a resident local is disjoint from both ordinary tables by construction.
+fn stored_lane(
+    ops: &[MirOp],
+    table: SymbolId,
+) -> Option<(&MirMem, MirReg, Option<&MirMem>, &[MirOp])> {
+    let [
+        MirOp::Load {
+            dst: MirDef::Reg(value),
+            src: MirAddr::Direct(source),
+            width: MirWidth::Byte,
+        },
+        rest @ ..,
+    ] = ops
+    else {
+        return None;
+    };
+    let (reload, rest) = match rest {
+        [
+            MirOp::Load {
+                dst: MirDef::Reg(r),
+                src: MirAddr::Direct(i @ MirMem::Local { .. }),
+                width: MirWidth::Byte,
+            },
+            tail @ ..,
+        ] => (Some((r, i)), tail),
+        _ => (None, rest),
+    };
+    let [
+        MirOp::Store {
+            dst,
+            src: MirValue::Def(MirDef::Reg(s)),
+            width: MirWidth::Byte,
+        },
+        tail @ ..,
+    ] = rest
+    else {
+        return None;
+    };
+    let (target, index) = indexed_table(dst)?;
+    if *value != *s
+        || *value == index
+        || table != target
+        || reload.is_some_and(|(r, _)| *r != index)
+    {
+        return None;
+    }
+    Some((source, index, reload.map(|(_, i)| i), tail))
+}
+
 fn paired_producer(
     program: &MirProgram,
     known: &MirKnownCalleeSummaries,
@@ -177,38 +227,16 @@ fn paired_producer(
         for block in &routine.blocks {
             let mut ops = block.ops.as_slice();
             while let [op, remaining @ ..] = ops {
-                if let [
-                    MirOp::Load {
-                        dst: MirDef::Reg(a),
-                        src: MirAddr::Direct(lo),
-                        width: MirWidth::Byte,
-                    },
-                    MirOp::Store {
-                        dst: l,
-                        src: MirValue::Def(MirDef::Reg(b)),
-                        width: MirWidth::Byte,
-                    },
-                    MirOp::Load {
-                        dst: MirDef::Reg(c),
-                        src: MirAddr::Direct(hi),
-                        width: MirWidth::Byte,
-                    },
-                    MirOp::Store {
-                        dst: h,
-                        src: MirValue::Def(MirDef::Reg(d)),
-                        width: MirWidth::Byte,
-                    },
-                    tail @ ..,
-                ] = ops
-                    && let (Some((l, l_index)), Some((h, h_index))) =
-                        (indexed_table(l), indexed_table(h))
-                    && l == low
-                    && h == high
-                    && a == b
-                    && c == d
-                    && l_index == h_index
-                    && *a != l_index
-                    && *c != l_index
+                if let Some((lo, index, reload, tail)) = stored_lane(ops, low)
+                    && let Some((hi, other, again, tail)) = stored_lane(tail, high)
+                    && index == other
+                    && reload == again
+                    && reload.is_none_or(|mem| {
+                        matches!(
+                            routine.frame.object_lane(mem, 0),
+                            Some(MirParamLane::ZeroPage(_))
+                        )
+                    })
                 {
                     let Some(word) = local_word(routine, lo, hi) else {
                         return false;

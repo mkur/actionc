@@ -2,7 +2,14 @@
 //! and visits it once. Nothing here outlives that walk or authorizes a late edit.
 use super::*;
 use crate::mir6502::analysis::known_callees::MirCalleeEntryFact;
+use crate::mir6502::materialize::branch_storage;
 use std::sync::Arc;
+
+struct Ready {
+    index: usize,
+    children: BTreeSet<RoutineId>,
+    plan: branch_storage::Plan,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Mask([u64; 4]);
@@ -35,6 +42,7 @@ pub(in crate::mir6502) struct Published {
     pub(in crate::mir6502) exits: Summaries,
     pub(in crate::mir6502) entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     footprints: BTreeMap<RoutineId, Footprint>,
+    waiting: BTreeMap<RoutineId, Ready>,
 }
 
 impl Published {
@@ -45,11 +53,28 @@ impl Published {
             exits: Summaries::scheduled(p, origin),
             entries: Default::default(),
             footprints: Default::default(),
+            waiting: Default::default(),
         }
     }
-    /// Return the upper bound on this body's remaining spill slots.
-    pub(in crate::mir6502) fn publish(&mut self, p: &MirProgram, index: usize, trace: &Trace) -> usize {
-        let r = &p.routines[index];
+    pub(in crate::mir6502) fn publish(
+        &mut self,
+        p: &MirProgram,
+        index: usize,
+        trace: &Trace,
+    ) -> usize {
+        let remaining = self.queue(&p.routines[index], index, trace);
+        self.require(p, p.routines[index].id, trace);
+        remaining
+    }
+
+    /// Keep spill reservations current while delaying the memory summary
+    /// until a caller needs it. Shared table producers may lower in between.
+    pub(in crate::mir6502) fn queue(
+        &mut self,
+        r: &MirRoutine,
+        index: usize,
+        trace: &Trace,
+    ) -> usize {
         // A missing child includes self recursion and unfinished SCCs.
         // Leave the entire chain opaque to residence queries.
         let children = r
@@ -64,12 +89,80 @@ impl Published {
                 _ => None,
             })
             .collect::<BTreeSet<_>>();
-        if children.iter().any(|id| !self.footprints.contains_key(id)) {
+        if children
+            .iter()
+            .any(|id| !self.waiting.contains_key(id) && !self.footprints.contains_key(id))
+        {
             trace.count("callee_first_open_dependencies", 1);
             return r.frame.spills.len();
         }
+        // Decide spill capacity immediately. A synthetic machine-entry view
+        // may shift instruction indices and cannot release installed slots.
+        let plan = branch_storage::plan(r, self.fuse_branches);
+        let remaining = if plan.remaining_spills < r.frame.spills.len()
+            && r.blocks
+                .iter()
+                .flat_map(|b| &b.ops)
+                .any(|op| matches!(op, MirOp::MachineBlock { .. }))
+        {
+            r.frame.spills.len()
+        } else {
+            plan.remaining_spills
+        };
+        assert!(
+            self.waiting
+                .insert(
+                    r.id,
+                    Ready {
+                        index,
+                        children,
+                        plan
+                    }
+                )
+                .is_none()
+        );
+        remaining
+    }
+
+    /// Publish the reachable bodies in postorder, including intermediates
+    /// without storage candidates. Only previously queued children are legal.
+    pub(in crate::mir6502) fn require(&mut self, p: &MirProgram, id: RoutineId, trace: &Trace) {
+        let Some(root) = self.waiting.get(&id) else {
+            return;
+        };
+        if root.children.is_empty() {
+            let ready = self.waiting.remove(&id).unwrap();
+            self.publish_ready(p, ready, trace);
+            return;
+        }
+        let mut work = vec![(id, false)];
+        while let Some((id, exit)) = work.pop() {
+            if exit {
+                let ready = self.waiting.remove(&id).unwrap();
+                self.publish_ready(p, ready, trace);
+            } else if let Some(body) = self.waiting.get(&id) {
+                work.push((id, true));
+                work.extend(body.children.iter().rev().map(|&child| (child, false)));
+            }
+        }
+    }
+
+    pub(in crate::mir6502) fn finish(&mut self, p: &MirProgram, trace: &Trace) {
+        while let Some(&id) = self.waiting.keys().next() {
+            self.require(p, id, trace);
+        }
+    }
+
+    fn publish_ready(&mut self, p: &MirProgram, ready: Ready, trace: &Trace) {
+        let Ready {
+            index,
+            children,
+            plan,
+        } = ready;
+        let r = &p.routines[index];
         let pending = self.exits.pending.get(&r.id).copied().unwrap_or_default();
-        let remaining_spills = self.exits.publish_scheduled(p, r, self.fuse_branches, trace);
+        self.exits
+            .publish_scheduled(p, r, self.fuse_branches, trace, &plan);
         let entry = MirAcyclicEntryAnalysis::scheduled(p, r, self.origin, pending, &self.entries);
         let inputs = entry.as_ref().map(|e| Mask::from_bytes(e.observed_zp()));
         let fixed = self.exits.fixed_storage();
@@ -142,7 +235,6 @@ impl Published {
         });
         assert!(self.footprints.insert(r.id, f).is_none());
         self.entries.insert(r.id, entry);
-        remaining_spills
     }
 }
 
