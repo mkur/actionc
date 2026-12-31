@@ -5,8 +5,9 @@ Implemented · 25 December 2026 · Atari 6502 · Cartridge and standalone
 
 **Let the programmer choose what the compiler should optimize for.**
 Use one program-wide goal, `size`, `balanced` or `speed`. The default is
-`balanced`. All three goals share the same optimization pipeline. The goal
-guides choices where the costs differ. Keep compilation effort separate.
+`balanced`. The goals share optimization passes. Eligible standalone
+`-O2` requests use [callee-first scheduling](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#current-boundary-and-default).
+The goal guides choices where the costs differ.
 
 ## Why the choice matters
 
@@ -160,18 +161,18 @@ against the current program. It gives no global optimality guarantee.
 
 ### Scalar leaf inlining
 
-This section describes the implemented policy. The [proposed standalone
-`-O2` revision](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#profitability-policies)
-would apply balanced timing thresholds to estimates before allocation.
+The [standalone callee-first path](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#profitability-policies)
+applies balanced timing thresholds to estimates before allocation.
 It retains eligibility, safety checks and growth limits. Final execution
-costs would inform benchmark qualification without reopening placement.
+costs inform benchmark qualification without reopening placement.
 
 Keep [eligibility and caller checks](MIR6502_PSEUDO_MACHINE_CONTRACT.md#costed-scalar-leaf-inlining),
 including typed `Auto` and `Prefer` facts. `INLINE` remains a preference
 under all goals. Requested sites retain priority and their eligibility
 rules. The user's image goal still applies.
 
-The [cost walk](../src/mir6502/materialize/inlining_cost.rs) checks
+For requests that price linked alternatives, the
+[cost walk](../src/mir6502/materialize/inlining_cost.rs) checks
 matching exits, ordered helper calls and kernel identity as well as
 timing. A failed walk always declines. A successful walk can establish
 a positive saving, non-regression or inconclusive timing. All goals finish
@@ -182,7 +183,8 @@ Check the minimum balance on site paths and bypasses separately.
 Each executed site costs four cycles against the balanced threshold.
 Speed evidence always requires positive minimum savings on site paths.
 
-* **Balanced** retains today's [inliner](../src/mir6502/materialize/inlining.rs),
+* **Balanced** uses the [measured inliner](../src/mir6502/materialize/inlining.rs)
+  outside the callee-first path,
   including its positive cycle-saving requirement, early rejections,
   and cumulative growth accounting. All goals charge two cycles for an
   untaken relative branch and three for a taken branch, at any placement.

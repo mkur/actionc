@@ -1,6 +1,6 @@
 # MIR6502 storage requirements before zero-page allocation
 
-31 December 2026 · Private implementation · Modern Atari 6502 · Standalone `-O2`
+31 December 2026 · Modern Atari 6502 · Standalone `-O2`
 · [Implementation plan](MIR6502_BRANCH_CONDITION_STORAGE_IMPLEMENTATION_PLAN.md)
 · [Procedure compilation](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#what-a-procedure-publishes)
 · [Callee-first measurements](benchmarks/6502-callee-first/README.md#standalone-qualification)
@@ -14,11 +14,11 @@ can use these facts at two points.
 | Place a routine's own parameters | Its ABI specifies which bytes a generic `SArgs` entry will copy. | Find one contiguous destination for the whole frame. |
 | Place a caller's variables | A branch can consume a comparison through the 6502 status flags. | Exclude the Boolean store when the result can stay in flags. |
 
-The private `callee-first` path implements both decisions. The
+The [callee-first default](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#current-boundary-and-default) implements both decisions. The
 [standalone qualification](benchmarks/6502-branch-storage/README.md)
 separates [capture placement](benchmarks/6502-sargs-placement/README.md)
 from branch conditions. Both preserve the zero-page (ZP) pool, allocation
-order, ABI and NIR. The release selector remains the default.
+order, ABI and NIR.
 [Runtime helper storage](#runtime-helper-storage) extends the same walk to
 arithmetic calls and the installed SArgs prologue.
 

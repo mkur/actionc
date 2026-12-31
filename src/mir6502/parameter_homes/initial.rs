@@ -13,14 +13,15 @@ use crate::mir6502::{
     trace::Trace,
 };
 
-// Only the callee-first experiment also supports the size preset.
+// The callee-first default is limited to the balanced preset. Only an
+// explicit callee-first build also schedules the size preset.
 // Runtime facts and diagnostic verbosity do not change the pass switches.
 // With no named objects or calls there is no joint placement to replace.
 // In particular, keep the ordinary budget available for loop rotation.
 pub(in crate::mir6502) fn eligible(
     nir: &crate::nir::NirProgram,
     config: &Mir6502Config,
-    callee_first: bool,
+    allow_scheduled_size: bool,
 ) -> bool {
     let mut standard = Mir6502Config {
         initial_error_handler_exits: config.initial_error_handler_exits,
@@ -29,7 +30,7 @@ pub(in crate::mir6502) fn eligible(
         peephole_report: config.peephole_report,
         ..Mir6502Config::optimized()
     };
-    if callee_first && config.optimization_goal == crate::compiler::OptimizationGoal::Size {
+    if allow_scheduled_size && config.optimization_goal == crate::compiler::OptimizationGoal::Size {
         standard.optimization_goal = config.optimization_goal;
     }
     *config == standard

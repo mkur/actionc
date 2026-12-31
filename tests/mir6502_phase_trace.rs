@@ -96,6 +96,48 @@ ENDASM";
 }
 
 #[test]
+fn standalone_default_schedules_only_eligible_balanced_requests() {
+    use actionc::compiler::OptimizationGoal;
+
+    if option_env!("ACTIONC_MIR6502_SELECTION").is_some()
+        || option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") == Some("1")
+    {
+        return;
+    }
+    let input = nir(
+        "BYTE src=$600,dst=$601
+         PROC Store(BYTE value) dst=value+1 RETURN
+         PROC Main() Store(src) RETURN",
+    );
+    let check = |program: &actionc::nir::NirProgram, config: &Mir6502Config, expected: &str| {
+        let mut trace = Mir6502Trace::default();
+        mir6502::generate_output_with_trace(program, 0x3000, config, Runtime::Standalone, &mut trace)
+            .unwrap();
+        let manifest = trace.manifest();
+        assert_eq!(manifest["selection_policy"], expected);
+        let work = &manifest["work"];
+        if expected == "CalleeFirst" {
+            assert_eq!(work["materializations"], 1);
+            assert_eq!(work["zp_verified_images"], 1);
+            assert!(work["routines_lowered"].as_u64().unwrap() > 0);
+            assert_eq!(work["callee_first_publications"], work["routines_lowered"]);
+        } else {
+            assert!(work["callee_first_publications"].is_null());
+        }
+    };
+    let mut config = Mir6502Config::optimized();
+    check(&input, &config, "CalleeFirst");
+    check(&nir("PROC Main() RETURN"), &config, "Established");
+    for goal in [OptimizationGoal::Size, OptimizationGoal::Speed] {
+        config.optimization_goal = goal;
+        check(&input, &config, "Established");
+    }
+    config.optimization_goal = OptimizationGoal::Balanced;
+    config.enable_small_leaf_inlining = false;
+    check(&input, &config, "Established");
+}
+
+#[test]
 fn standalone_work_is_independent_of_trace_detail() {
     let input = nir(
         "BYTE input,output BYTE FUNC Map(BYTE value) IF (value AND $80)#0 THEN RETURN((value LSH 1) XOR $1B) FI RETURN(value LSH 1) PROC Main() output=Map(input) RETURN",

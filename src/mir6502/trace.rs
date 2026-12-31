@@ -244,8 +244,7 @@ impl Trace {
         Self { edit: Some(edit), ..self.clone() }
     }
 
-    // Private standalone policies always share initial allocation with
-    // the control. A clean fallback never inherits experimental decisions.
+    // A clean fallback disables both ordering and scheduled lowering.
     pub(super) fn ordered(&self) -> bool {
         self.initial_zp && self.ordered
     }
@@ -279,7 +278,9 @@ impl Trace {
         let mut context = self.for_runtime(runtime);
         if context.planned && initial_zp {
             context.initial_zp = true;
-            context.callee_first = option_env!("ACTIONC_MIR6502_SELECTION") == Some("callee-first");
+            // Only eligible standalone -O2 requests reach here by default.
+            // Explicit pool, timing and order builds retain their own policies.
+            context.callee_first = matches!(option_env!("ACTIONC_MIR6502_SELECTION"), None | Some("callee-first"));
             context.ordered = context.callee_first || option_env!("ACTIONC_MIR6502_SELECTION") == Some("order");
             context.policy = super::selection::planning::Policy::Estimated;
         }

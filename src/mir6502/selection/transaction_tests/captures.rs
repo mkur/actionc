@@ -7,7 +7,11 @@ const TWO: &str = "BYTE index=$E0,result=$0680
     PROC Main() First($4567) Second($4568) RETURN";
 
 fn trial_trace(trace: Trace, batch: bool) -> Trace {
-    let t = trace.output_request(Runtime::Standalone, true);
+    // Capture batching replays procedure tails on the original pool path.
+    // Callee-first resolves these decisions before lowering.
+    let mut t = budget(trace);
+    t.initial_zp = true;
+    t.policy = planning::Policy::Estimated;
     t.transaction
         .as_ref()
         .unwrap()

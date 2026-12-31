@@ -1,6 +1,6 @@
 # Procedure compilation for MIR6502
 
-31 December 2026 · Private implementation · Modern Atari 6502 · Standalone
+31 December 2026 · Modern Atari 6502 · Standalone
 · [Callee-first implementation plan](MIR6502_CALLEE_FIRST_COMPILATION_IMPLEMENTATION_PLAN.md)
 · [Previous decision-order experiment](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
 · [Current allocator](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
@@ -13,37 +13,33 @@ routine, choose its private homes, lower it once and publish what its
 instructions actually use. A caller can then choose where to keep a
 value across a call. Final addresses and branch distances can wait.
 
-The private `callee-first` build covers the standard modern standalone
-`-O2` and [`-Os`](#standalone-size-selection) presets. It changes how
-MIR6502 chooses among legal programs. The Action! ABI, SemIR, verified
-NIR, public options and release defaults stay unchanged.
-The unit of compilation is a MIR6502 routine within one output request.
-The compiler still sees the entire program.
-
 ## Current boundary and default
 
-The [callee-first qualification](benchmarks/6502-callee-first/README.md#standalone-qualification)
-keeps the scheduled path private. The allocator now uses the typed
-ABI to [place complete SArgs frames](benchmarks/6502-sargs-placement/README.md)
-before their entry copies exist. The [branch condition check](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#branch-conditions)
-identifies comparisons whose branches can consume flags directly.
-The [combined qualification](benchmarks/6502-branch-storage/README.md)
-measures the effect on caller placement and execution.
-Final verification checks the installed bindings independently of the
-published facts.
+**Standalone MIR6502 uses callee-first compilation for eligible `-O2`
+requests**, including an omitted optimization goal. The
+[eligibility check](../src/mir6502/parameter_homes/initial.rs) requires the
+standard optimized configuration and at least one parameter, local or call.
+Other requests keep their previous selection policy. The public options,
+Action! ABI, SemIR and verified NIR are unchanged.
 
-The [release decision in `aaf5f407`](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
-stands. The existing standalone allocator remains the default. Keep the
-private `order` build as an experimental control. This revision retains
-its early call and structural decisions from slices 1–7 and replaces
-the allocation and lowering order from slices 8–9.
+The [matched release comparison](benchmarks/6502-standalone-release/README.md)
+qualified the balanced preset. The compiler plans calls before allocating
+storage. It lowers each retained routine once and publishes its effects
+before assigning the caller's homes. It uses the typed ABI to
+[place complete SArgs frames](benchmarks/6502-sargs-placement/README.md)
+and [branch operands](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#branch-conditions)
+to identify comparisons that can use flags directly. Final verification
+checks installed bindings independently of the published facts. A failed
+placement restarts from verified NIR without the scheduled decisions.
 
-The [qualified default](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
-already chooses private homes once before late optimization for eligible
-requests. It still [prices inline groups](../src/mir6502/materialize/inlining.rs#L931-L983)
-on a materialized program before that choice. It saves the original
-call image and [rechecks the inline decision](../src/mir6502/materialize/inlining_replay.rs)
-when binding homes. The private route removes that dependency.
+The build-time setting `ACTIONC_MIR6502_SELECTION=pool` selects the
+[previous allocator](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
+for comparison. It [prices inline groups](../src/mir6502/materialize/inlining.rs#L931-L983)
+on a materialized program and [rechecks them](../src/mir6502/materialize/inlining_replay.rs)
+when binding homes. The private `order` setting keeps early call decisions
+without scheduling callees first. Explicit `callee-first` also enables
+[scheduled size selection](#standalone-size-selection). The regular
+`-Os` and `-O3` presets retain the established search.
 
 One final encoding can hide repeated work. In the [standalone audit](benchmarks/6502-standalone-profile/README.md),
 four core trials in Mr. Robot spent 12.7 ms lowering procedures and
@@ -79,8 +75,7 @@ selection, proofs, output and runtime observations. At `-O2`, TN took
 7.2–8.5% less time and full Mr. Robot took 3.1–5.1% less time than the
 same policies with fresh analysis. The
 [implementation plan](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md#implementation-status)
-records coverage. The remaining code quality and timing gates for
-changing the compiler default still apply.
+records coverage for those policies.
 
 [Persistent analysis](MIR6502_PERSISTENT_PROCEDURE_ANALYSIS_AND_REBINDING_DESIGN.md#qualified-scope)
 extends this boundary to historical rewrite inputs in Strict and
@@ -594,10 +589,9 @@ independently of the timing walk, keep the call. A failed safety check
 must never be reported as a bad prediction.
 
 The [existing goal rules](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#scalar-leaf-inlining)
-describe today's measured inliner. The proposed change replaces the
-per-group linked speed guarantee for standard standalone `-O2`. Strict,
-Estimated and the current release remain useful controls. Keep the
-existing rules for custom configurations, the default build and `-O3`.
+describe the measured inliner. Eligible standalone `-O2` builds estimate
+profitability before lowering. Custom configurations and `-O3` keep
+the existing rules.
 
 ## Standalone size selection
 
@@ -858,6 +852,7 @@ separately so fewer summary visits cannot hide more work elsewhere.
    M4 Pro limits of 0.8 seconds for TN and 3.0 seconds for the full game.
    Both must finish without recovery.
 
-Keep the current default until the standalone comparisons establish
-correctness and acceptable total size, speed and compilation time.
-Use measured losses to adjust the estimator between releases.
+Apply these checks separately to each preset. The
+[standalone results](benchmarks/6502-standalone-release/README.md#recommendation)
+support the `-O2` switch. Size increases on individual programs and
+the cost of three jump paths remain open for `-Os`.

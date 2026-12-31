@@ -300,15 +300,17 @@ crowding the active reference set.
     with paired timings, allocation counts, VM results and the decision
     to retain the established search.
 - [Procedure compilation for MIR6502](MIR6502_PROCEDURE_COMPILATION_DESIGN.md)
-  - experimental procedure reuse, call planning, storage reservations,
-    local comparisons and linking.
+  - [Callee-first compilation](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#current-boundary-and-default)
+    is the default for eligible standalone `-O2` requests. The
+    [release comparison](benchmarks/6502-standalone-release/README.md)
+    covers compile time, memory, code size and execution cycles.
   - [Implementation status](MIR6502_PROCEDURE_COMPILATION_IMPLEMENTATION_PLAN.md#implementation-status)
     with remaining work on callee contracts and symbolic placement.
   - [Standalone qualification](benchmarks/6502-procedure-compilation/README.md)
     with one-build measurements for Strict and Estimated, code quality
     checks and the decision to keep the established search.
   - [Storage requirements before zero-page allocation](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
-    explains wide `SArgs` frames and branch conditions in the callee-first experiment.
+    explains wide `SArgs` frames and branch conditions in the callee-first allocator.
     The [implementation results](MIR6502_BRANCH_CONDITION_STORAGE_IMPLEMENTATION_PLAN.md#combined-results)
     link [capture placement](benchmarks/6502-sargs-placement/README.md) with
     [combined standalone measurements](benchmarks/6502-branch-storage/README.md).
