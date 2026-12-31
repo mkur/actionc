@@ -357,6 +357,12 @@ crowding the active reference set.
   six-byte Atari packed-decimal type and its first-party libraries.
 - [Variants and pattern matching](tutorials/VARIANTS.md) - constructors, immutable
   snapshots, generic records/variants, nested patterns, guards and fixed arenas.
+- [Recoverable I/O and generic routines](Action_2027/GENERIC_ROUTINES_DESIGN.md) -
+  typed read results in current Action! and a proposal for generic routines
+  with Atari VM measurements for a calculator and undo/redo stacks.
+- [Matching values and exceptions](Action_2027/EXCEPTION_PATTERN_EXAMPLES.md) -
+  proposed `CASE` and `TRY` examples for EOF, incomplete scores, defaults
+  and guarded recovery.
 - [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - active fields,
   unspecified inactive bytes, checked transfers and overlap faults.
 - [Untagged unions](tutorials/UNIONS.md) - overlapping typed storage, snapshots,

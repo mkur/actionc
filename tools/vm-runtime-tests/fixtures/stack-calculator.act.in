@@ -1,0 +1,81 @@
+; Proposed Action! syntax. generic_routine_design supplies the concrete routines.
+; Read an expression of single digits, +, -, *, and parentheses from $0600.
+; Write the result only on success. Write the success flag last.
+TYPE Stack<T>=[BYTE used T ARRAY items(8)]
+Stack<BYTE> operators
+Stack<INT> numbers
+BYTE ARRAY expression(64)=$0600
+INT answer=$0640
+BYTE success=$0642
+
+BYTE FUNC Push<T>(Stack<T> POINTER stk T item)
+  IF stk.used>=ELEMENTS(stk.items) THEN RETURN(0) FI
+  stk.items(stk.used)=item
+  stk.used==+1
+RETURN(1)
+
+BYTE FUNC Pop<T>(Stack<T> POINTER stk T POINTER dest)
+  IF stk.used=0 THEN RETURN(0) FI
+  stk.used==-1
+  dest^=stk.items(stk.used)
+RETURN(1)
+
+BYTE FUNC Apply()
+  BYTE op
+  INT left,right
+  IF Pop(@operators,@op)=0 THEN RETURN(0) FI
+  IF Pop(@numbers,@right)=0 THEN RETURN(0) FI
+  IF Pop(@numbers,@left)=0 THEN RETURN(0) FI
+  IF op='+ THEN RETURN(Push(@numbers,left+right)) FI
+  IF op='- THEN RETURN(Push(@numbers,left-right)) FI
+  IF op='* THEN RETURN(Push(@numbers,left*right)) FI
+RETURN(0)
+
+BYTE FUNC Evaluate()
+  BYTE i,c,top,needDigit
+  operators.used=0
+  numbers.used=0
+  needDigit=1
+  IF expression(0)>=ELEMENTS(expression) THEN RETURN(0) FI
+  FOR i=1 TO expression(0) DO
+    c=expression(i)
+    IF needDigit THEN
+      IF c>='0 AND c<='9 THEN
+        IF Push(@numbers,INT(c-'0))=0 THEN RETURN(0) FI
+        needDigit=0
+      ELSEIF c='( THEN
+        IF Push(@operators,c)=0 THEN RETURN(0) FI
+      ELSE
+        RETURN(0)
+      FI
+    ELSEIF c=') THEN
+      DO
+        IF operators.used=0 THEN RETURN(0) FI
+        IF operators.items(operators.used-1)='( THEN EXIT FI
+        IF Apply()=0 THEN RETURN(0) FI
+      OD
+      IF Pop(@operators,@top)=0 THEN RETURN(0) FI
+    ELSEIF c='+ OR c='- OR c='* THEN
+      WHILE operators.used>0 DO
+        top=operators.items(operators.used-1)
+        IF top='( THEN EXIT FI
+        IF c='* AND top#'* THEN EXIT FI
+        IF Apply()=0 THEN RETURN(0) FI
+      OD
+      IF Push(@operators,c)=0 THEN RETURN(0) FI
+      needDigit=1
+    ELSE
+      RETURN(0)
+    FI
+  OD
+  IF needDigit THEN RETURN(0) FI
+  WHILE operators.used>0 DO
+    IF Apply()=0 THEN RETURN(0) FI
+  OD
+  IF numbers.used#1 THEN RETURN(0) FI
+RETURN(Pop(@numbers,@answer))
+
+PROC Main()
+  success=Evaluate()
+  DO OD
+RETURN
