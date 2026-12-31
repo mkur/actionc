@@ -22,14 +22,23 @@ const WIDTH: usize = 40;
 const PAIRS: usize = 96;
 const STROKE: [u8; 4] = [0x87, 0x65, 0x43, 0x24];
 
+fn line_buffers(mode: u8) -> &'static [u16] {
+    match mode {
+        0x4d => &LINES[..1],
+        0x4e | 0x4f => &LINES,
+        _ => panic!("unexpected display list mode ${mode:02x}"),
+    }
+}
+
 fn check_list(vm: &CompilerVm, mode: u8, priority: u8) {
     let ram = vm.bus().ram();
     assert_eq!(ram.read_word(0x230), 0x5000);
     assert_eq!(ram.read(0x22f), 0x22);
     assert_eq!(ram.read(0x26f), priority);
     let mut list = vec![0x70; 3];
+    let buffers = line_buffers(mode);
     for _ in 0..PAIRS {
-        for line in LINES {
+        for line in buffers {
             list.push(mode);
             list.extend(line.to_le_bytes());
         }
@@ -284,7 +293,7 @@ fn position(frame: i32, pair: usize) -> usize {
     (23 + fast) as usize + wave(3 * (row + frame), 45)
 }
 
-fn check_mode_e_frame(vm: &mut CompilerVm, frame: i32, last_blank: u64) {
+fn check_pixel_frame<const MODE: u8>(vm: &mut CompilerVm, frame: i32, last_blank: u64) {
     let colors = [
         (COLBAK, 0),
         (0xd016, (((frame + 40) as u8) & 240) | 4),
@@ -299,7 +308,8 @@ fn check_mode_e_frame(vm: &mut CompilerVm, frame: i32, last_blank: u64) {
         .map(|e| (e.address, e.value))
         .collect();
     assert_eq!(palette, colors);
-    for base in LINES {
+    let buffers = line_buffers(MODE);
+    for &base in buffers {
         assert!((0..WIDTH).all(|n| vm.bus().ram().read(base + n as u16) == 0));
     }
     // Draw independently in pixel space, then compare the four packed
@@ -337,14 +347,21 @@ fn check_mode_e_frame(vm: &mut CompilerVm, frame: i32, last_blank: u64) {
                 assert_eq!(event.value, position(frame, 0) as u8);
                 continue;
             };
+            // Mode D has no playfield fetch on the repeat. Leave at
+            // least 15 spare cycles on both halves of the pair.
+            let budget = match (MODE, line % 2) {
+                (0x4d, 0) => 85,
+                (0x4d, _) => 45,
+                _ => 60,
+            };
             assert!(
-                now - last <= 60,
+                now - last <= budget,
                 "frame {frame}, line {line} took {} cycles",
                 now - last
             );
             let pair = line / 2;
             let x = position(frame, pair) + 6;
-            let base = LINES[line % 2];
+            let base = buffers[line % buffers.len()];
             let value = if line % 2 == 0 {
                 const INK: [u8; 13] = [3, 3, 3, 3, 2, 2, 2, 2, 2, 1, 1, 1, 1];
                 if pair > 0 {
@@ -363,7 +380,14 @@ fn check_mode_e_frame(vm: &mut CompilerVm, frame: i32, last_blank: u64) {
             };
             assert_eq!(event.value, value as u8, "frame {frame} line {line}");
             let column = base + (x / 4) as u16;
-            assert_eq!(writes, [column, column + 1, column + 2, column + 3]);
+            if MODE == 0x4d && line % 2 == 1 {
+                assert!(
+                    writes.is_empty(),
+                    "write during mode D fetch on frame {frame}"
+                );
+            } else {
+                assert_eq!(writes, [column, column + 1, column + 2, column + 3]);
+            }
             writes.clear();
             for (i, p) in pixels.chunks_exact(4).enumerate() {
                 let byte = p.iter().fold(0u8, |b, c| (b << 2) | *c);
@@ -392,17 +416,33 @@ fn check_mode_e_frame(vm: &mut CompilerVm, frame: i32, last_blank: u64) {
     }
 }
 
-#[test]
-fn mode_e_matches_every_pixel_and_scanline_deadline() {
+fn check_pixel_mode<const MODE: u8>(name: &str) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../experiments/kefrens-mode-e")
-        .join("kefrens-mode-e.act");
+        .join(name);
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for goal in [OptimizationGoal::Balanced, OptimizationGoal::Speed] {
             let options = CompileOptions::for_mode(CompileMode::Mir6502)
                 .with_runtime(runtime)
                 .with_optimization_goal(goal);
-            run_cycle(&source, runtime, &options, 0x4e, 0, check_mode_e_frame);
+            run_cycle(
+                &source,
+                runtime,
+                &options,
+                MODE,
+                0,
+                check_pixel_frame::<MODE>,
+            );
         }
     }
+}
+
+#[test]
+fn mode_e_matches_every_pixel_and_scanline_deadline() {
+    check_pixel_mode::<0x4e>("kefrens-mode-e.act");
+}
+
+#[test]
+fn mode_d_paints_only_during_repeated_lines() {
+    check_pixel_mode::<0x4d>("kefrens-mode-d.act");
 }
