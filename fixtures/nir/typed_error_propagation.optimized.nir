@@ -1,0 +1,139 @@
+nir program
+global ByteRead: type RecordType { name: "ByteRead", fields: [RecordFieldType { id: Some(FieldId(2)), name: "__variant_tag", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 0 }, RecordFieldType { id: Some(FieldId(0)), name: "__variant_1_0", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 1 }, RecordFieldType { id: Some(FieldId(1)), name: "__variant_2_0", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 1 }], size: 2 } fields=3
+global WordRead: type RecordType { name: "WordRead", fields: [RecordFieldType { id: Some(FieldId(5)), name: "__variant_tag", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 0 }, RecordFieldType { id: Some(FieldId(3)), name: "__variant_1_0", ty: ValueType { base: Fund(Byte), pointer: false }, storage: Value, offset: 1 }, RecordFieldType { id: Some(FieldId(4)), name: "__variant_2_0", ty: ValueType { base: Fund(Card), pointer: false }, storage: Value, offset: 1 }], size: 3 } fields=3
+global failAt: Byte absolute $0600
+global reads: Byte absolute $0601
+global tag: Byte absolute $0602
+global progress: Byte absolute $0605
+global output: Card absolute $0603
+
+routine r0 Done signature=s2726028260 convention=target-public activation=classic-static entry=$07F0 params=[-] locals=[-]
+bb0:
+  fallthrough
+
+routine r1 Next signature=s2847721491 convention=target-public activation=classic-static entry=relocatable params=[-] locals=[__actionc_value_0, __actionc_value_1, __actionc_value_2]
+  local __actionc_value_0: ByteRead duration=routine-static size=2 align=1 purpose=aggregate-capture
+  local __actionc_value_1: ByteRead duration=routine-static size=2 align=1 purpose=aggregate-capture
+  local __actionc_value_2: ByteRead duration=routine-static size=2 align=1 purpose=aggregate-capture
+bb1:
+  %t0:Byte = load reads
+  %t1:Byte = %t0 Add 1
+  store reads = %t1
+  %t2:Byte = load reads
+  %t3:Byte = load failAt
+  %t4:condition = cmp %t2 Eq %t3 operand_ty=Byte
+  branch %t4 ? bb3 : bb2
+bb3:
+  store __actionc_value_0.+1 = 136
+  store __actionc_value_0.+0 = 2
+  return value(__actionc_value_0)
+bb2:
+  %t5:Byte = load reads
+  %t6:condition = cmp %t5 Eq 1 operand_ty=Byte
+  branch %t6 ? bb5 : bb4
+bb5:
+  store __actionc_value_1.+1 = 136
+  store __actionc_value_1.+0 = 1
+  return value(__actionc_value_1)
+bb4:
+  store __actionc_value_2.+1 = 85
+  store __actionc_value_2.+0 = 1
+  return value(__actionc_value_2)
+
+routine r2 ReadWord signature=s1924016657 convention=target-public activation=classic-static entry=relocatable params=[-] locals=[__actionc_value_3, __actionc_value_4, __actionc_value_5, __actionc_value_6, __actionc_value_7, __actionc_value_8, __actionc_value_9, ReadWord::block0::high, ReadWord::block0::block1::low]
+  local __actionc_value_3: ByteRead duration=routine-static size=2 align=1 purpose=aggregate-capture
+  local __actionc_value_4: WordRead duration=routine-static size=3 align=1 purpose=aggregate-capture
+  local __actionc_value_5: Byte* duration=routine-static size=2 align=1
+  local __actionc_value_6: ByteRead duration=routine-static size=2 align=1 purpose=aggregate-capture
+  local __actionc_value_7: WordRead duration=routine-static size=3 align=1 purpose=aggregate-capture
+  local __actionc_value_8: Byte* duration=routine-static size=2 align=1
+  local __actionc_value_9: WordRead duration=routine-static size=3 align=1 purpose=aggregate-capture
+  local ReadWord::block0::high: Byte duration=routine-static size=1 align=1
+  local ReadWord::block0::block1::low: Byte duration=routine-static size=1 align=1
+bb6:
+  aggregate __actionc_value_3 = call Next() signature=s2847721491 convention=target-public effects=reads:unknown writes:unknown opaque
+  %t0:Byte = load __actionc_value_3.+0
+  %t1:condition = cmp %t0 Eq 1 operand_ty=Byte
+  branch %t1 ? bb8 : bb9
+bb8:
+  goto bb7
+bb9:
+  %t2:condition = cmp %t0 Eq 2 operand_ty=Byte
+  branch %t2 ? bb10 : bb11
+bb10:
+  %t3:Byte = load __actionc_value_3.+1
+  store __actionc_value_4.+1 = %t3
+  %t4:WordRead* = addr __actionc_value_4
+  %t5:Byte* = cast WordRead* -> Byte* %t4
+  store %t5[$2;1] = 0
+  store __actionc_value_4.+0 = 1
+  return value(__actionc_value_4)
+bb11:
+  call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
+  exit
+bb7:
+  %t7:Byte = load __actionc_value_3.+1
+  store ReadWord::block0::high = %t7
+  aggregate __actionc_value_6 = call Next() signature=s2847721491 convention=target-public effects=reads:unknown writes:unknown opaque
+  %t8:Byte = load __actionc_value_6.+0
+  %t9:condition = cmp %t8 Eq 1 operand_ty=Byte
+  branch %t9 ? bb13 : bb14
+bb13:
+  goto bb12
+bb14:
+  %t10:condition = cmp %t8 Eq 2 operand_ty=Byte
+  branch %t10 ? bb15 : bb16
+bb15:
+  %t11:Byte = load __actionc_value_6.+1
+  store __actionc_value_7.+1 = %t11
+  %t12:WordRead* = addr __actionc_value_7
+  %t13:Byte* = cast WordRead* -> Byte* %t12
+  store %t13[$2;1] = 0
+  store __actionc_value_7.+0 = 1
+  return value(__actionc_value_7)
+bb16:
+  call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
+  exit
+bb12:
+  %t15:Byte = load __actionc_value_6.+1
+  store ReadWord::block0::block1::low = %t15
+  %t16:Byte = load ReadWord::block0::high
+  %t17:Card = cast Byte -> Card %t16
+  %t18:Card = %t17 Lsh 8
+  %t19:Byte = load ReadWord::block0::block1::low
+  %t20:Card = %t18 Or %t19
+  store __actionc_value_9.+1 = %t20
+  store __actionc_value_9.+0 = 2
+  return value(__actionc_value_9)
+
+routine r3 Main signature=s2726028260 convention=target-public activation=classic-static entry=program+relocatable params=[-] locals=[__actionc_value_10, Main::block2::n, Main::block3::e]
+  local __actionc_value_10: WordRead duration=routine-static size=3 align=1 purpose=aggregate-capture
+  local Main::block2::n: Card duration=routine-static size=2 align=1 purpose=pattern-binding
+  local Main::block3::e: Byte duration=routine-static size=1 align=1 purpose=pattern-binding
+bb17:
+  store reads = 0
+  aggregate __actionc_value_10 = call ReadWord() signature=s1924016657 convention=target-public effects=reads:unknown writes:unknown opaque
+  %t0:Byte = load __actionc_value_10.+0
+  %t1:condition = cmp %t0 Eq 2 operand_ty=Byte
+  branch %t1 ? bb19 : bb20
+bb19:
+  %t2:Card = load __actionc_value_10.+1
+  store tag = 2
+  store output = %t2
+  goto bb18
+bb20:
+  %t4:condition = cmp %t0 Eq 1 operand_ty=Byte
+  branch %t4 ? bb21 : bb22
+bb21:
+  %t5:Byte = load __actionc_value_10.+1
+  store tag = 1
+  %t7:Card = cast Byte -> Card %t5
+  store output = %t7
+  goto bb18
+bb22:
+  call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
+  exit
+bb18:
+  store progress = 165
+  call Done() signature=s2726028260 convention=target-public
+  return

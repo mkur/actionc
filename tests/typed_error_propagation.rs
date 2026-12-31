@@ -74,3 +74,57 @@ fn invalid_headers_and_unsupported_profiles_are_diagnosed() {
         );
     }
 }
+
+fn rejected(source: &str, message: &str) {
+    let errors =
+        semantic::analyze_with_options(&program(source), SemanticOptions::modern()).unwrap_err();
+    assert!(
+        errors.iter().any(|e| e.message.contains(message)),
+        "{source}: {errors:?}"
+    );
+}
+
+fn verified(source: &str) {
+    let p = program(source);
+    let model = semantic::analyze_with_options(&p, SemanticOptions::modern())
+        .unwrap_or_else(|e| panic!("{source}: {e:?}"));
+    let sem = semantic::ir::lower_program(&p, &model);
+    let raw = actionc::nir::lower_program(&sem);
+    actionc::nir::verify_program(&raw).unwrap();
+    let opt = actionc::nir::optimize_program(&raw).unwrap();
+    actionc::nir::verify_program(&opt).unwrap();
+}
+
+#[test]
+fn reversed_and_generic_shapes_preserve_exact_error_identity() {
+    verified(
+        "TYPE R<T>=VARIANT [ok [T n] Failed [BYTE e]] TYPE Status=VARIANT [FAILED [BYTE why] OK] Status FUNC Skip() RETURN(Status.OK) R<CARD> FUNC Run() Skip()? LET n=R<BYTE>.ok(5)? RETURN(R<CARD>.OK(n)) PROC Main() RETURN",
+    );
+    for shape in [
+        "OK [BYTE x,y] FAILED [BYTE e]",
+        "OK FAILED",
+        "OK FAILED [BYTE code] END_OF_FILE",
+        "SUCCESS FAILED [BYTE e]",
+    ] {
+        rejected(
+            &format!("TYPE R=VARIANT [{shape}] R result PROC Main() result? RETURN"),
+            "? requires exactly",
+        );
+    }
+    rejected(
+        "TYPE R=VARIANT [OK FAILED [BYTE e]] R r1 PROC Main() LET n=r1? RETURN",
+        "OK carries no value",
+    );
+    rejected(
+        "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]] R r1 PROC Main() r1? RETURN",
+        "OK carries a value",
+    );
+    rejected(
+        "TYPE R=VARIANT [OK FAILED [BYTE e]] TYPE S=VARIANT [OK FAILED [CARD e]] R r1 S FUNC F() r1? RETURN(S.OK) PROC Main() RETURN",
+        "cannot forward",
+    );
+    rejected(
+        "TYPE R=VARIANT [OK FAILED [BYTE e]] R r1 R FUNC F() r1? PROC Main() RETURN",
+        "may exit without RETURN",
+    );
+}

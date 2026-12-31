@@ -20,6 +20,7 @@ mod algebraic;
 #[doc(hidden)]
 pub use algebraic::AlgebraicTypeCapabilities;
 mod case;
+mod propagation;
 pub use case::CaseRange;
 mod declarations;
 mod enums;
@@ -1691,7 +1692,8 @@ impl Analyzer {
 
     fn analyze_stmt(&mut self, scope: ScopeId, stmt: &Stmt, context: ControlContext<'_>) {
         match stmt {
-            Stmt::Handler { span, .. } | Stmt::Check { span, .. } => self.reject_check(*span),
+            Stmt::Handler { span, .. } => self.reject_check(*span),
+            Stmt::Check { expr, .. } => { self.analyze_check(scope, expr, true); }
             Stmt::UseVariant { span, .. } => self.diagnostics.push(Diagnostic::new(*span,
                 if !self.options.algebraic_types.variants { "local USE ALL FROM requires modern variants" }
                 else if self.active_routine_symbol.is_none() { "local USE ALL FROM is only allowed inside routines" }
@@ -2488,10 +2490,7 @@ impl Analyzer {
         condition: bool,
     ) -> subject::SemSubject {
         let subject = match &expr.kind {
-            ExprKind::Check { operator, .. } => {
-                self.reject_check(*operator);
-                self.subject_error(expr.span)
-            }
+            ExprKind::Check { .. } => self.analyze_check(scope, expr, false),
             ExprKind::Selection(selection) => self.classify_selection(scope, selection, expr.span),
             ExprKind::Prepared { .. } => { self.diagnostics.push(Diagnostic::new(expr.span, "compiler-only prepared expression is not source syntax")); self.subject_error(expr.span) }
             ExprKind::Missing => self.subject_error(expr.span),

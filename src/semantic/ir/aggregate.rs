@@ -2,6 +2,7 @@
 //! addresses disguised as values. Checked projection erases source patterns
 //! only after nominal constructor, owner and extent facts have been validated.
 use super::*;
+mod propagation;
 use crate::ast::CaseArm;
 
 struct AggregateValue {

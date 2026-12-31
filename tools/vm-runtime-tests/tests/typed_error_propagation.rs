@@ -33,12 +33,17 @@ fn run(image: &[u8], input: u8, len: u16) -> Vec<u8> {
 fn mir6502_standalone_two_reads() {
     for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
         let reference = image(Path::new("fixtures/typed-error-reference.act"), goal);
+        let checked = image(
+            Path::new("../../fixtures/nir/typed_error_propagation.act"),
+            goal,
+        );
         for (fail, expected) in [
             (0, [2, 2, 0x55, 0x88, 0xa5]),
             (1, [1, 1, 0x88, 0, 0xa5]),
             (2, [2, 1, 0x88, 0, 0xa5]),
         ] {
             assert_eq!(run(&reference, fail, 5), expected);
+            assert_eq!(run(&checked, fail, 5), expected);
         }
     }
 }

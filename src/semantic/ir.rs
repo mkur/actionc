@@ -3469,7 +3469,9 @@ impl<'a> IrBuilder<'a> {
                 // This is compiler-owned initialization, not source assignment.
                 access: PlaceAccess::Assignable, is_volatile: false, storage: None, span: *span,
             };
-            let initialization = if ty.value.is_record() {
+            let initialization = if matches!(value.kind, ExprKind::Check { .. }) {
+                self.checked_binding(scope, value, target)
+            } else if ty.value.is_record() {
                 self.lower_fresh_aggregate_initialization(scope, target, value, *span)
             } else {
                 vec![SemStmt::Assign {
@@ -3496,7 +3498,8 @@ impl<'a> IrBuilder<'a> {
     fn lower_stmt(&mut self, scope: ScopeId, stmt: &Stmt) -> Vec<SemStmt> {
         match stmt {
             Stmt::RuntimeFault { kind, span } => vec![SemStmt::Fault { kind: *kind, span: *span }],
-            Stmt::Handler { span, .. } | Stmt::Check { span, .. } | Stmt::Let { span, .. } | Stmt::UseVariant { span, .. } => vec![SemStmt::Unsupported {
+            Stmt::Check { expr, .. } => self.lower_check(scope, expr).0,
+            Stmt::Handler { span, .. } | Stmt::Let { span, .. } | Stmt::UseVariant { span, .. } => vec![SemStmt::Unsupported {
                 span: *span, note: "lexical binding requires semantic statement-list lowering".into(),
             }],
             Stmt::LexicalBlock {
