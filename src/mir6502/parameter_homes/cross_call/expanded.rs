@@ -53,7 +53,7 @@ impl<'a> ExpandedConflicts<'a> {
                 }
                 let effects = classify_op(op);
                 if effects.memory.opaque
-                    || (effects.memory.indirect_writes && !indirect_subtraction::writes_home_pointee(op))
+                    || (effects.memory.indirect_writes && !indirect_subtraction::writes_home_pointee(routine, op))
                 {
                     return Err("unsupported expanded memory effects");
                 }

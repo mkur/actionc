@@ -9,6 +9,17 @@ use crate::mir6502::analysis::{
     record_bases::{MirPhysicalMemory, SourceBinding, SourceObject, SourceStorage},
 };
 
+// Lowering may replace a computed array address with an absolute indexed
+// operand. Only an inline array keeps that ordinary storage identity.
+pub(super) fn inline_array_base(r: &MirRoutine, base: &MirMem) -> bool {
+    let MirMem::Local { id, offset } = *base else { return false };
+    r.frame.inline_local(id) && r.frame.locals.iter().any(|slot| {
+        slot.base == MirStorageBase::Local(id)
+            && slot.storage == MirStorageClass::Array
+            && offset < slot.storage_size
+    })
+}
+
 fn needs_proof(p: &MirProgram, r: &MirRoutine) -> bool {
     r.frame.local_homes.iter().flatten().any(|b| matches!(b.home, MirLocalHome::PersistentZeroPage(_)))
         || (!r.frame.resident_bytes().is_empty() && needs_observation_proof(p, r))
@@ -35,7 +46,7 @@ pub(super) fn needs_observation_proof(p: &MirProgram, r: &MirRoutine) -> bool {
         }
         for op in r.blocks.iter().flat_map(|b| &b.ops) {
             use super::super::runtime_contracts::library;
-            if indirect_subtraction::writes_home_pointee(op) || library::may_write_buffer(op)
+            if indirect_subtraction::writes_home_pointee(r, op) || library::may_write_buffer(op)
                 || library::has_cio_entry(p, op)
                 || library::reviewed_memory_routine(p, op).is_some()
                 || library::reviewed_string_routine(p, op).is_some()
@@ -608,7 +619,8 @@ fn collect_non_buffer_ranges(
                     let bytes = 255 + crate::mir6502::abi::action_arg_width_bytes(*width);
                     if let Some(a) = numeric_base(p, base) {
                         out.push((a, bytes));
-                    } else if matches!(base, MirMem::Static { .. } | MirMem::Global { .. })
+                    } else if (matches!(base, MirMem::Static { .. } | MirMem::Global { .. })
+                        || inline_array_base(r, base))
                         && let Some(layout) = memory {
                         let a = layout.assembly_address(r.id, base).ok_or_else(|| UnresolvedObservation {
                             routine: r.name.clone(), routine_id: r.id.0, block: b.label.clone(),
@@ -840,6 +852,46 @@ mod tests {
             memory.protect_source_storage(Some(vec![record.clone()]));
             assert_eq!(check(&record, &memory, &observations).is_ok(), address == 0x4000);
         }
+    }
+
+    #[test]
+    fn standalone_initial_zp_resolves_indexed_inline_local_arrays() {
+        let n = crate::mir6502::selection::transaction_tests::source(
+            "BYTE k=$600 PROC Main() BYTE ARRAY data(16) data(k)=k RETURN",
+        );
+        let mut p = crate::mir6502::lower_program(&n).unwrap();
+        let r = &mut p.routines[0];
+        let slot = &r.frame.locals[0];
+        let MirStorageBase::Local(id) = slot.base else { panic!() };
+        let object = SourceObject::Routine { owner: r.id, slot: slot.id, base: slot.base.clone() };
+        let base = MirMem::Local { id, offset: 0 };
+        let store = |dst| MirOp::Store {
+            dst, src: MirValue::Def(MirDef::Reg(MirReg::A)), width: MirWidth::Byte,
+        };
+        let x = store(MirAddr::AbsoluteIndexedX { base: base.clone() });
+        let y = store(MirAddr::AbsoluteIndexedY { base });
+        assert!(indirect_subtraction::writes_home_pointee(r, &x));
+        assert!(indirect_subtraction::writes_home_pointee(r, &y));
+        assert!(classify_op(&y).memory.indirect_writes);
+        r.blocks[0].ops = vec![x, y];
+        let check_at = |address| {
+            let mut memory = MirPhysicalMemory::default();
+            memory.protect_source_storage(Some(vec![SourceStorage {
+                object: object.clone(), binding: None, address, offset: 0, bytes: 16,
+            }]));
+            collect_named_observations(&[(&p, &memory)], None).unwrap()
+        };
+        assert!(!check_at(0x4000).contains(&(0, 0xe5)));
+        assert!(check_at(0xffe5).contains(&(0, 0xe5)));
+        assert!(check_at(0xe4).contains(&(0xe4, 28)));
+        let r = &mut p.routines[0];
+        r.frame.locals[0].storage = MirStorageClass::Scalar;
+        assert!(!indirect_subtraction::writes_home_pointee(r, &r.blocks[0].ops[0]));
+        r.frame.locals[0].storage = MirStorageClass::Array;
+        r.frame.local_homes = Some(vec![MirLocalBinding {
+            local: id, home: MirLocalHome::ZeroPage(MirFixedZpSlot(0xe0)),
+        }]);
+        assert!(!indirect_subtraction::writes_home_pointee(r, &r.blocks[0].ops[1]));
     }
 
     #[test]

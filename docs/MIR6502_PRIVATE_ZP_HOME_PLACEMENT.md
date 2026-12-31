@@ -206,8 +206,11 @@ late rejection of cross-routine numeric conflicts.
 An ordinary program-data access has the same aliasing rules for private ZP
 and inline homes. The allocator can place a local across an indexed array
 store or a copy between ordinary records even when the runtime destination
-address is unknown. General memory analysis still records the pointee effect
-and preserves access order. Explicit physical accesses occupy their actual
+address is unknown. After lowering an indexed store, an inline local array
+retains its ordinary storage identity. The physical check covers the full
+index range, including wraparound into page zero. General memory analysis
+still records the pointee effect and preserves access order. Explicit
+physical accesses occupy their actual
 range. Preserve the argument identity and extent of a forwarded destination
 so that a caller supplying a numeric address reserves the corresponding bytes.
 Account for writes that can overwrite a copy routine's own pointer and redirect
