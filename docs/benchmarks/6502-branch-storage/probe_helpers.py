@@ -1,4 +1,5 @@
 """Measure standalone helper calls in isolation with the two qualified builds."""
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -28,8 +29,8 @@ STATEMENTS = (
 CONTROLS = ("out=w RSH 2", "out=w/8")
 
 
-def compile_probe(build, source):
-    compiler = ROOT / build
+def compile_probe(build, source, root=ROOT):
+    compiler = root / build
     folder = source.parent / build
     folder.mkdir()
     trace = folder / "trace"
@@ -43,7 +44,9 @@ def compile_probe(build, source):
                             check=True, env=driver.ENV, capture_output=True)
     assert replay.stdout == image
     sizes, cells = listing(folder, image)
-    return evidence(trace), sizes, cells
+    facts = evidence(trace)
+    facts["work"] = json.loads((trace / "manifest.json").read_text())["work"]
+    return facts, sizes, cells
 
 
 def probe(statement, newline="\n"):
