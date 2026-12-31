@@ -293,13 +293,10 @@ fn standalone_callee_first_fpp_workspace_preserves_independent_observers() {
     }
 }
 
-#[test]
-fn standalone_callee_first_nongraphics_keeps_spills_and_wide_call_homes_in_zero_page() {
-    use crate::codegen::{CodegenSymbolKind, CodegenSymbolScope};
+fn linked_sample(file: &str) -> crate::nir::NirProgram {
     use crate::{compiler::linked, includes::load_compilation, linker, semantic};
 
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("samples/benchmarks/suite-nongraphics.act");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     let loaded = load_compilation(&path, &Default::default()).unwrap();
     let model =
         semantic::analyze_compilation_with_options(&loaded, semantic::SemanticOptions::modern())
@@ -308,6 +305,39 @@ fn standalone_callee_first_nongraphics_keeps_spills_and_wide_call_homes_in_zero_
     let (sem, mut plan) =
         linker::select_semir_with_plan(&sem, linker::SemLinkPolicy::EntryReachable).unwrap();
     let (_, n) = linked::prepare(&sem, &mut plan, true).unwrap();
+    n
+}
+
+#[test]
+fn standalone_callee_first_keeps_unproven_subtraction_inline_before_layout() {
+    let n = linked_sample("fixtures/runtime/allocate_word_load_sharing.act");
+    let config = Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
+    let session = Mir6502Trace::default();
+    let trace = scheduled(session.context());
+    mir::run_request(&n, 0x3000, &config, Runtime::Standalone, &trace).unwrap();
+    let capture = trace.transaction.as_ref().unwrap().homes.as_ref().unwrap();
+    let image = capture.final_program.get().unwrap();
+    let find = |name: &str| image.routines.iter().find(|r| r.name == name).unwrap();
+    let init = find("AllocInit");
+    assert!(init.frame.resident_bytes().is_empty());
+    assert!(init.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+        matches!(op, MirOp::AbsoluteWordSubToIndirect { .. })
+    }));
+    for name in ["Alloc", "Free"] {
+        assert!(!find(name).frame.resident_bytes().is_empty(), "{name}");
+    }
+    let work = &session.manifest()["work"];
+    assert_eq!(work["materializations"], 1);
+    assert_eq!(work["zp_verified_images"], 1);
+}
+
+#[test]
+fn standalone_callee_first_nongraphics_keeps_spills_and_wide_call_homes_in_zero_page() {
+    use crate::codegen::{CodegenSymbolKind, CodegenSymbolScope};
+    let n = linked_sample("samples/benchmarks/suite-nongraphics.act");
     let config = Mir6502Config {
         optimization_goal: OptimizationGoal::Size,
         ..Mir6502Config::optimized()

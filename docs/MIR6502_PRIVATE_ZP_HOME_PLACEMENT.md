@@ -219,7 +219,10 @@ verify a direct startup call to a leaf by tracking the pointer bytes from
 startup assignments and `SET symbol=*` relocations. It checks every indirect
 write in the leaf against ordinary RAM outside the program image in both
 layouts. A destination that can overlap page zero or an unresolved invocation
-keeps the inline home. The general call summary retains the indirect write.
+keeps the inline home. Before layout, the callee-first allocator recognizes
+the same fusion operands as the store selector and keeps that routine's
+source homes inline. Other routines remain eligible for placement. The
+general call summary retains the indirect write.
 [Startup destination proof](../src/mir6502/parameter_homes/indirect_subtraction.rs)
 
 Current-location entries with direct ABI arguments can omit their inline

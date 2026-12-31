@@ -170,7 +170,10 @@ pub(super) fn walk(
                 }
                 return None;
             }
-            if unproven.contains(&routine.id) {
+            if unproven.contains(&routine.id)
+                || (schedule.is_some()
+                    && super::super::materialize::may_fuse_absolute_word_sub(input, routine))
+            {
                 trace.event("cross-call-ineligible", || serde_json::json!({
                     "routine": routine.name, "reason": "unproven indirect subtraction destination",
                 }));
