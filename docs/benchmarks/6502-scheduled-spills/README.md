@@ -3,6 +3,7 @@
 31 December 2026 · [PopUp audit](../6502-direct-capture/POPUP.md)
 · [Implementation plan](../../MIR6502_SCHEDULED_POINTER_AND_SPILL_IMPLEMENTATION_PLAN.md)
 · [Storage design](../../MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
+· [Non-graphics `-Os` spill audit](NONGRAPHICS.md)
 
 **TN recovers four bytes and matches release at 9,193 bytes.** The
 private `callee-first` selector lowers each routine once. Its default
