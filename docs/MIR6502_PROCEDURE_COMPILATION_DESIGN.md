@@ -1,16 +1,16 @@
 # Procedure compilation for MIR6502
 
-30 December 2026 · Experimental implementation · Modern Atari 6502 · Standalone
-· [Implementation plan for this revision](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md)
+31 December 2026 · Proposed revision · Modern Atari 6502 · Standalone
+· [Previous decision-order experiment](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
 · [Current allocator](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
 · [Compile-time audit](benchmarks/6502-standalone-profile/README.md)
 · [Inline investigation](benchmarks/6502-leaf-eligibility/README.md)
 
-**Decide which calls remain, allocate storage for that program, then
-select its instructions.** Inlining changes the call graph and the
-lifetimes the allocator must respect. The predicted cycle saving guides
-the inline decision. Once the planner commits that decision, losing
-confidence in the saving cannot invalidate a legal placement.
+**Plan calls for the whole program. Compile callees before callers.**
+Scan once for zero-page (ZP) bytes the program already owns. For each
+routine, choose its private homes, lower it once and publish what its
+instructions actually use. A caller can then choose where to keep a
+value across a call. Final addresses and branch distances can wait.
 
 This proposal covers the standard modern standalone `-O2` path. It
 changes how MIR6502 chooses among legal programs. Keep the Action! ABI,
@@ -20,12 +20,11 @@ The compiler still sees the entire program.
 
 ## Current boundary and default
 
-The [standalone comparison](benchmarks/6502-decision-order/README.md#standalone-qualification)
-keeps the existing allocator as the default. The private implementation
-removes the initial unbound lowering, but loses useful placements when
-entry and write facts require expanded code. A typed temporary alone
-cannot certify which physical bytes a callee preserves. Retain the
-actual residence and address checks as independent obligations.
+The [release decision in `aaf5f407`](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
+stands. The existing standalone allocator remains the default. Keep the
+private `order` build as an experimental control. This revision retains
+its early call and structural decisions from slices 1–7 and replaces
+the allocation and lowering order from slices 8–9.
 
 The [qualified default](MIR6502_ZERO_PAGE_ALLOCATION_IMPLEMENTATION_PLAN.md)
 already chooses private homes once before late optimization for eligible
@@ -39,8 +38,8 @@ four core trials in Mr. Robot spent 12.7 ms lowering procedures and
 259.6 ms on subsequent work across 404 routine visits. The
 [earlier rejection plan](MIR6502_EARLY_TRIAL_REJECTION_IMPLEMENTATION_PLAN.md)
 aimed to make the search cheaper while preserving its decisions. The
-[revised plan](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md) changes
-the policy itself, starting with inline timing during placement.
+[decision-order experiment](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md)
+changed the policy itself, starting with inline timing during placement.
 
 The [original procedure study](benchmarks/6502-procedure-compilation/README.md)
 kept the established search (B) over Strict and Estimated. Those results
@@ -80,6 +79,33 @@ experiments remain disabled.
 
 ## What the experiment exposed
 
+### Where the early allocator lost information
+
+The [standalone comparison](benchmarks/6502-decision-order/README.md#standalone-qualification)
+isolates the cost of choosing every home before lowering any procedure.
+The intermediate build kept the structural changes and matched all
+sampled release cycle counts. The complete `order` build saved host
+time but lost placements and slowed several workloads.
+
+| Standalone `-O2` | TN | Full Mr. Robot |
+|---|---:|---:|
+| Paired compile time saving, release → `order` | 27.4% | 34.1% |
+| XEX bytes, release → structural → `order` | 9,193 → 9,193 → 9,590 | 25,200 → 25,203 → 25,489 |
+| Unbounded normal-return dependencies, release → `order` | 1 → 48 | 3 → 27 |
+| Extra entry-register rejections, release → `order` | 0 → 17 | 0 → 6 |
+| Routines with proposed homes, release → `order` | 31 → 23 | 34 → 29 |
+
+The [cross-call allocator](../src/mir6502/parameter_homes/cross_call.rs#L186-L216)
+already visits callees first. In the [early experiment](../src/mir6502/parameter_homes/initial/ordered.rs#L83-L99)
+both inputs to that walk still contain typed operations. A temporary
+could become a register, ordinary spill or ZP write. The
+[write analysis](../src/mir6502/analysis/known_callees.rs#L1178-L1192)
+correctly leaves that footprint unknown. The missing step is to finish
+the callee before its caller asks for the footprint. A proposal count
+alone cannot tell us how many bytes or cycles this will recover.
+
+### Why a whole-program trial is expensive
+
 In the [earlier placement-first experiment](benchmarks/6502-whole-program-planning/README.md),
 the [bounded driver](../src/mir6502/selection.rs) materializes a reference
 and freezes its layout before trying inline groups. The
@@ -114,16 +140,14 @@ estimates remain available for diagnostics and offline comparison only.
 |---|---|---|
 | 1. Construct and verify MIR6502 | Identify calls, effects, exposed storage and machine boundaries from optimized NIR | Typed routines and conservative facts |
 | 2. Inline and simplify | Choose legal call groups, captures and structural rewrites with local estimates | Transformed MIR with updated edges, effects, lifetimes and helper demand |
-| 3. Allocate storage across the program | Reserve explicit uses and required scratch, then assign homes from callees to callers | One assignment for the selected program and a legal fallback for optional forms |
-| 4. Select instructions | Lower prologues, calls and operations using the chosen homes | Concrete instructions with symbolic references and verified register, flag and memory effects |
-| 5. Optimize machine code | Apply local peepholes and cleanup within that assignment | Checked procedures, fixed storage requirements and fixups |
-| 6. Lay out, verify and emit | Resolve addresses, relax branches, verify physical accesses and write the selected image | Bytes, maps, listings and diagnostics |
+| 3. Prepare the program | Scan explicit uses, reserve shared resources and order the remaining calls | Immutable pool, caller constraints and callee-first schedule |
+| 4. Compile one procedure at a time | Assign homes using compiled callees, lower, place spills, optimize locally and verify | One retained body and a checked interface for its callers |
+| 5. Lay out, verify and emit | Resolve addresses, relax branches, verify physical accesses and write the selected image | Bytes, maps, listings and diagnostics |
 
-The allocator needs to know which operations require a zero-page pair,
-which registers a helper clobbers and which values survive a call.
-Derive these requirements from typed operations and target contracts.
-They do not require a provisional executable. Keep address-dependent
-encoding choices open until their inputs are known.
+For an acyclic call, finish stage 4 for the callee before starting it
+for the caller. The driver retains the compiled bodies for stage 5.
+The call graph determines the schedule. The linker still controls
+where each routine appears in the image.
 
 ### Keep planning separate from compilation
 
@@ -162,37 +186,86 @@ The caller now owns the copied operations. Recompute its effects with
 the actual arguments and bindings. Retain the dependency on the copied
 body even when the last direct edge disappears.
 
-For recursion, solve conservative summaries for the component and keep
-ordinary bindings wherever re-entry is unresolved. Unknown call targets,
-callbacks and interrupts require conservative effects and reachability.
-Preserve call and machine ordering barriers. Compilation order alone
-cannot establish preservation.
+### Prepare the shared pool and call graph
 
-### Allocate once for the selected graph
+After inlining, refresh call sites, reachable routines and the values
+live across each call. Build the [shared pool](../src/mir6502/parameter_homes/zero_page.rs)
+once from the selected program. Apply the [existing exclusions](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
+for declarations, numeric accesses, machine operands, persistent storage
+and target reservations. Account for ABI, runtime, callback and
+interrupt constraints. An unresolved observation still excludes any
+choice requiring complete coverage. An uncompiled caller's explicit
+use already counts here.
 
-Collect [home requests](../src/mir6502/parameter_homes/inventory.rs)
-after the structural edits. Refresh call effects, helper uses and
-live-across-call sets before using them. Scan the selected program for
-explicit zero-page (ZP) uses and apply the [allocation rules](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502).
-Honor fixed addresses, the ABI, runtime, machine blocks and interrupts.
-Reserve mandatory scratch first. Give optional homes to eligible values
-in callee-first order, sharing bytes only across disjoint lifetimes.
-Keep ordinary storage where a legal assignment is unavailable.
+Collect each routine's mandatory scratch requirements and any constraints
+shared with callers, including fixed argument lanes. Leave private homes
+and spill locations open. The planner needs enough information to provide
+a legal lowering for each operation. It can leave the exact temporary
+writes to the routine compiler.
 
-Account for the requirements of any helper or spill that lowering can
-introduce. For example, an indirect addressing sequence needs a
-contiguous ZP pair. Use that sequence only if the pair is available and
-its lifetime is covered. Otherwise select a legal alternative whose
-requirements are already covered. If no such alternative exists, settle
-the mandatory requirement before accepting the transformation.
+### Compile callees before callers
 
-Freeze the assignment before instruction selection. A late rewrite
-that needs another live byte or breaks a call guarantee must supply a
-legal local alternative or be declined. Check the actual prologue,
-spills, helper scratch and [physical placement](../src/mir6502/parameter_homes/physical.rs)
-on the final map. A stale reservation or overlapping live byte is a
-safety failure. A smaller saving than predicted leaves the assignment
-intact.
+[Oscar64 compiles direct callees before mapping the caller's temporaries](https://github.com/drmortalwombat/oscar64/blob/1d611cde20db904e99dd821cec145096e6696eba/oscar64/Compiler.cpp#L519-L549).
+Its native backend [collects writes from instructions and calls](https://github.com/drmortalwombat/oscar64/blob/1d611cde20db904e99dd821cec145096e6696eba/oscar64/NativeCodeGenerator.cpp#L17663-L17746)
+and [publishes a ZP set and register guarantees](https://github.com/drmortalwombat/oscar64/blob/1d611cde20db904e99dd821cec145096e6696eba/oscar64/NativeCodeGenerator.cpp#L74597-L74614).
+Use that order with actionc's own calling convention and memory rules.
+
+The request driver visits the [call graph components](../src/mir6502/selection/graph.rs)
+in deterministic callee-first order. Compile a shared callee once, even
+when several callers use it. For each ordinary acyclic routine, the
+driver performs the following work.
+
+1. **Choose named homes.** Start with a fresh copy of the shared pool.
+   Reserve mandatory scratch, including contiguous pointer pairs. At
+   each call combine the caller's argument setup, the callee's published
+   effects and the actual arguments. Exclude conflicting bytes for the
+   relevant lifetimes. Give eligible parameters and locals the lowest
+   suitable free bytes. Keep ordinary storage if a value cannot fit.
+2. **Lower once.** Give the [procedure compiler](../src/mir6502/materialize/procedure.rs)
+   those bindings. Select entry captures, operations, calls, helpers and
+   exits. Assign registers and spills using the remaining local capacity.
+   A spill live across a call obeys the same exclusions as a named value.
+   If optional scratch cannot fit, use an ordinary spill or a legal
+   alternative within the reservation.
+3. **Finish and publish.** Complete local cleanup and spill remapping.
+   Check the selected body, derive its [caller-visible effects](#what-a-procedure-publishes)
+   and retain the body and interface together. The next caller reads
+   those facts directly. Even a routine with no private homes must
+   propagate the effects of its callees.
+
+Include calls introduced during lowering. [LLVM-MOS adds library calls
+found in machine instructions to its graph](https://github.com/llvm-mos/llvm-mos/blob/5421e27274f30e0ec55924a832133dc0df6bc1ff/llvm/lib/Target/MOS/MOSCallGraphUtils.cpp#L30-L54).
+For actionc, use the [runtime contracts](../src/mir6502/parameter_homes/calls.rs#L424-L440)
+for known helpers. Check that the selected helper fits the routine's
+reservations and live values before publishing. An unexpected call
+cannot silently acquire a preservation guarantee.
+
+Treat a recursive component as a unit. Inside it, use conservative
+contracts and ordinary storage wherever re-entry can overlap a live
+value. Publish the component to outside callers only after checking
+all members. For an indirect call or opaque machine block, grant only
+the guarantees established by the ABI or a verified contract. A
+missing effect blocks the choices that depend on it. Calls and machine
+blocks remain ordering barriers unless structured effects permit a
+narrower rule.
+
+### Example of sharing across calls
+
+Suppose `Main` calls `Draw` and `Update` in sequence, and `Draw` calls
+`Plot`. The following bytes are available for private allocation after
+the whole-program scan. Assume ordinary direct calls with no other
+conflicts, and that each scratch write can leave the byte changed.
+
+| Compilation order | Decision | ZP bytes the caller must treat as clobbered |
+|---|---|---|
+| `Plot` | Lowering uses the pair `$E0–$E1`. | `$E0–$E1` |
+| `Draw` | A byte live across `Plot` goes in `$E2`. Include the nested call's writes. | `$E0–$E2` |
+| `Update` | Its lifetime is disjoint from `Draw`, so it can use `$E0`. | `$E0` |
+| `Main` | A byte live across both calls goes in `$E3`. | `$E0–$E3` |
+
+A value in `Main` defined after `Draw` and needed across `Update` could
+use `$E1`. Taking the union of every callee's writes for every local
+would lose that opportunity.
 
 ### Zero-page pressure on call paths
 
@@ -201,8 +274,9 @@ and [tracks demand through the call graph](https://github.com/llvm-mos/llvm-mos/
 Collect caller constraints before binding callees. A callee's demand
 can change the caller's peak even when its register and memory
 guarantees remain identical.
-For actionc, compare the peak simultaneous demand before and after each
-proposed assignment. Count live caller bytes across a call. Allow private
+For actionc, use estimates of caller demand to rank optional homes.
+Once a callee is published, use its actual byte sets and leave its
+assignment fixed. Count live caller bytes across a call. Allow private
 bytes of sequential sibling calls to overlap only with a lifetime proof.
 
 Suppose a caller keeps two bytes live while calling A and B in sequence.
@@ -223,24 +297,52 @@ tables. No record needs to own a complete `MirProgram`.
 |---|---|
 | Procedure interface | Typed argument and result lanes, additional machine entry requirements, exits, register and flag guarantees, stack behavior, may-read and may-write effects, fixed observations and private storage requirements |
 | Compilation inputs | Routine ID and body revision, MIR phase, effective settings, target and runtime, selected edits and bindings, consulted interface facts, helper contracts and address assumptions |
-| Planned procedure | Selected MIR, call edges, entry and exit facts, typed home uses, helper requirements and scratch constraints |
+| Planned procedure | Selected MIR, call edges, conservative entry and exit facts, typed home uses, helper requirements and scratch constraints |
 | Compiled procedure | Verified post-materialization routine, prologue and selected instruction forms, block order, local labels and fixups, sizes, relative operation ranges, helper uses and exported guarantees |
 | Verification obligations | Affected sites, consumed facts, required exits and effects, outstanding address checks and resource limits |
 | Optional reporting data | Decision reason, estimated bytes and cycles, growth charged at selection and site identity |
 
 The [existing prefix reuse](../src/mir6502/materialize/prefix.rs) saves
-work inside a materialization. A compiled procedure must survive into
+work inside a materialization. Retain the compiled procedure through
 layout. Its compiler receives one routine and read-only access to the
-facts above. It returns code and resource requests to the driver. It
-cannot invoke selection on another routine, modify shared reservations
-or ask for an image to measure its own cost. Resolve dependencies through
-typed IDs. Names and printed MIR remain diagnostic data.
+facts above. It returns code, helper requests and checked effects to the
+driver. It cannot invoke selection on another routine, modify shared
+reservations or ask for an image to measure its own cost. Resolve
+dependencies through typed IDs. Names and printed MIR remain diagnostic
+data.
+
+### What a caller needs to know
+
+Extend the [procedure interface](../src/mir6502/selection/interface.rs)
+with separate answers to three ZP questions. Each byte set fits in a
+256-bit mask. Keep coverage explicit for each answer.
+
+| Question | How the caller uses the answer |
+|---|---|
+| Which incoming bytes does the callee read before defining them? | Supply the required arguments and any extra inputs. Protect them during argument setup. |
+| Which bytes can the callee use during execution, including descendants? | Check overlapping lifetimes, exposed storage, callbacks and interrupt access. |
+| Which bytes may be changed on normal return? | Exclude them for private values that must survive the call. A verified save and restore can remove a byte from this set while it remains in the execution set. |
+
+Derive these sets after entry capture, helper selection, scratch assignment
+and local rewrites. Include implicit machine accesses and transitive
+effects. Keep the caller's own staging writes at the call site. For
+example, [a wide call can stage A/X/Y in `$A0–$A2`](../src/mir6502/parameter_homes/cross_call.rs#L252-L259)
+before the callee runs. A callee that preserves those bytes cannot
+protect a value overwritten during setup.
+
+Keep pointer effects parameterized until the caller supplies the actual
+arguments. A known scratch mask says nothing about where an arbitrary
+pointer can write. Apply the [call-site memory checks](../src/mir6502/parameter_homes/calls.rs#L468-L500)
+independently. Where an address depends on layout, retain the symbolic
+access and its final check. Withhold any guarantee that needs the
+unresolved address.
 
 ### Certify each effect separately
 
 Keep canonical arguments, additional machine entry requirements and
 program memory observations separate. A global read adds no argument.
-Publish conservative facts before selection. Record the scope, evidence,
+Use conservative facts during planning. Publish stronger guarantees
+only from the checked procedure. Record the scope, evidence,
 revision and completeness of each register, flag, stack and memory fact.
 An empty set of observed writes proves preservation only when coverage
 is complete for the resource in question. Keep possible clobbers,
@@ -260,9 +362,9 @@ call can still be a memory barrier.
 [LLVM's register usage propagation](https://llvm.org/doxygen/RegUsageInfoPropagate_8cpp_source.html#l00012)
 uses a callee's register mask from actual allocation at the caller's
 call site. For MIR6502, a consumer that keeps X live across a call must
-record the particular preservation guarantee and its evidence. A later
-helper or spill that clobbers X requires rechecking that caller even
-when the source-level signature is unchanged.
+record the particular preservation guarantee and its evidence. Once a
+caller relies on X, reject an optional late edit that introduces a
+clobber. Keep the previously checked forms.
 
 Invalidate users of a broken promise before publishing the replacement.
 More precise facts may help later callers without reopening earlier
@@ -271,6 +373,10 @@ bodies themselves. Reuse the [existing compatibility rules](MIR6502_CALL_FACT_CO
 and [known-callee analyses](../src/mir6502/analysis/known_callees.rs).
 
 ### Incremental callee analysis across trials
+
+These rules govern the existing trial paths and independent verification.
+The ordinary bottom-up pass reads the published interfaces directly.
+It must not run a whole-program summary solve for each procedure.
 
 The [exit solver](../src/mir6502/analysis/known_callees.rs#L465-L544)
 schedules affected callers within a complete solve. For standalone
@@ -475,9 +581,12 @@ final PC and rebuild their physical observations.
 
 The program linker owns code and data order, alignment, shared helpers,
 outlining, cross-procedure transfers, occupied extent and XEX packaging.
-A layout-dependent rewrite must keep the frozen assignment and satisfy
-its own checks. If it needs a competing complete image to establish a
-benefit, omit it from the proposed path and measure the effect separately.
+A layout-dependent rewrite must preserve the frozen homes and every
+published guarantee its callers consumed. Check the actual prologues,
+spills, helper scratch and [physical placement](../src/mir6502/parameter_homes/physical.rs)
+on the final map. Decline an optional rewrite if it would introduce an
+uncovered call, require another live byte or need a competing complete
+image to establish a benefit.
 
 A moved access can alias another object even when no instruction changes
 width. For actual relocations, check historical accesses on the entering
@@ -573,9 +682,9 @@ the old minimum with the new maximum yielded a bound of −2 cycles.
 uncertain timing as a failed placement. The [checked retry](../src/mir6502/mod.rs#L629-L640)
 repeats the expansion and rejects the joint assignment again. The XEX
 grows from 25,200 to 26,158 bytes. One sampled frame takes 13,258
-cycles instead of 12,875. These are measurements of the existing
-experiment. The result with both the inline and placement retained
-still needs measurement.
+cycles instead of 12,875. The [independent placement experiment](benchmarks/6502-decision-order/README.md#isolate-timing-during-placement)
+retained the Walk expansion and its placement in 25,209 bytes. Sampled
+play fell from 3,669 to 3,652 cycles and draw remained at 9,206.
 
 **Acceptance case.** Exercise the normal decision and an independently
 admitted legal expansion. If the planner keeps the call, allocate with
@@ -589,10 +698,11 @@ current timing replay succeeds.
 ## Work limits and recovery
 
 Keep the [request transaction](../src/mir6502/selection/transaction.rs).
-The successful path has one transformed program, one allocation, one
-complete instruction selection, one layout solve and one encoding.
-Branch relaxation can iterate within that solve. Count actual work,
-including repeated regional visits that together cover the program.
+The successful path has one transformed graph, one shared pool scan,
+one allocation and lowering per retained procedure, one layout solve
+and one encoding. Reuse shared callees across callers. Branch relaxation
+can iterate within the solve. Count actual work, including repeated
+regional visits that together cover the program.
 
 Reject an unsafe optional edit locally while its entering state is
 available. If a required binding or final physical check fails, discard
@@ -614,6 +724,25 @@ cycle saving. Schedule a follow-up only when its input facts can have
 changed, with a conservative fallback for incomplete dependencies.
 
 ## Evidence required before changing the default
+
+### Isolate the effect of callee-first compilation
+
+Hold the selected graph and structural edits fixed. Compare the private
+`order` allocator with the proposed procedure order. For each changed
+home, record the call, the old rejection reason, the published fact
+used and the final binding. Check each consumed fact independently
+against the fully lowered program. Include a shared callee, a nested
+helper, a restored scratch byte, an unresolved pointer and a recursive
+component. Reverse the traversal input for independent siblings and
+confirm that they can still reuse the same bytes. This check leaves
+source layout and tie-breaking unchanged.
+
+Use the [recorded work counts](benchmarks/6502-decision-order/work.csv)
+to compare unknown writes, rejected entry inputs and lost or gained
+placements. Measure XEX bytes and VM cycles separately. Attribute changes
+in cross-call spill promotion separately from named homes. The private
+build disabled that promotion. Repeat the paired host measurements
+against the current release to establish how much speedup survives.
 
 ### Qualify reuse with fixed choices
 
@@ -653,21 +782,19 @@ separately so fewer summary visits cannot hide more work elsewhere.
 4. **Account for all work.** Count procedures compiled and recompiled
    by reason, unique bodies, summaries revisited, operations selected,
    copied bytes, relinks, proofs, complete passes and fallbacks. Require
-   zero linked comparisons for early edits and zero placement retries
-   caused by profitability. Compare callee analysis visits and whole
-   program passes with the [release counters](benchmarks/6502-standalone-profile/work.csv).
-   Measure time by stage
-   separately from paired untraced release medians,
-   allocation volume, peak live bytes and RSS.
-5. **Qualify standalone output.** Repeat the [nine workload checks](benchmarks/6502-whole-program-planning/README.md#reproduction)
-   at unchanged origins against the [current release](benchmarks/6502-standalone-profile/README.md).
-   For TN at `$2C00` and full Mr. Robot at `$3000`
-   compare final XEX size, ABI, stack, occupied memory, VM behavior and
-   cycles. Exercise the jump, climb and walk paths as well as bypasses
-   and the frame budgets. Report predicted versus actual costs using
-   separate study builds. Keep the M4 Pro `-O2` limits of 0.8 seconds
-   for TN and 3.0 seconds for the game. Both must finish without a
-   second build. Confirm unaffected standalone goals keep their rules.
+   one lowering per retained procedure, zero linked comparisons for
+   early edits and zero placement retries caused by profitability.
+   Compare callee analysis visits and whole-program passes with the
+   [release counters](benchmarks/6502-decision-order/work.csv).
+   Measure stage times, allocation volume and peak memory separately
+   from paired untraced CLI runs.
+5. **Qualify standalone output.** Repeat the [nine standalone cases](benchmarks/6502-decision-order/README.md#generated-code)
+   against a fresh release build. Use TN at `$2C00` and both full and
+   practice Mr. Robot at `$3000`. Require byte-identical `-Os` and
+   `-O3` output. At `-O2` compare XEX size, ABI, stack, occupied memory,
+   VM behavior and cycles. Exercise jump, climb, walk, bypasses and the
+   practice frame budgets. Keep the M4 Pro limits of 0.8 seconds for TN
+   and 3.0 seconds for the full game. Both must finish without recovery.
 
 Keep the current default until the standalone comparisons establish
 correctness and acceptable total size, speed and compilation time.

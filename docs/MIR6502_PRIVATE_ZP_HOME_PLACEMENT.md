@@ -74,10 +74,12 @@ instructions, lifetimes and physical addresses. A late rewrite that
 needs an occupied byte must preserve its owner or be declined.
 
 The [proposed procedure order](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#order-of-decisions)
-gives the allocator the graph after inlining and freezes homes before
-instruction selection. A removed call changes which values need storage
-across calls. Its estimated cycle saving imposes no placement constraint.
-Keep checks for affected callers, lifetimes, scratch and physical addresses.
+scans the program after inlining and freezes named homes one routine
+at a time. Lower each callee, assign its spills and publish its
+[checked effects](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#what-a-caller-needs-to-know)
+before placing values in its callers. A removed call changes which values
+need storage across calls. Its estimated cycle saving imposes no placement
+constraint. Keep checks for lifetimes, scratch and physical addresses.
 
 This changes the [current size rule](../src/mir6502/preparation.rs#L206-L209).
 An estimate can choose a larger XEX. Compare final sizes against the
