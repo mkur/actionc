@@ -166,6 +166,13 @@ pub(in crate::mir6502) fn assign_with(
             *p = candidate;
         }
         if let Some(s) = &schedule {
+            for (id, expected) in requests.captures {
+                if s.published.pending.get(&id).is_some_and(|f| f.capture) {
+                    let r = s.program.routines.iter().find(|r| r.id == id).unwrap();
+                    let bound = capture::Bound::bind(r, expected).ok_or_else(|| bad("invalid published capture"))?;
+                    captures.insert(id, bound);
+                }
+            }
             // Callers can rely on a child even when that child has no homes.
             for (id, plan) in requests.arithmetic {
                 if s.published.pending.get(&id).is_some_and(|f| f.arithmetic) {

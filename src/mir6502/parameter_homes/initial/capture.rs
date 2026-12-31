@@ -63,6 +63,21 @@ impl Bound {
     }
 }
 
+/// Check the installed prologue against the original frame, including
+/// unused destinations. Publication never assumes an entry will be inserted.
+pub(in crate::mir6502::parameter_homes) fn matches_pending(
+    p: &MirProgram, r: &MirRoutine, expected: &CaptureSummary,
+) -> bool {
+    let Some(bound) = Bound::bind(r, expected.clone()) else { return false };
+    let Some(op @ MirOp::SArgsCapture { first_param, .. }) =
+        r.blocks.first().and_then(|b| b.ops.first()) else { return false };
+    let pending = mir::runtime_contracts::Pending { capture: true, ..Default::default() };
+    *first_param == bound.first
+        && r.blocks.iter().flat_map(|b| &b.ops)
+            .filter(|op| matches!(op, MirOp::SArgsCapture { .. })).count() == 1
+        && pending.capture(p, r, op).as_ref() == Some(&bound.expected)
+}
+
 impl ordered::Assignment {
     pub(super) fn check_captures(
         &self,

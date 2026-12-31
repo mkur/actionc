@@ -499,6 +499,11 @@ pub(super) fn walk(
                 return Err(vec![MirDiagnostic::routine(&s.program.routines[index].name,
                     "lowered arithmetic differs from storage plan")]);
             }
+            if let Some(expected) = joint.and_then(|requests| requests.captures.get(&id))
+                && initial::matches_pending(s.program, &s.program.routines[index], expected)
+            {
+                s.published.pending.entry(id).or_default().capture = true;
+            }
             s.published.publish(s.program,index,trace);
             let r = &s.program.routines[index];
             let bytes = planned.entry(id).or_default();

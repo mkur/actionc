@@ -2,6 +2,7 @@
 //! No ordinary executable, address map or recorded choice is an input.
 pub(in crate::mir6502) mod ordered;
 mod capture;
+pub(super) use capture::matches_pending;
 #[cfg(test)]
 pub(in crate::mir6502) mod study;
 use super::*;

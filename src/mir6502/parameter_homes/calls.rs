@@ -336,7 +336,7 @@ impl<'a> ResidenceCalls<'a> {
         if !matches!(callee.abi, MirRoutineAbi::Action | MirRoutineAbi::ActionObservable)
             || (machine && self.origin.is_none())
             || callee.blocks.iter().flat_map(|b| &b.ops)
-            .any(|op| matches!(op, MirOp::Barrier { .. }) || (matches!(op, MirOp::SArgsCapture { .. }) && crate::mir6502::runtime_contracts::sargs_capture(self.program, callee, op).is_none())) {
+            .any(|op| matches!(op, MirOp::Barrier { .. }) || (matches!(op, MirOp::SArgsCapture { .. }) && self.pending(callee.id).capture(self.program, callee, op).is_none())) {
             return Err("unsupported residence callee");
         }
         if self.origin.is_none() && callee.abi == MirRoutineAbi::ActionObservable
@@ -478,7 +478,7 @@ impl<'a> ResidenceCalls<'a> {
                 matches!(
                     op,
                     MirOp::Barrier { .. }
-                ) || (matches!(op, MirOp::RuntimeHelper { .. }) && self.pending(callee.id).invocation(self.program, callee, op).is_none()) || (matches!(op, MirOp::SArgsCapture { .. }) && crate::mir6502::runtime_contracts::sargs_capture(self.program, callee, op).is_none()) || (self.origin.is_none() && matches!(op, MirOp::Call { .. } | MirOp::MachineBlock { .. }))
+                ) || (matches!(op, MirOp::RuntimeHelper { .. }) && self.pending(callee.id).invocation(self.program, callee, op).is_none()) || (matches!(op, MirOp::SArgsCapture { .. }) && self.pending(callee.id).capture(self.program, callee, op).is_none()) || (self.origin.is_none() && matches!(op, MirOp::Call { .. } | MirOp::MachineBlock { .. }))
             })
         {
             return Err("unsupported residence callee");

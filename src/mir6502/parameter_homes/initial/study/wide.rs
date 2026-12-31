@@ -248,3 +248,32 @@ fn standalone_callee_first_capture_plan() {
     p.routines[0].frame.direct_parameter_abi = None;
     assert!(plan(&p, &p.routines[0]).is_none());
 }
+
+#[test]
+fn standalone_callee_first_published_capture() {
+    let n = mir::selection::transaction_tests::source(
+        "BYTE input=$712,out=$713,answer=$714
+         PROC Wide(BYTE a,b,c,d,e) out=a+b+c+e RETURN
+         BYTE FUNC Caller(BYTE keep) Wide(1,2,3,4,5) RETURN(keep+1)
+         PROC Main() answer=Caller(input) RETURN",
+    );
+    let mut t = ordered(Trace::disabled(), Some(Capture::default()));
+    t.callee_first = true;
+    mir::run_request(&n, 0x3000, &Mir6502Config::optimized(), crate::runtime::Runtime::Standalone, &t).unwrap();
+    let tx = t.transaction.as_ref().unwrap();
+    let saved = tx.homes.as_ref().unwrap();
+    let input = &saved.input.get().unwrap().0;
+    let expected = mir::runtime_contracts::planned_sargs_capture(input, &input.routines[0]).unwrap();
+    let image = saved.final_program.get().unwrap();
+    let slots = image.routines[1].frame.resident_bytes().into_iter().map(|(_, s)| s.0).collect::<Vec<_>>();
+    assert_eq!(slots.len(), 1);
+    assert!(!(0xa0..=0xa4).contains(&slots[0]));
+    assert!(image.routines[0].frame.resident_bytes().into_iter().all(|(_, s)| s.0 != slots[0]));
+    let mut r = saved.lowered.get().unwrap().routines[0].clone();
+    assert!(super::super::matches_pending(input, &r, &expected));
+    let mut changed = expected.clone();
+    changed.inputs.swap(0, 1);
+    assert!(!super::super::matches_pending(input, &r, &changed));
+    r.blocks[0].ops.remove(0);
+    assert!(!super::super::matches_pending(input, &r, &expected));
+}

@@ -272,7 +272,7 @@ fn scalar_inputs(
     let supported_entry = matches!(routine.abi, MirRoutineAbi::Action | MirRoutineAbi::ProgramEntry)
         || (routine.abi == MirRoutineAbi::ActionObservable
             && stage == MirCalleeEntryStage::ActualEntry);
-    if !supported_entry || !direct_parameter_abi_is_complete(program, routine, stage)
+    if !supported_entry || !direct_parameter_abi_is_complete(program, routine, stage, pending)
         || routine.blocks.iter().flat_map(|b| &b.ops).any(|o| {
             matches!(o, MirOp::Barrier { .. })
                 || (matches!(o, MirOp::MachineBlock { .. })
@@ -571,7 +571,7 @@ pub(super) fn program_state_access(program: &MirProgram, mem: &MirMem, bytes: u1
 /// Byte widths alone cannot distinguish a pointer from an aggregate or a
 /// variadic declaration. Lowering carries the complete finite ABI explicitly;
 /// validate it against the current frame rather than consulting source meaning.
-fn direct_parameter_abi_is_complete(program: &MirProgram, routine: &MirRoutine, stage: MirCalleeEntryStage) -> bool {
+fn direct_parameter_abi_is_complete(program: &MirProgram, routine: &MirRoutine, stage: MirCalleeEntryStage, pending: Pending) -> bool {
     let Some(parameters) = &routine.frame.direct_parameter_abi else {
         return false;
     };
@@ -582,7 +582,7 @@ fn direct_parameter_abi_is_complete(program: &MirProgram, routine: &MirRoutine, 
                 bytes <= crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES)
             || (stage == MirCalleeEntryStage::ActualEntry && routine.blocks.first()
                 .and_then(|b| b.ops.first())
-                .and_then(|op| crate::mir6502::runtime_contracts::sargs_capture(program, routine, op)).is_some()))
+                .and_then(|op| pending.capture(program, routine, op)).is_some()))
 }
 
 #[cfg(test)]

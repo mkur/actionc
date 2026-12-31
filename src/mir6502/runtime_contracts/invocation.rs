@@ -46,17 +46,7 @@ impl InvocationSummary {
 }
 
 pub(in crate::mir6502) fn invocation(program: &MirProgram, routine: &MirRoutine, op: &MirOp) -> Option<InvocationSummary> {
-    if let Some(capture) = sargs_capture(program, routine, op) {
-        return Some(InvocationSummary {
-            sys_review: None,
-            inputs: capture.inputs,
-            writes: capture.definitions.iter().cloned().chain(capture.scratch).collect(),
-            definitions: capture.definitions,
-            register_definitions: MirRegisterSet::default(),
-            buffers: Vec::new(),
-        });
-    }
-    helper_invocation(program, op).or_else(|| super::library_invocation(program, op))
+    Pending::default().invocation(program, routine, op)
 }
 
 #[derive(Default)]
@@ -70,14 +60,36 @@ pub(in crate::mir6502) struct InvocationEntry {
 #[derive(Clone, Copy, Default)]
 pub(in crate::mir6502) struct Pending {
     pub arithmetic: bool,
+    pub capture: bool,
 }
 
 impl Pending {
+    pub fn capture(self, program: &MirProgram, routine: &MirRoutine, op: &MirOp) -> Option<CaptureSummary> {
+        if !self.capture { return sargs_capture(program, routine, op); }
+        let MirOp::SArgsCapture { byte_count, generated: None, .. } = op else { return None };
+        if !super::pending_default(program, MirRuntimeHelper::SArgs)
+            || !canonical_sargs_capture(routine, op) || !routine.frame.sargs_layout_valid()
+        {
+            return None;
+        }
+        super::capture_bytes(routine, *byte_count, super::copy_scratch())
+    }
+
     pub fn invocation(self, program: &MirProgram, routine: &MirRoutine, op: &MirOp) -> Option<InvocationSummary> {
         if self.arithmetic && matches!(op, MirOp::RuntimeHelper { .. }) {
             return pending_helper(program, op);
         }
-        invocation(program, routine, op)
+        if let Some(capture) = self.capture(program, routine, op) {
+            return Some(InvocationSummary {
+                sys_review: None,
+                inputs: capture.inputs,
+                writes: capture.definitions.iter().cloned().chain(capture.scratch).collect(),
+                definitions: capture.definitions,
+                register_definitions: MirRegisterSet::default(),
+                buffers: Vec::new(),
+            });
+        }
+        helper_invocation(program, op).or_else(|| super::library_invocation(program, op))
     }
 }
 
