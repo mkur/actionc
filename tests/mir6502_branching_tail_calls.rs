@@ -71,18 +71,47 @@ fn optimized_dispatch_has_five_direct_tails_with_two_return_shapes() {
 }
 
 #[test]
+fn standalone_default_saves_28_bytes_within_the_selected_placement() {
+    let source = include_str!("../fixtures/runtime/branching_tail_calls.act").replace("\r\n", "\n");
+    let (out, _, trace) = compile(&source, Runtime::Standalone, &Mir6502Config::optimized());
+    // Measure against the same placed image before cleanup. Disabling
+    // forwarding also takes standalone out of the callee-first preset.
+    let results = trace.events();
+    let edit = results
+        .iter()
+        .find(|e| {
+            e.kind == "late-cleanup-result"
+                && e.data["accepted"] == true
+                && e.data["tail_reloads"] == 10
+                && e.data["tail_captures"] == 4
+        })
+        .expect("forward X and Y across all five tails");
+    assert_eq!(edit.data["instruction_bytes_after"], out.bytes.len());
+    assert_eq!(edit.data["instruction_bytes_before"], out.bytes.len() + 28);
+}
+
+#[test]
 fn forwarding_is_separately_costed_and_replayed_with_the_final_map() {
     assert!(!Mir6502Config::default().enable_branching_tail_call_forwarding);
     let source = include_str!("../fixtures/runtime/branching_tail_calls.act").replace("\r\n", "\n");
     let cfg = Mir6502Config::optimized();
     assert!(cfg.enable_branching_tail_call_forwarding);
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
+        // Keep both sides on the same placement path when toggling forwarding.
+        let cfg = Mir6502Config {
+            enable_placement_consolidation: runtime != Runtime::Standalone,
+            ..cfg.clone()
+        };
         let off = Mir6502Config {
             enable_branching_tail_call_forwarding: false,
             ..cfg.clone()
         };
         let (base, _, control) = compile(&source, runtime, &off);
         let (on, mir, trace) = compile(&source, runtime, &cfg);
+        assert_eq!(
+            control.manifest()["selection_policy"],
+            trace.manifest()["selection_policy"]
+        );
         let results = trace
             .events()
             .iter()
