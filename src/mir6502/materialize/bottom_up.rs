@@ -22,8 +22,12 @@ pub(super) fn lower(
     helpers: &mut Vec<MirRuntimeHelper>,
     fates: &mut BTreeMap<RoutineId, HomeFateTracker>,
 ) -> Result<(), Vec<MirDiagnostic>> {
+    let fuse = config.enable_peepholes;
+    #[cfg(test)]
+    let fuse = fuse && !trace.transaction.as_ref().and_then(|tx| tx.homes.as_ref())
+        .is_some_and(|study| study.without_branch_writes);
     let mut compiled =
-        super::super::selection::interface::compiled::Published::new(program, origin, config.enable_peepholes);
+        super::super::selection::interface::compiled::Published::new(program, origin, fuse);
     let initial_helpers = program.runtime_helpers.len();
     let mut prologues = vec![vec![]; program.routines.len()];
     let mut requests = vec![vec![]; program.routines.len()];

@@ -9,6 +9,8 @@ use std::cell::OnceCell;
 #[derive(Default)]
 pub(in crate::mir6502) struct Capture {
     case: Option<String>,
+    pub(in crate::mir6502) without_branch_writes: bool,
+    pub(in crate::mir6502) without_capture_plan: bool,
     pub(super) replace: Option<(MirRoutine, MirRoutine)>,
     pub(super) input: OnceCell<(MirProgram, Mir6502Config, Pool)>,
     pub(in crate::mir6502) lowered: OnceCell<MirProgram>,
@@ -597,22 +599,24 @@ fn standalone_callee_first_late_edit_checks_the_consumed_byte() {
 #[ignore = "compares three complete standalone applications"]
 fn standalone_callee_first_compare_placements() {
     mir::selection::fixed::workload::application_inputs(true, |case, nir, cfg, origin| {
-        let capture = |scheduled| {
+        let storage = std::env::var_os("ACTIONC_STORAGE_IMAGES");
+        let capture = |mode: &str| {
             let mut t = ordered(
                 Trace::disabled(),
                 Some(Capture {
-                    case: Some(case.to_owned()),
+                    case: Some(if storage.is_some() { format!("{mode}/{case}") } else { case.to_owned() }),
+                    without_branch_writes: matches!(mode, "control" | "capture"),
+                    without_capture_plan: mode == "control",
                     ..Default::default()
                 }),
             );
-            t.callee_first = scheduled;
+            t.callee_first = mode != "order";
             let out = mir::run_request(nir, origin, cfg, crate::runtime::Runtime::Standalone, &t)
                 .unwrap();
             let tx = t.transaction.as_ref().unwrap();
             let saved = tx.homes.as_ref().unwrap();
             let image = crate::codegen::format_load_file(&out);
-            let mode = if scheduled { "candidate" } else { "order" };
-            if let Some(dir) = std::env::var_os("ACTIONC_CALLEE_IMAGES") {
+            if let Some(dir) = storage.clone().or_else(|| std::env::var_os("ACTIONC_CALLEE_IMAGES")) {
                 let xex = std::path::Path::new(&dir)
                     .join(mode)
                     .join("O2")
@@ -628,8 +632,24 @@ fn standalone_callee_first_compare_placements() {
                 saved.final_program.get().unwrap().clone(),
             )
         };
-        let (old_input, old) = capture(false);
-        let (new_input, new) = capture(true);
+        let (old_input, old) = capture(if storage.is_some() { "control" } else { "order" });
+        let (new_input, new) = capture("candidate");
+        if storage.is_some() {
+            let (middle_input, middle) = capture("capture");
+            assert!(old_input == middle_input, "{case} capture changed the input");
+            assert!(old_input == new_input, "{case} branches changed the input");
+            for (mode, image) in [("control", old), ("capture", middle), ("candidate", new)] {
+                for r in image.routines {
+                    let slots = r.frame.resident_bytes().into_iter()
+                        .map(|(mem, slot)| format!("{mem:?}=${:02X}", slot.0)).collect::<Vec<_>>();
+                    eprintln!("storage {}", serde_json::json!({
+                        "case": case, "mode": mode, "id": r.id.0, "name": r.name,
+                        "homes": slots, "spills": r.frame.spill_zp_slots.len(),
+                    }));
+                }
+            }
+            return;
+        }
         assert!(
             old_input == new_input,
             "{case} entering MIR, options or pool changed"
@@ -658,3 +678,5 @@ fn standalone_callee_first_compare_placements() {
 }
 
 mod wide;
+
+mod branches;

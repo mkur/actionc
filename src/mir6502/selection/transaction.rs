@@ -159,7 +159,7 @@ pub(in crate::mir6502) struct Transaction {
     #[cfg(test)]
     pub(in crate::mir6502) capture_batch: Cell<Option<bool>>,
     #[cfg(test)]
-    pub(super) fault: Cell<Option<&'static str>>,
+    pub(in crate::mir6502) fault: Cell<Option<&'static str>>,
 }
 
 type PhysicalCheck = Box<dyn Fn(&MirProgram) -> bool>;

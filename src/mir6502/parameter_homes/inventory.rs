@@ -92,8 +92,12 @@ impl Requests {
             }
             if config.enable_cross_call_home_selection {
                 let addresses = ObjectAddressControl::for_home_placement(input);
+                let plan_captures = trace.callee_first();
+                #[cfg(test)]
+                let plan_captures = plan_captures && !trace.transaction.as_ref().and_then(|tx| tx.homes.as_ref())
+                    .is_some_and(|study| study.without_capture_plan);
                 for r in &input.routines {
-                    if trace.callee_first()
+                    if plan_captures
                         && r.frame.abi_parameter_bytes().is_some_and(|n| n > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES)
                         && let Some(plan) = super::super::runtime_contracts::planned_sargs_capture(input, r)
                     {
