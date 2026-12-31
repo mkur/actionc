@@ -312,3 +312,28 @@ fn mir6502_standalone_nested_case_checks_even_ignored_active_elements() {
         }
     }
 }
+
+#[test]
+fn mir6502_standalone_checked_static_binding_waits_for_reentry_and_validation() {
+    for (result, fault) in [("R.OK(n)", None), ("source", Some(105))] {
+        let bytes = checked_output(
+            &format!(
+                "TYPE R=VARIANT [OK [BYTE n] FAILED] R source BYTE out=$0600,phase=$0601
+                 R FUNC Make(BYTE n) RETURN({result})
+                 BYTE FUNC Visit(BYTE level)
+                   IF level=0 THEN phase=1 RETURN(17) FI
+                   LET saved=Make(Visit(0))
+                   phase=2
+                   CASE saved OF WHEN R.OK(n) THEN RETURN(n) WHEN R.FAILED THEN RETURN(99) ESAC
+                 PROC Main()
+                   out=41 out=Visit(1)
+                   DO OD RETURN"
+            ),
+            fault,
+        );
+        assert_eq!(
+            &bytes[..2],
+            if fault.is_some() { &[41, 1] } else { &[17, 2] }
+        );
+    }
+}
