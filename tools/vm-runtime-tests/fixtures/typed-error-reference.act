@@ -1,0 +1,33 @@
+TYPE ByteRead=VARIANT [OK [BYTE data] FAILED [BYTE status]]
+TYPE WordRead=VARIANT [FAILED [BYTE error] OK [CARD number]]
+BYTE failAt=$0600,reads=$0601,tag=$0602,progress=$0605
+CARD output=$0603
+PROC Done=$07F0()
+
+ByteRead FUNC Next()
+  reads==+1
+  IF reads=failAt THEN RETURN(ByteRead.FAILED($88)) FI
+  IF reads=1 THEN RETURN(ByteRead.OK($88)) FI
+RETURN(ByteRead.OK($55))
+
+WordRead FUNC ReadWord()
+  BYTE high,low
+  CASE Next() OF
+    WHEN ByteRead.OK(b) THEN high=b
+    WHEN ByteRead.FAILED(e) THEN RETURN(WordRead.FAILED(e))
+  ESAC
+  CASE Next() OF
+    WHEN ByteRead.OK(b) THEN low=b
+    WHEN ByteRead.FAILED(e) THEN RETURN(WordRead.FAILED(e))
+  ESAC
+RETURN(WordRead.OK((CARD(high) LSH 8)%low))
+
+PROC Main()
+  reads=0
+  CASE ReadWord() OF
+    WHEN WordRead.OK(n) THEN tag=2 output=n
+    WHEN WordRead.FAILED(e) THEN tag=1 output=e
+  ESAC
+  progress=$A5
+  Done()
+RETURN

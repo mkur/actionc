@@ -5,6 +5,8 @@ use actionc_vm::{
     ExecutionProfile, SAVMSC_SCREEN_MEMORY_POINTER,
 };
 use std::path::Path;
+#[path = "support/io_modes.rs"]
+mod io_modes;
 
 // Leave space for the program's uninitialized arrays after the XEX.
 // The bitmap and its guard bytes still fit below the cartridge at $A000.
@@ -23,13 +25,9 @@ fn picture(method: u8, payload: &[u8]) -> Vec<u8> {
     file
 }
 
-fn viewer(source: &str, mode: CompileMode, runtime: Runtime) -> CompiledProgram {
+fn viewer(source: &str, options: &CompileOptions) -> CompiledProgram {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    compile_file(
-        root.join("samples/graphics/koala").join(source),
-        &CompileOptions::for_mode(mode).with_runtime(runtime),
-    )
-    .unwrap()
+    compile_file(root.join("samples/graphics/koala").join(source), options).unwrap()
 }
 
 fn run(program: &CompiledProgram, file: Option<&[u8]>) -> (Vec<u8>, String) {
@@ -59,6 +57,13 @@ fn run(program: &CompiledProgram, file: Option<&[u8]>) -> (Vec<u8>, String) {
         if vm.bus().ram().read(CH_KEY_CODE) == 0xff {
             break;
         }
+    }
+    if file == Some(ISLAND) {
+        eprintln!(
+            "ISLAND.PIC: {} bytes, {} cycles",
+            program.object_bytes().len(),
+            vm.cpu().cycles()
+        );
     }
     let mem = vm.bus().ram();
     assert_eq!(mem.read(CH_KEY_CODE), 0xff, "did not reach WaitForKey");
@@ -93,6 +98,15 @@ fn run(program: &CompiledProgram, file: Option<&[u8]>) -> (Vec<u8>, String) {
 
 #[test]
 fn viewer_decodes_raw_and_both_rle_orders() {
+    check_viewer_decodes_raw_and_both_rle_orders(false);
+}
+
+#[test]
+fn viewer_decodes_raw_and_both_rle_orders_mir6502_standalone() {
+    check_viewer_decodes_raw_and_both_rle_orders(true);
+}
+
+fn check_viewer_decodes_raw_and_both_rle_orders(mir_standalone: bool) {
     // Place the two bytes of a long count on opposite sides of the first
     // refill. Include both short forms and a repeat spanning several columns.
     let mut packets = vec![0x80, 0x07, 0xe0];
@@ -113,34 +127,33 @@ fn viewer_decodes_raw_and_both_rle_orders() {
             vertical[y * 40 + x] = expanded[x * 192 + (y % 2) * 96 + y / 2];
         }
     }
-    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-            for source in VIEWERS {
-                let program = viewer(source, mode, runtime);
-                let case = format!("{source} {mode:?} {runtime:?}");
-                for (method, payload, expected) in [
-                    (0, &expanded, &expanded),
-                    (1, &packets, &vertical),
-                    (2, &packets, &expanded),
-                ] {
-                    let (screen, message) = run(&program, Some(&picture(method, payload)));
-                    assert!(message.is_empty(), "{case} {method}: {message}");
-                    assert_eq!(&screen, expected, "{case} {method}");
-                }
-                let (screen, message) = run(&program, Some(ISLAND));
-                assert!(message.is_empty(), "{case}: {message}");
-                // FNV-1a of the original uncompressed artwork.
-                let checksum = screen.iter().fold(0x811c9dc5u32, |v, b| {
-                    (v ^ u32::from(*b)).wrapping_mul(16777619)
-                });
-                assert_eq!(checksum, 0xfc84d034, "{case}");
+    for (mode, runtime, options) in io_modes::cases(mir_standalone) {
+        for source in VIEWERS {
+            let program = viewer(source, &options);
+            let case = format!("{source} {mode:?} {runtime:?}");
+            for (method, payload, expected) in [
+                (0, &expanded, &expanded),
+                (1, &packets, &vertical),
+                (2, &packets, &expanded),
+            ] {
+                let (screen, message) = run(&program, Some(&picture(method, payload)));
+                assert!(message.is_empty(), "{case} {method}: {message}");
+                assert_eq!(&screen, expected, "{case} {method}");
             }
+            eprintln!("{case}");
+            let (screen, message) = run(&program, Some(ISLAND));
+            assert!(message.is_empty(), "{case}: {message}");
+            // FNV-1a of the original uncompressed artwork.
+            let checksum = screen.iter().fold(0x811c9dc5u32, |v, b| {
+                (v ^ u32::from(*b)).wrapping_mul(16777619)
+            });
+            assert_eq!(checksum, 0xfc84d034, "{case}");
         }
     }
 }
 
 #[test]
-fn handles_extended_headers_truncation_and_invalid_input() {
+fn mir6502_standalone_handles_extended_headers_truncation_and_invalid_input() {
     let mut bad_signature = picture(2, &[0, 30, 0, 0x55]);
     bad_signature[0] = 0;
     let mut bad_window = picture(2, &[0, 30, 0, 0x55]);
@@ -171,7 +184,10 @@ fn handles_extended_headers_truncation_and_invalid_input() {
     file.extend([0, 30, 0, 0x55]);
     file[18..20].copy_from_slice(&2052u16.to_le_bytes());
     for source in VIEWERS {
-        let program = viewer(source, CompileMode::Mir6502, Runtime::Standalone);
+        let program = viewer(
+            source,
+            &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
+        );
         for (input, reason) in &invalid {
             let (_, message) = run(&program, Some(input));
             let expected = if source == "viewer.act" {

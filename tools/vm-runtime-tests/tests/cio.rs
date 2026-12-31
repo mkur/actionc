@@ -1,61 +1,72 @@
 //! Exercise the embedded CIO module without the picture loader.
-use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+use actionc::compiler::{CompileMode, Runtime, compile_file};
 use actionc_vm::{
     CIO_COMMAND_CLOSE, CIO_COMMAND_GETCHR, CIO_COMMAND_OPEN, CIO_COMMAND_PUTCHR, CompilerVm,
     ExecutionProfile, RunRequest, StopReason, VmRunner,
 };
 use std::path::Path;
+#[path = "support/io_modes.rs"]
+mod io_modes;
 
-fn run_fixture(name: &str, check: impl Fn(&CompilerVm, &[u8], CompileMode, Runtime)) {
+fn run_fixture(
+    mir_standalone: bool,
+    name: &str,
+    check: impl Fn(&CompilerVm, &[u8], CompileMode, Runtime),
+) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")
         .join(name);
     let mut file: Vec<u8> = (0..=255).collect();
     file.extend([0, 0x0d, 0x0a, 0x88, 0xff]);
 
-    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
-        for (runtime, profile) in [
-            (Runtime::Standalone, ExecutionProfile::StandaloneObject),
-            (Runtime::ActionCart, ExecutionProfile::CartridgeObject),
-        ] {
-            let program = compile_file(
-                &source,
-                &CompileOptions::for_mode(mode).with_runtime(runtime),
-            )
+    for (mode, runtime, options) in io_modes::cases(mir_standalone) {
+        let program = compile_file(&source, &options).unwrap();
+        let mut vm = CompilerVm::default();
+        let profile = if runtime == Runtime::Standalone {
+            ExecutionProfile::StandaloneObject
+        } else {
+            ExecutionProfile::CartridgeObject
+        };
+        vm.load_bundled_altirra_os().unwrap();
+        vm.load_atari_object_for_execution(profile, program.object_bytes())
             .unwrap();
-            let mut vm = CompilerVm::default();
-            vm.load_bundled_altirra_os().unwrap();
-            vm.load_atari_object_for_execution(profile, program.object_bytes())
-                .unwrap();
-            vm.add_host_file_bytes("D:BLOCK.BIN", file.clone());
-            vm.add_host_file_bytes("D:OTHER.BIN", vec![0x70, 0x71, 0x72]);
-            vm.add_host_output("D:COPY.BIN");
-            let ram = vm.bus_mut().ram_mut();
-            ram.map(0x0350, &[0x0f; 16]).unwrap(); // busy
-            ram.write(0x0360, 0xff); // free
-            ram.write(0x0370, 0xff); // free
-            ram.map(0x0380, &[0xff; 16]).unwrap(); // untouched channel
-            ram.map(0x0800, &[0x5a; 16]).unwrap();
-            ram.write(0x0800 + file.len() as u16, 0x5a);
+        vm.add_host_file_bytes("D:BLOCK.BIN", file.clone());
+        vm.add_host_file_bytes("D:OTHER.BIN", vec![0x70, 0x71, 0x72]);
+        vm.add_host_output("D:COPY.BIN");
+        let ram = vm.bus_mut().ram_mut();
+        ram.map(0x0350, &[0x0f; 16]).unwrap(); // busy
+        ram.write(0x0360, 0xff); // free
+        ram.write(0x0370, 0xff); // free
+        ram.map(0x0380, &[0xff; 16]).unwrap(); // untouched channel
+        ram.map(0x0800, &[0x5a; 16]).unwrap();
+        ram.write(0x0800 + file.len() as u16, 0x5a);
 
-            let run = VmRunner::new(vm).run(RunRequest {
-                stop_after_pc: Some(0x07f0),
-                max_steps: 200_000,
-                ..Default::default()
-            });
-            assert_eq!(
-                run.stop_reason(),
-                StopReason::PcReached { pc: 0x07f0 },
-                "{mode:?} {runtime:?}"
-            );
-            check(&run.vm, &file, mode, runtime);
-        }
+        let run = VmRunner::new(vm).run(RunRequest {
+            stop_after_pc: Some(0x07f0),
+            max_steps: 200_000,
+            ..Default::default()
+        });
+        assert_eq!(
+            run.stop_reason(),
+            StopReason::PcReached { pc: 0x07f0 },
+            "{mode:?} {runtime:?}"
+        );
+        check(&run.vm, &file, mode, runtime);
     }
 }
 
 #[test]
 fn binary_read_returns_the_count_even_at_eof() {
-    run_fixture("cio.act", |vm, file, mode, runtime| {
+    check_binary_read_returns_the_count_even_at_eof(false);
+}
+
+#[test]
+fn binary_read_returns_the_count_even_at_eof_mir6502_standalone() {
+    check_binary_read_returns_the_count_even_at_eof(true);
+}
+
+fn check_binary_read_returns_the_count_even_at_eof(mir_standalone: bool) {
+    run_fixture(mir_standalone, "cio.act", |vm, file, mode, runtime| {
         let bus = vm.bus();
         let output = bus.decoded_cio_channel0_output();
         assert_eq!(
@@ -99,45 +110,67 @@ fn binary_read_returns_the_count_even_at_eof() {
 
 #[test]
 fn burst_io_copies_binary_data_including_the_partial_last_block() {
-    run_fixture("cio-burst.act", |vm, file, mode, runtime| {
-        let output = vm.bus().decoded_cio_channel0_output();
-        assert_eq!(
-            output.lines().collect::<Vec<_>>(),
-            [
-                "OK", "OK", "DATA 0", "OK", "DATA 256", "OK", "EOF 5", "OK", "OK", "OK", "133",
-                "133", "134"
-            ],
-            "{mode:?} {runtime:?}"
-        );
-        assert_eq!(vm.host_file_bytes("D:COPY.BIN"), Some(file));
+    check_burst_io_copies_binary_data_including_the_partial_last_block(false);
+}
 
-        // Empty blocks bypass CIO. Each nonempty transfer uses one GET or PUT,
-        // including the two attempts on closed channels.
-        let transfers = vm
-            .bus()
-            .cio_observations()
-            .iter()
-            .filter(|o| matches!(o.channel, Some(2 | 3)))
-            .filter(|o| matches!(o.command, CIO_COMMAND_GETCHR | CIO_COMMAND_PUTCHR))
-            .map(|o| (o.command, o.length))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            transfers,
-            [
-                (CIO_COMMAND_GETCHR, 256),
-                (CIO_COMMAND_PUTCHR, 256),
-                (CIO_COMMAND_GETCHR, 256),
-                (CIO_COMMAND_PUTCHR, 5),
-                (CIO_COMMAND_GETCHR, 1),
-                (CIO_COMMAND_PUTCHR, 1),
-            ]
-        );
-    });
+#[test]
+fn burst_io_copies_binary_data_including_the_partial_last_block_mir6502_standalone() {
+    check_burst_io_copies_binary_data_including_the_partial_last_block(true);
+}
+
+fn check_burst_io_copies_binary_data_including_the_partial_last_block(mir_standalone: bool) {
+    run_fixture(
+        mir_standalone,
+        "cio-burst.act",
+        |vm, file, mode, runtime| {
+            let output = vm.bus().decoded_cio_channel0_output();
+            assert_eq!(
+                output.lines().collect::<Vec<_>>(),
+                [
+                    "OK", "OK", "DATA 0", "OK", "DATA 256", "OK", "EOF 5", "OK", "OK", "OK", "133",
+                    "133", "134"
+                ],
+                "{mode:?} {runtime:?}"
+            );
+            assert_eq!(vm.host_file_bytes("D:COPY.BIN"), Some(file));
+
+            // Empty blocks bypass CIO. Each nonempty transfer uses one GET or PUT,
+            // including the two attempts on closed channels.
+            let transfers = vm
+                .bus()
+                .cio_observations()
+                .iter()
+                .filter(|o| matches!(o.channel, Some(2 | 3)))
+                .filter(|o| matches!(o.command, CIO_COMMAND_GETCHR | CIO_COMMAND_PUTCHR))
+                .map(|o| (o.command, o.length))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                transfers,
+                [
+                    (CIO_COMMAND_GETCHR, 256),
+                    (CIO_COMMAND_PUTCHR, 256),
+                    (CIO_COMMAND_GETCHR, 256),
+                    (CIO_COMMAND_PUTCHR, 5),
+                    (CIO_COMMAND_GETCHR, 1),
+                    (CIO_COMMAND_PUTCHR, 1),
+                ]
+            );
+        },
+    );
 }
 
 #[test]
 fn buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels() {
-    run_fixture("cio-reader.act", |vm, _, mode, runtime| {
+    check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(false);
+}
+
+#[test]
+fn buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels_mir6502_standalone() {
+    check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(true);
+}
+
+fn check_buffered_reads_and_skips_preserve_partial_eof_and_isolate_channels(mir_standalone: bool) {
+    run_fixture(mir_standalone, "cio-reader.act", |vm, _, mode, runtime| {
         let bus = vm.bus();
         let output = bus.decoded_cio_channel0_output();
         assert_eq!(
