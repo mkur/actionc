@@ -1,6 +1,7 @@
 # Procedure compilation for MIR6502
 
 31 December 2026 · Proposed revision · Modern Atari 6502 · Standalone
+· [Callee-first implementation plan](MIR6502_CALLEE_FIRST_COMPILATION_IMPLEMENTATION_PLAN.md)
 · [Previous decision-order experiment](MIR6502_DECISION_ORDER_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
 · [Current allocator](MIR6502_PRIVATE_ZP_HOME_PLACEMENT.md#decision-for-standalone-mir6502)
 · [Compile-time audit](benchmarks/6502-standalone-profile/README.md)
