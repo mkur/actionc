@@ -1,0 +1,211 @@
+; A Koala MicroIllustrator decoder that reads one run at a time.
+MODULE KOALA
+USE ATARI.CIO
+USE ATARI.OS
+USE SYS
+
+PUBLIC TYPE Result=VARIANT [
+  OK
+  IO_ERROR [BYTE status]
+  INVALID_HEADER
+  UNSUPPORTED_FORMAT
+  TRUNCATED
+  INVALID_RUN
+]
+
+TYPE Run=VARIANT [
+  LITERAL [CARD count]
+  REPEAT [CARD count BYTE value]
+  INVALID_LENGTH
+  READ_FAILED [CIO.ReadError reason]
+]
+
+CONST BYTE CHANNEL=2, COLUMNS=40, ROWS=192
+CONST BYTE RAW=0, VERTICAL=1, HORIZONTAL=2, ANTIC_E=$0E
+
+TYPE Bitmap=UNION [
+  BYTE ARRAY linear(ROWS*COLUMNS)
+  BYTE ARRAY pixels(ROWS,COLUMNS)
+]
+Bitmap POINTER picture
+BYTE row,column
+
+TYPE PicHeader=[
+  BYTE ARRAY signature(4)
+  CARD lastHeaderByte
+  BYTE revision,compression,mode
+  BYTE left,right,top,bottom
+  BYTE ARRAY colors(5)
+  CARD lastFileByte
+  BYTE ARRAY trailer(7)
+]
+PicHeader header
+
+CIO.Reader input
+BYTE ARRAY buffer(2048)
+
+PUBLIC Result FUNC LoadPIC(STRING path BYTE POINTER screen)
+  CASE CIO.Open(CHANNEL,path,CIO.READ_ONLY,0) OF
+    WHEN CIO.Result.FAILED(status) THEN
+      RETURN(Result.IO_ERROR(status))
+    WHEN CIO.Result.OK THEN
+      picture=Bitmap POINTER(screen)
+  ESAC
+
+  LET outcome=ReadPicture()
+  LET closed=CIO.Close(CHANNEL)
+
+  CASE outcome OF
+    WHEN Result.OK THEN
+      CASE closed OF
+        WHEN CIO.Result.FAILED(status) THEN
+          RETURN(Result.IO_ERROR(status))
+        WHEN CIO.Result.OK THEN
+          SetPalette()
+      ESAC
+    ELSE
+      RETURN(outcome)
+  ESAC
+RETURN(Result.OK)
+
+Result FUNC ReadFailure(CIO.ReadError reason)
+  Result outcome
+  CASE reason OF
+    WHEN CIO.ReadError.END_OF_FILE THEN outcome=Result.TRUNCATED
+    WHEN CIO.ReadError.FAILED(status) THEN outcome=Result.IO_ERROR(status)
+  ESAC
+RETURN(outcome)
+
+Result FUNC ReadPicture()
+  CIO.InitReader(@input,CHANNEL,@buffer(0),SIZEOF(buffer))
+
+  IF CIO.ReadBytes(@input,BYTE POINTER(@header),SIZEOF(PicHeader))=0 THEN
+    RETURN(ReadFailure(input.error))
+  FI
+
+  IF header.signature(0)#$FF OR header.signature(1)#$80 OR
+     header.signature(2)#$C9 OR header.signature(3)#$C7 OR
+     header.lastHeaderByte<SIZEOF(PicHeader)-1 THEN
+    RETURN(Result.INVALID_HEADER)
+  FI
+
+  IF header.mode#ANTIC_E OR header.compression>HORIZONTAL OR
+     header.left#0 OR header.right#COLUMNS OR
+     header.top#0 OR header.bottom#ROWS THEN
+    RETURN(Result.UNSUPPORTED_FORMAT)
+  FI
+
+  LET extra=header.lastHeaderByte-(SIZEOF(PicHeader)-1)
+  IF CIO.SkipBytes(@input,extra)=0 THEN
+    RETURN(ReadFailure(input.error))
+  FI
+RETURN(Decode())
+
+Result FUNC Decode()
+  CARD written
+  USE ALL FROM Run
+
+  written=0
+  row=0
+  column=0
+
+  WHILE written<SIZEOF(Bitmap) DO
+    CASE ReadRun(SIZEOF(Bitmap)-written) OF
+      WHEN LITERAL(count) THEN
+        IF CopyPixels(written,count)=0 THEN
+          RETURN(ReadFailure(input.error))
+        FI
+        written==+count
+
+      WHEN REPEAT(count,value) THEN
+        FillPixels(written,count,value)
+        written==+count
+
+      WHEN INVALID_LENGTH THEN
+        RETURN(Result.INVALID_RUN)
+
+      WHEN READ_FAILED(reason) THEN
+        RETURN(ReadFailure(reason))
+    ESAC
+  OD
+RETURN(Result.OK)
+
+; Read the control byte and any repeat value. CopyPixels reads the literals.
+Run FUNC ReadRun(CARD remaining)
+  BYTE control,value
+  BYTE ARRAY length(2)
+  CARD count
+  USE ALL FROM Run
+
+  IF header.compression=RAW THEN RETURN(LITERAL(remaining)) FI
+  IF CIO.ReadByte(@input,@control)=0 THEN
+    RETURN(READ_FAILED(input.error))
+  FI
+
+  ; A zero in the low seven bits introduces a big-endian length.
+  count=control&$7F
+  IF count=0 THEN
+    IF CIO.ReadBytes(@input,@length(0),2)=0 THEN
+      RETURN(READ_FAILED(input.error))
+    FI
+    count=(CARD(length(0)) LSH 8)%length(1)
+  FI
+
+  IF count=0 OR count>remaining THEN
+    RETURN(INVALID_LENGTH)
+  FI
+
+  IF control&$80 THEN RETURN(LITERAL(count)) FI
+  IF CIO.ReadByte(@input,@value)=0 THEN
+    RETURN(READ_FAILED(input.error))
+  FI
+RETURN(REPEAT(count,value))
+
+BYTE FUNC CopyPixels(CARD offset,count)
+  CARD i
+  BYTE value
+
+  IF header.compression#VERTICAL THEN
+    RETURN(CIO.ReadBytes(@input,@picture^.linear(offset),count))
+  FI
+
+  FOR i=1 TO count DO
+    IF CIO.ReadByte(@input,@value)=0 THEN RETURN(0) FI
+    DrawVertical(value)
+  OD
+RETURN(1)
+
+PROC FillPixels(CARD offset,count BYTE value)
+  CARD i
+
+  IF header.compression#VERTICAL THEN
+    SYS.SetBlock(@picture^.linear(offset),count,value)
+  ELSE
+    FOR i=1 TO count DO
+      DrawVertical(value)
+    OD
+  FI
+RETURN
+
+; Visit the even rows of a column, then the odd rows.
+PROC DrawVertical(BYTE value)
+  picture^.pixels(row,column)=value
+  row==+2
+
+  IF row=ROWS THEN
+    row=1
+  ELSEIF row>ROWS THEN
+    row=0
+    column==+1
+  FI
+RETURN
+
+PROC SetPalette()
+  OS.COLOR0=header.colors(0)
+  OS.COLOR1=header.colors(1)
+  OS.COLOR2=header.colors(2)
+  OS.COLOR3=header.colors(3)
+  OS.COLOR4=header.colors(4)
+RETURN
+
+ENDMODULE

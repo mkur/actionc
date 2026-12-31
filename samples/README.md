@@ -105,6 +105,11 @@ rendered shape resembles a fedora. It uses the portable `MATH.Sqr` and
 GTIA mode 9 and leaves the completed image on screen. Its source is also
 accepted by the original Action! cartridge compiler.
 
+[`graphics/koala/`](graphics/koala/README.md) loads the same MicroIllustrator
+picture in two ways. [`KOALA`](graphics/koala/koala.act) uses pattern matching
+to decode whole runs. `ATARI.IMAGE` can split a run across a series of
+columns. Both viewers wait for a key.
+
 [`graphics/mandelbrot/`](graphics/mandelbrot/README.md) ports Oscar64's fixed
 point Mandelbrot sample using `MATH.Q4_12` and LONGINT intermediates. The
 shared numerical kernel drives a printing probe, a 160x192 Atari display, and

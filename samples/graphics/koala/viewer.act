@@ -1,0 +1,30 @@
+MODULE VIEWER
+USE ATARI.IMAGE
+USE ATARI.OS
+USE SYS
+
+STRING fileName="D:ISLAND.PIC"
+
+PROC WaitForKey()
+  OS.CH=OS.NO_KEY
+  WHILE OS.CH=OS.NO_KEY DO OD
+RETURN
+
+PROC Main()
+  USE ALL FROM IMAGE.Result
+  SYS.Graphics(31) ; full-screen Graphics 15
+  CASE IMAGE.LoadPIC(fileName,OS.SAVMSC) OF
+    WHEN OK THEN
+      WaitForKey()
+      SYS.Graphics(0)
+    WHEN IO_ERROR(status) THEN
+      SYS.Graphics(0)
+      SYS.Print("Disk error ") SYS.PrintBE(status)
+      WaitForKey()
+    ELSE
+      SYS.Graphics(0)
+      SYS.PrintE("Invalid or incomplete Koala picture")
+      WaitForKey()
+  ESAC
+RETURN
+ENDMODULE

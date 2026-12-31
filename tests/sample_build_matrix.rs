@@ -156,6 +156,20 @@ fn sample_catalog() -> Vec<SampleSpec> {
 
     vec![
         executable(
+            "samples/graphics/koala/high-level.act",
+            vec![release(Optimized, ActionCart), release(Optimized, Standalone),
+                experimental(ActionCart), experimental(Standalone)],
+        ),
+        dependency(
+            "samples/graphics/koala/koala.act",
+            &["samples/graphics/koala/high-level.act"],
+        ),
+        executable(
+            "samples/graphics/koala/viewer.act",
+            vec![release(Optimized, ActionCart), release(Optimized, Standalone),
+                experimental(ActionCart), experimental(Standalone)],
+        ),
+        executable(
             "samples/graphics/mandelbrot/mbfixed-vbxe.act",
             vec![
                 release_with_module_path(Optimized, Standalone, "samples/vbxe")
