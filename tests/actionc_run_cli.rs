@@ -637,10 +637,12 @@ fn optimization_goal_reaches_compiler_runner_and_inspection() {
     let src = temp.path().join("goal.act");
     let atr = temp.path().join("goal.atr");
     let xex = temp.path().join("goal.xex");
+    // Keep the three goals distinguishable in the emitted program. Size
+    // keeps both calls, balanced inlines Small, and speed also inlines ShiftMix.
     let program = ";@actionc profile modern\n;@actionc backend mir6502\n\
         BYTE input=$600,output=$601\n\
         BYTE FUNC ShiftMix(BYTE x) RETURN((((((((((x LSH 5) XOR 1) RSH 5) XOR 2) LSH 5) XOR 3) RSH 5) XOR 4) LSH 5) XOR 5)\n\
-        INLINE BYTE FUNC Small(BYTE x) IF x>127 THEN RETURN(x XOR 5) FI RETURN(x LSH 1)\n\
+        INLINE BYTE FUNC Small(BYTE x) RETURN(x+3)\n\
         PROC Main() output=Small(input) output=ShiftMix(output) RETURN\n";
     for (runtime, name, text) in [
         (Runtime::ActionCart, "PROGRAM.AR1", program.to_owned()),
@@ -721,7 +723,10 @@ fn optimization_goal_reaches_compiler_runner_and_inspection() {
             images.push(bytes.len());
             dumps.push(run(emit, &[flag, "--emit-materialized-mir6502"]));
         }
-        assert!(images[0] < images[1] && images[1] < images[2], "{images:?}");
+        assert!(
+            images[0] < images[1] && images[1] < images[2],
+            "{runtime:?} {images:?}"
+        );
         assert_ne!(dumps[0], dumps[1]);
         assert_ne!(dumps[1], dumps[2]);
     }
