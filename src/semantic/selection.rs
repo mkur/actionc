@@ -7,7 +7,7 @@ impl Analyzer {
             return false;
         }
         self.diagnostics.push(Diagnostic::new(value.span,
-            "selection expressions require a runtime value context; static initializers and array bounds cannot evaluate them"));
+            "? and selection expressions require a runtime value context. Static initializers and array bounds cannot evaluate them"));
         true
     }
 

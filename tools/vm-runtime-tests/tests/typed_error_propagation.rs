@@ -179,3 +179,58 @@ fn mir6502_standalone_aggregate_snapshots_and_partial_construction() {
         }
     }
 }
+
+#[test]
+fn mir6502_standalone_volatile_operands_are_read_once_on_their_paths() {
+    let source = support::Source::new(
+        "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]]
+        VOLATILE BYTE first=$610,port=$611,last=$612,handler=$613
+        BYTE output=$601
+        PROC Done=$07F0()
+        R FUNC Next()
+          LET value=port
+          IF value=0 THEN RETURN(R.FAILED(41)) FI
+        RETURN(R.OK(value))
+        BYTE FUNC Report(BYTE e)
+        RETURN(e+handler)
+        BYTE FUNC Read()
+          ON BYTE(e) RETURN(Report(e))
+        RETURN(first+Next()?+last)
+        PROC Main()
+          output=Read()
+          Done()
+        RETURN",
+    );
+    for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
+        let object = image(&source.0, goal);
+        for (port, expected, end) in [(2, 6, 0x612), (0, 42, 0x613)] {
+            let mut vm = CompilerVm::default();
+            vm.load_bundled_altirra_os().unwrap();
+            vm.load_atari_object_for_execution(ExecutionProfile::StandaloneObject, &object)
+                .unwrap();
+            vm.bus_mut().ram_mut().map(0x610, &[1, port, 3, 1]).unwrap();
+            for addr in 0x610..=0x613 {
+                vm.bus_mut().add_watchpoint(addr);
+            }
+            vm.bus_mut().clear_events();
+            let run = VmRunner::new(vm).run(RunRequest {
+                stop_after_pc: Some(0x7f0),
+                max_steps: 100_000,
+                ..Default::default()
+            });
+            assert_eq!(run.stop_reason(), StopReason::PcReached { pc: 0x7f0 });
+            let reads = run
+                .vm
+                .bus()
+                .events()
+                .iter()
+                .filter(|e| {
+                    e.access == actionc_vm::BusAccess::Read && (0x610..=0x613).contains(&e.address)
+                })
+                .map(|e| e.address)
+                .collect::<Vec<_>>();
+            assert_eq!(reads, [0x610, 0x611, end], "{goal:?}");
+            assert_eq!(run.memory().read(0x601), expected);
+        }
+    }
+}

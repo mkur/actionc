@@ -149,9 +149,7 @@ impl Analyzer {
                 .value
                 .map(|field| self.fields[field.0].ty.clone())
                 .unwrap_or_else(ValueType::error),
-            kind: subject::SemExprKind::Selection {
-                expressions: vec![operand],
-            },
+            kind: subject::SemExprKind::Check(Box::new(operand)),
             span: check.span,
         })
     }
@@ -303,7 +301,9 @@ impl Analyzer {
                 .keys()
                 .any(|site| site.start == s.start && site.end == s.end)
         });
-        if !facts.always_returns || facts.may_exit_loop {
+        // The handler was analyzed at routine depth. EXIT outside a loop
+        // is already diagnosed there. An EXIT inside its own loop is legal.
+        if !facts.always_returns {
             self.diagnostics.push(Diagnostic::new(
                 *span,
                 "every ON handler path must RETURN from this routine",

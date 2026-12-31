@@ -201,3 +201,19 @@ fn checks_are_evaluated_values_only() {
         }
     }
 }
+
+#[test]
+fn a_handler_can_leave_its_own_loop_but_cannot_escape_the_routine() {
+    let pre = "TYPE R=VARIANT [OK FAILED [BYTE status]] R item PROC Main() ON BYTE(e)\nBEGIN\n";
+    let tail = "\nRETURN\nEND\nitem? RETURN";
+    verified(&format!("{pre}DO EXIT OD{tail}"));
+    rejected(&format!("{pre}EXIT{tail}"), "EXIT outside loop");
+    rejected(
+        "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]] R item R FUNC F() BYTE x=item? RETURN(item) PROC Main() RETURN",
+        "? and selection expressions require a runtime value",
+    );
+    rejected(
+        "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]] R item CONST BYTE n=item? PROC Main() RETURN",
+        "evaluated expression",
+    );
+}

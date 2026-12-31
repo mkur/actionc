@@ -1296,3 +1296,50 @@ RETURN";
         "{errors}"
     );
 }
+
+#[test]
+fn typed_error_propagation_requires_the_resolved_mir6502_backend() {
+    let dir = TestDir::new();
+    let path = write_source(
+        &dir,
+        "checked.act",
+        ";@actionc backend classic\nPROC Main()\n  ON BYTE(e) RETURN\nRETURN\n",
+    );
+    for options in [
+        CompileOptions::default(),
+        CompileOptions::for_mode(CompileMode::Optimized),
+        CompileOptions::for_mode(CompileMode::Compatibility),
+    ] {
+        let error = compile_file(&path, &options.with_runtime(Runtime::Standalone)).unwrap_err();
+        assert!(
+            error.diagnostics().iter().any(|diagnostic| {
+                diagnostic.message.contains("requires modern Atari MIR6502")
+                    && matches!(
+                        diagnostic.site,
+                        DiagnosticSite::Source {
+                            line: 3,
+                            column: 3,
+                            ..
+                        }
+                    )
+            }),
+            "{error:?}"
+        );
+    }
+    compile_file(
+        &path,
+        &CompileOptions::for_mode(CompileMode::Mir6502).with_runtime(Runtime::Standalone),
+    )
+    .unwrap();
+    let emit = std::process::Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+        .args(["--emit-code", "--runtime", "standalone"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(!emit.status.success());
+    let errors = String::from_utf8_lossy(&emit.stderr);
+    assert!(
+        errors.contains(":3:3: typed error propagation requires modern Atari MIR6502"),
+        "{errors}"
+    );
+}

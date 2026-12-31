@@ -3839,6 +3839,7 @@ impl Analyzer {
 
     fn record_sem_expr(&mut self, expr: &subject::SemExpr) {
         match &expr.kind {
+            subject::SemExprKind::Check(operand) => self.record_sem_expr(operand),
             subject::SemExprKind::Selection { expressions: args } | subject::SemExprKind::VariantConstructor { args, .. } => {
                 for arg in args { self.record_sem_expr(arg); }
             }
@@ -6286,7 +6287,7 @@ fn evaluate_exact_fixed_address_expr(
         subject::SemExprKind::Load(_)
         | subject::SemExprKind::AddressOf(_)
         | subject::SemExprKind::AddressOfSymbol(_) => Err(FixedArrayAddressError::Relocatable),
-        subject::SemExprKind::Selection { .. } | subject::SemExprKind::Call { .. } | subject::SemExprKind::VariantConstructor { .. } => Err(FixedArrayAddressError::RuntimeDependent),
+        subject::SemExprKind::Check(_) | subject::SemExprKind::Selection { .. } | subject::SemExprKind::Call { .. } | subject::SemExprKind::VariantConstructor { .. } => Err(FixedArrayAddressError::RuntimeDependent),
         subject::SemExprKind::Literal(subject::SemLiteral::Real { .. })
         | subject::SemExprKind::Literal(subject::SemLiteral::String(_))
         | subject::SemExprKind::Literal(subject::SemLiteral::CString(_))
@@ -6432,6 +6433,7 @@ fn evaluate_const_expr_for_layout(expr: &subject::SemExpr, layout: TargetLayout)
         | subject::SemExprKind::AddressOf(_)
         | subject::SemExprKind::AddressOfSymbol(_)
         | subject::SemExprKind::VariantConstructor { .. }
+        | subject::SemExprKind::Check(_)
         | subject::SemExprKind::Selection { .. }
         | subject::SemExprKind::Call { .. } => {
             return Err("CONST expression depends on a runtime value".to_string());
