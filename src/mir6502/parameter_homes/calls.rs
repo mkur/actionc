@@ -515,7 +515,7 @@ impl<'a> ResidenceCalls<'a> {
     }
 }
 
-fn unique_call(
+pub(super) fn unique_call(
     routine: &MirRoutine,
     target: RoutineId,
     within: Option<MirBlockId>,

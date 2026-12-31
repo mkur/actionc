@@ -153,6 +153,8 @@ pub(in crate::mir6502) struct Transaction {
     #[cfg(test)]
     pub(in crate::mir6502) early: std::cell::RefCell<Option<super::early::Study>>,
     #[cfg(test)]
+    pub(in crate::mir6502) homes: Option<crate::mir6502::parameter_homes::initial::study::Capture>,
+    #[cfg(test)]
     pub(super) replay: std::cell::RefCell<Option<super::fixed::workload::ReplayInputs>>,
     #[cfg(test)]
     pub(in crate::mir6502) capture_batch: Cell<Option<bool>>,

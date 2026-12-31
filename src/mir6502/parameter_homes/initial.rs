@@ -1,6 +1,8 @@
 //! Choose private storage from the retained input and its resolved core.
 //! No ordinary executable, address map or recorded choice is an input.
 pub(in crate::mir6502) mod ordered;
+#[cfg(test)]
+pub(in crate::mir6502) mod study;
 use super::*;
 use crate::mir6502::{
     self as mir, Mir6502Config,
@@ -103,6 +105,10 @@ impl Frozen {
             let tx = trace.transaction.as_ref().unwrap();
             tx.structural.validate(&image.program)?;
             tx.assignment.get().unwrap().check(&image.program, trace)?;
+            #[cfg(test)]
+            if let Some(study) = &tx.homes {
+                assert!(study.final_program.set(image.program.clone()).is_ok());
+            }
         }
         inventory::check_installation(chosen, &image.program, trace)?;
         physical::verify_initial(source, &image.program, &image.memory)?;
@@ -149,6 +155,10 @@ pub(in crate::mir6502) fn choose(
         #[cfg(test)]
         trace.inject_failure("symbolic")?;
         let program = prefix.program;
+        #[cfg(test)]
+        if let Some(study) = &tx.homes {
+            assert!(study.lowered.set(program.clone()).is_ok());
+        }
         #[cfg(test)]
         let program = {
             let input = chosen.as_deref().unwrap_or(&checkpoint.input.program);

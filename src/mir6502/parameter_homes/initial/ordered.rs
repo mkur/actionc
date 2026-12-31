@@ -76,6 +76,10 @@ pub(in crate::mir6502) fn assign(
         .as_deref()
         .ok_or_else(|| bad("missing retained reservations"))?;
     let reservations = pressure::Reservations::collect(p, source);
+    #[cfg(test)]
+    if let Some(study) = trace.transaction.as_ref().and_then(|tx| tx.homes.as_ref()) {
+        assert!(study.input.set((p.clone(), cfg.clone(), pool.clone())).is_ok());
+    }
     let mut chosen = None;
     if cfg.enable_parameter_home_selection
         && cfg.enable_cross_call_home_selection

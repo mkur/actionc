@@ -195,7 +195,14 @@ pub(super) fn assign(
             planned.entry(r.id).or_default().extend(zero_page::scratch_bytes(r));
         }
     }
-    let mut facts = if acyclic { ResidenceCalls::at_origin(selected, MirCalleeEntryStage::ActualEntry, origin) }
+    // Test-only replay can change the callee answers while retaining the
+    // exact caller operations, requests, call sites and liveness.
+    #[cfg(test)]
+    let effects = trace.transaction.as_ref().and_then(|tx| tx.homes.as_ref())
+        .and_then(|capture| capture.lowered.get()).unwrap_or(selected);
+    #[cfg(not(test))]
+    let effects = selected;
+    let mut facts = if acyclic { ResidenceCalls::at_origin(effects, MirCalleeEntryStage::ActualEntry, origin) }
         else { ResidenceCalls::new(selected, MirCalleeEntryStage::ActualEntry) };
     let fixed = facts.fixed_storage();
     let mut proposal = None;
