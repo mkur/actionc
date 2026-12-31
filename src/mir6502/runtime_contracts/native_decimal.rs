@@ -13,7 +13,8 @@ use crate::mir6502::abi::{
 };
 use crate::mir6502::analysis::{
     effects::classify_op,
-    known_callees::{MirKnownMemoryWrites, fixed_storage_address, record_physical_writes},
+    known_callees::{MirKnownCalleeSummaries, MirKnownMemoryWrites, fixed_storage_address,
+        record_physical_writes, scheduled_compare},
     machine_values::MirMachineValueAvailability,
     sites::MirSite,
     use_def::local_word_temp_definition,
@@ -255,6 +256,7 @@ pub(super) fn invocation_at(
     op: &MirOp,
     values: (&MirMachineValueAvailability, MirSite),
     origin: u16,
+    scheduled: Option<&MirKnownCalleeSummaries>,
 ) -> Option<invocation::InvocationSummary> {
     let (review, binding, target) = binding(op)?;
     let facts = facts_at(program, routine, op, review, binding, Some(values))?;
@@ -279,6 +281,7 @@ pub(super) fn invocation_at(
         target,
         review,
         None,
+        scheduled,
         &mut BTreeSet::new(),
         &mut writes,
     )?;
@@ -336,6 +339,7 @@ pub(in crate::mir6502) fn native_io_return_writes(
     site: MirSite,
     op: &MirOp,
     origin: Option<u16>,
+    scheduled: Option<&MirKnownCalleeSummaries>,
 ) -> Option<MirKnownMemoryWrites> {
     let (review @ SysReview::NativeNumericIo(io), binding, target) = checked_binding(op)? else {
         return None;
@@ -367,7 +371,7 @@ pub(in crate::mir6502) fn native_io_return_writes(
     );
     let mut selected = MirKnownMemoryWrites::Exact(Vec::new());
     record_selected_writes(
-        program, implementation, target, review, Some(binding.runtime), &mut BTreeSet::new(), &mut selected,
+        program, implementation, target, review, Some(binding.runtime), scheduled, &mut BTreeSet::new(), &mut selected,
     )?;
     let MirKnownMemoryWrites::Exact(selected) = selected else { return None; };
     Some(library::cio_footprint(scratch, &workspace, selected))
@@ -379,6 +383,7 @@ fn record_selected_writes(
     target: RoutineId,
     review: SysReview,
     runtime: Option<Runtime>,
+    scheduled: Option<&MirKnownCalleeSummaries>,
     visited: &mut BTreeSet<RoutineId>,
     writes: &mut MirKnownMemoryWrites,
 ) -> Option<()> {
@@ -484,7 +489,12 @@ fn record_selected_writes(
             .flat_map(|block| &block.ops)
             .find_map(|op| fpp_call_target(op, entry))
     });
-    for op in selected.blocks.iter().flat_map(|block| &block.ops) {
+    // Pending evidence belongs to this exact selected body. Bound analyses
+    // still require current helper bindings and actual physical destinations.
+    let pending = scheduled.and_then(|facts| facts.pending.get(&target)).copied().unwrap_or_default();
+    let flags = scheduled.and_then(|facts| facts.pending_flags.get(&target));
+    for (site, op) in selected.blocks.iter().flat_map(|block| block.ops.iter().enumerate()
+        .map(move |(op_index, op)| (MirSite::Op { block: block.id, op_index }, op))) {
         match op {
             MirOp::Call {
                 target: MirCallTarget::Routine(id),
@@ -495,10 +505,10 @@ fn record_selected_writes(
                 canonical_call_lanes(callee, args).ok()?;
                 validate_direct_call_result(callee, op).ok()?;
                 retained_targets.insert(*id);
-                record_selected_writes(program, implementation, *id, review, runtime, visited, writes)?;
+                record_selected_writes(program, implementation, *id, review, runtime, scheduled, visited, writes)?;
             }
             MirOp::RuntimeHelper { .. } | MirOp::SArgsCapture { .. } => {
-                let summary = invocation::invocation(program, selected, op)?;
+                let summary = pending.invocation(program, selected, op)?;
                 for mem in summary.writes {
                     writes.record(mem);
                 }
@@ -531,7 +541,8 @@ fn record_selected_writes(
             }
             MirOp::Call { .. } | MirOp::MachineBlock { .. } | MirOp::Barrier { .. } => return None,
             _ => {
-                let effects = classify_op(op);
+                let projected = flags.and_then(|flags| scheduled_compare(op, site, flags));
+                let effects = classify_op(projected.as_ref().unwrap_or(op));
                 // The source review covers the string access and private
                 // indexed stores. The selected body must still use an ordinary
                 // indirect recipe and expose every additional physical write.

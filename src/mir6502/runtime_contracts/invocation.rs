@@ -114,7 +114,7 @@ pub(in crate::mir6502) fn entry_invocation(
             block.ops.iter().position(|candidate| std::ptr::eq(candidate, op))
                 .map(|op_index| crate::mir6502::analysis::sites::MirSite::Op { block: block.id, op_index })
         })?;
-        if let Some(entry) = super::library::residence::native_io_entry_at(program, routine, site, op, origin) {
+        if let Some(entry) = super::library::residence::native_io_entry_at(program, routine, site, op, origin, None) {
             return Some(entry);
         }
         super::library::library_invocation_at(program, routine, site, op, Some(origin))?

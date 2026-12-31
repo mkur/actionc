@@ -2206,7 +2206,7 @@ fn native_numeric_io_composes_the_current_converter_and_cio_calls() {
                         continue;
                     }
                     let site = MirSite::Op { block: block.id, op_index };
-                    let writes = native_io_return_writes(&program, main, site, op, Some(0x3000));
+                    let writes = native_io_return_writes(&program, main, site, op, Some(0x3000), None);
                     let name = &binding.interface.name;
                     if writes.is_some() {
                         assert!(residence.home_writes_at(main, site, op).is_ok(), "{runtime:?} {name}");
@@ -2216,7 +2216,7 @@ fn native_numeric_io_composes_the_current_converter_and_cio_calls() {
                         let converter = changed.routines.iter_mut()
                             .find(|routine| routine.name.ends_with("::SysStrR")).unwrap();
                         converter.blocks.clear();
-                        assert!(native_io_return_writes(&changed, main, site, op, Some(0x3000)).is_none());
+                        assert!(native_io_return_writes(&changed, main, site, op, Some(0x3000), None).is_none());
                     }
                     if matches!(name.as_str(), "SYS.InputR" | "SYS.InputRD")
                         && let Some(MirKnownMemoryWrites::Pointee { numeric, .. }) = &writes

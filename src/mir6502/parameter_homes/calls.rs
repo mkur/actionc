@@ -291,11 +291,12 @@ impl<'a> ResidenceCalls<'a> {
                     _ => None,
                 }).collect());
             }
-            if library::library_invocation_at(self.program, routine, site, call, self.origin).is_some() {
+            let scheduled = self.published.map(|p| &p.exits);
+            if library::invocation_with_homes(self.program, routine, site, call, self.origin, scheduled).is_some() {
                 return Ok(BTreeSet::new());
             }
             if let Some(entry) = self.origin.and_then(|origin|
-                library::residence::native_io_entry_at(self.program, routine, site, call, origin)) {
+                library::residence::native_io_entry_at(self.program, routine, site, call, origin, scheduled)) {
                 return Ok(entry.homes.reads.into_iter().filter_map(|home| match home {
                     crate::mir6502::analysis::effects::MirHomeByte::FixedZeroPage(slot) => Some(slot.0),
                     _ => None,

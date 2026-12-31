@@ -321,6 +321,7 @@ pub(in crate::mir6502) struct MirKnownCalleeSummaries {
     // Populated only during one bottom-up walk. Pointer origins and
     // normal writes must use the same validated capture as entry analysis.
     pub(in crate::mir6502) pending: BTreeMap<RoutineId, crate::mir6502::runtime_contracts::Pending>,
+    pub(in crate::mir6502) pending_flags: BTreeMap<RoutineId, BTreeSet<MirSite>>,
     plain_rewrite: bool,
     mutable_return_flags: bool,
     native_pointer_writes: bool,
@@ -459,6 +460,7 @@ impl MirKnownCalleeSummaries {
         };
         let summaries = Self {
             pending: Default::default(),
+            pending_flags: Default::default(),
             plain_rewrite: !mutable_return_flags && source_home_origin.is_none(),
             mutable_return_flags,
             native_pointer_writes: source_home_origin.is_some(),
@@ -1213,14 +1215,18 @@ fn summarize_site_writes(
     callees: &MirKnownCalleeSummaries,
     writes: &mut MirKnownMemoryWrites,
 ) {
-    if matches!(op, MirOp::Compare { .. }) && flags.contains(&site) {
-        let mut selected = op.clone();
-        let MirOp::Compare { dst, .. } = &mut selected else { unreachable!() };
-        *dst = MirCondDest::Flags;
-        summarize_op_writes(&selected, routine, callees, writes);
-    } else {
-        summarize_op_writes(op, routine, callees, writes);
-    }
+    let selected = scheduled_compare(op, site, flags);
+    summarize_op_writes(selected.as_ref().unwrap_or(op), routine, callees, writes);
+}
+
+pub(in crate::mir6502) fn scheduled_compare(
+    op: &MirOp, site: MirSite, flags: &BTreeSet<MirSite>,
+) -> Option<MirOp> {
+    if !matches!(op, MirOp::Compare { .. }) || !flags.contains(&site) { return None; }
+    let mut selected = op.clone();
+    let MirOp::Compare { dst, .. } = &mut selected else { unreachable!() };
+    *dst = MirCondDest::Flags;
+    Some(selected)
 }
 
 fn summarize_op_writes(

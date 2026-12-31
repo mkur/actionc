@@ -164,6 +164,11 @@ impl Published {
         let pending = self.exits.pending.get(&r.id).copied().unwrap_or_default();
         self.exits
             .publish_scheduled(p, r, self.fuse_branches, trace, &plan);
+        // Native buffer reviews walk the installed bodies again at the
+        // caller's site. Keep their comparison writes on the same plan.
+        if !plan.flags.is_empty() {
+            self.exits.pending_flags.insert(r.id, plan.flags);
+        }
         let entry = MirAcyclicEntryAnalysis::scheduled(p, r, self.origin, pending, &self.entries);
         let inputs = entry.as_ref().map(|e| Mask::from_bytes(e.observed_zp()));
         let fixed = self.exits.fixed_storage();
