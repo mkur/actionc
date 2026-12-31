@@ -1,6 +1,6 @@
 //! A generated multiplier is shared by the whole image. A single cartridge
 //! site rarely pays for it, and standalone can keep MultI for other callers.
-//! Compare complete images. When placement owns a current checkpoint, the
+//! Ordinary selection compares complete images. When placement owns a current checkpoint, the
 //! trial changes only product selection at that input and reruns the core tail.
 pub(super) mod factors;
 mod inline;
@@ -55,6 +55,13 @@ pub(super) fn select<T, C>(
         return build(source, &off, false).map(|(output, _)| output);
     }
     if trace.ordered() {
+        // The scheduled storage plan has to see the same helper inputs as
+        // lowering. Expose proven zero extensions before planning, without
+        // building a second core or specializing a shared multiplier.
+        if trace.scheduled_size(config.optimization_goal) && !candidates.is_empty() {
+            trace.count("planned_widened_products", 1);
+            return build(source, config, false).map(|(output, _)| output);
+        }
         trace.count("planned_ordinary_products", 1);
         return build(source, &off, false).map(|(output, _)| output);
     }

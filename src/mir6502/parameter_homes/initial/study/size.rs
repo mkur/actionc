@@ -58,3 +58,57 @@ fn standalone_callee_first_size_relinks_once_per_group_and_checks_the_winner() {
         }
     }
 }
+
+#[test]
+fn standalone_callee_first_size_plans_widened_byte_products_before_lowering() {
+    use MirRuntimeHelper::{Mul, MulByte};
+    use OptimizationGoal::{Balanced, Size};
+
+    for (goal, enabled, product, expected) in [
+        (Size, true, "CARD(a)*CARD(b)", MulByte),
+        (Size, true, "w*CARD(b)", Mul),
+        (Size, false, "CARD(a)*CARD(b)", Mul),
+        (Balanced, true, "CARD(a)*CARD(b)", Mul),
+    ] {
+        let n = mir::selection::transaction_tests::source(&format!(
+            "BYTE a=$6E0,b=$6E2 CARD w=$6E4,p=$600,answer=$604
+             CARD FUNC Hold(CARD keep) p={product} RETURN(keep+1)
+             PROC Main() answer=Hold(w) RETURN"
+        ));
+        let cfg = Mir6502Config {
+            optimization_goal: goal,
+            enable_widened_byte_products: enabled,
+            ..Mir6502Config::optimized()
+        };
+        let session = Mir6502Trace::default();
+        let trace = scheduled(session.context());
+        mir::run_request(&n, 0x3000, &cfg, Runtime::Standalone, &trace).unwrap();
+        let tx = trace.transaction.as_ref().unwrap();
+        let image = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+        let hold = &image.routines[0];
+        assert!(
+            tx.assignment
+                .get()
+                .unwrap()
+                .arithmetic
+                .contains_key(&hold.id)
+        );
+        let helpers: Vec<_> = hold
+            .blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .filter_map(|op| match op {
+                MirOp::RuntimeHelper { helper, .. } => Some(*helper),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(helpers, [expected], "{goal:?} {product}");
+        let w = &session.manifest()["work"];
+        assert_eq!(w["materializations"], 1);
+        assert!(w["widened_byte_product_trials"].is_null());
+        assert_eq!(
+            w["planned_widened_products"].as_u64().unwrap_or(0),
+            u64::from(expected == MulByte)
+        );
+    }
+}

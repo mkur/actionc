@@ -632,6 +632,32 @@ fn shared_shift_add_returns_both_lanes_for_different_counts_in_either_order() {
 }
 
 #[test]
+fn standalone_size_widened_products_preserve_both_lanes_and_the_live_parameter() {
+    let source = Source::new(
+        "BYTE a=$6E0,b=$6E2,done=$6FF CARD p=$600,q=$602,answer=$604
+         CARD FUNC Hold(CARD keep)
+           p=CARD(a)*CARD(b)
+           q=CARD(a+1)*40
+         RETURN(keep+1)
+         PROC Main() answer=Hold($12FF) done=$A5 RETURN",
+    );
+    let options = CompileOptions::for_mode(CompileMode::Mir6502)
+        .with_runtime(Runtime::Standalone)
+        .with_optimization_goal(actionc::compiler::OptimizationGoal::Size);
+    let compiled = compile_file(&source.0, &options).unwrap();
+    let listing = compiled.source_listing();
+    assert!(listing.contains("Runtime binding: MultB"));
+    assert!(!listing.contains("Runtime binding: MultI"));
+    for (a, b) in [(0, 0), (1, 255), (127, 128), (254, 255), (255, 255)] {
+        let bytes = run(compiled.object_bytes(), Runtime::Standalone, a, b);
+        assert_eq!(bytes[255], 0xA5);
+        assert_eq!(word(&bytes, 0), a * b);
+        assert_eq!(word(&bytes, 2), ((a + 1) & 255) * 40);
+        assert_eq!(word(&bytes, 4), 0x1300);
+    }
+}
+
+#[test]
 fn widened_bytes_keep_both_product_lanes_and_wrap_before_multiplication() {
     let source = Source::new(
         "BYTE a=$6E0,b=$6E2,done=$6FF CARD w=$6E0 INT s=$6E2 \
