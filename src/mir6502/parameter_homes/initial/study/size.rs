@@ -112,3 +112,37 @@ fn standalone_callee_first_size_plans_widened_byte_products_before_lowering() {
         );
     }
 }
+
+#[test]
+fn standalone_callee_first_size_accounts_for_shared_multipliers() {
+    use MirRuntimeHelper::{Mul, MulByte};
+
+    let cfg = Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
+    for (other, want_byte, want_word) in [
+        ("d=w*40", false, true),
+        ("d=w*40 e=a*b", true, true),
+        ("d=w*40 e=CARD(b)*40", true, true),
+        ("d=w*8", true, false),
+    ] {
+        let n = mir::selection::transaction_tests::source(&format!(
+            "BYTE a=$6e0,b=$6e1 CARD w=$6e2,c=$600,d=$602,e=$604
+             PROC Calc() c=CARD(a)*40 RETURN
+             PROC Main() Calc() {other} RETURN"
+        ));
+        let trace = scheduled(Trace::disabled());
+        mir::run_request(&n, 0x3000, &cfg, Runtime::Standalone, &trace).unwrap();
+        let tx = trace.transaction.as_ref().unwrap();
+        let image = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+        let uses = |helper| {
+            image
+                .runtime_helpers
+                .iter()
+                .any(|decl| decl.helper == helper)
+        };
+        assert_eq!(uses(MulByte), want_byte, "{other}");
+        assert_eq!(uses(Mul), want_word, "{other}");
+    }
+}

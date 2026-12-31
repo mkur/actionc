@@ -1,7 +1,7 @@
 //! A generated multiplier is shared by the whole image. A single cartridge
 //! site rarely pays for it, and standalone can keep MultI for other callers.
-//! Ordinary selection compares complete images. When placement owns a current checkpoint, the
-//! trial changes only product selection at that input and reruns the core tail.
+//! Ordinary selection compares complete images. With a current placement
+//! checkpoint the trial changes product selection and reruns the core tail.
 pub(super) mod factors;
 mod inline;
 pub(super) mod scales;
@@ -39,6 +39,20 @@ pub(super) fn select<T, C>(
     if !config.enable_peepholes || !config.select_runtime_helpers {
         return build(source, &off, false).map(|(output, _)| output);
     }
+    if trace.scheduled_size(config.optimization_goal) {
+        // Decide before planning storage so the plan and the one lowering
+        // agree on the helper inputs. No candidates need to be retained.
+        let selected = if config.enable_widened_byte_products
+            && super::materialize::prefer_widened_products(&source)
+        {
+            trace.count("planned_widened_products", 1);
+            config
+        } else {
+            trace.count("planned_ordinary_products", 1);
+            &off
+        };
+        return build(source, selected, false).map(|(output, _)| output);
+    }
     let candidates: std::collections::BTreeSet<_> = source
         .routines
         .iter()
@@ -55,13 +69,6 @@ pub(super) fn select<T, C>(
         return build(source, &off, false).map(|(output, _)| output);
     }
     if trace.ordered() {
-        // The scheduled storage plan has to see the same helper inputs as
-        // lowering. Expose proven zero extensions before planning, without
-        // building a second core or specializing a shared multiplier.
-        if trace.scheduled_size(config.optimization_goal) && !candidates.is_empty() {
-            trace.count("planned_widened_products", 1);
-            return build(source, config, false).map(|(output, _)| output);
-        }
         trace.count("planned_ordinary_products", 1);
         return build(source, &off, false).map(|(output, _)| output);
     }

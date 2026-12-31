@@ -158,11 +158,8 @@ fn adjacent(
     }
 }
 
-fn products<'a>(
-    block: &'a MirBlock,
-    captures: impl Fn() -> Captures<'a> + 'a,
-) -> impl Iterator<Item = (usize, Product)> + 'a {
-    block.ops.iter().enumerate().filter_map(move |(at, op)| {
+fn word_products(block: &MirBlock) -> impl Iterator<Item = (usize, &MirValue, &MirValue)> {
+    block.ops.iter().enumerate().filter_map(|(at, op)| {
         let MirOp::Binary {
             op: MirBinaryOp::Mul,
             width: MirWidth::Word,
@@ -175,29 +172,55 @@ fn products<'a>(
         else {
             return None;
         };
-        let before = &block.ops[..at];
-        if !matches!(before,
-            [.., MirOp::Extend { signed: false, .. }]
-            | [.., MirOp::Extend { signed: false, .. }, MirOp::Load { width: MirWidth::Byte, .. }]
-        )
-            || [left, right]
-                .into_iter()
-                .filter_map(constant_value_u16)
-                .any(|factor| factor == 0 || factor.is_power_of_two())
+        // Constant shifts and zero products do not need a multiplier.
+        if [left, right]
+            .into_iter()
+            .filter_map(constant_value_u16)
+            .any(|factor| factor == 0 || factor.is_power_of_two())
         {
             return None;
         }
-        let captures = captures();
-        let (a, first) = captures.operand(left, before, at)?;
-        let (b, second) = captures.operand(right, before, at)?;
-        let remove = [first, second];
-        adjacent(before, remove, [left, right]).then_some((
-            at,
-            Product {
-                inputs: [a, b],
-                remove,
-            },
-        ))
+        Some((at, left, right))
+    })
+}
+
+fn widened<'a>(
+    before: &[MirOp],
+    left: &MirValue,
+    right: &MirValue,
+    captures: impl FnOnce() -> Captures<'a>,
+) -> Option<Product> {
+    if !matches!(
+        before,
+        [.., MirOp::Extend { signed: false, .. }]
+            | [
+                ..,
+                MirOp::Extend { signed: false, .. },
+                MirOp::Load {
+                    width: MirWidth::Byte,
+                    ..
+                }
+            ]
+    ) {
+        return None;
+    }
+    let captures = captures();
+    let (a, first) = captures.operand(left, before, before.len())?;
+    let (b, second) = captures.operand(right, before, before.len())?;
+    let remove = [first, second];
+    adjacent(before, remove, [left, right]).then_some(Product {
+        inputs: [a, b],
+        remove,
+    })
+}
+
+fn products<'a>(
+    block: &'a MirBlock,
+    captures: impl Fn() -> Captures<'a> + 'a,
+) -> impl Iterator<Item = (usize, Product)> + 'a {
+    word_products(block).filter_map(move |(at, left, right)| {
+        let product = widened(&block.ops[..at], left, right, &captures)?;
+        Some((at, product))
     })
 }
 
@@ -213,6 +236,40 @@ pub(in crate::mir6502) fn might_benefit(routine: &MirRoutine) -> bool {
         .next()
         .is_some()
     })
+}
+
+/// A lone widened call typically saves 16 bytes, less than the 32-byte
+/// MultB body. Prefer it if MultB is already needed, if it replaces the
+/// last MultI call, or if several sites can share the cost. This estimate
+/// never authorizes a rewrite. Each operand still needs the proof in expose.
+pub(in crate::mir6502) fn prefer_widened_products(program: &MirProgram) -> bool {
+    let mut candidates = 0;
+    let mut needs_byte = false;
+    let mut needs_word = false;
+    for routine in &program.routines {
+        let index = LazyCell::new(|| MirTempUseDefIndex::from_routine(routine));
+        let widths = LazyCell::new(|| collect_routine_temp_widths(routine));
+        for block in &routine.blocks {
+            let captures = || Captures {
+                widths: &widths,
+                index: &index,
+                block: block.id,
+            };
+            for (at, left, right) in word_products(block) {
+                if value_is_known_byte(left, &widths) && value_is_known_byte(right, &widths) {
+                    needs_byte = true;
+                } else if widened(&block.ops[..at], left, right, captures).is_some() {
+                    candidates += 1;
+                } else {
+                    needs_word = true;
+                }
+                if candidates >= 2 || (candidates == 1 && needs_byte) {
+                    return true;
+                }
+            }
+        }
+    }
+    candidates == 1 && !needs_word
 }
 
 pub(super) fn expose(routine: &mut MirRoutine) {
