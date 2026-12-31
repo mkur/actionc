@@ -250,6 +250,22 @@ fn counted_output_preserves_vector(
     .then_some(())
 }
 
+fn program_entry(program: &MirProgram) -> Option<&MirRoutine> {
+    let mut entries = program.routines.iter().filter(|r| {
+        matches!(r.abi, MirRoutineAbi::ProgramEntry | MirRoutineAbi::ProgramEntryObservable)
+    });
+    let root = entries.next()?;
+    entries.next().is_none().then_some(root)
+}
+
+/// Scheduling hint only. ErrorVector still checks reachability and all
+/// potential replacements before the caller can use the callback's facts.
+pub(in crate::mir6502) fn installed_handler(
+    program: &MirProgram, runtime: Runtime, origin: u16,
+) -> Option<RoutineId> {
+    installation(program, program_entry(program)?, vector(runtime), origin).map(|(id, _)| id)
+}
+
 // Recognize a complete dominating installation in the program entry. The word
 // before expansion and the two physical byte stores must select the same ID.
 // On cart the JMP opcode is writable too. A partial patch cannot certify it.
@@ -367,24 +383,25 @@ pub(in crate::mir6502) enum Continuation<'a> {
     Returns(&'a ReturningHandler),
 }
 
+/// Calls whose entry or return obligations can depend on the program vector.
+pub(in crate::mir6502) fn context_runtime(op: &MirOp) -> Option<Runtime> {
+    let MirOp::Call { abi, .. } = op else { return None };
+    let binding = abi.library.as_ref()?;
+    (binding.error_vector != ErrorVectorContract::FixedDefault
+        && matches!(binding.sys_review,
+            Some(SysReview::Error(_) | SysReview::Cio(_) | SysReview::IntegerCardOutput { .. }
+                | SysReview::Graphics(GraphicsRoutine::Plot))))
+        .then_some(binding.runtime)
+}
+
 impl HandlerContexts {
     /// Resolve handlers against the settled summaries from the first pass.
     /// Callback evidence cannot depend on the new continuation guarantees.
     pub fn analyze(program: &MirProgram, origin: u16, known: &MirKnownCalleeSummaries) -> Self {
         let mut contexts = HashMap::new();
         for op in program.routines.iter().flat_map(|r| &r.blocks).flat_map(|b| &b.ops) {
-            let MirOp::Call { abi, .. } = op else { continue; };
-            let Some(binding) = abi.library.as_ref() else { continue; };
-            if binding.error_vector == ErrorVectorContract::FixedDefault
-                || !matches!(binding.sys_review,
-                    Some(SysReview::Error(_) | SysReview::Cio(_) | SysReview::IntegerCardOutput { .. }
-                        | SysReview::Graphics(GraphicsRoutine::Plot)))
-                || contexts.contains_key(&binding.runtime)
-            {
-                continue;
-            }
-            let runtime = binding.runtime;
-            contexts.insert(runtime, Self::context(program, runtime, origin, known));
+            let Some(runtime) = context_runtime(op) else { continue };
+            contexts.entry(runtime).or_insert_with(|| Self::context(program, runtime, origin, known));
         }
         Self(contexts.into_iter().filter_map(|(runtime, context)| Some((runtime, context?))).collect())
     }
@@ -459,16 +476,7 @@ impl ErrorVector {
         if origin <= *vector.last()? {
             return None;
         }
-        let mut entries = program.routines.iter().filter(|r| {
-            matches!(
-                r.abi,
-                MirRoutineAbi::ProgramEntry | MirRoutineAbi::ProgramEntryObservable
-            )
-        });
-        let root = entries.next()?;
-        if entries.next().is_some() {
-            return None;
-        }
+        let root = program_entry(program)?;
         let installed = installation(program, root, vector, origin);
         let handler = installed.map(|(id, _)| id);
         let mut pending = vec![root.id];

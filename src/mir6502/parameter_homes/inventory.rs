@@ -52,7 +52,14 @@ impl Requests {
         shared: Option<&Pool>,
     ) -> Self {
         let pool = shared.cloned().unwrap_or_else(|| Pool::collect(input, trace));
-        let calls = Calls::collect(input);
+        let calls = if trace.callee_first() {
+            let handler = crate::mir6502::runtime_contracts::error::installed_handler(
+                input, crate::runtime::Runtime::Standalone, origin,
+            );
+            Calls::collect_with_handler(input, handler)
+        } else {
+            Calls::collect(input)
+        };
         let mut frames = BTreeMap::new();
         let mut arithmetic = BTreeMap::new();
         let mut captures = BTreeMap::new();

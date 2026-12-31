@@ -77,18 +77,19 @@ impl Published {
     ) -> usize {
         // A missing child includes self recursion and unfinished SCCs.
         // Leave the entire chain opaque to residence queries.
-        let children = r
-            .blocks
-            .iter()
-            .flat_map(|b| &b.ops)
-            .filter_map(|op| match op {
-                MirOp::Call {
-                    target: MirCallTarget::Routine(id),
-                    ..
-                } => Some(*id),
-                _ => None,
-            })
-            .collect::<BTreeSet<_>>();
+        let mut children = BTreeSet::new();
+        for op in r.blocks.iter().flat_map(|b| &b.ops) {
+            // A site can prove its own continuation during placement. The
+            // raw dispatcher body alone cannot certify this routine to its
+            // callers, e.g. it misses InputC's CIO workspace and callback.
+            if crate::mir6502::runtime_contracts::error::context_runtime(op).is_some() {
+                trace.count("callee_first_open_dependencies", 1);
+                return r.frame.spills.len();
+            }
+            if let MirOp::Call { target: MirCallTarget::Routine(id), .. } = op {
+                children.insert(*id);
+            }
+        }
         if children
             .iter()
             .any(|id| !self.waiting.contains_key(id) && !self.footprints.contains_key(id))

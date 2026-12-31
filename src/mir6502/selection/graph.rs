@@ -14,9 +14,20 @@ pub(in crate::mir6502) struct Calls {
 
 impl Calls {
     pub fn collect(program: &MirProgram) -> Self {
+        Self::collect_with_handler(program, None)
+    }
+
+    pub fn collect_with_handler(program: &MirProgram, handler: Option<RoutineId>) -> Self {
         let mut graph = Self::default();
         for r in &program.routines {
             graph.scan(r);
+            if let Some(handler) = handler
+                && r.blocks.iter().flat_map(|b| &b.ops).any(|op| {
+                    crate::mir6502::runtime_contracts::error::context_runtime(op).is_some()
+                })
+            {
+                graph.callees.get_mut(&r.id).unwrap().insert(handler);
+            }
         }
         graph.index();
         graph
