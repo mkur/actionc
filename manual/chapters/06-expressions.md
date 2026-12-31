@@ -122,18 +122,17 @@ remainder with the dividend’s sign. For values whose quotient fits,
 also fit. The most negative signed integer divided by −1 wraps back to
 itself and has remainder zero.
 
-### **Listing 6–2.** Dividing a negative distance
+### **Listing 6–2.** Moving seven pixels to the left
 
 ```action
 MODULE DIVISION
 USE SYS
 
 PROC Main()
-  LET INT distance=-7
-  LET INT stride=3
-  SYS.PrintIE(distance/stride)
-  SYS.PrintIE(distance MOD stride)
-  SYS.PrintIE(IF distance<0 THEN INT(-1) ELSE INT(1) FI)
+  LET INT deltaX=-7
+  LET INT stepSize=3
+  SYS.PrintIE(deltaX/stepSize)
+  SYS.PrintIE(deltaX MOD stepSize)
 RETURN
 
 ENDMODULE
@@ -142,14 +141,17 @@ ENDMODULE
 ```output
 -2
 -1
--1
 ```
+
+The player’s x coordinate decreases when moving left. The quotient `-2`
+means two full steps to the left, three pixels each. The remainder `-1`
+means one more pixel in the same direction.
 
 A zero divisor known at compile time is an error. A zero encountered at
 run time stops the operation with [Error 101](../../docs/ATARI_RUNTIME_ERRORS.md).
-If zero is a possible input, choose another result with
-`IF n=0 THEN INT(0) ELSE distance/n FI`, using an `INT` divisor here.
-Only the chosen result runs.
+If the step size comes from the player, you can guard the division with
+`IF stepSize=0 THEN INT(0) ELSE deltaX/stepSize FI`.
+Only the chosen expression runs.
 
 ## Moving bits
 

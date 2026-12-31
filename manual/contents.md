@@ -84,7 +84,7 @@ header when you type a listing.
 [**4. Modules and program structure**](chapters/04-structure.md)\
 [Import the system library](chapters/04-structure.md#calling-the-system-library)
 and find the entry procedure. Read names, punctuation and
-  [character codes](chapters/04-structure.md#reading-a-line-of-action).
+  [character codes](chapters/04-structure.md#numbers-characters-and-strings).
 
 [**5. Variables, constants and scope**](chapters/05-variables.md)\
 Compare `CONST`, `LET` and variables. [Read the two bytes of a word](chapters/05-variables.md#two-names-for-the-same-memory).

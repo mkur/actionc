@@ -80,7 +80,7 @@
       <use xlink:href="#ch-R" x="32"/>
       <use xlink:href="#ch-N" x="40"/>
     </g>
-    <!-- Hello, world!█ -->
+    <!-- PrintE leaves the cursor at the start of the next eight-pixel row. -->
     <g transform="translate(0 65)">
       <use xlink:href="#ch-H" x="0"/>
       <use xlink:href="#ch-e" x="8"/>
@@ -94,7 +94,7 @@
       <use xlink:href="#ch-l" x="80"/>
       <use xlink:href="#ch-d" x="88"/>
       <use xlink:href="#ch-33" x="96"/>
-      <use xlink:href="#ch-9608" x="104"/>
+      <use xlink:href="#ch-9608" x="0" y="8"/>
     </g>
   </g>
 </svg>

@@ -84,7 +84,7 @@ $endif$
 }
 // Keep each worked example or lookup table with its explanation in print.
 #let new-page = (
-  <04-structure-reading-the-file-from-the-top>, <04-structure-names-and-punctuation>,
+  <04-structure-declaring-constants-and-variables>, <04-structure-names-and-punctuation>,
   <05-variables-integer-types>,
   <06-expressions-choosing-the-arithmetic-width>, <06-expressions-converting-a-value>,
   <07-control-selecting-with-case>, <07-control-counting-with-for>,
@@ -94,7 +94,7 @@ $endif$
   <14-arrays-finding-a-row-in-memory>, <15-unions-saving-the-whole-union>,
   <16-variants-trying-the-most-specific-case-first>, <17-generics-a-record-with-a-type-parameter>,
   <18-modules-when-two-modules-use-the-same-name>, <19-interfaces-once-per-session-or-once-per-game>,
-  <04-structure-reading-a-line-of-action>, <05-variables-choosing-storage>,
+  <04-structure-numbers-characters-and-strings>, <05-variables-choosing-storage>,
   <06-expressions-testing-two-conditions>, <07-control-nesting-a-test-inside-a-loop>,
   <08-routines-dividing-a-game-into-routines>, <09-arrays-building-a-string-one-character-at-a-time>,
   <10-pointers-returning-two-answers>, <11-records-from-a-byte-table-to-an-array-of-records>,

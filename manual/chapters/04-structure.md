@@ -50,7 +50,7 @@ Omit the final E to continue on the same line.
 > into `HELLO`. Replace the whole procedure, keeping the module header
 > and `ENDMODULE`. Use `SYS.InputS(name)`, `SYS.Print` and `SYS.PrintE`.
 
-## Reading the file from the top
+## Declaring constants and variables
 
 Each target is worth ten points. Your score changes with every hit,
 but the value of a target stays the same. Save this program in a new
@@ -126,22 +126,6 @@ clear even when read in isolation.
 | `.` | Select a member. In `SYS.Print`, look up `Print` in `SYS`. |
 | `=` | Introduce a definition, assign a value or test equality, according to context. |
 
-## Writing literal values
-
-A **literal** gives a value directly in the source. Decimal `65`, hexadecimal
-`$41` and the character `'A` all give the same byte. The apostrophe consumes
-the next character. There is no closing apostrophe. An apostrophe followed
-by a space gives a space. Two apostrophes together give one apostrophe.
-
-Double quotes enclose a string. `"A"` contains a length byte followed by
-one character. `""` is an empty string. Double a quote inside a string to
-include it, as in `"Say ""GO"""`. A semicolon inside quotes is data.
-
-An [ATASCII escape](../../docs/ATASCII_ESCAPES.md) starts with a backslash
-and a left brace. `'\{RETURN}` gives one end-of-line byte, `$9B`.
-`"A\{RETURN}B"` contains three characters. `\{SCREEN:A}` inside a string
-gives the display code for A. Use ordinary ATASCII with the print routines.
-
 ## Lines and spacing
 
 Spaces and line breaks normally separate tokens. You can wrap a long
@@ -159,7 +143,23 @@ the line boundary.
 > the next line, check the preceding line for an unfinished expression,
 > a missing parenthesis or an open quote.
 
-## Reading a line of Action!
+## Writing literal values
+
+A **literal** gives a value directly in the source. Decimal `65`, hexadecimal
+`$41` and the character `'A` all give the same byte. The apostrophe consumes
+the next character. There is no closing apostrophe. An apostrophe followed
+by a space gives a space. Two apostrophes together give one apostrophe.
+
+Double quotes enclose a string. `"A"` contains a length byte followed by
+one character. `""` is an empty string. Double a quote inside a string to
+include it, as in `"Say ""GO"""`. A semicolon inside quotes is data.
+
+An [ATASCII escape](../../docs/ATASCII_ESCAPES.md) starts with a backslash
+and a left brace. `'\{RETURN}` gives one end-of-line byte, `$9B`.
+`"A\{RETURN}B"` contains three characters. `\{SCREEN:A}` inside a string
+gives the display code for A. Use ordinary ATASCII with the print routines.
+
+## Numbers, characters and strings
 
 A player types the digit 7. The Atari’s text input routine returns a
 character code. Before you can add seven to a score, you need to turn

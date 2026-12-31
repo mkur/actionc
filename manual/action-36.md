@@ -11,7 +11,7 @@ GoodByteXL’s 2022 revised and enlarged edition for cartridge version 3.6.
 | Original chapter and pages | Where to look in this book |
 | --- | --- |
 | 1. Introduction, 47 | [Program structure](chapters/04-structure.md) and [where execution begins](chapters/04-structure.md#where-execution-begins) |
-| 2. Vocabulary, 48–50 | [Names and punctuation](chapters/04-structure.md#names-and-punctuation), [keywords and symbols](reference.md#a-keywords-and-identifiers) and [character codes](chapters/04-structure.md#reading-a-line-of-action) |
+| 2. Vocabulary, 48–50 | [Names and punctuation](chapters/04-structure.md#names-and-punctuation), [keywords and symbols](reference.md#a-keywords-and-identifiers) and [character codes](chapters/04-structure.md#numbers-characters-and-strings) |
 | 3. Fundamental data types, 51–56 | [Variables and constants](chapters/05-variables.md), [ranges](chapters/05-variables.md#integer-types) and [shared addresses](chapters/05-variables.md#two-names-for-the-same-memory) |
 | 4. Expressions, 57–65 | [Precedence](chapters/06-expressions.md#order-of-operations), [arithmetic](chapters/06-expressions.md#choosing-the-arithmetic-width) and [compound tests](chapters/06-expressions.md#testing-two-conditions) |
 | 5. Statements, 66–86 | [Assignments and choices](chapters/07-control.md), [loops](chapters/07-control.md#counting-with-for) and [nesting](chapters/07-control.md#nesting-a-test-inside-a-loop) |
