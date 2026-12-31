@@ -96,6 +96,10 @@ impl<'a> ResidenceCalls<'a> {
         Some(fixed)
     }
 
+    fn pending(&self, id: RoutineId) -> crate::mir6502::runtime_contracts::Pending {
+        self.published.and_then(|p| p.pending.get(&id)).copied().unwrap_or_default()
+    }
+
     pub fn sargs_capture(&self, routine: &MirRoutine, op: &MirOp) -> Option<crate::mir6502::runtime_contracts::CaptureSummary> {
         if !self.program.routines.iter().any(|r| std::ptr::eq(r, routine)) { return None; }
         crate::mir6502::runtime_contracts::sargs_capture(self.program, routine, op)
@@ -474,7 +478,7 @@ impl<'a> ResidenceCalls<'a> {
                 matches!(
                     op,
                     MirOp::Barrier { .. }
-                ) || (matches!(op, MirOp::RuntimeHelper { .. }) && crate::mir6502::runtime_contracts::helper_invocation(self.program, op).is_none()) || (matches!(op, MirOp::SArgsCapture { .. }) && crate::mir6502::runtime_contracts::sargs_capture(self.program, callee, op).is_none()) || (self.origin.is_none() && matches!(op, MirOp::Call { .. } | MirOp::MachineBlock { .. }))
+                ) || (matches!(op, MirOp::RuntimeHelper { .. }) && self.pending(callee.id).invocation(self.program, callee, op).is_none()) || (matches!(op, MirOp::SArgsCapture { .. }) && crate::mir6502::runtime_contracts::sargs_capture(self.program, callee, op).is_none()) || (self.origin.is_none() && matches!(op, MirOp::Call { .. } | MirOp::MachineBlock { .. }))
             })
         {
             return Err("unsupported residence callee");

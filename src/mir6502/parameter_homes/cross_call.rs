@@ -110,7 +110,7 @@ pub(in crate::mir6502) struct Schedule<'a> {
 pub(super) fn walk(
     input: &MirProgram, selected: &MirProgram, memory: Option<&MirPhysicalMemory>,
     config: &crate::mir6502::Mir6502Config, origin: u16, trace: &super::super::trace::Trace,
-    joint: Option<&inventory::Requests>, mut schedule: Option<Schedule<'_>>,
+    joint: Option<&inventory::Requests>, mut schedule: Option<&mut Schedule<'_>>,
 ) -> Result<Option<MirProgram>,Vec<MirDiagnostic>> {
     let multiple = config.enable_multiple_leaf_call_homes;
     let lifetimes = config.enable_zp_home_lifetimes;
@@ -492,7 +492,10 @@ pub(super) fn walk(
             let frame = &s.program.routines[index].frame;
             let plan = arithmetic(id).filter(|_| frame.parameter_homes.is_some() || frame.local_homes.is_some());
             (s.compile)(s.program,index,plan)?;
-            if plan.is_some_and(|p| !p.matches(s.program, &s.program.routines[index], false)) {
+            let matches = arithmetic(id).is_some_and(|p| p.matches(s.program, &s.program.routines[index], false));
+            if matches {
+                s.published.pending.entry(id).or_default().arithmetic = true;
+            } else if plan.is_some() {
                 return Err(vec![MirDiagnostic::routine(&s.program.routines[index].name,
                     "lowered arithmetic differs from storage plan")]);
             }

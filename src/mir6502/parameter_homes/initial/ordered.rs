@@ -81,7 +81,7 @@ pub(in crate::mir6502) fn assign_with(
     origin: u16,
     pool: &Pool,
     trace: &Trace,
-    schedule: Option<Schedule<'_>>,
+    mut schedule: Option<Schedule<'_>>,
 ) -> Result<Assignment, Vec<MirDiagnostic>> {
     let bad = |reason| vec![MirDiagnostic::routine("<zero-page>", reason)];
     if pool.missing.is_some() {
@@ -125,7 +125,7 @@ pub(in crate::mir6502) fn assign_with(
             Some(pool),
         );
         if let Some(candidate) =
-            cross_call::walk(p, p, None, cfg, origin, trace, Some(&requests), schedule)?
+            cross_call::walk(p, p, None, cfg, origin, trace, Some(&requests), schedule.as_mut())?
         {
             #[cfg(test)]
             let candidate = {
@@ -150,9 +150,6 @@ pub(in crate::mir6502) fn assign_with(
                 if r.frame.parameter_homes.is_none() && r.frame.local_homes.is_none() {
                     continue;
                 }
-                if let Some(plan) = requests.arithmetic.remove(&r.id) {
-                    arithmetic.insert(r.id, plan);
-                }
                 if let Some(plan) = requests.captures.remove(&r.id) {
                     let bound = capture::Bound::bind(r, plan).ok_or_else(|| bad("invalid capture binding"))?;
                     captures.insert(r.id, bound);
@@ -167,6 +164,14 @@ pub(in crate::mir6502) fn assign_with(
             }
             chosen = Some(Arc::new(candidate.clone()));
             *p = candidate;
+        }
+        if let Some(s) = &schedule {
+            // Callers can rely on a child even when that child has no homes.
+            for (id, plan) in requests.arithmetic {
+                if s.published.pending.get(&id).is_some_and(|f| f.arithmetic) {
+                    arithmetic.insert(id, plan);
+                }
+            }
         }
     } else if let Some(s) = schedule {
         // No named decisions are legal. Every retained routine still needs

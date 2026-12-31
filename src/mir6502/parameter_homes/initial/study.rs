@@ -720,3 +720,26 @@ fn standalone_callee_first_wide_helper_homes() {
         keep_across_helper(s);
     }
 }
+
+#[test]
+fn standalone_callee_first_arithmetic_descendants() {
+    let n = mir::selection::transaction_tests::source(
+        "CARD w=$700,v=$702,out=$704,answer=$706
+         PROC Product() out=w*v RETURN
+         PROC Shift() out=out RSH 5 RETURN
+         PROC Both() Product() Shift() RETURN
+         CARD FUNC Hold(CARD keep) Both() Product() RETURN(keep+1)
+         PROC Main() answer=Hold(w) RETURN",
+    );
+    let mut t = ordered(Trace::disabled(), Some(Capture::default()));
+    t.callee_first = true;
+    mir::run_request(&n, 0x3000, &Mir6502Config::optimized(), crate::runtime::Runtime::Standalone, &t).unwrap();
+    let tx = t.transaction.as_ref().unwrap();
+    let image = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+    let plan = tx.assignment.get().unwrap();
+    for r in &image.routines[0..2] {
+        assert!(plan.arithmetic.contains_key(&r.id));
+        assert!(r.frame.parameter_homes.is_none());
+    }
+    assert!(image.routines[3].frame.parameter_homes.is_some());
+}

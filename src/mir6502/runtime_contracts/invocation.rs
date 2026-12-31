@@ -65,10 +65,26 @@ pub(in crate::mir6502) struct InvocationEntry {
     pub machine: (MirMachineLiveSet, MirMachineLiveSet),
 }
 
+/// Only the callee-first walk can opt in, after matching the lowered
+/// routine. Resolved analyses always start with the empty policy.
+#[derive(Clone, Copy, Default)]
+pub(in crate::mir6502) struct Pending {
+    pub arithmetic: bool,
+}
+
+impl Pending {
+    pub fn invocation(self, program: &MirProgram, routine: &MirRoutine, op: &MirOp) -> Option<InvocationSummary> {
+        if self.arithmetic && matches!(op, MirOp::RuntimeHelper { .. }) {
+            return pending_helper(program, op);
+        }
+        invocation(program, routine, op)
+    }
+}
+
 /// Entry composition can also use the narrower source-home proof of a CIO call.
 pub(in crate::mir6502) fn entry_invocation(
     program: &MirProgram, routine: &MirRoutine, op: &MirOp, origin: Option<u16>,
-    handlers: &super::error::HandlerContexts,
+    handlers: &super::error::HandlerContexts, pending: Pending,
 ) -> Option<InvocationEntry> {
     let origin = origin.filter(|&o| o >= 0x100);
     if let Some(origin) = origin
@@ -76,7 +92,7 @@ pub(in crate::mir6502) fn entry_invocation(
     {
         return Some(entry);
     }
-    let invocation = if let Some(invocation) = invocation(program, routine, op) {
+    let invocation = if let Some(invocation) = pending.invocation(program, routine, op) {
         invocation
     } else {
         let origin = origin?;
