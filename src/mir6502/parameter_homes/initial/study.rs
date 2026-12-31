@@ -8,10 +8,44 @@ use std::cell::OnceCell;
 
 #[derive(Default)]
 pub(in crate::mir6502) struct Capture {
+    case: Option<String>,
     pub(super) replace: Option<(MirRoutine, MirRoutine)>,
     pub(super) input: OnceCell<(MirProgram, Mir6502Config, Pool)>,
     pub(in crate::mir6502) lowered: OnceCell<MirProgram>,
     pub(super) final_program: OnceCell<MirProgram>,
+}
+
+impl Capture {
+    // Read the blocker in its original body. Operation indices do not survive
+    // helper resolution, coloring or late cleanup.
+    pub(in crate::mir6502) fn blockers(
+        &self,
+        p: &MirProgram,
+        facts: &mir::selection::interface::compiled::Published,
+    ) {
+        let Some(case) = &self.case else { return };
+        for r in &p.routines {
+            let Some((id, site, reason)) = facts.exits.get(r.id).and_then(|s| s.write_blocker)
+            else {
+                continue;
+            };
+            let MirSite::Op { block, op_index } = site else {
+                continue;
+            };
+            if id != r.id {
+                continue;
+            }
+            let b = r.blocks.iter().find(|b| b.id == block).unwrap();
+            let op = &b.ops[op_index];
+            eprintln!(
+                "blocking {}",
+                serde_json::json!({
+                    "case": case, "id": id.0, "name": r.name, "block": block.0,
+                    "index": op_index, "reason": reason, "operation": format!("{op:?}"),
+                })
+            );
+        }
+    }
 }
 
 fn ordered(mut trace: Trace, homes: Option<Capture>) -> Trace {
@@ -439,6 +473,45 @@ fn standalone_callee_first_spill_placement() {
                 .sum::<usize>(),
             expected
         );
+        if expected != 0 {
+            let image = mir::finalize_output(
+                &n,
+                p.clone(),
+                0x41c7,
+                crate::runtime::Runtime::Standalone,
+                &Trace::disabled(),
+            )
+            .unwrap();
+            let valid =
+                |trial: &MirProgram| preserves_bindings(p, trial, &image.memory, 0x41c7, &t);
+            assert!(valid(p));
+            let slot = p
+                .routines
+                .iter()
+                .find_map(|r| {
+                    r.frame
+                        .zero_page_allocations
+                        .iter()
+                        .find(|a| r.frame.spill_zp_slots.contains(&a.slot))
+                })
+                .unwrap()
+                .start;
+            let mut changed = p.clone();
+            let callee = changed
+                .routines
+                .iter_mut()
+                .find(|r| r.name == "TouchByte")
+                .unwrap();
+            callee.blocks[0].ops.insert(
+                0,
+                MirOp::Store {
+                    dst: MirAddr::Direct(MirMem::FixedZeroPage(slot)),
+                    src: MirValue::Def(MirDef::Reg(MirReg::A)),
+                    width: MirWidth::Byte,
+                },
+            );
+            assert!(!valid(&changed));
+        }
     }
 }
 
@@ -490,8 +563,96 @@ fn standalone_callee_first_late_edit_checks_the_consumed_byte() {
         );
         assert_eq!(valid(&trial), expected);
     }
+    // A newly introduced helper without a matching runtime contract cannot
+    // borrow Shift's original preservation guarantee.
+    let helper = mir::selection::transaction_tests::source(
+        "LONGCARD input=$700,result=$900 PROC Run(BYTE count) result=input RSH count RETURN",
+    );
+    let op = mir::lower_program(&helper)
+        .unwrap()
+        .routines
+        .into_iter()
+        .flat_map(|r| r.blocks)
+        .flat_map(|b| b.ops)
+        .find(|op| matches!(op, MirOp::RuntimeHelper { .. }))
+        .unwrap();
+    let mut changed = before.clone();
+    changed
+        .routines
+        .iter_mut()
+        .find(|r| r.name == "Shift")
+        .unwrap()
+        .blocks[0]
+        .ops
+        .insert(0, op);
+    assert!(!valid(&changed));
+
     let mut moved = before.clone();
     moved.routines[keep].frame.parameter_homes = None;
     assert!(!valid(&moved));
     assert!(valid(before));
+}
+
+#[test]
+#[ignore = "compares three complete standalone applications"]
+fn standalone_callee_first_compare_placements() {
+    mir::selection::fixed::workload::application_inputs(true, |case, nir, cfg, origin| {
+        let capture = |scheduled| {
+            let mut t = ordered(
+                Trace::disabled(),
+                Some(Capture {
+                    case: Some(case.to_owned()),
+                    ..Default::default()
+                }),
+            );
+            t.callee_first = scheduled;
+            let out = mir::run_request(nir, origin, cfg, crate::runtime::Runtime::Standalone, &t)
+                .unwrap();
+            let tx = t.transaction.as_ref().unwrap();
+            let saved = tx.homes.as_ref().unwrap();
+            let image = crate::codegen::format_load_file(&out);
+            let mode = if scheduled { "candidate" } else { "order" };
+            if let Some(dir) = std::env::var_os("ACTIONC_CALLEE_IMAGES") {
+                let xex = std::path::Path::new(&dir)
+                    .join(mode)
+                    .join("O2")
+                    .join(case)
+                    .join("xex");
+                assert!(
+                    image == std::fs::read(xex).unwrap(),
+                    "{case} {mode} CLI mismatch"
+                );
+            }
+            (
+                saved.input.get().unwrap().clone(),
+                saved.final_program.get().unwrap().clone(),
+            )
+        };
+        let (old_input, old) = capture(false);
+        let (new_input, new) = capture(true);
+        assert!(
+            old_input == new_input,
+            "{case} entering MIR, options or pool changed"
+        );
+        assert_eq!(old.routines.len(), new.routines.len());
+        for (a, b) in old.routines.iter().zip(&new.routines) {
+            assert_eq!(a.id, b.id);
+            let slots = |r: &MirRoutine| {
+                r.frame
+                    .resident_bytes()
+                    .into_iter()
+                    .map(|(mem, slot)| format!("{mem:?}=${:02X}", slot.0))
+                    .collect::<Vec<_>>()
+            };
+            eprintln!(
+                "homes {}",
+                serde_json::json!({
+                    "case": case, "id": a.id.0, "name": a.name,
+                    "order": slots(a), "candidate": slots(b),
+                    "spills_before": a.frame.spill_zp_slots.len(),
+                    "spills_after": b.frame.spill_zp_slots.len()
+                })
+            );
+        }
+    });
 }

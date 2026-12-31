@@ -292,6 +292,13 @@ fn workloads(
 }
 
 pub(in crate::mir6502) fn applications(
+    visit: impl FnMut(&str, &NirProgram, &Mir6502Config, u16),
+) {
+    application_inputs(false, visit);
+}
+
+pub(in crate::mir6502) fn application_inputs(
+    practice: bool,
     mut visit: impl FnMut(&str, &NirProgram, &Mir6502Config, u16),
 ) {
     use crate::{
@@ -311,7 +318,9 @@ pub(in crate::mir6502) fn applications(
                 "build/mr-robot/graphics",
             ][..],
         ),
-    ] {
+    ].into_iter().chain(practice.then_some((
+        "robot-standalone", "samples/mr-robot/main.act", 0x3000, &["samples/mr-robot/practice"][..],
+    ))) {
         let loaded = load_compilation(
             Path::new(file),
             &ModuleLoadOptions {
