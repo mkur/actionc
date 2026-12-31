@@ -33,6 +33,29 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
         self
     }
 
+    /// Compose one completed routine using the same entry rules as the
+    /// independent DFS. Direct children must already have an answer, even
+    /// when that answer is unknown. Never descend into an unfinished body.
+    pub(in crate::mir6502) fn scheduled(
+        program: &'a MirProgram,
+        routine: &'a MirRoutine,
+        origin: u16,
+        children: &BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
+    ) -> Option<Arc<MirCalleeEntryFact>> {
+        let mut routines = BTreeMap::from([(routine.id, routine)]);
+        let mut entries = BTreeMap::new();
+        for op in routine.blocks.iter().flat_map(|b| &b.ops) {
+            if let MirOp::Call { target: MirCallTarget::Routine(id), .. } = op {
+                entries.insert(*id, children.get(id)?.clone());
+                routines.insert(*id, program.routines.iter().find(|r| r.id == *id)?);
+            }
+        }
+        Self {
+            program, origin: Some(origin), handlers: Default::default(), routines, entries,
+            visiting: Default::default(), failures: Default::default(),
+        }.compose(routine.id)
+    }
+
     pub fn analyze(&mut self, target: RoutineId) -> Option<Arc<MirCalleeEntryFact>> {
         if let Some(entry) = self.entries.get(&target) { return entry.clone(); }
         if !self.visiting.insert(target) {

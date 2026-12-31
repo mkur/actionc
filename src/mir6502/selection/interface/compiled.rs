@@ -1,7 +1,7 @@
 //! Facts for one acyclic walk. The driver owns the body at its stable index
 //! and visits it once. Nothing here outlives that walk or authorizes a late edit.
 use super::*;
-use crate::mir6502::analysis::known_callees::{MirCalleeEntryFact, MirCalleeEntryStage};
+use crate::mir6502::analysis::known_callees::MirCalleeEntryFact;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,6 +30,7 @@ struct Footprint {
 }
 
 pub(in crate::mir6502) struct Published {
+    origin: u16,
     pub(in crate::mir6502) exits: Summaries,
     pub(in crate::mir6502) entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     footprints: BTreeMap<RoutineId, Footprint>,
@@ -38,6 +39,7 @@ pub(in crate::mir6502) struct Published {
 impl Published {
     pub(in crate::mir6502) fn new(p: &MirProgram, origin: u16) -> Self {
         Self {
+            origin,
             exits: Summaries::scheduled(p, origin),
             entries: Default::default(),
             footprints: Default::default(),
@@ -45,16 +47,26 @@ impl Published {
     }
     pub(in crate::mir6502) fn publish(&mut self, p: &MirProgram, index: usize, trace: &Trace) {
         let r = &p.routines[index];
-        if r.blocks
+        // A missing child includes self recursion and unfinished SCCs.
+        // Leave the entire chain opaque to residence queries.
+        let children = r
+            .blocks
             .iter()
             .flat_map(|b| &b.ops)
-            .any(|op| matches!(op, MirOp::Call { .. }))
-        {
+            .filter_map(|op| match op {
+                MirOp::Call {
+                    target: MirCallTarget::Routine(id),
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>();
+        if children.iter().any(|id| !self.footprints.contains_key(id)) {
+            trace.count("callee_first_open_dependencies", 1);
             return;
         }
         self.exits.publish_scheduled(p, r);
-        let entry =
-            MirCalleeEntryFact::analyze(p, r.id, MirCalleeEntryStage::ActualEntry).map(Arc::new);
+        let entry = MirAcyclicEntryAnalysis::scheduled(p, r, self.origin, &self.entries);
         let inputs = entry.as_ref().map(|e| Mask::from_bytes(e.observed_zp()));
         let fixed = self.exits.fixed_storage();
         let exit = self.exits.get(r.id).unwrap();
@@ -90,6 +102,16 @@ impl Published {
                     mask.insert(a.start.0.wrapping_add(n as u8));
                 }
             }
+        }
+        for child in children {
+            during = during
+                .zip(self.footprints[&child].during)
+                .map(|(mut a, b)| {
+                    for (left, right) in a.0.iter_mut().zip(b.0) {
+                        *left |= right;
+                    }
+                    a
+                });
         }
         let stack = if !r.effects.opaque
             && !r.frame.contains_source_asm
@@ -144,4 +166,39 @@ fn standalone_callee_first_separate_footprints() {
     assert_eq!(f.during, Some(Mask::from_bytes([0x68, 0xe4].into_iter())));
     let fresh = Summaries::analyze_for_source_homes(&p, 0x3000);
     assert_eq!(facts.exits.get(id), fresh.get(id));
+}
+
+#[cfg(test)]
+impl Published {
+    pub(in crate::mir6502) fn check(&self, p: &MirProgram) {
+        let fresh = Summaries::analyze_for_source_homes(p, self.origin);
+        let mut entries = MirAcyclicEntryAnalysis::at_origin(p, self.origin)
+            .with_handlers(fresh.handlers().clone());
+        for (&id, fact) in &self.entries {
+            if let Some(f) = fact {
+                let other = entries
+                    .analyze(id)
+                    .unwrap_or_else(|| panic!("missing fresh entry {id:?}"));
+                assert_eq!(other.inputs, f.inputs, "{id:?}");
+                assert!(
+                    other.observed_zp().eq(f.observed_zp()),
+                    "changed observations {id:?}"
+                );
+            }
+            let a = self.exits.get(id).unwrap();
+            let b = fresh.get(id).unwrap();
+            if !matches!(a.writes(), MirKnownMemoryWrites::Unknown) {
+                assert_eq!(a.writes(), b.writes(), "exit writes {id:?}");
+            }
+            if !matches!(a.reads(), MirKnownMemoryReads::Unknown) {
+                assert_eq!(a.reads(), b.reads(), "exit reads {id:?}");
+            }
+            for reg in [MirReg::X, MirReg::Y] {
+                assert!(
+                    !a.preserves_register(reg) || b.preserves_register(reg),
+                    "preservation {id:?}"
+                );
+            }
+        }
+    }
 }

@@ -54,6 +54,8 @@ pub(super) fn lower(
         }
         compiled.publish(program, index, trace);
     }
+    #[cfg(test)]
+    compiled.check(program);
     program.runtime_helpers.truncate(initial_helpers);
     helpers.extend(prologues.into_iter().flatten());
     helpers.extend(requests.into_iter().flatten());
