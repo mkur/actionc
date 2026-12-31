@@ -91,6 +91,7 @@ pub struct GenericTypeInstance {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GenericTypeFacts {
+    pub(super) templates: HashMap<SymbolId, routine_instances::RoutineTemplate>,
     pub instances: Vec<GenericTypeInstance>,
     pub(super) definitions: HashMap<SymbolId, GenericDefinition>,
     pub(super) bindings: HashMap<SymbolId, ValueType>,
@@ -287,7 +288,7 @@ impl Analyzer {
         }
     }
 
-    fn validate_template_type(
+    pub(super) fn validate_template_type(
         &mut self,
         scope: ScopeId,
         parameters: &HashSet<String>,

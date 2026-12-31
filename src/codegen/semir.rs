@@ -652,6 +652,7 @@ impl SemIrAstLowerer<'_> {
         locals.append(&mut self.case_captures);
         self.native_real_scope = previous_native_real_scope;
         Some(Routine {
+            parameters: Vec::new(),
             inline: routine.inline,
             visibility: Visibility::Private,
             is_external: routine.is_external,

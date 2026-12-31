@@ -2859,6 +2859,7 @@ impl<'a> IrBuilder<'a> {
                 let initializer = self.model.data_initializers[&symbol.id].clone();
                 vec![SemItem::Data(SemDataDeclaration { symbol, initializer, span: data.span })]
             }
+            Item::Routine(routine) if !routine.parameters.is_empty() => Vec::new(),
             Item::Routine(routine) => vec![SemItem::Routine(self.lower_routine(scope, routine))],
             Item::Statement(stmt) => self
                 .lower_stmt(scope, stmt)

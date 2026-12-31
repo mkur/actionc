@@ -866,6 +866,7 @@ impl<'a> Parser<'a> {
             .expect_ident()
             .unwrap_or_else(|| "<missing routine name>".to_string());
 
+        let parameters = self.parse_type_parameters();
         let system_address = if self.eat(TokenKind::Assign) {
             Some(self.collect_expr_until(Stop::routine_address()))
         } else {
@@ -881,6 +882,7 @@ impl<'a> Parser<'a> {
                 ));
             }
             return Routine {
+                parameters,
                 inline: Default::default(),
                 visibility: Visibility::Private,
                 is_external: true,
@@ -921,6 +923,7 @@ impl<'a> Parser<'a> {
         body.extend(self.parse_statement_list_until(&[]));
 
         Routine {
+            parameters,
             inline: Default::default(),
             visibility: Visibility::Private,
             is_external: false,

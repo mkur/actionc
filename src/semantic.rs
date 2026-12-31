@@ -30,6 +30,7 @@ mod unions;
 mod patterns;
 pub use variants::{VariantConstructorId, VariantConstructor, VariantType, VariantFacts};
 mod generics;
+mod routine_instances;
 pub use generics::{BoundArgument, GenericTypeFacts, GenericTypeInstance};
 mod initializers;
 mod let_binding;
@@ -1190,6 +1191,15 @@ impl Analyzer {
                             RoutineKind::Proc => SymbolClass::Proc,
                             RoutineKind::Func { .. } => SymbolClass::Func,
                         };
+                        if !routine.parameters.is_empty() {
+                            if let Some(id) = self.declare_module_symbol(
+                                module_id, scope, routine.name.clone(), class, None,
+                                routine.visibility, routine.span,
+                            ) {
+                                self.register_template(scope, Some(module_id), id, routine);
+                            }
+                            continue;
+                        }
                         let ty = match &routine.kind {
                             RoutineKind::Proc => None,
                             RoutineKind::Func { return_type } => {
@@ -1485,7 +1495,11 @@ impl Analyzer {
         for region in &program.modules {
             for item in &region.items {
                 if let Item::Routine(routine) = item {
-                    self.resolve_predeclared_routine_signature(scope, routine);
+                    if routine.parameters.is_empty() {
+                        self.resolve_predeclared_routine_signature(scope, routine);
+                    } else {
+                        self.validate_routine_template(scope, routine);
+                    }
                 }
             }
         }
@@ -1502,7 +1516,9 @@ impl Analyzer {
                 match item {
                     Item::Data(data) => self.analyze_data(scope, data),
                     Item::Routine(routine) => {
-                        self.analyze_routine_body(scope, Some(module_id), routine)
+                        if routine.parameters.is_empty() {
+                            self.analyze_routine_body(scope, Some(module_id), routine)
+                        }
                     }
                     Item::Set(set) => {
                         self.lower_expr(scope, &set.address);
@@ -1577,7 +1593,9 @@ impl Analyzer {
                 Item::Declaration(decl) => self.analyze_decl(self.global_scope, decl, false),
                 Item::Routine(routine) => {
                     self.declare_routine(self.global_scope, routine);
-                    self.analyze_routine_body(self.global_scope, None, routine);
+                    if routine.parameters.is_empty() {
+                        self.analyze_routine_body(self.global_scope, None, routine);
+                    }
                 }
                 Item::Statement(stmt) => {
                     self.analyze_stmt(self.global_scope, stmt, ControlContext::global())
@@ -1610,6 +1628,13 @@ impl Analyzer {
             RoutineKind::Proc => SymbolClass::Proc,
             RoutineKind::Func { .. } => SymbolClass::Func,
         };
+        if !routine.parameters.is_empty() {
+            if let Some(id) = self.declare(scope, routine.name.clone(), class, None, routine.span) {
+                self.register_template(scope, None, id, routine);
+                self.validate_routine_template(scope, routine);
+            }
+            return;
+        }
         let ty = match &routine.kind {
             RoutineKind::Proc => None,
             RoutineKind::Func { return_type } => {
@@ -3359,6 +3384,10 @@ impl Analyzer {
     }
 
     fn classify_symbol_subject(&mut self, symbol_id: SymbolId, span: Span) -> subject::SemSubject {
+        if self.generics.templates.contains_key(&symbol_id) {
+            self.diagnostics.push(Diagnostic::new(span, "generic routine requires specialization"));
+            return self.subject_error(span);
+        }
         if let Some(flow) = &mut self.handler_flow
             && let Some(reads) = &mut flow.reads
             && flow.pending.contains(&symbol_id) && flow.writing != Some(span)
