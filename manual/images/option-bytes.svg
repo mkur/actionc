@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="184" viewBox="0 0 968 184">
+  <title>Storage for the two successful searches</title>
+  <desc>The active tag is 02 for SOME. An Option of BYTE holds 02 for slot 2. An Option of CARD holds 84 and 03 for goal 900, low byte first.</desc>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="29" fill="#1d1b19" text-anchor="middle">
+    <text x="458" y="31">tag</text>
+    <text x="644" y="31">low</text>
+    <text x="830" y="31">high</text>
+    <path d="M365 45h186v60H365z M365 120h186v60H365z" fill="#073a84"/>
+    <path d="M551 45h186v60H551z M551 120h372v60H551z" fill="#eae5d8"/>
+    <path d="M365 45h372v60H365z M551 45v60 M365 120h558v60H365z M551 120v60 M737 120v60" fill="none" stroke="#1d1b19" stroke-width="2"/>
+    <g text-anchor="end">
+      <text x="330" y="86">Option&lt;BYTE&gt;</text>
+      <text x="330" y="161">Option&lt;CARD&gt;</text>
+    </g>
+    <g fill="white">
+      <text x="458" y="86">02</text>
+      <text x="458" y="161">02</text>
+    </g>
+    <text x="644" y="86">02</text>
+    <text x="644" y="161">84</text>
+    <text x="830" y="161">03</text>
+  </g>
+</svg>

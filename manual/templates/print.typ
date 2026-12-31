@@ -64,7 +64,7 @@ $endif$
     let chapter = str(it.element.label).contains(regex("^[0-9]"))
     link(it.element.location(), block(
       width: 100%, stroke: (top: 0.6pt + ink), spacing: 0pt,
-      inset: (y: 7pt, left: if chapter { 18pt } else { 0pt }), [
+      inset: (y: 6pt, left: if chapter { 18pt } else { 0pt }), [
         #text(fill: blue, display(size: if chapter { 10pt } else { 12pt }, upper(it.body())))
         #h(1fr) #book(it.page())
       ]))
@@ -75,7 +75,7 @@ $endif$
 #book(size: 9pt)[Typeset in #sans, #serif and DejaVu Sans Mono.  /  Compiler $revision$]
 
 #show heading.where(level: 1): it => {
-  if it.label == <reference-part-vi-practical-programming> {
+  if it.label == <reference-part-vi-practical-programming-planned> {
     v(24pt)
   } else {
     pagebreak(weak: true)
@@ -101,8 +101,13 @@ $endif$
   <16-variants-what-the-tag-protects>, <16-variants-trying-the-most-specific-case-first>,
   <16-variants-order-and-coverage>, <16-variants-matching-a-value-inside-another-value>,
   <16-variants-returning-a-variant-from-a-function>, <16-variants-syntax-and-rules>,
-  <17-generics-a-record-with-a-type-parameter>,
-  <18-modules-when-two-modules-use-the-same-name>, <19-interfaces-once-per-session-or-once-per-game>,
+  <17-generics-one-definition-for-two-searches>, <17-generics-a-record-with-a-type-parameter>,
+  <17-generics-combining-two-questions>, <17-generics-reading-a-nested-type>,
+  <17-generics-syntax-and-rules>,
+  <18-errors-handling-an-error-in-a-procedure>, <18-errors-checking-a-statement>,
+  <18-errors-returning-early-on-a-failed-read>, <18-errors-following-the-missing-byte>,
+  <18-errors-reading-a-score-with-cio>, <18-errors-syntax-and-rules>,
+  <19-modules-when-two-modules-use-the-same-name>, <20-interfaces-once-per-session-or-once-per-game>,
   <04-structure-numbers-characters-and-strings>, <05-variables-choosing-storage>,
   <06-expressions-testing-two-conditions>,
   <08-routines-dividing-a-game-into-routines>, <09-arrays-building-a-string-one-character-at-a-time>,
@@ -110,13 +115,12 @@ $endif$
   <10-pointers-returning-two-answers>, <11-records-from-a-byte-table-to-an-array-of-records>,
   <13-numbers-keeping-a-fraction-of-a-pixel>,
   <14-arrays-putting-the-row-inside-a-record>,
-  <17-generics-combining-two-questions>, <17-generics-returning-early-on-a-failed-read>,
-  <17-generics-following-the-missing-byte>, <18-modules-finding-a-module-on-disk>,
-  <19-interfaces-reading-a-library-interface>, <26-machine-code-how-arguments-reach-the-6502>,
-  <26-machine-code-calling-a-routine-at-a-fixed-address>, <26-machine-code-addresses-in-data>,
+  <19-modules-finding-a-module-on-disk>,
+  <20-interfaces-reading-a-library-interface>, <27-machine-code-how-arguments-reach-the-6502>,
+  <27-machine-code-calling-a-routine-at-a-fixed-address>, <27-machine-code-addresses-in-data>,
   <action-36-differences-that-can-change-an-answer>,
   <reference-contextual-keywords-and-built-in-names>, <reference-operators-and-special-symbols>,
-  <reference-b-operator-precedence>, <reference-checking-a-result>, <reference-reading-a-score-with-cio>,
+  <reference-b-operator-precedence>,
 )
 #show heading.where(level: 2): it => {
   if it.label in new-page { pagebreak(weak: true) }

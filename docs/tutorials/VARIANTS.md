@@ -330,7 +330,7 @@ An invalid active tag still raises Atari `Error(105)`.
 Keep cleanup in the routine that owns the resource. The
 [Koala reader](../../samples/graphics/koala/koala.act) saves the decode
 result, closes the file, then reports any decode error before considering
-a close error. See the [complete score example](../../manual/chapters/17-generics.md#returning-early-on-a-failed-read)
+a close error. See the [complete score example](../../manual/chapters/18-errors.md#returning-early-on-a-failed-read)
 and the [MIR6502 measurements](../Action_2027/TYPED_ERROR_PROPAGATION_RESULTS.md).
 
 ## Storage and copies

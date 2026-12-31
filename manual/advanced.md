@@ -27,19 +27,21 @@ Move the ship, fire and [read key commands](chapters/16-variants.md#trying-the-m
 Find a horizontal move in [a replay](chapters/16-variants.md#matching-a-value-inside-another-value).
 
 [**17. Generic types**](chapters/17-generics.md)\
-Return an index only on success. Distinguish a missing score
-from a [read error](chapters/17-generics.md#combining-two-questions).
-Follow a [failed read](chapters/17-generics.md#returning-early-on-a-failed-read)
-from a byte to a score.
+[Find a slot and a score](chapters/17-generics.md#one-definition-for-two-searches)
+with one variant definition. Search a [partly loaded table](chapters/17-generics.md#combining-two-questions).
+
+[**18. Error handling**](chapters/18-errors.md)\
+Check both keys before moving the ship. [Follow a missing byte](chapters/18-errors.md#following-the-missing-byte)
+from a failed read to the routine that reports it.
 
 ## Programs in several files
 
-[**18. Modules and imports**](chapters/18-modules.md)\
+[**19. Modules and imports**](chapters/19-modules.md)\
 Give the score printer its own module. Let two games
-[share one copy](chapters/18-modules.md#finding-a-module-on-disk).
+[share one copy](chapters/19-modules.md#finding-a-module-on-disk).
 
-[**19. Interfaces and initialization**](chapters/19-interfaces.md)\
-Keep the high score and decide [what to reset](chapters/19-interfaces.md#once-per-session-or-once-per-game)
+[**20. Interfaces and initialization**](chapters/20-interfaces.md)\
+Keep the high score and decide [what to reset](chapters/20-interfaces.md#once-per-session-or-once-per-game)
 when a new player takes a turn.
 
 > **Building the examples.** Use `actionc --wait-for-key`.

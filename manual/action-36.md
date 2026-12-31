@@ -18,7 +18,7 @@ GoodByteXL’s 2022 revised and enlarged edition for cartridge version 3.6.
 | 6. Procedures and functions, 87–106 | [Calls and returns](chapters/08-routines.md), [scope](chapters/05-variables.md#which-name-is-visible) and [parameters](chapters/08-routines.md#passing-storage) |
 | 7. Compiler directives, 107–110 | [Source files](chapters/12-source-files.md), [definitions](chapters/12-source-files.md#define-and-const) and [load address](chapters/12-source-files.md#choosing-the-load-address) |
 | 8. Extended data types, 111–133 | [Pointers](chapters/10-pointers.md), [arrays and strings](chapters/09-arrays.md), [records](chapters/11-records.md) and [virtual records](chapters/11-records.md#from-a-byte-table-to-an-array-of-records) |
-| 9. Advanced concepts, 134–139 | [Code blocks](chapters/26-machine-code.md), [fixed addresses](chapters/26-machine-code.md#calling-a-routine-at-a-fixed-address) and [returning two answers](chapters/10-pointers.md#returning-two-answers) |
+| 9. Advanced concepts, 134–139 | [Code blocks](chapters/27-machine-code.md), [fixed addresses](chapters/27-machine-code.md#calling-a-routine-at-a-fixed-address) and [returning two answers](chapters/10-pointers.md#returning-two-answers) |
 
 ## Trying a cartridge program
 

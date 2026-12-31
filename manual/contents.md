@@ -124,6 +124,6 @@ and [leave room for a screen buffer](chapters/12-source-files.md#choosing-the-lo
 
 > **Reading older code.** Older sources often use `DEFINE` for numbers,
 > a bare `MODULE` between sections and fixed addresses for library calls.
-> [Chapter 26](chapters/26-machine-code.md) explains the 6502 calls.
+> [Chapter 27](chapters/27-machine-code.md) explains the 6502 calls.
 > [Appendix F](action-36.md) gives page references to the original
 > manual and points out differences that matter when porting a program.

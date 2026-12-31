@@ -394,7 +394,7 @@ The two `CASE` statements can reuse `n` because each arm has its own scope.
 | `MoveTo('5,'X)` | `OK(5)` | `FAILED('X)` | 5,7 |
 
 The second call accepts column 5 and keeps row 7.
-[Listing E–1 in Appendix E](../reference.md#checking-a-result) uses
+[Listing 18–2](18-errors.md#handling-an-error-in-a-procedure) uses
 the same keys but requires **both** digits to be good before moving
 the ship. Its final position is 3,7.
 

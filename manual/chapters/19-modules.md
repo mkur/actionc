@@ -1,4 +1,4 @@
-# 18. Modules and imports
+# 19. Modules and imports
 
 You’ve been calling `SYS.PrintE` since [Chapter 4](04-structure.md#calling-the-system-library).
 Now give another program a routine it can call as `SCORE.Show`.
@@ -9,7 +9,7 @@ Create a directory for the project and a directory named `game` inside
 it. Each `; File` comment below starts a separate file. Save the first
 part in `game/score.act` and the second in `main.act`.
 
-### **Listing 18–1.** Put the score printer in a module
+### **Listing 19–1.** Put the score printer in a module
 
 ```action
 ; File game/score.act
@@ -68,7 +68,7 @@ Print the number of lives below the score. Both modules can have
 a procedure named `Show`. The qualifier tells the compiler which
 one you want, and each procedure accepts its own type of argument.
 
-### **Listing 18–2.** Print the score and the remaining lives
+### **Listing 19–2.** Print the score and the remaining lives
 
 ```action
 ; File game/score.act
@@ -117,7 +117,7 @@ LIVES 3
 An alias belongs to the importing file. Choose one when two module
 names end in the same word. `USE ALL FROM` opens all public names
 without a qualifier. It takes no alias and leaves private names
-hidden. Opening both modules in Listing 18–2 would give `Show` two
+hidden. Opening both modules in Listing 19–2 would give `Show` two
 meanings. The compiler rejects the collision.
 
 Each file supplies its own imports. Both printers call `SYS.Print`,
@@ -145,7 +145,7 @@ arcade/
     main.act
 ```
 
-From inside `maze` or `racer`, compile the caller from Listing 18–1
+From inside `maze` or `racer`, compile the caller from Listing 19–1
 with an extra search directory.
 
 ```sh
@@ -183,6 +183,6 @@ the whole module, even private routines. To save space, keep a large
 optional feature in a separate module and import it only in programs
 that use it.
 
-> **Try it.** Move the printer from Listing 18–1 to `shared` as
+> **Try it.** Move the printer from Listing 19–1 to `shared` as
 > shown above. Build once with the extra search directory and once
 > without it. The second build should report a missing module.

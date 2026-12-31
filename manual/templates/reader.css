@@ -143,6 +143,11 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .83rem 
   pre.output, pre.input { grid-template-columns: 1fr; row-gap: .35rem }
   pre.output code, pre.input code { font-size: min(.88rem, 4cqw) }
 }
+@media (max-width: 24rem) {
+  /* Keep 38 columns of Action! source together on narrow screens. */
+  pre.action { padding-inline: 2cqw }
+  pre.action code { font-size: clamp(.8rem, 4cqw, .88rem) }
+}
 @media print {
   .book { display: block; padding: 0 }
   nav, .skip, footer { display: none }

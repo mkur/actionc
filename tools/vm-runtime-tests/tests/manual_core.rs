@@ -73,17 +73,20 @@ fn start_program(vm: &mut CompilerVm, entry: u16, input: &[u8]) {
     }
 }
 
-fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &str) {
+fn check_program(
+    root: &Path,
+    label: &str,
+    program: &str,
+    input: &str,
+    output: &str,
+    modes: &[CompileMode],
+) {
     let project = Project::write(program);
     let source = project.0.join("main.act");
     let input = atascii_lines(input);
     let expected = atascii_lines(output);
-    let mir_only = program.starts_with("; MIR6502\n");
-    for mode in [CompileMode::Optimized, CompileMode::Mir6502] {
+    for &mode in modes {
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-            if mir_only && (mode != CompileMode::Mir6502 || runtime != Runtime::Standalone) {
-                continue;
-            }
             let case = format!("{label} {mode:?} {runtime:?}");
             let compiled = compile_file(
                 &source,
@@ -150,43 +153,68 @@ fn check_program(root: &Path, label: &str, program: &str, input: &str, output: &
     }
 }
 
-fn listings(markdown: &str) -> impl Iterator<Item = (&str, String, String)> {
-    markdown.split("\n```action\n").skip(1).map(|listing| {
-        let (program, rest) = listing
-            .split_once("\n```\n\n```output\n")
-            .expect("missing output after listing");
-        let (first, mut rest) = rest.split_once("```").expect("closing output fence");
-        let mut output = first.to_owned();
-        let mut input = String::new();
-        while let Some(turn) = rest.strip_prefix("\n\n```input\n") {
-            let (typed, reply) = turn
-                .split_once("```\n\n```output\n")
-                .expect("reply after input");
-            let (printed, tail) = reply.split_once("```").expect("closing output fence");
-            input.push_str(typed);
-            output.push_str(printed);
-            rest = tail;
-        }
-        (program, input, output)
-    })
+fn listings(markdown: &str) -> Vec<(String, String, String)> {
+    let markdown = markdown.replace("\r\n", "\n");
+    markdown
+        .split("\n```action\n")
+        .skip(1)
+        .map(|listing| {
+            let (program, rest) = listing
+                .split_once("\n```\n\n```output\n")
+                .expect("missing output after listing");
+            let (first, mut rest) = rest.split_once("```").expect("closing output fence");
+            let mut output = first.to_owned();
+            let mut input = String::new();
+            while let Some(turn) = rest.strip_prefix("\n\n```input\n") {
+                let (typed, reply) = turn
+                    .split_once("```\n\n```output\n")
+                    .expect("reply after input");
+                let (printed, tail) = reply.split_once("```").expect("closing output fence");
+                input.push_str(typed);
+                output.push_str(printed);
+                rest = tail;
+            }
+            (program.to_owned(), input, output)
+        })
+        .collect()
+}
+
+#[test]
+fn listings_preserve_source_input_and_output_across_line_endings() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../manual/chapters");
+    for chapter in ["07-control.md", "18-errors.md", "19-modules.md"] {
+        let lf = std::fs::read_to_string(root.join(chapter))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        let programs = listings(&lf);
+        assert!(!programs.is_empty(), "missing listing in {chapter}");
+        assert_eq!(listings(&crlf), programs, "{chapter}");
+    }
+}
+
+fn check_file(root: &Path, file: &Path, modes: &[CompileMode]) {
+    let name = file.file_stem().unwrap().to_str().unwrap();
+    let programs = listings(&std::fs::read_to_string(file).unwrap());
+    assert!(!programs.is_empty(), "missing listing in {name}");
+    for (index, (program, input, output)) in programs.into_iter().enumerate() {
+        check_program(
+            root,
+            &format!("{name} listing {}", index + 1),
+            &program,
+            &input,
+            &output,
+            modes,
+        );
+    }
 }
 
 #[test]
 fn modern_listings_print_the_documented_results() {
-    check_listings(false);
-}
-
-#[test]
-fn checked_listing_mir6502_standalone() {
-    check_listings(true);
-}
-
-fn check_listings(mir_only: bool) {
-    let mut checked = 0;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manual = root.join("manual");
     let mut files = vec![manual.join("guide.md"), manual.join("contents.md")];
-    for chapter in (4..=19).chain([26]) {
+    for chapter in (4..=17).chain([19, 20, 27]) {
         let prefix = format!("{chapter:02}-");
         let path = std::fs::read_dir(manual.join("chapters"))
             .unwrap()
@@ -200,32 +228,19 @@ fn check_listings(mir_only: bool) {
             .unwrap_or_else(|| panic!("missing chapter {chapter}"));
         files.push(path);
     }
-    files.push(manual.join("reference.md"));
     for file in files {
-        let name = file.file_stem().unwrap().to_str().unwrap();
-        let text = std::fs::read_to_string(&file)
-            .unwrap()
-            .replace("\r\n", "\n");
-        let inputs =
-            std::iter::once(text.clone()).chain(mir_only.then(|| text.replace('\n', "\r\n")));
-        for input_text in inputs {
-            let normalized = input_text.replace("\r\n", "\n");
-            let programs: Vec<_> = listings(&normalized).collect();
-            assert!(!programs.is_empty(), "missing listing in {name}");
-            for (index, (program, input, output)) in programs.into_iter().enumerate() {
-                if program.starts_with("; MIR6502\n") != mir_only {
-                    continue;
-                }
-                check_program(
-                    &root,
-                    &format!("{name} listing {}", index + 1),
-                    program,
-                    &input,
-                    &output,
-                );
-                checked += 1;
-            }
-        }
+        check_file(
+            &root,
+            &file,
+            &[CompileMode::Optimized, CompileMode::Mir6502],
+        );
     }
-    assert!(checked > 0);
+}
+
+#[test]
+fn error_handling_listings_run_with_both_mir6502_runtimes() {
+    // Checked results require MIR6502 throughout the error handling chapter.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let chapter = root.join("manual/chapters/18-errors.md");
+    check_file(&root, &chapter, &[CompileMode::Mir6502]);
 }

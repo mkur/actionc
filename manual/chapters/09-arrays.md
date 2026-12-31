@@ -254,7 +254,7 @@ goes on the last line. The space after the apostrophe in `SYS.Put(' )`
 fills each empty position.
 
 A `BYTE ARRAY` would also hold these heights. Use `DATA` when you
-want to [mix bytes and addresses](26-machine-code.md#addresses-in-data)
+want to [mix bytes and addresses](27-machine-code.md#addresses-in-data)
 in the same block.
 
 > **Try it.** Replace `height(col)` with `height((col+8) MOD 32)`.

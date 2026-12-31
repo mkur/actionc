@@ -11,14 +11,16 @@ Chapters 4–12, from [using the system library](chapters/04-structure.md#callin
 to records and source files.
 Follow the [guessing game](chapters/07-control.md#nesting-a-test-inside-a-loop)
 from a single loop to [a program with three routines](chapters/08-routines.md#dividing-a-game-into-routines).
-[Part III](advanced.md) covers advanced types and modules in Chapters 13–19.
+[Part III](advanced.md) covers advanced types, [error handling](chapters/18-errors.md)
+and modules in Chapters 13–20.
 Try [moving a ball by half a pixel](chapters/13-numbers.md#keeping-a-fraction-of-a-pixel)
-or [sharing a score printer between games](chapters/18-modules.md#finding-a-module-on-disk).
-[Chapter 26](chapters/26-machine-code.md) introduces 6502 machine code.
+or [sharing a score printer between games](chapters/19-modules.md#finding-a-module-on-disk).
+[Chapter 27](chapters/27-machine-code.md) introduces 6502 machine code.
 [Appendix A](reference.md#a-keywords-and-identifiers) lists keywords,
 built-in names and symbols with links to their use in the book.
 [Appendix F](action-36.md) maps the original cartridge manual’s Part IV
-to this book and explains how the language has changed. See the
+to this book and explains how the language has changed.
+[Appendices G–J](resources.md) cover build settings and examples. See the
 remaining chapters in the [Atari programming outline](outline.md) and
 [library and practical programming outline](reference.md).
 
@@ -82,7 +84,7 @@ Use the [editorial conventions](#editorial-conventions) and
 [example setting](#example-setting) when writing or revising a chapter.
 
 1. Write a UTF-8 GitHub Flavored Markdown file in [chapters](chapters/).
-   Use a unique filename such as `20-memory.md`. Start with a
+   Use a unique filename such as `21-memory.md`. Start with a
    level-one heading. Use level two for sections and level three for
    subsections.
 2. Add the file to the ordered `sources` list in [book.yaml](book.yaml).
@@ -203,7 +205,7 @@ specified build.
 - For a program in several files, keep them together in one `action` fence.
   Start each file with a comment such as `; File game/score.act`.
   Put `; File main.act` last. The VM test creates the directories and
-  compiles this root file. See [Chapter 18](chapters/18-modules.md).
+  compiles this root file. See [Chapter 19](chapters/19-modules.md).
 - For a conversation, follow the prompt’s `output` fence with an `input`
   fence and another `output` fence, separated by blank lines. Each input
   line includes a press of RETURN. The VM queues the typed lines on channel
@@ -247,17 +249,19 @@ technical.
 | Saved data | Two bytes per score, low byte first. The score 900 is stored as `$84 $03`. |
 
 When a different file format puts the high byte first, say so before
-the first read, as in [Listing 17–4](chapters/17-generics.md#returning-early-on-a-failed-read).
+the first read, as in [Listing 18–4](chapters/18-errors.md#returning-early-on-a-failed-read).
 
 ## Listing tests
 
 The [listing test](../tools/vm-runtime-tests/tests/manual_core.rs) runs
-the reader’s guide, Parts I–III, Chapter 26 and
-[Appendix E](reference.md#checking-a-result) in the Atari VM.
+the reader’s guide, Parts I–III and Chapter 27 in the Atari VM.
 It compiles `action` fences with `--wait-for-key` in optimized classic and
-MIR6502 modes, each with cartridge and standalone services. A first line of
-`; MIR6502` selects only MIR6502 standalone in this test. Describe the
-feature’s actual requirements in a **Build setting** note.
+MIR6502 modes, each with cartridge and standalone services.
+[Chapter 18](chapters/18-errors.md) uses checked results throughout.
+The test runs its programs with MIR6502 and both runtimes. Describe
+such requirements in a **Build setting** note. The extraction test
+compares LF and CRLF copies of interactive, checked and multi-file
+listings.
 
 The VM checks the printed output, sends SPACE and verifies that the program
 returns to the loader without leaving a key pending. It does not execute

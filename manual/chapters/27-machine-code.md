@@ -1,8 +1,8 @@
-# 26. Machine code and inline assembly
+# 27. Machine code and inline assembly
 
 You can write 6502 instructions as bytes or use assembly language, as in `inc ticks`.
 
-### **Listing 26–1.** Add one three ways
+### **Listing 27–1.** Add one three ways
 
 ```action
 MODULE TIMER
@@ -51,7 +51,7 @@ Both blocks run in place. An `RTS` here would return from `Main`.
 
 ## Comparing the three instructions
 
-Save Listing 26–1 as `ticks.act`. Ask for a [listing](../../USAGE.md#mads-compatible-listings).
+Save Listing 27–1 as `ticks.act`. Ask for a [listing](../../USAGE.md#mads-compatible-listings).
 
 ```sh
 actionc --wait-for-key --listing ticks.asm ticks.act
@@ -72,7 +72,7 @@ low byte first. The first three bytes go into the processor registers
 A, X and Y. The fourth goes into memory at `$A3`, the fifth at `$A4`
 and so on through `$AF` in the traditional sixteen-byte area.
 
-### **Listing 26–2.** Catch the incoming bytes
+### **Listing 27–2.** Catch the incoming bytes
 
 ```action
 MODULE REGISTERS
@@ -136,7 +136,7 @@ PROC CIO=$E456(BYTE filler,offset)
 ```
 
 This declaration has no body. It tells the compiler where to call and
-which bytes to send. Compare it with `PROC Capture=*` in Listing 26–2.
+which bytes to send. Compare it with `PROC Capture=*` in Listing 27–2.
 There the program supplied the instructions. Here the OS supplies them.
 
 Each channel has a sixteen-byte **input/output control block** (IOCB)
@@ -192,7 +192,7 @@ know where the table starts and how many samples it contains.
 Store the count and the address together. On the Atari the pair
 fits in three bytes.
 
-### **Listing 26–3.** Read the wave at quarter turns
+### **Listing 27–3.** Read the wave at quarter turns
 
 ```action
 MODULE QUARTERS

@@ -190,7 +190,7 @@ Declare a helper before the first routine that calls it. This is why
 the listing defines `Tries` first even though execution starts in `Main`.
 
 All three routines belong to `GUESSING`. Only the printing routines
-need the `SYS.` prefix. [Chapter 18](18-modules.md) shows how to give
+need the `SYS.` prefix. [Chapter 19](19-modules.md) shows how to give
 another program access to a routine with `PUBLIC`.
 
 > **Try it.** Add `Round(2)` after `Round(5)`. Expect GUESSES 1.

@@ -1,11 +1,11 @@
-# 19. Interfaces and initialization
+# 20. Interfaces and initialization
 
 A high score should never go down when someone finishes a game.
 Keep it private and give the rest of the program three operations.
 Set the starting record, submit a score and ask for the best so far.
 These operations form the module’s **public interface**.
 
-### **Listing 19–1.** Keep the highest score
+### **Listing 20–1.** Keep the highest score
 
 ```action
 ; File game/recordbook.act
@@ -44,7 +44,7 @@ ENDMODULE
 950
 ```
 
-Use the [two-file arrangement](18-modules.md) from Chapter 18.
+Use the [two-file arrangement](19-modules.md) from Chapter 19.
 Create `game/recordbook.act` beside the score printer and replace
 `main.act`. The old printer is no longer imported.
 
@@ -69,7 +69,7 @@ Give the player two games. Start each at zero, but carry the high
 score from one to the next. The calls in `Main` show exactly when
 each value is reset.
 
-### **Listing 19–2.** Start a second game
+### **Listing 20–2.** Start a second game
 
 ```action
 ; File game/scores.act
@@ -143,7 +143,7 @@ arguments. `EXTERNAL` tells you that the implementation is supplied
 elsewhere. The compiler selects it when you choose a runtime.
 The procedure has no body in the interface file.
 
-### **Listing 19–3.** Clear every player’s score
+### **Listing 20–3.** Clear every player’s score
 
 ```action
 MODULE NEWGAME

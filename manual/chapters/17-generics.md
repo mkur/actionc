@@ -1,10 +1,10 @@
 # 17. Generic types
 
-The [search in Chapter 10](10-pointers.md#returning-two-answers)
-gave two answers. A flag told us whether we’d found a score. A
-separate variable held the index. We can return both answers in
-one value. Either we found an index, which might be zero, or we
-found nothing.
+The first score in the table is 900. Its index is zero. What can
+a search return for 700, which has no index at all? In
+[Listing 10–3](10-pointers.md#returning-two-answers) you supplied a
+pointer and checked a flag. This time return `SOME(0)` for the
+first search and `NONE` for the second.
 
 ### **Listing 17–1.** Return an optional index
 
@@ -12,7 +12,9 @@ found nothing.
 MODULE SEARCH
 USE SYS
 
-TYPE Option<T>=VARIANT [NONE SOME [T value]]
+TYPE Option<T>=VARIANT [
+  NONE SOME [T value]
+]
 CARD ARRAY scores(4)=[900 250 900 600]
 
 Option<CARD> FUNC Find(CARD wanted)
@@ -29,7 +31,8 @@ PROC LookUp(CARD wanted)
     WHEN Option<CARD>.SOME(index) THEN
       SYS.Print("INDEX ")
       SYS.PrintCE(index)
-    WHEN Option<CARD>.NONE THEN SYS.PrintE("MISSING")
+    WHEN Option<CARD>.NONE THEN
+      SYS.PrintE("MISSING")
   ESAC
 RETURN
 
@@ -46,233 +49,307 @@ INDEX 0
 MISSING
 ```
 
-The first match ends the search. Only the `SOME` arm has a name
-for the index. The `NONE` arm has no old index to read by mistake.
-
 ## Supplying a type
 
-The letter `T` in `Option<T>` is a **type parameter**. In the
-result of `Find` we supply `CARD` for `T`. The compiler can now lay
-out the value and check its uses. Write the same type argument on
-the constructors and in the patterns.
+The `T` in `Option<T>` is a **type parameter**. Supply `CARD` as the
+**type argument** and the field `T value` becomes `CARD value`.
+The same definition can make other types. That’s what **generic**
+means here.
 
-A keyboard routine could use `Option<BYTE>` to return a key code
-or report an empty buffer. Both uses share the definition of
-`Option`. Each has its own payload type and storage size.
+The first call stops at index 0, before the second 900. The next
+call examines all four scores. Only the `SOME` arm has an `index`
+to read, so the second call can never print the old index by mistake.
 
-> **Try it.** Replace 700 with 600. You get INDEX 3, just as in
-> Chapter 10, without passing the address of a result variable.
+> **Try it.** Replace 700 with 600. The second line becomes INDEX 3.
 
-## A record with a type parameter
+## One definition for two searches
 
-A drawing program remembers the last three pen colors and the last
-three horizontal positions. A color fits in a byte. A position may
-lie to the left of the drawing area, so give it a signed integer.
-The records have the same shape.
+Find the first free enemy slot from [Listing 7–6](07-control.md#testing-before-or-after-a-pass)
+and the next score that earns a bonus. A slot number fits in a
+`BYTE`. A goal of 900 needs a `CARD`. Either search can come up empty.
 
-### **Listing 17–2.** Store two kinds of history
+### **Listing 17–2.** Find room and set a goal
 
 ```action
-MODULE REPLAYS
+MODULE BONUS
 USE SYS
 
-TYPE History<T>=[T ARRAY items(3)]
-History<BYTE> colors=[4 3 2]
-History<INT> positions=[-12 0 15]
+TYPE Option<T>=VARIANT [
+  NONE SOME [T value]
+]
+BYTE ARRAY slots(5)=[4 2 0 7 0]
+CARD ARRAY goals(3)=[250 600 900]
+
+Option<BYTE> FUNC FreeSlot()
+  BYTE i
+  FOR i=0 TO ELEMENTS(slots)-1 DO
+    IF slots(i)=0 THEN
+      RETURN(Option<BYTE>.SOME(i))
+    FI
+  OD
+RETURN(Option<BYTE>.NONE)
+
+Option<CARD> FUNC NextGoal(CARD score)
+  BYTE i
+  CARD goal
+  FOR i=0 TO ELEMENTS(goals)-1 DO
+    goal=goals(i)
+    IF goal>score THEN
+      RETURN(Option<CARD>.SOME(goal))
+    FI
+  OD
+RETURN(Option<CARD>.NONE)
 
 PROC Main()
-  LET saved=positions
-  positions.items(0)=8
-  SYS.PrintBE(colors.items(0))
-  SYS.PrintIE(saved.items(0))
-  SYS.PrintCE(SIZEOF(colors))
-  SYS.PrintCE(SIZEOF(positions))
+  CASE FreeSlot() OF
+    WHEN Option<BYTE>.SOME(i) THEN
+      SYS.Print("SLOT ")
+      SYS.PrintBE(i)
+    ELSE SYS.PrintE("FULL")
+  ESAC
+  CASE NextGoal(600) OF
+    WHEN Option<CARD>.SOME(n) THEN
+      SYS.Print("GOAL ")
+      SYS.PrintCE(n)
+    ELSE SYS.PrintE("ALL CLEAR")
+  ESAC
 RETURN
 
 ENDMODULE
 ```
 
 ```output
-4
--12
-3
-6
+SLOT 2
+GOAL 900
 ```
 
-The two declarations allocate space for three bytes and three
-integers. The array is inside each record, so saving the positions
-copies all six bytes. `LET` works out the type of `saved` from the
-right side. The compiler needs no type information stored alongside
-the array at run time.
+Both searches stop at element 2. `FreeSlot` returns the **index**
+of the first zero. `NextGoal` returns the **value** at that index
+in the sorted list of goals. You’ve already earned the bonus at 600.
+
+> **Try it.** Call `NextGoal(900)`. The first line stays SLOT 2.
+> No goal exceeds 900, so the second line reads ALL CLEAR.
+
+## A record with a type parameter
+
+In three waves you hit two targets, then none, then three. What if
+the game missed a hit in the middle wave? Save the original counts
+so you can compare the totals.
+
+### **Listing 17–3.** Correct a score without losing the original
+
+```action
+MODULE WAVES
+USE SYS
+
+TYPE Round<T>=[T ARRAY wave(3)]
+Round<BYTE> hits=[2 0 3]
+Round<CARD> points=[100 250 300]
+
+CARD FUNC Total(Round<BYTE> tally)
+  CARD sum
+  BYTE i
+  sum=0
+  FOR i=0 TO 2 DO
+    sum==+tally.wave(i)*points.wave(i)
+  OD
+RETURN(sum)
+
+PROC Main()
+  LET saved=hits
+  hits.wave(1)=1
+  SYS.PrintCE(Total(saved))
+  SYS.PrintCE(Total(hits))
+RETURN
+
+ENDMODULE
+```
+
+```output
+1100
+1350
+```
+
+The array lives inside the record, so `LET saved=hits` copies all
+three counts. `Total` multiplies each count by the points per hit
+in that wave. The correction adds one hit worth 250 points.
+
+| Wave | Points per hit | Original points | Corrected points |
+| --- | ---: | ---: | ---: |
+| 1 | 100 | 2 × 100 = 200 | 200 |
+| 2 | 250 | 0 | 250 |
+| 3 | 300 | 3 × 300 = 900 | 900 |
+| **Total** | | **1,100** | **1,350** |
 
 ## Which types go together?
 
-Even `History<BYTE>` and `History<CHAR>` are different types despite
-taking the same number of bytes. To copy an entire record, both
-sides must use the same definition with the same arguments.
+`Round<BYTE>` occupies three bytes on the Atari and `Round<CARD>`
+occupies six. **Routines have concrete types.** You can declare
+`Round<T>`, but you cannot declare a generic `Total<T>`. The
+parameter of `Total` accepts a `Round<BYTE>`.
 
-Supply a complete type for each parameter. A record, a variant or a
-data pointer can be a type argument. For an array like the one above,
-put the bound in the definition and supply the element type. An
-array declaration itself cannot stand in for `T`.
-
-Generic definitions are available for records, unions and variants.
-Routines take concrete types. You could write
-`PROC Restore(History<INT> old)` for positions. A routine written
-this way accepts only that kind of history.
-
-> **Try it.** Use `History<CARD>` for the colors. Change the
-> first print call to `SYS.PrintCE`. Both sizes are now 6.
+> **Try it.** Replace `Total(hits)` with `Total(points)`. The compiler
+> rejects the call. Both records have three elements, but their
+> element types differ.
 
 ## Combining two questions
 
-A search in a file can fail before it reaches the end. There’s a
-difference between “no such score” and “couldn’t read the file.”
-Use a second variant to distinguish success from a read error.
-On success it carries the optional index from Listing 17–1.
+You have read two entries from a high-score file. Can you report a
+missing score if the file promised three? The outer variant says
+whether the search could finish. Inside `OK`, an `Option<CARD>`
+says whether it found the score.
 
-### **Listing 17–3.** Report the result of a search
+### **Listing 17–4.** Search a partly loaded table
 
 ```action
-MODULE RESULTS
+MODULE SCORES
 USE SYS
 
-TYPE Option<T>=VARIANT [NONE SOME [T value]]
-TYPE Result<T,E>=VARIANT [OK [T value] FAILED [E code]]
+TYPE Option<T>=VARIANT [
+  NONE SOME [T value]
+]
+TYPE Search=VARIANT [
+  OK [Option<CARD> match]
+  FAILED [BYTE index]
+]
+CARD ARRAY scores(2)=[900 250]
 
-PROC Report(Result<Option<CARD>,BYTE> answer)
+Search FUNC Find(CARD goal BYTE count)
+  BYTE i
+  USE ALL FROM Search
+  i=0
+  WHILE i<count DO
+    IF i>=ELEMENTS(scores) THEN
+      RETURN(FAILED(i))
+    FI
+    IF scores(i)=goal THEN
+      RETURN(OK(Option<CARD>.SOME(i)))
+    FI
+    i==+1
+  OD
+RETURN(OK(Option<CARD>.NONE))
+
+PROC Report(Search answer)
+  USE ALL FROM Search
   CASE answer OF
-    WHEN Result<Option<CARD>,BYTE>.OK(Option<CARD>.SOME(i)) THEN
+    WHEN OK(Option<CARD>.SOME(i)) THEN
       SYS.Print("INDEX ")
       SYS.PrintCE(i)
-    WHEN Result<Option<CARD>,BYTE>.OK(Option<CARD>.NONE) THEN
+    WHEN OK(Option<CARD>.NONE) THEN
       SYS.PrintE("MISSING")
-    WHEN Result<Option<CARD>,BYTE>.FAILED(code) THEN
-      SYS.Print("READ ERROR ")
-      SYS.PrintBE(code)
+    WHEN FAILED(i) THEN
+      SYS.Print("UNREAD ")
+      SYS.PrintBE(i)
   ESAC
 RETURN
 
 PROC Main()
-  LET found=Option<CARD>.SOME(0)
-  LET absent=Option<CARD>.NONE
-  Report(Result<Option<CARD>,BYTE>.OK(found))
-  Report(Result<Option<CARD>,BYTE>.OK(absent))
-  Report(Result<Option<CARD>,BYTE>.FAILED(1))
+  Report(Find(900,2))
+  Report(Find(700,2))
+  Report(Find(700,3))
 RETURN
-
 ENDMODULE
 ```
 
 ```output
 INDEX 0
 MISSING
-READ ERROR 1
+UNREAD 2
 ```
 
-The three calls supply test cases so you can run the program
-without a disk. Read `Result<Option<CARD>,BYTE>` from the inside
-out. A successful search carries an `Option<CARD>`. An error
-carries a `BYTE`. The error arm never looks for an index.
+`count` is the number of entries the file promised. The last call
+still needs one more. `Find` returns `FAILED(2)` before trying to
+read `scores(2)`.
 
-In a routine with an `ON BYTE(code)` handler you could write
-`CASE answer? OF`. The [question mark in Appendix E](../reference.md#checking-a-result)
-checks only the outer variant. Both `OK(SOME(0))` and `OK(NONE)`
-succeed. The `CASE` then has just two patterns to try,
-`Option<CARD>.SOME(i)` and `Option<CARD>.NONE`.
+> **Try it.** Change the last call to `Find(900,3)`. The search can
+> answer at once, so the last line becomes INDEX 0.
 
-## Returning early on a failed read
+## Reading a nested type
 
-A game saves each score in two bytes, high byte first. Here’s a
-short file you can try without a disk. We’ve put three bytes in
-an array. There’s room for one whole score and half of the next.
+Read the result of Listing 17–4 from the outside in. On `FAILED`
+the index tells you where the search stopped. Only on `OK` can
+you ask whether there was a match.
 
-### **Listing 17–4.** Read a score
+| Result | What you know |
+| --- | --- |
+| `OK(SOME(0))` | Entry 0 holds the first 900. |
+| `OK(NONE)` | Neither of the two promised entries holds 700. |
+| `FAILED(2)` | The third entry is missing. It might have held 700. |
 
-```action
-; MIR6502
-MODULE SCORES
-USE SYS
+The program gives the outer variant its own name, `Search`.
+[`USE ALL FROM Search`](16-variants.md#matching-a-value-inside-another-value)
+makes `OK` and `FAILED` available inside each routine. The inner
+variant is generic, so keep its type argument in each pattern.
 
-TYPE Read<T>=VARIANT [OK [T value] FAILED [BYTE offset]]
-BYTE ARRAY data(3)=[1 44 2]
-BYTE pos=[0]
+## Supplying two types
 
-Read<BYTE> FUNC Next()
-  IF pos>=ELEMENTS(data) THEN RETURN(Read<BYTE>.FAILED(pos)) FI
-  LET b=data(pos)
-  pos==+1
-RETURN(Read<BYTE>.OK(b))
+Suppose several routines need different kinds of answers and
+different ways to report a failure. Make both fields generic.
 
-Read<CARD> FUNC Score()
-  LET high=Next()?
-  LET low=Next()?
-RETURN(Read<CARD>.OK((CARD(high) LSH 8)%low))
-
-PROC Show()
-  ON BYTE(offset)
-    BEGIN
-      SYS.Print("MISSING BYTE AT ")
-      SYS.PrintBE(offset)
-      RETURN
-    END
-
-  SYS.PrintCE(Score()?)
-RETURN
-
-PROC Main()
-  Show()
-  Show()
-  SYS.PrintE("DONE")
-RETURN
-
-ENDMODULE
+```text
+TYPE Result<T,E>=VARIANT [
+  OK [T value]
+  FAILED [E error]
+]
 ```
 
-```output
-300
-MISSING BYTE AT 3
-DONE
-```
+In `Result<Option<CARD>,BYTE>`, the first argument is the whole
+type `Option<CARD>`. The second is `BYTE`. This describes the same
+two questions as `Search`. The two declarations create distinct
+types, so a call to `Report` still needs a `Search`.
 
-The first call reads 1 and 44. Shifting 1 left eight places gives
-256. The bitwise `%` combines it with 44 to give 300.
+## How much space does an option need?
 
-## Following the missing byte
+![SOME(2) in Option of BYTE occupies two bytes. SOME(900) in Option of CARD occupies three. Both tags are 02.](../images/option-bytes.svg)
 
-The second call starts at offset 2. That byte gives us the high
-part of the score. Follow the attempt to read the low part.
+**Figure 17–1.** The two results from Listing 17–2 in hexadecimal.
+The [variant tag](16-variants.md#what-the-tag-protects) selects
+`SOME`. Its field holds 2 in one byte or 900 in two bytes, low
+byte first.
 
-| Routine | Where control goes | Result or output |
-| --- | --- | --- |
-| `Next` | The index has reached the end of the array. | `Read<BYTE>.FAILED(3)` |
-| `Score` | The second `Next()?` returns early. | `Read<CARD>.FAILED(3)` |
-| `Show` | `Score()?` runs `ON BYTE(offset)` and skips `PrintCE`. | `MISSING BYTE AT 3` |
-| `Main` | Execution continues after the second `Show()`. | `DONE` |
+Each type needs room for its largest alternative. A value of
+`Option<CARD>.NONE` still occupies three bytes. Only the tag is
+meaningful in that case. The compiler knows the field type from
+the declaration, so the Atari needs no extra byte to identify `T`.
 
-`Score` has no `ON`. It can **forward** the failure because both
-result types carry exactly the same error type, `BYTE`. Their
-success types can differ. If the first read fails, `Score`
-returns without attempting the second read.
+## Syntax and rules
 
-Each question mark checks one result in its own routine. Remove
-the one after `Score()` and you have a `Read<CARD>` to examine with
-`CASE`. You could then offer to read a different file.
+A **type parameter** such as `T` stands for a type in a definition.
+A **type argument** such as `BYTE` supplies the type for a particular use.
 
-> **Try it.** Change the declaration to `BYTE ARRAY data(4)=[1 44 2 0]`.
-> The second score is now 512. The zero is a perfectly good low byte.
+| Form | Rule |
+| --- | --- |
+| [`TYPE Option<T>=VARIANT […]`](#supplying-a-type) | Use a type parameter in the fields of an alternative. |
+| [`TYPE Round<T>=[…]`](#a-record-with-a-type-parameter) | The fields can include an array with a fixed number of elements of type `T`. |
+| `TYPE View<T>=UNION […]` | The fields share storage. The largest field determines the size on Atari. |
+| [`TYPE Result<T,E>=VARIANT […]`](#supplying-two-types) | Supply one type for each parameter, in order. |
+| `Option<BYTE> slot` | Declare a variable of a complete type. Construct a value before reading it. |
+| [`Option<BYTE>.SOME(i)`](#one-definition-for-two-searches) | Supply the type argument on the constructor. |
+| `Option<BYTE>.NONE` | Keep the type argument even when the alternative has no fields. |
+| `WHEN Option<BYTE>.SOME(i) THEN …` | Match the selector’s type exactly. The arm gets a read-only `BYTE` named `i`. |
+| `LET saved=hits` | Infer the complete type from the value and copy it. |
+| [`Option<CARD> FUNC Find(…)`](#supplying-a-type) | Declare a concrete result. Procedures and functions cannot take type parameters. |
+| [`Result<Option<CARD>,BYTE>`](#reading-a-nested-type) | A complete generic type can itself be a type argument. |
 
-[Appendix E](../reference.md#reading-a-score-with-cio) shows how a
-handler can distinguish a short file from a device error.
+**Compatibility.** For a whole-value assignment, use the same
+definition with the same arguments on both sides. Even `Option<BYTE>`
+and `Option<CHAR>` are distinct types despite having the same size.
+Two import aliases for the same module still refer to the same
+definition. See [Chapter 19](19-modules.md#choosing-a-name-for-an-import).
 
-## Links between values
+**Arguments.** You can supply a scalar, a record, a union, a variant
+or a data pointer. To store an array, put its bound in a record
+as in `Round<T>`. An array declaration, `STRING` storage or a
+routine name cannot stand in for `T`.
 
-An inline field must have a finite size. A tree node cannot contain
-two more complete nodes of its own type. It can contain pointers
-to them. The [generic types program](../../samples/generic-types.act)
-declares `TreeOf<T>` and reserves three nodes in an array. A pair
-of pointers joins the root to its children.
+**Links between values.** A tree node cannot contain two more complete
+nodes of its own type. It can contain pointers to them. In
+[`samples/generic-types.act`](../../samples/generic-types.act),
+`TreeOf<T>` uses an array of three nodes. Copying a node copies
+the pointers, so the children remain shared.
+[`samples/variant-tree.act`](../../samples/variant-tree.act)
+shows how to visit a larger tree with an explicit stack.
 
-Copying a node copies its pointers. The children are still shared.
-The [larger tree](../../samples/variant-tree.act) shows how to check for
-space and visit the nodes with an explicit stack.
+**Handling failures.** Use `CASE` to decide what to do for every
+outcome. [Chapter 18](18-errors.md) shows how a failed check can
+return from a routine before the next operation.

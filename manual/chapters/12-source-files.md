@@ -258,7 +258,7 @@ files when you load the `.xex`.
 | [`INCLUDE "dir/file.act"`](#following-an-include) | Resolve each relative path from the file that contains the directive. |
 | [`MODULE`](#splitting-a-working-program) | Start another section of global declarations in a traditional program. Leave the line bare. |
 | [`MODULE name`](04-structure.md#calling-the-system-library) | Put the name on the same line. Close the module with `ENDMODULE`. |
-| [`USE name`](18-modules.md#choosing-a-name-for-an-import) | Import a named module’s public declarations. Put imports before the declarations that use them. |
+| [`USE name`](19-modules.md#choosing-a-name-for-an-import) | Import a named module’s public declarations. Put imports before the declarations that use them. |
 | [`DEFINE BONUS="50"`](#splitting-a-working-program) | Use the quoted definition in a calculation. For `[BONUS]`, declare a `CONST` instead. |
 | [`CONST CARD BONUS=50`](#define-and-const) | Give a number a type and a name. You can use it in calculations and initializers. |
 | [`ORG address`](#choosing-the-load-address) | Choose the origin once in the root file. Write the constant expression on one line. |
@@ -271,7 +271,7 @@ A chain of includes that leads back to itself is an error.
 
 **Sharing a routine.** To give the printer its own private names,
 put it in a named module and mark the procedure `PUBLIC`.
-In [Listing 18–1](18-modules.md) the caller imports the module
+In [Listing 19–1](19-modules.md) the caller imports the module
 with `USE GAME.SCORE` and prints the same score with `SCORE.Show(900+50)`.
 
 **Origin.** Write `ORG` before the named module header or among the
@@ -286,7 +286,7 @@ root file’s top-level declarations. The first available setting wins.
 > **Compiler limitation.** In optimized mode with the standalone
 > runtime and `--wait-for-key`, a program using `SET $E=$4000` and
 > `SET $491=$4000` can fail to build. Replace that pair with
-> `ORG $4000`. See [Appendix H](../reference.md#h-known-limits).
+> `ORG $4000`. See [Appendix H](../resources.md#h-known-limits).
 
 **Fixed addresses.** Moving the program moves its code and data.
 An address you supply yourself, as in [`BYTE shade=$02C6`](05-variables.md#choosing-storage),

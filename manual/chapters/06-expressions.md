@@ -11,7 +11,7 @@ left to right. Parentheses override this order.
 
 | Operators | Meaning |
 | --- | --- |
-| `( )` after a name, `.`, `^` and [`?`](../reference.md#checking-a-result) | Call, convert, index, select a field, follow a pointer or check a result |
+| `( )` after a name, `.`, `^` and [`?`](18-errors.md#checking-a-result) | Call, convert, index, select a field, follow a pointer or check a result |
 | Prefix `+` `-` `@` | Keep the sign, negate or take an address |
 | `*` `/` `MOD` `LSH` `RSH` | Multiply, divide, take a remainder or shift |
 | `+` `-` | Add or subtract |
