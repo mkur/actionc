@@ -183,6 +183,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
     let mut regions = vec![];
     let mut current = mir.routines.iter();
     for a in &old.routines {
+        ctx.begin_routine();
         if Some(a.id) == retired {
             let body = source.next()?;
             if !body.machine
@@ -261,7 +262,8 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
                 });
                 bodies.push(body);
             }
-            if ctx.indirect_call_counter != last.counter || ctx.scaled_y_offset != last.scaled {
+            // Only the indirect-call label counter crosses a routine boundary.
+            if ctx.indirect_call_counter != last.counter {
                 return decline("regional_open_processor_state");
             }
         } else {
@@ -310,6 +312,7 @@ pub(super) fn revise(previous: &Frozen, input: &PreEmission<'_>, trace: &Trace) 
         let mut entries = bodies.iter_mut();
         let mut untouched = false;
         for r in &mir.routines {
+            rebind.begin_routine();
             for b in &r.blocks {
                 let body = entries.next()?;
                 if body.stream.depends_on_deferred(next.storage_end) {

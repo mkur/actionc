@@ -215,6 +215,7 @@ fn build(
             trace.work("plan_form_passes");
         }
         for r in &mir.routines {
+            ctx.begin_routine();
             let collect = ctx.summary.sharing.is_some() && outline::candidate(r);
             let calls = collect
                 || (physical
@@ -343,7 +344,6 @@ fn build(
                         stream: out.clone(),
                         summary: ctx.summary.clone(),
                         counter: ctx.indirect_call_counter,
-                        scaled: ctx.scaled_y_offset,
                     }));
             }
             emit_routine(&mut ctx, routine, &mut out);
@@ -572,7 +572,6 @@ pub(in crate::mir6502) struct Prefix {
     stream: TrackedEmitter,
     summary: MirEmissionSummary,
     counter: u32,
-    scaled: Option<u16>,
 }
 
 fn boundary(mir: &MirProgram) -> Option<usize> {
@@ -607,7 +606,6 @@ pub(in crate::mir6502) fn price_suffix(
         mut stream,
         summary,
         counter,
-        scaled,
     } = tx.prefix.take()?;
     let previous = before.program();
     let mir = after.program();
@@ -641,7 +639,6 @@ pub(in crate::mir6502) fn price_suffix(
     let mut ctx = MirEmitContext::with_layout(mir, origin, layout, Default::default());
     ctx.summary = summary;
     ctx.indirect_call_counter = counter;
-    ctx.scaled_y_offset = scaled;
     for routine in &mir.routines[index..] {
         trace.count("local_region_visits", 1);
         emit_routine(&mut ctx, routine, &mut stream);

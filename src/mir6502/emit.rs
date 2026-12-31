@@ -801,6 +801,12 @@ struct MirEmitContext<'a> {
 }
 
 impl<'a> MirEmitContext<'a> {
+    // A scaled address is established inside its routine. The next routine
+    // in the image has its own entry state, even when both use Y indexing.
+    fn begin_routine(&mut self) {
+        self.scaled_y_offset = None;
+    }
+
     fn op_range(&mut self, r: RoutineId, b: MirBlockId, op: Option<usize>, start: usize, end: usize, tail: bool) {
         if let Some(v) = &mut self.operation_ranges {
             debug_assert_eq!(op, Some(v.len()));
@@ -2495,6 +2501,7 @@ fn select_prologue(mir: &MirProgram, routine: &MirRoutine, emitter: &mut Tracked
 }
 
 fn emit_routine(ctx: &mut MirEmitContext<'_>, routine: &MirRoutine, emitter: &mut TrackedEmitter) {
+    ctx.begin_routine();
     let range_start = current_address(ctx, emitter);
     let routine_label = ctx.layout.routine_label(routine.id);
     bind_label(ctx, emitter, routine.id, None, routine_label);

@@ -803,6 +803,30 @@ fn compare_regional_relocation(before: &MirProgram, after: &MirProgram, origin: 
 }
 
 #[test]
+fn standalone_regional_scaled_y_state_ends_at_the_routine_boundary() {
+    let before = fixture(false);
+    let mut after = before.clone();
+    let consumer = MirAddressConsumer::ScaledIndirectIndexedY(MirPointerPair::Fixed {
+        lo: MirFixedZpSlot(0xac),
+    });
+    after.routines[0].blocks[0].ops.extend([
+        MirOp::MaterializeIndexedAddress {
+            consumer,
+            base: MirValue::ConstU16(0x4000),
+            index: MirValue::ConstU8(3),
+            scale: 2,
+        },
+        MirOp::LoadIndirect {
+            consumer,
+            dst: MirDef::Reg(MirReg::A),
+            offset: 0,
+        },
+    ]);
+    compare_regional_relocation(&before, &after, 0x3000);
+    compare_regional_relocation(&after, &before, 0x3000);
+}
+
+#[test]
 fn standalone_regional_relocation_moves_deferred_data_and_machine_bytes() {
     let before = with_deferred(fixture(false));
     let after = with_deferred(fixture(true));
