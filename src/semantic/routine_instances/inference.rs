@@ -144,7 +144,8 @@ impl Analyzer {
                     | ExprKind::String(_)
                     | ExprKind::CString(_)
                     | ExprKind::InitializerList(_)
-            ) || self.is_builtin_null(scope, arg)
+            ) || matches!(&arg.kind, ExprKind::Unary {op: UnaryOp::Plus | UnaryOp::Neg,expr} if matches!(expr.kind,ExprKind::Number(_)))
+                || self.is_builtin_null(scope, arg)
                 || formal.storage == VarStorage::Array
             {
                 continue;

@@ -2603,11 +2603,10 @@ impl Analyzer {
                 kind: subject::SemExprKind::Literal(subject::SemLiteral::Char(*value)),
                 span: expr.span,
             }),
-            ExprKind::RoutineInstance { definition, arguments } => {
-                match self.select_explicit(scope, definition, arguments, expr.span) {
-                    Some(symbol) => self.classify_symbol_subject(symbol, expr.span),
-                    None => self.subject_error(expr.span),
-                }
+            ExprKind::RoutineInstance { .. } => {
+                self.diagnostics.push(Diagnostic::new(expr.span,
+                    "call the specialized routine with (...) or take its address with @"));
+                self.subject_error(expr.span)
             }
             ExprKind::TypeRef(ty) => {
                 self.validate_type_ref(scope, ty, expr.span);
@@ -2672,7 +2671,15 @@ impl Analyzer {
                         kind: subject::SemExprKind::AddressOfSymbol(id), span: expr.span,
                     });
                 }
-                match self.classify_subject(scope, inner) {
+                let subject = if let ExprKind::RoutineInstance { definition, arguments } = &inner.kind {
+                    let Some(id) = self.select_explicit(scope, definition, arguments, inner.span) else {
+                        return self.subject_error(expr.span);
+                    };
+                    self.classify_symbol_subject(id, inner.span)
+                } else {
+                    self.classify_subject(scope, inner)
+                };
+                match subject {
                     subject::SemSubject::Place(place) => {
                         if self.reject_read_only_address(&place, expr.span) {
                             return self.subject_error(expr.span);

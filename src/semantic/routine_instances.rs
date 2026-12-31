@@ -170,7 +170,7 @@ impl Analyzer {
             .symbols
             .declare_with_identity(
                 scope,
-                format!("{}__instance_{index}", source.name),
+                format!("{display}#{index}"),
                 source.class.clone(),
                 None,
                 template.routine.span,

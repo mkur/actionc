@@ -34,14 +34,14 @@ routine r2 Main signature=s2726028260 convention=target-public activation=classi
 bb4:
   store progress = 0
   store calls = 0
-  %t0:Byte = call Checked__instance_0(7) signature=s2631868676 convention=target-public
+  %t0:Byte = call Checked::<BYTE>#0(7) signature=s2631868676 convention=target-public
   store ok = %t0
-  %t1:Byte = call Checked__instance_0(0) signature=s2631868676 convention=target-public
+  %t1:Byte = call Checked::<BYTE>#0(0) signature=s2631868676 convention=target-public
   store fail = %t1
   call Done() signature=s2726028260 convention=target-public
   return
 
-routine r3 Checked__instance_0 signature=s2631868676 convention=target-public activation=classic-static entry=relocatable params=[x] locals=[Checked::block0::e, __actionc_value_2, __actionc_value_3, Checked::block1::value]
+routine r3 Checked::<BYTE>#0 signature=s2631868676 convention=target-public activation=classic-static entry=relocatable params=[x] locals=[Checked::block0::e, __actionc_value_2, __actionc_value_3, Checked::block1::value]
   param p0 x: Scalar Byte duration=routine-static size=1 align=1
   local Checked::block0::e: Byte duration=routine-static size=1 align=1
   local __actionc_value_2: Read duration=routine-static size=2 align=1 purpose=aggregate-capture

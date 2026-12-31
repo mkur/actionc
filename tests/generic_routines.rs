@@ -314,3 +314,14 @@ fn dependent_types_and_expressions() {
         "budget exceeded",
     );
 }
+
+#[atari_test::case]
+fn routine_value_requires_an_address() {
+    let prefix = "T FUNC Id<T>(T a) RETURN(a) BYTE b PROC Main() ";
+    reject(&format!("{prefix} b=Id::<BYTE> RETURN"), "take its address");
+    reject(&format!("{prefix} b=Id(-1) RETURN"), "cannot infer T");
+    reject(
+        "PROC F<T>(T a) RETURN BYTE ARRAY items(10) PROC Main() F(items) RETURN",
+        "cannot infer",
+    );
+}
