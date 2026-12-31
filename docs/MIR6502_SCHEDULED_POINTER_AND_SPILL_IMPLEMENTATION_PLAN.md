@@ -1,6 +1,7 @@
 # Implementation plan for scheduled pointer writes and spill reservations
 
 31 December 2026 · Private `callee-first` selector · Standalone MIR6502 `-O2`
+· [Results](benchmarks/6502-scheduled-spills/README.md)
 · [PopUp audit](benchmarks/6502-direct-capture/POPUP.md)
 · [Branch storage design](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
 · [Control images](benchmarks/6502-direct-capture/images.csv)

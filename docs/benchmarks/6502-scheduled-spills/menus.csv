@@ -1,0 +1,13 @@
+menu,initial,keys_hex,base,control,candidate
+density,4,53,4142,4145,4142
+density,0,37,4690,4693,4690
+density,2,44,3757,3759,3757
+density,3,9B,3953,3955,3953
+density,1,1B,3677,3679,3677
+density,0,3F 2A 9B,6393,6400,6393
+density,4,1E 3F 44,8157,8165,8157
+delcancel,1,44,2885,2888,2885
+delcancel,1,3F 9B,3434,3438,3434
+density,0,2B 2A 9B,5343,5348,5343
+density,4,1F 2B 9B,6440,6445,6440
+density,1,1F 1E 1B,7230,7238,7230

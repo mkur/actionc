@@ -25660,10 +25660,16 @@ fn standalone_callee_first_branch_storage() {
 #[test]
 fn standalone_callee_first_branch_spill_budget() {
     use crate::mir6502::{lower_program, selection::transaction_tests::source};
-    let mut r = lower_program(&source("PROC Main() RETURN")).unwrap().routines.remove(0);
+    let mut r = lower_program(&source("PROC Main() RETURN"))
+        .unwrap()
+        .routines
+        .remove(0);
     r.blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 1);
     r.frame.spills = vec![MirSpillId(0)];
-    let spill = MirMem::Spill { id: MirSpillId(0), offset: 0 };
+    let spill = MirMem::Spill {
+        id: MirSpillId(0),
+        offset: 0,
+    };
     let check = |r: &MirRoutine, enabled, flags, count| {
         let plan = branch_storage::plan(r, enabled);
         assert_eq!(plan.flags.len(), flags);
@@ -25692,7 +25698,10 @@ fn standalone_callee_first_branch_spill_budget() {
     check(&r, true, 1, 1);
     r.blocks[1].ops[0] = MirOp::Move {
         dst: MirDef::Reg(MirReg::X),
-        src: MirValue::StorageAddrByte { mem: spill, byte: 0 },
+        src: MirValue::StorageAddrByte {
+            mem: spill,
+            byte: 0,
+        },
         width: MirWidth::Byte,
     };
     check(&r, true, 0, 1);
@@ -25723,6 +25732,19 @@ fn standalone_callee_first_branch_exit_writes() {
         src: MirValue::Def(MirDef::Reg(MirReg::A)),
         width: MirWidth::Byte,
     });
+    // If the caller is visited before its child, it cannot publish the
+    // smaller budget even for an otherwise eligible comparison.
+    let mut open = p.clone();
+    let call = open.routines[1].blocks.iter().flat_map(|b| &b.ops)
+        .find(|op| matches!(op, MirOp::Call { .. })).unwrap().clone();
+    open.routines[1].blocks = byte_constant_compare_blocks(MirCompareOp::Eq, 1);
+    open.routines[1].blocks[1].ops.push(call);
+    open.routines[1].frame.spills = vec![MirSpillId(0)];
+    assert_eq!(branch_storage::plan(&open.routines[1], true).remaining_spills, 0);
+    let mut early = Published::new(&open, 0x3000, true);
+    assert_eq!(early.publish(&open, 1, &trace::Trace::disabled()), 1);
+    assert!(early.exits.get(open.routines[1].id).is_none());
+
     let check = |p: &MirProgram, enabled, expected| {
         let mut compiled = Published::new(p, 0x3000, enabled);
         for (i, r) in p.routines.iter().enumerate() {

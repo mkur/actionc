@@ -7,6 +7,16 @@ fn observe(
     origin: u16,
     name: &str,
 ) -> (bool, Vec<u8>, Vec<u8>) {
+    inspect(nir, cfg, origin, name, |_, _, _| {})
+}
+
+fn inspect(
+    nir: &crate::nir::NirProgram,
+    cfg: &Mir6502Config,
+    origin: u16,
+    name: &str,
+    check: impl FnOnce(&MirRoutine, &Trace, &Mir6502Trace),
+) -> (bool, Vec<u8>, Vec<u8>) {
     let run = |trace, capture| {
         let mut t = ordered(trace, capture);
         t.callee_first = true;
@@ -68,6 +78,7 @@ fn observe(
         unreachable!()
     };
     let form = generated.as_ref().map_or("generic", |g| g.form.name());
+    check(installed, &t, &session);
     eprintln!(
         "{name} {:?} inputs={:?} offsets={offsets:?} destination={:?} final={form}",
         request.data["cross"], summary.inputs, summary.definitions
@@ -118,9 +129,33 @@ fn standalone_callee_first_mixed_capture() {
 fn standalone_callee_first_range_capture() {
     mir::selection::fixed::workload::applications(|name, input, cfg, origin| {
         if name == "tn-standalone" {
-            let (admitted, slots, _) = observe(input, cfg, origin, "Range");
+            let (admitted, slots, _) = inspect(input, cfg, origin, "Range", |r, trace, session| {
+                assert!(matches!(
+                    r.blocks[0].ops[0],
+                    MirOp::SArgsCapture {
+                        generated: None,
+                        ..
+                    }
+                ));
+                let event = session
+                    .events()
+                    .into_iter()
+                    .find(|e| {
+                        e.kind == "cross-call-planned-subtree" && e.data["routine_id"] == r.id.0
+                    })
+                    .unwrap();
+                assert_eq!(event.data["provisional_spills"], 10);
+                assert_eq!(event.data["remaining_spills"], 4);
+                assert!(
+                    !event.data["resident_bytes"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&serde_json::json!(0xef))
+                );
+                super::branches::check_popup(input, origin, trace);
+            });
             assert!(admitted);
-            check_run(&slots, 5);
+            assert_eq!(slots, [0xea, 0xeb, 0xec, 0xed, 0xee]);
         }
     });
 }

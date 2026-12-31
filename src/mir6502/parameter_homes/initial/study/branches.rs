@@ -43,6 +43,62 @@ fn slots(p: &MirProgram, name: &str) -> Vec<u8> {
         .collect()
 }
 
+/// Exercise the final checker without the scheduler's provisional write facts.
+pub(super) fn check_popup(input: &crate::nir::NirProgram, origin: u16, trace: &Trace) {
+    let tx = trace.transaction.as_ref().unwrap();
+    let p = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+    let popup = p.routines.iter().find(|r| r.name == "PopUp").unwrap();
+    let saved = popup
+        .frame
+        .locals
+        .iter()
+        .find(|l| l.name.as_deref() == Some("d"))
+        .unwrap();
+    let MirStorageBase::Local(id) = saved.base else {
+        unreachable!()
+    };
+    let binding = popup
+        .frame
+        .local_homes
+        .iter()
+        .flatten()
+        .find(|b| b.local == id)
+        .unwrap();
+    assert_eq!(binding.home, MirLocalHome::ZeroPage(MirFixedZpSlot(0xef)));
+
+    let image = mir::finalize_output(
+        input,
+        p.clone(),
+        origin,
+        Runtime::Standalone,
+        &Trace::disabled(),
+    )
+    .unwrap();
+    let valid = |trial: &MirProgram| preserves_bindings(p, trial, &image.memory, origin, trace);
+    assert!(valid(p));
+    // Range already writes $A3. The same instruction targeting the
+    // caller's saved selection at $EF must fail the physical check.
+    for (byte, accepted) in [(0xa3, true), (0xef, false)] {
+        let mut trial = p.clone();
+        let range = trial
+            .routines
+            .iter_mut()
+            .find(|r| r.name == "Range")
+            .unwrap();
+        let exit = range
+            .blocks
+            .iter_mut()
+            .find(|b| matches!(b.terminator, MirTerminator::Return))
+            .unwrap();
+        exit.ops.push(MirOp::Store {
+            dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(byte))),
+            src: MirValue::Def(MirDef::Reg(MirReg::A)),
+            width: MirWidth::Byte,
+        });
+        assert_eq!(valid(&trial), accepted);
+    }
+}
+
 fn run(n: &crate::nir::NirProgram, control: bool) -> (MirProgram, Trace) {
     let trace = trace_for(control, Trace::disabled());
     mir::run_request(

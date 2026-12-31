@@ -1,0 +1,16 @@
+case,section,base,control,candidate
+tn-standalone,PopUp,245,248,245
+tn-standalone,outside procedures,945,946,945
+robot-full,ARTWORK.EndingGlyph,76,78,78
+robot-full,MACHINE.Compose,149,143,143
+robot-full,PLAY.Covered,200,200,200
+robot-full,PLAY.FlexSpring,185,187,187
+robot-full,ROOM.Change,54,54,54
+robot-full,ROOM.TileAt,40,38,38
+robot-standalone,ARTWORK.EndingGlyph,117,119,119
+robot-standalone,MACHINE.Compose,149,143,143
+robot-standalone,PLAY.Covered,209,209,209
+robot-standalone,PLAY.FlexSpring,187,189,189
+robot-standalone,PLAY.MoveEnemy,799,797,797
+robot-standalone,ROOM.Change,54,54,54
+robot-standalone,ROOM.TileAt,40,38,38

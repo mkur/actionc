@@ -1,6 +1,7 @@
 # Why TN's PopUp costs four extra bytes
 
 31 December 2026 · [Direct capture results](README.md) · [Branch storage design](../../MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
+· [Implemented fix and measurements](../6502-scheduled-spills/README.md)
 
 **The scheduled allocator can recover all four bytes using facts it
 already computes.** It needs to follow the pointer passed to `Range`
