@@ -103,6 +103,8 @@ pub(super) fn assign(
 
 pub(in crate::mir6502) struct Schedule<'a> {
     pub program: &'a mut MirProgram,
+    #[cfg(test)]
+    pub provisional: Vec<(usize, MirFrame)>,
     pub published: &'a mut crate::mir6502::selection::interface::compiled::Published,
     pub compile: &'a mut dyn FnMut(&mut MirProgram,usize,Option<&crate::mir6502::materialize::arithmetic_homes::scheduled::Plan>) -> Result<(),Vec<MirDiagnostic>>,
 }
@@ -458,8 +460,8 @@ pub(super) fn walk(
                 "local_bindings": format!("{:?}", candidate.frame.local_homes),
                 "call_count": calls.len(),
             }));
-            if acyclic && let Some(bytes) = planned.get_mut(&id) {
-                if !scheduled { facts.plan_writer_homes(actual, &candidate); }
+            if acyclic && !scheduled && let Some(bytes) = planned.get_mut(&id) {
+                facts.plan_writer_homes(actual, &candidate);
                 bytes.extend(candidate.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
                 let displaced = super::super::materialize::displaced_scratch_bytes(input, &actual.frame, &candidate.frame, pool.scratch.as_deref());
                 bytes.extend(&displaced);
@@ -496,8 +498,11 @@ pub(super) fn walk(
             let installed = frame.parameter_homes.is_some() || frame.local_homes.is_some();
             let plan = arithmetic(id);
             (s.compile)(s.program,index,plan)?;
-            if direct && installed {
-                direct::elide(&mut s.program.routines[index], trace);
+            if direct && installed && let Some(candidate) = &mut proposal {
+                let expected = &mut candidate.routines[index].frame;
+                #[cfg(test)]
+                s.provisional.push((index, expected.clone()));
+                direct::elide(&mut s.program.routines[index], Some(expected), trace);
             }
             let matches = plan.is_some_and(|p| p.matches(s.program, &s.program.routines[index], false));
             if matches {
@@ -521,6 +526,10 @@ pub(super) fn walk(
             s.published.publish(s.program,index,trace);
             let r = &s.program.routines[index];
             let bytes = planned.entry(id).or_default();
+            // The scheduled body has real scratch locations and a finalized
+            // capture. Add those to inherited bytes, never subtract from a
+            // subtree where a descendant might need the same lane.
+            bytes.extend(r.frame.resident_bytes().iter().map(|(_, slot)| slot.0));
             bytes.extend(zero_page::scratch_bytes(r));
             // The common tail can still color block-local spills into the
             // first free E0..EF slots. Bound that demand by the remaining
@@ -529,6 +538,12 @@ pub(super) fn walk(
                 &r.frame, pool.scratch.as_deref().unwrap_or_default(),
             );
             bytes.extend(scratch);
+            if installed {
+                trace.event("cross-call-planned-subtree", || serde_json::json!({
+                    "routine": r.name, "routine_id": id.0, "resident_bytes": bytes,
+                    "replacement_scratch": zero_page::scratch_bytes(r).collect::<Vec<_>>(),
+                }));
+            }
         }
     }
     // A dedicated home would change the program-wide reservations after

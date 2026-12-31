@@ -24,6 +24,17 @@ pub(super) fn eligible(addresses: &ObjectAddressControl<'_>, r: &MirRoutine) -> 
         && f.params.iter().all(|p| eligible_parameter(addresses, r, p))
 }
 
+// Terminal effects retain point reads but not every address reference.
+// Decline memory conditions and edges carrying values.
+fn plain_exits(r: &MirRoutine) -> bool {
+    r.blocks.iter().all(|b| {
+        crate::mir6502::analysis::indexed_address::has_plain_edges(&b.terminator)
+            && !matches!(&b.terminator, MirTerminator::Branch {
+                cond: MirCond::BoolValue(v), ..
+            } if !crate::mir6502::analysis::effects::classify_value(v).memory.direct_references.is_empty())
+    })
+}
+
 /// Keep a complete forwarded argument in its incoming registers. Choosing a
 /// memory home here would turn the outgoing argument into a physical reload
 /// before the ordinary parameter availability analysis can remove it.
@@ -61,6 +72,7 @@ pub(super) fn forward(r: &mut MirRoutine) -> bool {
         || !matches!(rest, [] | [MirCallArg {
             value: MirValue::ConstU8(_), width: MirWidth::Byte, home: MirArgHome::Reg(MirReg::X)
         }] if rest.is_empty() || *width == MirWidth::Byte)
+        || !plain_exits(r)
         || !crate::mir6502::materialize::unused_after_entry_load(r, *id)
     {
         return false;
@@ -91,9 +103,19 @@ fn referenced(r: &MirRoutine, start: MirFixedZpSlot, width: u16) -> bool {
     let touches = |m: &MirMemoryEffects, h: &MirHomeEffects| {
         h.unknown_reads
             || h.reads.iter().any(physical)
+            || h.writes.iter().any(|h| {
+                matches!(h, MirHomeByte::FixedZeroPage(s)
+                if overlaps(*s) && r.frame.named_zp_reservations.contains(s))
+            })
             || m.address_references
                 .iter()
                 .any(|base| logical::physical_slot(base, 0).is_some_and(overlaps))
+            || m.direct_writes.iter().any(|range| {
+                (0..range.bytes).any(|i| {
+                    logical::physical_slot(&range.base, i)
+                        .is_some_and(|s| overlaps(s) && r.frame.named_zp_reservations.contains(&s))
+                })
+            })
             || m.direct_reads.iter().any(|range| {
                 (0..range.bytes)
                     .any(|i| logical::physical_slot(&range.base, i).is_some_and(overlaps))
@@ -110,7 +132,7 @@ fn referenced(r: &MirRoutine, start: MirFixedZpSlot, width: u16) -> bool {
     })
 }
 
-pub(super) fn redundant(r: &MirRoutine) -> Vec<ParamId> {
+fn redundant(r: &MirRoutine) -> Vec<ParamId> {
     let Some(bindings) = &r.frame.parameter_homes else {
         return vec![];
     };
@@ -119,6 +141,7 @@ pub(super) fn redundant(r: &MirRoutine) -> Vec<ParamId> {
     }
     let capture = abi::direct_param_capture(r);
     if capture.is_empty()
+        || !plain_exits(r)
         || !r
             .blocks
             .first()
@@ -154,23 +177,53 @@ pub(super) fn redundant(r: &MirRoutine) -> Vec<ParamId> {
         .collect()
 }
 
-pub(super) fn elide(r: &mut MirRoutine, trace: &crate::mir6502::trace::Trace) {
+// A reservation belongs to this placement only if reserve_named_lane
+// introduced it. Other parameters and locals can share it by lifetime.
+fn release(frame: &mut MirFrame, ids: &[ParamId]) {
+    let owned = frame.resident_bytes();
+    for b in frame.parameter_homes.iter_mut().flatten() {
+        if ids.contains(&b.param) {
+            b.home = MirParamHome::Absent;
+        }
+    }
+    let remaining = frame.resident_bytes();
+    for (mem, slot) in owned {
+        if matches!(mem, MirMem::Param { id, .. } if ids.contains(&id))
+            && frame.named_zp_reservations.contains(&slot)
+            && !remaining.iter().any(|(_, s)| *s == slot)
+        {
+            frame.named_zp_reservations.retain(|s| *s != slot);
+            frame.fixed_zero_page.retain(|s| *s != slot);
+        }
+    }
+}
+
+pub(in crate::mir6502) fn elide(
+    r: &mut MirRoutine,
+    expected: Option<&mut MirFrame>,
+    trace: &crate::mir6502::trace::Trace,
+) {
     let ids = redundant(r);
     if ids.is_empty() {
         return;
     }
-    let mut bindings = r.frame.parameter_homes.take().unwrap();
-    for b in &mut bindings {
+    for b in r.frame.parameter_homes.iter().flatten() {
         if ids.contains(&b.param) {
             trace.event("direct-capture-elided", || {
                 serde_json::json!({
                     "routine": r.name, "param": b.param.0, "home": format!("{:?}", b.home),
                 })
             });
-            b.home = MirParamHome::Absent;
         }
     }
     trace.count("scheduled_direct_elisions", ids.len());
+    // Apply just the proved delta to both contracts. Do not copy any
+    // unrelated changes from the lowered body to the expected frame.
+    if let Some(frame) = expected {
+        release(frame, &ids);
+    }
+    release(&mut r.frame, &ids);
+    let bindings = r.frame.parameter_homes.take().unwrap();
     install_bindings(r, bindings);
 }
 
@@ -241,7 +294,7 @@ mod tests {
         let mut r = captured("BYTE z PROC F(BYTE a,b) z=b RETURN PROC Main() F(1,2) RETURN");
         let body = r.blocks[0].ops[2..].to_vec();
         let signature = r.frame.direct_parameter_abi.clone();
-        elide(&mut r, &crate::mir6502::trace::Trace::disabled());
+        elide(&mut r, None, &crate::mir6502::trace::Trace::disabled());
         let bindings = r.frame.parameter_homes.as_ref().unwrap();
         assert_eq!(bindings[0].home, MirParamHome::Absent);
         assert_eq!(
@@ -272,5 +325,54 @@ mod tests {
                 usize::from(mem == MirMem::Absolute(0xe2))
             );
         }
+    }
+    #[test]
+    fn standalone_direct_capture_terminal_and_opaque_uses() {
+        let mut r = captured("PROC F(BYTE a) RETURN PROC Main() F(1) RETURN");
+        let id = r.frame.parameter_homes.as_ref().unwrap()[0].param;
+        let target = r.blocks[0].id;
+        for mem in [
+            MirMem::Param { id, offset: 0 },
+            MirMem::FixedZeroPage(MirFixedZpSlot(0xe0)),
+        ] {
+            r.blocks[0].terminator = MirTerminator::Jump(MirEdge {
+                target,
+                args: vec![MirEdgeArg {
+                    value: MirValue::PointerCell(mem),
+                    width: MirWidth::Byte,
+                }],
+            });
+            assert!(redundant(&r).is_empty());
+        }
+        let mut p = input("PROC F(BYTE a) RETURN PROC Main() F(1) RETURN");
+        let mut call = p.routines[1].blocks[0].ops.pop().unwrap();
+        let MirOp::Call { effects, .. } = &mut call else {
+            panic!()
+        };
+        effects.opaque = true;
+        r.blocks[0].terminator = MirTerminator::Return;
+        r.blocks[0].ops.push(call);
+        assert!(redundant(&r).is_empty());
+    }
+
+    #[test]
+    fn standalone_direct_capture_preserves_shared_and_preexisting_bytes() {
+        let mut r =
+            captured("CARD z=$680 PROC F(CARD a) BYTE b z=@b RETURN PROC Main() F(1) RETURN");
+        let id = r.frame.parameter_homes.as_ref().unwrap()[0].param;
+        let MirStorageBase::Local(local) = r.frame.locals[0].base else {
+            panic!()
+        };
+        let shared = MirFixedZpSlot(0xe0);
+        let fixed = MirFixedZpSlot(0xe1);
+        r.frame.named_zp_reservations.retain(|s| *s != fixed);
+        r.frame.local_homes = Some(vec![MirLocalBinding {
+            local,
+            home: MirLocalHome::ZeroPage(shared),
+        }]);
+        release(&mut r.frame, &[id]);
+        assert_eq!(r.frame.named_zp_reservations, [shared]);
+        assert!(r.frame.fixed_zero_page.contains(&fixed));
+        assert!(r.frame.fixed_zero_page.contains(&shared));
     }
 }

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 pub(in crate::mir6502) struct Assignment {
     pub(super) input: Option<Arc<MirProgram>>,
     #[cfg(test)]
-    pub(super) provisional: Option<MirProgram>,
+    pub(super) provisional: Vec<(usize, MirFrame)>,
     pub(super) promoted: std::cell::OnceCell<Vec<spills::Placement>>,
     pub(super) arithmetic: BTreeMap<RoutineId, crate::mir6502::materialize::arithmetic_homes::scheduled::Plan>,
     pub(super) captures: BTreeMap<RoutineId, capture::Bound>,
@@ -117,7 +117,7 @@ pub(in crate::mir6502) fn assign_with(
     }
     let mut chosen = None;
     #[cfg(test)]
-    let mut provisional = None;
+    let mut provisional = vec![];
     let mut arithmetic = BTreeMap::new();
     let mut captures = BTreeMap::new();
     if cfg.enable_parameter_home_selection
@@ -178,20 +178,12 @@ pub(in crate::mir6502) fn assign_with(
                 }
                 trace.count("ordered_bound_routines", 1);
             }
-            *p = candidate;
-            let mut installed = p.clone();
-            if let Some(s) = &schedule {
-                // Keep the original typed assignment for independent lowering.
-                // Only the installed frame is a contract for subsequent edits.
-                for (planned, lowered) in installed.routines.iter_mut().zip(&s.program.routines) {
-                    if planned.frame.parameter_homes != lowered.frame.parameter_homes {
-                        planned.frame.parameter_homes.clone_from(&lowered.frame.parameter_homes);
-                    }
-                }
-                #[cfg(test)]
-                { provisional = Some(p.clone()); }
+            #[cfg(test)]
+            if let Some(s) = &mut schedule {
+                provisional = std::mem::take(&mut s.provisional);
             }
-            chosen = Some(Arc::new(installed));
+            chosen = Some(Arc::new(candidate.clone()));
+            *p = candidate;
         }
         if let Some(s) = &schedule {
             for (id, expected) in requests.captures {

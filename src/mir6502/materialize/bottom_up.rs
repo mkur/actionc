@@ -59,6 +59,8 @@ pub(super) fn lower(
         trace,
         Some(ordered::Schedule {
             program,
+            #[cfg(test)]
+            provisional: vec![],
             published: &mut compiled,
             compile: &mut visit,
         }),

@@ -143,6 +143,8 @@ impl Mir6502Trace {
             final_artifact: false,
             artifact_snapshot: None,
             #[cfg(test)]
+            replay_direct_entries: Vec::new(),
+            #[cfg(test)]
             observer: None,
         }
     }
@@ -185,6 +187,8 @@ pub(crate) struct Trace {
     final_artifact: bool,
     artifact_snapshot: Option<u64>,
     #[cfg(test)]
+    pub(super) replay_direct_entries: Vec<usize>,
+    #[cfg(test)]
     observer: Option<Rc<RefCell<std::collections::BTreeMap<&'static str, usize>>>>,
 }
 
@@ -212,6 +216,8 @@ impl Trace {
             core_reason: None,
             final_artifact: false,
             artifact_snapshot: None,
+            #[cfg(test)]
+            replay_direct_entries: Vec::new(),
             #[cfg(test)]
             observer: None,
         }

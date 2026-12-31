@@ -243,25 +243,24 @@ pub(in crate::mir6502) fn choose(
         }
         #[cfg(test)]
         let program = {
-            let input = assignment.provisional.as_ref().or(chosen.as_deref())
-                .unwrap_or(&checkpoint.input.program);
-            if trace.fixed_assignment(input, &checkpoint.input, origin) {
+            let mut input = std::borrow::Cow::Borrowed(chosen.as_deref().unwrap_or(&checkpoint.input.program));
+            // Fresh lowering starts with the same provisional cells and
+            // independently proves which of them can be removed.
+            for (index, frame) in &assignment.provisional {
+                input.to_mut().routines[*index].frame.clone_from(frame);
+            }
+            if trace.fixed_assignment(&input, &checkpoint.input, origin) {
                 let mut fixed = checkpoint.input.clone();
-                fixed.program = input.clone();
+                fixed.program = input.into_owned();
                 // Recreate the inventory and lower the same assigned program
                 // without the production prefix, transaction or form cache.
                 let mut fresh_trace = Trace::disabled();
                 fresh_trace.initial_zp = true;
+                fresh_trace.replay_direct_entries = assignment.provisional.iter().map(|(i, _)| *i).collect();
                 let mut fresh = preparation::resume_resolved(
                     None, fixed, origin, runtime, &fresh_trace, false,
                 )?;
                 if trace.callee_first() {
-                    let addresses = ObjectAddressControl::for_home_placement(&checkpoint.input.program);
-                    for (original, r) in checkpoint.input.program.routines.iter().zip(&mut fresh.routines) {
-                        if direct::eligible(&addresses, original) {
-                            direct::elide(r, &fresh_trace);
-                        }
-                    }
                     let fresh_spills = spills::scheduled(
                         &fresh, config.enable_multiple_leaf_call_homes, origin,
                         checkpoint.input.pool.as_deref().unwrap(),

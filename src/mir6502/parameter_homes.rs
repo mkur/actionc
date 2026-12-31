@@ -11,6 +11,8 @@ mod abi_only;
 pub(super) mod unused;
 mod admission;
 mod direct;
+#[cfg(test)]
+pub(super) use direct::elide as replay_direct_capture;
 mod lifetimes;
 mod price;
 pub(super) mod pressure;

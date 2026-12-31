@@ -1760,6 +1760,14 @@ fn expand_routines(
             for routine in &mut program.routines {
                 elide_write_only_param_homes(routine, &mut peephole_stats);
             }
+            // The independent test driver lowers in program order. Recheck
+            // captures before any callee analysis or residence verification.
+            #[cfg(test)]
+            for &index in &trace.replay_direct_entries {
+                let r = &mut program.routines[index];
+                zp::assign_scratch(&mut r.frame, source_zero_page);
+                super::parameter_homes::replay_direct_capture(r, None, trace);
+            }
         }
         for helper in helpers {
             ensure_helper_decl(&mut program, helper);

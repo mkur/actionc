@@ -793,3 +793,37 @@ fn standalone_callee_first_forward_direct_arguments() {
     assert!(!matches!(routine("Second").frame.parameter_homes.as_deref(),
         Some([MirParamBinding { home: MirParamHome::Registers(_), .. }])));
 }
+
+#[test]
+fn standalone_callee_first_reuses_elided_lane_across_call() {
+    let n = mir::selection::transaction_tests::source(
+        "BYTE a0=$a0,a1=$a1,a2=$a2,a3=$a3,src=$680,out=$681
+         PROC Add(BYTE a,b) out=a+b RETURN
+         PROC Hold(BYTE saved) Add(2,3) out=saved RETURN
+         PROC Main() Hold(src) RETURN",
+    );
+    let mut trace = ordered(Trace::disabled(), Some(Capture::default()));
+    trace.callee_first = true;
+    mir::run_request(
+        &n, 0x3000, &Mir6502Config::optimized(), crate::runtime::Runtime::Standalone, &trace,
+    ).unwrap();
+    let tx = trace.transaction.as_ref().unwrap();
+    let assignment = tx.assignment.get().unwrap();
+    let planned = assignment.input.as_ref().unwrap();
+    let study = tx.homes.as_ref().unwrap();
+    let lowered = study.lowered.get().unwrap();
+    for p in [planned.as_ref(), lowered, study.final_program.get().unwrap()] {
+        let frame = |name| &p.routines.iter().find(|r| r.name == name).unwrap().frame;
+        assert_eq!(frame("Add").resident_bytes()[0].1, MirFixedZpSlot(0xe1));
+        assert_eq!(frame("Add").named_zp_reservations, [MirFixedZpSlot(0xe1)]);
+        assert!(!frame("Add").fixed_zero_page.contains(&MirFixedZpSlot(0xe0)));
+        assert_eq!(frame("Hold").resident_bytes()[0].1, MirFixedZpSlot(0xe0));
+    }
+    let mut clobber = lowered.clone();
+    let add = clobber.routines.iter_mut().find(|r| r.name == "Add").unwrap();
+    add.blocks[0].ops.push(MirOp::Store {
+        dst: MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xe0))),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)), width: MirWidth::Byte,
+    });
+    assert!(!preserves_bindings(lowered, &clobber, &MirPhysicalMemory::default(), 0x3000, &trace));
+}
