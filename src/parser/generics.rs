@@ -94,14 +94,15 @@ impl Parser<'_> {
         self.expect(TokenKind::Gt);
     }
 
-    pub(super) fn parse_type_parameters(&mut self) -> Vec<String> {
+    pub(super) fn parse_type_parameters(&mut self) -> Vec<GenericParameter> {
         if !self.eat(TokenKind::Lt) {
             return Vec::new();
         }
         let mut names = Vec::new();
         loop {
+            let span = self.peek().span;
             if let Some(name) = self.expect_ident() {
-                names.push(name);
+                names.push(GenericParameter { name, span });
             }
             if !self.eat(TokenKind::Comma) {
                 break;
@@ -138,11 +139,15 @@ impl Parser<'_> {
         let mut arguments = Vec::new();
         // Syntax nesting is independently bounded before semantic instantiation.
         loop {
+            let start = self.peek().span.start;
             if let Some(mut argument) = self.parse_type_ref() {
                 if matches!(argument.base, TypeBase::Callable(_)) && self.check(TokenKind::LParen) {
                     self.parse_callable_prototype(&mut argument);
                 }
-                arguments.push(argument);
+                arguments.push(GenericArgument {
+                    ty: argument,
+                    span: Span::new(start, self.previous_end()),
+                });
             }
             if !self.eat(TokenKind::Comma) {
                 break;

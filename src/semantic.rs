@@ -30,7 +30,7 @@ mod unions;
 mod patterns;
 pub use variants::{VariantConstructorId, VariantConstructor, VariantType, VariantFacts};
 mod generics;
-pub use generics::{GenericTypeFacts, GenericTypeInstance};
+pub use generics::{BoundArgument, GenericTypeFacts, GenericTypeInstance};
 mod initializers;
 mod let_binding;
 mod null;

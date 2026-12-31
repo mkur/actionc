@@ -13,9 +13,77 @@ pub(super) struct GenericDefinition {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BoundArgument {
+    Type(ValueType),
+    Constant(ConstValue),
+}
+
+/// Hash only the semantic parts of a value. In particular a callable's
+/// source result type can contain aliases and spans.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum ArgumentKey {
+    Scalar(FundType),
+    CString,
+    Real,
+    Nominal(SymbolId),
+    Pointer(Box<Self>),
+    Callable {
+        params: Vec<Self>,
+        variadic: Option<Box<Self>>,
+        result: Option<Box<Self>>,
+    },
+    Constant(ScalarType, u64),
+}
+
+impl ArgumentKey {
+    fn ty(ty: &ValueType) -> Option<Self> {
+        let base = match &ty.base {
+            ValueTypeBase::Fund(t) => Self::Scalar(*t),
+            ValueTypeBase::CString => Self::CString,
+            ValueTypeBase::Real => Self::Real,
+            ValueTypeBase::Enum(e) => Self::Nominal(e.symbol),
+            ValueTypeBase::Named(a) => Self::Nominal(a.symbol?),
+            ValueTypeBase::Error => return None,
+            ValueTypeBase::Callable(c) => {
+                let key = |ty: &Option<ValueType>| match ty {
+                    Some(v) => Some(Some(Box::new(Self::ty(v)?))),
+                    None => Some(None),
+                };
+                Self::Callable {
+                    params: c.params.iter().map(Self::ty).collect::<Option<_>>()?,
+                    variadic: key(&c.variadic)?,
+                    result: key(&c.return_type)?,
+                }
+            }
+        };
+        Some(if ty.pointer {
+            Self::Pointer(Box::new(base))
+        } else {
+            base
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct InstanceKey(SymbolId, Vec<ArgumentKey>);
+
+impl InstanceKey {
+    pub(super) fn new(definition: SymbolId, args: &[BoundArgument]) -> Option<Self> {
+        let keys = args
+            .iter()
+            .map(|arg| match arg {
+                BoundArgument::Type(t) => ArgumentKey::ty(t),
+                BoundArgument::Constant(c) => Some(ArgumentKey::Constant(c.ty, c.bits)),
+            })
+            .collect::<Option<_>>()?;
+        Some(Self(definition, keys))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenericTypeInstance {
     pub definition: SymbolId,
-    pub arguments: Vec<ValueType>,
+    pub arguments: Vec<BoundArgument>,
     pub owner: SymbolId,
     pub scope: ScopeId,
     weight: usize,
@@ -26,6 +94,8 @@ pub struct GenericTypeFacts {
     pub instances: Vec<GenericTypeInstance>,
     pub(super) definitions: HashMap<SymbolId, GenericDefinition>,
     pub(super) bindings: HashMap<SymbolId, ValueType>,
+    by_key: HashMap<InstanceKey, usize>,
+    by_owner: HashMap<SymbolId, usize>,
     active: Vec<usize>,
 }
 
@@ -33,19 +103,21 @@ impl GenericTypeFacts {
     pub(super) fn instance(
         &self,
         definition: SymbolId,
-        arguments: &[ValueType],
+        arguments: &[BoundArgument],
     ) -> Option<SymbolId> {
-        // Bounded, insertion-ordered interning; no printable/mangled name keys.
-        self.instances
-            .iter()
-            .find(|i| i.definition == definition && i.arguments == arguments)
-            .map(|i| i.owner)
+        let key = InstanceKey::new(definition, arguments)?;
+        self.by_key.get(&key).map(|i| self.instances[*i].owner)
     }
+
+    pub(super) fn by_owner(&self, owner: SymbolId) -> Option<&GenericTypeInstance> {
+        self.by_owner.get(&owner).map(|i| &self.instances[*i])
+    }
+
     fn weight(&self, ty: &ValueType) -> usize {
         let base = ty
             .as_aggregate_identity()
             .and_then(|id| id.symbol)
-            .and_then(|id| self.instances.iter().find(|i| i.owner == id))
+            .and_then(|id| self.by_owner(id))
             .map_or(1, |i| i.weight);
         base.saturating_add(usize::from(ty.pointer))
     }
@@ -102,8 +174,10 @@ impl Analyzer {
         if matches!(declaration.definition, TypeDefinition::Union(_))
             && !self.options.algebraic_types.unions
         {
-            self.diagnostics.push(Diagnostic::new(declaration.span,
-                "UNION definitions are not enabled in this profile"));
+            self.diagnostics.push(Diagnostic::new(
+                declaration.span,
+                "UNION definitions are not enabled in this profile",
+            ));
             return;
         }
         if !self.options.algebraic_types.generic_types {
@@ -120,8 +194,8 @@ impl Analyzer {
             return;
         }
         let mut names = HashSet::new();
-        for name in &declaration.parameters {
-            if !names.insert(normalize_name(name)) {
+        for parameter in &declaration.parameters {
+            if !names.insert(normalize_name(&parameter.name)) {
                 self.diagnostics.push(Diagnostic::new(
                     declaration.span,
                     "duplicate generic TYPE parameter",
@@ -157,10 +231,12 @@ impl Analyzer {
             .declaration
             .parameters
             .iter()
-            .map(|n| normalize_name(n))
+            .map(|n| normalize_name(&n.name))
             .collect();
         let fields: Vec<_> = match &template.declaration.definition {
-            TypeDefinition::Record(fields) | TypeDefinition::Union(fields) => fields.iter().collect(),
+            TypeDefinition::Record(fields) | TypeDefinition::Union(fields) => {
+                fields.iter().collect()
+            }
             TypeDefinition::Variant(alternatives) => {
                 alternatives.iter().flat_map(|a| &a.fields).collect()
             }
@@ -203,7 +279,7 @@ impl Analyzer {
                     )),
                 }
                 for argument in arguments {
-                    self.validate_template_type(scope, parameters, argument, span);
+                    self.validate_template_type(scope, parameters, &argument.ty, argument.span);
                 }
             }
             TypeBase::Callable(callable) => {
@@ -222,7 +298,7 @@ impl Analyzer {
         &self,
         scope: ScopeId,
         definition: &QualifiedName,
-        arguments: &[TypeRef],
+        arguments: &[GenericArgument],
     ) -> ValueType {
         let SemanticNameResolution::Symbol(definition) =
             resolve_semantic_name(&self.symbols, &self.modules, scope, definition)
@@ -231,7 +307,7 @@ impl Analyzer {
         };
         let arguments: Vec<_> = arguments
             .iter()
-            .map(|ty| self.value_type_from_type_ref(scope, ty))
+            .map(|arg| BoundArgument::Type(self.value_type_from_type_ref(scope, &arg.ty)))
             .collect();
         self.generics
             .instance(definition, &arguments)
@@ -243,7 +319,7 @@ impl Analyzer {
         &mut self,
         scope: ScopeId,
         definition: &QualifiedName,
-        arguments: &[TypeRef],
+        arguments: &[GenericArgument],
         span: Span,
     ) -> ValueType {
         if !self.options.algebraic_types.generic_types {
@@ -277,8 +353,8 @@ impl Analyzer {
         }
         let mut types = Vec::new();
         for argument in arguments {
-            self.validate_type_ref(scope, argument, span);
-            let ty = self.value_type_from_type_ref(scope, argument);
+            self.validate_type_ref(scope, &argument.ty, argument.span);
+            let ty = self.value_type_from_type_ref(scope, &argument.ty);
             if ty.is_error() {
                 return ty;
             }
@@ -286,19 +362,26 @@ impl Analyzer {
                 return ValueType::error();
             }
             if self.value_storage_width(&ty).is_none()
-                || matches!(&argument.base, TypeBase::Named(name) if is_string_type_name(name))
+                || matches!(&argument.ty.base, TypeBase::Named(name) if is_string_type_name(name))
             {
                 self.diagnostics.push(Diagnostic::new(span, "generic type arguments must be complete value types, not ARRAY/STRING storage or routines"));
                 return ValueType::error();
             }
-            types.push(ty);
+            types.push(BoundArgument::Type(ty));
         }
-        if let Some(id) = self.generics.instance(definition_id, &types) {
+        let Some(key) = InstanceKey::new(definition_id, &types) else {
+            return ValueType::error();
+        };
+        if let Some(index) = self.generics.by_key.get(&key) {
+            let id = self.generics.instances[*index].owner;
             return ValueType::aggregate(self.symbols.symbols[id.0].aggregate_identity(id));
         }
-        let weight = types
-            .iter()
-            .fold(1usize, |w, ty| w.saturating_add(self.generics.weight(ty)));
+        let weight = types.iter().fold(1usize, |w, ty| {
+            w.saturating_add(match ty {
+                BoundArgument::Type(t) => self.generics.weight(t),
+                BoundArgument::Constant(_) => 1,
+            })
+        });
         if self.generics.active.iter().any(|i| {
             let previous = &self.generics.instances[*i];
             previous.definition == definition_id && weight > previous.weight
@@ -329,7 +412,10 @@ impl Analyzer {
             source.qualified_name,
             types
                 .iter()
-                .map(argument_name)
+                .map(|arg| match arg {
+                    BoundArgument::Type(t) => argument_name(t),
+                    BoundArgument::Constant(c) => c.bits.to_string(),
+                })
                 .collect::<Vec<_>>()
                 .join(",")
         );
@@ -350,9 +436,12 @@ impl Analyzer {
         let value = ValueType::aggregate(self.symbols.symbols[owner.0].aggregate_identity(owner));
         self.symbols.symbols[owner.0].ty = Some(value.clone());
         for (parameter, ty) in template.declaration.parameters.iter().zip(&types) {
+            let BoundArgument::Type(ty) = ty else {
+                unreachable!()
+            };
             match self.symbols.declare(
                 instance_scope,
-                parameter.clone(),
+                parameter.name.clone(),
                 SymbolClass::Type,
                 Some(ty.clone()),
                 span,
@@ -370,6 +459,8 @@ impl Analyzer {
         }
         // Publish the placeholder before resolving any field, including pointer
         // pointees. Regular recursive and mutually recursive instances share it.
+        self.generics.by_key.insert(key, index);
+        self.generics.by_owner.insert(owner, index);
         self.generics.instances.push(GenericTypeInstance {
             definition: definition_id,
             arguments: types,

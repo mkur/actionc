@@ -283,8 +283,20 @@ pub struct DeclEntry {
 pub struct TypeDecl {
     pub visibility: Visibility,
     pub name: String,
-    pub parameters: Vec<String>,
+    pub parameters: Vec<GenericParameter>,
     pub definition: TypeDefinition,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenericParameter {
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenericArgument {
+    pub ty: TypeRef,
     pub span: Span,
 }
 
@@ -345,7 +357,7 @@ pub enum TypeBase {
     /// identifier spelling.
     NativeReal,
     Named(QualifiedName),
-    Applied { definition: QualifiedName, arguments: Vec<TypeRef> },
+    Applied { definition: QualifiedName, arguments: Vec<GenericArgument> },
     Callable(Box<CallableTypeRef>),
 }
 
@@ -478,7 +490,7 @@ pub enum RoutineKind {
     Func { return_type: Box<TypeRef> },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FundType {
     Byte,
     Card,
