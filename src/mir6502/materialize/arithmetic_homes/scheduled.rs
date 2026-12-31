@@ -82,6 +82,7 @@ pub(in crate::mir6502) struct Plan {
 
 struct Choice {
     binary: MirOp,
+    second: Option<Box<MirOp>>,
     bytes: [bool; 2],
     earlier: usize,
     selection: runtime::MirRuntimeBinarySelection,
@@ -144,13 +145,13 @@ impl Plan {
 
     // A rewritten producer or a different prefix of link requests invalidates
     // a decision. Fall through to the normal selector and compare the ABI.
-    pub fn selection(
+    fn choice(
         &self,
         block: MirBlockId,
         op: &MirOp,
         widths: &BTreeMap<MirTempId, MirWidth>,
         linked: &[MirRuntimeHelper],
-    ) -> Option<runtime::MirRuntimeBinarySelection> {
+    ) -> Option<&Choice> {
         let MirOp::Binary {
             dst: MirDef::VTemp(temp),
             left,
@@ -165,7 +166,40 @@ impl Plan {
             && choice.bytes == [left, right].map(|v| runtime::value_is_known_byte(v, widths))
             && (!crate::mir6502::runtime::is_division(choice.selection.helper)
                 || self.linked[..choice.earlier] == *linked))
-            .then_some(choice.selection)
+            .then_some(choice)
+    }
+
+    pub fn selection(
+        &self,
+        block: MirBlockId,
+        op: &MirOp,
+        widths: &BTreeMap<MirTempId, MirWidth>,
+        linked: &[MirRuntimeHelper],
+    ) -> Option<runtime::MirRuntimeBinarySelection> {
+        let c = self.choice(block, op, widths, linked)?;
+        c.second.is_none().then_some(c.selection)
+    }
+
+    pub(in crate::mir6502::materialize) fn fused(
+        &self,
+        block: MirBlockId,
+        ops: &[MirOp],
+        widths: &BTreeMap<MirTempId, MirWidth>,
+        linked: &[MirRuntimeHelper],
+    ) -> Option<MirRuntimeHelper> {
+        let [
+            first @ MirOp::Binary {
+                op: MirBinaryOp::Div | MirBinaryOp::UDiv | MirBinaryOp::Mod | MirBinaryOp::UMod,
+                ..
+            },
+            second,
+            ..,
+        ] = ops
+        else {
+            return None;
+        };
+        let c = self.choice(block, first, widths, linked)?;
+        (c.second.as_deref() == Some(second)).then_some(c.selection.helper)
     }
 
     /// Binary expansion writes fixed bytes first and A/X last. Check the
@@ -220,6 +254,47 @@ impl Plan {
         self.sites.get(&site)?.as_ref()
     }
 
+    fn remember(
+        &mut self,
+        site: MirSite,
+        op: MirOp,
+        second: Option<Box<MirOp>>,
+        selection: runtime::MirRuntimeBinarySelection,
+        widths: &BTreeMap<MirTempId, MirWidth>,
+        earlier: usize,
+    ) -> Option<()> {
+        let MirSite::Op { block, .. } = site else {
+            unreachable!()
+        };
+        let MirOp::Binary {
+            dst: MirDef::VTemp(id),
+            left,
+            right,
+            ..
+        } = &op
+        else {
+            return None;
+        };
+        let bytes = [left, right].map(|v| runtime::value_is_known_byte(v, widths));
+        if self
+            .choices
+            .insert(
+                (block, *id),
+                Choice {
+                    binary: op,
+                    second,
+                    bytes,
+                    earlier: earlier,
+                    selection,
+                },
+            )
+            .is_some()
+        {
+            return None;
+        }
+        Some(())
+    }
+
     pub fn collect(p: &MirProgram, r: &MirRoutine, cfg: &Mir6502Config) -> Option<Self> {
         if !cfg.select_runtime_helpers || !r.blocks.iter().flat_map(|b| &b.ops).any(relevant) {
             return None;
@@ -231,10 +306,20 @@ impl Plan {
             matches!(
                 op,
                 MirOp::Binary {
-                    op: MirBinaryOp::UDiv | MirBinaryOp::UMod | MirBinaryOp::Mul,
+                    op: MirBinaryOp::UDiv | MirBinaryOp::UMod,
+                    width: MirWidth::Word,
                     ..
                 }
-            )
+            ) || (cfg.enable_widened_byte_products
+                && cfg.enable_peepholes
+                && cfg.select_widening_byte_multiply
+                && matches!(
+                    op,
+                    MirOp::Binary {
+                        op: MirBinaryOp::Mul,
+                        ..
+                    }
+                ))
         }) {
             projected = r.clone();
             runtime::expose_zero_extended_binary_inputs(&mut projected, cfg);
@@ -326,12 +411,25 @@ impl Plan {
                     && binary == *op
                     && b.ops.get(i + 1).is_some_and(relevant)
                     && let Some((helper, _, _)) =
-                        runtime::select_divmod(&b.ops, i, &index, &widths, &linked)
+                        runtime::select_divmod(&b.ops, i, &index, &widths, &linked, None)
                 {
                     plan.sites.insert(
                         site,
                         Some(Call::read(p, &runtime::binary_call(helper, None), false)?),
                     );
+                    let selection = runtime::MirRuntimeBinarySelection {
+                        helper,
+                        input_widths: [*width; 2],
+                        result_width: *width,
+                    };
+                    plan.remember(
+                        site,
+                        binary,
+                        Some(Box::new(b.ops[i + 1].clone())),
+                        selection,
+                        &widths,
+                        linked.len(),
+                    )?;
                     linked.push(helper);
                     skip = true;
                 } else {
@@ -357,34 +455,7 @@ impl Plan {
                 site,
                 Some(Call::read(p, &runtime::binary_call(helper, factor), false)?),
             );
-            let MirSite::Op { block, .. } = site else {
-                unreachable!()
-            };
-            let MirOp::Binary {
-                dst: MirDef::VTemp(id),
-                left,
-                right,
-                ..
-            } = &op
-            else {
-                return None;
-            };
-            let bytes = [left, right].map(|v| runtime::value_is_known_byte(v, &widths));
-            if plan
-                .choices
-                .insert(
-                    (block, *id),
-                    Choice {
-                        binary: op,
-                        bytes,
-                        earlier: linked.len(),
-                        selection,
-                    },
-                )
-                .is_some()
-            {
-                return None;
-            }
+            plan.remember(site, op, None, selection, &widths, linked.len())?;
             linked.push(helper);
         }
         plan.linked = linked;

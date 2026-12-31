@@ -188,7 +188,8 @@ fn divmod_fusion_rejects_effects_rereads_mismatched_inputs_and_carry() {
                 routine,
                 &Mir6502Config::default(),
                 &layout,
-                &mut Vec::new()
+                &mut Vec::new(),
+                None,
             ),
             0
         );
@@ -338,11 +339,11 @@ fn standalone_scheduled_helper_selection() {
             let widths = collect_routine_temp_widths(r);
             let uses = crate::mir6502::analysis::use_def::MirTempUseDefIndex::from_routine(r);
             let ops = &r.blocks[0].ops;
-            let (kind, quotient, remainder) = runtime::select_divmod(ops, 2, &uses, &widths, &[]).unwrap();
+            let (kind, quotient, remainder) = runtime::select_divmod(ops, 2, &uses, &widths, &[], None).unwrap();
             assert_eq!(kind, if signed { MirRuntimeHelper::DivMod } else { MirRuntimeHelper::UDivMod });
             assert_eq!(quotient, MirDef::VTemp(MirTempId(2)));
             assert_eq!(remainder, MirDef::VTemp(MirTempId(3)));
-            assert!(runtime::select_divmod(ops, 3, &uses, &widths, &[]).is_none());
+            assert!(runtime::select_divmod(ops, 3, &uses, &widths, &[], None).is_none());
         }
     }
     let cfg = Mir6502Config { select_widening_byte_multiply: true, ..Mir6502Config::optimized() };
@@ -375,6 +376,13 @@ fn standalone_callee_first_fused_result_lanes() {
             let plan = Plan::collect(&input, &input.routines[0], &cfg).unwrap();
             let call = plan.call(site(2)).unwrap();
             assert_eq!(call.results, [0x86, 0x87].into());
+            let pair = &input.routines[0].blocks[0].ops[2..4];
+            let widths = collect_routine_temp_widths(&input.routines[0]);
+            let kind = if signed { MirRuntimeHelper::DivMod } else { MirRuntimeHelper::UDivMod };
+            assert_eq!(plan.fused(block, pair, &widths, &[]), Some(kind));
+            assert_eq!(plan.fused(block, pair, &widths, &[kind]), None);
+            assert_eq!(plan.fused(block, &pair[..1], &widths, &[]), None);
+            assert!(plan.selection(block, &pair[0], &widths, &[]).is_none());
             assert!(plan.covers(site(3)) && plan.call(site(3)).is_none());
             let mut image = crate::mir6502::materialize_program_with_origin_and_runtime(
                 input.clone(), &cfg, 0x3000, crate::runtime::Runtime::Standalone,

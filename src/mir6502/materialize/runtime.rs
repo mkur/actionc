@@ -197,6 +197,7 @@ pub(super) fn select_divmod(
     use_def: &MirTempUseDefIndex,
     widths: &BTreeMap<MirTempId, MirWidth>,
     helpers: &[MirRuntimeHelper],
+    planned: Option<MirRuntimeHelper>,
 ) -> Option<(MirRuntimeHelper, MirDef, MirDef)> {
     let captured = |value: &MirValue| single_captured_value(value, use_def);
     let pair = match (ops.get(index), ops.get(index + 1)) {
@@ -251,18 +252,22 @@ pub(super) fn select_divmod(
         } else {
             MirRuntimeHelper::UDivMod
         };
-        let pair_selection = MirRuntimeBinarySelection {
-            helper,
-            input_widths: [width; 2],
-            result_width: width,
+        // A plan covers pricing only. Always recheck adjacency, captured
+        // values, definitions and carry after the prefix transformations.
+        let profitable = || {
+            let pair_selection = MirRuntimeBinarySelection {
+                helper,
+                input_widths: [width; 2],
+                result_width: width,
+            };
+            let first =
+                helper_for_typed_binary(a, width, &left, &right, widths, false, true, helpers).unwrap();
+            let second =
+                helper_for_typed_binary(b, width, &left, &right, widths, false, true, helpers).unwrap();
+            division_selection_cost(pair_selection, helpers) + 8
+                < division_selection_cost(first, helpers) + division_selection_cost(second, helpers)
         };
-        let first =
-            helper_for_typed_binary(a, width, &left, &right, widths, false, true, helpers).unwrap();
-        let second =
-            helper_for_typed_binary(b, width, &left, &right, widths, false, true, helpers).unwrap();
-        if division_selection_cost(pair_selection, helpers) + 8
-            < division_selection_cost(first, helpers) + division_selection_cost(second, helpers)
-        {
+        if planned == Some(helper) || profitable() {
             let (q, r) = if matches!(a, MirBinaryOp::Div | MirBinaryOp::UDiv) {
                 (ad, bd)
             } else {
@@ -282,6 +287,7 @@ pub(super) fn fuse_adjacent_divmod(
     config: &crate::mir6502::Mir6502Config,
     layout: &MaterializeLayout,
     helpers: &mut Vec<MirRuntimeHelper>,
+    plan: Option<&super::arithmetic_homes::scheduled::Plan>,
 ) -> usize {
     if !config.select_runtime_helpers || !config.enable_peepholes {
         return 0;
@@ -293,7 +299,8 @@ pub(super) fn fuse_adjacent_divmod(
         let ops = std::mem::take(&mut block.ops);
         let mut index = 0;
         while index < ops.len() {
-            if let Some((helper, q, r)) = select_divmod(&ops, index, &use_def, &widths, helpers) {
+            let planned = plan.and_then(|p| p.fused(block.id, &ops[index..], &widths, helpers));
+            if let Some((helper, q, r)) = select_divmod(&ops, index, &use_def, &widths, helpers, planned) {
                 let MirOp::Binary { left, right, width, .. } = ops[index].clone() else { unreachable!() };
                 materialize_runtime_helper_binary(
                     helper,

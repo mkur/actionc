@@ -16,7 +16,7 @@ pub(super) fn compile(
     let mut helpers = Vec::new();
     trace.work("routines_lowered");
     trial.lower(routine, layout, config, boolean_inputs, peephole_stats)?;
-    let divmod_pairs = runtime::fuse_adjacent_divmod(routine, config, layout, &mut helpers);
+    let divmod_pairs = runtime::fuse_adjacent_divmod(routine, config, layout, &mut helpers, plan);
     peephole_stats.record_many(routine.id, "shared-divmod-selected", divmod_pairs);
     run_prehome_selection_group(routine, config, layout, &mut helpers, peephole_stats)?;
     expand_compute_address_values(routine)?;
@@ -35,7 +35,9 @@ pub(super) fn compile(
             Some(&routine_temp_widths),
             plan,
         );
-        if plan.is_some_and(|p| !p.staged(&block.ops)) {
+        if (routine.frame.parameter_homes.is_some() || routine.frame.local_homes.is_some())
+            && plan.is_some_and(|p| !p.staged(&block.ops))
+        {
             return Err(vec![MirDiagnostic::routine(&routine.name, "unexpected helper staging")]);
         }
         block.ops = normalize_synthetic_byte_storage_high_ops(

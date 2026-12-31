@@ -103,7 +103,7 @@ pub(in crate::mir6502) fn plan(
         None => retained.clone(),
     };
     runtime::expose_zero_extended_binary_inputs(&mut routine, config);
-    runtime::fuse_adjacent_divmod(&mut routine, config, layout, &mut linked);
+    runtime::fuse_adjacent_divmod(&mut routine, config, layout, &mut linked, None);
     let widths = collect_routine_temp_widths(&routine);
     for block in &mut routine.blocks {
         let mut ops = Vec::with_capacity(block.ops.len());

@@ -490,13 +490,14 @@ pub(super) fn walk(
             let index=indices.as_ref().unwrap()[&id];
             trace.count("callee_first_bindings",1);
             let frame = &s.program.routines[index].frame;
-            let plan = arithmetic(id).filter(|_| frame.parameter_homes.is_some() || frame.local_homes.is_some());
+            let installed = frame.parameter_homes.is_some() || frame.local_homes.is_some();
+            let plan = arithmetic(id);
             (s.compile)(s.program,index,plan)?;
-            let matches = arithmetic(id).is_some_and(|p| p.matches(s.program, &s.program.routines[index], false));
+            let matches = plan.is_some_and(|p| p.matches(s.program, &s.program.routines[index], false));
             if matches {
                 arithmetic(id).unwrap().count(trace);
                 s.published.exits.pending.entry(id).or_default().arithmetic = true;
-            } else if plan.is_some() {
+            } else if installed && plan.is_some() {
                 return Err(vec![MirDiagnostic::routine(&s.program.routines[index].name,
                     "lowered arithmetic differs from storage plan")]);
             }
