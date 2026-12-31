@@ -1,6 +1,6 @@
 # Implementation plan for MIR6502 storage before zero-page allocation
 
-31 December 2026 · Proposed implementation · Modern Atari 6502 · Standalone `-O2`
+31 December 2026 · Slices 1–5 complete · Modern Atari 6502 · Standalone `-O2`
 · [Design](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
 · [Callee-first implementation](MIR6502_CALLEE_FIRST_COMPILATION_IMPLEMENTATION_PLAN.md#outcome-of-slice-12)
 · [Baseline measurements](benchmarks/6502-callee-first/README.md#standalone-qualification)
@@ -55,11 +55,11 @@ Require scheduled visits and zero recovery in the experimental run.
 ### 2. Share the capture decision with prologue generation
 
 Factor the read-only choice of no capture, direct stores or wide
-capture out of [prologue construction](../src/mir6502/materialize/abi.rs#L55-L86).
+capture out of [prologue construction](../src/mir6502/materialize/abi.rs#L55-L90).
 For a wide entry, derive the first parameter, byte count and ordered
 input-to-destination mapping from the [typed ABI](../src/mir6502/abi.rs#L67-L111).
 Use parameter IDs and offsets until the allocator chooses addresses.
-Reuse [canonical capture checks](../src/mir6502/runtime_contracts.rs#L196-L254)
+Reuse [canonical capture checks](../src/mir6502/runtime_contracts.rs#L196-L284)
 and the generic helper's scratch description. Keep current-binding
 validation in the resolved query.
 
@@ -99,9 +99,9 @@ new preservation guarantee to a caller while resolution is pending.
 
 ### 4. Admit and allocate a complete generic capture
 
-Pass the same decision to [request collection](../src/mir6502/parameter_homes/inventory.rs#L91-L107)
-and [candidate admission](../src/mir6502/parameter_homes/cross_call.rs#L139-L148).
-Limit the new evidence to the [capture extent check](../src/mir6502/parameter_homes/admission.rs#L54-L62)
+Pass the same decision to [request collection](../src/mir6502/parameter_homes/inventory.rs#L93-L111)
+and [candidate admission](../src/mir6502/parameter_homes/cross_call.rs#L139-L149).
+Limit the new evidence to the [capture extent check](../src/mir6502/parameter_homes/admission.rs#L55-L72)
 on the scheduled path. Preserve the resolved-entry requirement elsewhere.
 
 Use the [existing contiguous allocator](../src/mir6502/parameter_homes/zero_page.rs#L146-L178)
@@ -110,14 +110,14 @@ scratch bytes from conflicting locals. Include unused parameters in the
 copy and apply the existing exposure, reservation and per-call lifetime
 checks. If no complete run fits, leave all parameters in ordinary
 storage and consider eligible locals independently. Keep [outgoing
-staging](../src/mir6502/parameter_homes/cross_call.rs#L282-L291) and
+staging](../src/mir6502/parameter_homes/cross_call.rs#L284-L293) and
 [unresolved callees](../src/mir6502/parameter_homes/calls.rs#L461-L486)
 conservative.
 
 **Check** an exact fit, a 17-byte frame, a fragmented pool, an exposed parameter,
 a nested call clobber and a scratch collision. Add standalone cases
 using the [frame boundary examples](../tests/mir6502_parameter_homes.rs#L359-L395)
-and [descriptor checks](../tools/vm-runtime-tests/tests/cross_call_homes.rs#L407-L438).
+and [descriptor checks](../tools/vm-runtime-tests/tests/cross_call_homes.rs#L407-L447).
 Exercise both a safe placement and a forced ordinary frame. Check
 argument values, stack balance, guard bytes and the return past the
 descriptor. Run both standalone reverse-copy tests with the private
@@ -127,7 +127,7 @@ build, including overlap, empty input, write order and returned pointers.
 
 Pin the slice 4 compiler as the capture-only build. Run the three
 applications with unchanged structural decisions. Check every changed
-frame against [fresh lowering at identical bindings](../src/mir6502/parameter_homes/initial.rs#L218-L239).
+frame against [fresh lowering at identical bindings](../src/mir6502/parameter_homes/initial.rs#L220-L241).
 Include practice via [the three application inputs](../src/mir6502/selection/fixed/workload.rs#L294-L326).
 Inspect `Range` with the generic helper in both listings. Count the
 pointer copies, absolute accesses and long branches. Record the
@@ -141,6 +141,20 @@ remains. If placement still fails, report the next blocking call,
 reservation or check. Resolve defects in this slice before combining
 the changes. Keep any unrelated blocker visible and assess branch
 conditions independently.
+
+### Capture placement results
+
+The [capture-only measurements](benchmarks/6502-sargs-placement/README.md)
+compare `55ed70d6` with both selectors at `a33860a2`. The original
+`CopyBytes.src` check passes. TN's `Range` returns to 122 bytes and its
+five-byte frame moves to `$EA–$EE`. Practice recovers a frame and four
+locals in `ARTWORK.Letter`. Full Mr. Robot has the same image as the
+callee-first control. All three agree with fresh lowering at the
+installed bindings, with one scheduled visit per retained routine
+and no recovery in the measured builds.
+
+The experiment stops here. Slices 6–9 remain open. The release selector
+and helper specialization policy are unchanged.
 
 ## Milestone 3. Account for branch conditions
 

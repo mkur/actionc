@@ -1,6 +1,6 @@
 # MIR6502 storage requirements before zero-page allocation
 
-31 December 2026 · Proposal · Modern Atari 6502 · Standalone `-O2`
+31 December 2026 · Private SArgs implementation and branch proposal · Modern Atari 6502 · Standalone `-O2`
 · [Implementation plan](MIR6502_BRANCH_CONDITION_STORAGE_IMPLEMENTATION_PLAN.md)
 · [Procedure compilation](MIR6502_PROCEDURE_COMPILATION_DESIGN.md#what-a-procedure-publishes)
 · [Callee-first measurements](benchmarks/6502-callee-first/README.md#standalone-qualification)
@@ -14,23 +14,24 @@ can use these facts at two points.
 | Place a routine's own parameters | Its ABI specifies which bytes a generic `SArgs` entry will copy. | Find one contiguous destination for the whole frame. |
 | Place a caller's variables | A branch can consume a comparison through the 6502 status flags. | Exclude the Boolean store when the result can stay in flags. |
 
-Start with [`SArgs` capture](#sargs-capture). Its layout follows directly
-from the typed frame. Measure it independently before adding
-[branch conditions](#branch-conditions). Both experiments use the private
-`callee-first` path. Keep the release default, shared zero-page (ZP)
-pool, allocation order, ABI and NIR unchanged.
+The private `callee-first` path implements [`SArgs` capture](#sargs-capture).
+The [standalone measurements](benchmarks/6502-sargs-placement/README.md)
+isolate this change. [Branch conditions](#branch-conditions) remain a
+proposal. Capture planning preserves the zero-page (ZP) pool,
+allocation order, ABI and NIR.
 
 ## SArgs capture
 
 ### Why the callee grows
 
+At the [callee-first baseline](benchmarks/6502-callee-first/README.md),
 TN's [`Range`](../samples/tn/modern/LIB.ACT#L779-L796) takes five
-argument bytes. Release and `callee-first` both call the same generic
+argument bytes. Release and the baseline both call the same generic
 helper. Its descriptor gives a destination address and the last byte
 index, four in this case. The [copy routine](../src/capture6502.rs)
 places the incoming bytes at consecutive offsets from that address.
 
-| Parameter | Incoming bytes in ABI order | Release | Callee-first |
+| Parameter | Incoming bytes in ABI order | Release | Callee-first baseline |
 |---|---|---|---|
 | `s` | A, X | `$EA–$EB` | `$2F44–$2F45` |
 | `max` | Y | `$EC` | `$2F46` |
@@ -40,12 +41,13 @@ With the frame in ordinary memory, the 6502 must use a ZP copy of
 each pointer for indirect addressing. Four copies to `$AC–$AD` add
 40 bytes. An absolute comparison adds one byte and a branch that now
 needs a jump adds three. [`Range` grows from 122 to 166 bytes](benchmarks/6502-callee-first/ranges.csv).
-Measure the actual saving after placement. Other routines compete for
-the same ZP bytes and a different layout can change branch distances.
+The [planned capture](benchmarks/6502-sargs-placement/listings.csv)
+restores all 44 bytes. The XEX also loses the five bytes of ordinary
+frame storage.
 
-The [admission check](../src/mir6502/parameter_homes/admission.rs#L54-L62)
-expects a validated `SArgsCapture` at entry for frames wider than four
-bytes. The [scheduled walk](../src/mir6502/parameter_homes/cross_call.rs#L462-L483)
+The original [admission check](../src/mir6502/parameter_homes/admission.rs#L55-L72)
+expected a validated `SArgsCapture` at entry for frames wider than four
+bytes. The [scheduled walk](../src/mir6502/parameter_homes/cross_call.rs#L464-L485)
 chooses the frame before [generating that entry](../src/mir6502/materialize/bottom_up.rs#L29-L45).
 Even then, the helper declaration can remain [deferred](../src/mir6502/materialize/runtime.rs#L16-L36)
 until runtime resolution. Requiring a resolved capture during placement
@@ -53,10 +55,10 @@ rules out the very frames that need it.
 
 ### Plan the destination before generating the prologue
 
-Share one read-only decision with the [ABI prologue builder](../src/mir6502/materialize/abi.rs#L55-L86).
+Share one read-only decision with the [ABI prologue builder](../src/mir6502/materialize/abi.rs#L55-L90).
 Derive it from the routine's [typed signature and ordered parameter slots](../src/mir6502/abi.rs#L67-L111).
-Use it in both [request collection](../src/mir6502/parameter_homes/inventory.rs#L91-L107)
-and [candidate admission](../src/mir6502/parameter_homes/cross_call.rs#L139-L148).
+Use it in both [request collection](../src/mir6502/parameter_homes/inventory.rs#L93-L111)
+and [candidate admission](../src/mir6502/parameter_homes/cross_call.rs#L139-L149).
 Keep the existing rules for entries that skip capture and for direct
 stores of up to four bytes.
 
@@ -65,7 +67,7 @@ For a wide entry, require the compiler-owned standalone
 request only when the compiler controls the eventual binding. A custom
 target, inconsistent declaration or unknown implementation gives no
 early permission. Share the structural checks and byte mapping with the
-[capture contract](../src/mir6502/runtime_contracts.rs#L196-L254).
+[capture contract](../src/mir6502/runtime_contracts.rs#L196-L284).
 Keep the check for a current binding in the resolved contract.
 
 1. Determine the first parameter, total byte count and ordered mapping
@@ -91,7 +93,7 @@ Keep the check for a current binding in the resolved contract.
 Generate the prologue once using the chosen frame. Check for one
 canonical entry capture with the expected first parameter, count,
 effects and [contiguous layout](../src/mir6502/ir.rs#L566-L585).
-After helper resolution, independently derive the actual inputs,
+After helper resolution, [independently check](../src/mir6502/parameter_homes/initial/capture.rs) the actual inputs,
 destination bytes and scratch from `sargs_capture`. Compare those
 bytes with the plan and repeat the [physical lifetime checks](../src/mir6502/parameter_homes/lifetimes.rs#L40-L54).
 A missing or stale binding cannot validate the placement.
@@ -266,7 +268,7 @@ workloads as a failure of the proposed rule.
 - **Check the caller.** Use a reduced live value across a direct call.
   Show that a safe ZP placement survives and that a real clobber in the
   callee, argument setup or a late rewrite invalidates it. Preserve
-  [independent lowering with identical bindings](../src/mir6502/parameter_homes/initial.rs#L218-L239),
+  [independent lowering with identical bindings](../src/mir6502/parameter_homes/initial.rs#L220-L241),
   including `PLAY.Contact` and `ARTWORK.Player`.
 - Inspect both calls in `TakeItem` and its [four-enemy practice cost](benchmarks/6502-callee-first/README.md#execution).
   Count newly answered queries, subsequent blockers and final placements.

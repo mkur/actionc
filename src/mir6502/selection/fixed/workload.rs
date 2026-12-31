@@ -550,7 +550,7 @@ fn standalone_callee_first_fixed_inputs() {
 #[test]
 #[ignore = "uses both standalone applications and original packed graphics"]
 fn standalone_callee_first_fixed_workloads() {
-    applications(|name, input, cfg, origin| {
+    application_inputs(true, |name, input, cfg, origin| {
         eprintln!("checking {name}");
         ordered_replay(input, cfg, origin, true);
     });

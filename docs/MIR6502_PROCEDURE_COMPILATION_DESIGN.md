@@ -22,10 +22,10 @@ The compiler still sees the entire program.
 ## Current boundary and default
 
 The [callee-first qualification](benchmarks/6502-callee-first/README.md#standalone-qualification)
-keeps the scheduled path private. The allocator sees wide parameter
-frames before their entry copies exist and some comparisons before
-their branches select flags. The [storage proposal](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
-addresses both decisions without moving instruction selection earlier.
+keeps the scheduled path private. The allocator now uses the typed
+ABI to [place complete SArgs frames](benchmarks/6502-sargs-placement/README.md)
+before their entry copies exist. The [branch condition proposal](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#branch-conditions)
+would also identify comparisons whose branches can consume flags directly.
 Final verification checks the installed bindings independently of the
 published facts.
 

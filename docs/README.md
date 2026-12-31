@@ -308,10 +308,10 @@ crowding the active reference set.
     with one-build measurements for Strict and Estimated, code quality
     checks and the decision to keep the established search.
   - [Storage requirements before zero-page allocation](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md)
-    proposes how to place wide `SArgs` frames and recognize branch conditions
-    that need no result byte in the [callee-first experiment](benchmarks/6502-callee-first/README.md).
-    The [implementation plan](MIR6502_BRANCH_CONDITION_STORAGE_IMPLEMENTATION_PLAN.md)
-    measures capture placement separately before combining both changes.
+    explains wide `SArgs` frames in the [callee-first experiment](benchmarks/6502-callee-first/README.md).
+    The [standalone measurements](benchmarks/6502-sargs-placement/README.md)
+    cover capture placement alone. The [implementation plan](MIR6502_BRANCH_CONDITION_STORAGE_IMPLEMENTATION_PLAN.md)
+    also covers the proposed treatment of branch conditions.
   - [Incremental callee analysis](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md#implementation-status)
     and [standalone measurements](benchmarks/6502-incremental-callee-analysis/README.md)
     for shared winners, changed callers, Fixed replay and the decision
