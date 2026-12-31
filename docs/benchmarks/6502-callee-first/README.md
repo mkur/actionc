@@ -58,3 +58,24 @@ export ACTIONC_CALLEE_STUDY="$PWD/build/callee/cases"
 cargo test --lib standalone_compiled_callee_ -- --include-ignored --nocapture
 cargo test --manifest-path tools/vm-runtime-tests/Cargo.toml --test callee_first standalone_single_caller_placement -- --ignored --nocapture
 ```
+
+## Named placements
+
+Revision `f092dae2` assigns each caller using the already compiled
+callees. All three applications pass the standalone VM checks. Each
+has one program scan, one lowering per routine (97, 101 and 99), one
+layout solve, one encoding and no recovery.
+
+| Standalone `-O2` | `order` XEX | Named XEX | Selected cycles, `order` → named |
+|---|---:|---:|---|
+| TN | 9,590 | 9,393 | Large copy 235,837 → 235,763 |
+| Full game | 25,489 | 25,351 | Play 3,849 → 3,819 |
+| Practice | 16,014 | 15,876 | Four-actor play 231,786 → 230,393 |
+
+The global tail still makes block-local spill decisions after the
+caller is bound. For example, `TileAt` uses `$E0–$E1` there and
+`MoveEnemy` must keep its values elsewhere. Reserve the lowest free
+lanes up to the number of uncolored spills. The physical checks still
+apply. A reviewed buffer write that depends on a staged temporary can
+also lose its destination proof. Leave that caller value in ordinary
+storage when the required evidence depends on staging.

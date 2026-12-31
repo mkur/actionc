@@ -313,3 +313,99 @@ fn check_conflicts(actual: &MirProgram, caller: RoutineId, callee: &str, origin:
         assert!(!check(&p).is_empty(), "missed clobber, staging={staging}");
     }
 }
+
+#[test]
+fn standalone_callee_first_nested_siblings() {
+    // All four ABI prefix bytes are fixed. The first free pair is E0/E1.
+    let n = mir::selection::transaction_tests::source(
+        "BYTE a0=$a0,a1=$a1,a2=$a2,a3=$a3,src=$680,out=$681
+         PROC PlotPair(BYTE a,b) out=a+b RETURN
+         PROC Draw(BYTE saved) PlotPair(2,3) out=saved RETURN
+         PROC Update(BYTE x) out=x+1 RETURN
+         PROC Caller(BYTE across) BYTE later
+            Draw(5) later=src Update(9) out=across+later RETURN
+         PROC Main() Caller(src) RETURN",
+    );
+    let mut t = ordered(Trace::disabled(), Some(Capture::default()));
+    t.callee_first = true;
+    mir::run_request(
+        &n,
+        0x3000,
+        &Mir6502Config::optimized(),
+        crate::runtime::Runtime::Standalone,
+        &t,
+    )
+    .unwrap();
+    let tx = t.transaction.as_ref().unwrap();
+    let p = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+    let slots = |name: &str| {
+        p.routines
+            .iter()
+            .find(|r| r.name == name)
+            .unwrap()
+            .frame
+            .resident_bytes()
+            .into_iter()
+            .map(|(_, slot)| slot.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(slots("PlotPair"), [0xe0, 0xe1]);
+    assert_eq!(slots("Draw"), [0xe2]);
+    assert_eq!(slots("Update"), [0xe0]);
+    assert_eq!(slots("Caller"), [0xe3, 0xe1]);
+}
+
+#[test]
+fn standalone_callee_first_wide_setup_and_unknown_destination() {
+    let n = mir::selection::transaction_tests::source(
+        "BYTE src=$680,out=$681 BYTE POINTER ptr=$690
+         PROC Four(BYTE a,b,c,d) out=a+b+c+d RETURN
+         PROC PokeValue(BYTE POINTER toCell) toCell^=4 RETURN
+         PROC WideCall(BYTE saved) Four(1,2,3,4) out=saved RETURN
+         PROC UnknownCall(BYTE saved BYTE POINTER destination) PokeValue(destination) out=saved RETURN
+         PROC Main() WideCall(src) UnknownCall(src,ptr) RETURN",
+    );
+    let mut t = ordered(Trace::disabled(), Some(Capture::default()));
+    t.callee_first = true;
+    mir::run_request(
+        &n,
+        0x3000,
+        &Mir6502Config::optimized(),
+        crate::runtime::Runtime::Standalone,
+        &t,
+    )
+    .unwrap();
+    let tx = t.transaction.as_ref().unwrap();
+    let p = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+    let bytes = |name: &str| {
+        p.routines
+            .iter()
+            .find(|r| r.name == name)
+            .unwrap()
+            .frame
+            .resident_bytes()
+    };
+    assert!(
+        bytes("WideCall")
+            .iter()
+            .all(|(_, slot)| !(0xa0..=0xa3).contains(&slot.0))
+    );
+    let saved = p
+        .routines
+        .iter()
+        .find(|r| r.name == "UnknownCall")
+        .unwrap()
+        .frame
+        .params[0]
+        .base
+        .clone();
+    let MirStorageBase::Param(id) = saved else {
+        panic!("missing saved byte")
+    };
+    assert!(
+        bytes("UnknownCall")
+            .iter()
+            .all(|(m, _)| !matches!(m,MirMem::Param{id:other,..} if id==*other))
+    );
+    assert!(!bytes("WideCall").is_empty());
+}

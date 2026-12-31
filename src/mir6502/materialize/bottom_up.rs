@@ -8,23 +8,6 @@ use super::super::{
 };
 use super::*;
 
-#[cfg(test)]
-fn schedule(program: &MirProgram) -> Vec<usize> {
-    let calls = Calls::collect(program);
-    let indices: BTreeMap<_, _> = program
-        .routines
-        .iter()
-        .enumerate()
-        .map(|(i, r)| (r.id, i))
-        .collect();
-    calls
-        .components
-        .iter()
-        .flatten()
-        .map(|id| indices[id])
-        .collect()
-}
-
 pub(super) fn lower(
     program: &mut MirProgram,
     config: &Mir6502Config,
@@ -108,9 +91,10 @@ fn standalone_callee_first_diamond_and_isolated() {
     );
     let mut p = lower_program(&n).unwrap();
     let ids = |p: &MirProgram| {
-        schedule(p)
+        Calls::collect(p)
+            .components
             .into_iter()
-            .map(|i| p.routines[i].id)
+            .flatten()
             .collect::<Vec<_>>()
     };
     let order = ids(&p);
