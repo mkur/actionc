@@ -473,6 +473,8 @@ pub(super) fn walk(
     let indices = scheduled.then(|| input.routines.iter().enumerate()
         .map(|(i,r)|(r.id,i)).collect::<BTreeMap<_,_>>());
     for id in order {
+        let direct = indices.as_ref().is_some_and(|indices|
+            direct::eligible(&addresses, &input.routines[indices[&id]]));
         let choice = match &schedule {
             None => choose(id,batch.as_mut().unwrap(),&mut planned),
             Some(s) => {
@@ -493,6 +495,11 @@ pub(super) fn walk(
             let installed = frame.parameter_homes.is_some() || frame.local_homes.is_some();
             let plan = arithmetic(id);
             (s.compile)(s.program,index,plan)?;
+            if direct && installed && trace.counting() {
+                let r = &s.program.routines[index];
+                let redundant = direct::redundant(r);
+                trace.count("scheduled_direct_candidates", redundant.len());
+            }
             let matches = plan.is_some_and(|p| p.matches(s.program, &s.program.routines[index], false));
             if matches {
                 arithmetic(id).unwrap().count(trace);

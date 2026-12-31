@@ -10,6 +10,7 @@ use std::sync::Arc;
 mod abi_only;
 pub(super) mod unused;
 mod admission;
+mod direct;
 mod lifetimes;
 mod price;
 pub(super) mod pressure;

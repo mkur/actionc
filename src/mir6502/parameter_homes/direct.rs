@@ -1,0 +1,179 @@
+//! A short Action entry can lose its last memory consumer during lowering.
+use super::*;
+use crate::mir6502::{
+    abi,
+    analysis::effects::{
+        MirHomeByte, MirHomeEffects, MirMemoryEffects, classify_op, classify_terminator,
+    },
+};
+use crate::nir::ParamId;
+
+/// Check ownership on the original input, while address observations and
+/// ABI cells are still explicit.
+pub(super) fn eligible(addresses: &ObjectAddressControl<'_>, r: &MirRoutine) -> bool {
+    let f = &r.frame;
+    r.abi == MirRoutineAbi::Action
+        && matches!(f.abi_parameter_bytes(), Some(1..=2))
+        && f.parameter_homes.is_none()
+        && f.parameter_handoff.is_none()
+        && f.shared_fixed_parameter_lanes.is_empty()
+        && !f.contains_source_asm
+        && f.callee_review.is_none()
+        && f.abi_inputs_only_review.is_none()
+        && abi::direct_parameter_frame_matches(r)
+        && f.params.iter().all(|p| eligible_parameter(addresses, r, p))
+}
+
+// A staged argument or a pointer pair can already name the physical
+// lanes. A scan for Param(id) alone would miss those reads.
+fn referenced(r: &MirRoutine, start: MirFixedZpSlot, width: u16) -> bool {
+    let overlaps = |s: MirFixedZpSlot| u16::from(s.0.wrapping_sub(start.0)) < width;
+    let physical = |h: &MirHomeByte| matches!(h, MirHomeByte::FixedZeroPage(s) if overlaps(*s));
+    let touches = |m: &MirMemoryEffects, h: &MirHomeEffects| {
+        h.unknown_reads
+            || h.reads.iter().any(physical)
+            || m.address_references
+                .iter()
+                .any(|base| logical::physical_slot(base, 0).is_some_and(overlaps))
+            || m.direct_reads.iter().any(|range| {
+                (0..range.bytes)
+                    .any(|i| logical::physical_slot(&range.base, i).is_some_and(overlaps))
+            })
+    };
+    r.blocks.iter().any(|block| {
+        block.ops.iter().any(|op| {
+            let e = classify_op(op);
+            touches(&e.memory, &e.homes) || e.addresses.pair_reads.iter().any(physical)
+        }) || {
+            let e = classify_terminator(&block.terminator);
+            touches(&e.memory, &e.homes)
+        }
+    })
+}
+
+pub(super) fn redundant(r: &MirRoutine) -> Vec<ParamId> {
+    let Some(bindings) = &r.frame.parameter_homes else {
+        return vec![];
+    };
+    if r.frame.parameter_handoff.is_some() || !r.frame.shared_fixed_parameter_lanes.is_empty() {
+        return vec![];
+    }
+    let capture = abi::direct_param_capture(r);
+    if capture.is_empty()
+        || !r
+            .blocks
+            .first()
+            .is_some_and(|b| b.ops.starts_with(&capture))
+    {
+        return vec![];
+    }
+    bindings
+        .iter()
+        .filter_map(|b| {
+            let MirParamHome::ZeroPage(start) = b.home else {
+                return None;
+            };
+            let width = r
+                .frame
+                .params
+                .iter()
+                .find(|p| p.base == MirStorageBase::Param(b.param))?
+                .abi_byte_width()?;
+            let stores = capture
+                .iter()
+                .filter(|op| {
+                    matches!(op, MirOp::Store {
+            dst: MirAddr::Direct(MirMem::Param { id, .. }), ..
+        } if *id == b.param)
+                })
+                .count();
+            (stores == usize::from(width)
+                && absent_parameter(r, b.param)
+                && !referenced(r, start, width))
+            .then_some(b.param)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir6502::{lower_program, selection::transaction_tests::source};
+
+    fn input(text: &str) -> MirProgram {
+        lower_program(&source(text)).unwrap()
+    }
+
+    fn captured(text: &str) -> MirRoutine {
+        let p = input(text);
+        let mut r = p.routines[0].clone();
+        assert!(eligible(&ObjectAddressControl::for_home_placement(&p), &r));
+        let bindings = r
+            .frame
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| {
+                let MirStorageBase::Param(param) = slot.base else {
+                    panic!()
+                };
+                MirParamBinding {
+                    param,
+                    home: MirParamHome::ZeroPage(MirFixedZpSlot(0xe0 + i as u8)),
+                }
+            })
+            .collect();
+        install_bindings(&mut r, bindings);
+        let prologue = abi::direct_param_capture(&r);
+        r.blocks[0].ops.splice(..0, prologue);
+        r
+    }
+
+    #[test]
+    fn standalone_direct_capture_ownership() {
+        for text in [
+            "PROC F(BYTE a,b,c) RETURN PROC Main() F(1,2,3) RETURN",
+            "CARD z PROC F(BYTE a) z=@a RETURN PROC Main() F(1) RETURN",
+        ] {
+            let p = input(text);
+            assert!(!eligible(
+                &ObjectAddressControl::for_home_placement(&p),
+                &p.routines[0]
+            ));
+        }
+    }
+
+    #[test]
+    fn standalone_direct_capture_whole_cell_and_order() {
+        for text in [
+            "PROC F(BYTE a) a=9 RETURN PROC Main() F(1) RETURN",
+            "PROC F(CARD a) RETURN PROC Main() F(1) RETURN",
+            "PROC F(BYTE a,b) RETURN PROC Main() F(1,2) RETURN",
+        ] {
+            let mut r = captured(text);
+            assert_eq!(redundant(&r).len(), r.frame.params.len());
+            r.blocks[0].ops.remove(0);
+            assert!(redundant(&r).is_empty());
+        }
+    }
+
+    #[test]
+    fn standalone_direct_capture_logical_and_physical_reads() {
+        let mut r = captured("CARD z PROC F(CARD a) z=a RETURN PROC Main() F(1) RETURN");
+        assert!(redundant(&r).is_empty());
+        for mem in [
+            MirMem::FixedZeroPage(MirFixedZpSlot(0xe1)),
+            MirMem::Absolute(0xdf),
+            MirMem::Absolute(0xe2),
+        ] {
+            let MirOp::Load { src, .. } = &mut r.blocks[0].ops[2] else {
+                panic!()
+            };
+            *src = MirAddr::Direct(mem.clone());
+            assert_eq!(
+                redundant(&r).len(),
+                usize::from(mem == MirMem::Absolute(0xe2))
+            );
+        }
+    }
+}
