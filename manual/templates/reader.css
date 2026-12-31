@@ -105,7 +105,8 @@ pre.output:has(+ pre.input), pre.input { margin-bottom: 0 }
 pre.output::before, pre.input::before { font: 900 .85rem var(--sans) }
 pre.output::before { content: "OUTPUT" }
 pre.input::before { content: "INPUT" }
-pre.output code, pre.input code { background: transparent }
+/* Keep columns aligned in text plots and other screen output. */
+pre.output code, pre.input code { background: transparent; white-space: pre }
 blockquote { border-left: .27rem solid var(--blue); margin: 1.3rem 0; padding-left: 1rem }
 table { width: 100%; font-size: 1rem; border-collapse: collapse; font-variant-numeric: tabular-nums }
 td, th { padding: .33rem .8rem; text-align: left }
@@ -137,6 +138,10 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .83rem 
           font-size: clamp(.78rem, 3.85vw, 1rem) }
   thead { font-size: 1em }
   td, th { padding: .4rem .2rem }
+}
+@media (max-width: 28rem) {
+  pre.output, pre.input { grid-template-columns: 1fr; row-gap: .35rem }
+  pre.output code, pre.input code { font-size: min(.88rem, 4cqw) }
 }
 @media print {
   .book { display: block; padding: 0 }

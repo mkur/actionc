@@ -97,7 +97,8 @@ Look up precedence, conversions, masks and shifts. [Guard a division](chapters/0
 ## Decisions and routines
 
 [**7. Assignments and control flow**](chapters/07-control.md)\
-Choose with `IF` and `CASE`. Try a loop in [a guessing game](chapters/07-control.md#nesting-a-test-inside-a-loop).
+Try [a guessing game](chapters/07-control.md#nesting-a-test-inside-a-loop).
+Look up [the rules for assignments, choices and loops](chapters/07-control.md#syntax-and-rules).
 
 [**8. Procedures and functions**](chapters/08-routines.md)\
 Pass arguments and return results. Divide the game into
@@ -106,7 +107,8 @@ Pass arguments and return results. Divide the game into
 ## Working with memory
 
 [**9. Arrays and strings**](chapters/09-arrays.md)\
-Count elements and check bounds. [Collect three initials](chapters/09-arrays.md#building-a-string-one-character-at-a-time).
+Count elements and check bounds. [Collect three initials](chapters/09-arrays.md#building-a-string-one-character-at-a-time)
+and [plot a sine wave](chapters/09-arrays.md#a-sine-table-with-data) with `DATA`.
 
 [**10. Pointers and addresses**](chapters/10-pointers.md)\
 Follow an address with `^`. [Return two answers](chapters/10-pointers.md#returning-two-answers) from a search.
@@ -117,8 +119,8 @@ Name the states of a game. Find the fields in [a score table](chapters/11-record
 ## Organizing a program
 
 [**12. Source files and directives**](chapters/12-source-files.md)\
-Set the load address and import modules.
-  [Split a program into two files](chapters/12-source-files.md#splitting-a-working-program).
+Put the score printer in a separate file. [Follow an include](chapters/12-source-files.md#following-an-include)
+and [leave room for a screen buffer](chapters/12-source-files.md#choosing-the-load-address).
 
 > **Reading older code.** Older sources often use `DEFINE` for numbers,
 > a bare `MODULE` between sections and fixed addresses for library calls.

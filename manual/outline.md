@@ -27,8 +27,8 @@ Read a stick, trigger or paddle. Compare a buffered keypress with a
 ## 24. Files, devices and CIO
 
 Open a channel, select an access mode, transfer characters or numbers
-and close the file. Check for end of file and handle device errors.
-See the [system interfaces](../embedded/modules/sys.act).
+and close the file. [Check for end of file](reference.md#reading-a-score-with-cio)
+and handle device errors. See the [system interfaces](../embedded/modules/sys.act).
 
 ## 25. Registers and interrupts
 

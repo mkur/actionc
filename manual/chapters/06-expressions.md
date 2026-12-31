@@ -11,7 +11,7 @@ left to right. Parentheses override this order.
 
 | Operators | Meaning |
 | --- | --- |
-| `( )` after a name, `.` and `^` | Call, convert, index, select a field or follow a pointer |
+| `( )` after a name, `.`, `^` and [`?`](../reference.md#checking-a-result) | Call, convert, index, select a field, follow a pointer or check a result |
 | Prefix `+` `-` `@` | Keep the sign, negate or take an address |
 | `*` `/` `MOD` `LSH` `RSH` | Multiply, divide, take a remainder or shift |
 | `+` `-` | Add or subtract |
@@ -205,9 +205,10 @@ PLAY ON
 MEDAL
 ```
 
-In the first call `shots#0` is false. No answer to the second question
-could earn the medal, so the division never runs. In the next two calls
-the test reaches the division. The two quotients are 4 and 5.
+Here `IF` awards a medal only if both tests pass. In the first call
+`shots#0` is false, so the division never runs. In the next two calls
+the quotients are 4 and 5. Only the last call earns a medal.
+[Chapter 7](07-control.md#if-as-a-statement-or-a-value) explains `IF` in full.
 
 | Left test | Right test | AND | OR |
 | --- | --- | --- | --- |

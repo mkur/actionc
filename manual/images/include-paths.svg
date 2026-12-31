@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="154" viewBox="0 0 968 154">
+  <title>Following two INCLUDE directives</title>
+  <desc>The root file main.act includes game/score.act. Inside the game directory, score.act includes its neighbour rules.act.</desc>
+  <path d="M336 152V2h184l33 36h413v114Z" fill="#eae5d8" stroke="#1d1b19" stroke-width="2"/>
+  <path d="M2 61h218v68H2Z" fill="#073a84"/>
+  <path d="M368 61h232v68H368Z M702 61h232v68H702Z" fill="#f7f3e7" stroke="#1d1b19" stroke-width="2"/>
+  <path d="M220 95h130 M601 95h83" stroke="#073a84" stroke-width="5"/>
+  <path d="M345 84v22l21-11Z M679 84v22l21-11Z" fill="#073a84"/>
+  <g font-family="DejaVu Sans Mono, monospace" font-size="32" fill="#1d1b19" text-anchor="middle">
+    <text x="111" y="106" fill="white">main.act</text>
+    <text x="429" y="37">game/</text>
+    <text x="484" y="106">score.act</text>
+    <text x="818" y="106">rules.act</text>
+  </g>
+</svg>

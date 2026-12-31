@@ -138,7 +138,7 @@ MODULE RESULTS
 USE SYS
 
 TYPE Option<T>=VARIANT [NONE SOME [T value]]
-TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E code]]
+TYPE Result<T,E>=VARIANT [OK [T value] FAILED [E code]]
 
 PROC Report(Result<Option<CARD>,BYTE> answer)
   CASE answer OF
@@ -147,7 +147,7 @@ PROC Report(Result<Option<CARD>,BYTE> answer)
       SYS.PrintCE(i)
     WHEN Result<Option<CARD>,BYTE>.OK(Option<CARD>.NONE) THEN
       SYS.PrintE("MISSING")
-    WHEN Result<Option<CARD>,BYTE>.ERROR(code) THEN
+    WHEN Result<Option<CARD>,BYTE>.FAILED(code) THEN
       SYS.Print("READ ERROR ")
       SYS.PrintBE(code)
   ESAC
@@ -158,7 +158,7 @@ PROC Main()
   LET absent=Option<CARD>.NONE
   Report(Result<Option<CARD>,BYTE>.OK(found))
   Report(Result<Option<CARD>,BYTE>.OK(absent))
-  Report(Result<Option<CARD>,BYTE>.ERROR(1))
+  Report(Result<Option<CARD>,BYTE>.FAILED(1))
 RETURN
 
 ENDMODULE
@@ -175,14 +175,17 @@ without a disk. Read `Result<Option<CARD>,BYTE>` from the inside
 out. A successful search carries an `Option<CARD>`. An error
 carries a `BYTE`. The error arm never looks for an index.
 
+In a routine with an `ON BYTE(code)` handler you could write
+`CASE answer? OF`. The [question mark in Appendix E](../reference.md#checking-a-result)
+checks only the outer variant. Both `OK(SOME(0))` and `OK(NONE)`
+succeed. The `CASE` then has just two patterns to try,
+`Option<CARD>.SOME(i)` and `Option<CARD>.NONE`.
+
 ## Returning early on a failed read
 
-Suppose a score occupies two bytes in a file, high byte first. If the
-first read fails, there’s no reason to try the second. Modern Action!
-on Atari MIR6502 lets you put a question mark after each read.
-
-In this example the two bytes are in memory. Change the number of bytes
-available to try a short file without using a disk.
+A game saves each score in two bytes, high byte first. Here’s a
+short file you can try without a disk. We’ve put three bytes in
+an array. There’s room for one whole score and half of the next.
 
 ### **Listing 17–4.** Read a score
 
@@ -191,76 +194,76 @@ available to try a short file without using a disk.
 MODULE SCORES
 USE SYS
 
-TYPE Read<T>=VARIANT [OK [T value] FAILED [BYTE code]]
-BYTE left
+TYPE Read<T>=VARIANT [OK [T value] FAILED [BYTE offset]]
+BYTE ARRAY data(3)=[1 44 2]
+BYTE pos=[0]
 
 Read<BYTE> FUNC Next()
-  IF left=0 THEN RETURN(Read<BYTE>.FAILED(1)) FI
-  left==-1
-  IF left THEN RETURN(Read<BYTE>.OK(1)) FI
-RETURN(Read<BYTE>.OK(44))
+  IF pos>=ELEMENTS(data) THEN RETURN(Read<BYTE>.FAILED(pos)) FI
+  LET b=data(pos)
+  pos==+1
+RETURN(Read<BYTE>.OK(b))
 
 Read<CARD> FUNC Score()
   LET high=Next()?
   LET low=Next()?
 RETURN(Read<CARD>.OK((CARD(high) LSH 8)%low))
 
-PROC Show(BYTE available)
-  ON BYTE(code)
+PROC Show()
+  ON BYTE(offset)
     BEGIN
-      SYS.Print("READ ERROR ")
-      SYS.PrintBE(code)
+      SYS.Print("MISSING BYTE AT ")
+      SYS.PrintBE(offset)
       RETURN
     END
 
-  left=available
   SYS.PrintCE(Score()?)
 RETURN
 
 PROC Main()
-  Show(2)
-  Show(1)
+  Show()
+  Show()
   SYS.PrintE("DONE")
 RETURN
+
 ENDMODULE
 ```
 
 ```output
 300
-READ ERROR 1
+MISSING BYTE AT 3
 DONE
 ```
 
-On the first call, `Next()?` gives `high` the value 1 and `low` the
-value 44. The score is 256 + 44. On the second call, only one byte is
-available. The second `Next()?` returns a failure from `Score`.
-Both result types carry a `BYTE` error, so the compiler can pass the
-code along even though the score is a `CARD`.
+The first call reads 1 and 44. Shifting 1 left eight places gives
+256. The bitwise `%` combines it with 44 to give 300.
 
-The question mark in `Show` delivers that code to `ON BYTE(code)`.
-The call to `PrintCE` never takes place. The handler prints the code
-and returns from `Show`. The caller goes on to print `DONE`.
+## Following the missing byte
 
-Use exactly two alternatives named `OK` and `FAILED`. Listing 17–3
-uses `ERROR`, so it still needs its explicit `CASE`. Give `FAILED`
-one field. Give `OK` one field for an expression or no fields for a
-statement such as `CIO.SkipExact(@input,extra)?`.
+The second call starts at offset 2. That byte gives us the high
+part of the score. Follow the attempt to read the low part.
 
-Put each `ON` after the routine’s declarations and any initial
-`USE ALL FROM` lines. It controls one statement. Use `BEGIN` and
-`END` on their own lines to group several statements. A handler
-must return on every path. Its error value is a private copy. You
-can read it but cannot assign to it or take its address.
+| Routine | Where control goes | Result or output |
+| --- | --- | --- |
+| `Next` | The index has reached the end of the array. | `Read<BYTE>.FAILED(3)` |
+| `Score` | The second `Next()?` returns early. | `Read<CARD>.FAILED(3)` |
+| `Show` | `Score()?` runs `ON BYTE(offset)` and skips `PrintCE`. | `MISSING BYTE AT 3` |
+| `Main` | Execution continues after the second `Show()`. | `DONE` |
 
-A matching handler takes priority over passing the error along.
-Without one, a function needs a result with the same error type.
-A procedure always needs a handler for a checked failure. If you want
-to retry, or another operation can fail inside a handler, use `CASE`.
+`Score` has no `ON`. It can **forward** the failure because both
+result types carry exactly the same error type, `BYTE`. Their
+success types can differ. If the first read fails, `Score`
+returns without attempting the second read.
 
-An early return leaves earlier work in place. If you opened a file,
-keep its result in a local variable, close the file and then inspect
-the result. The [Koala reader](../../samples/graphics/koala/koala.act)
-does this in `LoadPIC` so that even a bad picture gets its file closed.
+Each question mark checks one result in its own routine. Remove
+the one after `Score()` and you have a `Read<CARD>` to examine with
+`CASE`. You could then offer to read a different file.
+
+> **Try it.** Change the declaration to `BYTE ARRAY data(4)=[1 44 2 0]`.
+> The second score is now 512. The zero is a perfectly good low byte.
+
+[Appendix E](../reference.md#reading-a-score-with-cio) shows how a
+handler can distinguish a short file from a device error.
 
 ## Links between values
 

@@ -78,6 +78,9 @@ monospace font in the browser.
 
 ## Add a chapter
 
+Use the [editorial conventions](#editorial-conventions) and
+[example setting](#example-setting) when writing or revising a chapter.
+
 1. Write a UTF-8 GitHub Flavored Markdown file in [chapters](chapters/).
    Use a unique filename such as `20-memory.md`. Start with a
    level-one heading. Use level two for sections and level three for
@@ -85,7 +88,7 @@ monospace font in the browser.
 2. Add the file to the ordered `sources` list in [book.yaml](book.yaml).
    Link to the chapter from the relevant part in [contents.md](contents.md),
    [advanced.md](advanced.md), [outline.md](outline.md) or [reference.md](reference.md).
-   Label partial chapters as previews.
+   Label unwritten chapters as planned and partial chapters as previews.
    Add the chapter number to the [listing test](../tools/vm-runtime-tests/tests/manual_core.rs)
    when it contains runnable programs.
 3. Link to other files with ordinary relative Markdown links. A link to a
@@ -101,17 +104,99 @@ Git revision. In a source archive without Git metadata they use `main`.
 Remote URLs and fragments outside the book are unchecked. The cover uses
 the UTC build date. Set `SOURCE_DATE_EPOCH` to a Unix timestamp to fix it.
 
-## Writing and layout
+## Editorial conventions
 
-- Teach modern Action! from the start. Introduce a feature where the reader
-  first needs it. Include a short example, explain the result and give the
-  reader a change to try. Note mode, runtime or target limits where they apply.
-- From Chapter 4, give each program a named module. Import `SYS` with
-  `USE SYS` in each file that calls the system library and qualify calls
-  such as `SYS.PrintE`. Keep traditional syntax when explaining older code.
+Write for someone learning modern Action! on an Atari and for someone
+returning to look up a rule. Address the reader as “you”. Give instructions
+directly. Use the same word for the same thing throughout the book. A
+routine declares **parameters** and a call supplies **arguments**. An array
+has a count in **elements** and a size in **bytes**.
+
+### Independent examples
+
+- Start with a problem the reader can describe in a sentence or two. Teach
+  one new idea in the first listing. Explain the output by following the
+  values that produced it.
+- Make every numbered listing runnable on its own. Include its declarations,
+  imports, data and files. State any equipment, input or setup it needs.
+  When revisiting a problem, keep the same inputs so readers can compare
+  solutions. [Listing 10–3](chapters/10-pointers.md#returning-two-answers)
+  and [Listing 17–1](chapters/17-generics.md) both search for 900 and 700.
+- Use a construct before its own chapter if one sentence makes it clear.
+  In [Listing 6–3](chapters/06-expressions.md#testing-two-conditions), say
+  that `IF` awards a medal only when both tests pass. Link to
+  [Chapter 7](chapters/07-control.md#if-as-a-statement-or-a-value) for the syntax.
+  If the reader needs two new ideas to predict the result, split the example.
+- End a worked example with a **Try it** block quote. Suggest one change a
+  programmer might make and give a result the reader can check. If the change
+  takes several edits, show the revised routine or give it a new listing.
+  Check the prediction separately from the original output.
+
+### Syntax summaries
+
+End each language chapter with a level-two heading `## Syntax and rules`.
+Use a two-column table. Pair the shortest useful form with the rule a reader
+is likely to look up, as in these entries for
+[loops in Chapter 7](chapters/07-control.md#testing-before-or-after-a-pass).
+
+| Form | Rule |
+| --- | --- |
+| `WHILE test DO … OD` | Test before each pass. A false first test skips the body. |
+| `DO … UNTIL test OD` | Run the body at least once. Stop when the test succeeds. |
+| `EXIT` | Leave the innermost loop. Execution continues after its `OD`. |
+
+Use lowercase words such as `test` for values the reader supplies and
+`…` for omitted statements. Show optional clauses on separate rows when
+they change the rule. Keep square brackets for literal Action! syntax.
+Distinguish statement and value forms where their requirements differ.
+Link to the worked section for details. Keep the table useful on paper
+by including the rule itself.
+
+### Limits and portability
+
+State the language rule in the main text. Put a short, labelled block quote
+before a listing that needs a particular build, or beside the operation
+that needs care. Name the affected setting and tell the reader what to do.
+Distinguish the compiler mode from the runtime.
+
+> **Build setting.** On Atari, `?` and `ON` require MIR6502. With the
+> classic backend, use `CASE` to examine the result.
+
+> **Portability.** For a fixed loop limit, save it with `LET last=rounds`
+> before the loop. If the limit should change during the loop, use `WHILE`.
+
+Use **Compiler limitation** for a confirmed defect. Give the affected
+mode or runtime, the symptom and a working alternative. Keep the workaround
+beside the example and link to the detailed note in Appendix H when available.
+If behavior [differs between backends](../docs/BACKLOG.md#for-end-bound-evaluation-semantics),
+give portable advice and leave unsettled behavior out of the rules table.
+Describe exact addresses and instruction sequences as observations from a
+specified build.
+
+### Names and notation
+
+| Use | Convention | Examples |
+| --- | --- | --- |
+| Keywords, built-in types and constants | Uppercase | `PROC`, `CARD`, `POINTS` |
+| Modules, import aliases, enum members and variant alternatives | Uppercase | `GAME.SCORE`, `IO`, `GAME_OVER`, `MOVE` |
+| Declared types and routines | PascalCase | `Player`, `ShowScore` |
+| Variables, parameters, fields and `LET` bindings | Lower camel case | `lives`, `highScore`, `last` |
+
+- From Chapter 4, give each modern program a named module. Write `USE SYS`
+  in each file that calls the system library. Qualify calls in prose and
+  listings, including `SYS.SCompare`. Keep original spellings when quoting
+  an interface or explaining traditional code.
+- In a header, separate parameter groups with a space and names within a
+  group with a comma, as in `Award(CARD base BYTE targets,rate)`. Separate
+  all arguments in a call with commas, as in `Award(total,4,25)`.
+- Prefer `who.score` for a field reached through a record pointer. Use
+  explicit `^` when teaching dereferencing or when the expression needs it.
 - Use two spaces per indentation level. In a `CASE`, indent `WHEN` and
   `ELSE` one level and their multiline bodies one more. Align `ESAC`
   with the start of the line containing `CASE`.
+
+## Writing and layout
+
 - Follow each complete `action` fence with a blank line and an `output` fence
   containing the exact printed lines. Leave the entry procedure’s final
   `RETURN` on its own line. Use `text` for fragments and `sh` for commands.
@@ -130,6 +215,10 @@ the UTC build date. Set `SOURCE_DATE_EPOCH` to a Unix timestamp to fix it.
   [Chapter 6](chapters/06-expressions.md) shows both conventions.
 - Use tables for lookup and block quotes for brief cautions. Keep color
   optional for understanding the text. Use headings and links for navigation.
+- Write links that readers can follow in print. Include the chapter or
+  listing number for material in the book and a title or repository path
+  for outside material. Identify the edition when citing another manual’s
+  page numbers.
 - Change shared book metadata in [book.yaml](book.yaml). The
   [print template](templates/print.typ) and [HTML template](templates/reader.html)
   with its [stylesheet](templates/reader.css) control presentation.
@@ -138,49 +227,42 @@ the UTC build date. Set `SOURCE_DATE_EPOCH` to a Unix timestamp to fix it.
 
 ## Example setting
 
-Set the examples in one small single-screen arcade game. The game is a shared
-vocabulary, not a serial story. Readers learn its parts once, so each example
-can go straight to the language feature.
-
-- Make every listing complete and independent. Reuse the game's names and ideas
-  but never code from an earlier listing. A reader who opens the book at any
-  chapter must be able to run the listing.
-- Give at most one or two sentences of setup. Leave out plot and characters.
-  The game has no name in the text.
-- Put the feature first. If the game would make an example contrived, use a
-  neutral technical example such as a register pair, a byte buffer or a lookup
-  table. Keep Chapter 26 and the porting material technical.
-- Write "Try it" changes that a programmer would plausibly make, such as
-  changing the points for a target. Don't invent game reasons for exercises.
-- When a later feature replaces an earlier technique, rework the earlier
-  example. Listing 17–1 does this for Listing 10–3.
-
-Use these names and meanings so that examples agree with each other.
+Use one small, unnamed, single-screen arcade game as the usual setting.
+Reuse its vocabulary and give each example its own starting state. Leave
+out plot and characters. Choose a simpler setting when it makes the lesson
+clearer. In [Twenty marbles](chapters/05-variables.md), readers can spot
+two extra marbles immediately. Keep machine code and porting examples
+technical.
 
 | Game element | Vocabulary |
 | --- | --- |
 | Scoring | `score`, `POINTS` per target, `best` or high score, `lives`, `wave` |
 | Player | `TYPE Player=[BYTE x CARD score]` and fields added as needed |
 | Game phase | `TYPE Phase=ENUM [TITLE PLAYING PAUSED GAME_OVER]` |
-| Enemies | A fixed table of slots, where an empty slot holds 0 |
-| High-score table | Entries with a score and three initials |
+| Enemies | A fixed table of `slots`, where an empty slot holds 0 |
+| High-score table | A `CARD` score and three initials in `CHAR ARRAY initials(4)`, including the length byte |
 | Input | `MOVE`, `FIRE`, `KEY` and `NONE` events |
 | Playfield | A rectangular map of rows and columns |
 | Motion | Positions and speeds in Q8.8 |
-| Saved data | A high-score file with two-byte scores |
+| Saved data | Two bytes per score, low byte first. The score 900 is stored as `$84 $03`. |
 
-Name constants in uppercase, as in `POINTS`, and types and routines in
-PascalCase. Name variables and fields in lower camel case, as in `lapsDone`.
-Name modules in uppercase, as in `GAME.SCORE`.
+When a different file format puts the high byte first, say so before
+the first read, as in [Listing 17–4](chapters/17-generics.md#returning-early-on-a-failed-read).
 
 ## Listing tests
 
 The [listing test](../tools/vm-runtime-tests/tests/manual_core.rs) runs
-the reader’s guide, Parts I–III and Chapter 26 in the Atari VM.
-It compiles the printed programs with `--wait-for-key` on both modern
-backends with cartridge and standalone services. It checks the output,
-sends SPACE and verifies that the program returns to the loader without
-leaving a key pending. The second test covers the [larger integer sample](../samples/long-integers/README.md)
+the reader’s guide, Parts I–III, Chapter 26 and
+[Appendix E](reference.md#checking-a-result) in the Atari VM.
+It compiles `action` fences with `--wait-for-key` in optimized classic and
+MIR6502 modes, each with cartridge and standalone services. A first line of
+`; MIR6502` selects only MIR6502 standalone in this test. Describe the
+feature’s actual requirements in a **Build setting** note.
+
+The VM checks the printed output, sends SPACE and verifies that the program
+returns to the loader without leaving a key pending. It does not execute
+`text` fragments or edits described in **Try it** exercises. The second
+test target covers the [larger integer sample](../samples/long-integers/README.md)
 used in Chapter 6.
 
 ```sh

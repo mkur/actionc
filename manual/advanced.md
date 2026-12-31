@@ -23,19 +23,19 @@ Read two bytes as one score. See which bytes change when you
 [clear the score](chapters/15-unions.md#saving-the-whole-union).
 
 [**16. Variants and pattern matching**](chapters/16-variants.md)\
-Handle joystick moves and [key commands](chapters/16-variants.md#trying-the-most-specific-case-first)
-in a drawing program.
+Move the ship, fire and [read key commands](chapters/16-variants.md#trying-the-most-specific-case-first).
+Find a horizontal move in [a replay](chapters/16-variants.md#matching-a-value-inside-another-value).
 
 [**17. Generic types**](chapters/17-generics.md)\
 Return an index only on success. Distinguish a missing score
 from a [read error](chapters/17-generics.md#combining-two-questions).
-Use [`?` and `ON`](chapters/17-generics.md#returning-early-on-a-failed-read)
-to return early when a read fails.
+Follow a [failed read](chapters/17-generics.md#returning-early-on-a-failed-read)
+from a byte to a score.
 
 ## Programs in several files
 
 [**18. Modules and imports**](chapters/18-modules.md)\
-Give the score printer its own file. Let two games
+Give the score printer its own module. Let two games
 [share one copy](chapters/18-modules.md#finding-a-module-on-disk).
 
 [**19. Interfaces and initialization**](chapters/19-interfaces.md)\

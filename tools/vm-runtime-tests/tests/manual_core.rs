@@ -200,6 +200,7 @@ fn check_listings(mir_only: bool) {
             .unwrap_or_else(|| panic!("missing chapter {chapter}"));
         files.push(path);
     }
+    files.push(manual.join("reference.md"));
     for file in files {
         let name = file.file_stem().unwrap().to_str().unwrap();
         let text = std::fs::read_to_string(&file)

@@ -87,24 +87,36 @@ $endif$
   <04-structure-declaring-constants-and-variables>, <04-structure-names-and-punctuation>,
   <05-variables-integer-types>,
   <06-expressions-choosing-the-arithmetic-width>, <06-expressions-converting-a-value>,
-  <07-control-selecting-with-case>, <07-control-counting-with-for>,
+  <07-control-if-as-a-statement-or-a-value>, <07-control-selecting-with-case>,
+  <07-control-guarding-a-case-arm>, <07-control-counting-with-for>,
+  <07-control-testing-before-or-after-a-pass>, <07-control-asking-until-the-answer-is-valid>,
+  <07-control-nesting-a-test-inside-a-loop>, <07-control-leaving-an-arm-empty>,
+  <07-control-syntax-and-rules>,
   <08-routines-keeping-state-across-calls>, <09-arrays-declaring-a-buffer>,
   <10-pointers-an-absent-pointer>, <11-records-copying-or-sharing>,
-  <12-source-files-including-source-text>, <13-numbers-getting-a-whole-number>,
+  <12-source-files-splitting-a-working-program>, <12-source-files-define-and-const>,
+  <12-source-files-choosing-the-load-address>, <12-source-files-syntax-and-rules>,
+  <13-numbers-getting-a-whole-number>,
   <14-arrays-finding-a-row-in-memory>, <15-unions-saving-the-whole-union>,
-  <16-variants-trying-the-most-specific-case-first>, <17-generics-a-record-with-a-type-parameter>,
+  <16-variants-what-the-tag-protects>, <16-variants-trying-the-most-specific-case-first>,
+  <16-variants-order-and-coverage>, <16-variants-matching-a-value-inside-another-value>,
+  <16-variants-returning-a-variant-from-a-function>, <16-variants-syntax-and-rules>,
+  <17-generics-a-record-with-a-type-parameter>,
   <18-modules-when-two-modules-use-the-same-name>, <19-interfaces-once-per-session-or-once-per-game>,
   <04-structure-numbers-characters-and-strings>, <05-variables-choosing-storage>,
-  <06-expressions-testing-two-conditions>, <07-control-nesting-a-test-inside-a-loop>,
+  <06-expressions-testing-two-conditions>,
   <08-routines-dividing-a-game-into-routines>, <09-arrays-building-a-string-one-character-at-a-time>,
+  <09-arrays-a-sine-table-with-data>,
   <10-pointers-returning-two-answers>, <11-records-from-a-byte-table-to-an-array-of-records>,
-  <12-source-files-splitting-a-working-program>, <13-numbers-keeping-a-fraction-of-a-pixel>,
-  <14-arrays-putting-the-row-inside-a-record>, <16-variants-matching-a-value-inside-another-value>,
-  <17-generics-combining-two-questions>, <18-modules-finding-a-module-on-disk>,
+  <13-numbers-keeping-a-fraction-of-a-pixel>,
+  <14-arrays-putting-the-row-inside-a-record>,
+  <17-generics-combining-two-questions>, <17-generics-returning-early-on-a-failed-read>,
+  <17-generics-following-the-missing-byte>, <18-modules-finding-a-module-on-disk>,
   <19-interfaces-reading-a-library-interface>, <26-machine-code-how-arguments-reach-the-6502>,
-  <26-machine-code-calling-a-routine-at-a-fixed-address>, <action-36-differences-that-can-change-an-answer>,
+  <26-machine-code-calling-a-routine-at-a-fixed-address>, <26-machine-code-addresses-in-data>,
+  <action-36-differences-that-can-change-an-answer>,
   <reference-contextual-keywords-and-built-in-names>, <reference-operators-and-special-symbols>,
-  <reference-b-operator-precedence>,
+  <reference-b-operator-precedence>, <reference-checking-a-result>, <reference-reading-a-score-with-cio>,
 )
 #show heading.where(level: 2): it => {
   if it.label in new-page { pagebreak(weak: true) }
@@ -143,7 +155,7 @@ $endif$
 #show table: it => if it.columns.all(width => width == auto) {
   // Leave the middle column of a chapter index free for the description.
   let head = it.children.first()
-  let index = it.columns.len() == 3 and head.func() == table.header and head.children.last().body == [Chapter]
+  let index = it.columns.len() == 3 and head.func() == table.header and head.children.last().body == [See]
   let widths = if index { (auto, 1fr, auto) } else if it.columns.len() == 2 { (2fr, 3fr) } else { (1fr,) * it.columns.len() }
   let alignment = it.align.map(a => if a == auto { left } else { a })
   set text(size: 10pt) if index

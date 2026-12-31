@@ -2,8 +2,8 @@
 
 You’ve been calling `SYS.PrintE` since [Chapter 4](04-structure.md#calling-the-system-library).
 Now give another program a routine it can call as `SCORE.Show`.
-We’ll put the [score printer from Chapter 12](12-source-files.md#splitting-a-working-program)
-in a module called `GAME.SCORE`.
+In [Listing 12–1](12-source-files.md) the printer shared the caller’s
+`SYS` import. Give it its own import in a module called `GAME.SCORE`.
 
 Create a directory for the project and a directory named `game` inside
 it. Each `; File` comment below starts a separate file. Save the first

@@ -189,3 +189,74 @@ index from wrapping to zero and overwriting the length byte.
 
 > **Try it.** Give `initials` five elements. The procedure needs no
 > changes. The last line becomes ACES.
+
+## A sine table with DATA
+
+How can you draw a wave without calculating a sine for every point?
+Work out the heights once and put them in a **lookup table**. Divide
+one turn into 32 steps of 11.25° each. For each angle, multiply its
+sine by 4, add 4 and round to the nearest whole number. This gives
+heights from 0 to 8, with 4 in the middle.
+
+### **Listing 9–4.** Print one cycle of a sine wave
+
+```action
+MODULE WAVE
+USE SYS
+
+DATA sine=[
+  4 5 6 6 7 7 8 8
+  8 8 8 7 7 6 6 5
+  4 3 2 2 1 1 0 0
+  0 0 0 1 1 2 2 3
+]
+
+PROC Main()
+  BYTE ARRAY height
+  BYTE row,col
+  height=@sine
+  FOR row=8 TO 0 STEP -1 DO
+    SYS.Put('|)
+    FOR col=0 TO 31 DO
+      IF height(col)=row THEN SYS.Put('*)
+      ELSE SYS.Put(' )
+      FI
+    OD
+    SYS.PrintE("|")
+  OD
+RETURN
+
+ENDMODULE
+```
+
+```output
+|      *****                     |
+|    **     **                   |
+|  **         **                 |
+| *             *                |
+|*               *               |
+|                 *             *|
+|                  **         ** |
+|                    **     **   |
+|                      *****     |
+```
+
+Declare `DATA` outside the routines. It gives a block of bytes a
+name. Each number here fits in one byte. `@sine` gives the address
+of the first sample. The [array view](#declaring-a-buffer) `height`
+uses that address without copying the table. There’s no length
+byte at the front. `height(0)` reads 4 and assigning to it would
+change the first sample.
+
+The program prints the top row first. Column 8 has height 8, so its
+star goes on the first line. Column 24 has height zero, so its star
+goes on the last line. The space after the apostrophe in `SYS.Put(' )`
+fills each empty position.
+
+A `BYTE ARRAY` would also hold these heights. Use `DATA` when you
+want to [mix bytes and addresses](26-machine-code.md#addresses-in-data)
+in the same block.
+
+> **Try it.** Replace `height(col)` with `height((col+8) MOD 32)`.
+> The wave starts at its crest. The remainder keeps the index
+> between 0 and 31.
