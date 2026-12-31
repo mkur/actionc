@@ -602,6 +602,10 @@ impl IrBuilder<'_> {
         validation: AggregateValidation,
         construction: Construction,
     ) -> Vec<SemStmt> {
+        // The private operand has already passed active-payload validation.
+        if matches!(expr.kind, ExprKind::Check { .. }) {
+            return self.checked_binding(scope, expr, capture);
+        }
         let expected = &capture.ty;
         // A later call/fault must not expose an earlier partially initialized
         // subobject. Prove the entire constructor interval, not just one field.
@@ -878,6 +882,7 @@ impl IrBuilder<'_> {
         // then transfer once: a second whole-value snapshot is unnecessary.
         // Keep the general RecordCopy contract overlap-safe for other users.
         if self.aggregate_requires_validation(&destination.ty)
+            && !matches!(value.kind, ExprKind::Check { .. })
             && !self.is_aggregate_call_source(scope, value)
             && constructor.is_none()
         {

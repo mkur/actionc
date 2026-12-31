@@ -4,7 +4,7 @@ use actionc_vm::{
     CompilerVm, DEFAULT_CART_BASE, ExecutionProfile, ImageKind, RunRequest, StopReason, VmRunner,
 };
 
-fn execute(image: &[u8], runtime: Runtime, fault: Option<u8>) -> Vec<u8> {
+pub(crate) fn execute(image: &[u8], runtime: Runtime, fault: Option<u8>) -> Vec<u8> {
     execute_watched(image, runtime, fault, &[], &|_| {})
 }
 

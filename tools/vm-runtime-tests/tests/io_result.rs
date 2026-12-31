@@ -7,6 +7,9 @@ use actionc_vm::{
 use std::path::Path;
 #[path = "support/io_modes.rs"]
 mod io_modes;
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
 
 #[test]
 fn read_distinguishes_data_eof_and_closed_channel() {
@@ -20,11 +23,37 @@ fn read_distinguishes_data_eof_and_closed_channel_mir6502_standalone() {
 
 fn check_read_distinguishes_data_eof_and_closed_channel(mir_standalone: bool) {
     let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+    check_source(&project.join("fixtures/io-result.act"), mir_standalone);
+}
+
+#[test]
+fn checked_checksum_mir6502_standalone() {
+    let source = include_str!("../fixtures/io-result.act").replace("\r\n", "\n");
+    for newline in ["\n", "\r\n"] {
+        let input = source.replace('\n', newline);
+        let normalized = input.replace("\r\n", "\n");
+        let (prefix, rest) = normalized
+            .split_once("    CASE ReadByte(channel) OF")
+            .unwrap();
+        let (_, suffix) = rest.split_once("    ESAC").unwrap();
+        let checked = format!(
+            "{prefix}    CASE ReadByte(channel)? OF
+    WHEN NextByte.DATA(b) THEN sum==+b
+    WHEN NextByte.END_OF_FILE THEN EXIT
+    ESAC{suffix}"
+        );
+        let fixture = support::Source::new(&checked.replace('\n', newline));
+        check_source(&fixture.0, true);
+    }
+}
+
+fn check_source(source: &Path, mir_standalone: bool) {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"));
     let roms = project.join("../../roms");
     let os = std::fs::read(roms.join("altirraos-xl.rom")).unwrap();
-    let cart = std::fs::read(roms.join("action.rom")).unwrap();
+    let cart = (!mir_standalone).then(|| std::fs::read(roms.join("action.rom")).unwrap());
     for (mode, runtime, options) in io_modes::cases(mir_standalone) {
-        let program = compile_file(project.join("fixtures/io-result.act"), &options).unwrap();
+        let program = compile_file(source, &options).unwrap();
 
         // $88 in the file is a real byte. Only $88 in the status register means EOF.
         for (file, sum) in [(vec![], 0), (vec![0, 0x88, 0xff, 1], 392)] {
@@ -36,7 +65,7 @@ fn check_read_distinguishes_data_eof_and_closed_channel(mir_standalone: bool) {
                     ImageKind::Cartridge,
                     "action.rom",
                     DEFAULT_CART_BASE,
-                    cart.clone(),
+                    cart.clone().unwrap(),
                 )
                 .unwrap();
                 ExecutionProfile::CartridgeObject

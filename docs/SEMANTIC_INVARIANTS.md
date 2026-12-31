@@ -792,3 +792,28 @@ Known gaps between these invariants and the current implementation:
   structured, verifier-checked facts.
 
 These gaps should be closed slowly, with tests added before broad rewiring.
+
+## Checked results and local error handlers
+
+Modern Atari MIR6502 accepts postfix `?` on a concrete two-constructor
+variant with `OK` and `FAILED`. The latter carries one error. A statement
+requires nullary `OK` and an expression requires one success value. The
+semantic model resolves both constructor IDs and canonical field IDs.
+Constructor order, field names and the spelling of type aliases do not
+determine compatibility.
+
+A matching routine-local `ON` takes precedence. Otherwise a function can
+construct its own `FAILED` with exactly the same error type. Each handler
+has a private immutable binding, declaration-site scope and returning body.
+Checks inside a handler are invalid. Any routine local read before being
+written in the handler must be initialized at every incoming check, including
+the failure edge before a pending assignment. A check alone never proves
+that the routine returns on success.
+
+SemIR captures the operand once. It validates the active alternatives before
+exposing a snapshot and keeps invalid tags on the terminating fault path.
+Expression preparation stays at the original point of evaluation, including
+guards and loop tests. Earlier effects survive, while a failed check skips
+later operands, the enclosing call or store, and the success continuation.
+No handler is entered automatically on routine entry, return or a runtime
+fault. See the [design](Action_2027/TYPED_ERROR_PROPAGATION_DESIGN.md).

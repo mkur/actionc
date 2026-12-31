@@ -151,6 +151,17 @@ computation and overlap-safe `CopyBytes`; aggregate scalar loads/stores remain
 rejected. No variant construction or pattern operations are
 introduced by this identity migration.
 
+### Checked expression boundaries
+
+SemIR owns typed result checks and handler selection. A SemIR `Prepared`
+expression contains executable preparation and one typed value. NIR lowers
+the preparation in the current block and evaluates the value only on the
+continuing path. A return or invalid-tag fault supplies no join argument.
+The ordinary typed places, copies, tag comparisons and branches preserve
+active-payload validation. There is no executable handler name, source
+operator, implicit error register or additional MIR call convention.
+See [checked results](SEMANTIC_INVARIANTS.md#checked-results-and-local-error-handlers).
+
 ### Aggregate call boundaries
 
 Scalar preparation homes carry `NirLocalPurpose::ArgumentCapture`; scalar CASE

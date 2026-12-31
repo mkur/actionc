@@ -3628,7 +3628,8 @@ impl<'a> IrBuilder<'a> {
                     symbol.ty = Some(layout.pointer_type.clone());
                 }
                 if self.aggregate_requires_validation(&destination.ty)
-                    || (destination.ty.is_record() && self.is_aggregate_call_source(scope, value)) {
+                    || (destination.ty.is_record() && (matches!(value.kind, ExprKind::Check { .. })
+                        || self.is_aggregate_call_source(scope, value))) {
                     self.lower_checked_aggregate_assignment(scope, destination, value, *span)
                 } else if destination.ty.is_record() {
                     vec![self.lower_aggregate_copy(scope, destination, value, *span)]

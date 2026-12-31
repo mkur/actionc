@@ -113,3 +113,69 @@ fn mir6502_standalone_indirect_target_and_eager_bitwise() {
         }
     }
 }
+
+#[allow(dead_code)]
+#[path = "support/fixed_point.rs"]
+mod support;
+#[allow(dead_code)]
+#[path = "support/variant_values.rs"]
+mod variants;
+
+#[test]
+fn mir6502_standalone_aggregate_validation() {
+    for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
+        for (outer, inner, expected) in [
+            (0, 1, None),
+            (3, 1, None),
+            (1, 0, None),
+            (1, 3, None),
+            (2, 0, None),
+            (2, 3, None),
+            (1, 1, Some(12)),
+            (1, 2, Some(13)),
+            (2, 1, Some(21)),
+            (2, 2, Some(22)),
+        ] {
+            let code = support::Source::new(&format!(
+                "TYPE V=VARIANT [A B [BYTE n]] TYPE R=VARIANT [OK [V data] FAILED [V err]]
+                 R item BYTE POINTER raw BYTE out=$0600
+                 BYTE FUNC Test()
+                   ON V(err) CASE err OF WHEN V.A THEN RETURN(21) WHEN V.B(n) THEN RETURN(n+9) ESAC
+                   CASE item? OF WHEN V.A THEN RETURN(12) WHEN V.B(n) THEN RETURN(n) ESAC
+                 PROC Main()
+                   raw=BYTE POINTER(@item) raw(0)={outer} raw(1)={inner} raw(2)=13
+                   out=41 out=Test() DO OD RETURN"
+            ));
+            let options = CompileOptions::for_mode(CompileMode::Mir6502)
+                .with_runtime(Runtime::Standalone)
+                .with_origin(0x3000)
+                .with_initial_error_handler_exits(false)
+                .with_optimization_goal(goal);
+            let image = compile_file(&code.0, &options).unwrap();
+            let output = variants::execute(
+                image.object_bytes(),
+                Runtime::Standalone,
+                expected.is_none().then_some(105),
+            );
+            assert_eq!(
+                output[0],
+                expected.unwrap_or(41),
+                "{goal:?} {outer} {inner}"
+            );
+        }
+    }
+}
+
+#[test]
+fn mir6502_standalone_aggregate_snapshots_and_partial_construction() {
+    for goal in [OptimizationGoal::Balanced, OptimizationGoal::Size] {
+        let checked = image(Path::new("fixtures/typed-aggregate.act"), goal);
+        for (fail, expected) in [
+            (0, [2, 42, 7, 9, 13]),
+            (1, [1, 41, 7, 9, 10]),
+            (2, [2, 41, 7, 9, 10]),
+        ] {
+            assert_eq!(run(&checked, fail, 5), expected, "{goal:?} {fail}");
+        }
+    }
+}

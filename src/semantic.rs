@@ -2169,7 +2169,8 @@ impl Analyzer {
         }
         if expected.is_record() {
             let value = self.lower_expr_for_expected_type(scope, value_expr, Some(expected));
-            if matches!(value.kind, subject::SemExprKind::VariantConstructor { .. })
+            if matches!(value_expr.kind, ExprKind::Check { .. })
+                || matches!(value.kind, subject::SemExprKind::VariantConstructor { .. })
                 || (self.options.algebraic_types.aggregate_calls && matches!(value.kind, subject::SemExprKind::Call { .. })) {
                 if value.ty != *expected {
                     self.diagnostics.push(Diagnostic::new(value.span, "aggregate assignment requires the exact nominal type"));

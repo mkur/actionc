@@ -130,6 +130,10 @@ impl IrBuilder<'_> {
     ) -> Vec<SemStmt> {
         let (mut steps, success) = self.lower_check(scope, check);
         let success = success.expect("checked initializer carries a payload");
+        if target.ty.is_record() {
+            steps.push(self.copy_value(target, success, check.span));
+            return steps;
+        }
         let value =
             self.coerce_scalar_expr_for_expected_type(Self::value_expr(&success), &target.ty);
         steps.push(SemStmt::Assign {
