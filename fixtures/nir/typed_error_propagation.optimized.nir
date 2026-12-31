@@ -58,8 +58,7 @@ bb6:
 bb8:
   goto bb7
 bb9:
-  %t2:condition = cmp %t0 Eq 2 operand_ty=Byte
-  branch %t2 ? bb10 : bb11
+  goto bb10
 bb10:
   %t3:Byte = load __actionc_value_3.+1
   store __actionc_value_4.+1 = %t3
@@ -68,9 +67,6 @@ bb10:
   store %t5[$2;1] = 0
   store __actionc_value_4.+0 = 1
   return value(__actionc_value_4)
-bb11:
-  call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
-  exit
 bb7:
   %t7:Byte = load __actionc_value_3.+1
   store ReadWord::block0::high = %t7
@@ -81,8 +77,7 @@ bb7:
 bb13:
   goto bb12
 bb14:
-  %t10:condition = cmp %t8 Eq 2 operand_ty=Byte
-  branch %t10 ? bb15 : bb16
+  goto bb15
 bb15:
   %t11:Byte = load __actionc_value_6.+1
   store __actionc_value_7.+1 = %t11
@@ -91,9 +86,6 @@ bb15:
   store %t13[$2;1] = 0
   store __actionc_value_7.+0 = 1
   return value(__actionc_value_7)
-bb16:
-  call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
-  exit
 bb12:
   %t15:Byte = load __actionc_value_6.+1
   store ReadWord::block0::block1::low = %t15

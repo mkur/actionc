@@ -8,6 +8,8 @@ use super::analysis::{
 };
 use super::*;
 
+mod returns;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Cell {
     local: LocalId,
@@ -32,6 +34,7 @@ type Facts = BTreeMap<Cell, NirUnsignedRange>;
 enum Effect {
     Preserve,
     Barrier,
+    Returned(Vec<(Cell, NirUnsignedRange)>),
     Copy {
         source: NirMemoryRegion,
         destination: NirMemoryRegion,
@@ -86,6 +89,7 @@ fn classify(
     at: NirAggregatePoint,
     regions: &NirRoutineAggregateRegions<'_>,
     eligible: &BTreeSet<LocalId>,
+    returns: &mut returns::Returns,
 ) -> Effect {
     match op {
         NirOp::Load { dest, ty, place } => {
@@ -140,6 +144,16 @@ fn classify(
                 _ => Effect::Barrier,
             }
         }
+        NirOp::Call {
+            callee: NirCallee::User { id, .. },
+            signature: Some(_),
+            aggregate_result:
+                Some(NirPlace {
+                    kind: NirPlaceKind::Local { id: local, .. },
+                    ..
+                }),
+            ..
+        } if eligible.contains(local) => returns.effect(*id, *local),
         NirOp::VolatileLoad { .. }
         | NirOp::VolatileStore { .. }
         | NirOp::CopyBytes { .. }
@@ -160,6 +174,10 @@ fn classify(
 fn transfer(effect: &Effect, facts: &mut Facts) -> Option<(TempId, NirValue)> {
     match effect {
         Effect::Barrier => facts.clear(),
+        Effect::Returned(bytes) => {
+            facts.clear();
+            facts.extend(bytes.iter().copied());
+        }
         Effect::Copy {
             destination,
             mappings,
@@ -225,6 +243,7 @@ fn prepare_copies(
     let mut copies = Vec::new();
     for effect in effects.values().flatten() {
         match effect {
+            Effect::Returned(bytes) => cells.extend(bytes.iter().map(|(cell, _)| *cell)),
             Effect::Load {
                 cell: Some(cell), ..
             }
@@ -447,12 +466,16 @@ pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<
     // Region analysis verifies the input and borrows this exact generation.
     let analyses = analyze_aggregate_regions(program)?;
     let mut optimized = program.clone();
-    for (routine, output) in program.routines.iter().zip(&mut optimized.routines) {
+    let mut returns = returns::Returns::default();
+    for (index, closed) in returns::order(program) {
+        let routine = &program.routines[index];
+        let output = &mut optimized.routines[index];
         let regions = analyses.routine(routine.id).expect("analyzed routine");
         let eligible = eligible_locals(routine, regions);
         if eligible.is_empty() {
             continue;
         }
+        returns.start_routine();
         let cfg = NirCfg::from_routine(routine);
         let mut effects: BTreeMap<_, Vec<_>> = routine
             .blocks
@@ -473,6 +496,7 @@ pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<
                                 },
                                 regions,
                                 &eligible,
+                                &mut returns,
                             )
                         })
                         .collect(),
@@ -494,6 +518,9 @@ pub(super) fn propagate_program(program: &NirProgram) -> Result<NirProgram, Vec<
                 .collect(),
         };
         let result = solve_dataflow(&cfg, &problem);
+        if closed {
+            returns.collect(routine, &result);
+        }
         let mut branches = BTreeMap::new();
         let mut replacements = BTreeMap::new();
         for block in &routine.blocks {

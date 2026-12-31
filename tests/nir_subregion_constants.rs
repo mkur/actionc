@@ -1369,3 +1369,118 @@ fn active_subregions_flow_through_patterns_checked_values_and_handlers() {
         }
     }
 }
+
+#[test]
+fn different_valid_returns_establish_bounds_without_predicting_the_arm() {
+    for target in TARGETS {
+        let mut raw = copied_result(false, target);
+        raw.routines.reverse(); // No reliance on source order.
+        let opt = nir::optimize_program(&raw).unwrap();
+        assert_eq!(opt, nir::optimize_program(&opt).unwrap());
+        assert_eq!(comparisons(main(&opt)), [NirCompareOp::Eq]);
+        let ops = || main(&opt).blocks.iter().flat_map(|b| &b.ops);
+        assert!(ops().any(|op| matches!(
+            op,
+            NirOp::Call {
+                callee: NirCallee::User { .. },
+                ..
+            }
+        )));
+        assert!(!ops().any(|op| matches!(
+            op,
+            NirOp::Call {
+                callee: NirCallee::Fault(_),
+                ..
+            }
+        )));
+
+        // A missing tag store on just one normal return loses the proof.
+        let producer = raw.routines.iter_mut().find(|r| r.name == "Next").unwrap();
+        let exit = producer
+            .blocks
+            .iter_mut()
+            .find(|b| matches!(b.terminator, NirTerminator::Return(_)))
+            .unwrap();
+        assert!(
+            matches!(exit.ops.pop(), Some(NirOp::Store { place: NirPlace { kind: NirPlaceKind::Field { offset, .. }, .. }, .. }) if offset == ByteOffset::ZERO)
+        );
+        let opt = nir::optimize_program(&raw).unwrap();
+        assert_eq!(
+            comparisons(main(&opt)),
+            [NirCompareOp::Ge, NirCompareOp::Le, NirCompareOp::Eq]
+        );
+    }
+}
+
+#[test]
+fn nested_returns_flow_through_a_wrapper_but_recursion_keeps_the_check() {
+    let source = "TYPE V=VARIANT [A B] TYPE R=VARIANT [DATA [V inner] EMPTY]
+        BYTE mode,out
+        R FUNC Next(BYTE n)
+          IF n=0 THEN RETURN(R.DATA(V.A)) FI
+        RETURN(R.DATA(V.B))
+        R FUNC Wrap(BYTE n) RETURN(Next(n))
+        PROC Main()
+          LET x=Wrap(mode)
+          CASE x OF
+          WHEN R.DATA(payload) THEN CASE payload OF WHEN V.A THEN out=1 WHEN V.B THEN out=2 ESAC
+          WHEN R.EMPTY THEN out=3 ESAC
+        RETURN";
+    let raw = lower(source, TargetId::Atari6502);
+    let opt = nir::optimize_program(&raw).unwrap();
+    assert_eq!(comparisons(main(&opt)), [NirCompareOp::Eq]);
+    assert_eq!(opt, nir::optimize_program(&opt).unwrap());
+    let recursive = source.replace(
+        "RETURN(Next(n))",
+        "IF n=1 THEN RETURN(Wrap(0)) FI RETURN(Next(n))",
+    );
+    let opt = nir::optimize_program(&lower(&recursive, TargetId::Atari6502)).unwrap();
+    assert!(
+        main(&opt)
+            .blocks
+            .iter()
+            .flat_map(|b| &b.ops)
+            .any(|op| matches!(
+                op,
+                NirOp::Call {
+                    callee: NirCallee::Fault(_),
+                    ..
+                }
+            ))
+    );
+}
+
+#[test]
+fn proving_a_return_preserves_side_effects_and_kills_earlier_storage_facts() {
+    let raw = lower(
+        "TYPE R=VARIANT [A B] BYTE calls,out
+         R FUNC Next() calls==+1 RETURN(R.B)
+         PROC Main()
+           LET earlier=R.A
+           LET current=Next()
+           CASE current OF WHEN R.A THEN out=1 WHEN R.B THEN out=2 ESAC
+           CASE earlier OF WHEN R.A THEN out=3 WHEN R.B THEN out=4 ESAC
+         RETURN",
+        TargetId::Atari6502,
+    );
+    let opt = nir::optimize_program(&raw).unwrap();
+    let ops = || main(&opt).blocks.iter().flat_map(|b| &b.ops);
+    assert_eq!(
+        comparisons(main(&opt)),
+        [NirCompareOp::Eq, NirCompareOp::Eq]
+    );
+    assert!(ops().any(|op| matches!(
+        op,
+        NirOp::Call {
+            callee: NirCallee::User { .. },
+            ..
+        }
+    )));
+    assert!(ops().any(|op| matches!(
+        op,
+        NirOp::Call {
+            callee: NirCallee::Fault(_),
+            ..
+        }
+    )));
+}
