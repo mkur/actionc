@@ -6,7 +6,7 @@
 and [standalone measurements](TYPED_ERROR_PROPAGATION_RESULTS.md).
 
 - `?` checks one result. On `OK(value)` it yields the value. On
-  `FAILED(error)` it returns early from the current routine.
+  `ERROR(reason)` it returns early from the current routine.
 - `ON` defines that early return once per error type. Without a handler,
   a function can forward the error if its result carries the same error type.
 - Omit `?` and use `CASE` to recover locally or keep processing.
@@ -60,7 +60,7 @@ Here it is an ordinary exhaustive `CASE`.
     CASE e OF
       WHEN CIO.ReadError.END_OF_FILE THEN
         RETURN(Result.TRUNCATED)
-      WHEN CIO.ReadError.FAILED(status) THEN
+      WHEN CIO.ReadError.ERROR(status) THEN
         RETURN(Result.IO_ERROR(status))
     ESAC
 ```
@@ -98,14 +98,16 @@ and EOF immediately after `03`, the result is
 
 Use the following convention on ordinary
 [variants](../tutorials/VARIANTS.md). The operand's concrete type must
-have exactly two alternatives named `OK` and `FAILED`. Resolve names
-case-insensitively within that type. Declaration order, tag numbers,
-field names and local constructor imports do not matter.
+have exactly two alternatives. Use `OK` for success and `ERROR` for failure.
+For compatibility, `?` also accepts an existing variant declared with
+`OK` and `FAILED`. Resolve names case-insensitively within each type.
+Declaration order, tag numbers, field names and local constructor imports
+do not matter. Constructors and `CASE` patterns use the declared spelling.
 
 | Variant shape | Use | Success | Failure |
 | --- | --- | --- | --- |
-| `OK [T value]` and `FAILED [E error]` | `LET n=read()?` | The expression yields a value of type `T`. | Pass the value of type `E` to the failure path. |
-| `OK` and `FAILED [E error]` | `skip()?` | Continue with the next statement. | Take the same failure path. |
+| `OK [T value]` and `ERROR [E error]` | `LET n=read()?` | The expression yields a value of type `T`. | Pass the value of type `E` to the failure path. |
+| `OK` and `ERROR [E error]` | `skip()?` | Continue with the next statement. | Take the same failure path. |
 
 A value-producing check needs a value context. A check with a nullary
 `OK` stands alone. To disregard a successful value deliberately, use an
@@ -124,12 +126,12 @@ a repeat run, an invalid length or a read failure.
 
 Resolve each `?` using the concrete failure payload type `E`.
 
-1. If this routine declares `ON E(e)`, run that handler. It takes
+1. If this routine declares `ON E(reason)`, run that handler. It takes
    precedence even when the routine could forward the error unchanged.
 2. Otherwise, if the enclosing `FUNC` returns an eligible two-alternative
-   variant with exactly the same failure payload type, return its
-   `FAILED(e)`. Construct the destination alternative using its own type
-   and layout. The successful payload types may differ.
+   variant with exactly the same failure payload type, construct its
+   failure alternative using the destination's constructor and layout.
+   The success types and failure spellings may differ.
 3. Otherwise reject the check. A `PROC` always needs a matching handler.
 
 For example, the extended run length consists of two bytes, high byte
@@ -143,11 +145,11 @@ RETURN(CIO.ReadValue<CARD>.OK((CARD(high) LSH 8)%low))
 ```
 
 On failure of the first call, the second call never executes. Failure
-of either call constructs `CIO.ReadValue<CARD>.FAILED(e)`. The `?` on
+of either call constructs `CIO.ReadValue<CARD>.ERROR(e)`. The `?` on
 `ReadLength()` in `ReadRun` then invokes that routine's own handler.
 The caller sees only the value returned by its direct callee.
 
-A generic variant such as `TYPE Result<T,E>=VARIANT [OK [T value] FAILED [E reason]]`
+A generic variant such as `TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E error]]`
 uses these same rules after ordinary type instantiation. The compiler
 needs no generic routines. Different nominal error types stay distinct
 even if their members or layouts coincide. An alias of the same type
@@ -224,13 +226,13 @@ RETURN(IOResult<CARD>.OK(sum))
 ```
 
 `?` checks only the outer result. `OK(END_OF_FILE)` reaches the `CASE`.
-`FAILED(status)` returns `IOResult<CARD>.FAILED(status)` without
+`ERROR(status)` returns `IOResult<CARD>.ERROR(status)` without
 publishing a partial checksum. For recovery at the call site, omit `?`
 and match the [complete result](../../tools/vm-runtime-tests/fixtures/io-result.act#L47-L54).
 
 At the block level, `CIO.BGet` and `CIO.ReadBlock` return three alternatives.
 `DATA(n)` and `END_OF_FILE(n)` both carry a count of usable bytes.
-`FAILED(status)` reports a device error. The caller must handle the count
+`ERROR(status)` reports a device error. The caller must handle the count
 even on EOF. For example, the 3,590 bytes of `ISLAND.PIC` fit in one
 2,048-byte read and a final 1,542-byte read. `Refill` keeps the last
 bytes available and remembers EOF. `BGet(...)?` is a type error. Keep
@@ -250,7 +252,7 @@ same effect as the following statement.
 
 ```action
 CASE CIO.SkipExact(@input,extra) OF
-  WHEN CIO.ReadStatus.FAILED(e) THEN RETURN(ReadFailure(e))
+  WHEN CIO.ReadStatus.ERROR(e) THEN RETURN(ReadFailure(e))
   WHEN CIO.ReadStatus.OK THEN
 ESAC
 ```
@@ -263,7 +265,7 @@ continue the surrounding expression with that value. Preserve the
   An unselected branch or a skipped short-circuit operand performs no read.
 - Establish [variant validity](../VARIANT_STORAGE_CONTRACT.md#variant-validity)
   as for a match. On Atari an invalid tag still faults with `Error(105)`.
-  An `ON` handler receives only a valid `FAILED` payload. It cannot catch
+  An `ON` handler receives only a valid `ERROR` payload. It cannot catch
   runtime faults or intercept a transfer to the Atari error handler.
 - On failure, skip the rest of the expression and return through the
   chosen path. In `Draw(Advance(),Next()?,Tail())`, `Advance` has already
@@ -277,14 +279,14 @@ continue the surrounding expression with that value. Preserve the
 ### Validity through propagation
 
 The decision to continue or return is separate from checking for corrupt
-storage. A valid result may be either `OK` or `FAILED`. Knowing that it
-is valid permits ordinary two-way dispatch. If only the `FAILED` tag
+storage. A valid result may be either `OK` or `ERROR`. Knowing that it
+is valid permits ordinary two-way dispatch. If only the `ERROR` tag
 is known, validate any uncertain inline error variant before binding,
 conversion or forwarding.
 
 The [reuse of validity](TYPED_RESULT_OPTIMIZATION_DESIGN.md#reuse-validity-across-checked-operations)
 applies to the successful value, the private `ON` binding and an unchanged
-error copied into a new `FAILED`. Each inherits validity for its own
+error copied into a new `ERROR`. Each inherits validity for its own
 type. Forwarding still constructs the destination result with its own
 resolved tag. A handler that reads mutable storage again needs evidence
 for that new read. No handler can catch an invalid tag.
@@ -297,37 +299,40 @@ failure reason lives in the reader. `CIO.SkipBytes(@input,extra)?` would
 therefore be a type error. The compiler cannot infer which object to
 inspect from a flag.
 
-These additions to `ATARI.CIO` use existing Action! syntax.
-They capture the reason immediately, keep the current entry points and
-reuse the caller's buffer.
+The typed adapters capture the reason immediately and reuse the caller's
+buffer. All five CIO variants name their error alternative `ERROR`.
+When migrating existing source, change the CIO constructor or pattern
+from `.FAILED` to `.ERROR`. Qualify it with its type, for example
+`CIO.ReadError.ERROR(status)`. A local `USE ALL FROM` can otherwise
+collide with the built-in `Error` routine. Tags and payloads are unchanged.
 
 ```action
 PUBLIC TYPE ReadStatus=VARIANT [
   OK
-  FAILED [ReadError reason]
+  ERROR [ReadError reason]
 ]
 
 PUBLIC TYPE ReadValue<T>=VARIANT [
   OK [T value]
-  FAILED [ReadError reason]
+  ERROR [ReadError reason]
 ]
 
 PUBLIC ReadValue<BYTE> FUNC NextByte(Reader POINTER input)
   BYTE value
   IF ReadByte(input,@value)=0 THEN
-    RETURN(ReadValue<BYTE>.FAILED(input^.error))
+    RETURN(ReadValue<BYTE>.ERROR(input^.error))
   FI
 RETURN(ReadValue<BYTE>.OK(value))
 
 PUBLIC ReadStatus FUNC ReadExact(Reader POINTER input BYTE POINTER dest CARD count)
   IF ReadBytes(input,dest,count)=0 THEN
-    RETURN(ReadStatus.FAILED(input^.error))
+    RETURN(ReadStatus.ERROR(input^.error))
   FI
 RETURN(ReadStatus.OK)
 
 PUBLIC ReadStatus FUNC SkipExact(Reader POINTER input CARD count)
   IF SkipBytes(input,count)=0 THEN
-    RETURN(ReadStatus.FAILED(input^.error))
+    RETURN(ReadStatus.ERROR(input^.error))
   FI
 RETURN(ReadStatus.OK)
 ```
@@ -397,7 +402,7 @@ flag API available while evaluating the generated code for the loop.
 
 | Rejected source | Diagnostic at the relevant use |
 | --- | --- |
-| `CIO.SkipBytes(@input,extra)?` | Operand is `BYTE`. A check requires an `OK` / `FAILED` variant. |
+| `CIO.SkipBytes(@input,extra)?` | Operand is `BYTE`. A check requires an `OK` / `ERROR` variant. |
 | `CIO.BGet(channel,dest,n)?` | `CIO.ReadResult` has three alternatives. Match them with `CASE`. |
 | `LET n=CIO.Close(channel)?` | `OK` carries no value. Use a statement. |
 | `CIO.NextByte(@input)?` as a statement | `OK` carries a value. Bind it or match explicitly. |

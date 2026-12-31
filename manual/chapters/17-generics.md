@@ -187,11 +187,11 @@ available to try a short file without using a disk.
 MODULE SCORES
 USE SYS
 
-TYPE Read<T>=VARIANT [OK [T value] FAILED [BYTE code]]
+TYPE Read<T>=VARIANT [OK [T value] ERROR [BYTE code]]
 BYTE left
 
 Read<BYTE> FUNC Next()
-  IF left=0 THEN RETURN(Read<BYTE>.FAILED(1)) FI
+  IF left=0 THEN RETURN(Read<BYTE>.ERROR(1)) FI
   left==-1
   IF left THEN RETURN(Read<BYTE>.OK(1)) FI
 RETURN(Read<BYTE>.OK(44))
@@ -237,10 +237,11 @@ The question mark in `Show` delivers that code to `ON BYTE(code)`.
 The call to `PrintCE` never takes place. The handler prints the code
 and returns from `Show`. The caller goes on to print `DONE`.
 
-Use exactly two alternatives named `OK` and `FAILED`. Listing 17–3
-uses `ERROR`, so it still needs its explicit `CASE`. Give `FAILED`
-one field. Give `OK` one field for an expression or no fields for a
-statement such as `CIO.SkipExact(@input,extra)?`.
+Use exactly two alternatives, `OK` and `ERROR`. Give `ERROR` one field.
+Give `OK` one field for an expression or no fields for a statement
+such as `CIO.SkipExact(@input,extra)?`. Listing 17–3 uses `CASE`
+because it handles the error and the optional value in one place.
+Older variants that use `FAILED` in place of `ERROR` also work with `?`.
 
 Put each `ON` after the routine’s declarations and any initial
 `USE ALL FROM` lines. It controls one statement. Use `BEGIN` and

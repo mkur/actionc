@@ -27,7 +27,9 @@ impl Analyzer {
                 .find(|c| c.name.eq_ignore_ascii_case(name))
         };
         let ok = find("OK")?;
-        let failed = find("FAILED")?;
+        // Resolve each variant independently so earlier FAILED results can
+        // forward to ERROR (and vice versa) using the destination's tag.
+        let failed = find("ERROR").or_else(|| find("FAILED"))?;
         let [error] = failed.fields.as_slice() else {
             return None;
         };
@@ -82,7 +84,7 @@ impl Analyzer {
             return reject(
                 self,
                 format!(
-                    "? requires exactly OK (zero or one value) and FAILED (one error), found {}. Use CASE",
+                    "? requires exactly two alternatives: OK (zero or one value) and ERROR or FAILED (one error), found {}. Use CASE",
                     ir::type_summary(&operand.ty)
                 ),
             );

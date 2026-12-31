@@ -3,7 +3,7 @@
 TYPE Position=[INT x,y]
 TYPE Event=VARIANT [NONE KEY [BYTE code] MOVE [Position location]]
 TYPE OptionalByte=VARIANT [ABSENT PRESENT [BYTE value]]
-TYPE ReadResult=VARIANT [END VALUE [Event value] FAILED [BYTE code]]
+TYPE ReadResult=VARIANT [END VALUE [Event value] ERROR [BYTE code]]
 TYPE Option<T>=VARIANT [NONE SOME [T value]]
 TYPE Result<T,E>=VARIANT [OK [T value] ERROR [E error]]
 
@@ -21,7 +21,7 @@ ReadResult FUNC ReadNext()
  FI
  IF cursor=3 THEN
    cursor==+1
-   RETURN(ReadResult.FAILED(10))
+   RETURN(ReadResult.ERROR(10))
  FI
 RETURN(ReadResult.END)
 
@@ -45,7 +45,7 @@ PROC Main()
      PrintIE(point.x+point.y)
    WHEN ReadResult.VALUE(Event.NONE) THEN
      PrintBE(1)
-   WHEN ReadResult.FAILED(code) THEN
+   WHEN ReadResult.ERROR(code) THEN
      PrintBE(code)
    WHEN ReadResult.END THEN
      EXIT

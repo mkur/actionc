@@ -11,7 +11,7 @@ PROC Finished=$07F0()
 PROC Report(CIO.ReadError reason)
   CASE reason OF
     WHEN CIO.ReadError.END_OF_FILE THEN SYS.PrintE("EOF")
-    WHEN CIO.ReadError.FAILED(status) THEN SYS.PrintBE(status)
+    WHEN CIO.ReadError.ERROR(status) THEN SYS.PrintBE(status)
   ESAC
 RETURN
 
@@ -56,16 +56,16 @@ PROC Main()
   CIO.InitReader(@other,3,0,0)
   ; The previous failure must survive reader reinitialization.
   CASE closed OF
-    WHEN CIO.ReadValue<BYTE>.FAILED(reason) THEN Report(reason)
+    WHEN CIO.ReadValue<BYTE>.ERROR(reason) THEN Report(reason)
     WHEN CIO.ReadValue<BYTE>.OK(b) THEN SYS.PrintBE(b)
   ESAC
   Copy()
   CASE CIO.SkipExact(@input,1) OF
-    WHEN CIO.ReadStatus.FAILED(reason) THEN Report(reason)
+    WHEN CIO.ReadStatus.ERROR(reason) THEN Report(reason)
     WHEN CIO.ReadStatus.OK THEN SYS.PrintE("Unexpected skip")
   ESAC
   CASE ReadTail() OF
-    WHEN CIO.ReadStatus.FAILED(reason) THEN Report(reason)
+    WHEN CIO.ReadStatus.ERROR(reason) THEN Report(reason)
     WHEN CIO.ReadStatus.OK THEN SYS.PrintE("Unexpected read")
   ESAC
   CIO.Close(2)?

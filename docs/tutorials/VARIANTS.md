@@ -282,8 +282,10 @@ safe.
 ## Returning early with a checked result
 
 Modern Atari MIR6502 accepts `?` on an ordinary variant with exactly two
-alternatives, `OK` and `FAILED`. The latter carries one error. The names
+alternatives, `OK` and `ERROR`. The latter carries one error. The names
 are case insensitive. Declaration order and field names are immaterial.
+Existing variants with `OK` and `FAILED` also work with `?`. Use the
+declared constructor name in a `CASE` pattern.
 The classic backend supports explicit `CASE` for these results.
 
 The buffered reader in [ATARI.CIO](../../embedded/modules/atari/cio.act)
@@ -297,7 +299,7 @@ RETURN(CIO.ReadValue<CARD>.OK((CARD(high) LSH 8)%low))
 ```
 
 Each `?` evaluates its operand once. `OK(value)` supplies a snapshot.
-On the first failure, `ReadLength` returns its own `FAILED` immediately.
+On the first failure, `ReadLength` returns its own `ERROR` immediately.
 The two result types carry different success values and exactly the same
 error type, `CIO.ReadError`. This is also why a read of byte `$88` can
 succeed even though CIO uses status `$88` for end of file.
@@ -312,7 +314,7 @@ PROC PrintLength(CIO.Reader POINTER input)
       WHEN CIO.ReadError.END_OF_FILE THEN
         SYS.PrintE("Short file")
         RETURN
-      WHEN CIO.ReadError.FAILED(status) THEN
+      WHEN CIO.ReadError.ERROR(status) THEN
         SYS.PrintBE(status)
         RETURN
     ESAC

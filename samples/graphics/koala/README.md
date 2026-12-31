@@ -54,11 +54,11 @@ directly to `CIO.Open` in a `CASE`.
 
 | Call | Result |
 | --- | --- |
-| `CIO.Open(channel,fileName,CIO.READ_ONLY,0)` | `OK` or `FAILED(status)` |
-| `CIO.Open(channel,fileName,CIO.WRITE_ONLY,0)` | `OK` or `FAILED(status)` |
-| `CIO.BGet(channel,@buffer(0),size)` | `DATA(count)`, `END_OF_FILE(count)` or `FAILED(status)` |
-| `CIO.BPut(channel,@buffer(0),size)` | `OK` or `FAILED(status)` |
-| `CIO.Close(channel)` | `OK` or `FAILED(status)` |
+| `CIO.Open(channel,fileName,CIO.READ_ONLY,0)` | `OK` or `ERROR(status)` |
+| `CIO.Open(channel,fileName,CIO.WRITE_ONLY,0)` | `OK` or `ERROR(status)` |
+| `CIO.BGet(channel,@buffer(0),size)` | `DATA(count)`, `END_OF_FILE(count)` or `ERROR(status)` |
+| `CIO.BPut(channel,@buffer(0),size)` | `OK` or `ERROR(status)` |
+| `CIO.Close(channel)` | `OK` or `ERROR(status)` |
 
 `BGet` and `BPut` transfer raw bytes, including zero and the ATASCII
 end-of-line byte. Each nonempty block takes one CIO call. A zero-size
@@ -66,6 +66,10 @@ request returns `DATA(0)` or `OK` without touching the device.
 `CIO.ReadBlock` remains available as another name for `CIO.BGet`.
 
 Match `BGet` with `CIO.ReadResult` and the other calls with `CIO.Result`.
+Write the full pattern, such as `WHEN CIO.Result.ERROR(status) THEN`.
+Importing every constructor would clash with the built-in `Error` routine.
+Older callers using `.FAILED` must change those CIO patterns to `.ERROR`.
+
 When copying a file, pass the actual count to `BPut`, including the count
 in `END_OF_FILE`. For example, the 3,590-byte island picture yields
 `DATA(2048)` then `END_OF_FILE(1542)`. Write those last 1,542 bytes before
@@ -93,7 +97,7 @@ of zero uses one byte inside the reader instead.
 | `CIO.SkipBytes(@input,n)` | Advance by `n` bytes without copying them. |
 
 Each call returns `1` on success. On `0`, match `input.error` against
-`CIO.ReadError.END_OF_FILE` or `CIO.ReadError.FAILED(status)`. A short
+`CIO.ReadError.END_OF_FILE` or `CIO.ReadError.ERROR(status)`. A short
 read can leave a prefix in the destination. The reader delivers every
 byte of the final block before reporting EOF.
 

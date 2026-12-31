@@ -806,14 +806,15 @@ These gaps should be closed slowly, with tests added before broad rewiring.
 ## Checked results and local error handlers
 
 Modern Atari MIR6502 accepts postfix `?` on a concrete two-constructor
-variant with `OK` and `FAILED`. The latter carries one error. A statement
+variant with `OK` and `ERROR`. A legacy `FAILED` is also accepted in
+place of `ERROR`. The failure alternative carries one error. A statement
 requires nullary `OK` and an expression requires one success value. The
-semantic model resolves both constructor IDs and canonical field IDs.
+semantic model resolves constructor and field IDs for each type independently.
 Constructor order, field names and the spelling of type aliases do not
 determine compatibility.
 
 A matching routine-local `ON` takes precedence. Otherwise a function can
-construct its own `FAILED` with exactly the same error type. Each handler
+construct its own failure with exactly the same error type. Each handler
 has a private immutable binding, declaration-site scope and returning body.
 Checks inside a handler are invalid. Any routine local read before being
 written in the handler must be initialized at every incoming check, including
