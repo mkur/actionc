@@ -15,6 +15,7 @@ pub(super) struct Requests {
     pub pool: zero_page::Pool,
     pub calls: Calls,
     pub frames: BTreeMap<RoutineId, Frame>,
+    pub arithmetic: BTreeMap<RoutineId, crate::mir6502::materialize::arithmetic_homes::scheduled::Plan>,
     pub captures: BTreeMap<RoutineId, super::super::runtime_contracts::CaptureSummary>,
     pub cross: BTreeSet<RoutineId>,
 }
@@ -53,6 +54,7 @@ impl Requests {
         let pool = shared.cloned().unwrap_or_else(|| Pool::collect(input, trace));
         let calls = Calls::collect(input);
         let mut frames = BTreeMap::new();
+        let mut arithmetic = BTreeMap::new();
         let mut captures = BTreeMap::new();
         let mut cross = BTreeSet::new();
         if config.enable_parameter_home_selection {
@@ -103,6 +105,12 @@ impl Requests {
                     {
                         captures.insert(r.id, plan);
                     }
+                    if trace.callee_first()
+                        && let Some(plan) = crate::mir6502::materialize::arithmetic_homes::scheduled::Plan::collect(input, r, config)
+                        && plan.supported()
+                    {
+                        arithmetic.insert(r.id, plan);
+                    }
                     let allowed = admission::check_for_layout(
                         &addresses,
                         r,
@@ -111,6 +119,7 @@ impl Requests {
                         Some(program),
                         config.acyclic_call_homes_enabled() && config.enable_zp_home_lifetimes,
                         captures.get(&r.id),
+                        arithmetic.get(&r.id),
                     );
                     if allowed.is_ok() {
                         cross.insert(r.id);
@@ -132,6 +141,7 @@ impl Requests {
             calls,
             frames,
             captures,
+            arithmetic,
             cross,
         }
     }

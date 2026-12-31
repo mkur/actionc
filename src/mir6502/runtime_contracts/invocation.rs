@@ -105,7 +105,6 @@ pub(in crate::mir6502) fn helper_invocation(program: &MirProgram, op: &MirOp) ->
 
 /// Conditional on resolving to the compiler's standalone implementation.
 /// Keep this separate from all queries about bound code.
-#[cfg(test)]
 pub(in crate::mir6502) fn pending_helper(program: &MirProgram, op: &MirOp) -> Option<InvocationSummary> {
     let MirOp::RuntimeHelper { helper, .. } = op else { return None };
     if !super::pending_default(program, *helper) { return None; }

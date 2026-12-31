@@ -104,7 +104,7 @@ pub(super) fn assign(
 pub(in crate::mir6502) struct Schedule<'a> {
     pub program: &'a mut MirProgram,
     pub published: &'a mut crate::mir6502::selection::interface::compiled::Published,
-    pub compile: &'a mut dyn FnMut(&mut MirProgram,usize) -> Result<(),Vec<MirDiagnostic>>,
+    pub compile: &'a mut dyn FnMut(&mut MirProgram,usize,Option<&crate::mir6502::materialize::arithmetic_homes::scheduled::Plan>) -> Result<(),Vec<MirDiagnostic>>,
 }
 
 pub(super) fn walk(
@@ -127,9 +127,11 @@ pub(super) fn walk(
     // Bindings and source exposure belong to the retained input. Only call
     // enumeration and site-based analyses use the expanded planning routine.
     let mut views = BTreeMap::new();
+    let arithmetic = |id| joint.and_then(|requests| requests.arithmetic.get(&id));
     if lifetimes && config.select_runtime_helpers {
         let layout = std::cell::LazyCell::new(|| super::super::materialize::MaterializeLayout::new(input, origin));
         for actual in &selected.routines {
+            if arithmetic(actual.id).is_some() { continue; }
             let Some(retained) = input.routines.iter().find(|r| r.id == actual.id) else { continue };
             if let Some(plan) = super::super::materialize::arithmetic_homes::plan(retained, actual, selected, config, &layout) {
                 views.insert(retained.id, plan);
@@ -145,7 +147,7 @@ pub(super) fn walk(
             let routine = views.get(&retained.id).map_or(retained, |plan| &plan.routine);
             let capture = schedule.as_ref().and(joint).and_then(|requests| requests.captures.get(&routine.id));
             if let Err(rejection) = admission::check_for_layout(&addresses, routine, true, lifetimes,
-                lifetimes.then_some(selected), acyclic && lifetimes, capture) {
+                lifetimes.then_some(selected), acyclic && lifetimes, capture, arithmetic(routine.id)) {
                 if trace.enabled() && routine.blocks.iter().flat_map(|b| &b.ops)
                     .any(|op| matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. }))
                 {
@@ -176,7 +178,9 @@ pub(super) fn walk(
                 .blocks
                 .iter()
                 .flat_map(|b| b.ops.iter().enumerate().filter_map(|(op_index, op)| {
-                    matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. }).then_some((MirSite::Op { block: b.id, op_index }, op))
+                    let site = MirSite::Op { block: b.id, op_index };
+                    (matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. })
+                        || arithmetic(routine.id).and_then(|p| p.call(site)).is_some()).then_some((site, op))
                 }))
                 .collect();
             let default_leaf = acyclic && lifetimes && calls.is_empty();
@@ -278,6 +282,11 @@ pub(super) fn walk(
                     .map_err(|reason| CallFailure { reason, blocker: None }))
         };
         for (call_index, (site, call)) in calls.iter().enumerate() {
+            if let Some(helper) = arithmetic(id).and_then(|p| p.call(*site)) {
+                fixed_inputs.extend(&helper.setup);
+                call_writes.push((*site, *call, Ok(helper.writes.clone()), helper.results.clone()));
+                continue;
+            }
             // A wide Action call can stage the register prefix at A0..A2
             // while evaluating a later argument. The logical call names only
             // A/X/Y and A3 onward. Reserve the entire setup before lowering.
@@ -348,7 +357,7 @@ pub(super) fn walk(
         }
         let retained = &input.routines[index];
         let actual = selected.routines.iter().find(|r| r.id == id)?;
-        let expanded = std::cell::LazyCell::new(|| expanded::ExpandedConflicts::new(actual, facts, conflicts));
+        let expanded = std::cell::LazyCell::new(|| expanded::ExpandedConflicts::new(actual, facts, arithmetic(id), conflicts));
         let forbidden = |mem: &MirMem, width: u16| {
             if !addresses.compiler_controls_address(routine.id, mem) { return None; }
             let mut forbidden = fixed_inputs.clone();
@@ -480,7 +489,13 @@ pub(super) fn walk(
         if let Some(s)=&mut schedule {
             let index=indices.as_ref().unwrap()[&id];
             trace.count("callee_first_bindings",1);
-            (s.compile)(s.program,index)?;
+            let frame = &s.program.routines[index].frame;
+            let plan = arithmetic(id).filter(|_| frame.parameter_homes.is_some() || frame.local_homes.is_some());
+            (s.compile)(s.program,index,plan)?;
+            if plan.is_some_and(|p| !p.matches(s.program, &s.program.routines[index], false)) {
+                return Err(vec![MirDiagnostic::routine(&s.program.routines[index].name,
+                    "lowered arithmetic differs from storage plan")]);
+            }
             s.published.publish(s.program,index,trace);
             let r = &s.program.routines[index];
             let bytes = planned.entry(id).or_default();

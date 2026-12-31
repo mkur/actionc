@@ -408,7 +408,7 @@ fn single_captured_value(value: &MirValue, index: &MirTempUseDefIndex) -> bool {
     }
 }
 
-fn value_is_known_byte(value: &MirValue, temp_widths: &BTreeMap<MirTempId, MirWidth>) -> bool {
+pub(super) fn value_is_known_byte(value: &MirValue, temp_widths: &BTreeMap<MirTempId, MirWidth>) -> bool {
     match value {
         MirValue::ConstU8(_) => true,
         MirValue::ConstU16(value) => u8::try_from(*value).is_ok(),
@@ -526,8 +526,9 @@ pub(super) fn select_binary(
 pub(super) fn expand_binary_helper(
     binary: &MirOp, config: &Mir6502Config, layout: &MaterializeLayout,
     widths: &BTreeMap<MirTempId, MirWidth>, linked: &[MirRuntimeHelper], out: &mut Vec<MirOp>,
+    planned: Option<MirRuntimeBinarySelection>,
 ) -> Option<MirRuntimeHelper> {
-    let selection = select_binary(binary, config, widths, linked)?;
+    let selection = planned.or_else(|| select_binary(binary, config, widths, linked))?;
     let MirOp::Binary { dst, left, right, .. } = binary else { unreachable!() };
     materialize_runtime_helper_binary(selection.helper, Some(dst.clone()), left.clone(), right.clone(),
         selection.input_widths, selection.result_width, layout, widths, out);

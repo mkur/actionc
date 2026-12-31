@@ -11,6 +11,7 @@ pub(super) fn compile(
     trial: &mut prefix::Trial,
     peephole_stats: &mut MirPeepholeStats,
     trace: &trace::Trace,
+    plan: Option<&arithmetic_homes::scheduled::Plan>,
 ) -> Result<(HomeFateTracker, Vec<MirRuntimeHelper>), Vec<MirDiagnostic>> {
     let mut helpers = Vec::new();
     trace.work("routines_lowered");
@@ -32,7 +33,11 @@ pub(super) fn compile(
             peephole_stats,
             false,
             Some(&routine_temp_widths),
+            plan,
         );
+        if plan.is_some_and(|p| !p.staged(&block.ops)) {
+            return Err(vec![MirDiagnostic::routine(&routine.name, "unexpected helper staging")]);
+        }
         block.ops = normalize_synthetic_byte_storage_high_ops(
             std::mem::take(&mut block.ops),
             routine.id,
@@ -281,7 +286,7 @@ pub(super) fn lower(
         }
         let active = recording.as_ref().unwrap_or(layout);
         let started = (dirty.contains(&r.id) && owner.enabled()).then(std::time::Instant::now);
-        let (tracker, requested) = compile(r, config, active, private, zp, trial, stats, trace)?;
+        let (tracker, requested) = compile(r, config, active, private, zp, trial, stats, trace, None)?;
         if let Some(started) = started {
             owner.event("binding-duration", || {
                 serde_json::json!({"stage":"lowering", "routine":id.0,

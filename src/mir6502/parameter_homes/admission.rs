@@ -38,13 +38,14 @@ impl From<Reason> for Rejection {
 /// Preserve the closed expansion set and report one deterministic blocker.
 pub(super) fn check(addresses: &ObjectAddressControl<'_>, routine: &MirRoutine,
     calls: bool, mixed: bool, selected: Option<&MirProgram>) -> Result<(), Rejection> {
-    check_for_layout(addresses, routine, calls, mixed, selected, false, None)
+    check_for_layout(addresses, routine, calls, mixed, selected, false, None, None)
 }
 
 /// Only the default allocator inspects the selected physical CFG before placing a home.
 pub(super) fn check_for_layout(addresses: &ObjectAddressControl<'_>, routine: &MirRoutine,
     calls: bool, mixed: bool, selected: Option<&MirProgram>, default_homes: bool,
-    planned: Option<&crate::mir6502::runtime_contracts::CaptureSummary>) -> Result<(), Rejection> {
+    planned: Option<&crate::mir6502::runtime_contracts::CaptureSummary>,
+    arithmetic: Option<&crate::mir6502::materialize::arithmetic_homes::scheduled::Plan>) -> Result<(), Rejection> {
     if routine.abi != MirRoutineAbi::Action && !(default_homes && routine.abi == MirRoutineAbi::ProgramEntry) {
         return Err(Reason::Abi.into());
     }
@@ -97,6 +98,9 @@ pub(super) fn check_for_layout(addresses: &ObjectAddressControl<'_>, routine: &M
             if !calls { return Err(reject(Reason::CallsDisabled)); }
             continue;
         }
+        // Only residence on the normal continuation uses these bounds.
+        // Leave the general observation and fault effects on the operation.
+        if calls && arithmetic.is_some_and(|plan| plan.covers(site)) { continue; }
         if matches!(op, MirOp::RuntimeHelper { .. }) {
             if !calls { return Err(reject(Reason::CallsDisabled)); }
             if selected.and_then(|p| crate::mir6502::runtime_contracts::helper_invocation(p,op)).is_none() {

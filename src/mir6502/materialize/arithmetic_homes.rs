@@ -3,7 +3,6 @@
 use super::*;
 use crate::mir6502::ir::MirRoutine;
 
-#[cfg(test)]
 pub(in crate::mir6502) mod scheduled;
 
 pub(in crate::mir6502) struct ArithmeticHomes {
@@ -113,7 +112,7 @@ pub(in crate::mir6502) fn plan(
                 carry_in: None, carry_out: MirCarryOut::Ignore, .. }
                 if !value_contains_pointer_cell(left) && !value_contains_pointer_cell(right))
                 && native_word_shift(&op).is_none()
-                && runtime::expand_binary_helper(&op, config, layout, &widths, &linked, &mut ops)
+                && runtime::expand_binary_helper(&op, config, layout, &widths, &linked, &mut ops, None)
                     .is_some()
             {
                 continue;

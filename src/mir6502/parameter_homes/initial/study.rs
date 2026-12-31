@@ -680,3 +680,27 @@ fn standalone_callee_first_compare_placements() {
 mod wide;
 
 mod branches;
+
+fn keep_across_helper(statement: &str) {
+    let n = mir::selection::transaction_tests::source(&format!(
+        "CARD w=$700,v=$702,out=$704,answer=$706 BYTE a=$710,b=$711
+        INT x=$720,y=$722,s=$724 LONGCARD m=$730,n=$734,wide=$738 LONGINT u=$740,t=$744,big=$748
+        CARD FUNC Hold(CARD keep) {statement} RETURN(keep+1)
+        PROC Main() answer=Hold(w) RETURN"));
+    let mut t = ordered(Trace::disabled(), Some(Capture::default()));
+    t.callee_first = true;
+    mir::run_request(&n, 0x3000, &Mir6502Config::optimized(), crate::runtime::Runtime::Standalone, &t).unwrap();
+    let tx = t.transaction.as_ref().unwrap();
+    let assignment = tx.assignment.get().unwrap();
+    let image = tx.homes.as_ref().unwrap().final_program.get().unwrap();
+    let r = &image.routines[0];
+    assert!(r.frame.parameter_homes.is_some(), "{statement}");
+    assert!(assignment.arithmetic.contains_key(&r.id), "{statement}");
+}
+
+#[test]
+fn standalone_callee_first_multiply_and_shift_homes() {
+    for s in ["out=a*b", "out=w*v", "out=w LSH b", "out=w RSH b", "out=w RSH 5", "out=w RSH 2", "out=w/8"] {
+        keep_across_helper(s);
+    }
+}

@@ -5188,6 +5188,7 @@ fn materialize_ops_impl(
     peephole_stats: &mut MirPeepholeStats,
     legacy_test_peepholes: bool,
     routine_temp_widths: Option<&BTreeMap<MirTempId, MirWidth>>,
+    plan: Option<&arithmetic_homes::scheduled::Plan>,
 ) -> Vec<MirOp> {
     #[cfg(not(test))]
     let _ = legacy_test_peepholes;
@@ -6139,6 +6140,7 @@ fn materialize_ops_impl(
             ref binary @ MirOp::Binary { .. }
                 if let Some(helper) = runtime::expand_binary_helper(
                     binary, config, layout, &temp_widths, helpers, &mut out,
+                    plan.and_then(|p| p.selection(_block_id, binary, &temp_widths, helpers)),
                 ) =>
             {
                 if helper == MirRuntimeHelper::MulByte {
@@ -6200,6 +6202,7 @@ fn materialize_ops(
         helpers,
         peephole_stats,
         true,
+        None,
         None,
     )
 }

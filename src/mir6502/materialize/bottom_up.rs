@@ -32,13 +32,13 @@ pub(super) fn lower(
     let mut prologues = vec![vec![]; program.routines.len()];
     let mut requests = vec![vec![]; program.routines.len()];
     let mut typed = program.clone();
-    let mut visit = |program: &mut MirProgram, index: usize| {
+    let mut visit = |program: &mut MirProgram, index: usize, plan: Option<&arithmetic_homes::scheduled::Plan>| {
         let r = &mut program.routines[index];
         trace.count("callee_first_visits", 1);
         layout.select_frame(r);
         prepend_action_abi_param_prologue(r, &mut program.machine_blocks, &mut prologues[index]);
         let (tracker, requested) =
-            procedure::compile(r, config, layout, private, zp, trial, stats, trace)?;
+            procedure::compile(r, config, layout, private, zp, trial, stats, trace, plan)?;
         coalesce_leaf_word_param_with_result_home(r, stats);
         elide_write_only_param_homes(r, stats);
         zp::assign_scratch(&mut r.frame, zp);

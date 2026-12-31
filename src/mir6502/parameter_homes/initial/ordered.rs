@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 pub(in crate::mir6502) struct Assignment {
     pub(super) input: Option<Arc<MirProgram>>,
     pub(super) promoted: std::cell::OnceCell<Vec<spills::Placement>>,
+    pub(super) arithmetic: BTreeMap<RoutineId, crate::mir6502::materialize::arithmetic_homes::scheduled::Plan>,
     pub(super) captures: BTreeMap<RoutineId, capture::Bound>,
     // The local spill allocator uses the remaining E0..EF window. Freeze
     // that capacity after named assignment, even if an object later dies.
@@ -101,6 +102,7 @@ pub(in crate::mir6502) fn assign_with(
         );
     }
     let mut chosen = None;
+    let mut arithmetic = BTreeMap::new();
     let mut captures = BTreeMap::new();
     if cfg.enable_parameter_home_selection
         && cfg.enable_cross_call_home_selection
@@ -148,6 +150,9 @@ pub(in crate::mir6502) fn assign_with(
                 if r.frame.parameter_homes.is_none() && r.frame.local_homes.is_none() {
                     continue;
                 }
+                if let Some(plan) = requests.arithmetic.remove(&r.id) {
+                    arithmetic.insert(r.id, plan);
+                }
                 if let Some(plan) = requests.captures.remove(&r.id) {
                     let bound = capture::Bound::bind(r, plan).ok_or_else(|| bad("invalid capture binding"))?;
                     captures.insert(r.id, bound);
@@ -172,7 +177,7 @@ pub(in crate::mir6502) fn assign_with(
             .flatten()
         {
             let index = p.routines.iter().position(|r| r.id == id).unwrap();
-            (s.compile)(s.program, index)?;
+            (s.compile)(s.program, index, None)?;
             s.published.publish(s.program, index, trace);
         }
     }
@@ -183,6 +188,7 @@ pub(in crate::mir6502) fn assign_with(
     Ok(Assignment {
         input: chosen,
         captures,
+        arithmetic,
         promoted: Default::default(),
         spare: Assignment::capacity(p, pool),
     })

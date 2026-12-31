@@ -76,6 +76,15 @@ impl Call {
 pub(in crate::mir6502) struct Plan {
     sites: BTreeMap<MirSite, Option<Call>>,
     order: Vec<MirSite>,
+    choices: BTreeMap<(MirBlockId, MirTempId), Choice>,
+    linked: Vec<MirRuntimeHelper>,
+}
+
+struct Choice {
+    binary: MirOp,
+    bytes: [bool; 2],
+    earlier: usize,
+    selection: runtime::MirRuntimeBinarySelection,
 }
 
 fn relevant(op: &MirOp) -> bool {
@@ -96,6 +105,78 @@ fn relevant(op: &MirOp) -> bool {
 }
 
 impl Plan {
+    pub fn supported(&self) -> bool {
+        self.sites.values().flatten().all(|c| {
+            matches!(
+                c.helper,
+                MirRuntimeHelper::Mul
+                    | MirRuntimeHelper::MulByte
+                    | MirRuntimeHelper::MulByteShiftAdd { .. }
+                    | MirRuntimeHelper::Lsh
+                    | MirRuntimeHelper::Rsh
+            )
+        })
+    }
+
+    // A rewritten producer or a different prefix of link requests invalidates
+    // a decision. Fall through to the normal selector and compare the ABI.
+    pub fn selection(
+        &self,
+        block: MirBlockId,
+        op: &MirOp,
+        widths: &BTreeMap<MirTempId, MirWidth>,
+        linked: &[MirRuntimeHelper],
+    ) -> Option<runtime::MirRuntimeBinarySelection> {
+        let MirOp::Binary {
+            dst: MirDef::VTemp(temp),
+            left,
+            right,
+            ..
+        } = op
+        else {
+            return None;
+        };
+        let choice = self.choices.get(&(block, *temp))?;
+        (choice.binary == *op
+            && choice.bytes == [left, right].map(|v| runtime::value_is_known_byte(v, widths))
+            && (!crate::mir6502::runtime::is_division(choice.selection.helper)
+                || self.linked[..choice.earlier] == *linked))
+            .then_some(choice.selection)
+    }
+
+    /// Binary expansion writes fixed bytes first and A/X last. Check the
+    /// actual stores before cleanup can fold producers into these writes.
+    pub fn staged(&self, ops: &[MirOp]) -> bool {
+        for (i, op) in ops.iter().enumerate() {
+            let MirOp::RuntimeHelper { helper, .. } = op else {
+                continue;
+            };
+            let args = helper_args(helper);
+            let Some(start) = i.checked_sub(args.len()) else {
+                return false;
+            };
+            let mut staged = ops[start..i].iter();
+            for arg in args
+                .iter()
+                .filter(|h| matches!(h, MirArgHome::FixedZeroPage(_)))
+            {
+                if !matches!(staged.next(),Some(MirOp::Store{dst:MirAddr::Direct(MirMem::FixedZeroPage(s)), width:MirWidth::Byte,..})
+                    if *arg==MirArgHome::FixedZeroPage(*s))
+                {
+                    return false;
+                }
+            }
+            for arg in args.iter().filter(|h| matches!(h, MirArgHome::Reg(_))) {
+                if !matches!(staged.next(),Some(MirOp::Move{dst:MirDef::Reg(r),width:MirWidth::Byte,..})
+                    if *arg==MirArgHome::Reg(*r))
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     pub fn covers(&self, site: MirSite) -> bool {
         self.sites.contains_key(&site)
     }
@@ -237,8 +318,37 @@ impl Plan {
                 site,
                 Some(Call::read(p, &runtime::binary_call(helper, factor), false)?),
             );
+            let MirSite::Op { block, .. } = site else {
+                unreachable!()
+            };
+            let MirOp::Binary {
+                dst: MirDef::VTemp(id),
+                left,
+                right,
+                ..
+            } = &op
+            else {
+                return None;
+            };
+            let bytes = [left, right].map(|v| runtime::value_is_known_byte(v, &widths));
+            if plan
+                .choices
+                .insert(
+                    (block, *id),
+                    Choice {
+                        binary: op,
+                        bytes,
+                        earlier: linked.len(),
+                        selection,
+                    },
+                )
+                .is_some()
+            {
+                return None;
+            }
             linked.push(helper);
         }
+        plan.linked = linked;
         Some(plan)
     }
 
@@ -286,6 +396,24 @@ mod tests {
             plan.call(plan.order[1]).unwrap().setup,
             BTreeSet::from([0x84])
         );
+        let mut staging = Vec::new();
+        runtime::materialize_runtime_helper_binary(
+            MirRuntimeHelper::Mul,
+            None,
+            MirValue::ConstU16(33),
+            MirValue::ConstU16(5),
+            [MirWidth::Word; 2],
+            MirWidth::Word,
+            &MaterializeLayout::new(&p, 0x3000),
+            &BTreeMap::new(),
+            &mut staging,
+        );
+        assert!(plan.staged(&staging));
+        let MirOp::Store { dst, .. } = &mut staging[0] else {
+            unreachable!()
+        };
+        *dst = MirAddr::Direct(MirMem::FixedZeroPage(MirFixedZpSlot(0xe0)));
+        assert!(!plan.staged(&staging));
         let mut pending = p.clone();
         let decl = runtime::deferred_helper_decl(MirRuntimeHelper::Mul);
         pending.runtime_helpers.push(decl.clone());

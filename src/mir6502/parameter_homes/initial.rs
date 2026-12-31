@@ -210,6 +210,13 @@ pub(in crate::mir6502) fn choose(
         let mut program = prefix.program;
         let spills = if trace.callee_first() {
             assignment.check_captures(&program, true)?;
+            for (id, plan) in &assignment.arithmetic {
+                let r = program.routines.iter().find(|r| r.id == *id)
+                    .ok_or_else(|| reject("missing planned arithmetic routine"))?;
+                if !plan.matches(&program, r, true) {
+                    return Err(vec![MirDiagnostic::routine(&r.name, "resolved arithmetic differs from storage plan")]);
+                }
+            }
             let pool = checkpoint.input.pool.as_deref().ok_or_else(|| reject("missing spill pool"))?;
             let homes = spills::scheduled(&program, config.enable_multiple_leaf_call_homes, origin, pool);
             trace.count("zp_cross_call_spills", homes.len());
