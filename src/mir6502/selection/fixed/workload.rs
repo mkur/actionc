@@ -460,12 +460,13 @@ impl ReplayInputs {
     }
 }
 
-fn ordered_replay(input: &NirProgram, cfg: &Mir6502Config, origin: u16) {
+fn ordered_replay(input: &NirProgram, cfg: &Mir6502Config, origin: u16, callee_first: bool) {
     use mir::late_cleanup::preservation::validation::Mode;
     let run = |mut t: Trace, requests: ReplayInputs| {
         let fresh = requests.fresh;
         t.initial_zp = true;
         t.ordered = true;
+        t.callee_first = callee_first;
         t.planned = true;
         t.policy = planning::Policy::Estimated;
         let mut tx = super::super::transaction::Transaction::default();
@@ -494,6 +495,10 @@ fn ordered_replay(input: &NirProgram, cfg: &Mir6502Config, origin: u16) {
         assert!(requests.queue == recorded.queue);
         assert!(control == expected);
         let work = &session.manifest()["work"];
+        if callee_first {
+            assert_eq!(work["callee_first_visits"], work["routines_lowered"]);
+            assert!(work["callee_first_visits"].as_u64().unwrap() > 0);
+        }
         for key in ["form_selection_passes", "plan_layout_solves", "byte_encodings", "zp_verified_images"] {
             assert_eq!(work[key], 1, "{key}");
         }
@@ -510,7 +515,7 @@ fn standalone_ordered_fixed_inputs() {
         "BYTE input=$600,output=$601 INLINE BYTE FUNC Map(BYTE value) RETURN(value+1)
          PROC Main() output=Map(input) output=Map(output) RETURN",
     );
-    ordered_replay(&input, &Mir6502Config::optimized(), 0x41c7);
+    ordered_replay(&input, &Mir6502Config::optimized(), 0x41c7, false);
 }
 
 #[test]
@@ -518,6 +523,26 @@ fn standalone_ordered_fixed_inputs() {
 fn standalone_ordered_fixed_workloads() {
     applications(|name, input, cfg, origin| {
         eprintln!("checking {name}");
-        ordered_replay(input, cfg, origin);
+        ordered_replay(input, cfg, origin, false);
+    });
+}
+
+#[test]
+fn standalone_callee_first_fixed_inputs() {
+    let input = super::super::transaction_tests::source(
+        "BYTE output=$680 PROC Save(BYTE a) output=a+1 RETURN
+         PROC Pass(BYTE x) Save(x) Save(x+1) RETURN PROC Main() Pass(output) RETURN",
+    );
+    for origin in [0x3000, 0x41c7] {
+        ordered_replay(&input, &Mir6502Config::optimized(), origin, true);
+    }
+}
+
+#[test]
+#[ignore = "uses both standalone applications and original packed graphics"]
+fn standalone_callee_first_fixed_workloads() {
+    applications(|name, input, cfg, origin| {
+        eprintln!("checking {name}");
+        ordered_replay(input, cfg, origin, true);
     });
 }

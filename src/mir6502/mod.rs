@@ -624,7 +624,7 @@ fn generate_output_impl(
     runtime: crate::runtime::Runtime,
     trace: &trace::Trace,
 ) -> Result<crate::codegen::CodegenOutput, Vec<MirDiagnostic>> {
-    let initial_zp = matches!(option_env!("ACTIONC_MIR6502_SELECTION"), None | Some("pool" | "timing" | "order"))
+    let initial_zp = matches!(option_env!("ACTIONC_MIR6502_SELECTION"), None | Some("pool" | "timing" | "order" | "callee-first"))
         && runtime == crate::runtime::Runtime::Standalone
         && parameter_homes::initial::eligible(nir, config);
     generate_request(nir, origin, config, runtime, &trace.output_request(runtime, initial_zp))

@@ -134,6 +134,7 @@ impl Mir6502Trace {
             planned: false,
             initial_zp: false,
             ordered: false,
+            callee_first: false,
             policy: super::selection::planning::Policy::Established,
             observation: None,
             transaction: None,
@@ -174,6 +175,7 @@ pub(crate) struct Trace {
     pub(super) planned: bool,
     pub(super) initial_zp: bool,
     pub(super) ordered: bool,
+    pub(super) callee_first: bool,
     pub(super) observation: Option<Rc<RefCell<Option<super::emit::plan::Frozen>>>>,
     pub(super) policy: super::selection::planning::Policy,
     pub(super) edit: Option<super::selection::transaction::Edit>,
@@ -202,6 +204,7 @@ impl Trace {
             planned: false,
             initial_zp: false,
             ordered: false,
+            callee_first: false,
             policy: super::selection::planning::Policy::Established,
             observation: None,
             transaction: None,
@@ -221,7 +224,7 @@ impl Trace {
         let planned = runtime == crate::runtime::Runtime::Standalone
             && match option_env!("ACTIONC_MIR6502_SELECTION") {
                 None => option_env!("ACTIONC_EXPERIMENTAL_X_PLAN") != Some("1"),
-                Some("plan" | "budget" | "observe" | "reserve" | "joint" | "local" | "priority" | "goal" | "strict" | "estimated" | "pool" | "timing" | "order") => true,
+                Some("plan" | "budget" | "observe" | "reserve" | "joint" | "local" | "priority" | "goal" | "strict" | "estimated" | "pool" | "timing" | "order" | "callee-first") => true,
                 Some(_) => false,
             };
         let policy = if planned { super::selection::planning::Policy::standalone() } else { Default::default() };
@@ -241,6 +244,10 @@ impl Trace {
         self.initial_zp && self.ordered
     }
 
+    pub(super) fn callee_first(&self) -> bool {
+        self.ordered() && self.callee_first
+    }
+
     pub(super) fn independent_placement(&self) -> bool {
         self.ordered() || (self.initial_zp && option_env!("ACTIONC_MIR6502_SELECTION") == Some("timing"))
     }
@@ -249,14 +256,17 @@ impl Trace {
         let mut context = self.for_runtime(runtime);
         if context.planned && initial_zp {
             context.initial_zp = true;
-            context.ordered = option_env!("ACTIONC_MIR6502_SELECTION") == Some("order");
+            context.callee_first = option_env!("ACTIONC_MIR6502_SELECTION") == Some("callee-first");
+            context.ordered = context.callee_first || option_env!("ACTIONC_MIR6502_SELECTION") == Some("order");
             context.policy = super::selection::planning::Policy::Estimated;
         }
         if context.policy == super::selection::planning::Policy::Observe {
             context.observation = Some(Default::default());
         }
         if context.planned && let Some(s) = &context.session {
-            s.state.borrow_mut().selection_policy = Some(if context.ordered() {
+            s.state.borrow_mut().selection_policy = Some(if context.callee_first() {
+                "CalleeFirst".to_owned()
+            } else if context.ordered() {
                 "DecisionOrder".to_owned()
             } else if context.initial_zp {
                 "InitialZeroPage".to_owned()

@@ -20,6 +20,7 @@ use super::ir::MirZpSlot;
 mod abi;
 pub(super) mod prefix;
 pub(super) mod procedure;
+mod bottom_up;
 mod boolean_returns;
 pub(super) use abi::routine_references_param_storage;
 #[cfg(test)]
@@ -1740,9 +1741,15 @@ fn expand_routines(
         // This form selection belongs to the enclosing core build. Even a
         // prefix hit still runs the rest of the per-routine lowering.
         trace.work("form_selection_passes");
-        procedure::lower(&mut program, config, &layout, boolean_inputs.as_ref(),
-            source_zero_page, trial, &mut peephole_stats, trace, regional, &mut helpers,
-            &mut home_fates)?;
+        if owner.callee_first() && !resuming {
+            bottom_up::lower(&mut program, config, &layout, boolean_inputs.as_ref(),
+                source_zero_page, trial, &mut peephole_stats, owner, &mut helpers,
+                &mut home_fates)?;
+        } else {
+            procedure::lower(&mut program, config, &layout, boolean_inputs.as_ref(),
+                source_zero_page, trial, &mut peephole_stats, trace, regional, &mut helpers,
+                &mut home_fates)?;
+        }
         for routine in &mut program.routines {
             coalesce_leaf_word_param_with_result_home(routine, &mut peephole_stats);
         }
