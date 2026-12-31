@@ -15,6 +15,7 @@ pub(super) struct Requests {
     pub pool: zero_page::Pool,
     pub calls: Calls,
     pub frames: BTreeMap<RoutineId, Frame>,
+    pub captures: BTreeMap<RoutineId, super::super::runtime_contracts::CaptureSummary>,
     pub cross: BTreeSet<RoutineId>,
 }
 
@@ -52,6 +53,7 @@ impl Requests {
         let pool = shared.cloned().unwrap_or_else(|| Pool::collect(input, trace));
         let calls = Calls::collect(input);
         let mut frames = BTreeMap::new();
+        let mut captures = BTreeMap::new();
         let mut cross = BTreeSet::new();
         if config.enable_parameter_home_selection {
             leaf_requests(
@@ -91,6 +93,12 @@ impl Requests {
             if config.enable_cross_call_home_selection {
                 let addresses = ObjectAddressControl::for_home_placement(input);
                 for r in &input.routines {
+                    if trace.callee_first()
+                        && r.frame.abi_parameter_bytes().is_some_and(|n| n > crate::action_abi::MAX_DIRECT_PARAM_CAPTURE_BYTES)
+                        && let Some(plan) = super::super::runtime_contracts::planned_sargs_capture(input, r)
+                    {
+                        captures.insert(r.id, plan);
+                    }
                     let allowed = admission::check_for_layout(
                         &addresses,
                         r,
@@ -118,6 +126,7 @@ impl Requests {
             pool,
             calls,
             frames,
+            captures,
             cross,
         }
     }

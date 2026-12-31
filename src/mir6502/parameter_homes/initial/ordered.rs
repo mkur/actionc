@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 pub(in crate::mir6502) struct Assignment {
     pub(super) input: Option<Arc<MirProgram>>,
     pub(super) promoted: std::cell::OnceCell<Vec<spills::Placement>>,
+    pub(super) captures: BTreeMap<RoutineId, capture::Bound>,
     // The local spill allocator uses the remaining E0..EF window. Freeze
     // that capacity after named assignment, even if an object later dies.
     spare: BTreeMap<RoutineId, u16>,
@@ -42,6 +43,7 @@ impl Assignment {
         image: &MirProgram,
         trace: &Trace,
     ) -> Result<(), Vec<MirDiagnostic>> {
+        self.check_captures(image, false)?;
         let mut unused = 0;
         for r in &image.routines {
             let mut available = self.spare.get(&r.id).copied().unwrap_or_default();
@@ -99,6 +101,7 @@ pub(in crate::mir6502) fn assign_with(
         );
     }
     let mut chosen = None;
+    let mut captures = BTreeMap::new();
     if cfg.enable_parameter_home_selection
         && cfg.enable_cross_call_home_selection
         && cfg.acyclic_call_homes_enabled()
@@ -109,7 +112,7 @@ pub(in crate::mir6502) fn assign_with(
     {
         // Both views have the original CFG. Physical writes created later
         // are checked by residence verification against actual callee effects.
-        let requests = inventory::Requests::collect_from(
+        let mut requests = inventory::Requests::collect_from(
             p,
             p,
             None,
@@ -145,6 +148,10 @@ pub(in crate::mir6502) fn assign_with(
                 if r.frame.parameter_homes.is_none() && r.frame.local_homes.is_none() {
                     continue;
                 }
+                if let Some(plan) = requests.captures.remove(&r.id) {
+                    let bound = capture::Bound::bind(r, plan).ok_or_else(|| bad("invalid capture binding"))?;
+                    captures.insert(r.id, bound);
+                }
                 if !reservations.allows(r)
                     || zero_page::scratch_bytes(r)
                         .any(|b| r.frame.named_zp_reservations.contains(&MirFixedZpSlot(b)))
@@ -175,6 +182,7 @@ pub(in crate::mir6502) fn assign_with(
     }
     Ok(Assignment {
         input: chosen,
+        captures,
         promoted: Default::default(),
         spare: Assignment::capacity(p, pool),
     })

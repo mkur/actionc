@@ -1,6 +1,7 @@
 //! Choose private storage from the retained input and its resolved core.
 //! No ordinary executable, address map or recorded choice is an input.
 pub(in crate::mir6502) mod ordered;
+mod capture;
 #[cfg(test)]
 pub(in crate::mir6502) mod study;
 use super::*;
@@ -199,6 +200,7 @@ pub(in crate::mir6502) fn choose(
         trace.inject_failure("symbolic")?;
         let mut program = prefix.program;
         let spills = if trace.callee_first() {
+            assignment.check_captures(&program, true)?;
             let pool = checkpoint.input.pool.as_deref().ok_or_else(|| reject("missing spill pool"))?;
             let homes = spills::scheduled(&program, config.enable_multiple_leaf_call_homes, origin, pool);
             trace.count("zp_cross_call_spills", homes.len());
