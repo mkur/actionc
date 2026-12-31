@@ -3,6 +3,7 @@
 use super::*;
 use crate::mir6502::analysis::known_callees::MirCalleeEntryFact;
 use crate::mir6502::materialize::branch_storage;
+use crate::mir6502::runtime_contracts::error;
 use std::sync::Arc;
 
 struct Ready {
@@ -39,6 +40,7 @@ struct Footprint {
 pub(in crate::mir6502) struct Published {
     origin: u16,
     fuse_branches: bool,
+    checked_handlers: bool,
     pub(in crate::mir6502) exits: Summaries,
     pub(in crate::mir6502) entries: BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     footprints: BTreeMap<RoutineId, Footprint>,
@@ -50,6 +52,7 @@ impl Published {
         Self {
             origin,
             fuse_branches,
+            checked_handlers: false,
             exits: Summaries::scheduled(p, origin),
             entries: Default::default(),
             footprints: Default::default(),
@@ -62,7 +65,7 @@ impl Published {
         index: usize,
         trace: &Trace,
     ) -> usize {
-        let remaining = self.queue(&p.routines[index], index, trace);
+        let remaining = self.queue(p, index, trace);
         self.require(p, p.routines[index].id, trace);
         remaining
     }
@@ -71,10 +74,11 @@ impl Published {
     /// until a caller needs it. Shared table producers may lower in between.
     pub(in crate::mir6502) fn queue(
         &mut self,
-        r: &MirRoutine,
+        p: &MirProgram,
         index: usize,
         trace: &Trace,
     ) -> usize {
+        let r = &p.routines[index];
         // A missing child includes self recursion and unfinished SCCs.
         // Leave the entire chain opaque to residence queries.
         let mut children = BTreeSet::new();
@@ -82,9 +86,18 @@ impl Published {
             // A site can prove its own continuation during placement. The
             // raw dispatcher body alone cannot certify this routine to its
             // callers, e.g. it misses InputC's CIO workspace and callback.
-            if crate::mir6502::runtime_contracts::error::context_runtime(op).is_some() {
-                trace.count("callee_first_open_dependencies", 1);
-                return r.frame.spills.len();
+            if let Some(runtime) = error::context_runtime(op) {
+                if !self.checked_handlers {
+                    if let Some(id) = error::installed_handler(p, runtime, self.origin) {
+                        self.require(p, id, trace);
+                    }
+                    self.exits.resolve_source_handlers(p);
+                    self.checked_handlers = true;
+                }
+                if self.exits.handlers().continuation(r.id, op).is_none() {
+                    trace.count("callee_first_open_dependencies", 1);
+                    return r.frame.spills.len();
+                }
             }
             if let MirOp::Call { target: MirCallTarget::Routine(id), .. } = op {
                 children.insert(*id);
@@ -169,7 +182,9 @@ impl Published {
         if !plan.flags.is_empty() {
             self.exits.pending_flags.insert(r.id, plan.flags);
         }
-        let entry = MirAcyclicEntryAnalysis::scheduled(p, r, self.origin, pending, &self.entries);
+        let entry = MirAcyclicEntryAnalysis::scheduled(
+            p, r, self.origin, pending, self.exits.handlers().clone(), &self.entries,
+        );
         let inputs = entry.as_ref().map(|e| Mask::from_bytes(e.observed_zp()));
         let fixed = self.exits.fixed_storage();
         let exit = self.exits.get(r.id).unwrap();

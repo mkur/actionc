@@ -339,6 +339,16 @@ impl MirKnownCalleeSummaries {
         &self.handlers
     }
 
+    pub(in crate::mir6502) fn resolve_source_handlers(&mut self, program: &MirProgram) -> bool {
+        let Some(origin) = self.source_home_origin() else { return false };
+        let handlers = crate::mir6502::runtime_contracts::error::HandlerContexts::analyze(
+            program, origin, self,
+        );
+        if handlers.is_empty() { return false; }
+        self.handlers = Arc::new(handlers);
+        true
+    }
+
     pub(in crate::mir6502) fn has_indexed_cell_writes(&self, call: &MirOp) -> bool {
         matches!(call, MirOp::Call { target: MirCallTarget::Routine(id), .. }
             if self.indexed_cell_writers.contains(id))
@@ -502,14 +512,8 @@ impl MirKnownCalleeSummaries {
         summaries.plain_rewrite &= normal.is_none();
         let mut work = census::Work { requests: 1, builds: 1, ..Default::default() };
         summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views, &mut work);
-        if let Some(origin) = summaries.source_home_origin() {
-            let handlers = crate::mir6502::runtime_contracts::error::HandlerContexts::analyze(
-                program, origin, &summaries,
-            );
-            if !handlers.is_empty() {
-                summaries.handlers = Arc::new(handlers);
-                summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views, &mut work);
-            }
+        if summaries.resolve_source_handlers(program) {
+            summaries.solve_exit_facts(program, normal, &machine_summaries, &capture_views, &mut work);
         }
         census::record(if mutable_return_flags { "immutable" } else if source_home_origin.is_some() {
             "source-homes"

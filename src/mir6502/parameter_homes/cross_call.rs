@@ -535,7 +535,7 @@ pub(super) fn walk(
                 trace.count("scheduled_unmatched_calls", unresolved);
             }
             let r = &s.program.routines[index];
-            let remaining_spills = s.published.queue(r, index, trace);
+            let remaining_spills = s.published.queue(s.program, index, trace);
             let bytes = planned.entry(id).or_default();
             // The scheduled body has real scratch locations and a finalized
             // capture. Add those to inherited bytes, never subtract from a

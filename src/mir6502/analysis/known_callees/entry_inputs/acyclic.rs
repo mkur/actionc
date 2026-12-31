@@ -43,6 +43,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
         routine: &'a MirRoutine,
         origin: u16,
         pending: Pending,
+        handlers: Arc<HandlerContexts>,
         children: &BTreeMap<RoutineId, Option<Arc<MirCalleeEntryFact>>>,
     ) -> Option<Arc<MirCalleeEntryFact>> {
         let mut routines = BTreeMap::from([(routine.id, routine)]);
@@ -54,7 +55,7 @@ impl<'a> MirAcyclicEntryAnalysis<'a> {
             }
         }
         Self {
-            program, origin: Some(origin), handlers: Default::default(), pending, routines, entries,
+            program, origin: Some(origin), handlers, pending, routines, entries,
             visiting: Default::default(), failures: Default::default(),
         }.compose(routine.id)
     }

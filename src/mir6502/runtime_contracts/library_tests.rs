@@ -1114,6 +1114,32 @@ fn source_home_analysis_composes_plot_through_native_wrappers() {
 }
 
 #[test]
+fn standalone_callee_first_checks_the_vector_through_nested_cio_calls() {
+    use crate::codegen::CodegenSymbolScope;
+    use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
+    use crate::runtime::Runtime;
+
+    for (patch, resident) in [("", true), ("vector=replacement", false)] {
+        let nir = checked_nir(&format!(
+            "BYTE hits=$E0 CARD vector=$000A, result=$0680, replacement=$0682
+             PROC Handler() hits==+1 RETURN
+             PROC Send() PutD(1,65) RETURN
+             PROC Forward() Send() RETURN
+             CARD FUNC Across(CARD keep) Forward() RETURN(keep+1)
+             PROC Main() vector=@Handler {patch} result=Across($1234) RETURN"
+        ));
+        let output = generate_output_with_config_and_runtime(
+            &nir, 0x3000, &Mir6502Config::optimized(), Runtime::Standalone,
+        ).unwrap();
+        let keep = output.map.storage_symbols.iter().find(|symbol| {
+            symbol.name == "keep" && symbol.scope == CodegenSymbolScope::Routine("Across".into())
+        }).unwrap();
+        assert_eq!(keep.address < 0xff, resident, "{patch}: {keep:?}");
+        assert!(!(keep.address..=keep.address + 1).contains(&0xe0));
+    }
+}
+
+#[test]
 fn nested_sys_contracts_preserve_only_disjoint_homes() {
     use crate::codegen::CodegenSymbolScope;
     use crate::mir6502::{Mir6502Config, generate_output_with_config_and_runtime};
