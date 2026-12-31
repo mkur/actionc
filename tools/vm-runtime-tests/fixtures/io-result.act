@@ -1,0 +1,65 @@
+; Read an open Atari channel without calling the runtime error handler.
+TYPE IOResult<T>=VARIANT [OK [T value] FAILED [BYTE status]]
+TYPE NextByte=VARIANT [DATA [BYTE value] END_OF_FILE]
+
+PROC Finished=$07F0()
+
+IOResult<NextByte> FUNC ReadByte(BYTE channel)
+  BYTE data,status
+  IF channel>7 THEN RETURN(IOResult<NextByte>.FAILED(134)) FI
+  ; Select the IOCB at channel * 16. A zero length requests one byte
+  ; in A. CIOV returns its status separately in Y.
+  ASM
+    lda channel
+    asl a
+    asl a
+    asl a
+    asl a
+    tax
+    lda #0
+    sta $0348,x
+    sta $0349,x
+    lda #7
+    sta $0342,x
+    jsr $E456
+    sta data
+    sty status
+  ENDASM
+  IF status=$88 THEN
+    RETURN(IOResult<NextByte>.OK(NextByte.END_OF_FILE))
+  FI
+  IF status>=128 THEN RETURN(IOResult<NextByte>.FAILED(status)) FI
+RETURN(IOResult<NextByte>.OK(NextByte.DATA(data)))
+
+IOResult<CARD> FUNC Checksum(BYTE channel)
+  CARD sum
+  sum=0
+  DO
+    CASE ReadByte(channel) OF
+    WHEN IOResult<NextByte>.OK(NextByte.DATA(b)) THEN sum==+b
+    WHEN IOResult<NextByte>.OK(NextByte.END_OF_FILE) THEN EXIT
+    WHEN IOResult<NextByte>.FAILED(code) THEN
+      RETURN(IOResult<CARD>.FAILED(code))
+    ESAC
+  OD
+RETURN(IOResult<CARD>.OK(sum))
+
+PROC Report(IOResult<CARD> result)
+  CASE result OF
+  WHEN IOResult<CARD>.OK(sum) THEN
+    Print("SUM ") PrintCE(sum)
+  WHEN IOResult<CARD>.FAILED(code) THEN
+    Print("READ ERROR ") PrintBE(code)
+  ESAC
+RETURN
+
+PROC Main()
+  Open(1,"D:DATA.BIN",4,0)
+  LET result=Checksum(1)
+  Close(1)
+  Report(result)
+  ; Deliberately read from the closed channel to exercise recovery.
+  Report(Checksum(1))
+  PrintE("STILL RUNNING")
+  Finished()
+RETURN
