@@ -182,7 +182,8 @@ pub(super) fn walk(
                 .flat_map(|b| b.ops.iter().enumerate().filter_map(|(op_index, op)| {
                     let site = MirSite::Op { block: b.id, op_index };
                     (matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. })
-                        || arithmetic(routine.id).and_then(|p| p.call(site)).is_some()).then_some((site, op))
+                        || arithmetic(routine.id).and_then(|p| p.call(site)).is_some())
+                        .then(|| (site, op, &b.ops[..op_index]))
                 }))
                 .collect();
             let default_leaf = acyclic && lifetimes && calls.is_empty();
@@ -283,19 +284,21 @@ pub(super) fn walk(
                 .and_then(|writes| pool_writes(call, writes)
                     .map_err(|reason| CallFailure { reason, blocker: None }))
         };
-        for (call_index, (site, call)) in calls.iter().enumerate() {
+        for (call_index, (site, call, before)) in calls.iter().enumerate() {
             if let Some(helper) = arithmetic(id).and_then(|p| p.call(*site)) {
                 fixed_inputs.extend(&helper.setup);
                 call_writes.push((*site, *call, Ok(helper.writes.clone()), helper.results.clone()));
                 continue;
             }
-            // A wide Action call can stage the register prefix at A0..A2
-            // while evaluating a later argument. The logical call names only
-            // A/X/Y and A3 onward. Reserve the entire setup before lowering.
+            // Wide calls always write the fixed tail. Reserve A0..A2 as
+            // staging too unless the scheduled caller loads A/X/Y directly.
             if trace.ordered() && let MirOp::Call { args, .. } = call {
                 let bytes = args.iter().map(|a| crate::mir6502::abi::action_arg_width_bytes(a.width)).sum::<u16>();
                 if bytes > 3 {
-                    fixed_inputs.extend((0..bytes).filter_map(|i| u8::try_from(0xa0 + i).ok()));
+                    let direct = scheduled
+                        && super::super::materialize::direct_action_call_setup(before, call);
+                    let start = if direct { 3 } else { 0 };
+                    fixed_inputs.extend((start..bytes).filter_map(|i| u8::try_from(0xa0 + i).ok()));
                 }
             }
             if lifetimes {

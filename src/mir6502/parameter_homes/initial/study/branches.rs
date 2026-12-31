@@ -178,18 +178,15 @@ fn standalone_callee_first_branch_conflicts() {
         assert_eq!(slots(&p, "Keep"), [0xa1]);
     }
 
-    // Only the last parameter is consumed. The caller must still keep
-    // $A0..$A3 clear for wide outgoing setup.
-    let (p, _) = run(
-        &example(
-            "PROC Check(BYTE a,b,c,d) IF gate=0 THEN out=d ELSE out=2 FI RETURN",
-            "Check(1,2,3,gate)",
-        ),
-        false,
-    );
-    let saved = slots(&p, "Keep");
-    assert_eq!(saved.len(), 1);
-    assert!(!(0xa0..=0xa3).contains(&saved[0]));
+    // Both calls write the tail at $A3. Direct loads leave the prefix
+    // available except for bytes actually captured by the callee.
+    for (other, expected) in [("2", 0xa0), ("b+c", 0xa2)] {
+        let body = format!(
+            "PROC Check(BYTE a,b,c,d) IF gate=0 THEN out=d ELSE out={other} FI RETURN"
+        );
+        let (p, _) = run(&example(&body, "Check(1,2,3,gate)"), false);
+        assert_eq!(slots(&p, "Keep"), [expected]);
+    }
 }
 
 #[test]

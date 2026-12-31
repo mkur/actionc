@@ -119,6 +119,7 @@ use abi::{
     prepend_action_abi_param_prologue, width_bytes,
 };
 use block_args::lower_block_arguments;
+pub(super) use calls::direct_action_call_setup;
 use calls::{
     CallArgExprRewriteCandidate, CallArgProducerRewriteCandidate, CallResultStoreRewriteCandidate,
     LoadedArgCallResultStoreRewriteCandidate, StoredCallResultAliasCandidate,

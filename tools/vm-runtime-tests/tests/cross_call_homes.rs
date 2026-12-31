@@ -1552,6 +1552,36 @@ fn block_local_spill_values_survive_a_callee_that_overwrites_the_pool() {
 }
 
 #[test]
+fn standalone_direct_wide_call_preserves_the_callers_saved_byte() {
+    use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
+
+    // Check captures b and c at $A0/$A1 and receives d at $A3. Keep's
+    // saved byte at $A2 must survive loading a different value into Y.
+    let source = support::Source::new(
+        "BYTE gate=$700,last=$701,observed=$702,result=$703,input=$704
+         PROC Check(BYTE a,b,c,d)
+           IF gate=0 THEN observed=d ELSE observed=b+c FI
+         RETURN
+         PROC Keep(BYTE saved) Check(1,2,gate,last) result=saved RETURN
+         PROC Main() Keep(input) RETURN",
+    );
+    for goal in [OptimizationGoal::Size, OptimizationGoal::Balanced] {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(Runtime::Standalone)
+            .with_origin(0x3000)
+            .with_optimization_goal(goal);
+        let compiled = compile_file(&source.0, &options).unwrap();
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_atari_object_for_execution(profile, compiled.object_bytes()).unwrap();
+        for (gate, saved, expected) in [(0, 0x55, 0x8c), (7, 0xfe, 9), (255, 0x31, 1)] {
+            vm.bus_mut().ram_mut().map(0x700, &[gate, 0x8c, 0, 0, saved]).unwrap();
+            vm = machine::call(vm, &mut NoHooks, compiled.run_address(), &[]);
+            assert_eq!(machine::bytes(&vm, 0x702, 2), [expected, saved]);
+        }
+    }
+}
+
+#[test]
 fn standalone_local_spills_share_the_fpp_workspace_between_calls() {
     use actionc::compiler::{CompileMode, CompileOptions, OptimizationGoal, compile_file};
     #[allow(dead_code)]

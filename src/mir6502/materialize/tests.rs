@@ -24266,6 +24266,8 @@ fn call_arg_expr_stages_pointer_byte_offset_chain_in_canonical_action_homes() {
     let program = empty_test_program();
     let layout = MaterializeLayout::new(&program, 0x3000);
     let ops = pointer_byte_offset_mixed_call_ops(false);
+    let (call, before) = ops.split_last().unwrap();
+    assert!(!direct_action_call_setup(before, call));
     let mut helpers = Vec::new();
     let mut out = Vec::new();
 

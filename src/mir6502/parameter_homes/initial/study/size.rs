@@ -294,7 +294,8 @@ fn standalone_callee_first_fpp_workspace_preserves_independent_observers() {
 }
 
 #[test]
-fn standalone_callee_first_fpp_keeps_integer_spills_in_zero_page() {
+fn standalone_callee_first_nongraphics_keeps_spills_and_wide_call_homes_in_zero_page() {
+    use crate::codegen::{CodegenSymbolKind, CodegenSymbolScope};
     use crate::{compiler::linked, includes::load_compilation, linker, semantic};
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -336,5 +337,17 @@ fn standalone_callee_first_fpp_keeps_integer_spills_in_zero_page() {
         placements,
         [vec![0xeb, 0xee], vec![0xeb, 0xee], vec![0xeb, 0xee, 0xef]]
     );
-    assert!(crate::codegen::format_load_file(&out).len() <= 4476);
+    // Six byte loads and two uses of the same word address both leave
+    // the Y staging byte free. Check the actual homes as well as size.
+    for (caller, kind) in [
+        ("M_BENCH_YOSHPLUS_RUN_", CodegenSymbolKind::Parameter),
+        ("M_BENCH_FLOATING_REAL_RUN_", CodegenSymbolKind::Local),
+    ] {
+        let placed = out.map.storage_symbols.iter().any(|s| {
+            s.address == 0xa2 && s.kind == kind
+                && matches!(&s.scope, CodegenSymbolScope::Routine(name) if name.starts_with(caller))
+        });
+        assert!(placed, "missing {kind:?} at $A2 in {caller}");
+    }
+    assert!(crate::codegen::format_load_file(&out).len() <= 4470);
 }

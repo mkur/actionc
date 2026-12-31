@@ -3,11 +3,10 @@
 31 December 2026 · `ab3e08a6` · Standalone MIR6502 · Origin `$2000`
 · [Image hashes and compiler work](nongraphics.csv)
 
-**The scheduled allocator now recovers 43 of the 49 bytes.** The original
-build reserved the Atari floating-point workspace for the entire program.
-The remaining six bytes come from reserving `$A2` for two wide calls.
-In an isolated compiler copy, changing both decisions reproduced the
-default compiler's 4,470-byte XEX exactly.
+**The scheduled allocator now recovers all 49 bytes.** Scoping the
+floating-point workspace to its callers saved 43 bytes. Reusing `$A2`
+across two wide calls saved six more. The 4,470-byte XEX matches the
+default compiler's output byte for byte.
 
 ## Where the 43 bytes go
 
@@ -58,10 +57,9 @@ Both compilers keep all seven spills in memory there.
 
 ## The independent six bytes
 
-[Wide argument setup](../../../src/mir6502/parameter_homes/cross_call.rs#L293-L300)
-reserves the register prefix at `$A0–$A2` whenever more than three
-argument bytes are passed. The two affected calls write the trailing
-bytes first and load A, X and Y directly.
+The original allocator reserved the register prefix at `$A0–$A2`
+whenever more than three argument bytes were passed. The two affected
+calls write the trailing bytes first and load A, X and Y directly.
 
 | Caller and object | Call | Actual setup stores | Extra bytes |
 |---|---|---|---:|
@@ -117,7 +115,8 @@ Local scratch [selection](../../../src/mir6502/materialize.rs#L1709-L1719),
 [frozen capacity](../../../src/mir6502/parameter_homes/initial/ordered.rs#L28-L47)
 and [final checking](../../../src/mir6502/parameter_homes/physical.rs#L172-L211)
 preserve the workspace in those callers. Named homes and cross-call spills
-keep their existing global reservation. Wide-call setup is unchanged.
+keep their existing global reservation. These measurements precede the
+wide-call change.
 
 | Standalone non-graphics suite | Before | After | Saved |
 |---|---:|---:|---:|
@@ -130,3 +129,23 @@ and zero fallbacks. The `-Os` image matches the `scratch-through-verification`
 other 31 standalone `-Os` images were byte-identical to their pre-fix
 controls. The [VM regression](../../../tools/vm-runtime-tests/tests/cross_call_homes.rs)
 checks integer values around an actual FPP multiplication under both presets.
+
+## Implemented wide-call change
+
+The [scheduled allocator](../../../src/mir6502/parameter_homes/cross_call.rs#L293-L303)
+keeps the fixed tail from `$A3` onward. For direct Action calls with
+canonical homes, it [checks the arguments against adjacent producers](../../../src/mir6502/materialize/calls.rs#L3378-L3406)
+in a single backward scan. Both calls above qualify, including the
+repeated address passed to `Sqrt`. Complex expressions and unknown
+setups retain the full reservation.
+
+| Standalone non-graphics suite | After workspace fix | After wide-call fix | Saved |
+|---|---:|---:|---:|
+| `-Os` | 4,476 | 4,470 | 6 |
+| `-O2` | 4,662 | 4,656 | 6 |
+
+The `-Os` build visited 49 routines, materialized once and verified the
+image without a fallback. Across 32 standalone `-Os` cases the full suite
+also shrank by six bytes and the compatibility suite by three. Bobs moved
+two zero-page locals without changing size. The other 28 images were
+byte-identical to their post-workspace controls.

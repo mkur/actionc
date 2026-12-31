@@ -357,10 +357,15 @@ with separate answers to three ZP questions. Each byte set fits in a
 
 Derive these sets after entry capture, helper selection, scratch assignment
 and local rewrites. Include implicit machine accesses and transitive
-effects. Keep the caller's own staging writes at the call site. For
-example, [a wide call can stage A/X/Y in `$A0–$A2`](../src/mir6502/parameter_homes/cross_call.rs#L252-L259)
-before the callee runs. A callee that preserves those bytes cannot
-protect a value overwritten during setup.
+effects. Keep the caller's own staging writes at the call site. A callee
+that preserves a byte cannot protect a value overwritten during setup.
+
+For wide Action calls, [reserve the fixed arguments from `$A3` onward](../src/mir6502/parameter_homes/cross_call.rs#L293-L303).
+The scheduled allocator can reuse `$A0–$A2` when the
+[argument producers](../src/mir6502/materialize/calls.rs#L3378-L3406)
+show that the caller loads A, X and Y directly. Keep all three reserved
+when setup is uncertain or stages an expression in memory. Callee
+captures, result homes and live values still constrain each byte.
 
 Keep pointer effects parameterized until the caller supplies the actual
 arguments. A known scratch mask says nothing about where an arbitrary
