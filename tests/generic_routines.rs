@@ -183,3 +183,45 @@ fn module_instances() {
     .unwrap_err();
     assert!(e.contains("changes generic arguments"), "{e}");
 }
+
+#[atari_test::case]
+fn inference() {
+    let prefix =
+        "T FUNC Identity<T>(T x) RETURN(x) PROC Pair<T>(T a T b) RETURN BYTE b CARD c PROC Main() ";
+    for call in [
+        "c=Identity(c) c=Identity::<CARD>(1) c=Identity(CARD(0))",
+        "Pair(1,c) Pair(c,1) Pair::<CARD>(b,c)",
+    ] {
+        let model = analyze(&format!("{prefix}{call} RETURN")).unwrap();
+        assert_eq!(model.generics.checked_bodies, 1);
+    }
+    for (call, msg) in [
+        ("c=Identity(0)", "cannot infer T"),
+        ("Pair(c,b)", "conflicting"),
+        ("Pair(c)", "requires all"),
+    ] {
+        reject(&format!("{prefix}{call} RETURN"), msg);
+    }
+    analyze("PROC Test<T>(T POINTER p T POINTER q) RETURN CARD c PROC Main() Test(NULL,@c) RETURN").unwrap();
+    let prefix = "TYPE Buf<T,CONST BYTE N>=[T ARRAY data(N)] Buf<CARD,4> a Buf<CARD,3> b ";
+    reject(
+        &format!(
+            "{prefix} PROC Check<T,CONST BYTE N>(Buf<T,(N+1)> x) RETURN PROC Main() Check(a) RETURN"
+        ),
+        "cannot infer N",
+    );
+    let with_evidence = format!(
+        "{prefix} PROC Check<T,CONST BYTE N>(Buf<T,(N+1)> x Buf<T,N> y) RETURN PROC Main() Check(a,b) RETURN"
+    );
+    analyze(&with_evidence).unwrap();
+    reject(
+        &with_evidence.replace("Check(a,b)", "Check(a,a)"),
+        "argument 1",
+    );
+    let stacks = include_str!("../fixtures/runtime/generics/stacks.act").replace("\r\n", "\n");
+    let game = include_str!("../fixtures/runtime/generics/game.act").replace("\r\n", "\n");
+    let game = game
+        .replace("S.Clear(@keys)", "S.Clear(@keys) S.Clear::<BYTE,16>(@keys)")
+        .replace("$4000", "1");
+    assert_eq!(modules(&game, &stacks).unwrap().generics.checked_bodies, 5);
+}

@@ -1,5 +1,6 @@
 //! Source templates live in their defining scope. Only concrete requests
 //! create callable signatures, routine scopes and storage.
+mod inference;
 use super::*;
 use std::sync::Arc;
 
@@ -225,7 +226,6 @@ impl Analyzer {
             depth: self.generics.routine_depth() + 1,
             callers: parent.into_iter().collect(),
         });
-        self.generics.concrete.insert(symbol);
         let before = self.diagnostics.len();
         self.generics.checking = Some(index);
         self.resolve_signature_for(scope, &template.routine, symbol);

@@ -95,7 +95,6 @@ pub struct GenericTypeFacts {
     pub(super) routine_keys: HashMap<InstanceKey, usize>,
     pub(super) selected: HashMap<ExpressionSite, SymbolId>,
     pub(super) checking: Option<usize>,
-    pub(super) concrete: HashSet<SymbolId>,
     pub checked_bodies: usize,
     pub(super) templates: HashMap<SymbolId, routine_instances::RoutineTemplate>,
     pub instances: Vec<GenericTypeInstance>,

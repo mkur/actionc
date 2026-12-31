@@ -68,3 +68,23 @@ fn imported_record() {
         assert_eq!(&ram[..3], &[42, 0x34, 0x42]);
     }
 }
+
+#[atari_test::case]
+fn inferred_game() {
+    game("../../fixtures/runtime/generics/game.act");
+}
+
+#[atari_test::case]
+fn inferred_control() {
+    let exercise =
+        include_str!("../../../fixtures/runtime/generics/exercise.act").replace("\r\n", "\n");
+    let inferred =
+        include_str!("../../../fixtures/runtime/generics/inferred.act").replace("\r\n", "\n");
+    assert!(inferred.ends_with(&exercise.replace("Key(@", "(@").replace("Word(@", "(@")));
+    let root = Path::new("../../fixtures/runtime/generics");
+    for goal in GOALS {
+        let control = support::execute(&root.join("concrete.act"), goal);
+        let generic = support::execute(&root.join("inferred.act"), goal);
+        assert_eq!(&generic[..0x43], &control[..0x43]);
+    }
+}

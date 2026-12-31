@@ -2557,6 +2557,14 @@ impl Analyzer {
         expr: &Expr,
         condition: bool,
     ) -> subject::SemSubject {
+        if let ExprKind::Call{callee,args} = &expr.kind
+            && let Some((callee,args))=self.generic_call(scope,callee,args,expr.span) {
+            return subject::SemSubject::Expr(subject::SemExpr {
+                ty:self.call_value_type_or_error(&callee,expr.span),
+                kind:subject::SemExprKind::Call {callee:Box::new(callee),args},
+                span:expr.span,
+            });
+        }
         let subject = match &expr.kind {
             ExprKind::Check { .. } => self.analyze_check(scope, expr, false),
             ExprKind::Selection(selection) => self.classify_selection(scope, selection, expr.span),
@@ -3959,6 +3967,7 @@ impl Analyzer {
     }
 
     fn validate_call(&mut self, scope: ScopeId, callee: &Expr, args: &[Expr], span: Span) {
+        if self.generic_call(scope,callee,args,span).is_some(){ return; }
         if self.can_subject_be_indexed(scope, callee) {
             self.index_subject(scope, callee, args, span);
             return;
@@ -4027,13 +4036,6 @@ impl Analyzer {
         let Some(signature) = self.routines_by_symbol.get(&symbol_id).cloned() else {
             return;
         };
-
-        if self.generics.concrete.contains(&symbol_id)
-            && args.len() != signature.params.len() {
-            self.diagnostics.push(Diagnostic::new(span,
-                format!("generic call requires all {} arguments, got {}", signature.params.len(), args.len())));
-            return;
-        }
 
         if self.options.algebraic_types.aggregate_calls
             && signature.params.iter().chain(signature.return_type.iter()).any(ValueType::is_record)
