@@ -1,13 +1,14 @@
-# Why Lander and Printf restart compilation under `-Os`
+# Why Lander and Printf restarted compilation under `-Os`
 
 31 December 2026 · `ae2604fc` · Standalone MIR6502 · `callee-first` · Origin `$3000`
 · [Work counts and XEX hashes](layout-checks.csv) · [Paired timings](layout-timing.csv)
 
-**Both failures come from comparing helpers in physical block order.**
-The layout pass changes which block appears first in the routine. Every
-helper remains in its original block, in the same execution order within
-that block, with the same storage contract. The checker rejects both
-programs and [restarts the ordinary size search](../../../src/mir6502/mod.rs#L637-L650).
+**Matching helpers by block ID eliminated both restarts.** At `ae2604fc`
+the checker compared helpers in physical block order. Layout changed
+which helper appeared first. Every helper stayed in its original block
+with the same storage contract, yet the checker
+[restarted the ordinary size search](../../../src/mir6502/mod.rs#L637-L650).
+See the [implementation results](#implementation-results) below.
 
 ## First divergence
 
@@ -29,10 +30,10 @@ and [landing score](../../../samples/reaction/lander.act#L574-L578)
 remain separate. Printf still uses a byte multiply for
 [width](../../../samples/toolkit/modern/PRINTF.ACT#L105-L111) and a word
 multiply for [precision](../../../samples/toolkit/modern/PRINTF.ACT#L117-L123).
-The [resolved check](../../../src/mir6502/parameter_homes/initial.rs#L228-L234)
-calls [`Plan::matches`](../../../src/mir6502/materialize/arithmetic_homes/scheduled.rs#L465-L482),
-which flattens the current blocks and compares them against the original
-sequence. The first block ID already differs in each case.
+At the [resolved check](../../../src/mir6502/parameter_homes/initial.rs#L228-L234),
+the original `Plan::matches` flattened the current blocks and compared
+them against the original sequence. The first block ID already differed
+in each case.
 
 ## Cost of the restart
 
@@ -49,17 +50,16 @@ layouts were edited. Both images passed the remaining compiler checks.
 | Lander | 5 → 1 | 30 → 3 | 3 → 3 | 1,724 → 533 ms | 8,330 → 8,333 |
 | Printf | 4 → 1 | 10 → 2 | 2 → 2 | 367 → 131 ms | 2,683 → 2,697 |
 
-Each row compares the current scheduled compiler, including its retry,
+Each row compares the original scheduled compiler, including its retry,
 with the isolated probe. Six warm serial pairs per program on an Apple
 M4 Pro alternated which release build ran first. Timings include CLI
 startup and XEX writing, with tracing and listings disabled. Median paired
 savings were 69% and 64%. Separate traces and untraced runs agreed on
-each image. These measurements cover compilation only. The probe images
-have not been qualified in the VM.
+each image. These measurements cover compilation only.
 
 ### Where the extra bytes come from
 
-The current compiler returns the ordinary search's image after recovery.
+The original compiler returned the ordinary search's image after recovery.
 Letting the scheduled request finish exposes different storage choices.
 
 * **Lander adds 3 bytes.** `MakeGround` spill 78 moves from `$EF` to
@@ -71,20 +71,36 @@ Letting the scheduled request finish exposes different storage choices.
   memory costs two instruction bytes and moving `c` to `$E0` saves 14.
   The two data changes cancel. The net increase in `PrintFD` is eight.
 
-## Recommended change
+## Implementation results
 
-Compare helper sequences by stable block ID in both checks. Keep the
-original operation indices for source liveness and preserve the order of
-calls within each block. Reject calls moving between blocks, including
-when the routine still contains the same set of helper names. Keep the
-existing provider, effect, result and physical checks.
+[`Plan::matches`](../../../src/mir6502/materialize/arithmetic_homes/scheduled.rs#L469-L492)
+now consumes each block's helpers separately at publication and resolution.
+The existing site map gives the original call order within each block.
+The provider, effect, result and physical checks remain in force.
 
 In the isolated copy, all 32 mutations of five multi-block routines were
 rejected. Each routine lost a call, gained a call, moved one between blocks,
 lost an argument, changed its write effects and lost a provider binding in
 separate trials. Two routines also swapped distinct calls within one block.
-Use these as regression cases alongside a legal block permutation.
-Track the spill and pointer reload costs separately.
+The [regression tests](../../../src/mir6502/materialize/arithmetic_homes/scheduled.rs#L532-L667)
+cover a legal block permutation, cross-block movement, duplicate blocks,
+call order and contract changes.
+
+The fixed build reproduced both probe XEX files byte for byte. The other
+30 standalone `-Os` images were unchanged. A [fresh set of six alternating
+pairs](layout-fixed-timing.csv) compared the fixed build with the original
+scheduled compiler on the same M4 Pro.
+
+| Program | Median `-Os` CLI time | `-Os` XEX bytes | `-O2` XEX bytes |
+|---|---:|---:|---:|
+| Lander | 1,704 → 532 ms | 8,330 → 8,333 | 8,388 → 8,387 |
+| Printf | 364 → 130 ms | 2,683 → 2,697 | 2,692 → 2,706 |
+
+Both programs completed in one materialization without recovery under
+both presets. In the standalone VM, Lander matched the [120-frame
+flight reference](../../../tools/vm-runtime-tests/tests/reaction.rs#L105-L107).
+Printf matched all 999 expected ATASCII bytes, including numeric bases,
+padding, precision and line endings.
 
 ## Reproduce the failure
 

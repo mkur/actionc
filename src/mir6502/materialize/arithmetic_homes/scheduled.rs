@@ -1,5 +1,5 @@
-//! Original operation indices are used only for source liveness. After
-//! rewriting, compare calls in block order and recheck the resolved provider.
+//! Keep source sites for liveness. After rewriting, match helpers in order
+//! within each block, independently of layout, and recheck the provider.
 use super::*;
 use crate::mir6502::{
     MirMulFactor,
@@ -75,7 +75,6 @@ impl Call {
 #[derive(Default)]
 pub(in crate::mir6502) struct Plan {
     sites: BTreeMap<MirSite, Option<Call>>,
-    order: Vec<MirSite>,
     choices: BTreeMap<(MirBlockId, MirTempId), Choice>,
     linked: Vec<MirRuntimeHelper>,
 }
@@ -244,7 +243,7 @@ impl Plan {
 
     pub fn count(&self, trace: &trace::Trace) {
         trace.count("scheduled_arithmetic_sites", self.sites.len());
-        trace.count("scheduled_arithmetic_calls", self.order.len());
+        trace.count("scheduled_arithmetic_calls", self.calls().count());
     }
 
     pub fn covers(&self, site: MirSite) -> bool {
@@ -252,6 +251,13 @@ impl Plan {
     }
     pub fn call(&self, site: MirSite) -> Option<&Call> {
         self.sites.get(&site)?.as_ref()
+    }
+
+    // MirSite::Op keys sort by block ID and then by original operation index.
+    fn calls(&self) -> impl Iterator<Item = (MirSite, &Call)> {
+        self.sites
+            .iter()
+            .filter_map(|(&site, call)| Some((site, call.as_ref()?)))
     }
 
     fn remember(
@@ -354,7 +360,6 @@ impl Plan {
                     if !Self::wide_site(&b.ops, i) {
                         return None;
                     }
-                    plan.order.push(site);
                     plan.sites.insert(site, Some(Call::read(p, op, false)?));
                     continue;
                 }
@@ -401,7 +406,6 @@ impl Plan {
                     plan.sites.insert(site, None);
                     continue;
                 }
-                plan.order.push(site);
                 // All fusions request their helpers before ordinary selection.
                 if cfg.enable_peepholes
                     && matches!(
@@ -463,23 +467,28 @@ impl Plan {
     }
 
     pub fn matches(&self, p: &MirProgram, r: &MirRoutine, resolved: bool) -> bool {
-        let mut calls = r.blocks.iter().flat_map(|b| {
-            b.ops.iter().filter_map(move |op| {
-                matches!(op, MirOp::RuntimeHelper { .. }).then_some((b.id, op))
-            })
-        });
-        for site in &self.order {
-            let MirSite::Op { block, .. } = site else {
-                unreachable!()
-            };
-            let Some((id, op)) = calls.next() else {
-                return false;
-            };
-            if id != *block || Call::read(p, op, resolved).as_ref() != self.call(*site) {
+        // Layout can permute whole blocks. Keep one cursor per helper-bearing
+        // block so a missing call cannot be supplied by a different block.
+        let mut remaining = BTreeMap::new();
+        for block in &r.blocks {
+            let mut calls = block
+                .ops
+                .iter()
+                .filter(|op| matches!(op, MirOp::RuntimeHelper { .. }))
+                .peekable();
+            if calls.peek().is_some() && remaining.insert(block.id, calls).is_some() {
                 return false;
             }
         }
-        calls.next().is_none()
+        for (site, expected) in self.calls() {
+            let Some(op) = remaining.get_mut(&site.block()).and_then(Iterator::next) else {
+                return false;
+            };
+            if Call::read(p, op, resolved).as_ref() != Some(expected) {
+                return false;
+            }
+        }
+        remaining.values_mut().all(|calls| calls.next().is_none())
     }
 }
 
@@ -497,7 +506,7 @@ mod tests {
         let cfg = Mir6502Config::optimized();
         let mut r = p.routines[0].clone();
         let plan = Plan::collect(&p, &r, &cfg).unwrap();
-        let call = plan.call(plan.order[0]).unwrap();
+        let (_, call) = plan.calls().next().unwrap();
         assert_eq!(
             call.setup,
             [0x82, 0x83, 0x84, 0x85, 0xc0, 0xc1, 0xc2, 0xc3].into()
@@ -521,6 +530,53 @@ mod tests {
     }
 
     #[test]
+    fn standalone_callee_first_helpers_follow_block_ids_across_layout() {
+        let p = mir::lower_program(&mir::selection::transaction_tests::source(
+            "CARD w,v BYTE gate PROC Probe(CARD x)
+             IF gate THEN w=x*v ELSE w=x RSH 6 FI RETURN",
+        ))
+        .unwrap();
+        let cfg = Mir6502Config::optimized();
+        let plan = Plan::collect(&p, &p.routines[0], &cfg).unwrap();
+        let image = mir::materialize_program_with_origin_and_runtime(
+            p.clone(),
+            &cfg,
+            0x3000,
+            crate::runtime::Runtime::Standalone,
+        )
+        .unwrap();
+        let mut r = image.routines[0].clone();
+        let helpers = r
+            .blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, b)| {
+                b.ops
+                    .iter()
+                    .position(|op| matches!(op, MirOp::RuntimeHelper { .. }))
+                    .map(|j| (i, j))
+            })
+            .collect::<Vec<_>>();
+        let &[(a, op), (b, _)] = helpers.as_slice() else {
+            panic!("expected two helper blocks");
+        };
+        assert!(plan.matches(&p, &r, false));
+        assert!(plan.matches(&image, &r, true));
+        r.blocks.swap(a, b);
+        assert!(plan.matches(&p, &r, false));
+        let plan = plan.finish();
+        assert!(plan.matches(&image, &r, true));
+
+        // Keep both calls, but move one across the branch.
+        let mut moved = r.clone();
+        let call = moved.blocks[b].ops.remove(op);
+        moved.blocks[a].ops.push(call);
+        assert!(!plan.matches(&image, &moved, true));
+        r.blocks.push(r.blocks[b].clone());
+        assert!(!plan.matches(&image, &r, true));
+    }
+
+    #[test]
     fn standalone_callee_first_planned_helpers() {
         let p = mir::lower_program(&mir::selection::transaction_tests::source(
             "CARD w,v,y PROC Probe(CARD x) w=x*v v=x RSH 6 y=x/8 RETURN",
@@ -528,16 +584,12 @@ mod tests {
         .unwrap();
         let cfg = Mir6502Config::optimized();
         let plan = Plan::collect(&p, &p.routines[0], &cfg).unwrap();
-        assert_eq!(plan.order.len(), 2);
-        assert!(plan.covers(plan.order[0]));
-        assert_eq!(
-            plan.call(plan.order[0]).unwrap().setup,
-            BTreeSet::from([0x84, 0x85])
-        );
-        assert_eq!(
-            plan.call(plan.order[1]).unwrap().setup,
-            BTreeSet::from([0x84])
-        );
+        let mut calls = plan.calls();
+        let (site, product) = calls.next().unwrap();
+        assert!(plan.covers(site));
+        assert_eq!(product.setup, BTreeSet::from([0x84, 0x85]));
+        assert_eq!(calls.next().unwrap().1.setup, BTreeSet::from([0x84]));
+        assert!(calls.next().is_none());
         let mut staging = Vec::new();
         runtime::materialize_runtime_helper_binary(
             MirRuntimeHelper::Mul,

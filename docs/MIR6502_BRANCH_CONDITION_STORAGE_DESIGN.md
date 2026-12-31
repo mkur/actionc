@@ -343,7 +343,10 @@ Apply the same information when publishing a callee to its callers.
 Check both the routine containing the helper (`Window`) and a caller
 that needs the callee's entry (`SetWin` calling `DrawWinFrame`). Only an absent
 or canonical deferred declaration can supply a provisional contract.
-Check the actual setup and lowered calls before publication.
+Check the actual setup and lowered calls before publication. At both
+publication and helper resolution, [match calls by stable block ID](../src/mir6502/materialize/arithmetic_homes/scheduled.rs#L469-L492)
+and preserve their order within each block. Layout can permute whole
+blocks. A missing, extra or moved helper invalidates the plan.
 The [pending contracts](../src/mir6502/runtime_contracts/invocation.rs)
 belong to this walk and require a matched body. A callee can supply
 facts even when it has no homes of its own.
