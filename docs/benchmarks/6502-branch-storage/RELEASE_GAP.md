@@ -189,7 +189,7 @@ are a poor priority list for this gap. Neither `Sort`, `Attrib` nor
    stores. Publish the resulting frame and scratch requirements to callers.
    Track `Ladder`, `Walk` and `TileAt` cycles as well as TN size.
 2. **Plan storage across helper families.** Use the
-   [shared design](../../MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#proposed-extension-to-runtime-helpers)
+   [shared design](../../MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#runtime-helper-storage)
    for calls introduced by lowering and calls already present in MIR.
    Start with `IndexMarkers` and the mixed multiply and shift sequence in
    `PrepareSparks`. Check division errors and wide results separately.

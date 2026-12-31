@@ -1,9 +1,14 @@
 # Implementation plan for MIR6502 helper storage
 
-31 December 2026 · Proposed · Private `callee-first` selector · Standalone `-O2`
-· [Design](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#proposed-extension-to-runtime-helpers)
+31 December 2026 · Implemented · Private `callee-first` selector · Standalone `-O2`
+· [Design](MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#runtime-helper-storage)
 · [Release gap audit](benchmarks/6502-branch-storage/RELEASE_GAP.md)
 · [Runtime contracts](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#one-shared-description)
+
+[Qualification and decision](benchmarks/6502-helper-storage/README.md)
+cover all four milestones. Local placement recovers 19 bytes in TN,
+78 in full Mr. Robot and 65 in practice. Caller facts recover another
+33 bytes in TN. The selector remains private.
 
 **Give the allocator the same helper decision that lowering will use.**
 First place a routine's own parameters and locals across arithmetic.

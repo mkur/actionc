@@ -19,8 +19,8 @@ The private `callee-first` path implements both decisions. The
 separates [capture placement](benchmarks/6502-sargs-placement/README.md)
 from branch conditions. Both preserve the zero-page (ZP) pool, allocation
 order, ABI and NIR. The release selector remains the default.
-The [proposed extension to runtime helpers](#proposed-extension-to-runtime-helpers)
-addresses the remaining arithmetic losses.
+[Runtime helper storage](#runtime-helper-storage) extends the same walk to
+arithmetic calls and the installed SArgs prologue.
 
 ## SArgs capture
 
@@ -289,7 +289,7 @@ program before expanding either rule. Retain one pool scan, one binding
 and lowering per routine, one layout solve and one encoding on the
 successful path.
 
-## Proposed extension to runtime helpers
+## Runtime helper storage
 
 The [implementation plan](MIR6502_HELPER_STORAGE_IMPLEMENTATION_PLAN.md)
 separates local placement from the facts published to callers.
@@ -302,12 +302,13 @@ other points where admission stops.
 
 Use the [existing helper contracts](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#one-shared-description)
 and [typed selection](../src/mir6502/materialize/runtime.rs#L71-L140).
-MIR6502 should decide once per site whether instructions suffice or a
-helper is needed. Carry that decision into lowering. A helper already
-present in MIR supplies its identity directly. Keep the decision tied
-to the operands, widths and selected variant, including any factor or
-fused results. If the choice depends on which helpers are already linked,
-preserve the existing selection order and cost inputs.
+The [scheduled plan](../src/mir6502/materialize/arithmetic_homes/scheduled.rs)
+indexes source lifetimes by retained operation. Lowering matches a choice
+by block, producer, typed inputs and operand widths. Fusion also requires
+the second operation and a fresh check of the captured values and carry.
+If earlier helper requests affect pricing, the same prefix must still
+apply. A changed input sends the operation back to the ordinary selector.
+An explicit wide operation already identifies its helper.
 
 | Family | What placement must know |
 |---|---|
@@ -324,9 +325,17 @@ calls under their existing rules.
 
 Apply the same information when publishing a callee to its callers.
 Check both the routine containing the helper (`Window`) and a caller
-that needs the callee's entry (`SetWin` calling `DrawWinFrame`). A
-deferred declaration alone cannot certify either. Validate the actual
-setup, selected implementation, effects and results after binding using
-the [existing checks](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#validation-after-helper-resolution).
-Keep uncertain placements conservative and use the existing recovery
-path for a mismatch. Preserve one lowering per routine and one encoding.
+that needs the callee's entry (`SetWin` calling `DrawWinFrame`). Only an absent
+or canonical deferred declaration can supply a provisional contract.
+Check the actual setup and lowered calls before publication.
+The [pending contracts](../src/mir6502/runtime_contracts/invocation.rs)
+belong to this walk and require a matched body. A callee can supply
+facts even when it has no homes of its own.
+
+After resolution, verify each relied-on implementation, signature,
+result and normal-return contract before promoting spills. The
+[existing checks](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#validation-after-helper-resolution)
+still apply to the final physical code. Reject conflicting optional
+edits locally. A mandatory mismatch discards the scheduled image and
+uses the existing recovery path. The [standalone measurements](benchmarks/6502-helper-storage/README.md)
+cover both local placement and caller effects.
