@@ -143,7 +143,7 @@ fn write_source(temp: &TestDir, name: &str, source: &str) -> PathBuf {
     path
 }
 
-fn baseline_object(path: &Path, mode: CompileMode) -> Vec<u8> {
+fn cartridge_baseline_object(path: &Path, mode: CompileMode) -> Vec<u8> {
     let loaded = load_program_with_expanded_source(path).expect("load baseline program");
     let model = analyze(&loaded.program).expect("analyze baseline program");
     let output = match mode {
@@ -513,7 +513,10 @@ fn all_public_modes_match_the_existing_pipelines() {
         let compiled = compile_file(&source, &options)
             .unwrap_or_else(|error| panic!("compile {mode:?} through reusable API: {error}"));
 
-        assert_eq!(compiled.object_bytes(), baseline_object(&source, mode));
+        assert_eq!(
+            compiled.object_bytes(),
+            cartridge_baseline_object(&source, mode)
+        );
     }
 }
 
@@ -1188,37 +1191,29 @@ fn include_diagnostics_keep_the_included_path() {
 #[test]
 fn repeated_and_concurrent_compilations_are_independent() {
     let source = hello_world();
-    let first = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized))
-        .expect("first repeated compilation");
-    let second = compile_file(&source, &CompileOptions::for_mode(CompileMode::Optimized))
-        .expect("second repeated compilation");
-    assert_eq!(first.object_bytes(), second.object_bytes());
+    let compile = |mode| {
+        compile_file(&source, &CompileOptions::for_mode(mode))
+            .unwrap_or_else(|error| panic!("compile {mode:?}: {error}"))
+    };
+    let serial = [
+        CompileMode::Compatibility,
+        CompileMode::Optimized,
+        CompileMode::Mir6502,
+    ]
+    .map(|mode| {
+        let expected = compile(mode);
+        assert_eq!(compile(mode), expected, "repeated {mode:?}");
+        (mode, expected)
+    });
 
+    let start = std::sync::Barrier::new(serial.len());
     std::thread::scope(|scope| {
-        let jobs = [
-            CompileMode::Compatibility,
-            CompileMode::Optimized,
-            CompileMode::Mir6502,
-        ]
-        .map(|mode| {
-            let source = source.clone();
+        let start = &start;
+        for (mode, expected) in serial {
             scope.spawn(move || {
-                compile_file(&source, &CompileOptions::for_mode(mode))
-                    .unwrap_or_else(|error| panic!("concurrent {mode:?} compilation: {error}"))
-                    .object_bytes()
-                    .to_vec()
-            })
-        });
-
-        for (job, mode) in jobs.into_iter().zip([
-            CompileMode::Compatibility,
-            CompileMode::Optimized,
-            CompileMode::Mir6502,
-        ]) {
-            assert_eq!(
-                job.join().expect("join compilation"),
-                baseline_object(&source, mode)
-            );
+                start.wait();
+                assert_eq!(compile(mode), expected, "concurrent {mode:?}");
+            });
         }
     });
 }
