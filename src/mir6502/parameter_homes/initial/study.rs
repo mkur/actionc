@@ -656,3 +656,5 @@ fn standalone_callee_first_compare_placements() {
         }
     });
 }
+
+mod wide;
