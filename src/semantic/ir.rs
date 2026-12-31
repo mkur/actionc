@@ -730,7 +730,7 @@ fn statement_list_flow_facts_at_depth(statements: &[SemStmt], loop_depth: usize)
 }
 
 fn stmt_flow_facts_at_depth(stmt: &SemStmt, loop_depth: usize) -> StmtFlowFacts {
-    match stmt {
+    let mut facts = match stmt {
         SemStmt::Fault { .. } => StmtFlowFacts { may_continue: false, may_return: false,
             always_returns: false, may_exit_loop: false, contains_loop: false, max_loop_depth: loop_depth },
         SemStmt::Case { arms, .. } => super::case::case_flow_facts(
@@ -792,7 +792,9 @@ fn stmt_flow_facts_at_depth(stmt: &SemStmt, loop_depth: usize) -> StmtFlowFacts 
         | SemStmt::MachineBlock { .. }
         | SemStmt::InlineAsm { .. }
         | SemStmt::Unsupported { .. } => empty_continuing_flow_facts(),
-    }
+    };
+    walk::include_preparation_flow(stmt, loop_depth, &mut facts);
+    facts
 }
 
 fn if_flow_facts(
@@ -886,6 +888,11 @@ pub struct SemExpr {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SemExprKind {
+    /// Run at the expression's evaluation point. Only continuing paths yield a value.
+    Prepared {
+        statements: Vec<SemStmt>,
+        value: Box<SemExpr>,
+    },
     IfValue(Box<SemIfValue>),
     CaseValue(Box<SemCaseValue>),
     Missing,
@@ -1455,6 +1462,10 @@ fn collect_external_expr_references(
     referenced: &mut HashSet<SymbolId>,
 ) {
     match &expression.kind {
+        SemExprKind::Prepared { statements, value } => {
+            collect_external_stmt_references(statements, external, referenced);
+            collect_external_expr_references(value, external, referenced);
+        }
         SemExprKind::IfValue(selection) => {
             for expr in selection.expressions() {
                 collect_external_expr_references(expr, external, referenced);
@@ -2019,6 +2030,9 @@ fn preparation_summary(statements: &[SemStmt]) -> String {
 
 fn expr_summary(expr: &SemExpr) -> String {
     let kind = match &expr.kind {
+        SemExprKind::Prepared { statements, value } => {
+            format!("({}{})", preparation_summary(statements), expr_summary(value))
+        }
         SemExprKind::IfValue(selection) => format!(
             "if_value({})",
             selection.expressions().map(expr_summary).collect::<Vec<_>>().join(", ")
@@ -3932,7 +3946,11 @@ impl<'a> IrBuilder<'a> {
                     expr: Box::new(self.lower_expr(scope, &args[0])),
                 }
             }
-            ExprKind::Check { .. } => unreachable!("unsupported checks rejected during analysis"),
+            ExprKind::Check { .. } => {
+                let (statements, success) = self.lower_check(scope, expr);
+                let value = Self::value_expr(&success.expect("value check carries a payload"));
+                SemExprKind::Prepared { statements, value: Box::new(value) }
+            }
             ExprKind::Selection(selection) => match selection.as_ref() {
                 SelectionExpr::If { branches, otherwise } => {
                     SemExprKind::IfValue(Box::new(SemIfValue {
@@ -4093,6 +4111,7 @@ impl<'a> IrBuilder<'a> {
 
     fn expr_type_from_kind(&self, kind: &SemExprKind) -> ValueType {
         match kind {
+            SemExprKind::Prepared { value, .. } => value.ty.clone(),
             SemExprKind::IfValue(selection) => selection.otherwise.ty.clone(),
             SemExprKind::CaseValue(selection) => selection.arms.iter().find_map(|arm| arm.body.value()).expect("CASE has a yielding arm").ty.clone(),
             SemExprKind::Missing

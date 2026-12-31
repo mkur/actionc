@@ -176,3 +176,28 @@ fn handlers_require_initialization_at_each_check() {
         rejected(&format!("{pre}{body}{tail}"), "uninitialized local");
     }
 }
+
+#[test]
+fn checks_are_evaluated_values_only() {
+    let pre = "TYPE R=VARIANT [OK [BYTE n] FAILED [BYTE e]] R item BYTE ARRAY data(16) BYTE FUNC F() BYTE x ON BYTE(e) RETURN(x) ";
+    let tail = " RETURN(0) PROC Main() RETURN";
+    rejected(&format!("{pre}x=item?{tail}"), "uninitialized local");
+    rejected(
+        &format!("{pre}x=0 x=SIZEOF(data(item?)){tail}"),
+        "evaluated expression",
+    );
+    rejected(
+        &format!("{pre}x=0 x=IF 1 THEN 1 ELSE x? FI{tail}"),
+        "? requires exactly",
+    );
+    verified(&format!("{pre}x=0 x=data(item?)+item?{tail}"));
+    for body in ["x=0 x=@item?", "x=0 item?=3"] {
+        let source = format!("{pre}{body}{tail}");
+        if let Ok(p) = parse(&tokenize(&source).unwrap()) {
+            assert!(
+                semantic::analyze_with_options(&p, SemanticOptions::modern()).is_err(),
+                "{source}"
+            );
+        }
+    }
+}

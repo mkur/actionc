@@ -323,7 +323,7 @@ impl IrBuilder<'_> {
         }
     }
 
-    fn value_expr(place: &SemLValue) -> SemExpr {
+    pub(super) fn value_expr(place: &SemLValue) -> SemExpr {
         SemExpr {
             kind: SemExprKind::LValue(Box::new(place.clone())),
             ty: place.ty.clone(),

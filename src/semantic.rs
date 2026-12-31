@@ -692,6 +692,7 @@ impl Analyzer {
 
 struct Analyzer {
     handler_flow: Option<propagation::HandlerFlow>,
+    in_layout_query: bool,
     data_initializers: HashMap<SymbolId, ir::SemDataInitializer>,
     enums: EnumFacts,
     variants: VariantFacts,
@@ -785,6 +786,7 @@ impl Analyzer {
             data_initializers: HashMap::new(),
             enums: EnumFacts::default(),
             handler_flow: None,
+            in_layout_query: false,
             variants: VariantFacts::default(),
             aggregate_kinds: HashMap::new(),
             generics: GenericTypeFacts::default(),
@@ -2500,7 +2502,7 @@ impl Analyzer {
 
     fn reject_check(&mut self, span: Span) {
         let message = if self.options.typed_error_propagation {
-            "typed error propagation is not supported in this position yet"
+            "? requires an evaluated expression in a routine"
         } else {
             "typed error propagation requires modern Atari MIR6502"
         };
@@ -2833,7 +2835,10 @@ impl Analyzer {
                 let intrinsic = self
                     .layout_intrinsic_for_callee(scope, callee)
                     .expect("guarded layout intrinsic");
-                self.classify_layout_query(scope, intrinsic, args, expr.span)
+                let previous = std::mem::replace(&mut self.in_layout_query, true);
+                let result = self.classify_layout_query(scope, intrinsic, args, expr.span);
+                self.in_layout_query = previous;
+                result
             }
             ExprKind::Call { callee, args } if self.enum_type_for_expr(scope, callee).is_some() => {
                 let identity = self.enum_type_for_expr(scope, callee).unwrap();
@@ -11619,6 +11624,10 @@ mod tests {
                 assert_semir_value_expr_typed(inner);
             }
             ir::SemExprKind::Unary { expr, .. } => assert_semir_value_expr_typed(expr),
+            ir::SemExprKind::Prepared { statements, value } => {
+                assert_semir_stmt_list_types(statements);
+                assert_semir_value_expr_typed(value);
+            }
             ir::SemExprKind::IfValue(selection) => {
                 for child in selection.expressions() {
                     assert_semir_value_expr_typed(child);

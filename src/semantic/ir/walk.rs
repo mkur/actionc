@@ -1,7 +1,13 @@
 //! Shared storage walks include preparation and lexical scopes inside expressions.
 use super::*;
 
-trait Visitor<'a> {
+trait Visitor<'a>: Sized {
+    fn body(&mut self, body: &'a [SemStmt]) {
+        statements(body, self);
+    }
+    fn preparation(&mut self, body: &'a [SemStmt]) {
+        statements(body, self);
+    }
     fn declaration(&mut self, _ordinal: u32, _declaration: &'a SemDeclaration) {}
     fn statement(&mut self, _statement: &'a SemStmt) {}
 }
@@ -42,8 +48,8 @@ fn statements<'a>(body: &'a [SemStmt], visitor: &mut impl Visitor<'a>) {
                     for condition in arm.conditions() {
                         expression(&condition.expr, visitor);
                     }
-                    statements(arm.preparation(), visitor);
-                    statements(&arm.body, visitor);
+                    visitor.preparation(arm.preparation());
+                    visitor.body(&arm.body);
                 }
             }
             SemStmt::LexicalBlock {
@@ -58,7 +64,7 @@ fn statements<'a>(body: &'a [SemStmt], visitor: &mut impl Visitor<'a>) {
                         expression(value, visitor);
                     }
                 }
-                statements(body, visitor);
+                visitor.body(body);
             }
             SemStmt::Assign { target, value, .. }
             | SemStmt::CompoundAssign { target, value, .. } => {
@@ -86,20 +92,20 @@ fn statements<'a>(body: &'a [SemStmt], visitor: &mut impl Visitor<'a>) {
             } => {
                 for branch in branches {
                     expression(&branch.condition.expr, visitor);
-                    statements(&branch.body, visitor);
+                    visitor.body(&branch.body);
                 }
-                statements(else_body, visitor);
+                visitor.body(else_body);
             }
             SemStmt::While {
                 condition, body, ..
             } => {
                 expression(&condition.expr, visitor);
-                statements(body, visitor);
+                visitor.body(body);
             }
             SemStmt::DoUntil {
                 condition, body, ..
             } => {
-                statements(body, visitor);
+                visitor.body(body);
                 if let Some(condition) = condition {
                     expression(&condition.expr, visitor);
                 }
@@ -118,7 +124,7 @@ fn statements<'a>(body: &'a [SemStmt], visitor: &mut impl Visitor<'a>) {
                 if let Some(step) = step {
                     expression(step, visitor);
                 }
-                statements(body, visitor);
+                visitor.body(body);
             }
             SemStmt::Define(_)
             | SemStmt::Exit { .. }
@@ -143,6 +149,13 @@ fn bindings<'a>(bindings: Option<&'a SemCaseBindings>, visitor: &mut impl Visito
 
 fn expression<'a>(value: &'a SemExpr, visitor: &mut impl Visitor<'a>) {
     match &value.kind {
+        SemExprKind::Prepared {
+            statements: body,
+            value,
+        } => {
+            visitor.preparation(body);
+            expression(value, visitor);
+        }
         SemExprKind::IfValue(selection) => {
             for value in selection.expressions() {
                 expression(value, visitor);
@@ -153,7 +166,7 @@ fn expression<'a>(value: &'a SemExpr, visitor: &mut impl Visitor<'a>) {
                 bindings(arm.bindings(), visitor);
             }
             for body in selection.statement_lists() {
-                statements(body, visitor);
+                visitor.preparation(body);
             }
             for value in selection.expressions() {
                 expression(value, visitor);
@@ -190,7 +203,9 @@ fn place<'a>(value: &'a SemLValue, visitor: &mut impl Visitor<'a>) {
         }
         SemLValueKind::MultiIndex(index) => {
             expression(&index.base, visitor);
-            for coordinate in &index.coordinates { expression(coordinate, visitor); }
+            for coordinate in &index.coordinates {
+                expression(coordinate, visitor);
+            }
         }
         SemLValueKind::Field { base, .. } => place(base, visitor),
         SemLValueKind::Symbol(_) | SemLValueKind::UnresolvedName(_) => {}
@@ -198,7 +213,7 @@ fn place<'a>(value: &'a SemLValue, visitor: &mut impl Visitor<'a>) {
 }
 
 fn call<'a>(value: &'a SemCall, visitor: &mut impl Visitor<'a>) {
-    statements(&value.preparation, visitor);
+    visitor.preparation(&value.preparation);
     if let Some(result) = &value.aggregate_result {
         place(result, visitor);
     }
@@ -208,4 +223,30 @@ fn call<'a>(value: &'a SemCall, visitor: &mut impl Visitor<'a>) {
     for argument in &value.args {
         expression(argument, visitor);
     }
+}
+
+/// A preparation can return or contain a loop. The enclosing expression also
+/// has a success continuation, so retain the statement's fallthrough facts.
+pub(super) fn include_preparation_flow(stmt: &SemStmt, depth: usize, facts: &mut StmtFlowFacts) {
+    struct Preparations<'f> {
+        depth: usize,
+        facts: &'f mut StmtFlowFacts,
+    }
+    impl<'a> Visitor<'a> for Preparations<'_> {
+        // Statement flow already accounts for ordinary branches and loop bodies.
+        fn body(&mut self, _: &'a [SemStmt]) {}
+        fn preparation(&mut self, body: &'a [SemStmt]) {
+            if body.is_empty() {
+                return;
+            }
+            let flow = statement_list_flow_facts_at_depth(body, self.depth);
+            self.facts.may_return |= flow.may_return;
+            self.facts.contains_loop |= flow.contains_loop;
+            self.facts.max_loop_depth = self.facts.max_loop_depth.max(flow.max_loop_depth);
+        }
+    }
+    statements(
+        std::slice::from_ref(stmt),
+        &mut Preparations { depth, facts },
+    );
 }

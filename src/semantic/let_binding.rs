@@ -59,9 +59,6 @@ impl Analyzer {
             });
             // The initializer belongs to the parent scope, including its casts,
             // enum members, array decay and callable resolution.
-            if matches!(value.kind, ExprKind::Check { .. }) {
-                self.variants.checked_bindings.insert(ExpressionSite::new(scope,value.span));
-            }
             let initializer = self.lower_expr_for_expected_type(scope, value, explicit.as_ref());
             let ty = explicit.unwrap_or_else(|| initializer.ty.clone());
             if ty.is_error() || initializer.ty.is_error() {

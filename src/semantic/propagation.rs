@@ -64,7 +64,8 @@ impl Analyzer {
             return self.subject_error(check.span);
         }
         if !self.options.typed_error_propagation
-            || (!statement && !self.variants.checked_bindings.contains(&site))
+            || self.active_routine_symbol.is_none()
+            || self.in_layout_query
         {
             self.reject_check(*operator);
             return self.subject_error(check.span);

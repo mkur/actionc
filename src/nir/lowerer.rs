@@ -2536,6 +2536,10 @@ impl NirBuilder {
 
     fn lower_real_expr_into(&mut self, expr: &SemExpr, destination: NirPlace) {
         match &expr.kind {
+            SemExprKind::Prepared { statements, value } => {
+                self.stmt_list(statements);
+                self.lower_real_expr_into(value, destination);
+            }
             SemExprKind::Literal(SemLiteral::Real { source, value }) => {
                 let source = self.intern_real_literal(&source.text, *value);
                 self.push(NirOp::Real(NirRealOp::Copy {
@@ -2813,6 +2817,10 @@ impl NirBuilder {
         }
 
         match &expr.kind {
+            SemExprKind::Prepared { statements, value } => {
+                self.stmt_list(statements);
+                Some(self.nir_value(value))
+            }
             SemExprKind::IfValue(selection) => Some(self.if_value(selection, &expr.ty)),
             SemExprKind::CaseValue(selection) => Some(self.case_value(selection, &expr.ty)),
             SemExprKind::Binary { op, left, right }
@@ -5894,6 +5902,7 @@ fn zero_value_for_type(ty: &ValueType) -> NirValue {
 
 fn expr_summary(expr: &SemExpr) -> String {
     match &expr.kind {
+        SemExprKind::Prepared { .. } => "prepared value".to_string(),
         SemExprKind::IfValue(_) => "if value".to_string(),
         SemExprKind::CaseValue(_) => "case value".to_string(),
         SemExprKind::Missing => "<missing>".to_string(),

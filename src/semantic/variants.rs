@@ -30,7 +30,6 @@ pub struct VariantType {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VariantFacts {
     pub(super) checks: HashMap<ExpressionSite, propagation::Check>,
-    pub(super) checked_bindings: HashSet<ExpressionSite>,
     pub types: HashMap<SymbolId, VariantType>,
     /// Source-only lexical imports; executable SemIR uses constructor IDs.
     pub(super) opened: HashMap<ScopeId, HashMap<String, VariantConstructorId>>,
