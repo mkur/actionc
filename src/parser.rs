@@ -2969,6 +2969,12 @@ fn build_expr_checked(tokens: Vec<Token>, span: Span) -> (Expr, Vec<Diagnostic>)
         .map(|expr| expr.kind)
         .unwrap_or(ExprKind::Raw);
 
+    if matches!(kind, ExprKind::Raw)
+        && tokens.windows(3).any(|w| matches!((&w[0].kind, &w[1].kind, &w[2].kind),
+            (TokenKind::Colon, TokenKind::Colon, TokenKind::Lt)))
+    {
+        parser.diagnostics.push(Diagnostic::new(span, "malformed routine specialization"));
+    }
     if matches!(kind, ExprKind::Raw | ExprKind::Missing)
         && (0..tokens.len()).any(|pos| selection::starts_selection(&tokens, pos))
     {

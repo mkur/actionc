@@ -91,6 +91,30 @@ impl Parser<'_> {
         let Some(end) = generic_head_end(&self.tokens, self.pos)
             .or_else(|| routine_head_end(&self.tokens, self.pos))
         else {
+            if let Some(i) = name_end(&self.tokens, self.pos)
+                && matches!(
+                    self.tokens.get(i..i + 3),
+                    Some([
+                        Token {
+                            kind: TokenKind::Colon,
+                            ..
+                        },
+                        Token {
+                            kind: TokenKind::Colon,
+                            ..
+                        },
+                        Token {
+                            kind: TokenKind::Lt,
+                            ..
+                        },
+                    ])
+                )
+            {
+                self.diagnostics.push(Diagnostic::new(
+                    self.tokens[i].span,
+                    "malformed routine specialization",
+                ));
+            }
             return false;
         };
         while self.pos < end {

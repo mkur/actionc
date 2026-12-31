@@ -9,7 +9,9 @@ fn analyze(source: &str) -> Result<SemanticModel, String> {
 }
 
 fn reject(source: &str, expected: &str) {
-    let error = analyze(source).unwrap_err();
+    let Err(error) = analyze(source) else {
+        panic!("expected {expected} for {source}")
+    };
     assert!(error.contains(expected), "{source}: {error}");
 }
 
@@ -253,4 +255,62 @@ fn body_check_counts() {
         assert_eq!(model.generics.routines.len(), expected);
         assert_eq!(model.generics.checked_bodies, expected);
     }
+}
+
+#[atari_test::case]
+fn unused_body_checks() {
+    reject("PROC F<T>() Missing() RETURN", "undefined symbol");
+    reject(
+        "PROC F<T>() Later() RETURN PROC Later() RETURN",
+        "undefined symbol",
+    );
+    reject("PROC F<T>() IF 1 THEN [ $60 ] FI RETURN", "machine code");
+    reject("PROC F<T>() F::<T,T>() RETURN", "wrong number");
+    reject("PROC F<T>() F::<1>() RETURN", "wrong generic");
+    reject(
+        "PROC F<CONST BYTE N>() CONST BYTE N=1 RETURN",
+        "duplicate name",
+    );
+}
+
+#[atari_test::case]
+fn dependent_types_and_expressions() {
+    reject(
+        "TYPE Buf<CONST BYTE N>=[BYTE ARRAY data(N)] PROC Bad<T>(Buf<T> b) RETURN",
+        "wrong generic",
+    );
+    reject(
+        "TYPE Point=[BYTE x] T FUNC Add<T>(T a) RETURN(a+a) Point p PROC Main() p=Add(p) RETURN",
+        "requested by",
+    );
+    reject(
+        "PROC Bad<T>(T POINTER p) RETURN PROC Main() Bad::<BYTE POINTER>(NULL) RETURN",
+        "POINTER",
+    );
+    reject(
+        "PROC F<T>() RETURN PROC Main() F::<BYTE() RETURN",
+        "malformed",
+    );
+    reject(
+        "PROC F<T>() RETURN PROC Main() F::<BYTE,>() RETURN",
+        "expected",
+    );
+    reject(
+        "T FUNC Make<T>() RETURN(1) BYTE x PROC Main() x=Make() RETURN",
+        "cannot infer",
+    );
+    let source = "TYPE B<T>=[T value] PROC Leaf<T>() B<T> local RETURN ";
+    let mut chain = source.to_owned();
+    for i in 0..63 {
+        let target = if i == 0 {
+            "Leaf".into()
+        } else {
+            format!("R{}", i - 1)
+        };
+        chain.push_str(&format!("PROC R{i}<T>() {target}::<T>() RETURN "));
+    }
+    reject(
+        &(chain + "PROC Main() R62::<BYTE>() RETURN"),
+        "budget exceeded",
+    );
 }

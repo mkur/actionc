@@ -2802,6 +2802,11 @@ impl Analyzer {
                 {
                     return self.subject_error(expr.span);
                 }
+                if self.generics.checking.is_some() && (left.ty.is_record() || right.ty.is_record()) {
+                    self.diagnostics.push(Diagnostic::new(expr.span,
+                        "a generic operation on aggregate values requires an explicit field or address"));
+                    return self.subject_error(expr.span);
+                }
                 let uses_real = left.ty.is_real() || right.ty.is_real();
                 if (left.ty.as_enum().is_some() || right.ty.as_enum().is_some())
                     && !(is_condition_op(*op) && left.ty == right.ty)

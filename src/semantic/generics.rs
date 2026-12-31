@@ -338,11 +338,13 @@ impl Analyzer {
                         (GenericArgumentKind::Constant(_), true) => {}
                         (
                             GenericArgumentKind::Type(TypeRef {
-                                base: TypeBase::Named(_),
+                                base: TypeBase::Named(name),
                                 pointer: false,
                             }),
                             true,
-                        ) => {}
+                        ) if !name
+                            .simple_name()
+                            .is_some_and(|s| parameters.contains(&normalize_name(s))) => {}
                         _ => self.diagnostics.push(Diagnostic::new(
                             argument.span,
                             "wrong generic argument kind",
