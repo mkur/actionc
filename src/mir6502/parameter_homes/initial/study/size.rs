@@ -309,6 +309,48 @@ fn linked_sample(file: &str) -> crate::nir::NirProgram {
 }
 
 #[test]
+fn standalone_callee_first_keeps_opaque_programs_inline_without_retrying() {
+    let n = mir::selection::transaction_tests::source(
+        "BYTE result=$600
+         PROC Opaque() [$02] RETURN
+         PROC Legacy() [$A5 $A2 $85 $EF] RETURN
+         BYTE FUNC Read(BYTE POINTER p) RETURN(p^+1)
+         PROC Main() Opaque() Legacy() result=Read($601) RETURN",
+    );
+    let config = Mir6502Config {
+        optimization_goal: OptimizationGoal::Size,
+        ..Mir6502Config::optimized()
+    };
+    let session = Mir6502Trace::default();
+    let trace = scheduled(session.context());
+    mir::run_request(&n, 0x3000, &config, Runtime::Standalone, &trace).unwrap();
+    let tx = trace.transaction.as_ref().unwrap();
+    let capture = tx.homes.as_ref().unwrap();
+    let (_, _, pool) = capture.input.get().unwrap();
+    assert!(pool.missing.is_some());
+    assert!(pool.contains(0xa2));
+    assert!((0xe0..=0xef).all(|b| pool.contains(b)));
+    let assignment = tx.assignment.get().unwrap();
+    assert!(assignment.input.is_none());
+    assert!(assignment.promoted.get().unwrap().is_empty());
+    let mut image = capture.final_program.get().unwrap().clone();
+    for r in &image.routines {
+        assert!(r.frame.resident_bytes().is_empty());
+        assert!(r.frame.zero_page_allocations.is_empty());
+    }
+    image.routines[0].frame.zero_page_allocations.push(MirZpAllocation {
+        slot: MirZpSlot(0),
+        start: MirFixedZpSlot(0xe4),
+        size: 1,
+    });
+    assert!(assignment.check(&image, &trace).is_err());
+    let work = &session.manifest()["work"];
+    assert_eq!(work["materializations"], 1);
+    assert_eq!(work["zp_verified_images"], 1);
+    assert_eq!(work["callee_first_visits"], n.routines.len());
+}
+
+#[test]
 fn standalone_callee_first_keeps_unproven_subtraction_inline_before_layout() {
     let n = linked_sample("fixtures/runtime/allocate_word_load_sharing.act");
     let config = Mir6502Config {

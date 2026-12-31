@@ -44,6 +44,9 @@ pub(in crate::mir6502) fn discover_at(program: &MirProgram, multiple: bool, orig
 pub(super) fn scheduled(
     program: &MirProgram, multiple: bool, origin: u16, pool: &Pool,
 ) -> Vec<Placement> {
+    if pool.missing.is_some() {
+        return Vec::new();
+    }
     let candidate = program.routines.iter().any(|r| {
         if r.abi != MirRoutineAbi::Action || r.frame.spills.is_empty() {
             return false;

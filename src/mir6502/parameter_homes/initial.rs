@@ -129,6 +129,18 @@ impl Frozen {
             }
         }
         inventory::check_installation(chosen, &image.program, trace)?;
+        // An incomplete scan can only certify an empty assignment. Check the
+        // final frames independently in case a late edit introduced a home.
+        if trace.callee_first()
+            && let Some(missing) = self.checkpoint.input.pool.as_ref().and_then(|p| p.missing.as_ref())
+        {
+            if self.chosen.is_some() || !homes.is_empty() || image.program.routines.iter().any(|r| {
+                !r.frame.zero_page_allocations.is_empty() || !r.frame.resident_bytes().is_empty()
+            }) {
+                return Err(missing.clone().diagnostics());
+            }
+            return Ok(());
+        }
         physical::verify_initial(source, &image.program, &image.memory, trace.callee_first())?;
         if !homes.is_empty() {
             let observations = physical::resolve_sources(&[

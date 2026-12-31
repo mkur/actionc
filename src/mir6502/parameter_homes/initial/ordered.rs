@@ -102,8 +102,11 @@ pub(in crate::mir6502) fn assign_with(
     mut schedule: Option<Schedule<'_>>,
 ) -> Result<Assignment, Vec<MirDiagnostic>> {
     let bad = |reason| vec![MirDiagnostic::routine("<zero-page>", reason)];
-    if pool.missing.is_some() {
-        return Err(bad("unresolved program observation"));
+    if let Some(missing) = &pool.missing {
+        if schedule.is_none() {
+            return Err(bad("unresolved program observation"));
+        }
+        trace.event("zp-incomplete-inventory", || serde_json::json!(missing));
     }
     let source = pool
         .scratch
@@ -124,7 +127,8 @@ pub(in crate::mir6502) fn assign_with(
     let mut provisional = vec![];
     let mut arithmetic = BTreeMap::new();
     let mut captures = BTreeMap::new();
-    if cfg.enable_parameter_home_selection
+    if pool.missing.is_none()
+        && cfg.enable_parameter_home_selection
         && cfg.enable_cross_call_home_selection
         && cfg.acyclic_call_homes_enabled()
         && cfg.enable_zp_home_lifetimes

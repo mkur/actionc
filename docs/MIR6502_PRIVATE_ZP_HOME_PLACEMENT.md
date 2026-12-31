@@ -168,6 +168,10 @@ persistent homes and known [numeric accesses](../src/mir6502/parameter_homes/phy
 including decoded machine reads and writes in other routines. An undecodable
 block still prevents placement where a complete inventory is required.
 The scan continues so later declarations and operands stay protected.
+With an incomplete inventory, the callee-first allocator closes the
+optional scratch window and leaves named objects and spills inline. It
+still lowers each routine once. The final check rejects any optional
+zero-page assignment in that image. Fixed ABI scratch remains in force.
 
 Visit callees before callers. Each routine starts with the same remaining
 pool. Sequential callees can reuse a pair. A caller can share that pair

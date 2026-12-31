@@ -34,6 +34,13 @@ impl Pool {
         for byte in input.declared_zero_page().into_iter().chain(observed).chain(persistent::slots(input)) {
             pool.reserve(byte);
         }
+        // Unknown machine operands may observe any optional scratch byte.
+        // Close the spill window before coloring the first scheduled routine.
+        if shared && trace.callee_first() && pool.missing.is_some() {
+            for byte in 0xe0..=0xef {
+                pool.reserve(byte);
+            }
+        }
         // The local allocator also excludes each routine's fixed call effects.
         // Keep the full reservation for named homes and cross-call spills.
         if shared {
