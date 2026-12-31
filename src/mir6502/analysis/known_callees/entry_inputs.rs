@@ -428,7 +428,11 @@ fn scalar_inputs(
             }
             if matches!(op, MirOp::Call { .. }) { return None; }
             let e = classify_op(op);
-            if e.memory.opaque {
+            // Knowing the CPU effects of a single device write does not
+            // establish an entry contract for callers of the routine.
+            if e.memory.opaque || matches!(op, MirOp::WriteVolatileByte { destination, .. }
+                if !fixed_storage_address(program, destination).is_some_and(|a| a < 256))
+            {
                 return None;
             }
             ops.push(transfer(

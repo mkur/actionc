@@ -293,6 +293,16 @@ impl Emitter {
         self.emit_absolute_operand(absolute);
     }
 
+    pub(crate) fn emit_ldx_absolute_y(&mut self, absolute: Absolute) {
+        self.opcode(opcode::LDX_ABS_Y);
+        self.emit_absolute_operand(absolute);
+    }
+
+    pub(crate) fn emit_ldy_absolute_x(&mut self, absolute: AbsoluteX) {
+        self.opcode(opcode::LDY_ABS_X);
+        self.emit_absolute_operand(absolute.absolute());
+    }
+
     pub fn emit_lda_zp(&mut self, address: u8) {
         self.opcode(opcode::LDA_ZP);
         self.emit_u8(address);
@@ -2329,6 +2339,8 @@ pub mod opcode {
     pub const LDA_ABS: u8 = 0xAD;
     pub const LDA_ABS_X: u8 = 0xBD;
     pub const LDA_ABS_Y: u8 = 0xB9;
+    pub const LDX_ABS_Y: u8 = 0xBE;
+    pub const LDY_ABS_X: u8 = 0xBC;
     pub const LDX_ABS: u8 = 0xAE;
     pub const LDY_ABS: u8 = 0xAC;
     pub const LDX_ZP: u8 = 0xA6;

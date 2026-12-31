@@ -275,6 +275,16 @@ impl TrackedEmitter {
         self.state.load_a_unknown();
     }
 
+    pub(crate) fn emit_ldx_abs_y(&mut self, address: Absolute) {
+        self.emitter.emit_ldx_absolute_y(address);
+        self.state.load_x_unknown();
+    }
+
+    pub(crate) fn emit_ldy_abs_x(&mut self, address: AbsoluteX) {
+        self.emitter.emit_ldy_absolute_x(address);
+        self.state.load_y_unknown();
+    }
+
     pub(crate) fn emit_lda_zero_page(&mut self, zero_page: ZeroPage) {
         self.emit_byte_form(Byte::Lda(Access::ZeroPage(zero_page.address())));
     }

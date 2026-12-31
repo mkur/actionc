@@ -180,6 +180,34 @@ impl MirMachineLiveness {
             &MirKnownCalleeSummaries::default(), true, Some(calls)).live_in(cfg.entry()?)
     }
 
+    /// For local index selection a byte move from a virtual value defines
+    /// its destination even when placement later coalesces the move. No
+    /// claim about physical flag writes or register contents across a fence.
+    pub(in crate::mir6502) fn for_index_selection(routine: &MirRoutine, cfg: &MirCfg) -> Self {
+        use crate::mir6502::ir::{MirDef, MirValue, MirWidth};
+        let transfer = |op: &MirOp| {
+            let MirOp::Move {
+                dst: MirDef::Reg(MirReg::A),
+                src: MirValue::Def(MirDef::VTemp(_) | MirDef::VTempByte { .. }),
+                width: MirWidth::Byte,
+            } = op
+            else {
+                return None;
+            };
+            let mut writes = MirMachineLiveSet::default();
+            writes.registers.a = true;
+            Some((MirMachineLiveSet::default(), writes))
+        };
+        Self::analyze_with_policy(
+            routine,
+            cfg,
+            MirRegisterSet::default(),
+            &MirKnownCalleeSummaries::default(),
+            false,
+            Some(&transfer),
+        )
+    }
+
     /// Liveness across a pre-home Boolean split. No operations move across
     /// the split, so an ordering fence still passes all live state through
     /// but does not itself execute a machine instruction. Keep actual

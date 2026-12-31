@@ -425,7 +425,7 @@ pub(super) fn visit_op_storage(
         | MirOp::AdvanceAddress { index: src, .. }
         | MirOp::StoreIndirect { src, .. } => visit_value_storage(src, globals, statics),
         MirOp::ReadVolatileByte { source: target }
-        | MirOp::WriteVolatileByte { destination: target }
+        | MirOp::WriteVolatileByte { destination: target, .. }
         | MirOp::LeaAddr { target, .. }
         | MirOp::UpdateMem { mem: target, .. }
         | MirOp::UpdateIndexedMem { base: target, .. } => {
@@ -687,7 +687,7 @@ fn rebase_op(
         | MirOp::AdvanceAddress { index: src, .. }
         | MirOp::StoreIndirect { src, .. } => rebase_value(src, routines, globals, statics)?,
         MirOp::ReadVolatileByte { source: target }
-        | MirOp::WriteVolatileByte { destination: target }
+        | MirOp::WriteVolatileByte { destination: target, .. }
         | MirOp::LeaAddr { target, .. }
         | MirOp::UpdateMem { mem: target, .. }
         | MirOp::UpdateIndexedMem { base: target, .. } => rebase_mem(target, globals, statics)?,

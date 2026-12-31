@@ -342,6 +342,25 @@ impl MaterializeLayout {
         address
     }
 
+    /// The complete byte-indexed span, including the page of a possible
+    /// preliminary read, must be in ordinary Atari RAM. This only certifies
+    /// addressing. Fixed storage still has observable reads and aliases.
+    pub(super) fn byte_array_address(&self, mem: &MirMem) -> Option<u16> {
+        let address = match mem {
+            MirMem::Global { id, offset } => {
+                let (_, _, descriptor, size) = self.globals.iter().find(|g| g.0 == *id)?;
+                if *descriptor || offset >= size {
+                    return None;
+                }
+                self.global_address(*id)?.checked_add(*offset)?
+            }
+            MirMem::Absolute(address) => *address,
+            MirMem::Static { id, offset } => self.static_address(*id)?.checked_add(*offset)?,
+            _ => return None,
+        };
+        (0x0400..=0x7f00).contains(&address).then_some(address)
+    }
+
     pub(super) fn mem_has_absolute_backing(&self, mem: &MirMem) -> bool {
         match mem {
             MirMem::Absolute(_) => true,

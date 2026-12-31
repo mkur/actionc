@@ -74,7 +74,7 @@ pub(super) fn fold_register_reloads(
     for routine in &mut program.routines {
         let removals =
             {
-                let memory_map =
+                let mut memory_map =
                     MirMachineMemoryMap::from_routine(routine, |mem| match mem {
                         MirMem::FixedZeroPage(slot) => Some(u16::from(slot.0)),
                         MirMem::ZeroPage(slot) => routine
@@ -87,6 +87,17 @@ pub(super) fn fold_register_reloads(
                         _ if layout.mem_has_absolute_backing(mem) => None,
                         _ => layout.mem_address(routine.id, mem),
                     });
+                for op in routine.blocks.iter().flat_map(|block| &block.ops) {
+                    if let MirOp::Store {
+                        dst: MirAddr::AbsoluteIndexedX { base } | MirAddr::AbsoluteIndexedY { base },
+                        width: MirWidth::Byte, ..
+                    } = op
+                        && layout.mem_has_absolute_backing(base)
+                        && let Some(address) = layout.byte_array_address(base)
+                    {
+                        memory_map.record_fixed_array(base, address);
+                    }
+                }
                 let snapshot = PostHomeAnalysisSnapshot::new_with_known_callees_and_memory_map(
                     routine,
                     MirRoutineGeneration::initial(),

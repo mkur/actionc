@@ -2904,6 +2904,22 @@ fn emit_op(
             None => unsupported(ctx, routine, block, "load source is not emit-ready"),
         },
         MirOp::Load {
+            dst: MirDef::Reg(MirReg::X),
+            src: MirAddr::AbsoluteIndexedY { base },
+            width: MirWidth::Byte,
+        } => match ctx.layout.direct_mem(routine, base) {
+            Some(mem) => emitter.emit_ldx_abs_y(resolved_mem_absolute(mem)),
+            None => unsupported(ctx, routine, block, "LDX indexed source is not emit-ready"),
+        },
+        MirOp::Load {
+            dst: MirDef::Reg(MirReg::Y),
+            src: MirAddr::AbsoluteIndexedX { base },
+            width: MirWidth::Byte,
+        } => match ctx.layout.direct_mem(routine, base) {
+            Some(mem) => emitter.emit_ldy_abs_x(AbsoluteX::from_absolute(resolved_mem_absolute(mem))),
+            None => unsupported(ctx, routine, block, "LDY indexed source is not emit-ready"),
+        },
+        MirOp::Load {
             dst: MirDef::Reg(MirReg::A),
             src,
             width: MirWidth::Byte,
@@ -4016,10 +4032,14 @@ fn emit_op(
             }
             None => unsupported(ctx, routine, block, "volatile read source is not emit-ready"),
         },
-        MirOp::WriteVolatileByte { destination } => match ctx.layout.direct_mem(routine, destination) {
+        MirOp::WriteVolatileByte { destination, source } => match ctx.layout.direct_mem(routine, destination) {
             Some(mem) => {
                 emitter.compiler_barrier();
-                emit_sta_mem(mem, emitter);
+                match source {
+                    MirReg::A => emit_sta_mem(mem, emitter),
+                    MirReg::X => emit_stx_mem(mem, emitter),
+                    MirReg::Y => emit_sty_mem(mem, emitter),
+                }
                 emitter.compiler_barrier();
             }
             None => unsupported(ctx, routine, block, "volatile write destination is not emit-ready"),
@@ -7395,6 +7415,21 @@ mod tests {
                 0x40
             ]
         );
+    }
+
+    #[test]
+    fn cross_index_loads_keep_absolute_width_and_relocation() {
+        let mut emitter = TrackedEmitter::with_origin(0x3000);
+        emitter.emit_ldx_abs_y(Absolute::new(0xfe));
+        emitter.emit_ldy_abs_x(AbsoluteX::from_absolute(Absolute::output_relative(0x30ff)));
+        emitter.emit_ldx_abs_y(Absolute::output_relative(0x3070));
+        let out = emitter.finish_with_relocations().unwrap();
+        assert_eq!(out.bytes, [0xbe, 0xfe, 0, 0xbc, 0xff, 0x30, 0xbe, 0x70, 0x30]);
+        assert_eq!(out.relocations.len(), 2);
+        for (r, offset) in out.relocations.iter().zip([4, 7]) {
+            assert_eq!(r.value_offset, offset);
+            assert_eq!(r.kind, CodegenRelocationKind::Word16);
+        }
     }
 
     #[test]
