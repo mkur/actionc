@@ -133,19 +133,28 @@ fn run_bytes(
     inline: bool,
     origin: u16,
 ) -> (usize, Vec<(u8, u8)>, u64) {
+    let config = Mir6502Config {
+        optimization_goal: goal,
+        enable_small_leaf_inlining: inline,
+        ..Mir6502Config::optimized()
+    };
+    run_config(source, runtime, &config, origin)
+}
+
+fn run_config(
+    source: &str,
+    runtime: Runtime,
+    config: &Mir6502Config,
+    origin: u16,
+) -> (usize, Vec<(u8, u8)>, u64) {
     let ast = actionc::parser::parse(&actionc::lexer::tokenize(source).unwrap()).unwrap();
     let model =
         actionc::semantic::analyze_with_options(&ast, actionc::semantic::SemanticOptions::modern())
             .unwrap();
     let sem = actionc::semantic::ir::lower_program(&ast, &model);
     let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(&sem)).unwrap();
-    let config = Mir6502Config {
-        optimization_goal: goal,
-        enable_small_leaf_inlining: inline,
-        ..Mir6502Config::optimized()
-    };
     let output =
-        mir6502::generate_output_with_config_and_runtime(&nir, origin, &config, runtime).unwrap();
+        mir6502::generate_output_with_config_and_runtime(&nir, origin, config, runtime).unwrap();
     let image = actionc::codegen::format_load_file(&output);
     let (mut vm, profile) = support::vm_for(runtime);
     vm.load_atari_object_for_execution(profile, &image).unwrap();
@@ -179,7 +188,21 @@ fn size_preserves_the_public_result_without_growing_for_an_inline_request() {
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         let a = leaf_goal_run(src, runtime, Balanced);
         let b = leaf_goal_run(src, runtime, Size);
-        assert!(b.0 < a.0, "{runtime:?}: {} vs {}", b.0, a.0);
+        // Both default goals can keep the call. The linked balanced inliner
+        // accepts the growing expansion, so keep that strict size comparison.
+        let linked_size = if runtime == Runtime::Standalone {
+            let config = Mir6502Config {
+                enable_placement_consolidation: false,
+                ..Mir6502Config::optimized()
+            };
+            let linked = run_config(src, runtime, &config, 0x3000);
+            assert_eq!(a.1, linked.1);
+            assert!(b.0 <= a.0, "{runtime:?}: {} vs {}", b.0, a.0);
+            linked.0
+        } else {
+            a.0
+        };
+        assert!(b.0 < linked_size, "{runtime:?}: {} vs {linked_size}", b.0);
         assert_eq!(a.1, b.1);
         for (x, &(out, _)) in b.1.iter().enumerate() {
             assert_eq!(out, ((x as u8) << 1) ^ if x >= 128 { 0x1b } else { 0 });

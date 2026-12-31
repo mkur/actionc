@@ -41,37 +41,19 @@ fn compile_options(
     across_calls: bool,
     origin: u16,
 ) -> codegen::CodegenOutput {
-    compile_pointer_options(
-        source,
-        runtime,
-        optimized,
-        arguments,
-        bindings,
-        across_calls,
-        true,
-        origin,
-    )
-}
-fn compile_pointer_options(
-    source: &str,
-    runtime: Runtime,
-    optimized: bool,
-    arguments: bool,
-    bindings: bool,
-    across_calls: bool,
-    pointers: bool,
-    origin: u16,
-) -> codegen::CodegenOutput {
-    let mut config = if optimized {
-        Mir6502Config::optimized()
-    } else {
-        Mir6502Config::default()
-    };
+    let mut config = capture_config(optimized);
     config.enable_argument_capture_forwarding = arguments;
     config.enable_pattern_binding_forwarding = bindings;
     config.enable_scalar_capture_call_elision = across_calls;
-    config.enable_scalar_capture_pointer_elision = pointers;
     compile_config(source, runtime, optimized, config, origin)
+}
+
+fn capture_config(optimized: bool) -> Mir6502Config {
+    if optimized {
+        Mir6502Config::optimized()
+    } else {
+        Mir6502Config::default()
+    }
 }
 
 fn compile_config(
@@ -480,37 +462,54 @@ fn argument_captures_preserve_static_frame_reentry_behavior() {
     }
 }
 
+// Isolate pointer elision with the same placement trials on both sides.
+// Also execute the standalone default, which plans captures before lowering.
+fn pointer_images(
+    source: &str,
+    runtime: Runtime,
+    optimized: bool,
+    origin: u16,
+) -> (
+    codegen::CodegenOutput,
+    codegen::CodegenOutput,
+    Option<codegen::CodegenOutput>,
+) {
+    let mut config = capture_config(optimized);
+    let scheduled = (optimized && runtime == Runtime::Standalone)
+        .then(|| compile_config(source, runtime, optimized, config.clone(), origin));
+    if scheduled.is_some() {
+        config.enable_placement_consolidation = false;
+    }
+    config.enable_scalar_capture_pointer_elision = true;
+    let after = compile_config(source, runtime, optimized, config.clone(), origin);
+    config.enable_scalar_capture_pointer_elision = false;
+    let before = compile_config(source, runtime, optimized, config, origin);
+    (before, after, scheduled)
+}
+
 #[test]
 fn bounded_pointer_calls_preserve_reads_writes_results_and_neighboring_bytes() {
     let source = "TYPE Data=[BYTE n BYTE b]\nData result\nBYTE first,second\nPROC Put(BYTE ARRAY p)\np(0)=first\np(1)=second\nRETURN\nData FUNC Make(BYTE ARRAY p)\nData item\nitem.n=p(0)\nitem.b=p(1)\nRETURN(item)\nPROC Run()\nBYTE ARRAY local(4)\nlocal(2)=165\nlocal(3)=90\nPut(local)\nresult=Make(local)\nRETURN\nPROC Main()\nRETURN\n";
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for (optimized, origin) in [(false, 0x3000), (true, 0x32F0)] {
-            let before = compile_pointer_options(
-                source, runtime, optimized, true, true, true, false, origin,
-            );
-            let after =
-                compile_pointer_options(source, runtime, optimized, true, true, true, true, origin);
+            let (before, after, scheduled) = pointer_images(source, runtime, optimized, origin);
             assert!(
                 after.bytes.len() < before.bytes.len(),
                 "{runtime:?}, optimized={optimized}: {} -> {}",
                 before.bytes.len(),
                 after.bytes.len()
             );
-            let crlf = compile_pointer_options(
-                &source.replace('\n', "\r\n"),
-                runtime,
-                optimized,
-                true,
-                true,
-                true,
-                true,
-                origin,
-            );
+            let (_, crlf, scheduled_crlf) =
+                pointer_images(&source.replace('\n', "\r\n"), runtime, optimized, origin);
             assert_eq!(
                 codegen::format_load_file(&after),
                 codegen::format_load_file(&crlf)
             );
-            for output in [before, after] {
+            assert_eq!(
+                scheduled.as_ref().map(codegen::format_load_file),
+                scheduled_crlf.as_ref().map(codegen::format_load_file)
+            );
+            for output in [before, after].into_iter().chain(scheduled) {
                 let mut vm = load(&output, runtime);
                 for (first, second) in [(0, 255), (128, 127), (255, 0), (17, 29), (0, 0)] {
                     vm.bus_mut()
@@ -547,16 +546,12 @@ fn bounded_scalar_results_preserve_numeric_capture_bytes() {
     let source = "TYPE Data=[CARD n BYTE b]\nData result\nCARD number\nBYTE ARRAY buffer(2)\nBYTE FUNC Peek()\nBYTE POINTER p\np=buffer\nRETURN(p^)\nData FUNC Make(CARD n)\nData item\nitem.n=n\nitem.b=Peek()\nRETURN(item)\nPROC Run()\nresult=Make(number)\nRETURN\nPROC Main()\nRETURN\n";
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
         for (optimized, origin) in [(false, 0x3000), (true, 0x32F0)] {
-            let before = compile_pointer_options(
-                source, runtime, optimized, true, true, true, false, origin,
-            );
-            let after =
-                compile_pointer_options(source, runtime, optimized, true, true, true, true, origin);
+            let (before, after, scheduled) = pointer_images(source, runtime, optimized, origin);
             assert!(after.bytes.len() <= before.bytes.len());
             if optimized {
                 assert!(after.bytes.len() < before.bytes.len());
             }
-            for output in [before, after] {
+            for output in [before, after].into_iter().chain(scheduled) {
                 let mut vm = load(&output, runtime);
                 for (number, byte) in [
                     (0u16, 255),
