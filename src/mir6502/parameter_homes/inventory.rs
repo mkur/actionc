@@ -106,6 +106,7 @@ impl Requests {
                         config.enable_zp_home_lifetimes,
                         Some(program),
                         config.acyclic_call_homes_enabled() && config.enable_zp_home_lifetimes,
+                        captures.get(&r.id),
                     );
                     if allowed.is_ok() {
                         cross.insert(r.id);

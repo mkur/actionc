@@ -404,6 +404,50 @@ impl VmRunHooks for Observe {
 }
 
 #[test]
+fn standalone_generic_sargs_copies_complete_frame_and_resumes_after_descriptor() {
+    for (reserved, fits) in [("", true), ("BYTE r0=$E4,r1=$E9,r2=$EE", false)] {
+        // The observable scratch read keeps the generic helper with the
+        // normal optimized settings, including inlining and specialization.
+        let source = format!(
+            "{reserved}
+             BYTE scratch=$82,seen=$906
+             BYTE out0=$900 CARD out1=$901 BYTE out2=$903,out3=$904
+             PROC Capture(BYTE a CARD word BYTE c,d)
+               out0=a out1=word out2=c out3=d RETURN
+             PROC Main() Capture(1,$2345,6,7) seen=scratch RETURN"
+        );
+        let ast = actionc::parser::parse(&actionc::lexer::tokenize(&source).unwrap()).unwrap();
+        let model = actionc::semantic::analyze_with_options(
+            &ast, actionc::semantic::SemanticOptions::modern(),
+        ).unwrap();
+        let nir = actionc::nir::optimize_program(&actionc::nir::lower_program(
+            &actionc::semantic::ir::lower_program(&ast, &model),
+        )).unwrap();
+        let output = mir6502::generate_output_with_config_and_runtime(
+            &nir, 0x3000, &Mir6502Config::optimized(), Runtime::Standalone,
+        ).unwrap();
+        let capture = output.routine_addresses.iter().find(|r| r.name == "Capture").unwrap().address;
+        let offset = usize::from(capture - output.origin);
+        let entry = &output.bytes[offset..offset + 6];
+        assert_eq!(entry[0], 0x20);
+        assert_eq!(entry[5], 4);
+        let frame = u16::from_le_bytes([entry[3], entry[4]]);
+        assert_eq!((0xe0..=0xeb).contains(&frame), fits, "{reserved} frame=${frame:04X}");
+        let (mut vm, profile) = support::vm_for(Runtime::Standalone);
+        vm.load_atari_object_for_execution(profile, &actionc::codegen::format_load_file(&output)).unwrap();
+        vm.bus_mut().ram_mut().write(0x8ff, 0x5a);
+        vm.bus_mut().ram_mut().write(0x905, 0xa5);
+        for args in [[0x91, 0xfe, 0x7f, 0x37, 0x82], [1, 0, 0x80, 0xff, 0]] {
+            vm = machine::call(vm, &mut NoHooks, capture, &args);
+            assert_eq!(machine::bytes(&vm, frame, 5), args);
+            assert_eq!(machine::bytes(&vm, 0x900, 5), args);
+            assert_eq!(machine::bytes(&vm, 0x8ff, 1), [0x5a]);
+            assert_eq!(machine::bytes(&vm, 0x905, 1), [0xa5]);
+        }
+    }
+}
+
+#[test]
 fn sargs_capture_executes_all_lanes_and_returns_past_descriptor() {
     let source = "BYTE out0=$900 CARD out1=$901 BYTE out2=$903,out3=$904
 PROC Capture(BYTE a CARD word BYTE c,d)

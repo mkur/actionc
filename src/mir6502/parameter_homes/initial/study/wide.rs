@@ -6,7 +6,7 @@ fn observe(
     cfg: &Mir6502Config,
     origin: u16,
     name: &str,
-) -> (bool, Vec<u8>) {
+) -> (bool, Vec<u8>, Vec<u8>) {
     let run = |trace, capture| {
         let mut t = ordered(trace, capture);
         t.callee_first = true;
@@ -82,7 +82,22 @@ fn observe(
         .collect();
     let rejection = &request.data["cross"];
     assert!(rejection.is_null() || rejection == "unsupported incoming capture extent");
-    (rejection.is_null(), slots)
+    let locals = frame
+        .local_homes
+        .iter()
+        .flatten()
+        .filter_map(|binding| match binding.home {
+            MirLocalHome::ZeroPage(slot) => Some(slot.0),
+            _ => None,
+        })
+        .collect();
+    (rejection.is_null(), slots, locals)
+}
+
+fn check_run(slots: &[u8], width: usize) {
+    assert_eq!(slots.len(), width);
+    assert!(slots.iter().all(|slot| (0xe0..=0xef).contains(slot)));
+    assert!(slots.windows(2).all(|pair| pair[0] + 1 == pair[1]));
 }
 
 #[test]
@@ -93,8 +108,9 @@ fn standalone_callee_first_mixed_capture() {
            WHILE n DO n==-1 dst(n)=src(n) OD RETURN
          PROC Main() Transfer(destination,source,3) RETURN",
     );
-    let (admitted, slots) = observe(&input, &Mir6502Config::optimized(), 0x3000, "Transfer");
-    assert!(!admitted && slots.is_empty());
+    let (admitted, slots, _) = observe(&input, &Mir6502Config::optimized(), 0x3000, "Transfer");
+    assert!(admitted);
+    check_run(&slots, 5);
 }
 
 #[test]
@@ -102,13 +118,14 @@ fn standalone_callee_first_mixed_capture() {
 fn standalone_callee_first_range_capture() {
     mir::selection::fixed::workload::applications(|name, input, cfg, origin| {
         if name == "tn-standalone" {
-            let (admitted, slots) = observe(input, cfg, origin, "Range");
-            assert!(!admitted && slots.is_empty());
+            let (admitted, slots, _) = observe(input, cfg, origin, "Range");
+            assert!(admitted);
+            check_run(&slots, 5);
         }
     });
 }
 
-fn frame(bytes: usize) -> MirProgram {
+fn wide_source(bytes: usize, prefix: &str, body: &str) -> crate::nir::NirProgram {
     let names = (0..bytes)
         .map(|i| format!("p{i}"))
         .collect::<Vec<_>>()
@@ -117,10 +134,55 @@ fn frame(bytes: usize) -> MirProgram {
         .map(|i| i.to_string())
         .collect::<Vec<_>>()
         .join(",");
-    let input = mir::selection::transaction_tests::source(&format!(
-        "BYTE output=$680 PROC Wide(BYTE {names}) output=p0 RETURN PROC Main() Wide({args}) RETURN"
-    ));
-    mir::lower_program(&input).unwrap()
+    mir::selection::transaction_tests::source(&format!(
+        "BYTE output=$680 {prefix} PROC Wide(BYTE {names}) {body} RETURN PROC Main() Wide({args}) RETURN"
+    ))
+}
+
+fn frame(bytes: usize) -> MirProgram {
+    mir::lower_program(&wide_source(bytes, "", "output=p0")).unwrap()
+}
+
+#[test]
+fn standalone_callee_first_wide_boundaries() {
+    for (count, prefix, body, fits) in [
+        (5, "", "output=p0", true),
+        (16, "", "output=p0", true),
+        (17, "", "output=p0", false),
+        (5, "BYTE a=$E4,b=$E9,c=$EE", "output=p0", false),
+        (5, "CARD address=$690", "address=@p4 output=p0", false),
+    ] {
+        let input = wide_source(count, prefix, body);
+        let (admitted, slots, _) = observe(&input, &Mir6502Config::optimized(), 0x3000, "Wide");
+        if fits {
+            assert!(admitted);
+            check_run(&slots, count);
+        } else {
+            assert!(slots.is_empty(), "{count}: {prefix} {body}");
+        }
+    }
+}
+
+#[test]
+fn standalone_callee_first_wide_conflicts() {
+    let cfg = Mir6502Config::optimized();
+    let input = wide_source(
+        16,
+        "PROC Clobber(BYTE a,b,c,d,e) output=a+b+c+d+e RETURN",
+        "Clobber(1,2,3,4,5) output=p0",
+    );
+    let (_, writes, _) = observe(&input, &cfg, 0x3000, "Clobber");
+    assert!(writes.contains(&0xe0));
+    // p0 is live through the call and would have to occupy $E0 for an exact fit.
+    let (admitted, slots, _) = observe(&input, &cfg, 0x3000, "Wide");
+    assert!(admitted && slots.is_empty());
+
+    // The oversized frame leaves space for a local. Keep it clear of the
+    // pending copy's scratch and incoming bytes even after specialization.
+    let input = wide_source(17, "", "BYTE tmp tmp=p0 WHILE tmp DO output=tmp tmp==-1 OD");
+    let (admitted, slots, locals) = observe(&input, &cfg, 0x3000, "Wide");
+    assert!(admitted && slots.is_empty());
+    check_run(&locals, 1);
 }
 
 #[test]

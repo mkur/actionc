@@ -143,7 +143,9 @@ pub(super) fn walk(
         .enumerate()
         .filter_map(|(index, retained)| {
             let routine = views.get(&retained.id).map_or(retained, |plan| &plan.routine);
-            if let Err(rejection) = admission::check_for_layout(&addresses, routine, true, lifetimes, lifetimes.then_some(selected), acyclic && lifetimes) {
+            let capture = schedule.as_ref().and(joint).and_then(|requests| requests.captures.get(&routine.id));
+            if let Err(rejection) = admission::check_for_layout(&addresses, routine, true, lifetimes,
+                lifetimes.then_some(selected), acyclic && lifetimes, capture) {
                 if trace.enabled() && routine.blocks.iter().flat_map(|b| &b.ops)
                     .any(|op| matches!(op, MirOp::Call { .. } | MirOp::RuntimeHelper { .. }))
                 {
