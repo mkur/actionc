@@ -333,6 +333,15 @@ fn sessions_are_isolated_and_failures_and_truncation_are_explicit() {
     assert!(full.manifest()["final_snapshot"].is_null());
 }
 
+// These tests inspect the costs and decisions of linked trials. The standard
+// standalone -O2 scheduler makes those decisions before lowering.
+fn linked_trial_config(runtime: Runtime) -> Mir6502Config {
+    Mir6502Config {
+        enable_placement_consolidation: runtime != Runtime::Standalone,
+        ..Mir6502Config::optimized()
+    }
+}
+
 #[test]
 fn shared_measurements_count_real_emissions_and_preserve_selection() {
     let source = include_str!("../fixtures/runtime/word_load_sharing.act").replace("\r\n", "\n");
@@ -341,7 +350,7 @@ fn shared_measurements_count_real_emissions_and_preserve_selection() {
         (Runtime::Standalone, source.replace('\n', "\r\n")),
     ] {
         let input = nir(&text);
-        let config = Mir6502Config::optimized();
+        let config = linked_trial_config(runtime);
         let plain =
             mir6502::generate_output_with_config_and_runtime(&input, 0x3000, &config, runtime)
                 .unwrap();
@@ -1393,7 +1402,7 @@ fn direct_exit_costs_and_exact_return_bytes_belong_to_the_inline_attempt() {
           IF Pick(raw)=Color.Red THEN result=5 FI
         RETURN";
     for runtime in [Runtime::ActionCart, Runtime::Standalone] {
-        let config = Mir6502Config::optimized();
+        let config = linked_trial_config(runtime);
         let mut reference = None;
         for text in [source.to_owned(), source.replace('\n', "\r\n")] {
             let input = nir(&text);
@@ -1478,7 +1487,7 @@ fn direct_exit_trials_obey_existing_switches_and_linked_budgets() {
                 enable_peepholes: peepholes,
                 enable_boolean_returns: boolean,
                 optimization_goal: goal,
-                ..Mir6502Config::optimized()
+                ..linked_trial_config(runtime)
             };
             let mut session = Mir6502Trace::default();
             let output =

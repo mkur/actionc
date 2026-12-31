@@ -24,10 +24,15 @@ fn argument_staging_neutral_fixture_verifies_and_emits_in_both_runtimes() {
     for nir in [&raw, &optimized] {
         for runtime in [Runtime::ActionCart, Runtime::Standalone] {
             for origin in [0x3000, 0x41C7] {
+                // Compare both staging configurations under the same placement policy.
+                let on = Mir6502Config {
+                    enable_placement_consolidation: runtime != Runtime::Standalone,
+                    ..Mir6502Config::optimized()
+                };
                 let off = Mir6502Config {
                     enable_argument_x_forwarding: false,
                     enable_argument_staging_reduction: false,
-                    ..Mir6502Config::optimized()
+                    ..on.clone()
                 };
                 let output =
                     mir6502::generate_output_with_config_and_runtime(nir, origin, &off, runtime)
@@ -42,8 +47,6 @@ fn argument_staging_neutral_fixture_verifies_and_emits_in_both_runtimes() {
                     assert!(range.end > range.start, "{name}");
                 }
                 assert_eq!(output.origin, origin);
-                let mut on = Mir6502Config::optimized();
-                on.enable_argument_staging_reduction = true;
                 let after =
                     mir6502::generate_output_with_config_and_runtime(nir, origin, &on, runtime)
                         .unwrap();

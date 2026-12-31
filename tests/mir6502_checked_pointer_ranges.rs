@@ -97,8 +97,11 @@ fn scratch_observations_hardware_wrap_and_overlapping_code_keep_the_baseline() {
         .unwrap();
         let raw = actionc::nir::lower_program(&actionc::semantic::ir::lower_program(&ast, &model));
         for nir in [raw.clone(), actionc::nir::optimize_program(&raw).unwrap()] {
-            let mut config = Mir6502Config::optimized();
-            config.enable_checked_range_pointer_retention = false;
+            let mut config = Mir6502Config {
+                enable_placement_consolidation: false,
+                enable_checked_range_pointer_retention: false,
+                ..Mir6502Config::optimized()
+            };
             let old = mir6502::generate_output_with_config_and_runtime(
                 &nir,
                 origin,

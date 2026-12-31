@@ -1988,83 +1988,90 @@ fn integer_card_output_links_only_the_requested_entries() {
 }
 
 #[test]
-fn kalscope_reports_card_output_clobbers_with_its_default_error_vector() {
+fn kalscope_reports_card_output_clobbers_with_its_default_error_vector_standalone() {
+    check_kalscope_card_output_clobbers("standalone");
+}
+
+#[test]
+fn kalscope_reports_card_output_clobbers_with_its_default_error_vector_cartridge() {
+    check_kalscope_card_output_clobbers("cart");
+}
+
+fn check_kalscope_card_output_clobbers(runtime: &str) {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples/toolkit/modern/KALSCOPE.DEM");
     let dir = TestDir::new();
-    for runtime in ["cart", "standalone"] {
-        let trace = dir.path().join(runtime);
-        let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
-            .args([
-                "--runtime",
-                runtime,
-                "--emit-map",
-                "--trace-routine",
-                "GetParam",
-                "--trace-mir6502",
-            ])
-            .arg(&trace)
-            .arg(&source)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let events = fs::read_to_string(trace.join("events.jsonl")).unwrap();
-        let mut saw_home_analysis = false;
-        let mut formatters = Vec::new();
-        let sargs_pool = serde_json::json!((0xe0..=0xef).collect::<Vec<_>>());
-        for line in events.lines() {
-            let event: serde_json::Value = serde_json::from_str(line).unwrap();
-            let data = &event["data"];
-            if data["routine"] != "GetParam" {
-                continue;
-            }
-            match event["kind"].as_str() {
-                Some(
-                    "cross-call-candidate" | "cross-call-home-ineligible" | "cross-call-dependency",
-                ) => {
-                    saw_home_analysis = true;
-                    assert_ne!(
-                        data["reason"], "unresolved installed error handler",
-                        "{runtime}: {data}"
-                    );
-                    assert_ne!(
-                        data["reason"], "unknown returning launch error handler",
-                        "{runtime}: {data}"
-                    );
-                    if event["kind"] == "cross-call-dependency" {
-                        let entry = data["entry"].as_str().unwrap_or("");
-                        assert!(
-                            !entry.contains("Character(Fixed(155))")
-                                && !entry.contains("StringOutput")
-                                && !entry.contains("RecordInput")
-                                && !entry.contains("IntegerOutput"),
-                            "{runtime}: {data}"
-                        );
-                    }
-                }
-                Some("cross-call-footprint")
-                    if data["entry"]
-                        .as_str()
-                        .is_some_and(|entry| entry.contains("CToStr formatter workspace")) =>
-                {
-                    assert_eq!(data["sargs_pool_writes"], sargs_pool, "{runtime}: {data}");
-                    formatters.push(data["callee"].as_str().unwrap().to_owned());
-                }
-                _ => {}
-            }
+    let trace = dir.path().join(runtime);
+    let output = Command::new(env!("CARGO_BIN_EXE_actionc-emit"))
+        .args([
+            "--runtime",
+            runtime,
+            "--emit-map",
+            "--trace-routine",
+            "GetParam",
+            "--trace-mir6502",
+        ])
+        .arg(&trace)
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let events = fs::read_to_string(trace.join("events.jsonl")).unwrap();
+    let mut saw_home_analysis = false;
+    let mut formatters = Vec::new();
+    let sargs_pool = serde_json::json!((0xe0..=0xef).collect::<Vec<_>>());
+    for line in events.lines() {
+        let event: serde_json::Value = serde_json::from_str(line).unwrap();
+        let data = &event["data"];
+        if data["routine"] != "GetParam" {
+            continue;
         }
-        assert!(
-            saw_home_analysis,
-            "{runtime}: missing GetParam home analysis"
-        );
-        assert_eq!(formatters.len(), 2, "{runtime}: {formatters:?}");
-        assert!(
-            formatters[0].contains("PrintC") && !formatters[0].contains("PrintCE"),
-            "{formatters:?}"
-        );
-        assert!(formatters[1].contains("PrintCE"), "{formatters:?}");
+        match event["kind"].as_str() {
+            Some(
+                "cross-call-candidate" | "cross-call-home-ineligible" | "cross-call-dependency",
+            ) => {
+                saw_home_analysis = true;
+                assert_ne!(
+                    data["reason"], "unresolved installed error handler",
+                    "{runtime}: {data}"
+                );
+                assert_ne!(
+                    data["reason"], "unknown returning launch error handler",
+                    "{runtime}: {data}"
+                );
+                if event["kind"] == "cross-call-dependency" {
+                    let entry = data["entry"].as_str().unwrap_or("");
+                    assert!(
+                        !entry.contains("Character(Fixed(155))")
+                            && !entry.contains("StringOutput")
+                            && !entry.contains("RecordInput")
+                            && !entry.contains("IntegerOutput"),
+                        "{runtime}: {data}"
+                    );
+                }
+            }
+            Some("cross-call-footprint")
+                if data["entry"]
+                    .as_str()
+                    .is_some_and(|entry| entry.contains("CToStr formatter workspace")) =>
+            {
+                assert_eq!(data["sargs_pool_writes"], sargs_pool, "{runtime}: {data}");
+                formatters.push(data["callee"].as_str().unwrap().to_owned());
+            }
+            _ => {}
+        }
     }
+    assert!(
+        saw_home_analysis,
+        "{runtime}: missing GetParam home analysis"
+    );
+    assert_eq!(formatters.len(), 2, "{runtime}: {formatters:?}");
+    assert!(
+        formatters[0].contains("PrintC") && !formatters[0].contains("PrintCE"),
+        "{formatters:?}"
+    );
+    assert!(formatters[1].contains("PrintCE"), "{formatters:?}");
 }

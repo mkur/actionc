@@ -107,17 +107,16 @@ fn private_compaction_saves_two_bytes_with_identical_census_work_and_lf_crlf_par
             let mut reference = None;
             for text in [lf.clone(), lf.replace('\n', "\r\n")] {
                 let input = nir(&text);
-                let original = mir6502::generate_output_with_config_and_runtime(
-                    &input,
-                    origin,
-                    &Mir6502Config::optimized(),
-                    runtime,
-                )
-                .unwrap();
-                let config = Mir6502Config {
-                    enable_late_spill_pruning: true,
+                // Compaction must start from the same private spill layout.
+                let mut config = Mir6502Config {
+                    enable_placement_consolidation: runtime != Runtime::Standalone,
                     ..Mir6502Config::optimized()
                 };
+                let original = mir6502::generate_output_with_config_and_runtime(
+                    &input, origin, &config, runtime,
+                )
+                .unwrap();
+                config.enable_late_spill_pruning = true;
                 let mut plain = Mir6502Trace::default();
                 let before = mir6502::generate_output_with_trace(
                     &input, origin, &config, runtime, &mut plain,
