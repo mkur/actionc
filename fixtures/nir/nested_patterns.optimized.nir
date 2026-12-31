@@ -63,13 +63,9 @@ bb18:
   store output = 2
   goto bb10
 bb19:
-  %t21:condition = cmp %t8 Eq 1 operand_ty=Byte
-  branch %t21 ? bb20 : bb21
+  goto bb20
 bb20:
   store output = 0
   goto bb10
-bb21:
-  call fault::InvalidVariantTag() effects=reads:unknown writes:unknown external opaque
-  exit
 bb10:
   return

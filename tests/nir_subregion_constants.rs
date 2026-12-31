@@ -1322,3 +1322,50 @@ fn stale_and_ambiguous_tests_never_refine_the_current_byte() {
         }
     }
 }
+
+#[test]
+fn active_subregions_flow_through_patterns_checked_values_and_handlers() {
+    for (targets, body) in [
+        (
+            &TARGETS[..],
+            "CASE item OF
+             WHEN R.OK(payload) THEN CASE payload OF WHEN V.A THEN out=1 WHEN V.B(n) THEN out=n ESAC
+             WHEN R.FAILED(e) THEN CASE e OF WHEN V.A THEN out=2 WHEN V.B(n) THEN out=n+1 ESAC
+             ESAC",
+        ),
+        (
+            &[TargetId::Atari6502][..],
+            "ON V(e)
+             BEGIN
+               CASE e OF WHEN V.A THEN out=2 WHEN V.B(n) THEN out=n+1 ESAC RETURN
+             END
+             CASE item? OF WHEN V.A THEN out=1 WHEN V.B(n) THEN out=n ESAC",
+        ),
+    ] {
+        for &target in targets {
+            let raw = lower(
+                &format!(
+                    "TYPE V=VARIANT [A B [BYTE n]] TYPE R=VARIANT [FAILED [V err] OK [V data]]
+                 R item BYTE out PROC Main() {body} RETURN"
+                ),
+                target,
+            );
+            let opt = nir::optimize_program(&raw).unwrap();
+            assert_eq!(opt, nir::optimize_program(&opt).unwrap());
+            let tests = comparisons(main(&opt));
+            // Outer dispatch and one decision per nested match. Both
+            // alternatives must validate their own overlaid payload first.
+            for (op, n) in [
+                (NirCompareOp::Eq, 4),
+                (NirCompareOp::Ge, 2),
+                (NirCompareOp::Le, 2),
+            ] {
+                assert_eq!(
+                    tests.iter().filter(|v| **v == op).count(),
+                    n,
+                    "{target:?} {body}"
+                );
+            }
+        }
+    }
+}

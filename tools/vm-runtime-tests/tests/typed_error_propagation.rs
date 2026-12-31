@@ -337,3 +337,64 @@ fn mir6502_standalone_checked_static_binding_waits_for_reentry_and_validation() 
         );
     }
 }
+
+#[test]
+fn mir6502_standalone_active_error_must_be_valid_before_handler_entry() {
+    for tag in [0, 3] {
+        let bytes = checked_output(
+            &format!(
+                "TYPE V=VARIANT [A B] TYPE R=VARIANT [FAILED [V err] OK]
+                 R item BYTE POINTER raw BYTE out=$0600
+                 PROC Test()
+                   ON V(err)
+                   BEGIN
+                     out=99 RETURN
+                   END
+                   item?
+                 RETURN
+                 PROC Main()
+                   raw=BYTE POINTER(@item) raw(0)=1 raw(1)={tag}
+                   out=41 Test() out=42 DO OD RETURN"
+            ),
+            Some(105),
+        );
+        assert_eq!(bytes[0], 41);
+    }
+}
+
+#[test]
+fn mir6502_standalone_guard_mutation_preserves_snapshot_and_invalidates_source() {
+    let bytes = checked_output(
+        "TYPE V=VARIANT [A B] TYPE R=VARIANT [NONE SOME [V inner]]
+         R item BYTE POINTER raw BYTE out=$0600,calls=$0601
+         BYTE FUNC Damage()
+           calls==+1 raw(1)=0
+         RETURN(1)
+         PROC Main()
+           calls=0 item=R.SOME(V.B) raw=BYTE POINTER(@item)
+           CASE item OF
+           WHEN R.SOME(saved) IF Damage() THEN
+             CASE saved OF WHEN V.A THEN out=99 WHEN V.B THEN out=41 ESAC
+           ELSE out=98 ESAC
+           CASE item OF WHEN R.NONE THEN out=97 WHEN R.SOME(_) THEN out=96 ESAC
+           DO OD RETURN",
+        Some(105),
+    );
+    assert_eq!(&bytes[..2], &[41, 1]);
+}
+
+#[test]
+fn mir6502_standalone_uncertain_self_copy_and_partial_overlap_fault_in_order() {
+    for (dst, code) in [(0x700, 105), (0x701, 106)] {
+        let bytes = checked_output(
+            &format!(
+                "TYPE R=VARIANT [A B [BYTE n]] R POINTER src,dst BYTE out=$0600
+                 PROC Main()
+                   src=$700 dst={dst} out=41 dst^=src^ out=42 DO OD RETURN"
+            ),
+            Some(code),
+        );
+        assert_eq!(bytes[0], 41);
+        assert_eq!(&bytes[0x100..0x103], &[0xcc; 3]);
+    }
+}
