@@ -472,6 +472,8 @@ crowding the active reference set.
   six-byte Atari packed-decimal type and its first-party libraries.
 - [Variants and pattern matching](tutorials/VARIANTS.md) - constructors, immutable
   snapshots, generic records/variants, nested patterns, guards and fixed arenas.
+- [Typed error propagation](Action_2027/TYPED_ERROR_PROPAGATION_DESIGN.md) -
+  proposed postfix `?` and routine-scoped `ON` handlers, with CIO and Koala examples.
 - [Variant storage contract](VARIANT_STORAGE_CONTRACT.md) - active fields,
   unspecified inactive bytes, checked transfers and overlap faults.
 - [Untagged unions](tutorials/UNIONS.md) - overlapping typed storage, snapshots,
