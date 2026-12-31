@@ -1,4 +1,42 @@
-# Variant CASE: validation on the unmatched path
+# Variant CASE and validity
+
+**Design rule.** Use the [validity of the captured value](VARIANT_STORAGE_CONTRACT.md#variant-validity)
+to decide which checks remain. Use the pattern to decide which arm runs.
+A valid value can still select any of several arms. An exhaustive list
+of arms says nothing about whether an unchecked tag is valid.
+
+## Proposed dispatch for nested variants
+
+Start with an unguarded, exhaustive match with one arm per constructor
+and no payload tests. Use the same rule for statements and expressions.
+Capture the selector once. Dispatch on the outer tag once, then establish
+the validity of the selected payload before binding or entering the arm.
+Keep an unmatched fault edge whenever the outer tag could be invalid.
+
+In [Koala](../samples/graphics/koala/koala.act), `Decode` matches the
+`Run` returned by `ReadRun`. Only `READ_FAILED` contains an inline
+variant. For a result of uncertain validity the branches have these
+obligations.
+
+| Selected tag | Before executing user code |
+| --- | --- |
+| `LITERAL` or `REPEAT` | Bind the scalar fields. Neither arm needs another tag check. |
+| `INVALID_LENGTH` | Enter the nullary arm. This is a valid constructor. |
+| `READ_FAILED` | Establish validity of the active `CIO.ReadError` before binding it, even if the pattern ignores it. |
+| Zero or undeclared | Terminate with `InvalidVariantTag` before any user action. |
+
+If every normal return of `ReadRun` is proved valid, only the choice of
+arm remains. If the alternative is also known, resolve that choice
+directly. A proof about the outer byte alone cannot remove the
+`ReadError` check.
+
+For guards, repeated constructors, payload tests, wildcards and `ELSE`,
+retain early validation wherever the ordering proof is missing. In
+particular, a guard must never run on a malformed selector. A false
+guard continues matching the same snapshot, even if the guard mutated
+the original object. An ignored active field still needs to be valid.
+
+## Current lowering
 
 For a variant with no inline nested variants in any constructor payload, shared
 SemIR lowering now combines outer-tag validation with ordinary CASE dispatch.
@@ -16,7 +54,8 @@ Invalid tags never supply an argument to the NIR value join and cannot be
 caught by an expression's user ELSE. All normal arms supply exactly one typed
 value; exhaustive unguarded patterns permit omission of source ELSE.
 
-When the captured tag is unknown, the normalized dispatch is conceptually:
+Before constant propagation, a flat match on a freshly constructed
+`SOME(42)` has the following conceptual dispatch.
 
 ```text
 item.value = 42
@@ -31,8 +70,8 @@ else:
     halt
 ```
 
-Unknown, zero and out-of-range tags retain the final fault behavior. Verified
-NIR can now replace a tag load when executable stores prove its exact U8 byte
+When validity is unknown, the final fault catches zero and out-of-range
+tags. Verified NIR can replace a tag load when stores prove its exact U8 byte
 in private aggregate capture storage. For `LET item=MaybeByte.SOME(42)`, the
 optimized computation keeps the construction stores and calls `PrintBE(42)`;
 the unreachable NONE and invalid-tag arms disappear.
@@ -57,11 +96,12 @@ dispatch validates the outer tag even when the success or error field
 contains another variant. Each arm validates its active field recursively
 before the first binding, forwarding store or handler statement. The
 unmatched arm faults. An invalid inner tag never reaches a user handler.
-This narrower rule leaves ordinary guarded and wildcard matches unchanged.
+This is the existing model for the proposed simple nested `CASE` dispatch.
+Ordinary guarded and wildcard matches keep their current ordering.
 The raw and optimized [nested check](../fixtures/nir/typed_checked_payload.act)
 fixtures record this change in control flow.
 
-## Ordering and safety
+## Current ordering and safety
 
 - Selector preparation and any required aggregate snapshot still happen once,
   before dispatch. Calls, arguments, address evaluation and their effects retain
@@ -77,18 +117,32 @@ fixtures record this change in control flow.
   unmatched values, not handlers for malformed storage. A false wildcard guard
   proceeds to later source arms in order. The final compiler fault remains
   distinct from user ELSE.
-- Any inline nested variant keeps the existing early deep validation, including
+- Ordinary `CASE` over an inline nested variant keeps early deep validation, including
   when the payload is ignored with `_`. A valid outer tag alone cannot establish
   nested validity before pattern tests, aggregate binders or guard effects.
   Inactive alternatives are not checked and pointers are not followed.
-- LET/assignment/argument/return validation remains unchanged. This does not
-  change unconstructed storage, overlap rules, failure-before-publication or
-  terminal Error handling.
+- `LET`, assignment, argument and return checks currently run at their
+  respective boundaries. Reusing an established fact must preserve
+  unconstructed storage faults, overlap rules, failure before publication
+  and terminal Error handling.
 
 Validation/dispatch fusion happens in shared semantic lowering, so both
 classic and MIR6502 benefit. Byte-constant propagation runs only in verified NIR. NIR consumes ordinary comparisons, branches, captures and the
 existing nonreturning fault. Existing lifetime forwarding may remove the CASE
 snapshot when its source is stable; that is an independent proof.
+
+## Acceptance criteria for validity reuse
+
+- Join two valid constructors and retain only the necessary dispatch.
+  Add an incoming path from unchecked storage and require validation.
+- Copy a checked value, mutate the original, then match the copy. A
+  second match on the changed original must use its current contents.
+- With a valid outer tag and corrupt active nested tag, fault before a
+  binder, guard, `ELSE`, handler or expression result, including when
+  the Atari Error vector returns. A corrupt inactive payload is ignored.
+- Check the lowered control flow as well as behavior. A simple nested
+  match should have one outer dispatch and no nested checks on arms
+  containing only scalars.
 
 ## Measurements and coverage
 

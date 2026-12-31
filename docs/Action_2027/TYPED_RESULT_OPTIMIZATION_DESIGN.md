@@ -1,8 +1,12 @@
 # Faster checked results on Atari MIR6502
 
-[Implementation plan](TYPED_RESULT_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
+[Completed specialization plan](TYPED_RESULT_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
+· [Proposed variant validity plan](../VARIANT_VALIDITY_IMPLEMENTATION_PLAN.md)
 
-**Implemented for optimized standalone MIR6502.** See the [measurements and limits](TYPED_RESULT_OPTIMIZATION_RESULTS.md). Baseline `4ae12ac0`. The [language feature](TYPED_ERROR_PROPAGATION_DESIGN.md)
+**Bounded specialization is implemented for optimized standalone MIR6502.**
+See the [measurements and limits](TYPED_RESULT_OPTIMIZATION_RESULTS.md).
+[Validity reuse](#reuse-validity-across-checked-operations) is a proposed
+extension. Baseline `4ae12ac0`. The [language feature](TYPED_ERROR_PROPAGATION_DESIGN.md)
 and [CIO adapters](../../embedded/modules/atari/cio.act) are already available.
 This design changes how the compiler optimizes their use. It keeps the
 language, public calling convention and shipped Koala reader unchanged.
@@ -106,8 +110,8 @@ Increasing the scalar inliner's size limit would leave these obstacles.
 
 | Owner | Responsibility |
 | --- | --- |
-| SemIR | Resolve constructor and field identities, validate active payloads, bind errors and place each check at its evaluation point. |
-| Verified logical NIR | Prove which result bytes reach each load, expand a bounded direct call region and connect the surviving control-flow edges. |
+| SemIR | Resolve constructor and field identities, establish validity before exposing active payloads, bind errors and place required checks at their evaluation points. |
+| Verified logical NIR | Use typed values, storage identities, effects and control flow to prove which checks and transfers are redundant. Expand bounded direct calls and connect the surviving edges. |
 | MIR6502 | Set the site budget and optimization goal, then lower surviving calls through the usual ABI, register and zero-page machinery. |
 | Emission | Write the selected program and report the resulting size and layout. |
 
@@ -127,14 +131,14 @@ transfers so that the two stages can be inspected independently.
 
 ## One dispatch per checked value
 
-For a captured result whose tag is unknown, SemIR can combine the outer
+For a captured result of uncertain validity, SemIR combines the outer
 validity check and dispatch. Test the resolved success and failure tags
-once. Enter the matching arm, validate every active nested field there,
-then expose the payload. The unmatched edge still terminates with
+once. Enter the matching arm, establish validity of the active fields
+there, then expose the payload. The unmatched edge still terminates with
 `InvalidVariantTag`. A returning Atari error vector cannot reach either
 the handler or the success continuation.
 
-Restrict this change to a checked dispatch with exactly one arm per
+The current change covers checked dispatch with exactly one arm per
 constructor and no user guard before validation. Keep the existing
 [general CASE rules](../VARIANT_CASE_VALIDATION.md) for guarded matches,
 wildcards and user fallbacks. For `ReadValue<BYTE>`, only the failure arm
@@ -144,6 +148,40 @@ validation, even when the caller ignores part of it.
 This simplification applies regardless of inlining. It intentionally
 changes the raw and optimized [nested check fixture](../../fixtures/nir/typed_checked_payload.act).
 The fixture must still show validation before any active payload is used.
+
+## Reuse validity across checked operations
+
+Apply the [shared validity rule](../VARIANT_STORAGE_CONTRACT.md#variant-validity)
+even when the producer stays out of line. For a proved valid two-way
+result with an unknown alternative, one comparison selects success or
+failure. With a known valid constructor, go straight to its continuation.
+If validity is uncertain, treating every non-success tag as failure would
+let corrupt storage enter `ON`. Retain the checked dispatch in that case.
+
+Two examples show where the current compiler loses information.
+
+- **A copied result.** At `35c13bdf`, a two-alternative function returning
+  freshly constructed values followed by `LET a=Next(mode)`, `LET b=a`
+  and exhaustive `CASE b` emits two range checks and a final unmatched
+  fault on standalone `-O2`. The optimizer removes the storage for `b`
+  but keeps its check. Establish validity once at the first required use
+  and carry it through the unchanged copy. If the callee already guarantees
+  a valid result, only the choice of arm remains.
+- **A nested match.** In the [checked Run build](TYPED_RESULT_OPTIMIZATION_RESULTS.md#matched-standalone-builds)
+  of Koala, `Decode` first validates the outer tag of `Run` and then loads
+  it again to select an arm. The preliminary comparisons and load account
+  for 10,172 of 948,152 cycles on `ISLAND.PIC` at `-O2`, including branches.
+  This measures executed instructions, not a predicted net saving.
+  [Dispatch once](../VARIANT_CASE_VALIDATION.md#proposed-dispatch-for-nested-variants)
+  and check an uncertain nested tag only on the `READ_FAILED` path.
+
+Prefer the local proof first. Reuse an existing check only where its
+success dominates the use or every incoming path independently establishes
+validity. Never move a check past a possible effect or fault. For a direct
+callee, require evidence for every normal return before omitting the
+caller's check. An opaque return keeps its check. A valid return alone
+cannot justify inlining, bypassing a call, changing its result home or
+removing a copy. Measure those decisions separately.
 
 ## Eliminate the result at the call site
 

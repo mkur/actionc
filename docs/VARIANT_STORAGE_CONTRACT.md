@@ -1,6 +1,6 @@
 # Variant storage and checked transfers
 
-**Implemented 29 December 2026.** Prefer
+**Storage rules implemented 29 December 2026.** Prefer
 direct construction when safe. A constructor defines its tag and active
 payload. Inactive payload bytes and variant padding are unspecified.
 This supersedes the zeroing requirement in the
@@ -8,6 +8,67 @@ This supersedes the zeroing requirement in the
 The [direct construction results](benchmarks/6502-direct-variants/README.md)
 cover both fresh bindings and replacement. Private preparation for a later
 full-width transfer still fills gaps to back every byte copied.
+
+## Variant validity
+
+**Validity is established at construction and preserved through safe
+operations. Validation is required when validity is uncertain.**
+
+This is the design for deciding which runtime checks to emit. The
+compiler already folds some exact tags and combines some checks with
+[dispatch](VARIANT_CASE_VALIDATION.md). The [implementation plan](VARIANT_VALIDITY_IMPLEMENTATION_PLAN.md)
+proposes reusing validity even when the exact alternative is unknown.
+The observable fault rules stay the same.
+
+A variant is valid when its tag selects a declared constructor and every
+active inline variant is recursively valid, including those inside records
+and inline arrays. Ignore inactive bytes and padding. Never follow pointer
+fields. Validity belongs to a particular value of a concrete nominal type
+at a program point. It requires no extra bit in the object.
+
+| What the compiler knows | Work at a use |
+| --- | --- |
+| Valid, with a known constructor | Select that alternative directly. Keep any remaining payload tests, guards and effects. |
+| Valid, with an unknown constructor | Dispatch when the operation depends on the alternative. Skip the separate validity check. |
+| Validity uncertain | Establish the missing facts before exposing the value. Dispatch can itself check the outer tag. Keep the terminal fault for invalid data. |
+
+Knowing only the outer tag leaves the validity of any active nested
+values open. Check just the unproved part. A known invalid tag, including
+zero, must still fault at the original checked use after all earlier
+effects. An unconstructed declaration does not fault merely by existing.
+
+### How validity carries forward
+
+- **Construction.** Evaluate payloads in order. Establish validity of
+  existing inline values used as fields before publication. A completed
+  constructor establishes both the alternative and validity. A raw store
+  of a tag byte alone cannot establish the latter for a nested payload.
+- **Checks and copies.** A successful check establishes validity on its
+  continuing edge. An unchanged value, an exact typed copy, a by-value
+  snapshot and a binding of a validated active field inherit the relevant
+  fact. A later write to the source leaves an independent copy intact.
+  An unchecked copy of unknown bytes establishes nothing.
+- **Control flow.** Keep facts shared by every reachable incoming path.
+  Two different valid alternatives join as valid with an unknown
+  constructor. One unproved path requires a check. A loop must also
+  account for its first iteration.
+- **Calls.** A direct call may supply a valid result if every normal
+  return constructs or transfers a valid value and the result is still
+  intact at the use. A signature alone gives no such guarantee. Treat
+  unproved, indirect and external results as unknown. The callee's effects
+  on existing storage are a separate question.
+- **Mutable storage.** Lose the fact when a write could change the tag
+  or active nested tags, including through an alias, raw bytes or reuse
+  of an Atari routine-static home. Treat unknown calls, re-entry and
+  machine code as barriers for affected storage unless their effects
+  exclude a change. Treat unresolved pointer, absolute and volatile
+  reads as unknown. Preserve each required read and its order. A checked
+  snapshot says nothing about a fresh read of the same address.
+
+Start with completed constructors, exact copies and checks of the same
+unchanged value. If identity or effects are unclear, retain the check.
+Validity alone never permits omitting a required snapshot, shortening a
+whole-object copy, assuming an address is safe or ignoring overlap.
 
 ## What a constructor defines
 
@@ -70,8 +131,8 @@ objects. This replaces the earlier guarantee that typed variant assignment
 could relocate an object onto part of its source.
 
 - Distinct variables, array elements and fixed-arena slots have separate extents.
-- Multiple pointers may refer to the same object. Exact self-assignment is valid
-  but still checks that the source is constructed and has valid active tags.
+- Multiple pointers may refer to the same object. Exact self-assignment
+  requires a valid source even when no bytes need to move.
 - A nested variant is a subobject of its parent. Its containment is intentional,
   not two independent objects sharing bytes.
 - Alternatives inside one variant still share the canonical payload storage.
@@ -98,11 +159,11 @@ exact adjacency are allowed. Address comparisons/subtraction use the target's
 unsigned ADDRESS width, not Action!'s 16-bit CARD. Subtracting the smaller address
 from the larger avoids wrapping end-address calculations.
 
-A partial-overlap failure uses the nonreturning InvalidVariantOverlap fault:
+A partial-overlap failure uses the nonreturning InvalidVariantOverlap fault,
 Error(106) on Atari, in classic/MIR6502 and both runtimes. Invalid active tags
-separately report InvalidVariantTag/Error(105). The guard runs before
-any destination copy. Active source tags are then validated in place, including
-all active inline nested values, before any destination write. If Error returns,
+separately report InvalidVariantTag/Error(105). Check overlap first. Then
+establish [source validity](#variant-validity) before any destination write,
+checking any uncertain active tags in place. If Error returns,
 the existing defensive stop remains. Native fault emission still requires a
 native Error adapter; this change does not add one.
 
@@ -124,8 +185,9 @@ Once both addresses are captured, in-place validation performs no user calls
 except a terminal fault. The checked assignment therefore transfers the source
 once, without an extra whole-value RHS snapshot. Its logical copy count falls
 from two to one, and the hidden aggregate capture disappears. A statically known
-self-copy validates but transfers no bytes. Direct compiler-owned objects and
-canonical fields do not require a runtime overlap guard.
+self-copy transfers no bytes and retains any required validity check.
+Direct compiler-owned objects and canonical fields do not require a
+runtime overlap guard.
 
 SemIR resolves constructor identity and active field layout before lowering.
 When direct construction is safe it emits the required typed assignments

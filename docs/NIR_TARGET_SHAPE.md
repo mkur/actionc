@@ -88,16 +88,19 @@ dependency walks include these expression-local preparations. NIR sees only
 resolved storage, byte-offset tests and ordinary dispatch; no constructor name,
 pattern or source scope becomes executable. Exhaustive source matches need no
 ELSE, but invalid tags retain terminal fault paths with no edge to the result
-join. Flat matching may fuse outer validation into dispatch; inline nested
-variants remain deeply validated before tests, binders, guards or user ELSE.
+join. Flat matching may fuse outer validation into dispatch. Establish
+active nested validity before payload tests, binders, guards or user ELSE.
+The [proposed nested dispatch](VARIANT_CASE_VALIDATION.md#proposed-dispatch-for-nested-variants)
+allows an outer tag branch to select which fields require checks.
 Comparison results are converted from NIR Bool to the source BYTE representation
 before joining, preserving the verifier's exact edge-type contract.
 
 Joining a selection does not relax ordering barriers or add alias facts.
 Captured destinations, earlier operands and argument values remain live across
 guard/result calls. Unused joins may disappear only while preserving required
-effects. Known constructor tags may remove dispatch and terminal validation
-only under the existing storage/validity proofs; unknown tags retain validation.
+effects. Proving validity can remove a redundant check even when the
+constructor remains unknown. Resolving a particular arm additionally
+requires evidence for its constructor and any pattern tests or guards.
 MIR6502 chooses edge copies and register placement from verified NIR alone.
 See the [measured statement/value comparison](Action_2027/IF_CASE_EXPRESSIONS_CODEGEN_AUDIT.md)
 for the current cost of these ordinary joins.
@@ -1706,15 +1709,16 @@ produce no zeroing operations or scratch locals; singleton gaps use a store,
 and larger gaps retain an ordinary SIZE-indexed loop over that exact range.
 This reuses the typed aggregate/loop boundary rather than adding variant-aware
 NIR or target-specific constructor passes.
-Standalone validation of contiguous valid tags without inline nested variants
+Separate validation of contiguous valid tags without inline nested variants
 uses one existing CASE interval. For matching those values, shared SemIR folds
 validation into constructor dispatch and a final unmatched InvalidVariantTag arm.
 Source ELSE/wildcard arms receive a valid-tag interval before their bindings,
 guards or bodies, so invalid values cannot enter user code. No separate
-preliminary validation CASE is needed. Active inline nested values retain early
-recursive validation before matching; pointers are
-never followed. A semantic zero image without a source initializer is still an
-executable native activation initializer, including one-/two-byte aggregates.
+preliminary validation CASE is needed. Ordinary nested CASE currently
+validates active inline values before matching. Checked results validate
+them on the selected arm. Pointers are never followed. A semantic zero
+image without a source initializer still requires native activation
+initialization, including for one- and two-byte aggregates.
 
 MIR6502 retains the reason as `MirRuntimeHelper::Fault(RuntimeFault)`. The Atari
 adapter maps InvalidVariantTag to Error(105) and InvalidVariantOverlap to
@@ -1727,14 +1731,33 @@ MIR68K preserves typed faults and provides the bare TRAP adapter described in
 [MIR68K execution](MIR68K_EXECUTION_CONTRACT.md). MIR65816 still diagnoses native
 fault calls until its target runtime adapter exists.
 
+## Reusing variant validity
+
+The proposed [validity design](VARIANT_STORAGE_CONTRACT.md#variant-validity)
+extends the current exact-byte optimization. SemIR owns the meaning of a valid
+constructor, the active fields and where failure must occur. It may
+discharge those obligations during construction or emit ordinary checks.
+Only verified NIR may be optimized. At that boundary, reuse a success
+condition for the same typed value or a proved exact copy while the
+relevant bytes are unchanged. Keep only facts true on every incoming
+edge, including loop entry. A successful outer comparison alone proves
+no nested condition.
+
+Use stable identities, concrete types, offsets, extents and structured
+effects. A capture marker, a tag-shaped store or a callable signature
+alone supplies no validity guarantee. If the required relationship
+cannot be proved from NIR, keep the check. MIR6502 consumes the resulting
+typed control flow without consulting SemIR. No runtime validity flag,
+new executable variant operation or change to the ABI is required.
+
 ## Checked aggregate transfers
 
 Checked variant-containing value assignments receive ordered ADDRESS comparisons
 and an InvalidVariantOverlap fault for partial overlap when SemIR cannot establish
-identical/disjoint extents. Source validation dominates the single transfer;
-known self-copies retain validation but omit the transfer. CASE/call captures
-retain their value-snapshot semantics. `CopyBytes` itself stays overlap-safe: this source restriction
-does not weaken the general NIR operation or mark variant pointers no-alias.
+identical/disjoint extents. Establish source validity before the single
+transfer. Known self-copies retain any required check but omit the transfer.
+CASE and call captures retain their snapshot semantics. `CopyBytes` stays
+overlap-safe. The source restriction gives NIR no general no-alias guarantee.
 See [the storage contract](VARIANT_STORAGE_CONTRACT.md).
 
 ## Untagged aggregate views

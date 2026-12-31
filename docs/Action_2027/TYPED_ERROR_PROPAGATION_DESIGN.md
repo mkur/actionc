@@ -261,10 +261,10 @@ continue the surrounding expression with that value. Preserve the
 
 - Evaluate the operand exactly once, only when execution reaches it.
   An unselected branch or a skipped short-circuit operand performs no read.
-- Check the tag and active payload as for a variant match. On Atari an
-  invalid tag still faults with `Error(105)`. An `ON` handler receives only a
-  valid `FAILED` payload. It cannot catch runtime faults or intercept a
-  transfer to the Atari error handler.
+- Establish [variant validity](../VARIANT_STORAGE_CONTRACT.md#variant-validity)
+  as for a match. On Atari an invalid tag still faults with `Error(105)`.
+  An `ON` handler receives only a valid `FAILED` payload. It cannot catch
+  runtime faults or intercept a transfer to the Atari error handler.
 - On failure, skip the rest of the expression and return through the
   chosen path. In `Draw(Advance(),Next()?,Tail())`, `Advance` has already
   run. A failure skips both `Tail` and `Draw`. In a guard it also skips
@@ -273,6 +273,21 @@ continue the surrounding expression with that value. Preserve the
 - Preserve earlier effects, including input consumed and any destination
   address evaluation. Do not perform the pending assignment or publish a
   partially constructed value. There is no rollback or automatic cleanup.
+
+### Validity through propagation
+
+The decision to continue or return is separate from checking for corrupt
+storage. A valid result may be either `OK` or `FAILED`. Knowing that it
+is valid permits ordinary two-way dispatch. If only the `FAILED` tag
+is known, validate any uncertain inline error variant before binding,
+conversion or forwarding.
+
+The proposed [reuse of validity](TYPED_RESULT_OPTIMIZATION_DESIGN.md#reuse-validity-across-checked-operations)
+applies to the successful value, the private `ON` binding and an unchanged
+error copied into a new `FAILED`. Each inherits validity for its own
+type. Forwarding still constructs the destination result with its own
+resolved tag. A handler that reads mutable storage again needs evidence
+for that new read. No handler can catch an invalid tag.
 
 ## CIO adapters
 
@@ -337,8 +352,9 @@ that prefix and the reader position as they are.
   types of `CASE` expressions. Preserve the callee's return boundary
   during inlining.
 - **NIR.** Lower to existing typed temporaries, validation, branches,
-  blocks and returns. Each payload read must be dominated by its tag
-  check. SemIR expands each resolved handler at its failure sites.
+  blocks and returns. Each payload read must be dominated by evidence
+  for its active constructor, from a tag test or a proved construction.
+  SemIR expands each resolved handler at its failure sites.
   Lexical storage retains a single identity across those sites. NIR
   needs no executable handler lookup or new operation.
 - **Code generation.** MIR6502 owns result placement, register use and
