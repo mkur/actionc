@@ -13,9 +13,10 @@ routine, choose its private homes, lower it once and publish what its
 instructions actually use. A caller can then choose where to keep a
 value across a call. Final addresses and branch distances can wait.
 
-This proposal covers the standard modern standalone `-O2` path. It
-changes how MIR6502 chooses among legal programs. Keep the Action! ABI,
-SemIR, verified NIR, public options and other optimization goals unchanged.
+The private `callee-first` build covers the standard modern standalone
+`-O2` and [`-Os`](#standalone-size-selection) presets. It changes how
+MIR6502 chooses among legal programs. The Action! ABI, SemIR, verified
+NIR, public options and release defaults stay unchanged.
 The unit of compilation is a MIR6502 routine within one output request.
 The compiler still sees the entire program.
 
@@ -571,7 +572,31 @@ The [existing goal rules](MIR6502_OPTIMIZATION_GOALS_DESIGN.md#scalar-leaf-inlin
 describe today's measured inliner. The proposed change replaces the
 per-group linked speed guarantee for standard standalone `-O2`. Strict,
 Estimated and the current release remain useful controls. Keep the
-existing rules for custom configurations, `-Os` and `-O3`.
+existing rules for custom configurations, the default build and `-O3`.
+
+## Standalone size selection
+
+With `ACTIONC_MIR6502_SELECTION=callee-first` set at build time, the
+standard standalone `-Os` preset lowers each retained routine once.
+Two decisions depend on when the compiler has enough information.
+
+1. **Before storage planning**, inspect [word products](../src/mir6502/materialize/runtime/products.rs).
+   Expose proven unsigned byte operands when several sites can share
+   `MultB`, another product already needs it, or it can replace the last
+   `MultI` call. A single widened site usually saves less than the cost
+   of adding `MultB` beside `MultI`. This is a size estimate. Lowering
+   still verifies the actual operands and helper contract.
+2. **After the first encoding**, allow one grouped trial each for
+   outlining, branch sharing and loop layout, in that order. Each group
+   prices the current linked image using the ordinary size rules.
+   The groups can relink the program without repeating storage selection
+   or lowering. The original assignment remains available for the
+   [final physical checks](../src/mir6502/parameter_homes/initial.rs).
+
+If the scheduled request fails, restart from verified NIR with the
+ordinary standalone `-Os` policy. The retry inherits no decisions or
+layout budget from the failed request. The [focused tests](../src/mir6502/parameter_homes/initial/study/size.rs)
+cover the grouped trials, late failure and shared multiplier decisions.
 
 ## Procedure layout and final linking
 
@@ -801,11 +826,12 @@ separately so fewer summary visits cannot hide more work elsewhere.
    from paired untraced CLI runs.
 5. **Qualify standalone output.** Repeat the [nine standalone cases](benchmarks/6502-decision-order/README.md#generated-code)
    against a fresh release build. Use TN at `$2C00` and both full and
-   practice Mr. Robot at `$3000`. Require byte-identical `-Os` and
-   `-O3` output. At `-O2` compare XEX size, ABI, stack, occupied memory,
-   VM behavior and cycles. Exercise jump, climb, walk, bypasses and the
-   practice frame budgets. Keep the M4 Pro limits of 0.8 seconds for TN
-   and 3.0 seconds for the full game. Both must finish without recovery.
+   practice Mr. Robot at `$3000`. Require byte-identical `-O3` output
+   and unchanged default builds. At `-O2` and `-Os` compare XEX size,
+   ABI, stack, occupied memory, VM behavior and cycles. Exercise jump,
+   climb, walk, bypasses and the practice frame budgets. Keep the `-O2`
+   M4 Pro limits of 0.8 seconds for TN and 3.0 seconds for the full game.
+   Both must finish without recovery.
 
 Keep the current default until the standalone comparisons establish
 correctness and acceptable total size, speed and compilation time.
