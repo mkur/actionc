@@ -106,6 +106,31 @@ def measure(case, build, digest):
         return sizes, data, evidence(trace)
 
 
+def helpers(ops):
+    return [op.split()[1] for op in ops if op.startswith("helper ")]
+
+
+def arithmetic_gap(i, base, candidate):
+    """Check the input form as well as the reason and the final helper calls."""
+    initial = candidate["initial"][i]
+    final = candidate["final"][i]
+    calls = helpers(final)
+    if not calls or calls != helpers(base["final"][i]):
+        return False
+    if any("ZeroPage(" in op for op in final) or not any("ZeroPage(" in op for op in base["final"][i]):
+        return False
+    reason = candidate["admission"][i]
+    if reason == "unqualified operation expansion":
+        return any(re.search(r" (mul|lsh|rsh) ", op) for op in initial)
+    if reason == "unsupported operation effects":
+        return (any(re.search(r" u?(div|mod) ", op) for op in initial)
+                and any(re.match(r"u?(div|mod)", call) for call in calls))
+    if reason == "unsupported or stale helper invocation":
+        # Wide arithmetic already has explicit helper calls before placement.
+        return any(call.endswith("32") and call in calls for call in helpers(initial))
+    return False
+
+
 def classify(section, base, candidate):
     key = section.upper().replace(".", "_")
     i = candidate["keys"][key]
@@ -117,15 +142,8 @@ def classify(section, base, candidate):
         assert params and all(any(b["param"] == p and b["placement"].startswith("ZeroPage")
                                   for b in bindings) for p in params)
         return "parameter capture", " ".join(f"p{p}" for p in params)
-    if (candidate["admission"][i] == "unqualified operation expansion"
-            and not any("ZeroPage(" in op for op in candidate["final"][i])):
-        def helpers(trace):
-            return [op.split()[1] for op in trace["final"][i] if op.startswith("helper ")]
-        calls = helpers(candidate)
-        assert calls and calls == helpers(base), (section, calls, helpers(base))
-        assert any(" mul " in op for op in candidate["initial"][i])
-        assert any("ZeroPage(" in op for op in base["final"][i])
-        return "arithmetic", " ".join(calls)
+    if arithmetic_gap(i, base, candidate):
+        return "arithmetic", " ".join(helpers(candidate["final"][i]))
     if name in candidate["refused"]:
         rejection = candidate["refused"][name]
         calls = [int(op.split()[1][1:]) for op in candidate["initial"][i] if op.startswith("call r")]

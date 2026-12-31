@@ -314,6 +314,9 @@ crowding the active reference set.
     [combined standalone measurements](benchmarks/6502-branch-storage/README.md).
     The [release gap audit](benchmarks/6502-branch-storage/RELEASE_GAP.md)
     accounts for the remaining code and storage bytes.
+  - [Helper storage implementation plan](MIR6502_HELPER_STORAGE_IMPLEMENTATION_PLAN.md)
+    covers early placement across arithmetic helpers and the facts that
+    callers need for arithmetic and `SArgs`.
   - [Incremental callee analysis](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md#implementation-status)
     and [standalone measurements](benchmarks/6502-incremental-callee-analysis/README.md)
     for shared winners, changed callers, Fixed replay and the decision

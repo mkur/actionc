@@ -109,6 +109,28 @@ initial arithmetic rejection but still gets homes after constant reduction.
 The audit checks the initial request, the final bindings and the emitted
 helper sequence together.
 
+### Helper families
+
+The same loss occurs without a multiply. The
+[standalone probes](probe_helpers.py) keep a two-byte parameter live
+across one operation in `Hold` and return `keep+1`. Both compilers
+emit the same helper in each of the [20 helper cases](helper-probes.csv).
+Release keeps `keep` in zero page. The scheduled build uses ordinary
+memory. Two stores and two loads each grow by one byte, and the parameter
+needs two bytes of storage. Each separate XEX grows by **six bytes**.
+
+| First admission failure | Cases | Why the check stops |
+|---|---:|---|
+| Unqualified operation expansion | 5 | Byte and word multiplication, variable shifts in both directions and a constant right shift by five need a helper that is absent from the input. |
+| Unsupported operation effects | 8 | Signed, unsigned and narrow division and remainder can invoke `Error`. [The initial effect check](../../../src/mir6502/analysis/effects.rs#L570-L593) preserves that observation. |
+| Unsupported or stale helper invocation | 7 | The 32-bit operations already name their helpers. [Admission](../../../src/mir6502/parameter_homes/admission.rs#L100-L105) needs a current binding, which is still pending. |
+
+Two controls, `w RSH 2` and `w/8`, use native instructions and have
+zero size difference. The division initially reports unsupported effects
+but constant reduction removes the call. These are compile-only probes.
+Their bytes are separate from the application totals. They do not measure
+fused quotient and remainder or specialized shift/add multiplication.
+
 ## 3. TN callers and pool pressure
 
 Two sites fail the [input check](../../../src/mir6502/parameter_homes/calls.rs#L304-L370)
@@ -166,11 +188,12 @@ are a poor priority list for this gap. Neither `Sort`, `Attrib` nor
    the captured value, including indirect observations, before removing
    stores. Publish the resulting frame and scratch requirements to callers.
    Track `Ladder`, `Walk` and `TileAt` cycles as well as TN size.
-2. **Make arithmetic helper requirements available before placement.**
-   Start with the shared `IndexMarkers` case and the MultB and MultI
-   callers. Reuse the lowering decision and check the actual helper,
-   setup writes and clobbers. Include variable shifts for `PrepareSparks`.
-   Check `DrawWinFrame` separately because its caller needs entry facts.
+2. **Plan storage across helper families.** Use the
+   [shared design](../../MIR6502_BRANCH_CONDITION_STORAGE_DESIGN.md#proposed-extension-to-runtime-helpers)
+   for calls introduced by lowering and calls already present in MIR.
+   Start with `IndexMarkers` and the mixed multiply and shift sequence in
+   `PrepareSparks`. Check division errors and wide results separately.
+   Include `DrawWinFrame` because its caller needs entry facts.
 3. Recheck `PopUp` and the remaining pressure cases after those changes.
    Keep the one-lowering and one-encoding checks from qualification.
 
@@ -181,6 +204,7 @@ After `qualify_storage.py build images procedures`, run from the repository root
 
 ```sh
 python3 -B docs/benchmarks/6502-branch-storage/audit_gap.py
+python3 -B docs/benchmarks/6502-branch-storage/probe_helpers.py
 ```
 
 The [audit driver](audit_gap.py) checks the six [image hashes](images.csv),

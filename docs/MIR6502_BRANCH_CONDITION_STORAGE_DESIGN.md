@@ -19,6 +19,8 @@ The private `callee-first` path implements both decisions. The
 separates [capture placement](benchmarks/6502-sargs-placement/README.md)
 from branch conditions. Both preserve the zero-page (ZP) pool, allocation
 order, ABI and NIR. The release selector remains the default.
+The [proposed extension to runtime helpers](#proposed-extension-to-runtime-helpers)
+addresses the remaining arithmetic losses.
 
 ## SArgs capture
 
@@ -286,3 +288,45 @@ the change that produced it. Require a useful placement in a real
 program before expanding either rule. Retain one pool scan, one binding
 and lowering per routine, one layout solve and one encoding on the
 successful path.
+
+## Proposed extension to runtime helpers
+
+The [implementation plan](MIR6502_HELPER_STORAGE_IMPLEMENTATION_PLAN.md)
+separates local placement from the facts published to callers.
+
+**Let placement use the storage requirements of each helper call.** The
+[release gap audit](benchmarks/6502-branch-storage/RELEASE_GAP.md#helper-families)
+found the same lost placement for multiplication, shifts, division,
+remainder and 32-bit arithmetic. A rule for `Mul` alone would miss two
+other points where admission stops.
+
+Use the [existing helper contracts](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#one-shared-description)
+and [typed selection](../src/mir6502/materialize/runtime.rs#L71-L140).
+MIR6502 should decide once per site whether instructions suffice or a
+helper is needed. Carry that decision into lowering. A helper already
+present in MIR supplies its identity directly. Keep the decision tied
+to the operands, widths and selected variant, including any factor or
+fused results. If the choice depends on which helpers are already linked,
+preserve the existing selection order and cost inputs.
+
+| Family | What placement must know |
+|---|---|
+| Multiply and shift | Distinguish native reductions from calls. Include the selected byte, word or shift/add variant and any count or operand staged in ZP. |
+| Division and remainder | Include signedness, narrow operands and both outputs of fused `DivMod`. Preserve [error-path observations](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#program-stop-and-normal-return) even when the result is unused. |
+| 32-bit arithmetic | Use the explicit helper operation and all physical input and result bytes, including both result words. |
+| `SArgs` | Reuse the [frame plan](#plan-the-destination-before-generating-the-prologue). The destination depends on the frame. Caller preservation still needs an independently checked entry. |
+
+Reserve argument setup writes even for values that die at the call.
+For a value live across it, also exclude bytes the helper can change
+on normal return. A fault with no continuation still has observable
+effects. Keep unknown operations, unreviewed assembly and public library
+calls under their existing rules.
+
+Apply the same information when publishing a callee to its callers.
+Check both the routine containing the helper (`Window`) and a caller
+that needs the callee's entry (`SetWin` calling `DrawWinFrame`). A
+deferred declaration alone cannot certify either. Validate the actual
+setup, selected implementation, effects and results after binding using
+the [existing checks](MIR6502_RUNTIME_HELPER_CONTRACT_DESIGN.md#validation-after-helper-resolution).
+Keep uncertain placements conservative and use the existing recovery
+path for a mismatch. Preserve one lowering per routine and one encoding.
