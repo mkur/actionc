@@ -1100,7 +1100,7 @@ fn summarize_routine_writes(
     };
     let mut indexed = native_writes::IndexedWrites::default();
     let formal_origins = std::cell::LazyCell::new(|| native_writes::formal_origins(
-        program, routine, callees, native_writes::TracePurpose::Preservation));
+        program, routine, callees, native_writes::TracePurpose::Preservation, flags));
     let buffer_values = (normal.is_some() && routine.blocks.iter().flat_map(|b| &b.ops)
         .any(|op| crate::mir6502::runtime_contracts::library::may_write_buffer(op)
             || (callees.native_pointer_writes && matches!(op, MirOp::Call { target, .. }
@@ -1162,17 +1162,9 @@ fn summarize_routine_writes(
                     return incomplete(site, "unbounded indirect write");
                 };
                 writes.merge(&store);
-            } else if matches!(op, MirOp::Compare { .. })
-                && flags.contains(&MirSite::Op { block: block.id, op_index })
-            {
-                // Classify the same operands without a Boolean store. The
-                // selector can adjust an immediate, which has no writes.
-                let mut selected = op.clone();
-                let MirOp::Compare { dst, .. } = &mut selected else { unreachable!() };
-                *dst = MirCondDest::Flags;
-                summarize_op_writes(&selected, routine, callees, &mut writes);
             } else {
-                summarize_op_writes(op, routine, callees, &mut writes);
+                summarize_site_writes(op, MirSite::Op { block: block.id, op_index },
+                    flags, routine, callees, &mut writes);
             }
             if matches!(writes, MirKnownMemoryWrites::Unknown) {
                 let site = MirSite::Op { block: block.id, op_index };
@@ -1196,6 +1188,26 @@ fn summarize_routine_writes(
         && matches!(writes, MirKnownMemoryWrites::Pointee { caller_dependent: true, .. }) {
         (MirKnownMemoryWrites::Unknown, None)
     } else { (writes, None) }
+}
+
+/// The loop analysis and the exit summary must agree about which Boolean
+/// stores can disappear. Keep operand effects and the original logical MIR.
+fn summarize_site_writes(
+    op: &MirOp,
+    site: MirSite,
+    flags: &BTreeSet<MirSite>,
+    routine: &MirRoutine,
+    callees: &MirKnownCalleeSummaries,
+    writes: &mut MirKnownMemoryWrites,
+) {
+    if matches!(op, MirOp::Compare { .. }) && flags.contains(&site) {
+        let mut selected = op.clone();
+        let MirOp::Compare { dst, .. } = &mut selected else { unreachable!() };
+        *dst = MirCondDest::Flags;
+        summarize_op_writes(&selected, routine, callees, writes);
+    } else {
+        summarize_op_writes(op, routine, callees, writes);
+    }
 }
 
 fn summarize_op_writes(

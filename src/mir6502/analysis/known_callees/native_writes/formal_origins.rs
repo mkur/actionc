@@ -38,6 +38,7 @@ struct FormalOrigins<'a> {
     routine: &'a MirRoutine,
     known: &'a MirKnownCalleeSummaries,
     purpose: TracePurpose,
+    flags: &'a BTreeSet<MirSite>,
     cfg: MirCfg,
     inputs: Origins,
 }
@@ -53,6 +54,7 @@ pub(in super::super) fn formal_origins(
     routine: &MirRoutine,
     known: &MirKnownCalleeSummaries,
     purpose: TracePurpose,
+    flags: &BTreeSet<MirSite>,
 ) -> FormalAccessOrigins {
     let Some(params) = &routine.frame.direct_parameter_abi else {
         return FormalAccessOrigins::default();
@@ -87,6 +89,7 @@ pub(in super::super) fn formal_origins(
         known,
         cfg,
         purpose,
+        flags,
         inputs,
     };
     let facts = solve_dataflow(&problem.cfg, &problem);
@@ -225,7 +228,8 @@ impl FormalOrigins<'_> {
             } else if matches!(op, MirOp::Call { target, .. } if self.known.for_target(target).is_none()) {
                 writes.make_unknown();
             } else {
-                summarize_op_writes(op, self.routine, self.known, &mut writes);
+                summarize_site_writes(op, MirSite::Op { block: block.id, op_index },
+                    self.flags, self.routine, self.known, &mut writes);
             }
             let writes_into_image = self.purpose == TracePurpose::Preservation
                 && matches!(&writes, MirKnownMemoryWrites::Exact(bytes) if bytes.iter().any(|mem|

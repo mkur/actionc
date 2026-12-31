@@ -208,8 +208,15 @@ pair. A store elsewhere in `Covered` still counts even if it uses the
 byte reserved for that temporary.
 
 During [scheduled publication](../src/mir6502/analysis/known_callees.rs#L387-L410),
-apply the decision only to the normal-return write summary. For a
-qualifying pair, examine the writes of the equivalent
+use the same decision for the normal-return write summary and its
+forward analysis of pointer arguments. Follow a pending SArgs copy
+only after the lowered entry matches the planned byte mapping.
+Require both pointer bytes to survive every path through the loop.
+Resolve the destination separately at each call and retain the checks
+for overlap with the pointer itself. Numeric observations remain
+independent of these provisional facts.
+
+For a qualifying pair, examine the writes of the equivalent
 `MirCondDest::Flags` form. Preserve all operand effects and keep the
 original logical definition available to every other analysis.
 Leave the generic rule for unresolved temporaries intact.
