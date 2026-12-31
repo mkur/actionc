@@ -25656,3 +25656,40 @@ fn standalone_callee_first_branch_storage() {
         assert!(eligible(&bad, true).is_empty(), "case {case}");
     }
 }
+
+#[test]
+fn standalone_callee_first_branch_exit_writes() {
+    use crate::mir6502::{
+        analysis::known_callees::MirKnownMemoryWrites,
+        lower_program,
+        selection::{interface::compiled::Published, transaction_tests::source},
+    };
+    let n = source(
+        "BYTE output=$680 PROC Leaf() output=1 RETURN
+         PROC Left() Leaf() RETURN PROC Right() Leaf() RETURN
+         PROC Main() Left() Right() RETURN",
+    );
+    let mut p = lower_program(&n).unwrap();
+    let leaf = &mut p.routines[0];
+    leaf.blocks = byte_constant_compare_blocks(MirCompareOp::Gt, 254);
+    leaf.frame.spills = vec![MirSpillId(0)];
+    let byte = MirMem::FixedZeroPage(MirFixedZpSlot(0xe4));
+    leaf.blocks[1].ops.push(MirOp::Store {
+        dst: MirAddr::Direct(byte.clone()),
+        src: MirValue::Def(MirDef::Reg(MirReg::A)),
+        width: MirWidth::Byte,
+    });
+    let check = |p: &MirProgram, enabled, expected| {
+        let mut compiled = Published::new(p, 0x3000, enabled);
+        for (i, r) in p.routines.iter().enumerate() {
+            compiled.publish(p, i, &trace::Trace::disabled());
+            assert_eq!(compiled.exits.get(r.id).unwrap().writes(), &expected, "{}", r.name);
+        }
+        compiled.check(p);
+    };
+    check(&p, false, MirKnownMemoryWrites::Unknown);
+    check(&p, true, MirKnownMemoryWrites::Exact(vec![byte]));
+    let effects = p.routines[0].effects.clone();
+    p.routines[0].blocks[2].ops.push(MirOp::Barrier { effects });
+    check(&p, true, MirKnownMemoryWrites::Unknown);
+}

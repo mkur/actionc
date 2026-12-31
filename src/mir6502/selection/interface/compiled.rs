@@ -67,14 +67,7 @@ impl Published {
             trace.count("callee_first_open_dependencies", 1);
             return;
         }
-        if trace.enabled() {
-            for site in crate::mir6502::materialize::branch_storage::eligible(r, self.fuse_branches) {
-                trace.event("scheduled-branch-flags", || {
-                    serde_json::json!({"routine": r.id.0, "name": r.name, "site": format!("{site:?}")})
-                });
-            }
-        }
-        self.exits.publish_scheduled(p, r);
+        self.exits.publish_scheduled(p, r, self.fuse_branches, trace);
         let entry = MirAcyclicEntryAnalysis::scheduled(p, r, self.origin, &self.entries);
         let inputs = entry.as_ref().map(|e| Mask::from_bytes(e.observed_zp()));
         let fixed = self.exits.fixed_storage();
@@ -181,6 +174,13 @@ fn standalone_callee_first_separate_footprints() {
 impl Published {
     pub(in crate::mir6502) fn check(&self, p: &MirProgram) {
         let fresh = Summaries::analyze_for_source_homes(p, self.origin);
+        // Independently select the eligible branches on a disposable body.
+        // Only normal-return writes should use the result of that selection.
+        let mut selected = p.clone();
+        for r in &mut selected.routines {
+            crate::mir6502::materialize::branch_storage::select_reference(r, self.fuse_branches);
+        }
+        let writes = Summaries::analyze_for_source_homes(&selected, self.origin);
         let mut entries = MirAcyclicEntryAnalysis::at_origin(p, self.origin)
             .with_handlers(fresh.handlers().clone());
         for (&id, fact) in &self.entries {
@@ -197,7 +197,7 @@ impl Published {
             let a = self.exits.get(id).unwrap();
             let b = fresh.get(id).unwrap();
             if !matches!(a.writes(), MirKnownMemoryWrites::Unknown) {
-                assert_eq!(a.writes(), b.writes(), "exit writes {id:?}");
+                assert_eq!(a.writes(), writes.get(id).unwrap().writes(), "exit writes {id:?}");
             }
             if !matches!(a.reads(), MirKnownMemoryReads::Unknown) {
                 assert_eq!(a.reads(), b.reads(), "exit reads {id:?}");

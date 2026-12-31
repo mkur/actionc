@@ -71,3 +71,27 @@ pub(in crate::mir6502) fn eligible(r: &MirRoutine, enabled: bool) -> BTreeSet<Mi
         })
         .collect()
 }
+
+#[cfg(test)]
+pub(in crate::mir6502) fn select_reference(r: &mut MirRoutine, enabled: bool) {
+    let sites = eligible(r, enabled);
+    let cfg = Mir6502Config::optimized();
+    for b in &mut r.blocks {
+        if let Some(op_index) = b.ops.len().checked_sub(1)
+            && sites.contains(&MirSite::Op {
+                block: b.id,
+                op_index,
+            })
+        {
+            b.terminator = materialize_terminator(b.id, &b.terminator, &b.ops, &cfg);
+            materialize_fused_compare_dest(b.id, &b.terminator, &mut b.ops);
+            assert!(matches!(
+                b.ops[op_index],
+                MirOp::Compare {
+                    dst: MirCondDest::Flags,
+                    ..
+                }
+            ));
+        }
+    }
+}

@@ -35,7 +35,7 @@ use crate::mir6502::analysis::effects::{MirHomeByte, classify_op};
 use crate::mir6502::analysis::machine_values::{MirMachineValue, MirMachineValueAvailability};
 use crate::mir6502::analysis::sites::MirSite;
 use crate::mir6502::ir::{
-    MirAddr, MirArgHome, MirCallTarget, MirDef, MirFixedZpSlot, MirGlobalBacking, MirMachineAtom, MirMachineBlock,
+    MirAddr, MirArgHome, MirCallTarget, MirCondDest, MirDef, MirFixedZpSlot, MirGlobalBacking, MirMachineAtom, MirMachineBlock,
     MirMachineByteSelector, MirMachineItem, MirMem, MirMemoryEffect, MirMemoryRegion,
     MirMemoryRegionKind, MirOp,
     MirProgram, MirReg, MirRegisterSet, MirRoutine, MirStorageBase, MirTerminator, MirValue, MirWidth, RoutineId,
@@ -384,13 +384,24 @@ impl MirKnownCalleeSummaries {
         }
     }
 
-    pub(in crate::mir6502) fn publish_scheduled(&mut self, p: &MirProgram, r: &MirRoutine) {
+    pub(in crate::mir6502) fn publish_scheduled(
+        &mut self, p: &MirProgram, r: &MirRoutine, fuse_branches: bool, trace: &crate::mir6502::trace::Trace,
+    ) {
         if scalar_entry_ignores_flags(r) {
             self.scalar_entries_ignoring_flags.insert(r.id);
         }
         let exit = summarize_machine_routine(r, p, true).unwrap_or_else(|| {
             let capture = self.source_home_origin().and_then(|_| literal_capture_view(p, r));
-            let mut s = summarize_mir_routine(capture.as_ref().unwrap_or(r), self, Some(p), p);
+            let body = capture.as_ref().unwrap_or(r);
+            let flags = crate::mir6502::materialize::branch_storage::eligible(body, fuse_branches);
+            if trace.enabled() {
+                for site in &flags {
+                    trace.event("scheduled-branch-flags", || {
+                        serde_json::json!({"routine": r.id.0, "name": r.name, "site": format!("{site:?}")})
+                    });
+                }
+            }
+            let mut s = summarize_with_branch_sites(body, self, Some(p), p, &flags);
             s.zn = None;
             s
         });
@@ -667,6 +678,16 @@ fn summarize_mir_routine(
     normal: Option<&MirProgram>,
     program: &MirProgram,
 ) -> MirKnownCalleeExitSummary {
+    summarize_with_branch_sites(routine, callees, normal, program, &BTreeSet::new())
+}
+
+fn summarize_with_branch_sites(
+    routine: &MirRoutine,
+    callees: &MirKnownCalleeSummaries,
+    normal: Option<&MirProgram>,
+    program: &MirProgram,
+    flags: &BTreeSet<MirSite>,
+) -> MirKnownCalleeExitSummary {
     let Ok(cfg) = MirCfg::from_routine(routine) else {
         return MirKnownCalleeExitSummary::default();
     };
@@ -708,7 +729,7 @@ fn summarize_mir_routine(
         }
     }
 
-    let (writes, write_blocker) = summarize_routine_writes(routine, callees, normal, program, &values);
+    let (writes, write_blocker) = summarize_routine_writes(routine, callees, normal, program, &values, flags);
     MirKnownCalleeExitSummary {
         reviewed: None,
         accumulator: saw_return
@@ -1066,6 +1087,7 @@ fn summarize_routine_writes(
     normal: Option<&MirProgram>,
     program: &MirProgram,
     values: &MirMachineValueAvailability,
+    flags: &BTreeSet<MirSite>,
 ) -> (MirKnownMemoryWrites, Option<(RoutineId, MirSite, &'static str)>) {
     let mut writes = MirKnownMemoryWrites::exact();
     let incomplete = |site, detail| {
@@ -1135,6 +1157,15 @@ fn summarize_routine_writes(
                     return incomplete(site, "unbounded indirect write");
                 };
                 writes.merge(&store);
+            } else if matches!(op, MirOp::Compare { .. })
+                && flags.contains(&MirSite::Op { block: block.id, op_index })
+            {
+                // Classify the same operands without a Boolean store. The
+                // selector can adjust an immediate, which has no writes.
+                let mut selected = op.clone();
+                let MirOp::Compare { dst, .. } = &mut selected else { unreachable!() };
+                *dst = MirCondDest::Flags;
+                summarize_op_writes(&selected, routine, callees, &mut writes);
             } else {
                 summarize_op_writes(op, routine, callees, &mut writes);
             }

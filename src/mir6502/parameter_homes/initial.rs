@@ -99,6 +99,15 @@ impl Frozen {
     ) -> Result<(), Vec<MirDiagnostic>> {
         #[cfg(test)]
         trace.inject_failure("late-conflict")?;
+        // Moving the last inline object into ZP can remove the storage
+        // relocation that exposed an overflowing origin. The final code
+        // still has to fit, even when there are no storage addresses left.
+        if trace.callee_first() && image.output.bytes.len() > 0x10000 - usize::from(origin) {
+            return Err(vec![MirDiagnostic::routine(
+                "<zero-page>",
+                "scheduled image exceeds the 16-bit address space",
+            )]);
+        }
         let source = &self.checkpoint.input.program;
         let chosen = self.chosen.as_deref().unwrap_or(source);
         let homes = &self.spills;
