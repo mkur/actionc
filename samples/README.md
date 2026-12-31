@@ -54,13 +54,19 @@ instructions.
 displacement landscape using integer arithmetic and draws it in high-resolution
 graphics mode.
 
-`demoscene/unlimited-bobs.act` cycles four paths through three persistent ANTIC
-mode-E bitmaps, choosing a random non-grey hue and using palette fades for each
-animation. It uses continuous phase catch-up across its three buffers and a
-bottom text row showing the current animation and displayed bob count. The
-demo declares `ORG $8000`, keeping the program above its three fixed screen
-buffers. Compile with `--runtime standalone`; an explicit `--origin` remains
-available when deliberately overriding the source placement.
+[Unlimited Bobs](demoscene/unlimited-bobs.act) cycles through four paths on
+three persistent ANTIC mode-E bitmaps. Each animation has its own hue and
+palette fades. The bottom row shows the current animation and bob count.
+[Spaceship 505](music/spaceship-505/README.md) by Zzzax plays continuously
+on two POKEYs, including while the demo clears the buffers between effects.
+
+Run the [standalone XEX](../unlimited-bobs.xex) on an XL/XE with BASIC off
+and stereo POKEY enabled at `$D210`. To rebuild it from the repository root,
+keep the source origin of `$8000` above the screens and display lists.
+
+```sh
+actionc --runtime standalone -o unlimited-bobs.xex samples/demoscene/unlimited-bobs.act
+```
 
 `real-basics.act` is the complete introductory program from the
 [native REAL tutorial](../docs/tutorials/REAL.md).

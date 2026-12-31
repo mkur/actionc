@@ -414,11 +414,15 @@ fn sample_catalog() -> Vec<SampleSpec> {
             vec![
                 release(Optimized, Standalone)
                     .requiring_segment_start(0x8000)
-                    .fitting_in(0x8000, 0xBFFF),
+                    .fitting_in(0x8000, 0xBBFF),
                 experimental(Standalone)
                     .requiring_segment_start(0x8000)
-                    .fitting_in(0x8000, 0xBFFF),
+                    .fitting_in(0x8000, 0xBBFF),
             ],
+        ),
+        dependency(
+            "samples/music/spaceship-505/stereo.inc",
+            &["samples/demoscene/unlimited-bobs.act"],
         ),
         executable(
             "samples/graphics/fedora.act",

@@ -11,13 +11,25 @@ to its composer. These assets use two POKEYs at $D200 and $D210.
 | [Spaceship505-Stereo.xex](Spaceship505-Stereo.xex) | Run directly on a PAL XL/XE with BASIC off and stereo POKEY enabled. |
 | [Spaceship505-Stereo.sap](Spaceship505-Stereo.sap) | Listen in a stereo SAP player. This Type B file includes its own 6502 player. |
 | [stereo.obx](stereo.obx) | Link the compact music segment into an Atari program with its own VBI. |
+| [stereo.inc](stereo.inc) | Include the compact player and its relocatable tables in an Action! program. |
 
 The song loops after 8,160 music ticks, about 2 minutes 44 seconds on PAL.
-All three versions play the same sequence of POKEY register values.
+All four versions play the same sequence of POKEY register values.
 The compact player has a different memory layout and entry points from
 the SAP player.
 
-## Embed the compact player
+## Play it from Action!
+
+[Unlimited Bobs](../../demoscene/unlimited-bobs.act) includes `stereo.inc`
+after its global declarations. Call `Spaceship505()` once before installing
+the immediate VBI. In the VBI, use `jsr Spaceship505+3` on every frame
+before chaining to `SYSVBV`. The player handles the PAL and NTSC rates.
+
+The compiler places the machine routine and its `DATA` block in writable
+memory and resolves their addresses. A normal build includes both in the
+XEX. You can build the demo without Python or a separate OBX load.
+
+## Load the fixed-address OBX
 
 The OBX contains a six-byte Atari load header followed by 8,001 bytes of
 code and data. It has no launch vector. Load the segment before starting
@@ -45,15 +57,17 @@ host-side [generator](player.py) packs those columns into dictionaries
 of 12-tick sequences and eight-step patterns. The Atari reads these
 tables directly.
 
-From this directory, rebuild the compact segment with Python 3.
+From this directory, rebuild the compact segment and Action! include with Python 3.
 
 ```sh
 python3 player.py
 ```
 
 With py65 installed, run the [regression test](test_player.py) to compare
-the checked-in OBX with the generator output and verify the writes to
-both chips over two loops on PAL and NTSC.
+the checked-in OBX and include with the generator output. It checks both
+chips over two loops on PAL and NTSC, first for the OBX and then for the
+VBI installed by [Unlimited Bobs](../../../unlimited-bobs.xex). Pass a
+freshly compiled XEX as an argument to test that build instead.
 
 ```sh
 python3 test_player.py
@@ -62,4 +76,4 @@ python3 test_player.py
 Measured PAL playback takes 149 to 567 CPU cycles per call, averaging
 172.17 cycles including JSR and RTS. This excludes the OS interrupt
 handler and DMA. The SAP and standalone XEX are separate playback
-exports. The generator rebuilds only the OBX.
+exports.

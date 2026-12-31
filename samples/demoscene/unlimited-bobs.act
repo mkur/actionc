@@ -1,6 +1,7 @@
 ; Cycling three-buffer unlimited-bobs showcase with a live bottom status line.
 ;
 ; Inspired by Top #3/WFMH and Megademo/Dragons
+; Music: Spaceship 505 by Zzzax (Sebastiaan Lentfert), stereo POKEY.
 ;
 ; Four parameterized paths run in sequence: a broad woven orbit, asymmetric
 ; braid, four-petal clover, and two-harmonic orb.  Before each path starts, the
@@ -13,13 +14,12 @@
 ; Each trail is revisited every third frame; completed frames are published at
 ; VBI.
 ;
-; The foreground owns all rendering.  A short immediate-VBI routine only
-; publishes a completed display list, so a slow frame repeats safely instead
-; of exposing a bitmap while it is being changed.
+; The foreground owns all rendering. The immediate VBI plays the music on
+; every frame and publishes a new display list only when drawing is complete.
 ;
 ; The demo takes over the machine and cycles forever; there is no display to
 ; restore because its first bitmap already occupies the conventional DOS area.
-; Compile with --runtime standalone. ORG keeps code above the screen buffers.
+; Compile with --runtime standalone. Run with BASIC off and stereo at $D210.
 ; ANIMATION_SECONDS is the total slot length; FADE_SECONDS is included at both
 ; ends of that slot. Timing follows the OS clock on both PAL and NTSC systems.
 ;
@@ -30,7 +30,7 @@
 ; $7000-$73FF  dlist0   1 KiB display-list window
 ; $7400-$77FF  dlist1   1 KiB display-list window
 ; $7800-$7BFF  dlist2   1 KiB display-list window
-; $8000-...    program data, generated code, and standalone runtime
+; $8000-...    program, stereo player and tables, and standalone runtime
 ;
 ; Each bitmap sits in its own $2000-byte window.  The three display-list
 ; windows end immediately below the source-controlled program origin.
@@ -273,6 +273,8 @@ BYTE pendingAnimationDigit,pendingBobThousands,pendingBobHundreds,
 CARD bobDestination
 CARD animationTicks,animationFadeTicks
 BYTE bobHue,bobSpriteIndex,bobRows,lastBobLuminance
+
+INCLUDE "../music/spaceship-505/stereo.inc"
 
 
 PROC BuildRowOffsets()
@@ -633,6 +635,8 @@ ASM
     sta frameReady
 
 frameVbiDone:
+    ; Keep the song running while a frame repeats or the screens are cleared.
+    jsr Spaceship505+3
     jmp $E45F          ; SYSVBV: continue the normal OS VBI
 ENDASM
 
@@ -861,6 +865,7 @@ RETURN
 PROC Main()
   StopDisplay()
   InitBobs()
+  Spaceship505()
   InstallFrameVbi()
   InstallStatusDli()
   StartBobDisplay()

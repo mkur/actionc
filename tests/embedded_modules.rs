@@ -422,9 +422,11 @@ fn unlimited_bobs_sample_compiles_at_its_fixed_memory_layout_in_all_modes() {
         CompileMode::Optimized,
         CompileMode::Mir6502,
     ] {
+        // Exercise relocation just above the three display lists. The sample
+        // matrix covers the normal $8000 origin with the embedded stereo player.
         let options = CompileOptions::for_mode(mode)
             .with_runtime(Runtime::Standalone)
-            .with_origin(0xA000);
+            .with_origin(0x7C00);
         let compiled = compile_file(&sample, &options)
             .unwrap_or_else(|error| panic!("compile {file_name} sample in {mode:?}: {error}"));
         let ranges = load_file_segment_ranges(compiled.object_bytes());
@@ -436,8 +438,8 @@ fn unlimited_bobs_sample_compiles_at_its_fixed_memory_layout_in_all_modes() {
         assert!(
             ranges
                 .iter()
-                .any(|&(start, end)| start == 0xA000 && end < 0xC000),
-            "{file_name} in {mode:?} must fit between the display lists and the OS ROM: {ranges:04X?}"
+                .any(|&(start, end)| start == 0x7C00 && end < 0xBC00),
+            "{file_name} in {mode:?} must fit between the display lists and the OS screen: {ranges:04X?}"
         );
     }
 }
