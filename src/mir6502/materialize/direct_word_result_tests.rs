@@ -229,6 +229,7 @@ fn bitwise_results_require_matching_lanes_and_dead_temporaries() {
         interrupted.routines[0].blocks[0].ops.insert(
             5,
             MirOp::WriteVolatileByte {
+                source: MirReg::A,
                 destination: MirMem::FixedZeroPage(MirFixedZpSlot(0x82)),
             },
         );

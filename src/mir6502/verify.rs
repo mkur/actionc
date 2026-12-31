@@ -1229,6 +1229,20 @@ impl MirVerifier<'_> {
             MirOp::Load { dst, src, width } => {
                 self.verify_pre_emission_width(routine, block, *width);
                 self.verify_def(routine, block, dst);
+                if let MirDef::Reg(reg @ (MirReg::X | MirReg::Y)) = dst {
+                    let legal = match src {
+                        MirAddr::AbsoluteIndexedX { .. } => *reg == MirReg::Y && *width == MirWidth::Byte,
+                        MirAddr::AbsoluteIndexedY { .. } => *reg == MirReg::X && *width == MirWidth::Byte,
+                        _ => true,
+                    };
+                    if !legal {
+                        self.diagnostics.push(MirDiagnostic::block(
+                            &routine.name,
+                            block,
+                            "indexed register load requires LDX absolute,Y or LDY absolute,X",
+                        ));
+                    }
+                }
                 self.verify_addr(routine, block, src, static_ids, global_ids, routine_ids);
             }
             MirOp::Store { dst, src, width } => {
@@ -2435,12 +2449,26 @@ impl MirVerifier<'_> {
                         "volatile byte read requires a source-fixed address"));
                 }
             }
-            MirOp::WriteVolatileByte { destination } => {
-                if !super::analysis::known_callees::fixed_storage_address(self.program, destination)
-                    .is_some_and(|address| address < 0x100)
-                {
-                    self.diagnostics.push(MirDiagnostic::block(&routine.name, block,
-                        "volatile byte write requires a source-fixed zero-page destination"));
+            MirOp::WriteVolatileByte { destination, source } => {
+                let address = super::analysis::known_callees::fixed_storage_address(
+                    self.program, destination,
+                );
+                let post_home = matches!(
+                    self.phase,
+                    MirPhase::PostHome | MirPhase::PostMaterialization | MirPhase::PreEmission
+                );
+                if address.is_none() {
+                    self.diagnostics.push(MirDiagnostic::block(
+                        &routine.name,
+                        block,
+                        "volatile byte write requires a source-fixed destination",
+                    ));
+                } else if *source != MirReg::A && (!post_home || address.is_some_and(|a| a < 0x100)) {
+                    self.diagnostics.push(MirDiagnostic::block(
+                        &routine.name,
+                        block,
+                        "volatile index-register store requires a post-home absolute destination",
+                    ));
                 }
             }
             MirOp::PackedRealCompare { .. } | MirOp::Barrier { .. } => {}
@@ -3844,6 +3872,42 @@ mod tests {
             assert!(!check(0xFF, op, None, MirCarryOut::Ignore));
             assert!(!check(0xFE, op, Some(MirCarryIn::Clear), MirCarryOut::Ignore));
             assert!(!check(0xFE, op, None, MirCarryOut::Produce));
+        }
+    }
+
+    #[test]
+    fn indexed_register_loads_and_ordered_stores_require_native_register_pairs() {
+        let check = |operation, phase| {
+            let block = block_with_ops(
+                MirBlockId(0),
+                "entry",
+                vec![operation],
+                MirTerminator::Return,
+            );
+            let program = program_with_routines(vec![routine(RoutineId(0), "Main", vec![block])]);
+            verify_program(&program, phase).is_ok()
+        };
+        for reg in [MirReg::X, MirReg::Y] {
+            for index in [MirReg::X, MirReg::Y] {
+                let base = MirMem::Absolute(0x50ff);
+                let op = MirOp::Load {
+                    dst: MirDef::Reg(reg),
+                    src: if index == MirReg::X {
+                        MirAddr::AbsoluteIndexedX { base }
+                    } else {
+                        MirAddr::AbsoluteIndexedY { base }
+                    },
+                    width: MirWidth::Byte,
+                };
+                assert_eq!(check(op, MirPhase::PreEmission), reg != index);
+            }
+            let store = |a| MirOp::WriteVolatileByte {
+                destination: MirMem::Absolute(a),
+                source: reg,
+            };
+            assert!(check(store(0x600), MirPhase::PreEmission));
+            assert!(!check(store(0x80), MirPhase::PreEmission));
+            assert!(!check(store(0x600), MirPhase::PreMaterialization));
         }
     }
 

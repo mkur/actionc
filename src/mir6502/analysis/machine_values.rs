@@ -109,6 +109,9 @@ pub(in crate::mir6502) fn paged_index(ops: &[MirOp]) -> Option<PagedIndex<'_>> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::mir6502) struct MirMachineMemoryMap {
     addresses: Vec<(MirMem, u16)>,
+    // Fixed array addresses certify disjointness from a placed zero-page
+    // cell only. Never use them to speculate about movable inline storage.
+    fixed_arrays: Vec<(MirMem, u16)>,
 }
 
 impl MirMachineMemoryMap {
@@ -139,7 +142,13 @@ impl MirMachineMemoryMap {
                 }
             }
         }
-        Self { addresses }
+        Self { addresses, fixed_arrays: Vec::new() }
+    }
+
+    pub(in crate::mir6502) fn record_fixed_array(&mut self, mem: &MirMem, address: u16) {
+        if !self.fixed_arrays.iter().any(|(base, _)| base == mem) {
+            self.fixed_arrays.push((mem.clone(), address));
+        }
     }
 
     fn address(&self, mem: &MirMem) -> Option<u16> {
@@ -789,6 +798,11 @@ fn indexed_write_may_reach_mem(
         MirWidth::Byte => 256,
         MirWidth::Word => 257,
     };
+    if let Some(cell) = memory_map.address(mem).filter(|a| *a < 0x100)
+        && let Some((_, start)) = memory_map.fixed_arrays.iter().find(|(m, _)| m == base)
+    {
+        return cell.wrapping_sub(*start) < bytes;
+    }
     write_range_may_reach_mem(base, bytes, mem, memory_map)
 }
 
