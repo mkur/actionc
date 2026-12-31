@@ -42,9 +42,9 @@ including the total outside procedure bodies.
   `$EE`. This saves five instruction bytes and two data bytes. The remaining
   difference from release is exactly `PopUp.d`. Three absolute instructions
   each cost one extra byte and the cell costs one. Release uses `$EF`.
-  The scheduled selector still cannot bound a [write in
-  `Range`](../6502-helper-storage/README.md#where-the-savings-came-from)
-  while `d` is live.
+  The [PopUp audit](POPUP.md) isolates two causes in `Range`. The
+  allocator loses track of the pointer to `c` and reserves `$EF` for
+  temporary storage that the generated code never uses.
 - **Game totals.** The prior audit attributed a net 17 bytes to captures
   in each game. Removing only the store of `ROOM.TileAt.y` keeps `x` in
   zero page. Two shorter accesses and one fewer data byte save three more
