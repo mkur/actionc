@@ -9,7 +9,8 @@
 The scheduled allocator now has enough information to keep the loop's
 five locals in zero page across calls. It still lowers each routine once.
 The release selector stays in place. All three experimental images remain
-larger than release.
+larger than release. The [release gap audit](RELEASE_GAP.md) traces the
+remaining bytes to individual procedures and storage decisions.
 
 ## Linked sizes
 

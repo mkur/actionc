@@ -312,6 +312,8 @@ crowding the active reference set.
     The [implementation results](MIR6502_BRANCH_CONDITION_STORAGE_IMPLEMENTATION_PLAN.md#combined-results)
     link [capture placement](benchmarks/6502-sargs-placement/README.md) with
     [combined standalone measurements](benchmarks/6502-branch-storage/README.md).
+    The [release gap audit](benchmarks/6502-branch-storage/RELEASE_GAP.md)
+    accounts for the remaining code and storage bytes.
   - [Incremental callee analysis](MIR6502_INCREMENTAL_CALLEE_ANALYSIS_IMPLEMENTATION_PLAN.md#implementation-status)
     and [standalone measurements](benchmarks/6502-incremental-callee-analysis/README.md)
     for shared winners, changed callers, Fixed replay and the decision

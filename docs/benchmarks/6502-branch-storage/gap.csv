@@ -1,0 +1,52 @@
+case,section,group,code,storage,net,evidence,cells
+tn-standalone,Alloc,parameter capture,4,0,4,p0,
+tn-standalone,ArenaStop,parameter capture,2,0,2,p0,
+tn-standalone,ConvertRow,parameter capture,2,0,2,p0,
+tn-standalone,FindNext,parameter capture,2,0,2,p0,
+tn-standalone,Free,parameter capture,4,0,4,p0,
+tn-standalone,GoTo,parameter capture,2,0,2,p0,
+tn-standalone,InputLine,pool pressure,3,1,4,maxlen / no suitable contiguous pool bytes,param_InputLine_maxlen(+1)
+tn-standalone,IsDirectory,parameter capture,4,0,4,p0,
+tn-standalone,IsProtected,parameter capture,4,0,4,p0,
+tn-standalone,IsTagged,parameter capture,2,0,2,p0,
+tn-standalone,Key,parameter capture,12,0,12,p0,
+tn-standalone,Next,parameter capture,4,0,4,p0,
+tn-standalone,PopUp,callee entry,18,5,23,Range / unsupported residence callee,local_PopUp_block0_block1_item(+2) local_PopUp_ch(+1) local_PopUp_d(+1) param_PopUp_spc(+1)
+tn-standalone,Position,parameter capture,4,0,4,p0 p1,
+tn-standalone,PrintB,parameter capture,4,0,4,p0,
+tn-standalone,PrintE,parameter capture,8,0,8,p0,
+tn-standalone,Push,parameter capture,4,0,4,p0,
+tn-standalone,Relpos,parameter capture,4,0,4,p0 p1,
+tn-standalone,RowMarker,parameter capture,2,0,2,p0,
+tn-standalone,SetWin,callee entry,10,4,14,DrawWinFrame / unknown residence callee entry,local_SetWin_panelDataOld(+2) param_SetWin_drvnum(+1) param_SetWin_n(+1)
+tn-standalone,Window,arithmetic,15,7,22,mulb,local_Window_buf(+2) local_Window_h(+1) param_Window_dx(+1) param_Window_dy(+1) param_Window_x(+1) param_Window_y(+1)
+robot-full,ARTWORK.DrawEnding,arithmetic,17,3,20,mulb mulb,local_ARTWORK_DrawEnding_row(+1) param_ARTWORK_DrawEnding_screen(+2)
+robot-full,ARTWORK.DrawLogo,arithmetic,11,3,14,mul,local_ARTWORK_DrawLogo_row(+1) param_ARTWORK_DrawLogo_screen(+2)
+robot-full,ARTWORK.EndingGlyph,fourth argument,2,0,2,phase moves from $A3,
+robot-full,ARTWORK.TitleRobot,arithmetic,16,7,23,mul,local_ARTWORK_TitleRobot_pose(+1) local_ARTWORK_TitleRobot_source(+2) param_ARTWORK_TitleRobot_belt(+2) param_ARTWORK_TitleRobot_west(+1) param_ARTWORK_TitleRobot_x(+1)
+robot-full,MACHINE.Compose,fourth argument,-6,0,-6,mask high byte stays at $A3,
+robot-full,MACHINE.GameOverFrame,parameter capture,2,0,2,p1,
+robot-full,PLAY.FlexSpring,scratch,2,1,3,spill 72 remains absolute,spill_PLAY_FlexSpring_72(+1)
+robot-full,PLAY.Ladder,parameter capture,2,0,2,p0,
+robot-full,PLAY.Pause,parameter capture,2,0,2,p0,
+robot-full,PLAY.Rebound,parameter capture,2,0,2,p0,
+robot-full,PLAY.Walk,parameter capture,4,0,4,p0,
+robot-full,ROOM.IndexMarkers,arithmetic,18,3,21,mul,local_ROOM_IndexMarkers_col(+2) local_ROOM_IndexMarkers_found(+1)
+robot-full,ROOM.Known,parameter capture,2,0,2,p0,
+robot-full,ROOM.Load,parameter capture,4,0,4,p0,
+robot-full,ROOM.TileAt,parameter capture,0,-1,-1,p0,param_ROOM_TileAt_x(-1)
+robot-standalone,ARTWORK.EndingGlyph,fourth argument,2,0,2,phase moves from $A3,
+robot-standalone,ARTWORK.Mask,arithmetic,5,3,8,mul,param_ARTWORK_Mask_slot(+1) param_ARTWORK_Mask_x(+1) param_ARTWORK_Mask_y(+1)
+robot-standalone,ARTWORK.PrepareSparks,arithmetic,27,9,36,mul mulb rsh,local_ARTWORK_PrepareSparks_base(+2) local_ARTWORK_PrepareSparks_bits(+2) local_ARTWORK_PrepareSparks_dx(+1) local_ARTWORK_PrepareSparks_dy(+1) local_ARTWORK_PrepareSparks_i(+1) local_ARTWORK_PrepareSparks_x(+1) local_ARTWORK_PrepareSparks_y(+1)
+robot-standalone,MACHINE.Compose,fourth argument,-6,0,-6,mask high byte stays at $A3,
+robot-standalone,MACHINE.GameOverFrame,parameter capture,2,0,2,p1,
+robot-standalone,PLAY.FlexSpring,scratch,2,1,3,spill 72 remains absolute,spill_PLAY_FlexSpring_72(+1)
+robot-standalone,PLAY.Ladder,parameter capture,2,0,2,p0,
+robot-standalone,PLAY.MoveEnemy,scratch,-2,0,-2,cursor store to $E7 disappears,
+robot-standalone,PLAY.Pause,parameter capture,2,0,2,p0,
+robot-standalone,PLAY.Rebound,parameter capture,2,0,2,p0,
+robot-standalone,PLAY.Walk,parameter capture,4,0,4,p0,
+robot-standalone,ROOM.IndexMarkers,arithmetic,18,3,21,mul,local_ROOM_IndexMarkers_col(+2) local_ROOM_IndexMarkers_found(+1)
+robot-standalone,ROOM.Known,parameter capture,2,0,2,p0,
+robot-standalone,ROOM.Load,parameter capture,4,0,4,p0,
+robot-standalone,ROOM.TileAt,parameter capture,0,-1,-1,p0,param_ROOM_TileAt_x(-1)
