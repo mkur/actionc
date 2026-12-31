@@ -27,7 +27,7 @@ use crate::mir6502;
 use crate::nir;
 #[cfg(test)]
 use crate::semantic::analyze;
-use crate::semantic::{SemanticOptions, analyze_compilation_with_options, ir};
+use crate::semantic::{analyze_compilation_with_options, ir};
 use crate::source::decode_source;
 use crate::target::TargetId;
 
@@ -660,12 +660,7 @@ fn run_compiler(flavor: CliFlavor, args: Vec<String>) {
     let goal = crate::compiler::resolve_goal(optimization_goal, profile, backend, target)
         .unwrap_or_else(|message| native::configuration(message));
 
-    let semantic_options = if profile == CodegenProfile::Modern {
-        SemanticOptions::modern()
-    } else {
-        SemanticOptions::default()
-    }
-    .with_target(target);
+    let semantic_options = crate::compiler::semantic_options(profile, backend, target);
     let model = match analyze_compilation_with_options(&loaded, semantic_options) {
         Ok(model) => model,
         Err(diagnostics) => {

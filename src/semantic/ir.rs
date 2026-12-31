@@ -3496,7 +3496,7 @@ impl<'a> IrBuilder<'a> {
     fn lower_stmt(&mut self, scope: ScopeId, stmt: &Stmt) -> Vec<SemStmt> {
         match stmt {
             Stmt::RuntimeFault { kind, span } => vec![SemStmt::Fault { kind: *kind, span: *span }],
-            Stmt::Let { span, .. } | Stmt::UseVariant { span, .. } => vec![SemStmt::Unsupported {
+            Stmt::Handler { span, .. } | Stmt::Check { span, .. } | Stmt::Let { span, .. } | Stmt::UseVariant { span, .. } => vec![SemStmt::Unsupported {
                 span: *span, note: "lexical binding requires semantic statement-list lowering".into(),
             }],
             Stmt::LexicalBlock {
@@ -3909,6 +3909,7 @@ impl<'a> IrBuilder<'a> {
                     expr: Box::new(self.lower_expr(scope, &args[0])),
                 }
             }
+            ExprKind::Check { .. } => unreachable!("unsupported checks rejected during analysis"),
             ExprKind::Selection(selection) => match selection.as_ref() {
                 SelectionExpr::If { branches, otherwise } => {
                     SemExprKind::IfValue(Box::new(SemIfValue {
@@ -4811,7 +4812,7 @@ impl<'a> IrBuilder<'a> {
 
     fn lvalue_expr_is_volatile(&self, scope: ScopeId, expr: &Expr) -> bool {
         match &expr.kind {
-            ExprKind::Selection(_) => false,
+            ExprKind::Check { .. } | ExprKind::Selection(_) => false,
             ExprKind::Prepared { .. } => false,
             ExprKind::Name(name) => self
                 .model
@@ -5286,7 +5287,7 @@ impl<'a> IrBuilder<'a> {
                     self.collect_numeric_define_stmt(scope, stmt, defines);
                 }
             }
-            Stmt::UseVariant { .. } | Stmt::Let { .. }
+            Stmt::Check { .. } | Stmt::Handler { .. } | Stmt::UseVariant { .. } | Stmt::Let { .. }
             | Stmt::Return { .. }
             | Stmt::Exit { .. }
             | Stmt::Assign { .. }

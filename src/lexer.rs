@@ -84,6 +84,7 @@ pub enum TokenKind {
     Ne,
     At,
     Caret,
+    Question,
     Dot,
     Colon,
     Comma,
@@ -158,6 +159,7 @@ impl TokenKind {
             TokenKind::Ne => Some(8),
             TokenKind::At => Some(18),
             TokenKind::Caret => Some(94),
+            TokenKind::Question => None,
             TokenKind::Dot => Some(23),
             TokenKind::Colon => None,
             TokenKind::Comma => Some(26),
@@ -283,6 +285,7 @@ impl<'a> Lexer<'a> {
             }
             '@' => TokenKind::At,
             '^' => TokenKind::Caret,
+            '?' => TokenKind::Question,
             '.' => TokenKind::Dot,
             ':' => TokenKind::Colon,
             ',' => TokenKind::Comma,

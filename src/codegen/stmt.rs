@@ -234,7 +234,8 @@ impl Generator {
                     || reads_volatile(end)
                     || step.as_ref().is_some_and(reads_volatile)
             }
-            Stmt::Call { expr, .. } => reads_volatile(expr),
+            Stmt::Call { expr, .. } | Stmt::Check { expr, .. } => reads_volatile(expr),
+            Stmt::Handler { .. } => false,
             Stmt::UseVariant { .. } | Stmt::Define(_)
             | Stmt::Exit { .. }
             | Stmt::MachineBlock { .. }
@@ -454,7 +455,7 @@ impl Generator {
     fn next_y_constant_store_in_straight_line(&self, body: &[Stmt]) -> Option<u8> {
         for stmt in body {
             match stmt {
-                Stmt::Case { .. } => return None,
+                Stmt::Handler { .. } | Stmt::Check { .. } | Stmt::Case { .. } => return None,
                 Stmt::UseVariant { .. } | Stmt::Define(_) => continue,
                 Stmt::LexicalBlock { body, .. } => {
                     if let Some(value) = self.next_y_constant_store_in_straight_line(body) {

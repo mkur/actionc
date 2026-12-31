@@ -48,6 +48,16 @@ pub enum OptimizationGoal {
     Speed,
 }
 
+pub(crate) fn semantic_options(profile: CodegenProfile, backend: Backend, target: TargetId) -> SemanticOptions {
+    let mut options = if profile == CodegenProfile::Modern {
+        SemanticOptions::modern()
+    } else {
+        SemanticOptions::default()
+    }.with_target(target);
+    options.typed_error_propagation &= backend == Backend::Mir6502;
+    options
+}
+
 pub(crate) fn resolve_goal(
     goal: Option<OptimizationGoal>,
     profile: CodegenProfile,
@@ -359,12 +369,7 @@ pub(crate) fn compile_file_with_request_and_link_policy(
     let program = &loaded.root_module().program;
 
     let mut request = resolve_request(&loaded.source, loaded.root_source(), request)?;
-    let semantic_options = if request.profile == CodegenProfile::Modern {
-        SemanticOptions::modern()
-    } else {
-        SemanticOptions::default()
-    }
-    .with_target(request.target);
+    let semantic_options = semantic_options(request.profile, request.backend, request.target);
     let model =
         analyze_compilation_with_options(&loaded, semantic_options).map_err(|diagnostics| {
             CompileError::from_source_diagnostics(

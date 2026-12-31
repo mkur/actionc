@@ -17,7 +17,7 @@ pub(super) fn expr_contains_routine_call(
                     .iter()
                     .any(|arg| expr_contains_routine_call(arg, routines))
         }
-        ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
             expr_contains_routine_call(expr, routines)
         }
         ExprKind::Binary { left, right, .. } => {
@@ -80,6 +80,7 @@ fn stmt_contains_machine_block(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::Case { arms, .. } => arms.iter().any(|arm| stmt_list_contains_machine_block(&arm.body)),
         Stmt::MachineBlock { .. } | Stmt::InlineAsm { .. } => true,
+        Stmt::Handler { body, .. } => stmt_list_contains_machine_block(std::slice::from_ref(body)),
         Stmt::LexicalBlock { body, .. } => stmt_list_contains_machine_block(body),
         Stmt::If {
             branches,
@@ -100,7 +101,7 @@ fn stmt_contains_machine_block(stmt: &Stmt) -> bool {
         | Stmt::CompoundAssign { .. }
         | Stmt::Return { .. }
         | Stmt::Exit { .. }
-        | Stmt::Call { .. }
+        | Stmt::Check { .. } | Stmt::Call { .. }
         | Stmt::Unsupported { .. } | Stmt::RuntimeFault { .. } => false,
     }
 }
@@ -132,11 +133,12 @@ fn stmt_exprs_any(stmt: &Stmt, predicate: &impl Fn(&Expr) -> bool) -> bool {
             || arms.iter().any(|arm| arm.guard.as_ref().is_some_and(|guard| expr_tree_any(guard, predicate)) || stmt_list_exprs_any(&arm.body, predicate)
                 || arm.labels.iter().flatten().any(|label| expr_tree_any(&label.low, predicate)
                     || label.high.as_ref().is_some_and(|expr| expr_tree_any(expr, predicate)))),
+        Stmt::Handler { body, .. } => stmt_list_exprs_any(std::slice::from_ref(body), predicate),
         Stmt::LexicalBlock { body, .. } => stmt_list_exprs_any(body, predicate),
         Stmt::Assign { target, value, .. } | Stmt::CompoundAssign { target, value, .. } => {
             expr_tree_any(target, predicate) || expr_tree_any(value, predicate)
         }
-        Stmt::Return { value: Some(expr), .. } | Stmt::Call { expr, .. } => expr_tree_any(expr, predicate),
+        Stmt::Return { value: Some(expr), .. } | Stmt::Check { expr, .. } | Stmt::Call { expr, .. } => expr_tree_any(expr, predicate),
         Stmt::If {
             branches,
             else_body,
@@ -190,7 +192,7 @@ fn expr_tree_any(expr: &Expr, predicate: &impl Fn(&Expr) -> bool) -> bool {
     match &expr.kind {
         ExprKind::Selection(selection) => selection.expressions().into_iter().any(|expr| expr_tree_any(expr, predicate)),
         ExprKind::Prepared { statements, value } => stmt_list_exprs_any(statements, predicate) || expr_tree_any(value, predicate),
-        ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
             expr_tree_any(expr, predicate)
         }
         ExprKind::Binary { left, right, .. } => {
@@ -221,7 +223,7 @@ fn expr_references_names(expr: &Expr, names: &HashSet<String>) -> bool {
         ExprKind::Selection(selection) => selection.expressions().into_iter().any(|expr| expr_references_names(expr, names)),
         ExprKind::Prepared { statements, value } => stmt_list_exprs_any(statements, &|expr| matches!(&expr.kind, ExprKind::Name(name) if names.contains(&normalize_name(name)))) || expr_references_names(value, names),
         ExprKind::Name(name) => names.contains(&normalize_name(name)),
-        ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
             expr_references_names(expr, names)
         }
         ExprKind::Binary { left, right, .. } => {

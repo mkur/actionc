@@ -909,6 +909,15 @@ impl<'a> Parser<'a> {
         }
 
         let mut body = leading_body;
+        self.consume_statement_separators();
+        while self.is_local_use_start_at(self.pos) {
+            body.push(self.parse_statement());
+            self.consume_statement_separators();
+        }
+        while self.is_handler_start_at(self.pos) {
+            body.push(self.parse_handler());
+            self.consume_statement_separators();
+        }
         body.extend(self.parse_statement_list_until(&[]));
 
         Routine {
@@ -1173,6 +1182,31 @@ impl<'a> Parser<'a> {
         fields
     }
 
+    fn is_handler_start_at(&self, pos: usize) -> bool {
+        self.is_contextual_at(pos, "ON")
+            && self.type_ref_end_at(pos + 1).is_some_and(|end|
+                self.tokens.get(end).is_some_and(|t| t.kind == TokenKind::LParen))
+    }
+
+    fn parse_handler(&mut self) -> Stmt {
+        let start = self.bump().span.start;
+        let syntax_id = LexicalBlockSyntaxId(self.next_lexical_block_syntax_id);
+        self.next_lexical_block_syntax_id += 1;
+        let error_type = self.parse_type_ref().expect("ON type lookahead");
+        self.expect(TokenKind::LParen);
+        let name = self.expect_ident().unwrap_or_default();
+        self.expect(TokenKind::RParen);
+        let body = if self.is_statement_list_terminator(&[]) || self.is_handler_start_at(self.pos) {
+            let span = self.peek().span;
+            self.diagnostics.push(Diagnostic::new(span, "ON requires a handler statement"));
+            Stmt::Unsupported { span, note: "missing handler".into() }
+        } else {
+            self.parse_statement()
+        };
+        Stmt::Handler { syntax_id, error_type, name, body: Box::new(body),
+            span: Span::new(start, self.previous_end()) }
+    }
+
     fn parse_statement(&mut self) -> Stmt {
         let start = self.peek().span.start;
         if self.is_local_use_start_at(self.pos) {
@@ -1190,6 +1224,10 @@ impl<'a> Parser<'a> {
                 target: QualifiedName::new(declaration.path.components),
                 span: declaration.span,
             }
+        } else if self.is_handler_start_at(self.pos) {
+            self.diagnostics.push(Diagnostic::new(self.peek().span,
+                "ON belongs in the routine header after declarations and initial USE statements"));
+            self.parse_handler()
         } else if self.is_let_start_at(self.pos) {
             self.parse_let_statement()
         } else if let Some(of) = self.case_statement_of(self.pos) {
@@ -1732,9 +1770,12 @@ impl<'a> Parser<'a> {
             };
         }
 
-        Stmt::Call {
-            expr: self.build_value_from_tokens(target_tokens),
-            span: Span::new(start, self.previous_end()),
+        let expr = self.build_value_from_tokens(target_tokens);
+        let span = Span::new(start, self.previous_end());
+        if matches!(expr.kind, ExprKind::Check { .. }) {
+            Stmt::Check { expr, span }
+        } else {
+            Stmt::Call { expr, span }
         }
     }
 
@@ -2160,7 +2201,7 @@ impl<'a> Parser<'a> {
     }
 
     fn is_var_decl_start_at(&self, pos: usize) -> bool {
-        if self.is_let_start_at(pos) || self.is_local_use_start_at(pos) {
+        if self.is_handler_start_at(pos) || self.is_let_start_at(pos) || self.is_local_use_start_at(pos) {
             return false;
         }
         if self.case_statement_of(pos).is_some()
@@ -2487,7 +2528,8 @@ impl<'a> Parser<'a> {
         if !complete && matches!(self.peek().kind, TokenKind::Ident(_)) {
             return false;
         }
-        self.is_let_start_at(self.pos)
+        self.is_handler_start_at(self.pos)
+            || self.is_let_start_at(self.pos)
             || self.is_local_use_start_at(self.pos)
             || (self.is_routine_boundary() && !self.data_starts_operand(previous))
             || self.check_keyword(Keyword::Include)
@@ -3347,6 +3389,8 @@ impl<'a> ExprParser<'a> {
                     base: Box::new(expr),
                     index: Box::new(index),
                 }
+            } else if self.eat(TokenKind::Question) {
+                ExprKind::Check { expr: Box::new(expr), operator: self.tokens[self.pos - 1].span }
             } else if self.eat(TokenKind::Caret) {
                 ExprKind::Unary {
                     op: UnaryOp::Deref,
@@ -3493,7 +3537,7 @@ fn normalize_expr_spans(expr: &mut Expr, fallback: Span) {
             for child in selection.expressions_mut() { normalize_expr_spans(child, span); }
         }
         ExprKind::Prepared { .. } => unreachable!("prepared expressions are created only by classic projection"),
-        ExprKind::Unary { expr, .. } => normalize_expr_spans(expr, span),
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } => normalize_expr_spans(expr, span),
         ExprKind::Cast { expr, .. } => normalize_expr_spans(expr, span),
         ExprKind::Binary { left, right, .. } => {
             normalize_expr_spans(left, span);
@@ -3582,6 +3626,7 @@ fn token_can_end_expr(token: &Token) -> bool {
             | TokenKind::RParen
             | TokenKind::RBracket
             | TokenKind::Caret
+            | TokenKind::Question
     )
 }
 
@@ -3626,6 +3671,7 @@ fn token_text(token: &Token) -> String {
         TokenKind::Ne => "<>".to_string(),
         TokenKind::At => "@".to_string(),
         TokenKind::Caret => "^".to_string(),
+        TokenKind::Question => "?".to_string(),
         TokenKind::Dot => ".".to_string(),
         TokenKind::Colon => ":".to_string(),
         TokenKind::Comma => ",".to_string(),

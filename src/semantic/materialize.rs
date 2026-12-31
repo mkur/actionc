@@ -188,7 +188,7 @@ impl Materializer<'_> {
                 self.expr(scope, target);
                 self.expr(scope, value);
             }
-            Stmt::Call { expr, .. } => self.expr(scope, expr),
+            Stmt::Check { expr, .. } | Stmt::Call { expr, .. } => self.expr(scope, expr),
             Stmt::If {
                 branches,
                 else_body,
@@ -243,6 +243,12 @@ impl Materializer<'_> {
             Stmt::InlineAsm { program, .. } => {
                 *program = materialize_inline_asm_constants(program, scope, self.model);
             }
+            Stmt::Handler { syntax_id, body, .. } => {
+                let child = self.model.lexical_blocks.iter()
+                    .find(|b| b.parent == scope && b.syntax_id == *syntax_id)
+                    .map_or(scope, |b| b.scope);
+                self.statement(child, body);
+            }
             Stmt::UseVariant { .. } | Stmt::Define(_)
             | Stmt::Exit { .. }
             | Stmt::MachineBlock { .. }
@@ -263,7 +269,7 @@ impl Materializer<'_> {
         match &mut expr.kind {
             ExprKind::Selection(selection) => { for child in selection.expressions_mut() { self.expr(scope, child); } }
             ExprKind::Prepared { .. } => unreachable!("prepared expressions are created only by classic projection"),
-            ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => self.expr(scope, expr),
+            ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => self.expr(scope, expr),
             ExprKind::Binary { left, right, .. } => {
                 self.expr(scope, left);
                 self.expr(scope, right);

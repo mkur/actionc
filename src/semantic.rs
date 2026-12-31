@@ -459,6 +459,8 @@ pub struct StmtFlowFacts {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SemanticOptions {
+    /// Modern Atari MIR6502 typed result checks and local error handlers.
+    pub typed_error_propagation: bool,
     /// Modern integer/enum IF values, independent of CASE statement support.
     pub if_expressions: bool,
     /// Modern integer/enum CASE values; variant selectors remain staged.
@@ -486,6 +488,7 @@ pub struct SemanticOptions {
 impl SemanticOptions {
     pub const fn modern() -> Self {
         Self {
+            typed_error_propagation: true,
             if_expressions: true,
             case_expressions: true,
             let_bindings: true,
@@ -512,6 +515,7 @@ impl SemanticOptions {
 
     pub const fn with_target(mut self, target: TargetId) -> Self {
         self.target = target;
+        self.typed_error_propagation &= matches!(target, TargetId::Atari6502);
         self
     }
 }
@@ -1687,6 +1691,7 @@ impl Analyzer {
 
     fn analyze_stmt(&mut self, scope: ScopeId, stmt: &Stmt, context: ControlContext<'_>) {
         match stmt {
+            Stmt::Handler { span, .. } | Stmt::Check { span, .. } => self.reject_check(*span),
             Stmt::UseVariant { span, .. } => self.diagnostics.push(Diagnostic::new(*span,
                 if !self.options.algebraic_types.variants { "local USE ALL FROM requires modern variants" }
                 else if self.active_routine_symbol.is_none() { "local USE ALL FROM is only allowed inside routines" }
@@ -2463,6 +2468,15 @@ impl Analyzer {
         }
     }
 
+    fn reject_check(&mut self, span: Span) {
+        let message = if self.options.typed_error_propagation {
+            "typed error propagation is not supported in this position yet"
+        } else {
+            "typed error propagation requires modern Atari MIR6502"
+        };
+        self.diagnostics.push(Diagnostic::new(span, message));
+    }
+
     fn classify_subject(&mut self, scope: ScopeId, expr: &Expr) -> subject::SemSubject {
         self.classify_subject_in_context(scope, expr, false)
     }
@@ -2474,6 +2488,10 @@ impl Analyzer {
         condition: bool,
     ) -> subject::SemSubject {
         let subject = match &expr.kind {
+            ExprKind::Check { operator, .. } => {
+                self.reject_check(*operator);
+                self.subject_error(expr.span)
+            }
             ExprKind::Selection(selection) => self.classify_selection(scope, selection, expr.span),
             ExprKind::Prepared { .. } => { self.diagnostics.push(Diagnostic::new(expr.span, "compiler-only prepared expression is not source syntax")); self.subject_error(expr.span) }
             ExprKind::Missing => self.subject_error(expr.span),
@@ -6698,7 +6716,7 @@ fn stmt_flow_facts(stmt: &Stmt, loop_depth: usize, exhaustive: &dyn Fn(Span) -> 
             }
         }
         Stmt::Let { .. }
-        | Stmt::UseVariant { .. } | Stmt::Define(_)
+        | Stmt::Handler { .. } | Stmt::Check { .. } | Stmt::UseVariant { .. } | Stmt::Define(_)
         | Stmt::Assign { .. }
         | Stmt::CompoundAssign { .. }
         | Stmt::Call { .. }

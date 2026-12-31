@@ -812,6 +812,7 @@ fn rewrite_stmt_list_names(statements: &mut [Stmt], replacements: &BTreeMap<Stri
 
 fn rewrite_stmt_names(stmt: &mut Stmt, replacements: &BTreeMap<String, String>) {
     match stmt {
+        Stmt::Handler { body, .. } => rewrite_stmt_names(body, replacements),
         Stmt::Let { value, .. } => rewrite_expr_names(value, replacements),
         Stmt::Case { selector, arms, .. } => {
             rewrite_expr_names(selector, replacements);
@@ -841,7 +842,7 @@ fn rewrite_stmt_names(stmt: &mut Stmt, replacements: &BTreeMap<String, String>) 
             rewrite_expr_names(target, replacements);
             rewrite_expr_names(value, replacements);
         }
-        Stmt::Call { expr, .. } => rewrite_expr_names(expr, replacements),
+        Stmt::Check { expr, .. } | Stmt::Call { expr, .. } => rewrite_expr_names(expr, replacements),
         Stmt::MachineBlock { items, .. } => rewrite_machine_items(items, replacements),
         Stmt::InlineAsm { program, .. } => {
             rewrite_machine_items(&mut program.items, replacements);
@@ -918,7 +919,7 @@ fn rewrite_expr_names(expr: &mut Expr, replacements: &BTreeMap<String, String>) 
                 }
             }
         }
-        ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
             rewrite_expr_names(expr, replacements)
         }
         ExprKind::Binary { left, right, .. } => {
@@ -1039,6 +1040,7 @@ fn collect_stmt_list_names(
 
 fn collect_stmt_names(stmt: &Stmt, candidates: &BTreeSet<String>, output: &mut BTreeSet<String>) {
     match stmt {
+        Stmt::Handler { body, .. } => collect_stmt_names(body, candidates, output),
         Stmt::Let { value, .. } => collect_expr_names(value, candidates, output),
         Stmt::Case { selector, arms, .. } => {
             collect_expr_names(selector, candidates, output);
@@ -1068,7 +1070,7 @@ fn collect_stmt_names(stmt: &Stmt, candidates: &BTreeSet<String>, output: &mut B
             collect_expr_names(target, candidates, output);
             collect_expr_names(value, candidates, output);
         }
-        Stmt::Call { expr, .. } => collect_expr_names(expr, candidates, output),
+        Stmt::Check { expr, .. } | Stmt::Call { expr, .. } => collect_expr_names(expr, candidates, output),
         Stmt::MachineBlock { items, .. } => collect_machine_names(items, candidates, output),
         Stmt::InlineAsm { program, .. } => {
             collect_machine_names(&program.items, candidates, output)
@@ -1137,7 +1139,7 @@ fn collect_expr_names(expr: &Expr, candidates: &BTreeSet<String>, output: &mut B
                 }
             }
         }
-        ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
+        ExprKind::Check { expr, .. } | ExprKind::Unary { expr, .. } | ExprKind::Cast { expr, .. } => {
             collect_expr_names(expr, candidates, output)
         }
         ExprKind::Binary { left, right, .. } => {
