@@ -1,6 +1,7 @@
 # Implementation plan for direct Action parameter captures
 
 31 December 2026 · Private `callee-first` selector · Standalone MIR6502 `-O2`
+· [Results](benchmarks/6502-direct-capture/README.md)
 · [Starting measurements](benchmarks/6502-helper-storage/README.md)
 · [Capture audit](benchmarks/6502-branch-storage/RELEASE_GAP.md#1-capturing-arguments-that-release-can-discard)
 
