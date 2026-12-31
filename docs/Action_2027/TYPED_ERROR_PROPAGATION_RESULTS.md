@@ -8,6 +8,9 @@ on the flag API. The typed header checks add fewer than 750 cycles on
 of the original decode time. Most of that cost is present with explicit
 matches too.
 
+The [optimization design](TYPED_RESULT_OPTIMIZATION_DESIGN.md) breaks
+down the cost per byte and measures a direct buffer read on a hit.
+
 ## Matched standalone builds
 
 The [harness](../../tools/vm-runtime-tests/tests/support/typed_koala.rs)
