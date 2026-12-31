@@ -576,6 +576,7 @@ pub fn analyze_compilation_with_options(
 
 impl Analyzer {
     fn finish(mut self) -> Result<SemanticModel, Vec<Diagnostic>> {
+        self.check_routine_instances();
         if !self.diagnostics.is_empty() {
             return Err(self.diagnostics);
         }
@@ -1658,6 +1659,14 @@ impl Analyzer {
         module: Option<ModuleId>,
         routine: &Routine,
     ) {
+        let symbol = self.symbols.lookup_exact(parent_scope, &routine.name);
+        self.check_routine_body(parent_scope, module, routine, symbol);
+    }
+
+    fn check_routine_body(
+        &mut self, parent_scope: ScopeId, module: Option<ModuleId>, routine: &Routine,
+        symbol: Option<SymbolId>,
+    ) {
         if routine.inline.requested() && routine.is_external {
             self.diagnostics.push(Diagnostic::new(
                 routine.inline.span.unwrap_or(routine.span),
@@ -1672,7 +1681,6 @@ impl Analyzer {
         let routine_scope = self
             .symbols
             .add_scope(ScopeKind::Routine, Some(parent_scope));
-        let symbol = self.symbols.lookup_exact(parent_scope, &routine.name);
         self.active_routine_symbol = symbol;
         self.routine_scopes.push(RoutineScope {
             name: routine.name.clone(),
@@ -2587,6 +2595,12 @@ impl Analyzer {
                 kind: subject::SemExprKind::Literal(subject::SemLiteral::Char(*value)),
                 span: expr.span,
             }),
+            ExprKind::RoutineInstance { definition, arguments } => {
+                match self.select_explicit(scope, definition, arguments, expr.span) {
+                    Some(symbol) => self.classify_symbol_subject(symbol, expr.span),
+                    None => self.subject_error(expr.span),
+                }
+            }
             ExprKind::TypeRef(ty) => {
                 self.validate_type_ref(scope, ty, expr.span);
                 subject::SemSubject::TypeRef(subject::SemTypeRef {
@@ -4014,6 +4028,13 @@ impl Analyzer {
             return;
         };
 
+        if self.generics.routines.iter().any(|r| r.symbol == symbol_id)
+            && args.len() != signature.params.len() {
+            self.diagnostics.push(Diagnostic::new(span,
+                format!("generic call requires all {} arguments, got {}", signature.params.len(), args.len())));
+            return;
+        }
+
         if self.options.algebraic_types.aggregate_calls
             && signature.params.iter().chain(signature.return_type.iter()).any(ValueType::is_record)
             && args.len() != signature.params.len() {
@@ -4494,6 +4515,10 @@ impl Analyzer {
         let Some(symbol_id) = self.symbols.lookup_exact(scope, &routine.name) else {
             return;
         };
+        self.resolve_signature_for(scope, routine, symbol_id);
+    }
+
+    fn resolve_signature_for(&mut self, scope: ScopeId, routine: &Routine, symbol_id: SymbolId) {
         for param in &routine.params { self.prepare_type_applications(scope, &param.ty, param.span); }
         if let RoutineKind::Func { return_type } = &routine.kind {
             self.prepare_type_applications(scope, return_type, routine.span);

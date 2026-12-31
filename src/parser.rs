@@ -3292,7 +3292,20 @@ impl<'a> ExprParser<'a> {
             TokenKind::CString(value) => ExprKind::CString(value.clone()),
             TokenKind::Char(value) => ExprKind::Char(*value),
             TokenKind::Ident(name) => {
-                if generics::generic_head_end(self.tokens, start).is_some() {
+                if let Some(end) = generics::routine_head_end(self.tokens, start) {
+                    let mut head = self.tokens[start..end].to_vec();
+                    let last = head.last()?;
+                    head.push(Token { kind: TokenKind::Eof, span: Span::new(last.span.end, last.span.end), line: last.line });
+                    let mut parser = Parser::new(&head);
+                    parser.bump();
+                    let definition = parser.parse_qualified_name_tail(name.clone(), &mut Vec::new());
+                    parser.expect(TokenKind::Colon);
+                    parser.expect(TokenKind::Colon);
+                    let TypeBase::Applied { definition, arguments } = parser.parse_type_application(definition) else { return None; };
+                    self.diagnostics.extend(parser.diagnostics);
+                    self.pos = end;
+                    ExprKind::RoutineInstance { definition, arguments }
+                } else if generics::generic_head_end(self.tokens, start).is_some() {
                     let mut type_tokens = self.tokens[start..].to_vec();
                     let last = type_tokens.last().unwrap();
                     if !matches!(last.kind, TokenKind::Eof) {
@@ -3561,7 +3574,7 @@ fn normalize_expr_spans(expr: &mut Expr, fallback: Span) {
         | ExprKind::Raw
         | ExprKind::InitializerList(_)
         | ExprKind::CurrentLocation
-        | ExprKind::TypeRef(_)
+        | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
         | ExprKind::Number(_)
         | ExprKind::String(_)
             | ExprKind::CString(_)

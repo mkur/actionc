@@ -91,6 +91,10 @@ pub struct GenericTypeInstance {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GenericTypeFacts {
+    pub routines: Vec<routine_instances::RoutineInstance>,
+    pub(super) routine_keys: HashMap<InstanceKey, usize>,
+    pub(super) selected: HashMap<ExpressionSite, SymbolId>,
+    pub(super) checking: Option<usize>,
     pub(super) templates: HashMap<SymbolId, routine_instances::RoutineTemplate>,
     pub instances: Vec<GenericTypeInstance>,
     pub(super) definitions: HashMap<SymbolId, GenericDefinition>,
@@ -154,7 +158,7 @@ impl GenericTypeFacts {
     }
 }
 
-fn argument_name(ty: &ValueType) -> String {
+pub(super) fn argument_name(ty: &ValueType) -> String {
     let name = match &ty.base {
         ValueTypeBase::Fund(fund) => format!("{fund:?}").to_ascii_uppercase(),
         ValueTypeBase::Enum(identity) => identity.name.clone(),

@@ -50,7 +50,7 @@ pub(super) fn application_end(tokens: &[Token], start: usize) -> Option<usize> {
     None
 }
 
-pub(super) fn generic_head_end(tokens: &[Token], start: usize) -> Option<usize> {
+fn name_end(tokens: &[Token], start: usize) -> Option<usize> {
     if !matches!(tokens.get(start)?.kind, TokenKind::Ident(_)) {
         return None;
     }
@@ -63,7 +63,21 @@ pub(super) fn generic_head_end(tokens: &[Token], start: usize) -> Option<usize> 
     {
         end += 2;
     }
-    let end = application_end(tokens, end)?;
+    Some(end)
+}
+
+pub(super) fn routine_head_end(tokens: &[Token], start: usize) -> Option<usize> {
+    let end = name_end(tokens, start)?;
+    if !matches!(tokens.get(end)?.kind, TokenKind::Colon)
+        || !matches!(tokens.get(end + 1)?.kind, TokenKind::Colon)
+    {
+        return None;
+    }
+    application_end(tokens, end + 2)
+}
+
+pub(super) fn generic_head_end(tokens: &[Token], start: usize) -> Option<usize> {
+    let end = application_end(tokens, name_end(tokens, start)?)?;
     match tokens.get(end).map(|t| &t.kind) {
         Some(TokenKind::Dot | TokenKind::RParen | TokenKind::Keyword(Keyword::Pointer)) | None => {
             Some(end)
@@ -74,7 +88,9 @@ pub(super) fn generic_head_end(tokens: &[Token], start: usize) -> Option<usize> 
 
 impl Parser<'_> {
     pub(super) fn collect_generic_head(&mut self, tokens: &mut Vec<Token>) -> bool {
-        let Some(end) = generic_head_end(&self.tokens, self.pos) else {
+        let Some(end) = generic_head_end(&self.tokens, self.pos)
+            .or_else(|| routine_head_end(&self.tokens, self.pos))
+        else {
             return false;
         };
         while self.pos < end {

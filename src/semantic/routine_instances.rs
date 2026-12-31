@@ -6,8 +6,8 @@ use std::sync::Arc;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct RoutineTemplate {
     scope: ScopeId,
-    module: Option<ModuleId>,
-    routine: Arc<Routine>,
+    pub(super) module: Option<ModuleId>,
+    pub(super) routine: Arc<Routine>,
 }
 
 impl Analyzer {
@@ -74,6 +74,138 @@ impl Analyzer {
                     ));
                 }
             }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoutineInstance {
+    pub definition: SymbolId,
+    pub symbol: SymbolId,
+    pub arguments: Vec<BoundArgument>,
+    pub(super) scope: ScopeId,
+    request: Span,
+}
+
+impl Analyzer {
+    pub(super) fn select_explicit(
+        &mut self,
+        scope: ScopeId,
+        definition: &QualifiedName,
+        arguments: &[GenericArgument],
+        span: Span,
+    ) -> Option<SymbolId> {
+        let site = ExpressionSite::new(scope, span);
+        if let Some(&symbol) = self.generics.selected.get(&site) {
+            return Some(symbol);
+        }
+        let id = self.resolve_qualified_symbol(scope, definition, span)?;
+        let Some(template) = self.generics.templates.get(&id).cloned() else {
+            self.diagnostics.push(Diagnostic::new(
+                span,
+                "specialization requires a generic routine",
+            ));
+            return None;
+        };
+        let params = &template.routine.parameters;
+        if arguments.len() != params.len() {
+            self.diagnostics.push(Diagnostic::new(
+                span,
+                format!("generic routine expects {} generic arguments", params.len()),
+            ));
+            return None;
+        }
+        let bound = self.bind_arguments(scope, params, arguments)?;
+        let symbol = self.request_instance(id, &template, bound, span)?;
+        self.generics.selected.insert(site, symbol);
+        Some(symbol)
+    }
+
+    fn request_instance(
+        &mut self,
+        id: SymbolId,
+        template: &RoutineTemplate,
+        bound: Vec<BoundArgument>,
+        span: Span,
+    ) -> Option<SymbolId> {
+        if self.generics.checking.is_some() {
+            self.diagnostics.push(Diagnostic::new(
+                span,
+                "nested routine specialization is not supported",
+            ));
+            return None;
+        }
+        let key = generics::InstanceKey::new(id, &bound)?;
+        if let Some(&index) = self.generics.routine_keys.get(&key) {
+            return Some(self.generics.routines[index].symbol);
+        }
+        let index = self.generics.routines.len();
+        if index >= generics::MAX_GENERIC_INSTANCES {
+            self.diagnostics.push(Diagnostic::new(
+                span,
+                "generic routine instance budget exceeded (1024)",
+            ));
+            return None;
+        }
+        let scope = self
+            .symbols
+            .add_scope(ScopeKind::LexicalBlock, Some(template.scope));
+        let source = &self.symbols.symbols[id.0];
+        let display = format!(
+            "{}::<{}>",
+            source.qualified_name,
+            bound
+                .iter()
+                .map(|arg| match arg {
+                    BoundArgument::Type(t) => generics::argument_name(t),
+                    BoundArgument::Constant(c) => c.bits.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let symbol = self
+            .symbols
+            .declare_with_identity(
+                scope,
+                format!("{}__instance_{index}", source.name),
+                source.class.clone(),
+                None,
+                template.routine.span,
+                source.defining_module,
+                Visibility::Private,
+                format!("{}::instance::{index}", source.canonical_qualified_key),
+                display,
+            )
+            .expect("fresh instance scope");
+        self.install_bindings(scope, &template.routine.parameters, &bound);
+        self.generics.routine_keys.insert(key, index);
+        self.generics.routines.push(RoutineInstance {
+            definition: id,
+            symbol,
+            scope,
+            arguments: bound,
+            request: span,
+        });
+        self.resolve_signature_for(scope, &template.routine, symbol);
+        Some(symbol)
+    }
+
+    // Drain in request order. No nested analysis can overwrite a caller's
+    // handler state, lexical path or active module.
+    pub(super) fn check_routine_instances(&mut self) {
+        let mut i = 0;
+        while i < self.generics.routines.len() {
+            let instance = &self.generics.routines[i];
+            let template = self.generics.templates[&instance.definition].clone();
+            self.generics.checking = Some(i);
+            self.check_routine_body(
+                instance.scope,
+                template.module,
+                &template.routine,
+                Some(instance.symbol),
+            );
+            self.generics.checking = None;
+            i += 1;
         }
     }
 }

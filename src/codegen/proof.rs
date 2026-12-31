@@ -248,7 +248,7 @@ impl Generator {
                 ExpressionSideEffectFacts::unknown_raw()
             }
             ExprKind::CurrentLocation
-            | ExprKind::TypeRef(_)
+            | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Number(_)
             | ExprKind::String(_)
             | ExprKind::CString(_)

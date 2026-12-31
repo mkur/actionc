@@ -2771,7 +2771,14 @@ impl<'a> IrBuilder<'a> {
         program
     }
 
-    fn attach_generic_instances(&self, program: &mut SemProgram) {
+    fn attach_generic_instances(&mut self, program: &mut SemProgram) {
+        for instance in &self.model.generics.routines {
+            let template = &self.model.generics.templates[&instance.definition];
+            let symbol = self.symbol_ref_by_id(instance.symbol, template.routine.span);
+            let routine = self.lower_routine_for(instance.scope, &template.routine, symbol);
+            let index = program.modules.iter().position(|m| m.id == template.module).unwrap_or(0);
+            program.modules[index].items.push(SemItem::Routine(routine));
+        }
         for instance in self.model.generics.instances.iter().rev() {
             let layout = self.model.layout.record_for_owner(instance.owner).expect("complete concrete generic layout");
             let symbol = self.symbol_ref_by_id(instance.owner, layout.span);
@@ -3349,6 +3356,10 @@ impl<'a> IrBuilder<'a> {
             .unwrap_or_else(|| {
                 self.synthetic_symbol_ref(&routine.name, SymbolClass::Proc, routine.span)
             });
+        self.lower_routine_for(parent_scope, routine, symbol)
+    }
+
+    fn lower_routine_for(&mut self, parent_scope: ScopeId, routine: &Routine, symbol: SemSymbolRef) -> SemRoutine {
         let routine_scope = self
             .model
             .routine_scopes
@@ -3989,6 +4000,11 @@ impl<'a> IrBuilder<'a> {
             ExprKind::CString(value) => SemExprKind::Literal(SemLiteral::CString(value.clone())),
             ExprKind::Char(value) => SemExprKind::Literal(SemLiteral::Char(*value)),
             ExprKind::TypeRef(_) => SemExprKind::Raw(expr.text.clone()),
+            ExprKind::RoutineInstance { .. } => {
+                let symbol = self.direct_symbol_ref_for_expr(scope, expr)
+                    .expect("checked routine specialization");
+                self.expr_kind_for_symbol(scope, expr, symbol)
+            }
             ExprKind::Name(name) => self
                 .direct_symbol_ref_for_expr(scope, expr)
                 .map(|symbol| self.expr_kind_for_symbol(scope, expr, symbol))
@@ -4877,7 +4893,7 @@ impl<'a> IrBuilder<'a> {
             | ExprKind::Raw
             | ExprKind::InitializerList(_)
             | ExprKind::CurrentLocation
-            | ExprKind::TypeRef(_)
+            | ExprKind::RoutineInstance { .. } | ExprKind::TypeRef(_)
             | ExprKind::Number(_)
             | ExprKind::String(_)
             | ExprKind::CString(_)
@@ -5183,6 +5199,9 @@ impl<'a> IrBuilder<'a> {
     }
 
     fn direct_symbol_ref_for_expr(&self, scope: ScopeId, expr: &Expr) -> Option<SemSymbolRef> {
+        if let Some(&symbol) = self.model.generics.selected.get(&super::ExpressionSite::new(scope, expr.span)) {
+            return Some(self.symbol_ref_by_id(symbol, expr.span));
+        }
         match &expr.kind {
             ExprKind::Name(name) => self.symbol_ref(scope, name, expr.span),
             ExprKind::Field { base, field } => {

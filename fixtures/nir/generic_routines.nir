@@ -1,0 +1,31 @@
+nir program
+global first: Byte absolute $0600
+global last: Byte absolute $0603
+global wide: Card absolute $0601
+
+routine r0 Done signature=s2726028260 convention=target-public activation=classic-static entry=$07F0 params=[-] locals=[-]
+bb0:
+  fallthrough
+
+routine r1 Main signature=s2726028260 convention=target-public activation=classic-static entry=program+relocatable params=[-] locals=[-]
+bb1:
+  %t0:Byte = call Identity__instance_0(254) signature=s3492487219 convention=target-public
+  store first = %t0
+  %t1:Card = call Identity__instance_1($4567) signature=s3885558207 convention=target-public
+  store wide = %t1
+  %t2:Byte = call Identity__instance_0(9) signature=s3492487219 convention=target-public
+  store last = %t2
+  call Done() signature=s2726028260 convention=target-public
+  return
+
+routine r2 Identity__instance_0 signature=s3492487219 convention=target-public activation=classic-static entry=relocatable params=[value] locals=[-]
+  param p0 value: Scalar Byte duration=routine-static size=1 align=1
+bb2:
+  %t0:Byte = load value
+  return %t0
+
+routine r3 Identity__instance_1 signature=s3885558207 convention=target-public activation=classic-static entry=relocatable params=[value] locals=[-]
+  param p0 value: Scalar Card duration=routine-static size=2 align=1
+bb3:
+  %t0:Card = load value
+  return %t0

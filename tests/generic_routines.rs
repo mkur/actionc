@@ -51,3 +51,33 @@ fn check_unused_signatures() {
         reject(source, expected);
     }
 }
+
+#[atari_test::case]
+fn concrete_callees() {
+    let source = include_str!("../fixtures/nir/generic_routines.act").replace("\r\n", "\n");
+    for source in [source.clone(), source.replace('\n', "\r\n")] {
+        let model = analyze(&source).unwrap();
+        let routines = &model.generics.routines;
+        assert_eq!(routines.len(), 2);
+        assert_ne!(routines[0].symbol, routines[1].symbol);
+        let ast = parse(&tokenize(&source).unwrap()).unwrap();
+        let program = actionc::semantic::ir::lower_program(&ast, &model);
+        assert_eq!(
+            model.symbols.symbols[program.entry_routine.unwrap().0].name,
+            "Main"
+        );
+    }
+    reject(
+        "PROC F<T>(T a) RETURN PROC Main() F::<BYTE>() RETURN",
+        "requires all",
+    );
+    reject(
+        "PROC F<T,U>() RETURN PROC Main() F::<BYTE>() RETURN",
+        "expects 2",
+    );
+    reject(
+        "PROC F() RETURN PROC Main() F::<BYTE>() RETURN",
+        "generic routine",
+    );
+    analyze("PROC F<T>(T a) RETURN PROC Main() F :: < BYTE > (1) RETURN").unwrap();
+}

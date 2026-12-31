@@ -2120,6 +2120,7 @@ fn expr_text(kind: &ExprKind) -> String {
                 .join(" ")
         ),
         ExprKind::CurrentLocation => "*".to_string(),
+        ExprKind::RoutineInstance { .. } => unreachable!("routine instances resolve before projection"),
         ExprKind::TypeRef(ty) => type_ref_text(ty),
         ExprKind::Number(NumberLiteral { text, .. }) => text.clone(),
         ExprKind::CString(bytes) => format!("c{bytes:?}"),

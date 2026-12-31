@@ -712,6 +712,7 @@ pub enum ExprKind {
     /// semantics reject it; compiler intrinsics such as `SYS.SIZEOF` consume
     /// it only after their callee identity has been resolved.
     TypeRef(TypeRef),
+    RoutineInstance { definition: QualifiedName, arguments: Vec<GenericArgument> },
     Number(NumberLiteral),
     String(String),
     CString(Vec<u8>),
