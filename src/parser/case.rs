@@ -36,7 +36,13 @@ pub(super) fn case_of(tokens: &[Token], start: usize) -> Option<usize> {
     }
     let mut groups = 0usize;
     let mut ifs = 0usize;
+    let mut head_end = 0;
     for i in start + 1..tokens.len() {
+        if i < head_end { continue; }
+        if let Some(end) = generics::routine_head_end(tokens, i) {
+            head_end = end;
+            continue;
+        }
         let kind = &tokens[i].kind;
         match kind {
             TokenKind::Eof
@@ -78,7 +84,13 @@ pub(super) struct CaseHeader {
 /// Leave enclosing delimiters and the next routine intact on missing THEN.
 fn pattern_end(tokens: &[Token], start: usize) -> usize {
     let mut depth = 0usize;
+    let mut head_end = 0;
     for i in start + 1..tokens.len() {
+        if i < head_end { continue; }
+        if let Some(end) = generics::routine_head_end(tokens, i) {
+            head_end = end;
+            continue;
+        }
         match tokens[i].kind {
             TokenKind::Eof
             | TokenKind::Colon

@@ -19,3 +19,52 @@ fn private_state() {
         assert_eq!(&ram[..4], &[1, 1, 2, 0]);
     }
 }
+
+fn game(path: &str) {
+    use actionc::compiler::{CompileMode, CompileOptions, Runtime, compile_file};
+    use actionc_vm::{CompilerVm, ExecutionProfile, RunRequest, StopReason, VmRunner};
+    for goal in GOALS {
+        let options = CompileOptions::for_mode(CompileMode::Mir6502)
+            .with_runtime(Runtime::Standalone)
+            .with_optimization_goal(goal);
+        let image = compile_file(Path::new(path), &options).unwrap_or_else(|e| panic!("{e}"));
+        let mut vm = CompilerVm::default();
+        vm.load_bundled_altirra_os().unwrap();
+        let entry = vm
+            .load_atari_object_for_execution(
+                ExecutionProfile::StandaloneObject,
+                image.object_bytes(),
+            )
+            .unwrap()
+            .run_address
+            .unwrap();
+        let [lo, hi] = entry.to_le_bytes();
+        vm.bus_mut()
+            .ram_mut()
+            .map(0x600, &[0x20, lo, hi, 0xEA])
+            .unwrap();
+        vm.set_pc(0x600);
+        let result = VmRunner::new(vm).run(RunRequest {
+            stop_after_pc: Some(0x603),
+            max_steps: 100_000,
+            ..Default::default()
+        });
+        assert_eq!(result.stop_reason(), StopReason::PcReached { pc: 0x603 });
+        assert_eq!(result.vm.bus().cio_channel0_output(), b"16384\x9b");
+    }
+}
+#[atari_test::case]
+fn explicit_game() {
+    game("../../fixtures/runtime/generics/explicit.act");
+}
+
+#[atari_test::case]
+fn imported_record() {
+    for goal in GOALS {
+        let ram = support::execute(
+            Path::new("../../fixtures/runtime/generics/record.act"),
+            goal,
+        );
+        assert_eq!(&ram[..3], &[42, 0x34, 0x42]);
+    }
+}

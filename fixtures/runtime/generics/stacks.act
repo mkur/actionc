@@ -1,0 +1,21 @@
+MODULE STACKS
+
+PUBLIC TYPE Option<T>=VARIANT [NONE SOME [T value]]
+PUBLIC TYPE Stack<T,CONST BYTE N>=[BYTE count T ARRAY items(N)]
+
+PUBLIC PROC Clear<T,CONST BYTE N>(Stack<T,N> POINTER s)
+  s^.count=0
+RETURN
+
+PUBLIC BYTE FUNC Push<T,CONST BYTE N>(Stack<T,N> POINTER s T item)
+  IF s^.count>=N THEN RETURN(0) FI
+  s^.items(s^.count)=item
+  s^.count==+1
+RETURN(1)
+
+PUBLIC Option<T> FUNC Pop<T,CONST BYTE N>(Stack<T,N> POINTER s)
+  IF s^.count=0 THEN RETURN(Option<T>.NONE) FI
+  s^.count==-1
+RETURN(Option<T>.SOME(s^.items(s^.count)))
+
+ENDMODULE

@@ -128,3 +128,58 @@ fn finite_routine_expansion() {
         }
     }
 }
+
+fn modules(main: &str, lib: &str) -> Result<SemanticModel, String> {
+    use actionc::includes::{ModuleLoadOptions, load_compilation};
+    use std::{
+        fs,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "actionc-routines-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir_all(&path).unwrap();
+    fs::write(path.join("main.act"), main).unwrap();
+    fs::write(path.join("stacks.act"), lib).unwrap();
+    let loaded = load_compilation(path.join("main.act"), &ModuleLoadOptions::default());
+    fs::remove_dir_all(path).unwrap();
+    let loaded = loaded.map_err(|e| format!("{e:?}"))?;
+    let model =
+        actionc::semantic::analyze_compilation_with_options(&loaded, SemanticOptions::modern())
+            .map_err(|e| format!("{e:?}"))?;
+    let semir = actionc::semantic::ir::lower_compilation(&loaded, &model);
+    let nir = actionc::nir::lower_program(&semir);
+    actionc::nir::verify_program(&nir).unwrap();
+    actionc::nir::optimize_program(&nir).unwrap();
+    Ok(model)
+}
+
+#[atari_test::case]
+fn module_instances() {
+    let stacks = include_str!("../fixtures/runtime/generics/stacks.act").replace("\r\n", "\n");
+    let explicit = include_str!("../fixtures/runtime/generics/explicit.act").replace("\r\n", "\n");
+    for sep in ["\n", "\r\n"] {
+        let model = modules(&explicit.replace('\n', sep), &stacks.replace('\n', sep)).unwrap();
+        assert_eq!(model.generics.checked_bodies, 5);
+    }
+    assert!(
+        modules(
+            &explicit.replace("Clear::<BYTE,16>", "Clear::<CARD,8>"),
+            &stacks
+        )
+        .is_err()
+    );
+    let library = "MODULE STACKS BYTE FUNC Local(BYTE x) RETURN(x) PUBLIC BYTE FUNC Get<T>(BYTE x) RETURN(Local(x)) PROC Uncalled() Get::<CARD>(3) RETURN ENDMODULE";
+    let main = "MODULE App USE STACKS AS A USE STACKS AS B PROC Local() RETURN PROC Main() A.Get::<BYTE>(1) B.Get::<BYTE>(2) RETURN ENDMODULE";
+    assert_eq!(modules(main, library).unwrap().generics.checked_bodies, 2);
+    let mutual = "MODULE STACKS PUBLIC PROC F<CONST BYTE N>() G::<N>() RETURN PROC G<CONST BYTE N>() F::<(N+1)>() RETURN ENDMODULE";
+    let e = modules(
+        "MODULE App USE STACKS AS S PROC Main() S.F::<1>() RETURN ENDMODULE",
+        mutual,
+    )
+    .unwrap_err();
+    assert!(e.contains("changes generic arguments"), "{e}");
+}

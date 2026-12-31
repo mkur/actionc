@@ -1,0 +1,19 @@
+MODULE GAME
+USE STACKS AS S
+USE SYS
+
+CONST BYTE DEPTH=16
+S.Stack<BYTE,DEPTH> keys
+S.Stack<CARD,8> addresses
+
+PROC Main()
+  S.Clear::<BYTE,16>(@keys)
+  S.Clear::<CARD,8>(@addresses)
+  IF S.Push::<BYTE,16>(@keys,27)=0 THEN RETURN FI
+  IF S.Push::<CARD,8>(@addresses,$4000)=0 THEN RETURN FI
+  CASE S.Pop::<CARD,8>(@addresses) OF
+    WHEN S.Option<CARD>.SOME(addr) THEN SYS.PrintCE(addr)
+    WHEN S.Option<CARD>.NONE THEN SYS.PrintE("EMPTY")
+  ESAC
+RETURN
+ENDMODULE
