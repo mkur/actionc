@@ -1,10 +1,15 @@
 """Lossless 6502 player generator for the 8160-tick stereo Spaceship 505 conversion."""
 from pathlib import Path
 import struct
+import sys
 import zlib
 
 BASE = 0x9C00
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "tools/pokey-stream"))
+from pack import pack
+
+
 def word(x):
     return struct.pack('<H', x)
 
@@ -30,22 +35,8 @@ def assemble(raw):
             address(dest, add)
         else:
             emit(*word(dest))
-    # Each stream = 85 positions of 8 steps, each step = 12 ticks.
-    # Split the register columns into two groups to keep note IDs in one byte.
-    notes = [{}, {}]
-    patterns = {}
-    orders = []
-    for c in range(11):
-        col = raw[c::11]
-        bank = notes[c//6]
-        ids = []
-        for j in range(0, len(col), 12):
-            ids.append(bank.setdefault(col[j:j+12], len(bank)))
-        order = []
-        for j in range(0, len(ids), 8):
-            seq = bytes(ids[j:j+8])
-            order.append(patterns.setdefault(seq, len(patterns)))
-        orders.append(order)
+    song = pack(raw)
+    notes, patterns, orders = song.banks, song.patterns, song.orders
 
     op(0x4c,'init')
     op(0x4c,'tick')
@@ -103,7 +94,7 @@ def assemble(raw):
     op(0x8c,'phase')
     emit(0x60,0xa0,0)
     op(0x8c,'phase')
-    for name,n in [('step',8),('pos',85)]:
+    for name,n in [('step',8),('pos',song.positions)]:
         op(0xee,name)
         op(0xad,name)
         emit(0xc9,n,0xf0,1,0x60)
