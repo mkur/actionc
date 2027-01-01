@@ -556,6 +556,7 @@ crowding the active reference set.
 - [Direct calls for known callbacks](Action_2027/KNOWN_CALLBACK_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
   - [Dispatch and capture audit](Action_2027/KNOWN_CALLBACK_AUDIT.md)
   - [Standalone results](Action_2027/KNOWN_CALLBACK_RESULTS.md)
+  - [Removing unused callback arguments](Action_2027/KNOWN_CALLBACK_FRAME_RESULTS.md)
 - [Untagged unions](Action_2027/UNIONS_IMPLEMENTATION_PLAN.md) - accepted plan for
   overlapping typed storage views; public support remains gated during delivery.
 - [resident_library.md](resident_library.md) - resident library notes.

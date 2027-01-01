@@ -167,10 +167,8 @@ release image sizes matched the corresponding VM measurements.
 
 ## Remaining cost
 
-The strongest next candidate is the unused callback argument in a
-closed receiver. At `-O2` MapError now has only three more user code
-bytes than the direct control, yet its XEX is 51 bytes larger and the
-failure path still costs 169 extra cycles. Its six-byte frame still
-uses SArgs. Measure an internal four-byte call frame against the current
-six-byte version before changing parameter passing. Preserve the public
-ABI and keep dynamic callers on the original path.
+At this revision `-O2` MapError had only three more user code bytes
+than the direct control, yet its XEX was 51 bytes larger and the
+failure path cost 169 extra cycles. Its six-byte frame still used
+SArgs. The [follow-up measurements](KNOWN_CALLBACK_FRAME_RESULTS.md)
+show how much of that gap came from passing the unused callback.
