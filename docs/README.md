@@ -230,6 +230,8 @@ crowding the active reference set.
   - [Standalone measurements and traces](benchmarks/6502-inline-profitability/README.md)
     for branch alignment, shared tests, register transfers and path savings
     in `Walk`, `TryClimb` and `Jump`.
+  - [Reject unprofitable inlining trials earlier](MIR6502_EARLY_INLINE_REJECTION_IMPLEMENTATION_PLAN.md)
+    covers prediction accuracy and the cost of rejected standalone `-Os` trials.
 - [MIR6502 generalized code outlining and tail merging](MIR6502_GENERALIZED_OUTLINING_DESIGN.md)
   - [implemented size savings](benchmarks/6502-generalized-outlining/README.md)
     from sharing common endings and instruction sequences under `-Os` with
