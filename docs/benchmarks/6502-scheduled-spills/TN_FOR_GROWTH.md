@@ -12,6 +12,10 @@ keeping all 15 captures. I would start with the three string length reads,
 then change comparison order only where the loop body can afford to lose
 the counter in the accumulator.
 
+The [FOR optimization plan](../../FOR_LOOP_OPTIMIZATION_IMPLEMENTATION_PLAN.md)
+also examines when the compiler can omit a wrap guard or reuse the
+original storage for a saved limit.
+
 ## Byte accounting
 
 I compiled the same [TN](../../../samples/tn/modern/TN.ACT) and
