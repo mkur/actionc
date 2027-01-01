@@ -42,6 +42,7 @@ impl Materializer<'_> {
     fn item(&mut self, global_scope: ScopeId, item: &Item) -> Option<Item> {
         let mut item = item.clone();
         match &mut item {
+            Item::Generator(_) => return None,
             Item::Set(set) => {
                 self.expr(global_scope, &mut set.address);
                 self.expr(global_scope, &mut set.value);
@@ -135,6 +136,11 @@ impl Materializer<'_> {
                 self.expr(scope, size);
             }
             for dimension in &mut entry.dimensions { self.expr(scope, dimension); }
+            if let Some(id) = self.model.symbols.lookup_exact(scope, &entry.name)
+                && let Some(expanded) = self.model.expanded_initializers.get(&id)
+            {
+                entry.initializer = Some(expanded.clone());
+            }
             if let Some(initializer) = &mut entry.initializer {
                 self.expr(scope, initializer);
             }

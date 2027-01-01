@@ -262,6 +262,9 @@ impl<'a> Parser<'a> {
                 let mut decl = self.parse_const_decl();
                 decl.visibility = visibility;
                 items.push(Item::Declaration(Decl::Const(decl)));
+            } else if self.is_generator_start() {
+                self.reject_external_on_non_routine(external_span, "a generator");
+                items.push(self.parse_generator(visibility, &mut pending_annotations));
             } else if self.is_var_decl_start() {
                 pending_annotations.clear();
                 self.reject_external_on_non_routine(external_span, "a variable declaration");
@@ -545,6 +548,8 @@ impl<'a> Parser<'a> {
                         "INLINE must precede PROC or a typed FUNC declaration",
                     ));
                 }
+            } else if self.is_generator_start() {
+                items.push(self.parse_generator(Visibility::Private, &mut pending_annotations));
             } else if self.is_var_decl_start() {
                 pending_annotations.clear();
                 items.push(Item::Declaration(Decl::Var(self.parse_var_decl())));
@@ -843,6 +848,49 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn is_generator_start(&self) -> bool {
+        self.is_fund_type_start_at(self.pos)
+            && self.is_contextual_at(self.pos + 1, "GENERATOR")
+            && matches!(self.tokens.get(self.pos + 2).map(|t| &t.kind), Some(TokenKind::Ident(_)))
+            && matches!(self.tokens.get(self.pos + 3).map(|t| &t.kind), Some(TokenKind::LParen))
+    }
+
+    // In a local declaration section, `BYTE generator PrintE()` already
+    // means a scalar declaration followed by a call. A typed parameter
+    // starts a new generator. After the routine body even () is unambiguous.
+    fn generator_is_local_before_call(&self) -> bool {
+        let first = self.pos + 4;
+        self.is_generator_start() && (!self.is_var_decl_start_at(first)
+            || (self.is_fund_type_start_at(first)
+                && self.tokens.get(first + 1).is_some_and(|t| t.kind == TokenKind::LParen)))
+    }
+
+    fn parse_generator(&mut self, visibility: Visibility, annotations: &mut Vec<ActioncAnnotation>) -> Item {
+        let start = self.peek().span.start;
+        if !annotations.is_empty() {
+            self.diagnostics.push(Diagnostic::new(self.peek().span, "routine annotations cannot qualify a GENERATOR"));
+            annotations.clear();
+        }
+        let result = self.parse_fund_type().expect("generator result type");
+        self.bump(); // contextual GENERATOR
+        let name = self.expect_ident().unwrap_or_default();
+        let params = self.parse_param_list();
+        let mut locals = Vec::new();
+        while self.is_decl_start() && (!self.is_routine_boundary() || self.generator_is_local_before_call()) {
+            locals.push(self.parse_decl());
+        }
+        // Keep YIELD as structured call syntax until the generator body is
+        // bound, so an ordinary routine named Yield remains legal elsewhere.
+        let body = self.parse_statement_list_until(&[]);
+        if !matches!(body.last(), Some(Stmt::Return { .. })) {
+            self.diagnostics.push(Diagnostic::new(self.peek().span, "GENERATOR must end with RETURN"));
+        }
+        Item::Generator(Generator {
+            visibility, result, name, params, locals, body,
+            span: Span::new(start, self.previous_end()),
+        })
+    }
+
     fn parse_routine(&mut self, annotations: Vec<ActioncAnnotation>, is_external: bool) -> Routine {
         let start = self.peek().span.start;
         let kind = if self.eat_keyword(Keyword::Proc) {
@@ -896,7 +944,9 @@ impl<'a> Parser<'a> {
         }
         let mut locals = Vec::new();
         let mut leading_body = Vec::new();
-        while !self.is_routine_boundary() {
+        while !self.is_routine_boundary()
+            || (system_address.is_none() && self.generator_is_local_before_call())
+        {
             if self.check_keyword(Keyword::Define) {
                 leading_body.push(Stmt::Define(self.parse_define()));
             } else if self.current_token_is_define_directive_invocation() {
@@ -2472,7 +2522,8 @@ impl<'a> Parser<'a> {
     }
 
     fn is_routine_boundary(&self) -> bool {
-        self.is_data_decl_at(self.pos)
+        self.is_generator_start()
+            || self.is_data_decl_at(self.pos)
             || self.check_keyword(Keyword::Module)
             || self.is_inline_declaration_start_at(self.pos)
             || (self.in_named_module
@@ -3148,9 +3199,21 @@ fn initializer_list_expr(tokens: Vec<Token>, span: Span) -> Expr {
                     target_components.push(component.clone());
                     index += 2;
                 }
-                InitializerElementKind::Constant {
-                    target: QualifiedName::new(target_components),
-                    negative,
+                let target = QualifiedName::new(target_components);
+                if index < body.len() && body[index].kind == TokenKind::LParen {
+                    // The qualified head is already parsed. Consume just the argument
+                    // list so that the next item stays outside this expression.
+                    let mut parser = ExprParser::new(&body[index + 1..]);
+                    let args = parser.parse_call_arguments();
+                    index += 1 + parser.pos;
+                    match args {
+                        Some(args) if matches!(body[start].kind, TokenKind::Ident(_))
+                            && parser.diagnostics.is_empty() =>
+                            InitializerElementKind::Invocation { target, args },
+                        _ => InitializerElementKind::Invalid,
+                    }
+                } else {
+                    InitializerElementKind::Constant { target, negative }
                 }
             }
             TokenKind::Lt | TokenKind::Gt | TokenKind::At if !negative => {
@@ -3277,6 +3340,18 @@ impl<'a> ExprParser<'a> {
         Some(left)
     }
 
+    // The opening parenthesis belongs to the caller.
+    fn parse_call_arguments(&mut self) -> Option<Vec<Expr>> {
+        let mut args = Vec::new();
+        while !self.at_end() && !self.check(TokenKind::RParen) {
+            args.push(self.parse_expr(0)?);
+            if !self.eat(TokenKind::Comma) {
+                break;
+            }
+        }
+        self.eat(TokenKind::RParen).then_some(args)
+    }
+
     fn parse_prefix(&mut self) -> Option<Expr> {
         if selection::starts_selection(self.tokens, self.pos) {
             return self.parse_selection();
@@ -3349,17 +3424,7 @@ impl<'a> ExprParser<'a> {
 
         loop {
             let kind = if self.eat(TokenKind::LParen) {
-                let mut args = Vec::new();
-                while !self.at_end() && !self.check(TokenKind::RParen) {
-                    let arg = self.parse_expr(0)?;
-                    args.push(arg);
-                    if !self.eat(TokenKind::Comma) {
-                        break;
-                    }
-                }
-                if !self.eat(TokenKind::RParen) {
-                    return None;
-                }
+                let mut args = self.parse_call_arguments()?;
                 if let ExprKind::TypeRef(ty) = &expr.kind
                     && ty.pointer
                 {

@@ -174,6 +174,7 @@ pub enum Item {
     Set(SetDirective),
     Declaration(Decl),
     Routine(Routine),
+    Generator(Generator),
     Statement(Stmt),
     Unsupported { span: Span, note: String },
 }
@@ -353,6 +354,17 @@ pub enum TypeBase {
 pub enum VarStorage {
     Plain,
     Array,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Generator {
+    pub visibility: Visibility,
+    pub result: FundType,
+    pub name: String,
+    pub params: Vec<VarDecl>,
+    pub locals: Vec<Decl>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -590,6 +602,31 @@ pub enum Stmt {
     },
 }
 
+pub(crate) fn stmt_span(stmt: &Stmt) -> Span {
+    match stmt {
+        Stmt::Check { span, .. } | Stmt::Handler { span, .. } | Stmt::UseVariant { span, .. } | Stmt::Let { span, .. } => *span,
+        Stmt::Case { span, .. } => *span,
+        Stmt::LexicalBlock { span, .. } => *span,
+        Stmt::Define(define) => define
+            .entries
+            .first()
+            .map(|entry| entry.span)
+            .unwrap_or_else(|| Span::new(0, 0)),
+        Stmt::Return { span, .. }
+        | Stmt::Exit { span }
+        | Stmt::Assign { span, .. }
+        | Stmt::CompoundAssign { span, .. }
+        | Stmt::Call { span, .. }
+        | Stmt::MachineBlock { span, .. }
+        | Stmt::InlineAsm { span, .. }
+        | Stmt::If { span, .. }
+        | Stmt::While { span, .. }
+        | Stmt::DoUntil { span, .. }
+        | Stmt::For { span, .. }
+        | Stmt::Unsupported { span, .. } | Stmt::RuntimeFault { span, .. } => *span,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IfBranch {
     pub condition: Expr,
@@ -785,6 +822,10 @@ pub struct InitializerElement {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InitializerElementKind {
+    Invocation {
+        target: QualifiedName,
+        args: Vec<Expr>,
+    },
     Literal {
         value: InitializerLiteral,
         negative: bool,

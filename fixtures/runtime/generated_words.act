@@ -1,0 +1,19 @@
+CARD GENERATOR Words(CARD start)
+  YIELD(start)
+  YIELD(start+1)
+RETURN
+
+BYTE GENERATOR Indices()
+  YIELD(1)
+  YIELD(0)
+RETURN
+
+CARD ARRAY values(2)=[Words($12FF)]
+BYTE ARRAY order(2)=[Indices()]
+BYTE index
+CARD result,changed
+PROC Main()
+  result=values(order(index))
+  values(index)=$ABCD
+  changed=values(index)
+RETURN

@@ -57,6 +57,7 @@ pub use types::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SemanticModel {
+    expanded_initializers: HashMap<SymbolId, Expr>,
     data_initializers: HashMap<SymbolId, ir::SemDataInitializer>,
     pub enums: EnumFacts,
     pub variants: VariantFacts,
@@ -373,6 +374,7 @@ pub struct ScopeId(pub usize);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SymbolClass {
+    Generator,
     Data,
     BuiltinProc,
     BuiltinFunc,
@@ -460,6 +462,7 @@ pub struct StmtFlowFacts {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SemanticOptions {
+    pub compile_time_generators: bool,
     /// Modern Atari MIR6502 typed result checks and local error handlers.
     pub typed_error_propagation: bool,
     /// Modern integer/enum IF values, independent of CASE statement support.
@@ -489,6 +492,7 @@ pub struct SemanticOptions {
 impl SemanticOptions {
     pub const fn modern() -> Self {
         Self {
+            compile_time_generators: true,
             typed_error_propagation: true,
             if_expressions: true,
             case_expressions: true,
@@ -655,6 +659,7 @@ impl Analyzer {
             return Err(self.diagnostics);
         }
         Ok(SemanticModel {
+            expanded_initializers: self.expanded_initializers,
             data_initializers: self.data_initializers,
             enums: self.enums,
             variants: self.variants,
@@ -691,6 +696,8 @@ impl Analyzer {
 }
 
 struct Analyzer {
+    generators: HashMap<SymbolId, ir::generators::Body>,
+    expanded_initializers: HashMap<SymbolId, Expr>,
     handler_flow: Option<propagation::HandlerFlow>,
     in_layout_query: bool,
     data_initializers: HashMap<SymbolId, ir::SemDataInitializer>,
@@ -783,6 +790,8 @@ impl Analyzer {
 
         Self {
             options,
+            generators: HashMap::new(),
+            expanded_initializers: HashMap::new(),
             data_initializers: HashMap::new(),
             enums: EnumFacts::default(),
             handler_flow: None,
@@ -1181,6 +1190,10 @@ impl Analyzer {
                     Item::Declaration(decl) => {
                         self.collect_named_declaration(module_id, scope, decl)
                     }
+                    Item::Generator(generator) => {
+                        self.declare_module_symbol(module_id, scope, generator.name.clone(),
+                            SymbolClass::Generator, None, generator.visibility, generator.span);
+                    }
                     Item::Routine(routine) => {
                         let class = match &routine.kind {
                             RoutineKind::Proc => SymbolClass::Proc,
@@ -1471,6 +1484,13 @@ impl Analyzer {
             }
         }
         self.resolve_named_layout_declarations(scope, program);
+        // Named modules expose all their generator identities before arrays
+        // are checked. Imported bodies are ready in dependency order.
+        for item in program.modules.iter().flat_map(|m| &m.items) {
+            if let Item::Generator(generator) = item {
+                self.bind_generator(scope, generator);
+            }
+        }
         for region in &program.modules {
             for item in &region.items {
                 if let Item::Declaration(Decl::Var(declaration)) = item {
@@ -1571,6 +1591,11 @@ impl Analyzer {
                 Item::Data(_) => {},
                 Item::Define(define) => self.analyze_define(self.global_scope, define),
                 Item::Declaration(decl) => self.analyze_decl(self.global_scope, decl, false),
+                Item::Generator(generator) => {
+                    if self.declare(self.global_scope, generator.name.clone(), SymbolClass::Generator, None, generator.span).is_some() {
+                        self.bind_generator(self.global_scope, generator);
+                    }
+                }
                 Item::Routine(routine) => {
                     self.declare_routine(self.global_scope, routine);
                     self.analyze_routine_body(self.global_scope, None, routine);
@@ -3374,6 +3399,11 @@ impl Analyzer {
         let symbol = &self.symbols.symbols[symbol_id.0];
 
         match symbol.class {
+            SymbolClass::Generator => {
+                self.diagnostics.push(Diagnostic::new(span,
+                    "a GENERATOR can only be invoked in a bracketed array initializer"));
+                self.subject_error(span)
+            }
             SymbolClass::Data => {
                 self.diagnostics.push(Diagnostic::new(span, "DATA labels require @label; they are not values or callable routines"));
                 self.subject_error(span)
@@ -3701,6 +3731,12 @@ impl Analyzer {
             return;
         };
 
+        if let ExprKind::Name(name) = &callee.kind
+            && name.eq_ignore_ascii_case("YIELD") && self.lookup_symbol(scope, name).is_none()
+        {
+            self.diagnostics.push(Diagnostic::new(span, "YIELD requires a GENERATOR body"));
+            return;
+        }
         self.validate_call(scope, callee, args, span);
     }
 
@@ -5060,6 +5096,13 @@ impl Analyzer {
         // A legal local such as `Holder holder` may now shadow that type name.
         match &initializer.kind {
             ExprKind::InitializerList(elements) => {
+                let expansion = if elements.iter().any(|e| matches!(e.kind, InitializerElementKind::Invocation { .. })) {
+                    let Some(result) = self.expand_generator_list(scope, decl, entry, initializer.span, elements) else {
+                        return;
+                    };
+                    Some(result)
+                } else { None };
+                let elements = expansion.as_ref().map_or(elements, |(_, values)| values);
                 let aggregate_leaves = element_type
                     .is_record()
                     .then(|| self.static_initializer_leaf_types(&element_type))
@@ -5287,7 +5330,7 @@ impl Analyzer {
                                 ));
                             }
                         }
-                        InitializerElementKind::Invalid => {
+                        InitializerElementKind::Invocation { .. } | InitializerElementKind::Invalid => {
                             self.diagnostics.push(Diagnostic::new(
                                 element.span,
                                 format!(
@@ -5297,6 +5340,13 @@ impl Analyzer {
                             ));
                         }
                     }
+                }
+                if let Some((symbol, values)) = expansion {
+                    self.expanded_initializers.insert(symbol, Expr {
+                        kind: ExprKind::InitializerList(values),
+                        span: initializer.span,
+                        text: initializer.text.clone(),
+                    });
                 }
             }
             ExprKind::CString(bytes) if decl.storage == VarStorage::Array => {
@@ -6336,6 +6386,17 @@ impl Analyzer {
 }
 
 fn evaluate_const_expr_for_layout(expr: &subject::SemExpr, layout: TargetLayout) -> Result<ConstValue, String> {
+    evaluate_integer_expr(expr, layout, &mut |_| Ok(None))
+}
+
+/// Share conversions, signed comparisons, wrapping and fault behavior with
+/// CONST. A generator can charge each visit and supply a typed local load.
+fn evaluate_integer_expr(
+    expr: &subject::SemExpr,
+    layout: TargetLayout,
+    visit: &mut impl FnMut(&subject::SemExpr) -> Result<Option<ConstValue>, String>,
+) -> Result<ConstValue, String> {
+    if let Some(value) = visit(expr)? { return Ok(value); }
     let scalar = expr
         .ty
         .representation_scalar()
@@ -6357,9 +6418,9 @@ fn evaluate_const_expr_for_layout(expr: &subject::SemExpr, layout: TargetLayout)
         subject::SemExprKind::Literal(subject::SemLiteral::String(_) | subject::SemLiteral::CString(_)) => {
             return Err("strings are not supported in CONST expressions".to_string());
         }
-        subject::SemExprKind::Cast { expr: inner, .. } => evaluate_const_expr_for_layout(inner, layout)?.cast_for_layout(scalar, layout).bits,
+        subject::SemExprKind::Cast { expr: inner, .. } => evaluate_integer_expr(inner, layout, visit)?.cast_for_layout(scalar, layout).bits,
         subject::SemExprKind::Unary { op, expr: inner } => {
-            let value = evaluate_const_expr_for_layout(inner, layout)?.cast_for_layout(scalar, layout).bits;
+            let value = evaluate_integer_expr(inner, layout, visit)?.cast_for_layout(scalar, layout).bits;
             match op {
                 UnaryOp::Plus => value,
                 UnaryOp::Neg => 0u64.wrapping_sub(value),
@@ -6372,8 +6433,8 @@ fn evaluate_const_expr_for_layout(expr: &subject::SemExpr, layout: TargetLayout)
             }
         }
         subject::SemExprKind::Binary { op, left, right } => {
-            let left_value = evaluate_const_expr_for_layout(left, layout)?;
-            let right_value = evaluate_const_expr_for_layout(right, layout)?;
+            let left_value = evaluate_integer_expr(left, layout, visit)?;
+            let right_value = evaluate_integer_expr(right, layout, visit)?;
             let domain = if is_condition_op(*op) {
                 ScalarType::promote_binary(left_value.ty, right_value.ty)
             } else { scalar };
@@ -7225,6 +7286,29 @@ mod tests {
                 .iter()
                 .any(|diagnostic| diagnostic.message.contains("undefined symbol `Visible`"))
         );
+    }
+
+    #[test]
+    fn named_generators_resolve_public_calls_and_use_the_defining_scope() {
+        let library = "MODULE LIB.TABLES\nCONST BYTE Bias=7\n\
+            PUBLIC BYTE GENERATOR Item(BYTE x) YIELD(x+Bias) RETURN\n\
+            BYTE GENERATOR Hidden() RETURN\nENDMODULE\n";
+        let sources = |main| load_named_sources(&[("project/main.act", main), ("project/lib/tables.act", library)]);
+        let compilation = sources("MODULE APP\nUSE LIB.TABLES\nCONST BYTE Bias=2\n\
+            BYTE ARRAY values(2)=[Tables.Item(Bias) Later()]\n\
+            BYTE GENERATOR Later() YIELD(Bias) RETURN\nPROC Main() RETURN\nENDMODULE\n");
+        let model = analyze_compilation_with_options(&compilation, SemanticOptions::modern()).unwrap();
+        let semir = ir::lower_compilation(&compilation, &model);
+        let nir = crate::nir::lower_program(&semir);
+        crate::nir::verify_program(&nir).unwrap();
+        assert_eq!(nir.routines.len(), 1);
+        let Some(crate::nir::NirGlobalInit::Bytes { image, .. }) = &nir.globals[0].init else {
+            panic!("expected a byte array");
+        };
+        assert_eq!(image.bytes, [9, 2]);
+        let private = sources("MODULE APP\nUSE LIB.TABLES\nBYTE ARRAY values(1)=[Tables.Hidden() 1]\nENDMODULE\n");
+        let errors = analyze_compilation_with_options(&private, SemanticOptions::modern()).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("private")), "{errors:?}");
     }
 
     #[test]

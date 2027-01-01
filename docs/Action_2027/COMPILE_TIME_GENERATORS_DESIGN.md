@@ -1,10 +1,11 @@
 # Compile-time generators for Action!
 
-**Proposed language extension.** A typed `GENERATOR` produces a sequence.
+**Partially implemented in the modern profile.** A typed `GENERATOR` produces a sequence.
 Each `YIELD` contributes one value. The first consumer is a bracketed array
-initializer, which runs the generator during compilation. The examples below
-show proposed syntax. Today's compiler can already emit the equivalent
-literal tables and patch symbolic addresses.
+initializer, which runs the generator during compilation. The
+[writable display list](../../fixtures/runtime/compile_time_generators.act)
+works today. The examples below also show proposed `CONST` arrays, `AT`
+placement and integer trigonometry.
 
 The [implementation plan](COMPILE_TIME_GENERATORS_IMPLEMENTATION_PLAN.md)
 gives the delivery order, compiler changes and acceptance tests.
@@ -215,7 +216,8 @@ scalar          := BYTE | CHAR | CARD | INT
 - Require the final **element count** to equal the explicit bound for
   lists containing generator calls, `CONST` arrays and initialized `AT`
   arrays. Count all items, including relocations. Stop at the first excess
-  element. Report a short result at the closing bracket. Existing ordinary
+  element. Report a short result at the closing bracket. The implementation
+  supports generated arrays occupying 1–65,535 bytes. Existing ordinary
   initializer rules remain unchanged.
 
 ### What may execute during compilation
@@ -239,9 +241,9 @@ Bound the work of **each complete initializer**, including invocations that
 never yield. Charge statement execution, expression evaluation and every
 loop test or backedge against a deterministic limit. The limit must be
 independent of host speed, optimization level and target instruction count.
-The numerical limit is an open policy choice. On failure discard the
-partial image. Point to the offending statement and the call site, with
-the array name and next zero-based output index.
+The current limit is 1,000,000 units, with one unit per operation above.
+On failure discard the partial image. Point to the offending statement
+and the call site, with the array name and next zero-based output index.
 
 For example, `BYTE ARRAY short(31)=[SineWave(8,4)]` fails on the 32nd
 yield. A useful diagnostic is `SineWave would write short[31] beyond the

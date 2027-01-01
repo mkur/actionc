@@ -1603,31 +1603,6 @@ fn normalize_name(name: &str) -> String {
     name.to_ascii_uppercase()
 }
 
-fn stmt_span(stmt: &Stmt) -> Span {
-    match stmt {
-        Stmt::Check { span, .. } | Stmt::Handler { span, .. } | Stmt::UseVariant { span, .. } | Stmt::Let { span, .. } => *span,
-        Stmt::Case { span, .. } => *span,
-        Stmt::LexicalBlock { span, .. } => *span,
-        Stmt::Define(define) => define
-            .entries
-            .first()
-            .map(|entry| entry.span)
-            .unwrap_or_else(|| Span::new(0, 0)),
-        Stmt::Return { span, .. }
-        | Stmt::Exit { span }
-        | Stmt::Assign { span, .. }
-        | Stmt::CompoundAssign { span, .. }
-        | Stmt::Call { span, .. }
-        | Stmt::MachineBlock { span, .. }
-        | Stmt::InlineAsm { span, .. }
-        | Stmt::If { span, .. }
-        | Stmt::While { span, .. }
-        | Stmt::DoUntil { span, .. }
-        | Stmt::For { span, .. }
-        | Stmt::Unsupported { span, .. } | Stmt::RuntimeFault { span, .. } => *span,
-    }
-}
-
 fn stmt_source_range_kind(stmt: &Stmt) -> CodegenSourceRangeKind {
     match stmt {
         Stmt::MachineBlock { items, .. }
