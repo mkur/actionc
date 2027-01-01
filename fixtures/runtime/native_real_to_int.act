@@ -1,16 +1,24 @@
-; Dynamic signed REAL-to-INT conversion.  The copies after both conversions
-; make the complete packed source values, including their exponent/sign bytes,
-; observable to the VM oracle.
+; Convert signed REALs in assignments and call arguments. Copy the sources
+; afterward so the VM can check all six bytes, including the sign and exponent.
 REAL positive=$0600, negative=$0606
 INT positive_result=$060C, negative_result=$060E
 REAL positive_after=$0610, negative_after=$0616
 BYTE done=$061C
+BYTE tag_result=$061D
+INT first_result=$061E, second_result=$0620
+
+PROC Capture(BYTE tag INT first,second)
+  tag_result=tag
+  first_result=first
+  second_result=second
+RETURN
 
 PROC Main()
   positive=123.5
   negative=-456.5
   positive_result=INT(positive)
   negative_result=INT(negative)
+  Capture(17,INT(positive),INT(negative))
   positive_after=positive
   negative_after=negative
   done=$A7
