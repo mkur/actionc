@@ -1,5 +1,6 @@
 MODULE DIGITS
 USE OPTIONS AS O
+USE RESULTS AS R
 USE SYS
 
 O.Option<BYTE> FUNC Digit(BYTE ch)
@@ -9,7 +10,14 @@ RETURN(O.Option<BYTE>.SOME(ch-'0))
 CARD FUNC Score(BYTE digit)
 RETURN(CARD(digit)*100)
 
-PROC Show(O.Option<BYTE> digit)
+PROC Show(R.Result<O.Option<BYTE>,BYTE> read)
+  ON BYTE(status)
+    BEGIN
+      SYS.Print("Read error ")
+      SYS.PrintBE(status)
+      RETURN
+    END
+  LET digit=read?
   CASE O.Map(digit,@Score) OF
     WHEN O.Option<CARD>.SOME(n) THEN SYS.PrintCE(n)
     WHEN O.Option<CARD>.NONE THEN SYS.PrintE("No digit")
@@ -17,8 +25,9 @@ PROC Show(O.Option<BYTE> digit)
 RETURN
 
 PROC Main()
-  Show(Digit('0))
-  Show(Digit('A))
-  Show(Digit('7))
+  Show(R.Result<O.Option<BYTE>,BYTE>.OK(Digit('0)))
+  Show(R.Result<O.Option<BYTE>,BYTE>.OK(Digit('A)))
+  Show(R.Result<O.Option<BYTE>,BYTE>.OK(Digit('7)))
+  Show(R.Result<O.Option<BYTE>,BYTE>.ERROR(134))
 RETURN
 ENDMODULE

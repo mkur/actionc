@@ -52,3 +52,32 @@ fn option_callbacks_and_checked_operands_are_typed() {
     reject(&client("O.Map(key,@Wrong)"), "conflicting evidence");
     reject(&client("key?"), "? requires exactly");
 }
+
+#[atari_test::case]
+fn result_errors_require_explicit_conversion() {
+    let client = |expr: &str| {
+        format!(
+            "MODULE CLIENT
+        USE RESULTS AS R
+        TYPE First=VARIANT [MISSING IO [BYTE code]]
+        TYPE Second=VARIANT [MISSING IO [BYTE code]]
+        Second FUNC Translate(First reason)
+          CASE reason OF
+            WHEN First.MISSING THEN RETURN(Second.MISSING)
+            WHEN First.IO(code) THEN RETURN(Second.IO(code))
+          ESAC
+        R.Result<BYTE,Second> FUNC Convert(R.Result<BYTE,First> input)
+          LET n={expr}?
+        RETURN(R.Result<BYTE,Second>.OK(n))
+        PROC Main()
+          LET result=Convert(R.Result<BYTE,First>.ERROR(First.MISSING))
+        RETURN
+        ENDMODULE"
+        )
+    };
+    reject(&client("input"), "cannot forward");
+    assert_eq!(
+        checked_bodies(&client("R.MapError(input,@Translate)")).unwrap(),
+        1
+    );
+}

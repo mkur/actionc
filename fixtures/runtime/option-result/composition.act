@@ -1,0 +1,58 @@
+; Compare (start then widen) then finish with start then (widen then finish).
+; The inner call uses a different specialization from its caller.
+MODULE COMPOSITION
+USE OPTIONS AS O
+USE RESULTS AS R
+BYTE seed=$06FF
+BYTE ARRAY out=$0600
+PROC Done=$07F0()
+
+BYTE FUNC Identity(BYTE n)
+RETURN(n)
+
+O.Option<BYTE> FUNC Start(BYTE n)
+  IF n=0 THEN RETURN(O.Option<BYTE>.NONE) FI
+RETURN(O.Option<BYTE>.SOME(n))
+
+O.Option<CARD> FUNC Widen(BYTE n)
+  IF n=1 THEN RETURN(O.Option<CARD>.NONE) FI
+RETURN(O.Option<CARD>.SOME(CARD(n)+256))
+
+O.Option<BYTE> FUNC Finish(CARD n)
+  IF n=258 THEN RETURN(O.Option<BYTE>.NONE) FI
+RETURN(O.Option<BYTE>.SOME(BYTE(n)+10))
+
+O.Option<BYTE> FUNC Both(BYTE n)
+RETURN(O.AndThen(Widen(n),@Finish))
+
+R.Result<BYTE,BYTE> FUNC BeginRead(BYTE n)
+  IF n=0 THEN RETURN(R.Result<BYTE,BYTE>.ERROR(40)) FI
+RETURN(R.Result<BYTE,BYTE>.OK(n))
+
+R.Result<CARD,BYTE> FUNC Expand(BYTE n)
+  IF n=1 THEN RETURN(R.Result<CARD,BYTE>.ERROR(41)) FI
+RETURN(R.Result<CARD,BYTE>.OK(CARD(n)+256))
+
+R.Result<BYTE,BYTE> FUNC EndRead(CARD n)
+  IF n=258 THEN RETURN(R.Result<BYTE,BYTE>.ERROR(42)) FI
+RETURN(R.Result<BYTE,BYTE>.OK(BYTE(n)+10))
+
+R.Result<BYTE,BYTE> FUNC Remaining(BYTE n)
+RETURN(R.AndThen(Expand(n),@EndRead))
+
+BYTE FUNC Observe(R.Result<BYTE,BYTE> value)
+  ON BYTE(reason) RETURN(reason)
+RETURN(value?)
+
+PROC Main()
+  LET a=Start(seed)
+  out(0)=O.UnwrapOr(O.Map(a,@Identity),99)
+  out(1)=O.UnwrapOr(O.AndThen(O.AndThen(a,@Widen),@Finish),99)
+  out(2)=O.UnwrapOr(O.AndThen(a,@Both),99)
+  LET b=BeginRead(seed)
+  out(3)=Observe(R.Map(b,@Identity))
+  out(4)=Observe(R.AndThen(R.AndThen(b,@Expand),@EndRead))
+  out(5)=Observe(R.AndThen(b,@Remaining))
+  Done()
+RETURN
+ENDMODULE

@@ -524,6 +524,10 @@ fn sample_catalog() -> Vec<SampleSpec> {
             "samples/option-result/options.act",
             &["samples/option-result/main.act"],
         ),
+        dependency(
+            "samples/option-result/results.act",
+            &["samples/option-result/main.act"],
+        ),
         SampleSpec {
             path: "samples/generic-routines/game.act",
             role: SampleRole::Executable {

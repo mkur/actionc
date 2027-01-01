@@ -1,0 +1,66 @@
+MODULE RESULT_CHECKS
+USE RESULTS AS R
+
+TYPE Point=[BYTE x CARD y]
+TYPE Reason=VARIANT [EMPTY DEVICE [BYTE status]]
+BYTE ARRAY out=$0600
+BYTE maps,binds,converts,defaults
+PROC Done=$07F0()
+
+CARD FUNC Score(BYTE digit)
+  maps==+1
+RETURN(CARD(digit)+256)
+
+R.Result<CARD,BYTE> FUNC Check(BYTE digit)
+  binds==+1
+  IF digit>9 THEN RETURN(R.Result<CARD,BYTE>.ERROR(2)) FI
+RETURN(R.Result<CARD,BYTE>.OK(digit+10))
+
+Reason FUNC Device(BYTE status)
+  converts==+1
+RETURN(Reason.DEVICE(status))
+
+BYTE FUNC Other()
+  defaults==+1
+RETURN(99)
+
+; A local handler wins even though this function could forward the error.
+R.Result<BYTE,BYTE> FUNC Recover(R.Result<BYTE,BYTE> input)
+  ON BYTE(code) RETURN(R.Result<BYTE,BYTE>.OK(code+1))
+  LET n=input?
+RETURN(R.Result<BYTE,BYTE>.OK(n))
+
+PROC Main()
+  Point a,b
+  maps=0 binds=0 converts=0 defaults=0
+  LET good=R.Result<BYTE,BYTE>.OK(0)
+  LET bad=R.Result<BYTE,BYTE>.ERROR(8)
+  out(0)=R.IsOk(good)
+  out(1)=R.IsError(bad)
+  out(2)=R.UnwrapOr(R.Map(good,@Score),0)=256
+  out(3)=R.UnwrapOr(R.AndThen(good,@Check),0)
+  out(4)=R.UnwrapOr(R.MapError(good,@Device),99)
+  out(5)=R.UnwrapOr(good,Other())
+  out(6)=R.UnwrapOr(bad,Other())
+  out(7)=R.UnwrapOr(Recover(bad),99)
+  CASE R.AndThen::<BYTE,BYTE,CARD>(bad,@Check) OF
+    WHEN R.Result<CARD,BYTE>.ERROR(code) THEN out(8)=code
+    WHEN R.Result<CARD,BYTE>.OK(_) THEN out(8)=0
+  ESAC
+  CASE R.AndThen(R.Result<BYTE,BYTE>.OK(20),@Check) OF
+    WHEN R.Result<CARD,BYTE>.ERROR(code) THEN out(9)=code
+    WHEN R.Result<CARD,BYTE>.OK(_) THEN out(9)=0
+  ESAC
+  CASE R.MapError(R.Map(bad,@Score),@Device) OF
+    WHEN R.Result<CARD,Reason>.ERROR(Reason.DEVICE(code)) THEN out(10)=code
+    ELSE out(10)=0
+  ESAC
+  a.x=1 a.y=$1234 b.x=2 b.y=$5678
+  LET first=R.UnwrapOr(R.Result<Point,Reason>.OK(a),b)
+  LET second=R.UnwrapOr(R.Result<Point,Reason>.ERROR(Reason.EMPTY),b)
+  out(11)=first.x=1 AND first.y=$1234
+  out(12)=second.x=2 AND second.y=$5678
+  out(13)=maps out(14)=binds out(15)=converts out(16)=defaults
+  Done()
+RETURN
+ENDMODULE
